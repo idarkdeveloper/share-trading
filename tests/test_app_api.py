@@ -128,7 +128,7 @@ def test_405_never_reads_the_body(api):
 
 def test_unknown_path_is_404(api):
     assert api.get("/v1/orders", api.secret)[:2] == (404, {"error": "not found"})
-    assert api.get("/", api.secret)[0] == 404
+    assert api.get("/v1", api.secret)[0] == 404
 
 
 def test_no_feed_yet_is_503(api):
@@ -248,7 +248,7 @@ def test_malformed_requests_get_a_json_error_and_no_traceback(api, capfd):
     for payload in (b"GET /v1/x HTTP/9.9\r\n\r\n", b"GARBAGE\r\n\r\n", b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\n\r\n"):
         status, body = _raw_exchange(api, payload)
         assert status in (None, 400, 414, 505) and "error" in body and len(body["error"]) < 40   # None: HTTP/0.9 reply
-    assert _raw_exchange(api, b"GET / HTTP/1.1\r\n\r\n")[0] == 401   # still serving
+    assert _raw_exchange(api, b"GET /v1/x HTTP/1.1\r\n\r\n")[0] == 401   # still serving
     assert "Traceback" not in capfd.readouterr().err
 
 

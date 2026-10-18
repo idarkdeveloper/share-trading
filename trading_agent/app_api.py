@@ -7,6 +7,7 @@ refused with 405 without its body being read."""
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import logging
 import math
@@ -26,6 +27,28 @@ log = logging.getLogger(__name__)
 DEFAULT_EVERY_S = 300   # the feed interval when an older feed file does not say; stale is two intervals old
 RANGES = ("1m", "3m", "1y", "all")
 REQUEST_TIMEOUT_S = 15   # a client that sends nothing cannot hold a thread (this runs before authentication)
+WEB_DIR = Path(__file__).parent / "webapp"
+_JS = "text/javascript; charset=utf-8"
+# The only files served as pages: exact URL path -> (file name in the web dir, content type). Nothing is derived from
+# the request, so no request can name any other file.
+WEB_FILES: dict[str, tuple[str, str]] = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", _JS),
+    "/logic.js": ("logic.js", _JS),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/sw.js": ("sw.js", _JS),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+}
+_PAGE_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                               "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-cache",
+}
 _ERRORS = {400: "bad request", 405: "method not allowed", 414: "request too long", 431: "headers too large",
            505: "http version not supported"}
 
@@ -61,7 +84,20 @@ def _fresh_feed(state_dir: Path, now: datetime | None = None) -> tuple[dict[str,
     return {**body, "age_s": age, "stale": age > 2 * every and not closed, "market_closed": closed}, age
 
 
-def make_handler(state_dir: Path, auth: Authenticator) -> type[BaseHTTPRequestHandler]:
+def client_address(peer: str, forwarded: str | None) -> str:
+    """The client's address: the last X-Forwarded-For entry (the one the local proxy appended) when the peer is the
+    loopback proxy and the entry is a real IP address; otherwise the peer itself."""
+    if peer in ("127.0.0.1", "::1") and forwarded:
+        last = forwarded.rsplit(",", 1)[-1].strip()
+        try:
+            ipaddress.ip_address(last)
+        except ValueError:
+            return peer
+        return last
+    return peer
+
+
+def make_handler(state_dir: Path, auth: Authenticator, web_dir: Path = WEB_DIR) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "app-api"
         sys_version = ""
@@ -84,12 +120,32 @@ def make_handler(state_dir: Path, auth: Authenticator) -> type[BaseHTTPRequestHa
             self.close_connection = True
             self._send(code, {"error": _ERRORS.get(code, "error")})
 
+        def _send_page(self, name: str, content_type: str) -> None:
+            try:
+                data = (web_dir / name).read_bytes()   # fresh each time; `name` comes from WEB_FILES only
+            except OSError:
+                self._send(404, {"error": "not found"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            for key, value in _PAGE_HEADERS.items():
+                self.send_header(key, value)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(data)
+
         def _secret(self) -> str | None:
             scheme, _, token = (self.headers.get("Authorization") or "").partition(" ")
             return token.strip() if scheme.lower() == "bearer" else None
 
         def do_GET(self) -> None:
-            name, status = auth.check(self._secret(), self.client_address[0])
+            page = WEB_FILES.get(self.path.partition("?")[0].partition("#")[0])   # exact match, no decoding
+            if page:   # pages are public inside the tailnet (a browser cannot send a login header) and hold no data
+                self._send_page(*page)
+                return
+            client = client_address(self.client_address[0], self.headers.get("X-Forwarded-For"))
+            name, status = auth.check(self._secret(), client)
             if status != 200:   # decide on the status, never on the name
                 self._send(status, {"error": "unauthorised" if status == 401 else "too many requests"})
                 return
@@ -122,9 +178,11 @@ def make_handler(state_dir: Path, auth: Authenticator) -> type[BaseHTTPRequestHa
     return Handler
 
 
-def make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None) -> ThreadingHTTPServer:
+def make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None,
+                web_dir: Path | None = None) -> ThreadingHTTPServer:
     state_dir = Path(state_dir)
-    server = ThreadingHTTPServer((host, port), make_handler(state_dir, authenticator or Authenticator(state_dir)))
+    server = ThreadingHTTPServer((host, port), make_handler(state_dir, authenticator or Authenticator(state_dir),
+                                                            Path(web_dir) if web_dir else WEB_DIR))
     server.daemon_threads = True
     return server
 
