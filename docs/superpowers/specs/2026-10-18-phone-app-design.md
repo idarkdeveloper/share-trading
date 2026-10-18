@@ -141,3 +141,37 @@ cached on the phone, how commands are matched by rules, and the test structure.
 4. News list and the five-item notifications (needs a free Google push service; decide then).
 5. Replay from the phone (spends money and server time: needs a spend limit, a confirmation and a separate
    approval) and the US / UK / Japan market pages (display only).
+
+## Amendment 2026-10-19: web app first (supersedes the Flutter decision for stage 1)
+
+The owner chose "Web app first": stage 1 is an installable web app (a PWA) opened in Chrome on the Android phone,
+served by the same read-only app service over Tailscale. Flutter stays possible later (the Python side is shared;
+only the screens would be redone), mainly for Android's secure key store and a fingerprint check for orders.
+
+What changes, and what does not:
+- **Does not change:** everything server side that is built and merged (feed, history, device secrets, the three
+  data routes and their login, the isolated service, read-only, Tailscale-only). Orders stay a later stage.
+- **Static pages (new, my call):** the app service also serves a fixed list of page files from
+  `trading_agent/webapp/` (index.html, app.js, style.css, manifest.webmanifest, sw.js, icons): exact names only,
+  no directory listing, no path traversal, GET only. They are public inside the tailnet (a browser cannot send a
+  login header when it opens a page) and contain no data, only the app code. Data routes keep the device secret.
+  The files live inside `trading_agent/`, which the service already sees read-only.
+- **HTTPS (new, my call):** installing a web app, speech input and notifications need HTTPS. `tailscale serve`
+  puts HTTPS (a real certificate for `trading-agent.<tailnet>.ts.net`, valid only inside your tailnet) in front of
+  the service, which goes back to listening on 127.0.0.1 only. The owner switches on "HTTPS certificates" once in
+  the Tailscale admin page. Because the service then sees every request as coming from the proxy, the lockout and
+  rate limit use the real client address from `X-Forwarded-For`, trusted only when the connection is from
+  127.0.0.1.
+- **Front end (my call):** plain HTML, CSS and JavaScript, no build tools, no CDN and no third-party scripts: a
+  dark trading-app look, large numbers, green/red, a value chart with 1M/3M/1Y/All and trend lines drawn as SVG by
+  a small piece of our own code, pull to refresh, last figures shown instantly with their age, offline banner.
+  Strict browser rules (a Content-Security-Policy that allows only our own files, no inline script).
+- **Where the secret lives (limit, stated):** in the browser's storage on the phone (weaker than Android's secure
+  key store). Mitigations: a per-device secret that can be revoked from the server in one command, lockout, and
+  read-only data. Orders will not ship on this storage; they wait for the stronger option.
+- **Later stages are unchanged in order:** AI portfolios and stock pages, commands with Ollama (the browser's own
+  speech recognition for voice, English first), news and notifications (web push), then replay and the US/UK/Japan
+  pages, and last orders.
+- **Tests:** Python tests for the static route (allowlist, traversal attempts, headers, no secret needed for
+  pages, data routes still need it, forwarded-address handling) and `node --test` for the page's own logic
+  (formatting, range cutting, stale/age text, the chart's path maths).
