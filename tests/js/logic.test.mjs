@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  fmtMoney, fmtPct, pnlClass, ageText, bannerFor, sparkPath, areaPath, normalizeAddress,
+  fmtMoney, fmtPct, pnlClass, ageText, bannerFor, sparkPath, areaPath, normalizeAddress, chooseBase,
 } from "../../trading_agent/webapp/logic.js";
 
 test("fmtMoney groups the Indian way", () => {
@@ -89,4 +89,28 @@ test("normalizeAddress", () => {
   for (const bad of ["javascript:alert(1)", "ftp://x", "", "https://a b", "box.net", "https://x/path", "http://evil.com", null, undefined]) {
     assert.equal(normalizeAddress(bad), null, String(bad));
   }
+});
+test("huge numbers show a dash, not exponent text", () => {
+  assert.equal(fmtMoney(1e21), "-");
+  assert.equal(fmtMoney(-1e25), "-");
+  assert.equal(fmtPct(1e20), "-");
+  assert.equal(fmtMoney(1e15), "₹1,00,00,00,00,00,00,000.00");
+});
+test("a banner never says Last update with a dash", () => {
+  const f = { age_s: null, stale: true, market_closed: false };
+  const base = { fetchedAtMs: null, nowMs: 1, online: true, error: null };
+  assert.equal(bannerFor({ ...base, feed: f }).text, "Numbers may be old.");
+  assert.equal(bannerFor({ ...base, feed: { ...f, market_closed: true } }).text, "Market closed.");
+  assert.equal(bannerFor({ ...base, feed: f, online: false }).text, "Offline.");
+  assert.equal(bannerFor({ ...base, feed: { ...f, age_s: 300 }, online: false }).text, "Offline. Showing numbers from 5 min ago");
+});
+test("chooseBase always accepts the page's own origin", () => {
+  for (const o of ["http://localhost:8788", "http://myserver:8788", "http://[::1]:8788", "https://box.ts.net"]) {
+    assert.equal(chooseBase("", o), o);
+    assert.equal(chooseBase("  ", o), o);
+    assert.equal(chooseBase(` ${o} `, o), o);
+  }
+  assert.equal(chooseBase("https://other.example/", "http://localhost:8788"), "https://other.example");
+  assert.equal(chooseBase("javascript:alert(1)", "http://localhost:8788"), null);
+  assert.equal(chooseBase(null, "http://x:1"), "http://x:1");
 });

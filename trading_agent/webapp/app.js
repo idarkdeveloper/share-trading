@@ -1,4 +1,4 @@
-import { ageText, normalizeAddress } from "/logic.js";
+import { ageText, chooseBase } from "/logic.js";
 
 const KEY = "portfolio.connection";
 
@@ -28,13 +28,14 @@ function el(tag, props = {}, ...kids) {
   return node;
 }
 
-function field(label, input, hint) {
+function field(label, input, hint, hintId) {
   const l = el("label", { class: "field" }, el("span", { text: label }), input);
-  if (hint) l.append(el("small", { text: hint }));
+  if (hint) l.append(el("small", { id: hintId, text: hint }));
   return l;
 }
 
 async function testConnection(base, token) {
+  const sameOrigin = base === location.origin;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 8000);
   try {
@@ -51,7 +52,7 @@ async function testConnection(base, token) {
     if (r.status === 429) return { ok: false, text: "Too many tries. Wait a few minutes and try again." };
     return { ok: false, text: `The server answered with status ${r.status}.` };
   } catch (e) {
-    return { ok: false, text: "Could not reach the server. Check the address and your connection." };
+    return { ok: false, text: sameOrigin ? "Could not reach the server. Check your connection." : "This page can only talk to the address it was opened from." };
   } finally {
     clearTimeout(timer);
   }
@@ -60,7 +61,7 @@ async function testConnection(base, token) {
 function connectScreen(root) {
   const saved = loadConnection();
   const address = el("input", {
-    type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: location.origin,
+    id: "server-address", "aria-describedby": "server-address-hint", type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: location.origin,
   });
   address.value = saved ? saved.address : location.origin;
   const secret = el("input", {
@@ -70,7 +71,7 @@ function connectScreen(root) {
   const test = el("button", { class: "btn", type: "submit", text: "Test connection" });
   const actions = el("div", { class: "actions" }, test);
   const form = el("form", { novalidate: "", autocomplete: "off" },
-    field("Server address", address, "Leave as it is when this page came from your server."),
+    field("Server address", address, "Leave as it is when this page came from your server.", "server-address-hint"),
     field("Device secret", secret),
     actions);
 
@@ -85,16 +86,18 @@ function connectScreen(root) {
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    const base = address.value.trim() === "" ? location.origin : normalizeAddress(address.value);
+    const base = chooseBase(address.value, location.origin);
     if (!base) { say("That address is not valid. Use https://your-server or http://100.x.y.z:8788.", "bad"); return; }
     address.value = base;
-    if (!secret.value) { say("Enter the device secret.", "bad"); return; }
+    const token = secret.value.trim();
+    if (!token) { say("Enter the device secret.", "bad"); return; }
+    if (!/^[!-~]+$/.test(token)) { say("The secret has a character that cannot be sent (spaces or non-English characters). Paste it again.", "bad"); return; }
     test.disabled = true;
     say("Testing...");
-    const res = await testConnection(base, secret.value);
+    const res = await testConnection(base, token);
     test.disabled = false;
     if (!res.ok) { say(res.text, "bad"); return; }
-    const kept = saveConnection(base, secret.value);
+    const kept = saveConnection(base, token);
     secret.value = "";
     say(`Connected. Feed updated ${ageText(res.age)}.${kept ? "" : " This browser cannot save it, so you will need to enter it again next time."}`, "ok");
   });

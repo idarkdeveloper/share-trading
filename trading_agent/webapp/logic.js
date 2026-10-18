@@ -1,6 +1,8 @@
 // Pure helpers for the phone page: no DOM, no network, no storage.
 const MINUS = "\u2212";
 const num = (n) => typeof n === "number" && Number.isFinite(n);
+// toFixed switches to exponent form from 1e21, which no money or percentage here can reach
+const shown = (n) => num(n) && Math.abs(n) < 1e21;
 
 function indian(intDigits) {
   if (intDigits.length <= 3) return intDigits;
@@ -9,7 +11,7 @@ function indian(intDigits) {
 }
 
 export function fmtMoney(n, opts = {}) {
-  if (!num(n)) return "-";
+  if (!shown(n)) return "-";
   const [i, f] = Math.abs(n).toFixed(2).split(".");
   const zero = Number(i + "." + f) === 0;
   const sign = zero ? "" : n < 0 ? MINUS : opts.sign ? "+" : "";
@@ -17,7 +19,7 @@ export function fmtMoney(n, opts = {}) {
 }
 
 export function fmtPct(x) {
-  if (!num(x)) return "-";
+  if (!num(x) || !shown(x * 100)) return "-";
   const s = Math.abs(x * 100).toFixed(1);
   if (Number(s) === 0) return "0.0%";
   return `${x < 0 ? MINUS : "+"}${s}%`;
@@ -41,11 +43,12 @@ export function ageText(seconds) {
 export function bannerFor({ feed, fetchedAtMs, nowMs, online, error }) {
   const extra = num(fetchedAtMs) && num(nowMs) ? Math.max(0, (nowMs - fetchedAtMs) / 1000) : 0;
   const age = ageText(feed && num(feed.age_s) ? feed.age_s + extra : null);
-  if (online === false) return { kind: "offline", text: feed ? `Offline. Showing numbers from ${age}` : "Offline" };
+  const since = (lead) => (age === "-" ? "" : ` ${lead} ${age}`);
+  if (online === false) return { kind: "offline", text: feed ? `Offline.${since("Showing numbers from")}` : "Offline" };
   if (error) return { kind: "error", text: String(error) };
   if (!feed) return { kind: "nodata", text: "No portfolio data yet" };
-  if (feed.market_closed) return { kind: "closed", text: `Market closed. Last update ${age}` };
-  if (feed.stale) return { kind: "stale", text: `Numbers may be old. Last update ${age}` };
+  if (feed.market_closed) return { kind: "closed", text: `Market closed.${since("Last update")}` };
+  if (feed.stale) return { kind: "stale", text: `Numbers may be old.${since("Last update")}` };
   return { kind: "none", text: "" };
 }
 
@@ -84,4 +87,10 @@ export function normalizeAddress(text) {
   const https = /^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$/;
   const http = /^http:\/\/\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?$/;
   return https.test(t) || http.test(t) ? t : null;
+}
+
+// The page can only talk to its own origin (connect-src 'self'), so an empty field or the origin itself always works.
+export function chooseBase(typed, origin) {
+  const t = typeof typed === "string" ? typed.trim() : "";
+  return t === "" || t === origin ? origin : normalizeAddress(t);
 }

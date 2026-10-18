@@ -61,7 +61,7 @@ def test_a_missing_file_in_the_table_is_404_not_a_crash(site):
 
 
 @pytest.mark.parametrize("path", ["/index.html", "/webapp/app.js", "/../x", "/%2e%2e/x", "//x", "/app.js/",
-                                  "/app.js%00", "/secret.txt", "/%61pp.js", "/" + "a" * 5000])
+                                  "/app.js%00", "/secret.txt", "/package.json", "/%61pp.js", "/" + "a" * 5000])
 def test_only_the_table_is_served(site, path):
     status, body, _ = site.fetch(path)
     assert status == 401 and b"console.log" not in body and b"not served" not in body

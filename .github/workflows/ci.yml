@@ -30,6 +30,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
       - run: python -m trading_agent check --demo --dry-run
