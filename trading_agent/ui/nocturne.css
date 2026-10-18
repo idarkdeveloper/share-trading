@@ -1004,6 +1004,14 @@ table.cs-table { min-width: 0; font-size: 13.5px; }
   .sc-sym:hover { text-decoration: underline; }
   /* page scrolls, not the table; by default only stock, trend, price and 1D (the sort/filter columns are in All columns) */
   .sc-scroll { max-height: none; }
+  .sc-scroll { scrollbar-width: thin; background: linear-gradient(to left, var(--color-surface), var(--color-surface)) right center / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--color-scrim), transparent) right center / 28px 100% no-repeat scroll; }   /* a shadow on the right edge while there is more to scroll to */
+  /* continuous row lines: a border on every cell (the row background line is hidden under the opaque sticky cell) */
+  .sc-table { border-collapse: separate; border-spacing: 0; }
+  .sc-table tbody tr, .sc-table tbody tr:hover { background-image: none; }
+  .sc-table tbody td { border-bottom: 1px solid var(--color-rule); vertical-align: middle; }
+  .sc-table tbody tr:last-child td { border-bottom: none; }
+  .sc-table a.sc-sym { min-height: 0; min-width: 0; }
   .sc-card:not(.sc-allcols) .sc-table :is(th, td):nth-child(n+5) { display: none; }
   .sc-card:not(.sc-allcols) .sc-table { min-width: 0; width: 100%; }
   /* Screener header: brand mark, search and theme on one row, the page tabs scrolling sideways below */
