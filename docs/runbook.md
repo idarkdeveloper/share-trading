@@ -209,6 +209,54 @@ ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "cd /opt/trading-agent && sud
 Use `.venv/bin/python -m pip`, not `.venv/bin/pip`: the Python 3.15 environment made by `deploy/upgrade-python.sh` has
 no `pip` script, so the old form stops before the restart.
 
+**The server can update itself.** After a one-time install, the server takes each new version by itself, so "merged" also
+means "running on the server" a little later. A timer runs `python -m trading_agent.self_update` every 15 minutes as the
+`agent` user. One run:
+
+1. **Waits out market hours.** On weekdays from 08:00 to 16:30 IST it does nothing, so an update never lands during the
+   morning email, the session or the jobs after the close. A merge at 11:00 goes live at about 16:30.
+2. **Looks at GitHub's `master`.** Nothing new: done.
+3. **Waits for CI.** It takes a commit only when every GitHub check on it has finished and passed. Checks failed: one alert
+   ("not updated: CI failed on ..."), and the server stays where it is until a commit passes.
+4. **Updates and restarts.** It moves the code forward, installs the requirements if `requirements.txt` changed, and
+   restarts the services that are enabled (watch, dashboard and, if installed, the phone API).
+5. **Checks, and goes back if needed.** Each restarted service must stay up for 40 seconds and the watch must tick again. If
+   not, the server goes back to the version it had, restarts, sends one alert, and never tries that commit again (it
+   tries the next one).
+
+Every update, refusal and roll back is one alert on the usual channels, with a subject starting `[SERVER]`.
+
+Install it once. The server must already run this code, so the line below is the usual update followed by the installer:
+
+```powershell
+ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard && sudo bash deploy/install-self-update.sh"
+```
+
+The installer adds a `sudo` rule that lets `agent` restart those three services and nothing else, installs the timer, and
+ends with a dry run that prints what an update would do right now.
+
+| To | Run on the server |
+|---|---|
+| see what is running and what the last run did | `sudo -u agent /opt/trading-agent/.venv/bin/python -m trading_agent.self_update --status` |
+| read its log | `journalctl -u trading-agent-update --since today --no-pager` |
+| update now, in market hours too | `sudo -u agent /opt/trading-agent/.venv/bin/python -m trading_agent.self_update --now` |
+| stop automatic updates | `sudo systemctl disable --now trading-agent-update.timer` |
+| start them again | `sudo systemctl enable --now trading-agent-update.timer` |
+
+What it will not do:
+
+- **It never touches `.env`, `state/` or the unit files in `/etc/systemd/system`.** When an update changed a unit file, the
+  alert names the file and the command that applies it.
+- **It never overwrites work on the server.** If a tracked file was edited there, or the server has commits GitHub does
+  not have, it refuses, says so once and leaves everything as it is.
+- **It does not run as root.** Code from GitHub runs as `agent`, as it always has.
+
+Worth knowing: with this on, whatever reaches `master` and passes CI is running on the server within about 15 minutes
+(after 16:30 on a trading day), with nobody looking first. Anyone who can push to the repository can therefore run code on the server, so keep
+two-factor sign-in on the GitHub account. `update-server.ps1` still works and is the way to update in a hurry. If the
+repository is ever made private, GitHub stops answering the CI question without a login: put a read-only token in `.env`
+as `SELF_UPDATE_GITHUB_TOKEN`, or the server will wait and tell you after two hours.
+
 **Copy a file to the server** (example: a holdings snapshot):
 
 ```powershell
@@ -230,6 +278,7 @@ scp -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7:/tmp/agent-state.tgz $HOME\Do
 | `trading-agent-watch` | deals, announcements, news, stops every minute in market hours; daily emails; the paper forward test after the close; heartbeat | at boot, restarts on failure |
 | `trading-agent-dashboard` | the web page on 127.0.0.1:8787 (tunnel only) | at boot |
 | `ollama` | local language model (news tags, email summaries) on 127.0.0.1:11434 | at boot |
+| `trading-agent-update.timer` | the self-update above, if installed | every 15 minutes |
 
 Only port 22 (SSH) is open to the internet. Unit files: `deploy/systemd/*.service`.
 
@@ -403,7 +452,9 @@ the 20 Nov alert said). The process keeps running, so systemd does not restart i
 
 - **The limit is lifted at start.** The watch and the dashboard raise their own soft limit to 65536 (or the hard limit if
   lower), and the unit files carry `LimitNOFILE=65536`. To take the unit files:
-  `sudo cp deploy/systemd/*.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart trading-agent-watch trading-agent-dashboard`.
+  `sudo cp deploy/systemd/trading-agent-watch.service deploy/systemd/trading-agent-dashboard.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart trading-agent-watch trading-agent-dashboard`
+  (name the two files: `deploy/systemd/*.service` would also copy the phone API's unit over the installed one, which carries
+  your own `APP_API_HOST` line).
 - **The watch counts its open files every tick.** From half the limit it logs what they are, at most every 30 minutes:
   `journalctl -u trading-agent-watch | grep "open files"`. A line like `open files 600 of 65536: socket CLOSE_WAIT to
   104.16.1.1:443 x580, ...` names the leak: CLOSE_WAIT sockets are connections the other side has closed and this program
