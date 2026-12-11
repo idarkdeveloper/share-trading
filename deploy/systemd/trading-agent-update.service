@@ -1,0 +1,16 @@
+# The server updates itself (trading_agent/self_update.py). Installed and started by:
+#   sudo bash deploy/install-self-update.sh
+# Runs as "agent", never as root. It may restart the agent's own services through one sudo rule and nothing else.
+[Unit]
+Description=Trading Agent self-update (takes master from GitHub once CI has passed; rolls back if the services fail)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=agent
+WorkingDirectory=/opt/trading-agent
+Environment=TZ=Asia/Kolkata
+ExecStart=/opt/trading-agent/.venv/bin/python -m trading_agent.self_update
+# an update with new requirements and a roll back is minutes at most; never let a stuck run block the next ones
+TimeoutStartSec=1800

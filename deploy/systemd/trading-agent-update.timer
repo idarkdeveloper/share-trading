@@ -1,0 +1,13 @@
+# Every 15 minutes. On weekdays between 08:00 and 16:30 IST a run does nothing, so an update never lands in the session.
+# Stop updates:   sudo systemctl disable --now trading-agent-update.timer
+# Start again:    sudo systemctl enable --now trading-agent-update.timer
+[Unit]
+Description=Trading Agent self-update, every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=60
+AccuracySec=30
+
+[Install]
+WantedBy=timers.target
