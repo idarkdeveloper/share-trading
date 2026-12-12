@@ -1915,3 +1915,16 @@ html[data-text="large"] { zoom: 1.15; }
   body #mp-card #mp-rows tr.open td.prot-cell { grid-row: 5; }
   body #mp-card #mp-rows tr.open .row-more { grid-column: 1 / -1; grid-row: 6; }
 }
+
+/* Approvals: offers of real buys and sells you approve yourself */
+.approvals { margin-bottom: 14px; }
+.apr-meter { height: 8px; border-radius: 999px; background: var(--color-divider); overflow: hidden; margin: 2px 0 6px; }
+.apr-meter span { display: block; height: 100%; background: var(--color-accent); }
+.apr-list { display: grid; gap: 10px; margin-top: 10px; }
+.apr-offer { border: 1px solid var(--color-divider); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+.apr-checks { list-style: none; margin: 2px 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
+.apr-checks li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 6px; }
+.apr-checks li.ok > b { color: var(--color-profit); } .apr-checks li.bad > b { color: var(--color-loss); }
+.apr-recent summary, .apr-settings summary { cursor: pointer; margin-top: 8px; color: var(--color-muted); }
+.apr-settings .field input { min-width: 0; }
+@media (max-width: 700px) { .apr-offer .row button { min-height: 44px; } }

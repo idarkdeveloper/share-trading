@@ -68,6 +68,10 @@
   <!-- ===================== Overview ===================== -->
   <section class="ws-panel" id="ws-overview" data-ws="overview" role="tabpanel" aria-labelledby="wst-overview">
     <section class="needs" id="needs" aria-label="What needs you today"><span class="needs-title">What needs you today</span><span class="needs-chips" id="needs-chips"></span></section>
+    <section class="card approvals" id="approvals-card" data-anchor="approvals" aria-labelledby="apr-h" hidden>
+      <div class="cardhead"><h2 id="apr-h">Approvals</h2><span class="pill" id="apr-mode"></span><span class="sub" id="apr-sub"></span></div>
+      <div class="cardbody" id="apr-body"></div>
+    </section>
     <div class="ov-hero" id="mp-charts" hidden>
       <section class="card mp-chart mp-equity" aria-labelledby="mp-eq-h"><h3 id="mp-eq-h" class="sr-only">Portfolio value</h3>
         <div class="eq-head" id="mp-eq-head"></div>
@@ -577,7 +581,7 @@
   // into their tab and scroll there. The query string and the hash win over localStorage on load; unknown values are
   // ignored (see TA.safety.parseUrl). Health (#health) is the data health tab.
   const WORKSPACES = [["overview", "Overview"], ["deals", "Deals & orders"], ["research", "Research"], ["paper", "Paper accounts"], ["tools", "Tools"], ["health", "Health"]];
-  const WS_OF = {overview: "overview", portfolio: "overview", recs: "overview", practice: "overview", forward: "paper",
+  const WS_OF = {overview: "overview", portfolio: "overview", approvals: "overview", recs: "overview", practice: "overview", forward: "paper",
                  deals: "deals", orders: "deals", runs: "deals",
                  research: "research", lookup: "tools", "track-record": "research", screen: "research", "signal-lab": "research", backtest: "research",
                  paper: "paper", tools: "tools", size: "tools", costs: "tools", health: "health", "groww-logins": "health", "kill-switch": "health"};
@@ -813,12 +817,15 @@
   }
   // "What needs you today": what is true now (not what changed since a visit): open recommendations, big losers, failing sources, a tripped friction gate.
   let HEALTH_FAILING = 0, FRICTION_TRIPPED = false;
+  let APR = null;   // /api/approvals (live_approval.py): offers of real buys and sells you approve yourself
   function needsItems(){
     const out = [], day = 864e5;
     const nr = S ? (S.recommendations || []).filter(r => !r.dismissed && (r.action === "buy" || r.action === "sell") && Date.now() - Date.parse(r.at) < 3 * day).length : 0;
     if(nr) out.push({n: nr, label: nr === 1 ? "recommendation from the last 3 days" : "recommendations from the last 3 days", go: "recs"});
     const down = MODE === "live" && MP && MP.holdings ? MP.holdings.filter(h => h.pl_pct != null && h.pl_pct <= -0.10).length : 0;
     if(down) out.push({n: down, label: down === 1 ? "holding is down 10% or more" : "holdings are down 10% or more", go: "portfolio"});
+    const waiting = APR && APR.on ? (APR.open || []).length : 0;
+    if(waiting) out.push({n: waiting, label: waiting === 1 ? "offer waiting for your approval" : "offers waiting for your approval", go: "approvals"});
     if(HEALTH_FAILING) out.push({n: HEALTH_FAILING, label: HEALTH_FAILING === 1 ? "data source failing" : "data sources failing", go: "health"});
     if(FRICTION_TRIPPED) out.push({n: "!", label: "friction gate tripped", go: "forward"});
     return out;
@@ -828,6 +835,80 @@
     el.innerHTML = items.length ? items.map(x => `<button type="button" class="needs-chip" data-since-go="${x.go}"><b>${x.n}</b> ${esc(x.label)} →</button>`).join("")
       : '<span class="needs-clear"><i aria-hidden="true"></i>Nothing needs you right now</span>';
   }
+  // ---- Approvals: the card is shown only when LIVE_APPROVAL=true; nothing here places an order except the Place button after a Review ----
+  const aprTime = (iso) => String(iso || "").slice(11, 16);
+  const aprStatus = {pending: "waiting", executing: "placing…", placed: "placed, not filled yet", done: "done", failed: "NOT placed", rejected: "rejected", expired: "expired"};
+  async function loadApprovals(){
+    if(MODE !== "live") return;
+    try { APR = await api("/api/approvals"); } catch(e){ return; }
+    renderApprovals(); renderNeeds();
+  }
+  function aprOfferRow(o){
+    const real = o.mode === "live", rv = APR_REVIEW[o.id];
+    return `<div class="apr-offer" data-offer="${esc(o.id)}">
+      <div><b>${esc(o.side.toUpperCase())} ${esc(o.qty)} × ${esc(o.symbol)}</b> <span class="sub">#${esc(o.code)} · price ${inr(o.ref_price, 2)} · about ${inr(o.est_value)} · until ${esc(aprTime(o.expires_at))} IST</span></div>
+      ${o.headline ? `<div class="sub">${esc(o.headline)}</div>` : ""}
+      ${rv ? `<ul class="apr-checks">${rv.checks.map(c => `<li class="${c.ok ? "ok" : "bad"}"><b aria-hidden="true">${c.ok ? "✓" : "✗"}</b> <span><b>${esc(c.name)}</b>: ${esc(c.text)}</span></li>`).join("")}</ul>
+        <div class="sub">Price now ${inr(rv.price, 2)} · cash ${rv.cash != null ? inr(rv.cash) : "n/a"}</div>` : ""}
+      <div class="row">
+        ${rv && rv.ok ? `<button type="button" class="primary small" data-apr="approve" data-id="${esc(o.id)}">Place ${real ? "REAL" : "practice"} order</button>` : ""}
+        ${rv ? "" : `<button type="button" class="small" data-apr="review" data-id="${esc(o.id)}">Review &amp; approve</button>`}
+        <button type="button" class="small" data-apr="reject" data-id="${esc(o.id)}">Reject</button>
+      </div></div>`;
+  }
+  const APR_REVIEW = {};
+  function renderApprovals(){
+    const card = $("approvals-card");
+    if(!APR || !APR.on){ card.hidden = true; return; }
+    card.hidden = false;
+    const live = APR.mode === "live", b = APR.budget, pctUsed = b.budget ? Math.min(100, APR.used / b.budget * 100) : 0;
+    $("apr-mode").textContent = live ? "LIVE · real money" : "PRACTICE RUN";
+    $("apr-mode").className = "pill " + (live ? "bad" : "ok");
+    $("apr-sub").textContent = live ? "each order is sent to Groww only after you approve it" : "orders go to a practice account until the paper scorecard is green";
+    const open = APR.open || [];
+    $("apr-body").innerHTML = `
+      <div class="apr-budget"><div class="apr-meter" role="img" aria-label="${pctUsed.toFixed(0)}% of the budget is at work"><span style="width:${pctUsed.toFixed(1)}%"></span></div>
+        <div class="sub">At work ${inr(APR.used)} of a ${inr(b.budget)} budget · ${inr(APR.remaining)} free · one order at most ${inr(b.max_order)} (${esc(b.max_order_pct)}%) · approved today ${esc(APR.approved_today)}${b.pending_raise ? ` · raise to ${inr(b.pending_raise.amount)} at ${esc(aprTime(b.pending_raise.effective_at))} IST` : ""}</div></div>
+      <div class="apr-list">${open.length ? open.map(aprOfferRow).join("") : '<div class="sub">No offer is waiting. When the agent recommends a buy or sell that passes the rules, it appears here and in Telegram and email.</div>'}</div>
+      ${Object.keys(APR.positions || {}).length ? `<div class="sub" style="margin-top:8px">Held through offers: ${Object.entries(APR.positions).map(([s, r]) => esc(s) + " " + esc(r.qty) + " (cost " + inr(r.cost) + ")").join(" · ")}</div>` : ""}
+      ${(APR.recent || []).length ? `<details class="apr-recent"><summary>Recent offers</summary>${APR.recent.slice(0, 8).map(o => `<div class="sub">${esc(aprTime(o.created_at))} · ${esc(o.side)} ${esc(o.qty)} × ${esc(o.symbol)} #${esc(o.code)}: <b>${esc(aprStatus[o.status] || o.status)}</b>${o.error ? " · " + esc(o.error) : ""}${o.status === "done" && o.filled ? ` · ${esc(o.filled)} × ${inr(o.fill_price, 2)}` : ""}</div>`).join("")}</details>` : ""}
+      <details class="apr-settings"><summary>Budget and limits</summary>
+        <form id="apr-form" class="row" style="gap:8px;margin-top:8px">
+          <label class="field" style="margin:0">Budget (₹)<input id="apr-budget" type="number" min="1" step="1000" value="${esc(Math.round(b.budget))}" inputmode="numeric"></label>
+          <label class="field" style="margin:0">To raise it, type RAISE<input id="apr-confirm" autocomplete="off" placeholder="only when raising"></label>
+          <label class="field" style="margin:0">One order at most (% of budget, up to 20)<input id="apr-pct" type="number" min="1" max="20" step="1" value="${esc(b.max_order_pct)}" inputmode="numeric"></label>
+          <button type="submit" class="small">Save</button>
+        </form>
+        <div class="sub">Lowering takes effect at once; raising waits 10 minutes (a notice shows above). Sells are possible only for what was bought through an offer.</div>
+      </details>`;
+  }
+  document.addEventListener("submit", async (ev) => {
+    if(!ev.target || ev.target.id !== "apr-form") return;
+    ev.preventDefault();
+    try {
+      const r1 = await api("/api/approvals/budget", {budget: $("apr-budget").value, confirm: $("apr-confirm").value});
+      await api("/api/approvals/max-order", {pct: $("apr-pct").value});
+      toast(r1.applied ? "Saved." : "Saved. The higher budget takes effect after 10 minutes.");
+    } catch(e){ toast(e.message); }
+    loadApprovals();
+  });
+  async function aprClick(b){
+    const id = b.dataset.id, act = b.dataset.apr;
+    b.disabled = true;
+    try {
+      if(act === "review"){ APR_REVIEW[id] = await api("/api/approvals/review", {id}); renderApprovals(); return; }
+      if(act === "reject"){ await api("/api/approvals/reject", {id}); delete APR_REVIEW[id]; toast("Rejected. Nothing was placed."); }
+      if(act === "approve"){
+        const r = await api("/api/approvals/approve", {id});
+        delete APR_REVIEW[id];
+        toast(r.started ? "Placing the order… the result follows here and in Telegram." : "Done: " + (r.offer && (aprStatus[r.offer.status] || r.offer.status)));
+        setTimeout(loadApprovals, 6000);
+      }
+    } catch(e){ toast(e.message); if(act === "approve") delete APR_REVIEW[id]; }
+    b.disabled = false;
+    loadApprovals();
+  }
+  setInterval(() => { if(!document.hidden && MODE === "live") loadApprovals(); }, 20000);
   function renderSince(){
     renderNeeds();
     const items = sinceItems();
@@ -2273,6 +2354,7 @@
       return;
     }
     if(b.dataset.wsTab){ goWorkspace(b.dataset.wsTab); return; }
+    if(b.dataset.apr){ aprClick(b); return; }
     if(b.dataset.sinceGo){ goWorkspace(b.dataset.sinceGo, true); return; }
     if(b.dataset.openFull){ lookup(b.dataset.openFull); return; }
     if(b.dataset.sizeIt){ $("sz-ticker").value = b.dataset.sizeIt; goWorkspace("size"); palCentre($("sz-form")); if($("sz-form").requestSubmit) $("sz-form").requestSubmit(); return; }
@@ -2534,7 +2616,7 @@
   let stTick = 0;
   const nseOpenNow = () => { const p = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false}).formatToParts(new Date()).reduce((o, x) => (o[x.type] = x.value, o), {}); const m = Number(p.hour) * 60 + Number(p.minute); return !/^(Sat|Sun)$/.test(p.weekday) && m >= 555 && m <= 930; };
   setInterval(() => { if(document.hidden) return; const fast = nseOpenNow() && !(S && S.connections && S.connections.groww); if(fast || stTick++ % 2) refresh(); }, 30000);
-  loadFreshness(); loadIntegration(); calcCosts(); loadHealth(); loadPaper();
+  loadFreshness(); loadIntegration(); calcCosts(); loadHealth(); loadPaper(); loadApprovals();
   // Back on a tab that was hidden: catch up at once instead of waiting for the next timer.
   let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {

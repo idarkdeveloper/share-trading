@@ -75,7 +75,7 @@ PWA_FILES = {"/manifest.webmanifest": ("manifest.webmanifest", "application/mani
 # Dashboard POST routes that trade, reach Groww or start jobs: refused (403) while the kill switch is set.
 HALT_REFUSED_POSTS = {"/api/integration/run", "/api/order", "/api/practice/copy-groww",
                       "/api/practice/sell", "/api/practice/reset-to-groww", "/api/close", "/api/groww-test",
-                      "/api/groww/refresh", "/api/reset"}
+                      "/api/groww/refresh", "/api/reset", "/api/approvals/approve"}
 
 EDITABLE_ENV_KEYS = {
     "watch_investor": "WATCH_INVESTOR",  # one name (older form); watch_investors below is the list
@@ -1496,6 +1496,31 @@ class App:
         with self._lazy_lock:
             self._members_cache = (time.time(), members)
         return members
+
+    # -- live approvals (live_approval.py): the Live page only, never /demo ----------------------------------------------------
+    def _approvals_page(self) -> None:
+        if self._parent is not None or self.demo_trades is not None:
+            raise PermissionError("approvals are on the Live page only")
+
+    def approvals(self, action: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """GET state, or the review / approve / reject / budget / max-order actions. Every refusal is a ValueError (a 400)."""
+        from . import live_approval as la
+        self._approvals_page()
+        b = body or {}
+        s = self.settings
+        if action == "state":
+            return la.api_state(s)
+        if action == "review":
+            return la.api_review(s, str(b.get("id") or ""))
+        if action == "approve":
+            return la.api_approve(s, str(b.get("id") or ""))
+        if action == "reject":
+            return la.api_reject(s, str(b.get("id") or ""))
+        if action == "budget":
+            return la.api_budget(s, b.get("budget"), b.get("confirm"))
+        if action == "max-order":
+            return la.api_max_order(s, b.get("pct"))
+        raise ValueError("unknown approvals action")
 
     def equity_history(self) -> dict[str, Any]:
         """GET /api/equity-history: the saved portfolio value, one line per trading day since the first read."""
@@ -2973,6 +2998,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._json(app.health())
             elif path == "/api/equity-history":
                 self._json(app.equity_history())
+            elif path == "/api/approvals":
+                self._json(app.approvals("state"))
             elif path == "/api/portfolio-sectors":
                 self._json(app.portfolio_sectors())
             elif path == "/api/portfolio-analysis":
@@ -3288,6 +3315,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                                            quality=body.get("quality") in (True, "on", "true", 1),
                                            value=body.get("value") in (True, "on", "true", 1))
                     self._json(job.to_dict(), HTTPStatus.ACCEPTED)
+                elif path.startswith("/api/approvals/"):
+                    self._json(app.approvals(path.rsplit("/", 1)[1], body))
                 else:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
             except PermissionError as e:

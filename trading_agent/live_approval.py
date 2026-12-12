@@ -185,3 +185,107 @@ def offer_for_recommendation(settings: Any, rec: dict[str, Any], notifier: Any) 
     except Exception:  # noqa: BLE001 - an offer is an extra; the recommendation itself has already gone out
         log.exception("could not make or send an offer")
         return None
+
+
+# ----------------------------------------------------------------------------------------------- the dashboard's API
+PUBLIC_FIELDS = ("id", "code", "side", "symbol", "qty", "ref_price", "est_value", "status", "mode", "created_at", "expires_at",
+                 "headline", "confidence", "filled", "fill_price", "error", "approved_via", "approved_at")
+
+
+def _public(o: dict[str, Any]) -> dict[str, Any]:
+    out = {k: o.get(k) for k in PUBLIC_FIELDS}
+    out["remark"] = (o.get("order") or {}).get("remark")
+    return out
+
+
+def _need(settings: Any, approvals: Approvals | None) -> Approvals:
+    ap = approvals or approvals_for(settings)
+    if ap is None:
+        raise ValueError("Live approvals are switched off (LIVE_APPROVAL=false).")
+    return ap
+
+
+def api_state(settings: Any, approvals: Approvals | None = None) -> dict[str, Any]:
+    mode = effective_mode(settings)
+    if mode is None and approvals is None:
+        return {"on": False}
+    ap = approvals or approvals_for(settings, mode=mode)
+    s = ap.summary()
+    sw = read_switch(settings.state_dir)
+    return {"on": True, "mode": ap.mode, "live_enabled": bool(sw.get("live_enabled")),
+            "live_orders_flag": bool(getattr(settings, "groww_live_orders", False)), "auto_trade": bool(getattr(settings, "auto_trade", False)),
+            "budget": s["budget"], "used": s["used"], "remaining": s["remaining"], "approved_today": s["approved_today"],
+            "open": [_public(o) for o in s["open"]], "recent": [_public(o) for o in s["recent"]], "positions": s["positions"]}
+
+
+def api_review(settings: Any, offer_id: str, approvals: Approvals | None = None) -> dict[str, Any]:
+    ap = _need(settings, approvals)
+    try:
+        r = ap.review(str(offer_id))
+    except Refused as e:
+        raise ValueError(str(e)) from None
+    return {"offer": _public(r["offer"]), "price": r["price"], "cash": r.get("cash"), "ok": r["ok"],
+            "checks": [{"name": n, "ok": ok, "text": t} for n, ok, t in r["checks"]], "budget": r["budget"]}
+
+
+def api_approve(settings: Any, offer_id: str, approvals: Approvals | None = None, wait: float = 4.0) -> dict[str, Any]:
+    """Approve in the background and wait ``wait`` seconds: a refusal or a quick fill comes back at once; a slow order (a
+    buy waits up to two minutes for its fill) comes back as ``started`` and the page polls."""
+    import threading
+    ap = _need(settings, approvals)
+    box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def run() -> None:
+        try:
+            box["offer"] = ap.approve(str(offer_id), "app")
+        except Refused as e:
+            box["refused"] = str(e)
+        except Exception as e:  # noqa: BLE001
+            log.exception("approved order failed")
+            box["refused"] = f"{type(e).__name__}: {str(e)[:200]}"
+        finally:
+            done.set()
+    threading.Thread(target=run, daemon=True, name="approved-order").start()
+    if not done.wait(wait):
+        return {"started": True}
+    if "refused" in box:
+        raise ValueError(box["refused"])
+    return {"started": False, "offer": _public(box["offer"])}
+
+
+def api_reject(settings: Any, offer_id: str, approvals: Approvals | None = None) -> dict[str, Any]:
+    ap = _need(settings, approvals)
+    try:
+        return {"offer": _public(ap.reject(str(offer_id), "app"))}
+    except Refused as e:
+        raise ValueError(str(e)) from None
+
+
+def api_budget(settings: Any, amount: Any, confirm: Any = None, now: datetime | None = None) -> dict[str, Any]:
+    """Lower: at once. Raise: type RAISE, then 10 minutes."""
+    from .live_offers import read_budget, set_budget
+    if effective_mode(settings) is None:
+        raise ValueError("Live approvals are switched off (LIVE_APPROVAL=false).")
+    now = now or datetime.now(IST)
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        raise ValueError("enter the budget as a number of rupees") from None
+    cur = read_budget(settings.state_dir, now, settings.live_approval_budget)
+    if amount > cur["budget"] and str(confirm or "").strip().upper() != "RAISE":
+        raise ValueError("To raise the budget, type RAISE to confirm. It takes effect after 10 minutes.")
+    r = set_budget(settings.state_dir, amount, now, settings.live_approval_budget)
+    return {**r, "budget": read_budget(settings.state_dir, now, settings.live_approval_budget)}
+
+
+def api_max_order(settings: Any, pct: Any, now: datetime | None = None) -> dict[str, Any]:
+    from .live_offers import read_budget, set_max_order_pct
+    if effective_mode(settings) is None:
+        raise ValueError("Live approvals are switched off (LIVE_APPROVAL=false).")
+    now = now or datetime.now(IST)
+    try:
+        set_max_order_pct(settings.state_dir, float(pct), now, settings.live_approval_budget)
+    except (TypeError, ValueError) as e:
+        raise ValueError(str(e)) from None
+    return {"budget": read_budget(settings.state_dir, now, settings.live_approval_budget)}

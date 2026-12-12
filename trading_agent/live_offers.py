@@ -23,6 +23,7 @@ import logging
 import math
 import secrets
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, time as dtime, timedelta
@@ -62,11 +63,18 @@ def _locked(path: Path) -> Iterator[None]:
 
 
 def _read(path: Path) -> dict[str, Any]:
-    try:
-        d = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+    for attempt in range(6):
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except OSError:   # Windows refuses a read for a moment while another process swaps the file in: try again
+            time.sleep(0.02 * (attempt + 1))
+            continue
+        except ValueError:
+            return {}
+        return d if isinstance(d, dict) else {}
+    return {}
 
 
 def _iso(dt: datetime) -> str:
