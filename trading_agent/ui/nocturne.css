@@ -1937,3 +1937,33 @@ html[data-text="large"] { zoom: 1.15; }
   .apr-recent summary, .apr-settings summary, .apr-gate summary { display: flex; align-items: center; min-height: 44px; }
   .inline-check, .ks-gtt { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 }
+
+/* Overview, redesigned: the portfolio's value first, then what needs you, then the rest. Three short tiles (the value and the
+   profit / loss are the headline above). The Approvals card folds to one line while nothing waits. */
+#ws-overview > .ov-hero { order: 1; }
+#ws-overview > .needs { order: 2; margin-bottom: 0; }
+#ws-overview > .approvals { order: 3; margin-bottom: 0; }
+#ws-overview > .tiles { order: 4; }
+#ws-overview > #live-stamp { order: 5; }
+#ws-overview > .ov-today { order: 6; }
+#ws-overview > .ov-split { order: 7; }
+#ws-overview > #pp-card { order: 8; }
+.ws-panel > .tiles[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ws-panel > .tiles[data-n="3"] .tile .big { font-size: 20px; line-height: 26px; }
+.ws-panel > .tiles[data-n="3"] .tile .sub, .ws-panel > .tiles[data-n="3"] .tile .label { overflow-wrap: anywhere; }
+.approvals.apr-quiet:not(.apr-open) .cardbody { display: none; }
+.approvals.apr-quiet .cardhead { border-bottom: 0; }
+.apr-toggle { margin-left: auto; }
+@media (max-width: 900px) {
+  /* the chart card and the allocation card become separate rows, so "what needs you" can sit between them and the rest */
+  #ws-overview > .ov-hero:not([hidden]) { display: contents; }
+  #ws-overview > .ov-hero > .mp-equity { order: 1; }
+  #ws-overview > .ov-hero > :not(.mp-equity) { order: 4; }
+  #ws-overview > .needs { order: 2; }
+  #ws-overview > .approvals { order: 3; }
+  #ws-overview > .tiles { order: 5; }
+  #ws-overview > #live-stamp { order: 6; }
+  #ws-overview > .ov-today { order: 7; }
+  #ws-overview > .ov-split { order: 8; }
+  #ws-overview > #pp-card { order: 9; }
+}

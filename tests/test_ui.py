@@ -690,8 +690,8 @@ def test_tiles_and_recommendation_buttons_depend_on_mode():
     if not node:
         pytest.skip("node not installed")
     harness = Path(__file__).resolve().parent / "ui_mode_harness.js"
-    for mode, want_buy, want_tile, no_tile in (("live", False, "Holdings value", "Practice equity"),
-                                               ("demo", True, "Practice equity", "Holdings value")):
+    for mode, want_buy, want_tile, no_tile in (("live", False, "Today", "Practice equity"),   # live: Today, Cash, Holdings (the value is the chart card's headline)
+                                               ("demo", True, "Practice equity", "Today")):
         r = subprocess.run([node, str(harness), mode], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr + r.stdout
         out = json.loads(r.stdout)

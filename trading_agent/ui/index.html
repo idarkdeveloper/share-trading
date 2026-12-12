@@ -69,7 +69,7 @@
   <section class="ws-panel" id="ws-overview" data-ws="overview" role="tabpanel" aria-labelledby="wst-overview">
     <section class="needs" id="needs" aria-label="What needs you today"><span class="needs-title">What needs you today</span><span class="needs-chips" id="needs-chips"></span></section>
     <section class="card approvals" id="approvals-card" data-anchor="approvals" aria-labelledby="apr-h" hidden>
-      <div class="cardhead"><h2 id="apr-h">Approvals</h2><span class="pill" id="apr-mode"></span><span class="sub" id="apr-sub"></span></div>
+      <div class="cardhead"><h2 id="apr-h">Approvals</h2><span class="pill" id="apr-mode"></span><span class="sub" id="apr-sub"></span><button type="button" class="small apr-toggle" id="apr-toggle" aria-expanded="false" aria-controls="apr-body" hidden>Show</button></div>
       <div class="cardbody" id="apr-body"></div>
     </section>
     <div class="ov-hero" id="mp-charts" hidden>
@@ -775,8 +775,8 @@
   let MP = null;
   let BM = null;    // the institutions' deals (GET /api/big-money)
   let INS = null;   // the insider book (GET /api/insider): big insider buys and a per-stock summary  // the last My Groww portfolio answer: it fills the Live tiles
-  const LIVE_TILES = ["Holdings value", "Cash", "Profit / loss", "Today", "Holdings"];
-  if(MODE !== "demo") $("tiles").innerHTML = LIVE_TILES.map(l => tile(l, "…", "Loading your holdings…")).join("");
+  const LIVE_TILES = ["Today", "Cash", "Holdings"];   // the value and the profit / loss are the headline of the chart card above
+  if(MODE !== "demo"){ $("tiles").dataset.n = String(LIVE_TILES.length); $("tiles").innerHTML = LIVE_TILES.map(l => tile(l, "…", "Loading…")).join(""); }
   const SOURCES = {in:[["deals","Bulk + block deals"],["bulk","Bulk deals only"],["block","Block deals only"],["insider","Insider (PIT) filings"],["all","Bulk + block deals and insider filings"]],
                    us:[["congress","Congress trades"],["insider","Insider filings"]]};
   const WHO = {promoter_insider:"Promoter", institution:"Institution", individual:"Individual", broker_desk:"Broker desk", corporate:"Corporate", unknown:"?"};
@@ -836,6 +836,11 @@
       : '<span class="needs-clear"><i aria-hidden="true"></i>Nothing needs you right now</span>';
   }
   // ---- Approvals: the card is shown only when LIVE_APPROVAL=true; nothing here places an order except the Place button after a Review ----
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest && ev.target.closest("#apr-toggle"); if(!b) return;
+    const open = $("approvals-card").classList.toggle("apr-open");
+    b.setAttribute("aria-expanded", String(open)); b.textContent = open ? "Hide" : "Show";
+  });
   const aprTime = (iso) => String(iso || "").slice(11, 16);
   const aprStatus = {pending: "waiting", executing: "placing…", placed: "placed, not filled yet", done: "done", failed: "NOT placed", rejected: "rejected", expired: "expired"};
   async function loadApprovals(){
@@ -864,8 +869,12 @@
     const live = APR.mode === "live", b = APR.budget, pctUsed = b.budget ? Math.min(100, APR.used / b.budget * 100) : 0;
     $("apr-mode").textContent = live ? "LIVE · real money" : "PRACTICE RUN";
     $("apr-mode").className = "pill " + (live ? "bad" : "ok");
-    $("apr-sub").textContent = live ? "each order is sent to Groww only after you approve it" : "orders go to a practice account until the paper scorecard is green";
     const open = APR.open || [];
+    const quiet = !open.length && !b.pending_raise;   // nothing to decide: one line, the rest opens with a tap
+    card.classList.toggle("apr-quiet", quiet);
+    $("apr-toggle").hidden = !quiet;
+    $("apr-sub").textContent = quiet ? `no offer waiting · ${inr(APR.used)} of ${inr(b.budget)} at work`
+      : live ? "each order is sent to Groww only after you approve it" : "orders go to a practice account until the paper scorecard is green";
     $("apr-body").innerHTML = `
       <div class="apr-budget"><div class="apr-meter" role="img" aria-label="${pctUsed.toFixed(0)}% of the budget is at work"><span style="width:${pctUsed.toFixed(1)}%"></span></div>
         <div class="sub">At work ${inr(APR.used)} of a ${inr(b.budget)} budget · ${inr(APR.remaining)} free · one order at most ${inr(b.max_order)} (${esc(b.max_order_pct)}%) · approved today ${esc(APR.approved_today)}${b.pending_raise ? ` · raise to ${inr(b.pending_raise.amount)} at ${esc(aprTime(b.pending_raise.effective_at))} IST` : ""}</div></div>
@@ -1212,13 +1221,12 @@
         const today = todayTotal();
         // cash is the agent's own last read, recorded on disk; this page never asks Groww (n/a until the agent has read it today)
         const cashAt = MP.cash_as_of ? new Date(MP.cash_as_of).toLocaleTimeString("en-IN", {hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata"}) : "";
-        t = [tile("Holdings value" + sv, inr(MP.value), `invested ${inr(MP.invested)}`),
-             MP.cash == null ? tile("Cash", "n/a", "the agent hasn't read it yet") : tile("Cash", inr(MP.cash), `free to buy; as of ${cashAt} IST`),
-             tile("Profit / loss" + sv, sinr(MP.pl), `<span class="${cls}">${spct(MP.pl_pct)} vs what you paid</span>`, cls),
-             tile("Today", today == null ? "…" : sinr(today), today == null ? "reading price history…" : "latest session vs previous close", toneOf(today)),
+        t = [tile("Today", today == null ? "…" : sinr(today), today == null ? "reading prices…" : "vs the previous close", toneOf(today)),
+             MP.cash == null ? tile("Cash", "n/a", "not read yet") : tile("Cash", inr(MP.cash), `free · ${cashAt} IST`),
              tile("Holdings" + sv, String(MP.holdings.length), MP.unpriced.length ? `${MP.unpriced.length} without a price` : "all priced")];
       }
     }
+    $("tiles").dataset.n = String(t.length);
     $("tiles").innerHTML = t.join("");
   }
 
