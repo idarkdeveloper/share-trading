@@ -2174,3 +2174,11 @@ def test_the_order_history_shows_the_notes_and_asks_for_the_worst_dip_after_it_h
     assert 'api("/api/trade-worst")' in body and "loadTradeWorst();" in body and "TW[t.key]" in body
     assert "<th>Notes</th>" in html and 'id="orders-notes-foot"' in html and "tradeNotes(t)" in body
     assert "never below your buy price" in body and "information only" in html.lower()
+
+
+def test_dismissed_recommendations_leave_the_list_and_wait_in_a_closed_section():
+    html = (Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
+    body = html[html.index("function renderRecs()"):][:3600]
+    assert "openRecs = S.recommendations.filter(r => !r.dismissed)" in body and "goneRecs" in body
+    assert "openRecs.map(" in body and 'class="rec-dismissed"' in body and "Dismissed (${goneRecs.length})" in body
+    assert "S.recommendations.map(" not in body                      # the dimmed-in-place list is gone

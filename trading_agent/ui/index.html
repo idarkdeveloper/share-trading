@@ -1040,7 +1040,8 @@
 
   function renderRecs(){
     const s = S.settings, c = S.connections;
-    $("recs").innerHTML = S.recommendations.length ? S.recommendations.map((r, i) => `<article class="card rec ${esc(r.action)} ${r.dismissed?"dismissed":""}">
+    const openRecs = S.recommendations.filter(r => !r.dismissed), goneRecs = S.recommendations.filter(r => r.dismissed);   // a dismissed one leaves the list
+    $("recs").innerHTML = (openRecs.length ? openRecs.map((r, i) => `<article class="card rec ${esc(r.action)} ${r.dismissed?"dismissed":""}">
         <div class="rec-top"><span class="act ${esc(r.action)}">${esc(r.action.toUpperCase())}</span><a href="#" data-lookup="${esc(r.ticker)}" class="sym">${esc(r.ticker)}</a>${isNewRec(r) && !r.dismissed ? '<span class="new-badge">NEW</span>' : ""}
           <span class="sub rec-when">${when(r.at)} · ${esc(r.confidence || "")}</span></div>
         <div class="headline">${esc(r.headline)}</div>
@@ -1050,7 +1051,9 @@
           ${(r.action==="buy"||r.action==="sell") && r.suggested_notional_usd>0 && !r.dismissed && MODE === "demo" && s.broker.startsWith("local-paper") ? `<button type="button" class="small primary" data-order="${r.index}">Paper ${esc(r.action)} ${money(r.suggested_notional_usd)}</button>` : ""}
           ${r.dismissed ? '<span class="sub">dismissed</span>' : `<button type="button" class="small" data-dismiss="${r.index}">Dismiss</button>`}
         </div></article>`).join("")
-      : `<div class="card empty">No recommendations yet. The watch service asks Claude when your investors have new deals${c.claude?"":" (needs ANTHROPIC_API_KEY)"}.</div>`;
+      : goneRecs.length ? '<div class="card empty">No open recommendations.</div>'
+      : `<div class="card empty">No recommendations yet. The watch service asks Claude when your investors have new deals${c.claude?"":" (needs ANTHROPIC_API_KEY)"}.</div>`)
+      + (goneRecs.length ? `<details class="rec-dismissed"><summary>Dismissed (${goneRecs.length})</summary>${goneRecs.map(r => `<div class="rec-gone"><span class="act ${esc(r.action)}">${esc(r.action.toUpperCase())}</span> <b>${esc(r.ticker)}</b> <span class="sub">${when(r.at)}</span><div class="sub">${esc(r.headline)}</div></div>`).join("")}</details>` : "");
   }
 
   // One run row, as it always was.

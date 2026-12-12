@@ -1967,3 +1967,9 @@ html[data-text="large"] { zoom: 1.15; }
   #ws-overview > .ov-split { order: 8; }
   #ws-overview > #pp-card { order: 9; }
 }
+
+/* Recommendations you dismissed leave the list; they wait, one line each, in a closed section */
+.rec-dismissed { margin-top: 10px; }
+.rec-dismissed summary { cursor: pointer; color: var(--color-muted); min-height: 32px; display: flex; align-items: center; }
+.rec-gone { padding: 8px 0; border-top: 1px solid var(--color-divider); opacity: .75; }
+.rec-gone .act { font-size: 12px; }
