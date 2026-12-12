@@ -51,6 +51,7 @@ class World:
 def make(tmp_path, world=None, mode="live", **kw):
     w = world or World()
     kw.setdefault("live_orders", True)
+    kw.setdefault("require_review", False)    # most tests are about the other rules; the review rule has its own tests below
     return w, Approvals(tmp_path, w.deps(), mode=mode, **kw)
 
 
@@ -355,3 +356,57 @@ def test_the_offer_file_survives_a_restart(tmp_path):
     o = a.make_offer(rec())
     w2, a2 = make(tmp_path, w)
     assert a2.book.get(o["id"])["status"] == "pending" and a2.summary()["open"][0]["id"] == o["id"]
+
+
+# ------------------------------------------------------------------ review first, and the budget under a race
+def test_an_offer_nobody_reviewed_cannot_be_approved(tmp_path):
+    w, a = make(tmp_path, require_review=True)
+    o = a.make_offer(rec())
+    with pytest.raises(Refused, match="Review the offer first"):
+        a.approve(o["id"], "telegram")
+    assert w.placed == []
+    r = a.review(o["id"])
+    assert r["ok"] and a.book.get(o["id"])["reviewed_at"]
+    assert a.approve(o["id"], "telegram")["status"] == "done" and len(w.placed) == 1
+
+
+def test_a_failed_review_does_not_unlock_approving(tmp_path):
+    w, a = make(tmp_path, require_review=True)
+    o = a.make_offer(rec())
+    w.halt = "HALT is set"
+    assert a.review(o["id"])["ok"] is False
+    with pytest.raises(Refused, match="HALT"):
+        a.approve(o["id"], "telegram")                    # reviewed, but the checks still stop it
+    assert w.placed == []
+
+
+def test_two_buys_approved_at_once_cannot_both_take_the_last_of_the_budget(tmp_path):
+    w, a = make(tmp_path)
+    for sym in ("AAA", "BBB", "CCC", "DDD", "FFF", "GGG"):
+        w.prices[sym] = 1000.0
+    for sym, amount in (("AAA", 20_000), ("BBB", 20_000), ("CCC", 20_000), ("DDD", 10_000)):   # 70,000 at work
+        a.approve(a.make_offer(rec(ticker=sym, notional=amount))["id"], "app")
+    assert a.book.used("live") == 70_000.0
+    x = a.make_offer(rec(ticker="FFF", notional=20_000))      # each fits on its own: 70,000 + 20,000 = 90,000
+    y = a.make_offer(rec(ticker="GGG", notional=20_000))      # both together would be 110,000
+    out = {}
+    w.gate.clear()                                            # hold the first order inside place()
+
+    def press(name, offer):
+        try:
+            out[name] = a.approve(offer["id"], name)["status"]
+        except Refused as r:
+            out[name] = f"refused: {r}"
+    t1 = threading.Thread(target=press, args=("one", x))
+    t1.start()
+    for _ in range(100):
+        if (a.book.get(x["id"]) or {}).get("status") == "executing":
+            break
+        threading.Event().wait(0.02)
+    t2 = threading.Thread(target=press, args=("two", y))
+    t2.start()
+    t2.join(5)
+    w.gate.set()
+    t1.join(5)
+    assert out["one"] == "done" and "does not fit this buy with the orders being placed right now" in out["two"]
+    assert len(w.placed) == 5 and a.book.used("live") == 90_000.0 and a.book.get(y["id"])["status"] == "pending"

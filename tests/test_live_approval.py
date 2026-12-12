@@ -9,6 +9,7 @@ import pytest
 from trading_agent import live_approval as la
 from trading_agent import live_offers as lo
 from trading_agent.config import load_settings
+from trading_agent.live_offers import Refused
 from trading_agent.telegram_bot import CommandBot
 
 from .test_live_offers import MON_10, World, make, rec
@@ -177,10 +178,28 @@ def test_the_real_wiring_runs_a_practice_buy_and_sell_end_to_end(settings, monke
     ap.deps.now = lambda: MON_10
     ap.deps.market_open = lambda n: True
     o = ap.make_offer(rec(ticker="ITC", notional=7_600))
+    with pytest.raises(Refused, match="Review the offer first"):          # the real wiring is strict: review comes first
+        ap.approve(o["id"], "app")
+    assert ap.review(o["id"])["ok"]
     done = ap.approve(o["id"], "app")
     assert done["status"] == "done" and done["filled"] == 18 and ap.book.ledger("dry")["ITC"]["qty"] == 18
     assert sent and sent[-1][0].startswith("[ORDER] PRACTICE BUY 18") and "filled" in sent[-1][1]
     assert not (settings.state_dir / "state.json").exists()                  # a practice run writes no live order history
     ap.deps.now = lambda: MON_10 + timedelta(minutes=40)
     s = ap.make_offer(rec(action="sell", ticker="ITC", notional=0))
+    ap.review(s["id"])
     assert ap.approve(s["id"], "telegram")["status"] == "done" and ap.book.ledger("dry") == {}
+
+
+def test_placing_in_telegram_without_a_review_is_refused(tmp_path, monkeypatch):
+    w, a = make(tmp_path, require_review=True)
+    api = FakeAPI()
+    b = CommandBot(SimpleNamespace(telegram_chat_id=CHAT, state_dir=tmp_path, telegram_bot_token="t"), app=None, api=api)
+    b.spawn = lambda fn: fn()
+    monkeypatch.setattr(b, "_approvals", lambda: a)
+    o = a.make_offer(rec())
+    b.handle(tap(f"lo:{o['id']}:pl"))
+    assert w.placed == [] and any("Review the offer first" in t for t in api.texts())
+    b.handle(tap(f"lo:{o['id']}:rv", uid=51))
+    b.handle(tap(f"lo:{o['id']}:pl", uid=52))
+    assert len(w.placed) == 1

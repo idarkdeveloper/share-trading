@@ -190,6 +190,31 @@ class OfferBook:
             self._save(d)
             return o
 
+    def claim(self, offer_id: str, via: str, now: str, *, limit: float | None = None) -> tuple[dict[str, Any] | None, str | None]:
+        """pending -> executing under the lock. For a buy, the budget is checked again here, counting the buys other approvals are
+        placing right now, so two approvals at the same moment cannot both fit the last of the budget.
+        Returns (offer, None) or (None, why)."""
+        with _locked(self.path):
+            d = self.load()
+            o = d["offers"].get(str(offer_id))
+            if o is None:
+                return None, "No such offer."
+            if o["status"] != "pending":
+                return None, f"This offer is already {o['status']}."
+            if o["side"] == "buy" and limit is not None:
+                led = d["ledger"].get(o["mode"], {})
+                used = sum(float(r.get("cost") or 0) for r in led.values())
+                busy = sum(float(x["est_value"]) for x in d["offers"].values()
+                           if x["mode"] == o["mode"] and x["side"] == "buy" and x["status"] in ("executing", "placed")
+                           and x["id"] != o["id"] and not x.get("filled"))
+                if used + busy + float(o["est_value"]) > limit * 1.0001:
+                    return None, (f"The budget does not fit this buy with the orders being placed right now "
+                                  f"({_inr(used)} at work + {_inr(busy)} placing + {_inr(float(o['est_value']))}).")
+            o.update(status="executing", approved_at=now, approved_via=via)
+            o.setdefault("history", []).append({"at": now, "what": f"approved via {via}"})
+            self._save(d)
+            return o, None
+
     def apply_fill(self, mode: str, symbol: str, side: str, qty: float, price: float) -> None:
         """Keep the ledger of what this feature holds: quantity and what was paid for it."""
         if not qty or qty <= 0:
@@ -263,7 +288,7 @@ def _inr(v: float) -> str:
 class Approvals:
     def __init__(self, state_dir: Path, deps: Deps, *, mode: str, ttl_min: float = 30.0,
                  default_budget: float = DEFAULT_BUDGET, ddpi_confirmed: bool = False,
-                 live_orders: bool = False, auto_trade: bool = False):
+                 live_orders: bool = False, auto_trade: bool = False, require_review: bool = True):
         if mode not in ("live", "dry"):
             raise ValueError("mode must be 'live' or 'dry'")
         self.dir = Path(state_dir)
@@ -275,6 +300,7 @@ class Approvals:
         self.ddpi = bool(ddpi_confirmed)
         self.live_orders = bool(live_orders)
         self.auto_trade = bool(auto_trade)
+        self.require_review = bool(require_review)   # approve() refuses an offer nobody has reviewed (the buttons do it; this is the server's own rule)
 
     # -- helpers ------------------------------------------------------------------------------------------
     def budget(self) -> dict[str, Any]:
@@ -426,6 +452,8 @@ class Approvals:
         if offer["status"] != "pending":
             res["checks"] = [("status", False, f"this offer is {offer['status']}")]
             return res
+        reviewed = self.book.update(offer_id, ("pending",), reviewed_at=_iso(now), event={"at": _iso(now), "what": "reviewed"})
+        res["offer"] = reviewed or offer
         res["checks"] = self.checks(offer, price, now) if price > 0 else [("price", False, "no price right now")]
         res["ok"] = all(ok for _, ok, _ in res["checks"])
         res["cash"] = float(self.deps.cash())
@@ -464,6 +492,8 @@ class Approvals:
         offer = self.book.get(offer_id) or offer
         if offer["status"] != "pending":
             raise Refused(f"This offer is already {offer['status']}.")
+        if self.require_review and not offer.get("reviewed_at"):
+            raise Refused("Review the offer first (the final price, cash and every check), then approve it.")
         price = float(self.deps.price(offer["symbol"]) or 0)
         if not price > 0:
             raise Refused(f"No price for {offer['symbol']} right now: nothing placed.")
@@ -471,11 +501,9 @@ class Approvals:
             if not ok:
                 self.book.update(offer_id, ("pending",), event={"at": _iso(now), "what": f"refused ({name}): {text}"})
                 raise Refused(text)
-        claimed = self.book.update(offer_id, ("pending",), status="executing", approved_at=_iso(now), approved_via=via,
-                                   event={"at": _iso(now), "what": f"approved via {via}"})
-        if claimed is None:   # someone else got there first (a double tap, the other channel)
-            cur = self.book.get(offer_id)
-            raise Refused(f"This offer is already {cur['status'] if cur else 'gone'}.")
+        claimed, why = self.book.claim(offer_id, via, _iso(now), limit=self.budget()["budget"])
+        if claimed is None:   # someone else got there first (a double tap, the other channel), or the budget no longer fits
+            raise Refused(why or "This offer is no longer available.")
         return self._place(claimed, price)
 
     def _place(self, offer: dict[str, Any], price: float) -> dict[str, Any]:
