@@ -4,7 +4,7 @@ How to run the dashboard (GUI) on your laptop, how the `.env` settings work, how
 Claude Code, and how to operate the Oracle Cloud server. Commands are copy-paste ready.
 
 > Safety first: nothing sends a real order unless **both** `GROWW_LIVE_ORDERS=true` and `AUTO_TRADE=true` are set
-> (or you press a live-order button with `GROWW_LIVE_ORDERS=true`). Keep both `false` until the live test is done.
+> (or you approve an offer with `LIVE_APPROVAL=true`, section 8 below; the dashboard has no other live-order button). Keep both `false` until the live test is done.
 > Never paste keys, secrets or `.env` contents into chats, screenshots or GitHub.
 
 ---
@@ -714,3 +714,29 @@ only: "Open <stock>" (the dashboard's stock page), "All deals", "Read on <source
   same message is sent once as plain text, with everything in it.
 * Email, the webhook, the alert triggers, `NEWS_ALERT_CHANNELS` and the rate limits are unchanged.
 * See how each looks without sending anything: `python -m trading_agent telegram-preview --type deal|news|group|brief|all`.
+
+## 8. Approving real orders yourself (LIVE_APPROVAL)
+
+Design and decisions: `docs/design-live-approval.html`. Off by default.
+
+**Turn it on (practice run first):** in `.env` set `LIVE_APPROVAL=true` and keep `AUTO_TRADE=false` (the feature refuses to work with
+`AUTO_TRADE=true`: two ways to place orders is one too many), then restart the watch and dashboard services. Every buy or sell
+recommendation that passes the rules (market open, not before 09:17 or after 15:15 IST, the Indian filters, the day brake, size
+within the budget) becomes an **offer** in Telegram (buttons Review and Reject), by email, and on the Overview's **Approvals** card.
+In this practice run, **Place** sends the order to a separate practice account (`state/live_approval_dry.json`), never to Groww.
+
+**Limits** (kept in `state/live_budget.json`, changed on the Approvals card): a budget of ₹1,00,000 (`LIVE_APPROVAL_BUDGET` is only
+the starting value); one order at most 20% of it; no fixed number of orders a day. Lowering the budget is immediate; raising needs
+the word RAISE and takes effect after 10 minutes. Sells only for positions bought through an offer (older holdings are sold in the
+Groww app). An offer lasts 30 minutes (`LIVE_APPROVAL_TTL_MIN`), never past 15:15 IST, and works once: pressing Place in Telegram and
+in the app together places one order.
+
+**Going live:** the card shows the **paper scorecard** (4 weeks, 20 practice orders, a result after charges not worse than the Nifty 50
+fund, friction gate not tripped). When it is green, `GROWW_LIVE_ORDERS=true` is set and you type ENABLE on the card, offers become
+real: Place sends a DAY limit order to Groww (the same code the agent used, with its collar and slippage rules). **Back to the practice
+run** on the card switches it off again at any time. `GROWW_GTT_STOPS` is a separate decision and places orders by itself: leave it
+`false` unless you want that.
+
+**Where state lives:** `state/live_offers.json` (offers and what the feature holds), `state/live_budget.json`,
+`state/live_approval.json` (the Enable switch), and the real orders also appear in the order history (source `approval`).
+

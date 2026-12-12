@@ -96,3 +96,11 @@ def test_the_page_has_the_card_and_the_two_step_buttons():
     assert 'id="approvals-card"' in html and 'data-apr="review"' in html and 'data-apr="approve"' in html
     assert html.count('data-apr="approve"') == 1 and "rv && rv.ok" in html                    # Place shows only after a Review that passed
     assert 'if(b.dataset.apr){ aprClick(b); return; }' in html and "RAISE" in html
+
+
+def test_enable_over_http_refuses_while_the_scorecard_is_not_green(live):
+    base, app, settings, w, ap = live
+    code, err = _post(base + "/api/approvals/enable", {"enabled": True, "confirm": "ENABLE"})
+    assert code == 400 and "not green yet" in err["error"]
+    assert la.read_switch(settings.state_dir).get("live_enabled") is not True
+    assert _post(base + "/api/approvals/enable", {"enabled": False})[0] == 200

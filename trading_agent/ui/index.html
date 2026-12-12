@@ -872,6 +872,13 @@
       <div class="apr-list">${open.length ? open.map(aprOfferRow).join("") : '<div class="sub">No offer is waiting. When the agent recommends a buy or sell that passes the rules, it appears here and in Telegram and email.</div>'}</div>
       ${Object.keys(APR.positions || {}).length ? `<div class="sub" style="margin-top:8px">Held through offers: ${Object.entries(APR.positions).map(([s, r]) => esc(s) + " " + esc(r.qty) + " (cost " + inr(r.cost) + ")").join(" · ")}</div>` : ""}
       ${(APR.recent || []).length ? `<details class="apr-recent"><summary>Recent offers</summary>${APR.recent.slice(0, 8).map(o => `<div class="sub">${esc(aprTime(o.created_at))} · ${esc(o.side)} ${esc(o.qty)} × ${esc(o.symbol)} #${esc(o.code)}: <b>${esc(aprStatus[o.status] || o.status)}</b>${o.error ? " · " + esc(o.error) : ""}${o.status === "done" && o.filled ? ` · ${esc(o.filled)} × ${inr(o.fill_price, 2)}` : ""}</div>`).join("")}</details>` : ""}
+      ${APR.mode === "dry" && APR.scorecard ? `<details class="apr-gate" open><summary>Paper scorecard: ${APR.scorecard.green ? "green" : "not green yet"}</summary>
+        <ul class="apr-checks">${APR.scorecard.criteria.map(c => `<li class="${c.ok ? "ok" : "bad"}"><b aria-hidden="true">${c.ok ? "✓" : "✗"}</b> <span><b>${esc(c.name)}</b>: ${esc(c.text)}</span></li>`).join("")}</ul>
+        ${APR.scorecard.green && APR.live_orders_flag ? `<form id="apr-enable" class="row" style="gap:8px"><label class="field" style="margin:0">Type ENABLE<input id="apr-enable-word" autocomplete="off"></label><button type="submit" class="small primary">Enable real orders</button></form>
+          <div class="sub">After this, Place sends real orders to Groww (still only after your Review).</div>`
+          : `<div class="sub">${APR.scorecard.green ? "GROWW_LIVE_ORDERS is off in .env, so real orders stay disabled." : "Real orders stay off until every line is ✓. Practice orders count toward it."}</div>`}
+      </details>` : ""}
+      ${live ? '<div class="row" style="margin-top:8px"><button type="button" class="small" data-apr="disable">Back to the practice run</button></div>' : ""}
       <details class="apr-settings"><summary>Budget and limits</summary>
         <form id="apr-form" class="row" style="gap:8px;margin-top:8px">
           <label class="field" style="margin:0">Budget (₹)<input id="apr-budget" type="number" min="1" step="1000" value="${esc(Math.round(b.budget))}" inputmode="numeric"></label>
@@ -892,10 +899,18 @@
     } catch(e){ toast(e.message); }
     loadApprovals();
   });
+  document.addEventListener("submit", async (ev) => {
+    if(!ev.target || ev.target.id !== "apr-enable") return;
+    ev.preventDefault();
+    try { await api("/api/approvals/enable", {enabled: true, confirm: $("apr-enable-word").value}); toast("Real orders are enabled. Each one still needs your Review and Place."); }
+    catch(e){ toast(e.message); }
+    loadApprovals();
+  });
   async function aprClick(b){
     const id = b.dataset.id, act = b.dataset.apr;
     b.disabled = true;
     try {
+      if(act === "disable"){ await api("/api/approvals/enable", {enabled: false}); toast("Back to the practice run."); }
       if(act === "review"){ APR_REVIEW[id] = await api("/api/approvals/review", {id}); renderApprovals(); return; }
       if(act === "reject"){ await api("/api/approvals/reject", {id}); delete APR_REVIEW[id]; toast("Rejected. Nothing was placed."); }
       if(act === "approve"){

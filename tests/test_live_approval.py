@@ -158,3 +158,29 @@ def test_the_bot_runs_the_order_off_the_polling_thread_by_default(tmp_path):
     done = threading.Event()
     b.spawn(done.set)
     assert done.wait(2)
+
+
+# ------------------------------------------------------------------------------------------ the real wiring, end to end, on practice
+def test_the_real_wiring_runs_a_practice_buy_and_sell_end_to_end(settings, monkeypatch):
+    """build_deps with its real parts (filters, bands, kill switch, the practice broker, the notifier call) in dry mode; only the
+    clock, the price source and the notifier are replaced. Nothing here can reach Groww: dry mode never builds a Groww client."""
+    import trading_agent.runner as runner
+    sent = []
+    monkeypatch.setattr(runner, "free_prices", lambda s: (lambda sym: 420.0))
+    monkeypatch.setattr(runner, "cached_notifier", lambda s: (lambda: SimpleNamespace(send=lambda subject, body, **kw: sent.append((subject, body, kw)))))
+    monkeypatch.setattr(runner, "make_groww", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Groww was reached in a practice run")))
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    settings.live_approval, settings.groww_live_orders, settings.auto_trade, settings.market = True, False, False, "in"
+    settings.live_approval_ttl_min, settings.live_approval_budget = 30.0, 100_000.0
+    ap = la.approvals_for(settings)
+    assert ap is not None and ap.mode == "dry"
+    ap.deps.now = lambda: MON_10
+    ap.deps.market_open = lambda n: True
+    o = ap.make_offer(rec(ticker="ITC", notional=7_600))
+    done = ap.approve(o["id"], "app")
+    assert done["status"] == "done" and done["filled"] == 18 and ap.book.ledger("dry")["ITC"]["qty"] == 18
+    assert sent and sent[-1][0].startswith("[ORDER] PRACTICE BUY 18") and "filled" in sent[-1][1]
+    assert not (settings.state_dir / "state.json").exists()                  # a practice run writes no live order history
+    ap.deps.now = lambda: MON_10 + timedelta(minutes=40)
+    s = ap.make_offer(rec(action="sell", ticker="ITC", notional=0))
+    assert ap.approve(s["id"], "telegram")["status"] == "done" and ap.book.ledger("dry") == {}

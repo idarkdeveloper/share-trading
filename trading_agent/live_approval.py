@@ -212,7 +212,13 @@ def api_state(settings: Any, approvals: Approvals | None = None) -> dict[str, An
     ap = approvals or approvals_for(settings, mode=mode)
     s = ap.summary()
     sw = read_switch(settings.state_dir)
-    return {"on": True, "mode": ap.mode, "live_enabled": bool(sw.get("live_enabled")),
+    card = None
+    if ap.mode == "dry" and approvals is None:   # the scorecard reads prices: not for fakes, not once live
+        try:
+            card = scorecard_for(settings)
+        except Exception:  # noqa: BLE001
+            log.exception("could not build the paper scorecard")
+    return {"on": True, "mode": ap.mode, "live_enabled": bool(sw.get("live_enabled")), "scorecard": card,
             "live_orders_flag": bool(getattr(settings, "groww_live_orders", False)), "auto_trade": bool(getattr(settings, "auto_trade", False)),
             "budget": s["budget"], "used": s["used"], "remaining": s["remaining"], "approved_today": s["approved_today"],
             "open": [_public(o) for o in s["open"]], "recent": [_public(o) for o in s["recent"]], "positions": s["positions"]}
@@ -289,3 +295,60 @@ def api_max_order(settings: Any, pct: Any, now: datetime | None = None) -> dict[
     except (TypeError, ValueError) as e:
         raise ValueError(str(e)) from None
     return {"budget": read_budget(settings.state_dir, now, settings.live_approval_budget)}
+
+
+# ----------------------------------------------------------------------------------------------- the paper gate and the Enable switch
+_SCORE_CACHE: dict[str, Any] = {}
+
+
+def scorecard_for(settings: Any, now: datetime | None = None) -> dict[str, Any]:
+    """The paper scorecard with the real account value and the stored fund closes. Cached for 5 minutes (it reads prices)."""
+    import time as _t
+    key = str(settings.state_dir)
+    hit = _SCORE_CACHE.get(key)
+    if hit and _t.time() - hit[0] < 300:
+        return hit[1]
+    from . import forward_telemetry
+    from .broker import LocalPaperBroker
+    from .costs import cost_model_for
+    from .paper_gate import scorecard
+    from .runner import free_prices
+    path = Path(settings.state_dir) / DRY_FILE
+    try:
+        start = float(json.loads(path.read_text(encoding="utf-8")).get("starting_cash") or settings.live_approval_budget)
+    except (OSError, ValueError):
+        start = float(settings.live_approval_budget)
+
+    def equity() -> float | None:
+        if not path.exists():
+            return None
+        b = LocalPaperBroker(path, starting_cash=start, price_fn=free_prices(settings), currency="INR", whole_shares=True,
+                             cost_model=cost_model_for("in"), shared=True)
+        return float(b.account().equity)
+    card = scorecard(settings.state_dir, now or datetime.now(IST), equity_fn=equity, start_cash=start,
+                     gate=forward_telemetry.gate(settings.state_dir))
+    _SCORE_CACHE[key] = (_t.time(), card)
+    return card
+
+
+def api_enable(settings: Any, enabled: Any, confirm: Any = None, scorecard: dict[str, Any] | None = None,
+               now: datetime | None = None) -> dict[str, Any]:
+    """Press Enable or Disable. Enabling needs: the scorecard green, GROWW_LIVE_ORDERS=true, AUTO_TRADE=false and the word ENABLE.
+    Disabling is always allowed and needs nothing."""
+    if effective_mode(settings) is None:
+        raise ValueError("Live approvals are switched off (LIVE_APPROVAL=false).")
+    if not enabled:
+        set_live_enabled(settings.state_dir, False, now)
+        _SCORE_CACHE.clear()
+        return {"live_enabled": False, "mode": effective_mode(settings)}
+    if getattr(settings, "auto_trade", False):
+        raise ValueError("AUTO_TRADE is on: approvals need AUTO_TRADE=false.")
+    if not getattr(settings, "groww_live_orders", False):
+        raise ValueError("GROWW_LIVE_ORDERS is off in .env: real orders are disabled, so there is nothing to enable.")
+    card = scorecard if scorecard is not None else scorecard_for(settings, now)
+    if not card["green"]:
+        raise ValueError("The paper scorecard is not green yet: " + "; ".join(c["text"] for c in card["criteria"] if not c["ok"]))
+    if str(confirm or "").strip().upper() != "ENABLE":
+        raise ValueError("To enable real orders, type ENABLE to confirm.")
+    set_live_enabled(settings.state_dir, True, now)
+    return {"live_enabled": True, "mode": effective_mode(settings)}
