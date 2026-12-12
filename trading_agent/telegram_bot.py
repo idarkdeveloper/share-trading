@@ -16,6 +16,12 @@ EMAs, your cost and stop). The daily brief carries Portfolio / Stops / Status bu
 within 60 seconds (a one-time nonce, from the same chat and person) engages it, through the dashboard's own kill switch
 (state/HALT, the watch stops, an alert). /halt is never rate-limited. Releasing HALT is not possible from Telegram.
 
+/server says what code the server runs, how its services and the self-update are, open files and free disk. /update asks
+GitHub whether a newer version has passed its checks; if so it shows what would be installed and asks first, and only a tap
+on Update now within 2 minutes (a one-time nonce, same chat and person) asks for the update. The update never runs inside
+this process: it is handed to the server's own update unit (self_update.request_update), because restarting the watch would
+stop it half way.
+
 There is no path to a live order: every call goes to the Demo app, whose settings force GROWW_LIVE_ORDERS off and whose
 broker must be the practice account (checked again before each order), whatever GROWW_LIVE_ORDERS says. Read commands
 follow the dashboard's Groww market-hours rules and never force a Groww login. Replies are HTML-escaped and kept under
@@ -30,6 +36,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import socket
 import threading
 import time
@@ -40,6 +47,7 @@ from typing import Any, Callable
 
 import requests
 
+from . import self_update
 from .notify import add_log_secret, redact
 from .state import atomic_write
 from .timezones import IST
@@ -65,6 +73,8 @@ HELP = ("<b>Commands</b> (practice account only; nothing here places a live orde
         "/stops: practice stops and the GTT stop-losses at Groww\n"
         "/brief: the morning brief now\n"
         "/status: live orders, kill switch, day brake\n"
+        "/server: the code the server runs, its services, the self-update, open files and disk\n"
+        "/update: install the newest version from GitHub, if its checks passed and after you confirm\n"
         "/halt: emergency kill switch (stops the watch and all trading, after you confirm)\n"
         "/buy NAME QTY or /buy NAME ₹AMOUNT: a PRACTICE buy, after you confirm\n"
         "/sell NAME QTY: a PRACTICE sell, after you confirm")
@@ -79,9 +89,12 @@ COMMANDS = [{"command": "lookup", "description": "Look up a company: price, tren
             {"command": "stops", "description": "Practice stops and GTT stop-losses"},
             {"command": "brief", "description": "The morning brief now"},
             {"command": "status", "description": "Live orders, kill switch, day brake"},
+            {"command": "server", "description": "Server: code version, services, self-update, disk"},
+            {"command": "update", "description": "Install the newest version from GitHub (you confirm)"},
             {"command": "halt", "description": "Emergency kill switch: stop watch and trading"},
             {"command": "help", "description": "What the bot can do"}]
 NAMED = ("lookup", "chart", "size", "buy", "sell")   # commands that take a company name or code
+UNIT_NAMES = {"trading-agent-watch": "watch", "trading-agent-dashboard": "dashboard", "trading-agent-app-api": "phone API"}
 GO = {"portfolio", "stops", "status"}   # the read commands the brief's buttons may run (go:<command>)
 CHART_RANGE = "3M"
 MAX_CHOICES = 5
@@ -202,16 +215,19 @@ def take_lease(state_dir: Path, owner: str, now: float | None = None) -> bool:
 class CommandBot:
     """``app`` is the dashboard's App (the Live one); every command uses its Demo child (``app.demo``)."""
 
-    def __init__(self, settings: Any, app: Any, api: TelegramAPI, *, clock: Callable[[], float] = time.time):
+    def __init__(self, settings: Any, app: Any, api: TelegramAPI, *, clock: Callable[[], float] = time.time,
+                 updater: Callable[[], Any] | None = None):
         self.settings = settings
         self.app = app
         self.api = api
         self.clock = clock
+        self.updater = updater   # () -> self_update.Updater; None: the one for this checkout
         self.chat = str(settings.telegram_chat_id or "").strip()
         self.path = Path(settings.state_dir) / STATE_FILE
         self.pending: dict[str, dict[str, Any]] = {}   # order confirmations, by nonce
         self.picks: dict[str, dict[str, Any]] = {}     # "Did you mean…" choices, by nonce
         self.halts: dict[str, dict[str, Any]] = {}     # /halt confirmations, by nonce
+        self.updates: dict[str, dict[str, Any]] = {}   # /update confirmations, by nonce
         self._rate: deque[float] = deque()
         self._rate_warned = 0.0
 
@@ -278,7 +294,8 @@ class CommandBot:
                 self.reply("Too many commands: wait a minute.")
             return
         plain = {"help": self.cmd_help, "start": self.cmd_help, "status": self.cmd_status,
-                 "portfolio": self.cmd_portfolio, "brief": self.cmd_brief, "stops": self.cmd_stops}
+                 "portfolio": self.cmd_portfolio, "brief": self.cmd_brief, "stops": self.cmd_stops,
+                 "server": self.cmd_server, "update": self.cmd_update}
         if cmd not in plain and cmd not in NAMED:
             self.reply(f"Unknown command /{e(cmd)}. /help lists them.")
             return
@@ -655,6 +672,109 @@ class CommandBot:
             return
         self.reply(f"⛔ <b>HALT engaged</b>\n{e(r.get('summary') or '')}".rstrip())
 
+    # -- the server and its updates -----------------------------------------------------------------------
+    def _updater(self) -> Any:
+        return self.updater() if self.updater is not None else self_update.default_updater(Path(self.settings.state_dir))
+
+    def cmd_server(self, args: list[str]) -> None:
+        """What the server runs and how it is. Read-only."""
+        from . import fdwatch
+        up = self._updater()
+        units = up.unit_states()
+        timer = units.pop(self_update.UPDATE_TIMER, "unknown")
+        lines = [f"<b>Server</b> · {datetime.now(IST):%d %b %H:%M} IST", e(up.status()),
+                 "Services: " + " · ".join(f"{UNIT_NAMES.get(u, u)} {e(st)}" for u, st in units.items()),
+                 ("Self-update timer: on (looks every 15 minutes, not on weekdays 08:00 to 16:30)" if timer == "active"
+                  else f"Self-update timer: not running ({e(timer)}); the server only updates when asked")]
+        try:
+            alive = json.loads((Path(self.settings.state_dir) / "watch_alive.json").read_text(encoding="utf-8"))
+            done = str(alive.get("tick_finished") or "")[11:16]
+            lines.append(f"Watch: last check finished {e(done) or 'not yet'}, "
+                         + (f"it reported: {e(str(alive['last_error'])[:200])}" if alive.get("last_error") else "no error"))
+        except (OSError, ValueError, AttributeError):
+            pass
+        extra = []
+        n, soft = fdwatch.count(), fdwatch.limits()[0]
+        if n is not None:
+            extra.append(f"Open files: {n}" + (f" of {soft}" if soft else ""))
+        try:
+            extra.append(f"Disk: {shutil.disk_usage(self.settings.state_dir).free / 1e9:.1f} GB free")
+        except OSError:
+            pass
+        if extra:
+            lines.append(" · ".join(extra))
+        lines.append("/update installs a newer version, if there is one, after you confirm.")
+        self.reply("\n".join(lines))
+
+    UPDATE_SAYS = {"up_to_date": "✅ The server is up to date: {d}.",
+                   "waiting_ci": "⏳ A newer version is on GitHub, but its checks have not passed yet ({d}). Send /update again in a "
+                                 "few minutes; the server also takes it by itself once they pass.",
+                   "ci_failed": "❌ The newest version failed its checks, so there is nothing to install ({d}).",
+                   "refused": "⚠️ The server cannot update. {d}",
+                   "skipped": "↩️ Nothing to install: {d}.",
+                   "fetch_failed": "⚠️ The server could not reach GitHub ({d}).",
+                   "busy": "⏳ An update is running right now. A [SERVER] message follows when it is done."}
+
+    def cmd_update(self, args: list[str]) -> None:
+        """Look for a newer version that passed its checks; if there is one, show it and ask before installing."""
+        self.reply("Checking GitHub…")
+        out = self._updater().run_once(force=True, dry_run=True)   # changes nothing and sends nothing
+        if out.result != "would_update":
+            say = self.UPDATE_SAYS.get(out.result, "⚠️ No update ({r}): {d}")
+            self.reply(say.format(d=e(out.detail), r=e(out.result)))
+            return
+        f = out.facts
+        old, new = str(f.get("old") or "")[:7], str(f.get("new") or "")[:7]
+        services = [UNIT_NAMES.get(u, u) for u in f.get("services") or []]
+        now = self.clock()
+        self.updates = {k: v for k, v in self.updates.items() if now - v["at"] < CONFIRM_TTL_S}
+        nonce = secrets.token_urlsafe(9)
+        self.updates[nonce] = {"chat": self.chat, "at": now, "new": new}
+        files = int(f.get("files") or 0)
+        lines = ["⬆️ <b>Update ready</b>", f"{e(old)} → {e(new)}: {e(f.get('subject') or '')}",
+                 f"{files} file{'s' if files != 1 else ''} changed" + (", with new requirements to install" if f.get("requirements") else "")
+                 + ". Its checks passed on GitHub.",
+                 ("Installing it restarts the " + " and the ".join(services) + " (a few seconds each)" if services
+                  else "No service was found here to restart")
+                 + f". If they do not come up, the server goes back to {e(old)} by itself."]
+        if self_update.quiet_hours(datetime.now(IST)):
+            lines.append("⚠️ It is market hours: alerts and stop checks pause for those seconds.")
+        lines.append("Confirm within 2 minutes.")
+        self.reply("\n".join(lines), {"inline_keyboard": [[{"text": "⬆️ Update now", "callback_data": f"upd_confirm:{nonce}"},
+                                                           {"text": "Cancel", "callback_data": f"no:{nonce}"}]]})
+
+    def _update_tap(self, cid: Any, msg: dict[str, Any], verb: str, nonce: str) -> None:
+        u = self.updates.pop(nonce, None)   # one-time: a second tap finds nothing
+        if u is None or u.get("chat") != self.chat:
+            self._answer(cid, "Nothing to confirm (already done, cancelled or unknown).")
+            return
+        self._clear_buttons(msg)
+        if verb != "upd_confirm":
+            self._answer(cid, "Cancelled.")
+            self.reply("Cancelled: nothing was installed.")
+            return
+        if self.clock() - u["at"] >= CONFIRM_TTL_S:
+            self._answer(cid, "Expired: nothing installed.")
+            self.reply("Expired: nothing was installed. Send /update again.")
+            return
+        self._answer(cid, "Starting the update…")
+        try:
+            how = self._updater().request_update("Telegram")
+        except Exception as ex:  # noqa: BLE001 - say so: the user must know nothing was started
+            log.warning("telegram /update failed: %s", redact(ex, self.api.token))
+            self.reply(f"⚠️ The update was NOT started: {e(type(ex).__name__)}: {e(redact(ex, self.api.token))[:300]}")
+            return
+        if how == "started":
+            self.reply(f"⬆️ <b>Update to {e(u['new'])} started.</b> It takes about a minute. A [SERVER] message follows: "
+                       "updated, or back on the old version.")
+        elif how == "queued":
+            self.reply(f"⬆️ <b>Update to {e(u['new'])} queued.</b> The server's timer takes it within 15 minutes, market hours "
+                       "included, and a [SERVER] message follows. For /update to start at once, run the installer again on "
+                       "the server: <code>sudo bash deploy/install-self-update.sh</code>")
+        else:
+            self.reply("⚠️ Nothing was started: the server's self-update timer is off and this install cannot start an "
+                       "update from Telegram. On the server: <code>sudo bash deploy/install-self-update.sh</code>")
+
     # -- the /lookup buttons -----------------------------------------------------------------------------
     def _lookup_tap(self, cid: Any, verb: str, rest: str) -> None:
         """sz:<TICKER>:<RISK>, st:<TICKER>, ch:<TICKER>, by:<TICKER>. Read-only (no order), so no nonce; rate-limited like a command."""
@@ -755,6 +875,9 @@ class CommandBot:
             return
         if verb == "halt_confirm" or (verb == "no" and nonce in self.halts):
             self._halt_tap(cid, msg, verb, nonce)
+            return
+        if verb == "upd_confirm" or (verb == "no" and nonce in self.updates):
+            self._update_tap(cid, msg, verb, nonce)
             return
         p = self.pending.pop(nonce, None)   # one-time: a second tap finds nothing
         if p is None or p.get("chat") != chat:

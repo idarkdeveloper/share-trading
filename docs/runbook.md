@@ -232,8 +232,8 @@ Install it once. The server must already run this code, so the line below is the
 ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard && sudo bash deploy/install-self-update.sh"
 ```
 
-The installer adds a `sudo` rule that lets `agent` restart those three services and nothing else, installs the timer, and
-ends with a dry run that prints what an update would do right now.
+The installer adds a `sudo` rule that lets `agent` restart those three services and start the update unit, and nothing
+else; it installs the timer and ends with a dry run that prints what an update would do right now.
 
 | To | Run on the server |
 |---|---|
@@ -242,6 +242,21 @@ ends with a dry run that prints what an update would do right now.
 | update now, in market hours too | `sudo -u agent /opt/trading-agent/.venv/bin/python -m trading_agent.self_update --now` |
 | stop automatic updates | `sudo systemctl disable --now trading-agent-update.timer` |
 | start them again | `sudo systemctl enable --now trading-agent-update.timer` |
+
+**From your phone (Telegram).** With `TELEGRAM_COMMANDS=true`, two commands reach the server without SSH:
+
+- `/server` shows the code the server runs (commit, title and time), the last self-update run, whether the watch, the
+  dashboard and the phone API are running, whether the timer is on, the watch's last check, open files and free disk.
+- `/update` installs the newest version now. It first asks GitHub: nothing newer, checks still running or checks failed
+  each get a plain answer and nothing happens. If a passed version is waiting, it shows what would be installed (and warns
+  in market hours) with **⬆️ Update now** / Cancel, good for 2 minutes. On Update now the bot only *asks* for the update:
+  it leaves a request and starts the update unit, which then does everything above (restart, check, roll back) and sends
+  the `[SERVER]` alert. The update never runs inside the watch, because restarting the watch would stop it half way.
+  A request is good for 30 minutes and is used once.
+
+`/update` starts at once when the installer's current `sudo` rule is in place. On a server installed before `/update`
+existed it says "queued" and the timer takes the request within 15 minutes; run
+`sudo bash deploy/install-self-update.sh` once more to make it immediate.
 
 What it will not do:
 
