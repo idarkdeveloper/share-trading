@@ -366,6 +366,9 @@ def build_tools(ctx: AgentContext) -> list[Any]:
                    if rec['suggested_notional_usd'] else "")
                 + f"\n{rationale}\n")
         delivered = send_with_html(ctx.notifier, subject, body, _recommendation_html(ctx, rec), _recommendation_telegram(ctx, rec))
+        if action in ("buy", "sell") and getattr(ctx.settings, "live_approval", False):
+            from .live_approval import offer_for_recommendation   # an offer you approve yourself; it never places an order
+            offer_for_recommendation(ctx.settings, rec, ctx.notifier)
         return json.dumps({"ok": True, "delivered_via": delivered})
 
     @beta_tool

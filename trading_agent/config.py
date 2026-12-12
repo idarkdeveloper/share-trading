@@ -294,6 +294,9 @@ class Settings:
     day_brake_pct: float = 3.5  # live account down this much from the previous close: no new buys for the session
     groww_gtt_stops: bool = False  # keep a GTT stop-loss at Groww per live holding
     groww_ddpi_confirmed: bool = False  # you confirmed DDPI is active in the Groww app (sells need it)
+    live_approval: bool = False  # offers of real buys/sells that you approve in Telegram, email or the app (needs AUTO_TRADE=false)
+    live_approval_ttl_min: float = 30.0  # how long an offer stays valid (never past 15:15 IST)
+    live_approval_budget: float = 100_000.0  # the starting budget in rupees; the live one is kept in state/live_budget.json
     groww_sell_t1: bool = False  # live sells may include T1 shares (BTST: short-delivery / auction risk)
     groww_allowed_ip: str | None = None  # the static IP registered with Groww (SEBI 2026); live orders refuse elsewhere
     groww_proxy_url: str | None = None  # send Groww calls through this fixed-IP proxy (e.g. from GitHub Actions)
@@ -551,6 +554,9 @@ def load_settings(dotenv: Path | None = Path(".env")) -> Settings:
         open_collar_start=collar_start, open_collar_end=collar_end, open_collar_bps=collar_bps, buy_timeout_s=buy_timeout, day_brake_pct=day_brake,
         groww_gtt_stops=_bool(env("GROWW_GTT_STOPS"), False),
         groww_ddpi_confirmed=_bool(env("GROWW_DDPI_CONFIRMED"), False),
+        live_approval=_bool(env("LIVE_APPROVAL"), False),
+        live_approval_ttl_min=float(env("LIVE_APPROVAL_TTL_MIN") or 30),
+        live_approval_budget=float(env("LIVE_APPROVAL_BUDGET") or 100000),
         groww_sell_t1=_bool(env("GROWW_SELL_T1"), False),
         groww_allowed_ip=env("GROWW_ALLOWED_IP") or None,
         groww_proxy_url=env("GROWW_PROXY_URL") or None,

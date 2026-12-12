@@ -873,6 +873,9 @@ class CommandBot:
         if verb == "go":
             self._go_tap(cid, nonce)
             return
+        if verb == "lo":
+            self._offer_tap(cid, msg, nonce)
+            return
         if verb == "halt_confirm" or (verb == "no" and nonce in self.halts):
             self._halt_tap(cid, msg, verb, nonce)
             return
@@ -894,6 +897,81 @@ class CommandBot:
             return
         self._answer(cid, "Placing the practice order…")
         self.reply(self.place(p))
+
+    # -- live approvals: lo:<offer id>:rv (review), pl (place the real order), rj (reject) --------------------------
+    def _approvals(self) -> Any:
+        from .live_approval import approvals_for
+        return approvals_for(self.settings)
+
+    def spawn(self, fn: Callable[[], Any]) -> None:
+        """Run ``fn`` off the polling thread (an order can wait up to two minutes for its fill). Tests run it at once."""
+        threading.Thread(target=fn, daemon=True, name="approved-order").start()
+
+    def _offer_tap(self, cid: Any, msg: dict[str, Any], data: str) -> None:
+        from .live_offers import Refused
+        oid, _, action = data.partition(":")
+        try:
+            ap = self._approvals()
+        except Exception as ex:  # noqa: BLE001
+            log.warning("telegram: approvals unavailable: %s", ex)
+            ap = None
+        if ap is None:
+            self._answer(cid, "Live approvals are switched off.")
+            return
+        if action == "rj":
+            try:
+                o = ap.reject(oid, "telegram")
+            except Refused as r:
+                self._answer(cid, str(r)[:150])
+                return
+            self._clear_buttons(msg)
+            self._answer(cid, "Rejected.")
+            self.reply(f"Rejected offer #{e(o['code'])}: nothing placed.")
+            return
+        if action == "rv":
+            try:
+                r = ap.review(oid)
+            except Refused as ex:
+                self._answer(cid, str(ex)[:150])
+                return
+            self._answer(cid, "Reviewing…")
+            self.reply(self._review_text(r), self._review_buttons(r))
+            return
+        if action == "pl":
+            self._clear_buttons(msg)
+            self._answer(cid, "Placing…")
+
+            def run() -> None:
+                try:
+                    ap.approve(oid, "telegram")   # the result (placed, filled, refused by the broker) is sent by the approvals
+                except Refused as r:
+                    self.reply(f"Not placed: {e(r)}")
+                except Exception as ex:  # noqa: BLE001
+                    log.exception("approved order failed")
+                    self.reply(f"Not placed: {e(type(ex).__name__)}: {e(str(ex)[:200])}")
+            self.spawn(run)
+            return
+        self._answer(cid, "Unknown button.")
+
+    @staticmethod
+    def _review_text(r: dict[str, Any]) -> str:
+        o = r["offer"]
+        dry = o["mode"] == "dry"
+        lines = [f"<b>REVIEW {'PRACTICE ' if dry else 'REAL '}{e(o['side']).upper()} #{e(o['code'])}</b>",
+                 f"{e(o['side']).upper()} {o['qty']} × <b>{e(o['symbol'])}</b>: price now {inr(r['price'], 2)} (offer {inr(o['ref_price'], 2)}), "
+                 f"about {inr(o['qty'] * r['price'])}"]
+        if "cash" in r:
+            lines.append(f"Cash {inr(r['cash'])} · budget {inr(r['budget']['budget'])}")
+        lines += [f"{'✅' if ok else '❌'} {e(name)}: {e(text)}" for name, ok, text in r["checks"]]
+        lines.append("Tap below to " + ("run it on the practice account." if dry else "send a REAL order to Groww.")
+                     if r["ok"] else "Not possible now: see the ❌ lines.")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _review_buttons(r: dict[str, Any]) -> dict[str, Any]:
+        oid = r["offer"]["id"]
+        row = [{"text": "✅ Place " + ("practice" if r["offer"]["mode"] == "dry" else "REAL") + " order", "callback_data": f"lo:{oid}:pl"}] if r["ok"] else []
+        return {"inline_keyboard": [row + [{"text": "✖ Reject", "callback_data": f"lo:{oid}:rj"}]]}
 
     def _picked(self, cid: Any, msg: dict[str, Any], data: str) -> None:
         """A "Did you mean…" button: run the same command for the chosen company (one-time, 2 minutes)."""

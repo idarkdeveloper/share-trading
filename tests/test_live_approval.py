@@ -1,0 +1,160 @@
+"""The wiring of live approvals: the settings, which mode is on, the offer message, the hook after a recommendation, and the
+Telegram buttons (Review, Place, Reject). Fakes only: no network, no Telegram, no Groww, no real order."""
+import threading
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from trading_agent import live_approval as la
+from trading_agent import live_offers as lo
+from trading_agent.config import load_settings
+from trading_agent.telegram_bot import CommandBot
+
+from .test_live_offers import MON_10, World, make, rec
+from .test_telegram_bot import CHAT, FakeAPI, tap
+
+
+# ------------------------------------------------------------------------------------------ settings and mode
+def test_the_settings_default_to_off_and_read_the_env(tmp_path):
+    s = load_settings(dotenv=None)
+    assert s.live_approval is False and s.live_approval_ttl_min == 30 and s.live_approval_budget == 100_000
+    env = tmp_path / ".env"
+    env.write_text("LIVE_APPROVAL=true\nLIVE_APPROVAL_TTL_MIN=20\nLIVE_APPROVAL_BUDGET=250000\n")
+    s2 = load_settings(env)
+    assert (s2.live_approval, s2.live_approval_ttl_min, s2.live_approval_budget) == (True, 20.0, 250000.0)
+
+
+def test_mode_is_off_then_dry_then_live_only_with_both_switches(tmp_path):
+    st = SimpleNamespace(live_approval=False, groww_live_orders=True, state_dir=tmp_path)
+    assert la.effective_mode(st) is None
+    st.live_approval = True
+    assert la.effective_mode(st) == "dry"                                  # on, but not enabled: practice only
+    la.set_live_enabled(tmp_path, True)
+    assert la.effective_mode(st) == "live"
+    st.groww_live_orders = False                                           # the real-orders switch is separate and wins
+    assert la.effective_mode(st) == "dry"
+    st.groww_live_orders = True
+    la.set_live_enabled(tmp_path, False)
+    assert la.effective_mode(st) == "dry"
+    assert la.read_switch(tmp_path)["first_enabled_at"]
+
+
+# ------------------------------------------------------------------------------------------ the offer message
+def test_the_offer_message_has_buttons_that_fit_telegram_and_no_secret(tmp_path):
+    w, a = make(tmp_path)
+    o = a.make_offer(rec(notional=7_600))
+    st = SimpleNamespace(dashboard_url="https://agent.example.ts.net", allowed_hosts=None)
+    subject, plain, html, buttons = la.offer_message(st, o, approved_today=2)
+    assert subject == f"[OFFER] BUY ITC #{o['code']}"
+    assert "REAL BUY OFFER" in html and "Approved today: 2" in html and "https://agent.example.ts.net/#approvals" in html
+    row = buttons["inline_keyboard"][0]
+    assert [b["callback_data"] for b in row] == [f"lo:{o['id']}:rv", f"lo:{o['id']}:rj"]
+    assert all(len(b["callback_data"].encode()) <= 64 for b in row)
+    assert "place" not in " ".join(b["callback_data"] for b in row)       # no button on the offer itself places anything
+    assert o["id"] not in plain and o["id"] not in html
+
+
+def test_the_hook_sends_an_offer_and_never_raises(tmp_path, monkeypatch):
+    w, a = make(tmp_path)
+    sent = []
+    notifier = SimpleNamespace(send=lambda subject, body, **kw: sent.append((subject, kw)))
+    st = SimpleNamespace(dashboard_url="", allowed_hosts=None)
+    monkeypatch.setattr(la, "approvals_for", lambda settings: a)
+    o = la.offer_for_recommendation(st, rec(notional=7_600), notifier)
+    assert o and sent[0][0].startswith("[OFFER] BUY ITC") and sent[0][1]["telegram_button"]["inline_keyboard"]
+    assert w.placed == []                                                  # making an offer places nothing
+    assert la.offer_for_recommendation(st, rec(notional=7_600), notifier) is None      # the same offer is already open
+    monkeypatch.setattr(la, "approvals_for", lambda settings: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert la.offer_for_recommendation(st, rec(), notifier) is None
+    monkeypatch.setattr(la, "approvals_for", lambda settings: None)
+    assert la.offer_for_recommendation(st, rec(), notifier) is None
+    assert len(sent) == 1
+
+
+def test_the_agents_recommendation_sender_calls_the_hook_only_when_switched_on():
+    import inspect
+
+    from trading_agent import agent
+    src = inspect.getsource(agent)
+    assert 'getattr(ctx.settings, "live_approval", False)' in src and "offer_for_recommendation" in src
+    assert src.index("offer_for_recommendation") > src.index("delivered = send_with_html(ctx.notifier, subject, body")
+
+
+# ------------------------------------------------------------------------------------------ Telegram buttons
+@pytest.fixture
+def bot(tmp_path, monkeypatch):
+    w, a = make(tmp_path, ddpi_confirmed=True)
+    api = FakeAPI()
+    st = SimpleNamespace(telegram_chat_id=CHAT, state_dir=tmp_path, telegram_bot_token="t")
+    b = CommandBot(st, app=None, api=api)
+    b.spawn = lambda fn: fn()                                              # run the order at once, in the test
+    monkeypatch.setattr(b, "_approvals", lambda: a)
+    return SimpleNamespace(bot=b, api=api, w=w, a=a)
+
+
+def calls(api, method):
+    return [p for m, p in api.calls if m == method]
+
+
+def test_review_shows_the_checks_and_a_place_button(bot):
+    o = bot.a.make_offer(rec(notional=7_600))
+    bot.bot.handle(tap(f"lo:{o['id']}:rv"))
+    text = bot.api.texts()[-1]
+    assert "REVIEW REAL BUY" in text and "✅ halt" in text and "✅ price" in text and "ITC" in text
+    kb = bot.api.sent()[-1]["reply_markup"]["inline_keyboard"][0]
+    assert [b["callback_data"] for b in kb] == [f"lo:{o['id']}:pl", f"lo:{o['id']}:rj"]
+    assert bot.w.placed == []                                              # a review places nothing
+
+
+def test_review_of_a_blocked_offer_has_no_place_button(bot):
+    o = bot.a.make_offer(rec())
+    bot.w.halt = "HALT is set"
+    bot.bot.handle(tap(f"lo:{o['id']}:rv"))
+    kb = bot.api.sent()[-1]["reply_markup"]["inline_keyboard"][0]
+    assert [b["callback_data"] for b in kb] == [f"lo:{o['id']}:rj"] and "❌ halt" in bot.api.texts()[-1]
+
+
+def test_place_sends_one_order_and_a_second_tap_is_refused(bot):
+    o = bot.a.make_offer(rec(notional=7_600))
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    assert bot.w.placed == [("ITC", "buy", 18, o["id"])] and "filled" in bot.w.sent[-1]
+    bot.bot.handle(tap(f"lo:{o['id']}:pl", uid=51))
+    assert len(bot.w.placed) == 1 and any("already done" in t for t in bot.api.texts())
+
+
+def test_reject_closes_the_offer(bot):
+    o = bot.a.make_offer(rec())
+    bot.bot.handle(tap(f"lo:{o['id']}:rj"))
+    assert bot.a.book.get(o["id"])["status"] == "rejected" and "Rejected offer" in bot.api.texts()[-1]
+    bot.bot.handle(tap(f"lo:{o['id']}:pl", uid=51))
+    assert bot.w.placed == []
+
+
+def test_only_your_chat_can_press_the_buttons(bot):
+    o = bot.a.make_offer(rec())
+    bot.bot.handle(tap(f"lo:{o['id']}:pl", chat="999", uid=60))             # another chat
+    bot.bot.handle(tap(f"lo:{o['id']}:pl", sender="999", uid=61))           # another sender in your chat
+    assert bot.w.placed == [] and bot.a.book.get(o["id"])["status"] == "pending"
+
+
+def test_an_expired_or_refused_place_says_why_and_places_nothing(bot):
+    o = bot.a.make_offer(rec())
+    bot.w.now = MON_10 + timedelta(minutes=45)
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    assert bot.w.placed == [] and any("Not placed" in t and "expired" in t for t in bot.api.texts())
+
+
+def test_switched_off_the_buttons_say_so(tmp_path, monkeypatch):
+    api = FakeAPI()
+    b = CommandBot(SimpleNamespace(telegram_chat_id=CHAT, state_dir=tmp_path, telegram_bot_token="t"), app=None, api=api)
+    monkeypatch.setattr(b, "_approvals", lambda: None)
+    b.handle(tap("lo:abcdef123456:pl"))
+    assert any(p.get("text") == "Live approvals are switched off." for m, p in api.calls if m == "answerCallbackQuery")
+
+
+def test_the_bot_runs_the_order_off_the_polling_thread_by_default(tmp_path):
+    b = CommandBot(SimpleNamespace(telegram_chat_id=CHAT, state_dir=tmp_path, telegram_bot_token="t"), app=None, api=FakeAPI())
+    done = threading.Event()
+    b.spawn(done.set)
+    assert done.wait(2)
