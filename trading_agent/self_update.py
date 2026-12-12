@@ -17,6 +17,10 @@ as the ``agent`` user. One run does at most this:
    ``state/watch_alive.json`` again. If not: back to the old commit and its requirements, restart, one alert, and that commit
    is not tried again (the next one is).
 
+An update can also be asked for from the phone: the Telegram bot's /update checks first, asks to confirm, then leaves a
+request file and starts this unit (``request_update``). The update itself always runs here, in its own systemd unit, never
+inside the watch: restarting the watch stops every process the watch started, and would stop the update half way.
+
 It reports through the usual alerts (Telegram or email) by starting a fresh process on whatever code is on disk at that
 moment. This module itself needs only the standard library and imports nothing else from the package, so it still runs when
 the rest of the package is broken. It never touches ``.env``, ``state/`` (apart from its own ``self_update.json`` and lock) or
@@ -33,7 +37,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
@@ -55,6 +59,11 @@ CI_SLOW_S = 2 * 3600.0   # checks still not passed after this: one alert
 FETCH_SLOW_S = 24 * 3600.0
 OK_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 STATE_FILE = "self_update.json"
+REQUEST_FILE = "self_update.request"   # "update now", left by the Telegram bot; the next run takes it and skips the wait
+REQUEST_TTL_S = 1800.0                 # an older request is dropped: nobody should be surprised by an update asked for hours ago
+UPDATE_UNIT = "trading-agent-update.service"
+UPDATE_TIMER = "trading-agent-update.timer"
+START_UPDATE = (SYSTEMCTL, "start", "--no-block", UPDATE_UNIT)   # the sudo rule allows exactly this, and the restarts below
 TOKEN_KEY = "SELF_UPDATE_GITHUB_TOKEN"
 INSTALLER = "deploy/install-self-update.sh"
 
@@ -76,6 +85,7 @@ class Outcome:
     result: str
     detail: str
     ok: bool = True   # False: the timer's unit shows as failed
+    facts: dict[str, Any] = field(default_factory=dict)   # for a dry run that would update: old, new, subject, files, services, requirements
 
 
 Runner = Callable[..., Done]
@@ -112,6 +122,56 @@ def unit_notes(changed: Sequence[str]) -> list[str]:
         notes.append("The phone API's unit file changed too. The installed one carries your own APP_API_HOST line, so compare "
                      f"the two by hand rather than copying it over: {' '.join(phone)}")
     return notes
+
+
+def write_request(state_dir: Path, now: datetime, by: str) -> None:
+    """Leave an "update now" request for the next run of the update unit."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    tmp = state_dir / f"{REQUEST_FILE}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps({"at": now.isoformat(timespec="seconds"), "by": by}), encoding="utf-8")
+    os.replace(tmp, state_dir / REQUEST_FILE)
+
+
+def take_request(state_dir: Path, now: datetime) -> str | None:
+    """Who asked for an update now, or None. The request is removed whatever it says, so it is acted on once; one older
+    than REQUEST_TTL_S (or unreadable) is dropped without acting."""
+    path = state_dir / REQUEST_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        path.unlink()
+    except OSError:
+        return None   # it could not be removed, so it would be acted on at every run: better not at all
+    try:
+        d = json.loads(text)
+        at = datetime.fromisoformat(str(d["at"]))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=IST)
+        age = (now - at).total_seconds()
+    except (ValueError, KeyError, TypeError):
+        return None
+    return str(d.get("by") or "someone") if -300 <= age <= REQUEST_TTL_S else None
+
+
+def title_of(message: str) -> str:
+    """One line that says what a commit is. GitHub's merge commit has "Merge pull request #12 from owner/branch" as its
+    subject and the pull request's title below it: that reads "#12 the title"."""
+    lines = [ln.strip() for ln in message.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    m = re.match(r"Merge pull request #(\d+) ", lines[0])
+    return (f"#{m[1]} {lines[1]}" if m and len(lines) > 1 else lines[0])[:120]
+
+
+def short_time(iso: Any) -> str:
+    """'2026-12-12T09:15:02+05:30' -> '12 Dec 09:15' (IST); anything unreadable as it is."""
+    try:
+        at = datetime.fromisoformat(str(iso))
+    except ValueError:
+        return str(iso)
+    return (at if at.tzinfo else at.replace(tzinfo=IST)).astimezone(IST).strftime("%d %b %H:%M")
 
 
 def quiet_hours(now: datetime) -> bool:
@@ -190,10 +250,14 @@ class Updater:
         self._ci = ci
         self._notify = notify
         self._silent = False   # a dry run changes nothing and sends nothing
+        self.alerts = 0        # alerts this object has sent (a run asked for from the phone always answers)
 
     # -- plumbing ---------------------------------------------------------------------------------------------------
     def git(self, *args: str, timeout: float = 60.0) -> Done:
         return self.run(["git", *args], timeout)
+
+    def title(self, sha: str) -> str:
+        return title_of(self.git("log", "-1", "--format=%B", sha).out)
 
     def ci(self, sha: str) -> tuple[str, str]:
         if self._ci is not None:
@@ -204,6 +268,7 @@ class Updater:
     def notify(self, subject: str, body: str) -> None:
         if self._silent:
             return
+        self.alerts += 1
         if self._notify is not None:
             self._notify(subject, body)
             return
@@ -366,14 +431,16 @@ class Updater:
             return self._refuse(st, new, "This user is not allowed to restart " + ", ".join(barred)
                                 + ". Install the rule once on the server: sudo bash deploy/install-self-update.sh")
         if dry_run:
+            facts = {"old": old, "new": new, "subject": self.title(new), "files": len(changed),
+                     "services": services, "requirements": "requirements.txt" in changed}
             return Outcome("would_update", f"{old[:7]} -> {new[:7]} ({len(changed)} file{'s' if len(changed) != 1 else ''} changed"
                                            + ("; requirements would be installed" if "requirements.txt" in changed else "")
-                                           + "); would restart " + (", ".join(services) or "nothing (no service found here)"))
+                                           + "); would restart " + (", ".join(services) or "nothing (no service found here)"), facts=facts)
         return self._apply(st, now, old, new, changed, services)
 
     def _apply(self, st: dict[str, Any], now: datetime, old: str, new: str, changed: list[str], services: list[str]) -> Outcome:
         reqs = "requirements.txt" in changed
-        subject_line = self.git("log", "-1", "--format=%s", new).out[:120]
+        subject_line = self.title(new)
         moved = self.git("merge", "--ff-only", "--quiet", new, timeout=120.0)
         if not moved.ok:   # git changes nothing when a fast-forward is refused
             why = f"Git could not move the server's copy to {new[:7]}: {(moved.err or moved.out)[:300]}"
@@ -467,18 +534,38 @@ class Updater:
                              f"git fetch has failed since {since_text}: {err[:300]}\nThe server keeps running the code it has.")
         return Outcome("fetch_failed", f"git fetch failed: {err[:200]}", ok=False)
 
+    def request_update(self, by: str) -> str:
+        """Ask for an update now, from outside the update unit (the Telegram bot, which runs inside the watch and so must
+        not run the update itself). Leaves the request and starts the unit. "started": it runs now. "queued": this
+        install cannot start the unit, but its timer is on and takes the request within 15 minutes. "not_installed":
+        neither, so the request is withdrawn."""
+        write_request(self.state_dir, self.now(), by)
+        if self.run(["sudo", "-n", *START_UPDATE], 30.0).ok:
+            return "started"
+        if self.run(["systemctl", "is-active", UPDATE_TIMER], 20.0).out.strip() == "active":
+            return "queued"
+        with contextlib.suppress(OSError):
+            (self.state_dir / REQUEST_FILE).unlink()
+        return "not_installed"
+
+    def unit_states(self) -> dict[str, str]:
+        """{unit: what systemd says of it} for the agent's services and the update timer ("unknown" without systemd)."""
+        return {u: self.run(["systemctl", "is-active", u], 20.0).out.strip() or "unknown" for u in (*SERVICES, UPDATE_TIMER)}
+
     def status(self) -> str:
         st = self.load_state()
-        head = self.git("log", "-1", "--format=%h %s (%cd)", "--date=format:%d %b %H:%M").out or "unknown"
+        head = self.git("log", "-1", "--format=%h", "HEAD").out
+        made = self.git("log", "-1", "--format=%cI", "HEAD").out
         last = st.get("last") or {}
-        lines = [f"Running code: {head}",
-                 f"Last run: {last['at']}: {last.get('result', '')}: {last.get('detail', '')}" if last.get("at") else "Last run: never"]
+        lines = [f"Running code: {head} {self.title('HEAD')} ({short_time(made)})" if head else "Running code: unknown",
+                 (f"Last run: {short_time(last['at'])}: {str(last.get('result', '')).replace('_', ' ')}: {last.get('detail', '')}"
+                  if last.get("at") else "Last run: never")]
         if st.get("updated_at"):
-            lines.append(f"Last update: {st['updated_at']} ({str(st.get('previous'))[:7]} -> {str(st.get('current'))[:7]})")
+            lines.append(f"Last update: {short_time(st['updated_at'])} ({str(st.get('previous'))[:7]} to {str(st.get('current'))[:7]})")
         if st.get("bad"):
             lines.append(f"Rolled back and not tried again: {str(st['bad'])[:7]}")
         if st.get("waiting"):
-            lines.append(f"Waiting for CI on {str(st['waiting'].get('sha'))[:7]} since {st['waiting'].get('since')}")
+            lines.append(f"Waiting for CI on {str(st['waiting'].get('sha'))[:7]} since {short_time(st['waiting'].get('since'))}")
         return "\n".join(lines)
 
 
@@ -488,6 +575,13 @@ def send(subject: str, body: str) -> int:
     from .runner import make_notifier
     make_notifier(load_settings()).send(subject, body)
     return 0
+
+
+def default_updater(state_dir: Path | None = None, *, branch: str = "master", slug: str | None = None) -> Updater:
+    """The updater for the checkout this module is in (wherever it is started from) and that checkout's state folder."""
+    repo = Path(__file__).resolve().parent.parent
+    sd = Path(state_dir) if state_dir is not None else Path(env_value(repo, "STATE_DIR") or "state")
+    return Updater(repo, sd if sd.is_absolute() else repo / sd, branch=branch, slug=slug)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -503,14 +597,15 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     if a.send:
         return send(a.send[0], a.send[1])
-    repo = Path(__file__).resolve().parent.parent
-    state_dir = Path(env_value(repo, "STATE_DIR") or "state")
-    up = Updater(repo, state_dir if state_dir.is_absolute() else repo / state_dir, branch=a.branch, slug=a.repo)
+    up = default_updater(branch=a.branch, slug=a.repo)
     if a.status:
         print(up.status())
         return 0
-    out = up.run_once(force=a.now, check_ci=not a.no_ci, dry_run=a.dry_run)
-    print(f"self-update: {out.result}: {out.detail}")
+    asked_by = None if a.dry_run else take_request(up.state_dir, up.now())
+    out = up.run_once(force=a.now or bool(asked_by), check_ci=not a.no_ci, dry_run=a.dry_run)
+    print(f"self-update: {out.result}: {out.detail}" + (f" (asked for from {asked_by})" if asked_by else ""))
+    if asked_by and not up.alerts:   # whoever asked hears the outcome, also when there was nothing to do
+        up.notify(f"[SERVER] no update: {out.result.replace('_', ' ')}", f"You asked for an update from {asked_by}. {out.detail}")
     return 0 if out.ok else 1
 
 

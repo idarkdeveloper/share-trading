@@ -4,7 +4,8 @@
 #   sudo bash deploy/install-self-update.sh
 #
 # It installs three things and changes nothing else:
-#   1. /etc/sudoers.d/trading-agent-update: the "agent" user may restart the agent's own three services, and only that.
+#   1. /etc/sudoers.d/trading-agent-update: the "agent" user may restart the agent's own three services and start the
+#      update unit (for /update on Telegram), and only that.
 #   2. /etc/systemd/system/trading-agent-update.service and .timer (the update runs as "agent", every 15 minutes).
 #   3. It starts the timer, then shows what an update would do right now (a dry run: nothing is changed).
 #
@@ -26,8 +27,9 @@ main() {
   trap 'rm -f "$tmp"' EXIT
   cat > "$tmp" <<'RULE'
 # Installed by deploy/install-self-update.sh. The trading agent's self-update runs as "agent" and may restart the
-# agent's own services. Nothing else: no other command, no other service, no shell.
-agent ALL=(root) NOPASSWD: /usr/bin/systemctl restart trading-agent-watch, /usr/bin/systemctl restart trading-agent-dashboard, /usr/bin/systemctl restart trading-agent-app-api
+# agent's own services; the Telegram bot's /update may start the update unit. Nothing else: no other command, no other
+# service, no shell.
+agent ALL=(root) NOPASSWD: /usr/bin/systemctl restart trading-agent-watch, /usr/bin/systemctl restart trading-agent-dashboard, /usr/bin/systemctl restart trading-agent-app-api, /usr/bin/systemctl start --no-block trading-agent-update.service
 RULE
   visudo -cf "$tmp" >/dev/null      # a broken sudoers file can lock sudo for everyone: check it before it goes in
   install -o root -g root -m 0440 "$tmp" "$rule"

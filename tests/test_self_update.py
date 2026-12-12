@@ -19,6 +19,7 @@ EVENING = datetime(2026, 12, 11, 18, 0, tzinfo=IST)      # a Friday, after the q
 GIT = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
 DASH = "trading-agent-dashboard"
 RESTART = ["sudo", "-n", SYSTEMCTL, "restart"]
+START = ["sudo", "-n", *su.START_UPDATE]
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -46,6 +47,7 @@ class Box:
         self.flapping: set[str] = set()     # commits on which the dashboard is a new process at every look
         self.silent: set[str] = set()       # commits on which the watch runs but never writes its alive file
         self.sudo_ok = self.pip_ok = True
+        self.start_ok, self.timer_on = True, True      # may this user start the update unit; is its timer running
         self.first_error: str | None = None
         self.pid = {s: 100 + i for i, s in enumerate(SERVICES)}
         self.ci: dict[str, tuple[str, str]] = {}
@@ -82,6 +84,10 @@ class Box:
         self.calls.append(cmd)
         if cmd[:2] == ["systemctl", "is-enabled"]:
             return Done(0, "enabled") if cmd[2] in self.enabled else Done(4, "not-found")
+        if cmd == START:
+            return Done(0) if self.start_ok else Done(1, "", "sudo: a password is required")
+        if cmd == ["systemctl", "is-active", su.UPDATE_TIMER]:
+            return Done(0, "active") if self.timer_on else Done(3, "inactive")
         if cmd[:2] == ["systemctl", "is-active"]:
             if cmd[2] not in self.enabled:
                 return Done(3, "inactive")
@@ -195,6 +201,7 @@ def test_a_dry_run_says_what_it_would_do_and_changes_nothing(box):
     out = box.up.run_once(dry_run=True)
     assert out.result == "would_update" and f"{box.first[:7]} -> {new[:7]}" in out.detail and "requirements would be installed" in out.detail
     assert f"would restart {WATCH}, {DASH}" in out.detail
+    assert out.facts == {"old": box.first, "new": new, "subject": "second version", "files": 2, "services": [WATCH, DASH], "requirements": True}
     assert box.head() == box.first and box.restarts() == [] and box.sent == [] and not (box.state / su.STATE_FILE).exists()
 
 
@@ -487,20 +494,46 @@ def test_an_alert_that_cannot_be_sent_does_not_undo_a_good_update(box, capsys):
 
 
 def test_status_says_what_runs_and_what_the_last_runs_did(box):
-    assert "Last run: never" in box.up.status() and "first version" in box.up.status()
+    assert "Last run: never" in box.up.status() and f"Running code: {box.first[:7]} first version (" in box.up.status()
     bad = box.push({"app.py": "v2\n"}, "second version")
     box.broken.add(bad)
     box.up.run_once()
     text = box.up.status()
-    assert "first version" in text and "rolled_back" in text and f"Rolled back and not tried again: {bad[:7]}" in text
+    assert "first version" in text and "Last run: 11 Dec 18:00: rolled back: " in text and f"Rolled back and not tried again: {bad[:7]}" in text
+    good = box.push({"app.py": "v3\n"}, "third version")
+    box.up.run_once()
+    assert f"Last update: 11 Dec 18:00 ({box.first[:7]} to {good[:7]})" in box.up.status()
+
+
+def test_a_merge_commit_is_named_by_its_pull_request_not_by_its_branch(box):
+    assert su.title_of("Merge pull request #99 from idarkdeveloper/ccr-fe90f681-zvcmsm\n\nThe server updates itself\n\nmore") == "#99 The server updates itself"
+    assert su.title_of("Merge pull request #7 from a/b") == "Merge pull request #7 from a/b"        # no title below it: as it is
+    assert su.title_of("Watch: say which step stalled\n\nA body line") == "Watch: say which step stalled"
+    assert su.title_of("") == "" and len(su.title_of("x" * 300)) == 120
+    assert su.short_time("2026-12-12T03:45:02+00:00") == "12 Dec 09:15" and su.short_time("2026-12-12T09:15:02") == "12 Dec 09:15"
+    assert su.short_time("soon") == "soon"
+    (box.dev / "app.py").write_text("v2\n", encoding="utf-8")
+    git(box.dev, "commit", "-q", "-am", "Merge pull request #12 from me/branch\n\nPaper cards: say when they were last updated")
+    git(box.dev, "push", "-q", "origin", "master")
+    new = git(box.dev, "rev-parse", "HEAD")
+    assert box.up.run_once(dry_run=True).facts["subject"] == "#12 Paper cards: say when they were last updated"
+    assert box.up.run_once().result == "updated"
+    assert box.sent[0][0] == f"[SERVER] updated to {new[:7]}: #12 Paper cards: say when they were last updated"
+    assert f"Running code: {new[:7]} #12 Paper cards: say when they were last updated (" in box.up.status()
 
 
 def test_main_prints_one_line_and_its_exit_code_follows_the_outcome(box, monkeypatch, capsys):
     made = {}
 
     class Stub:
+        alerts = 0
+
         def __init__(self, repo, state_dir, **kw):
+            self.state_dir = state_dir
             made.update(repo=repo, state_dir=state_dir, **kw)
+
+        def now(self):
+            return EVENING
 
         def run_once(self, **kw):
             made["run"] = kw
@@ -527,6 +560,60 @@ def test_the_module_imports_nothing_else_from_the_package():
     assert out == "['trading_agent.self_update']"
 
 
+# -- asked for from the phone -------------------------------------------------------------------------------------------------
+def test_a_request_is_taken_once_and_an_old_or_broken_one_is_dropped(tmp_path):
+    assert su.take_request(tmp_path, EVENING) is None                              # nothing asked
+    su.write_request(tmp_path, EVENING, "Telegram")
+    assert json.loads((tmp_path / su.REQUEST_FILE).read_text()) == {"at": EVENING.isoformat(timespec="seconds"), "by": "Telegram"}
+    assert su.take_request(tmp_path, EVENING + timedelta(minutes=14)) == "Telegram"
+    assert not (tmp_path / su.REQUEST_FILE).exists() and su.take_request(tmp_path, EVENING) is None      # acted on once
+    su.write_request(tmp_path, EVENING, "Telegram")
+    assert su.take_request(tmp_path, EVENING + timedelta(minutes=31)) is None      # asked too long ago: dropped, not acted on
+    assert not (tmp_path / su.REQUEST_FILE).exists()
+    for junk in ("not json", '{"by": "x"}', '{"at": "yesterday"}', "[]"):
+        (tmp_path / su.REQUEST_FILE).write_text(junk, encoding="utf-8")
+        assert su.take_request(tmp_path, EVENING) is None and not (tmp_path / su.REQUEST_FILE).exists()
+    (tmp_path / su.REQUEST_FILE).write_text(json.dumps({"at": EVENING.replace(tzinfo=None).isoformat()}), encoding="utf-8")
+    assert su.take_request(tmp_path, EVENING) == "someone"                         # no zone: read as IST; no name: still a request
+
+
+def test_asking_for_an_update_starts_the_unit_or_leaves_it_to_the_timer_or_says_it_cannot(box):
+    assert box.up.request_update("Telegram") == "started" and START in box.calls and (box.state / su.REQUEST_FILE).exists()
+    assert not any(c[:4] == RESTART for c in box.calls)                            # asking never restarts anything itself
+    box.start_ok = False                                                           # an install from before /update existed
+    assert box.up.request_update("Telegram") == "queued" and (box.state / su.REQUEST_FILE).exists()
+    box.timer_on = False
+    assert box.up.request_update("Telegram") == "not_installed" and not (box.state / su.REQUEST_FILE).exists()
+
+
+def test_the_unit_states_name_the_three_services_and_the_timer(box):
+    box.timer_on = False
+    assert box.up.unit_states() == {WATCH: "active", DASH: "active", "trading-agent-app-api": "inactive", su.UPDATE_TIMER: "inactive"}
+
+
+def test_a_run_that_finds_a_request_updates_in_market_hours_too(box, monkeypatch, capsys):
+    monkeypatch.setattr(su, "default_updater", lambda **kw: box.up)
+    new = box.push({"app.py": "v2\n"}, "second version")
+    box.now = datetime(2026, 12, 11, 11, 0, tzinfo=IST)                            # a Friday morning
+    assert su.main([]) == 0 and "quiet" in capsys.readouterr().out and box.head() == box.first
+    su.write_request(box.state, box.now, "Telegram")
+    assert su.main(["--dry-run"]) == 0 and (box.state / su.REQUEST_FILE).exists()  # a dry run leaves the request alone
+    assert su.main([]) == 0 and box.head() == new and not (box.state / su.REQUEST_FILE).exists()
+    assert "updated" in capsys.readouterr().out and "(asked for from Telegram)" not in box.sent[-1][1]
+    assert [s for s, _ in box.sent] == [f"[SERVER] updated to {new[:7]}: second version"]      # the update's own alert, no second one
+    assert su.main([]) == 0 and "quiet" in capsys.readouterr().out                 # the request was used once
+
+
+def test_a_run_that_was_asked_for_always_answers(box, monkeypatch, capsys):
+    monkeypatch.setattr(su, "default_updater", lambda **kw: box.up)
+    su.write_request(box.state, box.now, "Telegram")
+    assert su.main([]) == 0
+    assert "up_to_date" in capsys.readouterr().out
+    (subject, body), = box.sent
+    assert subject == "[SERVER] no update: up to date" and body.startswith("You asked for an update from Telegram. on ")
+    assert su.main([]) == 0 and len(box.sent) == 1                                 # no request, nothing new: silence as before
+
+
 # -- what gets installed on the server ----------------------------------------------------------------------------------------
 INSTALLER = (ROOT / "deploy" / "install-self-update.sh").read_text(encoding="utf-8")
 
@@ -534,7 +621,8 @@ INSTALLER = (ROOT / "deploy" / "install-self-update.sh").read_text(encoding="utf
 def test_the_sudo_rule_allows_exactly_the_restarts_the_updater_asks_for():
     (rule,) = [ln for ln in INSTALLER.splitlines() if ln.startswith("agent ALL=")]
     allowed = [c.strip() for c in rule.split("NOPASSWD:")[1].split(",")]
-    assert allowed == [f"{SYSTEMCTL} restart {s}" for s in SERVICES]
+    assert allowed == [f"{SYSTEMCTL} restart {s}" for s in SERVICES] + [" ".join(su.START_UPDATE)]
+    assert su.START_UPDATE == (SYSTEMCTL, "start", "--no-block", "trading-agent-update.service")
     assert rule.startswith("agent ALL=(root) NOPASSWD: ") and "ALL" not in rule.split("NOPASSWD:")[1]
     assert "visudo -cf" in INSTALLER and INSTALLER.index("visudo -cf") < INSTALLER.index('"$rule"\n')      # checked before it goes in
     assert "-m 0440" in INSTALLER

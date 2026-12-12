@@ -582,7 +582,7 @@ def test_the_command_list_is_registered_when_the_poller_starts(s, app):
     bot(s, app, api).run(stop)
     assert api.calls[0] == ("setMyCommands", {"commands": telegram_bot.COMMANDS})
     assert {c["command"] for c in telegram_bot.COMMANDS} == {"lookup", "chart", "size", "buy", "sell", "portfolio",
-                                                              "stops", "brief", "status", "halt", "help"}
+                                                              "stops", "brief", "status", "server", "update", "halt", "help"}
     assert {"command": "halt", "description": "Emergency kill switch: stop watch and trading"} in telegram_bot.COMMANDS
     assert all(c["command"].islower() and len(c["description"]) <= 256 for c in telegram_bot.COMMANDS)
 
@@ -938,3 +938,192 @@ def test_settings_page_has_a_telegram_commands_yes_no_that_saves_to_env(server):
     page = (Path(__file__).resolve().parent.parent / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
     assert 'id="f-tg-cmd"' in page and "body.telegram_commands = $(\"f-tg-cmd\").checked" in page
     assert '$("f-tg-cmd").checked = !!s.telegram_commands' in page
+
+
+# --------------------------------------------------------------------------- #
+# /server and /update: the server's own code, from the phone
+# --------------------------------------------------------------------------- #
+from trading_agent import self_update  # noqa: E402
+from trading_agent.self_update import Outcome  # noqa: E402
+
+READY = Outcome("would_update", "939465b -> abc1234 (7 files changed); would restart trading-agent-watch, trading-agent-dashboard",
+                facts={"old": "939465b" + "0" * 33, "new": "abc1234" + "0" * 33, "subject": "Watch: <b>fix</b> the stall",
+                       "files": 7, "services": ["trading-agent-watch", "trading-agent-dashboard"], "requirements": False})
+
+
+class FakeUpdater:
+    """What the bot needs of self_update.Updater: a dry run that answers ``outcome`` and a request that answers ``how``."""
+
+    def __init__(self, outcome=READY, how="started"):
+        self.outcome, self.how, self.calls = outcome, how, []
+        self.states = {"trading-agent-watch": "active", "trading-agent-dashboard": "active", "trading-agent-app-api": "inactive",
+                       self_update.UPDATE_TIMER: "active"}
+
+    def run_once(self, **kw):
+        self.calls.append(("run_once", kw))
+        return self.outcome
+
+    def request_update(self, by):
+        self.calls.append(("request", by))
+        if isinstance(self.how, Exception):
+            raise self.how
+        return self.how
+
+    def unit_states(self):
+        return dict(self.states)
+
+    def status(self):
+        return "Running code: 939465b The server <updates> itself (11 Dec 18:33)\nLast run: 2026-12-12T09:15:02+05:30: up_to_date: on 939465b"
+
+    def requests(self):
+        return [c for c in self.calls if c[0] == "request"]
+
+
+def ubot(s, api, up, monkeypatch, market_hours=False):
+    monkeypatch.setattr(self_update, "quiet_hours", lambda now: market_hours)
+    t = [1000.0]
+    b = CommandBot(s, FakeApp(s), api, clock=lambda: t[0], updater=lambda: up)
+    b.t = t
+    return b
+
+
+def update_buttons(api):
+    kb = api.sent()[-1]["reply_markup"]["inline_keyboard"][0]
+    assert [b["text"] for b in kb] == ["⬆️ Update now", "Cancel"]
+    return kb[0]["callback_data"], kb[1]["callback_data"]
+
+
+def test_update_shows_what_would_be_installed_and_only_a_confirm_asks_for_it_once(s, monkeypatch):
+    up, api = FakeUpdater(), FakeAPI([msg("/update")])
+    b = ubot(s, api, up, monkeypatch)
+    b.poll_once()
+    checking, ask = api.texts()
+    assert checking == "Checking GitHub…" and up.calls == [("run_once", {"force": True, "dry_run": True})]     # a look, nothing changed
+    assert ask.startswith("⬆️ <b>Update ready</b>\n939465b → abc1234: Watch: &lt;b&gt;fix&lt;/b&gt; the stall\n")       # escaped
+    assert "7 files changed. Its checks passed on GitHub." in ask and "restarts the watch and the dashboard" in ask
+    assert "goes back to 939465b by itself" in ask and "Confirm within 2 minutes." in ask and "market hours" not in ask
+    go, no = update_buttons(api)
+    assert go.startswith("upd_confirm:") and no == "no:" + go.split(":", 1)[1] and up.requests() == []
+    api.batches.append([tap(go, message_id=2)])
+    b.poll_once()
+    assert up.requests() == [("request", "Telegram")]
+    assert api.texts()[-1].startswith("⬆️ <b>Update to abc1234 started.</b>") and "[SERVER] message follows" in api.texts()[-1]
+    assert ("editMessageReplyMarkup", {"chat_id": CHAT, "message_id": 2, "reply_markup": {"inline_keyboard": []}}) in api.calls
+    api.batches.append([tap(go, uid=51)])   # a second tap
+    b.poll_once()
+    assert len(up.requests()) == 1 and answers(api)[-1].startswith("Nothing to confirm")
+
+
+def test_update_warns_in_market_hours_and_names_new_requirements(s, monkeypatch):
+    ready = Outcome("would_update", "x", facts={**READY.facts, "files": 1, "requirements": True, "services": ["trading-agent-watch"]})
+    api = FakeAPI([msg("/update")])
+    ubot(s, api, FakeUpdater(ready), monkeypatch, market_hours=True).poll_once()
+    ask = api.texts()[-1]
+    assert "1 file changed, with new requirements to install." in ask and "restarts the watch (a few seconds each)" in ask
+    assert "⚠️ It is market hours: alerts and stop checks pause for those seconds." in ask
+
+
+@pytest.mark.parametrize("result, detail, starts", [
+    ("up_to_date", "on 939465b, nothing newer on GitHub's master", "✅ The server is up to date: on 939465b"),
+    ("waiting_ci", "abc1234: still running: test (3.15)", "⏳ A newer version is on GitHub, but its checks have not passed yet (abc1234: still running"),
+    ("ci_failed", "abc1234: failed: test (3.15); staying on 939465b", "❌ The newest version failed its checks"),
+    ("refused", "Files were edited on the server and not committed: app.py. An update would overwrite them.", "⚠️ The server cannot update. Files were edited"),
+    ("skipped", "abc1234 was tried and rolled back; waiting for a newer commit", "↩️ Nothing to install: abc1234 was tried"),
+    ("fetch_failed", "git fetch failed: could not resolve host", "⚠️ The server could not reach GitHub (git fetch failed"),
+    ("busy", "another update is running", "⏳ An update is running right now."),
+    ("failed", "not a git checkout: <x>", "⚠️ No update (failed): not a git checkout: &lt;x&gt;")])
+def test_update_with_nothing_to_install_says_why_and_offers_no_button(s, monkeypatch, result, detail, starts):
+    up, api = FakeUpdater(Outcome(result, detail)), FakeAPI([msg("/update")])
+    ubot(s, api, up, monkeypatch).poll_once()
+    assert api.texts()[-1].startswith(starts) and "reply_markup" not in api.sent()[-1] and up.requests() == []
+
+
+def test_update_cancel_expiry_forged_nonce_and_other_senders_start_nothing(s, monkeypatch):
+    up, api = FakeUpdater(), FakeAPI([msg("/update")])
+    b = ubot(s, api, up, monkeypatch)
+    b.poll_once()
+    go, no = update_buttons(api)
+    api.batches.append([tap("upd_confirm:forged"), tap(go, chat="999", uid=51), tap(go, sender="777", uid=52)])
+    b.poll_once()
+    assert up.requests() == []
+    api.batches.append([tap(no, uid=53)])
+    b.poll_once()
+    assert api.texts()[-1] == "Cancelled: nothing was installed."
+    api.batches.append([tap(go, uid=54)])   # cancelled: the confirm is gone too
+    b.poll_once()
+    assert up.requests() == []
+    api.batches.append([msg("/update", uid=55)])
+    b.poll_once()
+    b.t[0] += CONFIRM_TTL_S
+    api.batches.append([tap(update_buttons(api)[0], uid=56)])
+    b.poll_once()
+    assert api.texts()[-1] == "Expired: nothing was installed. Send /update again." and up.requests() == []
+
+
+def test_update_says_when_it_is_only_queued_cannot_start_or_failed_to_start(s, monkeypatch):
+    installer = "<code>sudo bash deploy/install-self-update.sh</code>"
+    for how, starts, names_installer in (
+            ("queued", "⬆️ <b>Update to abc1234 queued.</b> The server's timer takes it within 15 minutes", True),
+            ("not_installed", "⚠️ Nothing was started:", True),
+            (RuntimeError("disk full"), "⚠️ The update was NOT started: RuntimeError: disk full", False)):
+        up, api = FakeUpdater(how=how), FakeAPI([msg("/update")])
+        b = ubot(s, api, up, monkeypatch)
+        b.poll_once()
+        api.batches.append([tap(update_buttons(api)[0])])
+        b.poll_once()
+        last = api.texts()[-1]
+        assert last.startswith(starts) and (installer in last) == names_installer, how
+        assert len(up.requests()) == 1
+
+
+def test_an_update_nonce_never_engages_halt_or_places_an_order_and_the_other_way_round(s, monkeypatch):
+    up, api = FakeUpdater(), FakeAPI([msg("/update")])
+    ha = HaltApp(s)
+    monkeypatch.setattr(self_update, "quiet_hours", lambda now: False)
+    b = CommandBot(s, ha, api, clock=lambda: 1000.0, updater=lambda: up)
+    b.poll_once()
+    u_nonce = update_buttons(api)[0].split(":", 1)[1]
+    api.batches.append([msg("/halt", uid=2)])
+    b.poll_once()
+    h_nonce = halt_buttons(api)[0].split(":", 1)[1]
+    api.batches.append([tap(f"halt_confirm:{u_nonce}", uid=60), tap(f"ok:{u_nonce}", uid=61),
+                        tap(f"upd_confirm:{h_nonce}", uid=62)])
+    b.poll_once()
+    assert ha.halts == [] and up.requests() == []
+    api.batches.append([tap(f"upd_confirm:{u_nonce}", uid=63)])   # the update's own nonce still works after the wrong taps
+    b.poll_once()
+    assert up.requests() == [("request", "Telegram")] and ha.halts == []
+
+
+def test_server_says_what_runs_and_how_it_is(s, monkeypatch):
+    (s.state_dir / "watch_alive.json").write_text(json.dumps({"at": "2026-12-12T09:19:40+05:30", "tick_finished": "2026-12-12T09:19:38+05:30",
+                                                              "last_error": None}), encoding="utf-8")
+    up, api = FakeUpdater(), FakeAPI([msg("/server")])
+    b = ubot(s, api, up, monkeypatch)
+    b.poll_once()
+    text = api.texts()[-1]
+    assert text.startswith("<b>Server</b> · ") and "Running code: 939465b The server &lt;updates&gt; itself (11 Dec 18:33)" in text
+    assert "Last run: 2026-12-12T09:15:02+05:30: up_to_date" in text
+    assert "Services: watch active · dashboard active · phone API inactive" in text
+    assert "Self-update timer: on (looks every 15 minutes" in text and "Watch: last check finished 09:19, no error" in text
+    assert "Disk: " in text and " GB free" in text and text.endswith("/update installs a newer version, if there is one, after you confirm.")
+    assert up.calls == [] and "reply_markup" not in api.sent()[-1]              # read-only: no dry run, no request, no button
+    # the timer off, and a watch whose last check failed
+    up.states[self_update.UPDATE_TIMER] = "inactive"
+    (s.state_dir / "watch_alive.json").write_text(json.dumps({"tick_finished": "2026-12-12T09:21:00+05:30",
+                                                              "last_error": "NSEError: <503>"}), encoding="utf-8")
+    api.batches.append([msg("/server", uid=2)])
+    b.poll_once()
+    text = api.texts()[-1]
+    assert "Self-update timer: not running (inactive); the server only updates when asked" in text
+    assert "Watch: last check finished 09:21, it reported: NSEError: &lt;503&gt;" in text
+
+
+def test_help_and_the_command_list_name_server_and_update(s, app):
+    assert "/server:" in telegram_bot.HELP and "/update:" in telegram_bot.HELP and "after you confirm" in telegram_bot.HELP
+    names = [c["command"] for c in telegram_bot.COMMANDS]
+    assert "server" in names and "update" in names and all(len(c["description"]) <= 256 for c in telegram_bot.COMMANDS)
+    # with no updater passed, the bot uses the one for this checkout and this state folder
+    b = CommandBot(s, app, FakeAPI())
+    made = b._updater()
+    assert isinstance(made, self_update.Updater) and made.state_dir == s.state_dir and (made.repo / "trading_agent").is_dir()
