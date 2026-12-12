@@ -280,3 +280,13 @@ console.log(JSON.stringify({noneHasStop:none.includes('Stop'),noneHasCost:none.i
     rows = json.loads(h.stdout)["positions_html"]
     assert "No stop" in rows and "no auto-sell" in rows and "nothing sells it automatically" in rows   # long text kept as a title
     assert 'class="sub">none' not in rows and 'class="sub">None' not in rows
+
+
+def test_touch_screens_get_44px_for_the_chips_summaries_and_checkbox_rows():
+    """Found by measuring every tab at 390 px: these were 18 to 32 px high on a touch screen."""
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "nocturne.css").read_text(encoding="utf-8")
+    block = css[css.rindex("@media (pointer: coarse)"):]
+    for sel in (".needs-chip", ".since-chip", "a.sc-open", "#ks-word", ".apr-settings summary", ".inline-check", ".plrow .sym"):
+        assert sel in block, sel
+    assert block.count("min-height: 44px") >= 4

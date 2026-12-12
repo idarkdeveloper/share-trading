@@ -1928,3 +1928,12 @@ html[data-text="large"] { zoom: 1.15; }
 .apr-recent summary, .apr-settings summary { cursor: pointer; margin-top: 8px; color: var(--color-muted); }
 .apr-settings .field input { min-width: 0; }
 @media (max-width: 700px) { .apr-offer .row button { min-height: 44px; } }
+
+/* Touch screens: the last controls under 44 px, found by measuring every tab at 390 px (the Approvals card's summaries, the
+   "since your last visit" and "what needs you" chips, the screener's open link, the HALT box, checkbox rows, P/L bar links) */
+@media (pointer: coarse) {
+  .needs-chip, .since-chip, .since-seen, a.sc-open, #ks-word { min-height: 44px; }
+  a.sc-open, .plrow .sym { display: inline-flex; align-items: center; min-height: 44px; }
+  .apr-recent summary, .apr-settings summary, .apr-gate summary { display: flex; align-items: center; min-height: 44px; }
+  .inline-check, .ks-gtt { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+}
