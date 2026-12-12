@@ -1,0 +1,594 @@
+"""Approve a real buy or sell before it reaches Groww (docs/design-live-approval.html).
+
+A recommendation becomes an **offer**: the stock, the side, the whole-share quantity and the price it was made at, valid for
+``ttl_min`` minutes and never past 15:15 IST. Nothing is sent until you approve it (Telegram, the dashboard's Approvals page,
+or the email link, which only opens that page). Every rule is checked again at the moment of approval.
+
+Money limits, all kept in ``state/``:
+
+* the **budget** (``live_budget.json``, default ₹1,00,000): the most real money offers may have at work. A buy that would go
+  over it is refused; a sell always fits and frees budget. Lowering it works at once; raising it takes effect after 10 minutes.
+* the **per-order limit**: at most 20% of the budget (lower if you set it lower, never higher).
+* sells only for positions this feature bought (the ledger in ``live_offers.json``): older holdings are sold in the Groww app.
+
+``mode`` is ``"dry"`` (the orders go to a separate practice account, and the messages say so) or ``"live"`` (a real DAY limit
+order through ``GrowwBroker``). The paper-first gate decides which one is allowed (``paper_gate.py``).
+
+Everything that touches the outside world comes in through ``Deps``, so the tests run on fakes: no network, no keys.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import secrets
+import threading
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, time as dtime, timedelta
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+from .state import atomic_write
+from .timezones import IST
+
+log = logging.getLogger(__name__)
+
+OFFERS_FILE = "live_offers.json"
+BUDGET_FILE = "live_budget.json"
+DEFAULT_BUDGET = 100_000.0
+HARD_MAX_ORDER_PCT = 20.0        # of the budget, one order; you may set it lower, never higher
+RAISE_DELAY_S = 600.0            # a raised budget takes effect after this
+CUTOFF = dtime(15, 15)           # no offer is valid, and none can be approved, after this (IST)
+BUY_FROM = dtime(9, 17)          # no buys before this (IST), as the broker's own rule
+PRICE_MOVE_PCT = 1.0             # approval is refused when the price moved more than this since the offer
+DEFAULT_SIZE_PCT = 10.0          # of the budget, when the recommendation names no amount
+KEEP_OFFERS = 300
+_LOCAL = threading.RLock()
+
+
+class Refused(Exception):
+    """A rule said no. The text is shown to the user as it is."""
+
+
+# ----------------------------------------------------------------------------------------------- files
+@contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    """One writer at a time across threads and processes (the dashboard and the watch both write these files)."""
+    from .news import _file_lock
+    with _LOCAL:
+        with _file_lock(path.with_name(path.name + ".lock"), wait=10.0, stale=60.0, what=path.name):
+            yield
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(IST).isoformat(timespec="seconds")
+
+
+def _parse(s: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(s))
+    except ValueError:
+        return None
+
+
+# ----------------------------------------------------------------------------------------------- budget
+def read_budget(state_dir: Path, now: datetime, default: float = DEFAULT_BUDGET) -> dict[str, Any]:
+    """{"budget", "max_order_pct", "max_order", "pending_raise": {"amount", "effective_at"} | None}. A raise whose time has
+    come is applied (and saved) here."""
+    path = Path(state_dir) / BUDGET_FILE
+    with _locked(path):
+        d = _read(path)
+        d.setdefault("budget", float(default))
+        d.setdefault("max_order_pct", HARD_MAX_ORDER_PCT)
+        pr = d.get("pending_raise")
+        if isinstance(pr, dict):
+            at = _parse(pr.get("effective_at"))
+            if at is not None and at <= now:
+                d["budget"] = float(pr["amount"])
+                d["pending_raise"] = None
+                atomic_write(path, json.dumps(d))
+    d["budget"] = float(d["budget"])
+    d["max_order_pct"] = min(float(d["max_order_pct"]), HARD_MAX_ORDER_PCT)
+    d["max_order"] = round(d["budget"] * d["max_order_pct"] / 100.0, 2)
+    d.setdefault("pending_raise", None)
+    return d
+
+
+def set_budget(state_dir: Path, amount: float, now: datetime, default: float = DEFAULT_BUDGET) -> dict[str, Any]:
+    """Lower: at once. Raise: after RAISE_DELAY_S. Returns {"applied": bool, "effective_at": iso | None}."""
+    amount = float(amount)
+    if not (amount > 0 and math.isfinite(amount)):
+        raise ValueError("the budget must be a positive amount")
+    cur = read_budget(state_dir, now, default)
+    path = Path(state_dir) / BUDGET_FILE
+    with _locked(path):
+        d = _read(path)
+        d.setdefault("max_order_pct", HARD_MAX_ORDER_PCT)
+        if amount <= cur["budget"]:
+            d["budget"], d["pending_raise"] = amount, None
+            atomic_write(path, json.dumps(d))
+            return {"applied": True, "effective_at": None}
+        d["budget"] = cur["budget"]
+        at = _iso(now + timedelta(seconds=RAISE_DELAY_S))
+        d["pending_raise"] = {"amount": amount, "effective_at": at}
+        atomic_write(path, json.dumps(d))
+        return {"applied": False, "effective_at": at}
+
+
+def set_max_order_pct(state_dir: Path, pct: float, now: datetime, default: float = DEFAULT_BUDGET) -> None:
+    pct = float(pct)
+    if not (0 < pct <= HARD_MAX_ORDER_PCT):
+        raise ValueError(f"the per-order limit must be above 0 and at most {HARD_MAX_ORDER_PCT:g}% of the budget")
+    read_budget(state_dir, now, default)
+    path = Path(state_dir) / BUDGET_FILE
+    with _locked(path):
+        d = _read(path)
+        d["max_order_pct"] = pct
+        d.setdefault("budget", float(default))
+        atomic_write(path, json.dumps(d))
+
+
+# ----------------------------------------------------------------------------------------------- offers
+class OfferBook:
+    """``state/live_offers.json``: {"offers": {id: offer}, "ledger": {"live": {SYM: {"qty", "cost"}}, "dry": {...}}}."""
+
+    def __init__(self, state_dir: Path):
+        self.path = Path(state_dir) / OFFERS_FILE
+
+    def load(self) -> dict[str, Any]:
+        d = _read(self.path)
+        d.setdefault("offers", {})
+        d.setdefault("ledger", {})
+        return d
+
+    def _save(self, d: dict[str, Any]) -> None:
+        offers = d["offers"]
+        if len(offers) > KEEP_OFFERS:   # drop the oldest finished ones; never a pending or executing offer
+            old = sorted((o for o in offers.values() if o["status"] not in ("pending", "executing", "placed")),
+                         key=lambda o: o["created_at"])
+            for o in old[:len(offers) - KEEP_OFFERS]:
+                offers.pop(o["id"], None)
+        atomic_write(self.path, json.dumps(d))
+
+    def add(self, offer: dict[str, Any]) -> None:
+        with _locked(self.path):
+            d = self.load()
+            d["offers"][offer["id"]] = offer
+            self._save(d)
+
+    def get(self, offer_id: str) -> dict[str, Any] | None:
+        return self.load()["offers"].get(str(offer_id))
+
+    def update(self, offer_id: str, expect: tuple[str, ...] | None = None, **fields: Any) -> dict[str, Any] | None:
+        """Change an offer if its status is one of ``expect`` (compare and set, under the lock). None when it is not."""
+        with _locked(self.path):
+            d = self.load()
+            o = d["offers"].get(str(offer_id))
+            if o is None or (expect is not None and o["status"] not in expect):
+                return None
+            hist = fields.pop("event", None)
+            o.update(fields)
+            if hist:
+                o.setdefault("history", []).append(hist)
+            self._save(d)
+            return o
+
+    def apply_fill(self, mode: str, symbol: str, side: str, qty: float, price: float) -> None:
+        """Keep the ledger of what this feature holds: quantity and what was paid for it."""
+        if not qty or qty <= 0:
+            return
+        with _locked(self.path):
+            d = self.load()
+            led = d["ledger"].setdefault(mode, {})
+            row = led.setdefault(symbol, {"qty": 0, "cost": 0.0})
+            if side == "buy":
+                row["qty"] += qty
+                row["cost"] = round(row["cost"] + qty * price, 2)
+            else:
+                have = row["qty"]
+                keep = max(have - qty, 0)
+                row["cost"] = round(row["cost"] * (keep / have), 2) if have else 0.0
+                row["qty"] = keep
+                if keep <= 0:
+                    led.pop(symbol, None)
+            self._save(d)
+
+    def ledger(self, mode: str) -> dict[str, dict[str, Any]]:
+        return self.load()["ledger"].get(mode, {})
+
+    def used(self, mode: str) -> float:
+        """What is at work: the cost of everything this feature holds."""
+        return round(sum(float(r.get("cost") or 0) for r in self.ledger(mode).values()), 2)
+
+
+# ----------------------------------------------------------------------------------------------- the service
+@dataclass
+class Deps:
+    """Everything outside this module. The real ones are in live_approval.py; the tests pass fakes."""
+    now: Callable[[], datetime]
+    price: Callable[[str], float]
+    cash: Callable[[], float]
+    sellable: Callable[[str], float]
+    buy_block: Callable[[str], str | None]       # Indian filters, price bands, integration check, the day brake
+    halted: Callable[[], str | None]             # the kill switch
+    market_open: Callable[[datetime], bool]
+    place: Callable[[dict[str, Any], int, str], dict[str, Any]]   # (offer, qty, reference id) -> the broker's order
+    record: Callable[[dict[str, Any], dict[str, Any]], None]      # (offer, order): order history
+    send: Callable[[str], None]                  # a result message (HTML) to the user
+    status: Callable[[str], dict[str, Any]] | None = None         # order id -> its current status (open orders)
+
+
+def _filled(order: dict[str, Any]) -> float:
+    for k in ("filled_quantity", "filled_qty"):
+        if order.get(k) is not None:
+            try:
+                return float(order[k])
+            except (TypeError, ValueError):
+                pass
+    return float(order.get("qty") or 0) if order.get("status") == "filled" else 0.0
+
+
+def _fill_price(order: dict[str, Any], fallback: float) -> float:
+    for k in ("average_fill_price", "filled_avg_price", "limit_price"):
+        try:
+            v = float(order.get(k))
+            if v > 0:
+                return v
+        except (TypeError, ValueError):
+            pass
+    return fallback
+
+
+def _inr(v: float) -> str:
+    return f"₹{v:,.0f}"
+
+
+class Approvals:
+    def __init__(self, state_dir: Path, deps: Deps, *, mode: str, ttl_min: float = 30.0,
+                 default_budget: float = DEFAULT_BUDGET, ddpi_confirmed: bool = False,
+                 live_orders: bool = False, auto_trade: bool = False):
+        if mode not in ("live", "dry"):
+            raise ValueError("mode must be 'live' or 'dry'")
+        self.dir = Path(state_dir)
+        self.book = OfferBook(state_dir)
+        self.deps = deps
+        self.mode = mode
+        self.ttl_min = float(ttl_min)
+        self.default_budget = float(default_budget)
+        self.ddpi = bool(ddpi_confirmed)
+        self.live_orders = bool(live_orders)
+        self.auto_trade = bool(auto_trade)
+
+    # -- helpers ------------------------------------------------------------------------------------------
+    def budget(self) -> dict[str, Any]:
+        return read_budget(self.dir, self.deps.now(), self.default_budget)
+
+    def _gate(self) -> None:
+        if self.auto_trade:
+            raise Refused("AUTO_TRADE is on: approvals only work with AUTO_TRADE=false (one way to place orders, not two).")
+        if self.mode == "live" and not self.live_orders:
+            raise Refused("GROWW_LIVE_ORDERS is off: real orders are disabled.")
+
+    @staticmethod
+    def _stock_problem(symbol: str) -> str | None:
+        from .markets import foreign_market
+        if symbol.endswith(".BO"):
+            return f"{symbol} is BSE-only; Groww has no such trading symbol here."
+        if foreign_market(symbol):
+            return f"{symbol} is not an Indian (NSE) stock; this feature trades NSE stocks only."
+        return None
+
+    def _window(self, now: datetime, side: str) -> str | None:
+        t = now.astimezone(IST).time()
+        if not self.deps.market_open(now):
+            return "The market is closed: offers are valid only while it is open."
+        if t >= CUTOFF:
+            return "After 15:15 IST no order is placed (offers are not valid then)."
+        if side == "buy" and t < BUY_FROM:
+            return "No buys before 09:17 IST."
+        return None
+
+    # -- making an offer ----------------------------------------------------------------------------------
+    def make_offer(self, rec: dict[str, Any]) -> dict[str, Any]:
+        """The offer for a recommendation, or Refused with the reason there is none."""
+        self._gate()
+        side = str(rec.get("action") or "").lower()
+        symbol = str(rec.get("ticker") or "").upper().strip()
+        if side not in ("buy", "sell") or not symbol or symbol == "PORTFOLIO":
+            raise Refused("Only a buy or sell of one stock becomes an offer.")
+        problem = self._stock_problem(symbol)
+        if problem:
+            raise Refused(problem)
+        now = self.deps.now()
+        halted = self.deps.halted()
+        if halted:
+            raise Refused(halted)
+        window = self._window(now, side)
+        if window:
+            raise Refused(window)
+        for o in self.book.load()["offers"].values():
+            if o["symbol"] == symbol and o["side"] == side and o["mode"] == self.mode and o["status"] in ("pending", "executing"):
+                raise Refused(f"An offer to {side} {symbol} is already open (#{o['code']}).")
+        price = float(self.deps.price(symbol) or 0)
+        if not price > 0:
+            raise Refused(f"No price for {symbol} right now.")
+        b = self.budget()
+        want = float(rec.get("suggested_notional_usd") or 0)
+        if side == "buy":
+            blocked = self.deps.buy_block(symbol)
+            if blocked:
+                raise Refused(blocked)
+            target = want if want > 0 else b["budget"] * DEFAULT_SIZE_PCT / 100.0
+            room = b["budget"] - self.book.used(self.mode)
+            amount = min(target, b["max_order"], room, float(self.deps.cash()))
+            qty = int(amount // price)
+            if qty < 1:
+                why = ("the budget is used up" if room < price else "the cash or the per-order limit is under one share"
+                       if min(b["max_order"], float(self.deps.cash())) < price else "the size is under one share")
+                raise Refused(f"{symbol}: {why} (one share is {_inr(price)}).")
+        else:
+            held = self.book.ledger(self.mode).get(symbol)
+            if not held or held["qty"] < 1:
+                raise Refused(f"{symbol} was not bought through an approved offer: sell it in the Groww app.")
+            qty = int(held["qty"])
+            if want > 0:
+                qty = min(qty, max(1, int(want // price)))
+            if self.mode == "live":
+                qty = min(qty, int(float(self.deps.sellable(symbol))))
+            if qty < 1:
+                raise Refused(f"{symbol}: no shares are free to sell right now (pledged, locked or not settled).")
+        expires = min(now + timedelta(minutes=self.ttl_min),
+                      datetime.combine(now.astimezone(IST).date(), CUTOFF, tzinfo=IST))
+        oid = secrets.token_hex(6)
+        offer = {"id": oid, "code": oid[:4].upper(), "side": side, "symbol": symbol, "qty": qty,
+                 "ref_price": round(price, 2), "est_value": round(qty * price, 2), "mode": self.mode,
+                 "created_at": _iso(now), "expires_at": _iso(expires), "status": "pending",
+                 "headline": str(rec.get("headline") or "")[:200], "confidence": str(rec.get("confidence") or ""),
+                 "history": [{"at": _iso(now), "what": "offered"}]}
+        self.book.add(offer)
+        return offer
+
+    # -- checks -------------------------------------------------------------------------------------------
+    def checks(self, offer: dict[str, Any], price: float, now: datetime) -> list[tuple[str, bool, str]]:
+        """Every rule with its result, for the Review step. approve() refuses on the first one that fails."""
+        out: list[tuple[str, bool, str]] = []
+
+        def add(name: str, ok: bool, text: str) -> None:
+            out.append((name, ok, text))
+        side, symbol, qty = offer["side"], offer["symbol"], int(offer["qty"])
+        try:
+            self._gate()
+            add("switches", True, "AUTO_TRADE is off" + ("; live orders are on" if self.mode == "live" else "; practice run"))
+        except Refused as r:
+            add("switches", False, str(r))
+        halted = self.deps.halted()
+        add("halt", not halted, halted or "no halt is set")
+        exp = _parse(offer["expires_at"])
+        add("lifetime", bool(exp) and now < exp, "valid until " + (_iso(exp)[11:16] + " IST" if exp else "?")
+            if exp and now < exp else "the offer has expired")
+        window = self._window(now, side)
+        add("market", window is None, window or "the market is open")
+        move = abs(price - offer["ref_price"]) / offer["ref_price"] * 100.0
+        add("price", move <= PRICE_MOVE_PCT, f"{price:,.2f} now against {offer['ref_price']:,.2f} in the offer ({move:.2f}% moved)"
+            if move <= PRICE_MOVE_PCT else f"the price moved {move:.1f}% (limit {PRICE_MOVE_PCT:g}%): ask for a new offer")
+        value = qty * price
+        b = self.budget()
+        add("per-order limit", value <= b["max_order"] * 1.0001,
+            f"{_inr(value)} of at most {_inr(b['max_order'])} per order ({b['max_order_pct']:g}% of the budget)")
+        if side == "buy":
+            blocked = self.deps.buy_block(symbol)
+            add("market filters", not blocked, blocked or "no filter or brake blocks this buy")
+            used = self.book.used(self.mode)
+            add("budget", used + value <= b["budget"] * 1.0001,
+                f"{_inr(used)} at work + {_inr(value)} against a budget of {_inr(b['budget'])}")
+            cash = float(self.deps.cash())
+            add("cash", value <= cash, f"{_inr(cash)} free for {_inr(value)}")
+        else:
+            held = self.book.ledger(self.mode).get(symbol)
+            have = float(held["qty"]) if held else 0.0
+            add("bought here", have >= qty, f"{have:g} held through offers, selling {qty}"
+                if have >= qty else f"{symbol} was not bought through an approved offer: sell it in the Groww app")
+            if self.mode == "live":
+                free = float(self.deps.sellable(symbol))
+                add("free shares", free >= qty, f"{free:g} free to sell" if free >= qty else
+                    f"only {free:g} free to sell (pledged, locked or not settled)")
+                add("DDPI", self.ddpi, "DDPI is confirmed" if self.ddpi else
+                    "GROWW_DDPI_CONFIRMED is not set: confirm DDPI in the Groww app first")
+        return out
+
+    def review(self, offer_id: str) -> dict[str, Any]:
+        """What the Review step shows: the offer, the price now, the cash and every check. Changes nothing but expiry."""
+        offer = self.book.get(offer_id)
+        if offer is None:
+            raise Refused("No such offer.")
+        now = self.deps.now()
+        self._expire_if_due(offer, now)
+        offer = self.book.get(offer_id) or offer
+        price = float(self.deps.price(offer["symbol"]) or 0)
+        res = {"offer": offer, "price": price, "checks": [], "ok": False, "budget": self.budget()}
+        if offer["status"] != "pending":
+            res["checks"] = [("status", False, f"this offer is {offer['status']}")]
+            return res
+        res["checks"] = self.checks(offer, price, now) if price > 0 else [("price", False, "no price right now")]
+        res["ok"] = all(ok for _, ok, _ in res["checks"])
+        res["cash"] = float(self.deps.cash())
+        return res
+
+    def _expire_if_due(self, offer: dict[str, Any], now: datetime) -> None:
+        exp = _parse(offer["expires_at"])
+        if offer["status"] == "pending" and exp is not None and now >= exp:
+            self.book.update(offer["id"], ("pending",), status="expired", event={"at": _iso(now), "what": "expired"})
+
+    def expire(self) -> int:
+        now = self.deps.now()
+        n = 0
+        for o in list(self.book.load()["offers"].values()):
+            if o["status"] == "pending" and (_parse(o["expires_at"]) or now) <= now:
+                if self.book.update(o["id"], ("pending",), status="expired", event={"at": _iso(now), "what": "expired"}):
+                    n += 1
+        return n
+
+    # -- reject / approve ---------------------------------------------------------------------------------
+    def reject(self, offer_id: str, via: str) -> dict[str, Any]:
+        now = self.deps.now()
+        o = self.book.update(offer_id, ("pending",), status="rejected", event={"at": _iso(now), "what": f"rejected via {via}"})
+        if o is None:
+            cur = self.book.get(offer_id)
+            raise Refused("No such offer." if cur is None else f"This offer is already {cur['status']}.")
+        return o
+
+    def approve(self, offer_id: str, via: str) -> dict[str, Any]:
+        """Check everything again, then place the order once. Returns the offer as it ends up; Refused says why not."""
+        offer = self.book.get(offer_id)
+        if offer is None:
+            raise Refused("No such offer.")
+        now = self.deps.now()
+        self._expire_if_due(offer, now)
+        offer = self.book.get(offer_id) or offer
+        if offer["status"] != "pending":
+            raise Refused(f"This offer is already {offer['status']}.")
+        price = float(self.deps.price(offer["symbol"]) or 0)
+        if not price > 0:
+            raise Refused(f"No price for {offer['symbol']} right now: nothing placed.")
+        for name, ok, text in self.checks(offer, price, now):
+            if not ok:
+                self.book.update(offer_id, ("pending",), event={"at": _iso(now), "what": f"refused ({name}): {text}"})
+                raise Refused(text)
+        claimed = self.book.update(offer_id, ("pending",), status="executing", approved_at=_iso(now), approved_via=via,
+                                   event={"at": _iso(now), "what": f"approved via {via}"})
+        if claimed is None:   # someone else got there first (a double tap, the other channel)
+            cur = self.book.get(offer_id)
+            raise Refused(f"This offer is already {cur['status'] if cur else 'gone'}.")
+        return self._place(claimed, price)
+
+    def _place(self, offer: dict[str, Any], price: float) -> dict[str, Any]:
+        oid, qty, side, symbol = offer["id"], int(offer["qty"]), offer["side"], offer["symbol"]
+        try:
+            order = self.deps.place(offer, qty, oid)
+        except Exception as e:  # noqa: BLE001 - nothing is retried: a second try could place a second order
+            log.warning("approved %s %s %s failed: %s", side, qty, symbol, e)
+            done = self.book.update(oid, ("executing",), status="failed", error=f"{type(e).__name__}: {e}"[:300],
+                                    event={"at": _iso(self.deps.now()), "what": f"failed: {type(e).__name__}"})
+            self._tell(done or offer)
+            return done or offer
+        filled = _filled(order)
+        fill_price = _fill_price(order, price)
+        status = "done" if order.get("status") in ("filled", "partial", "failed") else "placed"
+        if order.get("status") == "failed" and filled <= 0:
+            status = "failed"
+        result = {k: order.get(k) for k in ("groww_order_id", "order_reference_id", "order_status", "status", "limit_price",
+                                            "filled_quantity", "average_fill_price", "remark", "fees") if order.get(k) is not None}
+        done = self.book.update(oid, ("executing",), status=status, order=result, filled=filled, fill_price=fill_price,
+                                event={"at": _iso(self.deps.now()), "what": f"order {order.get('status')}, filled {filled:g}"})
+        if filled > 0:
+            self.book.apply_fill(self.mode, symbol, side, filled, fill_price)
+        try:
+            self.deps.record(offer, order)
+        except Exception as e:  # noqa: BLE001 - the order is placed; its record here is the source of truth
+            log.warning("could not add the approved order to the order history: %s", e)
+        self._tell(done or offer)
+        return done or offer
+
+    def reconcile(self) -> int:
+        """Orders still open at the broker: read their status; fill the ledger when they filled. Returns how many changed."""
+        if self.deps.status is None:
+            return 0
+        n = 0
+        for o in list(self.book.load()["offers"].values()):
+            if o["mode"] != self.mode or o["status"] != "placed":
+                continue
+            oid = (o.get("order") or {}).get("groww_order_id")
+            if not oid:
+                continue
+            try:
+                st = self.deps.status(oid)
+            except Exception as e:  # noqa: BLE001
+                log.warning("status of approved order %s unavailable: %s", oid, e)
+                continue
+            if st.get("status") == "open":
+                continue
+            filled = _filled(st)
+            already = float(o.get("filled") or 0)
+            new = max(filled - already, 0.0)
+            done = self.book.update(o["id"], ("placed",), status="done", filled=filled,
+                                    fill_price=_fill_price(st, float(o.get("fill_price") or o["ref_price"])),
+                                    order={**(o.get("order") or {}), "status": st.get("status"), "filled_quantity": filled},
+                                    event={"at": _iso(self.deps.now()), "what": f"order {st.get('status')}, filled {filled:g}"})
+            if done and new > 0:
+                self.book.apply_fill(self.mode, o["symbol"], o["side"], new, done["fill_price"])
+            if done:
+                self._tell(done)
+                n += 1
+        return n
+
+    def _tell(self, offer: dict[str, Any]) -> None:
+        try:
+            self.deps.send(result_text(offer))
+        except Exception as e:  # noqa: BLE001 - the offer record is the truth; a message is a courtesy
+            log.warning("could not send the result of offer %s: %s", offer.get("code"), e)
+
+    # -- views --------------------------------------------------------------------------------------------
+    def summary(self) -> dict[str, Any]:
+        now = self.deps.now()
+        d = self.book.load()
+        today = now.astimezone(IST).date().isoformat()
+        mine = [o for o in d["offers"].values() if o["mode"] == self.mode]
+        b = self.budget()
+        used = self.book.used(self.mode)
+        return {"mode": self.mode, "budget": b, "used": used, "remaining": round(b["budget"] - used, 2),
+                "approved_today": sum(1 for o in mine if o.get("approved_at", "")[:10] == today),
+                "open": sorted((o for o in mine if o["status"] == "pending" and (_parse(o["expires_at"]) or now) > now),
+                               key=lambda o: o["created_at"]),
+                "recent": sorted((o for o in mine if o["status"] != "pending"), key=lambda o: o["created_at"], reverse=True)[:15],
+                "positions": self.book.ledger(self.mode)}
+
+
+# ----------------------------------------------------------------------------------------------- messages
+def _e(v: Any) -> str:
+    import html
+    return html.escape(str(v), quote=False)
+
+
+def offer_text(offer: dict[str, Any], *, approvals_url: str | None = None, today: int | None = None) -> str:
+    """The Telegram/email text of an offer (HTML). Opening a link in it places nothing."""
+    verb = offer["side"].upper()
+    dry = offer["mode"] == "dry"
+    until = _iso(_parse(offer["expires_at"]) or datetime.now(IST))[11:16]
+    lines = [f"<b>{'PRACTICE ' if dry else 'REAL '}{verb} OFFER #{_e(offer['code'])}</b>",
+             f"{verb} {offer['qty']} × <b>{_e(offer['symbol'])}</b>, price {offer['ref_price']:,.2f}, about {_inr(offer['est_value'])}",
+             f"Valid until {until} IST."]
+    if offer.get("headline"):
+        lines.append(_e(offer["headline"]))
+    if today is not None:
+        lines.append(f"Approved today: {today}.")
+    lines.append("Practice run: the order goes to a practice account, not to Groww." if dry
+                 else "Pressing approve sends a real DAY limit order to Groww after one more check.")
+    if approvals_url:
+        lines.append(f'Review in the app: <a href="{_e(approvals_url)}">{_e(approvals_url)}</a> (opening it places nothing).')
+    return "\n".join(lines)
+
+
+def result_text(offer: dict[str, Any]) -> str:
+    dry = offer["mode"] == "dry"
+    head = f"{'PRACTICE ' if dry else ''}{offer['side'].upper()} {offer['qty']} × {offer['symbol']} (#{offer['code']})"
+    st = offer["status"]
+    if st == "failed":
+        return f"<b>{_e(head)}: NOT placed.</b> {_e(offer.get('error') or 'The broker refused it.')}"
+    filled = float(offer.get("filled") or 0)
+    o = offer.get("order") or {}
+    if st == "placed":
+        return f"<b>{_e(head)}: placed</b>, not filled yet (order {_e(o.get('groww_order_id') or '?')}). I will tell you when it is."
+    if filled <= 0:
+        return f"<b>{_e(head)}: placed but nothing filled.</b> {_e(o.get('remark') or '')}"
+    px = float(offer.get("fill_price") or offer["ref_price"])
+    part = "" if filled >= offer["qty"] else f" (part: {filled:g} of {offer['qty']})"
+    return f"<b>{_e(head)}: filled</b>{part} {filled:g} × {px:,.2f} = {_inr(filled * px)}."

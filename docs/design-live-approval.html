@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live approval design</title>
+<meta name="claude:search" content="A design proposal for approving real stock buys and sells from Telegram, email and the dashboard before the trading agent sends them to Groww. It lists the capital limit, safety rules, paper-trading gate and rollout. A plain, readable design document, like a specification or plan.">
+<style>
+:root { --bg:#fafafa; --card:#ffffff; --ink:#15171c; --mute:#5b6270; --line:#dfe2e8; --accent:#2f5fd0; --warn:#a15c00; --ok:#0b7a43; }
+@media (prefers-color-scheme: dark) { :root { --bg:#12141a; --card:#1b1e26; --ink:#eceef3; --mute:#a3a9b6; --line:#2e323d; --accent:#7ba2ff; --warn:#f0b45a; --ok:#4ed08a; } }
+:root:not([data-theme="light"])[data-theme="dark"] { --bg:#12141a; --card:#1b1e26; --ink:#eceef3; --mute:#a3a9b6; --line:#2e323d; --accent:#7ba2ff; --warn:#f0b45a; --ok:#4ed08a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 26px; line-height: 1.25; margin: 8px 0 6px; }
+h2 { font-size: 20px; margin: 32px 0 8px; }
+p, li { color: var(--ink); }
+.sub { color: var(--mute); margin: 0 0 16px; }
+.tag { display: inline-block; font-size: 13px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--mute); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+.card.warn { border-color: var(--warn); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; display: block; overflow-x: auto; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--mute); font-weight: 600; font-size: 13px; }
+td:first-child { white-space: nowrap; font-weight: 600; }
+ol, ul { padding-left: 22px; }
+li { margin: 4px 0; }
+code { font: 14px ui-monospace, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+.ok { color: var(--ok); font-weight: 600; }
+.q { margin: 8px 0; }
+</style>
+</head>
+<body>
+<main>
+<span class="tag">Proposal · nothing is built · no order is placed</span>
+<h1>Approve a real buy or sell before it reaches Groww</h1>
+<p class="sub">Version 2, with your answers from 12 Dec. For review; I write no code until you say go.</p>
+
+<h2>What I understood from your answers</h2>
+<div class="card">
+<ol>
+<li><b>Money limit:</b> ₹1,00,000 total live trading budget for buys and sells together. You can raise or lower it in the app.</li>
+<li><b>Offer lifetime:</b> 30 minutes.</li>
+<li><b>Sells too:</b> yes, with approval. Only positions that were bought through an approved offer. Your other holdings (TCS, Coal India and so on) can never be sold from here; you sell those yourself in the Groww app.</li>
+<li><b>Where to approve:</b> Telegram, an email link (over Tailscale) and inside the app. All three.</li>
+<li><b>Paper first:</b> yes. Real offers switch on only after the paper test has proved the recommendations.</li>
+</ol>
+</div>
+
+<h2>How it works</h2>
+<ol>
+<li>The agent sends a recommendation as now. If it is a buy or sell that passes every check, it also creates an <b>offer</b>: <i>BUY ITC, 18 shares, limit about ₹423, about ₹7,600, valid until 14:05 IST, offer #K7Q2</i>.</li>
+<li><b>Telegram:</b> buttons <code>Review &amp; approve</code> and <code>Reject</code>. Review shows the fresh price and your cash; a second tap <code>Place REAL order</code> sends it.</li>
+<li><b>App:</b> a new <b>Approvals</b> page lists open offers with the same two steps.</li>
+<li><b>Email:</b> the same offer and a link to the Approvals page over your Tailscale address. Opening the link places nothing; only a button press does, so an email scanner or preview cannot place an order.</li>
+<li>A result message follows: placed, filled, cancelled unfilled, or refused with the reason.</li>
+</ol>
+
+<h2>Your ₹1,00,000 budget</h2>
+<div class="card">
+<ul>
+<li>The budget is the most real money that offers may put to work at once: the value of positions opened through approved offers, plus the offer being approved. A buy that would go over it is refused. A sell always fits, and it frees budget.</li>
+<li><b>Changing it in the app:</b> lowering takes effect at once. Raising needs you to type the new amount and the word <code>RAISE</code>, and takes effect after <b>10 minutes</b> with a Telegram notice, so a stolen login cannot raise it in a hurry. The budget lives in the agent's own state file, not in <code>.env</code>.</li>
+<li><b>Per-order limit:</b> at most 20% of the budget (₹20,000 at ₹1,00,000). You can set it lower, never higher than 20%.</li>
+<li><b>Orders a day:</b> no fixed number. If the agent finds many good trades, each one still needs your approval and must fit the budget. Each offer shows how many orders you have approved today.</li>
+</ul>
+</div>
+
+<h2>Rules, all checked again when you press approve</h2>
+<table>
+<tr><th>Rule</th><th>Default</th></tr>
+<tr><td>Offer lifetime</td><td>30 minutes, never past 15:15 IST.</td></tr>
+<tr><td>Price check</td><td>Refused if the price moved more than 1% since the offer; the agent can re-offer.</td></tr>
+<tr><td>Single use</td><td>An offer works once. A double tap or a retry never sends two orders (the offer id is sent to Groww as the order reference).</td></tr>
+<tr><td>Order type</td><td>DAY limit order at the last price plus or minus <code>MAX_SLIPPAGE_PCT</code> (0.5%); cancelled if unfilled after 120 s. This is the existing live order code.</td></tr>
+<tr><td>Buys</td><td>None before 09:17 IST; the opening collar (limit capped at the day's open + 30 bps until 09:45) applies.</td></tr>
+<tr><td>Sells</td><td>Only a position that was bought through an approved offer, only shares free to sell (not pledged, not locked, settled), and only if DDPI is confirmed. The offer shows an estimate of tax and charges. Holdings you owned before are refused with the reason "sell it in the Groww app".</td></tr>
+<tr><td>Refused when</td><td>The halt is engaged; the day brake trips; the Indian filters flag the stock (ASM/GSM, price band, results due); the stock is BSE-only or foreign.</td></tr>
+<tr><td>Who can approve</td><td>Your private Telegram chat, or the app when you are signed in over Tailscale.</td></tr>
+<tr><td>Stop-loss orders</td><td>Stay off. They place orders by themselves. If you want them later, they become a separate approved offer.</td></tr>
+</table>
+
+<h2>The paper-first gate</h2>
+<div class="card warn">
+<p>Real offers stay <b>off</b> until a scorecard in the app turns green. My proposal for what turns it green:</p>
+<ul>
+<li>At least <b>4 weeks</b> and <b>20 recommendations</b> followed on the practice account;</li>
+<li>the result after charges is not worse than the Nifty 50 fund over the same weeks;</li>
+<li>the friction gate is not tripped.</li>
+</ul>
+<p>Until then, "Place" runs on the practice account and says so. Even after the gate is green, you press <b>Enable live approvals</b> yourself. Nothing switches on by itself.</p>
+</div>
+
+<h2>What gets built</h2>
+<ol>
+<li>An offer store with the checks above (expiry, single use, budget, caps).</li>
+<li>The recommendation sender creates offers and attaches them to Telegram and email.</li>
+<li>Telegram buttons, in the same confirm style as the existing practice buy.</li>
+<li>The Approvals page and the budget settings in the app.</li>
+<li>The paper scorecard and the Enable switch.</li>
+<li>Setting <code>LIVE_APPROVAL</code> (default off). It refuses to start if <code>AUTO_TRADE=true</code>, so there is never a second way to place orders.</li>
+</ol>
+
+<h2>How it is tested</h2>
+<p>Only with fakes: a fake Groww that records calls and never touches the network, a fake Telegram and a fake clock. Cases: expired offer, second tap, wrong chat, price moved, each limit, halt, day brake, filtered stock, outside hours, opening collar, opening the link places nothing, two approvals racing places one order, raising the budget waits 10 minutes, no secret ever appears in a log or message.</p>
+
+<h2>Decided (12 Dec)</h2>
+<div class="card">
+<p class="q"><b>1.</b> Per-order limit: at most 20% of the budget. No fixed number of orders a day; the budget is the limit.</p>
+<p class="q"><b>2.</b> Raising the budget takes effect after 10 minutes.</p>
+<p class="q"><b>3.</b> The paper gate stays as proposed (4 weeks, 20 recommendations, not worse than the Nifty 50 fund after charges, friction gate not tripped).</p>
+<p class="q"><b>4.</b> Sells only for positions bought through an approved offer. Older holdings are sold by you in the Groww app.</p>
+</div>
+<p><b>Next step:</b> your go-ahead ("build it"). I build in stages, test with fakes only, and nothing sends a real order until the paper gate is green and you press Enable.</p>
+<p class="sub">Source: <code>docs/design-live-approval.md</code> in the project. Today's server state: live orders on, AUTO_TRADE off, stop-loss orders off.</p>
+</main>
+</body>
+</html>
