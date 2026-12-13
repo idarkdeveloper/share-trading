@@ -3,7 +3,8 @@
 Rules (phones, a glance, read-only): the first line is the whole story in at most 70 characters, bold, with a tone marker that
 always sits next to a word (▲ BOUGHT, ▼ SOLD, ● WATCH: never a colour or an emoji alone); a facts block of three or four short
 lines with the numbers in <code>; one "Why" line of at most two sentences; everything visible without opening anything fits about
-twelve lines and 900 characters; the rest goes into an expandable quote (Telegram renders ``<blockquote expandable>``: collapsed
+twelve lines and 900 characters (the NEWS card, which leads with the verdict and carries a one-sentence summary and three points,
+gets 1,200); the rest goes into an expandable quote (Telegram renders ``<blockquote expandable>``: collapsed
 by default) and is cut first when the 4,096-character limit asks for it. Buttons are links only (the dashboard's stock page, all
 deals, the article): nothing that acts. Only Telegram's own HTML tags are used and every outside value is escaped. ``plain`` holds
 the same message without markup and WITH the quote's text, for the notifier's fallback when Telegram refuses the HTML.
@@ -157,11 +158,11 @@ def _expandable(raw: str, room: int) -> tuple[str, str]:
     return f"{_QUOTE_OPEN}{esc(text)}{_QUOTE_CLOSE}", raw
 
 
-def assemble(visible: list[str], detail: str = "") -> tuple[str, str]:
+def assemble(visible: list[str], detail: str = "", limit: int = VISIBLE_LIMIT) -> tuple[str, str]:
     """(html, plain). ``visible``: ready HTML lines (blank string = an empty line); ``detail``: raw text for the expandable quote.
     The visible part is kept within VISIBLE_LIMIT (its last lines go first, never the first two); the quote is cut to fit the 4,096."""
     lines = [x for x in visible]
-    while len("\n".join(lines)) > VISIBLE_LIMIT and len(lines) > 2:
+    while len("\n".join(lines)) > limit and len(lines) > 2:
         lines.pop()
     head = "\n".join(lines).strip()
     quote_html, plain_detail = _expandable(detail, TOTAL_LIMIT - len(head) - 2)
@@ -224,31 +225,83 @@ def deal_card(rec: dict[str, Any], *, deal: dict[str, Any] | None = None, holdin
 
 # ---- the NEWS card ----
 _IMPACT_TONE = {"NEGATIVE": "down", "POSITIVE": "up"}
+NEWS_VISIBLE_LIMIT = 1200  # the news card shows more before the quote: the verdict, one sentence, three points, the source
+NEWS_BULLETS = 3
+WHY_ON_LINE_TWO = 60       # a longer portfolio context gets its own "For you" line
+_LEVELS = ("HIGH", "MEDIUM", "LOW")
 
 
-def news_card(card: dict[str, Any], base_url: str | None = None) -> dict[str, Any]:
-    """{"html", "plain", "button"} for one headline alert: marker, symbol and impact in words; the headline; source and time in IST;
-    two lines of summary; "For you" only when the card has a portfolio context; the rest of the story collapsed."""
+def sent_later(published: Any, now: Any) -> str:
+    """'sent 12 min later' / 'sent 3 h later' / 'sent 4 days later': how old the article was when the alert went out
+    (true for as long as the message is read, unlike '12 min ago'). '' when either time is unknown or under a minute apart."""
+    from datetime import datetime
+    from .timezones import IST
+    if not isinstance(now, datetime):
+        return ""
+    try:
+        d = datetime.fromisoformat(str(published).replace(" ", "T"))
+    except ValueError:
+        return ""
+    d = d if d.tzinfo else d.replace(tzinfo=IST)
+    n = now if now.tzinfo else now.replace(tzinfo=IST)
+    mins = int((n - d).total_seconds() // 60)
+    if mins < 1:
+        return ""
+    if mins < 60:
+        return f"sent {mins} min later"
+    if mins < 48 * 60:
+        return f"sent {mins // 60} h later"
+    return f"sent {mins // (24 * 60)} days later"
+
+
+def _company(card: dict[str, Any], sym: str) -> str:
+    name = re.sub(r"\s+(Limited|Ltd\.?)$", "", str(card.get("name") or "").strip(), flags=re.I)
+    return "" if name.upper() == sym.upper() else clip(name, 40)
+
+
+def news_card(card: dict[str, Any], base_url: str | None = None, now: Any = None) -> dict[str, Any]:
+    """{"html", "plain", "button"} for one headline alert. First line: the verdict (marker, symbol, impact in words, how big).
+    Second line: the company and why you got it (held, or on the watch list). Then the headline; "In short", the story in one
+    sentence, when a model wrote one; up to three points; "For you" for a longer portfolio context; source, time in IST and how
+    old the article was when this was sent (``now``); one line saying who wrote the summary. The story itself is collapsed."""
     sym = str(card.get("symbol") or "?")
     impact = str(card.get("impact") or card.get("sentiment") or "NEUTRAL").upper()
     tone = _IMPACT_TONE.get(impact, "flat")
-    lines = [f"<b>{marker(tone)} NEWS · {esc(sym)} · {esc(impact.title())}</b>", f"<b>{esc(clip(card.get('headline'), 120))}</b>"]
-    when = when_ist(card.get("published"))
-    src = " · ".join(x for x in (clip(card.get("source"), 40), when) if x)
-    if src:
-        lines.append(f"<i>{esc(src)}</i>")
+    level = str(card.get("impact_level") or "").upper()
+    head = f"{marker(tone)} {sym} · {impact.title()}" + (f" · {level.title()} impact" if level in _LEVELS else "")
+    lines = [f"<b>{esc(head[:FIRST_LINE])}</b>"]
+    context = re.sub(r"\s+", " ", str(card.get("context") or "")).strip()
+    why = context.rstrip(".") if len(context) <= WHY_ON_LINE_TWO else ""
+    second = " · ".join(x for x in (_company(card, sym), why) if x)
+    if second:
+        lines.append(esc(second))
+    lines += ["", f"<b>{esc(clip(card.get('headline'), 120))}</b>"]
     takeaways = [clip(t, 110) for t in (card.get("takeaways") or []) if str(t).strip()]
     story = str(card.get("story") or "").strip()
-    summary = takeaways[:2] or ([sentences(story.split(chr(10) * 2)[0], 2, 200)] if story else [])
-    if summary:
+    short = clip(card.get("in_short"), 170)
+    if short:
+        lines += ["", f"<b>In short</b> {esc(short)}"]
+    if takeaways:
         lines.append("")
-        lines += [f"• {esc(t)}" for t in summary]
-    if card.get("context"):
-        lines += ["", f"<b>For you</b> {esc(clip(card['context'], 160))}"]
+        lines += [f"• {esc(t)}" for t in takeaways[:NEWS_BULLETS]]
+    elif story and not short:
+        lines += ["", esc(sentences(story.split(chr(10) * 2)[0], 2, 200))]
+    if context and not why:
+        lines += ["", f"<b>For you</b> {esc(clip(context, 160))}"]
+    src = " · ".join(x for x in (clip(card.get("source"), 40), when_ist(card.get("published")), sent_later(card.get("published"), now)) if x)
+    if src:
+        lines += ["", f"<i>{esc(src)}</i>"]
+    if card.get("writer"):
+        lines.append("<i>A model wrote this summary from the article. Check the source before acting.</i>")
+    elif story:
+        lines.append("<i>Not a summary: the article's opening is below.</i>")
+    else:
+        lines.append("<i>Headline only: the article was not read.</i>")
     nl = chr(10)
-    extra = [f"• {t}" for t in takeaways[2:]]
-    detail = nl.join(([nl.join(extra)] if extra else []) + ([story] if story else []))
-    html, plain = assemble(lines, detail)
+    extra = [f"• {t}" for t in takeaways[NEWS_BULLETS:]]
+    label = "Full story" if card.get("story_kind") == "summary" else "From the article"
+    detail = nl.join(([nl.join(extra)] if extra else []) + ([f"{label}{nl}{story}"] if story else []))
+    html, plain = assemble(lines, detail, NEWS_VISIBLE_LIMIT)
     button = button_row((f"Open {sym}", stock_url(base_url, sym)), (f"Read on {card.get('source')}" if card.get("source") else "Read article", valid_url(card.get("url"))))
     return {"html": html, "plain": plain, "button": button}
 

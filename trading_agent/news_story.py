@@ -286,6 +286,7 @@ def story_prompt(article: str, symbol: str, name: str | None) -> str:
             f"impact: the likely effect on {who}'s share price: POSITIVE, NEGATIVE or NEUTRAL.\n"
             "impact_level: HIGH, MEDIUM or LOW.\n"
             "label: the event in 2 or 3 capitalised words, e.g. INSTITUTIONAL EXIT, RESULTS MISS, ORDER WIN.\n"
+            "in_short: the whole story in one plain sentence, at most 160 characters.\n"
             "takeaways: 2 or 3 short points with the specific numbers the article gives (who, how many shares, "
             "% stake, price, value).\n"
             "full_story: the story in 2 short paragraphs (at most 1,200 characters), separated by a blank line.\n"
@@ -394,6 +395,9 @@ def check_story(answer: Any, article: str) -> dict[str, Any]:
     lab = re.sub(r"\s+", " ", re.sub(r"[^A-Z0-9 &/-]", "", str(a.get("label") or "").upper())).strip()[:28].strip()
     if len(lab) >= 3:
         out["label"] = lab
+    short = _one_line(a.get("in_short"), 200)
+    if len(short) >= 20 and _supported(short, nums):
+        out["in_short"] = short
     raw_ways = a.get("takeaways")
     ways: list[Any] = raw_ways if isinstance(raw_ways, list) else []
     kept = [t for t in (_one_line(w, 240) for w in ways if isinstance(w, str)) if t and _supported(t, nums)]
@@ -431,7 +435,7 @@ def basic_card(item: dict[str, Any], symbol: str, name: str | None = None, conte
             "published": item.get("published"), "url": str(item.get("link") or ""), "resolved": False,
             "impact": sentiment if sentiment in IMPACTS else None, "impact_level": None,
             "label": EVENT_LABELS.get(str(item.get("event") or ""), None),
-            "confidence": item.get("confidence"), "sentiment": item.get("sentiment"), "takeaways": [], "story": None, "story_kind": None,
+            "confidence": item.get("confidence"), "sentiment": item.get("sentiment"), "takeaways": [], "in_short": None, "story": None, "story_kind": None,
             "context": context, "tagger": tagger, "writer": None, "article": "not read"}
 
 
@@ -600,10 +604,11 @@ def render_html(card: dict[str, Any]) -> str:
 
 
 def render_telegram(card: dict[str, Any], base_url: str | None = None) -> tuple[str, str, dict[str, Any] | None]:
-    """(HTML, plain, link buttons): the Telegram look of a news alert (telegram_cards.news_card): marker, symbol and impact in words,
-    the headline, source and time in IST, two lines of summary, the rest collapsed; Open <stock> and Read-article buttons."""
+    """(HTML, plain, link buttons): the Telegram look of a news alert (telegram_cards.news_card): the verdict, the company and why
+    you got it, the headline, the story in one sentence, up to three points, source and time in IST with the article's age when
+    sent, the rest collapsed; Open <stock> and Read-article buttons."""
     from .telegram_cards import news_card
-    out = news_card(card, base_url)
+    out = news_card(card, base_url, datetime.now(IST))
     return out["html"], out["plain"], out["button"]
 
 
