@@ -2182,3 +2182,20 @@ def test_dismissed_recommendations_leave_the_list_and_wait_in_a_closed_section()
     assert "openRecs = S.recommendations.filter(r => !r.dismissed)" in body and "goneRecs" in body
     assert "openRecs.map(" in body and 'class="rec-dismissed"' in body and "Dismissed (${goneRecs.length})" in body
     assert "S.recommendations.map(" not in body                      # the dimmed-in-place list is gone
+
+
+def test_a_dismissed_recommendation_can_be_restored(server):
+    base, app = server
+    from trading_agent.state import State
+    st = State(app.settings.state_dir / "state.json")
+    st.record_recommendation({"action": "watch", "ticker": "AJMERA", "headline": "h", "rationale": "r", "confidence": "medium",
+                              "suggested_notional_usd": 0})
+    st.save()
+    assert _post(base + "/api/dismiss", {"index": 0}) == (200, {"ok": True})
+    assert _get(base + "/api/state")[1]["recommendations"][0].get("dismissed") is True
+    assert _post(base + "/api/restore", {"index": 0}) == (200, {"ok": True})
+    assert not _get(base + "/api/state")[1]["recommendations"][0].get("dismissed")
+    assert _post(base + "/api/restore", {"index": 0}) == (200, {"ok": False})       # nothing dismissed there now
+    assert _post(base + "/api/restore", {"index": 99}) == (200, {"ok": False})
+    html = (Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
+    assert 'data-restore="${r.index}"' in html and 'api("/api/restore"' in html

@@ -1973,3 +1973,5 @@ html[data-text="large"] { zoom: 1.15; }
 .rec-dismissed summary { cursor: pointer; color: var(--color-muted); min-height: 32px; display: flex; align-items: center; }
 .rec-gone { padding: 8px 0; border-top: 1px solid var(--color-divider); opacity: .75; }
 .rec-gone .act { font-size: 12px; }
+
+.rec-gone .small { margin-top: 6px; }

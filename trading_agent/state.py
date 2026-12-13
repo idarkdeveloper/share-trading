@@ -213,6 +213,14 @@ class State:
             return True
         return False
 
+    def restore_recommendation(self, index: int) -> bool:
+        """Undo a dismiss: the recommendation is open again."""
+        recs = self.data["recommendations"]
+        if 0 <= index < len(recs) and recs[index].get("dismissed"):
+            recs[index].pop("dismissed", None)
+            return True
+        return False
+
     @property
     def seen_count(self) -> int:
         return len(self.data["seen"])

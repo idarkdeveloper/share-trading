@@ -1983,6 +1983,14 @@ class App:
                 st.save()
         return ok
 
+    def restore(self, index: int) -> bool:
+        with STATE_LOCK:
+            st = State(self.settings.state_dir / "state.json")
+            ok = st.restore_recommendation(index)
+            if ok:
+                st.save()
+        return ok
+
     def reset(self) -> list[str]:
         """Live: forget the seen deals and recommendations (state.json); the practice account is not touched.
         Demo: start the practice account over, nothing else. Offline sample: both, in its own folder."""
@@ -3302,6 +3310,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self._json(job.to_dict(), HTTPStatus.ACCEPTED)
                 elif path == "/api/dismiss":
                     self._json({"ok": app.dismiss(int(body["index"]))})
+                elif path == "/api/restore":
+                    self._json({"ok": app.restore(int(body["index"]))})
                 elif path == "/api/settings":
                     self._json({"ok": True, "applied": app.update_settings(body)})
                 elif path == "/api/reset":

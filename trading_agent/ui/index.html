@@ -1053,7 +1053,7 @@
         </div></article>`).join("")
       : goneRecs.length ? '<div class="card empty">No open recommendations.</div>'
       : `<div class="card empty">No recommendations yet. The watch service asks Claude when your investors have new deals${c.claude?"":" (needs ANTHROPIC_API_KEY)"}.</div>`)
-      + (goneRecs.length ? `<details class="rec-dismissed"><summary>Dismissed (${goneRecs.length})</summary>${goneRecs.map(r => `<div class="rec-gone"><span class="act ${esc(r.action)}">${esc(r.action.toUpperCase())}</span> <b>${esc(r.ticker)}</b> <span class="sub">${when(r.at)}</span><div class="sub">${esc(r.headline)}</div></div>`).join("")}</details>` : "");
+      + (goneRecs.length ? `<details class="rec-dismissed"><summary>Dismissed (${goneRecs.length})</summary>${goneRecs.map(r => `<div class="rec-gone"><span class="act ${esc(r.action)}">${esc(r.action.toUpperCase())}</span> <b>${esc(r.ticker)}</b> <span class="sub">${when(r.at)}</span><div class="sub">${esc(r.headline)}</div><button type="button" class="small" data-restore="${r.index}">Restore</button></div>`).join("")}</details>` : "");
   }
 
   // One run row, as it always was.
@@ -2427,6 +2427,8 @@
       const r = S.recommendations.find(x => String(x.index) === b.dataset.order);
       if(!confirm(`Paper ${r.action} ${r.ticker} for ${money(r.suggested_notional_usd)}?`)) return;
       try { const j = await placePracticeOrder({symbol:r.ticker, side:r.action, notional:r.suggested_notional_usd}); toast(`Filled ${j.order.qty} ${r.ticker} @ ${money(j.order.filled_avg_price,2)}`); await refresh(); } catch(e){ toast(e.message); }
+    } else if(b.dataset.restore !== undefined){
+      try { await api("/api/restore", {index:Number(b.dataset.restore)}); await refresh(); toast("Restored."); } catch(e){ toast(e.message); }
     } else if(b.dataset.dismiss !== undefined){
       try { await api("/api/dismiss", {index:Number(b.dataset.dismiss)}); await refresh(); } catch(e){ toast(e.message); }
     }
