@@ -719,12 +719,21 @@ must stay there, which is the default, while the phone services are used.
    so it scores higher. Do not change the bridge's `TimeoutStopSec=270` or its `KillSignal`/`KillMode` lines (step 11 says why).
    If you made the override for the read service in section 17, step 4, it is kept (it lives in its own file).
 
-   These units only let your own machine and the Tailscale network connect (`IPAddressDeny=any` with `IPAddressAllow=...`). That
-   needs a kernel feature that a normal Ubuntu server has. I could not check here what systemd does on a server without it (this
-   was written on a machine with no running systemd): not verified. If after step 5 a service is not `active` and
-   `sudo journalctl -u trading-agent-app-api -b --no-pager | grep -i -e bpf -e ipaddress` shows a line, remove the two
-   `IPAddress...` lines (`sudo systemctl edit --full trading-agent-app-api`, and the same for `-actions`), start it again, and rely on the
-   Tailscale access rules of step 4 instead.
+   These units only let your own machine and the Tailscale network connect (`IPAddressDeny=any` with `IPAddressAllow=...`). systemd
+   can only enforce that if the kernel supports it; if not, it only WARNS and still starts the service. So after you have started the
+   services (step 5), run
+
+       sudo journalctl -b | grep -i "IP firewall"
+
+   No output means the address allow-list is enforced. A warning line means it is **not active on this server**: the services still run,
+   but the Tailscale access rules of step 4 are then the only network limit, so do them carefully. (What exactly the warning says
+   differs between systemd versions; any line about the IP firewall counts.) I could not run systemd where this was written, so what
+   happens on a server without the feature is as systemd's documentation describes it: not verified here.
+
+   **The folders must exist before the units start** (step 2). `InaccessiblePaths=` has no "-" on purpose: with a folder missing the
+   service does not start at all, and `systemctl status trading-agent-app-api` (or `-actions`) shows `status=226/NAMESPACE`
+   ("Failed to set up mount namespacing") instead of running without the protection. The fix is step 2 (make the folders, then
+   `sudo systemctl restart` the service).
 
 4. **Choose the address both phone services listen on: the server's Tailscale address, nothing else.** Both unit files say
    `127.0.0.1` (only this machine). Make an override file for each (an update of the unit files then never undoes it).
@@ -739,6 +748,10 @@ must stay there, which is the default, while the phone services are used.
        [Service]
        Environment=APP_ACTIONS_HOST=100.101.102.103
 
+   (`After=tailscaled.service` makes the service wait for Tailscale at boot. If it still starts before Tailscale has given the server
+   its address, it cannot listen on it and stops with an error; the unit then tries again every 30 seconds (`Restart=on-failure`,
+   `RestartSec=30`) until Tailscale is up, so no action is needed.)
+
    Then do the same for the read service, as in section 17 step 4 (`sudo systemctl edit trading-agent-app-api`, with
    `Environment=APP_API_HOST=100.101.102.103`). Run `sudo systemctl daemon-reload`. **Never put a public address there.** Neither
    port (8788 and 8789) may be open to the internet.
@@ -747,15 +760,29 @@ must stay there, which is the default, while the phone services are used.
    only see `127.0.0.1`), so the services' limits on wrong guesses and on request counts would be shared by every phone.
    (Section 15's `tailscale serve` is for the dashboard only.)
 
-   **Then limit who on your Tailscale network can reach these two ports to your phone.** In the Tailscale admin page
-   (<https://login.tailscale.com/admin/acls>, "Access controls"), add a rule so that only your phone may reach the server's ports
-   8788 and 8789. The smallest form is one line in the `"acls"` list, with the names of your own phone (or its tag) and server (or its
-   tag); the page's own "Preview rules" tab shows who can reach what:
+   **Then limit who on your Tailscale network can reach these two ports to your phone.** Tailscale's rules only ever ALLOW. A new
+   rule for your phone changes nothing while the default rule that lets every device reach every device is still there. So, in the
+   Tailscale admin page (<https://login.tailscale.com/admin/acls>, "Access controls"):
 
-       {"action": "accept", "src": ["<your phone, or tag:phone>"], "dst": ["<this server, or tag:server>:8788,8789"]}
+   1. **Replace** the default allow-everything rule (`"src": ["*"], "dst": ["*:*"]`); do not just add to it.
+   2. Keep an explicit rule so that your own laptop can still reach this server (ssh, and the dashboard's port from section 15).
+   3. Add the rule that lets only your phone reach ports 8788 and 8789 of this server.
 
-   If your Tailscale network has only your own devices today, this changes nothing for you and protects you the day a second
-   device joins. Use the matching `--server http://100.101.102.103:8789` address in step 7.
+   A minimal example of the `"acls"` list, with placeholder names that you replace with your own devices (or their tags):
+
+       "acls": [
+         {"action": "accept", "src": ["<your laptop>"], "dst": ["<this server>:22,<the dashboard's port>"]},
+         {"action": "accept", "src": ["<your phone>"],  "dst": ["<this server>:8788,8789"]}
+       ]
+
+   4. Then check it with the admin page's own rule preview (the "Preview rules" tab, or the policy editor's tests): pick a device that is
+      NOT your phone and see that it cannot reach this server's ports 8788 and 8789, and that your laptop still reaches port 22.
+
+   **A mistake here can lock you out of ssh over Tailscale.** Keep another way in (the hosting provider's console, or ssh on the
+   public address if you have one) open until you have tested the new rules, and do not close that way in before you have seen your
+   laptop get in over Tailscale with the new rules saved.
+
+   Use the matching `--server http://100.101.102.103:8789` address in step 7.
 
 5. **Start the bridge first, then the actions service:**
 
@@ -938,6 +965,8 @@ Go through this list on the day. If any line is not true, stay on the dry run (s
       bridge restarts. Press Review, then Approve.
     - **"This request is too old. Try again."**: the request waited more than 60 seconds, usually because the bridge is
       stopped. `systemctl is-active trading-agent-app-bridge`.
+    - **A phone service will not start and `systemctl status` says `status=226/NAMESPACE`**: a folder it hides is missing. Do step 2, then
+      `sudo systemctl restart trading-agent-app-api trading-agent-app-actions`.
     - **"The server cannot take requests right now."**: the actions service cannot write into `state/app/requests` (folder
       missing, wrong owner, or disk full). Repeat step 2 and `df -h`.
     - **"Live approvals are switched off."**: `LIVE_APPROVAL=false` in `.env` (the section "Approving real orders yourself" at the end of this file). If you have just switched it on, restart the bridge (`sudo systemctl restart trading-agent-app-bridge`) and wait a minute.

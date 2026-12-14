@@ -357,3 +357,21 @@ def test_the_writable_bind_covers_the_stop_folder_and_the_runbook_makes_it():
     assert "mkdir -p /opt/trading-agent/state/app/requests/stop" in SECTION
     assert "chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results /opt/trading-agent/state/app/requests/stop" in SECTION
     assert "All four lines must start with `agent 700`" in SECTION
+
+
+def test_the_tailscale_rules_paragraph_replaces_the_default_rule_keeps_the_laptop_and_warns_about_lockout():
+    assert "Tailscale's rules only ever ALLOW" in SECTION
+    assert "**Replace** the default allow-everything rule" in SECTION and '"src": ["*"], "dst": ["*:*"]' in SECTION
+    assert "your own laptop can still reach this server (ssh" in SECTION
+    assert '"<this server>:8788,8789"' in SECTION and '"<this server>:22,' in SECTION
+    assert "Preview rules" in SECTION and "NOT your phone" in SECTION
+    assert "can lock you out of ssh over Tailscale" in SECTION and "Keep another way in" in SECTION
+
+
+def test_the_runbook_says_how_to_see_whether_the_ip_allow_list_is_enforced_and_what_a_missing_folder_looks_like():
+    assert 'sudo journalctl -b | grep -i "IP firewall"' in SECTION
+    assert "No output means the address allow-list is enforced" in SECTION and "the Tailscale access rules of step 4 are then the only network limit" in SECTION
+    assert "status=226/NAMESPACE" in SECTION and "The folders must exist before the units start" in SECTION
+    # the retry numbers quoted in the runbook are the units' own
+    assert one(API, "RestartSec") == "30" == one(ACTIONS, "RestartSec") and one(API, "Restart") == "on-failure"
+    assert "every 30 seconds" in SECTION and "After=tailscaled.service" in SECTION
