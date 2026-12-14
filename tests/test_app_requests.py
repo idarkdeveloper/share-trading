@@ -597,3 +597,25 @@ def test_device_names_that_are_fine():
 def test_the_time_stamp_takes_ascii_digits_only(tmp_path):
     with pytest.raises(ValueError):
         rq._check_request(dict(_req_with(), at="\u0662026-12-14T08:00:00+00:00"))
+
+
+def test_the_first_requests_arriving_together_all_succeed(tmp_path):
+    # the folder does not exist yet: eight writers race to make it, and none may fail on "File exists"
+    errors: list[Exception] = []
+
+    def go(state, barrier):
+        barrier.wait()
+        try:
+            rq.write_request(state, rq.new_request("stop", "pixel", {}, datetime.now(timezone.utc)))
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    for n in range(20):   # the race is narrow: many rounds, each in a fresh state folder
+        state, barrier = tmp_path / str(n), threading.Barrier(8)
+        threads = [threading.Thread(target=go, args=(state, barrier)) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        assert len(rq.read_pending(state, datetime.now(timezone.utc))) == 8
+    assert errors == []

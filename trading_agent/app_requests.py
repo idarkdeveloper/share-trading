@@ -114,7 +114,10 @@ def _owned_folder(state_dir: Path, name: str, *, create: bool) -> Path:
         try:
             os.lstat(folder)
         except FileNotFoundError:
-            folder.mkdir(mode=0o700)
+            try:
+                folder.mkdir(mode=0o700)
+            except FileExistsError:   # another request made it a moment ago; the checks below still apply
+                pass
     st = os.lstat(folder)
     if not stat.S_ISDIR(st.st_mode):
         raise NotADirectoryError(f"{name} is not a plain folder")
