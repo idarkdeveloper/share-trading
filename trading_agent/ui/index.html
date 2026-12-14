@@ -39,6 +39,7 @@
 <div class="modestrip live" id="modestrip" role="status" aria-live="polite"><span id="modestrip-icon"></span><span id="modestrip-text">LIVE · your real Groww account · read-only on this page · checking the live-orders setting</span></div>
 <div class="ws-tabbar"><div class="ws-tabs" role="tablist" aria-label="Workspaces" id="ws-tabs">
   <button type="button" role="tab" id="wst-overview" data-ws-tab="overview" aria-controls="ws-overview" aria-selected="true">Overview</button>
+  <button type="button" role="tab" id="wst-holdings" data-ws-tab="holdings" aria-controls="ws-holdings" aria-selected="false" tabindex="-1">Holdings</button>
   <button type="button" role="tab" id="wst-deals" data-ws-tab="deals" aria-controls="ws-deals" aria-selected="false" tabindex="-1">Deals &amp; orders<span class="ws-count" id="ws-newdeals" hidden></span></button>
   <button type="button" role="tab" id="wst-research" data-ws-tab="research" aria-controls="ws-research" aria-selected="false" tabindex="-1">Research</button>
   <button type="button" role="tab" id="wst-paper" data-ws-tab="paper" aria-controls="ws-paper" aria-selected="false" tabindex="-1">Paper accounts</button>
@@ -48,7 +49,8 @@
 
 <main class="ws-main">
   <nav class="ws-nav" aria-label="Sections" id="ws-nav">
-    <div class="ws-navgroup"><span class="ws-navhead">Overview</span><a href="#overview">Today</a><a href="#portfolio">My Groww portfolio</a><a href="#recs">Recommendations</a><a href="#practice" data-demo-only hidden>Practice portfolio</a><a href="#forward">Friction gate</a></div>
+    <div class="ws-navgroup"><span class="ws-navhead">Overview</span><a href="#overview">Today</a><a href="#recs">Recommendations</a><a href="#forward">Friction gate</a></div>
+    <div class="ws-navgroup"><span class="ws-navhead">Holdings</span><a href="#practice" data-demo-only hidden>Practice portfolio</a><a href="#portfolio">My Groww portfolio</a><a href="#analysis">Portfolio analysis</a></div>
     <div class="ws-navgroup"><span class="ws-navhead">Deals &amp; orders</span><a href="#deals">Disclosed deals</a><a href="#insider">Promoter and director buying</a><a href="#funds">Funds buying and selling</a><a href="#orders">Order history</a><a href="#runs">Recent runs</a></div>
     <div class="ws-navgroup"><span class="ws-navhead">Research</span><a href="#track-record">Claude's track record</a><a href="#screen">Factor screen</a><a href="#signal-lab">Signal lab</a><a href="#backtest">Investor deals backtest</a></div>
     <div class="ws-navgroup"><span class="ws-navhead">Paper accounts</span><a href="#paper">All four, side by side</a><a href="#forward">Friction gate</a></div>
@@ -102,42 +104,16 @@
     </div>
 
     <div class="ov-split" id="ov-split">
-      <section class="card" id="mp-card" data-anchor="portfolio">
-        <div class="cardhead"><h2>My Groww portfolio</h2><span class="sub" id="mp-sub">loading your holdings…</span>
-          <button type="button" class="small primary" id="mp-copy" style="margin-left:auto" hidden>Copy into practice account</button>
-          <button type="button" class="small" id="mp-refresh">Refresh</button>
-          <button type="button" class="small" id="mp-groww-refresh" hidden title="Read your holdings from Groww now, even outside market hours (read-only)">Refresh from Groww</button></div>
-        <div class="cardbody" id="copy-confirm" role="group" aria-label="Confirm copying your Groww portfolio" hidden>
-          <div class="row"><span id="copy-confirm-text"></span>
-            <button type="button" class="small primary" id="copy-yes">Yes, copy</button>
-            <button type="button" class="small" id="copy-no">Cancel</button></div></div>
-        <div class="cardbody sub" id="copy-result" aria-live="polite" hidden></div>
-        <div class="cardbody" id="mp-body" hidden><div class="stats" id="mp-stats"></div></div>
-        <div class="scroll tscroll"><table class="dt mp-table"><thead><tr><th>Stock</th><th class="spark-col">30 days</th><th class="num hold-col">Shares</th><th class="num hold-col">Buy price</th><th class="num">Price</th><th class="num">Today</th><th class="num">Value</th><th class="num">Profit / loss</th><th class="prot-cell" id="mp-prot-th">Stop</th></tr></thead><tbody id="mp-rows"></tbody><tfoot id="mp-foot"></tfoot></table></div>
-      </section>
       <section class="recs-col" data-anchor="recs">
-        <section class="card mp-chart" id="mp-pl-card" hidden aria-labelledby="mp-pl-h"><h3 id="mp-pl-h">Profit / loss by holding</h3><div class="plbars" id="mp-plbars"></div></section>
         <div class="recs-head"><h2>Recommendations</h2><span class="sub">from Claude, newest first</span></div>
         <div id="recs" class="recs"></div>
       </section>
     </div>
 
-    <section class="card an-card" id="an-card" data-anchor="analysis" aria-labelledby="an-h" hidden>
-      <div class="cardhead"><h2 id="an-h">Portfolio analysis</h2><span class="sub" id="an-sub"></span>
-        <span style="margin-left:auto;display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="small" id="an-import" title="Import Groww's Dividend Report (PDF) and Stocks P&amp;L report (xlsx)">Import reports</button><input type="file" id="an-file" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
-        <div class="seg an-basis" role="group" aria-label="Show each share of the portfolio by"><button type="button" class="on" data-basis="current" aria-pressed="true">Current</button><button type="button" data-basis="invested" aria-pressed="false">Invested</button></div></span></div>
-      <div class="an-grid">
-        <section class="an-block" aria-labelledby="an-asset-h"><h3 id="an-asset-h">Asset allocation</h3><div id="an-asset"></div></section>
-        <section class="an-block" aria-labelledby="an-cap-h"><h3 id="an-cap-h">Market cap</h3><div id="an-cap"></div></section>
-        <section class="an-block" aria-labelledby="an-sector-h"><h3 id="an-sector-h">Sector allocation</h3><div id="an-sector"></div></section>
-        <section class="an-block" aria-labelledby="an-news-h"><h3 id="an-news-h">News on your holdings</h3><div id="an-news"></div></section>
-        <section class="an-block" aria-labelledby="an-ret-h"><h3 id="an-ret-h">Returns (XIRR)</h3><div id="an-ret"></div></section>
-        <section class="an-block" aria-labelledby="an-div-h"><h3 id="an-div-h">Dividends</h3><div id="an-div"></div></section>
-        <section class="an-block" aria-labelledby="an-pnl-h"><h3 id="an-pnl-h">Realised profit and charges</h3><div id="an-pnl"></div></section>
-      </div>
-      <p class="sub an-foot" id="an-foot"></p>
-    </section>
+  </section>
 
+  <!-- ===================== Holdings: what you own (the Overview keeps the value, what needs you and the recommendations) ===================== -->
+  <section class="ws-panel" id="ws-holdings" data-ws="holdings" role="tabpanel" aria-labelledby="wst-holdings" hidden>
     <div class="card" id="pp-card" hidden data-anchor="practice">
       <div class="cardhead"><h2>Practice portfolio</h2><span class="sub" id="pricesrc"></span></div>
       <div class="cardbody" style="padding-top:0;border-top:none;border-bottom:1px solid var(--line)"><div class="stats" id="pp-stats"></div></div>
@@ -183,6 +159,38 @@
         <div class="scroll"><table><thead><tr><th>Stock</th><th>Side</th><th class="num">Limit</th><th class="num">Size</th><th>Valid</th><th>Status</th><th></th></tr></thead><tbody id="lo-rows"></tbody></table></div>
       </div>
     </div>
+    <div class="ov-split" id="hold-split">
+      <section class="card" id="mp-card" data-anchor="portfolio">
+        <div class="cardhead"><h2>My Groww portfolio</h2><span class="sub" id="mp-sub">loading your holdings…</span>
+          <button type="button" class="small primary" id="mp-copy" style="margin-left:auto" hidden>Copy into practice account</button>
+          <button type="button" class="small" id="mp-refresh">Refresh</button>
+          <button type="button" class="small" id="mp-groww-refresh" hidden title="Read your holdings from Groww now, even outside market hours (read-only)">Refresh from Groww</button></div>
+        <div class="cardbody" id="copy-confirm" role="group" aria-label="Confirm copying your Groww portfolio" hidden>
+          <div class="row"><span id="copy-confirm-text"></span>
+            <button type="button" class="small primary" id="copy-yes">Yes, copy</button>
+            <button type="button" class="small" id="copy-no">Cancel</button></div></div>
+        <div class="cardbody sub" id="copy-result" aria-live="polite" hidden></div>
+        <div class="cardbody" id="mp-body" hidden><div class="stats" id="mp-stats"></div></div>
+        <div class="scroll tscroll"><table class="dt mp-table"><thead><tr><th>Stock</th><th class="spark-col">30 days</th><th class="num hold-col">Shares</th><th class="num hold-col">Buy price</th><th class="num">Price</th><th class="num">Today</th><th class="num">Value</th><th class="num">Profit / loss</th><th class="prot-cell" id="mp-prot-th">Stop</th></tr></thead><tbody id="mp-rows"></tbody><tfoot id="mp-foot"></tfoot></table></div>
+      </section>
+      <section class="card mp-chart" id="mp-pl-card" hidden aria-labelledby="mp-pl-h"><h3 id="mp-pl-h">Profit / loss by holding</h3><div class="plbars" id="mp-plbars"></div></section>
+    </div>
+
+    <section class="card an-card" id="an-card" data-anchor="analysis" aria-labelledby="an-h" hidden>
+      <div class="cardhead"><h2 id="an-h">Portfolio analysis</h2><span class="sub" id="an-sub"></span>
+        <span style="margin-left:auto;display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="small" id="an-import" title="Import Groww's Dividend Report (PDF) and Stocks P&amp;L report (xlsx)">Import reports</button><input type="file" id="an-file" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
+        <div class="seg an-basis" role="group" aria-label="Show each share of the portfolio by"><button type="button" class="on" data-basis="current" aria-pressed="true">Current</button><button type="button" data-basis="invested" aria-pressed="false">Invested</button></div></span></div>
+      <div class="an-grid">
+        <section class="an-block" aria-labelledby="an-asset-h"><h3 id="an-asset-h">Asset allocation</h3><div id="an-asset"></div></section>
+        <section class="an-block" aria-labelledby="an-cap-h"><h3 id="an-cap-h">Market cap</h3><div id="an-cap"></div></section>
+        <section class="an-block" aria-labelledby="an-sector-h"><h3 id="an-sector-h">Sector allocation</h3><div id="an-sector"></div></section>
+        <section class="an-block" aria-labelledby="an-news-h"><h3 id="an-news-h">News on your holdings</h3><div id="an-news"></div></section>
+        <section class="an-block" aria-labelledby="an-ret-h"><h3 id="an-ret-h">Returns (XIRR)</h3><div id="an-ret"></div></section>
+        <section class="an-block" aria-labelledby="an-div-h"><h3 id="an-div-h">Dividends</h3><div id="an-div"></div></section>
+        <section class="an-block" aria-labelledby="an-pnl-h"><h3 id="an-pnl-h">Realised profit and charges</h3><div id="an-pnl"></div></section>
+      </div>
+      <p class="sub an-foot" id="an-foot"></p>
+    </section>
 
   </section>
 
@@ -363,7 +371,7 @@
       <div class="cardbody" id="gl-body"><p class="sub">loading…</p></div>
     </section>
   </section>
-  <nav class="ws-bottom" id="ws-bottom" aria-label="Sections"><button type="button" data-ws-go="overview"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"></path></svg>Overview</button><button type="button" data-ws-go="deals"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg>Deals</button><button type="button" data-ws-go="research"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3"></path></svg>Research</button><button type="button" data-ws-go="paper"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v12H3zM3 11h18M7 15h4"></path></svg>Paper</button><button type="button" data-ws-go="tools"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.6 9.6a2 2 0 0 1-2.8-2.8l9.6-9.6a4 4 0 0 0-2.2-2.2z"></path></svg>Tools</button><button type="button" data-ws-go="health"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>Health</button></nav>
+  <nav class="ws-bottom" id="ws-bottom" aria-label="Sections"><button type="button" data-ws-go="overview"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"></path></svg>Overview</button><button type="button" data-ws-go="holdings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v13H3zM8 7V4h8v3M3 12h18"></path></svg>Holdings</button><button type="button" data-ws-go="deals"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg>Deals</button><button type="button" data-ws-go="research"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3"></path></svg>Research</button><button type="button" data-ws-go="paper"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v12H3zM3 11h18M7 15h4"></path></svg>Paper</button><button type="button" data-ws-go="tools"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.6 9.6a2 2 0 0 1-2.8-2.8l9.6-9.6a4 4 0 0 0-2.2-2.2z"></path></svg>Tools</button><button type="button" data-ws-go="health"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>Health</button></nav>
 <footer>Paper trading only. Bulk-deal client names can be brokers acting for someone else. Not financial advice.</footer>
   </div>
 </main>
@@ -513,7 +521,6 @@
     $("demo-banner").hidden = false;
     $("mp-body").hidden = false;   // the Groww card keeps its own figures; the tiles above it are the practice account's
     $("ws-overview").insertBefore($("tiles"), $("ov-split"));
-    $("ws-overview").insertBefore($("pp-card"), $("ov-split"));   // the practice account sits above the Groww portfolio
     document.querySelectorAll("[data-demo-only]").forEach(e => { e.hidden = false; });
     $("demo-title").textContent = SAMPLE ? "Demo \u00b7 bundled sample data (offline)" : "Demo \u00b7 practice money on real market data";
     $("demo-sub").textContent = SAMPLE ? "Bundled sample deals and prices, its own practice account. Never touches Groww."
@@ -577,11 +584,12 @@
     sel.value = inv.includes(cur) ? cur : "";
   }
   // ---- Workspaces (the tabs) and the URL state (history.replaceState, no reloads) ----
-  // Each tab has an address (#overview, #deals, #research, #tools); the old section anchors (#portfolio, #lookup, ...) map
+  // Each tab has an address (#overview, #holdings, #deals, #research, #tools); the old section anchors (#portfolio, #lookup, ...) map
   // into their tab and scroll there. The query string and the hash win over localStorage on load; unknown values are
   // ignored (see TA.safety.parseUrl). Health (#health) is the data health tab.
-  const WORKSPACES = [["overview", "Overview"], ["deals", "Deals & orders"], ["research", "Research"], ["paper", "Paper accounts"], ["tools", "Tools"], ["health", "Health"]];
-  const WS_OF = {overview: "overview", portfolio: "overview", approvals: "overview", recs: "overview", practice: "overview", forward: "paper",
+  const WORKSPACES = [["overview", "Overview"], ["holdings", "Holdings"], ["deals", "Deals & orders"], ["research", "Research"], ["paper", "Paper accounts"], ["tools", "Tools"], ["health", "Health"]];
+  const WS_OF = {overview: "overview", approvals: "overview", recs: "overview", forward: "paper",
+                 holdings: "holdings", portfolio: "holdings", analysis: "holdings", practice: "holdings",
                  deals: "deals", orders: "deals", runs: "deals",
                  research: "research", lookup: "tools", "track-record": "research", screen: "research", "signal-lab": "research", backtest: "research",
                  paper: "paper", tools: "tools", size: "tools", costs: "tools", health: "health", "groww-logins": "health", "kill-switch": "health"};
