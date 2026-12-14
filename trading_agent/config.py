@@ -35,15 +35,12 @@ def fold_keys(values: dict[str, str]) -> dict[str, str]:
     return out
 
 
-def arming_needs_word(before_text: str, after_text: str) -> bool:
-    """Does turning this .env text into that one need the word REAL? Yes when a watch would go from not placing real
-    Groww orders by itself to placing them, under EITHER reading of the file, each reading compared with itself: the
-    exact one (the loader on Linux and macOS) and the folded one (on Windows names are upper-cased, so any case counts
-    and the first line for a name wins). The dashboard cannot know which machine's watch will read the file."""
-    for read in (parse_dotenv, lambda text: fold_keys(parse_dotenv(text))):
-        if armed(read(after_text).get) and not armed(read(before_text).get):
-            return True
-    return False
+def save_needs_word(after_text: str) -> bool:
+    """Does a Settings save that leaves this .env text need the word REAL? Yes when the text is armed (a watch started
+    from it would place real Groww orders by itself) under EITHER reading: the exact one (the loader on Linux and macOS)
+    and the folded one (on Windows names are upper-cased, so any case counts and the first line for a name wins). The
+    file before the save plays no part. The dashboard cannot know which machine's watch will read the file."""
+    return armed(parse_dotenv(after_text).get) or armed(fold_keys(parse_dotenv(after_text)).get)
 
 
 def persisted_flags(text: str) -> tuple[bool, bool]:

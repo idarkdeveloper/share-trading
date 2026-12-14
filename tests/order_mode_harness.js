@@ -19,10 +19,11 @@ assert.deepStrictEqual(plain(orderModeText("live")), {label: "Automatic trading"
 assert.deepStrictEqual(plain(orderModeText("paper")), {label: "Paper trading", pill: false, sub: "Claude places simulated orders, max 10% of equity each, whole shares."});
 assert.deepStrictEqual(plain(orderModeText("recommend")), plain(orderModeText("paper")));
 assert.deepStrictEqual(plain(orderModeText(undefined)), plain(orderModeText("paper")));
-assert.strictEqual(needsRealWord("live", false, true), true);
-assert.strictEqual(needsRealWord("live", true, true), false);
-assert.strictEqual(needsRealWord("live", false, false), false);
-assert.strictEqual(needsRealWord("live", true, false), false);
-assert.strictEqual(needsRealWord("paper", false, true), false);
-assert.strictEqual(needsRealWord(undefined, false, true), false);
+// Amendment 3: the box shows whenever the saved file has real orders on and automatic trading is chosen, on before or not
+assert.strictEqual(needsRealWord("live", true), true);
+assert.strictEqual(needsRealWord("live", false), false);
+assert.strictEqual(needsRealWord("live", 1), true);
+assert.strictEqual(needsRealWord("paper", true), false);
+assert.strictEqual(needsRealWord("recommend", true), false);
+assert.strictEqual(needsRealWord(undefined, true), false);
 console.log("ok");

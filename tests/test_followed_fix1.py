@@ -8,7 +8,7 @@ from trading_agent.cli import build_parser
 from trading_agent.config import load_settings
 from trading_agent.notify import Notifier, clean_text
 from trading_agent.runner import check
-from trading_agent.ui import App, EDITABLE_ENV_KEYS, _write_env
+from trading_agent.ui import App, EDITABLE_ENV_KEYS, _check_env_value
 
 from .test_agent import FakeRunner
 from .test_followed import KACHOLIA, KEDIA, NAMES, _deal, _two, clean_env  # noqa: F401  (fixture)
@@ -61,13 +61,10 @@ def test_nothing_on_the_page_can_write_live_orders(settings):
     assert settings.groww_live_orders is False and b"GROWW_LIVE_ORDERS" not in env.read_bytes()
 
 
-def test_write_env_refuses_unsafe_values_directly(tmp_path):
-    p = tmp_path / ".env"
-    p.write_text("A=1\n", encoding="utf-8")
+def test_check_env_value_refuses_unsafe_values_directly():
     for bad in NASTY:
         with pytest.raises(ValueError, match="one line"):
-            _write_env(p, {"X": bad})
-    assert p.read_text(encoding="utf-8") == "A=1\n"
+            _check_env_value("X", bad)
 
 
 def test_legacy_watch_investor_goes_through_parse_investors(settings):

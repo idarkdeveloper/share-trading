@@ -32,7 +32,7 @@ from urllib.parse import urlparse
 
 from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
-from .config import (DIGEST_WRITERS, arming_needs_word, decode_dotenv, persisted_flags, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
+from .config import (DIGEST_WRITERS, decode_dotenv, persisted_flags, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
                      parse_forward_start, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
@@ -2245,11 +2245,19 @@ class App:
         return {"ok": True, "order": order, "proceeds": round(proceeds, 2), "message": msg}
 
     def update_settings(self, changes: dict[str, Any]) -> dict[str, Any]:
+        return self.save_settings(changes)["applied"]
+
+    def save_settings(self, changes: dict[str, Any]) -> dict[str, Any]:
+        """``POST /api/settings``: {"ok", "applied"} and, when the file was saved but a memory change failed, "warning"."""
         self._on_live_page("Settings change the real agent")
         with _ENV_LOCK:   # held from reading .env through the check, the write and the memory changes
-            return self._update_settings_locked(changes)
+            applied, warning = self._update_settings_locked(changes)
+        out: dict[str, Any] = {"ok": True, "applied": applied}
+        if warning:
+            out["warning"] = warning
+        return out
 
-    def _update_settings_locked(self, changes: dict[str, Any]) -> dict[str, Any]:
+    def _update_settings_locked(self, changes: dict[str, Any]) -> tuple[dict[str, str], str | None]:
         applied: dict[str, str] = {}
         ops: list[Callable[..., None]] = []   # memory changes, run only after every value checked and .env written
         is_demo = self.dotenv is None and self.demo_trades is not None
@@ -2330,40 +2338,62 @@ class App:
             applied[env_key] = value
         for k, v in applied.items():
             _check_env_value(k, v)   # nothing is written or changed if any value is unsafe
+        written = False
         if applied:
-            # The check judges the exact bytes that will be written, read the way the loader reads bytes, and those
+            # Amendment 3: if the bytes to be written are armed under either reading, the save needs the word, whatever
+            # the file was before and whatever the request changes; bytes identical to the file change nothing and need
+            # no word. The check judges the exact bytes written, decoded the way the loader decodes bytes, and those
             # bytes are what is written (atomically). The offline sample has no file: memory stands in.
             target = _env_target(self.dotenv) if self.dotenv is not None else None
             if target is None:
                 needs_word = self._arms_in_memory(applied)
             else:
-                before_text, after_bytes, after_judged = _plan_env_save(_read_env_bytes(target), applied)
-                needs_word = arming_needs_word(before_text, after_judged)   # either reading of the file newly armed
+                before = _read_env_bytes(target)
+                _, after_bytes, after_judged = _plan_env_save(before, applied)
+                written = after_bytes != before
+                needs_word = written and save_needs_word(after_judged)
             if needs_word and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD:
                 raise ValueError("Real Groww orders are switched on, so this would let the agent place real orders by "
                                  f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.")
             _between_check_and_write()
-            if target is not None:
+            if written and target is not None:
                 _replace_file(target, after_bytes)
-        for op in ops:
-            op()
-        if "bse_deals" in changes and self._data is not None and hasattr(self._data, "bse"):
-            from .bse import make_bse_client
-            self._data.bse = make_bse_client(self.settings)  # None when switched off: no more BSE calls
+        # The memory changes come after the file. They are setattr calls and _switch_market, which builds local objects
+        # (price source, archive, calendars) and can fail on disk errors; one failing must not report the save as
+        # failed while the file changed, so each runs on its own and a failure becomes a warning that says so.
+        failed: list[str] = []
+        steps: list[Callable[..., None]] = list(ops)
+        if "bse_deals" in changes:
+            def rebuild_bse() -> None:   # after the other changes, as before (a market switch may have dropped _data)
+                data = self._data
+                if data is not None and hasattr(data, "bse"):
+                    from .bse import make_bse_client
+                    data.bse = make_bse_client(self.settings)  # None when switched off: no more BSE calls
+            steps.append(rebuild_bse)
+        for step in steps:
+            try:
+                step()
+            except Exception as e:  # noqa: BLE001 - reported below; the file is already saved
+                if not written:
+                    raise
+                log.warning("settings saved, but a memory change failed: %s", type(e).__name__)
+                failed.append(type(e).__name__)
         if ("watch_investor" in changes or "watch_investors" in changes or "watch_source" in changes
                 or "bse_deals" in changes):
             self._deals, self._deals_at = None, 0.0
         if applied:
             self._settings_version += 1
-        return applied
+        warning = None
+        if failed:
+            warning = ("Saved to .env, but the dashboard could not apply every change in memory "
+                       f"({', '.join(sorted(set(failed)))}). Restart the dashboard to match the saved settings.")
+        return applied, warning
 
     def _arms_in_memory(self, applied: dict[str, str]) -> bool:
-        """The offline sample (no .env): would ``applied`` newly arm real orders in memory? It has no Groww login."""
+        """The offline sample (no .env): would memory be armed after ``applied``? It has no Groww login."""
         s = self.settings
-        before = bool(s.auto_trade and s.groww_live_orders and s.use_groww)
-        after = (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
+        return (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
             and bool(s.groww_live_orders and s.use_groww)
-        return after and not before
 
     def _persisted_orders(self) -> tuple[bool, bool]:
         """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page.
@@ -2881,9 +2911,13 @@ def _between_check_and_write() -> None:
     """Test hook, a no-op: called after the REAL check and before the .env write, so a test can pause one request there."""
 
 
+MAX_ENV_VALUE_CHARS = 4000
+
+
 def _check_env_value(key: str, value: Any) -> None:
     """A .env value must stay on one line: a line break (or NUL) would let a form field add another setting. It must
-    also be text that can be saved as UTF-8 (a lone surrogate cannot), so the refusal names the setting."""
+    also be text that can be saved as UTF-8 (a lone surrogate cannot) and at most 4,000 characters; each refusal names
+    the setting."""
     text = str(value)
     if chr(0) in text or text != "".join(text.splitlines()):
         raise ValueError(f"{key}: the value must be on one line (no line breaks or control characters)")
@@ -2891,6 +2925,8 @@ def _check_env_value(key: str, value: Any) -> None:
         text.encode("utf-8")
     except UnicodeEncodeError:
         raise ValueError(f"{key}: the value has a character that cannot be saved (not valid text)") from None
+    if len(text) > MAX_ENV_VALUE_CHARS:   # a very long value can stop a Windows watch from starting
+        raise ValueError(f"{key}: the value is too long (at most {MAX_ENV_VALUE_CHARS} characters)")
 
 
 _NOT_UTF8 = "The settings file (.env) is not UTF-8, so nothing was saved. Save it as UTF-8 and try again."
@@ -2963,17 +2999,8 @@ def _replace_file(path: Path, data: bytes) -> None:
         raise
 
 
-def _write_env(path: Path, values: dict[str, str]) -> None:
-    """Upsert KEY=value lines; keeps comments and other keys as they are. Refuses unsafe values before writing. The
-    same plan and atomic write as a settings save (without the REAL check, which belongs to ``update_settings``)."""
-    for k, v in values.items():
-        _check_env_value(k, v)
-    target = _env_target(path)
-    _replace_file(target, _plan_env_save(_read_env_bytes(target), values)[1])
-
-
 def _upsert_env(text: str, values: dict[str, str]) -> str:
-    """The .env text after KEY=value lines are replaced or added (what ``_write_env`` writes); pure. A name matches in
+    """The .env text after KEY=value lines are replaced or added (what a settings save writes); pure. A name matches in
     any case (Windows reads names upper-case) and is written in the form given."""
     by_upper = {k.upper(): k for k in values}
     done: set[str] = set()
@@ -3448,7 +3475,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 elif path == "/api/restore":
                     self._json({"ok": app.restore(int(body["index"]))})
                 elif path == "/api/settings":
-                    self._json({"ok": True, "applied": app.update_settings(body)})
+                    self._json(app.save_settings(body))
                 elif path == "/api/reset":
                     self._json({"ok": True, "removed": app.reset()})
                 elif path == "/api/backtest":

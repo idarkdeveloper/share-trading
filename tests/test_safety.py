@@ -469,7 +469,7 @@ def test_forwarded_headers_from_a_non_local_peer_are_ignored(server, monkeypatch
 
 def test_allowed_hosts_setting_is_validated(tmp_path):
     from trading_agent.config import parse_allowed_hosts
-    from trading_agent.ui import _check_type, _write_env
+    from trading_agent.ui import _check_env_value, _check_type
     assert parse_allowed_hosts(" Box.Tail1234.ts.net , localhost:8787,box.tail1234.ts.net ") == ["box.tail1234.ts.net", "localhost:8787"]
     assert parse_allowed_hosts("") == [] and parse_allowed_hosts(None) == []
     for bad in ("*.ts.net", "https://box.ts.net", "a b", "box/ts", "-x", "a," + ",".join(f"h{i}" for i in range(11))):
@@ -478,7 +478,7 @@ def test_allowed_hosts_setting_is_validated(tmp_path):
     with pytest.raises(ValueError):
         _check_type("allowed_hosts", ["a"])
     with pytest.raises(ValueError):
-        _write_env(tmp_path / ".env", {"TA_ALLOWED_HOSTS": "a.ts.net\nGROWW_LIVE_ORDERS=true"})
+        _check_env_value("TA_ALLOWED_HOSTS", "a.ts.net\nGROWW_LIVE_ORDERS=true")
 
 
 # ---------------------------------------------------------------- dashboard edge cases (the ui.py audit)

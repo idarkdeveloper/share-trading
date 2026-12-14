@@ -994,7 +994,7 @@ treated as missing (no filtering).
 | `GROWW_DDPI_CONFIRMED` | `false` (default). Your own confirmation that DDPI is active in the Groww app; while false, live sells alert once a day that they may be rejected. |
 | `GROWW_SELL_T1` | `false` (default) = live sells use free demat shares only. `true` = also T1 shares (BTST: short-delivery / auction risk). |
 | *(prices)* | Yahoo Finance is used automatically when Groww Live Data is unavailable or no broker is linked. |
-| `AUTO_TRADE` | `false` (default) = recommendations only. `true` = Claude may place orders. When the saved `.env` has real Groww orders on (a Groww login and `GROWW_LIVE_ORDERS=true`), the dashboard only turns it on after you type the word `REAL` in Settings, whatever market is chosen. Under Docker, Settings changes do not reach the watch at all (the dashboard container has no `.env` mounted): edit `../.env` on the host instead. |
+| `AUTO_TRADE` | `false` (default) = recommendations only. `true` = Claude may place orders. When the saved `.env` has real Groww orders on (a Groww login and `GROWW_LIVE_ORDERS=true`), the dashboard only saves Settings after you type the word `REAL`, whatever market is chosen: when you turn it on, and for every later Settings change while it stays on (turning it off never needs the word). Under Docker, Settings changes do not reach the watch at all (the dashboard container has no `.env` mounted): edit `../.env` on the host instead. |
 | `PAPER_STARTING_CASH` | Cash for the simulator when no brokerage is linked (default ₹5,00,000). |
 | `RESEND_API_KEY` + `NOTIFY_EMAIL_TO` | Email each recommendation via Resend. |
 | `NOTIFY_WEBHOOK_URL` | POST `{"text": ...}` to Slack/Discord/n8n/etc. |

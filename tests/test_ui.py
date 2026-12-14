@@ -2227,7 +2227,8 @@ def _watch_would_load(env, monkeypatch):
     """What a restarted watch builds from the file, with the process environment cleared so nothing masks the file."""
     from trading_agent.config import armed, decode_dotenv, load_settings, parse_dotenv
     for name in ("AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN", "GROWW_API_KEY", "GROWW_API_SECRET",
-                 "GROWW_TOTP_SECRET", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY", "MARKET", "STATE_DIR"):
+                 "GROWW_TOTP_SECRET", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY", "MARKET", "STATE_DIR",
+                 "PAPER_STARTING_CASH", "DIGEST_WRITER", "BSE_DEALS", "PRICE_BAND_FILTER"):   # a failed load leaves its names set
         monkeypatch.setenv(name, "x")
         monkeypatch.delenv(name)
     s = load_settings(dotenv=env)
@@ -2306,11 +2307,11 @@ def test_no_sequence_of_requests_arms_real_trading_without_the_word(server, monk
         else:
             assert status == 200, (i, j)
         assert _watch_would_load(env, monkeypatch) is False
-    # the same steps with the word on the arming request: allowed, and the file ends armed
+    # the same steps with the word from the arming request on (once armed, every save needs it): the file ends armed
     env = _live_env(app)
     app.settings.market = "in"
     for i, step in enumerate(steps):
-        body = dict(step, confirm_real="REAL") if i == arming else step
+        body = dict(step, confirm_real="REAL") if i >= arming else step
         status, j = _post(base + "/api/settings", body)
         assert status == 200, (i, j)
     assert _watch_would_load(env, monkeypatch) is True
@@ -2334,12 +2335,100 @@ def test_the_guard_ignores_the_process_environment(server, monkeypatch):
     assert "AUTO_TRADE=false" in _env_text(env)
 
 
-def test_disk_already_armed_other_settings_save_without_the_word(server):
+@pytest.mark.parametrize("body", [{"bse_deals": False}, {"price_band_filter": False}, {"auto_trade": True, "bse_deals": False}])
+def test_while_the_file_is_armed_every_save_needs_the_word(server, body):
+    """Amendment 3, R1/R4: if the bytes to be written are armed, the save needs the word, whatever it changes."""
     base, app = server
-    _live_env(app, auto="true")
-    app.settings.auto_trade = False   # even if memory disagrees, the file is what counts
-    status, j = _post(base + "/api/settings", {"auto_trade": True, "bse_deals": False})
-    assert status == 200 and j["applied"]["BSE_DEALS"] == "false" and app.settings.bse_deals is False
+    env = _live_env(app, auto="true")
+    data, mem = env.read_bytes(), (app.settings.bse_deals, app.settings.price_band_filter)
+    status, j = _post(base + "/api/settings", body)
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL
+    assert env.read_bytes() == data and (app.settings.bse_deals, app.settings.price_band_filter) == mem
+    status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL"))
+    assert status == 200 and env.read_bytes() != data
+
+
+UNLOADABLE = [   # armed lines, but load_settings refuses the file: the old rule called it "already armed"
+    ("MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\nPAPER_STARTING_CASH=5,00,000\n",
+     {"auto_trade": True, "market": "in", "paper_starting_cash": "500000", "bse_deals": True}),
+    ("MARKET=xx\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\n", {"market": "us"}),
+    ("MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\nDIGEST_WRITER=gpt\n",
+     {"digest_writer": "rules"}),
+]
+
+
+@pytest.mark.parametrize("text,body", UNLOADABLE)
+def test_repairing_an_unloadable_armed_file_needs_the_word(server, monkeypatch, text, body):
+    base, app = server
+    env = _live_env(app, auto="true", text=text)
+    data = env.read_bytes()
+    with pytest.raises((SystemExit, ValueError)):
+        _watch_would_load(env, monkeypatch)        # the watch would not start: not armed today
+    status, j = _post(base + "/api/settings", body)
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and env.read_bytes() == data
+    status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL"))
+    assert status == 200, j
+    assert _watch_would_load(env, monkeypatch) is True
+
+
+def test_while_not_armed_every_save_works_without_the_word(server):
+    base, app = server
+    _live_env(app)                                  # live orders on, automatic trading off and staying off
+    for body in ({"bse_deals": False}, {"price_band_filter": False}, {"auto_trade": False}, {"market": "us"}):
+        status, j = _post(base + "/api/settings", body)
+        assert status == 200, (body, j)
+    _live_env(app, auto="true", text="MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=false\nAUTO_TRADE=true\n")
+    status, j = _post(base + "/api/settings", {"bse_deals": True})   # automatic trading on, live orders off
+    assert status == 200
+
+
+@pytest.mark.parametrize("body", [{}, {"confirm_real": "REAL"}, {"auto_trade": True}, {"auto_trade": "on"}])
+def test_a_request_that_changes_no_bytes_needs_no_word_and_writes_nothing(server, body):
+    import os
+    base, app = server
+    env = _live_env(app, auto="true")              # LIVE_ENV is exactly what the writer would produce
+    os.utime(env, ns=(1_000_000_000_000_000_000, 1_000_000_000_000_000_000))
+    data, stamp = env.read_bytes(), os.stat(env).st_mtime_ns
+    status, j = _post(base + "/api/settings", body)
+    assert status == 200, j
+    assert env.read_bytes() == data and os.stat(env).st_mtime_ns == stamp
+
+
+def test_the_check_judges_the_decoded_bytes_not_the_edited_text(server, monkeypatch):
+    """P3 pinned on its own: stripping every leading U+FEFF makes the edited text equal to the decoded bytes, so here
+    the editor is made to put one U+FEFF back in front. The loader strips that BOM from the bytes and reads an armed
+    file; judging the edited text instead would see a broken first name and let it through."""
+    import trading_agent.ui as ui
+    base, app = server
+    env = _live_env(app, text="GROWW_LIVE_ORDERS=true\nGROWW_ACCESS_TOKEN=tok\nAUTO_TRADE=false\n")
+    data = env.read_bytes()
+    real_upsert = ui._upsert_env
+    monkeypatch.setattr(ui, "_upsert_env", lambda text, values: "\ufeff" + real_upsert(text, values))
+    status, j = _post(base + "/api/settings", {"auto_trade": True})
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and env.read_bytes() == data
+
+
+def test_a_value_longer_than_4000_characters_is_refused(server):
+    base, app = server
+    env = _live_env(app)
+    data = env.read_bytes()
+    status, j = _post(base + "/api/settings", {"notify_email_to": "a" * 4001})
+    assert status == 400 and "NOTIFY_EMAIL_TO" in j["error"] and "4000" in j["error"] and env.read_bytes() == data
+    status, j = _post(base + "/api/settings", {"notify_email_to": "a" * 4000})
+    assert status == 200
+
+
+def test_a_memory_change_that_fails_after_the_write_is_reported_as_saved(server, monkeypatch):
+    base, app = server
+    env = _live_env(app)
+
+    def broken(market):
+        raise OSError("cache folder unavailable")
+    monkeypatch.setattr(app, "_switch_market", broken)
+    status, j = _post(base + "/api/settings", {"market": "us", "bse_deals": False})
+    assert status == 200 and j["ok"] is True and "MARKET=us" in _env_text(env)
+    assert "saved" in j["warning"].lower() and "restart" in j["warning"].lower() and "OSError" in j["warning"]
+    assert app.settings.bse_deals is False   # the other memory changes still applied
 
 
 def test_turning_auto_trade_off_never_needs_the_word(server, monkeypatch):
@@ -2632,7 +2721,7 @@ def test_two_requests_cannot_interleave_between_the_check_and_the_write(server, 
 
 
 def test_two_hundred_concurrent_on_off_pairs_never_end_armed_without_the_word(server, monkeypatch):
-    from trading_agent.config import arming_needs_word, decode_dotenv
+    from trading_agent.config import decode_dotenv, save_needs_word
     base, app = server
     env = _live_env(app, auto="true")
     for i in range(200):
@@ -2651,26 +2740,27 @@ def test_two_hundred_concurrent_on_off_pairs_never_end_armed_without_the_word(se
         for t in ts:
             t.join(10)
         text = decode_dotenv(env.read_bytes())
-        assert not arming_needs_word(LIVE_ENV.format(auto="false"), text), (i, text)
+        assert not save_needs_word(text), (i, text)
     assert _watch_would_load(env, monkeypatch) is False
 
 
 def test_every_accepted_save_writes_exactly_the_bytes_the_check_judged(server, monkeypatch):
-    """The invariant: for each accepted save the bytes on disk decode (the loader's way) to the text judged for "after",
-    and no reading of the file becomes armed without the word. Generated files: 0-3 leading BOMs, U+FEFF inside a
-    name, CRLF, no trailing newline, names in any case."""
+    """The invariant (Amendment 3): every save accepted without the word either leaves the bytes as they were or writes
+    bytes that are armed under neither reading (the real load_settings, an independent Windows emulation); the bytes
+    written decode to exactly the text judged; a refusal leaves bytes and memory alone. Generated files: 0-3 leading
+    BOMs, U+FEFF inside a name, CRLF, no trailing newline, names in any case, lines that make the file unloadable."""
     import os
     import random
     import trading_agent.ui as ui
     base, app = server
     env = _live_env(app)
     judged = []
-    real_check = ui.arming_needs_word
+    real_check = ui.save_needs_word
 
-    def recording(before, after):
+    def recording(after):
         judged.append(after)
-        return real_check(before, after)
-    monkeypatch.setattr(ui, "arming_needs_word", recording)
+        return real_check(after)
+    monkeypatch.setattr(ui, "save_needs_word", recording)
     saved_env = dict(os.environ)   # the loader sets every name it reads; names outside _watch_would_load's list stay set
     rng = random.Random(4)
     keys = ["AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN"]
@@ -2684,32 +2774,51 @@ def test_every_accepted_save_writes_exactly_the_bytes_the_check_judged(server, m
     assert accepted > 100 and refused > 30
 
 
+def _loads_armed(env, monkeypatch):
+    try:
+        return _watch_would_load(env, monkeypatch)
+    except (SystemExit, ValueError):
+        return False   # load_settings refuses the file: the watch does not start
+
+
+BAD_LINES = ["PAPER_STARTING_CASH=5,00,000", "MARKET=xx", "DIGEST_WRITER=gpt"]   # the file then does not load
+REPAIRS = [{"paper_starting_cash": "500000"}, {"market": "us"}, {"digest_writer": "rules"}]
+
+
 def _invariant_rounds(app, env, monkeypatch, rng, keys, vals, judged):
     from trading_agent.config import decode_dotenv
-    accepted = refused = 0
+    accepted = refused = unchanged = 0
     for _ in range(600):
         lines = []
         for _ in range(rng.randint(2, 7)):
             k = rng.choice(keys)
-            name = rng.choice([k, k, k.lower(), k[:3] + "﻿" + k[3:], "﻿" + k])
+            name = rng.choice([k, k, k.lower(), k[:3] + "\ufeff" + k[3:], "\ufeff" + k])
             lines.append(f"{name}={rng.choice(vals[k])}")
+        if rng.random() < 0.3:
+            lines.insert(rng.randint(0, len(lines)), rng.choice(BAD_LINES))
         sep = rng.choice(["\n", "\r\n"])
         data = BOM * rng.randint(0, 3) + (sep.join(lines) + (sep if rng.random() < 0.6 else "")).encode()
         env.write_bytes(data)
-        linux_before, windows_before = _watch_would_load(env, monkeypatch), _windows_armed(env)
+        app.settings.market = "in"
         judged.clear()
-        body = rng.choice([{"auto_trade": True}, {"auto_trade": True, "bse_deals": False}, {"bse_deals": True}])
+        body = rng.choice([{"auto_trade": True}, {"auto_trade": True, "bse_deals": False}, {"bse_deals": True},
+                           {"auto_trade": False}, rng.choice(REPAIRS), dict(rng.choice(REPAIRS), auto_trade=True)])
+        memory = (app.settings.auto_trade, app.settings.bse_deals, app.settings.market, app.settings.paper_starting_cash)
         try:
             app.update_settings(body)
         except ValueError:
             refused += 1
             assert env.read_bytes() == data
+            assert (app.settings.auto_trade, app.settings.bse_deals, app.settings.market,
+                    app.settings.paper_starting_cash) == memory
             continue
         accepted += 1
+        if env.read_bytes() == data:
+            unchanged += 1
+            continue
         assert len(judged) == 1 and decode_dotenv(env.read_bytes()) == judged[0]
         assert not env.read_bytes().startswith(BOM)
-        assert linux_before or not _watch_would_load(env, monkeypatch)
-        assert windows_before or not _windows_armed(env)
+        assert not _loads_armed(env, monkeypatch) and not _windows_armed(env), (data, body)
     return accepted, refused
 
 
@@ -2731,6 +2840,22 @@ def test_the_settings_page_asks_for_the_word_in_a_labelled_box():
     assert 'id="m-paper"' in html and "orderModeText" in html and "needsRealWord" in html
     assert "real_orders_persisted" in html and "auto_trade_persisted" in html   # judged from the saved file, not the page's mode
     assert "liveWaiting" in html   # before the first state load the dialog shows Appearance only, not the Order mode text
+
+
+def test_the_page_asks_for_the_word_whenever_the_result_would_trade_real_money():
+    """Amendment 3 R6-R8 and the saved-but-not-applied warning, checked in the page source (no browser here)."""
+    html = (Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
+    assert 'needsRealWord(realMode(), $("m-paper").checked)' in html and "auto_trade_persisted, $(" not in html
+    assert 'id="m-real-note"' in html
+    assert "Needed for every Settings change while the agent trades real money by itself." in html
+    assert "function askForRealWord()" in html and 'startsWith("Real Groww orders are switched on")' in html
+    assert '$("m-real-word").focus()' in html
+    assert "j.warning" in html   # a save that reached the file but not memory says so
+
+
+def test_the_unchecked_writer_is_gone_from_the_app():
+    import trading_agent.ui as ui
+    assert not hasattr(ui, "_write_env") and not hasattr(ui, "arming_needs_word")
 
 
 def test_the_footer_and_an_open_dialog_follow_the_saved_real_orders_flags():

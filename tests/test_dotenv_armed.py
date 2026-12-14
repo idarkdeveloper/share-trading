@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from trading_agent.config import arming_needs_word, armed, broker_choice, decode_dotenv, fold_keys, load_settings, parse_dotenv, persisted_flags
+from trading_agent.config import armed, broker_choice, decode_dotenv, fold_keys, load_settings, parse_dotenv, persisted_flags, save_needs_word
 
 VARS = ("AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN", "GROWW_API_KEY", "GROWW_API_SECRET",
         "GROWW_TOTP_SECRET", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY", "MARKET", "STATE_DIR")
@@ -97,30 +97,31 @@ def test_fold_keys_upper_cases_and_the_first_across_cases_wins():
 
 
 B = "GROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\n"
-# (before, after, the word is needed). A file is judged on each reading of it (exact = the loader on Linux and macOS,
-# folded = the loader on Windows), and each reading is compared with itself.
-PAIRS = [
-    (B + "AUTO_TRADE=false\n", B + "AUTO_TRADE=true\n", True),                                  # a plain arm
-    (B + "AUTO_TRADE=true\n", B + "AUTO_TRADE=true\nBSE_DEALS=false\n", False),                  # armed under both before and after
-    (B + "auto_trade=false\nAUTO_TRADE=true\n", B + "auto_trade=false\nAUTO_TRADE=true\nBSE_DEALS=false\n", False),   # armed under exact only
-    (B + "auto_trade=true\n", B + "auto_trade=true\nBSE_DEALS=false\n", False),               # armed under folded only
-    (B + "auto_trade=false\nAUTO_TRADE=false\n", B + "auto_trade=false\nAUTO_TRADE=true\n", True),   # newly armed under exact only
-    (B + "auto_trade=false\n", B + "auto_trade=true\n", True),                                 # newly armed under folded only
-    (B + "AUTO_TRADE=true\n", B + "AUTO_TRADE=false\n", False),                                # disarm
-    (B + "AUTO_TRADE=true\nBSE_DEALS=true\n", B + "AUTO_TRADE=true\nBSE_DEALS=false\n", False),   # unrelated change while armed
-    (B + "AUTO_TRADE=false\nBSE_DEALS=true\n", B + "AUTO_TRADE=false\nBSE_DEALS=false\n", False),   # unrelated change while not armed
-    (B + "AUTO_TRADE=false\nauto_trade=true\n", B + "AUTO_TRADE=true\nauto_trade=true\n", True),    # mixed case, one order
-    (B + "auto_trade=true\nAUTO_TRADE=false\n", B + "auto_trade=true\nAUTO_TRADE=true\n", True),    # mixed case, the other
-    ("AUTO_TRADE=false\nGROWW_LIVE_ORDERS=true\n", "AUTO_TRADE=true\nGROWW_LIVE_ORDERS=true\n", False),   # no Groww login: local
-    ("groww_live_orders=false\n" + B + "AUTO_TRADE=false\n", "groww_live_orders=false\n" + B + "AUTO_TRADE=true\n", True),
-    ("broker=local\nBROKER=groww\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n", "broker=local\nBROKER=groww\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\n", True),
-    ("groww_access_token=\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n", "groww_access_token=\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\n", True),
+# (the text a save would leave, the word is needed). Amendment 3: only the result counts. The word is needed when the
+# text is armed under EITHER reading (exact = the loader on Linux and macOS, folded = the loader on Windows).
+AFTER = [
+    (B + "AUTO_TRADE=true\n", True),                                            # armed under both
+    (B + "AUTO_TRADE=true\nBSE_DEALS=false\n", True),                           # an unrelated change while armed
+    (B + "auto_trade=false\nAUTO_TRADE=true\n", True),                          # armed under exact only
+    (B + "auto_trade=true\n", True),                                            # armed under folded only
+    (B + "AUTO_TRADE=false\n", False),
+    (B + "AUTO_TRADE=false\nBSE_DEALS=false\n", False),
+    (B + "AUTO_TRADE=true\nauto_trade=false\n", True),
+    ("AUTO_TRADE=true\nGROWW_LIVE_ORDERS=true\n", False),                       # no Groww login: local broker
+    ("GROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=false\nAUTO_TRADE=true\n", False),
+    ("groww_live_orders=false\n" + B + "AUTO_TRADE=true\n", True),             # armed under exact (the dead line)
+    ("BROKER=local\n" + B + "AUTO_TRADE=true\n", False),
+    ("broker=local\nBROKER=groww\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\n", True),
+    (B + "AUTO_TRADE=true\nPAPER_STARTING_CASH=5,00,000\n", True),             # load_settings refuses it; still needs it
+    ("MARKET=xx\n" + B + "AUTO_TRADE=true\n", True),
+    ("\ufeff" + B + "AUTO_TRADE=true\n", False),     # as TEXT the first name is broken: why the caller judges decoded bytes
+    ("", False),
 ]
 
 
-@pytest.mark.parametrize("before,after,needs", PAIRS)
-def test_arming_needs_the_word_when_either_reading_becomes_armed(before, after, needs):
-    assert arming_needs_word(before, after) is needs
+@pytest.mark.parametrize("after,needs", AFTER)
+def test_a_save_needs_the_word_when_its_result_is_armed_under_either_reading(after, needs):
+    assert save_needs_word(after) is needs
 
 
 def test_the_two_readings_can_disagree_and_each_is_judged_on_its_own():
@@ -185,7 +186,8 @@ def _emulate_bytes(data, windows):
 
 def test_no_accepted_auto_trade_request_arms_either_reading_without_the_word():
     """Generated files as BYTES (0-3 leading BOMs, U+FEFF inside a name, CRLF, no trailing newline, any case): the
-    save plan judges exactly the bytes it would write, and no accepted plan arms either reading of them."""
+    save plan judges exactly the bytes it would write, and no plan accepted without the word writes bytes that are
+    armed under either reading."""
     from trading_agent.ui import _plan_env_save
     rng = random.Random(20261214)
     keys = ["AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN"]
@@ -207,11 +209,17 @@ def test_no_accepted_auto_trade_request_arms_either_reading_without_the_word():
         before = b"\xef\xbb\xbf" * rng.randint(0, 3) + text.encode("utf-8")
         before_text, after, judged = _plan_env_save(before, {"AUTO_TRADE": "true"})
         assert before_text == decode_dotenv(before) and judged == decode_dotenv(after)
-        assert not after.startswith(b"\xef\xbb\xbf")
-        if arming_needs_word(before_text, judged):
+        # Why judging the edited text and the decoded bytes give the same answer here: every leading U+FEFF is taken
+        # off before editing, so the written bytes never start with a BOM, and decode_dotenv of valid UTF-8 without a
+        # BOM is the text itself. tests/test_ui.py::test_the_check_judges_the_decoded_bytes_not_the_edited_text pins
+        # the decoded bytes on their own.
+        assert not after.startswith(b"\xef\xbb\xbf") and after.decode("utf-8") == judged
+        if after == before:
+            continue
+        if save_needs_word(judged):
             refused += 1
             continue
         accepted += 1
         for windows in (False, True):
-            assert not (_emulate_bytes(after, windows) and not _emulate_bytes(before, windows)), (windows, before)
+            assert not _emulate_bytes(after, windows), (windows, before)
     assert accepted > 200 and refused > 200   # the generator reaches both outcomes

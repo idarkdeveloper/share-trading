@@ -556,7 +556,9 @@ window.TA = (function(){
   const orderModeText = (mode) => mode === "live"
     ? {label: "Automatic trading", pill: true, sub: "Claude places real Groww orders by itself, max 10% of equity each, whole shares. No approval step."}
     : {label: "Paper trading", pill: false, sub: "Claude places simulated orders, max 10% of equity each, whole shares."};
-  const needsRealWord = (mode, wasOn, nowOn) => mode === "live" && !wasOn && !!nowOn;   // the server decides; this only shows the box
+  // the box shows whenever the saved file has real orders on and automatic trading is chosen, whether or not it was on
+  // before (every save that leaves it on needs the word). The server decides; this only shows the box.
+  const needsRealWord = (mode, nowOn) => mode === "live" && !!nowOn;
 
   // ---- safety and freshness: mode strip, freshness chip, protection line, URL state (pure functions + small painters) ----
   const safety = (function(){

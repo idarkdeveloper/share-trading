@@ -396,7 +396,7 @@
       <div class="set-group" role="radiogroup" aria-label="Order mode"><span class="field-label">Order mode</span>
       <div class="radio"><input type="radio" name="auto_trade" value="false" id="m-reco"><div><label for="m-reco" style="font-size:15px;color:var(--ink)">Recommendations only</label><div class="sub">Claude explains what changed. Nothing is bought or sold.</div></div></div>
       <div class="radio"><input type="radio" name="auto_trade" value="true" id="m-paper"><div><label for="m-paper" id="m-paper-label" style="font-size:15px;color:var(--ink)">Paper trading</label><div class="sub" id="m-paper-sub">Claude places simulated orders, max 10% of equity each, whole shares.</div></div></div>
-      <div class="field" id="m-real-field" hidden><label for="m-real-word">Type REAL to let the agent place real orders by itself</label><input id="m-real-word" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="field" id="m-real-field" hidden><label for="m-real-word">Type REAL to let the agent place real orders by itself</label><input id="m-real-word" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="sub" id="m-real-note" hidden>Needed for every Settings change while the agent trades real money by itself.</div></div>
       <div class="radio" style="opacity:.6"><input type="radio" disabled id="m-live"><div><label for="m-live" style="font-size:15px;color:var(--ink)">Live orders on Groww <span class="pill bad" style="margin-left:6px">REAL MONEY</span></label><div class="sub">Only via GROWW_LIVE_ORDERS=true in .env, never from here.</div></div></div>
       </div>
       <div class="field"><span class="field-label">Connections</span><div id="conns" style="display:flex;flex-direction:column"></div></div>
@@ -2467,7 +2467,10 @@
   }
   // "live" when the saved .env would make Automatic trading place real Groww orders (what the watch will do), whatever this page's own mode says
   const realMode = () => S.settings.real_orders_persisted ? "live" : S.settings.mode;
-  const syncRealWord = () => { $("m-real-field").hidden = !needsRealWord(realMode(), !!S.settings.auto_trade_persisted, $("m-paper").checked); };
+  const syncRealWord = () => { $("m-real-field").hidden = !needsRealWord(realMode(), $("m-paper").checked); $("m-real-note").hidden = !S.settings.auto_trade_persisted; };
+  function askForRealWord(){   // the server asked for the word while the box was hidden (a file the page did not foresee)
+    $("m-real-field").hidden = false; $("m-real-note").hidden = !S.settings.auto_trade_persisted; $("m-real-word").focus();
+  }
   function paintOrderMode(){   // the option's label and sub-text, and the word box, from the saved .env flags
     const t = orderModeText(realMode());
     $("m-paper-label").innerHTML = esc(t.label) + (t.pill ? ' <span class="pill bad" style="margin-left:6px">REAL MONEY</span>' : ""); $("m-paper-sub").textContent = t.sub;
@@ -2519,12 +2522,14 @@
     const f = new FormData(ev.target); const body = Object.fromEntries(f.entries()); body.auto_trade = body.auto_trade === "true"; body.watch_investors = String(body.watch_investors || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean).join(",");  /* one name per line in the box, one comma list on the wire */ body.groww_gtt_stops = $("f-gtt").checked; body.groww_ddpi_confirmed = $("f-ddpi").checked; body.groww_sell_t1 = $("f-t1").checked; body.bse_deals = $("f-bse").checked; body.flows_breadth = $("f-flows").checked; body.price_band_filter = $("f-bands").checked; body.asm_gsm_filter = $("f-asm").checked; body.results_blackout_filter = $("f-results").checked; body.pledge_filter = $("f-pledge").checked; if(!$("f-tv").disabled) body.tradingview_screener = $("f-tv").checked; body.digest_morning_on = $("f-dg-am").checked; body.digest_evening_on = $("f-dg-pm").checked; body.digest_bulletin = $("f-dg-bul").checked; body.digest_charts = $("f-dg-chart").checked; body.telegram_alerts = $("f-tg-on").checked; body.telegram_commands = $("f-tg-cmd").checked; body.integration_check = $("f-integ").checked; body.integration_claude = $("f-integ-claude").checked; if($("f-tg-token").value.trim()) body.telegram_bot_token = $("f-tg-token").value.trim().toLowerCase() === "clear" ? "" : $("f-tg-token").value.trim(); if($("f-tg-chat").value.trim()) body.telegram_chat_id = $("f-tg-chat").value.trim().toLowerCase() === "clear" ? "" : $("f-tg-chat").value.trim(); if($("f-hb").value.trim()) body.heartbeat_url = $("f-hb").value.trim().toLowerCase() === "clear" ? "" : $("f-hb").value.trim();
     try {
       const marketChanged = body.market !== S.settings.market;
-      if(needsRealWord(realMode(), !!S.settings.auto_trade_persisted, body.auto_trade)){
+      const boxShown = !$("m-real-field").hidden;
+      if(needsRealWord(realMode(), body.auto_trade) || boxShown){
         const w = $("m-real-word").value; if(!w) throw new Error("Type REAL to let the agent place real orders by itself, or choose Recommendations only.");
         body.confirm_real = w;
       }
-      await api("/api/settings", body);
-      $("dlg").close(); toast(marketChanged ? "Saved; market switched" : "Saved to .env"); btKey = ""; await refresh(); } catch(e){ toast(e.message); }
+      const j = await api("/api/settings", body);
+      $("dlg").close(); toast((j && j.warning) || (marketChanged ? "Saved; market switched" : "Saved to .env")); btKey = ""; await refresh(); }
+    catch(e){ toast(e.message); if(String(e.message || "").startsWith("Real Groww orders are switched on")) askForRealWord(); }
   });
   $("btn-reset").addEventListener("click", async () => {
     if(!confirm("Forget seen deals? This clears the seen deals, the recommendations history and the Live account curve. The practice account and its curve are not touched.")) return;
