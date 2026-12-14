@@ -41,6 +41,7 @@ SYMBOL = re.compile(app_feed.SYMBOL_PATTERN)
 MAX_STOCK_FILES = 500        # stocks/ never holds more files than this
 MAX_PASS_STOCKS = 60         # shares written ahead of time in one pass
 LOOKUP_KEEP = timedelta(hours=24)   # a share written for a look-up request stays this long
+COMPANIES_RETRY = timedelta(minutes=15)   # an empty company list is asked for again at most this often
 MAX_RECS = 100
 MAX_DEALS = 300
 MAX_ORDERS = 50
@@ -49,7 +50,6 @@ _FAILURES = (Exception, SystemExit)   # make_data_source ends in SystemExit when
 _FORBIDDEN_KEYS = frozenset({"nonce", "order", "token", "secret", "history", "review_code", "sig", "pubkey"})   # never in offers.json
 MAX_TEXT = 200
 _ORDER_ID_KEYS = frozenset({"groww_order_id", "order_reference_id", "reference_id", "smart_order_id", "order_id", "reference"})
-_SECRET_WORDS = ("key", "secret", "token", "password")
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 _PATH = re.compile(r"(?<![\w/.:-])/[\w.~@+-]+(?:/[\w.~@+-]*)*|[A-Za-z]:\\\S*")
 _HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
@@ -110,38 +110,54 @@ def _parse_time(text: Any) -> datetime | None:
     return dt if dt.tzinfo else None
 
 
-def _hide_secrets(text: str) -> str:
-    """Words that look like a key, secret, token or password (a name with a digit, dash, underscore or capitals, or NAME=value)
-    become [hidden]; after an upper-case NAME_WITH_UNDERSCORES the value that follows goes too."""
-    out: list[str] = []
-    hide_next = False
-    for word in text.split(" "):
-        core = word.strip(".,;:()[]'\"")
-        if hide_next and core:
-            out.append("[hidden]")
-            hide_next = False
-            continue
-        hide_next = False
-        if any(w in core.lower() for w in _SECRET_WORDS) and (core.isupper() or re.search(r"[-_=:/\d]", core)):
-            out.append("[hidden]")
-            hide_next = core.isupper() and "_" in core
-        else:
-            out.append(word)
-    return " ".join(out)
+_BEARER = re.compile(r"(?i)\bbearer\s+\S+")
+_EMAIL = re.compile(r"\S*@\S+")
+_IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f:]*::[0-9A-Fa-f:]*|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?![\w:])")
+_NAMED = re.compile(r"(?i)\b[\w-]*(?:key|token|secret|password|authorization)[\w-]*\s*[:=]\s*\S+")   # name, separator, value
+_NAME_SPACE = re.compile(r"(?i)\b(?:[\w-]*(?:key|secret|password)|token)\s+(\S+)")                      # name, space, value
+_UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*\S*(?: \S+)?")   # GROWW_API_KEY zzz, FAKEKEY-abc
+_OPAQUE = re.compile(r"[A-Za-z0-9_+/=.-]{24,}")
+_PLAIN_KEY = re.compile(r"[A-Za-z0-9_.&-]{1,40}")
+
+
+def _opaque(word: str) -> bool:
+    return any(c.isdigit() for c in word) or (word != word.lower() and word != word.upper() and "-" not in word)
+
+
+def _value_follows(m: "re.Match[str]") -> str:
+    """After a bare ``token`` or ``... key`` word a value is hidden only when it looks like one (a digit in it, or long)."""
+    value = m.group(1)
+    return "[hidden]" if (len(value) >= 20 or (len(value) >= 6 and any(c.isdigit() for c in value))) else m.group(0)
 
 
 def _clean_text(text: str) -> str:
-    """Free text from the engine, made safe for the phone: only the type of an unexpected error, no address, path, host name
-    or secret-looking word, at most MAX_TEXT characters."""
-    t = app_feed.scrub_error(text)
-    t = _PATH.sub("[path]", _URL.sub("[url]", t))
-    return _hide_secrets(_HOST.sub("[host]", t))[:MAX_TEXT]
+    """Free text from the engine, made safe for the phone: only the type of an unexpected error, nothing that looks like an
+    address, e-mail, path, host name, bearer token, key, secret or long opaque string, at most MAX_TEXT characters."""
+    from .health import _REDACTIONS
+    t = re.sub(r"\s+", " ", app_feed.scrub_error(str(text))).strip()
+    for pattern, replacement in _REDACTIONS:   # the dashboard's own redactions, except its "key or token followed by anything" rule
+        if "authorization" not in pattern.pattern:   # (it blanks "token cool-down"; _NAMED and _NAME_SPACE below are narrower)
+            t = pattern.sub(replacement, t)
+    t = _URL.sub("[url]", t)
+    t = _BEARER.sub("[hidden]", t)
+    t = _NAMED.sub("[hidden]", t)
+    t = _UPPER_NAME.sub("[hidden]", t)
+    t = _NAME_SPACE.sub(_value_follows, t)
+    t = _EMAIL.sub("[hidden]", t)
+    t = _IPV4.sub("[host]", _IPV6.sub("[host]", t))
+    t = _PATH.sub("[path]", t)
+    t = _HOST.sub("[host]", t)
+    t = _OPAQUE.sub(lambda m: "[hidden]" if _opaque(m.group(0)) else m.group(0), t)
+    return t[:MAX_TEXT]
 
 
 def _scrub_tree(value: Any, key: str = "") -> Any:
-    """``value`` with every text cleaned (``_clean_text``), Groww order ids cut to their last 4 characters, at any depth."""
+    """``value`` with every text cleaned (``_clean_text``), Groww order ids cut to their last 4 characters, at any depth.
+    A dict key that is not a short plain name (or that the cleaning would change) is dropped with its value."""
     if isinstance(value, dict):
-        return {str(k): _scrub_tree(v, str(k).lower()) for k, v in value.items()}
+        return {str(k): _scrub_tree(v, str(k).lower()) for k, v in value.items()
+                if _PLAIN_KEY.fullmatch(str(k)) and _clean_text(str(k)) == str(k)}
     if isinstance(value, (list, tuple)):
         return [_scrub_tree(v, key) for v in value]
     if isinstance(value, str):
@@ -188,6 +204,7 @@ class Views:
         self.clock = clock
         self.dotenv = Path(dotenv) if dotenv is not None else None
         self._looked_up: dict[str, datetime] = {}   # share -> when a look-up request had its file written
+        self._companies_tried: datetime | None = None   # when the last company-list fetch came back empty
         self._lock = threading.Lock()   # guards _looked_up (and so what a pass prunes); never held while a source is read
         self._tl = threading.local()    # per thread: whether it runs a pass, and that pass's offers (api_state)
 
@@ -401,9 +418,14 @@ class Views:
     # -- companies ------------------------------------------------------------------------------------------------
     def write_companies(self, now: datetime | None = None) -> int:
         names = self.app.names
-        if names is not None and getattr(names, "_nse", None) == {}:
-            names._nse = None   # an earlier failed fetch must not disable the list until a restart: ask again
+        when = now or self.clock()
+        last = self._companies_tried
+        if names is not None and getattr(names, "_nse", None) == {} and (last is None or when - last >= COMPANIES_RETRY):
+            names._nse = None   # an earlier failed fetch must not disable the list until a restart: ask again (rarely)
+        fetching = names is not None and getattr(names, "_nse", None) is None
         table = names._nse_names() if names is not None else {}   # NSE's list of companies, kept on disk for most of a day
+        if fetching and not table:
+            self._companies_tried = when
         rows = sorted(({"symbol": s, "name": n} for s, n in table.items()
                        if isinstance(s, str) and isinstance(n, str) and s and n), key=lambda r: r["symbol"])
         if not rows:
@@ -489,6 +511,7 @@ class Views:
         code = safe_symbol(symbol)
         when = now or self.clock()
         if not getattr(self._tl, "in_pass", False):
+            self._tl.offers = None   # a look-up reads the offers fresh, never the ones an earlier look-up on this thread saw
             with self._lock:   # recorded before the file exists, so a pass pruning meanwhile keeps it
                 self._looked_up[code] = when
         doc = self._stock_doc(code, when)

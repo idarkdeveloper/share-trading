@@ -744,12 +744,13 @@ def test_a_failed_company_fetch_is_tried_again_on_the_next_refresh(settings, fak
     v = app_views.Views(settings, fake, clock=lambda: NOW, dotenv=env)
     v.write_all(NOW)
     assert _read(settings, "companies.json")["error"] == "LookupError"
-    v.write_all(NOW)
+    later = NOW + timedelta(minutes=15)
+    v.write_all(later)
     assert _read(settings, "companies.json")["companies"] == [{"symbol": "SAMPLEA", "name": "Sample Alpha Limited"}]
     flaky._nse = {}                                   # and a later failure keeps the good list meanwhile
     monkeypatch.setattr(Flaky, "calls", 1)
     monkeypatch.setattr(Flaky, "_nse_names", lambda self: {})
-    v.write_all(NOW)
+    v.write_all(later + timedelta(minutes=30))
     assert len(_read(settings, "companies.json")["companies"]) == 1
 
 
@@ -798,3 +799,82 @@ def test_a_look_up_during_a_pass_is_safe_and_is_not_pruned_by_it(settings, fake,
 
 def test_the_class_says_it_belongs_on_a_worker_thread():
     assert "worker thread" in (app_views.Views.__doc__ or "") and "Stop" in (app_views.Views.__doc__ or "")
+
+
+# -- fix round 2 ------------------------------------------------------------------------------------------------------
+def test_a_look_up_reads_the_offers_fresh_every_time(settings, views, monkeypatch):
+    _state(settings)
+    current = [_offers(open_=[_offer("a1b2c3d4e5f6", "SAMPLEA")])]
+    monkeypatch.setattr(live_approval, "api_state", lambda s: current[0])
+    assert views.write_stock("SAMPLEA")["offer"] == "a1b2c3d4e5f6"
+    current[0] = _offers()
+    assert views.write_stock("SAMPLEA")["offer"] is None
+    current[0] = {"on": False}
+    assert views.write_stock("SAMPLEA")["offer"] is None
+
+
+LEAKS = [
+    "reached 192.168.1.5 first", "link-local fe80::1 failed", "to ::1 now", "mail root@example.org sent", "login idev@box failed",
+    "Authorization: Bearer abc.def.ghi rejected", "sent bearer ZZtopSECRET9 to them", "token s3cr3tValue99 refused",
+    "x-api-key: opaqueVALUE123 was bad", "authorization: Basic dXNlcjpwYXNz", "api_key=hunter2 given", "GROWW_API_SECRET zzz9 set",
+    "FAKEKEY-abc rejected", "password: letmein", "blob " + "A1b2C3d4" * 6 + " end", "see /home/idev/state/x.json", "C:\\Users\\idev\\.env",
+    "https://api.groww.in/v1/x?token=1", "api.groww.in refused", "RuntimeError: Bearer abc.def at /home/idev",
+]
+SURVIVE = ["M&M", "A.B. Sample Ltd", "Dr. Reddy's Laboratories Ltd", "2026-12-14T09:00:00+05:30", "09:30:00", "v1.2.3", "a1b2c3d4e5f6",
+           "A1B2", "10.5 and 3 of 4 checks passed", "keyboard-maker Ltd", "Turkey-based", "Offer expired.", "A token cool-down is running",
+           "Groww is not linked", "Sample-Industries-International Limited", "3 of 5"]
+
+
+@pytest.mark.parametrize("text", LEAKS)
+def test_the_scrubber_removes_secret_shaped_text(text):
+    out = app_views._clean_text(text)
+    for bad in ("192.168", "fe80", "::1", "root@", "idev", "abc.def", "ZZtopSECRET9", "s3cr3tValue99", "opaqueVALUE123", "dXNlcjpwYXNz",
+                "hunter2", "zzz9", "FAKEKEY", "letmein", "A1b2C3d4A1b2", "/home", "C:\\", "api.groww.in", "x.json", "token=1"):
+        assert bad not in out, (text, out)
+
+
+@pytest.mark.parametrize("text", SURVIVE)
+def test_the_scrubber_keeps_ordinary_text(text):
+    assert app_views._clean_text(text) == text
+
+
+def test_free_form_keys_from_the_engine_are_dropped_or_kept_plain():
+    tree = {"ok": 1, "v1.2": 2, "/home/idev/x": 3, "FAKEKEY-abc": 4, "a b": 5, "x" * 41: 6, "api.groww.in": 7, "192.168.1.5": 8,
+            "nested": {"/etc/passwd": 1, "fine_key": [{"a/b": 1, "c": "192.168.1.5"}]}}
+    out = app_views._scrub_tree(tree)
+    assert out == {"ok": 1, "v1.2": 2, "nested": {"fine_key": [{"c": "[host]"}]}}
+
+
+def test_a_company_refresh_is_retried_at_most_every_fifteen_minutes(settings, fake, env, monkeypatch):
+    class Failing:
+        _nse = None
+        calls = 0
+
+        def _nse_names(self):
+            if self._nse is None:
+                Failing.calls += 1
+                self._nse = {}
+            return self._nse
+    names = Failing()
+    monkeypatch.setattr(FakeApp, "names", property(lambda self: names))
+    _state(settings)
+    clock = {"now": NOW}
+    v = app_views.Views(settings, fake, clock=lambda: clock["now"], dotenv=env)
+    for minutes, expected in ((0, 1), (1, 1), (14, 1), (15, 2), (16, 2), (31, 3)):
+        clock["now"] = NOW + timedelta(minutes=minutes)
+        v.write_all(clock["now"])
+        assert Failing.calls == expected, (minutes, Failing.calls)
+
+
+def test_a_look_up_records_itself_before_it_writes_its_file(settings, views, monkeypatch):
+    _state(settings)
+    order = []
+    real = app_feed._write_private
+
+    def spy(path, body, **k):
+        if "stocks" in str(path):
+            order.append(("write", "LOOKED" in views._looked_up))
+        return real(path, body, **k)
+    monkeypatch.setattr(app_feed, "_write_private", spy)
+    views.write_stock("LOOKED")
+    assert order == [("write", True)]      # already recorded when the file was written, so a pass pruning meanwhile keeps it

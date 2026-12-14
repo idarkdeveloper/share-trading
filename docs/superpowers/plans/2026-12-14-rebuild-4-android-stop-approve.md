@@ -121,7 +121,7 @@ git commit -m "phone app: stop all trading with a two-second hold"
 - Produces: `class ApproveController extends ChangeNotifier { ApproveController({required String offerId, required ActionClient actions, required DeviceKey key, required ViewStore offers, required ViewStore mode, required PendingStore pending, DateTime Function() now}); ApproveState state; Map<String, dynamic>? review; String? message; Duration? timeLeft; Future<void> load(); Future<void> approve(); Future<void> reject(); Future<void> checkStatus(); }`.
 - Produces: `class PendingStore { Future<void> markSent(String offerId, String requestId); Future<String?> sentRequestFor(String offerId); Future<void> clear(String offerId); }` (survives an app restart).
 - State rules: `load` sends `review`; `ok: true` with a `code` → `ready`; `ok: false` → `blocked` (the failed checks are listed with their text); no `code` in the review → `cannotApprove` ("This phone cannot approve yet. Pair it on the server."); past `expires_at` → `expired`. `approve` is allowed only from `ready`: it calls `key.sign(utf8('idev25-approve|<offer>|<code>|<at>'))`; a cancelled prompt returns to `ready`; then `pending.markSent`, then one `send('approve', …)`; `Done` → `placed`; `RefusedByServer` → `refused` with the sentence; `NoAnswer` or `CannotReach` after the POST left → `unknown`. From `unknown`, `checkStatus` reads `/v1/offers`: the offer in `recent` with a final status → `placed` or `refused`; still `open` → stays `unknown` with "Not confirmed yet". On `load`, if `pending.sentRequestFor(offerId)` exists, go straight to `checkStatus` and never to `ready` for the old code.
-- Screen, top to bottom, on dense glass: back; "Order to approve" with the offer id; the warning line ("Real money" or "Dry run: this goes to the practice account") with the expiry and a live countdown; side, share and quantity; limit and the fresh price with its time; order value, cash after, today's budget left after; "Safety checks, run again just now" with each check's own text and a tick or a cross; "Why Claude suggests it" and the sentence "A suggestion is not permission: the checks above decide."; Reject and the place button; the line "Asks for your fingerprint. Sent to Groww as a day limit order, cancelled if unfilled after 2 minutes." (in dry run: "Asks for your fingerprint. Goes to the practice account.").
+- Screen, top to bottom, on dense glass: back; "Order to approve" with the offer's code (for example "#A1B2"; the full id is only sent, never shown); the warning line ("Real money" or "Dry run: this goes to the practice account") with the expiry and a live countdown; side, share and quantity; limit and the fresh price with its time; order value, cash after, today's budget left after; "Safety checks, run again just now" with each check's own text and a tick or a cross; "Why Claude suggests it" and the sentence "A suggestion is not permission: the checks above decide."; Reject and the place button; the line "Asks for your fingerprint. Sent to Groww as a day limit order, cancelled if unfilled after 2 minutes." (in dry run: "Asks for your fingerprint. Goes to the practice account.").
 - Result screen states and words: `placed` "Order placed" with the order id and "Filled" or "Waiting to fill" from the offer; `refused` "Not placed" with the sentence; `unknown` "Unknown: checking" with a "Check status" button and the line "The app will not send this order again."; `rejected` "Offer rejected".
 
 - [ ] **Step 1: Write the failing controller tests**
@@ -131,7 +131,7 @@ test('a clean review is ready and carries the code', () async {});
 test('a failed check is blocked and approve does nothing', () async { /* postCount for approve == 0 */ });
 test('a review with no code is cannotApprove', () async {});
 test('approve signs exactly the agreed message', () async {
-  // the fake key records the bytes: utf8.decode(bytes) == 'idev25-approve|K7Q2|code1|2026-12-14T08:00:00Z'
+  // the fake key records the bytes: utf8.decode(bytes) == 'idev25-approve|a1b2c3d4e5f6|code1|2026-12-14T08:00:00Z'
 });
 test('a cancelled fingerprint returns to ready and sends nothing', () async {});
 test('approve is sent once however many times it is called', () async { /* call approve() three times without awaiting */ });
@@ -177,7 +177,7 @@ git commit -m "phone app: review, place with a fingerprint, and reject an offere
 
 **Interfaces:**
 - Produces (Python): with `APP_LINK_BASE=https://<host>.<tailnet>.ts.net` the offer message gains a button "Open in the app" whose URL is `<APP_LINK_BASE>/open/offer/<offer id>`. With it empty, the message is byte-for-byte what it is today.
-- Produces (Python): `GET /open/offer/<id>` answers 200 with a static HTML page: the words "Open this offer in the idev25 app" and one link `idev25://offer/<id>`. The id must match `^[A-Z0-9]{2,12}$`, else 404. The page holds no data about the offer, no script and no secret.
+- Produces (Python): `GET /open/offer/<id>` answers 200 with a static HTML page: the words "Open this offer in the idev25 app" and one link `idev25://offer/<id>`. The id is the offer's id and must match `^[0-9a-f]{12}$` (so `a1b2c3d4e5f6` is valid; the 4-character code `A1B2`, `a1b2c3d4e5f` and upper-case hex are not), else 404. The screen shows the offer's code (`#A1B2`) and sends the id. The page holds no data about the offer, no script and no secret.
 - Produces (Dart): `String? offerIdFromLink(Uri uri)` accepting `idev25://offer/<id>` and `https://<paired server host>/open/offer/<id>` only; anything else is null. The app opens the Approve screen for that id after its usual lock check. A link never causes any request other than the review.
 
 - [ ] **Step 1: Write the failing tests**
@@ -186,18 +186,18 @@ git commit -m "phone app: review, place with a fingerprint, and reject an offere
 def test_without_app_link_base_the_offer_message_is_unchanged(): ...   # compare with the text before this change
 def test_with_app_link_base_the_message_has_one_app_button_with_the_offer_id(): ...
 def test_the_open_page_has_one_link_and_no_offer_data(api):
-    status, body, _ = api.get_raw("/open/offer/K7Q2")
-    assert status == 200 and "idev25://offer/K7Q2" in body and "<script" not in body and "₹" not in body
+    status, body, _ = api.get_raw("/open/offer/a1b2c3d4e5f6")
+    assert status == 200 and "idev25://offer/a1b2c3d4e5f6" in body and "<script" not in body and "₹" not in body
 def test_bad_offer_ids_are_404(api):
-    for bad in ("k7q2", "K7Q2/..", "K7Q2%3Cscript%3E", "", "A" * 13):
+    for bad in ("A1B2", "a1b2c3d4e5f", "A1B2C3D4E5F6", "a1b2c3d4e5f6/..", "a1b2c3d4e5f6%3Cscript%3E", "", "a" * 13):
         assert api.get_raw(f"/open/offer/{bad}")[0] == 404
 ```
 
 ```dart
 test('offerIdFromLink', () {
-  expect(offerIdFromLink(Uri.parse('idev25://offer/K7Q2')), 'K7Q2');
-  expect(offerIdFromLink(Uri.parse('https://box.tail1234.ts.net/open/offer/K7Q2'), pairedHost: 'box.tail1234.ts.net'), 'K7Q2');
-  for (final bad in ['idev25://approve/K7Q2', 'https://evil.example/open/offer/K7Q2', 'idev25://offer/k7q2', 'idev25://offer/K7Q2/x']) {
+  expect(offerIdFromLink(Uri.parse('idev25://offer/a1b2c3d4e5f6')), 'a1b2c3d4e5f6');
+  expect(offerIdFromLink(Uri.parse('https://box.tail1234.ts.net/open/offer/a1b2c3d4e5f6'), pairedHost: 'box.tail1234.ts.net'), 'a1b2c3d4e5f6');
+  for (final bad in ['idev25://approve/a1b2c3d4e5f6', 'https://evil.example/open/offer/a1b2c3d4e5f6', 'idev25://offer/A1B2', 'idev25://offer/a1b2c3d4e5f6/x']) {
     expect(offerIdFromLink(Uri.parse(bad), pairedHost: 'box.tail1234.ts.net'), isNull, reason: bad);
   }
 });

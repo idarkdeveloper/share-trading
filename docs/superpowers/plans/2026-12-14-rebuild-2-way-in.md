@@ -65,14 +65,14 @@ NOW = datetime(2026, 12, 14, 8, 0, 0, tzinfo=timezone.utc)
 
 def test_round_trip_oldest_first_and_removed(tmp_path):
     a = rq.new_request("stop", "pixel", {}, NOW)
-    b = rq.new_request("reject", "pixel", {"offer": "K7Q2"}, NOW + timedelta(seconds=1))
+    b = rq.new_request("reject", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW + timedelta(seconds=1))
     rq.write_request(tmp_path, b); rq.write_request(tmp_path, a)
     got = rq.read_pending(tmp_path, NOW + timedelta(seconds=2))
     assert [g["id"] for g in got] == [a["id"], b["id"]] and not any(g.get("expired") for g in got)
     assert rq.read_pending(tmp_path, NOW + timedelta(seconds=3)) == []
 
 def test_old_requests_come_back_marked_expired(tmp_path):
-    rq.write_request(tmp_path, rq.new_request("approve", "pixel", {"offer": "K7Q2"}, NOW))
+    rq.write_request(tmp_path, rq.new_request("approve", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW))
     assert rq.read_pending(tmp_path, NOW + timedelta(seconds=61))[0]["expired"] is True
 
 def test_a_half_written_file_waits_then_goes(tmp_path):
@@ -138,18 +138,18 @@ Model the server fixture on `tests/test_app_api.py` (`Api` class), adding a `pos
 
 ```python
 def test_each_kind_writes_one_request_with_the_device_name(act, tmp_path):
-    status, body, _ = act.post("/v1/reject", {"offer": "K7Q2"}, act.secret)
+    status, body, _ = act.post("/v1/reject", {"offer": "a1b2c3d4e5f6"}, act.secret)
     assert status == 202 and len(body["request"]) == 32
     got = rq.read_pending(tmp_path, datetime.now(timezone.utc))
-    assert [(g["kind"], g["device"], g["args"]) for g in got] == [("reject", "pixel", {"offer": "K7Q2"})]
+    assert [(g["kind"], g["device"], g["args"]) for g in got] == [("reject", "pixel", {"offer": "a1b2c3d4e5f6"})]
 
 def test_the_request_time_is_the_servers_not_the_phones(act, tmp_path):
-    act.post("/v1/approve", {"offer": "K7Q2", "code": "c", "at": "1999-01-01T00:00:00Z", "sig": "s"}, act.secret)
+    act.post("/v1/approve", {"offer": "a1b2c3d4e5f6", "code": "c", "at": "1999-01-01T00:00:00Z", "sig": "s"}, act.secret)
     got = rq.read_pending(tmp_path, datetime.now(timezone.utc))[0]
     assert got["at"].startswith(str(datetime.now(timezone.utc).year)) and got["args"]["at"] == "1999-01-01T00:00:00Z"
 
 @pytest.mark.parametrize("path,body", [("/v1/stop", {"cancel_gtt": "yes"}), ("/v1/review", {}), ("/v1/review", {"offer": 5}),
-    ("/v1/approve", {"offer": "K7Q2"}), ("/v1/reject", {"offer": "K7Q2", "extra": 1}), ("/v1/pair", {"pubkey": ""}),
+    ("/v1/approve", {"offer": "a1b2c3d4e5f6"}), ("/v1/reject", {"offer": "a1b2c3d4e5f6", "extra": 1}), ("/v1/pair", {"pubkey": ""}),
     ("/v1/lookup", {"symbol": "a b"}), ("/v1/lookup", {"symbol": "../x"})])
 def test_bad_bodies_are_400_and_write_nothing(act, tmp_path, path, body):
     assert act.post(path, body, act.secret)[0] == 400
@@ -186,7 +186,7 @@ Expected: FAIL, module not found.
 
 - [ ] **Step 3: Implement `app_actions.py` and the `app-actions` subcommand**
 
-Follow `app_api.py`'s server set-up (request timeout, header limits, no request logging of headers). Validation: `offer` matches `^[A-Z0-9]{2,12}$`; `symbol` matches `^[A-Z0-9][A-Z0-9&._-]{0,19}$` after upper-casing; `code`, `sig`, `pubkey` are non-empty strings of at most 512 characters; `at` is a non-empty string; `cancel_gtt` is a bool.
+Follow `app_api.py`'s server set-up (request timeout, header limits, no request logging of headers). Validation: `offer` is the offer's id: exactly 12 lower-case hex characters (`^[0-9a-f]{12}$`); the phone shows the 4-character code and sends the id; `symbol` matches `^[A-Z0-9][A-Z0-9&._-]{0,19}$` after upper-casing; `code`, `sig`, `pubkey` are non-empty strings of at most 512 characters; `at` is a non-empty string; `cancel_gtt` is a bool.
 
 - [ ] **Step 4: Run them and see them pass**
 
@@ -229,16 +229,16 @@ def _sign(k, offer, code, at):
     return base64.b64encode(k.sign(app_keys.approval_message(offer, code, at), ec.ECDSA(hashes.SHA256()))).decode()
 
 def test_a_good_signature_verifies_and_any_change_breaks_it():
-    k, pub = _key(); sig = _sign(k, "K7Q2", "code1", "2026-12-14T08:00:00Z")
-    assert app_keys.verify_approval(pub, "K7Q2", "code1", "2026-12-14T08:00:00Z", sig)
-    assert not app_keys.verify_approval(pub, "K7Q3", "code1", "2026-12-14T08:00:00Z", sig)
-    assert not app_keys.verify_approval(pub, "K7Q2", "code2", "2026-12-14T08:00:00Z", sig)
-    assert not app_keys.verify_approval(pub, "K7Q2", "code1", "2026-12-14T08:00:01Z", sig)
-    assert not app_keys.verify_approval(_key()[1], "K7Q2", "code1", "2026-12-14T08:00:00Z", sig)
+    k, pub = _key(); sig = _sign(k, "a1b2c3d4e5f6", "code1", "2026-12-14T08:00:00Z")
+    assert app_keys.verify_approval(pub, "a1b2c3d4e5f6", "code1", "2026-12-14T08:00:00Z", sig)
+    assert not app_keys.verify_approval(pub, "a1b2c3d4e5f7", "code1", "2026-12-14T08:00:00Z", sig)
+    assert not app_keys.verify_approval(pub, "a1b2c3d4e5f6", "code2", "2026-12-14T08:00:00Z", sig)
+    assert not app_keys.verify_approval(pub, "a1b2c3d4e5f6", "code1", "2026-12-14T08:00:01Z", sig)
+    assert not app_keys.verify_approval(_key()[1], "a1b2c3d4e5f6", "code1", "2026-12-14T08:00:00Z", sig)
 
 @pytest.mark.parametrize("pub,sig", [("", "x"), ("not base64!", "x"), ("AAAA", "AAAA"), (None, None)])
 def test_garbage_is_false_not_an_error(pub, sig):
-    assert app_keys.verify_approval(pub, "K7Q2", "c", "t", sig) is False
+    assert app_keys.verify_approval(pub, "a1b2c3d4e5f6", "c", "t", sig) is False
 
 def test_only_p256_keys_are_valid():
     other = ec.generate_private_key(ec.SECP384R1()).public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -303,7 +303,7 @@ git commit -m "phone way in: a fingerprint-protected key per device, stored insi
   - `class Views: __init__(self, settings: Any, app: Any, *, clock: Callable[[], datetime])`; `write_mode() -> dict`, `write_offers() -> dict`, `write_ideas() -> dict`, `write_practice() -> dict`, `write_system() -> dict`, `write_companies() -> int`, `write_stock(symbol: str) -> dict`, `write_all(now) -> list[str]` (the names written; one failing view is recorded in that view's file as `{"as_of", "error": <scrubbed>}` and does not stop the others).
   - Files, all under `state/app/`: `mode.json`, `offers.json`, `ideas.json`, `practice.json`, `system.json`, `companies.json`, `stocks/<SYMBOL>.json`. Every object file has `"as_of"` (IST ISO seconds).
   - `mode.json`: `{"as_of", "badge", "text", "halted": {"at", "by"} | null, "can_approve": bool, "dry_run": bool}`.
-  - `offers.json`: `{"as_of", "on": bool, "mode", "budget": {...}, "remaining", "open": [public offer], "recent": [public offer]}` from `api_state`; offers carry only `live_approval.PUBLIC_FIELDS`.
+  - `offers.json`: `{"as_of", "on": bool, "mode", "budget": {...}, "remaining", "open": [public offer], "recent": [public offer]}` from `api_state`; offers carry exactly `live_approval.PUBLIC_FIELDS` (including `id`, which the phone sends, and `code`, the 4-character code it shows) plus `remark` (cleaned, at most 200 characters); never `nonce`, `order`, `token`, `secret`, `history`, `review_code`, `sig` or `pubkey`.
   - `ideas.json`: `{"as_of", "recommendations": [{"index", "symbol", "action", "summary", "at", "checks": [{"name", "ok", "text"}], "order_state", "dismissed": bool}], "deals": [...], "insider": [...], "funds": [...]}`.
   - `stocks/<SYMBOL>.json`: `{"as_of", "symbol", "name", "price", "prev_close", "candles": {"1w": [...], "1m": [...], "1y": [...]}, "holding": {...} | null, "claude": {...} | null, "deals": [...], "offer": <offer id> | null}`.
 - Produces (`app_api` routes, all GET, all authenticated like `/v1/portfolio`): `/v1/mode`, `/v1/offers`, `/v1/ideas`, `/v1/practice`, `/v1/system` serve their file with `age_s` added; `/v1/stock?symbol=X` serves `stocks/X.json` or `404 {"error": "not stored", "lookup": true}`; `/v1/search?q=` returns `{"matches": [{"symbol", "name"}]}`, at most 20, prefix matches on symbol first, then contains-matches on name, case-insensitive, `q` trimmed and capped at 40 characters, empty `q` gives an empty list; `/v1/requests/<id>` serves a result, `404 {"error": "not ready"}` when none. A missing view file is `503 {"error": "no data yet"}`.
@@ -323,6 +323,10 @@ git commit -m "phone way in: a fingerprint-protected key per device, stored insi
     (dict(auto_trade=True, real_orders=True, approvals="live", halt=None), "auto", "Real orders: the agent places them itself"),
     (dict(auto_trade=False, real_orders=True, approvals="live", halt={"at": "x", "by": "y"}), "stopped", "STOPPED"),
     (dict(auto_trade=True, real_orders=True, approvals=None, halt={"at": "x", "by": "y"}), "stopped", "STOPPED"),
+    # approvals reported by the engine outrank the practice row, whatever the saved flags say (the order of the laptop shell)
+    (dict(auto_trade=True, real_orders=False, approvals="live", halt=None), "approve", "Real orders: you approve each"),
+    (dict(auto_trade=False, real_orders=False, approvals="live", halt=None), "approve", "Real orders: you approve each"),
+    (dict(auto_trade=False, real_orders=True, approvals="weird", halt=None), "approve", "Real orders: you approve each"),
 ])
 def test_mode_badge(kw, badge, text):
     assert app_views.mode_badge(**kw) == {"badge": badge, "text": text}
@@ -349,7 +353,7 @@ def test_no_view_and_no_lookup_reaches_the_groww_login(tmp_path, monkeypatch):
     # also patch the names ui.py imported, if it imported them directly
     v = Views(settings_with_groww_keys, ui.App(settings_with_groww_keys, dotenv=None), clock=lambda: NOW)
     v.write_all(NOW); v.write_stock("ITC")      # must not raise, and no view file may hold an "error" caused by boom
-def test_offers_carry_only_public_fields(tmp_path): ...              # a fake offer with "nonce" and "order" keys; neither is in offers.json
+def test_offers_carry_only_public_fields(tmp_path): ...              # a fake offer with "nonce" and "order" keys; neither is in offers.json, and id and code are
 def test_stock_files_are_written_for_held_offered_and_recommended(tmp_path): ...
 def test_a_symbol_that_is_not_a_safe_file_name_is_refused(tmp_path):
     for bad in ("../x", "A/B", "", "a b", "X" * 21):
@@ -423,10 +427,10 @@ def test_stop_engages_once_with_the_device_named(b):
     assert r["ok"] and b.engaged == [{"by": "phone:pixel", "cancel_gtt": True}]
 
 def test_review_returns_a_code_then_approve_with_a_good_signature_places_once(b, key):
-    code = b.handle(req("review", {"offer": "K7Q2"}))["code"]
-    at = iso(b.now()); r = b.handle(req("approve", {"offer": "K7Q2", "code": code, "at": at, "sig": sign(key, "K7Q2", code, at)}))
-    assert r["ok"] and b.approvals.approved == [("K7Q2", "phone")]
-    again = b.handle(req("approve", {"offer": "K7Q2", "code": code, "at": at, "sig": sign(key, "K7Q2", code, at)}))
+    code = b.handle(req("review", {"offer": "a1b2c3d4e5f6"}))["code"]
+    at = iso(b.now()); r = b.handle(req("approve", {"offer": "a1b2c3d4e5f6", "code": code, "at": at, "sig": sign(key, "a1b2c3d4e5f6", code, at)}))
+    assert r["ok"] and b.approvals.approved == [("a1b2c3d4e5f6", "phone")]
+    again = b.handle(req("approve", {"offer": "a1b2c3d4e5f6", "code": code, "at": at, "sig": sign(key, "a1b2c3d4e5f6", code, at)}))
     assert again == refused("Review this order again.") and len(b.approvals.approved) == 1
 
 @pytest.mark.parametrize("change", ["other_offer", "other_device", "expired_code", "no_code", "bad_sig", "old_at", "future_at", "other_key"])
@@ -435,13 +439,13 @@ def test_approve_is_refused_and_nothing_is_placed(b, key, change): ...
     # in every case b.approvals.approved == []
 
 def test_a_device_without_a_key_gets_no_code_and_cannot_approve(b_nokey):
-    assert "code" not in b_nokey.handle(req("review", {"offer": "K7Q2"}))
+    assert "code" not in b_nokey.handle(req("review", {"offer": "a1b2c3d4e5f6"}))
     assert b_nokey.handle(req("approve", {...})) == refused("This phone cannot approve yet. Pair it on the server.")
 
 def test_a_restart_forgets_codes(b, key, make_bridge):
-    code = b.handle(req("review", {"offer": "K7Q2"}))["code"]
+    code = b.handle(req("review", {"offer": "a1b2c3d4e5f6"}))["code"]
     b2 = make_bridge(); at = iso(b2.now())
-    assert b2.handle(req("approve", {"offer": "K7Q2", "code": code, "at": at, "sig": sign(key, "K7Q2", code, at)})) == refused("Review this order again.")
+    assert b2.handle(req("approve", {"offer": "a1b2c3d4e5f6", "code": code, "at": at, "sig": sign(key, "a1b2c3d4e5f6", code, at)})) == refused("Review this order again.")
 
 def test_engine_refusals_pass_through(b, key): ...          # FakeApprovals.approve raises Refused("The price moved more than 1%."); that sentence is the result
 def test_reject_needs_no_code(b): ...
