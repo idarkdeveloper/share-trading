@@ -59,7 +59,6 @@ Test covers only part, as each row says:
 - S13: the `/demo` refusal is tested; the offline-sample refusal is read from code.
 - S14: settings and isolation are tested, not the kill switch on the sample.
 - S32: the budget cut-down at offer time has no test of its own.
-- S41: only the `/api/order` refusal on Live is tested, not `/api/close`.
 - S47: only the sell confirm text, not the two resets.
 - S53: the test uses a stand-in for the buy blocks, so the real wiring is untested.
 - S54: shows only that one Groww setting can be written and the live-orders switch cannot.

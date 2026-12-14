@@ -1846,14 +1846,20 @@ class App:
             raise PermissionError("practice orders are on the Demo page")
         return cast(dict[str, Any], self.limit_book.cancel(order_id))
 
-    def paper_order(self, symbol: str, side: str, notional: float | None = None,
-                    qty: float | None = None, stop_type: str | None = None,
-                    stop_value: float | None = None, override_filters: bool = False,
-                    limit_price: Any = None, validity: str = "day") -> dict[str, Any]:
+    def _practice_orders_only(self) -> None:
+        """The two refusals that keep dashboard orders practice-only. The Live page is refused first and alone:
+        ``paper_only`` reads ``self.broker``, which on the Live page can be the real Groww broker, so it must not run
+        there. Call this before anything else that reads the broker."""
         if self.demo_trades is None and self._parent is None:
             raise PermissionError("practice orders are placed on the Demo page")
         if not self.paper_only:
             raise PermissionError("orders from the dashboard are allowed only on the paper simulator")
+
+    def paper_order(self, symbol: str, side: str, notional: float | None = None,
+                    qty: float | None = None, stop_type: str | None = None,
+                    stop_value: float | None = None, override_filters: bool = False,
+                    limit_price: Any = None, validity: str = "day") -> dict[str, Any]:
+        self._practice_orders_only()
         symbol = str(symbol).strip().upper()
         if not symbol:
             raise ValueError("symbol required")
@@ -1980,6 +1986,7 @@ class App:
             st.save()
 
     def close_position(self, symbol: str) -> dict[str, Any]:
+        self._practice_orders_only()  # before any broker read: on the Live page that broker can be the real one
         symbol = symbol.upper()
         pos = next((p for p in self.broker.positions() if p.symbol == symbol), None)
         if pos is None:

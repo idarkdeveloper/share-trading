@@ -565,6 +565,53 @@ def test_demo_order_fills_on_practice_even_with_live_orders_on(two_pages):
     assert status == 403
 
 
+def _live_broker_raises(monkeypatch):
+    """The Live page's broker (the real Groww one) must not be read; the Demo page's broker is read as before."""
+    real = App.broker
+
+    def guarded(self):
+        if self._parent is None and self.demo_trades is None:
+            raise AssertionError("the Live page touched the broker")
+        return real.fget(self)
+    monkeypatch.setattr(App, "broker", property(guarded))
+
+
+def test_close_on_the_live_page_is_refused_before_the_broker_is_touched(two_pages, monkeypatch):
+    base, app, fake, settings = two_pages
+    _live_broker_raises(monkeypatch)
+    for symbol in ("ITC", "LAURUSLABS"):  # not held on Live; and a symbol the practice account holds
+        status, j = _post(base + "/api/close", {"symbol": symbol})
+        assert status == 403, symbol
+        assert j["error"] == "practice orders are placed on the Demo page"
+    assert fake.writes == []
+    saved = json.loads((settings.state_dir / "paper_broker.json").read_text())
+    assert saved["positions"]["LAURUSLABS"]["qty"] == 10  # nothing was sold
+
+
+def test_close_on_the_demo_page_still_sells_the_practice_position(two_pages):
+    base, app, fake, settings = two_pages
+    status, j = _post(base + "/demo/api/close", {"symbol": "laurusLabs"})
+    assert status == 200 and j["order"]["side"] == "sell" and j["order"]["qty"] == 10
+    assert fake.writes == []
+    status, j = _post(base + "/demo/api/close", {"symbol": "ITC"})
+    assert status == 400 and j["error"] == "no open position in ITC"
+
+
+def test_paper_order_refusals_are_unchanged(two_pages, monkeypatch):
+    base, app, fake, settings = two_pages
+    status, j = _post(base + "/api/order", {"symbol": "SENCO", "side": "buy", "qty": 1})
+    assert status == 403 and j["error"] == "practice orders are placed on the Demo page"
+    # a Demo page whose broker is not the paper simulator still gets the second message
+    real = App.broker
+
+    def not_paper(self):
+        return fake if self._parent is not None else real.fget(self)
+    monkeypatch.setattr(App, "broker", property(not_paper))
+    status, j = _post(base + "/demo/api/order", {"symbol": "SENCO", "side": "buy", "qty": 1})
+    assert status == 403 and j["error"] == "orders from the dashboard are allowed only on the paper simulator"
+    assert fake.writes == []
+
+
 def test_demo_reset_touches_only_the_practice_account(two_pages):
     base, app, fake, settings = two_pages
     state_before = (settings.state_dir / "state.json").read_bytes()
