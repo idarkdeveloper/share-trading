@@ -93,6 +93,8 @@ One product change was made: you approved fixing the Order mode setting in Setti
 
 ## Questions only you can answer
 
+Answered on 2026-12-14: question 1, yes, the new dashboard keeps both controls, guarded as today; question 2, no, the phone's bridge does not use the Groww login. The other questions are still open.
+
 1. Should the new dashboard still be able to switch on automatic real trading (`AUTO_TRADE`) and to press Enable for real approved orders? The design says the frontend never writes the live-order switches, but the current one does both. Answer, switch by switch:
    - Automatic real trading: if the new Settings screen leaves it out, it can still be switched on by editing `.env` by hand or with the `--auto-trade` option when the agent starts.
    - Enable: if the new Approvals screen leaves it out, the dashboard's Enable card is the only supported way to switch real approved orders on today (it checks the paper scorecard and the typed word ENABLE). Editing `"live_enabled": true` into `state/live_approval.json` by hand also switches them on, when `LIVE_APPROVAL` and `GROWW_LIVE_ORDERS` are on, and skips those checks. Either a new command is written first, or the new screen keeps the control.

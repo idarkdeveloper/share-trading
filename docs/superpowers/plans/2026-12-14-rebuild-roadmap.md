@@ -6,7 +6,7 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 |---|---|---|---|---|
 | 0 | [Audit](2026-12-14-rebuild-0-audit.md) | Done: `docs/design/rebuild/audit/` | Nothing | Cloud session |
 | 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Written; corrected after the audit (see below) | Stage 0's route list for Task 6 | Cloud session |
-| 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Written; corrected after the audit (see below); one owner decision can still change it | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
+| 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Written; corrected after the audit (see below) | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
 | 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
 | 5 | Laptop: Overview and Portfolio | Not written | Stages 0 and 1 | Cloud session |
@@ -59,12 +59,10 @@ current dashboard. These were corrected on 2026-12-14:
 - **Stage 1 and 2 plans, the badge:** `modeFrom` and `mode_badge` take the saved-file flags
   (`real_orders_persisted`, `auto_trade_persisted`), with the corrected field locations and the seven texts.
 
-## Still open: the owner's decisions
+## The owner's decisions (2026-12-14)
 
-Both are set out in `docs/design/rebuild/audit/README.md`.
-
-1. **May the new dashboard switch on automatic real trading and press Enable for real approvals at all?** Until
-   answered, the new screens keep both controls exactly as guarded today. A "no" removes them from stages 6 and 9;
-   Enable would then need a command written first, because the dashboard card is the only supported way today.
-2. **May the phone's bridge use the Groww login?** Until answered, the answer built is no (as the design says). A
-   "yes" would allow fresher figures on the phone and changes stage 2, Task 4.
+1. **The new dashboard keeps both controls that lead to real orders:** Order mode (automatic trading, guarded by
+   the typed word REAL) and the Enable card for real approvals (the typed word ENABLE and a green scorecard). They
+   stay guarded exactly as today, and no easier route is added. They belong to stages 6 (Approvals) and 9 (Settings).
+2. **The phone's bridge does not use the Groww login.** Stage 2 is built as its plan now says: no `App.snapshot`, no
+   `App.lookup`, and a test that fails if the Groww login is ever reached.

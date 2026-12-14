@@ -305,9 +305,8 @@ audit finds a feature this table misses, it gets a home before any screen is bui
 - The frontend never calculates a financial figure the engine can supply and stores no secret in the browser. It
   can never write `GROWW_LIVE_ORDERS`. Two controls that lead to real orders exist on today's dashboard: Order mode
   (`AUTO_TRADE`, which needs the typed word REAL whenever the saved result is automatic real trading) and the Enable
-  card for approvals (the typed word ENABLE and a green scorecard). Whether the new screens keep these two controls
-  is the owner's decision (question 1 of the audit summary, `docs/design/rebuild/audit/README.md`); until it is
-  made, the new screens keep both exactly as guarded today and add no easier route.
+  card for approvals (the typed word ENABLE and a green scorecard). The owner decided on 2026-12-14 that the new
+  screens keep both controls, guarded exactly as today, and add no easier route.
 - The words "Paper trading only" are never shown when real orders can be on.
 - The four freshness states apply as on the phone. Times are IST.
 
@@ -361,8 +360,7 @@ Who writes the files:
   state file, the practice portfolio from the practice account's own file, and a share's page from `App.stock`,
   which uses the free price source. A test replaces the Groww login code with one that fails the test if it is ever
   reached, then runs every view and every look-up.
-- Whether the bridge may use the Groww login at all (for fresher figures) is the owner's decision (question 2 of
-  the audit summary). Until it is made, the answer built is no.
+- The owner decided on 2026-12-14 that the bridge does not use the Groww login at all.
 
 ### Changing something
 
