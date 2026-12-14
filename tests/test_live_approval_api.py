@@ -1,14 +1,13 @@
 """The dashboard side of live approvals: the API functions, the routes on a Live app, the refusal on the demo page and under
 the kill switch. Fakes only (the same World as test_live_offers): no network, no Groww, no real order."""
 import time
-from datetime import timedelta
 
 import pytest
 
 from trading_agent import killswitch
 from trading_agent import live_approval as la
 
-from .test_live_offers import MON_10, World, make, rec
+from .test_live_offers import make, rec
 from .test_ui import _get, _post, two_pages  # noqa: F401  (a fixture: a Live app over HTTP)
 
 

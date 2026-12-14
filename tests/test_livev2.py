@@ -28,7 +28,8 @@ def _between(a: str, b: str) -> str:
 # the sparkline / today's move loader, the Look up card and the full-view modal, and the two tools.
 NEW_BLOCKS = [
     ("// ---- Workspaces (the tabs)", "// ---- stop protection per real holding"),
-    ('// ---- "Since your last visit"', "function render(keepPositions)"),
+    ('// ---- "Since your last visit"', "// ---- Approvals:"),   # the Approvals card posts on purpose (Review, Place): its own tests are test_live_approval_api.py
+    ("// ---- deals: investor chips", "function render(keepPositions)"),
     ("// ---- 30-day line and today's move", "let btCostSet"),
     ("const MPCOLS = ", '$("mp-refresh").addEventListener'),
     ("// ---- Look up card", "async function loadScorecard"),
@@ -163,7 +164,7 @@ def test_live_page_runs_in_the_harness_with_the_new_layout(mode):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     if mode == "live":
-        for label in ("Holdings value", "Profit / loss", "Today", "Holdings"):
+        for label in ("Today", "Cash", "Holdings"):   # the value and the profit or loss are the chart card's headline now
             assert label in out["tiles"]
         rows = out["mp_rows_html"]
         assert 'data-open-stock="TCS"' in rows and 'class="stop-state' in rows and "Not protected" in rows   # the Stop column

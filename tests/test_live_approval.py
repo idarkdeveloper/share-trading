@@ -7,12 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from trading_agent import live_approval as la
-from trading_agent import live_offers as lo
 from trading_agent.config import load_settings
 from trading_agent.live_offers import Refused
 from trading_agent.telegram_bot import CommandBot
 
-from .test_live_offers import MON_10, World, make, rec
+from .test_live_offers import MON_10, make, rec
 from .test_telegram_bot import CHAT, FakeAPI, tap
 
 
