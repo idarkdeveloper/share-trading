@@ -288,9 +288,11 @@ def test_window_boundary_599_stores_600_and_601_are_closed(tmp_path):
         assert app_auth.set_pubkey(d, "pixel", "PUB", T0 + timedelta(seconds=secs)) == want
 
 
-def test_a_device_whose_window_has_not_opened_yet_is_not_special_a_clock_before_add_still_stores(tmp_path):
-    add_device(tmp_path, "pixel", now=T0)
-    assert app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0 - timedelta(seconds=5)) == "stored"
+def test_the_window_has_a_lower_bound_too(tmp_path):
+    for secs, want in ((-61, "pairing window closed"), (-59, "stored"), (0, "stored")):
+        d = tmp_path / f"n{-secs}"
+        add_device(d, "pixel", now=T0)
+        assert app_auth.set_pubkey(d, "pixel", "PUB", T0 + timedelta(seconds=secs)) == want
 
 
 def test_pair_until_is_stored_as_utc_iso(tmp_path):
@@ -483,7 +485,7 @@ def _cli(tmp_path, *argv):
 def test_cli_add_without_server_prints_the_secret_and_no_link(tmp_path, capsys):
     assert _cli(tmp_path, "add", "pixel") == 0
     out = capsys.readouterr().out
-    assert "idev25://" not in out and "Pair within 10 minutes." not in out and "Copy it now" in out
+    assert "idev25://" not in out and "Pair within 10 minutes." in out and "Copy it now" in out
 
 
 def test_cli_add_with_server_prints_a_warning_then_a_qr_of_a_percent_encoded_link(tmp_path, capsys, monkeypatch):
@@ -501,7 +503,7 @@ def test_cli_add_with_server_prints_a_warning_then_a_qr_of_a_percent_encoded_lin
     assert (parts.scheme, parts.netloc, parts.path) == ("idev25", "pair", "")
     q = parse_qs(parts.query, strict_parsing=True)
     assert q == {"name": ["my phone&1"], "secret": [secret], "server": ["https://box.example.ts.net:8789/x"]}
-    assert "&server=https%3A%2F%2F" in link and "name=my+phone%261" in link
+    assert "&server=https%3A%2F%2Fbox.example.ts.net%3A8789%2Fx" in link and "name=my+phone%261" in link
     assert "idev25://" not in out   # the link is drawn, not printed, while the QR works
     warn = "Anyone who can see this code can pair as this device. Show it only to your own phone."
     assert warn in out and "Pair within 10 minutes." in out
@@ -577,11 +579,43 @@ def test_cli_pair_again_on_an_unreadable_file_is_a_clean_error(tmp_path, monkeyp
     assert "cannot read" in err and "Traceback" not in err and len(err.strip().splitlines()) == 1
 
 
-def test_app_device_stays_offline_and_reads_no_env_file(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".env").write_text("GROWW_API_KEY=should-not-be-read\n", encoding="utf-8")
-    seen = []
-    real_open = open
-    monkeypatch.setattr("builtins.open", lambda f, *a, **k: seen.append(str(f)) or real_open(f, *a, **k))
-    assert _cli(tmp_path, "add", "pixel", "--server", "https://h.example") == 0
-    assert not any(s.endswith(".env") for s in seen)
+def test_server_scheme_and_host_are_lower_cased_in_the_link_and_the_path_is_kept(tmp_path, capsys, monkeypatch):
+    import segno
+    made = []
+    real = segno.make
+    monkeypatch.setattr(segno, "make", lambda data, *a, **k: made.append(data) or real(data, *a, **k))
+    assert _cli(tmp_path, "add", "pixel", "--server", "HTTPS://Box.Example.TS.net:8789/Path/X") == 0
+    from urllib.parse import parse_qs, urlsplit
+    assert parse_qs(urlsplit(made[0]).query)["server"] == ["https://box.example.ts.net:8789/Path/X"]
+
+
+def test_the_app_device_help_mentions_pair_again(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    out = capsys.readouterr().out
+    line = next(ln for ln in out.splitlines() if "app-device" in ln and "{" not in ln)
+    assert "pair-again" in out[out.index(line):out.index(line) + 600]
+
+
+_AUDIT = """
+import sys
+sys.path.insert(0, sys.argv[1])
+opened = []
+sys.addaudithook(lambda ev, a: opened.append(str(a[0])) if ev == "open" else None)
+from trading_agent import cli
+state = sys.argv[2]
+for argv in (["add", "pixel", "--server", "https://h.example"], ["list"], ["pair-again", "pixel"], ["revoke", "pixel"]):
+    assert cli.main(["app-device", "--state-dir", state, *argv]) == 0, argv
+print("\\n".join(opened))
+"""
+
+
+def test_app_device_never_opens_an_env_file(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / ".env").write_text("GROWW_API_KEY=decoy\n", encoding="utf-8")
+    out = subprocess.run([sys.executable, "-c", _AUDIT, ROOT, str(tmp_path / "state")], cwd=work, capture_output=True,
+                         text=True, check=True)
+    opened = [ln for ln in out.stdout.splitlines() if ln]
+    assert opened   # the hook saw the devices file being opened, so it is really listening
+    assert not any(ln.endswith(".env") for ln in opened)

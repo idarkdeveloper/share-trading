@@ -15,7 +15,7 @@ from typing import Any
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-MAX_B64 = 200   # a P-256 SubjectPublicKeyInfo is 124 base64 characters, a DER signature at most 96
+MAX_B64 = 200   # a size guard only: a P-256 SubjectPublicKeyInfo is 124 base64 characters, a DER signature at most 96
 _SEP = "|"
 
 

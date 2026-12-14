@@ -141,6 +141,29 @@ def test_p256_in_the_wrong_form_is_not_valid():
     assert app_keys.valid_pubkey(_b64(der))
 
 
+def _compressed_spki(x_bytes: bytes, prefix: int) -> bytes:
+    """A hand-built SubjectPublicKeyInfo holding a COMPRESSED P-256 point (ecPublicKey, prime256v1)."""
+    alg = bytes.fromhex("301306072a8648ce3d020106082a8648ce3d030107")
+    bits = b"\x03" + bytes([1 + 1 + 32]) + b"\x00" + bytes([prefix]) + x_bytes
+    body = alg + bits
+    return b"\x30" + bytes([len(body)]) + body
+
+
+def test_a_compressed_point_in_a_proper_spki_is_refused_by_the_canonical_check():
+    k, pub = _key()
+    nums = k.public_key().public_numbers()
+    x = nums.x.to_bytes(32, "big")
+    spki = _compressed_spki(x, 2 + (nums.y & 1))
+    # the library accepts it (that is why the re-encode comparison matters)
+    loaded = serialization.load_der_public_key(spki)
+    assert loaded.public_numbers() == nums
+    bad = _b64(spki)
+    assert app_keys.valid_pubkey(bad) is False
+    sig = _sign(k, "K7Q2", "c", AT)
+    assert app_keys.verify_approval(pub, "K7Q2", "c", AT, sig) is True
+    assert app_keys.verify_approval(bad, "K7Q2", "c", AT, sig) is False
+
+
 def test_invalid_points_and_infinity_are_not_valid():
     der = bytearray(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(DER, SPKI))
     off_curve = bytes(der[:-1]) + bytes([der[-1] ^ 1])           # flip a bit of y: not on the curve

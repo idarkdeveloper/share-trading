@@ -628,6 +628,7 @@ reaching the server from the phone over Tailscale see section 15 (not repeated h
    `sudo systemctl restart trading-agent-watch`, then during market hours check that
    `/opt/trading-agent/state/app/app_feed.json` exists and that an authenticated request to `/v1/health` answers.
 8. Revoke a lost phone: `sudo -u agent /opt/trading-agent/.venv/bin/python -m trading_agent app-device --state-dir /opt/trading-agent/state revoke phone`.
+9. Run every `app-device` command as the same user the services run as (`sudo -u agent ...`, as above). The devices file and its lock file in `state/app` are private to whoever created them; if they were created as root, the bridge cannot store a phone's key. Fix: `sudo chown agent state/app/app_devices.json state/app/app_devices.lock` (use the service user's name).
 
 ### Groww live prices (optional, read-only)
 

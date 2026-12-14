@@ -31,6 +31,7 @@ except ImportError:   # not POSIX: writers are then not serialised (the server i
 DEVICES_FILE = "app_devices.json"
 LOCK_FILE = "app_devices.lock"
 PAIR_WINDOW_S = 600
+CLOCK_SLACK_S = 60   # how far before the window opened a clock may read
 MAX_PUBKEY_CHARS = 200
 FAIL_LIMIT, FAIL_WINDOW_S, LOCK_S = 5, 600, 900
 RATE_LIMIT, RATE_WINDOW_S = 60, 60
@@ -106,14 +107,17 @@ def _window_end(now: datetime) -> str:
 
 
 def _window_open(pair_until: str | None, now: datetime) -> bool:
-    """True only while ``now`` is strictly before a well-formed, timezone-aware ``pair_until``."""
+    """True only while ``now`` is inside the window that ends at a well-formed, timezone-aware ``pair_until``."""
     if pair_until is None:
         return False
     try:
         end = datetime.fromisoformat(pair_until)
     except ValueError:
         return False
-    return end.tzinfo is not None and end.utcoffset() is not None and _utc(now) < end
+    if end.tzinfo is None or end.utcoffset() is None:
+        return False
+    # an upper bound, and a lower one (a clock far behind must not keep a window open for ever)
+    return end - timedelta(seconds=PAIR_WINDOW_S + CLOCK_SLACK_S) <= _utc(now) < end
 
 
 def add_device(state_dir: Path, name: str, now: datetime | None = None) -> str:

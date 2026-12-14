@@ -667,7 +667,7 @@ def _server_url(text: str) -> str | None:
     if (parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc
             or "?" in text or "#" in text):
         return None
-    return text
+    return parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower()).geturl()
 
 
 def _print_pairing_code(name: str, secret: str, server: str) -> None:
@@ -706,6 +706,8 @@ def cmd_app_device(args: argparse.Namespace) -> int:
         if server is not None:
             print()
             _print_pairing_code(args.name, secret, server)
+        else:
+            print(_PAIR_MINUTES)
         return 0
     if args.action == "list":
         for d in app_auth.list_devices(state_dir):
@@ -2655,7 +2657,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("resmom-paper", help="residual momentum's (variant E's) paper account (practice money only)")
     sp.add_argument("--run", action="store_true", help="do today's after-close run now (start, monthly rebalance, mark)")
     sp.set_defaults(func=cmd_resmom_paper)
-    sp = sub.add_parser("app-device", help="phone app: add / list / revoke device secrets (read-only access)")
+    sp = sub.add_parser("app-device", help="phone app: add / list / pair-again / revoke devices (secrets and keys)")
     sp.add_argument("--state-dir", default="state", help="the state folder (default: state)")
     asub = sp.add_subparsers(dest="action", required=True)
     ap = asub.add_parser("add", help="make a new device secret (shown once); with --server also a pairing code to scan")
