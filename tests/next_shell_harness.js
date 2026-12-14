@@ -29,6 +29,11 @@ check("nav with an unknown active id marks overview, and ignores bad counts", ()
   assert.ok(/href="#overview"[^>]*aria-current="page"/.test(h));
   assert.ok(!h.includes("<b>") && !h.includes("NaN"));
 });
+check("register renders at once only when started and current", () => {
+  assert.strictEqual(A.shouldRenderOnRegister(true, "deals", "deals"), true);
+  assert.strictEqual(A.shouldRenderOnRegister(false, "deals", "deals"), false);
+  assert.strictEqual(A.shouldRenderOnRegister(true, "deals", "health"), false);
+});
 check("register and start exist", () => {
   assert.strictEqual(typeof A.register, "function");
   assert.strictEqual(typeof A.start, "function");

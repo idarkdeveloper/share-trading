@@ -83,13 +83,19 @@ _NEXT_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; chars
 _next_allowed: dict[str, Path] | None = None
 
 
+def _next_allow_list(folder: Path) -> dict[str, Path]:
+    """Request path -> file for the real (not linked, not hidden) .css/.js/.html files under `folder`."""
+    root = folder.resolve()
+    return {f"/next/static/{f.relative_to(folder).as_posix()}": f for f in sorted(folder.rglob("*"))
+            if f.is_file() and not f.is_symlink() and f.suffix in _NEXT_TYPES and f.resolve().is_relative_to(root)
+            and not any(part.startswith(".") for part in f.relative_to(folder).parts)}
+
+
 def next_file(path: str) -> tuple[Path, str] | None:
     """The file behind a /next request path and its content type, or None. `path` is the raw (not decoded) URL path."""
     global _next_allowed
     if _next_allowed is None:
-        _next_allowed = {f"/next/static/{f.relative_to(NEXT_DIR).as_posix()}": f for f in sorted(NEXT_DIR.rglob("*"))
-                         if f.is_file() and f.suffix in _NEXT_TYPES
-                         and not any(part.startswith(".") for part in f.relative_to(NEXT_DIR).parts)}
+        _next_allowed = _next_allow_list(NEXT_DIR)
     if path in ("/next", "/next/"):
         path = "/next/static/index.html"
     elif "\\" in path or "\0" in path or ".." in path:
@@ -3153,7 +3159,12 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 if hit is None:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
                     return
-                self._bytes(hit[0].read_bytes(), hit[1])
+                try:
+                    data = hit[0].read_bytes()
+                except OSError:   # listed, then removed
+                    self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                    return
+                self._bytes(data, hit[1])
                 return
             if path in ("/screener", "/screener/", "/demo/screener", "/demo/screener/"):   # one page, read-only market data
                 self._bytes(screener_html.encode(), "text/html; charset=utf-8")

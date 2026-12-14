@@ -14,12 +14,18 @@ from trading_agent.broker import LocalPaperBroker
 from trading_agent.quiver import _norm_congress, filter_by_investor
 from trading_agent.ui import App, make_server
 
+from .test_ui import _get as _json_get, two_pages  # noqa: F401  (fixture)
+
 ROOT = Path(__file__).resolve().parents[1]
 NEXT = ROOT / "trading_agent" / "ui" / "next"
+# paths that name a real .css/.js/.html file: outside the folder, or inside it but not as an allow-list key
+OUTSIDE = ("/next/static/../nocturne.css", "/next/static/../index.html", "/next/static/../../ui/screener.html",
+           "/next/static/" + str(ROOT / "trading_agent/ui/index.html"),
+           "/next/static/" + str(ROOT / "trading_agent/ui/next/app.js"))
 
 
 @pytest.fixture
-def two_pages(settings, sample_rows):
+def shell_server(settings, sample_rows):
     """A small dashboard served over HTTP (the same construction as the `server` fixture in test_ui.py)."""
     trades = filter_by_investor([_norm_congress(r) for r in sample_rows], "Nancy Pelosi")
     broker = LocalPaperBroker(settings.state_dir / "pb.json", starting_cash=80_000, price_fn=lambda s: 100.0, currency="USD")
@@ -56,7 +62,7 @@ def test_next_file_serves_only_the_next_folder():
                 "/next/static/nope.css", "/next/static/app.py", "/next/static/APP.JS", "/next/static/app.js\0.py",
                 "/next/static/styles/", "/next/static/styles", "/next/static/", "/next/static", "//next/static/app.js",
                 "/next//static/app.js", "/next/static//app.js", "/next/static/./app.js", "/nextish", "/next/other",
-                "/next/static/" + "a" * 5000, "", "/", "/static/app.js"):
+                "/next/static/" + "a" * 5000, "", "/", "/static/app.js", *OUTSIDE):
         assert ui.next_file(bad) is None, bad
 
 
@@ -70,8 +76,8 @@ def test_next_file_allow_list_holds_only_real_css_js_html_files():
             assert (ui.next_file(rel) is not None) == (f.suffix in (".css", ".js", ".html")), rel
 
 
-def test_the_shell_page_names_all_eight_destinations(two_pages):
-    status, r, body = _get(two_pages, "/next")
+def test_the_shell_page_names_all_eight_destinations(shell_server):
+    status, r, body = _get(shell_server, "/next")
     assert status == 200 and 'data-shell="idev25"' in body
     assert r.getheader("Content-Type") == "text/html; charset=utf-8"
     for script in ("app.js", "styles/tokens.css", "styles/layout.css"):
@@ -81,33 +87,33 @@ def test_the_shell_page_names_all_eight_destinations(two_pages):
     assert "http://" not in body and "https://" not in body
     for d in ("overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health"):
         assert d in (NEXT / "app.js").read_text(encoding="utf-8")
-    assert _get(two_pages, "/next/")[0] == 200
+    assert _get(shell_server, "/next/")[0] == 200
 
 
-def test_next_files_get_the_security_headers_the_host_check_and_a_404_for_the_rest(two_pages):
+def test_next_files_get_the_security_headers_the_host_check_and_a_404_for_the_rest(shell_server):
     for path, ctype in (("/next", "text/html"), ("/next/static/app.js", "text/javascript"),
                         ("/next/static/styles/tokens.css", "text/css")):
-        status, r, _ = _get(two_pages, path)
+        status, r, _ = _get(shell_server, path)
         assert status == 200 and r.getheader("Content-Type").startswith(ctype)
         assert r.getheader("X-Content-Type-Options") == "nosniff" and r.getheader("X-Frame-Options") == "DENY"
         assert r.getheader("Referrer-Policy") == "same-origin" and r.getheader("Cache-Control") == "no-cache"
-        assert _get(two_pages, path, host="evil.example")[0] == 421
+        assert _get(shell_server, path, host="evil.example")[0] == 421
     for bad in ("/next/static/../ui.py", "/next/static/..%2f..%2fconfig.py", "/next/static/%2e%2e/%2e%2e/pyproject.toml",
                 "/next/static/.env", "/next/static/nope.css", "/next/static/styles/", "/nextish", "/next/static/app.js%00.py",
-                "/next/static/" + "a" * 20000, "/next/static/styles%5ctokens.css"):
-        status, r, body = _get(two_pages, bad)
+                "/next/static/" + "a" * 20000, "/next/static/styles%5ctokens.css", *OUTSIDE):
+        status, r, body = _get(shell_server, bad)
         assert status in (404, 400, 414), (bad, status)
         assert "def " not in body and "[project]" not in body
         if status == 404:
             assert r.getheader("X-Content-Type-Options") == "nosniff"
-    assert _get(two_pages, "/next/static/app.js?x=1")[0] == 200   # a query string is not part of the path
+    assert _get(shell_server, "/next/static/app.js?x=1")[0] == 200   # a query string is not part of the path
 
 
-def test_the_old_pages_are_untouched(two_pages):
+def test_the_old_pages_are_untouched(shell_server):
     for p in ("/", "/demo", "/replay", "/screener"):
-        status, _, body = _get(two_pages, p)
+        status, _, body = _get(shell_server, p)
         assert status == 200 and 'data-shell="idev25"' not in body, p
-    assert _get(two_pages, "/static/nocturne.css")[0] == 200
+    assert _get(shell_server, "/static/nocturne.css")[0] == 200
 
 
 def test_router_and_nav_in_node_harness():
@@ -119,3 +125,40 @@ def test_router_and_nav_in_node_harness():
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
     assert out["n"] >= 3
+
+
+def test_the_stop_button_is_disabled_until_it_is_wired(shell_server):
+    import re
+    body = _get(shell_server, "/next")[2]
+    tag = re.search(r'<button[^>]*id="stop"[^>]*>', body).group(0)
+    assert " disabled" in tag and 'title="Stop arrives with the next step"' in tag
+
+
+def test_the_allow_list_skips_links_and_dotfiles(tmp_path):
+    import os
+    (tmp_path / "ok.css").write_text("a")
+    (tmp_path / ".hid.css").write_text("a")
+    outside = tmp_path.parent / (tmp_path.name + "_secret.css")
+    outside.write_text("secret")
+    folder = tmp_path / "f"
+    folder.mkdir()
+    (folder / "real.js").write_text("x")
+    try:
+        os.symlink(outside, folder / "out.css")
+        os.symlink(folder / "real.js", folder / "in.js")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not supported")
+    assert set(ui._next_allow_list(folder)) == {"/next/static/real.js"}
+
+
+def test_a_listed_file_that_vanished_answers_404(shell_server, monkeypatch):
+    monkeypatch.setattr(ui, "_next_allowed", {"/next/static/gone.js": NEXT / "gone.js"})
+    status, r, body = _get(shell_server, "/next/static/gone.js")
+    assert status == 404 and r.getheader("X-Content-Type-Options") == "nosniff"
+
+
+def test_old_pages_on_the_live_groww_fake_setup(two_pages):  # noqa: F811
+    base = two_pages[0]
+    for p in ("/", "/demo", "/screener", "/replay"):
+        status, page = _json_get(base + p)
+        assert status == 200 and 'data-shell="idev25"' not in page, p

@@ -38,7 +38,14 @@
     return "<ul>" + items.join("") + "</ul>";
   }
 
-  function register(id, page) { pages[id] = page; }
+  var started = false, current = "overview", redraw = null;
+
+  function shouldRenderOnRegister(isStarted, currentId, id) { return !!isStarted && currentId === id; }
+
+  function register(id, page) {
+    pages[id] = page;
+    if (shouldRenderOnRegister(started, current, id) && redraw) redraw(false);
+  }
 
   function label(id) {
     for (var i = 0; i < DESTINATIONS.length; i++) if (DESTINATIONS[i].id === id) return DESTINATIONS[i].label;
@@ -49,8 +56,9 @@
     var nav = document.getElementById("nav");
     var title = document.getElementById("title");
     var main = document.getElementById("page");
-    function show() {
+    function show(moveFocus) {
       var id = route(window.location.hash);
+      current = id;
       var name = label(id);
       nav.innerHTML = navHtml(id, {});
       title.textContent = name;
@@ -61,12 +69,15 @@
       } else {
         main.innerHTML = '<div class="empty"><h2>' + esc(name) + "</h2>Not built yet</div>";
       }
+      if (moveFocus === true) main.focus();   // tell keyboard and screen-reader users the page changed
     }
-    window.addEventListener("hashchange", show);
-    show();
+    redraw = show;
+    window.addEventListener("hashchange", function () { show(true); });
+    started = true;
+    show(false);
   }
 
-  var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start};
+  var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};
