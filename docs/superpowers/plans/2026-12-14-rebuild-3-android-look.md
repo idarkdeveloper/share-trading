@@ -36,7 +36,7 @@
 ### Task 1: Project, theme and the glass widgets
 
 **Files:**
-- Create: `app/` (a new Flutter project, package name `in.idev25.app`, Android only), `app/lib/theme/tokens.dart`, `app/lib/theme/glass.dart`, `app/lib/widgets/` (`figure_text.dart`, `freshness_line.dart`, `mode_badge.dart`, `status_pill.dart`, `empty_state.dart`)
+- Create: `app/` (a new Flutter project, package name `in.sharetrade.app`, Android only), `app/lib/theme/tokens.dart`, `app/lib/theme/glass.dart`, `app/lib/widgets/` (`figure_text.dart`, `freshness_line.dart`, `mode_badge.dart`, `status_pill.dart`, `empty_state.dart`)
 - Create: `app/README.md` (how to build and install on Windows), `app/.gitignore`
 - Test: `app/test/theme_test.dart`, `app/test/widgets_test.dart`
 - Modify: `.gitignore` (Flutter build folders), `.github/workflows/ci.yml` (a job that runs `flutter analyze` and `flutter test` in `app/`)
@@ -50,7 +50,7 @@
 
 - [ ] **Step 1: Owner: create the project**
 
-Run on the PC, in the repository root: `flutter create --platforms=android --org in.idev25 --project-name idev25 app`
+Run on the PC, in the repository root: `flutter create --platforms=android --org in.sharetrade --project-name app app`
 Expected: an `app/` folder; `flutter doctor` shows Flutter and the Android toolchain with no errors.
 
 - [ ] **Step 2: Write the failing tests**
@@ -168,7 +168,7 @@ git commit -m "phone app: API client, saved answers and the four freshness state
 
 **Files:**
 - Create: `app/lib/pairing/pairing_screen.dart`, `app/lib/pairing/pair_link.dart`, `app/lib/pairing/device_key.dart`
-- Create: `app/android/app/src/main/kotlin/in/idev25/app/DeviceKeyPlugin.kt` (if no maintained package gives a biometric-bound P-256 key with DER signatures and SPKI export)
+- Create: `app/android/app/src/main/kotlin/in/sharetrade/app/DeviceKeyPlugin.kt` (if no maintained package gives a biometric-bound P-256 key with DER signatures and SPKI export)
 - Test: `app/test/pair_link_test.dart`, `app/test/pairing_screen_test.dart`
 
 **Interfaces:**
