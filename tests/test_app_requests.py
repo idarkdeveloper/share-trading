@@ -36,7 +36,7 @@ def test_round_trip_oldest_first_and_removed(tmp_path):
     assert [g["id"] for g in got] == [a["id"], b["id"]] and not any(g.get("expired") for g in got)
     assert got[1]["args"] == {"offer": "K7Q2"} and got[1]["kind"] == "reject" and got[1]["device"] == "pixel"
     assert rq.read_pending(tmp_path, NOW + timedelta(seconds=3)) == []
-    assert list(_req_dir(tmp_path).iterdir()) == []
+    assert [p for p in _req_dir(tmp_path).rglob("*") if p.is_file()] == []
 
 
 def test_new_request_shape():
@@ -266,9 +266,9 @@ def test_folders_and_files_are_owner_only(tmp_path):
         rq.write_result(tmp_path, r["id"], {"ok": True})
     finally:
         os.umask(old)
-    assert p == app_dir(tmp_path) / rq.REQUESTS_DIR / (r["id"] + ".json")
+    assert p == app_dir(tmp_path) / rq.REQUESTS_DIR / rq.STOP_DIR / (r["id"] + ".json")      # a Stop goes to requests/stop
     assert stat.S_IMODE(p.stat().st_mode) == 0o600
-    for d in (app_dir(tmp_path) / rq.REQUESTS_DIR, app_dir(tmp_path) / rq.RESULTS_DIR):
+    for d in (app_dir(tmp_path) / rq.REQUESTS_DIR, app_dir(tmp_path) / rq.REQUESTS_DIR / rq.STOP_DIR, app_dir(tmp_path) / rq.RESULTS_DIR):
         assert stat.S_IMODE(d.stat().st_mode) == 0o700
 
 
@@ -286,7 +286,7 @@ def test_write_failure_raises_oserror_and_leaves_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "fsync", full)
     with pytest.raises(OSError):
         rq.write_request(tmp_path, r)
-    assert list(_req_dir(tmp_path).iterdir()) == []
+    assert [p for p in _req_dir(tmp_path).rglob("*") if p.is_file() or ".tmp" in p.name] == []
     with pytest.raises(OSError):
         rq.write_result(tmp_path, r["id"], {"ok": True})
     assert list((app_dir(tmp_path) / rq.RESULTS_DIR).iterdir()) == []
@@ -426,7 +426,7 @@ def test_open_refuses_a_link_swapped_in_after_the_listing(tmp_path, monkeypatch)
     real.write_text(json.dumps(r))
     link = d / (r["id"] + ".json")
     link.symlink_to(real)
-    monkeypatch.setattr(rq, "_newest_files", lambda folder, now, stats: [link])
+    monkeypatch.setattr(rq, "_newest_files", lambda folder, now, stats, skip=(): [link])
     assert rq.read_pending(tmp_path, NOW) == [] and real.exists()
 
 
@@ -447,7 +447,7 @@ def test_a_pipe_reached_past_the_listing_does_not_hang(tmp_path, monkeypatch):
     d = _req_dir(tmp_path)
     fifo = d / ("a" * 32 + ".json")
     os.mkfifo(fifo)
-    monkeypatch.setattr(rq, "_newest_files", lambda folder, now, stats: [fifo])
+    monkeypatch.setattr(rq, "_newest_files", lambda folder, now, stats, skip=(): [fifo])
     done = []
     t = threading.Thread(target=lambda: done.append(rq.read_pending(tmp_path, NOW)), daemon=True)
     t.start()
@@ -699,3 +699,61 @@ def test_the_count_of_waiting_requests_stops_counting_at_the_limit(tmp_path):
         (d / f"x{i}").write_text("x")
     assert rq.count_pending(tmp_path, 5) == 5 and rq.count_pending(tmp_path, 50) == 10
     assert rq.count_pending(tmp_path / "nope", 5) == 0
+
+
+# -- fix round 1: Stop has its own folder, read fully and first -------------------------------------------------------------------
+def test_a_stop_request_is_written_into_requests_stop_and_every_other_kind_into_requests(tmp_path):
+    stop = rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW)
+    other = rq.new_request("reject", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW)
+    p1, p2 = rq.write_request(tmp_path, stop), rq.write_request(tmp_path, other)
+    assert p1.parent == app_dir(tmp_path) / "requests" / "stop" and p2.parent == app_dir(tmp_path) / "requests"
+    if POSIX:
+        assert stat.S_IMODE(p1.parent.stat().st_mode) == 0o700
+    assert {g["id"] for g in rq.read_pending(tmp_path, NOW)} == {stop["id"], other["id"]}
+
+
+def test_read_pending_handles_both_folders_and_does_not_count_the_stop_folder_as_junk(tmp_path):
+    stop = rq.new_request("stop", "pixel", {"cancel_gtt": True}, NOW)
+    other = rq.new_request("review", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW + timedelta(seconds=1))
+    rq.write_request(tmp_path, other)
+    rq.write_request(tmp_path, stop)
+    stats: dict = {}
+    got = rq.read_pending(tmp_path, NOW + timedelta(seconds=2), stats)
+    assert [g["kind"] for g in got] == ["stop", "review"] and stats["left_alone"] == 0 and stats["removed"] == 0
+
+
+def test_a_stop_among_twenty_thousand_other_files_is_read_in_the_first_pass_whatever_the_order(tmp_path):
+    d = _req_dir(tmp_path)
+    stop = rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW)
+    path = rq.write_request(tmp_path, stop)
+    _age(path, 59)                                    # the OLDEST file of all
+    for _ in range(20_000):
+        r = rq.new_request("review", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW)
+        p = d / f"{r['id']}.json"
+        p.write_text(json.dumps(r))
+        _age(p, 1)
+    got = rq.read_pending(tmp_path, NOW)
+    assert stop["id"] in {g["id"] for g in got} and len(got) == 501
+
+
+def test_junk_in_the_stop_folder_is_removed_too_and_the_pending_count_ignores_the_folder(tmp_path):
+    rq.write_request(tmp_path, rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW))
+    sd = app_dir(tmp_path) / "requests" / "stop"
+    (sd / "junk.txt").write_text("x")
+    _age(sd / "junk.txt", 10)
+    rq.read_pending(tmp_path, NOW)
+    assert not (sd / "junk.txt").exists()
+    assert rq.count_pending(tmp_path, 5) == 0       # only the (now empty) stop folder is there
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks")
+def test_a_linked_stop_folder_is_never_followed(tmp_path):
+    d = _req_dir(tmp_path)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    r = rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW)
+    (outside / f"{r['id']}.json").write_text(json.dumps(r))
+    (d / "stop").symlink_to(outside)
+    assert rq.read_pending(tmp_path, NOW) == [] and (outside / f"{r['id']}.json").exists()
+    with pytest.raises(OSError):
+        rq.write_request(tmp_path, rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW))

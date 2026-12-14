@@ -52,7 +52,8 @@ MAX_TEXT = 200
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 _PATH = re.compile(r"(?<![\w/.:-])/[\w.~@+-]+(?:/[\w.~@+-]*)*|[A-Za-z]:\\\S*")
 _HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
-_BEARER = re.compile(r"(?i)\bbearer\s+\S+")
+_EXCHANGE_SYMBOL = re.compile(r"[A-Z0-9_-]+\.(?:NS|BO)")   # a share code such as SAMPLEA.BO is not a host name
+_BEARER = re.compile(r"(?i)\b(?:bearer\s+\S+|basic\s+[A-Za-z0-9+/=]{8,})")
 _EMAIL = re.compile(r"\S*@\S+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f:]*::[0-9A-Fa-f:]*|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?![\w:])")
@@ -60,7 +61,10 @@ _NAMED = re.compile(r"(?i)\b[\w-]*(?:key|token|secret|password|authorization)[\w
 _NAME_SPACE = re.compile(r"(?i)\b(?:[\w-]*(?:key|secret|password)|token)\s+(\S+)")                      # name, space, value
 _UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*\S*(?: \S+)?")   # GROWW_API_KEY zzz, FAKEKEY-abc
 _OPAQUE = re.compile(r"[A-Za-z0-9_+/=.-]{24,}")
-_TYPED = re.compile(r"([A-Za-z_][\w.]*): ")
+# "Type: message" of an unexpected exception: the prefix must look like an exception class (ends in Error, Exception, Warning,
+# Interrupt or Exit), is a CapWords name with a lower-case letter in it (ReadTimeout) or is a dotted class path (module.path.ClassName). An ordinary "SAMPLEA: upper circuit band hit" is NOT one.
+_TYPED = re.compile(r"((?:[A-Za-z_]\w*\.)*(?:[A-Za-z_]\w*(?:Error|Exception|Warning|Interrupt|Exit)|(?=\w*[a-z])[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+)"
+                    r"|(?:[A-Za-z_]\w*\.)+[A-Z][a-z]\w*): ")
 
 
 def _opaque(word: str) -> bool:
@@ -79,7 +83,8 @@ def _type_or_text(text: str, limit: int) -> str:
 
 
 def clean_text(text: str, limit: int = MAX_TEXT) -> str:
-    """Free text made safe for the phone: only the type of an unexpected error (``Type: message``), nothing that looks like
+    """Free text made safe for the phone: only the type of an unexpected error (``ValueError: message``; an ordinary
+    ``SAMPLEA: sentence`` keeps its sentence), nothing that looks like
     an address, e-mail, path, host name, bearer token, key, secret or long opaque string, at most ``limit`` characters.
     Plain sentences survive unchanged. (The dashboard's redaction list is imported when this runs: only the processes that
     write these files ever call it, never the read-only API.)"""
@@ -96,7 +101,7 @@ def clean_text(text: str, limit: int = MAX_TEXT) -> str:
     t = _EMAIL.sub("[hidden]", t)
     t = _IPV4.sub("[host]", _IPV6.sub("[host]", t))
     t = _PATH.sub("[path]", t)
-    t = _HOST.sub("[host]", t)
+    t = _HOST.sub(lambda m: m.group(0) if _EXCHANGE_SYMBOL.fullmatch(m.group(0)) else "[host]", t)
     t = _OPAQUE.sub(lambda m: "[hidden]" if _opaque(m.group(0)) else m.group(0), t)
     return t[:limit]
 

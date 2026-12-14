@@ -715,18 +715,41 @@ def test_a_changed_file_is_seen_on_the_next_request_revoke_is_immediate(tmp_path
     assert auth.check(s2, "c") == ("again", 200)
 
 
-def test_a_file_changed_in_the_same_clock_tick_with_the_same_size_is_not_missed(tmp_path):
-    first = add_device(tmp_path, "phone")
-    auth = Authenticator(tmp_path, clock=Clock())
-    assert auth.check(first, "c")[1] == 200   # a fresh file is never trusted from the cache
-    path = _devices_path(tmp_path)
+def _rewrite_same_size_same_mtime(path, new_hash):
     rows = json.loads(path.read_text(encoding="utf-8"))
-    rows[0]["hash"] = app_auth._hash("second")   # same length, same moment
+    rows[0]["hash"] = new_hash                      # same length of text
     st = path.stat()
-    path.write_text(json.dumps(rows), encoding="utf-8")
-    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
-    assert auth.check(first, "c") == (None, 401)
+    with open(path, "r+", encoding="utf-8") as f:   # in place: the same inode and size
+        f.write(json.dumps(rows, indent=2))
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))   # and the same mtime: nothing in (mtime, size, inode) tells
+
+
+def test_a_file_changed_in_the_same_clock_tick_with_the_same_size_is_not_missed_while_it_is_fresh(tmp_path, monkeypatch):
+    first = add_device(tmp_path, "phone")
+    path = _devices_path(tmp_path)
+    mtime = path.stat().st_mtime_ns
+    now = {"ns": mtime + 10_000_000}                # 10 ms after the write: inside the 50 ms rule
+    monkeypatch.setattr(app_auth.time, "time_ns", lambda: now["ns"])
+    auth = Authenticator(tmp_path, clock=Clock())
+    assert auth.check(first, "c")[1] == 200         # a fresh file is read, and never cached
+    _rewrite_same_size_same_mtime(path, app_auth._hash("second"))
+    assert auth.check(first, "c") == (None, 401)    # seen at once: the cache did not hold the old rows
     assert auth.check("second", "c") == ("phone", 200)
+
+
+def test_an_old_file_is_cached_and_that_is_exactly_what_the_fresh_rule_protects_against(tmp_path, monkeypatch):
+    first = add_device(tmp_path, "phone")
+    path = _devices_path(tmp_path)
+    now = {"ns": path.stat().st_mtime_ns + 60_000_000}      # 60 ms: old enough to cache
+    monkeypatch.setattr(app_auth.time, "time_ns", lambda: now["ns"])
+    auth = Authenticator(tmp_path, clock=Clock())
+    assert auth.check(first, "c")[1] == 200
+    loads = []
+    real = json.loads
+    monkeypatch.setattr(app_auth.json, "loads", lambda *a, **k: loads.append(1) or real(*a, **k))
+    assert auth.check(first, "c")[1] == 200 and loads == []     # served from the cache
+    _rewrite_same_size_same_mtime(path, app_auth._hash("second"))
+    assert auth.check(first, "c")[1] == 200                     # (the one case the stat key cannot see; the rule keeps it to files >= 50 ms old)
 
 
 # -- task 7, commit 2: a new phone key cannot approve until the owner confirms it on the server ------------------------------

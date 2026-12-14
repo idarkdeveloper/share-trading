@@ -22,7 +22,7 @@ ProtectSystem=strict
 # Inside this service's own mount namespace /opt/trading-agent is an empty read-only tmpfs, and only these are bound back in.
 # So the keys file and the Groww token do not exist for this process at all. Everything is read-only, state/app too (it reads
 # app_devices.json there to know a phone; reading takes no lock file, so nothing is created), EXCEPT state/app/requests: the
-# one folder where it writes a request file. Directory binds (not single files): a bind of one file is lost when the file is
+# one folder where it writes a request file (Stop requests go into its sub-folder requests/stop, which the bridge reads first). Directory binds (not single files): a bind of one file is lost when the file is
 # replaced by rename, a bind of a directory survives renames inside it. The directories must exist before the unit starts
 # (runbook section 18).
 TemporaryFileSystem=/opt/trading-agent:ro

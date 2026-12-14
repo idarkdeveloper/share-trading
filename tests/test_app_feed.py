@@ -547,3 +547,76 @@ def test_the_log_lines_of_the_feed_name_only_the_exception_type(tmp_path, caplog
         assert record_daily_value(tmp_path, {"value": 1.0}, MON.date()) is False
     assert "TOPSECRET99" not in caplog.text and "example.test" not in caplog.text
     assert "RuntimeError" in caplog.text and "OSError" in caplog.text
+
+
+# -- fix round 1: every sentence the engine's review/approve path can produce survives unchanged --------------------------------
+MUST_SURVIVE = [
+    # live_offers: refusals of make_offer / approve / reject (sample values filled in)
+    "No such offer.", "This offer is already rejected.", "This offer is already done.",
+    "Review the offer first (the final price, cash and every check), then approve it.",
+    "No price for SAMPLEA right now: nothing placed.", "This offer is no longer available.",
+    "AUTO_TRADE is on: approvals only work with AUTO_TRADE=false (one way to place orders, not two).",
+    "GROWW_LIVE_ORDERS is off: real orders are disabled.", "Only a buy or sell of one stock becomes an offer.",
+    "SAMPLEA.BO is BSE-only; Groww has no such trading symbol here.",
+    "SAMPLEA.L is not an Indian (NSE) stock; this feature trades NSE stocks only.",
+    "An offer to buy SAMPLEA is already open (#A1B2).", "No price for SAMPLEA right now.",
+    "SAMPLEA: the budget is used up (one share is ₹10).", "SAMPLEA: the size is under one share (one share is ₹10).",
+    "SAMPLEA was not bought through an approved offer: sell it in the Groww app.",
+    "SAMPLEA: no shares are free to sell right now (pledged, locked or not settled).",
+    "This offer was made in practice mode and approvals are now real. Wait for a new offer.",
+    "This offer was made with real orders and approvals are now practice. Wait for a new offer.",
+    "This offer has no mode. Wait for a new offer.",
+    # live_offers: the Review checks' own texts
+    "made in this mode", "AUTO_TRADE is off; practice run", "AUTO_TRADE is off; live orders are on", "no halt is set",
+    "valid until 10:30 IST", "the offer has expired", "the market is open",
+    "The market is closed: offers are valid only while it is open.", "After 15:15 IST no order is placed (offers are not valid then).",
+    "No buys before 09:17 IST.", "10.50 now against 10.40 in the offer (0.96% moved)",
+    "the price moved 3.2% (limit 2%): ask for a new offer", "₹1,000 of at most ₹20,000 per order (20% of the budget)",
+    "no filter or brake blocks this buy", "₹0 at work + ₹1,000 against a budget of ₹100,000", "₹5,000 free for ₹1,000",
+    "2 held through offers, selling 2", "only 0 free to sell (pledged, locked or not settled)", "5 free to sell",
+    "DDPI is confirmed", "GROWW_DDPI_CONFIRMED is not set: confirm DDPI in the Groww app first",
+    # the kill switch's own sentence
+    "HALT is set since 14 Dec 09:00 IST (kill switch, by phone:pixel): refusing to place an approved order. Release with: "
+    "python -m trading_agent kill-switch --release",
+    # buy_block: bands, NSE surveillance and results blackout, promoter pledges, day brake, collar, pre-market check
+    "SAMPLEA: price band 2%: liquidity can vanish in a fall; not bought", "SAMPLEA: upper circuit band hit today",
+    "SAMPLEA: on NSE's Additional Surveillance Measure list (stage 2); not bought",
+    "SAMPLEA: on NSE's Graded Surveillance Measure list (stage 3); not bought",
+    "SAMPLEA: results due 18 Dec (within 2 trading days); no new buy before them",
+    "SAMPLEA: promoters have pledged 31.2% of their shares (more than 25%); not bought",
+    "SAMPLEA: promoter pledges rose 6.0 percentage points in the latest filing (more than 5); not bought",
+    "SAMPLEA: on NSE's Additional Surveillance Measure list (stage 2); not bought; results due 18 Dec (within 2 trading days); no new buy before them",
+    "M&M.NS: price band 5%: a fall can be hard to exit; caution",
+    "day brake: the live account is down 4.2% from the previous close today: no new buys until the next session (sells and the GTT "
+    "stops at Groww still act)",
+    "day brake: today's fall cannot be measured (previous closes missing for 30% of the holdings' value): no new buys until it can",
+    "opening collar: no buys before 09:17 IST (it is 09:05)", "opening collar: no practice buys from 09:00 to 09:17 IST (it is 09:05)",
+    "pre-market check failed: Server clock, Groww login", "pre-market check has not passed today",
+]
+
+
+@pytest.mark.parametrize("sentence", MUST_SURVIVE)
+def test_every_engine_sentence_on_the_review_and_approve_path_survives_the_cleaner_unchanged(sentence):
+    from trading_agent.app_feed import clean_text, scrub_error
+    assert clean_text(sentence, limit=400) == sentence
+    assert scrub_error(sentence) == sentence
+
+
+def test_only_an_exception_looking_prefix_is_cut_to_its_type():
+    from trading_agent.app_feed import clean_text, scrub_error
+    assert scrub_error("SAMPLEA: upper circuit band hit today") == "SAMPLEA: upper circuit band hit today"
+    for text, kept in (("ValueError: https://x.example/?k=1", "ValueError"), ("OSError: boom", "OSError"),
+                       ("requests.exceptions.ReadTimeout: boom", "requests.exceptions.ReadTimeout"), ("trading_agent.groww.GrowwTokenUnavailable: x key=1", "trading_agent.groww.GrowwTokenUnavailable"),
+                       ("KeyboardInterrupt: x", "KeyboardInterrupt"), ("SystemExit: 3", "SystemExit")):
+        assert scrub_error(text) == kept
+        if "." not in kept:
+            assert clean_text(text) == kept
+
+
+@pytest.mark.parametrize("text", HOSTILE + ["SAMPLEA: failed at https://api.example.test/x?key=abc123def456", "SAMPLEA: see /opt/trading-agent/.env",
+                                            "WORD: Bearer abcdefabcdefabcdefabcdef12345 sent to 10.1.2.3"])
+def test_an_ordinary_word_prefix_still_has_its_paths_hosts_and_secrets_scrubbed(text):
+    from trading_agent.app_feed import clean_text
+    out = clean_text(text)
+    for bad in ("example.test", "abc123def456", "zzzzzzzzzz", "abcdefabcdef", "FAKESECRET", "/opt/trading-agent", "/home/agent", "10.1.2.3", "tail1234"):
+        assert bad not in out, (bad, out)

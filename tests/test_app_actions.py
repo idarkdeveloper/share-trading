@@ -60,7 +60,7 @@ class Act:
 
     def files(self):
         d = self.state / "app" / "requests"
-        return sorted(p.name for p in d.iterdir()) if d.exists() else []
+        return sorted(p.name for p in d.rglob("*") if p.is_file()) if d.exists() else []
 
 
 def _close(a):

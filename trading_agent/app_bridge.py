@@ -216,6 +216,23 @@ def _safe_report(rep: Any) -> dict[str, Any]:
     return out
 
 
+def _clean_engage(report: Any) -> bool:
+    """True when the engine's stop report shows nothing left undone: no order or GTT failed to cancel, GTTs could be listed and their
+    records updated, Groww needed no cancelling (live orders off) or was reached (no "could not ..." text), the cached token was
+    dealt with and this process's watch was stopped. Anything else means a further Stop must run the engine again."""
+    if not isinstance(report, dict):
+        return False
+    if report.get("orders_failed") or report.get("gtts_failed") or report.get("gtts_error") or report.get("gtts_state_error"):
+        return False
+    groww = report.get("groww")
+    if groww and not str(groww).startswith("live orders are off"):
+        return False
+    token = str(report.get("token") or "")
+    if not token.startswith(("cached Groww token deleted", "no cached Groww token")):
+        return False
+    return "could not" not in str(report.get("watch") or "")
+
+
 def _stop_summary(report: dict[str, Any]) -> str:
     """The engine's own summary of the sanitised report, with one line (after the first) that always says how many open
     orders could not be cancelled, so a long list cut to ``MAX_ROWS`` rows never hides the count."""
@@ -272,7 +289,8 @@ class Bridge:
         self._shutdown_wait = float(shutdown_wait_s if shutdown_wait_s is not None
                                     else buy + SHUTDOWN_EXTRA_S if isinstance(buy, (int, float)) and buy > 0 else SHUTDOWN_WAIT_S)
         self._odd_logged: tuple[int, float] | None = None
-        self._last_stop: tuple[float, bool, dict[str, Any]] | None = None   # (monotonic time, cancel_gtt, answer) of the last full engage
+        # (monotonic time, cancel_gtt, answer, the stop file's "at") of the last CLEAN engage
+        self._last_stop: tuple[float, bool, dict[str, Any], str] | None = None
         self._current: tuple[str, str] | None = None   # (kind, request id) of the engine call in flight
         self._warned = False                           # the "approval still in flight" line is logged once
         self._mono = monotonic                      # lifetimes of codes and handled ids: a wall clock that jumps cannot stretch them
@@ -529,7 +547,8 @@ class Bridge:
         readable, halt_now = self._halt_status()
         before = halt_now is not None
         last = self._last_stop
-        if halt_now is not None and last is not None and self._mono() - last[0] < STOP_COALESCE_S and (last[1] or not cancel):
+        if (halt_now is not None and last is not None and self._mono() - last[0] < STOP_COALESCE_S and (last[1] or not cancel)
+                and halt_now.get("at") == last[3]):   # the SAME stop file this engage wrote, not one made again by another path
             return self._stop_answer({**last[2], "already": True}, late, again=True)
         report: Any = None
         try:
@@ -545,9 +564,9 @@ class Bridge:
         at, by = halt.get("at"), halt.get("by")
         body = {"ok": True, "already": before, "summary": summary[:SUMMARY_MAX],
                 "halt": {"at": at if isinstance(at, str) else None, "by": _clean_text(str(by or "unknown"))[:64]}}
-        if isinstance(report, dict):   # only a full engage is remembered
+        if _clean_engage(report) and isinstance(at, str):   # only an engage with nothing left undone is remembered
             with self._lock:
-                self._last_stop = (self._mono(), cancel, body)
+                self._last_stop = (self._mono(), cancel, body, at)
         return self._stop_answer(body, late)
 
     @staticmethod

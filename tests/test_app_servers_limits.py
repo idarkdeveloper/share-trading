@@ -198,3 +198,126 @@ def test_api_log_line_holds_only_fixed_words_never_client_bytes(servers, tmp_pat
     assert "\x1b" not in text and "\r" not in text and "BREW" not in text and "31m" not in text
     assert " other " in text   # the unknown route is named by a fixed word
     assert "GET /v1/mode " in text   # a real route and method are still named
+
+
+# -- fix round 1: one address cannot hold the whole cap --------------------------------------------------------------------------
+def _can_bind_second_loopback():
+    try:
+        s = socket.socket()
+        s.bind(("127.0.0.2", 0))
+        s.close()
+        return True
+    except OSError:
+        return False
+
+
+def _stop_from_second_address(port, secret):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=2, source_address=("127.0.0.2", 0))
+    try:
+        c.request("POST", "/v1/stop", body=STOP, headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/json"})
+        r = c.getresponse()
+        r.read()
+        return r.status
+    except OSError:
+        return None
+    finally:
+        c.close()
+
+
+def test_the_default_per_address_cap_is_eight_below_the_total():
+    from trading_agent import app_http
+    assert app_http.MAX_PER_ADDRESS == 8 < app_http.MAX_CONNECTIONS == 48
+
+
+@pytest.mark.skipif(not _can_bind_second_loopback(), reason="this machine cannot bind 127.0.0.2")
+def test_forty_eight_reconnecting_slow_clients_from_one_address_leave_the_stops_from_another_address_through(servers, tmp_path):
+    secrets_ = [add_device(tmp_path, f"phone{i}") for i in range(100)]      # (one Stop a minute per device is the limit: use many)
+    s = servers(app_actions, deadline_s=0.4)
+    quit_ = threading.Event()
+
+    def dripper():
+        while not quit_.is_set():
+            try:
+                c = socket.create_connection(("127.0.0.1", s.port), timeout=1)
+            except OSError:
+                continue
+            try:
+                for _ in range(40):
+                    if quit_.is_set():
+                        break
+                    c.sendall(b"P")
+                    time.sleep(0.02)
+            except OSError:
+                pass
+            finally:
+                c.close()
+    threads = [threading.Thread(target=dripper, daemon=True) for _ in range(48)]
+    for t in threads:
+        t.start()
+    try:
+        time.sleep(0.3)
+        started = time.monotonic()
+        answers = [_stop_from_second_address(s.port, sec) for sec in secrets_]
+        took = time.monotonic() - started
+    finally:
+        quit_.set()
+        for t in threads:
+            t.join(5)
+    assert sum(1 for a in answers if a == 202) >= 95, answers.count(202)
+    assert took < 100 * 2
+
+
+def test_the_ninth_connection_from_one_address_is_closed_at_once_and_a_slot_is_given_back(servers, tmp_path):
+    s = servers(app_api, deadline_s=1.0, max_per_address=3)
+    idle = _idle(s.port, 3)
+    try:
+        extra = socket.create_connection(("127.0.0.1", s.port), timeout=3)
+        try:
+            assert _closed_at_once(extra)
+        finally:
+            extra.close()
+        idle[0].close()
+        time.sleep(0.3)
+        again = socket.create_connection(("127.0.0.1", s.port), timeout=3)
+        try:
+            again.settimeout(0.3)
+            with pytest.raises(TimeoutError):   # accepted and waiting, not closed
+                again.recv(1)
+        finally:
+            again.close()
+    finally:
+        for c in idle:
+            c.close()
+    assert s.server._per_address.get("127.0.0.1", 0) <= 3
+
+
+def test_a_client_that_vanishes_before_the_answer_is_not_an_unhandled_error(servers, tmp_path, caplog):
+    secret = add_device(tmp_path, "pixel")
+    s = servers(app_actions)
+    caplog.set_level(logging.DEBUG)
+    for _ in range(10):
+        c = socket.create_connection(("127.0.0.1", s.port), timeout=3)
+        c.sendall(b"POST /v1/stop HTTP/1.1\r\nAuthorization: Bearer " + secret.encode() +
+                  b"\r\nContent-Type: application/json\r\nContent-Length: 18\r\n\r\n" + STOP)
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")   # reset at once
+        c.close()
+    time.sleep(0.3)
+    assert "unhandled" not in caplog.text and "unexpected" not in caplog.text
+
+
+@pytest.mark.skipif(not _can_bind_second_loopback(), reason="this machine cannot bind 127.0.0.2")
+def test_forty_eight_idle_connections_from_one_address_cannot_shut_out_another_address(servers, tmp_path):
+    secret = add_device(tmp_path, "pixel")
+    s = servers(app_actions, deadline_s=5.0)
+    idle = []
+    try:
+        for _ in range(48):
+            try:
+                idle.append(socket.create_connection(("127.0.0.1", s.port), timeout=3))
+            except OSError:
+                pass
+        time.sleep(0.3)
+        assert _stop_from_second_address(s.port, secret) == 202     # the 48 slots were never all theirs
+    finally:
+        for c in idle:
+            c.close()

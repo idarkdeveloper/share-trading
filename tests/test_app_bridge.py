@@ -2682,17 +2682,18 @@ def test_a_pass_removes_two_thousand_junk_files_from_the_requests_folder(b):
 
 def test_with_twenty_thousand_valid_files_one_pass_reads_five_hundred_and_a_stop_among_them_is_engaged_first(b):
     d = app_feed.app_dir(b.state_dir) / "requests"
-    d.mkdir(parents=True, exist_ok=True)
+    stop = put(b, "stop", {"cancel_gtt": False})          # written FIRST (the oldest of all); a Stop has its own folder
+    for p in (d / "stop").iterdir():
+        _age_file(p, b, 50)
     for _ in range(20_000):
         r = app_requests.new_request("reject", "pixel", {"offer": OFFER}, b.now())
         path = d / f"{r['id']}.json"
         path.write_text(json.dumps(r))
-        _age_file(path, b, 30)
-    stop = put(b, "stop", {"cancel_gtt": False})
+        _age_file(path, b, 1)
     n = b.tick()
-    assert n == 500 and len(b.engaged) == 1 and b.engage_fake.order[0] == "engage"   # the stop came first, in the first pass
+    assert n == 501 and len(b.engaged) == 1 and b.engage_fake.order[0] == "engage"   # the stop was found and engaged in the first pass
     assert app_requests.load_result(b.state_dir, stop)["ok"] is True
-    assert sum(1 for _ in os.scandir(d)) == 20_000 + 1 - 500
+    assert sum(1 for _ in os.scandir(d)) == 20_000 - 500 + 1       # (+1: the stop folder)
     assert b.drain(30)
 
 
@@ -2846,3 +2847,40 @@ def test_a_pair_request_stamped_before_the_new_window_opened_is_refused(b):
     assert refused(b.handle(old), "The pairing time has passed. Run app-device pair-again on the server.")
     assert app_auth.pubkey_of(b.state_dir, "late") is None and b.notices.sent == []
     assert b.handle(req("pair", {"pubkey": pub}, device="late", at=b.now()))["ok"] is True
+
+
+# -- fix round 1: a Stop is never swallowed ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("change", [
+    {"groww": "could not reach Groww (GrowwTokenUnavailable: x): CHECK THE GROWW APP FOR OPEN ORDERS"},
+    {"groww": "could not list today's orders (OSError: x): CHECK THE GROWW APP"},
+    {"groww": "no Groww client given: check the Groww app for open orders"},
+    {"orders_failed": ["SELL 1 SAMPLEA (id GMK1, ref VT-1): RuntimeError: x"]},
+    {"gtts_failed": ["SAMPLEA qty 1 trigger 9 (id S1): RuntimeError: x"]},
+    {"gtts_error": "could not list GTTs (OSError: x)"},
+    {"gtts_state_error": "GTT records not updated (OSError: x)"},
+    {"token": "could not delete the cached token (x)"},
+    {"watch": "could not stop this process's watch (RuntimeError: x); a separate watch service idles from its next tick"},
+])
+def test_an_engage_that_left_something_undone_is_never_remembered_so_the_next_stop_runs_again(b, change):
+    b.engage_fake.report = {**Engage.clean_report("phone:pixel"), **change}
+    b.handle(req("stop", {"cancel_gtt": False}))
+    b.clock_fake.advance(5)
+    b.engage_fake.report = None
+    b.handle(req("stop", {"cancel_gtt": False}))
+    assert len(b.engaged) == 2
+
+
+def test_a_stop_file_made_again_by_another_path_is_not_the_one_that_was_answered_for(b):
+    b.handle(req("stop", {"cancel_gtt": False}))
+    killswitch.path(b.state_dir).unlink()
+    killswitch.path(b.state_dir).write_text(json.dumps({"at": "2026-12-14T12:00:00+05:30", "by": "terminal", "cancel_gtt": False}))
+    b.clock_fake.advance(5)
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert len(b.engaged) == 2 and not r["summary"].startswith("Already stopped.")
+
+
+def test_twenty_stops_after_a_clean_engage_run_it_once_and_the_same_stop_file_keeps_them_answered(b):
+    for _ in range(20):
+        b.handle(req("stop", {"cancel_gtt": False}))
+        b.clock_fake.advance(0.5)
+    assert len(b.engaged) == 1

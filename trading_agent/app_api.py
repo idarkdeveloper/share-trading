@@ -25,7 +25,7 @@ from urllib.parse import parse_qs
 from . import app_feed
 from .app_auth import Authenticator
 from .app_feed import load_feed, load_history
-from .app_http import DEADLINE_S, MAX_CONNECTIONS, DeadlineMixin, LimitedServer
+from .app_http import DEADLINE_S, MAX_CONNECTIONS, MAX_PER_ADDRESS, DeadlineMixin, LimitedServer
 from .app_requests import load_result
 
 log = logging.getLogger(__name__)
@@ -160,13 +160,16 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
 
         def _send(self, status: int, body: Any) -> None:
             data = json.dumps(body).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Connection", "close")   # an unread body must not be taken for the next request
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")   # an unread body must not be taken for the next request
+                self.end_headers()
+                self.wfile.write(data)
+            except OSError:   # the client went away (BrokenPipe, reset, timeout): nothing to say, and not an error of ours
+                self.close_connection = True
 
         def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
             # every error (bad request line, unknown method, oversized header) is JSON, never an HTML page
@@ -287,10 +290,10 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
 
 def make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None,
                 clock: Callable[[], datetime] | None = None, *, deadline_s: float = DEADLINE_S,
-                max_connections: int = MAX_CONNECTIONS) -> ThreadingHTTPServer:
+                max_connections: int = MAX_CONNECTIONS, max_per_address: int = MAX_PER_ADDRESS) -> ThreadingHTTPServer:
     state_dir = Path(state_dir)
     return LimitedServer((host, port), make_handler(state_dir, authenticator or Authenticator(state_dir), clock, deadline_s),
-                         max_connections=max_connections)
+                         max_connections=max_connections, max_per_address=max_per_address)
 
 
 def serve(state_dir: Path, host: str, port: int) -> None:

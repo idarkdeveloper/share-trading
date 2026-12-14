@@ -27,6 +27,7 @@ from .app_feed import _write_private, app_dir
 KINDS = ("stop", "review", "approve", "reject", "pair", "lookup")
 MAX_AGE_S = 60
 REQUESTS_DIR = "requests"
+STOP_DIR = "stop"   # requests/stop: Stop requests only; the bridge reads it fully and first every pass, whatever else is waiting
 RESULTS_DIR = "results"
 KEEP_RESULTS_S = 3600
 
@@ -114,10 +115,13 @@ def _check_request(req: Any, name_id: str | None = None) -> datetime:
 
 
 def _owned_folder(state_dir: Path, name: str, *, create: bool) -> Path:
-    """``state/app/<name>``, made (when ``create``) and kept owner-only. Raises OSError if it is a link or not a folder."""
+    """``state/app/<name>`` (``name`` may be ``requests/stop``), made (when ``create``) and kept owner-only. Raises OSError if it
+    is a link or not a folder."""
     app = app_dir(state_dir)
     folder = app / name
     if create:
+        if "/" in name:   # the parent first, with the same checks
+            _owned_folder(state_dir, name.rsplit("/", 1)[0], create=True)
         app.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
             os.lstat(folder)
@@ -136,6 +140,8 @@ def _owned_folder(state_dir: Path, name: str, *, create: bool) -> Path:
 
 def _folder_or_none(state_dir: Path, name: str) -> Path | None:
     try:
+        if "/" in name:   # every folder on the way must be a plain folder too
+            _owned_folder(state_dir, name.rsplit("/", 1)[0], create=False)
         return _owned_folder(state_dir, name, create=False)
     except OSError:
         return None
@@ -144,7 +150,8 @@ def _folder_or_none(state_dir: Path, name: str) -> Path | None:
 def write_request(state_dir: Path, req: dict[str, Any]) -> Path:
     """Raises OSError when the file cannot be written; no partial ``<id>.json`` is left."""
     _check_request(req)
-    path = _owned_folder(state_dir, REQUESTS_DIR, create=True) / f"{req['id']}.json"
+    where = f"{REQUESTS_DIR}/{STOP_DIR}" if req["kind"] == "stop" else REQUESTS_DIR
+    path = _owned_folder(state_dir, where, create=True) / f"{req['id']}.json"
     _write_private(path, req, indent=None)
     return path
 
@@ -205,13 +212,13 @@ def count_pending(state_dir: Path, limit: int) -> int:
     if folder is None:
         return 0
     try:
-        with os.scandir(folder) as it:
-            return sum(1 for _ in itertools.islice(it, limit))
+        with os.scandir(folder) as it:   # (the Stop folder is not a waiting request)
+            return sum(1 for _ in itertools.islice((e for e in it if e.name != STOP_DIR), limit))
     except OSError:
         return 0
 
 
-def _newest_files(folder: Path, now: datetime, stats: dict[str, int]) -> list[Path]:
+def _newest_files(folder: Path, now: datetime, stats: dict[str, int], skip: tuple[str, ...] = ()) -> list[Path]:
     """One look at ``requests/``: removes junk, returns at most ``MAX_PER_PASS`` request files, the newest by file time.
 
     Junk is a plain file whose name is neither ``<32 hex>.json`` nor the writer's temporary name, once it is ``JUNK_AGE_S`` old (the
@@ -225,6 +232,8 @@ def _newest_files(folder: Path, now: datetime, stats: dict[str, int]) -> list[Pa
         return []
     with it:
         for e in itertools.islice(it, MAX_SCAN):
+            if e.name in skip:
+                continue
             try:
                 st = e.stat(follow_symlinks=False)
                 regular = stat.S_ISREG(st.st_mode)
@@ -252,7 +261,11 @@ def read_pending(state_dir: Path, now: datetime, stats: dict[str, int] | None = 
     stats.setdefault("left_alone", 0)
     out: list[tuple[datetime, dict[str, Any]]] = []
     folder = _folder_or_none(state_dir, REQUESTS_DIR)
-    for path in _newest_files(folder, now, stats) if folder else []:
+    stop_folder = _folder_or_none(state_dir, f"{REQUESTS_DIR}/{STOP_DIR}")
+    # the Stop folder is read first and fully (at most MAX_PER_PASS files), then the rest of the newest files
+    paths = (_newest_files(stop_folder, now, stats) if stop_folder else []) + (
+        _newest_files(folder, now, stats, skip=(STOP_DIR,)) if folder else [])
+    for path in paths:
         raw = _read_regular(path)
         if raw is None:
             continue

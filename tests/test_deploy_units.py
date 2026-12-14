@@ -350,3 +350,10 @@ def test_the_plans_make_the_phone_compute_its_own_fingerprint_and_limit_cleartex
     fp = _re.search(r"fingerprintOf\(base64Decode\(der\)\), '([0-9a-f ]+)'", three).group(1)
     assert app_keys.fingerprint(der) == fp
     assert der in four and fp in four
+
+
+def test_the_writable_bind_covers_the_stop_folder_and_the_runbook_makes_it():
+    assert set(values(ACTIONS, "BindPaths") + values(ACTIONS, "ReadWritePaths")) == {REQUESTS}   # requests/ and so requests/stop
+    assert "mkdir -p /opt/trading-agent/state/app/requests/stop" in SECTION
+    assert "chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results /opt/trading-agent/state/app/requests/stop" in SECTION
+    assert "All four lines must start with `agent 700`" in SECTION

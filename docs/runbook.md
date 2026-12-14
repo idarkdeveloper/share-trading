@@ -693,12 +693,12 @@ must stay there, which is the default, while the phone services are used.
 2. **Make the folders** the services use, owned by `agent`, private to it (do this BEFORE starting a service; the
    actions service needs the first one to exist):
 
-       sudo -u agent mkdir -p /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
-       sudo chown agent:agent /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
-       sudo chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
-       stat -c '%U %a %n' /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
+       sudo -u agent mkdir -p /opt/trading-agent/state/app/requests/stop /opt/trading-agent/state/app/results
+       sudo chown agent:agent /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results /opt/trading-agent/state/app/requests/stop
+       sudo chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results /opt/trading-agent/state/app/requests/stop
+       stat -c '%U %a %n' /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results /opt/trading-agent/state/app/requests/stop
 
-   (Use your service user's name instead of `agent` if it is different.) All three lines must start with `agent 700`. If either folder is ever deleted and made again, restart
+   (Use your service user's name instead of `agent` if it is different.) All four lines must start with `agent 700`. (`requests/stop` is where Stop requests go: the bridge reads it first on every pass, so a Stop is never lost behind a pile of other requests.) If either folder is ever deleted and made again, restart
    `trading-agent-app-actions` afterwards (its view of the folder is fixed when it starts).
 
 3. **Install the three units and check them.** (The actions unit has the same Python-folder line as section 17, step 2: if `readlink -f`
