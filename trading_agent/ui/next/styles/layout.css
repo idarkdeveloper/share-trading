@@ -22,3 +22,24 @@ a:focus-visible, button:focus-visible, input:focus-visible, main:focus-visible {
 main { min-width: 0; max-width: 100%; }
 .empty { padding: 24px; border-radius: var(--radius); border: 1px solid var(--edge); color: var(--muted); font-size: 14px; }
 .empty h2 { color: var(--text); font-size: 16px; margin: 0 0 8px; }
+
+/* the mode banner sits in the header; the offer banner and the component gallery are shell-level layout */
+#mode { min-width: 0; }
+#mode .mode-banner { padding: 8px 12px; }
+.offer-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px;
+  border-radius: var(--radius); border: 1px solid var(--warning); background: var(--solid); color: var(--text); font-size: 14px; }
+.offer-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px;
+  background: var(--action); color: var(--on-action); text-decoration: none; font-weight: 600; }
+.offer-link:hover { text-decoration: underline; }
+.offer-link:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
+#stop:disabled { color: var(--muted); border-color: var(--edge); cursor: not-allowed; }
+.gallery { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+.gallery-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.gallery-section h2 { font-size: 16px; margin: 0; font-weight: 600; }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; min-width: 0; }
+.gallery-stack { display: flex; flex-direction: column; gap: 8px; }
+.gallery-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.gallery-section > p { margin: 0; line-height: 2.2; }
+.gallery .gallery-row button { min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14px; color: var(--text);
+  background: var(--solid); border: 1px solid var(--edge); cursor: pointer; }
+.gallery .gallery-row button:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }

@@ -1,6 +1,18 @@
-// The laptop shell: eight destinations, a hash router, the side navigation and the page frame. No framework.
+// The laptop shell: eight destinations, a hash router, the side navigation, the page frame, the engine's mode badge and the Stop
+// button. No framework. Safety rules for this file:
+//  - the engine is read with GET only (/api/state, /api/approvals); the single POST in the whole shell is the stop flow below;
+//  - the mode badge is worked out from the saved settings only (see modeFrom) and is never guessed: when the state did not
+//    load, the header says "Mode not known", never a reassuring default;
+//  - stopping is always reachable: the button is enabled unless the engine is known to be halted or a stop is in flight.
 (function () {
   "use strict";
+  var isNode = typeof module !== "undefined" && module.exports;
+  function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
+  var F = lib("Format", "./components/format.js");
+  var ModeBanner = lib("ModeBanner", "./components/mode-banner.js");
+  var Api = lib("Api", "./services/api-client.js");
+  function dialog() { return lib("ConfirmationDialog", "./components/confirmation-dialog.js"); }
+  function toast() { return lib("Toast", "./components/toast.js"); }
 
   var DESTINATIONS = [
     {id: "overview", label: "Overview"},
@@ -12,7 +24,9 @@
     {id: "screener", label: "Screener"},
     {id: "health", label: "System health"}
   ];
+  var HIDDEN = [{id: "gallery", label: "Component gallery"}];   // reachable by address only, not in the navigation
   var pages = Object.create(null);
+  var KILL_SWITCH = "/api/kill-switch";
 
   function esc(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -23,6 +37,7 @@
     if (typeof hash !== "string" || hash.charAt(0) !== "#") return "overview";
     var id = hash.slice(1);
     for (var i = 0; i < DESTINATIONS.length; i++) if (DESTINATIONS[i].id === id) return id;
+    for (var j = 0; j < HIDDEN.length; j++) if (HIDDEN[j].id === id) return id;
     return "overview";
   }
 
@@ -49,13 +64,180 @@
 
   function label(id) {
     for (var i = 0; i < DESTINATIONS.length; i++) if (DESTINATIONS[i].id === id) return DESTINATIONS[i].label;
+    for (var j = 0; j < HIDDEN.length; j++) if (HIDDEN[j].id === id) return HIDDEN[j].label;
     return "Overview";
+  }
+
+  // ---- the engine's mode -------------------------------------------------------------------------------------------------
+  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+
+  var STOPPED_TEXT = "All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this.";
+
+  // The seven badges of the spec's Modes table, first match wins. `settings` is the settings object inside /api/state; only the two
+  // flags read from the saved file are used (never settings.mode or settings.auto_trade, which are the dashboard's memory), and
+  // only a strict true counts. `halt` counts only as a non-null object. `approvals` is the answer of GET /api/approvals.
+  // With approvals on, a mode that is not exactly "dry" (LIVE, undefined, 1 ...) is read the stricter way, as real orders you
+  // approve: a badge must never say "practice" when it is not sure.
+  function modeFrom(settings, halt, approvals) {
+    var s = isObj(settings) ? settings : {}, a = isObj(approvals) ? approvals : {};
+    var real = s.real_orders_persisted === true, auto = s.auto_trade_persisted === true, on = a.on === true;
+    if (isObj(halt)) return {badge: "stopped", text: STOPPED_TEXT};
+    if (auto && real) return {badge: "auto", text: "Real orders: the agent places them itself"};
+    if (auto) return {badge: "practice", text: "Practice: the agent trades practice money"};
+    if (on && a.mode !== "dry") return {badge: "approve", text: "Real orders: you approve each"};
+    if (on) return {badge: "dry", text: "Dry run: approvals go to practice"};
+    if (real) return {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"};
+    return {badge: "recommend", text: "Recommendations only: no orders"};
+  }
+
+  function unknownView(text) { return {known: false, halted: false, mode: {badge: "", text: text}, asOf: null, offers: 0}; }
+  var LOADING = unknownView("Checking the engine");
+
+  // results are {ok: true, value} or {ok: false, error: {status, message}}. The badge is only drawn from a state that really loaded:
+  // anything missing or odd gives "Mode not known", never a default that looks safe.
+  function interpret(stateRes, apprRes) {
+    if (!isObj(stateRes) || stateRes.ok !== true) {
+      var status = isObj(stateRes) && isObj(stateRes.error) ? stateRes.error.status : 0;
+      return unknownView(status === 0 || status === undefined ? "Could not reach the engine" : "The engine answered with an error");
+    }
+    var st = stateRes.value, has = Object.prototype.hasOwnProperty;
+    var good = isObj(st) && isObj(st.settings) && typeof st.settings.real_orders_persisted === "boolean" &&
+      typeof st.settings.auto_trade_persisted === "boolean" && has.call(st, "halt") && (st.halt === null || isObj(st.halt));
+    if (!good) return unknownView("The engine's answer could not be understood");
+    var asOf = F.isTime(st.now) ? st.now : null;
+    if (isObj(st.halt)) return {known: true, halted: true, mode: modeFrom(st.settings, st.halt, {}), asOf: asOf, offers: 0};
+    var ap;
+    if (isObj(apprRes) && apprRes.ok === true && isObj(apprRes.value)) ap = apprRes.value;
+    else if (isObj(apprRes) && apprRes.ok === false && isObj(apprRes.error) && apprRes.error.status === 403) ap = {on: false};   // the Demo page: approvals are off
+    else return {known: false, halted: false, mode: {badge: "", text: "Could not read the approvals state"}, asOf: asOf, offers: 0};
+    var offers = ap.on === true && Array.isArray(ap.open) ? ap.open.length : 0;
+    return {known: true, halted: false, mode: modeFrom(st.settings, st.halt, ap), asOf: asOf, offers: offers};
+  }
+
+  function asOfText(now) { return F.isTime(now) ? "As of " + F.ist(now) : "As of not available"; }
+
+  // Stop is reachable unless the engine is known to be halted or a stop is already being sent.
+  function stopView(view, busy) {
+    if (view && view.halted === true) return {disabled: true, label: "Stopped"};
+    if (busy) return {disabled: true, label: "Stopping…"};
+    return {disabled: false, label: "Stop"};
+  }
+
+  function offerBannerHtml(n) {
+    if (typeof n !== "number" || !isFinite(n) || n < 1 || Math.floor(n) !== n) return "";
+    var words = n === 1 ? "1 order is waiting for your approval." : n + " orders are waiting for your approval.";
+    return '<div class="offer-banner" role="status"><span class="offer-text">' + F.esc(words) + '</span><a class="offer-link" href="#deals">Review</a></div>';
+  }
+
+  // ---- refreshing --------------------------------------------------------------------------------------------------------------
+  // One request at a time. A forced refresh (after a stop) supersedes a running one, and an older answer that lands later is dropped.
+  function makeRefresher(o) {
+    var seq = 0, inflight = null;
+    function refresh(opt) {
+      if (inflight && !(opt && opt.force === true)) return inflight;
+      var mine = ++seq, pr;
+      try { pr = Promise.resolve(o.load()); } catch (e) { pr = Promise.reject(e); }
+      var p = pr.then(function (v) { try { if (mine === seq) o.apply(v); } finally { if (inflight === p) inflight = null; } },
+        function () { if (inflight === p) inflight = null; });
+      inflight = p;
+      return p;
+    }
+    return {refresh: refresh};
+  }
+
+  function makePoller(o) {
+    var handle = null;
+    return {
+      start: function () { if (handle === null) handle = o.setInterval(o.tick, o.every); },
+      stop: function () { if (handle !== null) { o.clearInterval(handle); handle = null; } },
+      running: function () { return handle !== null; }
+    };
+  }
+
+  // A hidden tab stops polling; coming back (visible, or the window gains focus) refreshes at once and restarts it.
+  function makeVisibility(o) {
+    function back() { if (!o.hidden()) { o.refresh(); o.start(); } }
+    return {onVisibility: function () { if (o.hidden()) o.stop(); else back(); }, onFocus: back};
+  }
+
+  // ---- the stop button ---------------------------------------------------------------------------------------------------------
+  var STOP_BODY = "Stopping ends all trading by the agent: it places no new orders, and waiting agent orders at the broker are cancelled. " +
+    "Stop-losses already placed at the broker stay in place and keep protecting your holdings; this page never cancels them. " +
+    "This page cannot undo it. Only the command python -m trading_agent kill-switch --release, run on the server, does.";
+
+  // The one place that may send a POST, and it sends only this: the kill-switch route, the word HALT, no GTT cancelling.
+  // deps: confirm(options) -> Promise<boolean>, post(path, body), toast(text, tone), setBusy(bool), refresh() -> Promise.
+  function makeStopFlow(deps) {
+    var running = false;
+    return function stop() {
+      if (running) return Promise.resolve("busy");
+      running = true;
+      function finish(v) { running = false; return v; }
+      var asked;
+      try { asked = Promise.resolve(deps.confirm({title: "Stop all trading?", body: STOP_BODY, typed: "HALT", confirmLabel: "Stop all trading"})); } catch (e) { asked = Promise.resolve(false); }
+      return asked.then(function (yes) { return yes === true; }, function () { return false; }).then(function (yes) {
+        if (!yes) return finish("cancelled");
+        deps.setBusy(true);
+        var sent;
+        try { sent = Promise.resolve(deps.post(KILL_SWITCH, {confirm: "HALT", cancel_gtt: false})); } catch (e) { sent = Promise.reject(e); }
+        function failed(err) {
+          var m = isObj(err) && typeof err.message === "string" && err.message.trim() !== "" ? err.message : "No reason was given.";
+          deps.setBusy(false);
+          deps.toast("The stop did not go through. " + m, "loss");
+          return Promise.resolve(deps.refresh()).then(function () {}, function () {}).then(function () { return finish("failed"); });
+        }
+        return sent.then(function (res) {
+          if (!isObj(res) || res.ok !== true) return failed({status: 200, message: "The engine did not confirm the stop. Check the Stop button and the mode badge."});
+          var more = typeof res.summary === "string" && res.summary.length > 0 && res.summary.length <= 300 ? " " + res.summary : "";
+          deps.toast("Trading is stopped." + more, "info");
+          // keep the button off until the refresh has told the page the engine is halted, so a second press cannot slip in
+          return Promise.resolve(deps.refresh()).then(function () {}, function () {}).then(function () { deps.setBusy(false); return finish("stopped"); });
+        }, failed);
+      });
+    };
   }
 
   function start() {
     var nav = document.getElementById("nav");
     var title = document.getElementById("title");
     var main = document.getElementById("page");
+    var modeEl = document.getElementById("mode"), asofEl = document.getElementById("asof");
+    var bannerEl = document.getElementById("banner"), stopBtn = document.getElementById("stop");
+    var view = LOADING, busy = false, lastAsOf = null;
+    var Toast = toast();
+    Toast.prepare();   // the polite live region must exist before the first message
+
+    function paint() {
+      if (view.asOf !== null) lastAsOf = view.asOf;   // a failed refresh keeps the last time the engine really answered
+      if (modeEl) modeEl.innerHTML = ModeBanner.html(view.mode);
+      if (asofEl) asofEl.textContent = asOfText(lastAsOf);
+      if (bannerEl) bannerEl.innerHTML = offerBannerHtml(view.offers);
+      var sv = stopView(view, busy);
+      if (stopBtn) { stopBtn.disabled = sv.disabled; stopBtn.textContent = sv.label; }
+    }
+
+    function settle(p) {
+      return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
+    }
+    var refresher = makeRefresher({
+      load: function () { return Promise.all([settle(Api.get("/api/state")), settle(Api.get("/api/approvals"))]); },
+      apply: function (r) { view = interpret(r[0], r[1]); paint(); }
+    });
+    var poller = makePoller({every: 60000, tick: function () { refresher.refresh(); },
+      setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }});
+    var vis = makeVisibility({stop: poller.stop, start: poller.start, refresh: function () { refresher.refresh(); }, hidden: function () { return document.hidden === true; }});
+    document.addEventListener("visibilitychange", vis.onVisibility);
+    window.addEventListener("focus", vis.onFocus);
+
+    var stop = makeStopFlow({
+      confirm: function (opts) { return dialog().open(opts); },
+      post: function (path, body) { return Api.post(path, body); },
+      toast: function (text, tone) { Toast.show(text, tone); },
+      setBusy: function (b) { busy = b; paint(); },
+      refresh: function () { return refresher.refresh({force: true}); }
+    });
+    if (stopBtn) stopBtn.addEventListener("click", function () { if (!stopBtn.disabled) stop(); });
+
     function show(moveFocus) {
       var id = route(window.location.hash);
       current = id;
@@ -74,10 +256,15 @@
     redraw = show;
     window.addEventListener("hashchange", function () { show(true); });
     started = true;
+    paint();
     show(false);
+    refresher.refresh();
+    if (document.hidden !== true) poller.start();
   }
 
-  var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister};
+  var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
+    modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
+    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

@@ -1,0 +1,134 @@
+// The component gallery, at #gallery (not in the navigation). Every component with sample values, including the missing-value and
+// escape cases, so the look can be judged in one place. Every name, symbol and figure here is invented. Nothing on this page
+// talks to the engine: the dialog buttons end in a toast and nothing else.
+(function () {
+  "use strict";
+  var isNode = typeof module !== "undefined" && module.exports;
+  function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
+  var F = lib("Format", "../components/format.js"), Metric = lib("MetricCard", "../components/metric-card.js"), Badge = lib("StatusBadge", "../components/status-badge.js");
+  var Mode = lib("ModeBanner", "../components/mode-banner.js"), Empty = lib("EmptyState", "../components/empty-state.js"), Analysis = lib("AnalysisCard", "../components/analysis-card.js");
+  var Risk = lib("RiskPanel", "../components/risk-panel.js"), Table = lib("DataTable", "../components/data-table.js"), Filters = lib("FilterBar", "../components/filter-bar.js");
+  var Dialog = lib("ConfirmationDialog", "../components/confirmation-dialog.js"), Drawer = lib("DetailDrawer", "../components/detail-drawer.js");
+  var Toast = lib("Toast", "../components/toast.js"), Chart = lib("ChartPanel", "../components/chart-panel.js");
+
+  var EVIL = '<img src=x onerror=alert(1)> & "quoted" \'text\'';
+  var ASOF = "2026-12-14T09:30:00+05:30";
+
+  // 30 invented days of a made-up value, round numbers, for the chart.
+  function samplePoints() {
+    var out = [], base = Date.UTC(2026, 10, 1);
+    for (var i = 0; i < 30; i++) {
+      var d = new Date(base + i * 86400000);
+      out.push({t: d.toISOString().slice(0, 10), v: 1000 + i * 10 + (i % 5) * 15});
+    }
+    return out;
+  }
+
+  var ROWS = [
+    {symbol: "SAMPLE-A", name: "Sample Company A", qty: 100, price: 250, value: 25000, change: 0.0125, day: "2026-12-12"},
+    {symbol: "SAMPLE-B", name: "Sample Company B", qty: 40, price: 1200, value: 48000, change: -0.034, day: "2026-12-11"},
+    {symbol: "SAMPLE-C", name: "Sample Company C with a deliberately long name to prove the table scrolls inside its own box and the page does not", qty: 5, price: 99999.5, value: 499997.5, change: 0, day: "2026-12-10"},
+    {symbol: "SAMPLE-D", name: "Sample Company D", qty: null, price: undefined, value: NaN, change: null, day: "not a date"},
+    {symbol: "<b>SAMPLE-E</b>", name: EVIL, qty: 12, price: 80.25, value: 963, change: 0.2, day: "2026-12-09"},
+    {symbol: "SAMPLE-F", name: "Sample Company F", qty: 7, price: 410, value: 2870, change: -0.0011, day: "2026-12-08"},
+    {symbol: "SAMPLE-G", name: "Sample Company G", qty: 1, price: 15, value: 15, change: 0.05, day: "2026-12-07"},
+    {symbol: "SAMPLE-H", name: "Sample Company H", qty: 250, price: 33, value: 8250, change: -0.12, day: "2026-12-04"}
+  ];
+  var COLUMNS = [
+    {key: "symbol", label: "Symbol"}, {key: "name", label: "Name"}, {key: "qty", label: "Quantity", type: "number"},
+    {key: "price", label: "Price", type: "number", format: function (v) { return F.inr(v); }},
+    {key: "value", label: "Value", type: "number", format: function (v) { return F.inr(v); }},
+    {key: "change", label: "Change", type: "number", format: function (v) { return F.signed(v, "pct").text; }},
+    {key: "day", label: "Day", type: "date"},
+    {key: "symbol", label: "Symbol again"}, {key: "name", label: "Name again"}, {key: "qty", label: "Quantity again", type: "number"}
+  ];
+
+  function section(id, title, body) { return '<section class="gallery-section" aria-labelledby="gh-' + id + '"><h2 id="gh-' + id + '">' + F.esc(title) + "</h2>" + body + "</section>"; }
+
+  function markup() {
+    var modes = ["recommend", "recommend-live", "practice", "dry", "approve", "auto", "stopped"].map(function (b) {
+      return Mode.html({badge: b, text: "Sample sentence for the " + b + " badge"});
+    }).join("") + Mode.html({badge: "", text: "Could not reach the engine"}) + Mode.html({badge: EVIL, text: EVIL});
+    var metrics = [
+      Metric.html({label: "Total value", value: F.inr(1248300), sub: "Sample figure", tone: "none", freshness: {state: "fresh", asOf: ASOF}}),
+      Metric.html({label: "Day change", value: F.signed(8420, "inr").text, tone: F.signed(8420, "inr").tone}),
+      Metric.html({label: "Open loss", value: F.signed(-1150, "inr").text, tone: F.signed(-1150, "inr").tone, freshness: {state: "stale", asOf: ASOF, why: "price feed late"}}),
+      Metric.html({label: "Missing figure", value: null, sub: "Shown as Not available"}),
+      Metric.html({label: "Not a number", value: NaN, freshness: {state: "unavailable", why: "no feed"}}),
+      Metric.html({label: EVIL, value: EVIL, sub: EVIL, freshness: {state: "fresh"}})
+    ].join("");
+    var badges = ["ok", "warn", "bad", "info", "muted"].map(function (k) { return Badge.html(k, "Sample " + k); }).join(" ") + " " + Badge.html("ok", EVIL);
+    var analysis = Analysis.html({symbol: "SAMPLE-A", reason: "An invented reason, in plain words, for the sample call.", call: "Buy a small amount", confidence: "Medium",
+      filters: {ok: true, text: "All sample checks passed"}, permission: "Needs your approval", order: "No order placed", asOf: ASOF}) +
+      Analysis.html({symbol: EVIL, reason: EVIL, call: EVIL, filters: {ok: false, text: EVIL}, permission: null, order: undefined});
+    var risk = Risk.html({rows: [
+      {label: "Position size", value: "4% of value", state: "passed"}, {label: "Daily loss limit", value: "Not reached", state: "passed"},
+      {label: "Sector spread", value: "2 of 3 checks", state: "incomplete"}, {label: "Price check", value: "Price too old", state: "failed"},
+      {label: "Liquidity", value: null, state: "not-evaluated"}, {label: EVIL, value: EVIL, state: "rejected"}]});
+    var empties = Empty.html({title: "Nothing to show yet", body: "No sample orders have been placed.", action: {label: "Go to Overview", href: "#overview"}}) +
+      Empty.html({title: EVIL, body: EVIL, action: {label: "Bad link ignored", href: "javascript:alert(1)"}});
+    var buttons = '<div class="gallery-row">' +
+      '<button type="button" id="g-open-typed">Open a typed-word confirmation</button><button type="button" id="g-open-plain">Open a plain confirmation</button>' +
+      '<button type="button" id="g-open-drawer">Open the detail drawer</button></div>' +
+      '<div class="gallery-row"><button type="button" data-toast="info">Info toast</button><button type="button" data-toast="profit">Profit toast</button>' +
+      '<button type="button" data-toast="loss">Loss toast</button><button type="button" data-toast="long">Long text toast</button></div>';
+    return '<div class="gallery">' +
+      section("modes", "Mode banners", '<div class="gallery-stack">' + modes + "</div>") +
+      section("metrics", "Key figures", '<div class="gallery-grid">' + metrics + "</div>") +
+      section("badges", "Status badges", "<p>" + badges + "</p>") +
+      section("analysis", "Analysis cards", '<div class="gallery-grid">' + analysis + "</div>") +
+      section("risk", "Risk panel", risk) +
+      section("empty", "Empty states", '<div class="gallery-grid">' + empties + "</div>") +
+      section("table", "Filter bar and a wide table", '<div id="g-filters"></div><div id="g-table"></div><div id="g-table-empty"></div>') +
+      section("chart", "Chart panel", '<div id="g-chart"></div><div id="g-chart-empty"></div>') +
+      section("actions", "Dialog, drawer and messages (these change nothing)", buttons) + "</div>";
+  }
+
+  var mounts = [];
+  function teardown() { mounts.forEach(function (m) { try { m.destroy(); } catch (e) { /* gone */ } }); mounts = []; }
+
+  function render(main) {
+    teardown();
+    main.innerHTML = markup();
+    var $ = function (id) { return document.getElementById(id); };
+    var table = Table.mount($("g-table"), {columns: COLUMNS, rows: ROWS, caption: "Sample holdings (invented)", sort: {key: "value", dir: "desc"}});
+    mounts.push(table);
+    mounts.push(Filters.mount($("g-filters"), {fields: [{key: "symbol", label: "Symbol contains"}, {key: "name", label: "Name contains"}]}, function (values) {
+      table.update(Table.filterRows(ROWS, values));
+    }));
+    mounts.push(Table.mount($("g-table-empty"), {columns: COLUMNS, rows: [], caption: "A table with no rows", empty: "No sample rows"}));
+    var points = samplePoints();
+    var panel = Chart.mount($("g-chart"), {title: "Sample value (invented)", points: points, ranges: ["1W", "2W", "1M"], range: "1M",
+      onRange: function (r) { panel.update(points.slice(-({"1W": 7, "2W": 14, "1M": 30}[r] || 30))); }});
+    mounts.push(panel);
+    mounts.push(Chart.mount($("g-chart-empty"), {title: "A chart with no data", points: [], ranges: [], range: null}));
+
+    function say(text, tone) { Toast.show(text, tone); }
+    $("g-open-typed").addEventListener("click", function () {
+      Dialog.open({title: "Sample confirmation", body: "This is only a sample. Typing the word and confirming shows a message and changes nothing.", typed: "SAMPLE", confirmLabel: "Confirm the sample"})
+        .then(function (yes) { say(yes ? "Sample confirmed. Nothing was changed." : "Sample cancelled. Nothing was changed.", "info"); });
+    });
+    $("g-open-plain").addEventListener("click", function () {
+      Dialog.open({title: "Plain sample confirmation", body: "No word to type here.", confirmLabel: "Yes, continue"})
+        .then(function (yes) { say(yes ? "Plain sample confirmed. Nothing was changed." : "Plain sample cancelled. Nothing was changed.", "info"); });
+    });
+    $("g-open-drawer").addEventListener("click", function () {
+      Drawer.open({title: "Sample detail", html: Analysis.html({symbol: "SAMPLE-B", reason: "An invented reason shown in the drawer.", call: "Hold", confidence: "Low",
+        filters: {ok: false, text: "One sample check failed"}, permission: "Not needed", order: "None"}) + Risk.html({rows: [{label: "Sample check", value: "Sample value", state: "passed"}]})});
+    });
+    main.querySelectorAll("button[data-toast]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var k = b.getAttribute("data-toast");
+        say(k === "long" ? "A long sample message that wraps onto several lines to show that a toast never grows wider than the window, however many words it holds. " + EVIL : "Sample " + k + " message", k === "long" ? "info" : k);
+      });
+    });
+  }
+
+  var api = {render: render, teardown: teardown, samplePoints: samplePoints};
+  if (isNode) module.exports = api;
+  if (typeof window !== "undefined") {
+    window.IDEV = window.IDEV || {};
+    window.IDEV.Gallery = api;
+    if (window.IDEV.App && typeof window.IDEV.App.register === "function") window.IDEV.App.register("gallery", api);
+  }
+})();

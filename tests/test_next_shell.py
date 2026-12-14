@@ -127,11 +127,34 @@ def test_router_and_nav_in_node_harness():
     assert out["n"] >= 3
 
 
-def test_the_stop_button_is_disabled_until_it_is_wired(shell_server):
+def test_the_stop_button_is_reachable_from_the_first_paint(shell_server):
     import re
     body = _get(shell_server, "/next")[2]
     tag = re.search(r'<button[^>]*id="stop"[^>]*>', body).group(0)
-    assert " disabled" in tag and 'title="Stop arrives with the next step"' in tag
+    assert "disabled" not in tag and "arrives" not in tag    # stopping must always be reachable, even before the state loads
+    assert 'type="button"' in tag
+    assert re.search(r'<div id="mode"', body)                 # the mode banner (a role=status block) goes here
+
+
+def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
+    body = _get(shell_server, "/next")[2]
+    order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/api-client.js", "app.js", "pages/gallery.js"]
+    pos = [body.index("/next/static/" + n) for n in order]
+    assert pos == sorted(pos)
+    for n in ("services/api-client.js", "pages/gallery.js"):
+        status, r, text = _get(shell_server, "/next/static/" + n)
+        assert status == 200 and r.getheader("Content-Type").startswith("text/javascript") and "IDEV" in text
+    assert 'href="#gallery"' not in _get(shell_server, "/next/static/app.js")[2]   # the gallery is not in the nav
+
+
+def test_the_shell_reads_state_with_get_only_and_the_one_post_is_the_kill_switch():
+    """The stop flow is the only code that may POST, and only to the kill-switch route (the Node harness scans the same)."""
+    import re
+    texts = {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8") for f in NEXT.rglob("*.js")}
+    assert [k for k, t in texts.items() if "/api/kill-switch" in t] == ["app.js"]
+    assert [k for k, t in texts.items() if re.search(r"\bApi\.post\(", t)] == ["app.js"]
+    assert not [k for k, t in texts.items() if re.search(r"/api/approvals/\w", t)]
+    assert [k for k, t in texts.items() if re.search(r"\bfetch\b", t)] == ["services/api-client.js"]   # the only code that touches the network
 
 
 def test_the_allow_list_skips_links_and_dotfiles(tmp_path):

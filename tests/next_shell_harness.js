@@ -3,9 +3,22 @@
 const assert = require("assert");
 const path = require("path");
 const A = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "app.js"));
+const F_ = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "components", "format.js"));
+const ModeBanner = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "components", "mode-banner.js"));
 
 const failures = []; let n = 0;
 function check(name, fn) { n++; try { fn(); } catch (e) { failures.push(name + ": " + (e && e.message || e)); } }
+// Async checks run one after another, each with a time limit, so one that never settles is reported by name
+// instead of Node exiting silently.
+const LIMIT_MS = 5000, pending = [];
+function acheck(name, fn) { n++; pending.push({name, fn}); }
+let finished = false;
+process.on("exit", () => { if (!finished) { failures.push("harness stopped before every check finished (an async check never settled)"); console.log(JSON.stringify({n, failures})); process.exitCode = 1; } });
+function withLimit(p) {
+  let timer;
+  const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + LIMIT_MS + " ms")), LIMIT_MS); });
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+}
 
 check("eight destinations in order", () => assert.deepStrictEqual(A.DESTINATIONS.map(d => d.id),
   ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health"]));
@@ -16,6 +29,13 @@ check("route", () => {
   for (const d of A.DESTINATIONS) assert.strictEqual(A.route("#" + d.id), d.id);
   for (const bad of ["", "#", "#nope", "#settings", "#deals/x", "#<script>", "#__proto__", "#constructor", "deals", null, undefined, 5])
     assert.strictEqual(A.route(bad), "overview", String(bad));
+});
+check("the component gallery is a hidden route: reachable by address, not a destination, not in the nav", () => {
+  assert.strictEqual(A.route("#gallery"), "gallery");
+  for (const bad of ["#Gallery", "#gallery/", "#gallery ", "#galleries"]) assert.strictEqual(A.route(bad), "overview", bad);
+  assert.strictEqual(A.DESTINATIONS.length, 8); assert.ok(!A.DESTINATIONS.some(d => d.id === "gallery"));
+  const h = A.navHtml("gallery", {}); assert.ok(!h.includes("gallery") && !h.includes('aria-current'));
+  assert.strictEqual((h.match(/<a /g) || []).length, 8);
 });
 check("nav marks the active item and shows counts", () => {
   const h = A.navHtml("deals", {deals: 1, research: 3});
@@ -38,4 +58,328 @@ check("register and start exist", () => {
   assert.strictEqual(typeof A.register, "function");
   assert.strictEqual(typeof A.start, "function");
 });
-console.log(JSON.stringify({n, failures}));
+
+const A_DIR = path.join(__dirname, "..", "trading_agent", "ui", "next");
+const A_api = () => require(path.join(A_DIR, "services", "api-client.js"));
+const S = (real, auto) => ({real_orders_persisted: real, auto_trade_persisted: auto, mode: "live", auto_trade: true});   // mode and auto_trade (memory) must be ignored
+const WORDS = {
+  recommend: "Recommendations only: no orders",
+  "recommend-live": "Recommendations only: real orders are switched on, nothing places them",
+  practice: "Practice: the agent trades practice money", dry: "Dry run: approvals go to practice",
+  approve: "Real orders: you approve each", auto: "Real orders: the agent places them itself"
+};
+check("modeFrom", () => {
+  assert.deepStrictEqual(A.modeFrom(S(false, false), null, {on: false}), {badge: "recommend", text: "Recommendations only: no orders"});
+  assert.deepStrictEqual(A.modeFrom(S(true, false), null, {on: false}), {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"});
+  assert.strictEqual(A.modeFrom(S(false, true), null, {on: false}).text, "Practice: the agent trades practice money");
+  assert.strictEqual(A.modeFrom(S(false, true), null, {on: true, mode: "dry"}).badge, "practice");
+  assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "dry"}).text, "Dry run: approvals go to practice");
+  assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "live"}).text, "Real orders: you approve each");
+  assert.deepStrictEqual(A.modeFrom(S(true, true), null, {on: false}), {badge: "auto", text: "Real orders: the agent places them itself"});
+  assert.strictEqual(A.modeFrom(S(true, true), null, {on: true, mode: "live"}).badge, "auto");
+  assert.strictEqual(A.modeFrom(S(true, false), {at: "x", by: "y", text: "t"}, {on: true, mode: "live"}).badge, "stopped");
+  assert.strictEqual(A.modeFrom(S(true, true), {at: "x", by: "y"}, {on: false}).badge, "stopped");
+  assert.strictEqual(A.modeFrom({}, null, {}).badge, "recommend");            // missing fields read as off
+  assert.strictEqual(A.modeFrom(undefined, null, undefined).badge, "recommend");
+});
+check("modeFrom: every row of the table, in the table's order, with the stopped row first", () => {
+  const rows = [
+    [S(true, true), {at: "x"}, {on: true, mode: "live"}, "stopped"], [S(false, false), {at: "x"}, {on: false}, "stopped"],
+    [S(true, true), null, {on: true, mode: "live"}, "auto"], [S(true, true), null, {on: true, mode: "dry"}, "auto"],
+    [S(false, true), null, {on: false}, "practice"], [S(false, true), null, {on: true, mode: "live"}, "practice"],
+    [S(true, false), null, {on: true, mode: "live"}, "approve"], [S(false, false), null, {on: true, mode: "live"}, "approve"],
+    [S(true, false), null, {on: true, mode: "dry"}, "dry"], [S(false, false), null, {on: true, mode: "dry"}, "dry"],
+    [S(true, false), null, {on: false}, "recommend-live"], [S(false, false), null, {on: false}, "recommend"]
+  ];
+  rows.forEach(([s, h, a, want], i) => {
+    const m = A.modeFrom(s, h, a); assert.strictEqual(m.badge, want, "row " + i + " " + JSON.stringify([h, a]));
+    if (want !== "stopped") assert.strictEqual(m.text, WORDS[want], "row " + i);
+  });
+  assert.ok(A.modeFrom(S(false, false), {at: "x"}, {on: false}).text.length > 0);
+});
+check("modeFrom: only a strict true counts for the flags, and a halt only if it is a non-null object", () => {
+  for (const v of ["true", 1, "yes", {}, [], null, undefined, "false"]) {
+    assert.strictEqual(A.modeFrom({real_orders_persisted: v, auto_trade_persisted: v}, null, {on: false}).badge, "recommend", JSON.stringify(v));
+    assert.strictEqual(A.modeFrom(S(false, false), null, {on: v, mode: "live"}).badge, "recommend", "approvals on=" + JSON.stringify(v));
+  }
+  for (const h of [undefined, null, 0, 1, "", "halt", "x", true, false, []]) assert.notStrictEqual(A.modeFrom(S(true, true), h, {on: false}).badge, "stopped", JSON.stringify(h));
+  assert.strictEqual(A.modeFrom(S(false, false), {}, {on: false}).badge, "stopped");   // any object: the engine says it is halted
+  // the dashboard's own memory is never read: mode and auto_trade say "live" and true here, the saved file says off
+  assert.strictEqual(A.modeFrom({mode: "live", auto_trade: true, real_orders_persisted: false, auto_trade_persisted: false}, null, {on: false}).badge, "recommend");
+  // odd arguments never throw
+  for (const bad of [null, 0, "s", [], () => 1]) assert.doesNotThrow(() => A.modeFrom(bad, bad, bad));
+});
+check("modeFrom: with approvals on, a mode that is not exactly 'dry' is read as the stricter one (real orders, you approve each)", () => {
+  assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "dry"}).badge, "dry");
+  for (const m of ["LIVE", "Dry", "DRY", "live", undefined, null, 1, "", {}, "paper"]) {
+    assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: m}).badge, "approve", JSON.stringify(m));
+    assert.strictEqual(A.modeFrom(S(false, false), null, {on: true, mode: m}).badge, "approve", JSON.stringify(m));
+  }
+});
+
+const ok = (value) => ({ok: true, value}), bad = (status, message) => ({ok: false, error: {status, message}});
+const STATE = (o) => Object.assign({now: "2026-12-14T09:00:00+00:00", halt: null, settings: {real_orders_persisted: false, auto_trade_persisted: false}}, o);
+check("interpret: a loaded state gives the mode, the time and the stop button", () => {
+  const v = A.interpret(ok(STATE()), bad(403, "approvals are on the Live page only"));
+  assert.strictEqual(v.known, true); assert.strictEqual(v.mode.badge, "recommend"); assert.strictEqual(v.halted, false);
+  assert.strictEqual(v.asOf, "2026-12-14T09:00:00+00:00"); assert.strictEqual(v.offers, 0);
+  assert.deepStrictEqual(A.stopView(v, false), {disabled: false, label: "Stop"});
+  const h = A.interpret(ok(STATE({halt: {at: "2026-12-14T08:00:00+00:00", by: "dashboard", cancel_gtt: false, text: "t"}})), ok({on: false}));
+  assert.strictEqual(h.mode.badge, "stopped"); assert.strictEqual(h.halted, true);
+  assert.deepStrictEqual(A.stopView(h, false), {disabled: true, label: "Stopped"});
+  assert.deepStrictEqual(A.stopView(h, true), {disabled: true, label: "Stopped"});
+  assert.deepStrictEqual(A.stopView(v, true), {disabled: true, label: "Stopping…"});
+});
+check("interpret: a halted engine says STOPPED even when the approvals answer failed", () => {
+  const v = A.interpret(ok(STATE({halt: {at: "x", by: "y"}})), bad(0, "Could not reach the engine"));
+  assert.strictEqual(v.known, true); assert.strictEqual(v.mode.badge, "stopped"); assert.strictEqual(v.halted, true);
+});
+check("interpret: a state that did not load is Mode not known, never the safe-looking recommendations-only badge, and stopping stays reachable", () => {
+  const unreachable = bad(0, "Could not reach the engine");
+  for (const [st, ap] of [[unreachable, ok({on: false})], [unreachable, unreachable], [bad(500, "boom"), ok({on: false})], [bad(403, "x"), ok({on: false})]]) {
+    const v = A.interpret(st, ap);
+    assert.strictEqual(v.known, false); assert.strictEqual(v.halted, false); assert.strictEqual(v.mode.badge, ""); assert.ok(v.mode.text.length > 0);
+    assert.ok(!/no orders/i.test(JSON.stringify(v.mode)));
+    assert.deepStrictEqual(A.stopView(v, false), {disabled: false, label: "Stop"});
+  }
+  assert.strictEqual(A.interpret(unreachable, unreachable).mode.text, "Could not reach the engine");
+  const html = ModeBanner.html(A.interpret(unreachable, unreachable).mode);
+  assert.ok(html.includes("Mode not known") && html.includes('data-tone="warning"') && !html.includes("no orders"));
+});
+check("interpret: a state without settings, without the two saved flags as true/false, or without a halt field is Mode not known", () => {
+  const good = STATE();
+  const cases = [{}, {now: good.now}, Object.assign({}, good, {settings: null}), Object.assign({}, good, {settings: []}), Object.assign({}, good, {settings: {}}),
+    Object.assign({}, good, {settings: {real_orders_persisted: "false", auto_trade_persisted: false}}),
+    Object.assign({}, good, {settings: {real_orders_persisted: false}}), (() => { const c = Object.assign({}, good); delete c.halt; return c; })()];
+  cases.forEach((c, i) => { const v = A.interpret(ok(c), ok({on: false})); assert.strictEqual(v.known, false, "case " + i); assert.strictEqual(v.mode.badge, "", "case " + i); });
+  for (const junk of [null, undefined, 5, "x", []]) assert.strictEqual(A.interpret(ok(junk), ok({on: false})).known, false);
+  assert.strictEqual(A.interpret(undefined, undefined).known, false);
+  assert.strictEqual(A.interpret(ok(STATE({halt: undefined})), ok({on: false})).known, false);
+});
+check("interpret: approvals 403 is off, any other failure is Mode not known, a junk answer is Mode not known", () => {
+  assert.strictEqual(A.interpret(ok(STATE()), bad(403, "x")).mode.badge, "recommend");
+  for (const ap of [bad(0, "x"), bad(500, "x"), bad(404, "x"), bad(401, "x"), ok(null), ok("on"), ok([]), undefined, {ok: true}]) {
+    const v = A.interpret(ok(STATE()), ap); assert.strictEqual(v.known, false, JSON.stringify(ap)); assert.strictEqual(v.mode.badge, "");
+  }
+  assert.strictEqual(A.interpret(ok(STATE()), ok({})).mode.badge, "recommend");           // the engine says {on: false} when off; a bare object reads as off
+  assert.strictEqual(A.interpret(ok(STATE({settings: {real_orders_persisted: true, auto_trade_persisted: false}})), ok({on: true, mode: "dry", open: []})).mode.badge, "dry");
+});
+check("interpret: waiting offers come only from a live approvals answer that is on", () => {
+  const offers = (ap) => A.interpret(ok(STATE()), ap).offers;
+  assert.strictEqual(offers(ok({on: true, mode: "live", open: [{id: "a"}, {id: "b"}]})), 2);
+  assert.strictEqual(offers(ok({on: true, mode: "live", open: []})), 0);
+  assert.strictEqual(offers(ok({on: false, open: [{id: "a"}]})), 0);
+  for (const o of [undefined, null, "x", {}, 3]) assert.strictEqual(offers(ok({on: true, mode: "live", open: o})), 0);
+  assert.strictEqual(offers(bad(403, "x")), 0);
+});
+check("interpret: the as-of time is only a time the engine gave, never invented", () => {
+  assert.strictEqual(A.interpret(ok(STATE({now: undefined})), ok({on: false})).asOf, null);
+  for (const t of ["", "soon", 0, "2026-12-14 09:00", null, {}]) assert.strictEqual(A.interpret(ok(STATE({now: t})), ok({on: false})).asOf, null, JSON.stringify(t));
+  assert.strictEqual(A.asOfText(null), "As of not available");
+  assert.strictEqual(A.asOfText("2026-12-14T09:00:00+00:00"), "As of " + F_.ist("2026-12-14T09:00:00+00:00"));
+  assert.ok(A.asOfText("2026-12-14T09:00:00+00:00").includes("IST"));
+  assert.strictEqual(A.asOfText("garbage"), "As of not available");
+});
+check("offer banner: escaped numbers only, links to #deals, nothing for zero or junk", () => {
+  const h = A.offerBannerHtml(2);
+  assert.ok(h.includes('href="#deals"') && h.includes("2") && h.includes('role="status"'));
+  assert.ok(/1 order is waiting/.test(A.offerBannerHtml(1)) && /2 orders are waiting/.test(h));
+  for (const v of [0, -1, NaN, Infinity, "2", null, undefined, 1.5, "<b>", {}]) assert.strictEqual(A.offerBannerHtml(v), "", String(v));
+});
+
+// ---- the api client --------------------------------------------------------------------------------------------------
+function fakeFetch(answer) {
+  const calls = [];
+  const f = (url, init) => { calls.push({url, init}); return typeof answer === "function" ? answer(url, init, calls.length) : answer; };
+  f.calls = calls; return f;
+}
+const reply = (status, body, headers) => ({ok: status >= 200 && status < 300, status, text: async () => (typeof body === "string" ? body : JSON.stringify(body))});
+acheck("api client refuses other hosts and odd paths without calling fetch", async () => {
+  const Api = A_api(), f = fakeFetch(reply(200, {})), c = Api.create({fetch: f});
+  const bads = ["https://evil.example/api/x", "//evil.example/api/x", "/static/x", "api/state", "/api/../static/x", "/api//evil", "/api/x\\y", "\t/api/x", " /api/x", "/API/state",
+    "/api/x\n", "/api/\u0000", "/api/%2e%2e/static/x", "/api/%2E%2E/x", "/api/a%2fb", "/api/a%5Cb", "http:/api/x", "/api/x#frag", "/api/\u007f", "", "/api", "/api/", "javascript:/api/x"];
+  for (const p of bads) { await assert.rejects(() => c.get(p), (e) => e.status === 0 && typeof e.message === "string", "get " + JSON.stringify(p)); await assert.rejects(() => c.post(p, {}), null, "post " + JSON.stringify(p)); }
+  for (const p of [null, undefined, 5, {}, [], {toString() { return "/api/state"; }}, ["/api/state"], Symbol.iterator]) {
+    await assert.rejects(() => c.get(p)); await assert.rejects(() => c.post(p, {}));
+  }
+  for (const p of ["https://evil.example/api/x", "//evil.example/api/x", "/static/x", "api/state"]) await assert.rejects(() => Api.get(p));   // the default client too
+  assert.strictEqual(f.calls.length, 0);
+  await c.get("/api/state"); await c.get("/api/state?x=1&y=2"); assert.strictEqual(f.calls.length, 2);
+});
+acheck("api client: GET and POST send what the server requires, and nothing is stored in the browser", async () => {
+  const Api = A_api(), f = fakeFetch(reply(200, {ok: true, n: 1})), c = Api.create({fetch: f});
+  global.localStorage = {setItem() { throw new Error("storage used"); }}; global.sessionStorage = {setItem() { throw new Error("storage used"); }};
+  try {
+    assert.deepStrictEqual(await c.get("/api/state"), {ok: true, n: 1});
+    const g = f.calls[0]; assert.strictEqual(g.url, "/api/state"); assert.ok(!g.init.method || g.init.method === "GET"); assert.strictEqual(g.init.credentials, "same-origin");
+    assert.strictEqual(g.init.body, undefined);
+    assert.deepStrictEqual(await c.post("/api/kill-switch", {confirm: "HALT", cancel_gtt: false}), {ok: true, n: 1});
+    const p = f.calls[1]; assert.strictEqual(p.init.method, "POST"); assert.strictEqual(p.init.credentials, "same-origin");
+    assert.strictEqual(p.init.headers["Content-Type"], "application/json"); assert.strictEqual(p.init.body, '{"confirm":"HALT","cancel_gtt":false}');
+    for (const call of f.calls) assert.ok(call.init.signal, "has an abort signal");
+  } finally { delete global.localStorage; delete global.sessionStorage; }
+  for (const body of [null, undefined, "x", 5, [], () => 1]) await assert.rejects(() => c.post("/api/x", body));   // a body must be an object
+});
+acheck("api client: a non-2xx answer rejects with {status, message} from the server's error field, or a plain fallback", async () => {
+  const Api = A_api();
+  const run = async (res) => { try { await Api.create({fetch: fakeFetch(res)}).get("/api/x"); return null; } catch (e) { return e; } };
+  let e = await run(reply(403, {error: "The kill switch stops the real agent"})); assert.deepStrictEqual(e, {status: 403, message: "The kill switch stops the real agent"});
+  e = await run(reply(400, {error: "Type HALT (in capitals) to stop all trading."})); assert.strictEqual(e.status, 400); assert.strictEqual(e.message, "Type HALT (in capitals) to stop all trading.");
+  for (const body of ["", "<html>oops</html>", "not json", "null", "[]", '{"error": 5}', '{"error": ""}', '{"x": 1}', '{"error": {"a": 1}}']) {
+    e = await run(reply(500, body)); assert.strictEqual(e.status, 500, body); assert.strictEqual(typeof e.message, "string");
+    assert.ok(e.message.length > 0 && !/undefined|\[object|<html>|NaN/.test(e.message), body + " -> " + e.message);
+  }
+  e = await run({ok: false, status: 502, text: async () => { throw new Error("body lost"); }}); assert.strictEqual(e.status, 502); assert.ok(e.message.length > 0);
+  e = await run(reply(500, {error: "x".repeat(5000)})); assert.ok(e.message.length <= 400);
+});
+acheck("api client: a 2xx answer that is not JSON rejects, and a network failure rejects cleanly with status 0", async () => {
+  const Api = A_api();
+  await assert.rejects(() => Api.create({fetch: fakeFetch(reply(200, "<html>"))}).get("/api/x"), (e) => e.status === 200 && e.message.length > 0);
+  await assert.rejects(() => Api.create({fetch: fakeFetch(reply(200, ""))}).get("/api/x"), (e) => e.message.length > 0);
+  await assert.rejects(() => Api.create({fetch: () => { throw new TypeError("fetch failed"); }}).get("/api/x"), (e) => e.status === 0 && !/TypeError|fetch failed/.test(e.message) && e.message.length > 0);
+  await assert.rejects(() => Api.create({fetch: () => Promise.reject(new TypeError("Failed to fetch"))}).post("/api/x", {}), (e) => e.status === 0);
+  await assert.rejects(() => Api.create({fetch: undefined}).get("/api/x"), (e) => e.status === 0);
+});
+acheck("api client: a request that does not answer is aborted after the time limit and rejects cleanly", async () => {
+  const Api = A_api();
+  const never = (url, init) => new Promise((_, rej) => { init.signal.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), {name: "AbortError"}))); });
+  const t0 = Date.now();
+  await assert.rejects(() => Api.create({fetch: never, timeoutMs: 60}).get("/api/x"), (e) => e.status === 0 && /did not answer/i.test(e.message));
+  assert.ok(Date.now() - t0 < 2000);
+  assert.strictEqual(Api.TIMEOUT_MS, 15000);
+});
+
+// ---- refresh: no overlap, newest answer wins, timers stop when the page is hidden ------------------------------------------
+function deferred() { let res, rej; const p = new Promise((a, b) => { res = a; rej = b; }); return {p, res, rej}; }
+acheck("refresh: a refresh that is already running is not started again; a forced one supersedes it and the older answer is dropped", async () => {
+  const loads = [], applied = [];
+  const r = A.makeRefresher({load: () => { const d = deferred(); loads.push(d); return d.p; }, apply: (v) => applied.push(v)});
+  const a = r.refresh(); const b = r.refresh();                       // second call while the first runs: the same promise, no second request
+  assert.strictEqual(loads.length, 1); assert.strictEqual(a, b);
+  const c = r.refresh({force: true});                                  // forced: a new request
+  assert.strictEqual(loads.length, 2);
+  loads[1].res("new"); await c; assert.deepStrictEqual(applied, ["new"]);
+  loads[0].res("old"); await a; assert.deepStrictEqual(applied, ["new"], "the slower, older answer never overwrites the newer one");
+  const d = r.refresh(); assert.strictEqual(loads.length, 3); loads[2].res("third"); await d; assert.deepStrictEqual(applied, ["new", "third"]);
+});
+acheck("refresh: an older answer that arrives first is also dropped once a newer request started; a failing load never wedges it", async () => {
+  const loads = [], applied = [];
+  const r = A.makeRefresher({load: () => { const d = deferred(); loads.push(d); return d.p; }, apply: (v) => applied.push(v)});
+  const a = r.refresh(); const b = r.refresh({force: true});
+  loads[0].res("old-first"); await a; assert.deepStrictEqual(applied, []);   // superseded before it landed
+  loads[1].rej(new Error("boom")); await b; assert.deepStrictEqual(applied, []);
+  const c = r.refresh(); assert.strictEqual(loads.length, 3); loads[2].res("ok"); await c; assert.deepStrictEqual(applied, ["ok"]);
+  const throwing = A.makeRefresher({load: () => { throw new Error("sync boom"); }, apply: () => {}});
+  await throwing.refresh(); await throwing.refresh();                     // does not throw, does not stay "running"
+});
+check("poller: starts once, stops cleanly, restarts, and never leaves two timers", () => {
+  const timers = new Map(); let id = 0, ticks = 0;
+  const p = A.makePoller({every: 60000, tick: () => ticks++, setInterval: (fn, ms) => { timers.set(++id, {fn, ms}); return id; }, clearInterval: (h) => timers.delete(h)});
+  assert.strictEqual(p.running(), false); p.start(); p.start(); assert.strictEqual(timers.size, 1); assert.strictEqual([...timers.values()][0].ms, 60000);
+  [...timers.values()][0].fn(); assert.strictEqual(ticks, 1);
+  p.stop(); p.stop(); assert.strictEqual(timers.size, 0); assert.strictEqual(p.running(), false);
+  p.start(); assert.strictEqual(timers.size, 1); assert.strictEqual(p.running(), true); p.stop(); assert.strictEqual(timers.size, 0);
+});
+check("visibility: hidden stops the timer, shown refreshes at once and restarts it, focus does the same only when visible", () => {
+  const log = [];
+  const v = A.makeVisibility({stop: () => log.push("stop"), start: () => log.push("start"), refresh: () => log.push("refresh"), hidden: () => false});
+  v.onVisibility(); assert.deepStrictEqual(log.splice(0), ["refresh", "start"]);
+  v.onFocus(); assert.deepStrictEqual(log.splice(0), ["refresh", "start"]);
+  const h = A.makeVisibility({stop: () => log.push("stop"), start: () => log.push("start"), refresh: () => log.push("refresh"), hidden: () => true});
+  h.onVisibility(); assert.deepStrictEqual(log.splice(0), ["stop"]);
+  h.onFocus(); assert.deepStrictEqual(log.splice(0), [], "a hidden page does not restart anything");
+});
+
+// ---- the stop button -------------------------------------------------------------------------------------------------------
+function stopRig(o) {
+  o = o || {};
+  const r = {dialogs: [], posts: [], toasts: [], busy: [], refreshes: 0};
+  r.deps = {
+    confirm: (opts) => { r.dialogs.push(opts); return o.confirm ? o.confirm() : Promise.resolve(true); },
+    post: (p, b) => { r.posts.push({p, b}); return o.post ? o.post() : Promise.resolve({ok: true, summary: "done"}); },
+    toast: (text, tone) => r.toasts.push({text, tone}), setBusy: (b) => r.busy.push(b), refresh: () => { r.refreshes++; return Promise.resolve(); }
+  };
+  return r;
+}
+acheck("stop: nothing is posted unless the dialog resolves true, and the dialog asks for the word HALT", async () => {
+  for (const answer of [false, undefined, null, 0, "", "true", 1, {}]) {
+    const r = stopRig({confirm: () => Promise.resolve(answer)});
+    assert.strictEqual(await A.makeStopFlow(r.deps)(), "cancelled", JSON.stringify(answer));
+    assert.strictEqual(r.posts.length, 0, JSON.stringify(answer)); assert.strictEqual(r.toasts.length, 0);
+  }
+  const r = stopRig({confirm: () => Promise.reject(new Error("dialog broke"))});
+  assert.strictEqual(await A.makeStopFlow(r.deps)(), "cancelled"); assert.strictEqual(r.posts.length, 0);
+  const q = stopRig(); await A.makeStopFlow(q.deps)();
+  assert.strictEqual(q.dialogs.length, 1); assert.strictEqual(q.dialogs[0].typed, "HALT");
+  const body = q.dialogs[0].body;
+  assert.ok(/stop-loss/i.test(body) && /broker/i.test(body) && /stay/i.test(body), "says stop-losses at the broker stay");
+  assert.ok(body.includes("python -m trading_agent kill-switch --release") && /server/i.test(body), "says how it is undone");
+  assert.ok(/page cannot|cannot be undone from this page|this page (does not|cannot)/i.test(body));
+});
+acheck("stop: the post is exactly one call to the kill-switch route with the exact body, and success refreshes and says so", async () => {
+  const r = stopRig(); const out = await A.makeStopFlow(r.deps)();
+  assert.strictEqual(out, "stopped"); assert.strictEqual(r.posts.length, 1);
+  assert.deepStrictEqual(r.posts[0], {p: "/api/kill-switch", b: {confirm: "HALT", cancel_gtt: false}});
+  assert.deepStrictEqual(r.busy, [true, false]); assert.strictEqual(r.refreshes, 1);
+  assert.strictEqual(r.toasts.length, 1); assert.ok(/stopped/i.test(r.toasts[0].text)); assert.notStrictEqual(r.toasts[0].tone, "loss");
+});
+acheck("stop: a failure shows the server's message in the loss tone, claims nothing, and re-enables the button", async () => {
+  for (const err of [{status: 403, message: "The kill switch stops the real agent"}, {status: 0, message: "Could not reach the engine"}, {status: 500, message: "boom"}, new Error("x"), undefined, null, "str"]) {
+    const r = stopRig({post: () => Promise.reject(err)}); const out = await A.makeStopFlow(r.deps)();
+    assert.strictEqual(out, "failed"); assert.deepStrictEqual(r.busy, [true, false]);
+    assert.strictEqual(r.toasts.length, 1); assert.strictEqual(r.toasts[0].tone, "loss");
+    assert.ok(!/ is stopped|has stopped|trading stopped/i.test(r.toasts[0].text), r.toasts[0].text);
+    if (err && typeof err.message === "string" && err.status !== undefined) assert.ok(r.toasts[0].text.includes(err.message));
+    assert.ok(!/undefined|null|\[object/.test(r.toasts[0].text), r.toasts[0].text);
+    assert.strictEqual(r.refreshes, 1, "the page asks the engine what is true now");
+  }
+  // a 2xx answer that does not say ok:true is not claimed as stopped either
+  for (const res of [{}, {ok: false}, null, "ok", {ok: "true"}, []]) {
+    const r = stopRig({post: () => Promise.resolve(res)}); assert.strictEqual(await A.makeStopFlow(r.deps)(), "failed", JSON.stringify(res));
+    assert.strictEqual(r.toasts[0].tone, "loss"); assert.ok(!/ is stopped/i.test(r.toasts[0].text));
+  }
+});
+acheck("stop: while a stop is in flight a second press does nothing (one dialog, one post)", async () => {
+  const gate = deferred(), r = stopRig({post: () => gate.p});
+  const flow = A.makeStopFlow(r.deps);
+  const first = flow(); await tick_();
+  const second = await flow(); assert.strictEqual(second, "busy");
+  assert.strictEqual(r.dialogs.length, 1); assert.strictEqual(r.posts.length, 1);
+  gate.res({ok: true}); assert.strictEqual(await first, "stopped");
+  const third = stopRig(); const f3 = A.makeStopFlow(third.deps); await f3(); await f3(); assert.strictEqual(third.posts.length, 2, "usable again after it finished");
+});
+acheck("stop: a press while the dialog is still open is refused too (busy covers the dialog)", async () => {
+  const gate = deferred(), r = stopRig({confirm: () => gate.p}); const flow = A.makeStopFlow(r.deps);
+  const first = flow(); const second = await flow();
+  assert.strictEqual(second, "busy"); assert.strictEqual(r.dialogs.length, 1);
+  gate.res(false); assert.strictEqual(await first, "cancelled"); assert.strictEqual(r.posts.length, 0);
+});
+function tick_() { return new Promise((r) => setImmediate(r)); }
+
+// ---- what the shell may POST -----------------------------------------------------------------------------------------------
+check("source scan: the kill-switch route appears in exactly one place under next/, and the only POST in the shell is the stop flow", () => {
+  const fs = require("fs");
+  const walk = (d) => fs.readdirSync(d, {withFileTypes: true}).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+  const files = walk(A_DIR).filter((f) => /\.(js|html|css)$/.test(f));
+  const hits = [], posts = [];
+  for (const f of files) {
+    const rel = path.relative(A_DIR, f).split(path.sep).join("/"), t = fs.readFileSync(f, "utf8");
+    (t.match(/\/api\/kill-switch/g) || []).forEach(() => hits.push(rel));
+    (t.match(/\bApi\.post\(/g) || []).forEach(() => posts.push(rel));
+    assert.ok(!/\/api\/approvals\/\w/.test(t), "no approvals action route in " + rel);   // only GET /api/approvals is read
+    if (rel.endsWith(".js") && rel !== "services/api-client.js") {
+      assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource/.test(t), "network calls go through IDEV.Api only: " + rel);
+      assert.ok(!/localStorage|sessionStorage|document\.cookie|indexedDB/.test(t), "no browser storage in " + rel);
+    }
+  }
+  assert.deepStrictEqual(hits, ["app.js"]);
+  assert.deepStrictEqual(posts, ["app.js"]);          // exactly one Api.post( call site
+  const gallery = path.join(A_DIR, "pages", "gallery.js");
+  assert.ok(fs.existsSync(gallery)); assert.ok(!/\/api\/|Api\./.test(fs.readFileSync(gallery, "utf8")), "the gallery calls no route");
+});
+
+(async () => {
+  for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
+  finished = true;
+  console.log(JSON.stringify({n, failures}));
+})();

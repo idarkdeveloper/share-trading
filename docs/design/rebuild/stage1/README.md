@@ -1,0 +1,11 @@
+# Stage 1 screenshots
+
+Made by `node tools/next_check.js` on the offline sample dashboard (`python -m trading_agent ui --demo`), which the tool starts
+itself in a throwaway folder. Nine pages at three widths: `<page>-<width>.jpg`, JPEG quality 70.
+
+- Pages: `overview`, `portfolio`, `deals`, `research`, `strategy`, `replay`, `screener`, `health` (all still "Not built yet"
+  apart from the shell) and `gallery` (`/next#gallery`, every component with invented sample values).
+- Widths: 1440, 1024 and 768 px.
+
+That is 27 files. The two to look at for the stage 1 decision: `gallery-1440.jpg` and `overview-1440.jpg`.
+Running the tool again overwrites them.
