@@ -8,14 +8,23 @@
     "approve": "Real orders · you approve each", "auto": "Real orders · agent places them", "stopped": "STOPPED"
   };
 
+  // The mode is written once. A known mode shows the caller's full sentence (the spec's wording) as its one visible text, in its
+  // tone, and falls back to the short words only when no sentence is given. STOPPED and an unknown mode keep their own word and
+  // add the sentence, because the sentence says something more (how to undo it, why the mode is not known).
   function html(o) {
     o = o && typeof o === "object" ? o : {};
     var known = typeof o.badge === "string" && Object.prototype.hasOwnProperty.call(BADGES, o.badge);
     var id = known ? o.badge : "unknown";
-    var word = known ? BADGES[o.badge] : (o.badge === undefined || o.badge === null || o.badge === "" ? "Mode not known" : String(o.badge));
     var tone = id === "auto" || id === "stopped" ? "loss" : "warning";
-    return '<div class="mode-banner" role="status" data-badge="' + id + '" data-tone="' + tone + '"><span class="mode-badge">' +
-      F.esc(word) + '</span><span class="mode-text">' + F.esc(o.text) + "</span></div>";
+    var sentence = F.shown(o.text) === F.NA ? "" : String(o.text);
+    var inner;
+    if (known && id !== "stopped") {
+      inner = '<span class="mode-badge">' + F.esc(sentence || BADGES[id]) + "</span>";
+    } else {
+      var word = known ? BADGES[id] : (o.badge === undefined || o.badge === null || o.badge === "" ? "Mode not known" : String(o.badge));
+      inner = '<span class="mode-badge">' + F.esc(word) + "</span>" + (sentence ? '<span class="mode-text">' + F.esc(sentence) + "</span>" : "");
+    }
+    return '<div class="mode-banner" role="status" data-badge="' + id + '" data-tone="' + tone + '">' + inner + "</div>";
   }
 
   var api = {html: html};

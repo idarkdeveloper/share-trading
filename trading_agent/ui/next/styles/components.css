@@ -25,7 +25,8 @@
 
 .mode-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-radius: var(--radius);
   border: 1px solid var(--tone); color: var(--text); font-size: 14px; background: var(--solid); }
-.mode-badge { font-size: 12px; font-weight: 700; color: var(--tone); text-transform: uppercase; letter-spacing: 0.04em; }
+.mode-badge { font-size: 14px; font-weight: 700; color: var(--tone); }
+.mode-banner[data-badge="stopped"] .mode-badge, .mode-banner[data-badge="unknown"] .mode-badge { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
 
 .empty-state h2 { font-size: 16px; margin: 0 0 8px; }
 .empty-state p { margin: 0 0 12px; color: var(--muted); }

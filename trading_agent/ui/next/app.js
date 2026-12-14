@@ -108,10 +108,27 @@
     if (isObj(st.halt)) return {known: true, halted: true, mode: modeFrom(st.settings, st.halt, {}), asOf: asOf, offers: 0};
     var ap;
     if (isObj(apprRes) && apprRes.ok === true && isObj(apprRes.value)) ap = apprRes.value;
-    else if (isObj(apprRes) && apprRes.ok === false && isObj(apprRes.error) && apprRes.error.status === 403) ap = {on: false};   // the Demo page: approvals are off
+    // 403 means "off" only on the Demo page, where the server refuses approvals by design. On any other page (live, missing,
+    // unknown) a 403 is a failure like any other, so the mode is not known.
+    else if (isObj(apprRes) && apprRes.ok === false && isObj(apprRes.error) && apprRes.error.status === 403 && st.page === "demo") ap = {on: false};
     else return {known: false, halted: false, mode: {badge: "", text: "Could not read the approvals state"}, asOf: asOf, offers: 0};
     var offers = ap.on === true && Array.isArray(ap.open) ? ap.open.length : 0;
     return {known: true, halted: false, mode: modeFrom(st.settings, st.halt, ap), asOf: asOf, offers: offers};
+  }
+
+  // After a stop the POST itself answered ok:true (the server writes HALT before it answers). If the refresh that follows cannot
+  // tell, keep saying STOPPED with the button off; only a later refresh that really loaded can say otherwise.
+  function reconcile(next, confirmedHalt) {
+    if (next && next.known === false && confirmedHalt === true)
+      return stoppedView(next.asOf);
+    return next;
+  }
+  function stoppedView(asOf) { return {known: true, halted: true, mode: {badge: "stopped", text: STOPPED_TEXT}, asOf: asOf, offers: 0}; }
+
+  // Calls render(value) only when value differs from the last one, so a status region is not re-announced every refresh.
+  function makeRenderOnce(render) {
+    var last, has = false;
+    return function (value) { if (has && value === last) return; has = true; last = value; render(value); };
   }
 
   function asOfText(now) { return F.isTime(now) ? "As of " + F.ist(now) : "As of not available"; }
@@ -189,6 +206,7 @@
         return sent.then(function (res) {
           if (!isObj(res) || res.ok !== true) return failed({status: 200, message: "The engine did not confirm the stop. Check the Stop button and the mode badge."});
           var more = typeof res.summary === "string" && res.summary.length > 0 && res.summary.length <= 300 ? " " + res.summary : "";
+          if (typeof deps.markStopped === "function") deps.markStopped();   // before the refresh, which may fail
           deps.toast("Trading is stopped." + more, "info");
           // keep the button off until the refresh has told the page the engine is halted, so a second press cannot slip in
           return Promise.resolve(deps.refresh()).then(function () {}, function () {}).then(function () { deps.setBusy(false); return finish("stopped"); });
@@ -203,13 +221,14 @@
     var main = document.getElementById("page");
     var modeEl = document.getElementById("mode"), asofEl = document.getElementById("asof");
     var bannerEl = document.getElementById("banner"), stopBtn = document.getElementById("stop");
-    var view = LOADING, busy = false, lastAsOf = null;
+    var view = LOADING, busy = false, lastAsOf = null, confirmedHalt = false;
+    var modeOnce = makeRenderOnce(function (html) { if (modeEl) modeEl.innerHTML = html; });
     var Toast = toast();
     Toast.prepare();   // the polite live region must exist before the first message
 
     function paint() {
       if (view.asOf !== null) lastAsOf = view.asOf;   // a failed refresh keeps the last time the engine really answered
-      if (modeEl) modeEl.innerHTML = ModeBanner.html(view.mode);
+      modeOnce(ModeBanner.html(view.mode));
       if (asofEl) asofEl.textContent = asOfText(lastAsOf);
       if (bannerEl) bannerEl.innerHTML = offerBannerHtml(view.offers);
       var sv = stopView(view, busy);
@@ -221,7 +240,11 @@
     }
     var refresher = makeRefresher({
       load: function () { return Promise.all([settle(Api.get("/api/state")), settle(Api.get("/api/approvals"))]); },
-      apply: function (r) { view = interpret(r[0], r[1]); paint(); }
+      apply: function (r) {
+        var next = interpret(r[0], r[1]);
+        if (next.known) confirmedHalt = next.halted;   // a refresh that really loaded is the truth
+        view = reconcile(next, confirmedHalt); paint();
+      }
     });
     var poller = makePoller({every: 60000, tick: function () { refresher.refresh(); },
       setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }});
@@ -233,6 +256,7 @@
       confirm: function (opts) { return dialog().open(opts); },
       post: function (path, body) { return Api.post(path, body); },
       toast: function (text, tone) { Toast.show(text, tone); },
+      markStopped: function () { confirmedHalt = true; view = stoppedView(view.asOf); paint(); },
       setBusy: function (b) { busy = b; paint(); },
       refresh: function () { return refresher.refresh({force: true}); }
     });
@@ -264,7 +288,7 @@
 
   var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow};
+    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeRenderOnce: makeRenderOnce};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

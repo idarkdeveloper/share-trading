@@ -120,7 +120,7 @@ check("modeFrom: with approvals on, a mode that is not exactly 'dry' is read as 
 const ok = (value) => ({ok: true, value}), bad = (status, message) => ({ok: false, error: {status, message}});
 const STATE = (o) => Object.assign({now: "2026-12-14T09:00:00+00:00", halt: null, settings: {real_orders_persisted: false, auto_trade_persisted: false}}, o);
 check("interpret: a loaded state gives the mode, the time and the stop button", () => {
-  const v = A.interpret(ok(STATE()), bad(403, "approvals are on the Live page only"));
+  const v = A.interpret(ok(STATE({page: "demo"})), bad(403, "approvals are on the Live page only"));
   assert.strictEqual(v.known, true); assert.strictEqual(v.mode.badge, "recommend"); assert.strictEqual(v.halted, false);
   assert.strictEqual(v.asOf, "2026-12-14T09:00:00+00:00"); assert.strictEqual(v.offers, 0);
   assert.deepStrictEqual(A.stopView(v, false), {disabled: false, label: "Stop"});
@@ -157,7 +157,7 @@ check("interpret: a state without settings, without the two saved flags as true/
   assert.strictEqual(A.interpret(ok(STATE({halt: undefined})), ok({on: false})).known, false);
 });
 check("interpret: approvals 403 is off, any other failure is Mode not known, a junk answer is Mode not known", () => {
-  assert.strictEqual(A.interpret(ok(STATE()), bad(403, "x")).mode.badge, "recommend");
+  assert.strictEqual(A.interpret(ok(STATE({page: "demo"})), bad(403, "x")).mode.badge, "recommend");
   for (const ap of [bad(0, "x"), bad(500, "x"), bad(404, "x"), bad(401, "x"), ok(null), ok("on"), ok([]), undefined, {ok: true}]) {
     const v = A.interpret(ok(STATE()), ap); assert.strictEqual(v.known, false, JSON.stringify(ap)); assert.strictEqual(v.mode.badge, "");
   }
@@ -193,6 +193,21 @@ function fakeFetch(answer) {
   const f = (url, init) => { calls.push({url, init}); return typeof answer === "function" ? answer(url, init, calls.length) : answer; };
   f.calls = calls; return f;
 }
+check("interpret: a 403 from approvals means off ONLY on the demo page; anywhere else it is Mode not known", () => {
+  const live = {page: "live", settings: {real_orders_persisted: true, auto_trade_persisted: false}};
+  const v = A.interpret(ok(STATE(live)), bad(403, "approvals are on the Live page only"));
+  assert.strictEqual(v.known, false); assert.strictEqual(v.mode.badge, "");
+  assert.notStrictEqual(v.mode.badge, "recommend-live");
+  for (const page of ["live", "DEMO", "Demo", "demo ", undefined, null, "", 0, "unknown", {}]) {
+    const x = A.interpret(ok(STATE({page})), bad(403, "x")); assert.strictEqual(x.known, false, JSON.stringify(page));
+  }
+  const noPage = STATE(); delete noPage.page; assert.strictEqual(A.interpret(ok(noPage), bad(403, "x")).known, false);
+  const demo = A.interpret(ok(STATE({page: "demo"})), bad(403, "x")); assert.strictEqual(demo.known, true); assert.strictEqual(demo.mode.badge, "recommend");
+  // a halted state is STOPPED whatever the page says
+  assert.strictEqual(A.interpret(ok(STATE({page: "live", halt: {at: "x"}})), bad(403, "x")).mode.badge, "stopped");
+  // a successful approvals answer does not depend on the page
+  assert.strictEqual(A.interpret(ok(STATE({page: "live"})), ok({on: false})).mode.badge, "recommend");
+});
 const reply = (status, body, headers) => ({ok: status >= 200 && status < 300, status, text: async () => (typeof body === "string" ? body : JSON.stringify(body))});
 acheck("api client refuses other hosts and odd paths without calling fetch", async () => {
   const Api = A_api(), f = fakeFetch(reply(200, {})), c = Api.create({fetch: f});
@@ -293,11 +308,11 @@ check("visibility: hidden stops the timer, shown refreshes at once and restarts 
 // ---- the stop button -------------------------------------------------------------------------------------------------------
 function stopRig(o) {
   o = o || {};
-  const r = {dialogs: [], posts: [], toasts: [], busy: [], refreshes: 0};
+  const r = {dialogs: [], posts: [], toasts: [], busy: [], refreshes: 0, stopped: 0};
   r.deps = {
     confirm: (opts) => { r.dialogs.push(opts); return o.confirm ? o.confirm() : Promise.resolve(true); },
     post: (p, b) => { r.posts.push({p, b}); return o.post ? o.post() : Promise.resolve({ok: true, summary: "done"}); },
-    toast: (text, tone) => r.toasts.push({text, tone}), setBusy: (b) => r.busy.push(b), refresh: () => { r.refreshes++; return Promise.resolve(); }
+    markStopped: () => { r.stopped++; }, toast: (text, tone) => r.toasts.push({text, tone}), setBusy: (b) => r.busy.push(b), refresh: () => { r.refreshes++; return Promise.resolve(); }
   };
   return r;
 }
@@ -315,6 +330,40 @@ acheck("stop: nothing is posted unless the dialog resolves true, and the dialog 
   assert.ok(/stop-loss/i.test(body) && /broker/i.test(body) && /stay/i.test(body), "says stop-losses at the broker stay");
   assert.ok(body.includes("python -m trading_agent kill-switch --release") && /server/i.test(body), "says how it is undone");
   assert.ok(/page cannot|cannot be undone from this page|this page (does not|cannot)/i.test(body));
+});
+acheck("stop: cancelling never touches the busy state, so the button keeps its normal state", async () => {
+  const r = stopRig({confirm: () => Promise.resolve(false)});
+  assert.strictEqual(await A.makeStopFlow(r.deps)(), "cancelled");
+  assert.deepStrictEqual(r.busy, []); assert.strictEqual(r.refreshes, 0); assert.strictEqual(r.stopped, 0);
+  const v = A.interpret(ok(STATE({page: "demo"})), bad(403, "x"));
+  assert.deepStrictEqual(A.stopView(v, false), {disabled: false, label: "Stop"});
+});
+acheck("stop: a confirmed stop is remembered from the POST's own ok:true, even if the refresh after it fails", async () => {
+  const r = stopRig(); const order = [];
+  r.deps.markStopped = () => { r.stopped++; order.push("stopped"); };
+  const refresh = r.deps.refresh; r.deps.refresh = () => { order.push("refresh"); return refresh(); };
+  assert.strictEqual(await A.makeStopFlow(r.deps)(), "stopped");
+  assert.deepStrictEqual(order, ["stopped", "refresh"], "remembered before the refresh runs");
+  // a failed stop never marks it
+  const f = stopRig({post: () => Promise.reject({status: 500, message: "x"})}); f.deps.markStopped = () => { f.stopped++; };
+  await A.makeStopFlow(f.deps)(); assert.strictEqual(f.stopped, 0);
+  const g = stopRig({post: () => Promise.resolve({ok: false})}); g.deps.markStopped = () => { g.stopped++; };
+  await A.makeStopFlow(g.deps)(); assert.strictEqual(g.stopped, 0);
+});
+check("reconcile: after a confirmed stop an unknown refresh keeps STOPPED and a disabled button; a known refresh decides", () => {
+  const unknown = A.interpret(bad(0, "Could not reach the engine"), undefined);
+  const kept = A.reconcile(unknown, true);
+  assert.strictEqual(kept.halted, true); assert.strictEqual(kept.mode.badge, "stopped"); assert.strictEqual(kept.known, true);
+  assert.deepStrictEqual(A.stopView(kept, false), {disabled: true, label: "Stopped"});
+  assert.strictEqual(A.reconcile(unknown, false), unknown);                            // nothing confirmed: still Mode not known
+  const known = A.interpret(ok(STATE({page: "demo"})), bad(403, "x"));
+  assert.strictEqual(A.reconcile(known, true), known);                                 // a later good answer says otherwise (released on the server)
+  assert.strictEqual(A.reconcile(A.interpret(ok(STATE({halt: {at: "x"}})), ok({on: false})), true).halted, true);
+});
+check("render only on change: two identical refreshes render the mode once", () => {
+  const seen = []; const r = A.makeRenderOnce((html) => seen.push(html));
+  r("<a>"); r("<a>"); r("<a>"); assert.deepStrictEqual(seen, ["<a>"]);
+  r("<b>"); r("<b>"); r("<a>"); assert.deepStrictEqual(seen, ["<a>", "<b>", "<a>"]);
 });
 acheck("stop: the post is exactly one call to the kill-switch route with the exact body, and success refreshes and says so", async () => {
   const r = stopRig(); const out = await A.makeStopFlow(r.deps)();

@@ -192,11 +192,23 @@ check("stale with no usable time", () => {
   assert.ok(Fresh.html({state: "stale"}).includes(">Stale · time not known<"));
   assert.ok(Fresh.html({state: "stale", asOf: "junk", why: "stopped"}).includes("Stale · time not known · stopped"));
 });
-check("mode banner words", () => {
-  const w = {stopped: "STOPPED", auto: "Real orders · agent places them", practice: "Practice · agent trades practice money",
-    approve: "Real orders · you approve each", dry: "Dry run · approvals go to practice",
+check("mode banner: the mode is written once, as the caller's full sentence, with its tone; STOPPED and unknown keep their word", () => {
+  const sentence = "Real orders: you approve each";
+  for (const b of ["recommend", "recommend-live", "practice", "dry", "approve", "auto"]) {
+    const h = Mode.html({badge: b, text: sentence});
+    assert.strictEqual(h.split(sentence).length - 1, 1, b + " says it once");
+    assert.ok(h.includes(`<span class="mode-badge">${sentence}</span>`), b); assert.ok(!h.includes("mode-text"), b);
+    assert.ok(!/·/.test(h), b + " has no short badge words");
+  }
+  const words = {auto: "Real orders · agent places them", practice: "Practice · agent trades practice money", approve: "Real orders · you approve each", dry: "Dry run · approvals go to practice",
     "recommend-live": "Recommendations only · real orders on", recommend: "Recommendations only · no orders"};
-  for (const [b, t] of Object.entries(w)) { const h = Mode.html({badge: b, text: "x"}); assert.ok(h.includes(`>${t}<`), b); assert.ok(!/live prices/i.test(h), b); }
+  for (const [b, t] of Object.entries(words)) { assert.ok(Mode.html({badge: b}).includes(`>${t}<`), b + " falls back to its short words without a sentence"); assert.ok(!/live prices/i.test(Mode.html({badge: b})), b); }
+  const st = Mode.html({badge: "stopped", text: "All trading is stopped."});
+  assert.ok(st.includes(">STOPPED<") && st.includes("All trading is stopped.") && st.includes('data-tone="loss"'));
+  const un = Mode.html({badge: "", text: "Could not reach the engine"});
+  assert.ok(un.includes(">Mode not known<") && un.includes("Could not reach the engine") && un.includes('data-tone="warning"'));
+  assert.ok(Mode.html({badge: "auto", text: sentence}).includes('data-tone="loss"') && Mode.html({badge: "approve", text: sentence}).includes('data-tone="warning"'));
+  const ev = Mode.html({badge: "approve", text: EVIL}); assert.ok(!ev.includes("<img") && ev.includes("&lt;img"));
 });
 check("Format.shown is the one rule for a value", () => {
   for (const v of [null, undefined, NaN, Infinity, -Infinity, "", "  ", "NaN", " nan ", "undefined", "NULL", true, false, {}, [], [1]]) assert.strictEqual(F.shown(v), NA, String(v));

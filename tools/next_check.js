@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [base-url]
+// Usage: node tools/next_check.js [--shots] [base-url]
+//   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With no argument it starts the offline sample dashboard itself (python -m trading_agent ui --demo --no-open) on a free
 //   port, in a throwaway folder: its own working directory (so no .env is read), its own STATE_DIR, and an environment
 //   with no credentials in it. It stops that server by its process id and deletes the folder when it ends.
@@ -11,7 +12,7 @@
 // Fails (exit 1) on: sideways page scroll, a console error or failed request, a control that Tab cannot reach, a focused control
 // with no visible outline, a duplicate id, a text node whose contrast is under 4.5 to 1 against its panel (worst case over the brightest point
 // of each background light), a header that still says "Mode not known" once the sample answered, a gallery chart that did not draw.
-// Writes 27 JPEG screenshots (quality 70) to docs/design/rebuild/stage1/<page>-<width>.jpg.
+// With --shots: 27 JPEG screenshots (quality 70) in docs/design/rebuild/stage1/<page>-<width>.jpg.
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
@@ -20,6 +21,8 @@ const { spawn } = require('child_process');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
+const SHOTS = process.argv.includes('--shots');
+const ARG_BASE = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const OUT = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage1');
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
@@ -30,6 +33,7 @@ const isFavicon = (url) => { try { return /^\/favicon[^/]*$/i.test(new URL(url).
 // "approvals off"). Chromium logs every 4xx as a console error, so exactly that one answer, and the log line it causes, are expected.
 const isApprovals403 = (url, status) => { try { return status === 403 && new URL(url).pathname === '/api/approvals'; } catch (e) { return false; } };
 const expected = [];
+let ownSample = false;   // the 403 is accepted only on the sample this tool started itself
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -131,7 +135,8 @@ function markControls() {
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
     return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !e.disabled && e.getAttribute('tabindex') !== '-1' && !e.closest('[hidden]');
   });
-  els.forEach((e, i) => e.setAttribute('data-chk', String(i)));
+  window.__shadow = {};
+  els.forEach((e, i) => { e.setAttribute('data-chk', String(i)); window.__shadow[i] = getComputedStyle(e).boxShadow; });
   return els.map((e) => ({ i: e.getAttribute('data-chk'), what: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + ' "' + (e.textContent || e.getAttribute('aria-label') || e.getAttribute('value') || '').trim().slice(0, 30) + '"', h: Math.round(e.getBoundingClientRect().height), w: Math.round(e.getBoundingClientRect().width) }));
 }
 
@@ -141,7 +146,7 @@ function focusState() {
   const cs = getComputedStyle(a);
   const m = /rgba?\(([^)]+)\)/.exec(cs.outlineColor || '');
   const alpha = m ? (m[1].split(/[\s,/]+/).filter(Boolean).length > 3 ? Number(m[1].split(/[\s,/]+/).filter(Boolean)[3]) : 1) : 0;
-  return { i: a.getAttribute('data-chk'), tag: a.tagName.toLowerCase() + (a.id ? '#' + a.id : ''), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), alpha, shadow: cs.boxShadow };
+  return { i: a.getAttribute('data-chk'), before: (window.__shadow || {})[a.getAttribute('data-chk')], tag: a.tagName.toLowerCase() + (a.id ? '#' + a.id : ''), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), alpha, shadow: cs.boxShadow };
 }
 
 async function checkOne(browser, base, id, [width, height], problems, shots) {
@@ -150,16 +155,17 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const fail = (msg) => problems.push(`${label}: ${msg}`);
+  let approvals403 = 0;
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const url = m.location().url || '';
-    if (isFavicon(url) || (isApprovals403(url, 403) && /\b403\b/.test(m.text()))) return;
+    if (isFavicon(url) || (ownSample && isApprovals403(url, 403) && /\b403\b/.test(m.text()))) return;
     fail(`console error: ${m.text()} (${url})`);
   });
   page.on('pageerror', (e) => fail(`page error: ${e.message}`));
   page.on('response', (r) => {
     if (r.status() < 400 || new URL(r.url()).origin !== origin || isFavicon(r.url())) return;
-    if (isApprovals403(r.url(), r.status())) { expected.push(`${label}: 403 ${new URL(r.url()).pathname}`); return; }
+    if (ownSample && isApprovals403(r.url(), r.status())) { expected.push(label); approvals403 += 1; return; }
     fail(`HTTP ${r.status()} ${r.url()}`);
   });
   page.on('requestfailed', (r) => { if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
@@ -174,6 +180,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(300);
 
+  if (approvals403 > 2) fail(`GET /api/approvals answered 403 ${approvals403} times in one page load (at most 2 allowed)`);
   const title = await page.textContent('#title');
   const mode = (await page.textContent('#mode')).replace(/\s+/g, ' ').trim();
   if (/Mode not known/i.test(mode)) fail(`the header says "${mode}" although the sample dashboard answered`);
@@ -181,8 +188,15 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
   if (!(await page.textContent('#page')).trim()) fail('the page area is empty');
 
   const file = path.join(OUT, `${id}-${width}.jpg`);
-  await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: QUALITY });
-  shots.push(file);
+  if (SHOTS) {
+    // The page background is fixed to the window, which is right for a person scrolling (checked in a browser: the lights stay
+    // put) but a full-page capture paints it once, in the first window height, leaving a hard band on a long page. For the capture
+    // only, let it scroll with the page so the lights spread over the whole picture.
+    const tag = await page.addStyleTag({ content: 'body { background-attachment: scroll !important; }' });
+    await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: QUALITY });
+    await tag.evaluate((e) => e.remove());
+    shots.push(file);
+  }
 
   const dupes = await page.evaluate(() => { const seen = {}, d = []; document.querySelectorAll('[id]').forEach((e) => { if (seen[e.id]) d.push(e.id); seen[e.id] = 1; }); return d; });
   dupes.forEach((d) => fail(`duplicate id "${d}"`));
@@ -203,12 +217,13 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
     const f = await page.evaluate(focusState);
     if (f.none) { if (reached.size >= controls.length) break; continue; }
     if (f.i !== null) reached.add(f.i);
+    // a visible outline, or a box-shadow that is different from the one the control had before it was focused
     const ring = f.style !== 'none' && f.width > 0 && f.alpha > 0;
-    const shadow = f.shadow && f.shadow !== 'none';
+    const shadow = f.shadow && f.shadow !== 'none' && f.shadow !== f.before;
     if (!ring && !shadow) fail(`no visible focus outline on ${f.tag}`);
   }
   controls.forEach((c) => { if (!reached.has(c.i)) fail(`Tab never reached ${c.what}`); });
-  console.log(`${label}: "${title}" | ${mode} | ${controls.length} controls, ${reached.size} reached | ${low.length} low-contrast | ${path.basename(file)} ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
+  console.log(`${label}: "${title}" | ${mode} | ${controls.length} controls, ${reached.size} reached | ${low.length} low-contrast | ${SHOTS ? path.basename(file) + ' ' + (fs.statSync(file).size / 1024).toFixed(0) + ' KB' : 'no screenshot'}`);
 
   if (id === 'gallery' && width === 1440) await galleryInteractions(page, fail);
   await ctx.close();
@@ -236,10 +251,10 @@ async function galleryInteractions(page, fail) {
 }
 
 async function main() {
-  fs.mkdirSync(OUT, { recursive: true });
-  for (const f of fs.readdirSync(OUT)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(OUT, f));
-  const sample = process.argv[2] ? null : await startSample();
-  const base = (process.argv[2] || sample.base).replace(/\/$/, '');
+  if (SHOTS) { fs.mkdirSync(OUT, { recursive: true }); for (const f of fs.readdirSync(OUT)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(OUT, f)); }
+  const sample = ARG_BASE ? null : await startSample();
+  ownSample = sample !== null;
+  const base = (ARG_BASE || sample.base).replace(/\/$/, '');
   const problems = [], shots = [];
   let browser;
   try {
@@ -250,10 +265,10 @@ async function main() {
     if (sample) await sample.stop();
   }
   const total = shots.reduce((n, f) => n + fs.statSync(f).size, 0);
-  console.log(`expected answers (GET /api/approvals is 403 on the sample, read as approvals off): ${expected.length}`);
-  console.log(`${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${OUT}`);
-  if (shots.length !== PAGES.length * SIZES.length) problems.push(`expected ${PAGES.length * SIZES.length} screenshots, wrote ${shots.length}`);
-  if (total > 4 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 4 MB limit`);
+  console.log(`expected answers (GET /api/approvals is 403 on the sample this tool started, read as approvals off): ${expected.length}`);
+  console.log(SHOTS ? `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${OUT}` : 'screenshots not written (run with --shots)');
+  if (SHOTS && shots.length !== PAGES.length * SIZES.length) problems.push(`expected ${PAGES.length * SIZES.length} screenshots, wrote ${shots.length}`);
+  if (SHOTS && total > 4 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 4 MB limit`);
   if (problems.length) {
     console.error(`FAILED: ${problems.length} problem(s)\n` + problems.join('\n'));
     process.exit(1);
