@@ -31,9 +31,9 @@ BindPaths=/opt/trading-agent/state/app/requests
 # ProtectSystem=strict makes every mount read-only; this line makes that one bind writable. It is the only writable place.
 ReadWritePaths=/opt/trading-agent/state/app/requests
 PrivateTmp=true
-# It never reads results/ (only the read service does), so that folder is not even visible here. The "-" means: no error if the
-# folder is not there yet.
-InaccessiblePaths=-/opt/trading-agent/state/app/results
+# It never reads results/ (only the read service does), so that folder is not even visible here. No "-" in front: the folder must
+# exist (runbook section 18 makes it) rather than the unit silently starting without the protection.
+InaccessiblePaths=/opt/trading-agent/state/app/results
 # The venv's Python is the uv-managed interpreter under the agent's home (deploy/upgrade-python.sh installs it there), so a plain
 # ProtectHome=true makes the service fail to start (status 203/EXEC). Hide the whole of /home (an empty tmpfs) and bind back ONLY
 # that interpreter folder, read-only. If `readlink -f .venv/bin/python` shows another location (runbook section 17, step 2),
@@ -46,7 +46,9 @@ AmbientCapabilities=
 RestrictAddressFamilies=AF_INET AF_INET6
 # Only ordinary service system calls; other processes' folders and kernel details under /proc are hidden; and only this machine and
 # the Tailscale network (100.64.0.0/10 and its IPv6 range) may talk to it, whatever address it listens on.
+# No system call that signals a process either (this program never signals anything; the kill list is subtracted from the allowed ones).
 SystemCallFilter=@system-service
+SystemCallFilter=~kill tkill tgkill rt_sigqueueinfo rt_tgsigqueueinfo pidfd_send_signal
 SystemCallErrorNumber=EPERM
 ProtectProc=invisible
 ProcSubset=pid
@@ -65,9 +67,11 @@ RestrictSUIDSGID=true
 LockPersonality=true
 SystemCallArchitectures=native
 UMask=0077
-# One request is a few hundred bytes. This service is exposed to the phone's network, so it is capped: at most 64 threads (one
-# per open connection, the server has no connection limit of its own) and 256 MB of memory. Over the cap new connections wait
-# or fail; the service itself stays up.
+# Never leave a core file (it could hold a device secret from memory).
+LimitCORE=0
+# One request is a few hundred bytes. This service is exposed to the phone's network, so it is capped: at most 64 threads (the
+# server itself serves at most 48 connections at once and gives each request 10 seconds in all) and 256 MB of memory. Over the cap
+# new connections are closed at once; the service itself stays up.
 MemoryMax=256M
 TasksMax=64
 

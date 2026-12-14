@@ -377,7 +377,8 @@ def test_systemd_unit_shows_the_service_only_its_own_files():
                  "WorkingDirectory=/opt/trading-agent", "Environment=PYTHONDONTWRITEBYTECODE=1",
                  "Environment=APP_API_HOST=127.0.0.1", "Environment=TZ=Asia/Kolkata"):
         assert line in lines
-    assert "InaccessiblePaths" not in unit and not [ln for ln in lines if ln.startswith("ReadOnlyPaths")]
+    assert [ln for ln in lines if ln.startswith("InaccessiblePaths")] == ["InaccessiblePaths=/opt/trading-agent/state/app/requests"]
+    assert not [ln for ln in lines if ln.startswith("ReadOnlyPaths")]
     assert not [ln for ln in lines if ".env" in ln or "groww_token" in ln]
     assert "ProtectHome=true" not in lines   # true would hide the uv-managed interpreter: the unit fails with 203/EXEC
     assert "# After=tailscaled.service" in unit

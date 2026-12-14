@@ -31,6 +31,44 @@ PrivateTmp=true
 # location (runbook section 17, step 2), change the second line to that folder.
 ProtectHome=tmpfs
 BindReadOnlyPaths=/home/agent/.local/share/uv/python
+# It never reads requests/ (only the bridge does), so that folder is not even visible here. No "-" in front: the folder must exist
+# (runbook section 18 makes it) rather than the unit silently starting without the protection.
+InaccessiblePaths=/opt/trading-agent/state/app/requests
+# The same hardening as the actions service (the two are on the same network and are checked by one test that they agree).
+# No privileges, no kernel settings, only IPv4 and IPv6 sockets (it listens on one port and nothing else).
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6
+# Only ordinary service system calls, and none that signals a process (this program never signals anything; the kill list is
+# subtracted from the allowed ones); other processes' folders and kernel details under /proc are hidden; and only this machine and
+# the Tailscale network (100.64.0.0/10 and its IPv6 range) may talk to it, whatever address it listens on.
+SystemCallFilter=@system-service
+SystemCallFilter=~kill tkill tgkill rt_sigqueueinfo rt_tgsigqueueinfo pidfd_send_signal
+SystemCallErrorNumber=EPERM
+ProtectProc=invisible
+ProcSubset=pid
+IPAddressDeny=any
+IPAddressAllow=localhost 100.64.0.0/10 fd7a:115c:a1e0::/48
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+PrivateDevices=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077
+# Never leave a core file (it could hold a device secret from memory).
+LimitCORE=0
+# This service is exposed to the phone's network, so it is capped: at most 64 threads (the server itself serves at most 48
+# connections at once and gives each request 10 seconds in all) and 256 MB of memory. Over the cap new connections are closed
+# at once; the service itself stays up.
+MemoryMax=256M
+TasksMax=64
 
 [Install]
 WantedBy=multi-user.target

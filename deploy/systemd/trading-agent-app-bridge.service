@@ -44,6 +44,20 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LockPersonality=true
+# Further hardening that costs it nothing: it writes only under state/ (nothing under any home folder: every cache of the engine is
+# in state/, and the interpreter is only read), so /home is read-only; no devices, kernel settings, control groups or new
+# namespaces; no setuid files; no core file (it holds Groww credentials in memory); files it makes are owner-only; and a cap on memory.
+ProtectHome=read-only
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+UMask=0077
+LimitCORE=0
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target
