@@ -3,10 +3,12 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from trading_agent import app_feed
 from trading_agent import app_requests as rq
 from trading_agent.app_feed import app_dir
 
@@ -348,3 +350,234 @@ def test_the_module_pulls_in_no_engine_code():
                          cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          env={**os.environ, "PYTHONPATH": os.path.dirname(os.path.dirname(os.path.abspath(__file__)))})
     assert out.stdout.strip() == ""
+
+
+# ---- fix round 1 -------------------------------------------------------------------------------------------------
+
+def _req_with(device="pixel", args=None, kind="stop"):
+    return {"id": "a" * 32, "kind": kind, "device": device, "at": "2026-12-14T08:00:00+00:00", "args": args or {}}
+
+
+def test_a_request_whose_unlink_fails_is_not_returned_until_it_can_be_removed(tmp_path, monkeypatch):
+    r = rq.new_request("stop", "pixel", {}, NOW)
+    p = rq.write_request(tmp_path, r)
+    real = type(p).unlink
+
+    def refuse(self, *a, **k):
+        if self.name == p.name:
+            raise PermissionError("no")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(type(p), "unlink", refuse)
+    assert rq.read_pending(tmp_path, NOW) == [] and p.exists()
+    monkeypatch.setattr(type(p), "unlink", real)
+    assert [g["id"] for g in rq.read_pending(tmp_path, NOW)] == [r["id"]] and not p.exists()
+
+
+def test_a_valid_request_over_the_size_cap_is_refused(tmp_path):
+    r = rq.new_request("stop", "pixel", {}, NOW)
+    p = _write_raw(tmp_path, r["id"] + ".json", json.dumps(r) + " " * (rq.MAX_FILE_BYTES + 10), age=1)
+    assert rq.read_pending(tmp_path, NOW) == [] and p.exists()
+    _age(p, 100)
+    assert rq.read_pending(tmp_path, NOW) == [] and not p.exists()
+
+
+def test_a_result_over_the_size_cap_is_refused_on_write_and_on_read(tmp_path):
+    with pytest.raises(ValueError):
+        rq.write_result(tmp_path, "a" * 32, {"x": "y" * rq.MAX_FILE_BYTES})
+    d = app_dir(tmp_path) / rq.RESULTS_DIR
+    d.mkdir(parents=True)
+    (d / ("b" * 32 + ".json")).write_text(json.dumps({"x": 1}) + " " * (rq.MAX_FILE_BYTES + 10))
+    assert rq.load_result(tmp_path, "b" * 32) is None
+    rq.write_result(tmp_path, "c" * 32, {"x": "y" * (rq.MAX_FILE_BYTES - 100)})
+    assert rq.load_result(tmp_path, "c" * 32) is not None
+
+
+@pytest.mark.parametrize("body", [{"a": float("nan")}, {"a": float("inf")}, {"a": {"b": float("-inf")}}, {"a": object()}, [1], "x", None])
+def test_results_must_be_plain_standard_json_objects(tmp_path, body):
+    with pytest.raises(ValueError):
+        rq.write_result(tmp_path, "a" * 32, body)
+    assert rq.load_result(tmp_path, "a" * 32) is None
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks")
+def test_open_refuses_a_link_swapped_in_after_the_listing(tmp_path, monkeypatch):
+    d = _req_dir(tmp_path)
+    r = rq.new_request("stop", "pixel", {}, NOW)
+    real = tmp_path / "real.json"
+    real.write_text(json.dumps(r))
+    link = d / (r["id"] + ".json")
+    link.symlink_to(real)
+    monkeypatch.setattr(rq, "_plain_files", lambda folder: [link])
+    assert rq.read_pending(tmp_path, NOW) == [] and real.exists()
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks")
+def test_the_listing_skips_links_and_folders(tmp_path):
+    d = _req_dir(tmp_path)
+    real = tmp_path / "real.json"
+    real.write_text("{}")
+    (d / ("a" * 32 + ".json")).symlink_to(real)
+    (d / ("b" * 32 + ".json")).symlink_to(tmp_path)
+    (d / ("c" * 32 + ".json")).mkdir()
+    (d / ("d" * 32 + ".json")).write_text("{}")
+    assert [p.name for p in rq._plain_files(d)] == ["d" * 32 + ".json"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no mkfifo")
+def test_a_pipe_reached_past_the_listing_does_not_hang(tmp_path, monkeypatch):
+    d = _req_dir(tmp_path)
+    fifo = d / ("a" * 32 + ".json")
+    os.mkfifo(fifo)
+    monkeypatch.setattr(rq, "_plain_files", lambda folder: [fifo])
+    done = []
+    t = threading.Thread(target=lambda: done.append(rq.read_pending(tmp_path, NOW)), daemon=True)
+    t.start()
+    t.join(5)
+    if t.is_alive():   # unblock the stuck open so the thread can end
+        os.close(os.open(fifo, os.O_RDWR))
+        t.join(2)
+        pytest.fail("read_pending hung on a pipe")
+    assert done == [[]]
+    assert rq.load_result(tmp_path, "a" * 32) is None
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no mkfifo")
+def test_a_pipe_as_a_result_does_not_hang(tmp_path):
+    d = app_dir(tmp_path) / rq.RESULTS_DIR
+    d.mkdir(parents=True)
+    os.mkfifo(d / ("a" * 32 + ".json"))
+    done = []
+    t = threading.Thread(target=lambda: done.append(rq.load_result(tmp_path, "a" * 32)), daemon=True)
+    t.start()
+    t.join(5)
+    if t.is_alive():
+        os.close(os.open(d / ("a" * 32 + ".json"), os.O_RDWR))
+        pytest.fail("load_result hung on a pipe")
+    assert done == [None]
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks and modes")
+def test_a_planted_temp_name_cannot_be_written_through(tmp_path, monkeypatch):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    r = rq.new_request("stop", "pixel", {}, NOW)
+    d = _req_dir(tmp_path)
+    fixed = d / "fixed.tmp"
+    fixed.symlink_to(victim)
+    monkeypatch.setattr(app_feed, "_tmp_path", lambda path: fixed)
+    with pytest.raises(OSError):
+        rq.write_request(tmp_path, r)
+    assert victim.read_text() == "keep"
+    assert not (d / (r["id"] + ".json")).exists()
+
+
+def test_temp_names_never_look_like_requests_and_differ(tmp_path):
+    a = app_feed._tmp_path(tmp_path / ("a" * 32 + ".json"))
+    b = app_feed._tmp_path(tmp_path / ("a" * 32 + ".json"))
+    assert a != b and rq._FILE.fullmatch(a.name) is None and a.parent == tmp_path
+
+
+def test_the_writer_is_the_shared_one(tmp_path, monkeypatch):
+    seen = []
+    real = app_feed._write_private
+    monkeypatch.setattr(app_feed, "_write_private", lambda *a, **k: (seen.append(a[0].name), real(*a, **k))[1])
+    monkeypatch.setattr(rq, "_write_private", app_feed._write_private)
+    r = rq.new_request("stop", "pixel", {}, NOW)
+    rq.write_request(tmp_path, r)
+    assert seen == [r["id"] + ".json"]
+
+
+def test_the_shared_writer_keeps_its_old_format(tmp_path):
+    app_feed._write_private(tmp_path / "x.json", {"a": [1]})
+    assert (tmp_path / "x.json").read_text() == json.dumps({"a": [1]}, indent=2)
+    app_feed._write_private(tmp_path / "y.json", {"a": [1]}, indent=None)
+    assert (tmp_path / "y.json").read_text() == '{"a": [1]}'
+
+
+def test_the_folder_is_fsynced_after_the_rename(tmp_path, monkeypatch):
+    calls = []
+    real_fsync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(os, "replace", lambda a, b: (calls.append("replace"), real_replace(a, b))[1])
+    monkeypatch.setattr(os, "fsync", lambda fd: (calls.append("fsync"), real_fsync(fd))[1])
+    app_feed._write_private(tmp_path / "x.json", {})
+    assert calls == ["fsync", "replace", "fsync"] if POSIX else calls[:2] == ["fsync", "replace"]
+
+
+@pytest.mark.skipif(not POSIX, reason="file modes")
+def test_folders_end_up_owner_only_even_under_umask_zero_and_when_they_were_wider(tmp_path):
+    old = os.umask(0)
+    try:
+        d = app_dir(tmp_path) / rq.REQUESTS_DIR
+        d.mkdir(parents=True, mode=0o777)
+        d.chmod(0o777)
+        rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, NOW))
+        rq.write_result(tmp_path, "a" * 32, {})
+    finally:
+        os.umask(old)
+    for sub in (d, app_dir(tmp_path) / rq.RESULTS_DIR):
+        assert stat.S_IMODE(sub.stat().st_mode) == 0o700
+
+
+@pytest.mark.skipif(not POSIX, reason="file modes")
+def test_a_state_app_folder_made_by_this_module_is_owner_only_under_umask_zero(tmp_path):
+    old = os.umask(0)
+    try:
+        rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, NOW))
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(app_dir(tmp_path).stat().st_mode) == 0o700
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks")
+def test_a_linked_requests_or_results_folder_is_refused(tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    app = app_dir(tmp_path)
+    app.mkdir(parents=True)
+    (app / rq.REQUESTS_DIR).symlink_to(elsewhere)
+    (app / rq.RESULTS_DIR).symlink_to(elsewhere)
+    r = rq.new_request("stop", "pixel", {}, NOW)
+    with pytest.raises(OSError):
+        rq.write_request(tmp_path, r)
+    with pytest.raises(OSError):
+        rq.write_result(tmp_path, r["id"], {})
+    (elsewhere / (r["id"] + ".json")).write_text(json.dumps(r))
+    assert rq.read_pending(tmp_path, NOW) == []
+    assert rq.load_result(tmp_path, r["id"]) is None
+    _age(elsewhere / (r["id"] + ".json"), 99999)
+    assert rq.sweep_results(tmp_path, NOW) == 0 and (elsewhere / (r["id"] + ".json")).exists()
+    assert list(elsewhere.iterdir()) == [elsewhere / (r["id"] + ".json")]
+
+
+@pytest.mark.parametrize("args", [{"a": 2 ** 53}, {"a": -(2 ** 53)}, {"": 1}, {"k" * 33: 1}])
+def test_new_limits_in_args(args):
+    with pytest.raises(ValueError):
+        rq.new_request("stop", "p", args, NOW)
+    with pytest.raises(ValueError):
+        rq._check_request(_req_with(args=args))
+
+
+def test_limits_in_args_are_inclusive():
+    ok = {"k" * 32: 2 ** 53 - 1, "n": -(2 ** 53 - 1), "t": True}
+    rq.new_request("stop", "p", ok, NOW)
+    rq._check_request(_req_with(args=ok))
+
+
+@pytest.mark.parametrize("device", ["", " p", "p ", "a" * 65, "a\nb", "a\x00b", "a\tb", "pi\u200bxel\x7f", "\n", " "])
+def test_device_names_are_short_and_printable(device):
+    with pytest.raises(ValueError):
+        rq.new_request("stop", device, {}, NOW)
+    with pytest.raises(ValueError):
+        rq._check_request(_req_with(device=device))
+
+
+def test_device_names_that_are_fine():
+    for d in ("a", "a" * 64, "Pixel 8 (mine)", "tel\u00e9fono"):
+        rq.new_request("stop", d, {}, NOW)
+        rq._check_request(_req_with(device=d))
+
+
+def test_the_time_stamp_takes_ascii_digits_only(tmp_path):
+    with pytest.raises(ValueError):
+        rq._check_request(dict(_req_with(), at="\u0662026-12-14T08:00:00+00:00"))

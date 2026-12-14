@@ -11,7 +11,7 @@ import logging
 import math
 import os
 import re
-import threading
+import secrets
 import time as time_mod
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -57,17 +57,46 @@ def _finite(v: Any) -> Any:
     return v
 
 
-def _write_private(path: Path, body: Any) -> None:
-    """Owner-only from the moment the file exists, then swapped in (as runner.save_groww_snapshot does)."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+def _tmp_path(path: Path) -> Path:
+    """A temporary name beside ``path`` that nobody can predict (so it cannot be planted in advance)."""
+    return path.with_name(f"{path.name}.{secrets.token_hex(8)}.tmp")
+
+
+def _fsync_folder(folder: Path) -> None:
+    """Best effort: makes the rename itself durable. Not possible on every platform, and the file is already in place."""
+    if os.name == "nt":
+        return
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(body, indent=2))
-        os.replace(tmp, path)
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
     finally:
-        tmp.unlink(missing_ok=True)
+        os.close(fd)
+
+
+def _write_private(path: Path, body: Any, *, indent: int | None = 2) -> None:
+    """Owner-only from the moment the file exists, then swapped in (as runner.save_groww_snapshot does). The temporary
+    file is created new (never through a link), flushed to disk, renamed over ``path``, and the folder is flushed too."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = _tmp_path(path)
+    made = False
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        made = True
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(body, indent=indent))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        made = False
+    finally:
+        if made:
+            tmp.unlink(missing_ok=True)
+    _fsync_folder(path.parent)
 
 
 RECORD_AFTER = time(15, 35)

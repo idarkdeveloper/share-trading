@@ -15,12 +15,12 @@ import math
 import os
 import re
 import secrets
-import threading
+import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .app_feed import app_dir
+from .app_feed import _write_private, app_dir
 
 KINDS = ("stop", "review", "approve", "reject", "pair", "lookup")
 MAX_AGE_S = 60
@@ -30,11 +30,15 @@ KEEP_RESULTS_S = 3600
 
 MAX_ARGS = 8
 MAX_VALUE_CHARS = 512
+MAX_KEY_CHARS = 32
+MAX_DEVICE_CHARS = 64
+MAX_INT = 2 ** 53   # numbers must be below this in size, so the phone and the bridge read the same value
+MAX_FILE_BYTES = 64 * 1024   # the most that is ever read from, or written to, one request or result file
 GRACE_S = 5          # a file that does not parse yet is given this long to be finished
 FUTURE_SLACK_S = 5   # a request stamped further ahead than this is not believable
 _ID = re.compile(r"[0-9a-f]{32}")
 _FILE = re.compile(r"[0-9a-f]{32}\.json")
-_AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00")
+_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00")
 _KEYS = {"id", "kind", "device", "at", "args"}
 
 
@@ -52,9 +56,13 @@ def _check_args(args: Any) -> None:
     if not isinstance(args, dict) or len(args) > MAX_ARGS:
         raise ValueError("args must be a flat dict of at most 8 keys")
     for k, v in args.items():
-        if not isinstance(k, str) or len(k) > MAX_VALUE_CHARS:
-            raise ValueError("args keys must be short strings")
-        if v is None or isinstance(v, (bool, int)):
+        if not isinstance(k, str) or not 1 <= len(k) <= MAX_KEY_CHARS:
+            raise ValueError("args keys must be 1 to 32 characters")
+        if v is None or isinstance(v, bool):
+            continue
+        if isinstance(v, int):
+            if abs(v) >= MAX_INT:
+                raise ValueError("args numbers are too large")
             continue
         if isinstance(v, float) and math.isfinite(v):
             continue
@@ -66,8 +74,9 @@ def _check_args(args: Any) -> None:
 def _check_kind_device(kind: Any, device: Any) -> None:
     if not isinstance(kind, str) or kind not in KINDS:
         raise ValueError("unknown request kind")
-    if not isinstance(device, str) or not device.strip():
-        raise ValueError("a request needs a device name")
+    if (not isinstance(device, str) or not 1 <= len(device) <= MAX_DEVICE_CHARS or not device.isprintable()
+            or device != device.strip()):
+        raise ValueError("a request needs a device name of 1 to 64 plain characters")
 
 
 def new_request(kind: str, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -96,26 +105,36 @@ def _check_request(req: Any, name_id: str | None = None) -> datetime:
     return _parse_at(req["at"])
 
 
-def _write_atomic(path: Path, body: dict[str, Any]) -> None:
-    """Temporary name in the same folder, flushed to disk, then renamed. Nothing is left behind on failure."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+def _owned_folder(state_dir: Path, name: str, *, create: bool) -> Path:
+    """``state/app/<name>``, made (when ``create``) and kept owner-only. Raises OSError if it is a link or not a folder."""
+    app = app_dir(state_dir)
+    folder = app / name
+    if create:
+        app.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            os.lstat(folder)
+        except FileNotFoundError:
+            folder.mkdir(mode=0o700)
+    st = os.lstat(folder)
+    if not stat.S_ISDIR(st.st_mode):
+        raise NotADirectoryError(f"{name} is not a plain folder")
+    if create and os.name != "nt":
+        os.chmod(folder, 0o700)
+    return folder
+
+
+def _folder_or_none(state_dir: Path, name: str) -> Path | None:
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(body))
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+        return _owned_folder(state_dir, name, create=False)
+    except OSError:
+        return None
 
 
 def write_request(state_dir: Path, req: dict[str, Any]) -> Path:
     """Raises OSError when the file cannot be written; no partial ``<id>.json`` is left."""
     _check_request(req)
-    path = app_dir(state_dir) / REQUESTS_DIR / f"{req['id']}.json"
-    _write_atomic(path, req)
+    path = _owned_folder(state_dir, REQUESTS_DIR, create=True) / f"{req['id']}.json"
+    _write_private(path, req, indent=None)
     return path
 
 
@@ -128,7 +147,9 @@ def _read_regular(path: Path) -> bytes | None:
         return None
     try:
         with os.fdopen(fd, "rb") as f:
-            return f.read(64 * 1024)
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return None
+            return f.read(MAX_FILE_BYTES + 1)
     except OSError:
         return None
 
@@ -172,11 +193,14 @@ def read_pending(state_dir: Path, now: datetime) -> list[dict[str, Any]]:
     time the actions process stamped) comes back with ``"expired": True`` and must not be acted on. Never raises."""
     _aware(now)
     out: list[tuple[datetime, dict[str, Any]]] = []
-    for path in _plain_files(app_dir(state_dir) / REQUESTS_DIR):
+    folder = _folder_or_none(state_dir, REQUESTS_DIR)
+    for path in _plain_files(folder) if folder else []:
         raw = _read_regular(path)
         if raw is None:
             continue
         try:
+            if len(raw) > MAX_FILE_BYTES:
+                raise ValueError("too big")
             req = json.loads(raw.decode("utf-8"))
             at = _check_request(req, path.name[:-5])
             if at - now > timedelta(seconds=FUTURE_SLACK_S):
@@ -200,14 +224,23 @@ def read_pending(state_dir: Path, now: datetime) -> list[dict[str, Any]]:
 def write_result(state_dir: Path, req_id: str, body: dict[str, Any]) -> None:
     if not _is_id(req_id):
         raise ValueError("bad request id")
-    _write_atomic(app_dir(state_dir) / RESULTS_DIR / f"{req_id}.json", body)
+    if not isinstance(body, dict):
+        raise ValueError("a result must be an object")
+    try:
+        text = json.dumps(body, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError("a result must be plain standard JSON") from None
+    if len(text.encode("utf-8")) > MAX_FILE_BYTES:
+        raise ValueError("result is too big")
+    _write_private(_owned_folder(state_dir, RESULTS_DIR, create=True) / f"{req_id}.json", body, indent=None)
 
 
 def load_result(state_dir: Path, req_id: str) -> dict[str, Any] | None:
     if not _is_id(req_id):
         return None
-    raw = _read_regular(app_dir(state_dir) / RESULTS_DIR / f"{req_id}.json")
-    if raw is None:
+    folder = _folder_or_none(state_dir, RESULTS_DIR)
+    raw = _read_regular(folder / f"{req_id}.json") if folder else None
+    if raw is None or len(raw) > MAX_FILE_BYTES:
         return None
     try:
         data = json.loads(raw.decode("utf-8"))
@@ -220,7 +253,8 @@ def sweep_results(state_dir: Path, now: datetime) -> int:
     """Removes results more than ``KEEP_RESULTS_S`` old (by file time); returns how many."""
     _aware(now)
     n = 0
-    for path in _plain_files(app_dir(state_dir) / RESULTS_DIR):
+    folder = _folder_or_none(state_dir, RESULTS_DIR)
+    for path in _plain_files(folder) if folder else []:
         age = _mtime_age(path, now)
         if age is not None and age > KEEP_RESULTS_S:
             try:
