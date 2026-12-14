@@ -1,7 +1,9 @@
 """parse_dotenv, broker_choice and armed: the pure pieces the dashboard's REAL-word guard judges the saved .env with."""
+import random
+
 import pytest
 
-from trading_agent.config import armed, broker_choice, decode_dotenv, fold_keys, load_settings, parse_dotenv
+from trading_agent.config import arming_needs_word, armed, broker_choice, decode_dotenv, fold_keys, load_settings, parse_dotenv, persisted_flags
 
 VARS = ("AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN", "GROWW_API_KEY", "GROWW_API_SECRET",
         "GROWW_TOTP_SECRET", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY", "MARKET", "STATE_DIR")
@@ -92,3 +94,108 @@ def test_fold_keys_upper_cases_and_the_first_across_cases_wins():
     assert armed(parse_dotenv(mixed).get) is False                 # the loader itself is case-sensitive: unchanged
     assert armed(fold_keys(parse_dotenv("auto_trade=false\nAUTO_TRADE=true\n" + T + LIVE)).get) is False
     assert armed(fold_keys(parse_dotenv("AUTO_TRADE=true\nauto_trade=false\n" + T + LIVE)).get) is True
+
+
+B = "GROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\n"
+# (before, after, the word is needed). A file is judged on each reading of it (exact = the loader on Linux and macOS,
+# folded = the loader on Windows), and each reading is compared with itself.
+PAIRS = [
+    (B + "AUTO_TRADE=false\n", B + "AUTO_TRADE=true\n", True),                                  # a plain arm
+    (B + "AUTO_TRADE=true\n", B + "AUTO_TRADE=true\nBSE_DEALS=false\n", False),                  # armed under both before and after
+    (B + "auto_trade=false\nAUTO_TRADE=true\n", B + "auto_trade=false\nAUTO_TRADE=true\nBSE_DEALS=false\n", False),   # armed under exact only
+    (B + "auto_trade=true\n", B + "auto_trade=true\nBSE_DEALS=false\n", False),               # armed under folded only
+    (B + "auto_trade=false\nAUTO_TRADE=false\n", B + "auto_trade=false\nAUTO_TRADE=true\n", True),   # newly armed under exact only
+    (B + "auto_trade=false\n", B + "auto_trade=true\n", True),                                 # newly armed under folded only
+    (B + "AUTO_TRADE=true\n", B + "AUTO_TRADE=false\n", False),                                # disarm
+    (B + "AUTO_TRADE=true\nBSE_DEALS=true\n", B + "AUTO_TRADE=true\nBSE_DEALS=false\n", False),   # unrelated change while armed
+    (B + "AUTO_TRADE=false\nBSE_DEALS=true\n", B + "AUTO_TRADE=false\nBSE_DEALS=false\n", False),   # unrelated change while not armed
+    (B + "AUTO_TRADE=false\nauto_trade=true\n", B + "AUTO_TRADE=true\nauto_trade=true\n", True),    # mixed case, one order
+    (B + "auto_trade=true\nAUTO_TRADE=false\n", B + "auto_trade=true\nAUTO_TRADE=true\n", True),    # mixed case, the other
+    ("AUTO_TRADE=false\nGROWW_LIVE_ORDERS=true\n", "AUTO_TRADE=true\nGROWW_LIVE_ORDERS=true\n", False),   # no Groww login: local
+    ("groww_live_orders=false\n" + B + "AUTO_TRADE=false\n", "groww_live_orders=false\n" + B + "AUTO_TRADE=true\n", True),
+    ("broker=local\nBROKER=groww\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n", "broker=local\nBROKER=groww\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\n", True),
+    ("groww_access_token=\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n", "groww_access_token=\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\n", True),
+]
+
+
+@pytest.mark.parametrize("before,after,needs", PAIRS)
+def test_arming_needs_the_word_when_either_reading_becomes_armed(before, after, needs):
+    assert arming_needs_word(before, after) is needs
+
+
+def test_the_two_readings_can_disagree_and_each_is_judged_on_its_own():
+    # (text, armed by the Linux reading, armed by the Windows reading), written by hand
+    rows = [
+        (B + "auto_trade=false\nAUTO_TRADE=true\n", True, False),    # the loader on Linux ignores the lowercase line; Windows takes the first
+        (B + "auto_trade=true\n", False, True),
+        ("groww_live_orders=false\n" + B + "AUTO_TRADE=true\n", True, False),
+        ("broker=local\nBROKER=groww\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\n", True, False),
+        ("groww_access_token=\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=true\n", True, False),
+        (B + "AUTO_TRADE=true\nauto_trade=false\n", True, True),
+    ]
+    for text, linux, windows in rows:
+        assert armed(parse_dotenv(text).get) is linux and armed(fold_keys(parse_dotenv(text)).get) is windows, text
+
+
+def test_persisted_flags_for_the_page():
+    assert persisted_flags(B + "AUTO_TRADE=false\n") == (True, False)
+    assert persisted_flags("groww_live_orders=false\n" + B) == (True, False)                 # live under the Linux reading
+    assert persisted_flags("broker=local\nBROKER=groww\nGROWW_LIVE_ORDERS=true\n") == (True, False)
+    assert persisted_flags("groww_access_token=\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\n") == (True, False)
+    assert persisted_flags("GROWW_ACCESS_TOKEN=tok\ngroww_live_orders=true\n") == (True, False)   # live under the Windows reading
+    assert persisted_flags("GROWW_LIVE_ORDERS=true\n") == (False, False)
+    assert persisted_flags(B + "AUTO_TRADE=true\n") == (True, True)
+    assert persisted_flags(B + "auto_trade=false\nAUTO_TRADE=true\n") == (True, False)      # on under one reading only: not "on"
+
+
+# -- independent emulations of the loader (written out here so this test does not lean on the code it checks) ----------
+def _emulate(text, windows):
+    env = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if windows:
+            key = key.upper()
+        value = value.strip().strip('"').strip("'")
+        if key not in env:
+            env[key] = value
+    g = lambda k: env.get(k) or None   # noqa: E731
+    broker = (g("BROKER") or "").lower()
+    if not broker:
+        if g("GROWW_ACCESS_TOKEN") or (g("GROWW_API_KEY") and (g("GROWW_API_SECRET") or g("GROWW_TOTP_SECRET"))):
+            broker = "groww"
+        else:
+            broker = "local"
+    on = lambda k: (env.get(k) or "").strip().lower() in ("1", "true", "yes", "on")   # noqa: E731
+    return on("AUTO_TRADE") and on("GROWW_LIVE_ORDERS") and broker == "groww"
+
+
+def test_no_accepted_auto_trade_request_arms_either_reading_without_the_word():
+    from trading_agent.ui import _upsert_env
+    rng = random.Random(20261214)
+    keys = ["AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN"]
+    values = {"AUTO_TRADE": ["true", "false", "false", ""], "GROWW_LIVE_ORDERS": ["true", "true", "false", ""],
+              "BROKER": ["groww", "local", ""], "GROWW_ACCESS_TOKEN": ["tok", "tok", ""]}
+    noise = ["# AUTO_TRADE=true", "", "BSE_DEALS=false", "export AUTO_TRADE=true", "MARKET=in"]
+    accepted = refused = 0
+    for _ in range(4000):
+        lines = []
+        for _ in range(rng.randint(2, 9)):
+            if rng.random() < 0.1:
+                lines.append(rng.choice(noise))
+                continue
+            k = rng.choice(keys)
+            name = rng.choice([k, k.lower(), k.title(), k])
+            lines.append(f"{name}={rng.choice(values[k])}")
+        before = "\n".join(lines) + "\n"
+        after = _upsert_env(before, {"AUTO_TRADE": "true"})
+        if arming_needs_word(before, after):
+            refused += 1
+            continue
+        accepted += 1
+        for windows in (False, True):
+            assert not (_emulate(after, windows) and not _emulate(before, windows)), (windows, before)
+    assert accepted > 200 and refused > 200   # the generator reaches both outcomes

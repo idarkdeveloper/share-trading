@@ -29,7 +29,7 @@ from urllib.parse import urlparse
 
 from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
-from .config import (DIGEST_WRITERS, _bool, armed, broker_choice, decode_dotenv, fold_keys, parse_dotenv, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
+from .config import (DIGEST_WRITERS, arming_needs_word, decode_dotenv, persisted_flags, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
                      parse_forward_start, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
@@ -2348,8 +2348,7 @@ class App:
                 and bool(s.groww_live_orders and s.use_groww)
             return after and not before
         text = _read_env_text(self.dotenv)   # refuses a file that is not UTF-8, as the writer would
-        return (armed(fold_keys(parse_dotenv(_upsert_env(text, applied))).get)
-                and not armed(fold_keys(parse_dotenv(text)).get))
+        return arming_needs_word(text, _upsert_env(text, applied))   # judged under both readings of the file
 
     def _persisted_orders(self) -> tuple[bool, bool]:
         """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page.
@@ -2362,8 +2361,7 @@ class App:
             text = decode_dotenv(self.dotenv.read_bytes()) if self.dotenv.exists() else ""
         except OSError:
             return memory
-        get = fold_keys(parse_dotenv(text)).get
-        return _bool(get("GROWW_LIVE_ORDERS"), False) and broker_choice(get) == "groww", _bool(get("AUTO_TRADE"), False)
+        return persisted_flags(text)
 
     def _switch_market(self, market: str) -> None:
         """Rebuild everything that depends on the market: data source, broker, prices."""

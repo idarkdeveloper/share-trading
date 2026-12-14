@@ -2446,11 +2446,32 @@ def test_snapshot_flags_follow_the_windows_reading_and_survive_an_unreadable_fil
     base, app = server
     flags = lambda: {k: _get(base + "/api/state")[1]["settings"][k] for k in ("real_orders_persisted", "auto_trade_persisted")}  # noqa: E731
     env = _live_env(app, text="GROWW_ACCESS_TOKEN=tok\ngroww_live_orders=true\nauto_trade=true\n")
-    assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": True}
+    assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": False}   # on only under the Windows reading
     env.unlink()
     env.mkdir()    # a .env that cannot be read: the page still loads, and the flags come from memory
     app.settings.broker, app.settings.groww_live_orders, app.settings.auto_trade = "groww", True, False
     assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": False}
+
+
+HIDDEN_BY_A_DEAD_LINE = [   # a lowercase line that Linux ignores, placed before the real one (Windows would take the first)
+    "groww_live_orders=false\nGROWW_LIVE_ORDERS=true\nGROWW_ACCESS_TOKEN=tok\nAUTO_TRADE=false\n",
+    "broker=local\nBROKER=groww\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n",
+    "groww_access_token=\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n",
+]
+
+
+@pytest.mark.parametrize("text", HIDDEN_BY_A_DEAD_LINE)
+def test_a_dead_lowercase_line_before_the_real_one_does_not_hide_it_from_the_guard(server, monkeypatch, text):
+    base, app = server
+    env = _live_env(app, text=text)
+    flags = _get(base + "/api/state")[1]["settings"]
+    assert flags["real_orders_persisted"] is True and flags["auto_trade_persisted"] is False
+    before = _env_text(env)
+    status, j = _post(base + "/api/settings", {"auto_trade": True})
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and _env_text(env) == before
+    assert _watch_would_load(env, monkeypatch) is False
+    status, j = _post(base + "/api/settings", {"auto_trade": True, "confirm_real": "REAL"})
+    assert status == 200 and _watch_would_load(env, monkeypatch) is True
 
 
 def test_order_mode_wording_and_the_real_word_rule():

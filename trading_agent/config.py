@@ -35,6 +35,25 @@ def fold_keys(values: dict[str, str]) -> dict[str, str]:
     return out
 
 
+def arming_needs_word(before_text: str, after_text: str) -> bool:
+    """Does turning this .env text into that one need the word REAL? Yes when a watch would go from not placing real
+    Groww orders by itself to placing them, under EITHER reading of the file, each reading compared with itself: the
+    exact one (the loader on Linux and macOS) and the folded one (on Windows names are upper-cased, so any case counts
+    and the first line for a name wins). The dashboard cannot know which machine's watch will read the file."""
+    for read in (parse_dotenv, lambda text: fold_keys(parse_dotenv(text))):
+        if armed(read(after_text).get) and not armed(read(before_text).get):
+            return True
+    return False
+
+
+def persisted_flags(text: str) -> tuple[bool, bool]:
+    """For the settings page: (real Groww orders are on in this file under EITHER reading, AUTO_TRADE is on under BOTH).
+    So the page asks for the word whenever turning AUTO_TRADE on could newly arm the file under some reading."""
+    readings = [parse_dotenv(text), fold_keys(parse_dotenv(text))]
+    real = any(_bool(r.get("GROWW_LIVE_ORDERS"), False) and broker_choice(r.get) == "groww" for r in readings)
+    return real, all(_bool(r.get("AUTO_TRADE"), False) for r in readings)
+
+
 def decode_dotenv(data: bytes) -> str:
     try:
         return data.decode("utf-8-sig")
