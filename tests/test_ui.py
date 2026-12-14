@@ -651,10 +651,10 @@ def test_index_script_parses():
         assert r.returncode == 0, r.stderr
 
 
-def test_practice_card_sits_right_under_my_groww_portfolio():
+def test_practice_card_sits_with_my_groww_portfolio_on_the_holdings_tab():
     html = (Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
     mp, pp, deals = html.index('id="mp-card"'), html.index('id="pp-card" hidden'), html.index("<h2>Disclosed deals</h2>")
-    assert mp < pp < deals
+    assert html.index('id="ws-holdings"') < pp < mp < deals   # the practice account first (Demo shows it), then the Groww holdings
     assert "Copy into practice account" in html and "Reset to my Groww portfolio" in html and "window.confirm" not in html
 
 
@@ -663,16 +663,18 @@ def test_live_v2_workspaces_layout():
     split beside the portfolio is gone and the stock opens in a full-view modal."""
     ui = Path(__file__).resolve().parents[1] / "trading_agent" / "ui"
     html = (ui / "index.html").read_text(encoding="utf-8")
-    pos = [html.index(f'id="ws-{w}"') for w in ("overview", "deals", "research", "paper", "tools")]
+    pos = [html.index(f'id="ws-{w}"') for w in ("overview", "holdings", "deals", "research", "paper", "tools")]
     assert pos == sorted(pos) and html.index('id="ws-tabs"') < pos[0]
-    ov, deals, research, paper, tools = pos
-    assert ov < html.index('id="mp-card"') < html.index('data-anchor="recs"') < deals
+    ov, holdings, deals, research, paper, tools = pos
+    assert ov < html.index('data-anchor="recs"') < holdings   # the Overview: the value, what needs you, the recommendations
+    # the Holdings tab: the practice account, the Groww holdings, profit by holding, the portfolio analysis
+    assert holdings < html.index('id="pp-card"') < html.index('id="mp-card"') < html.index('id="mp-pl-card"') < html.index('id="an-card"') < deals
     assert deals < html.index('data-anchor="orders"') < html.index('data-anchor="runs"') < research
     assert research < html.index('data-anchor="track-record"') < html.index('data-anchor="backtest"') < paper
     assert paper < html.index('data-anchor="paper"') < html.index('data-anchor="forward"') < tools   # the forward test is a paper account
     assert tools < html.index('data-anchor="lookup"') < html.index('data-anchor="size"') < html.index('data-anchor="costs"') < html.index("<footer>")   # Look up a stock is a tool
     assert 'class="topsplit"' not in html and 'class="split-right"' not in html
-    for w in ("overview", "deals", "research", "tools"):
+    for w in ("overview", "holdings", "deals", "research", "tools"):
         assert f'data-ws-tab="{w}"' in html and f'role="tab" id="wst-{w}"' in html
     assert 'role="tablist"' in html and 'role="tabpanel"' in html
     css = (ui / "nocturne.css").read_text(encoding="utf-8")
@@ -1808,9 +1810,9 @@ def test_news_links_are_only_http_or_https(server, monkeypatch):
     assert [i["tag"] for i in out["items"]] == ["positive", "neutral"]                       # an unknown tag reads as neutral
 
 
-def test_the_analysis_card_is_on_the_overview_and_hidden_off_the_live_page():
+def test_the_analysis_card_is_on_the_holdings_tab_and_hidden_off_the_live_page():
     html = (Path(__file__).resolve().parent.parent / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
-    assert 'id="an-card"' in html and html.index('id="an-card"') < html.index('id="pp-card"') and 'id="an-card" data-anchor="analysis"' in html
+    assert 'id="an-card"' in html and html.index('id="mp-card"') < html.index('id="an-card"') < html.index('id="ws-deals"') and 'id="an-card" data-anchor="analysis"' in html
     for needle in ('id="an-asset"', 'id="an-cap"', 'id="an-sector"', 'id="an-news"', 'data-basis="current"', 'data-basis="invested"'):
         assert needle in html, needle
     body = html[html.index("let AN = null"):html.index('$("mp-refresh").addEventListener')]

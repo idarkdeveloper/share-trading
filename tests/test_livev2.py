@@ -28,7 +28,8 @@ def _between(a: str, b: str) -> str:
 # the sparkline / today's move loader, the Look up card and the full-view modal, and the two tools.
 NEW_BLOCKS = [
     ("// ---- Workspaces (the tabs)", "// ---- stop protection per real holding"),
-    ('// ---- "Since your last visit"', "function render(keepPositions)"),
+    ('// ---- "Since your last visit"', "// ---- Approvals:"),   # the Approvals card posts on purpose (Review, Place): its own tests are test_live_approval_api.py
+    ("// ---- deals: investor chips", "function render(keepPositions)"),
     ("// ---- 30-day line and today's move", "let btCostSet"),
     ("const MPCOLS = ", '$("mp-refresh").addEventListener'),
     ("// ---- Look up card", "async function loadScorecard"),
@@ -80,16 +81,16 @@ def test_new_page_code_has_no_order_post():
 
 def test_tabs_are_addressable_and_old_anchors_map_into_them():
     ws = re.search(r"const WORKSPACES = (\[.*?\]);", INDEX).group(1)
-    assert [x[0] for x in json.loads(ws)] == ["overview", "deals", "research", "paper", "tools", "health"]   # Health: the data health tab
+    assert [x[0] for x in json.loads(ws)] == ["overview", "holdings", "deals", "research", "paper", "tools", "health"]   # Holdings: what you own, off the Overview
     block = _between("const WS_OF = {", "};")
-    for anchor, tab in (("portfolio", "overview"), ("practice", "overview"), ("forward", "paper"), ("recs", "overview"),
+    for anchor, tab in (("portfolio", "holdings"), ("practice", "holdings"), ("analysis", "holdings"), ("forward", "paper"), ("recs", "overview"),
                         ("deals", "deals"), ("orders", "deals"), ("runs", "deals"),
                         ("lookup", "tools"), ("screen", "research"), ("signal-lab", "research"), ("backtest", "research"),
                         ("track-record", "research"), ("paper", "paper"), ("size", "tools"), ("costs", "tools"), ("health", "health"),
                         ("groww-logins", "health")):
         assert re.search(rf'"?{re.escape(anchor)}"?: "{tab}"', block), anchor
         assert f'data-anchor="{anchor}"' in INDEX, anchor
-    for tab in ("overview", "deals", "research", "paper", "tools", "health"):
+    for tab in ("overview", "holdings", "deals", "research", "paper", "tools", "health"):
         assert f'{tab}: "{tab}"' in block
     # the chosen tab is remembered (only on a choice, never at load) and the hash names it
     assert 'store.set("liveTab", ws)' in INDEX and 'WS_OF[store.get("liveTab")]' in INDEX
@@ -163,7 +164,7 @@ def test_live_page_runs_in_the_harness_with_the_new_layout(mode):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     if mode == "live":
-        for label in ("Holdings value", "Profit / loss", "Today", "Holdings"):
+        for label in ("Today", "Cash", "Holdings"):   # the value and the profit or loss are the chart card's headline now
             assert label in out["tiles"]
         rows = out["mp_rows_html"]
         assert 'data-open-stock="TCS"' in rows and 'class="stop-state' in rows and "Not protected" in rows   # the Stop column

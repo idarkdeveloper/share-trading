@@ -921,8 +921,8 @@ class CommandBot:
         if action == "rj":
             try:
                 o = ap.reject(oid, "telegram")
-            except Refused as r:
-                self._answer(cid, str(r)[:150])
+            except Refused as ex:
+                self._answer(cid, str(ex)[:150])
                 return
             self._clear_buttons(msg)
             self._answer(cid, "Rejected.")

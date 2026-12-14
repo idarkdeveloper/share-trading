@@ -210,6 +210,8 @@ def api_state(settings: Any, approvals: Approvals | None = None) -> dict[str, An
     if mode is None and approvals is None:
         return {"on": False}
     ap = approvals or approvals_for(settings, mode=mode)
+    if ap is None:
+        return {"on": False}
     s = ap.summary()
     sw = read_switch(settings.state_dir)
     card = None

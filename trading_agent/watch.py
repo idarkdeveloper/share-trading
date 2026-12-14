@@ -73,18 +73,6 @@ class _CachedCalendar:
         return bool(h.is_trading_day(day))
 
 
-def _stop_day(tz: Any) -> str:
-    """The market's calendar day, for the one-stop-alert-per-position rule."""
-    return datetime.now(tz).date().isoformat()
-
-
-def _stop_marks(raw: Any) -> dict[str, dict[str, Any]]:
-    """Which positions have been told about: {symbol: {"day", "stop", "price"}}. Marks written before 14 Dec 2026 were
-    kept under "SYMBOL:level" with a bare price; a trailing level moves with today's bar, so those repeated. They are
-    dropped here (a position still below its stop is told once more, then never again while it stays there)."""
-    return {k: v for k, v in raw.items() if isinstance(v, dict) and ":" not in k} if isinstance(raw, dict) else {}
-
-
 class Watcher:
     def __init__(self, settings: Settings, *, every: int = 60, window: tuple[str, str] = ("08:45", "18:30"),
                  tz: tzinfo = IST, check_fn: Callable[[], Any] | None = None,
@@ -419,6 +407,7 @@ class Watcher:
             self._mark(f"trailing stops {sym}")   # an uncached price history is a network call: progress per stock
             return prices.history(sym, "1y") if prices is not None else []
         hits = check_stops(positions, bars_fn)
+        book = None
         if hits and getattr(self.settings, "market", "in") == "in":   # no stop over a split / bonus ex-date
             try:
                 from .corp_actions import book_for as corp_book_for
@@ -431,21 +420,41 @@ class Watcher:
             except Exception as e:  # noqa: BLE001
                 log.warning("corporate-action check for stops unavailable: %s", e)
         state_path = self.settings.state_dir / "state.json"
-        today = _stop_day(self.tz)
-        alerted = _stop_marks(State(state_path).data.get("stop_alerts"))  # a read only: no State is held across the sells
-        hit_now = {h["symbol"] for h in hits}
-        # a mark from an earlier day goes once the position is back above its stop (or gone), so a later breach is told again
-        stale = [sym for sym, m in alerted.items() if sym not in hit_now and m.get("day") != today]
+        seen_state = State(state_path).data   # a read only: no State is held across the sells
+        alerted = dict(seen_state.get("stop_alerts", {}))
+        # One message per holding while it stays under its stop. A trailing stop moves with every price (the ATR
+        # includes today's bar), so "this stop level was told" repeated the alert each tick. A holding is told again
+        # only after it has been back above its stop, and not on the same day (a price hovering at the stop).
+        today = datetime.now(self.tz).date().isoformat()
+        told = dict(seen_state.get("stop_told", {}))
+        under = {h["symbol"] for h in hits}
+        recovered = [sym for sym, day in told.items() if sym not in under and str(day) < today]
+        if recovered:
+            with STATE_LOCK:
+                st = State(state_path)
+                for sym in recovered:
+                    st.data.get("stop_told", {}).pop(sym, None)
+                st.save()
         if not hits:
-            if stale:
-                with STATE_LOCK:
-                    st = State(state_path)
-                    st.data["stop_alerts"] = {k: v for k, v in _stop_marks(st.data.get("stop_alerts")).items() if k not in stale}
-                    st.save()
             return []
         fresh = []
         for h in hits:
-            told = h["symbol"] in alerted and h["symbol"] not in stale
+            key = f"{h['symbol']}:{round(h['stop'], 2)}"
+            sells = self.auto_exit and getattr(self._broker, "name", "").startswith("local-paper")
+            if key in alerted and (sells or h["symbol"] in told):   # the level guards the practice sale; "told" the message
+                continue
+            try:   # a demerger, or a share listed weeks ago: the fall is probably not real. Reported apart, never sold on.
+                from .corp_actions import stop_doubt
+                try:
+                    bars = bars_fn(h["symbol"])
+                except Exception:  # noqa: BLE001 - no history: the listing age is unknown
+                    bars = []
+                h["doubt"] = stop_doubt(book, h["symbol"], bars, datetime.now(self.tz))
+            except Exception as e:  # noqa: BLE001 - the stop alert must still go out
+                log.warning("demerger check for %s unavailable: %s", h["symbol"], e)
+            if h.get("doubt"):
+                fresh.append(h)
+                continue
             if self.auto_exit and getattr(self._broker, "name", "").startswith("local-paper"):
                 try:
                     # re-checked inside the broker's lock: the dashboard's practice checker may have sold it already
@@ -456,30 +465,41 @@ class Watcher:
                     h["order_error"] = str(e)
                     order = None
                 if order is not None:
-                    h["order"] = order      # a sale is always told, whatever was told before
-                elif "order_error" not in h or told:
-                    continue  # already sold by the other seller, the price came back above the stop, or the failure was told
-            elif told:
-                continue      # told once already: the trailing level moves with today's bar, the alert does not repeat
+                    h["order"] = order
+                elif "order_error" not in h:
+                    continue  # already sold by the other seller, or the price came back above the stop
             fresh.append(h)
-        if fresh or stale:
+        if fresh:
             from .stops import record_stop_fill
             with STATE_LOCK:  # reload now and change only our own keys, so a write made while we sold is kept
                 st = State(state_path)
-                marks = {k: v for k, v in _stop_marks(st.data.get("stop_alerts")).items() if k not in stale}
+                marks = st.data.setdefault("stop_alerts", {})
+                said = st.data.setdefault("stop_told", {})
                 for h in fresh:
-                    marks[h["symbol"]] = {"day": today, "stop": h["stop"], "price": h["price"]}
-                st.data["stop_alerts"] = marks
+                    for old in [k for k in marks if k.startswith(h["symbol"] + ":")]:
+                        del marks[old]   # one level per holding: the list does not grow with every tick
+                    marks[f"{h['symbol']}:{round(h['stop'], 2)}"] = h["price"]
+                    said.setdefault(h["symbol"], today)
                 st.save()
                 for h in fresh:
                     if h.get("order"):
                         record_stop_fill(state_path, h["order"],
                                          {"level": h["level"], "type": h["type"], "label": h["label"]})
-        if fresh and self._notifier is not None:
-            body = "\n".join(f"{h['symbol']}: {h['price']:.2f} at/below {h['label']} stop {h['stop']:.2f} "
-                             f"({h['drawdown_from_high']*100:+.1f}% from high)"
-                             + (" - paper SOLD" if h.get("order") else "") for h in fresh)
-            self._notifier.send(f"[STOP] {len(fresh)} position(s) hit their stop", body)
+        tell = [h for h in fresh if h.get("order") or h["symbol"] not in told]   # a sale is always told
+        if tell and self._notifier is not None:
+            def line(h: dict[str, Any]) -> str:
+                return (f"{h['symbol']}: {h['price']:.2f} at/below {h['label']} stop {h['stop']:.2f} "
+                        f"({h['drawdown_from_high']*100:+.1f}% from high)" + (" - paper SOLD" if h.get("order") else ""))
+            real, doubtful = [h for h in tell if not h.get("doubt")], [h for h in tell if h.get("doubt")]
+            parts = ["\n".join(line(h) for h in real)] if real else []
+            if doubtful:
+                parts.append("Check by hand: probably not a real fall (nothing was sold on these):\n"
+                             + "\n".join(f"{line(h)}\n  {h['doubt']}" for h in doubtful))
+            if real:
+                subject = f"[STOP] {len(real)} position(s) hit their stop" + (f", {len(doubtful)} more to check by hand" if doubtful else "")
+            else:
+                subject = f"[STOP?] {len(doubtful)} position(s) under their stop after a demerger or a new listing: check by hand"
+            self._notifier.send(subject, "\n\n".join(parts))
         return fresh
 
     def check_day_brake(self, now: datetime) -> dict[str, Any] | None:

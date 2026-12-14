@@ -64,7 +64,7 @@ def test_recommendation_cards_have_a_coloured_edge_per_action():
 def test_the_phone_has_a_bottom_tab_bar_wired_to_the_workspaces():
     html = (UI / "index.html").read_text(encoding="utf-8")
     bar = html[html.index('id="ws-bottom"'):html.index("</nav>", html.index('id="ws-bottom"'))]
-    for ws in ("overview", "deals", "research", "paper", "tools", "health"):
+    for ws in ("overview", "holdings", "deals", "research", "paper", "tools", "health"):
         assert f'data-ws-go="{ws}"' in bar, ws
     assert "goWorkspace(b.dataset.wsGo)" in html
     css = (UI / "nocturne.css").read_text(encoding="utf-8")
