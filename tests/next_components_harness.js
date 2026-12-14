@@ -1005,6 +1005,27 @@ check("chart mount: draws a line in the profit colour for a rise and the loss co
     m.destroy(); m.update(pts3); assert.strictEqual(lw.charts.length, 3);     // after destroy, nothing is drawn again
   });
 });
+check("chart mount: a soft area under the line when the library has area series, the line colour kept, the start of the line clear of the logo", () => {
+  const lw = fakeLW(); lw.AreaSeries = {name: "area"}; const el = chartShell();
+  withWindow({LightweightCharts: lw}, () => {
+    C.mount(el, {title: "t", points: pts3, ranges: [], range: null});
+    const c = lw.charts[0], s = c.series[0];
+    assert.strictEqual(s.kind, lw.AreaSeries); assert.deepStrictEqual(s.data, C.series(pts3)); assert.strictEqual(s.o.lineColor, "#5FE0AC");
+    const alpha = (v) => { const m = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(v); assert.ok(m, v); return +m[4]; };
+    assert.deepStrictEqual(/^rgba\((\d+),\s*(\d+),\s*(\d+)/.exec(s.o.topColor).slice(1).map(Number), [0x5F, 0xE0, 0xAC]);   // the token colour, low alpha
+    assert.ok(alpha(s.o.topColor) > 0 && alpha(s.o.topColor) <= 0.35 && alpha(s.o.bottomColor) < alpha(s.o.topColor));
+    assert.ok(c.opts.rightPriceScale.scaleMargins.bottom >= 0.15 && c.opts.rightPriceScale.scaleMargins.top > 0, "room for the attribution logo under the line");
+    assert.ok(!("data-empty" in el.box.attrs));
+  });
+});
+check("chart mount: an empty chart is a compact message (data-empty), a drawn one is not", () => {
+  const lw = fakeLW(), el = chartShell();
+  withWindow({LightweightCharts: lw}, () => {
+    const m = C.mount(el, {title: "t", points: [], ranges: []}); assert.ok("data-empty" in el.box.attrs);
+    m.update(pts3); assert.ok(!("data-empty" in el.box.attrs)); m.update([]); assert.ok("data-empty" in el.box.attrs);
+  });
+  const el2 = chartShell(); withWindow({}, () => { C.mount(el2, {title: "t", points: pts3, ranges: []}); assert.ok("data-empty" in el2.box.attrs); });
+});
 check("chart mount: colours come from the CSS tokens when the page defines them", () => {
   const lw = fakeLW(), el = chartShell();
   const doc = {documentElement: {}, body: {}};

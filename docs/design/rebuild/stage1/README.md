@@ -1,6 +1,6 @@
 # Stage 1 screenshots
 
-Made by `node tools/next_check.js` on the offline sample dashboard (`python -m trading_agent ui --demo`), which the tool starts
+Made by `node tools/next_check.js --shots` on the offline sample dashboard (`python -m trading_agent ui --demo`), which the tool starts
 itself in a throwaway folder. Nine pages at three widths: `<page>-<width>.jpg`, JPEG quality 70.
 
 - Pages: `overview`, `portfolio`, `deals`, `research`, `strategy`, `replay`, `screener`, `health` (all still "Not built yet"

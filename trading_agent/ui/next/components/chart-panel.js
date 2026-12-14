@@ -69,6 +69,14 @@
     return undefined;
   }
 
+  // "rgba(r, g, b, a)" from a #RRGGBB or rgb()/rgba() token value, or null when it cannot be read (then the plain line is drawn).
+  function withAlpha(c, a) {
+    var h = /^#([0-9a-f]{6})$/i.exec(String(c).trim()), p;
+    if (h) p = [parseInt(h[1].slice(0, 2), 16), parseInt(h[1].slice(2, 4), 16), parseInt(h[1].slice(4, 6), 16)];
+    else { var m = /^rgba?\(([^)]+)\)$/i.exec(String(c).trim()); if (m) p = m[1].split(/[\s,\/]+/).filter(Boolean).slice(0, 3).map(Number); }
+    return p && p.length === 3 && p.every(function (n) { return isFinite(n) && n >= 0 && n <= 255; }) ? "rgba(" + p.join(", ") + ", " + a + ")" : null;
+  }
+
   function names(list) {
     var out = [];
     (Array.isArray(list) ? list : []).forEach(function (r) { if (typeof r === "string" && r !== "" && out.indexOf(r) < 0) out.push(r); });
@@ -95,6 +103,7 @@
     function unchart() { if (chart) { try { chart.remove(); } catch (e) { /* already gone */ } chart = null; } }
     function fallback(box, heading, body) {
       box.removeAttribute("role"); box.removeAttribute("aria-label");
+      box.setAttribute("data-empty", "");   // a message, not a 280 px blank box
       box.innerHTML = Empty.html({title: heading, body: body, flat: true});
     }
     function draw() {
@@ -102,7 +111,7 @@
       var box = el.querySelector(".chart-box");
       if (!box || dead) return;
       var data = series(points), sentence = describe(points);
-      box.innerHTML = "";
+      box.innerHTML = ""; box.removeAttribute("data-empty");
       var LW = typeof window !== "undefined" ? window.LightweightCharts : null;
       if (!LW || typeof LW.createChart !== "function" || !LW.LineSeries) { fallback(box, "Chart not available", sentence); return; }
       if (!data.length) { fallback(box, NONE, ""); return; }
@@ -112,10 +121,13 @@
           autoSize: true,
           layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: fontFamily(), fontSize: 12, attributionLogo: true},
           grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
-          rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false, fixLeftEdge: true, fixRightEdge: true},
+          rightPriceScale: {borderVisible: false, scaleMargins: {top: 0.1, bottom: 0.2}},   // bottom room keeps the attribution logo off the line timeScale: {borderVisible: false, fixLeftEdge: true, fixRightEdge: true},
           localization: {priceFormatter: function (v) { return F.number(v); }}
         });
-        var s = chart.addSeries(LW.LineSeries, {color: line, lineWidth: 2, priceLineVisible: false, lastValueVisible: false});
+        var top = withAlpha(line, 0.28), bottom = withAlpha(line, 0), s;
+        if (LW.AreaSeries && top && bottom)   // a soft fill under the line, from the line's own token colour
+          s = chart.addSeries(LW.AreaSeries, {lineColor: line, topColor: top, bottomColor: bottom, lineWidth: 2, priceLineVisible: false, lastValueVisible: false});
+        else s = chart.addSeries(LW.LineSeries, {color: line, lineWidth: 2, priceLineVisible: false, lastValueVisible: false});
         s.setData(data);
         chart.timeScale().fitContent();
         box.setAttribute("role", "img");

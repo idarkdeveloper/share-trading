@@ -588,6 +588,15 @@ If only the latest save went wrong, `cp state.json.bak state.json` is enough.
 
 ---
 
+## 16b. The new laptop shell (`/next`)
+
+The new shell is served at `/next`, beside the current dashboard, which is unchanged. It is read-only except its Stop button.
+Stop is the real kill switch: it asks you to type HALT, then stops all trading by the agent. Stop-losses already placed at the
+broker stay in place. The shell cannot undo a stop. The only way to release it is `python -m trading_agent kill-switch --release`,
+run on the server.
+
+---
+
 ## 17. Phone app (read-only, stage 1)
 
 The phone app reads `state/app/` through a separate web service (`trading-agent-app-api`). That service sees only the

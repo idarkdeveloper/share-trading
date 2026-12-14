@@ -86,6 +86,13 @@ edits the followed investors (one name per line, up to 10), disclosure source, o
 them to `.env`; API keys stay in `.env` by hand, and live Groww orders can never be
 switched on from the page.
 
+### The new shell at `/next`
+
+The new shell is served at `/next`, beside the current dashboard, which is unchanged. It is read-only except its Stop button.
+Stop is the real kill switch: it asks you to type HALT, then stops all trading by the agent. Stop-losses already placed at the
+broker stay in place. The shell cannot undo a stop. The only way to release it is `python -m trading_agent kill-switch --release`,
+run on the server.
+
 ## Replay and Demo
 
 The dashboard has three tabs: **Live** (today), **Replay** and **Demo**.

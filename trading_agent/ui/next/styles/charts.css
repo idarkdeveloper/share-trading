@@ -50,4 +50,5 @@
 .chart-ranges { display: flex; flex-wrap: wrap; gap: 8px; }
 .chart-ranges button[aria-pressed="true"] { color: var(--on-action); background: var(--action); border-color: var(--action); }
 .chart-box { width: 100%; height: 280px; min-width: 0; }
+.chart-box[data-empty] { height: auto; }
 .chart-box .empty-state p:empty { display: none; }

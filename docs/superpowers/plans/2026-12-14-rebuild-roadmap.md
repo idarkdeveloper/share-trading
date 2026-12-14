@@ -5,7 +5,7 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | Stage | Plan | Status | Needs | Where it can be built |
 |---|---|---|---|---|
 | 0 | [Audit](2026-12-14-rebuild-0-audit.md) | Done: `docs/design/rebuild/audit/` | Nothing | Cloud session |
-| 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Written; corrected after the audit (see below) | Stage 0's route list for Task 6 | Cloud session |
+| 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Built; awaiting the owner's look check | Stage 0's route list for Task 6 | Cloud session |
 | 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Written; corrected after the audit (see below) | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
 | 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
