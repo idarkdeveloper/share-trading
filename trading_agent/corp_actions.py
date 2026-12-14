@@ -13,6 +13,8 @@ A 1:1 bonus halves the share price at the ex-date open; a GTT stop left at the o
   while suspended.
 * Normaliser (practice account): from 08:30 IST on the ex-date, cost basis, quantity, trailing high and fixed stop are
   rescaled by the ratio, once per holding and action (a large special dividend lowers the trailing high instead).
+* Demergers have no ratio, so nothing is rescaled: a stop hit on the parent after its ex-date, or on a share with fewer
+  than 30 days of price history (the new shares), is reported apart as "check by hand" and never sold on (``stop_doubt``).
 * Fail safe: when the list is missing or older than 2 trading days the holdings are flagged "corporate actions
   unknown" and GTTs are left exactly as they are: nothing is ever cancelled blindly.
 """
@@ -45,6 +47,7 @@ NORMALISE_FROM = dtime(8, 30)    # on the ex-date
 MAX_TRIES = 6
 BACKOFF_MINUTES = (5, 15, 60)
 STALE_TRADING_DAYS = 2
+NEW_LISTING_BARS = 30            # fewer daily bars than this: a share listed in the last six weeks or so
 UNKNOWN = "corporate actions unknown (NSE's list could not be read): splits and bonuses were not checked"
 _LOCK = threading.RLock()
 
@@ -54,6 +57,25 @@ _SPLIT = re.compile(r"split.*?from\s*" + _RS + r".*?to\s*" + _RS, re.I)
 _CONSOL = re.compile(r"consolidation.*?from\s*" + _RS + r".*?to\s*" + _RS, re.I)
 _DIVIDEND = re.compile(r"dividend\s*-?\s*" + _RS, re.I)
 _SPECIAL = re.compile(r"special\s+dividend\s*-?\s*" + _RS, re.I)
+
+
+def stop_doubt(book: Any, symbol: str, bars: Any, now: datetime) -> str | None:
+    """Why a stop hit on this holding is probably not a real fall, or None. Two cases, both around a demerger: the
+    parent's price drops by the part that became new shares, and the new shares arrive with a buy price and a high
+    that are not theirs. Neither is rescaled here (a demerger has no ratio to rescale by), so such a hit is reported
+    apart, to be checked by hand, and never sold on. ``book`` may be None (no list): the listing age alone decides.
+    No bars at all says nothing (a price outage looks the same), so it is not a doubt."""
+    today = now.astimezone(IST).date().isoformat()
+    if book is not None:
+        for r in book.rows_for(symbol):
+            if r.get("demerger") and str(r.get("ex_date")) <= today:
+                return (f"demerger on {r['ex_date']}: the price fell by the part that became new shares, and the buy "
+                        "price is not adjusted yet")
+    n = len(bars) if isinstance(bars, (list, tuple)) else 0
+    if 0 < n < NEW_LISTING_BARS:
+        return (f"listed only {n} trading day{'s' if n != 1 else ''} ago (often the new share of a demerger): its buy "
+                "price and high are not reliable yet")
+    return None
 
 
 # --------------------------------------------------------------------------- #

@@ -407,6 +407,7 @@ class Watcher:
             self._mark(f"trailing stops {sym}")   # an uncached price history is a network call: progress per stock
             return prices.history(sym, "1y") if prices is not None else []
         hits = check_stops(positions, bars_fn)
+        book = None
         if hits and getattr(self.settings, "market", "in") == "in":   # no stop over a split / bonus ex-date
             try:
                 from .corp_actions import book_for as corp_book_for
@@ -426,6 +427,18 @@ class Watcher:
         for h in hits:
             key = f"{h['symbol']}:{round(h['stop'], 2)}"
             if key in alerted:
+                continue
+            try:   # a demerger, or a share listed weeks ago: the fall is probably not real. Reported apart, never sold on.
+                from .corp_actions import stop_doubt
+                try:
+                    bars = bars_fn(h["symbol"])
+                except Exception:  # noqa: BLE001 - no history: the listing age is unknown
+                    bars = []
+                h["doubt"] = stop_doubt(book, h["symbol"], bars, datetime.now(self.tz))
+            except Exception as e:  # noqa: BLE001 - the stop alert must still go out
+                log.warning("demerger check for %s unavailable: %s", h["symbol"], e)
+            if h.get("doubt"):
+                fresh.append(h)
                 continue
             if self.auto_exit and getattr(self._broker, "name", "").startswith("local-paper"):
                 try:
@@ -454,10 +467,19 @@ class Watcher:
                         record_stop_fill(state_path, h["order"],
                                          {"level": h["level"], "type": h["type"], "label": h["label"]})
         if fresh and self._notifier is not None:
-            body = "\n".join(f"{h['symbol']}: {h['price']:.2f} at/below {h['label']} stop {h['stop']:.2f} "
-                             f"({h['drawdown_from_high']*100:+.1f}% from high)"
-                             + (" - paper SOLD" if h.get("order") else "") for h in fresh)
-            self._notifier.send(f"[STOP] {len(fresh)} position(s) hit their stop", body)
+            def line(h: dict[str, Any]) -> str:
+                return (f"{h['symbol']}: {h['price']:.2f} at/below {h['label']} stop {h['stop']:.2f} "
+                        f"({h['drawdown_from_high']*100:+.1f}% from high)" + (" - paper SOLD" if h.get("order") else ""))
+            real, doubtful = [h for h in fresh if not h.get("doubt")], [h for h in fresh if h.get("doubt")]
+            parts = ["\n".join(line(h) for h in real)] if real else []
+            if doubtful:
+                parts.append("Check by hand: probably not a real fall (nothing was sold on these):\n"
+                             + "\n".join(f"{line(h)}\n  {h['doubt']}" for h in doubtful))
+            if real:
+                subject = f"[STOP] {len(real)} position(s) hit their stop" + (f", {len(doubtful)} more to check by hand" if doubtful else "")
+            else:
+                subject = f"[STOP?] {len(doubtful)} position(s) under their stop after a demerger or a new listing: check by hand"
+            self._notifier.send(subject, "\n\n".join(parts))
         return fresh
 
     def check_day_brake(self, now: datetime) -> dict[str, Any] | None:
