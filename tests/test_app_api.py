@@ -381,3 +381,238 @@ def test_systemd_unit_shows_the_service_only_its_own_files():
     assert not [ln for ln in lines if ".env" in ln or "groww_token" in ln]
     assert "ProtectHome=true" not in lines   # true would hide the uv-managed interpreter: the unit fails with 203/EXEC
     assert "# After=tailscaled.service" in unit
+
+
+# -- the view routes (stage 2, task 4) ---------------------------------------------------------------------------------
+VIEW_ROUTES = {"/v1/mode": app_feed.MODE_FILE, "/v1/offers": app_feed.OFFERS_FILE, "/v1/ideas": app_feed.IDEAS_FILE,
+               "/v1/practice": app_feed.PRACTICE_FILE, "/v1/system": app_feed.SYSTEM_FILE}
+
+
+def _as_of(age_s=0):
+    return (datetime.now(timezone.utc) - timedelta(seconds=age_s)).astimezone().isoformat(timespec="seconds")
+
+
+def test_new_routes_serve_their_files_and_need_the_secret(api, state=None):
+    for route, name in VIEW_ROUTES.items():
+        _put(api.state, name, json.dumps({"as_of": _as_of(30), "marker": name}))
+        status, body, headers = api.get(route, api.secret)
+        assert status == 200 and body["marker"] == name and 28 <= body["age_s"] <= 40, route
+        assert headers["Cache-Control"] == "no-store"
+
+
+def test_every_new_route_wants_the_secret(tmp_path):
+    for i, route in enumerate(list(VIEW_ROUTES) + ["/v1/stock?symbol=A", "/v1/search?q=a", "/v1/requests/" + "a" * 32]):
+        a = Api(tmp_path / f"s{i}")     # one server each: five wrong tries from one address lock it out
+        try:
+            add_device(tmp_path / f"s{i}", "phone")
+            assert a.get(route)[:2] == (401, {"error": "unauthorised"})
+            assert a.get(route, "wrong-secret")[:2] == (401, {"error": "unauthorised"})
+        finally:
+            a.server.shutdown()
+            a.server.server_close()
+
+
+def test_a_missing_view_is_503_no_data_yet(api):
+    for route in VIEW_ROUTES:
+        assert api.get(route, api.secret)[:2] == (503, {"error": "no data yet"})
+
+
+@pytest.mark.parametrize("content", ["{not json", "[1, 2]", "", "null", "\u0000"])
+def test_an_unreadable_or_odd_view_file_is_503(api, content):
+    _put(api.state, app_feed.MODE_FILE, content)
+    assert api.get("/v1/mode", api.secret)[:2] == (503, {"error": "no data yet"})
+
+
+def test_a_view_that_is_a_link_is_503_and_never_followed(api, tmp_path):
+    secret_file = tmp_path / "outside.json"
+    secret_file.write_text(json.dumps({"as_of": _as_of(), "leak": "LEAK"}))
+    app = app_feed.app_dir(api.state)
+    app.mkdir(parents=True, exist_ok=True)
+    (app / app_feed.MODE_FILE).symlink_to(secret_file)
+    status, body, _ = api.get("/v1/mode", api.secret)
+    assert status == 503 and "LEAK" not in json.dumps(body)
+
+
+def test_a_view_without_a_usable_as_of_has_no_age(api):
+    _put(api.state, app_feed.MODE_FILE, json.dumps({"as_of": "yesterday-ish", "x": 1}))
+    status, body, _ = api.get("/v1/mode", api.secret)
+    assert status == 200 and body["age_s"] is None and body["x"] == 1
+
+
+def _stock_file(state, symbol, **extra):
+    d = app_feed.app_dir(state) / app_feed.STOCKS_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{symbol}.json").write_text(json.dumps({"as_of": _as_of(5), "symbol": symbol, **extra}), encoding="utf-8")
+
+
+def test_stock_serves_its_file_and_upper_cases_ascii(api):
+    _stock_file(api.state, "SAMPLEA", price=12.5)
+    _stock_file(api.state, "M&M", price=1.0)
+    for q in ("symbol=SAMPLEA", "symbol=samplea", "symbol=SamplEA"):
+        status, body, _ = api.get(f"/v1/stock?{q}", api.secret)
+        assert status == 200 and body["price"] == 12.5 and body["age_s"] is not None
+    assert api.get("/v1/stock?symbol=m%26m", api.secret)[1]["price"] == 1.0
+
+
+def test_stock_not_stored_says_lookup(api):
+    assert api.get("/v1/stock?symbol=ZZZ", api.secret)[:2] == (404, {"error": "not stored", "lookup": True})
+
+
+def test_stock_symbol_cannot_leave_the_folder(api):
+    _put(api.state, "other.json", json.dumps({"as_of": _as_of(), "leak": "LEAK"}))
+    for bad in ("../other", "..%2Fother", "..%2F..%2Fother", "%2e%2e%2fother", "A/B", "", "..", ".", ".hidden", "A%00B", "A%20B", "X" * 21, "a%5Cb"):
+        status, body, _ = api.get(f"/v1/stock?symbol={bad}", api.secret)
+        assert status in (400, 404) and "LEAK" not in json.dumps(body), bad
+
+
+@pytest.mark.parametrize("query", ["", "symbol=", "symbol=A&symbol=B", "symbol=A&x=1", "x=1", "SYMBOL=A", "symbol=%C3%9F",
+                                   "symbol=%E2%84%AAA", "symbol=A&symbol="])
+def test_stock_wants_exactly_one_ascii_symbol_and_nothing_else(api, query):
+    _stock_file(api.state, "A")
+    assert api.get(f"/v1/stock?{query}", api.secret)[:2] == (400, {"error": "bad request"})
+
+
+def test_stock_file_that_is_unreadable_is_503_not_a_lookup(api):
+    d = app_feed.app_dir(api.state) / app_feed.STOCKS_DIR
+    d.mkdir(parents=True)
+    (d / "BAD.json").write_text("{nope")
+    assert api.get("/v1/stock?symbol=BAD", api.secret)[:2] == (503, {"error": "no data yet"})
+
+
+def _companies(state, rows, **extra):
+    _put(state, app_feed.COMPANIES_FILE, json.dumps({"as_of": _as_of(), "companies": rows, **extra}))
+
+
+def _names(n):
+    return [{"symbol": f"AB{i:03d}", "name": f"Name {i}", "isin": "X", "price": 1} for i in range(n)]
+
+
+def test_search_orders_symbol_prefix_first_and_caps_at_20(api):
+    rows = [{"symbol": "ZETA", "name": "Alpha Zeta Limited"}, {"symbol": "ALPHA1", "name": "Other Co"},
+            {"symbol": "MIDX", "name": "The ALPHAbet Company"}, {"symbol": "ALPHA2", "name": "Second"}]
+    _companies(api.state, rows)
+    status, body, _ = api.get("/v1/search?q=alpha", api.secret)
+    assert status == 200
+    assert body == {"matches": [{"symbol": "ALPHA1", "name": "Other Co"}, {"symbol": "ALPHA2", "name": "Second"},
+                                {"symbol": "ZETA", "name": "Alpha Zeta Limited"},
+                                {"symbol": "MIDX", "name": "The ALPHAbet Company"}]}
+    _companies(api.state, _names(80))
+    assert len(api.get("/v1/search?q=ab", api.secret)[1]["matches"]) == 20
+    # a name match is found even when no symbol matches, and nothing but symbol and name is returned
+    found = api.get("/v1/search?q=name%205", api.secret)[1]["matches"]
+    assert found[0] == {"symbol": "AB005", "name": "Name 5"} and len(found) == 11
+    assert all(set(m) == {"symbol", "name"} for m in api.get("/v1/search?q=name", api.secret)[1]["matches"])
+
+
+def test_search_trims_caps_and_handles_empty(api):
+    _companies(api.state, [{"symbol": "ALPHA1", "name": "Other Co"}, {"symbol": "B", "name": "x" * 60}])
+    for q in ("", "%20%20", "+"):
+        assert api.get(f"/v1/search?q={q}", api.secret)[:2] == (200, {"matches": []})
+    assert api.get("/v1/search?q=%20alpha%20", api.secret)[1]["matches"][0]["symbol"] == "ALPHA1"
+    # 40 characters are kept: a longer query matches the name only up to its 40th character
+    assert api.get("/v1/search?q=" + "x" * 40, api.secret)[1]["matches"][0]["symbol"] == "B"
+    assert api.get("/v1/search?q=" + "x" * 40 + "yyyyyyyy", api.secret)[1]["matches"][0]["symbol"] == "B"
+
+
+def test_search_without_a_company_file_is_503_and_bad_files_too(api):
+    assert api.get("/v1/search?q=a", api.secret)[:2] == (503, {"error": "no data yet"})
+    _put(api.state, app_feed.COMPANIES_FILE, "{nope")
+    assert api.get("/v1/search?q=a", api.secret)[:2] == (503, {"error": "no data yet"})
+    _put(api.state, app_feed.COMPANIES_FILE, json.dumps({"as_of": _as_of(), "error": "RuntimeError"}))
+    assert api.get("/v1/search?q=a", api.secret)[:2] == (503, {"error": "no data yet"})
+
+
+def test_search_skips_malformed_rows_and_odd_queries_are_400(api):
+    _companies(api.state, ["junk", {"symbol": 5, "name": "a"}, {"symbol": "OK", "name": None}, {"symbol": "ALPHA", "name": "Real"}])
+    assert api.get("/v1/search?q=al", api.secret)[1] == {"matches": [{"symbol": "ALPHA", "name": "Real"}]}
+    for q in ("q=a&q=b", "q=a&x=1", "x=1"):
+        assert api.get(f"/v1/search?{q}", api.secret)[:2] == (400, {"error": "bad request"})
+
+
+def _result(state, rid, body):
+    from trading_agent import app_requests
+    app_requests.write_result(state, rid, body)
+
+
+def test_result_route(api):
+    rid = "a" * 32
+    assert api.get(f"/v1/requests/{rid}", api.secret)[:2] == (404, {"error": "not ready"})
+    _result(api.state, rid, {"device": "phone", "status": "done", "text": "ok"})
+    status, body, _ = api.get(f"/v1/requests/{rid}", api.secret)
+    assert status == 200 and body == {"status": "done", "text": "ok"}    # the device name is not served back
+    assert api.get(f"/v1/requests/{rid}")[0] == 401
+
+
+def test_a_result_is_served_only_to_the_device_that_asked(api):
+    other = add_device(api.state, "tablet")
+    rid = "b" * 32
+    _result(api.state, rid, {"device": "phone", "code": "ONE-DEVICE-CODE"})
+    assert api.get(f"/v1/requests/{rid}", other)[:2] == (404, {"error": "not ready"})
+    absent = api.get(f"/v1/requests/{'c' * 32}", other)
+    assert absent[:2] == (404, {"error": "not ready"})
+    # no difference at all between "somebody else's" and "none": same status, body and headers that matter
+    assert api.get(f"/v1/requests/{rid}", other)[1] == absent[1]
+    assert api.get(f"/v1/requests/{rid}", api.secret)[1] == {"code": "ONE-DEVICE-CODE"}
+    for bad_body in ({"code": "x"}, {"device": None, "code": "x"}, {"device": 5, "code": "x"}, {"device": "Phone", "code": "x"}):
+        rid2 = "d" * 32
+        _result(api.state, rid2, bad_body)
+        assert api.get(f"/v1/requests/{rid2}", api.secret)[:2] == (404, {"error": "not ready"}), bad_body
+
+
+@pytest.mark.parametrize("rid", ["A" * 32, "a" * 31, "a" * 33, "../x", "g" * 32, "a" * 32 + "/", "%61" * 32, "a" * 32 + ".json", ""])
+def test_a_request_id_must_be_32_lower_case_hex(api, rid):
+    status, body, _ = api.get(f"/v1/requests/{rid}", api.secret)
+    assert status == 404 and body in ({"error": "not found"}, {"error": "not ready"}) and "id" not in body
+
+
+def test_post_is_still_405_on_every_route(api):
+    routes = list(VIEW_ROUTES) + ["/v1/stock?symbol=A", "/v1/search?q=a", "/v1/requests/" + "a" * 32,
+                                  "/v1/health", "/v1/portfolio", "/v1/history"]
+    for route in routes:
+        for method in ("POST", "PUT", "DELETE", "PATCH"):
+            assert api.get(route, api.secret, method=method)[:2] == (405, {"error": "method not allowed"}), (route, method)
+        assert api.get(route, method="POST")[0] == 405     # even without a secret, as before
+
+
+@pytest.mark.parametrize("path", ["//v1/mode", "//v1/health", "/v1/mode/", "/v1//mode", "/V1/mode", "/v1/Mode", "/v1/mode%2F",
+                                  "/v1/%6dode", "/v1/mode;x", "/v1/mode#x", "///v1/mode", "/v1/modes", "/v1/search/", "/v1/stock/",
+                                  "/v1/requests", "/v1/requests/", "/v1/requests//" + "a" * 32, "//v1/requests/" + "a" * 32])
+def test_path_matching_is_exact(api, path):
+    _put(api.state, app_feed.MODE_FILE, json.dumps({"as_of": _as_of()}))
+    _write_feed(api.state, _feed())
+    c = http.client.HTTPConnection("127.0.0.1", api.port, timeout=5)
+    c.putrequest("GET", path, skip_host=False)
+    c.putheader("Authorization", f"Bearer {api.secret}")
+    c.endheaders()
+    r = c.getresponse()
+    body = r.read()
+    c.close()
+    assert r.status == 404 and json.loads(body) == {"error": "not found"}
+
+
+def test_the_query_string_may_follow_an_exact_path(api):
+    _put(api.state, app_feed.MODE_FILE, json.dumps({"as_of": _as_of()}))
+    assert api.get("/v1/mode?x=1", api.secret)[0] == 200
+
+
+def test_new_routes_log_no_query_and_no_symbol(api, caplog):
+    _stock_file(api.state, "SAMPLEA")
+    with caplog.at_level("DEBUG"):
+        api.get("/v1/stock?symbol=SAMPLEA&k=QUERYSECRET", api.secret)
+        api.get("/v1/search?q=QUERYSECRET", api.secret)
+        api.get("/v1/requests/" + "e" * 32, api.secret)
+    assert "QUERYSECRET" not in caplog.text and "e" * 32 not in caplog.text and api.secret not in caplog.text
+
+
+def test_the_module_still_imports_nothing_from_the_engine_or_the_views():
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import trading_agent.app_api; "
+            "bad = [m for m in ('trading_agent.app_views', 'trading_agent.config', 'trading_agent.runner', 'trading_agent.groww', "
+            "'trading_agent.broker', 'trading_agent.ui', 'trading_agent.live_offers', 'trading_agent.live_approval', "
+            "'trading_agent.killswitch', 'trading_agent.cli') if m in sys.modules]; assert not bad, bad")
+    r = subprocess.run([sys.executable, "-I", "-c", code, str(ROOT)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+
+
+def test_the_symbol_rule_is_the_same_in_the_views_and_the_api():
+    from trading_agent import app_views
+    assert app_views.SYMBOL.pattern == app_feed.SYMBOL_PATTERN

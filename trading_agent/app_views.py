@@ -1,0 +1,507 @@
+"""The view files the phone reads: written by the bridge, served by ``app_api``.
+
+Everything here is built from local files and the dashboard's own read helpers, and never reaches Groww: no login, no
+token, no broker. The ``App`` methods used are only ``deals``, ``paper_accounts``, ``health``, ``orders``, ``names`` and
+``stock`` (plus its free ``prices`` source for the candles). Each of those was read to the end: none touches the
+dashboard's broker. ``App.snapshot`` and ``App.lookup`` are never called, because they build it. The practice account is
+read straight from its own file (``state/paper_broker.json``), because the dashboard's ``practice_broker`` builds a
+Groww client when Groww is linked. See ``docs/superpowers/plans/2026-12-14-rebuild-2-way-in.md``, Task 4.
+
+Files, all under ``state/app/`` and all written through ``app_feed._write_private``: ``mode.json``, ``offers.json``,
+``ideas.json``, ``practice.json``, ``system.json``, ``companies.json`` and ``stocks/<SYMBOL>.json``. Every object has
+``as_of`` (IST, whole seconds). A view that fails is replaced by ``{"as_of", "error"}`` holding only the exception's
+type name, never its text; the others are still written.
+
+Unlike ``app_api`` this module may import engine code; ``app_api`` reads these files by the names in ``app_feed``."""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import re
+import stat
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Callable
+
+from . import app_feed, killswitch, live_approval
+from .config import decode_dotenv, persisted_flags
+from .investors import INSTITUTION, classify_client
+from .quiver import followed_names
+from .runner import load_groww_snapshot
+from .state import State
+from .timezones import IST
+
+log = logging.getLogger(__name__)
+
+SYMBOL = re.compile(app_feed.SYMBOL_PATTERN)
+MAX_STOCK_FILES = 500        # stocks/ never holds more files than this
+MAX_PASS_STOCKS = 60         # shares written ahead of time in one pass
+LOOKUP_KEEP = timedelta(hours=24)   # a share written for a look-up request stays this long
+MAX_RECS = 100
+MAX_DEALS = 300
+MAX_ORDERS = 50
+RECENT_RECS_FOR_STOCKS = 30
+_FAILURES = (Exception, SystemExit)   # make_data_source ends in SystemExit when a data key is missing: not the bridge's end
+_FORBIDDEN_KEYS = frozenset({"nonce", "code", "order", "token", "secret"})   # never in offers.json, whatever api_state returns
+_SCALARS = (str, int, float, bool)
+
+# the texts of the laptop's badge (trading_agent/ui/next/app.js); a test checks every one is there byte for byte
+STOPPED_TEXT = "All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this."
+UNKNOWN_TEXT = "Mode not known: could not read the engine"
+
+
+def mode_badge(*, auto_trade: bool, real_orders: bool, approvals: str | None, halt: dict[str, Any] | None) -> dict[str, str]:
+    """The badge and its words, in the order the laptop shell works them out (``modeFrom`` in app.js). ``auto_trade`` and
+    ``real_orders`` are the saved-file flags and count only when exactly True; ``approvals`` is None, "dry" or "live"
+    (anything else is read the riskier way); ``halt`` is the kill switch's record or None."""
+    auto, real = auto_trade is True, real_orders is True
+    if isinstance(halt, dict):
+        return {"badge": "stopped", "text": STOPPED_TEXT}
+    if auto and real:
+        return {"badge": "auto", "text": "Real orders: the agent places them itself"}
+    if approvals is not None and approvals != "dry":   # outranks practice: approvals come from the running engine, flags from the file
+        return {"badge": "approve", "text": "Real orders: you approve each"}
+    if auto:
+        return {"badge": "practice", "text": "Practice: the agent trades practice money"}
+    if approvals == "dry":
+        return {"badge": "dry", "text": "Dry run: approvals go to practice"}
+    if real:
+        return {"badge": "recommend-live", "text": "Recommendations only: real orders are switched on, nothing places them"}
+    return {"badge": "recommend", "text": "Recommendations only: no orders"}
+
+
+def safe_symbol(symbol: Any) -> str:
+    """``symbol`` if it is a safe file name for ``stocks/``: upper-case letters, digits and & . _ - only, 1 to 20 of them,
+    not starting with a dot. Raises ValueError otherwise."""
+    if not isinstance(symbol, str) or SYMBOL.fullmatch(symbol) is None or symbol.startswith(".") or symbol in (".", ".."):
+        raise ValueError("not a share code that can be a file name")
+    return symbol
+
+
+def _scrub(e: BaseException) -> str:
+    """Only the type of the exception: its text can carry a URL, a key or a path."""
+    return app_feed.scrub_error(f"{type(e).__name__}: {e}")
+
+
+def _num(v: Any) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
+def _plain(d: Any) -> dict[str, Any]:
+    """The plain (text, number, true/false, empty) values of a dict; nothing nested."""
+    return {str(k): v for k, v in d.items() if v is None or isinstance(v, _SCALARS)} if isinstance(d, dict) else {}
+
+
+def _parse_time(text: Any) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else None
+
+
+def _public_offer(offer: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key in live_approval.PUBLIC_FIELDS:
+        value = offer.get(key) if isinstance(offer, dict) else None
+        if key in _FORBIDDEN_KEYS or not (value is None or isinstance(value, _SCALARS)):
+            continue
+        out[key] = value
+    if isinstance(out.get("error"), str):
+        out["error"] = app_feed.scrub_error(out["error"])
+    return out
+
+
+def _checks(raw: Any) -> list[dict[str, Any]]:
+    rows = raw if isinstance(raw, list) else []
+    return [{"name": c["name"], "ok": c["ok"], "text": c["text"]} for c in rows
+            if isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("ok"), bool)
+            and isinstance(c.get("text"), str)][:20]
+
+
+def _text(v: Any, limit: int = 300) -> str | None:
+    return v[:limit] if isinstance(v, str) else None
+
+
+class Views:
+    """``app`` is the dashboard's ``ui.App`` (built with ``dotenv=None``) or a stand-in with the same read methods.
+    ``dotenv`` is the path of the real ``.env``: it is only read, and only for the two saved flags of the badge."""
+
+    FILES = {"mode": app_feed.MODE_FILE, "offers": app_feed.OFFERS_FILE, "ideas": app_feed.IDEAS_FILE,
+             "practice": app_feed.PRACTICE_FILE, "system": app_feed.SYSTEM_FILE, "companies": app_feed.COMPANIES_FILE}
+
+    def __init__(self, settings: Any, app: Any, *, clock: Callable[[], datetime], dotenv: Path | None = None):
+        self.settings = settings
+        self.app = app
+        self.clock = clock
+        self.dotenv = Path(dotenv) if dotenv is not None else None
+        self._looked_up: dict[str, datetime] = {}   # share -> when a look-up request had its file written
+        self._offers: dict[str, Any] | None = None   # api_state of this pass, for the ideas and the stock files
+        self._in_pass = False
+
+    # -- helpers --------------------------------------------------------------------------------------------------
+    def _app_dir(self) -> Path:
+        return app_feed.app_dir(self.settings.state_dir)
+
+    def _as_of(self, now: datetime | None) -> str:
+        return (now or self.clock()).astimezone(IST).isoformat(timespec="seconds")
+
+    def _put(self, name: str, doc: dict[str, Any]) -> None:
+        app_feed._write_private(self._app_dir() / name, app_feed._finite(doc))
+
+    def _stocks_dir(self, *, create: bool) -> Path | None:
+        """``state/app/stocks``, owner-only. Raises OSError when it is a link or not a folder; None when absent and not asked for."""
+        folder = self._app_dir() / app_feed.STOCKS_DIR
+        try:
+            st = os.lstat(folder)
+        except FileNotFoundError:
+            if not create:
+                return None
+            self._app_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                folder.mkdir(mode=0o700)
+            except FileExistsError:
+                pass
+            st = os.lstat(folder)
+        if not stat.S_ISDIR(st.st_mode):
+            raise NotADirectoryError("stocks is not a plain folder")
+        if create and os.name != "nt":
+            os.chmod(folder, 0o700)
+        return folder
+
+    def _paper_file(self) -> dict[str, Any]:
+        """The practice account's own file, read as it is (nothing is built, nothing is written). {} when there is none."""
+        try:
+            data = json.loads((Path(self.settings.state_dir) / "paper_broker.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _state(self) -> State:
+        return State(Path(self.settings.state_dir) / "state.json")
+
+    # -- mode -----------------------------------------------------------------------------------------------------
+    def write_mode(self, now: datetime | None = None) -> dict[str, Any]:
+        as_of = self._as_of(now)
+        try:
+            if self.dotenv is None:
+                raise FileNotFoundError("no .env path given")
+            real, auto = persisted_flags(decode_dotenv(self.dotenv.read_bytes()))
+            approvals = live_approval.effective_mode(self.settings)
+            halt = killswitch.status(self.settings.state_dir)
+            badge = mode_badge(auto_trade=auto, real_orders=real, approvals=approvals, halt=halt)
+            stopped = badge["badge"] == "stopped"
+            doc: dict[str, Any] = {
+                "as_of": as_of, **badge,
+                "halted": {"at": halt.get("at"), "by": halt.get("by")} if stopped and isinstance(halt, dict) else None,
+                "can_approve": badge["badge"] in ("approve", "dry"),
+                "dry_run": badge["badge"] == "dry"}
+        except _FAILURES as e:   # never a calm badge when the engine could not be read
+            doc = {"as_of": as_of, "badge": "unknown", "text": UNKNOWN_TEXT, "halted": None, "can_approve": False,
+                   "dry_run": False, "error": _scrub(e)}
+        self._put(app_feed.MODE_FILE, doc)
+        return doc
+
+    # -- offers ---------------------------------------------------------------------------------------------------
+    def write_offers(self, now: datetime | None = None) -> dict[str, Any]:
+        state = live_approval.api_state(self.settings)   # files and the free price source only; never a Groww client
+        self._offers = state if isinstance(state, dict) else {"on": False}
+        on = self._offers.get("on") is True
+        doc: dict[str, Any] = {
+            "as_of": self._as_of(now), "on": on,
+            "mode": _text(self._offers.get("mode")) if on else None,
+            "budget": _plain(self._offers.get("budget")) if on else None,
+            "remaining": _num(self._offers.get("remaining")) if on else None,
+            "open": [_public_offer(o) for o in self._offers.get("open") or []] if on else [],
+            "recent": [_public_offer(o) for o in self._offers.get("recent") or []] if on else []}
+        self._put(app_feed.OFFERS_FILE, doc)
+        return doc
+
+    def _offer_state(self) -> dict[str, Any]:
+        """This pass's offers, or (for a look-up outside a pass) a fresh read; {} when they cannot be read."""
+        if self._offers is None:
+            try:
+                state = live_approval.api_state(self.settings)
+            except _FAILURES:
+                return {}
+            self._offers = state if isinstance(state, dict) else {}
+        return self._offers if self._offers.get("on") is True else {}
+
+    def _all_offers(self) -> list[dict[str, Any]]:
+        state = self._offer_state()
+        return [o for o in (state.get("open") or []) + (state.get("recent") or []) if isinstance(o, dict)]
+
+    def _order_state(self, rec: dict[str, Any]) -> str | None:
+        """The status of the newest offer for this share and side made since the recommendation, else None."""
+        symbol, side, at = str(rec.get("ticker") or "").upper(), rec.get("action"), _parse_time(rec.get("at"))
+        best: tuple[str, str] | None = None
+        for o in self._all_offers():
+            created = o.get("created_at")
+            if str(o.get("symbol") or "").upper() != symbol or o.get("side") != side or not isinstance(created, str):
+                continue
+            made = _parse_time(created)
+            if at is not None and made is not None and made < at:
+                continue
+            if isinstance(o.get("status"), str) and (best is None or created > best[0]):
+                best = (created, o["status"])
+        return best[1] if best else None
+
+    # -- ideas ----------------------------------------------------------------------------------------------------
+    def _deal_row(self, trade: Any, seen: Any) -> dict[str, Any]:
+        d = trade.to_dict()
+        d.pop("raw", None)
+        d["status"] = "new" if trade.key not in seen else "analysed"
+        d["client_type"] = classify_client(trade.investor, trade.source)
+        d["who"] = followed_names(trade.investor, self.settings.investors)
+        return d
+
+    def write_ideas(self, now: datetime | None = None) -> dict[str, Any]:
+        st = self._state()
+        seen = st.data.get("seen") or {}
+        recs = [(i, r) for i, r in enumerate(st.data.get("recommendations") or []) if isinstance(r, dict)]
+        rows = [{"index": i, "symbol": str(r.get("ticker") or ""), "action": _text(r.get("action"), 20),
+                 "summary": _text(r.get("headline")), "at": _text(r.get("at"), 40), "checks": _checks(r.get("checks")),
+                 "order_state": self._order_state(r), "dismissed": r.get("dismissed") is True}
+                for i, r in reversed(recs[-MAX_RECS:])]
+        deals = [self._deal_row(t, seen) for t in list(self.app.deals())[:MAX_DEALS]]
+        regular = [d for d in deals if d["source"] != "insider"]
+        doc = {"as_of": self._as_of(now), "recommendations": rows, "deals": regular,
+               "insider": [d for d in deals if d["source"] == "insider"],
+               "funds": [d for d in regular if d["client_type"] == INSTITUTION]}
+        self._put(app_feed.IDEAS_FILE, doc)
+        return doc
+
+    # -- practice -------------------------------------------------------------------------------------------------
+    def write_practice(self, now: datetime | None = None) -> dict[str, Any]:
+        d = self._paper_file()
+        start = _num(d.get("starting_cash")) if d else None
+        start = start if start is not None else float(self.settings.paper_starting_cash)
+        cash = _num(d.get("cash")) if d else None
+        cash = cash if cash is not None else start
+        prices: dict[str, Any] = d["prices"] if isinstance(d.get("prices"), dict) else {}
+        positions, total = [], cash
+        for symbol, p in sorted((d.get("positions") or {}).items()):
+            if not isinstance(p, dict):
+                continue
+            qty, avg = _num(p.get("qty")), _num(p.get("avg_entry_price"))
+            if qty is None or avg is None:
+                continue
+            price = _num(prices.get(symbol))
+            mark = price if price is not None else avg
+            total += qty * mark
+            stop = _plain(p.get("stop")) if isinstance(p.get("stop"), dict) else None
+            positions.append({"symbol": symbol, "qty": p["qty"], "avg_price": avg, "price": price,
+                              "value": round(qty * mark, 2), "pl": round((mark - avg) * qty, 2),
+                              "pl_pct": round(mark / avg - 1, 4) if avg else None, "stop": stop})
+        orders = [{"symbol": o.get("symbol"), "side": o.get("side"), "qty": o.get("qty"), "price": o.get("filled_avg_price"),
+                   "at": o.get("filled_at"), "status": o.get("status")}
+                  for o in reversed(d.get("orders") or []) if isinstance(o, dict)][:20]
+        doc = {"as_of": self._as_of(now), "started": bool(d), "since": _text(d.get("created_at"), 40),
+               "cash": round(cash, 2), "starting_cash": round(start, 2), "value": round(total, 2),
+               "pl": round(total - start, 2), "pl_pct": round(total / start - 1, 4) if start else None,
+               "fees_paid": _num(d.get("fees_paid")), "positions": positions,
+               "orders": [{k: (v if v is None or isinstance(v, _SCALARS) else None) for k, v in o.items()} for o in orders],
+               "accounts": self.app.paper_accounts()}
+        self._put(app_feed.PRACTICE_FILE, doc)
+        return doc
+
+    # -- system ---------------------------------------------------------------------------------------------------
+    def write_system(self, now: datetime | None = None) -> dict[str, Any]:
+        doc = {"as_of": self._as_of(now), "health": self.app.health(),
+               "orders": [_plain(o) for o in list(self.app.orders(MAX_ORDERS))[:MAX_ORDERS]]}
+        self._put(app_feed.SYSTEM_FILE, doc)
+        return doc
+
+    # -- companies ------------------------------------------------------------------------------------------------
+    def write_companies(self, now: datetime | None = None) -> int:
+        names = self.app.names
+        table = names._nse_names() if names is not None else {}   # NSE's list of companies, kept on disk for most of a day
+        rows = sorted(({"symbol": s, "name": n} for s, n in table.items()
+                       if isinstance(s, str) and isinstance(n, str) and s and n), key=lambda r: r["symbol"])
+        if not rows:
+            raise LookupError("no company list")
+        self._put(app_feed.COMPANIES_FILE, {"as_of": self._as_of(now), "companies": rows})
+        return len(rows)
+
+    # -- one share ------------------------------------------------------------------------------------------------
+    def _candles(self, code: str) -> dict[str, list[dict[str, Any]]]:
+        try:
+            bars = self.app.prices.history_ohlc(code, "1y")
+        except _FAILURES:
+            bars = []
+        rows = []
+        for b in bars if isinstance(bars, list) else []:
+            if not isinstance(b, dict):
+                continue
+            o, h, lo, c, v = (_num(b.get(k)) for k in ("open", "high", "low", "close", "volume"))
+            if c is None or o is None or h is None or lo is None:
+                continue
+            rows.append({"d": str(b.get("date"))[:10], "o": round(o, 2), "h": round(h, 2), "l": round(lo, 2),
+                         "c": round(c, 2), "v": v})
+        return {"1w": rows[-5:], "1m": rows[-22:], "1y": rows[-252:]}
+
+    def _holding(self, code: str) -> dict[str, Any] | None:
+        snap = load_groww_snapshot(self.settings)   # the saved holdings file: no login, no call
+        for h in (snap or {}).get("holdings", []):
+            if str(h.get("symbol")).upper() == code:
+                return {"qty": h["qty"], "avg_price": h["avg_price"], "source": "saved", "saved_at": snap["saved_at"] if snap else None}
+        p = (self._paper_file().get("positions") or {}).get(code)
+        if isinstance(p, dict) and _num(p.get("qty")) is not None and _num(p.get("avg_entry_price")) is not None:
+            return {"qty": p["qty"], "avg_price": p["avg_entry_price"], "source": "practice", "saved_at": None}
+        return None
+
+    def _claude(self, code: str) -> dict[str, Any] | None:
+        try:
+            recs = self._state().data.get("recommendations") or []
+        except (OSError, ValueError):
+            return None
+        for r in reversed(recs):
+            if isinstance(r, dict) and str(r.get("ticker") or "").upper() == code:
+                return {"action": _text(r.get("action"), 20), "summary": _text(r.get("headline")),
+                        "confidence": _text(r.get("confidence"), 20), "at": _text(r.get("at"), 40)}
+        return None
+
+    def _deals_for(self, code: str) -> list[dict[str, Any]]:
+        try:
+            seen = self._state().data.get("seen") or {}
+            return [self._deal_row(t, seen) for t in self.app.deals() if str(t.ticker).upper() == code][:20]
+        except _FAILURES:
+            return []
+
+    def _stock_doc(self, code: str, now: datetime | None) -> dict[str, Any]:
+        name = price = prev = error = None
+        try:
+            st = self.app.stock(code)
+            block = st.get("price") if isinstance(st.get("price"), dict) else {}
+            name, price, prev = _text(st.get("name")), _num(block.get("last")), _num(block.get("prev_close"))
+            if st.get("error"):
+                error = app_feed.scrub_error(str(st["error"]))
+        except _FAILURES as e:
+            error = _scrub(e)
+        offer = next((o.get("id") for o in (self._offer_state().get("open") or [])
+                      if isinstance(o, dict) and str(o.get("symbol") or "").upper() == code), None)
+        doc: dict[str, Any] = {"as_of": self._as_of(now), "symbol": code, "name": name, "price": price, "prev_close": prev,
+                               "candles": self._candles(code), "holding": self._holding(code), "claude": self._claude(code),
+                               "deals": self._deals_for(code), "offer": offer if isinstance(offer, str) else None}
+        if error:
+            doc["error"] = error
+        return doc
+
+    def _put_stock(self, code: str, doc: dict[str, Any]) -> None:
+        folder = self._stocks_dir(create=True)
+        assert folder is not None
+        path = folder / f"{code}.json"
+        if path.resolve().parent != folder.resolve():
+            raise ValueError("not inside the stocks folder")
+        app_feed._write_private(path, app_feed._finite(doc))
+
+    def write_stock(self, symbol: str, now: datetime | None = None) -> dict[str, Any]:
+        """One share's file. Raises ValueError for a code that is not a safe file name. Outside a pass this is a look-up:
+        the file stays for a day."""
+        code = safe_symbol(symbol)
+        when = now or self.clock()
+        doc = self._stock_doc(code, when)
+        self._put_stock(code, doc)
+        if not self._in_pass:
+            self._looked_up[code] = when
+        return doc
+
+    def _wanted_stocks(self) -> list[str]:
+        """Shares held (saved holdings, then the practice account), offered, then recommended lately; at most MAX_PASS_STOCKS."""
+        found: list[str] = []
+        snap = load_groww_snapshot(self.settings)
+        found += [str(h.get("symbol")).upper() for h in (snap or {}).get("holdings", [])]
+        found += [str(s).upper() for s in (self._paper_file().get("positions") or {})]
+        found += [str(o.get("symbol") or "").upper() for o in self._all_offers()]
+        try:
+            recs = self._state().data.get("recommendations") or []
+        except (OSError, ValueError):
+            recs = []
+        found += [str(r.get("ticker") or "").upper() for r in reversed(recs[-RECENT_RECS_FOR_STOCKS:]) if isinstance(r, dict)]
+        out: list[str] = []
+        for s in found:
+            if SYMBOL.fullmatch(s) and s not in out:
+                out.append(s)
+        return out[:MAX_PASS_STOCKS]
+
+    def write_stocks(self, now: datetime | None = None) -> list[str]:
+        """The files of every share wanted ahead of time; one that fails does not stop the others."""
+        when = now or self.clock()
+        wrote: list[str] = []
+        self._stocks_dir(create=True)   # always there, owner-only, even when nothing is wanted yet
+        for code in self._wanted_stocks():
+            try:
+                self._put_stock(code, self._stock_doc(code, when))
+                wrote.append(code)
+            except _FAILURES as e:
+                log.warning("stock file not written (%s)", type(e).__name__)
+        return wrote
+
+    def _prune_stocks(self, current: set[str], now: datetime) -> None:
+        """Keeps this pass's shares and look-ups under a day old; removes the rest, then the oldest files over the cap."""
+        self._looked_up = {s: t for s, t in self._looked_up.items() if now - t < LOOKUP_KEEP}
+        keep = current | set(self._looked_up)
+        folder = self._stocks_dir(create=False)
+        if folder is None:
+            return
+        kept: list[tuple[float, Path, str]] = []
+        for entry in os.scandir(folder):
+            code = entry.name[:-5] if entry.name.endswith(".json") else ""
+            if not code or SYMBOL.fullmatch(code) is None or entry.is_dir(follow_symlinks=False):
+                continue   # not one of ours
+            try:
+                if code in keep:
+                    kept.append((entry.stat(follow_symlinks=False).st_mtime, Path(entry.path), code))
+                else:
+                    os.unlink(entry.path)
+            except OSError:
+                continue
+        for _, path, code in sorted(kept)[:max(0, len(kept) - MAX_STOCK_FILES)]:
+            if code not in current:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+    # -- everything -----------------------------------------------------------------------------------------------
+    def _record_failure(self, name: str, e: BaseException, now: datetime) -> None:
+        """Replaces the view's file by ``{"as_of", "error"}`` (the company list keeps its last good file instead)."""
+        if name == "companies":
+            try:
+                kept = json.loads((self._app_dir() / app_feed.COMPANIES_FILE).read_text(encoding="utf-8"))
+                if isinstance(kept, dict) and kept.get("companies"):
+                    return
+            except (OSError, ValueError):
+                pass
+        self._put(self.FILES[name], {"as_of": self._as_of(now), "error": _scrub(e)})
+
+    def write_all(self, now: datetime | None = None) -> list[str]:
+        """Every view, then the share files. Returns the views written (a failed one is written as its error note)."""
+        when = now or self.clock()
+        self._offers, self._in_pass = None, True
+        names: list[str] = []
+        try:
+            for name, write in (("mode", self.write_mode), ("offers", self.write_offers), ("ideas", self.write_ideas),
+                                ("practice", self.write_practice), ("system", self.write_system),
+                                ("companies", self.write_companies)):
+                try:
+                    write(when)
+                except _FAILURES as e:
+                    log.warning("view %s failed (%s)", name, type(e).__name__)
+                    try:
+                        self._record_failure(name, e, when)
+                    except OSError as oe:
+                        log.warning("view %s could not be written (%s)", name, type(oe).__name__)
+                        continue
+                names.append(name)
+            try:
+                wrote = self.write_stocks(when)
+                self._prune_stocks(set(wrote), when)
+            except _FAILURES as e:
+                log.warning("stock files failed (%s)", type(e).__name__)
+        finally:
+            self._offers, self._in_pass = None, False
+        return names

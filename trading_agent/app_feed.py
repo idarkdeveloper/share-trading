@@ -25,6 +25,15 @@ log = logging.getLogger(__name__)
 FEED_FILE = "app_feed.json"
 HISTORY_FILE = "app_value_history.json"
 APP_DIR = "app"   # the web server's own folder: it is the only part of state/ that service can see
+# the view files the bridge writes into it and the read process serves (stage 2); names only, so the read process needs no engine code
+MODE_FILE = "mode.json"
+OFFERS_FILE = "offers.json"
+IDEAS_FILE = "ideas.json"
+PRACTICE_FILE = "practice.json"
+SYSTEM_FILE = "system.json"
+COMPANIES_FILE = "companies.json"
+STOCKS_DIR = "stocks"   # stocks/<SYMBOL>.json
+SYMBOL_PATTERN = r"[A-Z0-9][A-Z0-9&._-]{0,19}"   # the only share codes that become file names (fullmatch, upper-case ASCII)
 
 
 def app_dir(state_dir: Path) -> Path:

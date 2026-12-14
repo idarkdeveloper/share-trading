@@ -1,8 +1,10 @@
-"""Read-only HTTP API for the phone app: GET /v1/health, /v1/portfolio, /v1/history and nothing else.
+"""Read-only HTTP API for the phone app: GET only, on exactly these routes: /v1/health, /v1/portfolio, /v1/history,
+/v1/mode, /v1/offers, /v1/ideas, /v1/practice, /v1/system, /v1/stock, /v1/search and /v1/requests/<id>.
 
-It reads two files the watch service writes (the feed and the daily value history) and the device-secret file; it
-writes nothing, reads no .env and imports no Groww, broker, config, runner or ui code. Every method but GET is
-refused with 405 without its body being read."""
+It reads files the watch service and the bridge write (the feed, the daily value history, the view files, request
+results) and the device-secret file; it writes nothing, reads no .env and imports no Groww, broker, config, runner, ui
+or engine code (the bridge's ``app_views`` writes the view files; this module only knows their names). Every method but
+GET is refused with 405 without its body being read."""
 
 from __future__ import annotations
 
@@ -11,21 +13,34 @@ import json
 import logging
 import math
 import os
+import re
+import stat
 import sys
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from typing import Any, Callable
+from urllib.parse import parse_qs
 
+from . import app_feed
 from .app_auth import Authenticator
 from .app_feed import load_feed, load_history
+from .app_requests import load_result
 
 log = logging.getLogger(__name__)
 
 DEFAULT_EVERY_S = 300   # the feed interval when an older feed file does not say; stale is two intervals old
 RANGES = ("1m", "3m", "1y", "all")
 REQUEST_TIMEOUT_S = 15   # a client that sends nothing cannot hold a thread (this runs before authentication)
+MAX_VIEW_BYTES = 8 * 1024 * 1024   # the largest view file read (the list of company names is the biggest)
+MAX_MATCHES = 20
+MAX_QUERY_CHARS = 40
+VIEW_ROUTES = {"/v1/mode": app_feed.MODE_FILE, "/v1/offers": app_feed.OFFERS_FILE, "/v1/ideas": app_feed.IDEAS_FILE,
+               "/v1/practice": app_feed.PRACTICE_FILE, "/v1/system": app_feed.SYSTEM_FILE}
+_SYMBOL = re.compile(app_feed.SYMBOL_PATTERN)
+_REQUEST_ID = re.compile(r"[0-9a-f]{32}")
+_NOT_READY = {"error": "not ready"}
+_NO_DATA = {"error": "no data yet"}
 _ERRORS = {400: "bad request", 405: "method not allowed", 414: "request too long", 431: "headers too large",
            505: "http version not supported"}
 
@@ -61,7 +76,75 @@ def _fresh_feed(state_dir: Path, now: datetime | None = None) -> tuple[dict[str,
     return {**body, "age_s": age, "stale": age > 2 * every and not closed, "market_closed": closed}, age
 
 
-def make_handler(state_dir: Path, auth: Authenticator) -> type[BaseHTTPRequestHandler]:
+def _read_json_object(path: Path) -> dict[str, Any] | None:
+    """The JSON object in ``path``. Raises FileNotFoundError when there is no such file; any other trouble (a link, not a
+    plain file, too big, not JSON, not an object) gives None. A link is never followed."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return None
+            raw = f.read(MAX_VIEW_BYTES + 1)
+        if len(raw) > MAX_VIEW_BYTES:
+            return None
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _view(path: Path, now: datetime | None = None) -> tuple[int, dict[str, Any]]:
+    """A view file with ``age_s`` (seconds since its ``as_of``; None when that cannot be read) added, as (status, body)."""
+    try:
+        doc = _read_json_object(path)
+    except FileNotFoundError:
+        return 503, _NO_DATA
+    if doc is None:
+        return 503, _NO_DATA
+    as_of = _parse_aware(doc.get("as_of"))
+    age = max(0, int(((now or datetime.now(timezone.utc)) - as_of).total_seconds())) if as_of else None
+    return 200, {**doc, "age_s": age}
+
+
+def _one_param(query: str, name: str) -> str | None:
+    """The value of the one parameter ``name``; None when the query holds anything else, or ``name`` more than once."""
+    try:
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=8)
+    except ValueError:
+        return None
+    values = params.get(name)
+    if set(params) != {name} or values is None or len(values) != 1:
+        return None
+    return values[0]
+
+
+def _symbol(query: str) -> str | None:
+    """The share code of ``?symbol=``: exactly one parameter, upper-cased (ASCII only), and a safe file name; else None."""
+    raw = _one_param(query, "symbol")
+    if raw is None or not raw.isascii():
+        return None
+    code = raw.upper()
+    return code if _SYMBOL.fullmatch(code) and not code.startswith(".") else None
+
+
+def _match(rows: Any, text: str) -> list[dict[str, str]]:
+    """Up to MAX_MATCHES {symbol, name}: symbols that start with ``text`` first, then names that contain it."""
+    needle = text.lower()
+    clean = [(r["symbol"], r["name"]) for r in rows if isinstance(r, dict) and isinstance(r.get("symbol"), str)
+             and isinstance(r.get("name"), str)] if isinstance(rows, list) else []
+    first = [(s, n) for s, n in clean if s.lower().startswith(needle)]
+    seen = {s for s, _ in first}
+    rest = [(s, n) for s, n in clean if s not in seen and needle in n.lower()]
+    return [{"symbol": s, "name": n} for s, n in (first + rest)[:MAX_MATCHES]]
+
+
+def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datetime] | None = None) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "app-api"
         sys_version = ""
@@ -88,24 +171,88 @@ def make_handler(state_dir: Path, auth: Authenticator) -> type[BaseHTTPRequestHa
             scheme, _, token = (self.headers.get("Authorization") or "").partition(" ")
             return token.strip() if scheme.lower() == "bearer" else None
 
+        def _target(self) -> str:
+            """The request target exactly as the client sent it. (``self.path`` is not enough: since Python 3.12 the
+            standard library turns a leading ``//`` into ``/`` before we see it, which would let ``//v1/mode`` through.)"""
+            parts = getattr(self, "requestline", "").split(" ")
+            return parts[1] if len(parts) == 3 else ""
+
+        def _now(self) -> datetime:
+            return clock() if clock else datetime.now(timezone.utc)
+
         def do_GET(self) -> None:
             name, status = auth.check(self._secret(), self.client_address[0])
             if status != 200:   # decide on the status, never on the name
                 self._send(status, {"error": "unauthorised" if status == 401 else "too many requests"})
                 return
             self.device = name
-            url = urlsplit(self.path)
-            if url.path == "/v1/health":
+            path, _, query = self._target().partition("?")
+            if path == "/v1/health":
                 fresh = _fresh_feed(state_dir)
                 self._send(200, {"ok": True, "feed_age_s": fresh[1] if fresh else None})
-            elif url.path == "/v1/portfolio":
+            elif path == "/v1/portfolio":
                 fresh = _fresh_feed(state_dir)
                 self._send(200, fresh[0]) if fresh else self._send(503, {"error": "no data yet"})
-            elif url.path == "/v1/history":
-                rng = (parse_qs(url.query).get("range") or ["1m"])[0]
+            elif path == "/v1/history":
+                rng = (parse_qs(query).get("range") or ["1m"])[0]
                 self._send(200, {"points": load_history(state_dir, rng if rng in RANGES else "1m")})
+            elif path in VIEW_ROUTES:
+                self._send(*_view(app_feed.app_dir(state_dir) / VIEW_ROUTES[path], self._now()))
+            elif path == "/v1/stock":
+                self._stock(query)
+            elif path == "/v1/search":
+                self._search(query)
+            elif path.startswith("/v1/requests/"):
+                self._result(path[len("/v1/requests/"):], name)
             else:
                 self._send(404, {"error": "not found"})
+
+        def _stock(self, query: str) -> None:
+            code = _symbol(query)
+            if code is None:
+                self._send(400, {"error": "bad request"})
+                return
+            folder = app_feed.app_dir(state_dir) / app_feed.STOCKS_DIR
+            path = folder / f"{code}.json"
+            if path.resolve().parent != folder.resolve():   # belt and braces: the pattern already rules this out
+                self._send(400, {"error": "bad request"})
+                return
+            if folder.is_symlink():   # the folder is the bridge's own; a link in its place is never followed
+                self._send(503, _NO_DATA)
+                return
+            try:
+                _read_json_object(path)
+            except FileNotFoundError:
+                self._send(404, {"error": "not stored", "lookup": True})
+                return
+            self._send(*_view(path, self._now()))
+
+        def _search(self, query: str) -> None:
+            raw = _one_param(query, "q")
+            if raw is None:
+                self._send(400, {"error": "bad request"})
+                return
+            text = raw.strip()[:MAX_QUERY_CHARS].strip()
+            try:
+                doc = _read_json_object(app_feed.app_dir(state_dir) / app_feed.COMPANIES_FILE)
+            except FileNotFoundError:
+                doc = None
+            rows = doc.get("companies") if doc else None
+            if not isinstance(rows, list):   # no list yet, an unreadable one, or the bridge's error note
+                self._send(503, _NO_DATA)
+                return
+            self._send(200, {"matches": _match(rows, text) if text else []})
+
+        def _result(self, request_id: str, device: str | None) -> None:
+            """A result goes only to the device that made the request: for anyone else it is exactly "not ready"."""
+            if _REQUEST_ID.fullmatch(request_id) is None:
+                self._send(404, {"error": "not found"})
+                return
+            body = load_result(state_dir, request_id)
+            if body is None or device is None or body.get("device") != device:
+                self._send(404, _NOT_READY)
+                return
+            self._send(200, {k: v for k, v in body.items() if k != "device"})
 
         def _refuse(self) -> None:   # the body is deliberately never read
             self._send(405, {"error": "method not allowed"})
@@ -113,7 +260,9 @@ def make_handler(state_dir: Path, auth: Authenticator) -> type[BaseHTTPRequestHa
         do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _refuse
 
         def log_request(self, code: Any = "-", size: Any = "-") -> None:
-            path = getattr(self, "path", "").partition("?")[0].partition("#")[0]   # a query string is never logged
+            path = self._target().partition("?")[0].partition("#")[0]   # a query string is never logged
+            if path.startswith("/v1/requests/"):
+                path = "/v1/requests/<id>"   # the id names somebody's request
             log.info("%s %s %s %s", self.command or "-", path[:200], code, self.device or "-")
 
         def log_message(self, fmt: str, *args: Any) -> None:   # protocol errors can echo request text: say nothing
@@ -122,9 +271,10 @@ def make_handler(state_dir: Path, auth: Authenticator) -> type[BaseHTTPRequestHa
     return Handler
 
 
-def make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None) -> ThreadingHTTPServer:
+def make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None,
+                clock: Callable[[], datetime] | None = None) -> ThreadingHTTPServer:
     state_dir = Path(state_dir)
-    server = ThreadingHTTPServer((host, port), make_handler(state_dir, authenticator or Authenticator(state_dir)))
+    server = ThreadingHTTPServer((host, port), make_handler(state_dir, authenticator or Authenticator(state_dir), clock))
     server.daemon_threads = True
     return server
 
