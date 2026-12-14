@@ -192,6 +192,9 @@ def test_unit_notes_treat_the_three_kinds_of_file_differently():
     assert "sudo systemctl restart trading-agent-watch trading-agent-dashboard" in plain and "app-api" not in plain and "trading-agent-update" not in plain
     assert own.endswith("sudo bash deploy/install-self-update.sh")
     assert "APP_API_HOST" in phone and "by hand" in phone and "sudo cp" not in phone
+    ours, bridge = su.unit_notes(["deploy/systemd/trading-agent-app-actions.service", "deploy/systemd/trading-agent-app-bridge.service"])
+    assert "APP_ACTIONS_HOST" in ours and "by hand" in ours and "sudo cp" not in ours
+    assert "trading-agent-app-bridge" in bridge and "up to 5 minutes" in bridge and "kill -9" in bridge and "sudo cp" in bridge
     (only_timer,) = su.unit_notes(["deploy/systemd/trading-agent-update.timer"])
     assert "install-self-update.sh" in only_timer
 
@@ -586,9 +589,30 @@ def test_asking_for_an_update_starts_the_unit_or_leaves_it_to_the_timer_or_says_
     assert box.up.request_update("Telegram") == "not_installed" and not (box.state / su.REQUEST_FILE).exists()
 
 
-def test_the_unit_states_name_the_three_services_and_the_timer(box):
+def test_the_unit_states_name_the_services_and_the_timer(box):
     box.timer_on = False
-    assert box.up.unit_states() == {WATCH: "active", DASH: "active", "trading-agent-app-api": "inactive", su.UPDATE_TIMER: "inactive"}
+    assert box.up.unit_states() == {WATCH: "active", DASH: "active", "trading-agent-app-api": "inactive",
+                                    "trading-agent-app-actions": "inactive", "trading-agent-app-bridge": "inactive",
+                                    su.UPDATE_TIMER: "inactive"}
+
+
+def test_the_phone_way_in_services_are_restarted_only_when_enabled_and_the_bridge_is_given_time_to_finish_an_approval(box):
+    new = box.push({"app.py": "v2\n"}, "second version")
+    timeouts: dict[str, float] = {}
+
+    def spy(cmd, timeout=60.0):
+        if list(cmd)[:4] == RESTART:
+            timeouts[list(cmd)[4]] = timeout
+        return box.run(cmd, timeout)
+    box.up = box.updater(run=spy)
+    assert box.up.run_once().result == "updated" and box.head() == new
+    assert box.restarts() == [WATCH, DASH] and "trading-agent-app-bridge" not in timeouts       # not enabled: left alone
+    box.enabled |= {"trading-agent-app-actions", "trading-agent-app-bridge"}
+    box.push({"app.py": "v3\n"}, "third version")
+    assert box.up.run_once().result == "updated"
+    assert box.restarts()[-4:] == [WATCH, DASH, "trading-agent-app-actions", "trading-agent-app-bridge"]
+    # an approval in flight can keep the bridge's restart waiting up to its unit's TimeoutStopSec (270 s)
+    assert timeouts["trading-agent-app-bridge"] >= 270 + 30 and timeouts["trading-agent-app-actions"] == 120.0
 
 
 def test_a_run_that_finds_a_request_updates_in_market_hours_too(box, monkeypatch, capsys):

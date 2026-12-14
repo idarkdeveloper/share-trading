@@ -1,0 +1,64 @@
+[Unit]
+Description=Trading Agent phone app actions (POST only; its one job is to write a request file into state/app/requests, the bridge does the rest)
+After=network-online.target
+# At rollout, when APP_ACTIONS_HOST is the Tailscale address, also add (the address only exists once tailscaled is up):
+# After=tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=agent
+WorkingDirectory=/opt/trading-agent
+Environment=TZ=Asia/Kolkata
+# Keep this on the loopback address and put Tailscale in front (runbook section 18). Never a public address.
+Environment=APP_ACTIONS_HOST=127.0.0.1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# the module's own entry point: it never imports the cli, config, runner, Groww, killswitch or approval code, and reads no
+# environment file. --state-dir is /opt/trading-agent/state, but inside this service the only thing visible there is app/.
+ExecStart=/opt/trading-agent/.venv/bin/python -m trading_agent.app_actions --state-dir /opt/trading-agent/state
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+# Inside this service's own mount namespace /opt/trading-agent is an empty read-only tmpfs, and only these are bound back in.
+# So the keys file and the Groww token do not exist for this process at all. Everything is read-only, state/app too (it reads
+# app_devices.json there to know a phone; reading takes no lock file, so nothing is created), EXCEPT state/app/requests: the
+# one folder where it writes a request file. Directory binds (not single files): a bind of one file is lost when the file is
+# replaced by rename, a bind of a directory survives renames inside it. The directories must exist before the unit starts
+# (runbook section 18).
+TemporaryFileSystem=/opt/trading-agent:ro
+BindReadOnlyPaths=/opt/trading-agent/.venv /opt/trading-agent/trading_agent /opt/trading-agent/state/app
+BindPaths=/opt/trading-agent/state/app/requests
+# ProtectSystem=strict makes every mount read-only; this line makes that one bind writable. It is the only writable place.
+ReadWritePaths=/opt/trading-agent/state/app/requests
+PrivateTmp=true
+# The venv's Python is the uv-managed interpreter under the agent's home (deploy/upgrade-python.sh installs it there), so a plain
+# ProtectHome=true makes the service fail to start (status 203/EXEC). Hide the whole of /home (an empty tmpfs) and bind back ONLY
+# that interpreter folder, read-only. If `readlink -f .venv/bin/python` shows another location (runbook section 17, step 2),
+# change the next line to that folder.
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/agent/.local/share/uv/python
+# No privileges, no kernel settings, only IPv4 and IPv6 sockets (it listens on one port and nothing else).
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+PrivateDevices=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077
+# One request is a few hundred bytes. This service is exposed to the phone's network, so it is capped: at most 64 threads (one
+# per open connection, the server has no connection limit of its own) and 256 MB of memory. Over the cap new connections wait
+# or fail; the service itself stays up.
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

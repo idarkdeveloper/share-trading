@@ -49,7 +49,10 @@ except ImportError:   # Windows: no lock (the timer runs on the Linux server onl
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")   # India has no daylight saving; no package import needed
 WATCH = "trading-agent-watch"
-SERVICES = (WATCH, "trading-agent-dashboard", "trading-agent-app-api")   # the sudo rule lists exactly these (see the install script)
+ACTIONS, BRIDGE = "trading-agent-app-actions", "trading-agent-app-bridge"
+SERVICES = (WATCH, "trading-agent-dashboard", "trading-agent-app-api", ACTIONS, BRIDGE)   # the sudo rule lists exactly these (see the install script)
+RESTART_S = 120.0        # how long one restart may take
+BRIDGE_RESTART_S = 330.0   # the bridge finishes an approval that is in flight before it stops: its unit's TimeoutStopSec is 270 s, plus 60
 SYSTEMCTL = "/usr/bin/systemctl"
 QUIET_FROM, QUIET_TO = dtime(8, 0), dtime(16, 30)   # weekdays, IST: no update in this stretch
 STABLE_S = 40.0          # a restarted service must stay up, as the same process, this long (a crash loop restarts every 30 s)
@@ -108,8 +111,9 @@ def unit_notes(changed: Sequence[str]) -> list[str]:
     """What to tell the owner when an update changed files that live in /etc (they are never applied automatically)."""
     units = [c for c in changed if c.startswith("deploy/systemd/")]
     own = [u for u in units if "trading-agent-update" in u] + [c for c in changed if c == INSTALLER]
-    phone = [u for u in units if "app-api" in u]
-    plain = [u for u in units if u not in own and u not in phone]
+    phone = [u for u in units if "app-api" in u or "app-actions" in u]
+    bridge = [u for u in units if "app-bridge" in u]
+    plain = [u for u in units if u not in own and u not in phone and u not in bridge]
     notes = []
     if plain:
         names = " ".join(Path(u).stem for u in plain if u.endswith(".service"))
@@ -119,8 +123,13 @@ def unit_notes(changed: Sequence[str]) -> list[str]:
     if own:
         notes.append(f"The self-update's own files changed. To apply them, on the server: sudo bash {INSTALLER}")
     if phone:
-        notes.append("The phone API's unit file changed too. The installed one carries your own APP_API_HOST line, so compare "
-                     f"the two by hand rather than copying it over: {' '.join(phone)}")
+        notes.append("A phone service's unit file changed too. The installed one carries your own APP_API_HOST or APP_ACTIONS_HOST "
+                     f"line, so compare the two by hand rather than copying it over: {' '.join(phone)}")
+    if bridge:
+        notes.append("The phone bridge's unit file changed. In /opt/trading-agent on the server: sudo cp "
+                     f"{' '.join(bridge)} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart "
+                     "trading-agent-app-bridge. The restart can take up to 5 minutes if an approval is in flight: wait for it, "
+                     "never kill -9 the bridge.")
     return notes
 
 
@@ -327,7 +336,7 @@ class Updater:
     def restart(self, services: Sequence[str]) -> str:
         """Restart each service; "" or what went wrong."""
         for s in services:
-            d = self.run(["sudo", "-n", SYSTEMCTL, "restart", s], 120.0)
+            d = self.run(["sudo", "-n", SYSTEMCTL, "restart", s], BRIDGE_RESTART_S if s == BRIDGE else RESTART_S)
             if not d.ok:
                 return f"could not restart {s}: {(d.err or d.out)[:200]}"
         return ""

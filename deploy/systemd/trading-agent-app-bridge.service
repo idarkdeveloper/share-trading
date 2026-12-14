@@ -1,0 +1,37 @@
+[Unit]
+Description=Trading Agent phone app bridge (carries out the phone's requests through the engine; listens on no port)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=agent
+# Needs the project folder as its working directory: it reads the engine's settings and the real .env from here, read-only, and
+# writes the view files and results in state/.
+WorkingDirectory=/opt/trading-agent
+Environment=TZ=Asia/Kolkata
+ExecStart=/opt/trading-agent/.venv/bin/python -m trading_agent app-bridge
+Restart=on-failure
+RestartSec=30
+# --- stopping: this is deliberate, read before changing ---------------------------------------------------------------------
+# Approving a real order can take minutes (it waits for the order to fill). When this service is told to stop, the bridge
+# finishes an approval that is already in flight, writes its answer, and only then exits; a Stop from the phone is still carried
+# out during that wait. Its own wait is SHUTDOWN_WAIT_S = buy_timeout_s + 120 = 240 seconds, so TimeoutStopSec is that plus 30
+# (that is, buy_timeout_s + 150). If the buy timeout in .env is raised, raise this to match, or systemd kills the bridge in the
+# middle of an order.
+# Only SIGTERM, only to the main process (KillMode=mixed sends SIGKILL to anything left only after the timeout). Never send it
+# SIGHUP and never `kill -9` it. There is no ExecReload on purpose: nothing here can ask it to reload.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=270
+# It does not need to listen anywhere, but it must reach Groww, Yahoo, NSE and Telegram, outbound. It runs under the kill switch
+# too (stop and reject still work then; the engine refuses an approval).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -3,7 +3,7 @@
 ``POST /v1/stop | review | approve | reject | pair | lookup`` with ``Authorization: Bearer <device secret>`` and a small JSON
 object. The reply is ``202 {"request": "<id>"}`` once the request file is safely on disk; the bridge service (a different
 process, with the engine's settings) reads the file and carries it out. This process imports no engine code (no config,
-runner, Groww, broker, ui, offers, approval, kill switch or cli), reads no ``.env`` and has no way to place an order or
+runner, Groww, broker, ui, offers, approval, kill switch or cli), reads no environment file and has no way to place an order or
 release the kill switch. The only environment variable it reads is ``APP_ACTIONS_HOST``.
 
 If the ``state/app`` folder cannot be made or written the process still starts, and answers 503 with a fixed sentence,

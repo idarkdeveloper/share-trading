@@ -2,7 +2,7 @@
 /v1/mode, /v1/offers, /v1/ideas, /v1/practice, /v1/system, /v1/stock, /v1/search and /v1/requests/<id>.
 
 It reads files the watch service and the bridge write (the feed, the daily value history, the view files, request
-results) and the device-secret file; it writes nothing, reads no .env and imports no Groww, broker, config, runner, ui
+results) and the device-secret file; it writes nothing, reads no environment file and imports no Groww, broker, config, runner, ui
 or engine code (the bridge's ``app_views`` writes the view files; this module only knows their names). Every method but
 GET is refused with 405 without its body being read."""
 
