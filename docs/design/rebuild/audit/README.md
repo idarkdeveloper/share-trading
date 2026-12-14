@@ -1,80 +1,100 @@
 # Audit of the current dashboard: what you need to know
 
-This page is the short version of four lists in this folder: `api.md` (the routes), `features.md`, `controls.md` and `safety.md`. Read this page first. Open a list only when you want the detail. A "route" is one address the dashboard answers, such as `/api/state`. A "control" is a button, box, menu or switch on a page. Baseline screenshots of the current screens are in `docs/design/rebuild/baseline/`.
-
-Nothing was built or removed. One product change was made, described under "Changed during the audit".
+This page is the short version of four lists in this folder: `api.md` (the routes), `features.md`, `controls.md` and `safety.md`. Read this page first and open a list only for detail. A "route" is one address the dashboard answers, such as `/api/state`. A "control" is a button, box, menu or switch on a page. Baseline screenshots of the current screens are in `docs/design/rebuild/baseline/`. Nothing was built or removed, except the one change under "Changed during the audit".
 
 ## The counts
 
 - Routes: 61 rows in `api.md`.
-- Features: 105 rows in `features.md`. Each has a destination in the new design. Nothing is dropped.
-- Controls: 191 have an `id` (a name the page can find them by): 142 on the main page, 27 on Replay, 22 on Screener. A further 100 have no `id`: 84, 11 and 5 on the same three pages. Together that is 291.
-- Safety rules: 60 in `safety.md`, numbered S1 to S60.
-- Screenshots: 18 in `docs/design/rebuild/baseline/`. That is nine views at two widths. The nine views are the main page's seven tabs, Replay and Screener.
+- Features: 106 rows in `features.md`, covering 102 different names (four features, such as Look up a stock, appear once for the main page and once for Replay). Each has a destination in the new design. Nothing is dropped.
+- Controls in the three page files: 191 have an `id` (a name the page can find them by): 142 on the main page, 27 on Replay, 22 on Screener. 100 have no `id`: 84, 11 and 5. That is 291. Separately, `controls.md` lists 31 more that scripts create while the page runs (the search palette, the Ask bar, the stock page).
+- Safety rules: 60 in `safety.md`, S1 to S60.
+- Screenshots: 18, which is nine views at two widths: the main page's seven tabs, Replay and Screener.
 
 ## Things the design's table does not name
 
-The design's table of destinations does not mention these. Each has been given a home, which the rebuild must confirm.
+Each has been given a home, which the rebuild must confirm.
 
 - What needs you today, and Since your last visit: Overview.
-- The Stop at Groww column and the Stop-losses at Groww setting: Portfolio. The design lists the setting but not the column on each holding.
+- The Stop at Groww column on each holding: Portfolio. The design lists the Stop-losses at Groww setting, not the column.
 - The Demo banner, Copy into practice account, What if I sell? and the practice stop editor: Deals and orders, with the practice portfolio.
 - Order history notes (Why, Worst dip, Exit) and the Trades or All orders switch: Deals and orders.
-- The friction banner (warns when the Forward test account trades too expensively to trust; home: Strategy lab) and the integration check banner (home: System health). Both must show on every destination, not only where they live today.
-- The stock page overlay, the Look up card and the practice Buy and Sell hand-offs from them: AI research.
-- Deal filter chips and the investor filter, which the page remembers in this browser and in the address: Deals and orders.
-- Screener's stock details drawer, saved views and the TradingView column setting: Screener.
-- Replay's Scorecard, Deals you could have followed, the blind-ticker test line and the hindsight warning: Replay.
-- Page loader, poll stamp, command palette, Ask bar and voice, installable-app files, auto refresh and the Live and Demo switch: Shell (what every screen shares), except the Ask bar and voice, which go to AI research.
+- The friction banner (warns when the practice Forward test account trades too expensively to trust; home: Strategy lab) and the integration check banner (home: System health). Both must show on every destination.
+- The stock page overlay, the Look up card and their practice Buy and Sell hand-offs: AI research.
+- Deal filter chips and the investor filter, remembered in this browser and in the address: Deals and orders.
+- Screener's stock details drawer, saved views and TradingView column setting: Screener.
+- Replay's Scorecard, Deals you could have followed, blind-ticker test line and hindsight warning: Replay.
+- Page loader, poll stamp, command palette, installable-app files, auto refresh and the Live and Demo switch: Shell (what every screen shares). The Ask bar and voice: AI research.
 - Settings text size, layout (tabs or one page) and row density: System health, under Appearance. The design names only Appearance.
+- Routes no page calls: `/api/jobs`, `/api/orders` and `/api/quote`. A search of `trading_agent/ui/` finds no call; `/api/quote` appears only in a code comment. The stage 2 plan's bridge does read the method behind `/api/orders`. Also, `/api/freshness` is called by the main page (Live and Demo) only, not by every page.
 
 ## Candidates to drop
 
 Nothing is dropped without you. These look little used or duplicated.
 
-- The Layout switch (Tabs or One page), with its bottom bar and section list. It is three ways to move around one page.
-- Export JSON on the Factor screen and on the Investor deals backtest. No other page reads those files.
+- The Layout switch (Tabs or One page), with its bottom bar and section list: three ways to move around one page.
+- Export JSON on the Factor screen and on the Investor deals backtest. No other page reads the files.
 - The Open in Screener link on the Factor screen. Screener already has the factor-screen preset.
-- Telegram commands (practice only) and the heartbeat URL. You set them here, but the server runs them, not the page.
-- The offline sample dashboard (`ui --demo`). It is a second Demo page kept for screenshots and tests.
+- Telegram commands (practice only) and the heartbeat URL (an address the agent pings to show it is alive). You set them here but the server runs them.
+- The offline sample dashboard (`ui --demo`), a second Demo page kept for screenshots and tests.
 - In Replay: Auto-sell at my trailing stops, and Ask Claude about this day. Claude's answers about a past date may use hindsight.
-- Three routes that no page calls: `/api/jobs`, `/api/orders` and `/api/quote`. A search of `trading_agent/ui/` finds no call to any of them. `/api/quote` appears only in a code comment, because the quote figures arrive through `/api/lookup`. The stage 2 plan's bridge does read `App.orders()`, the method behind `/api/orders`.
+- The three routes above that no page calls.
 
 ## Rules that only the browser enforces
 
-For these four rules the server would accept the action if a different screen sent it. If the new screens forgot a rule, this is what would happen.
+For these four, the server would accept the action if a different screen sent it. If the new screens forgot the rule:
 
-- S45, the command palette never sends an order. Nothing on the server stops a new search bar from posting a practice order. The Live page refuses practice orders, but `/demo` accepts them. The harm is a surprise practice order. No real order is possible this way.
-- S46, browser confirms. The server accepts all of these on the first request. Without the confirm: a stray click places a practice order or closes a whole practice position; "Forget seen deals" erases the seen deals, the recommendation history and the Live account curve with no way back; a Replay sell-all sells everything at the day's close; ending a Replay makes it read-only for good. None touches real money.
-- S47, in-page confirm panels. Without them one click would sell the practice position, wipe the practice account and copy your Groww holdings over it, or reset the practice account to starting cash and delete its saved orders. Practice only.
-- S54, safeguards that Settings can switch off. These settings can be turned off with a single save: the four buy filters (price band, ASM or GSM, results blackout, pledges), the integration check, Groww DDPI confirmed, the two Groww stop and sell settings (`GROWW_GTT_STOPS` and `GROWW_SELL_T1`), and the market. Switching the market to US also switches off all Indian filters and the integration check. If the new Settings had no warning, one click would remove a safeguard for real orders. The server only asks for the word `REAL` when automatic real trading is already on. This is the one rule here that can touch real money.
+- S45, the command palette never sends an order. A new search bar could post a practice order to `/demo` (the Live page refuses). The harm is a surprise practice order, never a real one.
+- S46, browser confirms. A stray click would place a practice order or close a whole practice position. "Forget seen deals" would erase the seen deals, recommendation history and Live account curve with no way back. A Replay sell-all would sell everything at the day's close. Ending a Replay would make it read-only for good. None touches real money.
+- S47, in-page confirm panels. One click would sell the practice position, wipe the practice account and copy your Groww holdings over it, or reset it to starting cash and delete its saved orders. Practice only.
+- S54, safeguards that Settings can change with one save and no server check. Turning off these would remove a safeguard on real orders: the four buy filters (price band; ASM/GSM, the exchange's extra-surveillance lists; results blackout, no buying just before results; pledges, shares pledged by promoters), the integration check (a daily test that Groww and the data work) and the two Groww stop and sell settings (`GROWW_GTT_STOPS`, `GROWW_SELL_T1`). Switching the market to US removes all the Indian filters and the integration check. Ticking `GROWW_DDPI_CONFIRMED` (you have given Groww the sell authority, DDPI) removes the check before a real sell. The server asks for the word `REAL` only while automatic real trading is already on. This is the one rule here that can touch real money.
 
-## Safety rules with no test, or only a partial test
+## Safety rules with no test, or a test that covers only part
 
-- No test at all: S15, S17, S19 and S21 (four routes the kill switch should refuse; a generic check does the work, but no test posts to them while halted), S28 (nothing else can release the kill switch), S42 (the paper-simulator guard on dashboard orders), S43 (the filter warning and its override on a practice buy) and S46 (the browser confirms).
-- Partial test: S47 (the test covers the sell confirm only, not the two resets), S54 (the test shows only that one Groww setting can be written and the live-orders switch cannot), S53 (the test uses a stand-in for the buy blocks, so the real wiring is untested), S56 (covers the response headers and the font list, not the other fixed file lists), S13 (the Demo refusal is tested, the offline-sample refusal is read from code) and S14 (settings and isolation are tested, not the kill switch on the sample).
+No test: S15, S17, S19, S21 (routes the kill switch should refuse; one generic check does it, but no test posts to them while halted), S28 (nothing else can release the kill switch), S42 (guard that dashboard orders only go to the practice simulator), S43 (filter warning and override on a practice buy), S46 (the browser confirms).
+
+Test covers only part, as each row says:
+
+- S11: the report import is tested by calling the method, not over HTTP.
+- S13: the `/demo` refusal is tested; the offline-sample refusal is read from code.
+- S14: settings and isolation are tested, not the kill switch on the sample.
+- S32: the budget cut-down at offer time has no test of its own.
+- S41: only the `/api/order` refusal on Live is tested, not `/api/close`.
+- S47: only the sell confirm text, not the two resets.
+- S53: the test uses a stand-in for the buy blocks, so the real wiring is untested.
+- S54: shows only that one Groww setting can be written and the live-orders switch cannot.
+- S56: covers the response headers and the font list, not the other fixed file lists.
+- S60: checks the state the practice page reports, not an attempted order.
 
 ## Where the audit contradicts the design
 
 The design is `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md`.
 
-1. **The Holdings tab.** The dashboard now has seven tabs, and Holdings is the newest (`features.md` line 13; the baseline README says the same). The design never mentions it (the destinations table is lines 253 to 262). The cards on it already have homes in Portfolio, so nothing is lost. The design should name the tab so nobody looks for it.
-2. **How the mode is worked out.** The design's Modes table (lines 175 to 182) has six badges, and says the bridge works the text out from `live_approval.effective_mode` and the halt file. `App.snapshot()` works out only three: `live` when real orders and the Groww broker are both on, else `paper` when `AUTO_TRADE` is on, else `recommend` (`trading_agent/ui.py` lines 947 to 952). So with real orders on and `AUTO_TRADE` off, the dashboard says live, while the design's table calls that "Recommendations only" (line 177) if approvals are off. The dashboard never says "dry run", and keeps the halt state in a separate `halt` field (`ui.py` line 1028). The design's pointer to "near line 937" is now lines 947 to 952. The badge must be built from `effective_mode` and the halt file, not copied from `snapshot()`.
-3. **The bridge's list of `App` read methods.** The design names none (lines 322 to 325: "a fixed list of its read methods"). The stage 2 plan names eight: `snapshot`, `deals`, `paper_accounts`, `health`, `orders`, `names`, `stock`, `lookup` (`docs/superpowers/plans/2026-12-14-rebuild-2-way-in.md` line 297). `api.md` lists six as route handlers. `deals` and `names` are not the handler of any route, so the audit has no field list for them. Also, `snapshot()` builds the broker (`ui.py` line 909), and its own comment says that "can fail (e.g. Groww refusing a token)". That is a Groww call, yet the design says the bridge never logs in to Groww (lines 319 to 321) and that a test proves it. `api.md` line 18 calls `/api/state` "Read only", which is true of what it changes but hides the Groww call.
-4. **"Settings stay on the laptop" (design line 42).** The design treats this as the safe place. `safety.md` rule S54 shows that the laptop Settings can switch off the buy filters, the integration check and other safeguards with one save and no check on the server, unless automatic real trading is already on (S52). The design asks for no confirmation. Rule S54 asks for one.
-5. **"Never writes the live-order switches" (design line 277).** The dashboard never writes `GROWW_LIVE_ORDERS` (S40). It does write `AUTO_TRADE`, which, when real orders are on, makes the agent place real orders itself. It is guarded by the word `REAL` (S52). If "live-order switches" is meant to include `AUTO_TRADE`, the design is wrong. If not, the design should say so.
+1. **How the mode is worked out.** The design's Modes table (lines 175 to 182) has six badges and says the text comes from `live_approval.effective_mode` and the halt file (lines 184 to 185, "near line 937"). The dashboard's state function (`App.snapshot()`) gives only three values: `live` when real orders and the Groww broker are on, else `paper` when `AUTO_TRADE` is on, else `recommend` (`trading_agent/ui.py` lines 947 to 952). Real orders on with `AUTO_TRADE` off and approvals off is `live` there, but "Recommendations only" in the design (line 177). Its mode value never says dry run (the Approvals card does, `index.html` near line 894) and the halt state is a separate `halt` field (`ui.py` line 1028). The badge must be built as the design says, not copied from that value.
+2. **The bridge and Groww.** The design says the bridge (the new background service that prepares the phone's files) never logs in to Groww, answers look-ups from the free price source and stored data, and has a test that it calls nothing that logs in (lines 319 to 325 and 334 to 336). The design names no methods, but the stage 2 plan lists the dashboard functions the bridge will call, and two of them reach Groww (`docs/superpowers/plans/2026-12-14-rebuild-2-way-in.md` line 297):
+   - `snapshot()` reads `self.broker` (`ui.py` line 909). That goes through `make_broker`, `make_groww` and `resolve_groww_token` (`trading_agent/runner.py` lines 224 to 230, 95 to 96 and 60 to 81). Whenever Groww keys are set it can ask Groww for a new login token once the saved one has expired, even with real orders off. Each token counts against Groww's daily login limit. Under the kill switch no token is requested (`runner.py` lines 69 to 71).
+   - `lookup()` builds the same broker: `self.broker.latest_price(ticker)` (`ui.py` line 1267) and `self.holding()` (`ui.py` lines 1281 and 1352 to 1353).
+   So the plan contradicts the design, and must be corrected before stage 2 is built. `api.md` calls `/api/state` read only, which is true of what it changes. Also, `deals()` and `names()` on the plan's list are not the handler of any route, so `api.md` has no field list for them.
+3. **"The frontend never writes the live-order switches" (design line 277).** The dashboard never writes `GROWW_LIVE_ORDERS` (S40). It does write `AUTO_TRADE`, which with real orders on makes the agent place real orders itself (S52, guarded by the word `REAL`), and it has an Enable button for real approved orders (S24, S38). If those count as live-order switches, the design is wrong about the current dashboard and must say whether the new one keeps them.
+
+## What the design does not say
+
+These are gaps, not contradictions.
+
+- **The Holdings tab.** The dashboard now has seven tabs, Holdings the newest (`features.md` line 13). The design lists sections, not tabs (lines 253 to 262), and every Holdings card has a home in Portfolio. Nothing is lost.
+- **Confirmation before a safeguard is switched off.** The design's "Rules for every laptop screen" (lines 267 to 279) asks for none, and its "no settings changes from the phone" (line 42) is a non-goal, not a claim that laptop Settings are safe. `safety.md` S54 records that today nothing on the server asks for one unless automatic real trading is on.
 
 ## Changed during the audit
 
-One product change was made, with your approval: a guard on Order mode in Settings (`safety.md` row S52; `docs/runbook.md` line 104).
+One product change was made: you approved fixing the Order mode setting in Settings (`safety.md` row S52; `docs/runbook.md` line 104). As built, the rule is stricter than first described, and this was reported to you.
 
-- Any Settings save that leaves automatic real trading on needs you to type `REAL`. That covers turning it on, and every other change while it stays on. A save that changes nothing, or that turns automatic trading off, needs no word. Without the word, nothing at all is saved.
-- A failed or refused save can no longer erase the settings file. The new file is written aside and swapped in whole. If the save fails, the old file stays exactly as it was.
-- Its limits, plainly. The check reads only the `.env` file the dashboard uses. It does not see values set elsewhere, such as the service's own environment, or the `--auto-trade` flag. Under Docker, the dashboard has no `.env`, so a Settings save never reaches the agent. The dashboard and the agent must use the same `.env`. A saved change applies at the next agent start. It covers Groww only.
+- Any Settings save that leaves automatic real trading on needs you to type `REAL`: turning it on, and every other change while it stays on. A save that changes nothing, or turns it off, needs no word. Without the word nothing is saved.
+- A failed or refused save can no longer erase the settings file. The new file is written aside and swapped in whole, so on failure the old one stays as it was.
+- Limits. The check reads only the `.env` file the dashboard uses, not values set in the service's own environment or the `--auto-trade` flag. Under Docker the dashboard has no `.env`, so a save never reaches the agent. The dashboard and agent must share one `.env`, and a change applies at the next agent start. It covers Groww only. The lock covers one dashboard process, so a hand edit or a second dashboard at the same moment is not covered. A save replaces the file, so its owner can change and a hard link breaks. A settings file that is not UTF-8 is refused.
 
 ## Questions only you can answer
 
-1. May any of the "candidates to drop" go, and which? If yes, those features get no new screen and the rebuild shrinks. If no, all 105 features are rebuilt.
-2. When automatic real trading is off, should the new Settings still ask you to confirm before it switches off a safeguard (S54)? If yes, every switch listed under S54 gets a warning and a confirm. If no, the old behaviour stays, with only labels as protection.
-3. Should the rules with no test (S15, S17, S19, S21, S28, S42, S43, S46) get tests before the rebuild starts? If yes, they become a first task and the new screens can be checked against them. If no, a change in the rebuild could weaken them unseen.
-4. Should the kill switch also refuse Enable, raising the budget and changing the per-order limit (S24)? Today they all work while halted, though real orders still stop. If yes, the three routes join the refused list. If no, they keep working while halted.
+1. Should the new dashboard be able to switch on automatic real trading (`AUTO_TRADE`) and press Enable for real approved orders at all? The design says the frontend never writes the live-order switches, but the current one does both. Answer: whether those controls exist in the new Settings and Approvals screens or stay command-line only.
+2. May the phone's bridge use the Groww login (through `snapshot` and `lookup`), or must it avoid those functions? Answer: the stage 2 design, and how fresh the phone's figures can be.
+3. May any "candidate to drop" go, and which? Answer: those features get no new screen and the rebuild shrinks; otherwise all 102 named features are rebuilt.
+4. When automatic real trading is off, should the new Settings ask you to confirm before switching off a safeguard (S54)? Answer: yes means a warning and confirm on each switch; no keeps today's labels as the only protection.
+5. Should the kill switch also refuse Enable, raising the budget and the per-order limit (S24)? Today they work while halted, though real orders still stop. Answer: yes means changing safety code, which the design lists as a non-goal.
