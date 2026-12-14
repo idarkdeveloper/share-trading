@@ -219,6 +219,7 @@ class Bridge:
         self._env_stat: tuple[Any, ...] | None = None
         self._env_digest: str | None = None
         self._settings_changed = False
+        self._env_lock = threading.Lock()   # guards the four attributes above: tick and the engine thread both check
         self.exit_status = 0
         if self._env_path is not None:
             self._env_stat, self._env_digest = self._env_state()
@@ -264,6 +265,10 @@ class Bridge:
             return key, "unreadable"
 
     def _check_env(self) -> None:
+        with self._env_lock:
+            self._check_env_locked()
+
+    def _check_env_locked(self) -> None:
         if self._env_path is None or self._settings_changed:
             return
         try:
@@ -338,8 +343,10 @@ class Bridge:
     def _engine_call(self, kind: str, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
         if device not in {d["name"] for d in app_auth.list_devices(self.state_dir)}:   # revoked while the job waited
             return _refuse(UNKNOWN)
-        if kind in ("review", "approve") and self._settings_changed:
-            return _refuse(SETTINGS_CHANGED)   # nothing is placed and no code is issued from stale settings
+        if kind in ("review", "approve"):
+            self._check_env()   # fresh, as the job starts: it may have been read from the files before the change
+            if self._settings_changed:
+                return _refuse(SETTINGS_CHANGED)   # nothing is placed and no code is issued from stale settings
         if kind == "review":
             return self._review(device, args, now)
         if kind == "approve":

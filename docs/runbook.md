@@ -671,6 +671,9 @@ the steps below. Until then the phone can look and nothing else.
 file (the scorecard, the word ENABLE typed on the dashboard's Approvals card). The phone only adds one more place to press the same button, and it
 needs your fingerprint to do so.
 
+The bridge can only write inside `/opt/trading-agent/state` (its unit makes the rest read-only), so `STATE_DIR` in `.env`
+must stay there, which is the default, while the phone services are used.
+
 ### Steps
 
 1. **Update the server and its two libraries.** The libraries are `cryptography` (checks your fingerprint's signature) and
@@ -840,6 +843,11 @@ needs your fingerprint to do so.
     - **"The server cannot take requests right now."**: the actions service cannot write into `state/app/requests` (folder
       missing, wrong owner, or disk full). Repeat step 2 and `df -h`.
     - **"Live approvals are switched off."**: `LIVE_APPROVAL=false` in `.env` (the section "Approving real orders yourself" at the end of this file). If you have just switched it on, restart the bridge (`sudo systemctl restart trading-agent-app-bridge`) and wait a minute.
+    - **`systemctl status trading-agent-app-bridge` says "failed"**: run
+      `sudo systemctl reset-failed trading-agent-app-bridge && sudo systemctl start trading-agent-app-bridge`, then look at
+      `sudo journalctl -u trading-agent-app-bridge -n 50 --no-pager`. The unit is set to restart without a limit, so this
+      should be rare. Meanwhile you can always stop trading: the dashboard's Stop button, Telegram and
+      `python -m trading_agent kill-switch` on the server do not depend on the bridge.
     - **"The server's settings changed. Try again in a minute."**: you edited `.env`; the bridge is restarting itself with the new settings (up to 4 1/2 minutes if an approval was in flight). Wait, then try again.
     - **"The server is busy. Try again."**: many things at once, or the bridge is shutting down. Try again in a minute.
     - The app cannot connect at all: Tailscale on the phone and the server, then step 4 (the address) and

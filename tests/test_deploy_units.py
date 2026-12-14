@@ -114,6 +114,7 @@ def test_the_bridge_unit_cannot_write_the_env_file_or_the_code_and_comes_straigh
     assert "PYTHONDONTWRITEBYTECODE=1" in values(BRIDGE, "Environment")
     assert one(BRIDGE, "LimitNOFILE") == "65536" == one(DASHBOARD, "LimitNOFILE")
     assert one(BRIDGE, "Restart") == "on-failure" and one(BRIDGE, "RestartSec") == "2"
+    assert [s for s, k, v in lines_of(BRIDGE) if k == "StartLimitIntervalSec" and v == "0"] == ["Unit"]
     assert not values(BRIDGE, "SuccessExitStatus") and not values(BRIDGE, "RestartPreventExitStatus")      # 75 must restart it
     assert str(app_bridge.EXIT_SETTINGS_CHANGED) == "75"
 
@@ -203,3 +204,5 @@ def test_the_runbook_covers_the_installer_rerun_the_timeouts_the_scores_and_the_
     assert "http://100.101.102.103:8789" in SECTION and "https://<host>.<tailnet>.ts.net:8789" in SECTION and "port 8788" in SECTION
     assert "chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results" in SECTION
     assert "those three services" not in RUNBOOK
+    assert "sudo systemctl reset-failed trading-agent-app-bridge && sudo systemctl start trading-agent-app-bridge" in SECTION
+    assert "can only write inside `/opt/trading-agent/state`" in SECTION and "STATE_DIR" in SECTION

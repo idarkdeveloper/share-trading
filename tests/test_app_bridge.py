@@ -2167,3 +2167,39 @@ def test_a_stop_still_works_and_the_mode_file_says_unknown_after_the_change(sett
         assert app_requests.load_result(live.state_dir, stop)["ok"] is True
     finally:
         bridge.close()
+
+
+# -- task 6 polish: a fresh check when a job starts, and the unreadable file ------------------------------------------------------
+def test_a_job_read_before_the_env_changed_but_started_after_is_refused_and_places_nothing(make_bridge, env, key):
+    b = make_bridge(env_path=env)
+    code = review_code(b)
+    first = put(b, "review", {"offer": OTHER_OFFER})
+    gate, entered = threading.Event(), threading.Event()
+    real_review = b.approvals.review
+    b.approvals.review = lambda oid: (entered.set(), gate.wait(10), real_review(oid))[2]      # type: ignore[method-assign]
+    b.tick()                                                         # reads the review; the engine thread is now held inside it
+    assert entered.wait(10)
+    rid = put(b, "approve", dict(approve_req(b, key, code)["args"]))
+    b.tick()                                                         # the approve is read (file unchanged) and queued behind the review
+    env.write_text("LIVE_APPROVAL=false\n", encoding="utf-8")        # changed AFTER tick read it, BEFORE the engine starts it
+    gate.set()
+    assert b.drain(10, which="engine")
+    assert refused(result(b, rid), SETTINGS_CHANGED) and b.approvals.approved == []
+    assert b._settings_changed is True and result(b, first)["ok"] is True      # the review already inside the engine finished
+
+
+def test_a_file_whose_stat_changed_and_cannot_be_read_counts_as_changed_and_the_loop_exits_with_75(make_bridge, env, monkeypatch):
+    b = make_bridge(env_path=env)
+    env.write_text("LIVE_APPROVAL=false\n", encoding="utf-8")        # the stat key changes
+    real = Path.read_bytes
+
+    def deny(self):
+        if self == env:
+            raise PermissionError("no")
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", deny)
+    box: list[Any] = []
+    t = threading.Thread(target=lambda: box.append(b.run_forever(every_s=0.01)), daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive() and box == [75] and b._settings_changed is True

@@ -2,6 +2,9 @@
 Description=Trading Agent phone app bridge (carries out the phone's requests through the engine; listens on no port)
 After=network-online.target
 Wants=network-online.target
+# No start limit. When it sees .env change it ends itself on purpose (status 75) and comes back after two seconds; several .env
+# saves within a few seconds must never leave it "failed" and the phone's Stop path down.
+StartLimitIntervalSec=0
 
 [Service]
 User=agent
