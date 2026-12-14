@@ -20,7 +20,15 @@ Threads: ``tick`` reads the request files and handles stop and pair right there,
 refused for age (a late one is engaged and says so). Review, approve and reject run one at a time on a dedicated engine thread
 (an approved buy can wait minutes for its fill), look-ups and the slow views on one views worker; each has a small bounded queue.
 The engine calls are serialised; a Stop deliberately does not wait for them (the HALT file it writes first makes the approval's own
-checks refuse)."""
+checks refuse).
+
+Shutdown never abandons an approval: the engine thread is not a daemon. When the loop is told to end (SIGTERM, ``stop()``) it stops
+taking review/approve/reject (queued ones are answered "busy"), keeps ticking so that a Stop request is still carried out, and waits
+for the one engine call that is in flight to finish and write its result, for up to ``SHUTDOWN_WAIT_S`` (the buy timeout plus two
+minutes; ``Bridge`` computes it from ``settings.buy_timeout_s``). The service unit therefore needs ``TimeoutStopSec`` at least
+``SHUTDOWN_WAIT_S`` seconds. If the wait runs out, one line says an approval was still in flight and the offer must be checked in
+the Groww app.
+"""
 
 from __future__ import annotations
 
@@ -61,6 +69,8 @@ ENGINE_QUEUE_MAX = 8             # review / approve / reject waiting for the eng
 MAX_ROWS = 50                    # rows of one list shown in a stop summary
 LATE_STOP = "Stopped. This request arrived late."
 SWEEP_EVERY_S = 3600
+SHUTDOWN_WAIT_S = 240.0          # default wait for an approval in flight at shutdown: the buy timeout (120 s) plus 120 s
+SHUTDOWN_EXTRA_S = 120.0
 SUMMARY_MAX = 4000
 JOIN_S = 5.0                     # how long closing waits for the worker (it may be inside a slow source)
 
@@ -190,8 +200,12 @@ class _Lookup:
 class Bridge:
     def __init__(self, settings: Any, views: Any, *, approvals_fn: Callable[[], Any | None],
                  engage_fn: Callable[..., dict[str, Any]], clock: Callable[[], datetime], log_path: Path | None = None,
-                 monotonic: Callable[[], float] = time.monotonic):
+                 monotonic: Callable[[], float] = time.monotonic, shutdown_wait_s: float | None = None):
         self.settings, self.views = settings, views
+        buy = getattr(settings, "buy_timeout_s", None)
+        self._shutdown_wait = float(shutdown_wait_s if shutdown_wait_s is not None
+                                    else buy + SHUTDOWN_EXTRA_S if isinstance(buy, (int, float)) and buy > 0 else SHUTDOWN_WAIT_S)
+        self._current: tuple[str, str] | None = None   # (kind, request id) of the engine call in flight
         self._mono = monotonic                      # lifetimes of codes and handled ids: a wall clock that jumps cannot stretch them
         self.state_dir = Path(settings.state_dir)
         self._approvals_fn, self._engage_fn, self.clock = approvals_fn, engage_fn, clock
@@ -259,6 +273,8 @@ class Bridge:
         return _refuse(UNKNOWN)
 
     def _engine_call(self, kind: str, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
+        if device not in {d["name"] for d in app_auth.list_devices(self.state_dir)}:   # revoked while the job waited
+            return _refuse(UNKNOWN)
         if kind == "review":
             return self._review(device, args, now)
         if kind == "approve":
@@ -521,7 +537,7 @@ class Bridge:
             self._ejobs.append(job)
             self._open.add(job)
             if self._eworker is None:
-                self._eworker = threading.Thread(target=self._ework, name="app-bridge-engine", daemon=True)
+                self._eworker = threading.Thread(target=self._ework, name="app-bridge-engine")   # not a daemon: exit waits for an approval in flight
                 self._eworker.start()
             self._cv.notify_all()
         return job
@@ -536,7 +552,11 @@ class Bridge:
                 if self._closing:
                     return
                 job = self._ejobs.popleft()
+                if job.done:   # already answered (busy): it must never run
+                    self._cv.notify_all()
+                    continue
                 self._ebusy = True
+                self._current = (job.req["kind"], job.req["id"])
             try:
                 req = job.req
                 try:
@@ -550,7 +570,7 @@ class Bridge:
                 log.warning("engine thread: answer not delivered (%s)", type(e).__name__)
             finally:
                 with self._cv:
-                    self._ebusy = False
+                    self._ebusy, self._current = False, None
                     self._cv.notify_all()
 
     # -- look-ups --------------------------------------------------------------------------------------------------
@@ -668,20 +688,53 @@ class Bridge:
         with self._cv:
             return self._cv.wait_for(idle, timeout)
 
-    def close(self) -> None:
-        """Stops the worker (waiting a few seconds for it) and answers any look-up still open as busy. Safe to repeat."""
+    def _begin_closing(self) -> list[_Lookup]:
+        """No new engine or view work from here on; the engine jobs that have not started are taken off the queue."""
         with self._cv:
             self._closing = True
+            queued = list(self._ejobs)
+            self._ejobs.clear()
             self._cv.notify_all()
-            workers, self._worker, self._eworker = [self._worker, self._eworker], None, None
-            open_jobs = [j for j in self._open if j in self._jobs or j in self._ejobs or j.req["kind"] == "lookup"]
-        for worker in workers:
-            if worker is not None and worker is not threading.current_thread():
-                worker.join(JOIN_S)
-                if worker.is_alive():
-                    log.warning("a bridge thread is still inside a slow call; leaving it")
-        for job in open_jobs:
+        return queued
+
+    def close(self) -> None:
+        """Answers queued engine jobs and open look-ups "busy", stops the views worker (a few seconds' wait) and waits for an
+        engine call in flight (up to the shutdown wait). Safe to repeat."""
+        queued = self._begin_closing()
+        with self._cv:
+            views, engine, self._worker, self._eworker = self._worker, self._eworker, None, None
+            open_jobs = [j for j in self._open if j.req["kind"] == "lookup"]
+        for job in queued + open_jobs:
             self._finish_lookup(job, _refuse(BUSY))
+        if views is not None and views is not threading.current_thread():
+            views.join(JOIN_S)
+            if views.is_alive():
+                log.warning("the view worker is still inside a slow source; leaving it")
+        if engine is not None and engine is not threading.current_thread():
+            engine.join(self._shutdown_wait)
+            if engine.is_alive():
+                self._warn_in_flight()
+
+    def _warn_in_flight(self) -> None:
+        cur = self._current
+        log.error("an approval was still in flight at exit (%s, request %s): check the offer in the Groww app",
+                  cur[0] if cur else "?", cur[1] if cur else "?")
+
+    def _wait_for_engine(self, every_s: float) -> None:
+        """At shutdown: while an engine call is in flight, keep handling requests (so a Stop still works; everything else is
+        answered busy now) until it has finished and written its result, or the shutdown wait has run out."""
+        deadline = time.monotonic() + self._shutdown_wait
+        while time.monotonic() < deadline:
+            with self._cv:
+                if not self._ebusy:
+                    return
+            try:
+                self.tick()
+            except _FAILURES as e:  # noqa: BLE001
+                log.warning("bridge pass failed (%s)", type(e).__name__)
+            with self._cv:
+                self._cv.wait_for(lambda: not self._ebusy, min(every_s, max(0.0, deadline - time.monotonic())))
+        self._warn_in_flight()
 
     # -- the loop --------------------------------------------------------------------------------------------------
     def stop(self) -> None:
@@ -720,6 +773,9 @@ class Bridge:
             for signum, old in previous.items():
                 if old is not None:
                     signal.signal(signum, old)
+            for job in self._begin_closing():
+                self._finish_lookup(job, _refuse(BUSY))
+            self._wait_for_engine(every_s)
             self.close()
 
 

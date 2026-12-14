@@ -447,3 +447,16 @@ def test_groww_check_counts_ap_orders_as_the_agents(settings):
     assert "AP-" in groww_check.AGENT_REFERENCE_PREFIXES
     assert "AP-A1B2C3D4E5F6".startswith(groww_check.AGENT_REFERENCE_PREFIXES)
     assert not "APP-123".startswith(groww_check.AGENT_REFERENCE_PREFIXES)
+
+
+def test_an_unreadable_offers_book_means_not_ours_and_the_switch_still_completes(live, monkeypatch):
+    from trading_agent import live_offers
+    (live.state_dir / "groww_token.json").write_text("{}")
+    _book_offer(live)
+
+    def boom(self, offer_id):
+        raise OSError("the book cannot be read")
+    monkeypatch.setattr(live_offers.OfferBook, "get", boom)
+    rep, cancelled = _engage_with(live, [_open_row(APPROVED, "G70"), _open_row("TA-AAA111", "G71")])
+    assert cancelled == ["G71"] and len(rep["orders_other"]) == 1               # the plain agent order is still cancelled
+    assert killswitch.status(live.state_dir)["by"] == "phone:test" and rep["token"] == "cached Groww token deleted"

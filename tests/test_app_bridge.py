@@ -18,6 +18,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -276,7 +277,8 @@ def make_bridge(settings, keys):
     made: list[Rig] = []
     first = {"done": False}
 
-    def make(*, approvals: bool = True, clock: Clock | None = None, order: list[str] | None = None) -> Rig:
+    def make(*, approvals: bool = True, clock: Clock | None = None, order: list[str] | None = None,
+             shutdown_wait_s: float | None = None) -> Rig:
         clock = clock or Clock()
         if not first["done"]:
             first["done"] = True
@@ -288,7 +290,7 @@ def make_bridge(settings, keys):
         fake = FakeApprovals(state, order)
         views, engage = FakeViews(state), Engage(state, order)
         b = Rig(settings, views, approvals_fn=(lambda: fake) if approvals else (lambda: None), engage_fn=engage, clock=clock,
-                monotonic=lambda: clock.t.timestamp())
+                monotonic=lambda: clock.t.timestamp(), shutdown_wait_s=shutdown_wait_s)
         b.approvals, b.views_fake, b.engage_fake, b.clock_fake, b.state_dir = fake, views, engage, clock, state
         made.append(b)
         return b
@@ -1657,7 +1659,8 @@ def test_only_a_review_result_ever_carries_a_code(b, key):
 def test_a_request_id_is_remembered_up_to_the_documented_capacity(b):
     first = req("reject", {"offer": OFFER})
     assert b.handle(first)["ok"] is True
-    for i in range(app_bridge.MAX_HANDLED - 1):
+    assert app_bridge.MAX_HANDLED == 10_000                                  # the documented capacity
+    for i in range(9_999):
         assert b._remember(f"{i:032x}", b._mono())
     assert refused(b.handle(first), UNKNOWN) and len(b.approvals.rejected) == 1
 
@@ -1679,3 +1682,146 @@ def test_the_default_clock_for_lifetimes_is_monotonic(settings):
     b = app_bridge.Bridge(settings, FakeViews(settings.state_dir), approvals_fn=lambda: None, engage_fn=lambda **k: {}, clock=Clock())
     assert b._mono is time.monotonic
     b.close()
+
+
+# -- fix round 2: shutdown never abandons an approval -----------------------------------------------------------------
+def _hold_an_approval(b: Rig, key) -> tuple[str, threading.Event]:
+    code = review_code(b)
+    b.approvals.in_approve, hold = threading.Event(), threading.Event()
+    b.approvals.hold_approve = hold
+    return put(b, "approve", dict(approve_req(b, key, code)["args"])), hold
+
+
+def _wait_for_result(b: Rig, rid: str) -> dict[str, Any]:
+    for _ in range(500):
+        r = app_requests.load_result(b.state_dir, rid)
+        if r is not None:
+            return r
+        time.sleep(0.01)
+    raise AssertionError("no result")
+
+
+def test_the_engine_thread_is_not_a_daemon(b):
+    put(b, "review", {"offer": OFFER})
+    run_tick(b)
+    assert b._eworker is not None and b._eworker.daemon is False
+
+
+def test_shutdown_waits_for_the_approval_in_flight_and_writes_its_result(b, key):
+    rid, hold = _hold_an_approval(b, key)
+    t = _run_in_thread(b)
+    assert b.approvals.in_approve.wait(10)                          # the engine thread is inside approve
+    b.stop()
+    t.join(0.2)
+    assert t.is_alive() and app_requests.load_result(b.state_dir, rid) is None      # run_forever has NOT returned
+    hold.set()
+    t.join(10)
+    assert not t.is_alive()
+    assert result(b, rid)["ok"] is True and b.approvals.approved == [(OFFER, "phone")]    # placed once, result written first
+
+
+def test_a_stop_arriving_during_the_shutdown_wait_is_still_carried_out(b, key):
+    rid, hold = _hold_an_approval(b, key)
+    t = _run_in_thread(b)
+    assert b.approvals.in_approve.wait(10)
+    b.stop()
+    t.join(0.1)
+    assert t.is_alive()
+    stop, late_review = put(b, "stop", {"cancel_gtt": False}), put(b, "review", {"offer": OFFER})
+    assert _wait_for_result(b, stop)["ok"] is True and len(b.engaged) == 1        # engaged while the approve is still held
+    assert refused(_wait_for_result(b, late_review), BUSY)                          # no new engine work is taken
+    assert t.is_alive() and not hold.is_set()
+    hold.set()
+    t.join(10)
+    assert not t.is_alive()
+    assert result(b, rid)["refused"].startswith("HALT is set") and b.approvals.approved == []   # the engine's own halt check refused it
+
+
+def test_when_the_wait_runs_out_one_line_says_an_approval_was_in_flight(make_bridge, key, caplog):
+    b = make_bridge(shutdown_wait_s=0.1)
+    rid, hold = _hold_an_approval(b, key)
+    t = _run_in_thread(b)
+    assert b.approvals.in_approve.wait(10)
+    with caplog.at_level("ERROR"):
+        b.stop()
+        t.join(10)
+    assert not t.is_alive()                                           # it gave up waiting, loudly
+    lines = [r.getMessage() for r in caplog.records if "still in flight" in r.getMessage()]
+    assert lines and "Groww app" in lines[0] and "approve" in lines[0] and SECRET_TEXT not in lines[0]
+    assert app_requests.load_result(b.state_dir, rid) is None
+    hold.set()                                                        # let the engine thread end so nothing outlives the test
+    assert b.drain(10, which="engine")
+
+
+def test_the_default_wait_follows_the_buy_timeout(settings):
+    views = FakeViews(settings.state_dir)
+    made = []
+    for s in (settings, dataclasses.replace(settings, buy_timeout_s=300), SimpleNamespace(state_dir=settings.state_dir)):
+        made.append(app_bridge.Bridge(s, views, approvals_fn=lambda: None, engage_fn=lambda **k: {}, clock=Clock()))
+    assert [m._shutdown_wait for m in made] == [240.0, 420.0, app_bridge.SHUTDOWN_WAIT_S]
+    assert app_bridge.SHUTDOWN_WAIT_S == 240.0 and "TimeoutStopSec" in (app_bridge.__doc__ or "")
+
+
+def test_a_job_that_was_answered_busy_before_it_started_never_runs(b, key):
+    approve_args = dict(approve_req(b, key, review_code(b))["args"])
+    gate = threading.Event()
+    real_review = b.approvals.review
+    b.approvals.review = lambda oid: (gate.wait(10), real_review(oid))[1]            # type: ignore[method-assign]
+    put(b, "review", {"offer": OTHER_OFFER})
+    b.tick()
+    queued = put(b, "approve", approve_args)
+    b.tick()
+    with b._cv:
+        job = next(j for j in b._ejobs if j.req["id"] == queued)
+    b._finish_lookup(job, {"ok": False, "refused": BUSY})
+    gate.set()
+    assert b.drain(10, which="engine")
+    assert refused(result(b, queued), BUSY) and b.approvals.approved == [] and ("approve", OFFER) not in b.approvals.calls
+
+
+def test_a_device_revoked_while_its_job_waited_gets_unknown_and_nothing_runs(b):
+    gate = threading.Event()
+    real_review = b.approvals.review
+    b.approvals.review = lambda oid: (gate.wait(10), real_review(oid))[1]            # type: ignore[method-assign]
+    first = put(b, "review", {"offer": OFFER})
+    b.tick()
+    waiting = [put(b, "review", {"offer": OTHER_OFFER}), put(b, "reject", {"offer": OTHER_OFFER}),
+               put(b, "approve", {"offer": OFFER, "code": "x", "at": iso(b.now()), "sig": "y"})]
+    b.tick()
+    app_auth.revoke(b.state_dir, "pixel")
+    gate.set()
+    assert b.drain(10, which="engine")
+    assert all(refused(result(b, i), UNKNOWN) for i in waiting)
+    assert [c for c in b.approvals.calls if c[1] == OTHER_OFFER] == [] and b.approvals.rejected == []
+    assert app_requests.load_result(b.state_dir, first) is not None
+
+
+def test_closing_answers_queued_engine_jobs_busy_and_never_runs_them(b):
+    gate = threading.Event()
+    real_review = b.approvals.review
+    b.approvals.review = lambda oid: (gate.wait(10), real_review(oid))[1]            # type: ignore[method-assign]
+    running = put(b, "review", {"offer": OFFER})
+    b.tick()
+    queued = [put(b, "reject", {"offer": OFFER}), put(b, "reject", {"offer": OTHER_OFFER})]
+    b.tick()
+    closer = threading.Thread(target=b.close)
+    closer.start()
+    for i in queued:
+        assert refused(_wait_for_result(b, i), BUSY)               # answered while the review in flight is still blocked
+    assert closer.is_alive()                                      # close waits for the engine call in flight
+    gate.set()
+    closer.join(10)
+    assert not closer.is_alive() and result(b, running)["ok"] is True
+    assert b.approvals.rejected == []
+
+
+def test_a_handled_id_is_refused_inside_its_lifetime_and_forgotten_after_it(b):
+    """Inside HANDLED_KEEP_S the id is "Unknown request.". Beyond it the id is forgotten, which is safe: ids are 128 random bits and
+    every request file is deleted when it is read, so the same file cannot come back; an old file would be "too old" anyway."""
+    first = req("reject", {"offer": OFFER})
+    assert b.handle(first)["ok"] is True
+    b.clock_fake.advance(app_bridge.HANDLED_KEEP_S)
+    assert refused(b.handle(first), UNKNOWN)
+    b.clock_fake.advance(2)
+    again = b.handle(first)
+    assert again.get("refused") != UNKNOWN                          # forgotten (the offer is simply "already rejected")
