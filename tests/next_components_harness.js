@@ -670,15 +670,40 @@ acheck("dialog: Enter in the typed box confirms only when the word is exact", as
   e.input.value = "HALT"; e.confirm.disabled = true; e.input.fire("keydown", {key: "Enter"}); await tick(); assert.strictEqual(e.s.done, false);
   e.cancel.fire("click"); await e.p;
 });
-acheck("dialog: opening a second one replaces the first (it resolves false); only one is ever open", async () => {
+acheck("dialog: a second open while one is open is refused (false at once); the first is untouched and still resolves", async () => {
   const doc = domFake(), a = openDialog(doc, {title: "A", body: "b", confirmLabel: "Go"});
-  const b = openDialog(doc, {title: "B", body: "b", confirmLabel: "Go"});
-  assert.strictEqual(await a.p, false); assert.strictEqual(b.s.done, false);
-  assert.strictEqual(doc.body.children.filter(c => c.tag === "dialog").length, 1); assert.ok(!a.dlg.isConnected && b.dlg.isConnected);
-  assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), "true");   // the second one still marks the page
-  a.confirm.fire("click"); await tick(); assert.strictEqual(b.s.done, false);          // the replaced dialog is dead
-  b.confirm.fire("click"); assert.strictEqual(await b.p, true);
+  const second = settled(Dlg.open({title: "B", body: "b", confirmLabel: "Go"}));
+  await tick(); assert.strictEqual(second.done, true); assert.strictEqual(second.v, false);
+  assert.strictEqual(a.s.done, false);                                                  // the first is still waiting
+  const dialogs = doc.body.children.filter(c => c.tag === "dialog");
+  assert.strictEqual(dialogs.length, 1); assert.strictEqual(dialogs[0], a.dlg); assert.ok(a.dlg.open && a.dlg.isConnected);
+  assert.strictEqual(doc.activeElement, a.cancel);                                      // focus was not taken from the first
+  assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), "true");     // and the refused call did not clear the mark
+  a.confirm.fire("click"); assert.strictEqual(await a.p, true);                         // the first can still be confirmed
   assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), null);
+  const c = openDialog(doc, {title: "C", body: "b", confirmLabel: "Go"});               // and a new one opens normally afterwards
+  c.cancel.fire("click"); assert.strictEqual(await c.p, false);
+});
+acheck("dialog: a refused second open does not let the first be closed by it, and a typed gate still holds", async () => {
+  const doc = domFake(), a = openDialog(doc, {title: "A", body: "b", confirmLabel: "Go", typed: "HALT"});
+  assert.strictEqual(await Dlg.open({title: "B", body: "b", confirmLabel: "Go"}), false);
+  a.input.value = "HAL"; a.input.fire("input"); a.confirm.fire("click"); await tick(); assert.strictEqual(a.s.done, false);
+  a.cancel.fire("click"); assert.strictEqual(await a.p, false);
+});
+acheck("dialog: no showModal, or a showModal that throws, resolves false, leaves nothing behind and does not wedge the next dialog", async () => {
+  for (const how of ["missing", "throws"]) {
+    const doc = domFake(), mk = doc.createElement, opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus();
+    doc.createElement = (t) => { const e = mk(t); if (t === "dialog") { if (how === "missing") delete e.showModal; else e.showModal = () => { throw new Error("InvalidStateError"); }; } return e; };
+    let v = "unset", err = null;
+    try { v = await Dlg.open({title: "t", body: "b", confirmLabel: "Go", typed: "HALT"}); } catch (e) { err = e; }
+    assert.strictEqual(err, null, how); assert.strictEqual(v, false, how);
+    assert.strictEqual(doc.body.children.filter(c => c.tag === "dialog").length, 0, how);
+    assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), null, how);
+    assert.strictEqual(doc.activeElement, opener, how);
+    doc.createElement = mk;                                                              // a working dialog opens afterwards: nothing is stuck
+    const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go"});
+    assert.ok(d.dlg && d.dlg.open, how); d.confirm.fire("click"); assert.strictEqual(await d.p, true, how);
+  }
 });
 acheck("dialog: without a document it resolves false instead of throwing", async () => {
   const saved = global.document; delete global.document;
@@ -731,6 +756,13 @@ check("drawer: the close button and the scrim close it; close() is idempotent; o
   b.close(); b.close(); d2.close();
   assert.strictEqual(doc.activeElement, opener); assert.strictEqual((doc.listeners.keydown || []).length, 0);
 });
+check("drawer: a second close() after focus moved elsewhere leaves focus where it is", () => {
+  const doc = domFake(), opener = doc.createElement("button"), elsewhere = doc.createElement("button");
+  doc.body.appendChild(opener); doc.body.appendChild(elsewhere); opener.focus();
+  const d = Drawer.open({title: "t", html: ""}); d.close(); assert.strictEqual(doc.activeElement, opener);
+  elsewhere.focus(); d.close(); d.close(); assert.strictEqual(doc.activeElement, elsewhere);
+  find(doc.body, "drawer-close") && assert.fail("drawer should be gone");
+});
 check("drawer: while a confirmation dialog is open, Escape and Tab belong to the dialog, not the drawer", () => {
   const doc = domFake(), d = Drawer.open({title: "t", html: ""}), aside = find(doc.body, "detail-drawer");
   doc.documentElement.setAttribute("data-dialog-open", "true");
@@ -741,8 +773,26 @@ check("drawer: while a confirmation dialog is open, Escape and Tab belong to the
   d.close();
 });
 
-check("toast: aria-live polite region, text only via textContent, tone from a fixed list", () => {
+function toastDoc() { const doc = domFake(); Toast.clear(); Toast.prepare(); return doc; }   // the page prepares the region at start
+acheck("toast: the polite live region exists before the first toast is put in it", async () => {
   const doc = domFake(); Toast.clear();
+  Toast.prepare();
+  const region = find(doc.body, "toast-region");
+  assert.ok(region && region.getAttribute("aria-live") === "polite" && region.children.length === 0);
+  Toast.prepare(); assert.strictEqual(doc.body.all().filter(c => c.attrs.class === "toast-region").length, 1);   // idempotent
+  Toast.show("first"); assert.strictEqual(region.children.length, 1);                                         // prepared: shown at once
+  // not prepared (a page that never called prepare): the region is made first and the toast goes in on a later turn
+  const doc2 = domFake(); Toast.clear();
+  Toast.show("late");
+  const r2 = find(doc2.body, "toast-region");
+  assert.ok(r2 && r2.getAttribute("aria-live") === "polite", "region made before the toast");
+  assert.strictEqual(r2.children.length, 0, "the toast is not inserted in the same turn as the region");
+  await new Promise(r => setTimeout(r, 400));
+  assert.strictEqual(r2.children.length, 1); assert.ok(r2.children[0].all().some(c => c.textContent === "late"));
+  Toast.clear();
+});
+check("toast: aria-live polite region, text only via textContent, tone from a fixed list", () => {
+  const doc = toastDoc();
   Toast.show(EVIL, "profit"); Toast.show("plain", "unknown"); Toast.show("same");
   const region = find(doc.body, "toast-region");
   assert.strictEqual(region.getAttribute("aria-live"), "polite"); assert.strictEqual(doc.body.all().filter(c => c.attrs.class === "toast-region").length, 1);
@@ -756,12 +806,12 @@ check("toast: aria-live polite region, text only via textContent, tone from a fi
   Toast.clear(); assert.strictEqual(region.children.length, 0);
 });
 check("toast: ignores empty or non-string text and never prints undefined", () => {
-  const doc = domFake(); Toast.clear();
+  const doc = toastDoc();
   for (const v of [undefined, null, "", "   ", 5, {}, []]) Toast.show(v);
   const region = find(doc.body, "toast-region"); assert.ok(!region || region.children.length === 0);
 });
 check("toast: toasts do not pile up (capped) and each one dismisses itself; timers are cleared", () => {
-  const doc = domFake(); Toast.clear();
+  const doc = toastDoc();
   const timers = new Map(); let id = 0; const st = global.setTimeout, ct = global.clearTimeout;
   global.setTimeout = (fn, ms) => { timers.set(++id, {fn, ms}); return id; }; global.clearTimeout = (h) => { timers.delete(h); };
   try {
@@ -930,7 +980,17 @@ check("chart mount: a second mount on one element replaces the first and its des
   });
 });
 
+// Every async check has a time limit, so one that never settles is reported by name instead of Node exiting silently.
+const LIMIT_MS = 5000;
+let finished = false;
+process.on("exit", () => { if (!finished) { failures.push("harness stopped before every check finished (an async check never settled)"); console.log(JSON.stringify({n, failures})); process.exitCode = 1; } });
+function withLimit(name, p) {
+  let timer;
+  const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + LIMIT_MS + " ms")), LIMIT_MS); });
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+}
 (async () => {
-  for (const t of pending) { try { await t.fn(); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
+  for (const t of pending) { try { await withLimit(t.name, Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
+  finished = true;
   console.log(JSON.stringify({n, failures}));
 })();

@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
-  var current = null, count = 0;   // `current` settles the dialog that is open now (with false) so a second open() replaces it
+  var current = null, count = 0;   // `current` is the dialog that is open now; a second open() while one is open is refused
 
   function text(v, fallback) { return typeof v === "string" && v.trim() !== "" ? v : fallback; }
 
@@ -29,11 +29,12 @@
     return e;
   }
 
-  // Resolves true only when the person confirms. Escape, a click on the backdrop, Cancel, or another dialog opening resolve false.
+  // Resolves true only when the person confirms. Escape, a click on the backdrop and Cancel resolve false. If a dialog is already
+  // open, a second call is refused at once (resolves false) and the first stays exactly as it was.
   function open(options) {
     var m = model(options), doc = typeof document !== "undefined" ? document : null;
     if (!doc || !doc.body || typeof doc.createElement !== "function") return Promise.resolve(false);
-    if (current) current(false);
+    if (current) return Promise.resolve(false);
     return new Promise(function (resolve) {
       var opener = doc.activeElement, done = false, n = ++count;
       var dlg = el(doc, "dialog", "confirm-dialog glass-dense"), box = el(doc, "div", "dialog-box");
@@ -81,10 +82,12 @@
 
       doc.body.appendChild(dlg);
       current = finish;
-      if (typeof dlg.showModal !== "function") { finish(false); return; }   // no modal support: refuse rather than show an unguarded box
-      doc.documentElement.setAttribute("data-dialog-open", "true");
-      dlg.showModal();
-      cancel.focus();
+      try {
+        if (typeof dlg.showModal !== "function") throw new Error("no modal support");   // refuse rather than show an unguarded box
+        dlg.showModal();
+        doc.documentElement.setAttribute("data-dialog-open", "true");
+        cancel.focus();
+      } catch (e) { finish(false); }   // never throws out of the promise; finish clears `current` and the page mark
     });
   }
 

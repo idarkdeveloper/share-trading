@@ -70,8 +70,9 @@ def test_charts_css_uses_tokens_only_and_never_stacks_blur():
             assert "background" not in body
     blur = [sel.strip() for sel, body in rules if "backdrop-filter" in body and "blur" in body]
     assert blur == [], blur          # blur comes only from the .glass-dense class in tokens.css
-    # while a dialog is open the drawer below goes solid, so two blurred layers never overlap
-    assert any("[data-dialog-open]" in sel and ".detail-drawer" in sel and "backdrop-filter: none" in body and "var(--solid)" in body for sel, body in rules)
+    # glass backgrounds and blur belong to tokens.css alone: charts.css has no rule about [data-dialog-open] or the drawer's background
+    assert not any("[data-dialog-open]" in sel for sel, _ in rules)
+    assert not any(".detail-drawer" in sel and ("background" in body or "backdrop-filter" in body) for sel, body in rules)
     html = (HERE.parent / "trading_agent/ui/next/components/confirmation-dialog.js").read_text(encoding="utf-8")
     assert "confirm-dialog glass-dense" in html
     assert "detail-drawer glass-dense" in (HERE.parent / "trading_agent/ui/next/components/detail-drawer.js").read_text(encoding="utf-8")
@@ -86,3 +87,15 @@ def test_the_chart_library_is_the_vendored_one_the_server_really_serves():
     assert "http://" not in html and "https://" not in html
     src = (HERE.parent / "trading_agent/ui/next/components/chart-panel.js").read_text(encoding="utf-8")
     assert "http://" not in src and "https://" not in src
+
+
+def test_while_a_dialog_is_open_the_drawer_below_goes_solid_and_the_rule_lives_in_tokens_css():
+    import re
+    css = (HERE.parent / "trading_agent/ui/next/styles/tokens.css").read_text(encoding="utf-8")
+    bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", bare)
+    hits = [(sel, body) for sel, body in rules if "[data-dialog-open]" in sel and ".detail-drawer" in sel]
+    assert hits, "tokens.css must hold the one-blur-at-a-time rule for the drawer"
+    for sel, body in hits:
+        assert "background: var(--solid)" in body and "backdrop-filter: none" in body and "-webkit-backdrop-filter: none" in body
+        assert "glass-dense" in sel   # specific enough to beat .glass-dense

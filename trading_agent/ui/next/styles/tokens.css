@@ -58,6 +58,14 @@ body {
 .glass { background: var(--glass); }
 .glass-dense { background: var(--glass-dense); }
 
+/* One blurred layer at a time: while a confirmation dialog is open (the page marks <html data-dialog-open>), the drawer under it
+   goes solid. The dialog is blurred glass; the drawer must not be blurred beneath it. */
+[data-dialog-open] .detail-drawer.glass-dense {
+  background: var(--solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* Fallback 1: the user turned effects off. */
 [data-effects="reduced"] .glass,
 [data-effects="reduced"] .glass-dense {
