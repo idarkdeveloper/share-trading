@@ -11,8 +11,8 @@
 #
 # The phone services (app-api, app-actions, app-bridge) are restarted by an update only if they are enabled or running; an update
 # never enables one. Restarting trading-agent-app-bridge can take up to 270 seconds (TimeoutStopSec in its unit: it finishes an
-# approval that is in flight before it stops). The update unit allows 1800 seconds and the updater waits 330 seconds for that
-# one restart (self_update.BRIDGE_RESTART_S), so a slow bridge restart is not taken for a failure.
+# approval that is in flight before it stops). The update unit allows 1800 seconds and the updater waits BUY_TIMEOUT_S + 210
+# seconds (330 at the default; self_update.BRIDGE_EXTRA_S) for that one restart, so a slow restart is not taken for a failure.
 #
 # Safe to run again after an update changed these files. To stop updates: sudo systemctl disable --now trading-agent-update.timer
 set -euo pipefail

@@ -31,6 +31,9 @@ BindPaths=/opt/trading-agent/state/app/requests
 # ProtectSystem=strict makes every mount read-only; this line makes that one bind writable. It is the only writable place.
 ReadWritePaths=/opt/trading-agent/state/app/requests
 PrivateTmp=true
+# It never reads results/ (only the read service does), so that folder is not even visible here. The "-" means: no error if the
+# folder is not there yet.
+InaccessiblePaths=-/opt/trading-agent/state/app/results
 # The venv's Python is the uv-managed interpreter under the agent's home (deploy/upgrade-python.sh installs it there), so a plain
 # ProtectHome=true makes the service fail to start (status 203/EXEC). Hide the whole of /home (an empty tmpfs) and bind back ONLY
 # that interpreter folder, read-only. If `readlink -f .venv/bin/python` shows another location (runbook section 17, step 2),
@@ -41,6 +44,14 @@ BindReadOnlyPaths=/home/agent/.local/share/uv/python
 CapabilityBoundingSet=
 AmbientCapabilities=
 RestrictAddressFamilies=AF_INET AF_INET6
+# Only ordinary service system calls; other processes' folders and kernel details under /proc are hidden; and only this machine and
+# the Tailscale network (100.64.0.0/10 and its IPv6 range) may talk to it, whatever address it listens on.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ProtectProc=invisible
+ProcSubset=pid
+IPAddressDeny=any
+IPAddressAllow=localhost 100.64.0.0/10 fd7a:115c:a1e0::/48
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true

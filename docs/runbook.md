@@ -82,6 +82,8 @@ sudo -u agent nano /opt/trading-agent/.env      # Ctrl+W find · Ctrl+O then Ent
 sudo systemctl restart trading-agent-watch trading-agent-dashboard   # apply
 ```
 
+If the phone bridge is installed (section 18), add `trading-agent-app-bridge` to that command. The bridge also restarts itself within about a second when it sees `.env` change; a restart can take up to 4 1/2 minutes if an approval is in flight.
+
 ### Keys (secrets — never share)
 
 | Setting | What |
@@ -172,7 +174,8 @@ sudo journalctl -u trading-agent-watch -f
 sudo journalctl -u trading-agent-watch -n 100 --no-pager
 sudo journalctl -u trading-agent-dashboard -n 100 --no-pager
 
-# restart after editing .env
+# restart after editing .env (add trading-agent-app-bridge if section 18 is installed: it also restarts itself within about a
+# second when it sees .env change, and a restart can take up to 4 1/2 minutes if an approval is in flight)
 sudo systemctl restart trading-agent-watch trading-agent-dashboard
 
 # run any agent command as the agent user (same CLI as on the laptop)
@@ -232,7 +235,7 @@ Install it once. The server must already run this code, so the line below is the
 ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard && sudo bash deploy/install-self-update.sh"
 ```
 
-The installer adds a `sudo` rule that lets `agent` restart those three services and start the update unit, and nothing
+The installer adds a `sudo` rule that lets `agent` restart the watch, the dashboard and the three phone services (`trading-agent-app-api`, `-app-actions`, `-app-bridge`) and start the update unit, and nothing
 else; it installs the timer and ends with a dry run that prints what an update would do right now.
 
 | To | Run on the server |
@@ -246,7 +249,7 @@ else; it installs the timer and ends with a dry run that prints what an update w
 **From your phone (Telegram).** With `TELEGRAM_COMMANDS=true`, two commands reach the server without SSH:
 
 - `/server` shows the code the server runs (commit, title and time), the last self-update run, whether the watch, the
-  dashboard and the phone API are running, whether the timer is on, the watch's last check, open files and free disk.
+  dashboard and the three phone services (`app-api`, `app-actions`, `app-bridge`) are running, whether the timer is on, the watch's last check, open files and free disk.
 - `/update` installs the newest version now. It first asks GitHub: nothing newer, checks still running or checks failed
   each get a plain answer and nothing happens. If a passed version is waiting, it shows what would be installed (and warns
   in market hours) with **⬆️ Update now** / Cancel, good for 2 minutes. On Update now the bot only *asks* for the update:
@@ -293,6 +296,7 @@ scp -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7:/tmp/agent-state.tgz $HOME\Do
 | `trading-agent-watch` | deals, announcements, news, stops every minute in market hours; daily emails; the paper forward test after the close; heartbeat | at boot, restarts on failure |
 | `trading-agent-dashboard` | the web page on 127.0.0.1:8787 (tunnel only) | at boot |
 | `ollama` | local language model (news tags, email summaries) on 127.0.0.1:11434 | at boot |
+| `trading-agent-app-api`, `-app-actions`, `-app-bridge` | the phone app's read, action and bridge services (section 18), only if you started them | at boot |
 | `trading-agent-update.timer` | the self-update above, if installed | every 15 minutes |
 
 Only port 22 (SSH) is open to the internet. Unit files: `deploy/systemd/*.service`.
@@ -360,7 +364,7 @@ Markets are closed on weekends and NSE holidays; the agent knows the holiday lis
 | "Groww refused a new login token (429)" | wait until the time shown; don't retry; see section 6 |
 | Email not arriving | check Spam; with `onboarding@resend.dev` only your Resend account address gets mail |
 | Holdings card says "saved" | Groww is unavailable right now; numbers use Yahoo prices |
-| `.env` changes ignored | restart the services (section 5) |
+| `.env` changes ignored | restart the services (section 5); if section 18 is installed also `trading-agent-app-bridge` |
 | News tags missing | `news --check-tagger`; on the server `systemctl status ollama` |
 | Alerts arrive twice | a watch runs on both laptop and server: stop one |
 
@@ -392,6 +396,7 @@ prints what a check would do, with no Groww login, no Claude call, no email and 
    sudo -u agent .venv/bin/python -m pip install -r requirements.txt
    sudo systemctl restart trading-agent-watch trading-agent-dashboard
    ```
+   (if the phone bridge is installed (section 18), add `trading-agent-app-bridge` to that command. The bridge also restarts itself within about a second when it sees `.env` change; a restart can take up to 4 1/2 minutes if an approval is in flight.)
 2. Recreate the forward test (its state used to live only in the GitHub Actions cache), once:
    ```bash
    cd /opt/trading-agent
@@ -672,13 +677,15 @@ needs your fingerprint to do so.
    `segno` (draws the pairing code in the terminal). The automatic update installs them for you. To do it by hand:
    `cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt`
 
-2. **Make the two folders** the services use, owned by `agent`, private to it (do this BEFORE starting a service; the
+2. **Make the folders** the services use, owned by `agent`, private to it (do this BEFORE starting a service; the
    actions service needs the first one to exist):
 
-       sudo -u agent mkdir -p -m 700 /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
-       stat -c '%U %a %n' /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
+       sudo -u agent mkdir -p /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
+       sudo chown agent:agent /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
+       sudo chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
+       stat -c '%U %a %n' /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results
 
-   Both lines must start with `agent 700`. If either folder is ever deleted and made again, restart
+   (Use your service user's name instead of `agent` if it is different.) All three lines must start with `agent 700`. If either folder is ever deleted and made again, restart
    `trading-agent-app-actions` afterwards (its view of the folder is fixed when it starts).
 
 3. **Install the two units and check them.** (The actions unit has the same Python-folder line as section 17, step 2: if `readlink -f`
@@ -690,16 +697,19 @@ needs your fingerprint to do so.
        systemd-analyze verify /etc/systemd/system/trading-agent-app-actions.service /etc/systemd/system/trading-agent-app-bridge.service
        systemd-analyze security trading-agent-app-actions
 
-   `verify` must print nothing. `security` prints a table; the actions service should show a low "exposure" (under 3 is
-   typical). Do not change the bridge's `TimeoutStopSec=270` or its `KillSignal`/`KillMode` lines (step 11 says why).
+   `verify` must print nothing. `security` prints a table. Measured on a copy of the unit files: the actions service scores
+   **1.4 (OK)**; anything above 2.5 means a line was lost when you edited it. The bridge scores about 5.6 (MEDIUM): it
+   has to reach Groww, Yahoo and NSE and write `state/`, so that is expected. Do not change the bridge's `TimeoutStopSec=270` or its `KillSignal`/`KillMode` lines (step 11 says why).
 
 4. **Choose the address the actions service listens on**, the same way section 17 step 4 did for the read service. The
    unit file says `APP_ACTIONS_HOST=127.0.0.1`: only this machine. To let the phone in over Tailscale, edit the installed
    copy (`sudo systemctl edit --full trading-agent-app-actions`): put the server's Tailscale address in that line
-   (`tailscale ip -4` prints it) and add `After=tailscaled.service` under `[Unit]`. **Never put a public address there.**
-   The port (8789) must not be open to the internet; Tailscale is the only way in. (If you prefer `tailscale serve` as in
-   section 15, leave the address at `127.0.0.1` and point `tailscale serve` at `127.0.0.1:8789`; `tailscale serve status`
-   shows what is published.)
+   (`tailscale ip -4` prints it, for example `100.101.102.103`) and add `After=tailscaled.service` under `[Unit]`. This is
+   exactly what section 17, step 4 does for the read service. **Never put a public address there.** The port (8789) must
+   not be open to the internet; the unit only accepts connections from this machine and from Tailscale's own address range.
+   The other way, `tailscale serve` as in section 15: leave the address at `127.0.0.1` and publish port 8789 with
+   `tailscale serve` (its `--help` shows the exact form for your version; `tailscale serve status` shows what is published).
+   Pick one way and use the matching `--server` address in step 7.
 
 5. **Start the bridge first, then the actions service:**
 
@@ -708,7 +718,9 @@ needs your fingerprint to do so.
        systemctl is-active trading-agent-app-bridge trading-agent-app-actions
 
    It must print `active` twice. If not: `sudo journalctl -u trading-agent-app-bridge -n 50 --no-pager` (and the same for
-   `-actions`). The actions service is limited to 64 threads (`TasksMax=64`) and 256 MB; it has no limit of its own on
+   `-actions`). Run the installer again now, so that the next automatic update may restart the two new services:
+   `cd /opt/trading-agent && sudo bash deploy/install-self-update.sh` (without it the next `/update` is refused with "not allowed to restart").
+   The actions service is limited to 64 threads (`TasksMax=64`) and 256 MB; it has no limit of its own on
    open connections, so this cap is what protects the server if something floods the port. Past the cap, new connections
    wait or fail and the service stays up.
 
@@ -725,13 +737,34 @@ needs your fingerprint to do so.
 
    Expected, line by line: the first lists only `.venv`, `state`, `trading_agent`; the second lists only `app`; the third
    says `No such file or directory`; the fourth says `Read-only file system`; the fifth prints nothing (it worked: this is
-   the one place it may write). Anything else: `sudo systemctl stop trading-agent-app-actions` and do not go on.
+   the one place it may write). Also `sudo nsenter -t $PID -m ls -A /opt/trading-agent/state/app/results` must show nothing
+   (the results folder is hidden from this service). Anything else: `sudo systemctl stop trading-agent-app-actions` and do not go on.
+
+   Then the same kind of proof for the bridge, which must never be able to change `.env` or the code (it may write only
+   `state/`). `touch` makes a harmless empty file; do not use `echo >> .env`:
+
+       PID=$(sudo systemctl show -p MainPID --value trading-agent-app-bridge)
+       sudo nsenter -t $PID -m setpriv --reuid=agent --regid=agent --init-groups touch /opt/trading-agent/.env-probe
+       sudo nsenter -t $PID -m setpriv --reuid=agent --regid=agent --init-groups touch /opt/trading-agent/trading_agent/probe
+       sudo nsenter -t $PID -m setpriv --reuid=agent --regid=agent --init-groups touch /opt/trading-agent/state/probe
+       sudo rm -f /opt/trading-agent/state/probe
+
+   The first two must say `Read-only file system`; the third prints nothing. If either of the first two worked, remove the
+   probe file it made and stop the bridge: the unit lost its `ReadOnlyPaths=` line.
 
 7. **Pair a phone.** Run this as the service user, in your own terminal, and look at the screen yourself (it prints the
    phone's secret and a square code):
 
        cd /opt/trading-agent
-       sudo -u agent .venv/bin/python -m trading_agent app-device --state-dir /opt/trading-agent/state add pixel --server http://<the server's Tailscale address>:8789
+       sudo -u agent .venv/bin/python -m trading_agent app-device --state-dir /opt/trading-agent/state add pixel --server <ADDRESS>
+
+   `<ADDRESS>` is the address the phone will use to reach the **actions** service, and depends on the choice in step 4:
+   direct on the tailnet address, `--server http://100.101.102.103:8789` (your own `tailscale ip -4`, port 8789, plain
+   `http`: the traffic is inside Tailscale's encrypted tunnel); or through `tailscale serve`,
+   `--server https://<host>.<tailnet>.ts.net:8789` (the name `tailscale serve status` shows). The phone must be able to
+   reach **both** the read service (port 8788) and the actions service (port 8789) over Tailscale. The pairing code carries
+   only the one address; if the read service is reached at a different address, the app's settings (stage 3) will ask for
+   it separately.
 
    Use the name you like instead of `pixel`. **Anyone who can see that code or the secret can pair as your phone: do not
    photograph it, paste it into a chat or run this on a shared screen.** In the app, start pairing, scan the code, and set
@@ -744,7 +777,7 @@ needs your fingerprint to do so.
    root cannot be changed by the bridge.
 
 8. **First use is a dry run.** (The words of the app's buttons may differ a little from the ones below; the steps are the same.) In `.env` set `LIVE_APPROVAL=true` and keep `AUTO_TRADE=false` and `GROWW_LIVE_ORDERS=false`
-   (the section "Approving real orders yourself" at the end of this file), then `sudo systemctl restart trading-agent-watch trading-agent-dashboard`. The phone's badge reads
+   (the section "Approving real orders yourself" at the end of this file), then `sudo systemctl restart trading-agent-watch trading-agent-dashboard trading-agent-app-bridge`. (The bridge would notice the `.env` change and restart itself within about a second anyway, and says "The server's settings changed. Try again in a minute." until it is back; a restart can take up to 4 1/2 minutes if an approval is in flight.) The phone's badge reads
    "Dry run: approvals go to practice". When an offer appears (Offers tab) do this, and it should feel exactly like a real
    one:
    1. Open the offer and press **Review**. The server checks the price, your cash, the market hours and the stop switch, and
@@ -757,7 +790,7 @@ needs your fingerprint to do so.
    Do this a few times, and try Reject once, before you think about real orders.
 
 9. **Real orders come later and only from the dashboard.** When the scorecard is green, the steps of the section "Approving real orders yourself" apply unchanged:
-   `GROWW_LIVE_ORDERS=true` in `.env`, and you type ENABLE on the dashboard's Approvals card. The phone cannot do that for you.
+   `GROWW_LIVE_ORDERS=true` in `.env` and a restart of the watch, the dashboard and `trading-agent-app-bridge` (it also restarts itself within about a second when it sees `.env` change; a restart can take up to 4 1/2 minutes if an approval is in flight), and you type ENABLE on the dashboard's Approvals card. The phone cannot do that for you. Whenever you switch real orders or approvals **off**, do the same restart: until the bridge has restarted it refuses review and approve rather than work from the old settings.
    After that the badge reads "Real orders: you approve each" and the same four steps place a real order at Groww.
 
 ### Stop from the phone
@@ -779,7 +812,7 @@ needs your fingerprint to do so.
     reload). The automatic update waits for this too. If the bridge's log (`sudo journalctl -u trading-agent-app-bridge
     --since today --no-pager`) ever says **"an approval was still in flight at exit"**, do this before anything else: open
     the Groww app and look at today's orders, then look at that offer on the dashboard's Approvals card, and only then
-    carry on. If you raise the buy timeout in `.env` (`BUY_TIMEOUT_S`), raise `TimeoutStopSec` to that plus 150.
+    carry on. If you raise `BUY_TIMEOUT_S` in `.env`, also raise `TimeoutStopSec` in the bridge unit (`sudo systemctl edit --full trading-agent-app-bridge`) to `BUY_TIMEOUT_S` plus 150 (270 at the default 120), then `sudo systemctl daemon-reload`. The automatic update already waits `BUY_TIMEOUT_S` plus 210 seconds for the bridge.
 
 ### If a phone is lost or stolen
 
@@ -806,7 +839,8 @@ needs your fingerprint to do so.
       stopped. `systemctl is-active trading-agent-app-bridge`.
     - **"The server cannot take requests right now."**: the actions service cannot write into `state/app/requests` (folder
       missing, wrong owner, or disk full). Repeat step 2 and `df -h`.
-    - **"Live approvals are switched off."**: `LIVE_APPROVAL=false` in `.env` (the section "Approving real orders yourself" at the end of this file).
+    - **"Live approvals are switched off."**: `LIVE_APPROVAL=false` in `.env` (the section "Approving real orders yourself" at the end of this file). If you have just switched it on, restart the bridge (`sudo systemctl restart trading-agent-app-bridge`) and wait a minute.
+    - **"The server's settings changed. Try again in a minute."**: you edited `.env`; the bridge is restarting itself with the new settings (up to 4 1/2 minutes if an approval was in flight). Wait, then try again.
     - **"The server is busy. Try again."**: many things at once, or the bridge is shutting down. Try again in a minute.
     - The app cannot connect at all: Tailscale on the phone and the server, then step 4 (the address) and
       `systemctl is-active trading-agent-app-actions`.
@@ -895,7 +929,7 @@ only: "Open <stock>" (the dashboard's stock page), "All deals", "Read on <source
 Design and decisions: `docs/design-live-approval.html`. Off by default.
 
 **Turn it on (practice run first):** in `.env` set `LIVE_APPROVAL=true` and keep `AUTO_TRADE=false` (the feature refuses to work with
-`AUTO_TRADE=true`: two ways to place orders is one too many), then restart the watch and dashboard services. Every buy or sell
+`AUTO_TRADE=true`: two ways to place orders is one too many), then restart the watch and dashboard services (and `trading-agent-app-bridge` if section 18 is installed: it also restarts itself within about a second when it sees `.env` change, and a restart can take up to 4 1/2 minutes if an approval is in flight). Every buy or sell
 recommendation that passes the rules (market open, not before 09:17 or after 15:15 IST, the Indian filters, the day brake, size
 within the budget) becomes an **offer** in Telegram (buttons Review and Reject), by email, and on the Overview's **Approvals** card.
 In this practice run, **Place** sends the order to a separate practice account (`state/live_approval_dry.json`), never to Groww.

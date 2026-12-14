@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -334,6 +334,45 @@ def test_the_phone_pairs_reviews_approves_looks_up_and_stops_against_the_practic
     assert {line["kind"] for line in lines} == {"pair", "review", "approve", "lookup", "stop", "reject"}
     for needle in [*way.secrets.values(), *sent_codes, *sent_sigs, a.pub, b.pub, o1, o2]:
         assert needle not in text, needle
+
+
+def _wire_sign(key, offer: str, code: str, at: str) -> str:
+    """What the phone sends as ``sig``, built by hand from the literal wire format (not through app_keys), so a change of the
+    message layout on either side shows up here."""
+    import base64
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    message = b"idev25-approve|" + offer.encode() + b"|" + code.encode() + b"|" + at.encode()
+    return base64.b64encode(key.sign(message, ec.ECDSA(hashes.SHA256()))).decode()
+
+
+def test_the_signature_check_is_really_wired_a_wrong_key_a_wrong_time_and_a_used_code_all_fail(way, outside_world):
+    a, b = way.phones["pixel"], way.phones["other"]
+    o1, o2 = way.make_offer("SAMPLEB"), way.make_offer("SAMPLEC")
+    assert a.ask("pair", {"pubkey": a.pub})["ok"] is True and b.ask("pair", {"pubkey": b.pub})["ok"] is True
+    unverified = "The approval could not be verified."
+    # a correct signature, built by hand, is accepted (so the refusals below are about the signature and nothing else)
+    code0 = a.ask("review", {"offer": o2})["code"]
+    at0 = iso(way.clock())
+    ok = a.ask("approve", {"offer": o2, "code": code0, "at": at0, "sig": _wire_sign(a.key, o2, code0, at0)})
+    assert ok["ok"] is True and set(way.approvals().book.ledger("dry")) == {"SAMPLEC"}
+    # device A reviews, the signature is made with device B's key: refused, nothing bought
+    code = a.ask("review", {"offer": o1})["code"]
+    at = iso(way.clock())
+    wrong = a.ask("approve", {"offer": o1, "code": code, "at": at, "sig": _wire_sign(b.key, o1, code, at)})
+    assert wrong["ok"] is False and wrong["refused"] == unverified
+    assert set(way.approvals().book.ledger("dry")) == {"SAMPLEC"}
+    # the same code with a correct signature afterwards: the failed attempt used the code up
+    retry = a.ask("approve", {"offer": o1, "code": code, "at": at, "sig": _wire_sign(a.key, o1, code, at)})
+    assert retry["ok"] is False and retry["refused"] == REVIEW_AGAIN
+    # a signature over a different time than the one sent
+    code2 = a.ask("review", {"offer": o1})["code"]
+    other_at = iso(way.clock() + timedelta(seconds=1))
+    late = a.ask("approve", {"offer": o1, "code": code2, "at": at, "sig": _wire_sign(a.key, o1, code2, other_at)})
+    assert late["ok"] is False and late["refused"] == unverified
+    assert set(way.approvals().book.ledger("dry")) == {"SAMPLEC"} and OfferBook(way.state).get(o1)["status"] == "pending"
+    outside_world.assert_clean()
 
 
 def test_with_approvals_off_review_approve_and_reject_say_so_and_stop_still_works(way_off, outside_world):

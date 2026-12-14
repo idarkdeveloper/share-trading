@@ -612,7 +612,16 @@ def test_the_phone_way_in_services_are_restarted_only_when_enabled_and_the_bridg
     assert box.up.run_once().result == "updated"
     assert box.restarts()[-4:] == [WATCH, DASH, "trading-agent-app-actions", "trading-agent-app-bridge"]
     # an approval in flight can keep the bridge's restart waiting up to its unit's TimeoutStopSec (270 s)
-    assert timeouts["trading-agent-app-bridge"] >= 270 + 30 and timeouts["trading-agent-app-actions"] == 120.0
+    assert timeouts["trading-agent-app-bridge"] == 120 + 210 and timeouts["trading-agent-app-actions"] == 120.0
+    # a raised buy timeout in .env is followed: the bridge waits buy_timeout_s + 120 for an approval, its unit allows +150
+    (box.server / ".env").write_text("BUY_TIMEOUT_S=300\n", encoding="utf-8")
+    box.push({"app.py": "v4\n"}, "fourth version")
+    assert box.up.run_once().result == "updated"
+    assert timeouts["trading-agent-app-bridge"] == 300 + 210
+    (box.server / ".env").write_text("BUY_TIMEOUT_S=banana\n", encoding="utf-8")                # not a number: the default
+    assert su.Updater.bridge_restart_s(box.up) == 330.0
+    (box.server / ".env").write_text("BUY_TIMEOUT_S=5000\n", encoding="utf-8")                  # the setting is clamped to 900
+    assert su.Updater.bridge_restart_s(box.up) == 900 + 210
 
 
 def test_a_run_that_finds_a_request_updates_in_market_hours_too(box, monkeypatch, capsys):

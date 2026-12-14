@@ -52,7 +52,8 @@ WATCH = "trading-agent-watch"
 ACTIONS, BRIDGE = "trading-agent-app-actions", "trading-agent-app-bridge"
 SERVICES = (WATCH, "trading-agent-dashboard", "trading-agent-app-api", ACTIONS, BRIDGE)   # the sudo rule lists exactly these (see the install script)
 RESTART_S = 120.0        # how long one restart may take
-BRIDGE_RESTART_S = 330.0   # the bridge finishes an approval that is in flight before it stops: its unit's TimeoutStopSec is 270 s, plus 60
+BRIDGE_EXTRA_S = 210.0   # the bridge finishes an approval in flight before it stops: BUY_TIMEOUT_S + 120 of waiting, a unit
+                         # allowance of 30 more (TimeoutStopSec = BUY_TIMEOUT_S + 150) and 60 of margin: 330 s at the default 120
 SYSTEMCTL = "/usr/bin/systemctl"
 QUIET_FROM, QUIET_TO = dtime(8, 0), dtime(16, 30)   # weekdays, IST: no update in this stretch
 STABLE_S = 40.0          # a restarted service must stay up, as the same process, this long (a crash loop restarts every 30 s)
@@ -333,10 +334,19 @@ class Updater:
                 out.append(s)
         return out
 
+    def bridge_restart_s(self) -> float:
+        """How long the bridge's restart may take: the buy timeout setting (as the bridge reads it: a number from 10 to 900,
+        120 when absent or not a number) plus ``BRIDGE_EXTRA_S``."""
+        try:
+            buy = min(900.0, max(10.0, float(env_value(self.repo, "BUY_TIMEOUT_S") or 120)))
+        except ValueError:
+            buy = 120.0
+        return int(buy) + BRIDGE_EXTRA_S
+
     def restart(self, services: Sequence[str]) -> str:
         """Restart each service; "" or what went wrong."""
         for s in services:
-            d = self.run(["sudo", "-n", SYSTEMCTL, "restart", s], BRIDGE_RESTART_S if s == BRIDGE else RESTART_S)
+            d = self.run(["sudo", "-n", SYSTEMCTL, "restart", s], self.bridge_restart_s() if s == BRIDGE else RESTART_S)
             if not d.ok:
                 return f"could not restart {s}: {(d.err or d.out)[:200]}"
         return ""

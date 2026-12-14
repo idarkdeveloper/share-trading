@@ -14,6 +14,7 @@ from trading_agent import app_bridge
 ROOT = Path(__file__).resolve().parent.parent
 UNITS = ROOT / "deploy" / "systemd"
 ACTIONS, BRIDGE, API = (UNITS / f"trading-agent-app-{n}.service" for n in ("actions", "bridge", "api"))
+DASHBOARD = UNITS / "trading-agent-dashboard.service"
 REQUESTS = "/opt/trading-agent/state/app/requests"
 
 
@@ -61,7 +62,8 @@ def test_the_actions_unit_has_no_environment_file_and_no_path_to_the_env_file_or
     assert [p for p in bound if p.startswith("/opt/trading-agent")] == [
         "/opt/trading-agent/.venv", "/opt/trading-agent/trading_agent", "/opt/trading-agent/state/app"]
     assert "/opt/trading-agent" not in bound and "/opt/trading-agent/state" not in bound
-    assert not values(ACTIONS, "InaccessiblePaths") and not values(ACTIONS, "ReadOnlyPaths")
+    assert values(ACTIONS, "InaccessiblePaths") == ["-/opt/trading-agent/state/app/results"]   # it never reads results/: not even visible
+    assert not values(ACTIONS, "ReadOnlyPaths")
 
 
 def test_the_only_writable_path_of_the_actions_unit_is_the_requests_folder():
@@ -81,6 +83,11 @@ def test_the_actions_unit_keeps_every_hardening_line_of_the_read_only_units_and_
         assert (key, value) in ours, (key, value)
     assert one(ACTIONS, "CapabilityBoundingSet") == "" and one(ACTIONS, "AmbientCapabilities") == ""
     assert one(ACTIONS, "RestrictAddressFamilies") == "AF_INET AF_INET6"
+    assert one(ACTIONS, "SystemCallFilter") == "@system-service" and one(ACTIONS, "SystemCallErrorNumber") == "EPERM"
+    assert one(ACTIONS, "ProtectProc") == "invisible" and one(ACTIONS, "ProcSubset") == "pid"
+    assert one(ACTIONS, "IPAddressDeny") == "any"
+    allowed = one(ACTIONS, "IPAddressAllow").split()
+    assert allowed[:2] == ["localhost", "100.64.0.0/10"] and not [a for a in allowed if a in ("any", "0.0.0.0/0", "::/0")]
     assert int(one(ACTIONS, "TasksMax")) <= 64 and one(ACTIONS, "MemoryMax").endswith("M")
 
 
@@ -100,6 +107,22 @@ def test_the_bridge_unit_gives_an_approval_in_flight_the_time_the_bridge_itself_
     assert "SIGHUP" not in text and "SIGKILL" not in text and "kill -9" not in text
     comments = "\n".join(ln for ln in BRIDGE.read_text(encoding="utf-8").splitlines() if ln.lstrip().startswith("#"))
     assert "buy_timeout_s" in comments and "TimeoutStopSec" in comments       # the number is tied to the setting it follows
+
+
+def test_the_bridge_unit_cannot_write_the_env_file_or_the_code_and_comes_straight_back_after_a_settings_exit():
+    assert one(BRIDGE, "ReadOnlyPaths") == "/opt/trading-agent" and one(BRIDGE, "ReadWritePaths") == "/opt/trading-agent/state"
+    assert "PYTHONDONTWRITEBYTECODE=1" in values(BRIDGE, "Environment")
+    assert one(BRIDGE, "LimitNOFILE") == "65536" == one(DASHBOARD, "LimitNOFILE")
+    assert one(BRIDGE, "Restart") == "on-failure" and one(BRIDGE, "RestartSec") == "2"
+    assert not values(BRIDGE, "SuccessExitStatus") and not values(BRIDGE, "RestartPreventExitStatus")      # 75 must restart it
+    assert str(app_bridge.EXIT_SETTINGS_CHANGED) == "75"
+
+
+def test_the_actions_process_never_touches_the_results_folder():
+    source = (ROOT / "trading_agent" / "app_actions.py").read_text(encoding="utf-8")
+    used = set(re.findall(r"app_requests\.(\w+)", source))
+    assert used <= {"KINDS", "new_request", "write_request"}, used
+    assert "RESULTS_DIR" not in source and "load_result" not in source and "sweep_results" not in source
 
 
 def test_the_bridge_unit_may_reach_the_outside_and_runs_under_the_kill_switch_but_listens_nowhere():
@@ -162,3 +185,21 @@ def test_the_only_way_the_runbook_releases_a_stop_is_the_server_command():
     "Real orders: you approve each", "no data yet", "an approval was still in flight at exit"])
 def test_every_sentence_the_runbook_quotes_is_one_the_code_really_says(sentence):
     assert sentence in SECTION and sentence in SOURCES
+
+
+def test_every_place_that_restarts_services_after_an_env_change_mentions_the_bridge():
+    assert RUNBOOK.count("restarts itself within about a second when it sees `.env` change") >= 4
+    assert RUNBOOK.count("up to 4 1/2 minutes if an approval is in flight") >= 4
+    for line in (ln for ln in RUNBOOK.splitlines() if "restart the watch and dashboard services" in ln):
+        assert "trading-agent-app-bridge" in line
+    assert "trading-agent-app-bridge" in SECTION.split("8. **First use")[1].split("9. **Real orders")[0]
+
+
+def test_the_runbook_covers_the_installer_rerun_the_timeouts_the_scores_and_the_bridge_write_check():
+    assert "sudo bash deploy/install-self-update.sh" in SECTION and "not allowed to restart" in SECTION
+    assert "`BUY_TIMEOUT_S` plus 150" in SECTION and "270 at the default 120" in SECTION
+    assert "1.4 (OK)" in SECTION and "5.6 (MEDIUM)" in SECTION
+    assert ".env-probe" in SECTION and "Read-only file system" in SECTION
+    assert "http://100.101.102.103:8789" in SECTION and "https://<host>.<tailnet>.ts.net:8789" in SECTION and "port 8788" in SECTION
+    assert "chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results" in SECTION
+    assert "those three services" not in RUNBOOK
