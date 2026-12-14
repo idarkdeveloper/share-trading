@@ -74,6 +74,83 @@ def test_stop_hits_notify_once_and_auto_exit(settings):
     assert w.check_trailing_stops() == []  # position gone, nothing to alert
 
 
+def _falling(settings, sym, n_bars, auto_exit=True):
+    """A practice position bought at 100, seen at 120, now at 60, with ``n_bars`` days of price history."""
+    broker = LocalPaperBroker(settings.state_dir / "pb.json", starting_cash=100_000)
+    for s in ([sym] if isinstance(sym, str) else sym):
+        broker.set_price(s, 100); broker.submit_order(s, "buy", qty=10)
+        broker.set_price(s, 120); broker.positions()
+        broker.set_price(s, 60)
+    bar = {"close": 100.0, "adj_close": 100.0, "high": 101.0, "low": 99.0, "volume": 1}
+
+    class Prices:
+        def history(self, s, r):
+            return [{"date": f"d{i}", **bar} for i in range(n_bars[s] if isinstance(n_bars, dict) else n_bars)]
+    notifier = Notifier()
+    return broker, notifier, Watcher(settings, every=60, broker=broker, notifier=notifier, prices=Prices(), auto_exit=auto_exit)
+
+
+def test_a_newly_listed_share_under_its_stop_is_reported_apart_and_never_sold(settings):
+    broker, notifier, w = _falling(settings, "VOGL", 6)
+    hits = w.check_trailing_stops()
+    assert len(hits) == 1 and "order" not in hits[0] and "listed only 6 trading days ago" in hits[0]["doubt"]
+    assert [p.symbol for p in broker.positions()] == ["VOGL"]                     # the practice account kept it
+    sent = notifier.sent[0]
+    assert sent["subject"] == "[STOP?] 1 position(s) under their stop after a demerger or a new listing: check by hand"
+    assert "Check by hand: probably not a real fall (nothing was sold on these):" in sent["body"] and "paper SOLD" not in sent["body"]
+    assert w.check_trailing_stops() == [] and len(notifier.sent) == 1             # told once
+
+
+def test_a_holding_under_a_moving_stop_is_told_once_not_every_tick(settings):
+    """A live holding (no auto-exit): the trailing stop moves with each price, the alert does not repeat."""
+    broker, notifier, w = _falling(settings, "INFY", 40, auto_exit=False)
+    assert len(w.check_trailing_stops()) == 1 and len(notifier.sent) == 1
+    for px in (59.5, 58.0, 61.0):                      # each price gives a different stop level
+        broker.set_price("INFY", px)
+        w.check_trailing_stops()
+    assert len(notifier.sent) == 1
+    st = State(settings.state_dir / "state.json").data
+    assert list(st["stop_told"]) == ["INFY"] and len(st["stop_alerts"]) == 1     # and the list does not grow
+    broker.set_price("INFY", 130); assert w.check_trailing_stops() == []         # back above its stop, same day: still quiet
+    broker.set_price("INFY", 60); w.check_trailing_stops()
+    assert len(notifier.sent) == 1
+    # a later day: it recovered, so the next fall is told again
+    with_old = State(settings.state_dir / "state.json"); with_old.data["stop_told"]["INFY"] = "2026-01-01"; with_old.save()
+    broker.set_price("INFY", 130); w.check_trailing_stops()
+    assert "INFY" not in State(settings.state_dir / "state.json").data["stop_told"]
+    broker.set_price("INFY", 60); w.check_trailing_stops()
+    assert len(notifier.sent) == 2
+
+
+def test_real_stop_hits_and_doubtful_ones_share_one_message(settings):
+    broker, notifier, w = _falling(settings, ["INFY", "VISL"], {"INFY": 40, "VISL": 12})
+    hits = {h["symbol"]: h for h in w.check_trailing_stops()}
+    assert hits["INFY"]["order"]["side"] == "sell" and not hits["INFY"].get("doubt") and "order" not in hits["VISL"]
+    assert [p.symbol for p in broker.positions()] == ["VISL"]
+    sent = notifier.sent[0]
+    assert sent["subject"] == "[STOP] 1 position(s) hit their stop, 1 more to check by hand"
+    real, doubt = sent["body"].split("Check by hand")
+    assert "INFY" in real and "paper SOLD" in real and "VISL" not in real and "VISL" in doubt and "listed only 12 trading days ago" in doubt
+
+
+def test_the_parent_of_a_demerger_is_reported_apart_too(settings):
+    from datetime import datetime
+    from trading_agent.corp_actions import ActionBook, parse_actions, stop_doubt
+    from trading_agent.timezones import IST
+    import dataclasses
+    settings = dataclasses.replace(settings, market="in")      # NSE's corporate-actions list is read for India only
+    now = datetime.now(IST)
+    ActionBook(settings.state_dir).store(parse_actions([{"symbol": "VEDL", "exDate": now.strftime("%d-%b-%Y"),
+                                                         "subject": "Demerger"}]), now)
+    broker, notifier, w = _falling(settings, "VEDL", 250)
+    hits = w.check_trailing_stops()
+    assert "order" not in hits[0] and hits[0]["doubt"].startswith(f"demerger on {now.date().isoformat()}")
+    assert notifier.sent[0]["subject"].startswith("[STOP?] 1 position(s)") and [p.symbol for p in broker.positions()] == ["VEDL"]
+    book = ActionBook(settings.state_dir)
+    assert stop_doubt(book, "TCS", [1] * 250, now) is None and stop_doubt(None, "TCS", [], now) is None   # no history says nothing
+    assert stop_doubt(None, "TCS", [1] * 29, now) and stop_doubt(None, "TCS", [1] * 30, now) is None
+
+
 def test_india_tz_falls_back_without_tz_database(monkeypatch):
     from datetime import datetime, timedelta
 
