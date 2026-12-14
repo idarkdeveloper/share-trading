@@ -75,6 +75,7 @@ SWEEP_EVERY_S = 3600
 SHUTDOWN_WAIT_S = 240.0          # default wait for an approval in flight at shutdown: the buy timeout (120 s) plus 120 s
 SHUTDOWN_EXTRA_S = 120.0
 SUMMARY_MAX = 4000
+POLL_S = 0.2                     # how often the loop looks for a signal while it pauses
 JOIN_S = 5.0                     # how long closing waits for the worker (it may be inside a slow source)
 
 OFF = "Live approvals are switched off."
@@ -227,7 +228,8 @@ class Bridge:
         self._want_pass = self._want_refresh = self._busy = self._ebusy = self._closing = False
         self._worker: threading.Thread | None = None
         self._eworker: threading.Thread | None = None
-        self._stop = threading.Event()
+        self._stop = threading.Event()              # set only by ``stop()`` and by the loop itself, never by a signal handler
+        self._signalled = False                     # what the signal handler sets: a plain attribute, no lock
 
     def now(self) -> datetime:
         return self.clock()
@@ -751,7 +753,24 @@ class Bridge:
         self._stop.set()
 
     def _on_signal(self, signum: int, frame: Any) -> None:
-        self._stop.set()
+        # Only a plain flag. A handler runs on the main thread between two bytecodes, possibly while that thread is inside
+        # ``Event.wait`` holding the Event's own lock, which ``Event.set`` would then wait for for ever. The loop sees the flag
+        # within ``POLL_S`` and sets the Event itself.
+        self._signalled = True
+
+    def _stopping(self) -> bool:
+        if self._signalled:
+            self._stop.set()
+        return self._stop.is_set()
+
+    def _pause(self, seconds: float) -> None:
+        """Waits up to ``seconds`` for ``stop()``, in slices short enough to notice a signal promptly."""
+        deadline = time.monotonic() + seconds
+        while not self._stopping():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            self._stop.wait(min(POLL_S, left))
 
     def run_forever(self, every_s: float = 1.0, views_every_s: float = 60.0) -> None:
         """Handles requests every ``every_s`` seconds, asks for every view every ``views_every_s`` seconds and sweeps old
@@ -766,7 +785,7 @@ class Bridge:
                     pass
         next_views = next_sweep = None
         try:
-            while not self._stop.is_set():
+            while not self._stopping():
                 try:
                     self.tick()
                     now = self.now()
@@ -778,7 +797,7 @@ class Bridge:
                         next_sweep = now + timedelta(seconds=SWEEP_EVERY_S)
                 except _FAILURES as e:  # noqa: BLE001 - the loop never dies; only the type is logged
                     log.warning("bridge pass failed (%s)", type(e).__name__)
-                self._stop.wait(every_s)
+                self._pause(every_s)
         finally:
             # our own handler stays installed through the wait and the close: a further SIGTERM or SIGINT is only noted
             try:

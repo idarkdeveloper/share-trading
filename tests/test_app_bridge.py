@@ -1952,3 +1952,75 @@ def test_look_ups_still_queued_at_close_are_answered_busy_and_never_run(b):
     closer.join(10)
     assert not closer.is_alive()
     assert [a for n, a in b.views_fake.calls if n == "stock"] == ["FIRST"]
+
+
+# -- task 6 carry-over: the signal handler must not touch a lock the main thread may hold ------------------------------------
+def test_the_signal_handler_does_not_call_event_set(b):
+    """A signal handler runs on the main thread between two bytecodes, possibly while that thread is inside ``Event.wait``
+    holding the Event's own (non-re-entrant) lock. ``Event.set`` would then wait for itself for ever."""
+    class Spy:
+        def __init__(self, real):
+            self.real, self.sets = real, 0
+
+        def set(self):
+            self.sets += 1
+            self.real.set()
+
+        def __getattr__(self, name):
+            return getattr(self.real, name)
+    spy = Spy(b._stop)
+    b._stop = spy                                                       # type: ignore[assignment]
+    b._on_signal(signal.SIGTERM, None)
+    b._on_signal(signal.SIGINT, None)
+    assert spy.sets == 0
+
+
+def test_the_signal_handler_does_not_block_while_the_stop_events_lock_is_held(b):
+    done = threading.Event()
+    with b._stop._cond:                                                 # the state the main thread is in when it sits in Event.wait
+        t = threading.Thread(target=lambda: (b._on_signal(signal.SIGTERM, None), done.set()), daemon=True)
+        t.start()
+        assert done.wait(2), "the handler waited for the Event's lock"
+    t.join(2)
+
+
+@pytest.mark.parametrize("how", ["signal", "stop"])
+def test_the_loop_notices_a_signal_within_a_fraction_of_a_second_even_with_a_long_pause(b, how):
+    t = threading.Thread(target=b.run_forever, kwargs=dict(every_s=30.0), daemon=True)
+    t.start()
+    ticks = count_ticks(b)
+    ticks(1)                                                            # the loop is now in its 30 second pause
+    started = time.monotonic()
+    b._on_signal(signal.SIGTERM, None) if how == "signal" else b.stop()
+    t.join(5)
+    assert not t.is_alive() and time.monotonic() - started < 2.0
+
+
+# -- task 6 carry-over: the two shutdown limits ---------------------------------------------------------------------------------
+def test_after_the_wait_runs_out_close_joins_the_engine_thread_only_briefly(make_bridge, key, monkeypatch):
+    monkeypatch.setattr(app_bridge, "JOIN_S", 0.05)
+    b = make_bridge(shutdown_wait_s=0.1)
+    rid, hold = _hold_an_approval(b, key)
+    t = _run_in_thread(b)
+    assert b.approvals.in_approve.wait(10)
+    engine = b._eworker
+    assert engine is not None
+    joins, real_join = [], engine.join
+    engine.join = lambda timeout=None: (joins.append(timeout), real_join(timeout))[1]     # type: ignore[method-assign]
+    b.stop()
+    t.join(10)
+    assert not t.is_alive()
+    assert joins == [app_bridge.JOIN_S]                                 # not the full shutdown wait a second time
+    hold.set()
+    assert b.drain(10, which="engine")
+
+
+def test_wait_for_engine_says_whether_the_call_finished(make_bridge, key):
+    b = make_bridge(shutdown_wait_s=0.1)
+    rid, hold = _hold_an_approval(b, key)
+    b.tick()
+    assert b.approvals.in_approve.wait(10)
+    assert b._wait_for_engine(0.01) is False                            # still held when the wait ran out
+    hold.set()
+    assert b.drain(10, which="engine")
+    assert b._wait_for_engine(0.01) is True
