@@ -96,6 +96,7 @@ class FakeApprovals:
         self.approve_threads: list[str] = []
         self.in_approve: threading.Event | None = None      # set when an approve has started
         self.hold_approve: threading.Event | None = None    # an approve waits here until the test lets it go
+        self.hold_after_check = False                       # wait after the halt check (the engine has decided, then the order is placed)
         self.review_checks: list[Any] = [("price", True, "10.50 now against 10.40 in the offer (0.96% moved)")]
 
     @staticmethod
@@ -124,7 +125,7 @@ class FakeApprovals:
         self.approve_threads.append(threading.current_thread().name)
         if self.in_approve is not None:
             self.in_approve.set()
-        if self.hold_approve is not None:
+        if self.hold_approve is not None and not self.hold_after_check:
             assert self.hold_approve.wait(10)
         if self.approve_error:
             raise self.approve_error
@@ -136,6 +137,8 @@ class FakeApprovals:
             raise Refused(halted)
         if o["status"] != "pending":
             raise Refused(f"This offer is already {o['status']}.")
+        if self.hold_approve is not None and self.hold_after_check:
+            assert self.hold_approve.wait(10)
         o["status"], o["approved_via"] = "done", via
         self.approved.append((oid, via))
         return o
@@ -1737,7 +1740,8 @@ def test_a_stop_arriving_during_the_shutdown_wait_is_still_carried_out(b, key):
     assert result(b, rid)["refused"].startswith("HALT is set") and b.approvals.approved == []   # the engine's own halt check refused it
 
 
-def test_when_the_wait_runs_out_one_line_says_an_approval_was_in_flight(make_bridge, key, caplog):
+def test_when_the_wait_runs_out_one_line_says_an_approval_was_in_flight(make_bridge, key, caplog, monkeypatch):
+    monkeypatch.setattr(app_bridge, "JOIN_S", 0.05)
     b = make_bridge(shutdown_wait_s=0.1)
     rid, hold = _hold_an_approval(b, key)
     t = _run_in_thread(b)
@@ -1825,3 +1829,126 @@ def test_a_handled_id_is_refused_inside_its_lifetime_and_forgotten_after_it(b):
     b.clock_fake.advance(2)
     again = b.handle(first)
     assert again.get("refused") != UNKNOWN                          # forgotten (the offer is simply "already rejected")
+
+
+# -- fix round 3: signals during shutdown ----------------------------------------------------------------------------------
+def test_more_signals_during_the_shutdown_wait_do_not_abandon_the_approval(b, key):
+    """run_forever runs on the main thread (as in production); the signals are sent from inside the loop with os.kill, so the
+    bridge's own handler really receives them. Skipped where the harness does not own the main thread."""
+    if threading.current_thread() is not threading.main_thread():
+        pytest.skip("signals are only handled in the main thread")
+    b.approvals.hold_after_check = True
+    rid, hold = _hold_an_approval(b, key)
+    seen = []
+
+    def before(signum, frame):
+        seen.append(signum)
+    old_term, old_int = signal.signal(signal.SIGTERM, before), signal.signal(signal.SIGINT, before)
+    state: dict[str, Any] = {"n": 0, "stop": None, "alive_at_release": None}
+    real = b.tick
+
+    def tick():
+        state["n"] += 1
+        n = state["n"]
+        if n == 2:
+            assert b.approvals.in_approve.wait(10)
+            os.kill(os.getpid(), signal.SIGTERM)                       # the first signal starts the shutdown
+        elif state["n"] > 2 and state["stop"] is None:
+            os.kill(os.getpid(), signal.SIGTERM)                       # a second SIGTERM and a SIGINT: noted, ignored
+            os.kill(os.getpid(), signal.SIGINT)
+            state["stop"] = put(b, "stop", {"cancel_gtt": False})
+        elif state["stop"] is not None and not hold.is_set():
+            if app_requests.load_result(b.state_dir, state["stop"]) is not None:
+                state["alive_at_release"] = app_requests.load_result(b.state_dir, rid) is None
+                hold.set()
+        return real()
+    b.tick = tick                                                      # type: ignore[method-assign]
+    try:
+        b.run_forever(every_s=0.01)
+        assert state["alive_at_release"] is True                       # the loop was still waiting, and handling a Stop
+        assert result(b, state["stop"])["ok"] is True and len(b.engaged) == 1
+        assert result(b, rid)["ok"] is True and b.approvals.approved == [(OFFER, "phone")]
+        assert seen == []                                              # none of the signals reached the old handlers
+        assert signal.getsignal(signal.SIGTERM) is before and signal.getsignal(signal.SIGINT) is before
+    finally:
+        signal.signal(signal.SIGTERM, old_term)
+        signal.signal(signal.SIGINT, old_int)
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+def test_a_signal_before_any_shutdown_starts_a_normal_one(b, sig):
+    if threading.current_thread() is not threading.main_thread():
+        pytest.skip("signals are only handled in the main thread")
+    seen = []
+
+    def before(signum, frame):
+        seen.append(signum)
+    old = signal.signal(sig, before)
+    try:
+        calls, real = [], b.tick
+
+        def tick():
+            calls.append(1)
+            if len(calls) == 2:
+                os.kill(os.getpid(), sig)
+            return real()
+        b.tick = tick                                                  # type: ignore[method-assign]
+        b.run_forever(every_s=0.01)
+        assert seen == [] and signal.getsignal(sig) is before and b._eworker is None
+    finally:
+        signal.signal(sig, old)
+
+
+def test_a_keyboard_interrupt_cannot_break_the_shutdown_wait(b, key):
+    b.approvals.hold_after_check = True
+    rid, hold = _hold_an_approval(b, key)
+    t = _run_in_thread(b)
+    assert b.approvals.in_approve.wait(10)
+    real, raised = b.tick, []
+
+    def tick():
+        if not raised:
+            raised.append(1)
+            raise KeyboardInterrupt
+        return real()
+    b.tick = tick                                                      # type: ignore[method-assign]
+    b.stop()
+    t.join(0.2)
+    assert t.is_alive() and raised                                     # the interrupt was swallowed and the wait goes on
+    hold.set()
+    t.join(10)
+    assert not t.is_alive() and result(b, rid)["ok"] is True
+
+
+def test_the_in_flight_line_is_logged_once_and_close_does_not_wait_again(make_bridge, key, caplog, monkeypatch):
+    monkeypatch.setattr(app_bridge, "JOIN_S", 0.05)
+    b = make_bridge(shutdown_wait_s=30.0)                              # a wait that, if close() used it again, would hang the test
+    b._shutdown_wait = 0.1
+    rid, hold = _hold_an_approval(b, key)
+    t = _run_in_thread(b)
+    assert b.approvals.in_approve.wait(10)
+    with caplog.at_level("ERROR"):
+        b.stop()
+        t.join(5)
+    assert not t.is_alive()
+    assert len([r for r in caplog.records if "still in flight" in r.getMessage()]) == 1
+    hold.set()
+    assert b.drain(10, which="engine")
+
+
+def test_look_ups_still_queued_at_close_are_answered_busy_and_never_run(b):
+    gate = threading.Event()
+    b.views_fake.block_stock = gate
+    running = put(b, "lookup", {"symbol": "FIRST"})
+    b.tick()
+    assert b.views_fake.entered_stock.wait(10)
+    queued = [put(b, "lookup", {"symbol": f"Q{i}"}) for i in range(3)]
+    b.tick()
+    closer = threading.Thread(target=b.close)
+    closer.start()
+    for i in queued + [running]:
+        assert refused(_wait_for_result(b, i), BUSY)
+    gate.set()
+    closer.join(10)
+    assert not closer.is_alive()
+    assert [a for n, a in b.views_fake.calls if n == "stock"] == ["FIRST"]

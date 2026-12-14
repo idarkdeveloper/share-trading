@@ -27,7 +27,10 @@ taking review/approve/reject (queued ones are answered "busy"), keeps ticking so
 for the one engine call that is in flight to finish and write its result, for up to ``SHUTDOWN_WAIT_S`` (the buy timeout plus two
 minutes; ``Bridge`` computes it from ``settings.buy_timeout_s``). The service unit therefore needs ``TimeoutStopSec`` at least
 ``SHUTDOWN_WAIT_S`` seconds. If the wait runs out, one line says an approval was still in flight and the offer must be checked in
-the Groww app.
+the Groww app. The engine thread is not a daemon, so the process itself ends only when that call returns, or when the service manager
+kills it after ``TimeoutStopSec``: set the unit's ``TimeoutStopSec`` to ``SHUTDOWN_WAIT_S`` plus 30 seconds or more. The bridge's own
+SIGTERM/SIGINT handler stays installed until shutdown is completely over (a second signal is noted and ignored), so only SIGKILL
+ends the process early.
 """
 
 from __future__ import annotations
@@ -206,6 +209,7 @@ class Bridge:
         self._shutdown_wait = float(shutdown_wait_s if shutdown_wait_s is not None
                                     else buy + SHUTDOWN_EXTRA_S if isinstance(buy, (int, float)) and buy > 0 else SHUTDOWN_WAIT_S)
         self._current: tuple[str, str] | None = None   # (kind, request id) of the engine call in flight
+        self._warned = False                           # the "approval still in flight" line is logged once
         self._mono = monotonic                      # lifetimes of codes and handled ids: a wall clock that jumps cannot stretch them
         self.state_dir = Path(settings.state_dir)
         self._approvals_fn, self._engage_fn, self.clock = approvals_fn, engage_fn, clock
@@ -697,9 +701,9 @@ class Bridge:
             self._cv.notify_all()
         return queued
 
-    def close(self) -> None:
+    def close(self, engine_wait: float | None = None) -> None:
         """Answers queued engine jobs and open look-ups "busy", stops the views worker (a few seconds' wait) and waits for an
-        engine call in flight (up to the shutdown wait). Safe to repeat."""
+        engine call in flight (up to ``engine_wait``, by default the shutdown wait). Safe to repeat."""
         queued = self._begin_closing()
         with self._cv:
             views, engine, self._worker, self._eworker = self._worker, self._eworker, None, None
@@ -711,30 +715,35 @@ class Bridge:
             if views.is_alive():
                 log.warning("the view worker is still inside a slow source; leaving it")
         if engine is not None and engine is not threading.current_thread():
-            engine.join(self._shutdown_wait)
+            engine.join(self._shutdown_wait if engine_wait is None else engine_wait)
             if engine.is_alive():
                 self._warn_in_flight()
 
     def _warn_in_flight(self) -> None:
+        if self._warned:
+            return
+        self._warned = True
         cur = self._current
         log.error("an approval was still in flight at exit (%s, request %s): check the offer in the Groww app",
                   cur[0] if cur else "?", cur[1] if cur else "?")
 
-    def _wait_for_engine(self, every_s: float) -> None:
+    def _wait_for_engine(self, every_s: float) -> bool:
         """At shutdown: while an engine call is in flight, keep handling requests (so a Stop still works; everything else is
-        answered busy now) until it has finished and written its result, or the shutdown wait has run out."""
+        answered busy now) until it has finished and written its result (True), or the shutdown wait has run out (False, and the
+        warning is logged once)."""
         deadline = time.monotonic() + self._shutdown_wait
         while time.monotonic() < deadline:
             with self._cv:
                 if not self._ebusy:
-                    return
+                    return True
             try:
                 self.tick()
-            except _FAILURES as e:  # noqa: BLE001
+            except (*_FAILURES, KeyboardInterrupt) as e:  # noqa: BLE001 - nothing may break this wait but its end
                 log.warning("bridge pass failed (%s)", type(e).__name__)
             with self._cv:
                 self._cv.wait_for(lambda: not self._ebusy, min(every_s, max(0.0, deadline - time.monotonic())))
         self._warn_in_flight()
+        return False
 
     # -- the loop --------------------------------------------------------------------------------------------------
     def stop(self) -> None:
@@ -746,7 +755,8 @@ class Bridge:
 
     def run_forever(self, every_s: float = 1.0, views_every_s: float = 60.0) -> None:
         """Handles requests every ``every_s`` seconds, asks for every view every ``views_every_s`` seconds and sweeps old
-        results hourly. Nothing a pass raises ends it. SIGTERM and SIGINT end it cleanly (the worker is closed first)."""
+        results hourly. Nothing a pass raises ends it. The first SIGTERM or SIGINT starts a clean shutdown (see the module
+        docstring); later ones are ignored until it is over."""
         previous: dict[int, Any] = {}
         if threading.current_thread() is threading.main_thread():
             for sig in (signal.SIGTERM, signal.SIGINT):
@@ -770,13 +780,16 @@ class Bridge:
                     log.warning("bridge pass failed (%s)", type(e).__name__)
                 self._stop.wait(every_s)
         finally:
-            for signum, old in previous.items():
-                if old is not None:
-                    signal.signal(signum, old)
-            for job in self._begin_closing():
-                self._finish_lookup(job, _refuse(BUSY))
-            self._wait_for_engine(every_s)
-            self.close()
+            # our own handler stays installed through the wait and the close: a further SIGTERM or SIGINT is only noted
+            try:
+                for job in self._begin_closing():
+                    self._finish_lookup(job, _refuse(BUSY))
+                finished = self._wait_for_engine(every_s)
+                self.close(engine_wait=None if finished else JOIN_S)
+            finally:
+                for signum, old in previous.items():
+                    if old is not None:
+                        signal.signal(signum, old)
 
 
 # -- the real wiring ------------------------------------------------------------------------------------------------
