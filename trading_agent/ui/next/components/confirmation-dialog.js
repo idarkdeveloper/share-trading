@@ -1,0 +1,94 @@
+// A confirmation dialog on the native <dialog> element. It will guard real-money actions, so it fails closed:
+// a typed word must match exactly (no trimming, no case folding), a disabled confirm can never resolve true, and the
+// promise settles exactly once. Every string is set with textContent; nothing from the caller reaches innerHTML.
+(function () {
+  "use strict";
+  var isNode = typeof module !== "undefined" && module.exports;
+  var current = null, count = 0;   // `current` settles the dialog that is open now (with false) so a second open() replaces it
+
+  function text(v, fallback) { return typeof v === "string" && v.trim() !== "" ? v : fallback; }
+
+  // typed: not given -> confirm is always allowed. Given but not a non-empty string -> never allowed (a broken guard must not open).
+  function model(o) {
+    o = o && typeof o === "object" ? o : {};
+    var gated = o.typed !== undefined && o.typed !== null;
+    var word = gated && typeof o.typed === "string" && o.typed !== "" ? o.typed : null;
+    return {
+      title: text(o.title, "Please confirm"), body: typeof o.body === "string" ? o.body : "", confirmLabel: text(o.confirmLabel, "Confirm"), typed: word,
+      canConfirm: function (input) {
+        if (!gated) return true;
+        return word !== null && typeof input === "string" && input === word;
+      }
+    };
+  }
+
+  function el(doc, tag, cls, txt) {
+    var e = doc.createElement(tag);
+    if (cls) e.setAttribute("class", cls);
+    if (txt !== undefined) e.textContent = txt;
+    return e;
+  }
+
+  // Resolves true only when the person confirms. Escape, a click on the backdrop, Cancel, or another dialog opening resolve false.
+  function open(options) {
+    var m = model(options), doc = typeof document !== "undefined" ? document : null;
+    if (!doc || !doc.body || typeof doc.createElement !== "function") return Promise.resolve(false);
+    if (current) current(false);
+    return new Promise(function (resolve) {
+      var opener = doc.activeElement, done = false, n = ++count;
+      var dlg = el(doc, "dialog", "confirm-dialog glass-dense"), box = el(doc, "div", "dialog-box");
+      var h = el(doc, "h2", "dialog-title", m.title), p = el(doc, "p", "dialog-text", m.body), input = null;
+      h.setAttribute("id", "_dlg" + n + "t"); p.setAttribute("id", "_dlg" + n + "b");
+      dlg.setAttribute("aria-labelledby", h.getAttribute("id")); dlg.setAttribute("aria-describedby", p.getAttribute("id"));
+      box.appendChild(h); box.appendChild(p);
+      if (m.typed !== null || (options && options.typed !== undefined && options.typed !== null)) {
+        var label = el(doc, "label", "dialog-label", m.typed !== null ? "Type " + m.typed + " to confirm" : "Confirmation word missing");
+        input = el(doc, "input", "dialog-input");
+        input.setAttribute("type", "text"); input.setAttribute("id", "_dlg" + n + "i"); input.setAttribute("autocomplete", "off"); input.setAttribute("autocapitalize", "off");
+        input.setAttribute("spellcheck", "false"); label.setAttribute("for", "_dlg" + n + "i");
+        box.appendChild(label); box.appendChild(input);
+      }
+      var actions = el(doc, "div", "dialog-actions"), cancel = el(doc, "button", "dialog-cancel", "Cancel"), confirm = el(doc, "button", "dialog-confirm", m.confirmLabel);
+      cancel.setAttribute("type", "button"); confirm.setAttribute("type", "button");
+      confirm.disabled = !m.canConfirm(input ? input.value || "" : "");
+      actions.appendChild(cancel); actions.appendChild(confirm); box.appendChild(actions); dlg.appendChild(box);
+
+      function finish(value) {
+        if (done) return;
+        done = true;
+        if (current === finish) { current = null; doc.documentElement.removeAttribute("data-dialog-open"); }
+        try { if (dlg.open && typeof dlg.close === "function") dlg.close(); } catch (e) { /* already closing */ }
+        dlg.remove();
+        if (opener && opener !== doc.body && typeof opener.focus === "function" && opener.isConnected !== false) opener.focus();
+        resolve(value === true);
+      }
+      function value() { return input ? input.value : ""; }
+      function tryConfirm() { if (confirm.disabled || !m.canConfirm(value())) return; finish(true); }   // never trusts the attribute alone
+
+      cancel.addEventListener("click", function () { finish(false); });
+      confirm.addEventListener("click", tryConfirm);
+      dlg.addEventListener("click", function (e) { if (e && e.target === dlg) finish(false); });   // the box fills the dialog, so only the backdrop hits it
+      dlg.addEventListener("cancel", function (e) { if (e && typeof e.preventDefault === "function") e.preventDefault(); finish(false); });   // Escape
+      dlg.addEventListener("close", function () { finish(false); });
+      if (input) {
+        input.addEventListener("input", function () { confirm.disabled = !m.canConfirm(input.value); });
+        input.addEventListener("keydown", function (e) {
+          if (!e || e.key !== "Enter") return;
+          if (typeof e.preventDefault === "function") e.preventDefault();   // Enter never submits anything
+          tryConfirm();
+        });
+      }
+
+      doc.body.appendChild(dlg);
+      current = finish;
+      if (typeof dlg.showModal !== "function") { finish(false); return; }   // no modal support: refuse rather than show an unguarded box
+      doc.documentElement.setAttribute("data-dialog-open", "true");
+      dlg.showModal();
+      cancel.focus();
+    });
+  }
+
+  var api = {model: model, open: open};
+  if (isNode) module.exports = api;
+  if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ConfirmationDialog = api; }
+})();

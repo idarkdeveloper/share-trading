@@ -524,4 +524,413 @@ check("task 5 carry-over: automatically generated FilterBar ids start with _bar"
   assert.ok(/<input type="text" id="_bar\d+-0-a"/.test(e.innerHTML), e.innerHTML);
 });
 
-console.log(JSON.stringify({n, failures}));
+
+// ---- Task 5: dialog, drawer, toast and chart panel -------------------------------------------------------------------
+const Dlg = require(path.join(dir, "confirmation-dialog.js")), Drawer = require(path.join(dir, "detail-drawer.js"));
+const Toast = require(path.join(dir, "toast.js")), C = require(path.join(dir, "chart-panel.js"));
+
+// A small DOM fake: elements with children, attributes, events that bubble to the document, focus, <dialog>.
+// querySelectorAll ignores the selector text and returns the focusable descendants (the only thing the components ask for).
+function domFake() {
+  const doc = {activeElement: null, listeners: {}};
+  const hasClass = (n, c) => (n.attrs.class || "").split(/\s+/).includes(c);
+  function el(tag) {
+    const n = {tag, attrs: {}, listeners: {}, children: [], parent: null, isConnected: false, textContent: "", innerHTML: "", disabled: false, value: "", open: false, className: ""};
+    n.setAttribute = (k, v) => { n.attrs[k] = String(v); if (k === "class") n.className = String(v); };
+    n.getAttribute = (k) => (k in n.attrs ? n.attrs[k] : null);
+    n.removeAttribute = (k) => { delete n.attrs[k]; };
+    n.addEventListener = (t, f) => { (n.listeners[t] = n.listeners[t] || []).push(f); };
+    n.removeEventListener = (t, f) => { n.listeners[t] = (n.listeners[t] || []).filter(x => x !== f); };
+    n.appendChild = (c) => { c.parent = n; n.children.push(c); (function mark(x) { x.isConnected = n.isConnected; x.children.forEach(mark); })(c); return c; };
+    n.contains = (x) => { for (; x; x = x.parent) if (x === n) return true; return false; };
+    n.remove = () => {
+      if (n.parent) n.parent.children = n.parent.children.filter(x => x !== n);
+      if (doc.activeElement && n.contains(doc.activeElement)) doc.activeElement = doc.body;
+      n.parent = null; (function mark(x) { x.isConnected = false; x.children.forEach(mark); })(n);
+    };
+    n.focus = () => { if (n.isConnected && !n.disabled) doc.activeElement = n; };
+    n.all = () => { const out = []; (function walk(x) { x.children.forEach(c => { out.push(c); walk(c); }); })(n); return out; };
+    n.querySelectorAll = () => n.all().filter(c => !c.disabled && (["button", "input", "select", "textarea"].includes(c.tag) || (c.tag === "a" && "href" in c.attrs) || ("tabindex" in c.attrs && c.attrs.tabindex !== "-1")));
+    n.querySelector = (sel) => n.all().find(c => sel[0] === "." ? hasClass(c, sel.slice(1)) : c.tag === sel) || null;
+    n.fire = (type, ev) => {
+      ev = Object.assign({type, target: n, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }}, ev);
+      for (let x = n; x; x = x.parent || (x === doc ? null : doc)) { (x.listeners[type] || []).slice().forEach(f => f(ev)); if (x === doc) break; }
+      return ev;
+    };
+    n.showModal = () => { n.open = true; };
+    n.close = () => { if (n.open) { n.open = false; n.fire("close"); } };
+    n.closest = () => null;
+    return n;
+  }
+  doc.createElement = el;
+  doc.body = el("body"); doc.body.isConnected = true; doc.activeElement = doc.body;
+  doc.documentElement = el("html"); doc.documentElement.isConnected = true;
+  doc.addEventListener = (t, f) => { (doc.listeners[t] = doc.listeners[t] || []).push(f); };
+  doc.removeEventListener = (t, f) => { doc.listeners[t] = (doc.listeners[t] || []).filter(x => x !== f); };
+  doc.fire = (type, ev) => { ev = Object.assign({type, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }}, ev); (doc.listeners[type] || []).slice().forEach(f => f(ev)); return ev; };
+  doc.querySelector = (sel) => doc.body.querySelector(sel);
+  doc.parent = null;
+  doc.body.parent = doc; doc.documentElement.parent = doc;   // so events bubble to the document
+  doc.docListeners = doc.listeners;
+  global.document = doc;
+  return doc;
+}
+const find = (root, cls) => root.all().find(c => (c.attrs.class || "").split(/\s+/).includes(cls));
+const settled = (p) => { const s = {v: undefined, done: false}; p.then(v => { s.v = v; s.done = true; }); return s; };
+const tick = () => new Promise(r => setImmediate(r));
+const pending = [];   // async checks: run one after another once the sync ones are done (they share the global document)
+function acheck(name, fn) { n++; pending.push({name, fn}); }
+
+check("typed word gates confirm", () => {
+  const m = Dlg.model({title: "Stop", body: "b", confirmLabel: "Stop all trading", typed: "HALT"});
+  assert.strictEqual(m.canConfirm("HALT"), true);
+  for (const v of ["", "halt", "HALT ", " HALT", "HALTT", null, undefined, 5, ["HALT"], {toString: () => "HALT"}, "HALT\n", "ＨＡＬＴ"]) assert.strictEqual(m.canConfirm(v), false, String(v));
+  assert.strictEqual(Dlg.model({title: "t", body: "b", confirmLabel: "OK"}).canConfirm(""), true);
+  assert.strictEqual(Dlg.model({title: "t", body: "b", confirmLabel: "OK"}).canConfirm(undefined), true);
+});
+check("a typed word that is not a usable string fails closed", () => {
+  for (const typed of ["", 5, true, {}, []]) {
+    const m = Dlg.model({title: "t", body: "b", confirmLabel: "OK", typed});
+    for (const v of ["", "x", "5", "true", typed]) assert.strictEqual(m.canConfirm(v), false, String(typed) + "/" + String(v));
+  }
+  for (const typed of [undefined, null]) assert.strictEqual(Dlg.model({typed}).canConfirm(""), true);
+});
+check("dialog model has safe defaults for missing or odd options", () => {
+  for (const o of [undefined, null, 5, "x", {}]) { const m = Dlg.model(o); assert.ok(m.title && m.confirmLabel && typeof m.body === "string", String(o)); }
+  const m = Dlg.model({title: EVIL, body: EVIL, confirmLabel: EVIL});
+  assert.strictEqual(m.title, EVIL); assert.strictEqual(m.body, EVIL); assert.strictEqual(m.confirmLabel, EVIL);   // raw: the view uses textContent
+});
+
+function openDialog(doc, opts) {
+  const p = Dlg.open(opts), dlg = doc.body.children.find(c => c.tag === "dialog");
+  return {p, s: settled(p), dlg, cancel: dlg && find(dlg, "dialog-cancel"), confirm: dlg && find(dlg, "dialog-confirm"), input: dlg && dlg.all().find(c => c.tag === "input")};
+}
+acheck("dialog: native dialog, dense glass, focus starts on Cancel, text only via textContent", async () => {
+  const doc = domFake(), opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus();
+  const d = openDialog(doc, {title: EVIL, body: EVIL, confirmLabel: EVIL, typed: EVIL});
+  assert.ok(d.dlg.open && d.dlg.attrs.class.includes("glass-dense") && d.dlg.attrs.class.includes("confirm-dialog"));
+  assert.strictEqual(doc.activeElement, d.cancel);
+  assert.strictEqual(d.cancel.tag, "button"); assert.strictEqual(d.cancel.getAttribute("type"), "button"); assert.strictEqual(d.cancel.textContent, "Cancel");
+  assert.strictEqual(d.confirm.textContent, EVIL);
+  assert.strictEqual(d.dlg.all().find(c => c.tag === "h2").textContent, EVIL);
+  assert.strictEqual(d.dlg.all().find(c => c.tag === "p").textContent, EVIL);
+  assert.ok(d.dlg.all().find(c => c.tag === "label").textContent.includes(EVIL));
+  for (const c of [d.dlg, ...d.dlg.all()]) assert.strictEqual(c.innerHTML, "", "no innerHTML on " + c.tag);   // never innerHTML from input
+  assert.ok(d.dlg.getAttribute("aria-labelledby") && d.dlg.getAttribute("aria-describedby"));
+  assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), "true");
+  d.cancel.fire("click"); assert.strictEqual(await d.p, false);
+  assert.strictEqual(doc.activeElement, opener);                      // focus returns to the opener
+  assert.strictEqual(doc.body.children.length, 1); assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), null);
+});
+acheck("dialog: Escape, backdrop click and Cancel resolve false; resolves exactly once", async () => {
+  const doc = domFake();
+  for (const how of ["cancel", "backdrop", "button", "close"]) {
+    const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go"});
+    let calls = 0; d.p.then(() => calls++);
+    if (how === "cancel") { const ev = d.dlg.fire("cancel"); assert.ok(ev.defaultPrevented); }
+    if (how === "backdrop") d.dlg.fire("click", {target: d.dlg});
+    if (how === "button") d.cancel.fire("click");
+    if (how === "close") d.dlg.close();
+    assert.strictEqual(await d.p, false, how);
+    d.dlg.fire("close"); d.cancel.fire("click"); d.confirm.fire("click"); d.dlg.fire("cancel"); await tick();
+    assert.strictEqual(calls, 1, how); assert.strictEqual(doc.body.children.length, 0, how);
+  }
+  const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go"});
+  d.dlg.fire("click", {target: d.cancel});   // a click that bubbled from inside the box is not a backdrop click
+  await tick(); assert.strictEqual(d.s.done, false); assert.ok(d.dlg.open);
+  d.confirm.fire("click"); assert.strictEqual(await d.p, true);
+});
+acheck("dialog: the confirm button is disabled until the typed word is exact, and a disabled confirm never resolves true", async () => {
+  const doc = domFake();
+  const d = openDialog(doc, {title: "Stop", body: "b", confirmLabel: "Stop all trading", typed: "HALT"});
+  assert.strictEqual(d.confirm.disabled, true);
+  assert.ok(d.dlg.all().some(c => c.tag === "label" && c.textContent.includes("HALT") && c.getAttribute("for") === d.input.getAttribute("id")));
+  const type = (v) => { d.input.value = v; d.input.fire("input"); };
+  type("halt"); assert.strictEqual(d.confirm.disabled, true);
+  type("HALT "); assert.strictEqual(d.confirm.disabled, true);
+  d.confirm.fire("click"); await tick(); assert.strictEqual(d.s.done, false);          // click on a disabled confirm (event forced through)
+  d.confirm.disabled = false; d.confirm.fire("click"); await tick(); assert.strictEqual(d.s.done, false);   // attribute tampered, word still wrong
+  d.confirm.disabled = true;
+  type("HALT"); assert.strictEqual(d.confirm.disabled, false);
+  type("HALTT"); assert.strictEqual(d.confirm.disabled, true);
+  type("HALT"); d.confirm.fire("click"); assert.strictEqual(await d.p, true);
+});
+acheck("dialog: without a typed word the confirm button is enabled and confirms", async () => {
+  const doc = domFake(), d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go"});
+  assert.strictEqual(d.confirm.disabled, false); assert.strictEqual(d.input, undefined);
+  d.confirm.fire("click"); assert.strictEqual(await d.p, true);
+});
+acheck("dialog: Enter in the typed box confirms only when the word is exact", async () => {
+  const doc = domFake(), d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: "HALT"});
+  for (const v of ["", "halt", "HAL"]) { d.input.value = v; const ev = d.input.fire("keydown", {key: "Enter"}); assert.ok(ev.defaultPrevented); }
+  await tick(); assert.strictEqual(d.s.done, false);
+  d.input.value = "HALT"; d.input.fire("input"); d.input.fire("keydown", {key: "x"}); await tick(); assert.strictEqual(d.s.done, false);
+  d.input.fire("keydown", {key: "Enter"}); assert.strictEqual(await d.p, true);
+  const e = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: "HALT"});   // a gated, disabled confirm cannot be forced by Enter either
+  e.input.value = "HALT"; e.confirm.disabled = true; e.input.fire("keydown", {key: "Enter"}); await tick(); assert.strictEqual(e.s.done, false);
+  e.cancel.fire("click"); await e.p;
+});
+acheck("dialog: opening a second one replaces the first (it resolves false); only one is ever open", async () => {
+  const doc = domFake(), a = openDialog(doc, {title: "A", body: "b", confirmLabel: "Go"});
+  const b = openDialog(doc, {title: "B", body: "b", confirmLabel: "Go"});
+  assert.strictEqual(await a.p, false); assert.strictEqual(b.s.done, false);
+  assert.strictEqual(doc.body.children.filter(c => c.tag === "dialog").length, 1); assert.ok(!a.dlg.isConnected && b.dlg.isConnected);
+  assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), "true");   // the second one still marks the page
+  a.confirm.fire("click"); await tick(); assert.strictEqual(b.s.done, false);          // the replaced dialog is dead
+  b.confirm.fire("click"); assert.strictEqual(await b.p, true);
+  assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), null);
+});
+acheck("dialog: without a document it resolves false instead of throwing", async () => {
+  const saved = global.document; delete global.document;
+  try { assert.strictEqual(await Dlg.open({title: "t", body: "b", confirmLabel: "Go"}), false); } finally { global.document = saved; }
+});
+
+check("drawer: title is escaped, the html argument is the one raw entry, dense glass, labelled dialog", () => {
+  const doc = domFake(), d = Drawer.open({title: EVIL, html: "<p class='x'>hello</p>"});
+  const aside = find(doc.body, "detail-drawer");
+  assert.ok(aside.attrs.class.includes("glass-dense")); assert.strictEqual(aside.getAttribute("role"), "dialog"); assert.strictEqual(aside.getAttribute("aria-modal"), "true");
+  const h = aside.all().find(c => c.tag === "h2"); assert.strictEqual(h.textContent, EVIL); assert.strictEqual(h.innerHTML, "");
+  assert.strictEqual(aside.getAttribute("aria-labelledby"), h.getAttribute("id"));
+  assert.strictEqual(find(aside, "drawer-body").innerHTML, "<p class='x'>hello</p>");
+  assert.ok(!aside.all().some(c => c.innerHTML.includes("<img")));
+  d.close();
+});
+check("drawer: a missing html or odd options give an empty body, not 'undefined'", () => {
+  for (const o of [undefined, null, {}, {title: "t"}, {title: "t", html: 5}, {title: "t", html: null}]) {
+    const doc = domFake(), d = Drawer.open(o);
+    assert.strictEqual(find(doc.body, "drawer-body").innerHTML, "", String(o)); d.close();
+  }
+});
+check("drawer: focus goes in, Tab and Shift+Tab stay inside, Escape closes and focus returns to the opener", () => {
+  const doc = domFake(), opener = doc.createElement("button"), outside = doc.createElement("button");
+  doc.body.appendChild(opener); doc.body.appendChild(outside); opener.focus();
+  const d = Drawer.open({title: "t", html: ""});
+  const aside = find(doc.body, "detail-drawer"), closeBtn = find(aside, "drawer-close");
+  const body = find(aside, "drawer-body"), a = doc.createElement("a"), b = doc.createElement("button");
+  a.setAttribute("href", "#x"); body.appendChild(a); body.appendChild(b);       // content the caller's html would hold
+  assert.strictEqual(closeBtn.tag, "button"); assert.strictEqual(doc.activeElement, closeBtn);
+  b.focus(); let ev = doc.fire("keydown", {key: "Tab"}); assert.ok(ev.defaultPrevented); assert.strictEqual(doc.activeElement, closeBtn);
+  ev = doc.fire("keydown", {key: "Tab", shiftKey: true}); assert.ok(ev.defaultPrevented); assert.strictEqual(doc.activeElement, b);
+  a.focus(); ev = doc.fire("keydown", {key: "Tab"}); assert.ok(!ev.defaultPrevented && doc.activeElement === a);   // middle of the loop: the browser moves it
+  outside.focus(); doc.fire("keydown", {key: "Tab"}); assert.strictEqual(doc.activeElement, closeBtn);          // focus that escaped is pulled back
+  doc.fire("keydown", {key: "a"}); assert.ok(aside.isConnected);
+  doc.fire("keydown", {key: "Escape"});
+  assert.ok(!aside.isConnected); assert.strictEqual(doc.activeElement, opener);
+  assert.strictEqual((doc.listeners.keydown || []).length, 0);      // listeners are gone
+});
+check("drawer: the close button and the scrim close it; close() is idempotent; one drawer at a time", () => {
+  const doc = domFake(), opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus();
+  const d1 = Drawer.open({title: "one", html: ""});
+  find(doc.body, "drawer-close").fire("click"); assert.strictEqual(doc.body.all().filter(c => c.attrs.class === "drawer-root").length, 0); assert.strictEqual(doc.activeElement, opener);
+  d1.close(); d1.close();
+  const d2 = Drawer.open({title: "two", html: ""}); find(doc.body, "drawer-scrim").fire("click"); assert.ok(!doc.body.all().some(c => c.attrs.class === "drawer-root"));
+  const a = Drawer.open({title: "A", html: ""}), b = Drawer.open({title: "B", html: ""});
+  const roots = doc.body.all().filter(c => c.attrs.class === "drawer-root"); assert.strictEqual(roots.length, 1);
+  assert.strictEqual(roots[0].all().find(c => c.tag === "h2").textContent, "B");
+  a.close(); assert.strictEqual(doc.body.all().filter(c => c.attrs.class === "drawer-root").length, 1);   // a stale close() does not close the newer drawer
+  b.close(); b.close(); d2.close();
+  assert.strictEqual(doc.activeElement, opener); assert.strictEqual((doc.listeners.keydown || []).length, 0);
+});
+check("drawer: while a confirmation dialog is open, Escape and Tab belong to the dialog, not the drawer", () => {
+  const doc = domFake(), d = Drawer.open({title: "t", html: ""}), aside = find(doc.body, "detail-drawer");
+  doc.documentElement.setAttribute("data-dialog-open", "true");
+  doc.fire("keydown", {key: "Escape"}); assert.ok(aside.isConnected);
+  const out = doc.createElement("button"); doc.body.appendChild(out); out.focus();
+  const ev = doc.fire("keydown", {key: "Tab"}); assert.ok(!ev.defaultPrevented && doc.activeElement === out);
+  doc.documentElement.removeAttribute("data-dialog-open"); doc.fire("keydown", {key: "Escape"}); assert.ok(!aside.isConnected);
+  d.close();
+});
+
+check("toast: aria-live polite region, text only via textContent, tone from a fixed list", () => {
+  const doc = domFake(); Toast.clear();
+  Toast.show(EVIL, "profit"); Toast.show("plain", "unknown"); Toast.show("same");
+  const region = find(doc.body, "toast-region");
+  assert.strictEqual(region.getAttribute("aria-live"), "polite"); assert.strictEqual(doc.body.all().filter(c => c.attrs.class === "toast-region").length, 1);
+  const toasts = region.children;
+  assert.strictEqual(toasts.length, 3);
+  assert.strictEqual(toasts[0].getAttribute("data-tone"), "profit"); assert.strictEqual(toasts[1].getAttribute("data-tone"), "info"); assert.strictEqual(toasts[2].getAttribute("data-tone"), "info");
+  assert.ok(toasts[0].all().some(c => c.textContent === EVIL));
+  for (const c of [region, ...region.all()]) assert.ok(!c.innerHTML.includes("<img") && c.innerHTML === "", "no innerHTML");
+  assert.strictEqual(toasts[0].getAttribute("role"), null); assert.strictEqual(toasts[1].getAttribute("role"), null);
+  Toast.show("it failed", "loss"); assert.strictEqual(region.children[3].getAttribute("role"), "alert"); assert.strictEqual(region.children[3].getAttribute("data-tone"), "loss");
+  Toast.clear(); assert.strictEqual(region.children.length, 0);
+});
+check("toast: ignores empty or non-string text and never prints undefined", () => {
+  const doc = domFake(); Toast.clear();
+  for (const v of [undefined, null, "", "   ", 5, {}, []]) Toast.show(v);
+  const region = find(doc.body, "toast-region"); assert.ok(!region || region.children.length === 0);
+});
+check("toast: toasts do not pile up (capped) and each one dismisses itself; timers are cleared", () => {
+  const doc = domFake(); Toast.clear();
+  const timers = new Map(); let id = 0; const st = global.setTimeout, ct = global.clearTimeout;
+  global.setTimeout = (fn, ms) => { timers.set(++id, {fn, ms}); return id; }; global.clearTimeout = (h) => { timers.delete(h); };
+  try {
+    for (let i = 0; i < 10; i++) Toast.show("t" + i);
+    const region = find(doc.body, "toast-region");
+    assert.ok(region.children.length <= 5 && region.children.length >= 3, "cap: " + region.children.length);
+    assert.strictEqual(region.children[region.children.length - 1].all().find(c => c.textContent === "t9").textContent, "t9");   // newest kept
+    assert.strictEqual(timers.size, region.children.length);          // a removed toast's timer was cleared
+    assert.ok([...timers.values()].every(t => t.ms > 0 && t.ms <= 15000));
+    [...timers.values()][0].fn(); assert.strictEqual(timers.size, region.children.length);
+    const before = region.children.length; Toast.show("x"); Toast.clear(); assert.strictEqual(timers.size, 0); assert.ok(before > 0);
+    Toast.show("y"); find(doc.body, "toast").all().find(c => c.tag === "button").fire("click"); assert.strictEqual(region.children.length, 0); assert.strictEqual(timers.size, 0);
+  } finally { global.setTimeout = st; global.clearTimeout = ct; }
+});
+check("toast: without a document it does nothing", () => { const saved = global.document; delete global.document; try { Toast.show("x"); } finally { global.document = saved; } });
+
+check("chart series drops bad points and orders by time", () => {
+  const s = C.series([{t: "2026-12-12", v: 2}, {t: "2026-12-10", v: 1}, {t: "2026-12-11", v: null}, {t: "2026-12-12", v: 3}, {t: "bad", v: 4}, {t: "2026-12-13", v: NaN}]);
+  assert.deepStrictEqual(s.map(p => p.value), [1, 3]);
+  assert.ok(s[0].time < s[1].time);
+  assert.strictEqual(C.describe([]), "No data to chart");
+  assert.ok(/ris/i.test(C.describe([{t: "2026-12-10", v: 1}, {t: "2026-12-12", v: 3}])));
+});
+check("chart series: a date is that calendar day as UTC midnight in epoch seconds, whatever the time zone", () => {
+  assert.deepStrictEqual(C.series([{t: "2026-12-14", v: 1}]), [{time: 1797206400, value: 1}]);   // Lightweight Charts UTCTimestamp is seconds
+  assert.strictEqual(Date.UTC(2026, 11, 14) / 1000, 1797206400);
+  assert.deepStrictEqual(C.series([{t: "2026-12-14T09:00:00Z", v: 1}]), [{time: 1797238800, value: 1}]);
+  assert.deepStrictEqual(C.series([{t: "2026-12-14T14:30:00+05:30", v: 1}]), [{time: 1797238800, value: 1}]);
+  assert.deepStrictEqual(C.series([{t: "2024-02-29", v: 1}]).length, 1);
+});
+check("chart series: impossible, naive, numeric and odd times are dropped", () => {
+  const bad = ["2026-02-30", "2026-13-01", "2026-00-10", "2025-02-29", "2026-12-14T09:00:00", "2026-12-14 09:00", "14/12/2026", "2026-1-5", "", " 2026-12-14", "2026-12-14 ",
+    "0000-01-01", "1969-12-31", "2100-01-01", "9999-12-31", 1797206400, 1797206400000, null, undefined, {}, [], true, "2026-12-14T24:00:00Z", "2026-12-14T09:00:00+25:00"];
+  for (const t of bad) assert.deepStrictEqual(C.series([{t, v: 1}]), [], String(t));
+  for (const p of [null, undefined, 5, "x", [], {}, {t: "2026-12-14"}, {v: 1}]) assert.deepStrictEqual(C.series([p]), [], String(p));
+  for (const bp of [null, undefined, "abc", 5, {}, {length: 2}]) assert.deepStrictEqual(C.series(bp), []);
+});
+check("chart series: values must be finite numbers; numeric strings are dropped; zero and negatives stay", () => {
+  const pts = [{t: "2026-12-01", v: 0}, {t: "2026-12-02", v: -5.5}, {t: "2026-12-03", v: "7"}, {t: "2026-12-04", v: Infinity}, {t: "2026-12-05", v: -Infinity}, {t: "2026-12-06", v: undefined}, {t: "2026-12-07", v: true}, {t: "2026-12-08", v: [3]}];
+  assert.deepStrictEqual(C.series(pts).map(p => p.value), [0, -5.5]);
+});
+check("chart series: duplicate times keep the last, output is strictly ascending, input is not changed", () => {
+  const pts = [{t: "2026-12-12", v: 2}, {t: "2026-12-10", v: 1}, {t: "2026-12-12", v: 3}, {t: "2026-12-12T00:00:00Z", v: 4}, {t: "2026-12-11", v: 9}, {t: "2026-12-11", v: null}];
+  const copy = JSON.stringify(pts), s = C.series(pts);
+  assert.strictEqual(JSON.stringify(pts), copy);
+  assert.deepStrictEqual(s.map(p => p.value), [1, 9, 4]);
+  for (let i = 1; i < s.length; i++) assert.ok(s[i].time > s[i - 1].time);
+  assert.notStrictEqual(C.series(pts), pts);
+});
+check("chart describe: first and last value, direction, no NaN or undefined, numbers through Format", () => {
+  const up = C.describe([{t: "2026-12-10", v: 1248300}, {t: "2026-12-12", v: 1300000}]);
+  assert.ok(/rises/.test(up) && up.includes("12,48,300") && up.includes("13,00,000") && up.includes("10 Dec 2026") && up.includes("12 Dec 2026"), up);
+  const down = C.describe([{t: "2026-12-12", v: 5}, {t: "2026-12-10", v: 7}]);
+  assert.ok(/falls/.test(down) && down.indexOf("7") < down.indexOf("5"), down);
+  assert.ok(/unchanged/.test(C.describe([{t: "2026-12-10", v: 4}, {t: "2026-12-11", v: 9}, {t: "2026-12-12", v: 4}])));
+  assert.ok(/−3/.test(C.describe([{t: "2026-12-10", v: -3}, {t: "2026-12-12", v: -3}])));
+  const one = C.describe([{t: "2026-12-10", v: 4}]); assert.ok(one.includes("4") && one.includes("10 Dec 2026") && !/rises|falls/.test(one), one);
+  for (const pts of [[{t: "x", v: NaN}], [{t: "2026-12-10", v: NaN}], [{t: "2026-12-10", v: null}, {t: "2026-12-11"}], undefined, null, "abc"]) assert.strictEqual(C.describe(pts), "No data to chart");
+  const all = [up, down, one, C.describe([{t: "2026-12-09T09:00:00Z", v: 1}, {t: "2026-12-10", v: 2}, {t: "2026-12-11", v: NaN}])];
+  for (const t of all) assert.ok(!/NaN|undefined|null|Infinity/.test(t), t);
+  assert.ok(/IST/.test(C.describe([{t: "2026-12-09T09:00:00Z", v: 1}, {t: "2026-12-10T09:00:00Z", v: 2}])));
+});
+
+// Chart panel mount: a fake shell element plus a fake Lightweight Charts library.
+function chartShell() {
+  const el = {innerHTML: "", listeners: {}, boxes: {}, pressed: {}};
+  el.addEventListener = (t, f) => { (el.listeners[t] = el.listeners[t] || []).push(f); };
+  el.removeEventListener = (t, f) => { el.listeners[t] = (el.listeners[t] || []).filter(x => x !== f); };
+  el.fire = (t, target) => (el.listeners[t] || []).slice().forEach(f => f({type: t, target}));
+  const box = {innerHTML: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }};
+  el.box = box; el.querySelector = (sel) => (sel === ".chart-box" && /chart-box/.test(el.innerHTML) ? box : null);
+  el.buttons = () => [...el.innerHTML.matchAll(/<button[^>]*data-range="([^"]*)"[^>]*>/g)].map(m => m[1]).map(r => {
+    if (!(r in el.pressed)) el.pressed[r] = /data-range="[^"]*"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-range="[^"]*"/.test(el.innerHTML) ? null : "false";
+    return {getAttribute: (a) => a === "data-range" ? r : null, setAttribute: (a, v) => { if (a === "aria-pressed") el.pressed[r] = v; }, closest: () => null};
+  });
+  el.querySelectorAll = () => el.buttons();
+  return el;
+}
+function fakeLW() {
+  const lw = {charts: [], ColorType: {Solid: "solid"}, LineSeries: {name: "line"}};
+  lw.createChart = (box, opts) => {
+    const c = {box, opts, removed: false, series: [], fitted: false};
+    c.addSeries = (kind, o) => { const s = {kind, o, data: null, setData(d) { s.data = d; }}; c.series.push(s); return s; };
+    c.timeScale = () => ({fitContent() { c.fitted = true; }});
+    c.remove = () => { c.removed = true; };
+    lw.charts.push(c); return c;
+  };
+  return lw;
+}
+const withWindow = (w, fn) => { const saved = global.window; global.window = w; try { return fn(); } finally { if (saved === undefined) delete global.window; else global.window = saved; } };
+const pts3 = [{t: "2026-12-10", v: 1}, {t: "2026-12-11", v: 2}, {t: "2026-12-12", v: 3}];
+check("chart mount: draws a line in the profit colour for a rise and the loss colour for a fall, with role img and a label", () => {
+  const lw = fakeLW(), el = chartShell();
+  withWindow({LightweightCharts: lw}, () => {
+    const m = C.mount(el, {title: EVIL, points: pts3, ranges: ["1M", "3M"], range: "1M", onRange: () => {}});
+    assert.ok(!el.innerHTML.includes("<img") && el.innerHTML.includes("&lt;img") && /chart-panel/.test(el.innerHTML));
+    assert.strictEqual(lw.charts.length, 1);
+    const c = lw.charts[0], s = c.series[0];
+    assert.strictEqual(c.box, el.box); assert.strictEqual(s.kind, lw.LineSeries);
+    assert.deepStrictEqual(s.data, C.series(pts3)); assert.strictEqual(s.o.color, "#5FE0AC"); assert.ok(c.fitted);
+    assert.strictEqual(el.box.attrs.role, "img"); assert.ok(el.box.attrs["aria-label"].includes(EVIL) && /rises/.test(el.box.attrs["aria-label"]));
+    m.update([{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 1}]);
+    assert.ok(lw.charts[0].removed && lw.charts.length === 2); assert.strictEqual(lw.charts[1].series[0].o.color, "#FF9A9A");
+    m.update([{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 3}]); assert.strictEqual(lw.charts[2].series[0].o.color, "#B4C2D6");
+    m.destroy();
+    assert.ok(lw.charts[2].removed); assert.strictEqual(el.innerHTML, "");
+    assert.strictEqual(Object.values(el.listeners).reduce((a, l) => a + l.length, 0), 0);
+    m.destroy(); m.update(pts3); assert.strictEqual(lw.charts.length, 3);     // after destroy, nothing is drawn again
+  });
+});
+check("chart mount: colours come from the CSS tokens when the page defines them", () => {
+  const lw = fakeLW(), el = chartShell();
+  const doc = {documentElement: {}, body: {}};
+  const saved = global.getComputedStyle;
+  global.getComputedStyle = () => ({getPropertyValue: (k) => ({"--profit": " #010203 ", "--loss": "", "--muted": "#0A0B0C", "--edge": "rgba(1,2,3,0.5)"})[k] || "", fontFamily: "Inter"});
+  const sd = global.document; global.document = doc;
+  try {
+    withWindow({LightweightCharts: lw}, () => {
+      C.mount(el, {title: "t", points: pts3, ranges: [], range: ""});
+      const c = lw.charts[0]; assert.strictEqual(c.series[0].o.color, "#010203");
+      assert.strictEqual(c.opts.layout.textColor, "#0A0B0C"); assert.strictEqual(c.opts.grid.horzLines.color, "rgba(1,2,3,0.5)");
+      C.mount(chartShell(), {title: "t", points: [{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 1}], ranges: []});
+      assert.strictEqual(lw.charts[1].series[0].o.color, "#FF9A9A");           // empty token falls back
+    });
+  } finally { global.getComputedStyle = saved; if (sd === undefined) delete global.document; else global.document = sd; }
+});
+check("chart mount: without the library it shows Chart not available plus the sentence, and does not throw", () => {
+  for (const w of [{}, {LightweightCharts: {}}, {LightweightCharts: {createChart() { throw new Error("boom"); }, LineSeries: {}}}]) {
+    const el = chartShell();
+    withWindow(w, () => { const m = C.mount(el, {title: "Value", points: pts3, ranges: ["1M"], range: "1M"}); assert.ok(el.box.innerHTML.includes("Chart not available") && /rises/.test(el.box.innerHTML), el.box.innerHTML); assert.ok(!("role" in el.box.attrs)); m.destroy(); });
+  }
+  const el = chartShell(); withWindow({}, () => { C.mount(el, {title: "Value", points: [{t: "x", v: NaN}], ranges: []}); assert.ok(el.box.innerHTML.includes("Chart not available") && el.box.innerHTML.includes("No data to chart")); });
+  const el2 = chartShell(); const lw = fakeLW();
+  withWindow({LightweightCharts: lw}, () => { C.mount(el2, {title: "Value", points: [], ranges: []}); assert.strictEqual(lw.charts.length, 0); assert.ok(el2.box.innerHTML.includes("No data to chart")); });
+  delete global.window;
+  const el3 = chartShell(); C.mount(el3, {title: "t", points: pts3, ranges: []}); assert.ok(el3.box.innerHTML.includes("Chart not available"));
+});
+check("chart mount: range buttons are real buttons with aria-pressed; an unknown range is ignored; onRange fires once per change", () => {
+  const lw = fakeLW(), el = chartShell(), got = [];
+  withWindow({LightweightCharts: lw}, () => {
+    C.mount(el, {title: "t", points: pts3, ranges: ["1M", "3M", "1Y", "1M", 5, ""], range: "1M", onRange: (r) => got.push(r)});
+    const tags = [...el.innerHTML.matchAll(/<button[^>]*>/g)].map(m => m[0]);
+    assert.strictEqual(tags.length, 3); assert.ok(tags.every(t => /type="button"/.test(t) && /aria-pressed="(true|false)"/.test(t) && /data-range="/.test(t)));
+    assert.ok(/data-range="1M"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-range="1M"/.test(el.innerHTML));
+    assert.strictEqual((el.innerHTML.match(/aria-pressed="true"/g) || []).length, 1);
+    const click = (r) => el.fire("click", {closest: (sel) => /button/.test(sel) ? {getAttribute: (a) => a === "data-range" ? r : null} : null});
+    click("3M"); click("3M"); click("nope"); click("__proto__"); click(null); click("1M");
+    assert.deepStrictEqual(got, ["3M", "1M"]);
+    el.fire("click", {closest: () => null}); el.fire("click", {}); el.fire("click", undefined);
+    assert.deepStrictEqual(got, ["3M", "1M"]);
+    click("1Y"); assert.strictEqual(el.pressed["1Y"], "true"); assert.strictEqual(el.pressed["1M"], "false"); assert.strictEqual(el.pressed["3M"], "false");
+  });
+  const el2 = chartShell(); C.mount(el2, {title: "t", points: pts3, ranges: ["1M"], range: "9Z"});
+  assert.ok(!/aria-pressed="true"/.test(el2.innerHTML));                       // an unknown initial range presses nothing
+  const el3 = chartShell(); C.mount(el3, {title: "t", points: pts3, ranges: [`<img>"`], range: ""});
+  assert.ok(!el3.innerHTML.includes("<img"));
+  const el4 = chartShell(); C.mount(el4, {title: "t", points: pts3}); assert.ok(!/<button/.test(el4.innerHTML));
+  assert.doesNotThrow(() => C.mount(null, {title: "t", points: pts3}).destroy());
+});
+check("chart mount: a second mount on one element replaces the first and its destroy keeps the newer mount", () => {
+  const lw = fakeLW(), el = chartShell(), count = () => Object.values(el.listeners).reduce((a, l) => a + l.length, 0);
+  withWindow({LightweightCharts: lw}, () => {
+    const o = {title: "t", points: pts3, ranges: ["1M"], range: "1M"};
+    const m1 = C.mount(el, o); C.mount(el, o); assert.ok(lw.charts[0].removed); assert.strictEqual(count(), 1);
+    m1.destroy(); assert.strictEqual(count(), 1); assert.ok(el.innerHTML.includes("chart-panel"));
+  });
+});
+
+(async () => {
+  for (const t of pending) { try { await t.fn(); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
+  console.log(JSON.stringify({n, failures}));
+})();
