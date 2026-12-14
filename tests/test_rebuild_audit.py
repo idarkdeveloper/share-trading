@@ -38,3 +38,9 @@ def test_each_route_row_names_method_handler_and_destination():
         assert len(cells) == 6 and all(cells), r
         assert cells[1] in {"GET", "POST", "GET, POST"}, r
         assert set(d.strip() for d in cells[5].split(",")) <= DESTINATIONS | {"Shell"}, r
+
+
+def test_every_route_has_its_own_row():
+    rows = [r for r in _read("docs/design/rebuild/audit/api.md").splitlines() if r.startswith("| `/api/")]
+    first_cells = {m.group(1) for r in rows if (m := re.match(r"\| `([^`]+)`", r))}
+    assert _routes() <= first_cells, sorted(_routes() - first_cells)
