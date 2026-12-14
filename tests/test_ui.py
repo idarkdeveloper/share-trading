@@ -1838,12 +1838,13 @@ def test_portfolio_news_gives_the_newest_headline_per_holding_with_its_change_to
 
 def test_news_links_are_only_http_or_https(server, monkeypatch):
     base, app = server
+    from datetime import datetime, timedelta
+    from trading_agent.timezones import IST
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=IST)           # fixed noon: the items cannot fall on different days
+    monkeypatch.setattr(app, "_now_dt", lambda: now)
 
     class Svc:
         def for_symbol(self, sym, name=None, background=False):
-            from datetime import datetime, timedelta
-            from trading_agent.timezones import IST
-            now = datetime.now(IST)
             return {"items": [{"title": "t", "link": "javascript:alert(1)", "source": "s", "sentiment": "positive",
                                "published": (now - timedelta(minutes=5)).isoformat()},
                               {"title": "u", "link": "https://example.com/a", "source": "s", "sentiment": "bogus",
