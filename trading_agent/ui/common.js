@@ -552,6 +552,12 @@ window.TA = (function(){
     return out.join(" ");
   }
 
+  // ---- Order mode: the words for the "automatic trading" choice, and when the page asks for the word REAL ----
+  const orderModeText = (mode) => mode === "live"
+    ? {label: "Automatic trading", pill: true, sub: "Claude places real Groww orders by itself, max 10% of equity each, whole shares. No approval step."}
+    : {label: "Paper trading", pill: false, sub: "Claude places simulated orders, max 10% of equity each, whole shares."};
+  const needsRealWord = (mode, wasOn, nowOn) => mode === "live" && !wasOn && !!nowOn;   // the server decides; this only shows the box
+
   // ---- safety and freshness: mode strip, freshness chip, protection line, URL state (pure functions + small painters) ----
   const safety = (function(){
     const P = {
@@ -1230,7 +1236,7 @@ window.TA = (function(){
 
   return {$, esc, priceMove, priceLine, setCurrency: (fn) => { currencyFn = fn; }, currency, sym, money, signed, pct, when, cap, toast, api, tile,
           C, NS, niceTicks, shortDate, lineChart, histogram, ddHistogram, rupeesShort, inr, px, bigMoney, foreignMarket, qualifyTicker, MARKET_SUFFIX, sinr, spct, quoteHtml, rangePos, quoteAge,
-          dayLabel, groupRuns, isQuietRun, daysAgo, shortDay, clip, lookupTakeaway, factorTakeaway, signalTakeaway, signalRows, sizeTakeaway, attachSuggest, annChip, newsNeedsLabels, newsPollNext, NEWS_POLL_MS, theme, safety, stockChart, valueChart, loader};
+          dayLabel, groupRuns, isQuietRun, daysAgo, shortDay, clip, lookupTakeaway, factorTakeaway, signalTakeaway, signalRows, sizeTakeaway, orderModeText, needsRealWord, attachSuggest, annChip, newsNeedsLabels, newsPollNext, NEWS_POLL_MS, theme, safety, stockChart, valueChart, loader};
 })();
 window.TA.theme.init();
 // Installable app: the service worker (sw.js) only on https or this machine; it never stores API answers. Quiet when it cannot.

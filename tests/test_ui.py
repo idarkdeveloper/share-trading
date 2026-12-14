@@ -2201,3 +2201,113 @@ def test_a_dismissed_recommendation_can_be_restored(server):
     assert _post(base + "/api/restore", {"index": 99}) == (200, {"ok": False})
     html = (Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
     assert 'data-restore="${r.index}"' in html and 'api("/api/restore"' in html
+
+
+# -- the typed word for automatic trading while real Groww orders are on --------------------------------------------
+REAL_ORDERS_REFUSAL = ("Real Groww orders are switched on, so this would let the agent place real orders by itself. "
+                       "Type REAL to confirm, or keep Recommendations only.")
+
+
+def _real_orders_on(app, auto_trade=False):
+    s = app.settings
+    s.market, s.broker, s.groww_live_orders, s.auto_trade = "in", "groww", True, auto_trade
+    return (s.state_dir / ".env")
+
+
+def _env_text(path):
+    return path.read_text() if path.exists() else ""
+
+
+def test_auto_trade_needs_the_word_when_real_orders_are_on(server):
+    base, app = server
+    env = _real_orders_on(app)
+    for word in (None, "real", " REAL", "REAL ", "", 1, True):
+        body = {"auto_trade": True} if word is None else {"auto_trade": True, "confirm_real": word}
+        status, j = _post(base + "/api/settings", body)
+        assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL, word
+        assert app.settings.auto_trade is False and "AUTO_TRADE" not in _env_text(env)
+    for truthy in ("true", 1, "on"):   # the other spellings of "on" are held to the same rule
+        status, j = _post(base + "/api/settings", {"auto_trade": truthy})
+        assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL
+        assert app.settings.auto_trade is False
+    status, j = _post(base + "/api/settings", {"auto_trade": True, "confirm_real": "REAL"})
+    assert status == 200 and j["applied"] == {"AUTO_TRADE": "true"}
+    assert app.settings.auto_trade is True
+    text = _env_text(env)
+    assert "AUTO_TRADE=true" in text and "confirm_real" not in text.lower() and "REAL" not in text.replace("AUTO_TRADE", "")
+
+
+def test_a_refused_auto_trade_change_saves_nothing_else(server):
+    base, app = server
+    env = _real_orders_on(app)
+    before_env, before_names = _env_text(env), list(app.settings.investors)
+    status, j = _post(base + "/api/settings", {"auto_trade": True, "watch_investors": ["SOMEONE NEW"],
+                                               "bse_deals": False})
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL
+    assert list(app.settings.investors) == before_names and app.settings.auto_trade is False
+    assert _env_text(env) == before_env
+
+
+def test_auto_trade_needs_no_word_when_real_orders_are_off(server):
+    base, app = server
+    app.settings.groww_live_orders, app.settings.broker = False, "groww"
+    status, j = _post(base + "/api/settings", {"auto_trade": True})
+    assert status == 200 and j["applied"] == {"AUTO_TRADE": "true"} and app.settings.auto_trade is True
+    app.settings.auto_trade = False
+    app.settings.groww_live_orders, app.settings.broker = True, "local"   # live flag set, but not the Groww broker
+    status, _ = _post(base + "/api/settings", {"auto_trade": True})
+    assert status == 200 and app.settings.auto_trade is True
+
+
+def test_a_market_change_in_the_same_request_decides_whether_real_orders_apply(server):
+    base, app = server
+    env = _real_orders_on(app)
+    status, j = _post(base + "/api/settings", {"auto_trade": True, "market": "us"})   # US has no Groww broker
+    assert status == 200 and app.settings.market == "us" and app.settings.auto_trade is True
+    env.write_text("")
+    app.settings.auto_trade = False
+    app.settings.market, app.settings.broker, app.settings.groww_live_orders = "in", "groww", True
+    status, j = _post(base + "/api/settings", {"auto_trade": True, "market": "in"})   # still real orders
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and app.settings.auto_trade is False
+
+
+def test_other_settings_still_save_while_auto_trade_is_already_on(server):
+    base, app = server
+    _real_orders_on(app, auto_trade=True)
+    status, j = _post(base + "/api/settings", {"auto_trade": True, "bse_deals": False})
+    assert status == 200 and j["applied"]["BSE_DEALS"] == "false" and app.settings.bse_deals is False
+
+
+def test_turning_auto_trade_off_never_needs_the_word(server):
+    base, app = server
+    env = _real_orders_on(app, auto_trade=True)
+    status, j = _post(base + "/api/settings", {"auto_trade": False})
+    assert status == 200 and j["applied"] == {"AUTO_TRADE": "false"} and app.settings.auto_trade is False
+    assert "AUTO_TRADE=false" in _env_text(env)
+
+
+def test_confirm_real_alone_changes_nothing(server):
+    base, app = server
+    env = _real_orders_on(app)
+    before = _env_text(env)
+    status, j = _post(base + "/api/settings", {"confirm_real": "REAL"})
+    assert status == 200 and j["applied"] == {}
+    assert app.settings.auto_trade is False and _env_text(env) == before
+
+
+def test_order_mode_wording_and_the_real_word_rule():
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    r = subprocess.run([node, str(Path(__file__).resolve().parent / "order_mode_harness.js")],
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr + r.stdout
+
+
+def test_the_settings_page_asks_for_the_word_in_a_labelled_box():
+    html = (Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
+    assert 'id="m-real-word"' in html and '<label for="m-real-word"' in html
+    assert "Type REAL to let the agent place real orders by itself" in html
+    assert 'id="m-paper"' in html and "orderModeText" in html and "needsRealWord" in html

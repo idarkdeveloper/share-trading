@@ -9,6 +9,7 @@ each holding shows its GTT stop-loss status.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import re
@@ -76,6 +77,9 @@ PWA_FILES = {"/manifest.webmanifest": ("manifest.webmanifest", "application/mani
 HALT_REFUSED_POSTS = {"/api/integration/run", "/api/order", "/api/practice/copy-groww",
                       "/api/practice/sell", "/api/practice/reset-to-groww", "/api/close", "/api/groww-test",
                       "/api/groww/refresh", "/api/reset", "/api/approvals/approve"}
+
+# The word typed to let the agent place real orders by itself (checked like HALT in App.kill_switch).
+AUTO_TRADE_REAL_WORD = "REAL"
 
 EDITABLE_ENV_KEYS = {
     "watch_investor": "WATCH_INVESTOR",  # one name (older form); watch_investors below is the list
@@ -2313,6 +2317,11 @@ class App:
                     value = value.lower()
                 ops.append(lambda k=key, v=value: setattr(st, k, (v or None) if k.startswith("notify") else v))
             applied[env_key] = value
+        if (applied.get("AUTO_TRADE") == "true" and not st.auto_trade
+                and self._real_orders_after(new_market)
+                and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD):
+            raise ValueError("Real Groww orders are switched on, so this would let the agent place real orders by "
+                             "itself. Type REAL to confirm, or keep Recommendations only.")
         for k, v in applied.items():
             _check_env_value(k, v)   # nothing is written or changed if any value is unsafe
         if applied and self.dotenv is not None:
@@ -2329,6 +2338,13 @@ class App:
             self._settings_version += 1
         return applied
 
+    def _real_orders_after(self, market: str) -> bool:
+        """Would real Groww orders be in effect (the page's "live" mode) once ``market`` is applied?"""
+        probe = copy.copy(self.settings)
+        if market != probe.market:
+            probe.market, probe.broker = market, _broker_for_market(probe.broker, market)
+        return bool(probe.groww_live_orders and probe.use_groww)
+
     def _switch_market(self, market: str) -> None:
         """Rebuild everything that depends on the market: data source, broker, prices."""
         s = self.settings
@@ -2336,8 +2352,7 @@ class App:
         s.market = market
         s.data_source = "nse" if market == "in" else "quiver"
         s.watch_source = "deals" if market == "in" else "congress"
-        if market == "us" and s.broker == "groww":
-            s.broker = "local"
+        s.broker = _broker_for_market(s.broker, market)
         self.prices = free_prices(s)
         self.momentum = MomentumScreen(self.prices)
         if self.demo_trades is None:
@@ -2786,6 +2801,11 @@ WATCH_SOURCES = {"in": {"deals", "bulk", "block", "insider", "all"}, "us": {"con
 
 
 _TRUE_WORDS, _FALSE_WORDS = {"true", "1", "yes", "on"}, {"false", "0", "no", "off"}
+
+
+def _broker_for_market(broker: str, market: str) -> str:
+    """Groww trades Indian shares only: moving to the US market falls back to the local practice broker."""
+    return "local" if market == "us" and broker == "groww" else broker
 
 
 def _bool_setting(key: str, value: Any) -> bool:
