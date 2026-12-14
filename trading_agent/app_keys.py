@@ -1,6 +1,6 @@
 """Device keys for approving an order from the phone (used by the bridge only).
 
-The phone holds an ECDSA P-256 private key behind its fingerprint sensor and signs ``approval_message``. The bridge
+The phone holds an ECDSA P-256 private key behind its fingerprint sensor and signs ``approval_message`` (the offer, the code, the time and the order's mode, side, share and quantity). The bridge
 holds the public key (base64 of DER SubjectPublicKeyInfo) and calls ``verify_approval`` before a real order may be
 placed, so every check here is strict and every failure is ``False``, never an exception. Only this module imports
 ``cryptography``; the phone-facing processes never load it."""
@@ -25,10 +25,23 @@ def _field(value: Any) -> str:
     return value
 
 
-def approval_message(offer_id: str, code: str, at: str) -> bytes:
-    """The exact bytes the phone signs. '|' separates the fields, so a field containing it is refused: two different
-    triples can then never produce the same message."""
-    return f"idev25-approve|{_field(offer_id)}|{_field(code)}|{_field(at)}".encode("ascii")
+_MODES, _SIDES = ("dry", "live"), ("buy", "sell")
+MAX_QTY = 10 ** 12   # far above any real order; keeps the decimal text short
+
+
+def approval_message(offer_id: str, code: str, at: str, *, mode: str, side: str, symbol: str, qty: int) -> bytes:
+    """The exact bytes the phone signs (version 2): ``idev25-approve|v2|<id>|<code>|<at>|<mode>|<side>|<symbol>|<qty>``.
+    The signature therefore covers WHAT is being bought, not only which offer: ``mode`` is "dry" or "live", ``side``
+    "buy" or "sell" (lower case), ``symbol`` as the offer has it and ``qty`` the whole-number quantity in decimal. '|'
+    separates the fields, so a field containing it is refused (and so is anything but printable ASCII, an empty field, a
+    mode or side outside the two allowed, or a quantity that is not a positive whole number): two different orders can
+    then never produce the same message. ValueError for any of these."""
+    if mode not in _MODES or side not in _SIDES:
+        raise ValueError("mode must be dry or live, side must be buy or sell")
+    if not (isinstance(qty, int) and not isinstance(qty, bool) and 0 < qty <= MAX_QTY):
+        raise ValueError("qty must be a positive whole number")
+    parts = [_field(offer_id), _field(code), _field(at), mode, side, _field(symbol), str(qty)]
+    return f"idev25-approve|v2|{_SEP.join(parts)}".encode("ascii")
 
 
 def _decode(text: Any) -> bytes:
@@ -69,10 +82,12 @@ def fingerprint(pubkey_b64: str) -> str:
     return " ".join(h[i:i + 4] for i in range(0, 16, 4))
 
 
-def verify_approval(pubkey_b64: str, offer_id: str, code: str, at: str, sig_b64: str) -> bool:
+def verify_approval(pubkey_b64: str, offer_id: str, code: str, at: str, sig_b64: str, *, mode: str, side: str,
+                    symbol: str, qty: int) -> bool:
+    """True only if ``sig_b64`` is the key's signature over the version 2 message for exactly this order."""
     try:
         key = _load(pubkey_b64)
-        message = approval_message(offer_id, code, at)
+        message = approval_message(offer_id, code, at, mode=mode, side=side, symbol=symbol, qty=qty)
         key.verify(_decode(sig_b64), message, ec.ECDSA(hashes.SHA256()))
         return True
     except Exception:  # noqa: BLE001 - any failure at all means "not approved"

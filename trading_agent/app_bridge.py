@@ -14,7 +14,7 @@ which use Groww exactly as the dashboard's Stop and Approve do, and only when re
 Approving a real order needs, in this order: approvals on; a stored P-256 key for the device that the owner has confirmed on the
 server (``app-device confirm``: a key a phone has just paired is stored unconfirmed and can only read, reject and stop); a review code that this device
 got for this offer in the last two minutes (used up by the attempt, whatever its outcome); a phone time within five minutes
-of ours; and a valid signature over (offer, code, phone time). Only then is ``Approvals.approve(offer, via="phone")`` called,
+of ours; and a valid signature over (offer, code, phone time and the order's mode, side, share and quantity, rebuilt from the offer book). Only then is ``Approvals.approve(offer, via="phone")`` called,
 once, and the engine checks everything again. Codes live in memory only, so a restart forgets them.
 
 Threads: ``tick`` reads the request files and handles stop and pair right there, stop first, so a Stop is never held up and never
@@ -130,6 +130,23 @@ def _phone_time(text: Any) -> datetime | None:
         return None
 
 
+def _sign_fields(offer: Any) -> dict[str, Any] | None:
+    """The four things the phone's signature covers, from an offer as the offer book holds it: ``{"mode", "side", "symbol",
+    "qty"}``, or None when the offer is not something the phone can sign (a mode or side it does not know, a symbol with
+    characters the message cannot carry, a quantity that is not a positive whole number). No code is issued for such an offer."""
+    if not isinstance(offer, dict):
+        return None
+    qty = offer.get("qty")
+    if isinstance(qty, float) and qty.is_integer():
+        qty = int(qty)
+    fields: dict[str, Any] = {"mode": offer.get("mode"), "side": offer.get("side"), "symbol": offer.get("symbol"), "qty": qty}
+    try:
+        app_keys.approval_message("x", "x", "x", **fields)   # the message's own rules decide what can be signed
+    except (ValueError, TypeError):
+        return None
+    return fields
+
+
 def _line(text: Any) -> str:
     """One line from the stop report with the Groww ids removed and anything that looks private cleaned."""
     return _clean_text(_IDS.sub("", str(text)))[:120]
@@ -239,7 +256,8 @@ class Bridge:
         self._engine = threading.Lock()             # every Approvals call (the engine thread, or handle() directly): never two at once
         self._lock = threading.Lock()               # guards _codes, _handled and _lookup_times
         self._log_lock = threading.Lock()
-        self._codes: OrderedDict[str, tuple[str, str, str, str, float]] = OrderedDict()   # code -> (offer, device, mode, key, expires)
+        # code -> (offer, device, approvals mode, key, expires, what the phone was shown: mode, side, symbol, qty)
+        self._codes: OrderedDict[str, tuple[str, str, str, str, float, dict[str, Any]]] = OrderedDict()
         self._handled: dict[str, float] = {}
         self._lookup_times: dict[str, deque[datetime]] = {}
         self._cv = threading.Condition()            # guards everything below, and wakes the worker
@@ -492,15 +510,16 @@ class Bridge:
         """``key`` is the device's CONFIRMED key (``app_auth.approver_key_of``) or None."""
         return isinstance(key, str) and app_keys.valid_pubkey(key) and self._mode_can_approve()
 
-    def _new_code(self, offer: str, device: str, mode: str, key: str) -> str:
-        """A code for this offer and device, tied to the approvals mode and the device's key it was reviewed with."""
+    def _new_code(self, offer: str, device: str, mode: str, key: str, sign: dict[str, Any]) -> str:
+        """A code for this offer and device, tied to the approvals mode, the device's key and the order (mode, side, symbol,
+        quantity) it was reviewed with."""
         code, mono = secrets.token_urlsafe(24), self._mono()
         with self._lock:
             self._drop_expired_codes(mono)
-            for old, (o, d, _m, _k, _e) in list(self._codes.items()):
-                if o == offer and d == device:
+            for old, rec in list(self._codes.items()):
+                if rec[0] == offer and rec[1] == device:
                     del self._codes[old]
-            self._codes[code] = (offer, device, mode, key, mono + CODE_TTL_S)
+            self._codes[code] = (offer, device, mode, key, mono + CODE_TTL_S, dict(sign))
             while len(self._codes) > MAX_CODES:
                 self._codes.popitem(last=False)
         return code
@@ -514,13 +533,13 @@ class Bridge:
             for old in [c for c, rec in self._codes.items() if rec[1] == device]:
                 del self._codes[old]
 
-    def _take_code(self, code: Any) -> tuple[str, str, str, str] | None:
-        """Uses the code up. (offer, device, mode, key) it was made with, or None when there is no such live code."""
+    def _take_code(self, code: Any) -> tuple[str, str, str, str, dict[str, Any]] | None:
+        """Uses the code up. (offer, device, mode, key, order) it was made with, or None when there is no such live code."""
         if not isinstance(code, str):
             return None
         with self._lock:
             entry = self._codes.pop(code, None)
-        return entry[:4] if entry is not None and self._mono() < entry[4] else None
+        return (*entry[:4], entry[5]) if entry is not None and self._mono() < entry[4] else None
 
     def _review(self, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
         offer = args.get("offer")
@@ -543,8 +562,11 @@ class Bridge:
         body: dict[str, Any] = {"ok": bool(r.get("ok")), "offer": _public_offer(r.get("offer")), "price": _num(r.get("price")),
                                 "cash": _num(r.get("cash")), "checks": checks, "budget": _plain(r.get("budget")), "can_approve": can}
         mode = getattr(ap, "mode", None)
-        if can and isinstance(key, str) and isinstance(mode, str):
-            body["code"] = self._new_code(offer, device, mode, key)
+        sign = _sign_fields(r.get("offer"))
+        if sign is not None:
+            body["sign"] = sign   # exactly what the phone signs, from the offer book as it is now
+        if can and isinstance(key, str) and isinstance(mode, str) and sign is not None:
+            body["code"] = self._new_code(offer, device, mode, key, sign)
             body["code_expires_in"] = CODE_TTL_S
         elif key is None and app_auth.pubkey_of(self.state_dir, device) is not None:
             body["cannot_approve"] = f"Confirm this phone on the server: app-device confirm {device} <the code on this screen>"
@@ -565,13 +587,18 @@ class Bridge:
             held = self._take_code(code)   # used up here: a failed attempt needs a new review
             # the code must be for this offer and device, in the approvals mode (practice or real) and with the key it was
             # reviewed with: a switch of mode or a new key means the person has not seen what would now happen
-            if held is None or held != (offer, device, getattr(ap, "mode", None), key):
+            if held is None or held[:4] != (offer, device, getattr(ap, "mode", None), key):
+                return _refuse(REVIEW_AGAIN)
+            # what the phone is signing is read from the offer book NOW, never from the request: if the offer is no longer the
+            # order that was reviewed, the person has not seen what would now happen
+            current = _sign_fields(self._book_offer(ap, offer))
+            if current is None or current != held[4]:
                 return _refuse(REVIEW_AGAIN)
             phone = _phone_time(at)
             if phone is None or abs((now - phone).total_seconds()) > SIG_SKEW_S or not isinstance(sig, str):
                 return _refuse(UNVERIFIED)
             if not (isinstance(offer, str) and isinstance(code, str) and isinstance(at, str)
-                    and app_keys.verify_approval(key, offer, code, at, sig)):
+                    and app_keys.verify_approval(key, offer, code, at, sig, **current)):
                 return _refuse(UNVERIFIED)
             try:
                 placed = ap.approve(offer, via="phone")
@@ -583,6 +610,13 @@ class Bridge:
         if public.get("status") == "failed":
             return {**_refuse(ORDER_FAILED), "offer": public}
         return {"ok": True, "offer": public}
+
+    @staticmethod
+    def _book_offer(ap: Any, offer: Any) -> Any:
+        try:
+            return ap.book.get(offer)
+        except _FAILURES:
+            return None
 
     def _reject(self, args: dict[str, Any]) -> dict[str, Any]:
         offer = args.get("offer")

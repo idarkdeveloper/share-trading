@@ -209,13 +209,20 @@ out for itself. The laptop works it out in the page from `/api/state` (`settings
    (`https://<host>.<tailnet>.ts.net/...`, the `tailscale serve` address from the runbook, section 15). Android
    cannot verify app links for a private address, so the owner turns on "open supported links" for the app once;
    until then the link shows a one-line page with an "Open in the app" button.
-2. Opening the offer asks the engine for a **review**: fresh price, fresh checks, a one-time code for this offer.
-   The screen shows them with the time.
+2. Opening the offer asks the engine for a **review**: fresh price, fresh checks, a one-time code for this offer
+   (only for a phone whose key the owner has confirmed on the server). The answer also names the four things the
+   signature will cover, as a `sign` block taken from the offer book at that moment: mode (`dry` or `live`), side,
+   share and quantity. The screen shows all of it with the time, and shows those four values next to what the offers
+   list said; if they disagree the app refuses to sign.
 3. "Place real order" is enabled only if every check passed and the offer has not expired. Pressing it asks for the
    fingerprint.
-4. The fingerprint unlocks a key held in the phone's secure hardware. The app signs the offer id, the one-time code
-   and the time with it and sends the request.
-5. The bridge verifies the signature, then runs the existing `Approvals.approve(offer_id, via="phone")`, which
+4. The fingerprint unlocks a key held in the phone's secure hardware. The app signs
+   `idev25-approve|v2|<offer id>|<code>|<time>|<mode>|<side>|<symbol>|<qty>` with it and sends the request (offer id,
+   code, time, signature; nothing else). The signature therefore covers what is being bought, so a taken-over
+   read service cannot show one order and have another signed.
+5. The bridge reads the offer from the offer book again and refuses with "Review this order again." (the code is used
+   up) if its mode, side, share or quantity differs from what the review gave. It then verifies the signature over the
+   message it rebuilds from the book's own values, never from anything the phone sent, and runs the existing `Approvals.approve(offer_id, via="phone")`, which
    re-checks everything and claims the offer once. (`"app"` is already what the dashboard records, so the phone
    gets its own word and the offer history stays clear.) The app shows "Sending…" and then the engine's answer.
 6. If no answer comes within 15 seconds the app shows "Unknown: checking" and keeps asking for the offer's state.
@@ -399,8 +406,8 @@ Requests older than 60 seconds are refused unread. Each request id is accepted o
 - **Every request** carries the device secret, checked in constant time, with the existing rate limit and lockout.
 - **Review** needs the device secret. It returns the fresh figures and a one-time code tied to that offer, valid
   for two minutes.
-- **Approve** needs the device secret and a signature, made with the fingerprint-protected key, over the offer id,
-  the one-time code and the time. A copied device secret alone cannot approve.
+- **Approve** needs the device secret and a signature, made with the fingerprint-protected key the owner has confirmed,
+  over the offer id, the one-time code, the time and the order's mode, side, share and quantity. A copied device secret alone cannot approve.
 - **Stop and reject** need only the device secret.
 - **Removing a phone:** `app-device revoke` (the existing command) removes its secret and, now, its key. Lost phone: remove it, then nothing it
   holds works.

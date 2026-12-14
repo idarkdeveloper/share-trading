@@ -209,7 +209,7 @@ git commit -m "phone way in: the actions process (six POST routes, writes a requ
 - Test: `tests/test_app_keys.py`, `tests/test_app_auth.py`
 
 **Interfaces:**
-- Produces (`app_keys`, used by the bridge only): `approval_message(offer_id: str, code: str, at: str) -> bytes` returning `f"idev25-approve|{offer_id}|{code}|{at}".encode()`; `verify_approval(pubkey_b64: str, offer_id: str, code: str, at: str, sig_b64: str) -> bool` (ECDSA P-256 with SHA-256, DER signature, public key as base64 of DER SubjectPublicKeyInfo; `False` for anything malformed, never an exception); `valid_pubkey(pubkey_b64: str) -> bool` (parses and is P-256); `fingerprint(pubkey_b64: str) -> str` (the first 16 hex characters of SHA-256 over the DER bytes, in groups of four: `"3f9a 77c1 0b2e 55d0"`).
+- Produces (`app_keys`, used by the bridge only): `approval_message(offer_id: str, code: str, at: str, *, mode: str, side: str, symbol: str, qty: int) -> bytes` returning `f"idev25-approve|v2|{offer_id}|{code}|{at}|{mode}|{side}|{symbol}|{qty}".encode()` (mode `dry`/`live`, side `buy`/`sell`, every field printable ASCII without `|`, qty a positive whole number; the signature covers what is being bought, not only which offer; the bridge puts the four order fields in the review answer as `"sign"` and rebuilds the message from the offer book when it verifies); `verify_approval(pubkey_b64: str, offer_id: str, code: str, at: str, sig_b64: str, *, mode: str, side: str, symbol: str, qty: int) -> bool` (ECDSA P-256 with SHA-256, DER signature, public key as base64 of DER SubjectPublicKeyInfo; `False` for anything malformed, never an exception); `valid_pubkey(pubkey_b64: str) -> bool` (parses and is P-256); `fingerprint(pubkey_b64: str) -> str` (the first 16 hex characters of SHA-256 over the DER bytes, in groups of four: `"3f9a 77c1 0b2e 55d0"`).
 - Produces (`app_auth`): `PAIR_WINDOW_S = 600`; `add_device(state_dir, name, now: datetime | None = None) -> str` also stores `"pair_until"` (UTC ISO); `set_pubkey(state_dir: Path, name: str, pubkey_b64: str, now: datetime) -> str` returns `"stored"`, or the refusal `"no such device"`, `"already paired"`, `"pairing window closed"`; `pubkey_of(state_dir: Path, name: str) -> str | None`; `list_devices` rows gain `"pubkey": str | None`. `app_auth` must not import `app_keys` or `cryptography` (the phone-facing processes import `app_auth`).
 - CLI: `app-device add NAME [--server URL]` prints the secret as today, then a terminal QR of `idev25://pair?name=<name>&secret=<secret>&server=<url>` when `--server` is given, then "Pair within 10 minutes." `app-device list` prints `name  (added DATE)  key 3f9a 77c1 0b2e 55d0` or `no key yet`. `app-device pair-again NAME` reopens the window and clears the key.
 
@@ -225,8 +225,8 @@ def _key():
     pub = base64.b64encode(k.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
     return k, pub
 
-def _sign(k, offer, code, at):
-    return base64.b64encode(k.sign(app_keys.approval_message(offer, code, at), ec.ECDSA(hashes.SHA256()))).decode()
+def _sign(k, offer, code, at, **what):   # what: mode, side, symbol, qty (defaults: dry, buy, SAMPLEA, 2)
+    return base64.b64encode(k.sign(app_keys.approval_message(offer, code, at, **{"mode": "dry", "side": "buy", "symbol": "SAMPLEA", "qty": 2, **what}), ec.ECDSA(hashes.SHA256()))).decode()
 
 def test_a_good_signature_verifies_and_any_change_breaks_it():
     k, pub = _key(); sig = _sign(k, "a1b2c3d4e5f6", "code1", "2026-12-14T08:00:00Z")

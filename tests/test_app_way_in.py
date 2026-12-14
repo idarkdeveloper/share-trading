@@ -29,7 +29,7 @@ from trading_agent import app_actions, app_api, app_auth, app_bridge, app_feed, 
 from trading_agent import live_approval as la
 from trading_agent.live_offers import OfferBook
 
-from .conftest import _key, _sign
+from .conftest import SIGNED, _key, _sign
 from .test_app_actions import ENGINE
 from .test_app_views import GROWW_BUILDERS
 from .test_live_offers import MON_10, rec
@@ -131,6 +131,7 @@ class Phone:
 
     def __init__(self, name: str, secret: str, key: Any, pub: str, way: "WayIn"):
         self.name, self.secret, self.key, self.pub, self.way = name, secret, key, pub, way
+        self.signs: dict[str, dict[str, Any]] = {}   # offer id -> the "sign" block of the last review answer
 
     def _call(self, port: int, method: str, path: str, body: Any = None) -> tuple[int, Any]:
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -176,11 +177,15 @@ class Phone:
     def ask(self, kind: str, body: dict[str, Any]) -> dict[str, Any]:
         status, out = self.answer(self.post(kind, body))
         assert status == 200, (status, out)
+        if kind == "review" and isinstance(out.get("sign"), dict):
+            self.signs[body["offer"]] = out["sign"]
         return out
 
     def approve_body(self, offer: str, code: str, key: Any = None) -> dict[str, Any]:
+        """What the phone sends: it signs the order exactly as the review answer's "sign" block gave it."""
         at = iso(self.way.clock())
-        return {"offer": offer, "code": code, "at": at, "sig": _sign(key or self.key, offer, code, at)}
+        what = self.signs.get(offer, SIGNED)
+        return {"offer": offer, "code": code, "at": at, "sig": _sign(key or self.key, offer, code, at, **what)}
 
 
 class WayIn:
@@ -287,6 +292,8 @@ def test_the_phone_pairs_reviews_approves_looks_up_and_stops_against_the_practic
     assert review["checks"] and all(c["ok"] for c in review["checks"]) and review["code_expires_in"] == 120
     code = review["code"]
     sent_codes.append(code)
+    book_offer = OfferBook(way.state).get(o1)
+    assert review["sign"] == {"mode": book_offer["mode"], "side": book_offer["side"], "symbol": "SAMPLEB", "qty": book_offer["qty"]}
 
     # 4. approve, signed over (offer id, code, time): the practice account holds the shares, the offer is done
     body = a.approve_body(o1, code)
@@ -349,14 +356,14 @@ def test_the_phone_pairs_reviews_approves_looks_up_and_stops_against_the_practic
         assert needle not in text, needle
 
 
-def _wire_sign(key, offer: str, code: str, at: str) -> str:
+def _wire_sign(key, offer: str, code: str, at: str, sign: dict[str, Any]) -> str:
     """What the phone sends as ``sig``, built by hand from the literal wire format (not through app_keys), so a change of the
     message layout on either side shows up here."""
     import base64
 
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
-    message = b"idev25-approve|" + offer.encode() + b"|" + code.encode() + b"|" + at.encode()
+    message = ("idev25-approve|v2|" + "|".join([offer, code, at, sign["mode"], sign["side"], sign["symbol"], str(sign["qty"])])).encode()
     return base64.b64encode(key.sign(message, ec.ECDSA(hashes.SHA256()))).decode()
 
 
@@ -370,21 +377,21 @@ def test_the_signature_check_is_really_wired_a_wrong_key_a_wrong_time_and_a_used
     # a correct signature, built by hand, is accepted (so the refusals below are about the signature and nothing else)
     code0 = a.ask("review", {"offer": o2})["code"]
     at0 = iso(way.clock())
-    ok = a.ask("approve", {"offer": o2, "code": code0, "at": at0, "sig": _wire_sign(a.key, o2, code0, at0)})
+    ok = a.ask("approve", {"offer": o2, "code": code0, "at": at0, "sig": _wire_sign(a.key, o2, code0, at0, a.signs[o2])})
     assert ok["ok"] is True and set(way.approvals().book.ledger("dry")) == {"SAMPLEC"}
     # device A reviews, the signature is made with device B's key: refused, nothing bought
     code = a.ask("review", {"offer": o1})["code"]
     at = iso(way.clock())
-    wrong = a.ask("approve", {"offer": o1, "code": code, "at": at, "sig": _wire_sign(b.key, o1, code, at)})
+    wrong = a.ask("approve", {"offer": o1, "code": code, "at": at, "sig": _wire_sign(b.key, o1, code, at, a.signs[o1])})
     assert wrong["ok"] is False and wrong["refused"] == unverified
     assert set(way.approvals().book.ledger("dry")) == {"SAMPLEC"}
     # the same code with a correct signature afterwards: the failed attempt used the code up
-    retry = a.ask("approve", {"offer": o1, "code": code, "at": at, "sig": _wire_sign(a.key, o1, code, at)})
+    retry = a.ask("approve", {"offer": o1, "code": code, "at": at, "sig": _wire_sign(a.key, o1, code, at, a.signs[o1])})
     assert retry["ok"] is False and retry["refused"] == REVIEW_AGAIN
     # a signature over a different time than the one sent
     code2 = a.ask("review", {"offer": o1})["code"]
     other_at = iso(way.clock() + timedelta(seconds=1))
-    late = a.ask("approve", {"offer": o1, "code": code2, "at": at, "sig": _wire_sign(a.key, o1, code2, other_at)})
+    late = a.ask("approve", {"offer": o1, "code": code2, "at": at, "sig": _wire_sign(a.key, o1, code2, other_at, a.signs[o1])})
     assert late["ok"] is False and late["refused"] == unverified
     assert set(way.approvals().book.ledger("dry")) == {"SAMPLEC"} and OfferBook(way.state).get(o1)["status"] == "pending"
     outside_world.assert_clean()

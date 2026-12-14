@@ -192,10 +192,14 @@ def _key():
     return k, _b64(k.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo))
 
 
-def _sign(k, offer, code, at):
-    """What the phone sends as ``sig``: base64 of the DER ECDSA/SHA-256 signature of the approval message."""
+SIGNED = {"mode": "dry", "side": "buy", "symbol": "SAMPLEA", "qty": 2}   # what the bridge tests' fake offers are
+
+
+def _sign(k, offer, code, at, **what):
+    """What the phone sends as ``sig``: base64 of the DER ECDSA/SHA-256 signature of the approval message. ``what`` is the
+    order's mode, side, symbol and qty as the phone's review answer shows them (default: the fake offers' own)."""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
 
     from trading_agent import app_keys
-    return _b64(k.sign(app_keys.approval_message(offer, code, at), ec.ECDSA(hashes.SHA256())))
+    return _b64(k.sign(app_keys.approval_message(offer, code, at, **{**SIGNED, **what}), ec.ECDSA(hashes.SHA256())))

@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 from trading_agent import app_auth, app_bridge, app_feed, app_keys, app_requests, killswitch
 from trading_agent.live_offers import Refused
 
-from .conftest import _b64, _key, _sign
+from .conftest import SIGNED, _b64, _key, _sign
 
 ROOT = Path(__file__).resolve().parent.parent
 T0 = datetime(2026, 12, 14, 4, 30, 0, tzinfo=timezone.utc)
@@ -91,6 +91,7 @@ class FakeApprovals:
         self.approved: list[tuple[str, str]] = []
         self.rejected: list[tuple[str, str]] = []
         self.offers = {o: self._offer(o) for o in (OFFER, OTHER_OFFER)}
+        self.book = SimpleNamespace(get=lambda oid: self.offers.get(oid))      # what the real Approvals exposes as ``book``
         self.approve_error: Exception | None = None
         self.mode = "dry"
         self.approve_threads: list[str] = []
@@ -602,7 +603,7 @@ def test_the_second_form_of_a_signature_cannot_approve_again(b, key):
     sig = base64.b64decode(_sign(key, OFFER, code, at))
     r_, s_ = utils.decode_dss_signature(sig)
     twin = _b64(utils.encode_dss_signature(r_, P256_ORDER - s_))
-    assert app_keys.verify_approval(app_auth.pubkey_of(b.state_dir, "pixel"), OFFER, code, at, twin) is True   # a real second form
+    assert app_keys.verify_approval(app_auth.pubkey_of(b.state_dir, "pixel"), OFFER, code, at, twin, **SIGNED) is True   # a real second form
     assert b.handle(req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _b64(sig)}))["ok"] is True
     second = req("approve", {"offer": OFFER, "code": code, "at": at, "sig": twin})
     assert refused(b.handle(second), REVIEW_AGAIN) and b.approvals.approved == [(OFFER, "phone")]
@@ -2361,3 +2362,84 @@ def test_a_slow_notifier_does_not_hold_up_the_bridge(make_bridge):
     assert nb.handle(req("pair", {"pubkey": pub}, device="nokey"))["ok"] is True
     assert time.monotonic() - started < 3
     gate.set()
+
+
+# -- task 7, commit 3: the signature covers what is being bought --------------------------------------------------------------
+def sign_block(b, offer=OFFER):
+    o = b.approvals.offers[offer]
+    return {"mode": o["mode"], "side": o["side"], "symbol": o["symbol"], "qty": o["qty"]}
+
+
+def test_review_names_exactly_the_four_signed_fields_from_the_offer_book(b):
+    r = b.handle(req("review", {"offer": OFFER}, at=b.now()))
+    assert r["sign"] == {"mode": "dry", "side": "buy", "symbol": "SAMPLEA", "qty": 2} and list(r["sign"]) == ["mode", "side", "symbol", "qty"]
+    b.approvals.offers[OTHER_OFFER].update(side="sell", symbol="M&M-BE", qty=96.0, mode="live")
+    r = b.handle(req("review", {"offer": OTHER_OFFER}, at=b.now()))
+    assert r["sign"] == {"mode": "live", "side": "sell", "symbol": "M&M-BE", "qty": 96} and isinstance(r["sign"]["qty"], int)
+
+
+def test_a_review_with_a_state_the_phone_cannot_sign_gives_no_code(b):
+    for bad in ({"qty": 0}, {"qty": 2.5}, {"qty": "2"}, {"side": "Buy"}, {"mode": "paper"}, {"symbol": "A|B"}, {"symbol": ""}):
+        b.approvals.offers[OFFER] = {**b.approvals._offer(OFFER), **bad}
+        r = b.handle(req("review", {"offer": OFFER}, at=b.now()))
+        assert "code" not in r and "sign" not in r, bad
+
+
+def test_the_phone_signs_what_the_review_said_and_the_order_goes_through(b, key):
+    code = review_code(b)
+    r = b.handle(approve_req(b, key, code))
+    assert r["ok"] is True and b.approvals.approved == [(OFFER, "phone")]
+
+
+def test_the_attack_a_signature_for_another_order_under_this_offers_id_is_refused(b, key):
+    # the book says BUY 96 of B; a taken-over read service showed "BUY 10 of A" and the owner signed that
+    b.approvals.offers[OFFER].update(side="buy", symbol="SAMPLEB", qty=96)
+    code = review_code(b)
+    at = iso(b.now())
+    shown = {"mode": "dry", "side": "buy", "symbol": "SAMPLEA", "qty": 10}
+    r = req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at, **shown)}, at=b.now())
+    assert refused(b.handle(r), UNVERIFIED) and b.approvals.approved == []
+    code = review_code(b)   # and the honest signature over the book's own values works
+    assert b.handle(approve_req(b, key, code, ))["refused"] == UNVERIFIED   # approve_req signs the default fake order: still wrong
+    code = review_code(b)
+    at = iso(b.now())
+    good = {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at, **sign_block(b))}
+    assert b.handle(req("approve", good, at=b.now()))["ok"] is True
+
+
+@pytest.mark.parametrize("change", [{"qty": 3}, {"side": "sell"}, {"symbol": "SAMPLEB"}, {"mode": "live"}])
+def test_an_offer_that_changed_after_the_review_needs_a_new_review_and_uses_up_the_code(b, key, change):
+    code = review_code(b)
+    b.approvals.offers[OFFER].update(change)
+    assert refused(b.handle(approve_req(b, key, code)), REVIEW_AGAIN) and b.approvals.approved == []
+    b.approvals.offers[OFFER] = b.approvals._offer(OFFER)
+    assert refused(b.handle(approve_req(b, key, code)), REVIEW_AGAIN)   # the code was consumed by the attempt
+    assert b.handle(approve_req(b, key, review_code(b)))["ok"] is True
+
+
+def test_an_offer_that_vanished_after_the_review_is_refused(b, key):
+    code = review_code(b)
+    del b.approvals.offers[OFFER]
+    assert refused(b.handle(approve_req(b, key, code)), REVIEW_AGAIN) and b.approvals.approved == []
+
+
+def test_the_signature_is_checked_against_the_message_rebuilt_from_the_book_never_from_the_request(b, key, monkeypatch):
+    seen = []
+    real = app_keys.verify_approval
+    monkeypatch.setattr(app_keys, "verify_approval", lambda *a, **k: seen.append((a, k)) or real(*a, **k))
+    code = review_code(b)
+    body = approve_req(b, key, code)
+    body["args"].update(mode="live", side="sell", symbol="EVIL", qty=1)   # extra fields the phone might send are never read
+    assert b.handle(body)["ok"] is True
+    (args, kwargs), = seen
+    assert kwargs == {"mode": "dry", "side": "buy", "symbol": "SAMPLEA", "qty": 2}
+
+
+def test_the_old_message_without_the_order_is_no_longer_accepted(b, key):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec as _ec
+    code = review_code(b)
+    at = iso(b.now())
+    v1 = _b64(key.sign(f"idev25-approve|{OFFER}|{code}|{at}".encode(), _ec.ECDSA(hashes.SHA256())))
+    r = req("approve", {"offer": OFFER, "code": code, "at": at, "sig": v1}, at=b.now())
+    assert refused(b.handle(r), UNVERIFIED) and b.approvals.approved == []
