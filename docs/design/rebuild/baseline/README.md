@@ -2,7 +2,7 @@
 
 These 18 JPEG files show every current dashboard view as it looked before the rebuild. Later stages compare against them. They show the bundled sample data only (`ui --demo`, offline): no real account, key or holding appears in any of them.
 
-- Taken at commit `4696ac1` (the commit before the one that added these files).
+- Taken with the dashboard code at commit `8259785` (the page, Replay and Screener sources are the same as at `4696ac1`; later commits only add documents). Regenerated after the script was made stricter.
 - Made with:
 
   ```
@@ -19,4 +19,4 @@ These 18 JPEG files show every current dashboard view as it looked before the re
 
 - Fixed elements (the "Ask about your market" bar, the microphone button, the phone bottom bar) appear once, partway down the full-page images. That is how a full-page capture draws fixed elements, not a layout fault.
 - The offline sample has no market data, so the Screener table shows "The screener needs live market data, which the offline sample does not use", and the Health tab lists every data source as late or not configured. That is the sample's real state.
-- Console errors: none were logged in the run. The script ignores only a failed-resource message for a favicon or a 404 resource the sample does not load; nothing else is ignored, and any other console or page error makes it exit non-zero.
+- Console errors: none in the run. The script fails on any console error, page error, failed request, or same-origin response with status 400 or above. The only thing it ignores is a failed request for the favicon (decided by the request URL, not the message text), and it prints every ignored message with its URL; the last run ignored none. It also fails if a tab is not marked selected before its capture, or if the Replay or Screener page does not show its known element in time.
