@@ -392,12 +392,25 @@ class Approvals:
         return offer
 
     # -- checks -------------------------------------------------------------------------------------------
+    def _mode_problem(self, offer: dict[str, Any]) -> str | None:
+        """An offer is approved only in the mode it was made in (practice offers never become real orders, and the reverse)."""
+        made = offer.get("mode")
+        if made == self.mode:
+            return None
+        if made == "dry":
+            return "This offer was made in practice mode and approvals are now real. Wait for a new offer."
+        if made == "live":
+            return "This offer was made with real orders and approvals are now practice. Wait for a new offer."
+        return "This offer has no mode. Wait for a new offer."
+
     def checks(self, offer: dict[str, Any], price: float, now: datetime) -> list[tuple[str, bool, str]]:
         """Every rule with its result, for the Review step. approve() refuses on the first one that fails."""
         out: list[tuple[str, bool, str]] = []
 
         def add(name: str, ok: bool, text: str) -> None:
             out.append((name, ok, text))
+        problem = self._mode_problem(offer)
+        add("mode", problem is None, problem or "made in this mode")
         side, symbol, qty = offer["side"], offer["symbol"], int(offer["qty"])
         try:
             self._gate()
@@ -492,6 +505,9 @@ class Approvals:
         offer = self.book.get(offer_id) or offer
         if offer["status"] != "pending":
             raise Refused(f"This offer is already {offer['status']}.")
+        problem = self._mode_problem(offer)
+        if problem:
+            raise Refused(problem)
         if self.require_review and not offer.get("reviewed_at"):
             raise Refused("Review the offer first (the final price, cash and every check), then approve it.")
         price = float(self.deps.price(offer["symbol"]) or 0)

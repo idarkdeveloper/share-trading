@@ -410,3 +410,37 @@ def test_two_buys_approved_at_once_cannot_both_take_the_last_of_the_budget(tmp_p
     t1.join(5)
     assert out["one"] == "done" and "does not fit this buy with the orders being placed right now" in out["two"]
     assert len(w.placed) == 5 and a.book.used("live") == 90_000.0 and a.book.get(y["id"])["status"] == "pending"
+
+
+# ------------------------------------------------------------------ an offer is only approved in the mode it was made in
+PRACTICE_TO_REAL = "This offer was made in practice mode and approvals are now real. Wait for a new offer."
+REAL_TO_PRACTICE = "This offer was made with real orders and approvals are now practice. Wait for a new offer."
+
+
+@pytest.mark.parametrize("made,now,sentence", [("dry", "live", PRACTICE_TO_REAL), ("live", "dry", REAL_TO_PRACTICE)])
+def test_an_offer_is_refused_when_the_mode_changed_since_it_was_made(tmp_path, made, now, sentence):
+    w, first = make(tmp_path, mode=made)
+    o = first.make_offer(rec())
+    second = Approvals(tmp_path, w.deps(), mode=now, live_orders=True, require_review=False)
+    r = second.review(o["id"])
+    assert r["ok"] is False and [c for c in r["checks"] if c[0] == "mode"] == [("mode", False, sentence)]
+    with pytest.raises(Refused) as e:
+        second.approve(o["id"], "phone")
+    assert str(e.value) == sentence
+    assert w.placed == [] and second.book.get(o["id"])["status"] == "pending" and second.book.used(now) == 0
+
+
+def test_an_offer_in_the_same_mode_passes_the_mode_check(tmp_path):
+    w, a = make(tmp_path)
+    o = a.make_offer(rec())
+    assert [c for c in a.review(o["id"])["checks"] if c[0] == "mode"][0][1] is True
+    assert a.approve(o["id"], "phone")["status"] == "done" and len(w.placed) == 1
+
+
+def test_an_offer_with_no_mode_is_not_approved(tmp_path):
+    w, a = make(tmp_path)
+    o = a.make_offer(rec())
+    a.book.update(o["id"], mode=None)
+    with pytest.raises(Refused, match="Wait for a new offer"):
+        a.approve(o["id"], "phone")
+    assert w.placed == []
