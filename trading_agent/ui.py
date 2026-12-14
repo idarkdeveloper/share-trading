@@ -75,6 +75,29 @@ PWA_FILES = {"/manifest.webmanifest": ("manifest.webmanifest", "application/mani
              "/icons/icon-512.png": ("icons/icon-512.png", "image/png", "public, max-age=86400"),
              "/icons/icon-maskable-512.png": ("icons/icon-maskable-512.png", "image/png", "public, max-age=86400"),
              "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png", "public, max-age=86400")}
+# The new laptop shell (/next). Served only from an allow-list computed from the files that exist under ui/next/ with
+# a .css, .js or .html suffix: a request path is compared with the list and never joined onto a directory.
+NEXT_DIR = Path(__file__).resolve().parent / "ui" / "next"
+_NEXT_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+               ".html": "text/html; charset=utf-8"}
+_next_allowed: dict[str, Path] | None = None
+
+
+def next_file(path: str) -> tuple[Path, str] | None:
+    """The file behind a /next request path and its content type, or None. `path` is the raw (not decoded) URL path."""
+    global _next_allowed
+    if _next_allowed is None:
+        _next_allowed = {f"/next/static/{f.relative_to(NEXT_DIR).as_posix()}": f for f in sorted(NEXT_DIR.rglob("*"))
+                         if f.is_file() and f.suffix in _NEXT_TYPES
+                         and not any(part.startswith(".") for part in f.relative_to(NEXT_DIR).parts)}
+    if path in ("/next", "/next/"):
+        path = "/next/static/index.html"
+    elif "\\" in path or "\0" in path or ".." in path:
+        return None
+    f = _next_allowed.get(path)
+    return (f, _NEXT_TYPES[f.suffix]) if f else None
+
+
 # Dashboard POST routes that trade, reach Groww or start jobs: refused (403) while the kill switch is set.
 HALT_REFUSED_POSTS = {"/api/integration/run", "/api/order", "/api/practice/copy-groww",
                       "/api/practice/sell", "/api/practice/reset-to-groww", "/api/close", "/api/groww-test",
@@ -3124,6 +3147,13 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
                     return
                 self._bytes(data, ctype)
+                return
+            if path == "/next" or path.startswith("/next/"):   # the new shell: allow-listed files only
+                hit = next_file(path)
+                if hit is None:
+                    self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                    return
+                self._bytes(hit[0].read_bytes(), hit[1])
                 return
             if path in ("/screener", "/screener/", "/demo/screener", "/demo/screener/"):   # one page, read-only market data
                 self._bytes(screener_html.encode(), "text/html; charset=utf-8")

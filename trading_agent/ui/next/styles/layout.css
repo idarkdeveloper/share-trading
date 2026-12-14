@@ -1,0 +1,24 @@
+/* The shell's layout only. Panel backgrounds come from .glass in tokens.css; nothing here sets a background or a
+   backdrop-filter on them. The sidebar and the content are one wrapping flex row, so a narrow window stacks the
+   sidebar above the page and the page never scrolls sideways. */
+*, *::before, *::after { box-sizing: border-box; }
+.shell { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; max-width: 100%; align-items: flex-start; }
+#nav { flex: 1 1 220px; max-width: 260px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--edge); }
+.content { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px;
+  border-radius: var(--radius); border: 1px solid var(--edge); }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; margin-right: auto; font-weight: 600; }
+.chip { font-size: 12px; color: var(--muted); }
+#nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+#nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px;
+  padding: 0 12px; border-radius: 12px; color: var(--text); text-decoration: none; font-size: 14px; }
+#nav a:hover { text-decoration: underline; }
+#nav a[aria-current="page"] { background: var(--action); color: var(--on-action); font-weight: 600; }
+#nav .count { font-size: 12px; font-variant-numeric: tabular-nums; }
+header button { min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14px;
+  color: var(--text); background: transparent; border: 1px solid var(--edge); cursor: pointer; }
+#stop { border-color: var(--loss); color: var(--loss); }
+a:focus-visible, button:focus-visible, input:focus-visible, main:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
+main { min-width: 0; max-width: 100%; }
+.empty { padding: 24px; border-radius: var(--radius); border: 1px solid var(--edge); color: var(--muted); font-size: 14px; }
+.empty h2 { color: var(--text); font-size: 16px; margin: 0 0 8px; }
