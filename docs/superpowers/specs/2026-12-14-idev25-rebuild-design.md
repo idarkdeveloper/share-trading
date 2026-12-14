@@ -362,7 +362,7 @@ Who writes the files:
   state file, the practice portfolio from the practice account's own file, and a share's page from `App.stock`,
   which uses the free price source. A test replaces the Groww login code with one that fails the test if it is ever
   reached, then runs every view and every look-up.
-- The owner decided on 2026-12-14 that the bridge does not use the Groww login at all.
+- The owner decided on 2026-12-14 that the bridge never reaches the Groww login for anything the phone reads or looks up; Stop and real approvals go through the engine's own functions, which use Groww exactly as the dashboard's Stop and Approve do, and only when real orders are switched on.
 
 ### Changing something
 

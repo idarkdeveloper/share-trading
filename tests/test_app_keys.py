@@ -10,6 +10,8 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa, utils
 
 from trading_agent import app_keys
 
+from .conftest import _b64, _key, _sign
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AT = "2026-12-14T08:00:00Z"
 DER, SPKI = serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
@@ -17,19 +19,6 @@ DER, SPKI = serialization.Encoding.DER, serialization.PublicFormat.SubjectPublic
 # Known answer: generated once with a throwaway key (the private half was discarded; none is kept anywhere).
 KAT_PUB = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEk7zbXvFZ0utYWf4Sw4EZn3V8Zw6uRDKzslxEI2ACfqdipiJjO3K1tNaNQEeNwS1Xy8sIlXq5851OWkNl55x/LA=="
 KAT_SIG = "MEQCIDORN7Z1AH5VoYMHfnGX83m+g5LD598aZWzcRfKYuiUOAiAWiI07c2yU5tphLC3PdHj8rwTyQ7gTYHAE6QzFtgDA5A=="
-
-
-def _b64(b: bytes) -> str:
-    return base64.b64encode(b).decode()
-
-
-def _key():
-    k = ec.generate_private_key(ec.SECP256R1())
-    return k, _b64(k.public_key().public_bytes(DER, SPKI))
-
-
-def _sign(k, offer, code, at):
-    return _b64(k.sign(app_keys.approval_message(offer, code, at), ec.ECDSA(hashes.SHA256())))
 
 
 def test_a_good_signature_verifies_and_any_change_breaks_it():

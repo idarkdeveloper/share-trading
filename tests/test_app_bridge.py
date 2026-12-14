@@ -1,0 +1,1454 @@
+"""The bridge: carries out the phone's six kinds of request through the engine's own functions.
+
+Fakes and temporary folders only: a fake ``Approvals`` that records its calls, a recording ``engage``, a fake ``Views``, a
+clock that is set by hand. No Groww, no network, no real ``state/`` or ``.env``. Threads are driven with events, never with
+timing. All names, symbols, figures and keys here are invented; the keys are throwaway and never written to the repository."""
+
+import base64
+import dataclasses
+import json
+import os
+import re
+import secrets
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+from trading_agent import app_auth, app_bridge, app_feed, app_keys, app_requests, killswitch
+from trading_agent.live_offers import Refused
+
+from .conftest import _b64, _key, _sign
+
+ROOT = Path(__file__).resolve().parent.parent
+T0 = datetime(2026, 12, 14, 4, 30, 0, tzinfo=timezone.utc)
+OFFER = "a1b2c3d4e5f6"
+OTHER_OFFER = "b1b2c3d4e5f6"
+P256_ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+SECRET_TEXT = "secret-boom-xyz"          # put inside exceptions: it must never reach a result, a log line or the phone
+OFF = "Live approvals are switched off."
+REVIEW_AGAIN = "Review this order again."
+UNVERIFIED = "The approval could not be verified."
+NO_KEY = "This phone cannot approve yet. Pair it on the server."
+TOO_OLD = "This request is too old. Try again."
+UNKNOWN = "Unknown request."
+COULD_NOT = "The server could not do that."
+BUSY = "The server is busy. Try again."
+NOT_A_SHARE = "That is not a share this app can look up."
+
+
+class Clock:
+    def __init__(self, t: datetime = T0):
+        self.t = t
+
+    def __call__(self) -> datetime:
+        return self.t
+
+    def advance(self, seconds: float) -> None:
+        self.t += timedelta(seconds=seconds)
+
+
+def iso(dt: datetime) -> str:
+    """The phone's own time, as it signs it."""
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def req(kind: str, args: dict[str, Any] | None = None, *, device: str = "pixel", at: datetime = T0, id: str | None = None,
+        **extra: Any) -> dict[str, Any]:
+    """A request as ``app_requests.read_pending`` hands it over."""
+    r = {"id": id or secrets.token_hex(16), "kind": kind, "device": device,
+         "at": at.astimezone(timezone.utc).replace(microsecond=0).isoformat(), "args": dict(args or {})}
+    r.update(extra)
+    return r
+
+
+def refused(r: dict[str, Any], sentence: str) -> bool:
+    return r.get("ok") is False and r.get("refused") == sentence
+
+
+def halt_file(state_dir: Path, by: str = "terminal") -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    killswitch.path(state_dir).write_text(json.dumps({"at": "2026-12-14T09:00:00+05:30", "by": by, "cancel_gtt": False}))
+
+
+# -- fakes ----------------------------------------------------------------------------------------------------------
+class FakeApprovals:
+    """What ``Approvals`` does as far as the bridge can see: it records every call, refuses with the engine's sentences."""
+
+    def __init__(self, state_dir: Path, order: list[str]):
+        self.state_dir, self.order = state_dir, order
+        self.calls: list[tuple[str, str]] = []
+        self.approved: list[tuple[str, str]] = []
+        self.rejected: list[tuple[str, str]] = []
+        self.offers = {o: self._offer(o) for o in (OFFER, OTHER_OFFER)}
+        self.approve_error: Exception | None = None
+        self.review_checks: list[Any] = [("price", True, "10.50 now against 10.40 in the offer (0.96% moved)")]
+
+    @staticmethod
+    def _offer(oid: str) -> dict[str, Any]:
+        return {"id": oid, "code": oid[:4].upper(), "side": "buy", "symbol": "SAMPLEA", "qty": 2, "ref_price": 10.4,
+                "est_value": 20.8, "status": "pending", "mode": "dry", "created_at": "2026-12-14T10:00:00+05:30",
+                "expires_at": "2026-12-14T10:30:00+05:30", "headline": "Sample", "confidence": "high", "filled": None,
+                "fill_price": None, "error": None, "approved_via": None, "approved_at": None,
+                "order": {"groww_order_id": "GMK1234567890", "remark": "r"}, "history": [{"what": "created"}], "nonce": "n"}
+
+    def _note(self, what: str, oid: str) -> None:
+        self.calls.append((what, oid))
+        self.order.append(what)
+
+    def review(self, oid: str) -> dict[str, Any]:
+        self._note("review", oid)
+        o = self.offers.get(oid)
+        if o is None:
+            raise Refused("No such offer.")
+        return {"offer": o, "price": 10.5, "cash": 5000.0, "ok": all(c[1] for c in self.review_checks),
+                "checks": list(self.review_checks),
+                "budget": {"budget": 100000.0, "max_order_pct": 20.0, "max_order": 20000.0, "pending_raise": None}}
+
+    def approve(self, oid: str, via: str) -> dict[str, Any]:
+        self._note("approve", oid)
+        if self.approve_error:
+            raise self.approve_error
+        o = self.offers.get(oid)
+        if o is None:
+            raise Refused("No such offer.")
+        halted = killswitch.reason(self.state_dir, "place an approved order")
+        if halted:
+            raise Refused(halted)
+        if o["status"] != "pending":
+            raise Refused(f"This offer is already {o['status']}.")
+        o["status"], o["approved_via"] = "done", via
+        self.approved.append((oid, via))
+        return o
+
+    def reject(self, oid: str, via: str) -> dict[str, Any]:
+        self._note("reject", oid)
+        o = self.offers.get(oid)
+        if o is None:
+            raise Refused("No such offer.")
+        if o["status"] != "pending":
+            raise Refused(f"This offer is already {o['status']}.")
+        o["status"] = "rejected"
+        self.rejected.append((oid, via))
+        return o
+
+
+class FakeViews:
+    """``Views`` as far as the bridge can see. ``block_all`` / ``block_stock`` hold the worker inside a source."""
+
+    def __init__(self, state_dir: Path):
+        self.state_dir = state_dir
+        self.calls: list[tuple[str, Any]] = []
+        self.guard = threading.Lock()
+        self.can_approve = True
+        self.block_all: threading.Event | None = None
+        self.block_stock: threading.Event | None = None
+        self.entered_all, self.entered_stock = threading.Event(), threading.Event()
+        self.fail_all = False
+        self.mode_error: Exception | None = None
+
+    def _note(self, name: str, arg: Any = None) -> None:
+        with self.guard:
+            self.calls.append((name, arg))
+
+    def count(self, name: str) -> int:
+        with self.guard:
+            return sum(1 for n, _ in self.calls if n == name)
+
+    def write_all(self, now: Any = None) -> list[str]:
+        self._note("all")
+        self.entered_all.set()
+        if self.block_all is not None:
+            assert self.block_all.wait(10)
+        if self.fail_all:
+            raise RuntimeError(SECRET_TEXT)
+        return []
+
+    def write_mode(self, now: Any = None) -> dict[str, Any]:
+        self._note("mode")
+        if self.mode_error:
+            raise self.mode_error
+        return {"badge": "approve", "can_approve": self.can_approve and killswitch.status(self.state_dir) is None}
+
+    def write_offers(self, now: Any = None) -> dict[str, Any]:
+        self._note("offers")
+        return {"on": True}
+
+    def write_stock(self, symbol: str, now: Any = None) -> dict[str, Any]:
+        self._note("stock", symbol)
+        self.entered_stock.set()
+        if self.block_stock is not None:
+            assert self.block_stock.wait(10)
+        if symbol == "BADCODE":
+            raise ValueError("not a share code")
+        if symbol == "BOOM":
+            raise RuntimeError(SECRET_TEXT)
+        folder = app_feed.app_dir(self.state_dir) / "stocks"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{symbol}.json").write_text(json.dumps({"symbol": symbol}))
+        return {"symbol": symbol}
+
+
+class Engage:
+    """A recording stand-in for ``killswitch.engage`` (as the bridge calls it: keyword arguments only)."""
+
+    def __init__(self, state_dir: Path, order: list[str]):
+        self.state_dir, self.order = state_dir, order
+        self.calls: list[dict[str, Any]] = []
+        self.mode = "ok"              # ok | ok_without_file | raise_after_halt | raise_before_halt | system_exit_after_halt
+        self.report: dict[str, Any] | None = None
+
+    @staticmethod
+    def clean_report(by: str, already: bool = False) -> dict[str, Any]:
+        return {"halted_at": "2026-12-14T09:00:00+05:30", "by": by, "already": already,
+                "watch": "a separate watch service idles from its next tick", "orders_cancelled": [], "orders_failed": [],
+                "orders_other": [], "gtts": [], "gtts_cancelled": [], "gtts_failed": [], "gtts_other": [],
+                "groww": "live orders are off: no agent order can be open at Groww, nothing to cancel",
+                "token": "no cached Groww token", "alerted": []}
+
+    def __call__(self, **kw: Any) -> dict[str, Any]:
+        self.calls.append(dict(kw))
+        self.order.append("engage")
+        if self.mode == "raise_before_halt":
+            raise OSError(f"disk full at {self.state_dir}/HALT {SECRET_TEXT}")
+        prev = killswitch.status(self.state_dir)
+        if prev is None and self.mode != "ok_without_file":
+            halt_file(self.state_dir, kw["by"])
+        if self.mode == "raise_after_halt":
+            raise RuntimeError(SECRET_TEXT)
+        if self.mode == "system_exit_after_halt":
+            raise SystemExit(SECRET_TEXT)
+        return self.report if self.report is not None else self.clean_report(kw["by"], prev is not None)
+
+
+class Rig(app_bridge.Bridge):
+    """The bridge with its fakes within reach (the plan's tests read ``b.approvals``, ``b.engaged`` and ``b.now()``)."""
+    approvals: FakeApprovals
+    views_fake: FakeViews
+    engage_fake: Engage
+    clock_fake: Clock
+    state_dir: Path
+
+    @property
+    def engaged(self) -> list[dict[str, Any]]:
+        return [{"by": c["by"], "cancel_gtt": c["cancel_gtt"]} for c in self.engage_fake.calls]
+
+
+@pytest.fixture
+def keys():
+    return {"pixel": _key(), "other": _key()}
+
+
+@pytest.fixture
+def key(keys):
+    return keys["pixel"][0]
+
+
+@pytest.fixture
+def other_key(keys):
+    return keys["other"][0]
+
+
+@pytest.fixture
+def make_bridge(settings, keys):
+    """``make(**options)`` builds a bridge on the settings' state folder, with the devices ``pixel`` and ``other`` (paired),
+    and ``nokey`` (added, pairing window open, no key). Every bridge made is closed afterwards."""
+    state = settings.state_dir
+    state.mkdir(parents=True, exist_ok=True)
+    made: list[Rig] = []
+    first = {"done": False}
+
+    def make(*, approvals: bool = True, clock: Clock | None = None, order: list[str] | None = None) -> Rig:
+        clock = clock or Clock()
+        if not first["done"]:
+            first["done"] = True
+            for name in ("pixel", "other", "nokey"):
+                app_auth.add_device(state, name, T0)
+            for name in ("pixel", "other"):
+                assert app_auth.set_pubkey(state, name, keys[name][1], T0) == "stored"
+        order = [] if order is None else order
+        fake = FakeApprovals(state, order)
+        views, engage = FakeViews(state), Engage(state, order)
+        b = Rig(settings, views, approvals_fn=(lambda: fake) if approvals else (lambda: None), engage_fn=engage, clock=clock)
+        b.approvals, b.views_fake, b.engage_fake, b.clock_fake, b.state_dir = fake, views, engage, clock, state
+        made.append(b)
+        return b
+    yield make
+    for b in made:
+        b.close()
+
+
+@pytest.fixture
+def b(make_bridge):
+    return make_bridge()
+
+
+@pytest.fixture
+def b_off(make_bridge):
+    return make_bridge(approvals=False)
+
+
+def put(b: Rig, kind: str, args: dict[str, Any] | None = None, *, device: str = "pixel") -> str:
+    """Writes a real request file, stamped with the bridge's clock, as the actions process would."""
+    r = app_requests.new_request(kind, device, args or {}, b.now())
+    app_requests.write_request(b.state_dir, r)
+    return r["id"]
+
+
+def result(b: Rig, rid: str) -> dict[str, Any]:
+    out = app_requests.load_result(b.state_dir, rid)
+    assert out is not None, "no result was written"
+    return out
+
+
+def review_code(b: Rig, offer: str = OFFER, device: str = "pixel") -> str:
+    r = b.handle(req("review", {"offer": offer}, device=device, at=b.now()))
+    assert r["ok"] is True and "code" in r, r
+    return r["code"]
+
+
+def approve_req(b: Rig, key, code: str, offer: str = OFFER, device: str = "pixel") -> dict[str, Any]:
+    at = iso(b.now())
+    return req("approve", {"offer": offer, "code": code, "at": at, "sig": _sign(key, offer, code, at)}, device=device, at=b.now())
+
+
+# -- stop -----------------------------------------------------------------------------------------------------------
+def test_stop_engages_once_with_the_device_named(b):
+    r = b.handle(req("stop", {"cancel_gtt": True}))
+    assert r["ok"] and b.engaged == [{"by": "phone:pixel", "cancel_gtt": True}]
+    assert r["kind"] == "stop" and r["device"] == "pixel" and r["halt"] == {"at": "2026-12-14T09:00:00+05:30", "by": "phone:pixel"}
+    assert "Trading HALTED" in r["summary"] and isinstance(r["done_at"], str) and r["done_at"].endswith("+05:30")
+    assert killswitch.status(b.state_dir)["by"] == "phone:pixel"
+
+
+@pytest.mark.parametrize("args,expected", [({"cancel_gtt": False}, False), ({}, False), ({"cancel_gtt": "yes"}, False),
+                                           ({"cancel_gtt": 1}, False), ({"cancel_gtt": True}, True)])
+def test_cancel_gtt_is_only_ever_a_real_true(b, args, expected):
+    b.handle(req("stop", args))
+    assert b.engaged == [{"by": "phone:pixel", "cancel_gtt": expected}]
+
+
+def test_stop_works_when_already_halted_and_says_so(b):
+    halt_file(b.state_dir, "terminal")
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert r["ok"] is True and r["already"] is True and len(b.engaged) == 1
+    assert r["halt"]["by"] == "terminal"                      # the first stop keeps its name, as the engine does
+
+
+def test_a_stop_that_fails_after_the_halt_file_is_written_still_says_stopped_and_that_orders_may_remain(b):
+    for mode in ("raise_after_halt", "system_exit_after_halt"):
+        b.engage_fake.mode = mode
+        killswitch.path(b.state_dir).unlink(missing_ok=True)
+        r = b.handle(req("stop", {"cancel_gtt": False}))
+        assert r["ok"] is True and r["halt"]["by"] == "phone:pixel"
+        assert "stopped" in r["summary"].lower() and "open orders may remain" in r["summary"].lower()
+        assert "Groww app" in r["summary"] and SECRET_TEXT not in json.dumps(r)
+
+
+def test_a_stop_that_fails_before_the_halt_file_exists_never_says_stopped(b):
+    b.engage_fake.mode = "raise_before_halt"
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert r["ok"] is False and "halt" not in r and "summary" not in r
+    assert r["refused"] == "Trading could not be stopped from here. Run python -m trading_agent kill-switch on the server."
+    assert not killswitch.path(b.state_dir).exists() and SECRET_TEXT not in json.dumps(r) and str(b.state_dir) not in json.dumps(r)
+
+
+def test_a_stop_whose_engage_reports_success_but_leaves_no_halt_file_is_not_called_stopped(b):
+    b.engage_fake.mode = "ok_without_file"
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert r["ok"] is False and "halt" not in r and "summary" not in r
+
+
+def test_the_stop_summary_has_no_exception_text_path_id_or_secret(b):
+    nasty = f"RuntimeError: {SECRET_TEXT} at /home/idev/state/groww_token.json via https://api.example.org/x FAKEKEY-abc"
+    rep = Engage.clean_report("phone:pixel")
+    rep.update(groww=f"could not reach Groww ({nasty}): CHECK THE GROWW APP FOR OPEN ORDERS",
+               watch=f"could not stop this process's watch ({nasty})",
+               token="could not delete the cached token ([Errno 13] Permission denied: '/home/idev/state/groww_token.json')",
+               orders_cancelled=["BUY 3 SAMPLEA (id GMK1111111111, ref TA-abc)"],
+               orders_failed=[f"SELL 1 SAMPLEB (id GMK2222222222, ref VT-def): {nasty}"],
+               orders_other=["BUY 9 SAMPLEC (id GMK3333333333, ref none)"],
+               gtts=["SAMPLEA qty 3 trigger 9.5 (id GTT44444)"], gtts_failed=[f"SAMPLEA qty 3 trigger 9.5 (id GTT44444): {nasty}"],
+               gtts_error=f"could not list GTTs ({nasty})", gtts_state_error=f"GTT records not updated ({nasty}); the next GTT sync")
+    b.engage_fake.report = rep
+    r = b.handle(req("stop", {"cancel_gtt": True}))
+    text = json.dumps(r)
+    for bad in (SECRET_TEXT, "/home/idev", "api.example.org", "FAKEKEY", "GMK1111111111", "GMK2222222222", "GMK3333333333",
+                "GTT44444", "Errno", "RuntimeError", "Permission denied"):
+        assert bad not in text, bad
+    assert r["ok"] is True and "Trading HALTED" in r["summary"] and "GROWW APP" in r["summary"].upper()
+    assert "SAMPLEA" in r["summary"] and len(r["summary"]) <= 4000
+
+
+def test_a_stop_is_never_refused_for_age_of_the_phone_clock_or_missing_approvals(b_off):
+    r = b_off.handle(req("stop", {"cancel_gtt": False}))
+    assert r["ok"] is True and len(b_off.engaged) == 1                   # stop does not need approvals, a key or a code
+
+
+# -- review ---------------------------------------------------------------------------------------------------------
+def test_review_returns_a_code_then_approve_with_a_good_signature_places_once(b, key):
+    code = b.handle(req("review", {"offer": OFFER}))["code"]
+    at = iso(b.now())
+    r = b.handle(req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at)}))
+    assert r["ok"] and b.approvals.approved == [(OFFER, "phone")]
+    assert r["offer"]["id"] == OFFER and r["offer"]["status"] == "done" and r["kind"] == "approve"
+    again = b.handle(req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at)}))
+    assert refused(again, REVIEW_AGAIN) and len(b.approvals.approved) == 1
+
+
+def test_the_review_result_carries_the_figures_and_a_code(b):
+    r = b.handle(req("review", {"offer": OFFER}))
+    assert r["ok"] is True and r["kind"] == "review" and r["device"] == "pixel" and r["code_expires_in"] == app_bridge.CODE_TTL_S == 120
+    assert r["price"] == 10.5 and r["cash"] == 5000.0 and r["offer"]["id"] == OFFER and r["offer"]["code"] == "A1B2"
+    assert r["checks"] == [{"name": "price", "ok": True, "text": "10.50 now against 10.40 in the offer (0.96% moved)"}]
+    assert r["budget"] == {"budget": 100000.0, "max_order_pct": 20.0, "max_order": 20000.0, "pending_raise": None}
+    assert re.fullmatch(r"[A-Za-z0-9_-]{32}", r["code"]) and "|" not in r["code"]
+    for private in ('"order"', '"history"', '"nonce"', "groww_order_id", "GMK1234567890"):
+        assert private not in json.dumps(r), private
+    assert b.approvals.calls == [("review", OFFER)]
+
+
+def test_a_failed_check_is_still_a_review_but_says_not_ok(b):
+    b.approvals.review_checks = [("price", False, "the price moved 2.0% (limit 1%): ask for a new offer")]
+    r = b.handle(req("review", {"offer": OFFER}))
+    assert r["ok"] is False and r["checks"][0]["ok"] is False and "refused" not in r
+
+
+def test_check_texts_from_the_engine_are_cleaned(b):
+    b.approvals.review_checks = [("halt", False, "HALT is set (by /home/idev/x) token=abc123 from api.groww.in")]
+    text = json.dumps(b.handle(req("review", {"offer": OFFER})))
+    for bad in ("/home/idev", "abc123", "api.groww.in"):
+        assert bad not in text
+
+
+@pytest.mark.parametrize("why", ["no_key", "mode_cannot_approve", "mode_unreadable", "mode_not_exactly_true", "bad_stored_key"])
+def test_a_device_that_cannot_approve_gets_the_review_but_no_code(b, why):
+    device = "pixel"
+    if why == "no_key":
+        device = "nokey"
+    elif why == "mode_cannot_approve":
+        b.views_fake.can_approve = False
+    elif why == "mode_unreadable":
+        b.views_fake.mode_error = RuntimeError(SECRET_TEXT)
+    elif why == "mode_not_exactly_true":
+        b.views_fake.write_mode = lambda now=None: {"can_approve": "yes"}      # type: ignore[method-assign]
+    elif why == "bad_stored_key":
+        with app_auth._locked(b.state_dir):
+            rows = app_auth._load(b.state_dir, strict=True)
+            next(r for r in rows if r["name"] == "pixel")["pubkey"] = "AAAA"
+            app_auth._save(b.state_dir, rows)
+    r = b.handle(req("review", {"offer": OFFER}, device=device))
+    assert r["ok"] is True and "code" not in r and "code_expires_in" not in r and r["offer"]["id"] == OFFER
+    assert b.approvals.calls == [("review", OFFER)]
+
+
+def test_a_device_without_a_key_gets_no_code_and_cannot_approve(b, key):
+    assert "code" not in b.handle(req("review", {"offer": OFFER}, device="nokey"))
+    r = b.handle(req("approve", {"offer": OFFER, "code": "x" * 32, "at": iso(b.now()), "sig": "AAAA"}, device="nokey"))
+    assert refused(r, NO_KEY) and b.approvals.approved == [] and ("approve", OFFER) not in b.approvals.calls
+
+
+def test_a_review_the_engine_refuses_passes_its_sentence_and_makes_no_code(b):
+    r = b.handle(req("review", {"offer": "ffffffffffff"}))
+    assert refused(r, "No such offer.") and "code" not in r
+
+
+def test_a_new_review_replaces_the_old_code_for_that_device_and_offer(b, key):
+    first = review_code(b)
+    second = review_code(b)
+    assert first != second
+    assert refused(b.handle(approve_req(b, key, first)), REVIEW_AGAIN) and b.approvals.approved == []
+    assert b.handle(approve_req(b, key, second))["ok"] is True
+
+
+def test_two_devices_reviewing_the_same_offer_each_hold_a_code(b, key, other_key):
+    mine, theirs = review_code(b), review_code(b, device="other")
+    assert mine != theirs
+    assert b.handle(approve_req(b, other_key, theirs, device="other"))["ok"] is True
+    assert refused(b.handle(approve_req(b, key, mine)), "This offer is already done.")      # the engine's own sentence
+
+
+def test_at_most_twenty_codes_are_live_and_the_oldest_goes_first(b, key):
+    ids = [f"{i:012x}" for i in range(1, 26)]
+    for i in ids:
+        b.approvals.offers[i] = FakeApprovals._offer(i)
+    codes = {i: review_code(b, i) for i in ids}
+    assert refused(b.handle(approve_req(b, key, codes[ids[0]], ids[0])), REVIEW_AGAIN)          # dropped (the first five went)
+    assert refused(b.handle(approve_req(b, key, codes[ids[4]], ids[4])), REVIEW_AGAIN)
+    assert b.handle(approve_req(b, key, codes[ids[-1]], ids[-1]))["ok"] is True                 # the newest still works
+    assert b.handle(approve_req(b, key, codes[ids[5]], ids[5]))["ok"] is True                   # and the 20th newest
+
+
+def test_the_code_lives_for_120_seconds(b, key):
+    code = review_code(b)
+    b.clock_fake.advance(119)
+    assert b.handle(approve_req(b, key, code))["ok"] is True
+    code2 = review_code(b, OTHER_OFFER)
+    b.clock_fake.advance(120)
+    assert refused(b.handle(approve_req(b, key, code2, OTHER_OFFER)), REVIEW_AGAIN)
+
+
+# -- approve --------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("change", ["other_offer", "other_device", "expired_code", "no_code", "bad_sig", "old_at", "future_at",
+                                    "other_key"])
+def test_approve_is_refused_and_nothing_is_placed(b, key, other_key, change):
+    code = review_code(b)
+    offer, device, signer, sig_for = OFFER, "pixel", key, (OFFER, code)
+    if change == "expired_code":
+        b.clock_fake.advance(121)
+    at = iso(b.now())
+    if change == "other_offer":
+        offer = OTHER_OFFER
+        sig_for = (offer, code)
+    elif change == "other_device":
+        device, signer = "other", other_key
+    elif change == "no_code":
+        code = "no-such-code"
+        sig_for = (OFFER, code)
+    elif change == "bad_sig":
+        sig_for = (OFFER, "a-different-code")
+    elif change == "old_at":
+        at = iso(b.now() - timedelta(seconds=app_bridge.SIG_SKEW_S + 1))
+    elif change == "future_at":
+        at = iso(b.now() + timedelta(seconds=app_bridge.SIG_SKEW_S + 1))
+    elif change == "other_key":
+        signer = other_key
+    r = b.handle(req("approve", {"offer": offer, "code": code, "at": at, "sig": _sign(signer, sig_for[0], sig_for[1], at)},
+                     device=device))
+    expected = REVIEW_AGAIN if change in ("other_offer", "other_device", "expired_code", "no_code") else UNVERIFIED
+    assert refused(r, expected), r
+    assert b.approvals.approved == [] and not [c for c in b.approvals.calls if c[0] == "approve"]
+
+
+def test_a_failed_attempt_still_uses_up_the_code(b, key, other_key):
+    code = review_code(b)
+    at = iso(b.now())
+    bad = req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _sign(other_key, OFFER, code, at)})
+    assert refused(b.handle(bad), UNVERIFIED)
+    assert refused(b.handle(approve_req(b, key, code)), REVIEW_AGAIN)          # a right signature now needs a new review
+    assert b.approvals.approved == []
+
+
+def test_the_code_is_used_up_even_when_the_engine_refuses(b, key):
+    code = review_code(b)
+    b.approvals.offers[OFFER]["status"] = "expired"
+    r = b.handle(approve_req(b, key, code))
+    assert refused(r, "This offer is already expired.")
+    b.approvals.offers[OFFER]["status"] = "pending"
+    assert refused(b.handle(approve_req(b, key, code)), REVIEW_AGAIN) and b.approvals.approved == []
+
+
+def test_the_second_form_of_a_signature_cannot_approve_again(b, key):
+    """ECDSA has two valid signatures for one message (s and n-s): replay protection is the one-use code, not the bytes."""
+    code = review_code(b)
+    at = iso(b.now())
+    sig = base64.b64decode(_sign(key, OFFER, code, at))
+    r_, s_ = utils.decode_dss_signature(sig)
+    twin = _b64(utils.encode_dss_signature(r_, P256_ORDER - s_))
+    assert app_keys.verify_approval(app_auth.pubkey_of(b.state_dir, "pixel"), OFFER, code, at, twin) is True   # a real second form
+    assert b.handle(req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _b64(sig)}))["ok"] is True
+    second = req("approve", {"offer": OFFER, "code": code, "at": at, "sig": twin})
+    assert refused(b.handle(second), REVIEW_AGAIN) and b.approvals.approved == [(OFFER, "phone")]
+
+
+@pytest.mark.parametrize("drop,expected", [("code", REVIEW_AGAIN), ("sig", UNVERIFIED), ("at", UNVERIFIED), ("offer", REVIEW_AGAIN)])
+def test_an_approve_with_a_missing_field_is_refused(b, key, drop, expected):
+    r = approve_req(b, key, review_code(b))
+    del r["args"][drop]
+    out = b.handle(r)
+    assert refused(out, expected) and b.approvals.approved == []
+
+
+@pytest.mark.parametrize("field", ["code", "sig", "at", "offer"])
+@pytest.mark.parametrize("value", [5, None, ["x"], True, {"a": 1}])
+def test_an_approve_with_a_field_of_the_wrong_type_is_refused(b, key, field, value):
+    r = approve_req(b, key, review_code(b))
+    r["args"][field] = value
+    out = b.handle(r)
+    assert out["ok"] is False and out["refused"] in (REVIEW_AGAIN, UNVERIFIED) and b.approvals.approved == []
+
+
+@pytest.mark.parametrize("at", ["not a time", "2026-12-14T04:30:00", "2026-12-14", "2026-12-14T10:00:00+05:30", "", "20261214T043000Z"])
+def test_a_phone_time_that_is_not_a_utc_time_is_not_verified(b, key, at):
+    code = review_code(b)
+    out = b.handle(req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at) if at else "x"}))
+    assert refused(out, UNVERIFIED) and b.approvals.approved == []
+
+
+def test_the_phone_time_may_be_written_with_z_or_plus_zero(b, key):
+    code = review_code(b)
+    at = b.now().replace(microsecond=0).isoformat()          # ...+00:00
+    out = b.handle(req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at)}))
+    assert out["ok"] is True
+
+
+def test_the_skew_rule_uses_the_bridge_clock_not_the_requests_stamp(b, key):
+    """The actions process stamps the request; the phone's own time is only checked to be within five minutes of ours."""
+    code = review_code(b)
+    at = iso(b.now() + timedelta(seconds=app_bridge.SIG_SKEW_S))
+    out = b.handle(req("approve", {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at)},
+                       at=b.now() - timedelta(seconds=50)))         # the request's own stamp is 50 s old: still fine
+    assert out["ok"] is True
+
+
+def test_engine_refusals_pass_through(b, key):
+    code = review_code(b)
+    b.approvals.approve_error = Refused("The price moved more than 1%.")
+    assert refused(b.handle(approve_req(b, key, code)), "The price moved more than 1%.")
+
+
+def test_an_unexpected_error_in_the_engine_is_a_plain_refusal_with_no_text_from_it(b, key, caplog):
+    code = review_code(b)
+    b.approvals.approve_error = RuntimeError(f"{SECRET_TEXT} /home/idev/x")
+    with caplog.at_level("DEBUG"):
+        out = b.handle(approve_req(b, key, code))
+    assert refused(out, COULD_NOT) and SECRET_TEXT not in json.dumps(out) and SECRET_TEXT not in caplog.text
+    assert "RuntimeError" in caplog.text
+
+
+def test_a_failed_order_is_not_reported_as_a_success(b, key):
+    code = review_code(b)
+    real = b.approvals.approve
+
+    def failing(oid, via):
+        o = real(oid, via)
+        o.update(status="failed", error=f"RuntimeError: {SECRET_TEXT} at /home/idev/x")
+        return o
+    b.approvals.approve = failing                       # type: ignore[method-assign]
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is False and "Groww app" in out["refused"] and out["offer"]["status"] == "failed"
+    assert SECRET_TEXT not in json.dumps(out) and "/home/idev" not in json.dumps(out)
+
+
+def test_a_restart_forgets_codes(b, key, make_bridge):
+    code = review_code(b)
+    b2 = make_bridge(clock=b.clock_fake)
+    assert refused(b2.handle(approve_req(b2, key, code)), REVIEW_AGAIN)
+    assert b2.approvals.approved == [] and b.approvals.approved == []
+
+
+def test_approvals_off(b_off, key):
+    assert refused(b_off.handle(req("review", {"offer": OFFER})), OFF)
+    assert refused(b_off.handle(req("approve", {"offer": OFFER, "code": "c", "at": iso(b_off.now()), "sig": "s"})), OFF)
+    assert refused(b_off.handle(req("reject", {"offer": OFFER})), OFF)
+
+
+def test_approve_does_not_even_look_at_the_code_when_approvals_are_off_or_there_is_no_key(b_off, b, key):
+    code = review_code(b)
+    out = b_off.handle(approve_req(b_off, key, code))
+    assert refused(out, OFF)
+    assert not b_off.approvals.calls
+
+
+# -- reject ---------------------------------------------------------------------------------------------------------
+def test_reject_needs_no_code_and_no_key(b):
+    r = b.handle(req("reject", {"offer": OFFER}, device="nokey"))
+    assert r["ok"] is True and r["offer"]["status"] == "rejected" and b.approvals.rejected == [(OFFER, "phone")]
+
+
+def test_a_reject_the_engine_refuses_passes_its_sentence(b):
+    b.approvals.offers[OFFER]["status"] = "done"
+    assert refused(b.handle(req("reject", {"offer": OFFER})), "This offer is already done.")
+    assert refused(b.handle(req("reject", {"offer": "ffffffffffff"})), "No such offer.")
+
+
+# -- the common rules ------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("kind,args", [("stop", {"cancel_gtt": True}), ("review", {"offer": OFFER}), ("approve", {"offer": OFFER}),
+                                       ("reject", {"offer": OFFER}), ("pair", {"pubkey": "x"}), ("lookup", {"symbol": "SAMPLEA"})])
+def test_expired_requests_are_answered_not_run(b, kind, args):
+    r = b.handle(req(kind, args, expired=True, at=b.now() - timedelta(seconds=61)))
+    assert refused(r, TOO_OLD) and r["kind"] == kind
+    assert b.engaged == [] and b.approvals.calls == [] and b.views_fake.calls == []
+    assert app_auth.pubkey_of(b.state_dir, "nokey") is None
+
+
+def test_the_order_of_the_common_checks(b):
+    gone = req("stop", {"cancel_gtt": False}, device="nobody", expired=True)
+    assert refused(b.handle(gone), TOO_OLD)                              # expired first
+    seen = req("stop", {"cancel_gtt": False}, device="nobody")
+    assert refused(b.handle(seen), UNKNOWN)                              # then an unregistered device
+    ok = req("reject", {"offer": OFFER})
+    assert b.handle(ok)["ok"] is True
+    assert refused(b.handle(ok), UNKNOWN)                                # an id seen before
+
+
+def test_a_request_id_is_handled_once(b):
+    r = req("stop", {"cancel_gtt": False})
+    assert b.handle(r)["ok"] is True
+    assert refused(b.handle(r), UNKNOWN) and len(b.engaged) == 1
+
+
+@pytest.mark.parametrize("kind,args", [("stop", {"cancel_gtt": True}), ("review", {"offer": OFFER}), ("approve", {"offer": OFFER}),
+                                       ("reject", {"offer": OFFER}), ("pair", {"pubkey": "x"}), ("lookup", {"symbol": "SAMPLEA"})])
+def test_a_device_that_is_no_longer_registered_is_unknown(b, kind, args):
+    app_auth.revoke(b.state_dir, "pixel")
+    r = b.handle(req(kind, args))
+    assert refused(r, UNKNOWN)
+    assert b.engaged == [] and b.approvals.calls == [] and b.views_fake.calls == []
+
+
+def test_a_revoked_device_loses_a_code_it_already_holds(b, key):
+    code = review_code(b)
+    app_auth.revoke(b.state_dir, "pixel")
+    assert refused(b.handle(approve_req(b, key, code)), UNKNOWN) and b.approvals.approved == []
+
+
+def test_a_request_of_an_unknown_kind_is_refused(b):
+    assert refused(b.handle(req("stop", {"cancel_gtt": True}) | {"kind": "release"}), UNKNOWN)
+    assert b.engaged == []
+
+
+# -- pair -----------------------------------------------------------------------------------------------------------
+def test_pair_stores_a_valid_key_and_reports_the_fingerprint(b, keys):
+    _, pub = _key()
+    r = b.handle(req("pair", {"pubkey": pub}, device="nokey"))
+    assert r["ok"] is True and r["fingerprint"] == app_keys.fingerprint(pub) and r["kind"] == "pair"
+    assert app_auth.pubkey_of(b.state_dir, "nokey") == pub
+    assert pub not in json.dumps(r)
+
+
+def test_pair_refuses_a_non_p256_key_and_garbage(b):
+    other = ec.generate_private_key(ec.SECP384R1()).public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    for bad in (_b64(other), "AAAA", "not base64!", "", 5, None):
+        assert refused(b.handle(req("pair", {"pubkey": bad}, device="nokey")), "That key is not valid."), bad
+    assert app_auth.pubkey_of(b.state_dir, "nokey") is None
+
+
+def test_pair_twice_is_refused_and_keeps_the_first_key(b):
+    _, first = _key()
+    _, second = _key()
+    assert b.handle(req("pair", {"pubkey": first}, device="nokey"))["ok"]
+    assert refused(b.handle(req("pair", {"pubkey": second}, device="nokey")), "This phone is already paired.")
+    assert app_auth.pubkey_of(b.state_dir, "nokey") == first
+
+
+def test_pair_after_the_window_is_refused_with_the_way_to_reopen_it(b):
+    b.clock_fake.advance(app_auth.PAIR_WINDOW_S + 1)
+    _, pub = _key()
+    r = b.handle(req("pair", {"pubkey": pub}, device="nokey", at=b.now()))
+    assert refused(r, "The pairing time has passed. Run app-device pair-again on the server.")
+    assert app_auth.pubkey_of(b.state_dir, "nokey") is None
+
+
+def test_a_paired_key_then_works_for_approving(b):
+    k, pub = _key()
+    assert b.handle(req("pair", {"pubkey": pub}, device="nokey"))["ok"]
+    code = review_code(b, device="nokey")
+    assert b.handle(approve_req(b, k, code, device="nokey"))["ok"] is True
+
+
+# -- lookup ---------------------------------------------------------------------------------------------------------
+def test_lookup_writes_the_stock_file(b):
+    r = b.handle(req("lookup", {"symbol": "SAMPLEA"}))
+    assert r["ok"] is True and r["symbol"] == "SAMPLEA" and r["kind"] == "lookup"
+    assert (app_feed.app_dir(b.state_dir) / "stocks" / "SAMPLEA.json").exists() and b.views_fake.calls.count(("stock", "SAMPLEA")) == 1
+
+
+@pytest.mark.parametrize("symbol", ["sample", "A B", "../x", "X" * 21, "", 5, None, "É", ".A", "A/B", "A\n", ["A"]])
+def test_a_symbol_that_is_not_a_share_code_is_refused_before_any_source_is_asked(b, symbol):
+    assert refused(b.handle(req("lookup", {"symbol": symbol})), NOT_A_SHARE)
+    assert b.views_fake.count("stock") == 0
+
+
+def test_a_lookup_the_views_refuse_or_fail_on_is_a_plain_refusal(b, caplog):
+    assert refused(b.handle(req("lookup", {"symbol": "BADCODE"})), NOT_A_SHARE)
+    with caplog.at_level("DEBUG"):
+        out = b.handle(req("lookup", {"symbol": "BOOM"}))
+    assert refused(out, COULD_NOT) and SECRET_TEXT not in json.dumps(out) and SECRET_TEXT not in caplog.text
+
+
+def test_twenty_lookups_in_ten_minutes_per_device(b):
+    for i in range(app_bridge.LOOKUPS_PER_WINDOW):
+        assert b.handle(req("lookup", {"symbol": f"SYM{i}"}))["ok"] is True
+    over = b.handle(req("lookup", {"symbol": "ONEMORE"}))
+    assert refused(over, "Too many look-ups. Try again in a few minutes.") and b.views_fake.count("stock") == 20
+    assert b.handle(req("lookup", {"symbol": "SYMX"}, device="other"))["ok"] is True       # per device
+    b.clock_fake.advance(app_bridge.LOOKUP_WINDOW_S + 1)
+    assert b.handle(req("lookup", {"symbol": "ONEMORE"}, at=b.now()))["ok"] is True
+
+
+def test_lookups_wait_on_the_worker_and_a_full_queue_is_refused_as_busy(b):
+    gate = threading.Event()
+    b.views_fake.block_stock = gate
+    first = put(b, "lookup", {"symbol": "FIRST"})
+    b.tick()
+    assert b.views_fake.entered_stock.wait(10)                    # the worker is now inside the first look-up
+    ids = [put(b, "lookup", {"symbol": f"Q{i}"}) for i in range(app_bridge.QUEUE_MAX + 4)]
+    b.tick()
+    busy = [i for i in ids if app_requests.load_result(b.state_dir, i) is not None]
+    assert len(busy) == 4 and all(refused(result(b, i), BUSY) for i in busy)
+    assert app_requests.load_result(b.state_dir, first) is None   # still waiting for its source
+    gate.set()
+    assert b.drain(10)
+    assert result(b, first)["ok"] is True
+    assert sum(1 for i in ids if result(b, i).get("ok") is True) == app_bridge.QUEUE_MAX
+
+
+def test_a_lookup_that_waits_over_sixty_seconds_is_answered_busy_and_not_overwritten(b):
+    gate = threading.Event()
+    b.views_fake.block_stock = gate
+    rid = put(b, "lookup", {"symbol": "SLOW"})
+    b.tick()
+    assert b.views_fake.entered_stock.wait(10)
+    b.clock_fake.advance(app_bridge.LOOKUP_BUDGET_S - 1)
+    b.tick()
+    assert app_requests.load_result(b.state_dir, rid) is None
+    b.clock_fake.advance(2)
+    b.tick()
+    assert refused(result(b, rid), BUSY)
+    gate.set()
+    assert b.drain(10)
+    assert refused(result(b, rid), BUSY)                          # the late file does not turn it into a success
+
+
+# -- tick: files, order, logging -------------------------------------------------------------------------------------
+def test_tick_writes_a_result_for_every_request_with_device_kind_and_time(b):
+    ids = {put(b, "reject", {"offer": OFFER}): "reject", put(b, "review", {"offer": OTHER_OFFER}): "review",
+           put(b, "stop", {"cancel_gtt": False}): "stop"}
+    assert b.tick() == 3
+    for rid, kind in ids.items():
+        r = result(b, rid)
+        assert r["kind"] == kind and r["device"] == "pixel" and r["done_at"].endswith("+05:30") and "ok" in r
+    assert b.tick() == 0
+
+
+def test_an_expired_request_file_gets_an_answer_and_runs_nothing(b):
+    rid = put(b, "stop", {"cancel_gtt": False})
+    b.clock_fake.advance(app_requests.MAX_AGE_S + 1)
+    assert b.tick() == 1
+    assert refused(result(b, rid), TOO_OLD) and b.engaged == [] and not killswitch.path(b.state_dir).exists()
+
+
+def test_a_stop_is_handled_before_everything_else_in_the_same_tick(make_bridge):
+    order: list[str] = []
+    b = make_bridge(order=order)
+    put(b, "reject", {"offer": OFFER})
+    put(b, "review", {"offer": OTHER_OFFER})
+    put(b, "lookup", {"symbol": "SAMPLEA"})
+    put(b, "stop", {"cancel_gtt": False})
+    b.tick()
+    assert order[0] == "engage" and sorted(order[1:]) == ["reject", "review"]
+
+
+def test_the_same_request_file_written_again_is_not_run_and_does_not_replace_the_answer(b):
+    r = app_requests.new_request("reject", "pixel", {"offer": OFFER}, b.now())
+    app_requests.write_request(b.state_dir, r)
+    b.tick()
+    first = (app_requests.RESULTS_DIR, json.dumps(result(b, r["id"]), sort_keys=True))
+    b.approvals.offers[OFFER]["status"] = "pending"
+    app_requests.write_request(b.state_dir, r)
+    assert b.tick() == 1
+    assert b.approvals.rejected == [(OFFER, "phone")] and json.dumps(result(b, r["id"]), sort_keys=True) == first[1]
+
+
+def test_two_approves_in_one_tick_place_one_order(b, key, other_key):
+    mine, theirs = review_code(b), review_code(b, device="other")
+    at = iso(b.now())
+    a1 = app_requests.new_request("approve", "pixel", {"offer": OFFER, "code": mine, "at": at, "sig": _sign(key, OFFER, mine, at)}, b.now())
+    a2 = app_requests.new_request("approve", "other", {"offer": OFFER, "code": theirs, "at": at, "sig": _sign(other_key, OFFER, theirs, at)}, b.now())
+    for r in (a1, a2):
+        app_requests.write_request(b.state_dir, r)
+    assert b.tick() == 2
+    assert b.approvals.approved == [(OFFER, "phone")]
+    results = [result(b, a1["id"]), result(b, a2["id"])]
+    assert sorted(r["ok"] for r in results) == [False, True]
+    assert [r["refused"] for r in results if not r["ok"]] == ["This offer is already done."]
+
+
+def test_a_double_tap_with_one_code_places_one_order(b, key):
+    code = review_code(b)
+    at = iso(b.now())
+    body = {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at)}
+    ids = [put(b, "approve", body), put(b, "approve", body)]
+    assert b.tick() == 2
+    assert b.approvals.approved == [(OFFER, "phone")]
+    assert sorted(result(b, i)["ok"] for i in ids) == [False, True]
+    assert [result(b, i)["refused"] for i in ids if not result(b, i)["ok"]] == [REVIEW_AGAIN]
+
+
+def test_an_exception_in_one_request_is_a_refusal_and_the_next_still_runs(b, caplog):
+    b.engage_fake.mode = "raise_before_halt"
+    stop, rej = put(b, "stop", {"cancel_gtt": False}), put(b, "reject", {"offer": OFFER})
+    b.approvals.reject = lambda *a: (_ for _ in ()).throw(RuntimeError(SECRET_TEXT))          # type: ignore[method-assign]
+    nxt = put(b, "review", {"offer": OTHER_OFFER})
+    with caplog.at_level("DEBUG"):
+        assert b.tick() == 3
+    assert refused(result(b, rej), COULD_NOT) and result(b, nxt)["ok"] is True and result(b, stop)["ok"] is False
+    blob = json.dumps([result(b, i) for i in (stop, rej, nxt)]) + caplog.text + (b.state_dir / app_bridge.LOG_FILE).read_text()
+    assert SECRET_TEXT not in blob and "Traceback" not in blob and str(b.state_dir) not in json.dumps(result(b, rej))
+
+
+def test_the_log_has_no_secret_and_is_private(b, key, tmp_path):
+    code = review_code(b)
+    at = iso(b.now())
+    sig = _sign(key, OFFER, code, at)
+    put(b, "approve", {"offer": OFFER, "code": code, "at": at, "sig": sig})
+    put(b, "pair", {"pubkey": "AAAA"}, device="nokey")
+    put(b, "reject", {"offer": OTHER_OFFER})
+    b.tick()
+    path = b.state_dir / app_bridge.LOG_FILE
+    text = path.read_text()
+    lines = [json.loads(x) for x in text.splitlines()]
+    assert len(lines) >= 3 and app_bridge.LOG_FILE == "app_requests.jsonl" and path.parent == b.state_dir
+    for ln in lines:
+        assert set(ln) <= {"id", "kind", "device", "at", "done_at", "ok", "refused"} and {"id", "kind", "device", "at", "ok"} <= set(ln)
+    for bad in (code, sig, "AAAA", OFFER, "pubkey", "secret", "args"):
+        assert bad not in text, bad
+    assert any(ln["kind"] == "pair" and ln["ok"] is False and ln["refused"] == "That key is not valid." for ln in lines)
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not (app_feed.app_dir(b.state_dir) / app_bridge.LOG_FILE).exists()                 # not in the phone's folder
+
+
+def test_the_log_is_rotated_so_it_cannot_grow_without_end(b):
+    path = b.state_dir / app_bridge.LOG_FILE
+    path.write_bytes(b"x" * (app_bridge.LOG_ROTATE_BYTES + 10))
+    b.handle(req("reject", {"offer": OFFER}))
+    put(b, "reject", {"offer": OTHER_OFFER})
+    b.tick()
+    rotated = path.with_name(path.name + ".1")
+    assert rotated.exists() and path.stat().st_size < 10_000
+    assert path.stat().st_size + rotated.stat().st_size <= 5 * 1024 * 1024
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(rotated.stat().st_mode) == 0o600
+
+
+def test_a_log_that_cannot_be_written_never_stops_the_work(b):
+    (b.state_dir / app_bridge.LOG_FILE).mkdir()                      # a folder where the file should be
+    rid = put(b, "reject", {"offer": OFFER})
+    assert b.tick() == 1 and result(b, rid)["ok"] is True
+
+
+def test_results_never_hold_a_signature_key_secret_path_or_exception_text(b, key, tmp_path):
+    k, pub = _key()
+    code = review_code(b)
+    at = iso(b.now())
+    sig = _sign(key, OFFER, code, at)
+    ids = [put(b, "approve", {"offer": OFFER, "code": code, "at": at, "sig": sig}), put(b, "pair", {"pubkey": pub}, device="nokey"),
+           put(b, "lookup", {"symbol": "SAMPLEA"}), put(b, "stop", {"cancel_gtt": True}), put(b, "reject", {"offer": OTHER_OFFER})]
+    b.tick()
+    assert b.drain(10)
+    blob = json.dumps([result(b, i) for i in ids])
+    for bad in (sig, pub, code, str(tmp_path), "Traceback", "secret", "pubkey"):
+        assert bad not in blob, bad
+
+
+@pytest.mark.parametrize("error", [OSError("disk full"), ValueError("too big"), TypeError(SECRET_TEXT)])
+def test_a_result_that_cannot_be_written_does_not_stop_the_next(b, monkeypatch, error, caplog):
+    real = app_requests.write_result
+    calls = []
+
+    def flaky(state_dir, rid, body):
+        calls.append(rid)
+        if len(calls) == 1:
+            raise error
+        return real(state_dir, rid, body)
+    monkeypatch.setattr(app_requests, "write_result", flaky)
+    ids = [put(b, "reject", {"offer": OFFER}), put(b, "review", {"offer": OTHER_OFFER})]
+    with caplog.at_level("DEBUG"):
+        assert b.tick() == 2
+    answered = [app_requests.load_result(b.state_dir, i) for i in ids]
+    assert sum(r is not None for r in answered) >= 1 and len(calls) in (2, 3)
+    assert SECRET_TEXT not in caplog.text and type(error).__name__ in caplog.text
+    if not isinstance(error, OSError):                                # the phone is at least told it could not be done
+        assert [r for r in answered if r is not None and r.get("refused") == COULD_NOT] or all(r is not None for r in answered)
+
+
+def test_a_request_the_bridge_itself_trips_over_does_not_lose_the_rest(b, monkeypatch):
+    real = b._finalise
+    seen = []
+
+    def finalise(req, body):
+        seen.append(req["id"])
+        if len(seen) == 1:
+            raise KeyError(SECRET_TEXT)
+        return real(req, body)
+    monkeypatch.setattr(b, "_finalise", finalise)
+    ids = [put(b, "reject", {"offer": OFFER}), put(b, "review", {"offer": OTHER_OFFER})]
+    assert b.tick() == 2
+    assert sum(app_requests.load_result(b.state_dir, i) is not None for i in ids) == 1
+
+
+def test_a_stored_key_that_is_not_a_key_cannot_approve(b, key):
+    code = review_code(b)
+    with app_auth._locked(b.state_dir):
+        rows = app_auth._load(b.state_dir, strict=True)
+        next(r for r in rows if r["name"] == "pixel")["pubkey"] = "AAAA"
+        app_auth._save(b.state_dir, rows)
+    assert refused(b.handle(approve_req(b, key, code)), NO_KEY) and b.approvals.approved == []
+
+
+# -- halted --------------------------------------------------------------------------------------------------------
+def test_stop_and_reject_work_while_halted(b):
+    halt_file(b.state_dir)
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert r["ok"] is True and r["already"] is True
+    assert b.handle(req("reject", {"offer": OFFER}))["ok"] is True
+
+
+def test_approve_while_halted_is_the_engines_refusal(b, key):
+    code = review_code(b)
+    halt_file(b.state_dir)
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is False and out["refused"].startswith("HALT is set") and b.approvals.approved == []
+
+
+def test_no_review_code_is_made_while_halted(b):
+    halt_file(b.state_dir)
+    r = b.handle(req("review", {"offer": OFFER}))
+    assert r["ok"] is True and "code" not in r
+
+
+def test_no_request_kind_removes_the_halt_file(b, key):
+    code = review_code(b)
+    halt_file(b.state_dir)
+    before = killswitch.path(b.state_dir).read_bytes()
+    _, pub = _key()
+    for kind, args, dev in (("stop", {"cancel_gtt": True}, "pixel"), ("review", {"offer": OFFER}, "pixel"),
+                            ("reject", {"offer": OFFER}, "pixel"), ("pair", {"pubkey": pub}, "nokey"),
+                            ("lookup", {"symbol": "SAMPLEA"}, "pixel"), ("release", {}, "pixel"), ("unhalt", {}, "pixel")):
+        b.handle(req(kind, args, device=dev))
+        assert killswitch.path(b.state_dir).read_bytes() == before, kind
+    b.handle(approve_req(b, key, code))
+    assert killswitch.path(b.state_dir).read_bytes() == before
+    for _ in range(3):
+        put(b, "stop", {"cancel_gtt": False})
+    b.tick()
+    assert killswitch.path(b.state_dir).read_bytes() == before
+
+
+def _code_lines(path: Path) -> list[str]:
+    """The module's lines that are code: no comments, and no docstring or other text in triple quotes."""
+    text = re.sub(r'""".*?"""', "", path.read_text(encoding="utf-8"), flags=re.S)
+    return [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+
+
+def test_nothing_in_the_bridge_can_release_the_kill_switch():
+    code = _code_lines(ROOT / "trading_agent" / "app_bridge.py")
+    assert [ln for ln in code if "release" in ln.lower()] == []                  # only comments and docstrings may say it
+    assert [ln for ln in code if "killswitch.path" in ln or "HALT" in ln or ".unlink(" in ln] == []
+    assert sorted({m for ln in code for m in re.findall(r"killswitch\.(\w+)", ln)}) == ["engage", "status", "summary"]
+
+
+def test_the_bridge_never_names_a_groww_entry_point_or_a_web_server():
+    code = "\n".join(_code_lines(ROOT / "trading_agent" / "app_bridge.py"))
+    for word in ("make_groww", "resolve_groww_token", "make_broker", "practice_broker", ".snapshot(", ".lookup(", ".broker",
+                 "paper_only", ".holding(", "my_portfolio", "refresh_from_groww", "groww_test", ".candles(", "http.server",
+                 "serve_forever", "make_server", "socket", "urlopen", "import requests"):
+        if word == "make_groww":
+            continue                         # named once, inside the wiring function, exactly as the dashboard's Stop names it
+        assert word not in code, word
+    assert code.count("make_groww") == 2     # the import and the one call, both inside _engage_for
+
+
+# -- threads -------------------------------------------------------------------------------------------------------
+def test_a_stop_is_answered_at_once_while_the_worker_is_stuck_in_a_slow_source(b):
+    gate = threading.Event()
+    b.views_fake.block_all = gate
+    b.refresh_all()
+    assert b.views_fake.entered_all.wait(10)                         # the worker is inside write_all and stays there
+    rid = put(b, "stop", {"cancel_gtt": False})
+    assert b.tick() == 1
+    r = result(b, rid)                                               # written before the tick returned, worker still blocked
+    assert r["ok"] is True and len(b.engaged) == 1 and not gate.is_set()
+    other = put(b, "reject", {"offer": OFFER})
+    b.tick()
+    assert result(b, other)["ok"] is True
+    gate.set()
+    assert b.drain(10)
+
+
+def test_mode_and_offer_refreshes_after_requests_are_coalesced_on_the_worker(b):
+    gate = threading.Event()
+    b.views_fake.block_all = gate
+    b.refresh_all()
+    assert b.views_fake.entered_all.wait(10)
+    for _ in range(5):
+        put(b, "reject", {"offer": OTHER_OFFER})
+    b.tick()
+    assert b.views_fake.count("offers") == 0                         # nothing ran while the worker was stuck
+    gate.set()
+    assert b.drain(10)
+    assert b.views_fake.count("offers") == 1
+
+
+def test_the_worker_survives_a_view_that_raises(b):
+    b.views_fake.fail_all = True
+    b.refresh_all()
+    assert b.drain(10) and b.views_fake.count("all") == 1
+    rid = put(b, "lookup", {"symbol": "SAMPLEA"})
+    b.tick()
+    assert b.drain(10) and result(b, rid)["ok"] is True
+
+
+def test_approvals_and_engage_are_never_running_at_the_same_time(b):
+    inside, overlap = [], []
+    guard = threading.Lock()
+
+    def slow(real):
+        def run(*a, **k):
+            with guard:
+                inside.append(1)
+                if len(inside) > 1:
+                    overlap.append(1)
+            time.sleep(0.03)                                         # long enough for another thread to walk in
+            try:
+                return real(*a, **k)
+            finally:
+                with guard:
+                    inside.pop()
+        return run
+    b.approvals.review = slow(b.approvals.review)                    # type: ignore[method-assign]
+    b.approvals.reject = slow(b.approvals.reject)                    # type: ignore[method-assign]
+    b._engage_fn = slow(b._engage_fn)
+    threads = [threading.Thread(target=b.handle, args=(req("review", {"offer": OFFER}),)),
+               threading.Thread(target=b.handle, args=(req("reject", {"offer": OTHER_OFFER}),)),
+               threading.Thread(target=b.handle, args=(req("stop", {"cancel_gtt": False}),))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert overlap == [] and not any(t.is_alive() for t in threads)
+    assert [c[0] for c in b.approvals.calls] and len(b.engaged) == 1
+
+
+def test_close_stops_the_worker_and_leaves_no_thread(make_bridge):
+    before = {t.ident for t in threading.enumerate()}
+    b = make_bridge()
+    b.refresh_all()
+    assert b.drain(10)
+    b.close()
+    b.close()                                                         # twice is fine
+    assert {t.ident for t in threading.enumerate()} <= before
+
+
+# -- run_forever -----------------------------------------------------------------------------------------------------
+def _run_in_thread(b: Rig, **kw: Any) -> threading.Thread:
+    t = threading.Thread(target=b.run_forever, kwargs=dict(every_s=0.01, **kw), daemon=True)
+    t.start()
+    return t
+
+
+def count_ticks(b: Rig):
+    """Wraps ``b.tick`` so a test can wait for the loop to have gone round ``k`` more times. Returns that waiter."""
+    cond, n, real = threading.Condition(), [0], b.tick
+
+    def tick():
+        try:
+            return real()
+        finally:
+            with cond:
+                n[0] += 1
+                cond.notify_all()
+    b.tick = tick                                                    # type: ignore[method-assign]
+
+    def wait(k: int) -> bool:
+        with cond:
+            target = n[0] + k
+            return cond.wait_for(lambda: n[0] >= target, 10)
+    return wait
+
+
+def test_the_loop_survives_a_tick_that_raises_and_keeps_going(b, caplog):
+    calls, ok = [], threading.Event()
+    real = b.tick
+
+    def tick():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError(SECRET_TEXT)
+        if len(calls) >= 3:
+            ok.set()
+        return real()
+    b.tick = tick                                                    # type: ignore[method-assign]
+    with caplog.at_level("DEBUG"):
+        t = _run_in_thread(b)
+        assert ok.wait(10)
+        b.stop()
+        t.join(10)
+    assert not t.is_alive() and "RuntimeError" in caplog.text and SECRET_TEXT not in caplog.text
+
+
+def test_the_loop_handles_requests_it_finds(b):
+    wait = count_ticks(b)
+    rid = put(b, "reject", {"offer": OFFER})
+    t = _run_in_thread(b)
+    assert wait(3)
+    b.stop()
+    t.join(10)
+    assert result(b, rid)["ok"] is True and not t.is_alive()
+
+
+def test_the_loop_runs_a_view_pass_at_once_and_then_at_the_interval(b):
+    wait = count_ticks(b)
+    t = _run_in_thread(b, views_every_s=60.0)
+    assert b.views_fake.entered_all.wait(10) and b.drain(10)
+    assert b.views_fake.count("all") == 1
+    b.clock_fake.advance(59)
+    assert wait(3) and b.drain(10) and b.views_fake.count("all") == 1
+    b.clock_fake.advance(2)
+    assert wait(3) and b.drain(10)
+    b.stop()
+    t.join(10)
+    assert b.views_fake.count("all") == 2 and not t.is_alive()
+
+
+def test_the_loop_sweeps_old_results_about_once_an_hour(b, monkeypatch):
+    swept = []
+    monkeypatch.setattr(app_requests, "sweep_results", lambda state, now: swept.append(now) or 0)
+    wait = count_ticks(b)
+    t = _run_in_thread(b)
+    assert wait(3) and len(swept) == 1                                # once at the start, not every second
+    b.clock_fake.advance(3599)
+    assert wait(3) and len(swept) == 1
+    b.clock_fake.advance(2)
+    assert wait(3) and len(swept) == 2
+    b.stop()
+    t.join(10)
+    assert not t.is_alive()
+
+
+def test_sigterm_ends_the_loop_cleanly_and_the_old_handler_comes_back(b):
+    if threading.current_thread() is not threading.main_thread():
+        pytest.skip("signals are only handled in the main thread")
+    seen = []
+
+    def before(signum, frame):
+        seen.append("the handler that was there ran")
+    previous = signal.signal(signal.SIGTERM, before)
+    try:
+        calls, real = [], b.tick
+
+        def tick():
+            calls.append(1)
+            if len(calls) == 2:
+                os.kill(os.getpid(), signal.SIGTERM)                  # by now the loop's own handler is in place
+            return real()
+        b.tick = tick                                                # type: ignore[method-assign]
+        b.refresh_all()
+        b.run_forever(every_s=0.01)                                  # returns because the signal sets the stop flag
+        assert seen == [] and len(calls) >= 2
+        assert signal.getsignal(signal.SIGTERM) is before
+        assert b._worker is None                                      # the worker was closed (and joined) on the way out
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def test_a_stop_flag_set_before_the_loop_starts_still_ends_it(b):
+    b.stop()
+    t = _run_in_thread(b)
+    t.join(10)
+    assert not t.is_alive()
+
+
+# -- the command line ------------------------------------------------------------------------------------------------
+def test_the_cli_registers_app_bridge_and_allows_it_under_halt(settings, tmp_path, monkeypatch):
+    from trading_agent import cli
+    assert "app-bridge" in cli.HALT_ALLOWED
+    names = set(cli.build_parser()._subparsers._group_actions[0].choices)   # type: ignore[union-attr]
+    assert "app-bridge" in names
+    args = cli.build_parser().parse_args(["app-bridge"])
+    assert args.command == "app-bridge" and args.func is cli.cmd_app_bridge
+    seen: dict[str, Any] = {}
+
+    class FakeBridge:
+        def run_forever(self) -> None:
+            seen["ran"] = True
+
+    def build(s, **kw):
+        seen.update(settings=s, **kw)
+        return FakeBridge()
+    monkeypatch.setattr(cli, "_settings", lambda a: settings)
+    monkeypatch.setattr(app_bridge, "build", build)
+    halt_file(settings.state_dir)                                    # the command must run under the kill switch
+    assert cli.main(["app-bridge"]) == 0
+    assert seen["ran"] is True and seen["settings"] is settings and seen["dotenv"] == Path(".env")
+
+
+def test_the_cli_loads_settings_the_way_the_dashboard_does():
+    text = (ROOT / "trading_agent" / "cli.py").read_text(encoding="utf-8")
+    body = text[text.index("def cmd_app_bridge"):]
+    body = body[:body.index("\ndef ", 10)]
+    assert "_settings(args)" in body and "serve(" not in body and "make_server" not in body
+
+
+# -- the real wiring, with Groww and the network watched ---------------------------------------------------------------
+def _live_settings(settings, tmp_path, *, live_orders: bool, approvals: bool):
+    return dataclasses.replace(
+        settings, market="in", data_source="nse", broker="groww", groww_exchange="NSE",
+        groww_api_key="FAKEKEY-not-real", groww_api_secret="FAKESECRET-not-real", groww_live_orders=live_orders,
+        live_approval=approvals, state_dir=tmp_path / "realstate")
+
+
+class FakeGroww:
+    def __init__(self):
+        self.calls: list[str] = []
+
+    def order_list(self, page, size):
+        self.calls.append("order_list")
+        return []
+
+    def gtt_list(self):
+        self.calls.append("gtt_list")
+        return []
+
+    def cancel_order(self, oid):
+        raise AssertionError("nothing was open")
+
+    cancel_gtt = cancel_order
+
+
+def _watched(monkeypatch):
+    """Test_app_views' watcher: every way to a Groww client or token records itself and raises, every socket records its
+    host. The cached-token file handle is let through: the engine's Stop step 4 deletes that file, as the dashboard's does."""
+    from trading_agent import groww, runner
+
+    from .test_app_views import _watch_groww
+    token_cache, token_class = runner.token_cache, groww.TokenCache
+    hits, hosts = _watch_groww(monkeypatch)
+    monkeypatch.setattr(runner, "token_cache", token_cache)
+    monkeypatch.setattr(groww, "TokenCache", token_class)
+    return hits, hosts
+
+
+def _wiring_env(tmp_path):
+    env = tmp_path / "dotenv"
+    env.write_text("AUTO_TRADE=false\nGROWW_LIVE_ORDERS=true\nGROWW_API_KEY=FAKEKEY-not-real\nGROWW_API_SECRET=FAKESECRET-not-real\n",
+                   encoding="utf-8")
+    return env
+
+
+@pytest.mark.parametrize("approvals", [False, True])
+def test_the_real_wiring_never_reaches_the_groww_login_for_stop_review_reject_pair_and_lookup(settings, tmp_path, monkeypatch, approvals):
+    from trading_agent import runner
+    from trading_agent.live_offers import OfferBook
+
+    from .test_app_views import AS_OF
+    live = _live_settings(settings, tmp_path, live_orders=False, approvals=approvals)
+    assert live.use_groww and live.has_groww_credentials
+    hits, hosts = _watched(monkeypatch)
+    monkeypatch.setattr(runner, "free_prices", lambda s: (lambda sym: 10.4))      # a price, so a review has something to read
+    live.state_dir.mkdir(parents=True)
+    OfferBook(live.state_dir).add({"id": OFFER, "code": "A1B2", "side": "buy", "symbol": "SAMPLEB", "qty": 1, "ref_price": 10.4,
+                                   "est_value": 10.4, "mode": "dry", "created_at": AS_OF, "expires_at": "2031-01-01T00:00:00+05:30",
+                                   "status": "pending", "headline": "h", "confidence": "high", "history": []})
+    clock = Clock()
+    for name in ("pixel", "nokey"):
+        app_auth.add_device(live.state_dir, name, T0)
+    k, pub = _key()
+    assert app_auth.set_pubkey(live.state_dir, "pixel", pub, T0) == "stored"
+    bridge = app_bridge.build(live, dotenv=_wiring_env(tmp_path), clock=clock)
+    try:
+        _, pair_key = _key()
+        first = [put_to(live.state_dir, clock, "review", {"offer": OFFER}), put_to(live.state_dir, clock, "reject", {"offer": "ffffffffffff"}),
+                 put_to(live.state_dir, clock, "pair", {"pubkey": pair_key}, device="nokey"),
+                 put_to(live.state_dir, clock, "lookup", {"symbol": "ITC"})]
+        assert bridge.tick() == 4
+        assert bridge.drain(30)
+        stop = put_to(live.state_dir, clock, "stop", {"cancel_gtt": False})
+        assert bridge.tick() == 1 and bridge.drain(30)
+        out = [app_requests.load_result(live.state_dir, i) for i in first + [stop]]
+    finally:
+        bridge.close()
+    assert hits == [], hits
+    assert not [h for h in hosts if "groww" in h.lower()], hosts
+    review, reject, pair, lookup, stopped = out
+    assert all(r is not None for r in out)
+    assert stopped["ok"] is True and killswitch.status(live.state_dir)["by"] == "phone:pixel"
+    assert pair["ok"] is True and lookup["ok"] is True and (app_feed.app_dir(live.state_dir) / "stocks" / "ITC.json").exists()
+    if approvals:
+        assert "code" in review and review["can_approve"] is True and review["offer"]["id"] == OFFER   # (ok depends on the real clock: market hours)
+        assert [c["ok"] for c in review["checks"] if c["name"] in ("halt", "price", "cash")] == [True, True, True]
+        assert refused(reject, "No such offer.")
+    else:
+        assert refused(review, OFF) and refused(reject, OFF)
+    blob = json.dumps(out) + "".join(p.read_text(encoding="utf-8") for p in app_feed.app_dir(live.state_dir).rglob("*.json"))
+    for bad in ("AssertionError", "FAKEKEY", "FAKESECRET", "api.groww.in", str(tmp_path)):
+        assert bad not in blob, bad
+
+
+def put_to(state_dir: Path, clock: Clock, kind: str, args: dict[str, Any], device: str = "pixel") -> str:
+    r = app_requests.new_request(kind, device, args, clock())
+    app_requests.write_request(state_dir, r)
+    return r["id"]
+
+
+def test_with_real_orders_on_a_stop_reaches_only_the_one_client_the_dashboards_stop_reaches(settings, tmp_path, monkeypatch):
+    from trading_agent import runner
+    live = _live_settings(settings, tmp_path, live_orders=True, approvals=True)
+    hits, hosts = _watched(monkeypatch)
+    fake, made = FakeGroww(), []
+
+    def make_groww(s, price_fn=None, *, force=False, halt_ok=False):
+        made.append({"settings": s, "halt_ok": halt_ok, "force": force})
+        return fake
+    monkeypatch.setattr(runner, "make_groww", make_groww)
+    live.state_dir.mkdir(parents=True)
+    app_auth.add_device(live.state_dir, "pixel", T0)
+    clock = Clock()
+    bridge = app_bridge.build(live, dotenv=_wiring_env(tmp_path), clock=clock)
+    try:
+        rid = put_to(live.state_dir, clock, "stop", {"cancel_gtt": True})
+        assert bridge.tick() == 1
+        assert bridge.drain(30)
+        r = app_requests.load_result(live.state_dir, rid)
+    finally:
+        bridge.close()
+    assert hits == [] and not [h for h in hosts if "groww" in h.lower()]
+    assert len(made) == 1 and made[0]["halt_ok"] is True and made[0]["force"] is False and made[0]["settings"] is live
+    assert fake.calls == ["order_list", "gtt_list"]
+    assert r["ok"] is True and r["halt"]["by"] == "phone:pixel" and killswitch.status(live.state_dir) is not None
+
+
+def test_a_stop_that_cannot_reach_groww_still_stops_and_says_orders_may_remain(settings, tmp_path, monkeypatch):
+    from trading_agent import runner
+    live = _live_settings(settings, tmp_path, live_orders=True, approvals=True)
+    _watched(monkeypatch)
+
+    def make_groww(s, price_fn=None, *, force=False, halt_ok=False):
+        raise RuntimeError(f"{SECRET_TEXT} https://api.example.org/token")
+    monkeypatch.setattr(runner, "make_groww", make_groww)
+    live.state_dir.mkdir(parents=True)
+    app_auth.add_device(live.state_dir, "pixel", T0)
+    clock = Clock()
+    bridge = app_bridge.build(live, dotenv=_wiring_env(tmp_path), clock=clock)
+    try:
+        rid = put_to(live.state_dir, clock, "stop", {"cancel_gtt": False})
+        bridge.tick()
+        r = app_requests.load_result(live.state_dir, rid)
+    finally:
+        bridge.close()
+    assert r["ok"] is True and killswitch.status(live.state_dir) is not None
+    assert "GROWW APP" in r["summary"].upper() and SECRET_TEXT not in json.dumps(r) and "example.org" not in json.dumps(r)
+
+
+def test_the_wiring_asks_the_engine_for_a_fresh_approvals_object_each_time(settings, tmp_path, monkeypatch):
+    from trading_agent import live_approval
+    live = _live_settings(settings, tmp_path, live_orders=False, approvals=True)
+    live.state_dir.mkdir(parents=True)
+    made = []
+    monkeypatch.setattr(live_approval, "approvals_for", lambda s, **kw: made.append(s) or None)
+    bridge = app_bridge.build(live, dotenv=None, clock=Clock())
+    try:
+        assert bridge._approvals_fn() is None and bridge._approvals_fn() is None
+    finally:
+        bridge.close()
+    assert made == [live, live]
+
+
+def test_the_module_imports_without_a_web_server_or_the_network():
+    code = ("import sys; sys.path.insert(0, %r); import trading_agent.app_bridge as m; "
+            "bad = [n for n in ('http.server', 'socketserver') if n in sys.modules]; print(bad)") % str(ROOT)
+    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "[]"

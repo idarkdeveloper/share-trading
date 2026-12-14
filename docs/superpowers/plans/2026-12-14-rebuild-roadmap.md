@@ -64,5 +64,7 @@ current dashboard. These were corrected on 2026-12-14:
 1. **The new dashboard keeps both controls that lead to real orders:** Order mode (automatic trading, guarded by
    the typed word REAL) and the Enable card for real approvals (the typed word ENABLE and a green scorecard). They
    stay guarded exactly as today, and no easier route is added. They belong to stages 6 (Approvals) and 9 (Settings).
-2. **The phone's bridge does not use the Groww login.** Stage 2 is built as its plan now says: no `App.snapshot`, no
-   `App.lookup`, and a test that fails if the Groww login is ever reached.
+2. **The phone's bridge never reaches the Groww login for anything the phone reads or looks up.** Stop and real approvals go
+   through the engine's own functions, which use Groww exactly as the dashboard's Stop and Approve do, and only when real orders
+   are switched on. Stage 2 is built as its plan now says: no `App.snapshot`, no `App.lookup`, and a test that fails if the
+   Groww login is reached for a view or a look-up.

@@ -176,3 +176,26 @@ def no_real_network(monkeypatch):
             raise OSError(f"network access in tests is blocked (tried {host})")
         return real_getaddrinfo(host, *a, **k)
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+# -- device keys for the phone-approval tests (test_app_keys.py and test_app_bridge.py) ------------------------------------
+def _b64(b: bytes) -> str:
+    import base64
+    return base64.b64encode(b).decode()
+
+
+def _key():
+    """A throwaway P-256 key: (private key, base64 of the public half's DER SubjectPublicKeyInfo). Never written anywhere."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    k = ec.generate_private_key(ec.SECP256R1())
+    return k, _b64(k.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo))
+
+
+def _sign(k, offer, code, at):
+    """What the phone sends as ``sig``: base64 of the DER ECDSA/SHA-256 signature of the approval message."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from trading_agent import app_keys
+    return _b64(k.sign(app_keys.approval_message(offer, code, at), ec.ECDSA(hashes.SHA256())))

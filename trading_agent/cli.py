@@ -619,7 +619,7 @@ def cmd_kill_switch(args: argparse.Namespace) -> int:
 # Under HALT the CLI refuses everything (exit 1) except the switch itself, the dashboard (its order routes refuse),
 # the watch (it idles, so systemd / Docker do not restart it in a loop) and offline commands that cannot trade or
 # reach Groww.
-HALT_ALLOWED = {"telegram-preview", "kill-switch", "app-device", "app-api", "app-actions", "ui", "watch", "history", "backtest", "momentum", "news", "screen", "scorecard",
+HALT_ALLOWED = {"telegram-preview", "kill-switch", "app-device", "app-api", "app-actions", "app-bridge", "ui", "watch", "history", "backtest", "momentum", "news", "screen", "scorecard",
                 "factor-backtest", "fundamentals-history", "index-history", "signal-lab", "costs", "replay",
                 "market-data", "insider-history", "research-gap", "research-stops", "research-portfolio",
                 "research-pead", "research-coffee-can", "research-barrier", "research-cpcv", "research-meta",
@@ -757,6 +757,16 @@ def cmd_app_actions(args: argparse.Namespace) -> int:
     """The phone's actions API (the service runs ``python -m trading_agent.app_actions``; this is the same code)."""
     from . import app_actions
     return app_actions.run(args)
+
+
+def cmd_app_bridge(args: argparse.Namespace) -> int:
+    """The phone's bridge: carries out its stop, review, approve, reject, pair and look-up requests through the engine. It
+    runs under the kill switch too (it then only reads and writes files; stop and reject still work, approve is refused
+    by the engine). No web server is started."""
+    from . import app_bridge
+    settings = _settings(args)
+    app_bridge.build(settings, dotenv=Path(".env")).run_forever()
+    return 0
 
 
 def cmd_history(args: argparse.Namespace) -> int:
@@ -2677,6 +2687,8 @@ def build_parser() -> argparse.ArgumentParser:
     from . import app_actions
     app_actions.add_arguments(sp)
     sp.set_defaults(func=cmd_app_actions)
+    sub.add_parser("app-bridge", help="phone app: the bridge service (carries out the phone's requests through the engine)") \
+        .set_defaults(func=cmd_app_bridge)
     sp = sub.add_parser("top10-paper", help="variant B's (top 10) paper account (practice money only)")
     sp.add_argument("--run", action="store_true", help="do today's after-close run now (start, monthly rebalance, mark)")
     sp.set_defaults(func=cmd_top10_paper)

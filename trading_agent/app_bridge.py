@@ -1,0 +1,641 @@
+"""The bridge: carries out what the phone asked for, through the engine's own functions, and writes the answer.
+
+The phone-facing process (``app_actions``) only writes a small request file. This service runs with the engine's settings,
+reads those files about once a second and does one of six things: stop (``killswitch.engage``), review / approve / reject
+(``Approvals.review`` / ``approve`` / ``reject``), pair (store the device's public key) or look up a share. It writes
+``state/app/results/<id>.json`` for the phone, and the view files (``app_views``) so the phone can look.
+
+What the bridge never does, on any path: release the kill switch (no code here removes or rewrites ``state/HALT``; only
+``engage`` writes it), weaken or skip an engine check (it calls the same functions the dashboard calls and passes their
+refusals on word for word), or log a code, signature, key or secret. Reading and look-ups never reach the Groww login (the
+views are built from files and the free price sources). Stop and real approvals go through the engine's own functions,
+which use Groww exactly as the dashboard's Stop and Approve do, and only when real orders are switched on.
+
+Approving a real order needs, in this order: approvals on; a stored P-256 key for the device; a review code that this device
+got for this offer in the last two minutes (used up by the attempt, whatever its outcome); a phone time within five minutes
+of ours; and a valid signature over (offer, code, phone time). Only then is ``Approvals.approve(offer, via="phone")`` called,
+once, and the engine checks everything again. Codes live in memory only, so a restart forgets them.
+
+Threads: requests are handled on the calling thread (``tick``), stop requests first. The slow work (all the views, the look-ups
+and the refreshes after a request) runs on one worker thread behind a small queue, so a free price source that hangs can never
+delay a Stop. Engine calls are serialised: never two at once."""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import re
+import secrets
+import signal
+import threading
+from collections import OrderedDict, deque
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from . import app_auth, app_feed, app_keys, app_requests, app_views, killswitch, live_approval
+from .app_views import _clean_text, _plain, _public_offer
+from .live_offers import Refused
+from .timezones import IST
+
+log = logging.getLogger(__name__)
+
+CODE_TTL_S = 120                 # a review code is good for this long, for one offer, one device, one use
+SIG_SKEW_S = 300                 # the phone's own time inside the signed message must be this close to ours
+LOG_FILE = "app_requests.jsonl"  # in state/, not state/app/: the phone-facing processes cannot see it
+LOG_ROTATE_BYTES = 2_621_440     # at this size the log is renamed to <name>.1: the two files together stay under 5 MB
+HANDLED_KEEP_S = 600             # a request id is remembered this long, so it is accepted once
+MAX_HANDLED = 10_000
+MAX_CODES = 20                   # live review codes in all; the oldest is dropped first
+LOOKUPS_PER_WINDOW = 20          # per device
+LOOKUP_WINDOW_S = 600
+LOOKUP_BUDGET_S = 60             # a look-up that has waited this long for the worker is answered "busy"
+QUEUE_MAX = 8                    # look-ups waiting for the worker
+SWEEP_EVERY_S = 3600
+SUMMARY_MAX = 4000
+JOIN_S = 5.0                     # how long closing waits for the worker (it may be inside a slow source)
+
+OFF = "Live approvals are switched off."
+REVIEW_AGAIN = "Review this order again."
+UNVERIFIED = "The approval could not be verified."
+NO_KEY = "This phone cannot approve yet. Pair it on the server."
+TOO_OLD = "This request is too old. Try again."
+UNKNOWN = "Unknown request."
+COULD_NOT = "The server could not do that."
+BUSY = "The server is busy. Try again."
+NOT_A_SHARE = "That is not a share this app can look up."
+TOO_MANY_LOOKUPS = "Too many look-ups. Try again in a few minutes."
+BAD_KEY = "That key is not valid."
+ALREADY_PAIRED = "This phone is already paired."
+PAIR_CLOSED = "The pairing time has passed. Run app-device pair-again on the server."
+STOP_FAILED = "Trading could not be stopped from here. Run python -m trading_agent kill-switch on the server."
+STOPPED_UNSURE = ("Trading is stopped, but cancelling open orders at Groww may not have finished. Open orders may remain: "
+                  "check the Groww app.")
+ORDER_FAILED = "The order did not go through. Check the Groww app before doing anything else."
+GROWW_TROUBLE = "could not reach Groww or list its orders: CHECK THE GROWW APP FOR OPEN ORDERS"
+WATCH_NOTE = "a separate watch service idles from its next tick"
+GTT_STATE = "GTT records not updated; the next GTT sync finds these GTTs cancelled at Groww"
+_SYMBOL = re.compile(app_feed.SYMBOL_PATTERN)
+_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|\+00:00)")
+_FAILED_LINE = re.compile(r"^(.*?\((?:id|ref)[^)]*\))")
+_IDS = re.compile(r"\s*\((?:id|ref)[^)]*\)")
+_PAIR_REFUSALS = {"already paired": ALREADY_PAIRED, "pairing window closed": PAIR_CLOSED, "invalid key": BAD_KEY,
+                  "no such device": UNKNOWN}
+_FAILURES = (Exception, SystemExit)   # an engine call that ends in SystemExit must not end the bridge
+
+
+def _refuse(sentence: str) -> dict[str, Any]:
+    return {"ok": False, "refused": sentence}
+
+
+def _num(v: Any) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
+def _phone_time(text: Any) -> datetime | None:
+    """The phone's own time as a UTC datetime: ``...Z`` or ``...+00:00`` only, never naive, never another zone."""
+    if not isinstance(text, str) or _AT.fullmatch(text) is None:
+        return None
+    try:
+        return datetime.fromisoformat(re.sub(r"(\.[0-9]{6})[0-9]+", r"\1", text[:-1] + "+00:00" if text.endswith("Z") else text))
+    except ValueError:
+        return None
+
+
+def _line(text: Any) -> str:
+    """One line from the stop report with the Groww ids removed and anything that looks private cleaned."""
+    return _clean_text(_IDS.sub("", str(text)))[:120]
+
+
+def _failed_line(text: Any) -> str:
+    """``<line>: <exception type>: <message>`` becomes just ``<line>``; a line that does not look so is not shown at all."""
+    m = _FAILED_LINE.match(str(text))
+    return _line(m.group(1)) if m else "an order"
+
+
+def _safe_report(rep: Any) -> dict[str, Any]:
+    """The engine's stop report with every free-text part that could carry an exception message, a path or an id replaced
+    by fixed words. ``killswitch.summary`` of this report is what the phone is shown."""
+    rep = rep if isinstance(rep, dict) else {}
+    groww = rep.get("groww")
+    if isinstance(groww, str) and groww.startswith("live orders are off"):
+        groww = "live orders are off: no agent order can be open at Groww, nothing to cancel"
+    elif isinstance(groww, str) and groww.startswith("no Groww client given"):
+        groww = "no Groww client given: check the Groww app for open orders"
+    elif groww:
+        groww = GROWW_TROUBLE
+    token = str(rep.get("token") or "")
+    token = ("cached Groww token deleted" if token.startswith("cached Groww token deleted")
+             else "no cached Groww token" if token.startswith("no cached Groww token") else "could not delete the cached token")
+
+    def many(key: str, one: Callable[[Any], str]) -> list[str]:
+        rows = rep.get(key)
+        return [one(x) for x in rows[:50]] if isinstance(rows, list) else []
+    out: dict[str, Any] = {
+        "halted_at": rep.get("halted_at") if isinstance(rep.get("halted_at"), str) else None,
+        "by": _clean_text(str(rep.get("by") or "unknown"))[:64], "already": bool(rep.get("already")), "watch": WATCH_NOTE,
+        "groww": groww or None, "token": token, "alerted": [],
+        "gtts_error": "could not list GTTs" if rep.get("gtts_error") else None,
+        "gtts_state_error": GTT_STATE if rep.get("gtts_state_error") else None}
+    for key in ("orders_cancelled", "orders_other", "gtts", "gtts_cancelled", "gtts_other"):
+        out[key] = many(key, _line)
+    for key in ("orders_failed", "gtts_failed"):
+        out[key] = many(key, _failed_line)
+    return out
+
+
+class _Lookup:
+    """One look-up waiting for, or running on, the worker. Whoever finishes it first (the worker, the 60-second watchdog or
+    closing) answers it; the others find it done."""
+
+    def __init__(self, req: dict[str, Any], symbol: str, created: datetime, deliver: Callable[[dict[str, Any]], None]):
+        self.req, self.symbol, self.created, self.deliver = req, symbol, created, deliver
+        self._claim = threading.Lock()
+        self.done = False
+
+    def claim(self) -> bool:
+        with self._claim:
+            if self.done:
+                return False
+            self.done = True
+            return True
+
+
+class Bridge:
+    def __init__(self, settings: Any, views: Any, *, approvals_fn: Callable[[], Any | None],
+                 engage_fn: Callable[..., dict[str, Any]], clock: Callable[[], datetime], log_path: Path | None = None):
+        self.settings, self.views = settings, views
+        self.state_dir = Path(settings.state_dir)
+        self._approvals_fn, self._engage_fn, self.clock = approvals_fn, engage_fn, clock
+        self._log_path = Path(log_path) if log_path is not None else self.state_dir / LOG_FILE
+        self._engine = threading.Lock()             # engage and every Approvals call: never two at once
+        self._lock = threading.Lock()               # guards _codes, _handled and _lookup_times
+        self._log_lock = threading.Lock()
+        self._codes: OrderedDict[str, tuple[str, str, datetime]] = OrderedDict()   # code -> (offer, device, expires)
+        self._handled: dict[str, datetime] = {}
+        self._lookup_times: dict[str, deque[datetime]] = {}
+        self._cv = threading.Condition()            # guards everything below, and wakes the worker
+        self._jobs: deque[_Lookup] = deque()
+        self._open: set[_Lookup] = set()
+        self._want_pass = self._want_refresh = self._busy = self._closing = False
+        self._worker: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    def now(self) -> datetime:
+        return self.clock()
+
+    # -- the common rules -------------------------------------------------------------------------------------------
+    def _remember(self, rid: str, now: datetime) -> bool:
+        """Notes a request id; False when it was already seen in the last ``HANDLED_KEEP_S`` seconds."""
+        with self._lock:
+            for old in [i for i, t in self._handled.items() if (now - t).total_seconds() > HANDLED_KEEP_S]:
+                del self._handled[old]
+            if rid in self._handled:
+                return False
+            self._handled[rid] = now
+            while len(self._handled) > MAX_HANDLED:
+                del self._handled[next(iter(self._handled))]
+            return True
+
+    def _seen(self, rid: str) -> bool:
+        with self._lock:
+            return rid in self._handled
+
+    def _dispatch(self, req: dict[str, Any], deliver: Callable[[dict[str, Any]], None]) -> dict[str, Any] | _Lookup:
+        """The result body, or the queued look-up (whose body ``deliver`` receives later). Order: too old, seen before,
+        device no longer registered, then the kind."""
+        now = self.now()
+        fresh = self._remember(req["id"], now)
+        if req.get("expired") is True:
+            return _refuse(TOO_OLD)
+        if not fresh:
+            return _refuse(UNKNOWN)
+        if req["device"] not in {d["name"] for d in app_auth.list_devices(self.state_dir)}:
+            return _refuse(UNKNOWN)
+        args = req["args"] if isinstance(req.get("args"), dict) else {}
+        kind, device = req["kind"], req["device"]
+        if kind == "stop":
+            return self._stop_all(device, args)
+        if kind == "review":
+            return self._review(device, args, now)
+        if kind == "approve":
+            return self._approve(device, args, now)
+        if kind == "reject":
+            return self._reject(args)
+        if kind == "pair":
+            return self._pair(device, args, now)
+        if kind == "lookup":
+            return self._lookup(req, device, args, now, deliver)
+        return _refuse(UNKNOWN)
+
+    def _run(self, req: dict[str, Any], deliver: Callable[[dict[str, Any]], None]) -> _Lookup | None:
+        """Handles one request; ``deliver`` gets the body exactly once (at once, or from the worker for a look-up)."""
+        try:
+            out = self._dispatch(req, deliver)
+        except _FAILURES as e:  # noqa: BLE001 - one bad request never stops the next; only the type is logged
+            log.warning("request %s failed (%s)", req.get("kind"), type(e).__name__)
+            out = _refuse(COULD_NOT)
+        if isinstance(out, _Lookup):
+            return out
+        deliver(out)
+        return None
+
+    def handle(self, req: dict[str, Any]) -> dict[str, Any]:
+        """Runs one request now and returns its result (with ``kind``, ``device`` and ``done_at``). It writes no result
+        file; ``tick`` does. A look-up waits here for the worker, up to ``LOOKUP_BUDGET_S``."""
+        box: list[dict[str, Any]] = []
+        done = threading.Event()
+
+        def deliver(body: dict[str, Any]) -> None:
+            box.append(self._finalise(req, body))
+            done.set()
+        job = self._run(req, deliver)
+        if job is not None and not done.wait(LOOKUP_BUDGET_S):
+            self._finish_lookup(job, _refuse(BUSY))
+        return box[0]
+
+    def tick(self) -> int:
+        """Reads the pending request files and answers each one; stop requests first. Returns how many were read."""
+        reqs = app_requests.read_pending(self.state_dir, self.now())
+        reqs.sort(key=lambda r: r["kind"] != "stop")   # stable: the rest stay oldest first
+        for req in reqs:
+            try:
+                self._run(req, self._publisher(req, dup=self._seen(req["id"])))
+            except _FAILURES as e:  # noqa: BLE001 - whatever happened to this one, the next still runs
+                log.warning("request %s was not answered (%s)", req.get("kind"), type(e).__name__)
+        self._expire_lookups(self.now())
+        return len(reqs)
+
+    def _publisher(self, req: dict[str, Any], *, dup: bool) -> Callable[[dict[str, Any]], None]:
+        def deliver(body: dict[str, Any]) -> None:
+            final = self._finalise(req, body)
+            if dup:   # the same id again: the first answer stays, nothing is overwritten
+                return
+            try:
+                app_requests.write_result(self.state_dir, req["id"], final)
+            except Exception as e:  # noqa: BLE001 - the next request still runs; only the type is logged
+                log.warning("result not written (%s)", type(e).__name__)
+                if not isinstance(e, OSError):   # a result the file rules refuse: say at least that it could not be done
+                    try:
+                        app_requests.write_result(self.state_dir, req["id"], {**_refuse(COULD_NOT), "kind": final["kind"],
+                                                                              "device": final["device"], "done_at": final["done_at"]})
+                    except Exception as e2:  # noqa: BLE001
+                        log.warning("result not written (%s)", type(e2).__name__)
+        return deliver
+
+    def _finalise(self, req: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        out = {**body, "kind": req["kind"], "device": req["device"],
+               "done_at": self.now().astimezone(IST).isoformat(timespec="seconds")}
+        self._log_line(req, out)
+        return out
+
+    # -- the log ---------------------------------------------------------------------------------------------------
+    def _log_line(self, req: dict[str, Any], out: dict[str, Any]) -> None:
+        """One line per request: id, kind, device, times, ok and (for a refusal) its sentence. Never arguments, codes,
+        signatures, keys, secrets or exception text."""
+        rec: dict[str, Any] = {"id": req["id"], "kind": req["kind"], "device": req["device"], "at": req["at"],
+                               "done_at": out["done_at"], "ok": out.get("ok") is True}
+        if not rec["ok"]:
+            rec["refused"] = str(out.get("refused") or "")[:200]
+        line = (json.dumps(rec) + "\n").encode("utf-8")
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            with self._log_lock:
+                try:
+                    if os.stat(self._log_path).st_size >= LOG_ROTATE_BYTES:
+                        os.chmod(self._log_path, 0o600)
+                        os.replace(self._log_path, self._log_path.with_name(self._log_path.name + ".1"))
+                except FileNotFoundError:
+                    pass
+                fd = os.open(self._log_path, flags, 0o600)
+                try:
+                    os.write(fd, line)
+                finally:
+                    os.close(fd)
+        except OSError as e:
+            log.warning("request log not written (%s)", type(e).__name__)
+
+    # -- stop ------------------------------------------------------------------------------------------------------
+    def _stop_all(self, device: str, args: dict[str, Any]) -> dict[str, Any]:
+        cancel = args.get("cancel_gtt") is True
+        before = killswitch.status(self.state_dir) is not None
+        report: Any = None
+        with self._engine:
+            try:
+                report = self._engage_fn(by=f"phone:{device}", cancel_gtt=cancel)
+            except _FAILURES as e:  # noqa: BLE001 - the halt file decides what is true, whatever step failed
+                log.warning("stop: the engine raised (%s)", type(e).__name__)
+        self._request_refresh()
+        halt = killswitch.status(self.state_dir)
+        if halt is None:   # never say stopped unless the file is there
+            return _refuse(STOP_FAILED)
+        summary = (killswitch.summary(_safe_report(report)) if isinstance(report, dict) else STOPPED_UNSURE)[:SUMMARY_MAX]
+        at, by = halt.get("at"), halt.get("by")
+        return {"ok": True, "already": before, "summary": summary,
+                "halt": {"at": at if isinstance(at, str) else None, "by": _clean_text(str(by or "unknown"))[:64]}}
+
+    # -- review ----------------------------------------------------------------------------------------------------
+    def _approvals(self) -> Any | None:
+        return self._approvals_fn()
+
+    def _mode_can_approve(self) -> bool:
+        try:
+            doc = self.views.write_mode()
+        except _FAILURES as e:  # noqa: BLE001 - not knowing the mode means no code
+            log.warning("mode not readable for a review (%s)", type(e).__name__)
+            return False
+        return isinstance(doc, dict) and doc.get("can_approve") is True
+
+    def _can_approve(self, device: str) -> bool:
+        key = app_auth.pubkey_of(self.state_dir, device)
+        return isinstance(key, str) and app_keys.valid_pubkey(key) and self._mode_can_approve()
+
+    def _new_code(self, offer: str, device: str, now: datetime) -> str:
+        code = secrets.token_urlsafe(24)
+        with self._lock:
+            self._drop_expired_codes(now)
+            for old, (o, d, _) in list(self._codes.items()):
+                if o == offer and d == device:
+                    del self._codes[old]
+            self._codes[code] = (offer, device, now + timedelta(seconds=CODE_TTL_S))
+            while len(self._codes) > MAX_CODES:
+                self._codes.popitem(last=False)
+        return code
+
+    def _drop_expired_codes(self, now: datetime) -> None:
+        for old in [c for c, (_, _, exp) in self._codes.items() if now >= exp]:
+            del self._codes[old]
+
+    def _take_code(self, code: Any, now: datetime) -> tuple[str, str] | None:
+        """Uses the code up. (offer, device) it was made for, or None when there is no such live code."""
+        if not isinstance(code, str):
+            return None
+        with self._lock:
+            entry = self._codes.pop(code, None)
+        return (entry[0], entry[1]) if entry is not None and now < entry[2] else None
+
+    def _review(self, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
+        offer = args.get("offer")
+        with self._engine:
+            ap = self._approvals()
+            if ap is None:
+                return _refuse(OFF)
+            if not isinstance(offer, str):
+                return _refuse("No such offer.")
+            try:
+                r = ap.review(offer)
+            except Refused as e:
+                return _refuse(str(e)[:400])
+        checks = []
+        for c in (r.get("checks") or [])[:20]:
+            name, ok, text = c
+            checks.append({"name": _clean_text(str(name))[:40], "ok": bool(ok), "text": _clean_text(str(text))})
+        can = self._can_approve(device)
+        body: dict[str, Any] = {"ok": bool(r.get("ok")), "offer": _public_offer(r.get("offer")), "price": _num(r.get("price")),
+                                "cash": _num(r.get("cash")), "checks": checks, "budget": _plain(r.get("budget")), "can_approve": can}
+        if can:
+            body["code"] = self._new_code(offer, device, now)
+            body["code_expires_in"] = CODE_TTL_S
+        return body
+
+    # -- approve ---------------------------------------------------------------------------------------------------
+    def _approve(self, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
+        with self._engine:
+            ap = self._approvals()
+            if ap is None:
+                return _refuse(OFF)
+            key = app_auth.pubkey_of(self.state_dir, device)
+            if not (isinstance(key, str) and app_keys.valid_pubkey(key)):
+                return _refuse(NO_KEY)
+            offer, code, at, sig = args.get("offer"), args.get("code"), args.get("at"), args.get("sig")
+            held = self._take_code(code, now)   # used up here: a failed attempt needs a new review
+            if held is None or held != (offer, device):
+                return _refuse(REVIEW_AGAIN)
+            phone = _phone_time(at)
+            if phone is None or abs((now - phone).total_seconds()) > SIG_SKEW_S or not isinstance(sig, str):
+                return _refuse(UNVERIFIED)
+            if not (isinstance(offer, str) and isinstance(code, str) and isinstance(at, str)
+                    and app_keys.verify_approval(key, offer, code, at, sig)):
+                return _refuse(UNVERIFIED)
+            try:
+                placed = ap.approve(offer, via="phone")
+            except Refused as e:
+                self._request_refresh()
+                return _refuse(str(e)[:400])
+        self._request_refresh()
+        public = _public_offer(placed)
+        if public.get("status") == "failed":
+            return {**_refuse(ORDER_FAILED), "offer": public}
+        return {"ok": True, "offer": public}
+
+    def _reject(self, args: dict[str, Any]) -> dict[str, Any]:
+        offer = args.get("offer")
+        with self._engine:
+            ap = self._approvals()
+            if ap is None:
+                return _refuse(OFF)
+            if not isinstance(offer, str):
+                return _refuse("No such offer.")
+            try:
+                rejected = ap.reject(offer, via="phone")
+            except Refused as e:
+                return _refuse(str(e)[:400])
+        self._request_refresh()
+        return {"ok": True, "offer": _public_offer(rejected)}
+
+    # -- pair ------------------------------------------------------------------------------------------------------
+    def _pair(self, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
+        key = args.get("pubkey")
+        if not isinstance(key, str) or not app_keys.valid_pubkey(key):
+            return _refuse(BAD_KEY)
+        stored = app_auth.set_pubkey(self.state_dir, device, key, now)
+        if stored != "stored":
+            return _refuse(_PAIR_REFUSALS.get(stored, COULD_NOT))
+        return {"ok": True, "fingerprint": app_keys.fingerprint(key)}
+
+    # -- look-ups --------------------------------------------------------------------------------------------------
+    def _lookup(self, req: dict[str, Any], device: str, args: dict[str, Any], now: datetime,
+                deliver: Callable[[dict[str, Any]], None]) -> dict[str, Any] | _Lookup:
+        symbol = args.get("symbol")
+        if not (isinstance(symbol, str) and symbol.isascii() and _SYMBOL.fullmatch(symbol)):
+            return _refuse(NOT_A_SHARE)
+        with self._lock:
+            times = self._lookup_times.setdefault(device, deque())
+            while times and (now - times[0]).total_seconds() >= LOOKUP_WINDOW_S:
+                times.popleft()
+            if len(times) >= LOOKUPS_PER_WINDOW:
+                return _refuse(TOO_MANY_LOOKUPS)
+        job = _Lookup(req, symbol, now, deliver)
+        with self._cv:
+            if self._closing or len(self._jobs) >= QUEUE_MAX:
+                return _refuse(BUSY)
+            self._jobs.append(job)
+            self._open.add(job)
+            self._start_worker()
+            self._cv.notify_all()
+        with self._lock:
+            self._lookup_times[device].append(now)
+        return job
+
+    def _finish_lookup(self, job: _Lookup, body: dict[str, Any]) -> None:
+        if job.claim():
+            with self._cv:
+                self._open.discard(job)
+            job.deliver(body)
+
+    def _expire_lookups(self, now: datetime) -> None:
+        """A look-up still waiting after ``LOOKUP_BUDGET_S`` is answered busy; the worker's late answer is then ignored."""
+        with self._cv:
+            late = [j for j in self._open if (now - j.created).total_seconds() > LOOKUP_BUDGET_S]
+        for job in late:
+            self._finish_lookup(job, _refuse(BUSY))
+
+    def _run_lookup(self, job: _Lookup) -> None:
+        if job.done:
+            return
+        try:
+            self.views.write_stock(job.symbol)
+            body: dict[str, Any] = {"ok": True, "symbol": job.symbol}
+        except ValueError:
+            body = _refuse(NOT_A_SHARE)
+        except _FAILURES as e:  # noqa: BLE001
+            log.warning("look-up failed (%s)", type(e).__name__)
+            body = _refuse(COULD_NOT)
+        self._finish_lookup(job, body)
+
+    # -- the worker --------------------------------------------------------------------------------------------------
+    def _start_worker(self) -> None:
+        """With ``self._cv`` held."""
+        if self._worker is None and not self._closing:
+            self._worker = threading.Thread(target=self._work, name="app-bridge-worker", daemon=True)
+            self._worker.start()
+
+    def refresh_all(self) -> None:
+        """Asks the worker for a full pass of every view (several requests become one)."""
+        with self._cv:
+            if not self._closing:
+                self._want_pass = True
+                self._start_worker()
+                self._cv.notify_all()
+
+    def _request_refresh(self) -> None:
+        """Asks the worker to rewrite the mode and the offers (several requests become one)."""
+        with self._cv:
+            if not self._closing:
+                self._want_refresh = True
+                self._start_worker()
+                self._cv.notify_all()
+
+    def _work(self) -> None:
+        while True:
+            with self._cv:
+                while not (self._jobs or self._want_pass or self._want_refresh) and not self._closing:
+                    self._cv.wait()
+                if self._closing:
+                    return
+                job: _Lookup | None = None
+                if self._jobs:
+                    what, job = "lookup", self._jobs.popleft()
+                elif self._want_pass:
+                    what, self._want_pass, self._want_refresh = "pass", False, False
+                else:
+                    what, self._want_refresh = "refresh", False
+                self._busy = True
+            try:
+                if job is not None:
+                    self._run_lookup(job)
+                elif what == "pass":
+                    self.views.write_all()
+                else:
+                    for write in (self.views.write_mode, self.views.write_offers):
+                        try:
+                            write()
+                        except _FAILURES as e:  # noqa: BLE001
+                            log.warning("view refresh failed (%s)", type(e).__name__)
+            except _FAILURES as e:  # noqa: BLE001 - the worker never dies
+                log.warning("view work %s failed (%s)", what, type(e).__name__)
+            finally:
+                with self._cv:
+                    self._busy = False
+                    self._cv.notify_all()
+
+    def drain(self, timeout: float = 10.0) -> bool:
+        """Waits until the worker has nothing queued and is idle. False on timeout."""
+        with self._cv:
+            return self._cv.wait_for(
+                lambda: not (self._jobs or self._want_pass or self._want_refresh or self._busy), timeout)
+
+    def close(self) -> None:
+        """Stops the worker (waiting a few seconds for it) and answers any look-up still open as busy. Safe to repeat."""
+        with self._cv:
+            self._closing = True
+            self._cv.notify_all()
+            worker, self._worker = self._worker, None
+            open_jobs = list(self._open)
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(JOIN_S)
+            if worker.is_alive():
+                log.warning("the view worker is still inside a source; leaving it")
+        for job in open_jobs:
+            self._finish_lookup(job, _refuse(BUSY))
+
+    # -- the loop --------------------------------------------------------------------------------------------------
+    def stop(self) -> None:
+        """Ends ``run_forever`` after the current pass (what SIGTERM does)."""
+        self._stop.set()
+
+    def _on_signal(self, signum: int, frame: Any) -> None:
+        self._stop.set()
+
+    def run_forever(self, every_s: float = 1.0, views_every_s: float = 60.0) -> None:
+        """Handles requests every ``every_s`` seconds, asks for every view every ``views_every_s`` seconds and sweeps old
+        results hourly. Nothing a pass raises ends it. SIGTERM and SIGINT end it cleanly (the worker is closed first)."""
+        previous: dict[int, Any] = {}
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                try:
+                    previous[sig] = signal.signal(sig, self._on_signal)
+                except (ValueError, OSError):
+                    pass
+        next_views = next_sweep = None
+        try:
+            while not self._stop.is_set():
+                try:
+                    self.tick()
+                    now = self.now()
+                    if next_views is None or now >= next_views:
+                        self.refresh_all()
+                        next_views = now + timedelta(seconds=views_every_s)
+                    if next_sweep is None or now >= next_sweep:
+                        app_requests.sweep_results(self.state_dir, now)
+                        next_sweep = now + timedelta(seconds=SWEEP_EVERY_S)
+                except _FAILURES as e:  # noqa: BLE001 - the loop never dies; only the type is logged
+                    log.warning("bridge pass failed (%s)", type(e).__name__)
+                self._stop.wait(every_s)
+        finally:
+            for signum, old in previous.items():
+                if old is not None:
+                    signal.signal(signum, old)
+            self.close()
+
+
+# -- the real wiring ------------------------------------------------------------------------------------------------
+def _engage_for(settings: Any) -> Callable[..., dict[str, Any]]:
+    """The dashboard's Stop, exactly: the same engine function with the same client and notifier."""
+    def engage(*, by: str, cancel_gtt: bool) -> dict[str, Any]:
+        from .runner import make_groww, make_notifier
+        return killswitch.engage(settings, by=by, cancel_gtt=cancel_gtt,
+                                 broker_fn=lambda: make_groww(settings, halt_ok=True), notifier=make_notifier(settings))
+    return engage
+
+
+def build(settings: Any, *, dotenv: Path | None = None, clock: Callable[[], datetime] | None = None) -> Bridge:
+    """The bridge with the engine behind it. ``dotenv`` is the ``.env`` the watch loads (read for two saved flags only).
+    Approvals are built afresh for every request, as the dashboard does."""
+    from .ui import App   # imported here: only the dashboard's read helpers are used, and no web server is started
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    views = app_views.Views(settings, App(settings, dotenv=None), clock=clock, dotenv=dotenv)
+    return Bridge(settings, views, approvals_fn=lambda: live_approval.approvals_for(settings),
+                  engage_fn=_engage_for(settings), clock=clock)
