@@ -5,7 +5,7 @@ This page summarises four lists in this folder: `api.md` (the routes), `features
 ## The counts
 
 - Routes: 61 rows in `api.md`.
-- Features: 106 rows in `features.md`, covering 102 different names (four features, such as Look up a stock, appear once for the main page and once for Replay). Each has a destination; nothing is dropped.
+- Features: 107 rows in `features.md`, covering 103 different names (four features, such as Look up a stock, appear once for the main page and once for Replay). Each has a destination; nothing is dropped.
 - Controls in the three page files: 191 have an `id` (a name the page can find them by): 142 on the main page, 27 on Replay, 22 on Screener. 100 have no `id`: 84, 11 and 5. That is 291. Separately, `controls.md` lists 31 more that scripts create while the page runs (such as the search palette, the Ask bar, the stock page, and some on Replay and Screener).
 - Safety rules: 60 in `safety.md`, S1 to S60.
 - Screenshots: 18, which is nine views at two widths: the main page's seven tabs, Replay and Screener.
@@ -23,6 +23,7 @@ Each has been given a home, which the rebuild must confirm.
 - Deal filter chips and the investor filter, remembered in this browser and in the address: Deals and orders.
 - Screener's stock details drawer, saved views and TradingView column setting: Screener.
 - Replay's Scorecard, Deals you could have followed, blind-ticker test line and hindsight warning: Replay.
+- The footer disclaimer: its words "Paper trading only." are hidden when the saved settings have real orders on or the page mode is live, so the new screens must not show them when real orders can be on: Shell.
 - Page loader, poll stamp, command palette, installable-app files, auto refresh and the Live and Demo switch: Shell (what every screen shares). The Ask bar and voice: AI research.
 - Settings text size, layout (tabs or one page) and row density: System health, under Appearance. The design names only Appearance.
 - Routes no page calls: `/api/jobs`, `/api/orders` and `/api/quote`. A search of `trading_agent/ui/` finds no call; `/api/quote` appears only in a code comment. The stage 2 plan's bridge does read the method behind `/api/orders`. Also, `/api/freshness` is called by the main page (Live and Demo) only, not by every page.
@@ -95,8 +96,8 @@ One product change was made: you approved fixing the Order mode setting in Setti
 
 1. Should the new dashboard still be able to switch on automatic real trading (`AUTO_TRADE`) and to press Enable for real approved orders? The design says the frontend never writes the live-order switches, but the current one does both. Answer, switch by switch:
    - Automatic real trading: if the new Settings screen leaves it out, it can still be switched on by editing `.env` by hand or with the `--auto-trade` option when the agent starts.
-   - Enable: if the new Approvals screen leaves it out, nothing else switches real approved orders on today. Either a new command is written first, or the new screen keeps the control.
+   - Enable: if the new Approvals screen leaves it out, the dashboard's Enable card is the only supported way to switch real approved orders on today (it checks the paper scorecard and the typed word ENABLE). Editing `"live_enabled": true` into `state/live_approval.json` by hand also switches them on, when `LIVE_APPROVAL` and `GROWW_LIVE_ORDERS` are on, and skips those checks. Either a new command is written first, or the new screen keeps the control.
 2. May the phone's bridge use the Groww login (through `snapshot` and `lookup`), or must it avoid those functions? Answer: the stage 2 design, and how fresh the phone's figures can be.
-3. May any "candidate to drop" go, and which? Answer: those features get no new screen and the rebuild shrinks; otherwise all 102 named features are rebuilt.
+3. May any "candidate to drop" go, and which? Answer: those features get no new screen and the rebuild shrinks; otherwise all 103 named features are rebuilt.
 4. When automatic real trading is off, should the new Settings ask you to confirm before switching off a safeguard (S54)? Answer: yes means a warning and confirm on each switch; no keeps today's labels as the only protection.
 5. Should the kill switch also refuse Enable, raising the budget and the per-order limit (S24)? Today they work while halted, though real orders still stop. Answer: yes means changing safety code, which the design lists as a non-goal.

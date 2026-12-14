@@ -5,10 +5,10 @@ Sources: the buttons, inputs, selects, text areas, forms, dialogs and details se
 ## How to read the tables
 
 - Control id: the `id` attribute, in backticks. An id that is built with `${...}` in a template cannot be listed by name; those controls are counted in the "without an id" lines and described in the groups below them.
-- Kind: button, input, select, form, dialog or details. An input can be a checkbox, a radio button, a number box and so on; the "what it does" cell says which.
+- Kind: button, input, select, textarea, form, dialog or details. An input can be a checkbox, a radio button, a number box and so on; the "what it does" cell says which.
 - What it does: read from the handler, not guessed from the id. It names the route it calls (the routes are in `api.md`), any confirm step and any typed word. "Saved with the form" means the control has no handler of its own: its value is read when the form is sent. "Only a layout" means no script touches it.
 - Feature it belongs to: the Feature name in `features.md`.
-- Where a handler is in a cell, the file is `index.html` unless another file is named. Line numbers are in the shortcut table and the groups, not repeated per row.
+- Where a handler is in a cell, the file is `index.html` unless another file is named. This file gives no line numbers, because they move; each control is found by its id, `data-*` attribute, class or function name (search the file for that name).
 - A page's shared header controls (palette button, settings gear) appear again on each page, because each page has its own copy.
 
 ## index.html
@@ -20,7 +20,7 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `btn-palette` | button | Opens the command palette (`palette.js`, same as Ctrl K) | Command palette |
 | `pf-live` | button | Switches to the Live page; the choice is kept in this browser and the page reloads on the new address. No route | Live and Demo switch (Portfolio account) |
 | `pf-practice` | button | Switches to the Demo page (practice account), same keep and reload. No route | Live and Demo switch (Portfolio account) |
-| `btn-settings` | button | Opens the Settings dialog (`dlg`), filling it from state; on Demo it opens with Appearance only. `/?settings=appearance` clicks it for you | Settings dialog |
+| `btn-settings` | button | Opens the Settings dialog (`dlg`), filling it from state; on Demo it opens with Appearance only, and on the Live page before the first state load it also opens with Appearance only (the Order mode wording needs the state). `/?settings=appearance` clicks it for you | Settings dialog |
 | `wst-overview` | button | Workspace tab: shows the Overview panel, keeps the tab in this browser and in the address. No route | Workspace tabs |
 | `wst-holdings` | button | Workspace tab: Holdings panel | Workspace tabs |
 | `wst-deals` | button | Workspace tab: Deals and orders panel (its label also carries the new-deals count) | Workspace tabs |
@@ -39,7 +39,7 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `inv-toggle` | button | Lists or hides the followed investors under Following N investors. No route | Investors followed line |
 | `tk-form` | form | The practice order form. On submit asks the browser to confirm "Paper buy or sell ... at the market price or limit", then sends `/api/order`. If a buy filter objects, a second confirm resends with the filters overridden. Practice only, never Groww | Paper order |
 | `tk-symbol` | input | Ticker or company box with suggestions (`/api/search`); typing shows the live price line from `/api/lookup`. Saved with the form | Paper order |
-| `tk-amount` | input | Amount in rupees (a number box). Saved with the form; clears the shares box when Suggest size fills that | Paper order |
+| `tk-amount` | input | Amount in rupees (a number box). Saved with the form; Suggest size clears it when it fills the shares box | Paper order |
 | `tk-qty` | input | Number of shares. Saved with the form | Paper order |
 | `tk-limit` | input | Limit price, shown only when Limit is chosen. Must be above zero or the form refuses. Saved with the form | Paper order |
 | `tk-validity` | select | Today only or Until cancelled, shown only for Limit orders. Saved with the form | Paper order |
@@ -96,7 +96,7 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `ks-go` | button | Halts trading: sends `/api/kill-switch` with the typed word and the checkbox, shows the report, then reloads health and state. Disabled unless HALT is typed; on Demo the server answers 403 | Kill switch |
 | `hl-refresh` | button | Refresh: reloads `/api/health` | Data health |
 | `dlg` | dialog | The Settings dialog. Closed by Close, by Esc (the browser) or after a save | Settings dialog |
-| `settings-form` | form | Save changes: sends every settings field to `/api/settings`, closes the dialog and reloads state. Changing the market is announced in the toast | Settings dialog |
+| `settings-form` | form | Save changes: sends every settings field to `/api/settings`, closes the dialog and reloads state. When the REAL word box (`m-real-word`) is shown, or the page's own check says the save would turn automatic real trading on, the word is required and is sent as `confirm_real`. If the server refuses with its REAL message ("Real Groww orders are switched on..."), the toast shows it and the word box is shown and focused. A `warning` in the answer (a change saved but not applied in memory) is shown in the toast in place of "Saved". Changing the market is announced in the toast | Settings dialog |
 | `btn-close` | button | Closes the Settings dialog without saving. No route | Settings dialog |
 | `f-market` | select | India (NSE and Groww) or United States (paper). Saved with the form; changing it rebuilds the disclosure list | Profile |
 | `f-cash` | input | Practice starting cash (a number); applies after a practice reset. Saved with the form | Profile |
@@ -116,8 +116,8 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `f-email` | input | Email address for recommendations. Saved with the form | Email &amp; alerts |
 | `f-webhook` | input | Webhook URL for alerts. Saved with the form | Email &amp; alerts |
 | `f-hb` | input | Heartbeat URL, a password-style box; blank keeps the saved one, the word clear removes it. Saved with the form | Email &amp; alerts |
-| `f-tg-token` | input | Telegram bot token, a password-style box; blank keeps the saved one. Saved with the form | Telegram |
-| `f-tg-chat` | input | Telegram chat id; blank keeps the saved one. Saved with the form | Telegram |
+| `f-tg-token` | input | Telegram bot token, a password-style box; blank keeps the saved one, the word clear removes it. Saved with the form | Telegram |
+| `f-tg-chat` | input | Telegram chat id; blank keeps the saved one, the word clear removes it. Saved with the form | Telegram |
 | `f-tg-on` | input | Checkbox: Telegram alerts. Saved with the form | Telegram |
 | `f-tg-cmd` | input | Checkbox: practice-only Telegram commands. Saved with the form | Telegram |
 | `f-dg-am` | input | Checkbox: send the morning email. Saved with the form | Daily emails |
@@ -162,49 +162,49 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 
 index.html: 84 controls without an id
 
-These 84 are found by script through a class, a `data-*` attribute, a tag name or their position. Most are drawn inside template strings, so the list below counts them as the scan does (a control inside a code comment, line 2372, is counted too).
+These 84 are found by script through a class, a `data-*` attribute, a tag name or their position. Most are drawn inside template strings, so the list below counts them as the scan does (a control inside a code comment is counted too: the comment that begins "the Research card's own <details> sections").
 
 - By `data-*` attribute in the page text (static buttons):
-  - `data-side` buy and sell, two buttons in the paper order form (line 128): switch Buy or Sell and relabel Place paper order. No route.
-  - `data-ptype` market and limit, two buttons (line 136): switch Market or Limit, showing the limit and validity boxes. No route.
-  - `data-basis` current and invested, two buttons (line 182): switch the Portfolio analysis basis, kept in this browser. No route.
-  - `data-ov` trades and all, two buttons (line 223): switch Order history between Trades and All orders, kept in this browser. No route.
-  - `data-ws-go` seven buttons, the phone bottom bar (line 374): each opens one workspace tab. No route.
-  - `data-set-jump` ten chips in the Settings dialog (line 383): each scrolls the dialog to a section (appearance, profile, investors, filters, alerts, Telegram, emails, stops, screener, checks); on Demo only the appearance chip is shown. No route.
-  - `data-theme-choice` dark, light and auto (line 385): set the theme, kept in this browser (`common.js` line 447). No route.
-  - `data-density` comfortable and compact (line 386): set table row spacing, kept in this browser. No route.
-  - `data-text` normal and large (line 387): set text size (a zoom of about 15 percent), kept in this browser. No route.
-  - `data-layout` tabs and sections (line 388): set the page layout, kept in this browser. No route.
+  - `data-side` buy and sell, two buttons in the paper order form: switch Buy or Sell and relabel Place paper order. No route.
+  - `data-ptype` market and limit, two buttons: switch Market or Limit, showing the limit and validity boxes. No route.
+  - `data-basis` current and invested, two buttons: switch the Portfolio analysis basis, kept in this browser. No route.
+  - `data-ov` trades and all, two buttons: switch Order history between Trades and All orders, kept in this browser. No route.
+  - `data-ws-go` seven buttons, the phone bottom bar: each opens one workspace tab. No route.
+  - `data-set-jump` ten chips in the Settings dialog: each scrolls the dialog to a section (appearance, profile, investors, filters, alerts, Telegram, emails, stops, screener, checks); on Demo only the appearance chip is shown. No route.
+  - `data-theme-choice` dark, light and auto: set the theme, kept in this browser (`common.js`, the `theme` block). No route.
+  - `data-density` comfortable and compact: set table row spacing, kept in this browser. No route.
+  - `data-text` normal and large: set text size (a zoom of about 15 percent), kept in this browser. No route.
+  - `data-layout` tabs and sections: set the page layout, kept in this browser. No route.
 - By class (static):
-  - Three `small` submit buttons (lines 322, 335, 341) of the Look up, Position size and Trade cost forms: Look up, Size it and Calculate. They submit `lk-form`, `sz-form` and `cs-form`; routes `/api/lookup`, `/api/size`, `/api/costs`.
-  - `more-toggle` (line 366): opens or closes the Data health note. No route.
-  - `primary` submit (line 460): Save changes, submits `settings-form` (`/api/settings`).
-- By tag and position: three `details` cards with `data-anchor` screen, signal-lab and backtest (lines 244, 272, 284): the collapsible Factor screen, Signal lab and Investor deals backtest cards; the workspace jump opens them. No route. The one at line 2372 is in a comment and is not a real control.
+  - Three `small` submit buttons of the Look up, Position size and Trade cost forms: Look up, Size it and Calculate. They submit `lk-form`, `sz-form` and `cs-form`; routes `/api/lookup`, `/api/size`, `/api/costs`.
+  - `more-toggle`: opens or closes the Data health note. No route.
+  - `primary` submit: Save changes, submits `settings-form` (`/api/settings`).
+- By tag and position: three `details` cards with `data-anchor` screen, signal-lab and backtest (the `details class="card coll"` elements): the collapsible Factor screen, Signal lab and Investor deals backtest cards; the workspace jump opens them. No route. The one in the comment described above is not a real control.
 - Drawn by the script (template strings), found by `data-*`:
-  - `data-deal-filter` (lines 574, 575): the All chip and one chip per followed investor in the Disclosed deals filter. Toggles the filter, kept in this browser and in the address. No route.
-  - `data-since-go` (lines 843, 948): the chips in What needs you today and Since your last visit; each jumps to a tab or section. No route.
-  - `data-apr` approve, review, reject and disable (lines 867 to 869, 898), in Approvals. Review and approve: `/api/approvals/review` shows the checks. Place real or practice order: `/api/approvals/approve`, shown only after a passing review, never one step. Reject: `/api/approvals/reject`. Disable (back to the practice run): `/api/approvals/enable` with enabled false.
-  - `data-dfil-remove` (line 967): removes one deal filter chip. No route.
-  - `data-dp-val` (line 978): a value choice inside the deal filter popover. No route.
-  - `data-order` (line 1059): Paper buy or sell on a Demo recommendation. Asks the browser to confirm, then `/api/order`.
-  - `data-dismiss` (line 1060): `/api/dismiss` hides a recommendation. `data-restore` (line 1064): `/api/restore` brings it back from the Dismissed list.
-  - `data-run-key` (line 1079): folds or unfolds a group of quiet checks in Recent runs. No route.
-  - `data-close` (line 1143): Close on a practice position. Asks the browser to confirm "Sell the whole paper position", then `/api/close`.
-  - `data-stop-edit`, `data-stop-save`, `data-stop-cancel` (lines 1262, 1271, 1272): open the stop editor on a practice position, save with `/api/stop`, or cancel.
-  - `data-sell-open` (line 1429): What if I sell? on a practice or Groww holding; opens the panel (the preview is `/api/practice/sell-preview`). `data-sell-confirm` (line 1466): moves to the confirm step. `data-sell-do` (line 1465): Yes sell, sends `/api/practice/sell`. `data-sell-back` (line 1465) and `data-sell-close` (line 1467): go back or close. A disabled button, "Copy your portfolio first" (line 1464), shows when no practice copy of a Groww holding exists.
-  - `data-open-full` (lines 1610, 2269, 2290): Open full view; opens the stock page overlay (`/api/stock`, `/api/candles`, `/api/news` and others, see the scripts section).
-  - `data-size-it` (line 2269): Size it from the Look up card; fills `sz-ticker` and submits `sz-form`.
-  - `data-h` (line 2035): the horizon tabs of the Signal lab result (5, 20 or 60 days). No route.
-  - `data-lo-cancel` (line 2112): Cancel on a waiting practice limit order, `/api/order/cancel`.
-  - `data-bm-side` (line 2606): All, Buys or Sales chips on Funds buying and selling. No route.
-- Drawn by the script, found by class only: the submit buttons of `apr-enable` (line 894, Enable) and `apr-form` (line 904, Save) in Approvals, and the `details` sections `apr-recent` (891), `apr-gate` (892), `apr-settings` (899) in Approvals, `rec-why` (1057) and `rec-dismissed` (1064) in Recommendations, `pa-more` (1874) in Paper accounts, and two plain `sub` details (1991, 1992) in the factor backtest result. All only open or close text; no route.
+  - `data-deal-filter` (drawn by `renderDealFilter`): the All chip and one chip per followed investor in the Disclosed deals filter. Toggles the filter, kept in this browser and in the address. No route.
+  - `data-since-go` (`renderNeeds` and `renderSince`): the chips in What needs you today and Since your last visit; each jumps to a tab or section. No route.
+  - `data-apr` approve, review, reject and disable (`aprOfferRow` and `renderApprovals`), in Approvals. Review and approve: `/api/approvals/review` shows the checks. Place real or practice order: `/api/approvals/approve`, shown only after a passing review, never one step. Reject: `/api/approvals/reject`. Disable (back to the practice run): `/api/approvals/enable` with enabled false.
+  - `data-dfil-remove` (`renderDealChips`): removes one deal filter chip. No route.
+  - `data-dp-val` (`paintPop`): a value choice inside the deal filter popover. No route.
+  - `data-order` (`renderRecs`): Paper buy or sell on a Demo recommendation. Asks the browser to confirm, then `/api/order`.
+  - `data-dismiss` (`renderRecs`): `/api/dismiss` hides a recommendation. `data-restore` (`renderRecs`): `/api/restore` brings it back from the Dismissed list.
+  - `data-run-key` (`renderRuns`): folds or unfolds a group of quiet checks in Recent runs. No route.
+  - `data-close` (the holdings table in `render`): Close on a practice position. Asks the browser to confirm "Sell the whole paper position", then `/api/close`.
+  - `data-stop-edit`, `data-stop-save`, `data-stop-cancel` (`stopBtn` and `stopEditorRow`): open the stop editor on a practice position, save with `/api/stop`, or cancel.
+  - `data-sell-open` (`sellBtn`): What if I sell? on a practice or Groww holding, drawn on the Demo page only; opens the panel (the preview is `/api/practice/sell-preview`). `data-sell-confirm` (`sellActions`): moves to the confirm step. `data-sell-do`: Yes sell, sends `/api/practice/sell`. `data-sell-back` and `data-sell-close`: go back or close. A disabled button, "Copy your portfolio first", shows when no practice copy of a Groww holding exists.
+  - `data-open-full` (`renderMyPortfolio`, `renderLookupCard`, `renderForeignCard`): Open full view; opens the stock page overlay (`/api/stock`, `/api/candles`, `/api/news` and others, see the scripts section).
+  - `data-size-it` (`renderLookupCard`): Size it from the Look up card; fills `sz-ticker` and submits `sz-form`.
+  - `data-h` (`renderSignalLab`): the horizon tabs of the Signal lab result (5, 20 or 60 days). No route.
+  - `data-lo-cancel` (`renderLimitOrders`): Cancel on a waiting practice limit order, `/api/order/cancel`.
+  - `data-bm-side` (`renderFunds`): All, Buys or Sales chips on Funds buying and selling. No route.
+- Drawn by the script, found by class only: the submit buttons of `apr-enable` (Enable) and `apr-form` (Save) in Approvals, and the `details` sections `apr-recent`, `apr-gate`, `apr-settings` in Approvals, `rec-why` and `rec-dismissed` in Recommendations, `pa-more` in Paper accounts, and two plain `details class="sub"` sections (the dropped-stocks note and the index-change note, drawn in the factor backtest result). All only open or close text; no route.
 
 ## replay.html
 
 | Control id | Kind | What it does | Feature it belongs to |
 |---|---|---|---|
 | `btn-palette` | button | Opens the command palette (`palette.js`, same as Ctrl K) | Command palette |
-| `btn-settings` | button | Goes to `/?settings=appearance`, the Live page's Settings on Appearance (`common.js` line 1244). No route | Theme switch |
+| `btn-settings` | button | Goes to `/?settings=appearance`, the Live page's Settings on Appearance (`common.js`, the settings button handler). No route | Theme switch |
 | `new-form` | form | Start replay: sends the fields to `/replay/api/trials`, waits for the background job (`/replay/api/job/{id}`) and opens the new replay. No confirm | New replay |
 | `n-name` | input | Name of the replay (required, up to 40 characters). Saved with the form | New replay |
 | `n-start` | input | Start date (a date box limited to the earliest and today from `/replay/api/meta`). Saved with the form | New replay |
@@ -233,10 +233,10 @@ These 84 are found by script through a class, a `data-*` attribute, a tag name o
 
 replay.html: 11 controls without an id
 
-- By `data-*` attribute (static): `data-step` week, month and year (lines 65 to 67): +1 week, +1 month, +1 year; each sends `/replay/api/trial/{slug}/step`, waits for the job, then reloads. Disabled once the replay ends (Replay controls).
-- `data-side` buy and sell (line 90): the Buy and Sell switch in the order form; no route (Order on).
-- `data-tool` signal_lab and factor_backtest (lines 115, 116): Run signal lab and Run factor backtest; send `/replay/api/trial/{slug}/tool` (a background job) and then load `/replay/api/trial/{slug}/tools` (Tools as of today).
-- By class: the `primary small` submit (line 94): Place, submits `ro-form` (Order on). Three `small` submits (lines 124, 130, 141): Look up, Size and Calculate, which submit `rl-form`, `rz-form` and `rc-form` (Look up a stock, Position size, Trade cost).
+- By `data-*` attribute (static): `data-step` week, month and year: +1 week, +1 month, +1 year; each sends `/replay/api/trial/{slug}/step`, waits for the job, then reloads. Disabled once the replay ends (Replay controls).
+- `data-side` buy and sell: the Buy and Sell switch in the order form; no route (Order on).
+- `data-tool` signal_lab and factor_backtest: Run signal lab and Run factor backtest; send `/replay/api/trial/{slug}/tool` (a background job) and then load `/replay/api/trial/{slug}/tools` (Tools as of today).
+- By class: the `primary small` submit: Place, submits `ro-form` (Order on). Three `small` submits: Look up, Size and Calculate, which submit `rl-form`, `rz-form` and `rc-form` (Look up a stock, Position size, Trade cost).
 - Created by `replay.js` and found by `data-*` (not in the scan): see "Controls created by scripts".
 
 ## screener.html
@@ -244,7 +244,7 @@ replay.html: 11 controls without an id
 | Control id | Kind | What it does | Feature it belongs to |
 |---|---|---|---|
 | `btn-palette` | button | Opens the command palette (`palette.js`, same as Ctrl K) | Command palette |
-| `btn-settings` | button | Goes to `/?settings=appearance`, the Live page's Settings on Appearance (`common.js` line 1244). No route | Theme switch |
+| `btn-settings` | button | Goes to `/?settings=appearance`, the Live page's Settings on Appearance (`common.js`, the settings button handler). No route | Theme switch |
 | `sc-allcols` | button | All columns: toggles between the default and all columns, kept in this browser. No route | Row density and columns |
 | `sc-export` | button | Export CSV: downloads the rows as shown (the visible columns, current sort and filters) as a file; disabled with no rows. No route | Export CSV |
 | `sc-universe` | select | The index or universe to load; changing it clears the preset and loads `/api/screener?universe=` | Markets and universes |
@@ -268,8 +268,8 @@ replay.html: 11 controls without an id
 
 screener.html: 5 controls without an id
 
-- By `data-*` attribute (static): `data-density` comfortable and compact (lines 46, 47): set the row spacing, kept in this browser (Row density and columns). `data-bool` yes and no (line 89): the Yes or No choice for a yes-or-no filter (Filters). No route for either.
-- By class: the `sc-btn sc-accent` submit (line 91): Add filter, submits `sc-pop` (Filters).
+- By `data-*` attribute (static): `data-density` comfortable and compact: set the row spacing, kept in this browser (Row density and columns). `data-bool` yes and no: the Yes or No choice for a yes-or-no filter (Filters). No route for either.
+- By class: the `sc-btn sc-accent` submit: Add filter, submits `sc-pop` (Filters).
 - Created by `screener.js` and found by `data-*` or class (not in the scan): see "Controls created by scripts". The only route the page calls is `/api/screener`.
 
 ## Controls created by scripts
@@ -314,44 +314,44 @@ These controls are not written in the three HTML files, so the test does not sca
 | `data-practice` buy and sell (no id) | button | Practice buy or Practice sell: hands over to the host page, which opens the practice order form pre-filled (on another page it goes there). It sends no order | Stock page overlay |
 | `data-fin-kind` quarterly and yearly, `data-fin-idx`, `data-sh-idx` (no id) | button | Financials and shareholding chips that change which figures show. No route | Stock page overlay |
 | `data-open` (no id) | button | A similar stock in the list: loads that stock into the page | Stock page overlay |
-| `data-range`, `data-mode`, `data-tog`, `data-exch` chips (`common.js` line 796, no id) | button | The chart's range, mode and indicator chips; candles come from `/api/candles` | Stock page overlay |
+| `data-range`, `data-mode`, `data-tog`, `data-exch` chips (`common.js`, the chart controls, no id) | button | The chart's range, mode and indicator chips; candles come from `/api/candles` | Stock page overlay |
 
 ### `replay.js` and `screener.js`
 
 | Control id | Kind | What it does | Feature it belongs to |
 |---|---|---|---|
-| `data-open` (no id, `replay.js` line 382) | button | Open on a row of Your replays: sets the address to that replay | Your replays |
-| `data-sell` (no id, `replay.js` line 399) | button | Sell on a replay holding: asks the browser to confirm "Sell all ... at the replay day's close", then `/replay/api/trial/{slug}/order` | Your portfolio |
-| `data-copy` (no id, `replay.js` line 397) | button | Copy on an agent pick: fills the order form with that stock as a buy | Agent's picks as of today |
-| `data-deal-filter`, `data-deal-stock` (no id, `replay.js` lines 385 to 394) | button | Investor filter chips on the replay's deals, and a click on a deal that fills the order form | Disclosed deals |
+| `data-open` (no id, `replay.js`) | button | Open on a row of Your replays: sets the address to that replay | Your replays |
+| `data-sell` (no id, `replay.js`) | button | Sell on a replay holding: asks the browser to confirm "Sell all ... at the replay day's close", then `/replay/api/trial/{slug}/order` | Your portfolio |
+| `data-copy` (no id, `replay.js`) | button | Copy on an agent pick: fills the order form with that stock as a buy | Agent's picks as of today |
+| `data-deal-filter`, `data-deal-stock` (no id, `replay.js`) | button | Investor filter chips on the replay's deals, and a click on a deal that fills the order form | Disclosed deals |
 | `rl-size` | button | Position size under a look-up result: fills `rz-ticker` and submits `rz-form` | Look up a stock |
 | `rz-use` and `rc-use` | button | Use in order: copies the size or the amount into the order form. No route | Position size |
-| `data-market` (no id, `screener.js` line 318) | button | The India, US, UK and Japan tabs; switch the market and its universes | Markets and universes |
-| `data-preset` and `data-del` (no id, `screener.js` lines 367 to 373) | button | A built-in or saved view chip, and Delete on a saved view | Presets |
+| `data-market` (no id, `screener.js`) | button | The India, US, UK and Japan tabs; switch the market and its universes | Markets and universes |
+| `data-preset` and `data-del` (no id, `screener.js`) | button | A built-in or saved view chip, and Delete on a saved view | Presets |
 | `data-op` (no id, `screener.js`) | button | The comparison choice in the add-filter popover (greater than, between and so on) | Filters |
-| `data-sort` (no id, `screener.js` line 656) | button | A column heading: sorts by it, a second press flips the direction | Row density and columns |
-| `data-dr` prev, next and close (no id, `screener.js` lines 550 to 552) | button | The stock details drawer: previous, next and close | Stock details drawer |
+| `data-sort` (no id, `screener.js`) | button | A column heading: sorts by it, a second press flips the direction | Row density and columns |
+| `data-dr` prev, next and close (no id, `screener.js`) | button | The stock details drawer: previous, next and close | Stock details drawer |
 
 ## Keyboard shortcuts
 
 | Keys | Where it works | What it does | Bound in |
 |---|---|---|---|
-| Ctrl K or Cmd K | Every page | Opens or closes the command palette | `palette.js` line 372 |
-| Up and Down, Enter, Home and End, Backspace, Esc | In the palette | Move through results, choose, jump to first or last, step back out of the action step, close | `palette.js` lines 311 to 318; Esc is the browser's own dialog close |
-| Tab and Shift Tab | In the palette | Keep focus inside the box and the close button | `palette.js` line 320 |
-| Space | Every page with the Ask bar, when no field or button is focused and no dialog is open | Start or stop listening with the microphone | `voice.js` line 383 |
-| Esc | Ask bar answer card | Close the card | `voice.js` line 369 and line 383 |
-| Esc | Palette answer card | Stop reading and hide the card | `ask.js` line 40 |
-| Left and Right arrows | Live page workspace tabs | Move to the previous or next tab | `index.html` line 672 |
-| Arrows, Space and Enter | Live and Demo switch in the header | Move between Live and Practice and choose it | `index.html` line 504 |
-| Esc | Live deal filter popover | Closes it and returns focus to Add filter | `index.html` line 996 |
-| Up and Down, Enter, Esc, Tab | Under every ticker box with suggestions | Move through suggestions, choose one, close the list | `common.js` line 372 |
-| Left and Right arrows | Stock page overlay tabs | Move between Overview, Technicals and News | `stockpage.js` line 568 |
-| Enter and Space | Stock page overlay, a financials cell | Same as a click | `stockpage.js` line 567 |
-| Enter and Space | Screener, a row or a card | Opens or closes that stock's details drawer | `screener.js` lines 636 and 703 |
-| Enter and Esc | Screener, the Name this view box | Enter saves the view, Esc cancels | `screener.js` line 687 |
-| Esc | Screener | Closes, in this order, the add-filter popover, the phone filter sheet, the details drawer | `screener.js` line 740 |
-| Tab and Shift Tab | Screener filter sheet and details drawer | Keep focus inside while it is open | `screener.js` lines 676 and 733 |
+| Ctrl K or Cmd K | Every page | Opens or closes the command palette | `palette.js`, the document `keydown` handler (Ctrl or Cmd with K) |
+| Up and Down, Enter, Home and End, Backspace, Esc | In the palette | Move through results, choose, jump to first or last, step back out of the action step, close | `palette.js`, `onKey`; Esc is the browser's own dialog close |
+| Tab and Shift Tab | In the palette | Keep focus inside the box and the close button | `palette.js`, `onTab` |
+| Space | Every page with the Ask bar, when no field or button is focused and no dialog is open | Start or stop listening with the microphone | `voice.js`, the document `keydown` handler (Space) |
+| Esc | Ask bar answer card | Close the card | `voice.js`, the answer card `keydown` handler and the document `keydown` handler |
+| Esc | Palette answer card | Stop reading and hide the card | `ask.js`, the answer card `keydown` handler |
+| Left and Right arrows | Live page workspace tabs | Move to the previous or next tab | `index.html`, the `keydown` handler on `ws-tabs` |
+| Arrows, Space and Enter | Live and Demo switch in the header | Move between Live and Practice and choose it | `index.html`, the `keydown` handler on the `pf-switch` header switch |
+| Esc | Live deal filter popover | Closes it and returns focus to Add filter | `index.html`, the document `keydown` handler beside `closePop` |
+| Up and Down, Enter, Esc, Tab | Under every ticker box with suggestions | Move through suggestions, choose one, close the list | `common.js`, the `keydown` handler on the ticker box |
+| Left and Right arrows | Stock page overlay tabs | Move between Overview, Technicals and News | `stockpage.js`, `onKey` |
+| Enter and Space | Stock page overlay, a financials cell | Same as a click | `stockpage.js`, `onKey` |
+| Enter and Space | Screener, a row or a card | Opens or closes that stock's details drawer | `screener.js`, the `keydown` handlers on `sc-cards` and `sc-rows` |
+| Enter and Esc | Screener, the Name this view box | Enter saves the view, Esc cancels | `screener.js`, the `keydown` handler on `sc-savename` |
+| Esc | Screener | Closes, in this order, the add-filter popover, the phone filter sheet, the details drawer | `screener.js`, the document `keydown` handler |
+| Tab and Shift Tab | Screener filter sheet and details drawer | Keep focus inside while it is open | `screener.js`, the `keydown` handlers on `sc-sheet` and `sc-drawer` |
 | Esc | Any dialog (Settings, Email preview, stock overlay) | The browser closes the open dialog | Native dialog behaviour, not bound in the scripts |
 
 `replay.js` binds no keys of its own: on the Replay page only the shortcuts from `palette.js`, `voice.js` and `common.js` apply.

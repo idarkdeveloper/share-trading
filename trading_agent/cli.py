@@ -2374,7 +2374,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--force", action="store_true", help="run Claude even with no new trades")
         sp.add_argument("--dry-run", action="store_true", help="fetch & diff only; don't call Claude")
         sp.add_argument("--demo", action="store_true", help="use bundled sample trades/prices")
-        sp.add_argument("--auto-trade", action="store_true", help="allow PAPER orders this run")
+        sp.add_argument("--auto-trade", action="store_true", help="let the agent place orders by itself: practice orders normally, REAL Groww orders when GROWW_LIVE_ORDERS is on (this run)")
         sp.add_argument("--json", action="store_true", help="also print the result as JSON")
         sp.add_argument("--skip-holidays", action="store_true",
                         help="do nothing on NSE trading holidays (used by the scheduled routine)")
@@ -2690,7 +2690,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--every", type=int, default=60, help="seconds between polls")
     sp.add_argument("--window-start", default="08:45", help="IST, HH:MM")
     sp.add_argument("--window-end", default="18:30", help="IST, HH:MM")
-    sp.add_argument("--auto-trade", action="store_true", help="allow paper orders")
+    sp.add_argument("--auto-trade", action="store_true", help="let the agent place orders by itself: practice orders normally, REAL Groww orders when GROWW_LIVE_ORDERS is on")
     sp.set_defaults(func=cmd_watch)
     sp = sub.add_parser("integration-check",
                         help="read-only check that NSE, BSE, Yahoo, Groww (cached token) and the rest still answer as expected")

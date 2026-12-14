@@ -34,7 +34,7 @@ The Live page has seven workspace tabs (`WORKSPACES` in `index.html`): Overview,
 | Company suggestions | Live, Demo, Replay | Dropdown of matching companies under every ticker box (India, and US, UK, Japan on the Look up market picker) | `/api/search` | Shell |
 | Installable app files | Live, Demo, Replay, Screener | `manifest.webmanifest`, the icons and `sw.js` make the page installable; the service worker keeps static files only, never any `/api/` answer, and shows an offline page | none | Shell |
 | What needs you today | Live, Demo | Chips for open recommendations, holdings down 10 percent or more (Live), offers waiting for approval, failing data sources and a tripped friction gate; each jumps to its card | state, `/api/my-portfolio`, `/api/approvals`, `/api/health` | Overview |
-| Approvals | Live | Card shown only when live approvals are on: offers of real buys and sells you approve yourself, Review checks, Place, Reject, day budget, largest order and the enable switch; never on the Demo page | `/api/approvals`, `/api/approvals/review`, `/api/approvals/approve`, `/api/approvals/reject`, `/api/approvals/budget`, `/api/approvals/max-order`, `/api/approvals/enable` | Deals and orders |
+| Approvals | Live | Card shown only when live approvals are on: offers of real buys and sells you approve yourself, Review checks, Place, Reject, day budget, largest order and the enable switch. Until you press Enable it is in the practice run (dry run) state: the pill reads PRACTICE RUN and orders go to a practice account; the paper scorecard (green or not green yet, with each check) is shown, and the Enable form (type ENABLE) appears only when the scorecard is green and `GROWW_LIVE_ORDERS` is on. Never on the Demo page | `/api/approvals`, `/api/approvals/review`, `/api/approvals/approve`, `/api/approvals/reject`, `/api/approvals/budget`, `/api/approvals/max-order`, `/api/approvals/enable` | Deals and orders |
 | Portfolio value | Live, Demo | Headline value and change over the equity chart: Groww holdings against saved closes (Live), or the practice account since start (Demo), with one plain sentence quoting the market regime | `/api/my-portfolio`, `/api/equity-history`, state | Overview |
 | Allocation by sector | Live, Demo | Donut and legend of holdings by sector, with the small ones folded into Other | `/api/portfolio-sectors` | Portfolio |
 | Summary tiles | Live, Demo | Live: Today, Cash, Holdings. Demo: Practice equity, Cash available, Open positions, Model | `/api/my-portfolio`, state | Overview |
@@ -43,6 +43,7 @@ The Live page has seven workspace tabs (`WORKSPACES` in `index.html`): Overview,
 | Freshness chip | Live, Demo | Pill that says how fresh the data is (market open, live orders, NSE degraded, last price bar, deals age) | `/api/freshness` | Overview |
 | Integration chip | Live, Demo | Pill with the result of the daily live-services check | `/api/integration` | Overview |
 | Poll stamp | Live, Demo | "checked HH:MM" or "updates paused" after three failed polls in a row | `/api/freshness`, `/api/integration`, `/api/health` | Shell |
+| The footer disclaimer | Live, Demo | The line at the foot of the page. The words "Paper trading only." (`foot-paper`) are hidden when the saved settings have real orders on (`real_orders_persisted`) or the page mode is live (`mode`); the rest of the line (bulk-deal client names can be brokers acting for someone else; not financial advice) always shows | none (it uses the state already loaded) | Shell |
 | Since your last visit | Live, Demo | Counts of new deals, new recommendations and practice stops hit since a marker kept in this browser, with Mark all seen | state | Overview |
 | Investors followed line | Live, Demo | Who the agent follows, with a toggle that lists them, and the count of new disclosures and recommendations | state | Overview |
 | Recommendations | Live, Demo | Claude's buy, sell and watch calls newest first with Why, a NEW badge, Dismiss, a Dismissed list with restore, and on Demo a Paper buy or sell button | state, `/api/dismiss`, `/api/restore`, `/api/order` | AI research |
@@ -100,7 +101,7 @@ The Live page has seven workspace tabs (`WORKSPACES` in `index.html`): Overview,
 | Forget seen deals | Live | Footer button that clears the seen deals and recommendations (the practice account is kept) | `/api/reset` | System health |
 | Stock screener | Screener | Table of stocks for a market with sort, columns, a count line and the freshness of the data | `/api/screener` | Screener |
 | Markets and universes | Screener | India, US, UK and Japan tabs, an index picker, and a market-open status | `/api/screener` | Screener |
-| Presets | Screener | Five built-in views (momentum leaders, near 52-week high, oversold above 200-day, high dividend, unusual volume) and your own saved views, kept in this browser | `/api/screener` | Screener |
+| Presets | Screener | Seven built-in views (momentum leaders, near 52-week high, oversold above 200-day, high dividend, unusual volume, and two for the Indian market only: followed investors' buys and exclude flagged, which are hidden on the US, UK and Japan tabs) and your own saved views, kept in this browser | `/api/screener` | Screener |
 | Filters | Screener | A filter sheet with name or ticker search, filter chips, + Add filter (numbers, text, yes or no), Clear all and Save view | `/api/screener` | Screener |
 | Row density and columns | Screener | Comfortable or compact rows, default or All columns, and a sort bar for the phone card layout | `/api/screener` | Screener |
 | Export CSV | Screener | Downloads the rows as shown | `/api/screener` | Screener |
@@ -138,6 +139,7 @@ These are on the current pages and the design's destination table does not name 
 - Replay's Scorecard, Deals you could have followed, the blind-ticker test line and the hindsight warning.
 - Page loader, poll stamp, command palette, Ask bar and voice, installable-app files, auto refresh and the Live and Demo switch: no destination in the spec; they are the shell.
 - Settings text size and layout (tabs or one page) and the density choice: only Appearance is named in the spec.
+- The footer disclaimer: the words "Paper trading only." are hidden when the saved settings have real orders on or the page mode is live. It uses the state already loaded and needs a home (Shell).
 - Routes the pages never call: `/api/jobs`, `/api/orders` and `/api/quote` have no caller in the three pages or their scripts (the quote panel figures arrive through `/api/lookup`). `/api/freshness` is called by the Live and Demo page only, not by every page.
 
 ## Candidates to drop, for the owner

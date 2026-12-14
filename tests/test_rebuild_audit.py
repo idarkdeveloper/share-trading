@@ -64,10 +64,20 @@ def _headings() -> set[str]:
     return out
 
 
+def _feature_rows() -> list[list[str]]:
+    rows = [
+        r
+        for r in _read("docs/design/rebuild/audit/features.md").splitlines()
+        if r.startswith("| ") and not r.startswith("| Feature") and not r.startswith("| ---")
+    ]
+    return [[c.strip() for c in r.strip("|").split("|")] for r in rows]
+
+
 def test_every_section_heading_has_a_row():
-    doc = _read("docs/design/rebuild/audit/features.md")
-    missing = sorted(h for h in _headings() if h not in doc)
-    assert not missing, f"sections missing from features.md: {missing}"
+    # the heading must be the whole first cell of a feature row, not a word that happens to appear elsewhere
+    names = {cells[0] for cells in _feature_rows()}
+    missing = sorted(h for h in _headings() if h not in names)
+    assert not missing, f"sections without a feature row of that exact name in features.md: {missing}"
 
 
 def test_each_feature_row_has_pages_and_one_destination():
@@ -115,7 +125,9 @@ def test_controls_without_an_id_are_counted():
     for page in PAGES:
         _, anonymous = _controls(page)
         name = page.rsplit("/", 1)[1]
-        assert f"{name}: {anonymous} controls without an id" in doc
+        expected = f"{name}: {anonymous} controls without an id"
+        found = expected in doc
+        assert found, f"controls.md has no line {expected!r} (the scan of {name} finds {anonymous})"
 
 
 def test_each_control_row_has_four_filled_cells():
@@ -148,3 +160,39 @@ def test_no_rule_is_browser_only_without_a_note():
     doc = _read("docs/design/rebuild/audit/safety.md")
     if "| Browser only |" in doc:
         assert "## Rules enforced only in the browser" in doc
+
+
+def test_every_route_in_api_md_still_exists():
+    ui = _read("trading_agent/ui.py")
+    rows = [r for r in _read("docs/design/rebuild/audit/api.md").splitlines() if r.startswith("| `/")]
+    assert rows
+    stale = []
+    for r in rows:
+        route = re.match(r"\| `([^`]+)`", r).group(1)
+        if route.startswith(("/api/approvals/", "/replay/api/")):
+            continue
+        if f'"{route}"' not in ui:
+            stale.append(route)
+    assert not stale, f"api.md rows for routes that ui.py no longer names: {stale}"
+
+
+def _page_table_ids(doc: str, page_name: str) -> list[str]:
+    """The control ids in the first cells of the table under the `## <page_name>` heading of controls.md."""
+    m = re.search(rf"^## {re.escape(page_name)}\n(.*?)(?=^## )", doc, flags=re.S | re.M)
+    assert m, f"controls.md has no section for {page_name}"
+    return [
+        found.group(1)
+        for line in m.group(1).splitlines()
+        if line.startswith("| `") and (found := re.match(r"\| `([^`]+)` \|", line))
+    ]
+
+
+def test_every_control_id_in_controls_md_still_exists():
+    doc = _read("docs/design/rebuild/audit/controls.md")
+    for page in PAGES:
+        name = page.rsplit("/", 1)[1]
+        html = _read(page)
+        listed = _page_table_ids(doc, name)
+        assert listed, f"no control rows found for {name}"
+        stale = sorted(i for i in listed if f'id="{i}"' not in html)
+        assert not stale, f"controls.md rows for ids that {name} no longer has: {stale}"
