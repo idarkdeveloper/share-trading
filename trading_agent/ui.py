@@ -9,7 +9,6 @@ each holding shows its GTT stop-loss status.
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import json
 import re
@@ -30,7 +29,7 @@ from urllib.parse import urlparse
 
 from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
-from .config import (DIGEST_WRITERS, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
+from .config import (DIGEST_WRITERS, _bool, armed, broker_choice, decode_dotenv, parse_dotenv, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
                      parse_forward_start, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
@@ -976,7 +975,8 @@ class App:
                 "investors": s.investors,
                 "watch_source": s.watch_source, "data_source": s.data_source,
                 "broker": getattr(broker, "name", s.broker), "mode": mode,
-                "auto_trade": s.auto_trade, "claude_model": s.claude_model,
+                "auto_trade": s.auto_trade, "real_orders_persisted": self._persisted_orders()[0],
+                "auto_trade_persisted": self._persisted_orders()[1], "claude_model": s.claude_model,
                 "notify_email_to": s.notify_email_to or "",
                 "notify_webhook_url": s.notify_webhook_url or "",
                 # secrets are never sent back to the page: only whether they are set
@@ -2317,13 +2317,11 @@ class App:
                     value = value.lower()
                 ops.append(lambda k=key, v=value: setattr(st, k, (v or None) if k.startswith("notify") else v))
             applied[env_key] = value
-        if (applied.get("AUTO_TRADE") == "true" and not st.auto_trade
-                and self._real_orders_after(new_market)
-                and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD):
-            raise ValueError("Real Groww orders are switched on, so this would let the agent place real orders by "
-                             "itself. Type REAL to confirm, or keep Recommendations only.")
         for k, v in applied.items():
             _check_env_value(k, v)   # nothing is written or changed if any value is unsafe
+        if applied and self._arms_real_orders(applied) and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD:
+            raise ValueError("Real Groww orders are switched on, so this would let the agent place real orders by "
+                             f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.")
         if applied and self.dotenv is not None:
             _write_env(self.dotenv, applied)
         for op in ops:
@@ -2338,12 +2336,32 @@ class App:
             self._settings_version += 1
         return applied
 
-    def _real_orders_after(self, market: str) -> bool:
-        """Would real Groww orders be in effect (the page's "live" mode) once ``market`` is applied?"""
-        probe = copy.copy(self.settings)
-        if market != probe.market:
-            probe.market, probe.broker = market, _broker_for_market(probe.broker, market)
-        return bool(probe.groww_live_orders and probe.use_groww)
+    def _saved_env_text(self) -> str:
+        """The .env as the watch will read it (it is a separate process: only the file counts, not this process's
+        memory or environment)."""
+        if self.dotenv is None or not self.dotenv.exists():
+            return ""
+        return decode_dotenv(self.dotenv.read_bytes())
+
+    def _arms_real_orders(self, applied: dict[str, str]) -> bool:
+        """Would saving ``applied`` turn a .env that does not yet place real orders by itself into one that does
+        (AUTO_TRADE on, GROWW_LIVE_ORDERS on, a Groww broker)? Judged by the project's own rule, ``config.armed``."""
+        if self.dotenv is None:   # the offline sample has no file: memory stands in (it has no Groww login)
+            s = self.settings
+            before = bool(s.auto_trade and s.groww_live_orders and s.use_groww)
+            after = (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
+                and bool(s.groww_live_orders and s.use_groww)
+            return after and not before
+        text = self._saved_env_text()
+        return armed(parse_dotenv(_upsert_env(text, applied)).get) and not armed(parse_dotenv(text).get)
+
+    def _persisted_orders(self) -> tuple[bool, bool]:
+        """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page."""
+        if self.dotenv is None:
+            s = self.settings
+            return bool(s.groww_live_orders and s.use_groww), bool(s.auto_trade)
+        get = parse_dotenv(self._saved_env_text()).get
+        return _bool(get("GROWW_LIVE_ORDERS"), False) and broker_choice(get) == "groww", _bool(get("AUTO_TRADE"), False)
 
     def _switch_market(self, market: str) -> None:
         """Rebuild everything that depends on the market: data source, broker, prices."""
@@ -2352,7 +2370,8 @@ class App:
         s.market = market
         s.data_source = "nse" if market == "in" else "quiver"
         s.watch_source = "deals" if market == "in" else "congress"
-        s.broker = _broker_for_market(s.broker, market)
+        if market == "us" and s.broker == "groww":
+            s.broker = "local"
         self.prices = free_prices(s)
         self.momentum = MomentumScreen(self.prices)
         if self.demo_trades is None:
@@ -2803,11 +2822,6 @@ WATCH_SOURCES = {"in": {"deals", "bulk", "block", "insider", "all"}, "us": {"con
 _TRUE_WORDS, _FALSE_WORDS = {"true", "1", "yes", "on"}, {"false", "0", "no", "off"}
 
 
-def _broker_for_market(broker: str, market: str) -> str:
-    """Groww trades Indian shares only: moving to the US market falls back to the local practice broker."""
-    return "local" if market == "us" and broker == "groww" else broker
-
-
 def _bool_setting(key: str, value: Any) -> bool:
     """A switch from JSON: true/false, 1/0, or the words true, false, 1, 0, yes, no, on, off. Anything else is a 400
     (a typo must not silently switch something off)."""
@@ -2860,10 +2874,14 @@ def _write_env(path: Path, values: dict[str, str]) -> None:
     for k, v in values.items():
         _check_env_value(k, v)
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    path.write_text(_upsert_env(path.read_text(encoding="utf-8") if path.exists() else "", values), encoding="utf-8")
+
+
+def _upsert_env(text: str, values: dict[str, str]) -> str:
+    """The .env text after KEY=value lines are replaced or added (what ``_write_env`` writes); pure."""
     done: set[str] = set()
     out = []
-    for line in lines:
+    for line in text.splitlines():
         key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
         if key in values:
             out.append(f"{key}={values[key]}")
@@ -2873,7 +2891,7 @@ def _write_env(path: Path, values: dict[str, str]) -> None:
     for key, value in values.items():
         if key not in done:
             out.append(f"{key}={value}")
-    path.write_text(chr(10).join(out) + chr(10), encoding="utf-8")
+    return chr(10).join(out) + chr(10)
 
 
 # --------------------------------------------------------------------------- #

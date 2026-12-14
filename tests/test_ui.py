@@ -2206,40 +2206,59 @@ def test_a_dismissed_recommendation_can_be_restored(server):
 # -- the typed word for automatic trading while real Groww orders are on --------------------------------------------
 REAL_ORDERS_REFUSAL = ("Real Groww orders are switched on, so this would let the agent place real orders by itself. "
                        "Type REAL to confirm, or keep Recommendations only.")
+LIVE_ENV = "MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE={auto}\n"
 
 
-def _real_orders_on(app, auto_trade=False):
+def _live_env(app, auto="false", text=None):
+    """A saved .env with real Groww orders on (a token and GROWW_LIVE_ORDERS), the memory matching it."""
     s = app.settings
-    s.market, s.broker, s.groww_live_orders, s.auto_trade = "in", "groww", True, auto_trade
-    return (s.state_dir / ".env")
+    s.market, s.broker, s.groww_live_orders, s.auto_trade = "in", "groww", True, auto == "true"
+    env = s.state_dir / ".env"
+    env.parent.mkdir(parents=True, exist_ok=True)
+    env.write_text(text if text is not None else LIVE_ENV.format(auto=auto), encoding="utf-8")
+    return env
 
 
 def _env_text(path):
     return path.read_text() if path.exists() else ""
 
 
-def test_auto_trade_needs_the_word_when_real_orders_are_on(server):
+def _watch_would_load(env, monkeypatch):
+    """What a restarted watch builds from the file, with the process environment cleared so nothing masks the file."""
+    from trading_agent.config import armed, load_settings, parse_dotenv
+    for name in ("AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN", "GROWW_API_KEY", "GROWW_API_SECRET",
+                 "GROWW_TOTP_SECRET", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY", "MARKET", "STATE_DIR"):
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
+    s = load_settings(dotenv=env)
+    on = bool(s.auto_trade and s.groww_live_orders and s.use_groww)
+    assert armed(parse_dotenv(env.read_text(encoding="utf-8")).get) is on
+    return on
+
+
+def test_auto_trade_needs_the_word_when_real_orders_are_on(server, monkeypatch):
     base, app = server
-    env = _real_orders_on(app)
+    env = _live_env(app)
+    before = _env_text(env)
     for word in (None, "real", " REAL", "REAL ", "", 1, True):
         body = {"auto_trade": True} if word is None else {"auto_trade": True, "confirm_real": word}
         status, j = _post(base + "/api/settings", body)
         assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL, word
-        assert app.settings.auto_trade is False and "AUTO_TRADE" not in _env_text(env)
+        assert app.settings.auto_trade is False and _env_text(env) == before
     for truthy in ("true", 1, "on"):   # the other spellings of "on" are held to the same rule
         status, j = _post(base + "/api/settings", {"auto_trade": truthy})
         assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL
         assert app.settings.auto_trade is False
+    assert _watch_would_load(env, monkeypatch) is False
     status, j = _post(base + "/api/settings", {"auto_trade": True, "confirm_real": "REAL"})
     assert status == 200 and j["applied"] == {"AUTO_TRADE": "true"}
-    assert app.settings.auto_trade is True
-    text = _env_text(env)
-    assert "AUTO_TRADE=true" in text and "confirm_real" not in text.lower() and "REAL" not in text.replace("AUTO_TRADE", "")
+    assert app.settings.auto_trade is True and _watch_would_load(env, monkeypatch) is True
+    assert "confirm_real" not in _env_text(env).lower() and "REAL" not in _env_text(env).replace("AUTO_TRADE", "")
 
 
 def test_a_refused_auto_trade_change_saves_nothing_else(server):
     base, app = server
-    env = _real_orders_on(app)
+    env = _live_env(app)
     before_env, before_names = _env_text(env), list(app.settings.investors)
     status, j = _post(base + "/api/settings", {"auto_trade": True, "watch_investors": ["SOMEONE NEW"],
                                                "bse_deals": False})
@@ -2250,49 +2269,111 @@ def test_a_refused_auto_trade_change_saves_nothing_else(server):
 
 def test_auto_trade_needs_no_word_when_real_orders_are_off(server):
     base, app = server
-    app.settings.groww_live_orders, app.settings.broker = False, "groww"
+    _live_env(app, text="MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=false\n")
     status, j = _post(base + "/api/settings", {"auto_trade": True})
     assert status == 200 and j["applied"] == {"AUTO_TRADE": "true"} and app.settings.auto_trade is True
-    app.settings.auto_trade = False
-    app.settings.groww_live_orders, app.settings.broker = True, "local"   # live flag set, but not the Groww broker
+    _live_env(app, text="MARKET=in\nGROWW_LIVE_ORDERS=true\n")   # live flag set, but no Groww login: the local broker
     status, _ = _post(base + "/api/settings", {"auto_trade": True})
     assert status == 200 and app.settings.auto_trade is True
 
 
-def test_a_market_change_in_the_same_request_decides_whether_real_orders_apply(server):
+def test_a_market_change_in_the_same_request_does_not_skip_the_word(server):
     base, app = server
-    env = _real_orders_on(app)
-    status, j = _post(base + "/api/settings", {"auto_trade": True, "market": "us"})   # US has no Groww broker
-    assert status == 200 and app.settings.market == "us" and app.settings.auto_trade is True
-    env.write_text("")
-    app.settings.auto_trade = False
-    app.settings.market, app.settings.broker, app.settings.groww_live_orders = "in", "groww", True
-    status, j = _post(base + "/api/settings", {"auto_trade": True, "market": "in"})   # still real orders
-    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and app.settings.auto_trade is False
+    env = _live_env(app)
+    before = _env_text(env)
+    status, j = _post(base + "/api/settings", {"auto_trade": True, "market": "us"})
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL
+    assert app.settings.market == "in" and app.settings.auto_trade is False and _env_text(env) == before
 
 
-def test_other_settings_still_save_while_auto_trade_is_already_on(server):
+SEQUENCES = {   # each step is a request; the last number is the step that arms real trading
+    "us_then_on_then_in": ([{"market": "us"}, {"auto_trade": True}, {"market": "in"}], 1),
+    "on_with_us_then_in": ([{"auto_trade": True, "market": "us"}, {"market": "in"}], 0),
+    "us_in_then_on": ([{"market": "us"}, {"market": "in"}, {"auto_trade": True}], 2),
+}
+
+
+@pytest.mark.parametrize("name", sorted(SEQUENCES))
+def test_no_sequence_of_requests_arms_real_trading_without_the_word(server, monkeypatch, name):
     base, app = server
-    _real_orders_on(app, auto_trade=True)
+    steps, arming = SEQUENCES[name]
+    env = _live_env(app)
+    for i, step in enumerate(steps):
+        before = _env_text(env)
+        status, j = _post(base + "/api/settings", step)
+        if i == arming:
+            assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and _env_text(env) == before
+        else:
+            assert status == 200, (i, j)
+        assert _watch_would_load(env, monkeypatch) is False
+    # the same steps with the word on the arming request: allowed, and the file ends armed
+    env = _live_env(app)
+    app.settings.market = "in"
+    for i, step in enumerate(steps):
+        body = dict(step, confirm_real="REAL") if i == arming else step
+        status, j = _post(base + "/api/settings", body)
+        assert status == 200, (i, j)
+    assert _watch_would_load(env, monkeypatch) is True
+
+
+def test_memory_says_on_but_disk_does_not(server):
+    base, app = server
+    env = _live_env(app)
+    app.settings.auto_trade = True   # memory only: the saved file says false
+    before = _env_text(env)
+    status, j = _post(base + "/api/settings", {"auto_trade": True})
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and _env_text(env) == before
+
+
+def test_the_guard_ignores_the_process_environment(server, monkeypatch):
+    base, app = server
+    env = _live_env(app)
+    monkeypatch.setenv("AUTO_TRADE", "true")   # the watch is a separate process: the file is what the dashboard can judge
+    status, j = _post(base + "/api/settings", {"auto_trade": True})
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL
+    assert "AUTO_TRADE=false" in _env_text(env)
+
+
+def test_disk_already_armed_other_settings_save_without_the_word(server):
+    base, app = server
+    _live_env(app, auto="true")
+    app.settings.auto_trade = False   # even if memory disagrees, the file is what counts
     status, j = _post(base + "/api/settings", {"auto_trade": True, "bse_deals": False})
     assert status == 200 and j["applied"]["BSE_DEALS"] == "false" and app.settings.bse_deals is False
 
 
-def test_turning_auto_trade_off_never_needs_the_word(server):
+def test_turning_auto_trade_off_never_needs_the_word(server, monkeypatch):
     base, app = server
-    env = _real_orders_on(app, auto_trade=True)
+    env = _live_env(app, auto="true")
     status, j = _post(base + "/api/settings", {"auto_trade": False})
     assert status == 200 and j["applied"] == {"AUTO_TRADE": "false"} and app.settings.auto_trade is False
-    assert "AUTO_TRADE=false" in _env_text(env)
+    assert "AUTO_TRADE=false" in _env_text(env) and _watch_would_load(env, monkeypatch) is False
 
 
 def test_confirm_real_alone_changes_nothing(server):
     base, app = server
-    env = _real_orders_on(app)
+    env = _live_env(app)
     before = _env_text(env)
     status, j = _post(base + "/api/settings", {"confirm_real": "REAL"})
     assert status == 200 and j["applied"] == {}
     assert app.settings.auto_trade is False and _env_text(env) == before
+
+
+def test_snapshot_reports_real_orders_persisted(server):
+    base, app = server
+    flags = lambda: {k: _get(base + "/api/state")[1]["settings"][k] for k in ("real_orders_persisted", "auto_trade_persisted")}  # noqa: E731
+    _live_env(app)
+    assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": False}
+    status, _ = _post(base + "/api/settings", {"market": "us"})   # a switch in memory drops the broker, not the file
+    assert status == 200 and app.settings.broker == "local"
+    assert flags()["real_orders_persisted"] is True
+    _live_env(app, auto="true")
+    assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": True}
+    _live_env(app, text="MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=false\n")
+    assert flags() == {"real_orders_persisted": False, "auto_trade_persisted": False}
+    app.dotenv = None   # the offline sample: judged from memory, which has no Groww login
+    app.settings.broker, app.settings.groww_live_orders = "local", False
+    assert flags() == {"real_orders_persisted": False, "auto_trade_persisted": False}
 
 
 def test_order_mode_wording_and_the_real_word_rule():
@@ -2311,3 +2392,5 @@ def test_the_settings_page_asks_for_the_word_in_a_labelled_box():
     assert 'id="m-real-word"' in html and '<label for="m-real-word"' in html
     assert "Type REAL to let the agent place real orders by itself" in html
     assert 'id="m-paper"' in html and "orderModeText" in html and "needsRealWord" in html
+    assert "real_orders_persisted" in html and "auto_trade_persisted" in html   # judged from the saved file, not the page's mode
+    assert "Still loading. Try again in a moment." in html   # the dialog does not open before the first state load

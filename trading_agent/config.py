@@ -6,19 +6,15 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from .paper_refs import parse_cash_rate_pct
 
 
-def _load_dotenv(path: Path) -> None:
-    """Minimal .env loader (no extra dependency). Existing env vars win."""
-    if not path.exists():
-        return
-    data = path.read_bytes()
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:  # saved by an older writer or a Windows editor in the local code page
-        text = data.decode("cp1252", errors="replace")
+def parse_dotenv(text: str) -> dict[str, str]:
+    """The lines of a .env file as a dict (pure). Blank lines, # lines and lines without = are skipped; a key repeated
+    keeps its FIRST value, as ``os.environ.setdefault`` does when the file is loaded."""
+    out: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -26,7 +22,43 @@ def _load_dotenv(path: Path) -> None:
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip().strip('"').strip("'")
+        out.setdefault(key, value)
+    return out
+
+
+def decode_dotenv(data: bytes) -> str:
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:  # saved by an older writer or a Windows editor in the local code page
+        return data.decode("cp1252", errors="replace")
+
+
+def _load_dotenv(path: Path) -> None:
+    """Minimal .env loader (no extra dependency). Existing env vars win."""
+    if not path.exists():
+        return
+    for key, value in parse_dotenv(decode_dotenv(path.read_bytes())).items():
         os.environ.setdefault(key, value)
+
+
+def broker_choice(get: Callable[[str], str | None]) -> str:
+    """The broker the settings pick from these variables (pure, never exits): BROKER if set, else Groww when its
+    credentials are there, else Alpaca when both its keys are, else local. ``load_settings`` checks the answer."""
+    broker = (get("BROKER") or "").lower()
+    if not broker:
+        if get("GROWW_ACCESS_TOKEN") or (get("GROWW_API_KEY") and (get("GROWW_API_SECRET") or get("GROWW_TOTP_SECRET"))):
+            broker = "groww"
+        elif get("ALPACA_API_KEY_ID") and get("ALPACA_API_SECRET_KEY"):
+            broker = "alpaca"
+        else:
+            broker = "local"
+    return broker
+
+
+def armed(get: Callable[[str], str | None]) -> bool:
+    """Would a watch started with these variables place real Groww orders by itself?"""
+    return (_bool(get("AUTO_TRADE"), False) and _bool(get("GROWW_LIVE_ORDERS"), False)
+            and broker_choice(get) == "groww")
 
 
 def _bool(value: str | None, default: bool = False) -> bool:
@@ -451,14 +483,7 @@ def load_settings(dotenv: Path | None = Path(".env")) -> Settings:
     groww_totp = env("GROWW_TOTP_SECRET") or None
     alpaca_key = env("ALPACA_API_KEY_ID") or None
     alpaca_secret = env("ALPACA_API_SECRET_KEY") or None
-    broker = (env("BROKER") or "").lower()
-    if not broker:
-        if groww_token or (groww_key and (groww_secret or groww_totp)):
-            broker = "groww"
-        elif alpaca_key and alpaca_secret:
-            broker = "alpaca"
-        else:
-            broker = "local"
+    broker = broker_choice(env)
     if broker not in {"local", "groww", "alpaca"}:
         raise SystemExit(f"BROKER must be local, groww or alpaca, got {broker!r}")
     try:

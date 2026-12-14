@@ -101,8 +101,8 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `f-market` | select | India (NSE and Groww) or United States (paper). Saved with the form; changing it rebuilds the disclosure list | Profile |
 | `f-cash` | input | Practice starting cash (a number); applies after a practice reset. Saved with the form | Profile |
 | `m-reco` | input | Radio: Recommendations only (auto trade off). Saved with the form | Profile |
-| `m-paper` | input | Radio: auto trade on. Reads "Paper trading" (simulated orders) normally; when real Groww orders are on it reads "Automatic trading" with a REAL MONEY pill and says the orders are real. Saved with the form | Profile |
-| `m-real-word` | input | Text box, shown only when real Groww orders are on and auto trade is being turned on: type REAL to confirm. Sent as `confirm_real`, never saved | Profile |
+| `m-paper` | input | Radio: auto trade on. Reads "Paper trading" (simulated orders) normally; when the saved `.env` has real Groww orders on it reads "Automatic trading" with a REAL MONEY pill and says the orders are real. Saved with the form | Profile |
+| `m-real-word` | input | Text box, shown only when the saved `.env` has real Groww orders on and auto trade is being turned on: type REAL to confirm. Sent as `confirm_real`, never saved | Profile |
 | `m-live` | input | Radio, always disabled: Live orders on Groww (REAL MONEY). It cannot be chosen here; live orders are an environment setting on the server | Profile |
 | `btn-groww-test` | button | Test Groww connection: `/api/groww-test`, result shown beside the button | Profile |
 | `f-investors` | textarea | One investor name per line; sent as one comma list. Saved with the form | Investors |

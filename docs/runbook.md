@@ -101,7 +101,7 @@ sudo systemctl restart trading-agent-watch trading-agent-dashboard   # apply
 | Setting | Value | Meaning |
 |---|---|---|
 | `GROWW_LIVE_ORDERS` | `false` | `true` = orders go to Groww with real money |
-| `AUTO_TRADE` | `false` | `true` = the agent may place orders by itself. With `GROWW_LIVE_ORDERS=true` these are real orders, so the dashboard asks you to type `REAL` before it saves this from Settings |
+| `AUTO_TRADE` | `false` | `true` = the agent may place orders by itself. With `GROWW_LIVE_ORDERS=true` these are real orders, so the dashboard asks you to type `REAL` before it saves this from Settings. It decides from the saved `.env` file only: a value set in the service's own environment instead of the file is not seen by it |
 | `GROWW_GTT_STOPS` | `false` | `true` = keep a stop-loss (GTT) at Groww for each live holding |
 | `GROWW_ALLOWED_IP` | `130.210.18.7` | live orders are refused from any other IP |
 | `MAX_SLIPPAGE_PCT` | `0.5` | live limit orders are placed within this % of the last price |
