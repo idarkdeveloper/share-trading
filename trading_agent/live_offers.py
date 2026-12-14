@@ -273,7 +273,7 @@ def _filled(order: dict[str, Any]) -> float:
 def _fill_price(order: dict[str, Any], fallback: float) -> float:
     for k in ("average_fill_price", "filled_avg_price", "limit_price"):
         try:
-            v = float(order.get(k))
+            v = float(order.get(k) or 0)
             if v > 0:
                 return v
         except (TypeError, ValueError):
@@ -407,8 +407,8 @@ class Approvals:
         halted = self.deps.halted()
         add("halt", not halted, halted or "no halt is set")
         exp = _parse(offer["expires_at"])
-        add("lifetime", bool(exp) and now < exp, "valid until " + (_iso(exp)[11:16] + " IST" if exp else "?")
-            if exp and now < exp else "the offer has expired")
+        add("lifetime", exp is not None and now < exp, "valid until " + (_iso(exp)[11:16] + " IST" if exp else "?")
+            if exp is not None and now < exp else "the offer has expired")
         window = self._window(now, side)
         add("market", window is None, window or "the market is open")
         move = abs(price - offer["ref_price"]) / offer["ref_price"] * 100.0
@@ -448,7 +448,7 @@ class Approvals:
         self._expire_if_due(offer, now)
         offer = self.book.get(offer_id) or offer
         price = float(self.deps.price(offer["symbol"]) or 0)
-        res = {"offer": offer, "price": price, "checks": [], "ok": False, "budget": self.budget()}
+        res: dict[str, Any] = {"offer": offer, "price": price, "checks": [], "ok": False, "budget": self.budget()}
         if offer["status"] != "pending":
             res["checks"] = [("status", False, f"this offer is {offer['status']}")]
             return res
