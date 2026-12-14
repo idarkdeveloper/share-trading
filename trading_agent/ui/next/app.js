@@ -12,6 +12,7 @@
   var ModeBanner = lib("ModeBanner", "./components/mode-banner.js");
   var Api = lib("Api", "./services/api-client.js");
   function dialog() { return lib("ConfirmationDialog", "./components/confirmation-dialog.js"); }
+  function drawer() { return lib("DetailDrawer", "./components/detail-drawer.js"); }
   function toast() { return lib("Toast", "./components/toast.js"); }
 
   var DESTINATIONS = [
@@ -28,10 +29,6 @@
   var pages = Object.create(null);
   var KILL_SWITCH = "/api/kill-switch";
 
-  function esc(s) {
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  }
-
   // "#deals" -> "deals"; an empty, unknown or odd hash lands on Overview, never a blank page.
   function route(hash) {
     if (typeof hash !== "string" || hash.charAt(0) !== "#") return "overview";
@@ -46,9 +43,9 @@
     var c = counts && typeof counts === "object" ? counts : {};
     var items = DESTINATIONS.map(function (d) {
       var n = Object.prototype.hasOwnProperty.call(c, d.id) ? c[d.id] : null;
-      var badge = typeof n === "number" && isFinite(n) ? ' <span class="count">' + esc(n) + "</span>" : "";
+      var badge = typeof n === "number" && isFinite(n) ? ' <span class="count">' + F.esc(n) + "</span>" : "";
       var here = d.id === cur ? ' aria-current="page"' : "";
-      return '<li><a href="#' + d.id + '"' + here + ">" + esc(d.label) + badge + "</a></li>";
+      return '<li><a href="#' + d.id + '"' + here + ">" + F.esc(d.label) + badge + "</a></li>";
     });
     return "<ul>" + items.join("") + "</ul>";
   }
@@ -73,7 +70,7 @@
 
   var STOPPED_TEXT = "All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this.";
 
-  // The seven badges of the spec's Modes table, first match wins. `settings` is the settings object inside /api/state; only the two
+  // The seven badges of the spec's Modes table, first match wins (one place differs from the table: live approvals outrank practice). `settings` is the settings object inside /api/state; only the two
   // flags read from the saved file are used (never settings.mode or settings.auto_trade, which are the dashboard's memory), and
   // only a strict true counts. `halt` counts only as a non-null object. `approvals` is the answer of GET /api/approvals.
   // With approvals on, a mode that is not exactly "dry" (LIVE, undefined, 1 ...) is read the stricter way, as real orders you
@@ -83,8 +80,8 @@
     var real = s.real_orders_persisted === true, auto = s.auto_trade_persisted === true, on = a.on === true;
     if (isObj(halt)) return {badge: "stopped", text: STOPPED_TEXT};
     if (auto && real) return {badge: "auto", text: "Real orders: the agent places them itself"};
+    if (on && a.mode !== "dry") return {badge: "approve", text: "Real orders: you approve each"};   // outranks practice: approvals are judged from the running engine, the flags from the saved file
     if (auto) return {badge: "practice", text: "Practice: the agent trades practice money"};
-    if (on && a.mode !== "dry") return {badge: "approve", text: "Real orders: you approve each"};
     if (on) return {badge: "dry", text: "Dry run: approvals go to practice"};
     if (real) return {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"};
     return {badge: "recommend", text: "Recommendations only: no orders"};
@@ -146,6 +143,33 @@
   function makeRenderOnce(render) {
     var last, has = false;
     return function (value) { if (has && value === last) return; has = true; last = value; render(value); };
+  }
+
+  // Writes the header from a view. The mode block and the offer banner (a status region) are rewritten only when their HTML
+  // changes, so a screen reader is not told the same thing every minute. The last good time is kept when a refresh fails.
+  function makePainter(els) {
+    var modeOnce = makeRenderOnce(function (html) { if (els.mode) els.mode.innerHTML = html; });
+    var bannerOnce = makeRenderOnce(function (html) { if (els.banner) els.banner.innerHTML = html; });
+    var lastAsOf = null;
+    return function (view, busy) {
+      if (view.asOf !== null) lastAsOf = view.asOf;
+      modeOnce(ModeBanner.html(view.mode));
+      if (els.asof) els.asof.textContent = asOfText(lastAsOf);
+      bannerOnce(offerBannerHtml(view.offers));
+      var sv = stopView(view, busy);
+      if (els.stop) { els.stop.disabled = sv.disabled; els.stop.textContent = sv.label; }
+    };
+  }
+
+  // What happens when the person moves to another page: an open drawer is closed, an open confirmation is cancelled (it is never
+  // confirmed by leaving), and the page being left may tidy up with its own leave(). A failure in one step never stops the others.
+  function makeLeaver(deps) {
+    var d = isObj(deps) ? deps : {};
+    function run(f) { if (typeof f === "function") { try { f(); } catch (e) { /* the others still run */ } } }
+    return function (page) {
+      run(d.closeDrawer); run(d.cancelDialog);
+      if (isObj(page)) run(function () { if (typeof page.leave === "function") page.leave(); });
+    };
   }
 
   function asOfText(now) { return F.isTime(now) ? "As of " + F.ist(now) : "As of not available"; }
@@ -238,24 +262,17 @@
   }
 
   function start() {
-    var nav = document.getElementById("nav");
+    var nav = document.getElementById("navlist");
     var title = document.getElementById("title");
     var main = document.getElementById("page");
-    var modeEl = document.getElementById("mode"), asofEl = document.getElementById("asof");
-    var bannerEl = document.getElementById("banner"), stopBtn = document.getElementById("stop");
-    var vs = makeViewState(function () { return Date.now(); }), view = vs.view(), busy = false, lastAsOf = null;
-    var modeOnce = makeRenderOnce(function (html) { if (modeEl) modeEl.innerHTML = html; });
+    var stopBtn = document.getElementById("stop");
+    var painter = makePainter({mode: document.getElementById("mode"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
+    var vs = makeViewState(function () { return Date.now(); }), view = vs.view(), busy = false;
+    var leave = makeLeaver({closeDrawer: function () { drawer().closeOpen(); }, cancelDialog: function () { dialog().cancelOpen(); }});
     var Toast = toast();
     Toast.prepare();   // the polite live region must exist before the first message
 
-    function paint() {
-      if (view.asOf !== null) lastAsOf = view.asOf;   // a failed refresh keeps the last time the engine really answered
-      modeOnce(ModeBanner.html(view.mode));
-      if (asofEl) asofEl.textContent = asOfText(lastAsOf);
-      if (bannerEl) bannerEl.innerHTML = offerBannerHtml(view.offers);
-      var sv = stopView(view, busy);
-      if (stopBtn) { stopBtn.disabled = sv.disabled; stopBtn.textContent = sv.label; }
-    }
+    function paint() { painter(view, busy); }
 
     function settle(p) {
       return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
@@ -281,11 +298,16 @@
       setBusy: function (b) { busy = b; paint(); },
       refresh: function () { return refresher.refresh({force: true}); }
     });
+    // "#page" is not a route (it would read as Overview), so the skip link moves focus itself instead of changing the address
+    var skip = document.querySelector(".skip-link");
+    if (skip) skip.addEventListener("click", function (e) { e.preventDefault(); main.focus(); });
     if (stopBtn) stopBtn.addEventListener("click", function () { if (!stopBtn.disabled) stop(); });
 
+    var shown = null;   // the page now drawn
+    function leaveCurrent() { leave(shown !== null ? pages[shown] : null); }
     function show(moveFocus) {
       var id = route(window.location.hash);
-      current = id;
+      current = id; shown = id;
       var name = label(id);
       nav.innerHTML = navHtml(id, {});
       title.textContent = name;
@@ -294,12 +316,12 @@
       if (page && typeof page.render === "function") {
         page.render(main);
       } else {
-        main.innerHTML = '<div class="empty"><h2>' + esc(name) + "</h2>Not built yet</div>";
+        main.innerHTML = '<div class="empty"><h2>' + F.esc(name) + "</h2>Not built yet</div>";
       }
       if (moveFocus === true) main.focus();   // tell keyboard and screen-reader users the page changed
     }
     redraw = show;
-    window.addEventListener("hashchange", function () { show(true); });
+    window.addEventListener("hashchange", function () { leaveCurrent(); show(true); });
     started = true;
     paint();
     show(false);
@@ -309,7 +331,7 @@
 
   var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce};
+    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

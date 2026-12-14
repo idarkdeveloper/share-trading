@@ -12,6 +12,7 @@
   var Toast = lib("Toast", "../components/toast.js"), Chart = lib("ChartPanel", "../components/chart-panel.js"), App = lib("App", "../app.js");
 
   var EVIL = '<img src=x onerror=alert(1)> & "quoted" \'text\'';
+  var LONG = new Array(301).join("A");   // 300 characters, no space to break at
   var ASOF = "2026-12-14T09:30:00+05:30";
 
   // 30 invented days of a made-up value, round numbers, for the chart.
@@ -70,9 +71,12 @@
       {label: "Liquidity", value: null, state: "not-evaluated"}, {label: EVIL, value: EVIL, state: "rejected"}]});
     var empties = Empty.html({title: "Nothing to show yet", body: "No sample orders have been placed.", action: {label: "Go to Overview", href: "#overview"}}) +
       Empty.html({title: EVIL, body: EVIL, action: {label: "Bad link ignored", href: "javascript:alert(1)"}});
+    var longs = '<div class="gallery-stack"><p>' + Badge.html("warn", LONG) + "</p>" + Mode.html({badge: "approve", text: LONG}) + Mode.html({badge: "", text: LONG}) +
+      Metric.html({label: "Long reason", value: F.inr(1000), freshness: {state: "stale", asOf: ASOF, why: LONG}}) +
+      '<div id="g-filters-long"></div><div id="g-table-long"></div></div>';
     var buttons = '<div class="gallery-row">' +
       '<button type="button" id="g-open-typed">Open a typed-word confirmation</button><button type="button" id="g-open-plain">Open a plain confirmation</button>' +
-      '<button type="button" id="g-open-drawer">Open the detail drawer</button></div>' +
+      '<button type="button" id="g-open-drawer">Open the detail drawer</button><button type="button" id="g-open-long">Open a dialog with a very long title</button></div>' +
       '<div class="gallery-row"><button type="button" data-toast="info">Info toast</button><button type="button" data-toast="profit">Profit toast</button>' +
       '<button type="button" data-toast="loss">Loss toast</button><button type="button" data-toast="long">Long text toast</button></div>';
     return '<div class="gallery">' +
@@ -84,6 +88,7 @@
       section("empty", "Empty states", '<div class="gallery-grid">' + empties + "</div>") +
       section("table", "Filter bar and a wide table", '<div id="g-filters"></div><div id="g-table"></div><div id="g-table-empty"></div>') +
       section("chart", "Chart panel", '<div id="g-chart"></div><div id="g-chart-empty"></div>') +
+      section("long", "Very long text (300 characters, no spaces)", longs) +
       section("actions", "Dialog, drawer and messages (these change nothing)", buttons) + "</div>";
   }
 
@@ -100,6 +105,8 @@
       table.update(Table.filterRows(ROWS, values));
     }));
     mounts.push(Table.mount($("g-table-empty"), {columns: COLUMNS, rows: [], caption: "A table with no rows", empty: "No sample rows"}));
+    mounts.push(Filters.mount($("g-filters-long"), {fields: [{key: "a", label: LONG}, {key: "b", label: "Choice", kind: "select", options: [LONG, "Short"]}]}, function () {}));
+    mounts.push(Table.mount($("g-table-long"), {columns: COLUMNS, rows: [], caption: LONG, empty: LONG}));
     var points = samplePoints();
     var panel = Chart.mount($("g-chart"), {title: "Sample value (invented)", points: points, ranges: ["1W", "2W", "1M"], range: "1M",
       onRange: function (r) { panel.update(points.slice(-({"1W": 7, "2W": 14, "1M": 30}[r] || 30))); }});
@@ -115,6 +122,9 @@
       Dialog.open({title: "Plain sample confirmation", body: "No word to type here.", confirmLabel: "Yes, continue"})
         .then(function (yes) { say(yes ? "Plain sample confirmed. Nothing was changed." : "Plain sample cancelled. Nothing was changed.", "info"); });
     });
+    $("g-open-long").addEventListener("click", function () {
+      Dialog.open({title: LONG, body: LONG, confirmLabel: "Yes, continue"}).then(function (yes) { say(yes ? "Long sample confirmed. Nothing was changed." : "Long sample cancelled. Nothing was changed.", "info"); });
+    });
     $("g-open-drawer").addEventListener("click", function () {
       Drawer.open({title: "Sample detail", html: Analysis.html({symbol: "SAMPLE-B", reason: "An invented reason shown in the drawer.", call: "Hold", confidence: "Low",
         filters: {ok: false, text: "One sample check failed"}, permission: "Not needed", order: "None"}) + Risk.html({rows: [{label: "Sample check", value: "Sample value", state: "passed"}]})});
@@ -127,7 +137,7 @@
     });
   }
 
-  var api = {render: render, teardown: teardown, samplePoints: samplePoints};
+  var api = {render: render, leave: teardown, teardown: teardown, samplePoints: samplePoints};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

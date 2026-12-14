@@ -11,15 +11,23 @@
 <link rel="stylesheet" href="/next/static/styles/charts.css">
 </head>
 <body data-shell="idev25">
+<a class="skip-link" href="#page">Skip to content</a>
 <div class="shell">
-  <nav id="nav" class="glass" aria-label="Pages"></nav>
+  <nav id="nav" class="glass" aria-label="Pages">
+    <div class="brand"><strong>idev25</strong><span>Trading workstation</span></div>
+    <div id="navlist"></div>
+  </nav>
   <div class="content">
     <header class="glass">
-      <h1 id="title">Overview</h1>
-      <div id="mode"><span class="chip">Mode not known</span></div>
-      <span id="asof" class="chip">As of not available</span>
-      <button id="search" type="button">Search a share, investor or page · Ctrl K</button>
-      <button id="stop" type="button">Stop</button>
+      <div class="head-left">
+        <h1 id="title">Overview</h1>
+        <div id="mode"><span class="chip">Mode not known</span></div>
+      </div>
+      <div class="head-right">
+        <span id="asof" class="chip">As of not available</span>
+        <button id="search" type="button" disabled title="Search arrives in a later step">Search a share, investor or page</button>
+        <button id="stop" type="button">Stop</button>
+      </div>
     </header>
     <div id="banner"></div>
     <main id="page" tabindex="-1"></main>

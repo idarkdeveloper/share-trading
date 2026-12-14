@@ -129,8 +129,27 @@ check("analysis card shows only the confidence it was given", () => {
   assert.ok(h.includes("high") && !h.includes("Not supplied"));
   assert.ok(Ana.html({...base, confidence: 0}).includes("<dd>0</dd>"));
   assert.ok(/data-tone="warning"/.test(h) && !/data-tone="profit"/.test(h));   // a failed filter is not profit
-  assert.ok(Ana.html({...base, filters: undefined}).includes("Not passed"));
+  assert.ok(!Ana.html({...base, filters: undefined}).includes("Not passed"));   // missing data is not a failed check
   assert.ok(Ana.html({...base, asOf: "2026-12-14T13:42:00+05:30"}).includes("IST"));
+});
+check("analysis card: missing filter data and a missing reason read Not available; only an explicit failure reads Not passed", () => {
+  const base = {symbol: "ITC", call: "BUY", permission: "p", order: "o"};
+  for (const f of [undefined, null, {}, {text: "x"}, "no", 5, []]) {
+    const h = Ana.html({...base, reason: "r", filters: f}); assert.ok(!h.includes("Not passed") && !h.includes("Passed"), JSON.stringify(f));
+    assert.ok(/Buy filters<\/dt><dd>Not available/.test(h), JSON.stringify(f));
+    assert.ok(!/data-tone="profit"/.test(h));
+  }
+  assert.ok(/Buy filters<\/dt><dd>Not passed · why/.test(Ana.html({...base, reason: "r", filters: {ok: false, text: "why"}})));
+  assert.ok(/Buy filters<\/dt><dd>Passed/.test(Ana.html({...base, reason: "r", filters: {ok: true}})));
+  for (const r of [undefined, null, "", "   ", "\u200b\u200b"]) {
+    const h = Ana.html({...base, reason: r, filters: {ok: true}});
+    assert.ok(!h.includes('<p class="analysis-reason"></p>'), JSON.stringify(r)); assert.ok(/analysis-reason">Not available</.test(h), JSON.stringify(r));
+  }
+  assert.ok(/analysis-reason">because</.test(Ana.html({...base, reason: "because", filters: {ok: true}})));
+});
+check("Format.shown: text that is empty once whitespace and invisible characters are removed is Not available", () => {
+  for (const v of ["\u200b", "\u200c\u200d", "\u2060", "\ufeff", "\u00ad", " \u200b \ufeff\u00ad\u2060 ", "\t\n\u200b"]) assert.strictEqual(F.shown(v), NA, JSON.stringify(v));
+  assert.strictEqual(F.shown("a\u200bb"), "a\u200bb"); assert.strictEqual(F.shown("x"), "x");
 });
 check("a failed check is never the profit tone", () => {
   const h = Risk.html({rows: [{label: "Leakage", value: "x", state: "failed"}, {label: "Holdout", value: "", state: "not-evaluated"}]});
@@ -634,6 +653,22 @@ acheck("dialog: native dialog, dense glass, focus starts on Cancel, text only vi
   assert.strictEqual(doc.activeElement, opener);                      // focus returns to the opener
   assert.strictEqual(doc.body.children.length, 1); assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), null);
 });
+acheck("dialog: cancelOpen() resolves the open dialog false (never true), and does nothing when none is open", async () => {
+  const doc = domFake(); assert.doesNotThrow(() => Dlg.cancelOpen());
+  const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go"});
+  Dlg.cancelOpen(); assert.strictEqual(await d.p, false);
+  assert.strictEqual(doc.body.children.filter(c => c.tag === "dialog").length, 0); assert.strictEqual(doc.documentElement.getAttribute("data-dialog-open"), null);
+  const t = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: "HALT"}); t.input.value = "HALT"; t.input.fire("input");
+  Dlg.cancelOpen(); assert.strictEqual(await t.p, false, "a dialog that could be confirmed is still cancelled, not confirmed");
+  const e = openDialog(doc, {title: "t", body: "b"}); e.cancel.fire("click"); await e.p; assert.doesNotThrow(() => Dlg.cancelOpen());
+});
+check("drawer: closeOpen() closes the open drawer and returns focus, and does nothing when none is open", () => {
+  const doc = domFake(), opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus();
+  assert.doesNotThrow(() => Drawer.closeOpen());
+  Drawer.open({title: "t", html: ""}); assert.ok(find(doc.body, "detail-drawer"));
+  Drawer.closeOpen(); assert.ok(!find(doc.body, "detail-drawer")); assert.strictEqual(doc.activeElement, opener);
+  assert.strictEqual((doc.listeners.keydown || []).length, 0); assert.doesNotThrow(() => Drawer.closeOpen());
+});
 acheck("dialog: Escape, backdrop click and Cancel resolve false; resolves exactly once", async () => {
   const doc = domFake();
   for (const how of ["cancel", "backdrop", "button", "close"]) {
@@ -819,8 +854,38 @@ check("toast: aria-live polite region, text only via textContent, tone from a fi
 });
 check("toast: a warning tone exists, is announced politely, and is never colour alone", () => {
   const doc = toastDoc(); Toast.show("careful", "warning");
-  const t = find(doc.body, "toast"); assert.strictEqual(t.getAttribute("data-tone"), "warning"); assert.strictEqual(t.getAttribute("role"), null);
+  const t = find(doc.body, "toast"); assert.strictEqual(t.getAttribute("data-tone"), "warning"); assert.strictEqual(t.getAttribute("role"), "alert");
   assert.ok(t.all().some(c => c.attrs.class === "toast-mark" && c.textContent === "!"));
+  Toast.clear();
+});
+check("toast: loss and warning are alerts, stay until dismissed, and differ by more than colour", () => {
+  const doc = toastDoc();
+  const timers = new Map(); let id = 0; const st = global.setTimeout, ct = global.clearTimeout;
+  global.setTimeout = (fn, ms) => { timers.set(++id, {fn, ms}); return id; }; global.clearTimeout = (h) => { timers.delete(h); };
+  try {
+    Toast.show("lost", "loss"); Toast.show("careful", "warning"); Toast.show("fine", "info"); Toast.show("gain", "profit");
+    const region = find(doc.body, "toast-region"), [loss, warn, info, prof] = region.children;
+    const mark = (t) => t.all().find(c => c.attrs.class === "toast-mark").textContent;
+    assert.strictEqual(loss.getAttribute("role"), "alert"); assert.strictEqual(warn.getAttribute("role"), "alert");
+    assert.strictEqual(info.getAttribute("role"), null); assert.strictEqual(prof.getAttribute("role"), null);
+    assert.strictEqual(mark(loss), "✕"); assert.strictEqual(mark(warn), "!"); assert.notStrictEqual(mark(loss), mark(warn));
+    assert.strictEqual(timers.size, 2, "only the info and profit toasts have a timer");
+    [...timers.values()].forEach(t => t.fn());
+    assert.deepStrictEqual(region.children.map(c => c.getAttribute("data-tone")), ["loss", "warning"], "alerts are still there");
+    loss.all().find(c => c.tag === "button").fire("click"); assert.strictEqual(region.children.length, 1);
+    Toast.clear();
+  } finally { global.setTimeout = st; global.clearTimeout = ct; }
+});
+check("toast: at the cap the oldest non-alert goes first, and alerts are kept", () => {
+  const doc = toastDoc();
+  Toast.show("alert-1", "loss"); Toast.show("note-1"); Toast.show("note-2"); Toast.show("note-3");
+  Toast.show("note-4"); Toast.show("note-5");
+  const region = find(doc.body, "toast-region"), texts = () => region.children.map(c => c.all().find(x => x.attrs.class === "toast-text").textContent);
+  assert.ok(texts().includes("alert-1"), texts().join()); assert.ok(!texts().includes("note-1")); assert.ok(texts().includes("note-5"));
+  const len = region.children.length; Toast.show("note-6"); assert.strictEqual(region.children.length, len);
+  Toast.clear();
+  for (let i = 0; i < 6; i++) Toast.show("e" + i, "warning");   // only alerts: the cap still holds, the oldest alert goes
+  assert.ok(region.children.length <= 5 && texts().includes("e5") && !texts().includes("e0"), texts().join());
   Toast.clear();
 });
 check("toast: ignores empty or non-string text and never prints undefined", () => {

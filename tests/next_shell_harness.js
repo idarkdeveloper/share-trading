@@ -77,6 +77,8 @@ check("modeFrom", () => {
   assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "live"}).text, "Real orders: you approve each");
   assert.deepStrictEqual(A.modeFrom(S(true, true), null, {on: false}), {badge: "auto", text: "Real orders: the agent places them itself"});
   assert.strictEqual(A.modeFrom(S(true, true), null, {on: true, mode: "live"}).badge, "auto");
+  // live approvals reported by the engine outrank the practice row, whatever the saved flags say
+  assert.deepStrictEqual(A.modeFrom(S(false, true), null, {on: true, mode: "live"}), {badge: "approve", text: "Real orders: you approve each"});
   assert.strictEqual(A.modeFrom(S(true, false), {at: "x", by: "y", text: "t"}, {on: true, mode: "live"}).badge, "stopped");
   assert.strictEqual(A.modeFrom(S(true, true), {at: "x", by: "y"}, {on: false}).badge, "stopped");
   assert.strictEqual(A.modeFrom({}, null, {}).badge, "recommend");            // missing fields read as off
@@ -86,7 +88,7 @@ check("modeFrom: every row of the table, in the table's order, with the stopped 
   const rows = [
     [S(true, true), {at: "x"}, {on: true, mode: "live"}, "stopped"], [S(false, false), {at: "x"}, {on: false}, "stopped"],
     [S(true, true), null, {on: true, mode: "live"}, "auto"], [S(true, true), null, {on: true, mode: "dry"}, "auto"],
-    [S(false, true), null, {on: false}, "practice"], [S(false, true), null, {on: true, mode: "live"}, "practice"],
+    [S(false, true), null, {on: false}, "practice"], [S(false, true), null, {on: true, mode: "live"}, "approve"], [S(false, true), null, {on: true, mode: "LIVE"}, "approve"], [S(false, true), null, {on: true}, "approve"],
     [S(true, false), null, {on: true, mode: "live"}, "approve"], [S(false, false), null, {on: true, mode: "live"}, "approve"],
     [S(true, false), null, {on: true, mode: "dry"}, "dry"], [S(false, false), null, {on: true, mode: "dry"}, "dry"],
     [S(true, false), null, {on: false}, "recommend-live"], [S(false, false), null, {on: false}, "recommend"]
@@ -387,6 +389,35 @@ check("render only on change: two identical refreshes render the mode once", () 
   const seen = []; const r = A.makeRenderOnce((html) => seen.push(html));
   r("<a>"); r("<a>"); r("<a>"); assert.deepStrictEqual(seen, ["<a>"]);
   r("<b>"); r("<b>"); r("<a>"); assert.deepStrictEqual(seen, ["<a>", "<b>", "<a>"]);
+});
+check("paint: the mode block and the offer banner are rewritten only when their HTML changes", () => {
+  const els = {mode: {n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }},
+    banner: {n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }}, asof: {textContent: ""}, stop: {disabled: false, textContent: ""}};
+  const paint = A.makePainter(els);
+  const v = (o) => Object.assign({known: true, halted: false, mode: {badge: "recommend", text: "Recommendations only: no orders"}, asOf: "2026-12-14T09:00:00+00:00", offers: 0}, o);
+  paint(v({offers: 2}), false); paint(v({offers: 2}), false); paint(v({offers: 2}), false);
+  assert.strictEqual(els.banner.n, 1, "same offers, one write"); assert.strictEqual(els.mode.n, 1);
+  assert.ok(/2 orders are waiting/.test(els.banner.v));
+  paint(v({offers: 3}), false); assert.strictEqual(els.banner.n, 2); assert.strictEqual(els.mode.n, 1);
+  paint(v({offers: 0}), false); assert.strictEqual(els.banner.n, 3); assert.strictEqual(els.banner.v, "");
+  paint(v({offers: 0}), true); assert.strictEqual(els.banner.n, 3); assert.deepStrictEqual([els.stop.disabled, els.stop.textContent], [true, "Stopping…"]);
+  paint({known: false, halted: false, mode: {badge: "", text: "x"}, asOf: null, offers: 0}, false);
+  assert.ok(els.asof.textContent.includes("As of") && !els.asof.textContent.includes("not available"), "the last good time is kept");
+});
+check("leaving a page: the open drawer is closed, the open dialog is cancelled (not confirmed), the page's own leave() runs; one failure stops none", () => {
+  const calls = [], page = {leave: () => calls.push("page")};
+  const leave = A.makeLeaver({closeDrawer: () => calls.push("drawer"), cancelDialog: () => calls.push("dialog")});
+  leave(page); assert.deepStrictEqual(calls.sort(), ["dialog", "drawer", "page"]);
+  calls.length = 0; leave(undefined); leave({}); leave({leave: 5}); leave(null); assert.deepStrictEqual(calls.sort(), ["dialog", "dialog", "dialog", "dialog", "drawer", "drawer", "drawer", "drawer"]);
+  calls.length = 0;
+  const rough = A.makeLeaver({closeDrawer: () => { throw new Error("x"); }, cancelDialog: () => calls.push("dialog")});
+  assert.doesNotThrow(() => rough({leave: () => calls.push("page")})); assert.deepStrictEqual(calls.sort(), ["dialog", "page"]);
+  assert.doesNotThrow(() => A.makeLeaver({})({leave: () => { throw new Error("y"); }}));
+});
+check("the gallery has a leave() hook that destroys its mounts, and the app wires it to the real drawer and dialog", () => {
+  const G = require(path.join(A_DIR, "pages", "gallery.js")); assert.strictEqual(typeof G.leave, "function"); assert.doesNotThrow(() => G.leave());
+  const src = require("fs").readFileSync(path.join(A_DIR, "app.js"), "utf8");
+  assert.ok(/closeOpen\(\)/.test(src) && /cancelOpen\(\)/.test(src) && /hashchange", function \(\) \{ leave/.test(src));
 });
 acheck("stop: the 'stopped' toast waits for the refresh and is only said if the view is stopped afterwards", async () => {
   const order = [];

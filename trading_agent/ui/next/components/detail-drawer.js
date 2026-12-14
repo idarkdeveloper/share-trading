@@ -55,7 +55,10 @@
     return {close: close};
   }
 
-  var api = {open: open};
+  // Closes the open drawer, if any, and returns focus to its opener. The page calls this when the person navigates away.
+  function closeOpen() { if (current) current(); }
+
+  var api = {open: open, closeOpen: closeOpen};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.DetailDrawer = api; }
 })();

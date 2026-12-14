@@ -91,7 +91,10 @@
     });
   }
 
-  var api = {model: model, open: open};
+  // Cancels the open dialog, if any (it resolves false, never true). The page calls this when the person navigates away.
+  function cancelOpen() { if (current) current(false); }
+
+  var api = {model: model, open: open, cancelOpen: cancelOpen};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ConfirmationDialog = api; }
 })();

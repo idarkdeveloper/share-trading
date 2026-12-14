@@ -7,17 +7,35 @@
 .content { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px;
   border-radius: var(--radius); border: 1px solid var(--edge); }
-h1 { font-size: 24px; line-height: 1.2; margin: 0; margin-right: auto; font-weight: 600; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 600; }
+.head-left, .head-right { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; }
+.head-left { flex: 1 1 auto; }
+.head-right { margin-left: auto; }
 .chip { font-size: 12px; color: var(--muted); }
+.brand { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px 16px; }
+.brand strong { font-size: 18px; font-weight: 600; color: var(--text); }
+.brand span { font-size: 12px; color: var(--muted); }
 #nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 #nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px;
   padding: 0 12px; border-radius: 12px; color: var(--text); text-decoration: none; font-size: 14px; }
 #nav a:hover { text-decoration: underline; }
-#nav a[aria-current="page"] { background: var(--action); color: var(--on-action); font-weight: 600; }
+/* the page you are on: a soft lit pill (the edge token), a bar on its left edge and bold words, so it is not shown by colour alone */
+#nav a[aria-current="page"] { background: var(--edge); box-shadow: inset 3px 0 0 var(--text); font-weight: 600; }
 #nav .count { font-size: 12px; font-variant-numeric: tabular-nums; }
 header button { min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14px;
   color: var(--text); background: transparent; border: 1px solid var(--edge); cursor: pointer; }
-#stop { border-color: var(--loss); color: var(--loss); }
+#search:disabled { color: var(--muted); cursor: not-allowed; }
+#stop { border-color: var(--loss); color: var(--loss); font-weight: 600; }
+
+/* a long unbroken string (a name, a reason, a mode word) wraps instead of pushing the page or a panel sideways */
+main, header, nav, dialog, .detail-drawer, .toast, .badge, .table-box caption, .table-title, .filter-field label, .filter-field select,
+.mode-banner, .freshness, .empty { overflow-wrap: anywhere; }
+.head-left > *, .head-right > *, #nav, #navlist, #nav a { min-width: 0; }
+
+/* first thing Tab reaches: hidden above the window until it has focus */
+.skip-link { position: absolute; left: 16px; top: 8px; z-index: 100; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px;
+  border-radius: 12px; background: var(--action); color: var(--on-action); font-weight: 600; text-decoration: none; transform: translateY(-300%); }
+.skip-link:focus, .skip-link:focus-visible { transform: none; outline: 3px solid var(--warning); outline-offset: 2px; }
 a:focus-visible, button:focus-visible, input:focus-visible, main:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
 main { min-width: 0; max-width: 100%; }
 .empty { padding: 24px; border-radius: var(--radius); border: 1px solid var(--edge); color: var(--muted); font-size: 14px; }
@@ -25,7 +43,7 @@ main { min-width: 0; max-width: 100%; }
 
 /* the mode banner sits in the header; the offer banner and the component gallery are shell-level layout */
 #mode { min-width: 0; }
-#mode .mode-banner { padding: 8px 12px; }
+#mode .mode-banner { padding: 6px 14px; border-radius: 999px; }
 .offer-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px;
   border-radius: var(--radius); border: 1px solid var(--warning); background: var(--solid); color: var(--text); font-size: 14px; }
 .offer-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px;

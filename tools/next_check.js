@@ -128,6 +128,18 @@ function contrastFailures(min) {
   return out;
 }
 
+// Runs inside the page: elements with a blurred backdrop that sit inside another element with one (a second blur over a blur).
+function nestedBlurs() {
+  const blurred = (e) => { const cs = getComputedStyle(e); const v = cs.backdropFilter && cs.backdropFilter !== 'none' ? cs.backdropFilter : (cs.webkitBackdropFilter || 'none'); return /blur/.test(v); };
+  const name = (e) => e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : '');
+  const out = [];
+  document.querySelectorAll('*').forEach((e) => {
+    if (!blurred(e)) return;
+    for (let p = e.parentElement; p; p = p.parentElement) if (blurred(p)) { out.push(name(e) + ' inside ' + name(p)); break; }
+  });
+  return out;
+}
+
 // Runs inside the page: the controls Tab should reach.
 function markControls() {
   const sel = 'a[href], button, input, select, textarea, [tabindex]';
@@ -146,7 +158,7 @@ function focusState() {
   const cs = getComputedStyle(a);
   const m = /rgba?\(([^)]+)\)/.exec(cs.outlineColor || '');
   const alpha = m ? (m[1].split(/[\s,/]+/).filter(Boolean).length > 3 ? Number(m[1].split(/[\s,/]+/).filter(Boolean)[3]) : 1) : 0;
-  return { i: a.getAttribute('data-chk'), before: (window.__shadow || {})[a.getAttribute('data-chk')], tag: a.tagName.toLowerCase() + (a.id ? '#' + a.id : ''), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), alpha, shadow: cs.boxShadow };
+  return { skip: a.classList.contains('skip-link'), i: a.getAttribute('data-chk'), before: (window.__shadow || {})[a.getAttribute('data-chk')], tag: a.tagName.toLowerCase() + (a.id ? '#' + a.id : ''), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), alpha, shadow: cs.boxShadow };
 }
 
 async function checkOne(browser, base, id, [width, height], problems, shots) {
@@ -203,6 +215,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
   const over = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth }));
   if (over.doc > over.win || over.body > over.win) fail(`the page scrolls sideways (scrollWidth ${over.doc}/${over.body} > width ${over.win})`);
 
+  (await page.evaluate(nestedBlurs)).forEach((b) => fail(`a second blur over a blur: ${b}`));
   const low = await page.evaluate(contrastFailures, MIN_CONTRAST);
   low.slice(0, 8).forEach((l) => fail(`contrast ${l.ratio}:1 under ${MIN_CONTRAST} for "${l.text}" in ${l.where}`));
   if (low.length > 8) fail(`... and ${low.length - 8} more low-contrast text nodes`);
@@ -212,10 +225,15 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
   controls.forEach((c) => { if ((c.h < 44 || c.w < 44) && !/#tv-attr-logo/.test(c.what)) fail(`touch target under 44 px: ${c.what} is ${c.w}x${c.h}`); });
   await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); window.scrollTo(0, 0); });
   const reached = new Set();
+  let firstStop = null, skipBox = null;
   for (let k = 0; k < controls.length * 2 + 12; k++) {
     await page.keyboard.press('Tab');
     const f = await page.evaluate(focusState);
     if (f.none) { if (reached.size >= controls.length) break; continue; }
+    if (firstStop === null) {
+      firstStop = f;
+      skipBox = await page.evaluate(() => { const l = document.querySelector('.skip-link'); if (!l || document.activeElement !== l) return null; const r = l.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: window.innerWidth }; });
+    }
     if (f.i !== null) reached.add(f.i);
     // a visible outline, or a box-shadow that is different from the one the control had before it was focused
     const ring = f.style !== 'none' && f.width > 0 && f.alpha > 0;
@@ -223,6 +241,18 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
     if (!ring && !shadow) fail(`no visible focus outline on ${f.tag}`);
   }
   controls.forEach((c) => { if (!reached.has(c.i)) fail(`Tab never reached ${c.what}`); });
+  if (!firstStop || firstStop.tag !== 'a' || !firstStop.skip) fail(`the first thing Tab reaches is ${firstStop ? firstStop.tag : 'nothing'}, not the "Skip to content" link`);
+  else {
+    // it is visible once focused, and using it moves focus to the page area without changing the address
+    const box = skipBox;
+    if (!box || box.top < 0 || box.bottom <= 0 || box.left < 0 || box.right > box.w) fail('the skip link is not visible on screen while it has focus');
+    const before = await page.evaluate(() => location.hash);
+    await page.focus('.skip-link'); await page.keyboard.press('Enter');
+    const after = await page.evaluate(() => ({ hash: location.hash, id: document.activeElement && document.activeElement.id, title: document.getElementById('title').textContent }));
+    if (after.hash !== before) fail(`the skip link changed the address from "${before}" to "${after.hash}"`);
+    if (after.id !== 'page') fail(`the skip link did not move focus to the page area (focus is on "${after.id}")`);
+    if (after.title !== title) fail(`the skip link changed the page ("${title}" to "${after.title}")`);
+  }
   console.log(`${label}: "${title}" | ${mode} | ${controls.length} controls, ${reached.size} reached | ${low.length} low-contrast | ${SHOTS ? path.basename(file) + ' ' + (fs.statSync(file).size / 1024).toFixed(0) + ' KB' : 'no screenshot'}`);
 
   if (id === 'gallery' && width === 1440) await galleryInteractions(page, fail);
@@ -244,10 +274,38 @@ async function galleryInteractions(page, fail) {
   if (back !== 'g-open-typed') fail(`focus did not return to the button that opened the dialog (it is on "${back}")`);
   await page.waitForSelector('.toast-region .toast', { timeout: 3000 }).catch(() => fail('no toast after cancelling the sample confirmation'));
   if (await page.locator('.toast-region[aria-live="polite"]').count() !== 1) fail('the polite live region is missing');
+  // a very long title must wrap inside the dialog, and nothing in the open dialog may blur a second time
+  await page.click('#g-open-long');
+  if (!(await page.isVisible('dialog[open]'))) fail('the long-title sample confirmation did not open');
+  else {
+    const d = await page.evaluate(() => { const e = document.querySelector('dialog[open]'); return { sw: e.scrollWidth, cw: e.clientWidth, doc: document.documentElement.scrollWidth, win: window.innerWidth }; });
+    if (d.sw > d.cw) fail(`the dialog scrolls sideways (scrollWidth ${d.sw} > clientWidth ${d.cw})`);
+    if (d.doc > d.win) fail(`the page scrolls sideways while the dialog is open (${d.doc} > ${d.win})`);
+    (await page.evaluate(nestedBlurs)).forEach((b) => fail(`with the dialog open, a second blur over a blur: ${b}`));
+  }
+  await page.keyboard.press('Escape');
+  if (await page.locator('dialog[open]').count()) fail('Escape did not close the long-title confirmation');
   await page.click('#g-open-drawer');
   if (!(await page.isVisible('.detail-drawer'))) fail('the detail drawer did not open');
+  else {
+    const d = await page.evaluate(() => { const e = document.querySelector('.detail-drawer'); return { sw: e.scrollWidth, cw: e.clientWidth }; });
+    if (d.sw > d.cw) fail(`the drawer scrolls sideways (scrollWidth ${d.sw} > clientWidth ${d.cw})`);
+    (await page.evaluate(nestedBlurs)).forEach((b) => fail(`with the drawer open, a second blur over a blur: ${b}`));
+    // a confirmation opened over the drawer (as the app can): still one blurred layer inside another, never nested
+    await page.evaluate(() => { window.IDEV.ConfirmationDialog.open({ title: 'Sample over the drawer', body: 'Nothing is sent.', confirmLabel: 'Yes' }); });
+    (await page.evaluate(nestedBlurs)).forEach((b) => fail(`with the dialog over the drawer, a second blur over a blur: ${b}`));
+    await page.evaluate(() => window.IDEV.ConfirmationDialog.cancelOpen());
+  }
   await page.keyboard.press('Escape');
   if (await page.locator('.detail-drawer').count()) fail('Escape did not close the detail drawer');
+  // moving to another page closes an open drawer and cancels an open confirmation (never confirms it)
+  await page.click('#g-open-drawer');
+  await page.evaluate(() => { window.__nav = null; window.IDEV.ConfirmationDialog.open({ title: 'Sample', body: 'Nothing is sent.', confirmLabel: 'Yes' }).then((v) => { window.__nav = v; }); });
+  await page.evaluate(() => { location.hash = '#overview'; });
+  await page.waitForFunction(() => document.getElementById('title').textContent === 'Overview', null, { timeout: 5000 });
+  if (await page.locator('.detail-drawer').count()) fail('the detail drawer stayed open after moving to another page');
+  if (await page.locator('dialog[open]').count()) fail('a confirmation stayed open after moving to another page');
+  if ((await page.evaluate(() => window.__nav)) !== false) fail('a confirmation open while moving to another page was not cancelled (resolved false)');
 }
 
 async function main() {

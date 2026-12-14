@@ -173,6 +173,40 @@ def test_text_is_readable_over_the_real_backdrop():
             assert _contrast(_rgba(t[ink]), surface) >= 4.5, ink
 
 
+STYLES = CSS.parent
+NESTED = (".detail-drawer .glass", ".detail-drawer .glass-dense", "dialog .glass", "dialog .glass-dense")
+
+
+def _rules(css: str) -> list[tuple[list[str], str]]:
+    bare = _strip_comments(css)
+    return [([x.strip() for x in sel.split(",") if x.strip()], body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", bare)]
+
+
+def test_glass_inside_the_drawer_or_a_dialog_does_not_blur_again():
+    hits = [body for sels, body in _rules(_read()) if all(n in sels for n in NESTED)]
+    assert hits, "tokens.css must hold one rule that clears the glass of anything placed inside the drawer or a dialog"
+    decls = _decls(hits[0])
+    for need in ("background: transparent", "backdrop-filter: none", "-webkit-backdrop-filter: none"):
+        assert need in decls, need
+
+
+def test_only_tokens_css_sets_glass_backgrounds_and_the_shell_panels_use_the_glass_classes():
+    seen = []
+    for f in sorted(STYLES.glob("*.css")):
+        if f.name == "tokens.css":
+            continue
+        seen.append(f.name)
+        for sels, body in _rules(f.read_text(encoding="utf-8")):
+            if any(".glass" in x for x in sels):   # also matches .glass-dense
+                assert not re.search(r"(^|;|\s)(background|background-color|background-image|backdrop-filter|-webkit-backdrop-filter)\s*:", body), (f.name, sels)
+            for x in sels:   # the sidebar and the header take their look from .glass, not from a rule of their own
+                if re.match(r"^(#nav|header)(?![\w-])", x) and " " not in x:
+                    assert not re.search(r"(^|;|\s)(background[\w-]*|backdrop-filter|-webkit-backdrop-filter)\s*:", body), (f.name, x)
+    assert "layout.css" in seen and "components.css" in seen
+    html = (STYLES.parent / "index.html").read_text(encoding="utf-8")
+    assert re.search(r'<nav id="nav" class="glass"', html) and re.search(r'<header class="glass"', html)
+
+
 def test_the_tests_catch_tampering(monkeypatch):
     original = _read()
     reduced = re.search(r'\[data-effects="reduced"\] \.glass,.*?\}', original, flags=re.S).group(0)

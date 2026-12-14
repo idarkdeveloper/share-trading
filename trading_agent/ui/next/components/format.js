@@ -126,7 +126,7 @@
   function shown(v) {
     if (typeof v === "number") return isFinite(v) ? String(v === 0 ? 0 : v) : NA;
     if (typeof v !== "string") return NA;
-    var t = v.trim();
+    var t = v.replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "").trim();   // zero-width and soft-hyphen characters are not text
     if (t === "" || /^(nan|undefined|null)$/i.test(t)) return NA;
     return v;
   }

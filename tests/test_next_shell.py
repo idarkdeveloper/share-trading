@@ -136,6 +136,27 @@ def test_the_stop_button_is_reachable_from_the_first_paint(shell_server):
     assert re.search(r'<div id="mode"', body)                 # the mode banner (a role=status block) goes here
 
 
+def test_search_has_no_handler_yet_so_it_is_disabled_and_says_so(shell_server):
+    import re
+    body = _get(shell_server, "/next")[2]
+    tag = re.search(r'<button[^>]*id="search"[^>]*>', body).group(0)
+    assert re.search(r"\bdisabled\b", tag) and 'title="Search arrives in a later step"' in tag and 'type="button"' in tag
+    assert "Ctrl K" not in body and "Ctrl+K" not in body
+    assert "search" not in (NEXT / "app.js").read_text(encoding="utf-8").lower().replace("research", "")   # no handler to wire yet
+
+
+def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
+    import re
+    body = _get(shell_server, "/next")[2]
+    after = body[body.index("<body"):]
+    first = re.search(r"<(a|button|input|select|textarea)\b[^>]*>(.*?)</\1>", after, re.S)
+    assert first.group(1) == "a" and 'href="#page"' in first.group(0) and 'class="skip-link"' in first.group(0) and first.group(2).strip() == "Skip to content"
+    assert re.search(r'<main id="page"', body)
+    css = (NEXT / "styles" / "layout.css").read_text(encoding="utf-8")
+    assert re.search(r"\.skip-link:focus[^{]*\{[^}]*(transform: none|left: 16px|top: 8px)", css)   # visible on focus
+    assert "preventDefault" in (NEXT / "app.js").read_text(encoding="utf-8")   # "#page" is not a route: the click must not become a page change
+
+
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/api-client.js", "app.js", "pages/gallery.js"]

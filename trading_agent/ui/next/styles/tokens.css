@@ -66,6 +66,14 @@ body {
   backdrop-filter: none;
 }
 
+/* One blurred layer only: components placed inside the drawer or a dialog (cards, panels, the chart) sit on that surface and
+   must not blur it a second time. */
+.detail-drawer .glass, .detail-drawer .glass-dense, dialog .glass, dialog .glass-dense {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* Fallback 1: the user turned effects off. */
 [data-effects="reduced"] .glass,
 [data-effects="reduced"] .glass-dense {

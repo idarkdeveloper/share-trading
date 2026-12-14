@@ -1,11 +1,12 @@
-// Short messages in a polite live region. Text is set with textContent only. Toasts dismiss themselves, are capped so they
-// cannot pile up, and a loss toast also carries role="alert" so it is announced at once. The tone is never colour alone:
+// Short messages in a polite live region. Text is set with textContent only. Info and profit toasts dismiss themselves; loss and
+// warning toasts carry role="alert" (announced at once) and stay until Dismiss. All are capped so they cannot pile up. The tone is never colour alone:
 // each toast starts with a small mark (aria-hidden, the words are the message itself).
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
-  var TONES = {info: "i", profit: "✓", loss: "!", warning: "!"};   // fixed list, own-property lookup
-  var MAX = 4, LIFE = {info: 6000, profit: 6000, loss: 10000, warning: 10000};
+  var TONES = {info: "i", profit: "✓", loss: "✕", warning: "!"};   // fixed list, own-property lookup; loss and warning differ by mark, not only colour
+  var MAX = 4, LIFE = {info: 6000, profit: 6000};   // loss and warning have no life: they stay until dismissed
+  function isAlert(t) { return t === "loss" || t === "warning"; }
   var timers = [];   // {node, handle}
 
   function region(doc) {
@@ -43,15 +44,20 @@
 
   function insert(doc, text, t) {
     var r = region(doc);
-    while (r.children.length >= MAX) drop(r.children[0]);       // the oldest goes first
+    while (r.children.length >= MAX) {                         // the oldest goes first, but a message that must be seen goes last
+      var kids = Array.prototype.slice.call(r.children), victim = kids[0];
+      for (var i = 0; i < kids.length; i++) if (kids[i].getAttribute("role") !== "alert") { victim = kids[i]; break; }
+      drop(victim);
+    }
     var node = doc.createElement("div"), mark = doc.createElement("span"), msg = doc.createElement("span"), btn = doc.createElement("button");
     node.setAttribute("class", "toast"); node.setAttribute("data-tone", t);
-    if (t === "loss") node.setAttribute("role", "alert");
+    if (isAlert(t)) node.setAttribute("role", "alert");
     mark.setAttribute("class", "toast-mark"); mark.setAttribute("aria-hidden", "true"); mark.textContent = TONES[t];
     msg.setAttribute("class", "toast-text"); msg.textContent = text;
     btn.setAttribute("type", "button"); btn.setAttribute("class", "toast-close"); btn.setAttribute("aria-label", "Dismiss message"); btn.textContent = "Dismiss";
     btn.addEventListener("click", function () { drop(node); });
     node.appendChild(mark); node.appendChild(msg); node.appendChild(btn); r.appendChild(node);
+    if (isAlert(t)) return;   // no timer: it stays until Dismiss
     var handle = setTimeout(function () { drop(node); }, LIFE[t]);
     if (handle && typeof handle.unref === "function") handle.unref();   // never keeps a Node process alive
     timers.push({node: node, handle: handle});
