@@ -48,11 +48,71 @@ def load_feed(state_dir: Path) -> dict[str, Any] | None:
         return None
 
 
+MAX_TEXT = 200
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
+_PATH = re.compile(r"(?<![\w/.:-])/[\w.~@+-]+(?:/[\w.~@+-]*)*|[A-Za-z]:\\\S*")
+_HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
+_BEARER = re.compile(r"(?i)\bbearer\s+\S+")
+_EMAIL = re.compile(r"\S*@\S+")
+_IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f:]*::[0-9A-Fa-f:]*|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?![\w:])")
+_NAMED = re.compile(r"(?i)\b[\w-]*(?:key|token|secret|password|authorization)[\w-]*\s*[:=]\s*\S+")   # name, separator, value
+_NAME_SPACE = re.compile(r"(?i)\b(?:[\w-]*(?:key|secret|password)|token)\s+(\S+)")                      # name, space, value
+_UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*\S*(?: \S+)?")   # GROWW_API_KEY zzz, FAKEKEY-abc
+_OPAQUE = re.compile(r"[A-Za-z0-9_+/=.-]{24,}")
+_TYPED = re.compile(r"([A-Za-z_][\w.]*): ")
+
+
+def _opaque(word: str) -> bool:
+    return any(c.isdigit() for c in word) or (word != word.lower() and word != word.upper() and "-" not in word)
+
+
+def _value_follows(m: "re.Match[str]") -> str:
+    """After a bare ``token`` or ``... key`` word a value is hidden only when it looks like one (a digit in it, or long)."""
+    value = m.group(1)
+    return "[hidden]" if (len(value) >= 20 or (len(value) >= 6 and any(c.isdigit() for c in value))) else m.group(0)
+
+
+def _type_or_text(text: str, limit: int) -> str:
+    m = _TYPED.match(text)
+    return m.group(1) if m else text[:limit]
+
+
+def clean_text(text: str, limit: int = MAX_TEXT) -> str:
+    """Free text made safe for the phone: only the type of an unexpected error (``Type: message``), nothing that looks like
+    an address, e-mail, path, host name, bearer token, key, secret or long opaque string, at most ``limit`` characters.
+    Plain sentences survive unchanged. (The dashboard's redaction list is imported when this runs: only the processes that
+    write these files ever call it, never the read-only API.)"""
+    from .health import _REDACTIONS
+    t = re.sub(r"\s+", " ", _type_or_text(str(text), max(limit, 200))).strip()
+    for pattern, replacement in _REDACTIONS:   # the dashboard's own redactions, except its "key or token followed by anything" rule
+        if "authorization" not in pattern.pattern:   # (it blanks "token cool-down"; _NAMED and _NAME_SPACE below are narrower)
+            t = pattern.sub(replacement, t)
+    t = _URL.sub("[url]", t)
+    t = _BEARER.sub("[hidden]", t)
+    t = _NAMED.sub("[hidden]", t)
+    t = _UPPER_NAME.sub("[hidden]", t)
+    t = _NAME_SPACE.sub(_value_follows, t)
+    t = _EMAIL.sub("[hidden]", t)
+    t = _IPV4.sub("[host]", _IPV6.sub("[host]", t))
+    t = _PATH.sub("[path]", t)
+    t = _HOST.sub("[host]", t)
+    t = _OPAQUE.sub(lambda m: "[hidden]" if _opaque(m.group(0)) else m.group(0), t)
+    return t[:limit]
+
+
 def scrub_error(text: str) -> str:
-    """The runner's text for an unexpected exception is ``Type: message`` and the message can carry a URL or key, so
-    only the type is kept; the deliberate refusal texts (cool-down, not linked) never look so and stay."""
-    m = re.match(r"([A-Za-z_][\w.]*): ", text)
-    return m.group(1) if m else text[:200]
+    """The runner's text for an unexpected exception is ``Type: message`` and the message can carry a URL or key, so only
+    the type is kept. Any other text is cleaned the same way as every free text the phone sees (``clean_text``): a plain
+    sentence (the deliberate refusals: cool-down, not linked) stays exactly as it is; one in which something had to be
+    removed is shown with a fixed ``Error: `` label in front of what is left."""
+    text = str(text)
+    m = _TYPED.match(text)
+    if m:
+        return m.group(1)
+    one_line = re.sub(r"\s+", " ", text).strip()[:400]
+    cleaned = clean_text(text, limit=400)
+    return cleaned if cleaned == one_line else f"Error: {cleaned}"
 
 
 def _finite(v: Any) -> Any:
@@ -143,7 +203,7 @@ def record_daily_value(state_dir: Path, feed: dict[str, Any], session: date) -> 
         _write_private(app_dir(state_dir) / HISTORY_FILE, sorted(rows, key=lambda r: r["date"]))
         return True
     except Exception as e:  # noqa: BLE001
-        log.warning("could not record the daily value: %s", e)
+        log.warning("could not record the daily value (%s)", type(e).__name__)
         return False
 
 
@@ -197,12 +257,12 @@ class AppFeed:
                 day, day_pct = round((price - prev) * qty, 2), price / prev - 1
         except Exception as e:  # noqa: BLE001 - one bad quote must not hide the rest
             self._remember_miss(sym, e)
-            log.warning("no previous close for %s: %s", sym, e)
+            log.warning("no previous close for %s (%s)", sym, type(e).__name__)
         try:
             trend = list(self.trend_fn(sym))[-30:]   # the contract: at most 30 closes, oldest first
         except Exception as e:  # noqa: BLE001
             self._remember_miss(sym, e)
-            log.warning("no trend for %s: %s", sym, e)
+            log.warning("no trend for %s (%s)", sym, type(e).__name__)
             trend = []
         return {"symbol": sym, "name": h.get("name"), "qty": qty, "avg_price": h.get("avg_price"), "price": price,
                 "value": h.get("value"), "pl": h.get("pl"), "pl_pct": h.get("pl_pct"),
@@ -216,7 +276,7 @@ class AppFeed:
         try:
             return self.cash_fn()
         except Exception as e:  # noqa: BLE001
-            log.warning("could not read the cash balance: %s", e)
+            log.warning("could not read the cash balance (%s)", type(e).__name__)
             return None
 
     def _timing(self, now: datetime) -> dict[str, Any]:
@@ -252,7 +312,7 @@ class AppFeed:
             "as_of": now.isoformat(timespec="seconds"), "age_s": 0, "stale": True, "market_closed": False,
             "source": "none", "cash": None, "value": None, "invested": None, "pl": None, "pl_pct": None,
             "day_change": None, "day_change_pct": None, "holdings": [], "unpriced": [], "error": None}
-        feed.update(self._timing(now), error=text)
+        feed.update(self._timing(now), error=scrub_error(text))
         return feed
 
     def tick(self, now: datetime | None = None) -> dict[str, Any] | None:
@@ -279,5 +339,5 @@ class AppFeed:
                 record_daily_value(self.settings.state_dir, feed, now.date())
             return feed
         except Exception as e:  # noqa: BLE001 - never stops the watch
-            log.warning("app feed tick failed: %s", e)
+            log.warning("app feed tick failed (%s)", type(e).__name__)
             return None

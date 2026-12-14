@@ -153,6 +153,16 @@ def test_an_unreadable_halt_file_still_halts(settings):
         killswitch.refuse(settings.state_dir, "trade")
 
 
+def test_a_halt_file_with_bytes_that_are_not_utf8_still_halts_and_a_second_engage_still_works(settings):
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    (settings.state_dir / "HALT").write_bytes(b"\xff\xfe\x00broken")
+    assert killswitch.status(settings.state_dir) == {"at": None, "by": "unknown"}
+    with pytest.raises(Halted):
+        killswitch.refuse(settings.state_dir, "trade")
+    rep = killswitch.engage(settings, by="cli", now=AT)   # it must not raise: Stop has to work on a damaged file too
+    assert rep["already"] is True and killswitch.status(settings.state_dir)["by"] == "unknown"
+
+
 # --------------------------------------------------------------------------- #
 # every order path refuses while halted
 # --------------------------------------------------------------------------- #

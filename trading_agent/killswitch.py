@@ -54,7 +54,7 @@ def status(state_dir: Path | None) -> dict[str, Any] | None:
         text = p.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
-    except OSError:
+    except (OSError, ValueError):   # unreadable, or bytes that are not UTF-8 (UnicodeDecodeError): still halted
         return {"at": None, "by": "unknown"}
     try:
         rec = json.loads(text)

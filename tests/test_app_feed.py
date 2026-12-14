@@ -471,3 +471,79 @@ def test_backup_copies_the_app_folder(tmp_path):
     r = backup_now(tmp_path, date(2026, 6, 8))
     assert {f"app/{FEED_FILE}", f"app/{HISTORY_FILE}"} <= set(r["files"])
     assert json.loads((tmp_path / "backups" / "20260608" / "app" / FEED_FILE).read_text(encoding="utf-8"))
+
+
+# -- task 7, commit 4: no raw error text reaches the feed or the log --------------------------------------------------------
+HOSTILE = ["Bad answer from https://api.example.test/v1/x?key=abc123def456 token=zzzzzzzzzz",
+           "failed for user@example.test with Bearer abcdefabcdefabcdefabcdef12345",
+           "GROWW_API_KEY=FAKESECRET-not-real was rejected at /home/agent/.env",
+           "cannot reach 10.1.2.3 or fd7a:115c:a1e0::1 (host box.tail1234.ts.net)"]
+
+
+@pytest.mark.parametrize("text", HOSTILE)
+def test_an_error_without_a_type_prefix_is_cleaned_not_cut(text):
+    from trading_agent.app_feed import scrub_error
+    out = scrub_error(text)
+    for bad in ("example.test", "abc123def456", "zzzzzzzzzz", "abcdefabcdef", "FAKESECRET", "/home/agent", "10.1.2.3",
+                "fd7a:115c", "tail1234", "user@"):
+        assert bad not in out, (bad, out)
+    assert out.startswith("Error: ")
+
+
+@pytest.mark.parametrize("status,reason", [(429, None), (None, None), (500, None), (None, "another login in progress"),
+                                           (None, "unreadable cool-down file")])
+def test_the_real_cool_down_sentences_survive_intact(status, reason):
+    from trading_agent import groww
+    from trading_agent.app_feed import scrub_error
+    now, until = datetime(2026, 12, 14, 10, 0, tzinfo=IST), datetime(2026, 12, 14, 10, 30, tzinfo=IST)
+    text = groww._block_message(status, until, now, groww.IN_PROGRESS if reason == "another login in progress" else reason)
+    assert scrub_error(text) == text
+
+
+def test_the_key_rejected_sentence_loses_only_the_variable_names():
+    from trading_agent import groww
+    from trading_agent.app_feed import scrub_error
+    now, until = datetime(2026, 12, 14, 10, 0, tzinfo=IST), datetime(2026, 12, 14, 10, 30, tzinfo=IST)
+    out = scrub_error(groww._block_message(403, until, now))
+    assert out.startswith("Error: Groww rejected the API key, secret or TOTP (403 Forbidden). Check ")
+    assert "GROWW_API" not in out and out.endswith("without Groww data until then.")
+
+
+@pytest.mark.parametrize("text", ["Groww is not linked", "cool-down until 11:00", "read failed (ValueError)", "market closed today"])
+def test_plain_short_refusal_sentences_survive_intact(text):
+    from trading_agent.app_feed import scrub_error
+    assert scrub_error(text) == text
+
+
+def test_a_typed_error_keeps_only_its_type():
+    from trading_agent.app_feed import scrub_error
+    assert scrub_error("ValueError: https://x.example/?k=secret123") == "ValueError"
+    assert scrub_error("trading_agent.errors.GrowwError: boom key=1") == "trading_agent.errors.GrowwError"
+
+
+@pytest.mark.parametrize("text", HOSTILE)
+def test_the_error_the_read_function_returns_is_cleaned_before_it_is_written(tmp_path, text):
+    r = Rig(tmp_path)
+    r.feed.tick(MON)
+    r.result = {"linked": True, "error": text}
+    out = r.feed.tick(MON + timedelta(minutes=5))
+    blob = (app_dir(tmp_path) / FEED_FILE).read_text(encoding="utf-8")
+    for bad in ("example.test", "abc123def456", "zzzzzzzzzz", "FAKESECRET", "/home/agent", "10.1.2.3", "tail1234", "user@"):
+        assert bad not in blob and bad not in str(out["error"]), bad
+    assert out["error"].startswith("Error: ")
+
+
+def test_the_log_lines_of_the_feed_name_only_the_exception_type(tmp_path, caplog, monkeypatch):
+    secret = "https://api.example.test/?key=TOPSECRET99"
+    r = Rig(tmp_path)
+    with caplog.at_level("DEBUG"):
+        r.feed.cash_fn = lambda: (_ for _ in ()).throw(RuntimeError(secret))
+        r.feed.prev_close_fn = lambda s: (_ for _ in ()).throw(RuntimeError(secret))
+        r.feed.trend_fn = lambda s: (_ for _ in ()).throw(RuntimeError(secret))
+        r.feed.tick(MON)
+        import trading_agent.app_feed as af
+        monkeypatch.setattr(af, "_write_private", lambda *a, **k: (_ for _ in ()).throw(OSError(secret)))
+        r.feed.tick(MON + timedelta(minutes=5))
+        assert record_daily_value(tmp_path, {"value": 1.0}, MON.date()) is False
+    assert "TOPSECRET99" not in caplog.text and "example.test" not in caplog.text
+    assert "RuntimeError" in caplog.text and "OSError" in caplog.text

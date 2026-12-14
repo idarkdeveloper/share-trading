@@ -17,6 +17,12 @@ got for this offer in the last two minutes (used up by the attempt, whatever its
 of ours; and a valid signature over (offer, code, phone time and the order's mode, side, share and quantity, rebuilt from the offer book). Only then is ``Approvals.approve(offer, via="phone")`` called,
 once, and the engine checks everything again. Codes live in memory only, so a restart forgets them.
 
+Each pass reads at most ``app_requests.MAX_PER_PASS`` request files (the newest by file time) and removes junk from the requests
+folder. A Stop that comes within a minute of a full engage, with the stop file still there, is answered "Already stopped." from that
+engage's report instead of running the engine again (a Stop that also asks for the GTTs to be cancelled is never swallowed). After
+every Stop the phone's badge file is rewritten at once, under the views' own lock. Every module a request can import is imported
+when the bridge is built (``_PRELOAD``), so a code update cannot put new files under a running old bridge.
+
 Threads: ``tick`` reads the request files and handles stop and pair right there, stop first, so a Stop is never held up and never
 refused for age (a late one is engaged and says so). Review, approve and reject run one at a time on a dedicated engine thread
 (an approved buy can wait minutes for its fill), look-ups and the slow views on one views worker; each has a small bounded queue.
@@ -37,6 +43,7 @@ ends the process early.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import logging
 import math
@@ -72,6 +79,8 @@ LOOKUP_BUDGET_S = 60             # a look-up that has waited this long for the w
 QUEUE_MAX = 8                    # look-ups waiting for the worker
 ENGINE_QUEUE_MAX = 8             # review / approve / reject waiting for the engine thread
 MAX_ROWS = 50                    # rows of one list shown in a stop summary
+STOP_COALESCE_S = 60.0           # a Stop this soon after a full engage (stop file still there) is answered, not repeated
+ALREADY_STOPPED = "Already stopped."
 LATE_STOP = "Stopped. This request arrived late."
 SWEEP_EVERY_S = 3600
 SHUTDOWN_WAIT_S = 240.0          # default wait for an approval in flight at shutdown: the buy timeout (120 s) plus 120 s
@@ -114,6 +123,12 @@ _FAILURES = (Exception, SystemExit)   # an engine call that ends in SystemExit m
 
 def _refuse(sentence: str) -> dict[str, Any]:
     return {"ok": False, "refused": sentence}
+
+
+def _refusal(e: BaseException) -> dict[str, Any]:
+    """The engine's own sentence for a ``Refused``, word for word (it is plain words), but cleaned like every free text before
+    it goes into a result or the request log: nothing that looks like an address, key, path or token gets through."""
+    return _refuse(app_feed.clean_text(str(e), limit=400))
 
 
 def _num(v: Any) -> float | None:
@@ -247,6 +262,8 @@ class Bridge:
         buy = getattr(settings, "buy_timeout_s", None)
         self._shutdown_wait = float(shutdown_wait_s if shutdown_wait_s is not None
                                     else buy + SHUTDOWN_EXTRA_S if isinstance(buy, (int, float)) and buy > 0 else SHUTDOWN_WAIT_S)
+        self._odd_logged: tuple[int, float] | None = None
+        self._last_stop: tuple[float, bool, dict[str, Any]] | None = None   # (monotonic time, cancel_gtt, answer) of the last full engage
         self._current: tuple[str, str] | None = None   # (kind, request id) of the engine call in flight
         self._warned = False                           # the "approval still in flight" line is logged once
         self._mono = monotonic                      # lifetimes of codes and handled ids: a wall clock that jumps cannot stretch them
@@ -408,7 +425,9 @@ class Bridge:
         behind anything. Review, approve and reject are queued for the engine thread and look-ups for the views worker, so
         nothing a slow call does can make a later request too old. Returns how many were read."""
         self._check_env()
-        reqs = app_requests.read_pending(self.state_dir, self.now())
+        stats: dict[str, int] = {}
+        reqs = app_requests.read_pending(self.state_dir, self.now(), stats)   # at most 500 files, the newest; junk removed
+        self._note_odd_entries(stats.get("left_alone", 0))
         reqs.sort(key=lambda r: r["kind"] != "stop")   # stable: the rest stay oldest first
         for req in reqs:
             try:
@@ -417,6 +436,17 @@ class Bridge:
                 log.warning("request %s was not answered (%s)", req.get("kind"), type(e).__name__)
         self._expire_lookups(self.now())
         return len(reqs)
+
+    def _note_odd_entries(self, count: int) -> None:
+        """Entries in the requests folder that are not plain files are never touched; say so when the number changes, and
+        otherwise at most every ten minutes. Names are never logged."""
+        mono = self._mono()
+        last = self._odd_logged
+        if count and (last is None or last[0] != count or mono - last[1] >= 600):
+            self._odd_logged = (count, mono)
+            log.warning("%d entries in the requests folder are not plain files and were left alone", count)
+        elif not count:
+            self._odd_logged = None
 
     def _publisher(self, req: dict[str, Any], *, dup: bool) -> Callable[[dict[str, Any]], None]:
         def deliver(body: dict[str, Any]) -> None:
@@ -469,30 +499,66 @@ class Bridge:
             log.warning("request log not written (%s)", type(e).__name__)
 
     # -- stop ------------------------------------------------------------------------------------------------------
+    def _halt_status(self) -> tuple[bool, dict[str, Any] | None]:
+        """(readable, the HALT record or None). A status that raises is "state unknown", never an answer."""
+        try:
+            return True, killswitch.status(self.state_dir)
+        except _FAILURES as e:  # noqa: BLE001
+            log.warning("stop: the halt state could not be read (%s)", type(e).__name__)
+            return False, None
+
     def _stop_all(self, device: str, args: dict[str, Any], late: bool = False) -> dict[str, Any]:
         """Never takes the engine lock and never waits for a worker: a Stop must not queue behind an approval. Running while an
         approve is in flight is safe: ``engage`` writes the HALT file first, and from then on the approve's own checks
-        (``Deps.halted``) and the broker's ``halt_fn`` refuse to place anything, while the kill switch cancels what is open."""
+        (``Deps.halted``) and the broker's ``halt_fn`` refuse to place anything, while the kill switch cancels what is open.
+
+        A Stop that comes within ``STOP_COALESCE_S`` of a full engage, while HALT is still there, is answered from that
+        engage's (already cleaned) answer with "Already stopped." and does not run the engine again: twenty presses do not mean
+        twenty Groww logins, order listings and alerts. A Stop that also asks for the GTTs to be cancelled when the earlier one
+        did not is never swallowed, and a Stop with no HALT file always engages."""
         cancel = args.get("cancel_gtt") is True
-        before = killswitch.status(self.state_dir) is not None
+        readable, halt_now = self._halt_status()
+        before = halt_now is not None
+        last = self._last_stop
+        if halt_now is not None and last is not None and self._mono() - last[0] < STOP_COALESCE_S and (last[1] or not cancel):
+            return self._stop_answer({**last[2], "already": True}, late, again=True)
         report: Any = None
         try:
             report = self._engage_fn(by=f"phone:{device}", cancel_gtt=cancel)
         except _FAILURES as e:  # noqa: BLE001 - the halt file decides what is true, whatever step failed
             log.warning("stop: the engine raised (%s)", type(e).__name__)
+        self._write_mode_now()   # the badge must be right at once, whatever the views worker is doing
         self._request_refresh()
-        halt = killswitch.status(self.state_dir)
+        readable, halt = self._halt_status()   # a fresh look: this is what the answer rests on
         if halt is None:   # never say stopped unless the file is there
             return _refuse(STOP_FAILED)
         summary = (_stop_summary(report) if isinstance(report, dict) else STOPPED_UNSURE)
-        if late:
-            summary = f"{LATE_STOP}\n{summary}"
         at, by = halt.get("at"), halt.get("by")
         body = {"ok": True, "already": before, "summary": summary[:SUMMARY_MAX],
                 "halt": {"at": at if isinstance(at, str) else None, "by": _clean_text(str(by or "unknown"))[:64]}}
+        if isinstance(report, dict):   # only a full engage is remembered
+            with self._lock:
+                self._last_stop = (self._mono(), cancel, body)
+        return self._stop_answer(body, late)
+
+    @staticmethod
+    def _stop_answer(body: dict[str, Any], late: bool, again: bool = False) -> dict[str, Any]:
+        out = dict(body)
+        summary = str(out.get("summary") or "")
+        if again:
+            summary = f"{ALREADY_STOPPED}\n{summary}"
         if late:
-            body["late"] = True
-        return body
+            summary = f"{LATE_STOP}\n{summary}"
+            out["late"] = True
+        out["summary"] = summary[:SUMMARY_MAX]
+        return out
+
+    def _write_mode_now(self) -> None:
+        """Rewrites mode.json right after a Stop (file-only work, under the views' own lock): a failure is only logged."""
+        try:
+            self.views.write_mode()
+        except _FAILURES as e:  # noqa: BLE001 - the Stop stands whether or not the badge file was written
+            log.warning("mode file not rewritten after the stop (%s)", type(e).__name__)
 
     # -- review ----------------------------------------------------------------------------------------------------
     def _approvals(self) -> Any | None:
@@ -533,12 +599,16 @@ class Bridge:
             for old in [c for c, rec in self._codes.items() if rec[1] == device]:
                 del self._codes[old]
 
-    def _take_code(self, code: Any) -> tuple[str, str, str, str, dict[str, Any]] | None:
-        """Uses the code up. (offer, device, mode, key, order) it was made with, or None when there is no such live code."""
+    def _take_code(self, code: Any, device: str) -> tuple[str, str, str, str, dict[str, Any]] | None:
+        """Uses the code up. (offer, device, mode, key, order) it was made with, or None when there is no such live code. A code
+        that belongs to another device is not touched (None): somebody else's attempt must not burn the owner's code."""
         if not isinstance(code, str):
             return None
         with self._lock:
-            entry = self._codes.pop(code, None)
+            entry = self._codes.get(code)
+            if entry is None or entry[1] != device:
+                return None
+            del self._codes[code]
         return (*entry[:4], entry[5]) if entry is not None and self._mono() < entry[4] else None
 
     def _review(self, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -552,7 +622,7 @@ class Bridge:
             try:
                 r = ap.review(offer)
             except Refused as e:
-                return _refuse(str(e)[:400])
+                return _refusal(e)
         checks = []
         for c in (r.get("checks") or [])[:20]:
             name, ok, text = c
@@ -578,13 +648,20 @@ class Bridge:
             ap = self._approvals()
             if ap is None:
                 return _refuse(OFF)
+            try:   # defence in depth, before the code is touched: the engine would refuse too, but the code must not be burned
+                halted = killswitch.reason(self.state_dir, "place an approved order")
+            except _FAILURES as e:  # noqa: BLE001
+                log.warning("approve: the halt state could not be read (%s)", type(e).__name__)
+                return _refuse(COULD_NOT)
+            if halted:
+                return _refuse(halted[:400])
             key = app_auth.approver_key_of(self.state_dir, device)
             if key is None and app_auth.pubkey_of(self.state_dir, device) is not None:
                 return _refuse(CONFIRM_FIRST)   # a key is stored, but the owner has not confirmed it on the server
             if not (isinstance(key, str) and app_keys.valid_pubkey(key)):
                 return _refuse(NO_KEY)
             offer, code, at, sig = args.get("offer"), args.get("code"), args.get("at"), args.get("sig")
-            held = self._take_code(code)   # used up here: a failed attempt needs a new review
+            held = self._take_code(code, device)   # used up here: a failed attempt needs a new review
             # the code must be for this offer and device, in the approvals mode (practice or real) and with the key it was
             # reviewed with: a switch of mode or a new key means the person has not seen what would now happen
             if held is None or held[:4] != (offer, device, getattr(ap, "mode", None), key):
@@ -604,7 +681,7 @@ class Bridge:
                 placed = ap.approve(offer, via="phone")
             except Refused as e:
                 self._request_refresh()
-                return _refuse(str(e)[:400])
+                return _refusal(e)
         self._request_refresh()
         public = _public_offer(placed)
         if public.get("status") == "failed":
@@ -629,7 +706,7 @@ class Bridge:
             try:
                 rejected = ap.reject(offer, via="phone")
             except Refused as e:
-                return _refuse(str(e)[:400])
+                return _refusal(e)
         self._request_refresh()
         return {"ok": True, "offer": _public_offer(rejected)}
 
@@ -949,10 +1026,25 @@ class Bridge:
 
 
 # -- the real wiring ------------------------------------------------------------------------------------------------
+# Every module a request kind or one views pass can import later is imported when the bridge is built. Without this a module
+# would be met for the first time hours after the start, and if an update had replaced the code files in between (the bridge
+# only restarts when the update's own step does) it would be loaded from NEW files into an OLD running process. Measured by
+# running each request kind and a full views pass on a fresh interpreter (tests/test_app_bridge.py checks it stays so).
+_PRELOAD = ("bands", "bse", "bse_announcements", "collar", "day_brake", "factor_backtest", "forward", "forward_schedule",
+            "forward_telemetry", "groww", "groww_logins", "health", "indian_filters", "instruments", "integration", "markets",
+            "membership", "news", "nse", "paper_gate", "runner", "screen", "self_update", "telegram_bot")
+
+
+def _preload() -> None:
+    for name in _PRELOAD:
+        importlib.import_module(f"{__package__}.{name}")
+
+
 def _engage_for(settings: Any) -> Callable[..., dict[str, Any]]:
     """The dashboard's Stop, exactly: the same engine function with the same client and notifier."""
+    from .runner import make_groww, make_notifier   # at build time, not when the first Stop arrives
+
     def engage(*, by: str, cancel_gtt: bool) -> dict[str, Any]:
-        from .runner import make_groww, make_notifier
         return killswitch.engage(settings, by=by, cancel_gtt=cancel_gtt,
                                  broker_fn=lambda: make_groww(settings, halt_ok=True), notifier=make_notifier(settings))
     return engage
@@ -961,11 +1053,13 @@ def _engage_for(settings: Any) -> Callable[..., dict[str, Any]]:
 def build(settings: Any, *, dotenv: Path | None = None, clock: Callable[[], datetime] | None = None) -> Bridge:
     """The bridge with the engine behind it. ``dotenv`` is the ``.env`` the watch loads (read for two saved flags only).
     Approvals are built afresh for every request, as the dashboard does."""
+    _preload()
+    from .runner import make_notifier
     from .ui import App   # imported here: only the dashboard's read helpers are used, and no web server is started
     clock = clock or (lambda: datetime.now(timezone.utc))
     views = app_views.Views(settings, App(settings, dotenv=None), clock=clock, dotenv=dotenv)
+
     def notify(subject: str, body: str) -> Any:
-        from .runner import make_notifier
         return make_notifier(settings).send(subject, body)
     return Bridge(settings, views, approvals_fn=lambda: live_approval.approvals_for(settings),
                   engage_fn=_engage_for(settings), clock=clock, env_path=dotenv, notify_fn=notify)

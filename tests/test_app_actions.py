@@ -599,3 +599,35 @@ def test_a_host_beyond_loopback_gets_one_warning_line_and_still_starts(tmp_path,
     assert app_actions.main(["--state-dir", str(tmp_path), "--host", host]) == 0 and seen["host"] == host
     err = capsys.readouterr().err
     assert (err.strip() == "Listening beyond this machine: put this behind Tailscale only.") if warns else err == ""
+
+
+# -- task 7, commit 4: the pending folder is bounded --------------------------------------------------------------------------
+def _fill(state, n):
+    d = state / "app" / "requests"
+    d.mkdir(parents=True, exist_ok=True)
+    for i in range(n):
+        (d / f"waiting{i}.dat").write_text("x")
+
+
+def test_with_more_than_200_requests_waiting_every_kind_but_stop_gets_the_fixed_503(act, tmp_path):
+    _fill(tmp_path, 201)
+    bodies = {"reject": {"offer": "a1b2c3d4e5f6"}, "review": {"offer": "a1b2c3d4e5f6"}, "pair": {"pubkey": "AAAA"},
+              "lookup": {"symbol": "ITC"},
+              "approve": {"offer": "a1b2c3d4e5f6", "code": "c", "at": "2026-12-14T09:00:00Z", "sig": "s"}}
+    for kind, body in bodies.items():
+        status, out, _ = act.post(f"/v1/{kind}", body, act.secret)
+        assert (status, out) == (503, {"error": app_actions.UNAVAILABLE}), kind
+    status, out, _ = act.post("/v1/stop", {"cancel_gtt": False}, act.secret)
+    assert status == 202 and len(out["request"]) == 32     # a Stop is always accepted
+
+
+def test_with_exactly_200_waiting_a_request_is_still_taken(act, tmp_path):
+    _fill(tmp_path, 200)
+    assert act.post("/v1/reject", {"offer": "a1b2c3d4e5f6"}, act.secret)[0] == 202
+    assert act.post("/v1/reject", {"offer": "a1b2c3d4e5f6"}, act.secret)[0] == 503   # now 201 are waiting
+
+
+def test_the_bounded_folder_check_never_lets_a_bad_request_through_either(act, tmp_path):
+    _fill(tmp_path, 201)
+    assert act.post("/v1/stop", {"cancel_gtt": "yes"}, act.secret)[0] == 400   # validation still comes first
+    assert act.post("/v1/reject", {"offer": "a1b2c3d4e5f6"}, "wrong")[0] == 401

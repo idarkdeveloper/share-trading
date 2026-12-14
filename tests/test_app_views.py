@@ -878,3 +878,18 @@ def test_a_look_up_records_itself_before_it_writes_its_file(settings, views, mon
     monkeypatch.setattr(app_feed, "_write_private", spy)
     views.write_stock("LOOKED")
     assert order == [("write", True)]      # already recorded when the file was written, so a pass pruning meanwhile keeps it
+
+
+# -- task 7, commit 4: the stock error is cleaned like every other free text ---------------------------------------------
+def test_a_stock_error_text_without_a_type_is_cleaned(views, fake):
+    object.__setattr__(fake, "stock", lambda ticker, exchange="NSE": {
+        "ticker": ticker, "name": "X", "price": {"last": 1.0, "prev_close": 1.0},
+        "error": "no quote from https://quotes.example.test/q?apikey=ZZZ123456789 for you@example.test"})
+    doc = views.write_stock("SAMPLEA")
+    assert "example.test" not in doc["error"] and "ZZZ123456789" not in doc["error"] and doc["error"].startswith("Error: ")
+
+
+def test_a_plain_stock_error_sentence_stays(views, fake):
+    object.__setattr__(fake, "stock", lambda ticker, exchange="NSE": {
+        "ticker": ticker, "name": "X", "price": {"last": 1.0, "prev_close": 1.0}, "error": "No price for this share right now."})
+    assert views.write_stock("SAMPLEA")["error"] == "No price for this share right now."

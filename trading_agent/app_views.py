@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import app_feed, killswitch, live_approval
+from .app_feed import clean_text as _clean_text
 from .config import decode_dotenv, persisted_flags
 from .investors import INSTITUTION, classify_client
 from .quiver import followed_names
@@ -48,12 +49,9 @@ MAX_ORDERS = 50
 RECENT_RECS_FOR_STOCKS = 30
 _FAILURES = (Exception, SystemExit)   # make_data_source ends in SystemExit when a data key is missing: not the bridge's end
 _FORBIDDEN_KEYS = frozenset({"nonce", "order", "token", "secret", "history", "review_code", "sig", "pubkey"})   # never in offers.json
-MAX_TEXT = 200
 _ORDER_ID_KEYS = frozenset({"groww_order_id", "order_reference_id", "reference_id", "smart_order_id", "order_id", "reference"})
-_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
-_PATH = re.compile(r"(?<![\w/.:-])/[\w.~@+-]+(?:/[\w.~@+-]*)*|[A-Za-z]:\\\S*")
-_HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
 _SCALARS = (str, int, float, bool)
+_PLAIN_KEY = re.compile(r"[A-Za-z0-9_.&-]{1,40}")
 
 # the texts of the laptop's badge (trading_agent/ui/next/app.js); a test checks every one is there byte for byte
 STOPPED_TEXT = "All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this."
@@ -109,48 +107,6 @@ def _parse_time(text: Any) -> datetime | None:
     except ValueError:
         return None
     return dt if dt.tzinfo else None
-
-
-_BEARER = re.compile(r"(?i)\bbearer\s+\S+")
-_EMAIL = re.compile(r"\S*@\S+")
-_IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
-_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f:]*::[0-9A-Fa-f:]*|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?![\w:])")
-_NAMED = re.compile(r"(?i)\b[\w-]*(?:key|token|secret|password|authorization)[\w-]*\s*[:=]\s*\S+")   # name, separator, value
-_NAME_SPACE = re.compile(r"(?i)\b(?:[\w-]*(?:key|secret|password)|token)\s+(\S+)")                      # name, space, value
-_UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*\S*(?: \S+)?")   # GROWW_API_KEY zzz, FAKEKEY-abc
-_OPAQUE = re.compile(r"[A-Za-z0-9_+/=.-]{24,}")
-_PLAIN_KEY = re.compile(r"[A-Za-z0-9_.&-]{1,40}")
-
-
-def _opaque(word: str) -> bool:
-    return any(c.isdigit() for c in word) or (word != word.lower() and word != word.upper() and "-" not in word)
-
-
-def _value_follows(m: "re.Match[str]") -> str:
-    """After a bare ``token`` or ``... key`` word a value is hidden only when it looks like one (a digit in it, or long)."""
-    value = m.group(1)
-    return "[hidden]" if (len(value) >= 20 or (len(value) >= 6 and any(c.isdigit() for c in value))) else m.group(0)
-
-
-def _clean_text(text: str) -> str:
-    """Free text from the engine, made safe for the phone: only the type of an unexpected error, nothing that looks like an
-    address, e-mail, path, host name, bearer token, key, secret or long opaque string, at most MAX_TEXT characters."""
-    from .health import _REDACTIONS
-    t = re.sub(r"\s+", " ", app_feed.scrub_error(str(text))).strip()
-    for pattern, replacement in _REDACTIONS:   # the dashboard's own redactions, except its "key or token followed by anything" rule
-        if "authorization" not in pattern.pattern:   # (it blanks "token cool-down"; _NAMED and _NAME_SPACE below are narrower)
-            t = pattern.sub(replacement, t)
-    t = _URL.sub("[url]", t)
-    t = _BEARER.sub("[hidden]", t)
-    t = _NAMED.sub("[hidden]", t)
-    t = _UPPER_NAME.sub("[hidden]", t)
-    t = _NAME_SPACE.sub(_value_follows, t)
-    t = _EMAIL.sub("[hidden]", t)
-    t = _IPV4.sub("[host]", _IPV6.sub("[host]", t))
-    t = _PATH.sub("[path]", t)
-    t = _HOST.sub("[host]", t)
-    t = _OPAQUE.sub(lambda m: "[hidden]" if _opaque(m.group(0)) else m.group(0), t)
-    return t[:MAX_TEXT]
 
 
 def _scrub_tree(value: Any, key: str = "") -> Any:
@@ -209,6 +165,7 @@ class Views:
         self._companies_tried: datetime | None = None   # when the last company-list fetch came back empty
         self._lock = threading.Lock()   # guards _looked_up (and so what a pass prunes); never held while a source is read
         self._tl = threading.local()    # per thread: whether it runs a pass, and that pass's offers (api_state)
+        self._mode_lock = threading.Lock()   # one writer of mode.json at a time, each reading the kill switch inside the lock
 
     # -- helpers --------------------------------------------------------------------------------------------------
     def _app_dir(self) -> Path:
@@ -264,6 +221,12 @@ class Views:
 
     # -- mode -----------------------------------------------------------------------------------------------------
     def write_mode(self, now: datetime | None = None) -> dict[str, Any]:
+        """Writes ``mode.json``. The kill switch is read and the file written under one lock, so a write that started
+        before a Stop (and read "not halted") can never land after the write that says "stopped"."""
+        with self._mode_lock:
+            return self._write_mode(now)
+
+    def _write_mode(self, now: datetime | None) -> dict[str, Any]:
         as_of = self._as_of(now)
         error: str | None = None
         try:

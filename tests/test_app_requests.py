@@ -203,15 +203,17 @@ def test_a_missing_folder_is_no_requests(tmp_path):
     assert rq.read_pending(tmp_path, NOW) == []
 
 
-def test_files_other_than_32_hex_json_are_ignored(tmp_path):
+def test_files_other_than_32_hex_json_are_never_run_and_old_junk_is_removed(tmp_path):
     d = _req_dir(tmp_path)
-    for name in ("notes.txt", "short.json", "A" * 32 + ".json", "a" * 33 + ".json", "a" * 32 + ".json.tmp", "a" * 32 + ".json.1.2.tmp"):
+    names = ("notes.txt", "short.json", "A" * 32 + ".json", "a" * 33 + ".json", "a" * 32 + ".json.tmp", "a" * 32 + ".json.1.2.tmp")
+    for name in names:
         (d / name).write_text(json.dumps({"id": "short"}))
         _age(d / name, 100)
     (d / ("b" * 32 + ".json")).mkdir()
-    assert rq.read_pending(tmp_path, NOW) == []
-    assert sorted(p.name for p in d.iterdir()) == sorted(["notes.txt", "short.json", "A" * 32 + ".json", "a" * 33 + ".json",
-                                                           "a" * 32 + ".json.tmp", "a" * 32 + ".json.1.2.tmp", "b" * 32 + ".json"])
+    stats: dict = {}
+    assert rq.read_pending(tmp_path, NOW, stats) == []
+    assert sorted(p.name for p in d.iterdir()) == ["b" * 32 + ".json"]   # the plain junk is gone, the folder is left alone
+    assert stats["removed"] == len(names) and stats["left_alone"] == 1
 
 
 @pytest.mark.skipif(not POSIX, reason="symlinks")
@@ -424,7 +426,7 @@ def test_open_refuses_a_link_swapped_in_after_the_listing(tmp_path, monkeypatch)
     real.write_text(json.dumps(r))
     link = d / (r["id"] + ".json")
     link.symlink_to(real)
-    monkeypatch.setattr(rq, "_plain_files", lambda folder: [link])
+    monkeypatch.setattr(rq, "_newest_files", lambda folder, now, stats: [link])
     assert rq.read_pending(tmp_path, NOW) == [] and real.exists()
 
 
@@ -445,7 +447,7 @@ def test_a_pipe_reached_past_the_listing_does_not_hang(tmp_path, monkeypatch):
     d = _req_dir(tmp_path)
     fifo = d / ("a" * 32 + ".json")
     os.mkfifo(fifo)
-    monkeypatch.setattr(rq, "_plain_files", lambda folder: [fifo])
+    monkeypatch.setattr(rq, "_newest_files", lambda folder, now, stats: [fifo])
     done = []
     t = threading.Thread(target=lambda: done.append(rq.read_pending(tmp_path, NOW)), daemon=True)
     t.start()
@@ -613,3 +615,87 @@ def test_a_folder_that_appears_between_the_check_and_the_mkdir_is_fine(tmp_path,
     monkeypatch.setattr(Path, "mkdir", racing_mkdir)
     rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, datetime.now(timezone.utc)))
     assert len(rq.read_pending(tmp_path, datetime.now(timezone.utc))) == 1
+
+
+# -- task 7, commit 4: bounds ---------------------------------------------------------------------------------------------
+def _plain_request(d, req, age=0.0, now=NOW):
+    path = d / f"{req['id']}.json"
+    path.write_text(json.dumps(req))
+    _age(path, age, now)
+    return path
+
+
+def test_junk_younger_than_five_seconds_is_left_for_now_and_removed_after(tmp_path):
+    d = _req_dir(tmp_path)
+    fresh, old = d / "junk-fresh.txt", d / "junk-old.txt"
+    fresh.write_text("x")
+    old.write_text("x")
+    _age(fresh, 4)
+    _age(old, 5)
+    assert rq.read_pending(tmp_path, NOW) == []
+    assert fresh.exists() and not old.exists()
+    assert rq.read_pending(tmp_path, NOW + timedelta(seconds=1)) == [] and not fresh.exists()
+
+
+def test_two_thousand_junk_files_are_gone_after_one_pass(tmp_path):
+    d = _req_dir(tmp_path)
+    for i in range(2000):
+        path = d / f"junk{i}.dat"
+        path.write_bytes(b"x")
+        _age(path, 10)
+    stats: dict = {}
+    assert rq.read_pending(tmp_path, NOW, stats) == []
+    assert list(d.iterdir()) == [] and stats["removed"] == 2000 and stats["left_alone"] == 0
+
+
+def test_the_writers_own_temp_names_are_not_junk_while_a_write_may_still_be_going_on(tmp_path):
+    d = _req_dir(tmp_path)
+    tmp = d / ("a" * 32 + ".json." + "b" * 16 + ".tmp")
+    tmp.write_text("{")
+    _age(tmp, 30)
+    rq.read_pending(tmp_path, NOW)
+    assert tmp.exists()                      # a write takes milliseconds, but never remove one in progress
+    _age(tmp, 61)
+    stats: dict = {}
+    rq.read_pending(tmp_path, NOW, stats)
+    assert not tmp.exists() and stats["removed"] == 1   # a leftover of a crashed writer does not stay for ever
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks and pipes")
+def test_entries_that_are_not_regular_files_are_left_alone_and_counted(tmp_path):
+    d = _req_dir(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep")
+    (d / "junk-link").symlink_to(outside)
+    (d / "junk-dir").mkdir()
+    (d / "junk-dangling").symlink_to(tmp_path / "nowhere")
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(d / "junk-pipe")
+    expect = 4 if hasattr(os, "mkfifo") else 3
+    stats: dict = {}
+    assert rq.read_pending(tmp_path, NOW + timedelta(days=1), stats) == []
+    assert stats["left_alone"] == expect and stats["removed"] == 0
+    assert outside.read_text() == "keep" and (d / "junk-dir").is_dir() and (d / "junk-link").is_symlink()
+
+
+def test_one_pass_reads_at_most_five_hundred_files_the_newest_first_even_among_twenty_thousand(tmp_path):
+    d = _req_dir(tmp_path)
+    assert rq.MAX_PER_PASS == 500
+    old = [rq.new_request("review", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW) for _ in range(20_000)]
+    for r in old:
+        _plain_request(d, r, age=30)
+    stop = rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW)
+    _plain_request(d, stop, age=0)     # the newest file in the folder
+    got = rq.read_pending(tmp_path, NOW)
+    assert len(got) == 500 and stop["id"] in {g["id"] for g in got}
+    assert sum(1 for _ in os.scandir(d)) == 20_001 - 500   # the others wait for later passes; nothing else was read
+    again = rq.read_pending(tmp_path, NOW)
+    assert len(again) == 500
+
+
+def test_the_count_of_waiting_requests_stops_counting_at_the_limit(tmp_path):
+    d = _req_dir(tmp_path)
+    for i in range(10):
+        (d / f"x{i}").write_text("x")
+    assert rq.count_pending(tmp_path, 5) == 5 and rq.count_pending(tmp_path, 50) == 10
+    assert rq.count_pending(tmp_path / "nope", 5) == 0

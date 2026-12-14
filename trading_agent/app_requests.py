@@ -10,6 +10,8 @@ engine."""
 
 from __future__ import annotations
 
+import heapq
+import itertools
 import json
 import math
 import os
@@ -34,10 +36,16 @@ MAX_KEY_CHARS = 32
 MAX_DEVICE_CHARS = 64
 MAX_INT = 2 ** 53   # numbers must be below this in size, so the phone and the bridge read the same value
 MAX_FILE_BYTES = 64 * 1024   # the most that is ever read from, or written to, one request or result file
+MAX_PENDING = 200    # more than this waiting in requests/: the actions process takes nothing but a Stop
+MAX_PER_PASS = 500   # request files read in one pass (the newest by file time); the others wait for the next pass
+MAX_SCAN = 50_000    # directory entries looked at in one pass
+JUNK_AGE_S = 5       # a file with some other name is removed once it is this old
+TMP_AGE_S = 60       # the writer's own temporary file (a write takes milliseconds) is removed once it is this old
 GRACE_S = 5          # a file that does not parse yet is given this long to be finished
 FUTURE_SLACK_S = 5   # a request stamped further ahead than this is not believable
 _ID = re.compile(r"[0-9a-f]{32}")
 _FILE = re.compile(r"[0-9a-f]{32}\.json")
+_TMP = re.compile(r"[0-9a-f]{32}\.json\.[0-9a-f]{16}\.tmp")   # what ``app_feed._write_private`` names its temporary file
 _AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00")
 _KEYS = {"id", "kind", "device", "at", "args"}
 
@@ -191,13 +199,60 @@ def _leave_or_delete(path: Path, now: datetime) -> None:
             pass
 
 
-def read_pending(state_dir: Path, now: datetime) -> list[dict[str, Any]]:
+def count_pending(state_dir: Path, limit: int) -> int:
+    """How many entries ``requests/`` holds, counting no further than ``limit`` (so a flooded folder costs little to ask)."""
+    folder = _folder_or_none(state_dir, REQUESTS_DIR)
+    if folder is None:
+        return 0
+    try:
+        with os.scandir(folder) as it:
+            return sum(1 for _ in itertools.islice(it, limit))
+    except OSError:
+        return 0
+
+
+def _newest_files(folder: Path, now: datetime, stats: dict[str, int]) -> list[Path]:
+    """One look at ``requests/``: removes junk, returns at most ``MAX_PER_PASS`` request files, the newest by file time.
+
+    Junk is a plain file whose name is neither ``<32 hex>.json`` nor the writer's temporary name, once it is ``JUNK_AGE_S`` old (the
+    writer's own temporary file, once ``TMP_AGE_S`` old). Nothing is followed: an entry that is not a regular file (a link, a
+    folder, a pipe) is left alone and only counted. At most ``MAX_SCAN`` entries are looked at."""
+    valid: list[tuple[float, str]] = []
+    stamp = now.timestamp()
+    try:
+        it = os.scandir(folder)
+    except OSError:
+        return []
+    with it:
+        for e in itertools.islice(it, MAX_SCAN):
+            try:
+                st = e.stat(follow_symlinks=False)
+                regular = stat.S_ISREG(st.st_mode)
+                if not regular:   # a link, folder or pipe is never followed, read or removed: only counted
+                    stats["left_alone"] = stats.get("left_alone", 0) + 1
+                    continue
+                if _FILE.fullmatch(e.name):
+                    valid.append((st.st_mtime, e.path))
+                elif stamp - st.st_mtime >= (TMP_AGE_S if _TMP.fullmatch(e.name) else JUNK_AGE_S):
+                    os.unlink(e.path)
+                    stats["removed"] = stats.get("removed", 0) + 1
+            except OSError:
+                continue
+    return [Path(p) for _, p in heapq.nlargest(MAX_PER_PASS, valid)]
+
+
+def read_pending(state_dir: Path, now: datetime, stats: dict[str, int] | None = None) -> list[dict[str, Any]]:
     """Well-formed requests, oldest first, each file removed as it is returned. One older than ``MAX_AGE_S`` (by the
-    time the actions process stamped) comes back with ``"expired": True`` and must not be acted on. Never raises."""
+    time the actions process stamped) comes back with ``"expired": True`` and must not be acted on. At most ``MAX_PER_PASS``
+    files are read in one call, the newest by file time (a Stop is always among the newest when it is read), and junk in the
+    folder is removed (see ``_newest_files``); ``stats`` (if given) gets ``removed`` and ``left_alone`` counts. Never raises."""
     _aware(now)
+    stats = stats if stats is not None else {}
+    stats.setdefault("removed", 0)
+    stats.setdefault("left_alone", 0)
     out: list[tuple[datetime, dict[str, Any]]] = []
     folder = _folder_or_none(state_dir, REQUESTS_DIR)
-    for path in _plain_files(folder) if folder else []:
+    for path in _newest_files(folder, now, stats) if folder else []:
         raw = _read_regular(path)
         if raw is None:
             continue

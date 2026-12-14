@@ -202,6 +202,9 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
             if args is None:
                 self._fail(400)
                 return
+            if kind != "stop" and app_requests.count_pending(state_dir, app_requests.MAX_PENDING + 1) > app_requests.MAX_PENDING:
+                self._send(503, {"error": UNAVAILABLE})   # a backlog (the bridge is stopped or flooded): only a Stop is still taken
+                return
             try:
                 req = app_requests.new_request(kind, name or "", args, clock())
                 app_requests.write_request(state_dir, req)

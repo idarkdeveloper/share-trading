@@ -122,7 +122,7 @@ def test_the_bridge_unit_cannot_write_the_env_file_or_the_code_and_comes_straigh
 def test_the_actions_process_never_touches_the_results_folder():
     source = (ROOT / "trading_agent" / "app_actions.py").read_text(encoding="utf-8")
     used = set(re.findall(r"app_requests\.(\w+)", source))
-    assert used <= {"KINDS", "new_request", "write_request"}, used
+    assert used <= {"KINDS", "new_request", "write_request", "count_pending", "MAX_PENDING"}, used
     assert "RESULTS_DIR" not in source and "load_result" not in source and "sweep_results" not in source
 
 
