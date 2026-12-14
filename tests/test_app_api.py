@@ -174,7 +174,7 @@ def test_lockout_returns_429(tmp_path):
         codes = [a.get("/v1/health", "wrong")[0] for _ in range(5)]
         assert codes == [401] * 5
         assert a.get("/v1/health", "wrong")[0] == 429
-        assert a.get("/v1/health", secret)[0] == 429   # the locked client stays out even with a good secret
+        assert a.get("/v1/health", secret)[0] == 200   # a good secret is never locked out (task 7)
     finally:
         a.server.shutdown()
         a.server.server_close()

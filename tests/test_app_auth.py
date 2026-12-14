@@ -56,11 +56,12 @@ def test_five_failures_lock_the_client_for_fifteen_minutes_then_release(tmp_path
     auth = Authenticator(tmp_path, clock=clock)
     for _ in range(5):
         assert auth.check("bad", "9.9.9.9") == (None, 401)
-    assert auth.check(secret, "9.9.9.9") == (None, 429)   # even the right secret is blocked
+    assert auth.check("bad", "9.9.9.9") == (None, 429)   # a failing caller is locked out ...
+    assert auth.check(secret, "9.9.9.9") == ("phone", 200)   # ... the right secret never is
     clock.t += 899
-    assert auth.check(secret, "9.9.9.9")[1] == 429
+    assert auth.check("bad", "9.9.9.9")[1] == 429
     clock.t += 2
-    assert auth.check(secret, "9.9.9.9") == ("phone", 200)
+    assert auth.check("bad", "9.9.9.9") == (None, 401)   # released: counted again from zero
 
 
 def test_lockout_is_per_client_address(tmp_path):
@@ -68,7 +69,8 @@ def test_lockout_is_per_client_address(tmp_path):
     auth = Authenticator(tmp_path, clock=Clock())
     for _ in range(5):
         auth.check("bad", "9.9.9.9")
-    assert auth.check(secret, "9.9.9.9")[1] == 429
+    assert auth.check("bad", "9.9.9.9")[1] == 429
+    assert auth.check("bad", "8.8.8.8")[1] == 401   # another address is not locked
     assert auth.check(secret, "8.8.8.8") == ("phone", 200)
 
 
@@ -152,7 +154,8 @@ def test_bad_input_is_a_counted_401_never_a_crash(tmp_path):
     auth = Authenticator(tmp_path, clock=Clock())
     for _ in range(5):
         assert auth.check("\ud800", "c") == (None, 401)   # lone surrogate
-    assert auth.check(secret, "c") == (None, 429)   # the attempts counted toward lockout
+    assert auth.check("bad", "c") == (None, 429)   # the attempts counted toward lockout
+    assert auth.check(secret, "c") == ("phone", 200)
 
 
 def test_limited_results_never_carry_a_device_name(tmp_path):
@@ -619,3 +622,103 @@ def test_app_device_never_opens_an_env_file(tmp_path):
     opened = [ln for ln in out.stdout.splitlines() if ln]
     assert opened   # the hook saw the devices file being opened, so it is really listening
     assert not any(ln.endswith(".env") for ln in opened)
+
+
+# -- task 7, commit 1: nobody can lock the owner out of Stop ---------------------------------------------------------------
+def test_a_valid_secret_is_never_refused_by_the_address_lockout(tmp_path):
+    secret = add_device(tmp_path, "phone")
+    auth = Authenticator(tmp_path, clock=Clock())
+    for _ in range(5):
+        assert auth.check("bad", "10.0.0.1")[1] == 401
+    assert auth.check("bad", "10.0.0.1")[1] == 429
+    assert auth.check(secret, "10.0.0.1", stop=True) == ("phone", 200)
+    assert auth.check(secret, "10.0.0.1") == ("phone", 200)
+
+
+def test_stop_has_its_own_bucket_of_ten_a_minute(tmp_path):
+    secret = add_device(tmp_path, "phone")
+    clock = Clock()
+    auth = Authenticator(tmp_path, clock=clock)
+    for _ in range(60):
+        assert auth.check(secret, "c")[1] == 200
+    assert auth.check(secret, "c") == (None, 429)   # the general bucket is used up ...
+    for _ in range(10):
+        assert auth.check(secret, "c", stop=True) == ("phone", 200)   # ... Stop is not
+    assert auth.check(secret, "c", stop=True) == (None, 429)
+    clock.t += 61
+    assert auth.check(secret, "c", stop=True)[1] == 200
+    assert auth.check(secret, "c")[1] == 200
+
+
+def test_stops_do_not_use_up_the_general_bucket(tmp_path):
+    secret = add_device(tmp_path, "phone")
+    auth = Authenticator(tmp_path, clock=Clock())
+    for _ in range(10):
+        auth.check(secret, "c", stop=True)
+    for _ in range(60):
+        assert auth.check(secret, "c")[1] == 200
+
+
+def _devices_path(tmp_path):
+    return app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE
+
+
+@pytest.mark.parametrize("text", ["{not json", "", '{"a": 1}', '"x"', "null"])
+def test_strict_load_raises_on_a_corrupt_file_and_writers_never_overwrite_it(tmp_path, text):
+    add_device(tmp_path, "keep")
+    _devices_path(tmp_path).write_text(text, encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        app_auth._load(tmp_path, strict=True)
+    for call in (lambda: add_device(tmp_path, "new"), lambda: revoke(tmp_path, all_=True),
+                 lambda: app_auth.set_pubkey(tmp_path, "keep", "AAAA", datetime.now(timezone.utc)),
+                 lambda: app_auth.reopen_pairing(tmp_path, "keep", datetime.now(timezone.utc))):
+        with pytest.raises(RuntimeError):
+            call()
+    assert _devices_path(tmp_path).read_text(encoding="utf-8") == text
+    assert app_auth._load(tmp_path) == []   # a plain read accepts nobody
+    assert Authenticator(tmp_path).check("x", "c") == (None, 401)
+
+
+def _age(path):
+    old = path.stat().st_mtime - 3600
+    os.utime(path, (old, old))
+
+
+def test_the_parsed_rows_are_cached_so_floods_do_not_reparse(tmp_path, monkeypatch):
+    secret = add_device(tmp_path, "phone")
+    _age(_devices_path(tmp_path))
+    auth = Authenticator(tmp_path)
+    assert auth.check("bad", "a")[1] == 401   # fills the cache
+    loads = []
+    real = json.loads
+    monkeypatch.setattr(app_auth.json, "loads", lambda *a, **k: loads.append(1) or real(*a, **k))
+    for i in range(50):
+        assert auth.check(f"bad{i}", f"ip{i}")[1] == 401
+    assert auth.check(secret, "z")[1] == 200
+    assert loads == []
+
+
+def test_a_changed_file_is_seen_on_the_next_request_revoke_is_immediate(tmp_path):
+    secret = add_device(tmp_path, "phone")
+    _age(_devices_path(tmp_path))
+    auth = Authenticator(tmp_path, clock=Clock())
+    assert auth.check(secret, "c")[1] == 200
+    assert auth.check(secret, "c")[1] == 200   # served from the cache
+    revoke(tmp_path, "phone")
+    assert auth.check(secret, "c") == (None, 401)
+    s2 = add_device(tmp_path, "again")
+    assert auth.check(s2, "c") == ("again", 200)
+
+
+def test_a_file_changed_in_the_same_clock_tick_with_the_same_size_is_not_missed(tmp_path):
+    first = add_device(tmp_path, "phone")
+    auth = Authenticator(tmp_path, clock=Clock())
+    assert auth.check(first, "c")[1] == 200   # a fresh file is never trusted from the cache
+    path = _devices_path(tmp_path)
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    rows[0]["hash"] = app_auth._hash("second")   # same length, same moment
+    st = path.stat()
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert auth.check(first, "c") == (None, 401)
+    assert auth.check("second", "c") == ("phone", 200)

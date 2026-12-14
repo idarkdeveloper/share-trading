@@ -362,7 +362,8 @@ def test_failed_logins_lock_the_client_out(tmp_path):
     secret = add_device(tmp_path, "pixel")
     try:
         assert [a.post("/v1/review", {"offer": "ab12cd34ef56"}, "wrong")[0] for _ in range(5)] == [401] * 5
-        assert a.post("/v1/review", {"offer": "ab12cd34ef56"}, secret)[0] == 429
+        assert a.post("/v1/review", {"offer": "ab12cd34ef56"}, "wrong")[0] == 429
+        assert a.post("/v1/review", {"offer": "ab12cd34ef56"}, secret)[0] == 202   # a good secret is never locked out
     finally:
         _close(a)
 

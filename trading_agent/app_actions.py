@@ -27,6 +27,7 @@ from typing import Any, Callable
 
 from . import app_requests
 from .app_auth import Authenticator
+from .app_http import DEADLINE_S, MAX_CONNECTIONS, DeadlineMixin, LimitedServer
 
 log = logging.getLogger(__name__)
 
@@ -100,8 +101,9 @@ def _parse(raw: bytes) -> Any:
         raise ValueError("too deep") from None
 
 
-def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datetime]) -> type[BaseHTTPRequestHandler]:
-    class Handler(BaseHTTPRequestHandler):
+def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datetime],
+                 deadline_s: float = DEADLINE_S) -> type[BaseHTTPRequestHandler]:
+    class Handler(DeadlineMixin, BaseHTTPRequestHandler):
         server_version = "app-actions"
         sys_version = ""
         device: str | None = None
@@ -181,7 +183,7 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
             if kind is None:
                 self._send(404, {"error": "not found"})
                 return
-            name, status = auth.check(self._secret(), self.client_address[0])
+            name, status = auth.check(self._secret(), self.client_address[0], stop=kind == "stop")
             if status != 200:   # decide on the status, never on the name
                 self._send(status, {"error": "unauthorised" if status == 401 else "too many requests"})
                 return
@@ -221,24 +223,19 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
         def log_message(self, fmt: str, *args: Any) -> None:   # protocol errors can echo request text: say nothing
             pass
 
+    Handler.deadline_s = deadline_s
     return Handler
 
 
-class _Server(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def handle_error(self, request: Any, client_address: Any) -> None:
-        """The standard hook prints a full traceback (exception text included) to stderr: log the type name only."""
-        exc = sys.exc_info()[1]
-        log.error("app-actions: unhandled %s", type(exc).__name__)
-
-
 def make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None,
-                clock: Callable[[], datetime] | None = None) -> ThreadingHTTPServer:
+                clock: Callable[[], datetime] | None = None, *, deadline_s: float = DEADLINE_S,
+                max_connections: int = MAX_CONNECTIONS) -> ThreadingHTTPServer:
     state_dir = Path(state_dir)
-    server = _Server(
+    server = LimitedServer(
         (host, port),
-        make_handler(state_dir, authenticator or Authenticator(state_dir), clock or (lambda: datetime.now(timezone.utc))))
+        make_handler(state_dir, authenticator or Authenticator(state_dir), clock or (lambda: datetime.now(timezone.utc)),
+                     deadline_s),
+        max_connections=max_connections)
     return server
 
 

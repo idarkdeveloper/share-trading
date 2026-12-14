@@ -35,6 +35,7 @@ CLOCK_SLACK_S = 60   # how far before the window opened a clock may read
 MAX_PUBKEY_CHARS = 200
 FAIL_LIMIT, FAIL_WINDOW_S, LOCK_S = 5, 600, 900
 RATE_LIMIT, RATE_WINDOW_S = 60, 60
+STOP_RATE_LIMIT = 10   # Stop has its own bucket per device: nothing else a phone does can use it up
 MAX_TRACKED = 10_000   # clients remembered for lockout; beyond this expired entries go, then the oldest
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
@@ -54,12 +55,41 @@ def _stored_key(value: Any) -> str | None:
     return value if ok else None
 
 
+_CACHE_MIN_AGE_NS = 50_000_000   # a file this fresh is read again: a second write in the same clock tick must not be missed
+_cache: dict[str, tuple[tuple[int, int, int], list[dict[str, Any]]]] = {}
+_cache_lock = threading.Lock()
+
+
+def _rows(data: Any) -> list[dict[str, Any]]:
+    return [{"name": r["name"], "hash": r["hash"], "created": r["created"],
+             "pair_until": _text_or_none(r.get("pair_until")), "pubkey": _stored_key(r.get("pubkey"))}
+            for r in data if isinstance(r, dict) and isinstance(r.get("name"), str) and isinstance(r.get("hash"), str)
+            and _HEX64.fullmatch(r["hash"]) is not None and isinstance(r.get("created"), str)]
+
+
 def _load(state_dir: Path, *, strict: bool = False) -> list[dict[str, Any]]:
-    """Well-formed rows only; a missing or garbage file is an empty list (nobody is accepted). ``strict`` (used before
-    a write) raises when the file exists but cannot be read, so it is never overwritten by mistake. Rows written before
-    pairing existed have no ``pair_until`` or ``pubkey``; they are returned with both as None."""
+    """Well-formed rows only; a missing file is an empty list (nobody is accepted). ``strict`` (used before a write)
+    raises when the file exists but cannot be read, is not JSON or is not a list, so it is never overwritten by
+    mistake; a non-strict read of such a file accepts nobody. Rows written before pairing existed have no
+    ``pair_until`` or ``pubkey``; they are returned with both as None. Non-strict reads (every request) are served
+    from a cache of the parsed rows keyed by the file's (mtime, size, inode), so a flood of unauthenticated requests
+    does not re-parse the file; any change to the file is seen on the next read (revoke takes effect at once)."""
+    path = app_dir(state_dir) / DEVICES_FILE
+    key = str(path)
+    sig = None
+    if not strict:
+        try:
+            st = path.stat()
+            sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        except OSError:
+            sig = None
+        if sig is not None:
+            with _cache_lock:
+                hit = _cache.get(key)
+            if hit is not None and hit[0] == sig:
+                return [dict(r) for r in hit[1]]
     try:
-        data = json.loads((app_dir(state_dir) / DEVICES_FILE).read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     except OSError as e:
@@ -67,13 +97,20 @@ def _load(state_dir: Path, *, strict: bool = False) -> list[dict[str, Any]]:
             raise RuntimeError(f"cannot read {DEVICES_FILE} ({type(e).__name__}); not changing it") from None
         return []
     except ValueError:
+        if strict:
+            raise RuntimeError(f"{DEVICES_FILE} is not valid JSON; not changing it") from None
         return []
     if not isinstance(data, list):
+        if strict:
+            raise RuntimeError(f"{DEVICES_FILE} is not a list; not changing it")
         return []
-    return [{"name": r["name"], "hash": r["hash"], "created": r["created"],
-             "pair_until": _text_or_none(r.get("pair_until")), "pubkey": _stored_key(r.get("pubkey"))}
-            for r in data if isinstance(r, dict) and isinstance(r.get("name"), str) and isinstance(r.get("hash"), str)
-            and _HEX64.fullmatch(r["hash"]) is not None and isinstance(r.get("created"), str)]
+    rows = _rows(data)
+    if sig is not None and time.time_ns() - sig[0] > _CACHE_MIN_AGE_NS:
+        with _cache_lock:
+            if len(_cache) > 64:
+                _cache.clear()
+            _cache[key] = (sig, [dict(r) for r in rows])
+    return rows
 
 
 @contextmanager
@@ -196,15 +233,21 @@ class Authenticator:
         self._fails: dict[str, deque[float]] = {}
         self._blocked: dict[str, float] = {}
         self._hits: dict[str, deque[float]] = {}
+        self._stop_hits: dict[str, deque[float]] = {}
 
-    def check(self, secret: str | None, client: str) -> tuple[str | None, int]:
+    def check(self, secret: str | None, client: str, *, stop: bool = False) -> tuple[str | None, int]:
+        """(device name, 200), (None, 401) or (None, 429). The secret is matched FIRST: a request with a valid secret
+        is never refused because of the per-address lockout (anyone on the network could otherwise lock the owner out
+        of Stop by sending wrong secrets from a shared address). Only callers with a wrong secret are counted, and
+        only they get the lockout's 429. A valid caller can still meet the per-device rate limit; ``stop=True`` uses
+        Stop's own, separate bucket, so a flood of other requests cannot use up the owner's Stop."""
         now = self.clock()
         with self._lock:
             self._sweep(now)
-            if self._blocked.get(client, 0) > now:
-                return None, 429
             name = self._match(secret)
             if name is None:
+                if self._blocked.get(client, 0) > now:
+                    return None, 429
                 fails = self._fails.setdefault(client, deque())
                 fails.append(now)
                 while fails and fails[0] <= now - FAIL_WINDOW_S:
@@ -213,10 +256,10 @@ class Authenticator:
                     self._blocked[client] = now + LOCK_S
                     fails.clear()
                 return None, 401
-            hits = self._hits.setdefault(name, deque())
+            hits = (self._stop_hits if stop else self._hits).setdefault(name, deque())
             while hits and hits[0] <= now - RATE_WINDOW_S:
                 hits.popleft()
-            if len(hits) >= RATE_LIMIT:
+            if len(hits) >= (STOP_RATE_LIMIT if stop else RATE_LIMIT):
                 return None, 429
             hits.append(now)
             return name, 200

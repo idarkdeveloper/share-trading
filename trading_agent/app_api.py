@@ -25,6 +25,7 @@ from urllib.parse import parse_qs
 from . import app_feed
 from .app_auth import Authenticator
 from .app_feed import load_feed, load_history
+from .app_http import DEADLINE_S, MAX_CONNECTIONS, DeadlineMixin, LimitedServer
 from .app_requests import load_result
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,8 @@ _SYMBOL = re.compile(app_feed.SYMBOL_PATTERN)
 _REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 _NOT_READY = {"error": "not ready"}
 _NO_DATA = {"error": "no data yet"}
+_METHODS = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
+_ROUTES = {"/v1/health", "/v1/portfolio", "/v1/history", "/v1/stock", "/v1/search", *VIEW_ROUTES}
 _ERRORS = {400: "bad request", 405: "method not allowed", 414: "request too long", 431: "headers too large",
            505: "http version not supported"}
 
@@ -147,8 +150,9 @@ def _match(rows: Any, text: str) -> list[dict[str, str]]:
     return [{"symbol": s, "name": n} for s, n in (first + rest)[:MAX_MATCHES]]
 
 
-def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datetime] | None = None) -> type[BaseHTTPRequestHandler]:
-    class Handler(BaseHTTPRequestHandler):
+def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datetime] | None = None,
+                 deadline_s: float = DEADLINE_S) -> type[BaseHTTPRequestHandler]:
+    class Handler(DeadlineMixin, BaseHTTPRequestHandler):
         server_version = "app-api"
         sys_version = ""
         device: str | None = None
@@ -267,23 +271,26 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
         do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _refuse
 
         def log_request(self, code: Any = "-", size: Any = "-") -> None:
-            path = self._target().partition("?")[0].partition("#")[0]   # a query string is never logged
-            if path.startswith("/v1/requests/"):
-                path = "/v1/requests/<id>"   # the id names somebody's request
-            log.info("%s %s %s %s", self.command or "-", path[:200], code, self.device or "-")
+            # method and route come from fixed sets: nothing the client typed (no path, no query) is ever written
+            method = self.command if self.command in _METHODS else "OTHER"
+            path = self._target().partition("?")[0]
+            route = ("/v1/requests/<id>" if path.startswith("/v1/requests/")
+                     else path if path in _ROUTES else "other")
+            log.info("%s %s %s %s", method, route, code, self.device or "-")
 
         def log_message(self, fmt: str, *args: Any) -> None:   # protocol errors can echo request text: say nothing
             pass
 
+    Handler.deadline_s = deadline_s
     return Handler
 
 
 def make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None,
-                clock: Callable[[], datetime] | None = None) -> ThreadingHTTPServer:
+                clock: Callable[[], datetime] | None = None, *, deadline_s: float = DEADLINE_S,
+                max_connections: int = MAX_CONNECTIONS) -> ThreadingHTTPServer:
     state_dir = Path(state_dir)
-    server = ThreadingHTTPServer((host, port), make_handler(state_dir, authenticator or Authenticator(state_dir), clock))
-    server.daemon_threads = True
-    return server
+    return LimitedServer((host, port), make_handler(state_dir, authenticator or Authenticator(state_dir), clock, deadline_s),
+                         max_connections=max_connections)
 
 
 def serve(state_dir: Path, host: str, port: int) -> None:
