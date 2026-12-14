@@ -2,6 +2,10 @@ import hmac
 import json
 import os
 import stat
+import subprocess
+import sys
+import threading
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -25,7 +29,7 @@ def test_add_returns_a_long_secret_and_stores_only_a_hash(tmp_path):
     assert "phone" in path.read_text(encoding="utf-8")
     if os.name != "nt":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert list_devices(tmp_path)[0].keys() == {"name", "created"}
+    assert list_devices(tmp_path)[0].keys() == {"name", "created", "pubkey"}   # pubkey added in task 3
 
 
 def test_correct_secret_accepted_wrong_or_missing_rejected(tmp_path):
@@ -215,7 +219,7 @@ def test_devices_file_is_created_owner_only_on_every_platform(tmp_path, monkeypa
     real = os.open
 
     def spy(path, flags, mode=0o777, *a, **k):
-        if flags & os.O_CREAT:
+        if flags & os.O_CREAT and not str(path).endswith(app_auth.LOCK_FILE):   # the lock file is checked on its own below
             modes.append(mode)
         return real(path, flags, mode, *a, **k)
     monkeypatch.setattr(os, "open", spy)
@@ -236,7 +240,7 @@ def test_devices_file_lives_in_state_app_owner_only_and_not_at_the_old_place(tmp
     assert ("app", 0o700) in modes
     assert (tmp_path / "app" / "app_devices.json").is_file()
     assert [p.name for p in tmp_path.iterdir()] == ["app"]
-    assert list_devices(tmp_path) == [{"name": "phone", "created": list_devices(tmp_path)[0]["created"]}]
+    assert list_devices(tmp_path) == [{"name": "phone", "created": list_devices(tmp_path)[0]["created"], "pubkey": None}]
 
 
 def test_cli_unwritable_app_folder_is_a_one_line_error_without_a_secret(tmp_path, monkeypatch, capsys):
@@ -248,3 +252,336 @@ def test_cli_unwritable_app_folder_is_a_one_line_error_without_a_secret(tmp_path
     assert "Traceback" not in cap.err and len(cap.err.strip().splitlines()) == 1 and "PermissionError" in cap.err
     assert "not shown again" not in cap.out and cap.out.strip() == ""
     assert cli.main(["app-device", "--state-dir", str(tmp_path), "revoke", "phone"]) == 1
+
+
+# ---- task 3: pairing window and one key per device ---------------------------------------------------------------
+
+T0 = datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _rows(tmp_path):
+    return json.loads((app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE).read_text(encoding="utf-8"))
+
+
+def _write_rows(tmp_path, rows):
+    d = app_feed.app_dir(tmp_path)
+    d.mkdir(exist_ok=True)
+    (d / app_auth.DEVICES_FILE).write_text(json.dumps(rows), encoding="utf-8")
+
+
+def test_pairing_window_and_one_key_per_device(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    assert app_auth.pubkey_of(tmp_path, "pixel") is None
+    assert app_auth.set_pubkey(tmp_path, "nobody", "PUB", T0) == "no such device"
+    assert app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0 + timedelta(seconds=601)) == "pairing window closed"
+    assert app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0 + timedelta(seconds=599)) == "stored"
+    assert app_auth.set_pubkey(tmp_path, "pixel", "OTHER", T0 + timedelta(seconds=10)) == "already paired"
+    assert app_auth.pubkey_of(tmp_path, "pixel") == "PUB"
+
+
+def test_window_boundary_599_stores_600_and_601_are_closed(tmp_path):
+    assert app_auth.PAIR_WINDOW_S == 600
+    for secs, want in ((599, "stored"), (600, "pairing window closed"), (601, "pairing window closed"), (0, "stored")):
+        d = tmp_path / str(secs)
+        add_device(d, "pixel", now=T0)
+        assert app_auth.set_pubkey(d, "pixel", "PUB", T0 + timedelta(seconds=secs)) == want
+
+
+def test_a_device_whose_window_has_not_opened_yet_is_not_special_a_clock_before_add_still_stores(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    assert app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0 - timedelta(seconds=5)) == "stored"
+
+
+def test_pair_until_is_stored_as_utc_iso(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    assert _rows(tmp_path)[0]["pair_until"] == "2026-12-14T08:10:00+00:00"
+    add_device(tmp_path, "other", now=datetime(2026, 12, 14, 13, 30, tzinfo=timezone(timedelta(hours=5, minutes=30))))
+    assert _rows(tmp_path)[1]["pair_until"] == "2026-12-14T08:10:00+00:00"   # same instant, written in UTC
+
+
+def test_a_naive_clock_is_refused(tmp_path):
+    naive = datetime(2026, 12, 14, 8, 0)
+    with pytest.raises(ValueError):
+        add_device(tmp_path, "pixel", now=naive)
+    assert list_devices(tmp_path) == []
+    add_device(tmp_path, "pixel", now=T0)
+    with pytest.raises(ValueError):
+        app_auth.set_pubkey(tmp_path, "pixel", "PUB", naive)
+    with pytest.raises(ValueError):
+        app_auth.reopen_pairing(tmp_path, "pixel", naive)
+    assert app_auth.pubkey_of(tmp_path, "pixel") is None
+
+
+def test_storing_a_key_closes_the_window_and_refusals_store_nothing(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    for bad in ("", "x" * 201, "has space\n", "caf\u00e9", "tab\tx", None, 5, b"PUB"):
+        assert app_auth.set_pubkey(tmp_path, "pixel", bad, T0) not in ("stored",)
+    assert app_auth.pubkey_of(tmp_path, "pixel") is None
+    assert app_auth.set_pubkey(tmp_path, "pixel", "A" * 200, T0) == "stored"
+    assert _rows(tmp_path)[0].get("pair_until") in (None, "")
+    app_auth.revoke(tmp_path, "pixel")
+    add_device(tmp_path, "pixel", now=T0)
+    assert app_auth.pubkey_of(tmp_path, "pixel") is None
+
+
+def test_the_order_of_refusals(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    assert app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0) == "stored"
+    # paired AND window closed AND unknown name: each is reported in the stated order
+    assert app_auth.set_pubkey(tmp_path, "pixel", "PUB2", T0 + timedelta(seconds=9999)) == "already paired"
+    assert app_auth.set_pubkey(tmp_path, "nobody", "PUB2", T0 + timedelta(seconds=9999)) == "no such device"
+    assert app_auth.set_pubkey(tmp_path, 5, "PUB2", T0) == "no such device"
+
+
+def test_devices_from_before_this_change_still_log_in_and_cannot_pair(tmp_path):
+    secret = "old-secret"
+    _write_rows(tmp_path, [{"name": "old", "hash": app_auth._hash(secret), "created": "2026-10-01"}])
+    assert Authenticator(tmp_path).check(secret, "c") == ("old", 200)
+    assert app_auth.set_pubkey(tmp_path, "old", "PUB", T0) == "pairing window closed"
+    assert app_auth.pubkey_of(tmp_path, "old") is None
+    assert list_devices(tmp_path) == [{"name": "old", "created": "2026-10-01", "pubkey": None}]
+
+
+@pytest.mark.parametrize("extra", [
+    {"pair_until": 5, "pubkey": 5}, {"pair_until": ["x"], "pubkey": {"a": 1}}, {"pair_until": "garbage", "pubkey": None},
+    {"pair_until": "2999-01-01T00:00:00", "pubkey": None},    # no timezone: not a valid window
+    {"pair_until": "", "pubkey": ""}, {"pair_until": None, "pubkey": b"x".decode() * 300},
+])
+def test_rows_with_wrong_typed_new_fields_still_log_in_have_no_key_and_a_closed_window(tmp_path, extra):
+    secret = "s3cret"
+    _write_rows(tmp_path, [{"name": "odd", "hash": app_auth._hash(secret), "created": "2026-10-01", **extra}])
+    assert Authenticator(tmp_path).check(secret, "c") == ("odd", 200)
+    assert app_auth.pubkey_of(tmp_path, "odd") is None
+    assert [d["pubkey"] for d in list_devices(tmp_path)] == [None]
+    assert app_auth.set_pubkey(tmp_path, "odd", "PUB", T0) == "pairing window closed"
+    assert app_auth.reopen_pairing(tmp_path, "odd", T0) is True        # and the owner can repair it
+    assert app_auth.set_pubkey(tmp_path, "odd", "PUB", T0 + timedelta(seconds=1)) == "stored"
+    assert Authenticator(tmp_path).check(secret, "c")[0] == "odd"      # the secret never changed
+
+
+def test_revoke_removes_the_key(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
+    assert app_auth.revoke(tmp_path, "pixel") == 1
+    assert app_auth.pubkey_of(tmp_path, "pixel") is None
+    assert "PUB" not in (app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE).read_text(encoding="utf-8")
+
+
+def test_pair_again_clears_the_key_reopens_the_window_and_keeps_the_secret(tmp_path):
+    secret = add_device(tmp_path, "pixel", now=T0)
+    app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
+    later = T0 + timedelta(days=3)
+    assert app_auth.reopen_pairing(tmp_path, "pixel", later) is True
+    assert app_auth.pubkey_of(tmp_path, "pixel") is None
+    assert Authenticator(tmp_path).check(secret, "c") == ("pixel", 200)
+    assert app_auth.set_pubkey(tmp_path, "pixel", "NEW", later + timedelta(seconds=600)) == "pairing window closed"
+    assert app_auth.set_pubkey(tmp_path, "pixel", "NEW", later + timedelta(seconds=599)) == "stored"
+    assert app_auth.reopen_pairing(tmp_path, "nobody", later) is False
+
+
+def test_add_for_an_existing_name_still_refuses_and_changes_nothing(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
+    before = (app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE).read_bytes()
+    with pytest.raises(ValueError):
+        add_device(tmp_path, "pixel", now=T0 + timedelta(hours=1))
+    assert (app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE).read_bytes() == before
+
+
+def test_the_devices_file_still_holds_the_secret_nowhere(tmp_path):
+    secret = add_device(tmp_path, "pixel", now=T0)
+    app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
+    assert secret not in (app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE).read_text(encoding="utf-8")
+
+
+def test_unreadable_devices_file_is_not_overwritten_by_pairing_either(tmp_path, monkeypatch):
+    add_device(tmp_path, "keep", now=T0)
+    path = app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE
+    before = path.read_bytes()
+
+    def boom(self, *a, **k):
+        raise PermissionError("locked")
+    monkeypatch.setattr(app_auth.Path, "read_text", boom)
+    with pytest.raises(RuntimeError):
+        app_auth.set_pubkey(tmp_path, "keep", "PUB", T0)
+    with pytest.raises(RuntimeError):
+        app_auth.reopen_pairing(tmp_path, "keep", T0)
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+
+
+def test_concurrent_writers_in_threads_lose_no_row(tmp_path):
+    errors = []
+
+    def work(i):
+        try:
+            add_device(tmp_path, f"t{i}", now=T0)
+            assert app_auth.set_pubkey(tmp_path, f"t{i}", f"PUB{i}", T0) == "stored"
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    threads = [threading.Thread(target=work, args=(i,)) for i in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert {r["name"]: r["pubkey"] for r in _rows(tmp_path)} == {f"t{i}": f"PUB{i}" for i in range(40)}
+
+
+_WORKER = """
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from trading_agent import app_auth
+state, tag = Path(sys.argv[2]), sys.argv[3]
+t0 = datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc)
+for i in range(25):
+    app_auth.add_device(state, f"{tag}{i}", now=t0)
+    assert app_auth.set_pubkey(state, f"{tag}{i}", f"PUB-{tag}{i}", t0) == "stored"
+    if i % 5 == 4:
+        assert app_auth.revoke(state, f"{tag}{i - 1}") == 1
+"""
+
+
+def test_two_processes_writing_at_once_lose_no_row_and_the_file_always_parses(tmp_path):
+    procs = [subprocess.Popen([sys.executable, "-c", _WORKER, ROOT, str(tmp_path), tag]) for tag in ("a", "b", "c")]
+    path = app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE
+    while any(p.poll() is None for p in procs):
+        if path.exists():
+            assert isinstance(json.loads(path.read_text(encoding="utf-8")), list)   # never half-written
+    assert [p.returncode for p in procs] == [0, 0, 0]
+    got = {r["name"]: r["pubkey"] for r in _rows(tmp_path)}
+    want = {f"{t}{i}": f"PUB-{t}{i}" for t in "abc" for i in range(25) if not (i % 5 == 3)}
+    assert got == want
+
+
+def test_the_lock_file_lives_in_the_app_folder_owner_only(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    lock = app_feed.app_dir(tmp_path) / app_auth.LOCK_FILE
+    assert lock.is_file()
+    if os.name != "nt":
+        assert stat.S_IMODE(lock.stat().st_mode) == 0o600
+
+
+def test_app_auth_loads_no_crypto_and_no_qr_library():
+    code = ("import sys\n"
+            f"sys.path.insert(0, {ROOT!r})\n"
+            "import trading_agent.app_auth\n"
+            "print(','.join(m for m in ('cryptography', 'segno', 'trading_agent.app_keys') if m in sys.modules))\n")
+    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == ""
+
+
+# ---- task 3: the command line ------------------------------------------------------------------------------------
+
+def _cli(tmp_path, *argv):
+    return cli.main(["app-device", "--state-dir", str(tmp_path), *argv])
+
+
+def test_cli_add_without_server_prints_the_secret_and_no_link(tmp_path, capsys):
+    assert _cli(tmp_path, "add", "pixel") == 0
+    out = capsys.readouterr().out
+    assert "idev25://" not in out and "Pair within 10 minutes." not in out and "Copy it now" in out
+
+
+def test_cli_add_with_server_prints_a_warning_then_a_qr_of_a_percent_encoded_link(tmp_path, capsys, monkeypatch):
+    import segno
+    made = []
+    real = segno.make
+    monkeypatch.setattr(segno, "make", lambda data, *a, **k: made.append(data) or real(data, *a, **k))
+    assert _cli(tmp_path, "add", "my phone&1", "--server", "https://box.example.ts.net:8789/x") == 0
+    out = capsys.readouterr().out
+    secret = [w for w in out.split() if len(w) >= 43][0]
+    from urllib.parse import parse_qs, urlsplit
+    assert len(made) == 1
+    link = made[0]
+    parts = urlsplit(link)
+    assert (parts.scheme, parts.netloc, parts.path) == ("idev25", "pair", "")
+    q = parse_qs(parts.query, strict_parsing=True)
+    assert q == {"name": ["my phone&1"], "secret": [secret], "server": ["https://box.example.ts.net:8789/x"]}
+    assert "&server=https%3A%2F%2F" in link and "name=my+phone%261" in link
+    assert "idev25://" not in out   # the link is drawn, not printed, while the QR works
+    warn = "Anyone who can see this code can pair as this device. Show it only to your own phone."
+    assert warn in out and "Pair within 10 minutes." in out
+    assert out.index(warn) < out.index("\u2588" if "\u2588" in out else "\u2580") < out.index("Pair within 10 minutes.")
+    assert Authenticator(tmp_path).check(secret, "c")[0] == "my phone&1"
+
+
+@pytest.mark.parametrize("server", [
+    "ftp://h/", "h.example", "//h", "http://", "https://", "https://u:p@h/", "https://u@h/", "https://h/?a=1", "https://h/#f",
+    "https://h/" + "x" * 200, "javascript:alert(1)", "", "https://h:99999/", "https://h:abc/", "https://ex ample/", "https://h/\n",
+])
+def test_cli_add_refuses_a_bad_server_and_adds_nothing(tmp_path, capsys, server):
+    assert _cli(tmp_path, "add", "pixel", "--server", server) == 1
+    cap = capsys.readouterr()
+    assert list_devices(tmp_path) == [] and "Traceback" not in cap.err and cap.out.strip() == ""
+    assert len(cap.err.strip().splitlines()) == 1
+
+
+@pytest.mark.parametrize("server", ["http://100.64.0.1:8789", "https://box.example.ts.net", "http://localhost:8789/", "https://[::1]:8789"])
+def test_cli_add_accepts_http_and_https_with_a_host(tmp_path, capsys, server):
+    assert _cli(tmp_path, "add", "pixel", "--server", server) == 0
+
+
+def test_cli_without_segno_prints_the_link_as_text_and_exits_zero(tmp_path, capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, "segno", None)   # makes `import segno` raise ImportError
+    assert _cli(tmp_path, "add", "pixel", "--server", "https://h.example") == 0
+    out = capsys.readouterr().out
+    assert "idev25://pair?" in out and "pip install segno" in out and "Pair within 10 minutes." in out
+    assert not any(ch in out for ch in "\u2588\u2580\u2584")
+
+
+def test_cli_list_shows_the_fingerprint_or_no_key_yet(tmp_path, capsys):
+    from trading_agent import app_keys
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    pub = base64.b64encode(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
+    add_device(tmp_path, "keyed")
+    add_device(tmp_path, "bare")
+    add_device(tmp_path, "broken")
+    now = datetime.now(timezone.utc)
+    assert app_auth.set_pubkey(tmp_path, "keyed", pub, now) == "stored"
+    assert app_auth.set_pubkey(tmp_path, "broken", "NOT-A-KEY", now) == "stored"   # app_auth cannot check the curve
+    assert _cli(tmp_path, "list") == 0
+    lines = {ln.split()[0]: ln for ln in capsys.readouterr().out.splitlines()}
+    assert lines["keyed"].endswith(f"key {app_keys.fingerprint(pub)}") and "(added " in lines["keyed"]
+    assert lines["bare"].endswith("no key yet")
+    assert lines["broken"].endswith("key unreadable")
+    assert pub not in "".join(lines.values())
+
+
+def test_cli_pair_again(tmp_path, capsys):
+    secret = add_device(tmp_path, "pixel", now=T0)
+    app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
+    assert _cli(tmp_path, "pair-again", "pixel") == 0
+    out = capsys.readouterr().out
+    assert "Pair within 10 minutes." in out and secret not in out
+    assert app_auth.pubkey_of(tmp_path, "pixel") is None
+    assert app_auth.set_pubkey(tmp_path, "pixel", "NEW", datetime.now(timezone.utc)) == "stored"
+    assert _cli(tmp_path, "pair-again", "nobody") == 1
+    assert capsys.readouterr().err.strip() != ""
+
+
+def test_cli_pair_again_on_an_unreadable_file_is_a_clean_error(tmp_path, monkeypatch, capsys):
+    add_device(tmp_path, "keep")
+
+    def boom(self, *a, **k):
+        raise PermissionError("locked")
+    monkeypatch.setattr(app_auth.Path, "read_text", boom)
+    assert _cli(tmp_path, "pair-again", "keep") == 1
+    err = capsys.readouterr().err
+    assert "cannot read" in err and "Traceback" not in err and len(err.strip().splitlines()) == 1
+
+
+def test_app_device_stays_offline_and_reads_no_env_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("GROWW_API_KEY=should-not-be-read\n", encoding="utf-8")
+    seen = []
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda f, *a, **k: seen.append(str(f)) or real_open(f, *a, **k))
+    assert _cli(tmp_path, "add", "pixel", "--server", "https://h.example") == 0
+    assert not any(s.endswith(".env") for s in seen)

@@ -649,11 +649,53 @@ def _device_error(e: Exception) -> str:
     return str(e)
 
 
+_PAIR_WARNING = "Anyone who can see this code can pair as this device. Show it only to your own phone."
+_PAIR_MINUTES = "Pair within 10 minutes."
+
+
+def _server_url(text: str) -> str | None:
+    """The address the phone will call, or None when it is not a plain http(s) address with a host (no userinfo,
+    query, fragment, spaces or odd characters; 200 characters at most)."""
+    from urllib.parse import urlsplit
+    if not (0 < len(text) <= 200 and text.isascii() and text.isprintable() and " " not in text):
+        return None
+    try:
+        parts = urlsplit(text)
+        parts.port   # noqa: B018 - raises ValueError for a bad port
+    except ValueError:
+        return None
+    if (parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc
+            or "?" in text or "#" in text):
+        return None
+    return text
+
+
+def _print_pairing_code(name: str, secret: str, server: str) -> None:
+    from urllib.parse import urlencode
+    link = "idev25://pair?" + urlencode({"name": name, "secret": secret, "server": server})
+    print(_PAIR_WARNING)
+    try:
+        import segno
+    except ImportError:
+        print(f"{link}\n\n(The code for the camera needs `pip install segno`; until then, open this link on the phone.)")
+    else:
+        segno.make(link).terminal(compact=True)
+    print(_PAIR_MINUTES)
+
+
 def cmd_app_device(args: argparse.Namespace) -> int:
-    """Owner-only: manage the phone app's device secrets. Offline; reads no .env (hence --state-dir)."""
+    """Owner-only: manage the phone app's device secrets and keys. Offline; reads no .env (hence --state-dir)."""
+    from datetime import datetime, timezone
     from . import app_auth
     state_dir = Path(args.state_dir)
     if args.action == "add":
+        server = None
+        if args.server is not None:
+            server = _server_url(args.server)
+            if server is None:
+                print("--server must be an http or https address with a host and nothing else, 200 characters at most "
+                      "(for example https://my-box.tailnet.ts.net:8789)", file=sys.stderr)
+                return 1
         try:
             secret = app_auth.add_device(state_dir, args.name)
         except (ValueError, RuntimeError, OSError) as e:
@@ -661,10 +703,25 @@ def cmd_app_device(args: argparse.Namespace) -> int:
             return 1
         print(f"Device {args.name!r} added. Its secret (enter it in the app):\n\n  {secret}\n\n"
               "Copy it now; it is not shown again.")
+        if server is not None:
+            print()
+            _print_pairing_code(args.name, secret, server)
         return 0
     if args.action == "list":
         for d in app_auth.list_devices(state_dir):
-            print(f"{d['name']}  (added {d['created']})")
+            print(f"{d['name']}  (added {d['created']})  {_key_text(d['pubkey'])}")
+        return 0
+    if args.action == "pair-again":
+        try:
+            found = app_auth.reopen_pairing(state_dir, args.name, datetime.now(timezone.utc))
+        except (RuntimeError, OSError) as e:
+            print(_device_error(e), file=sys.stderr)
+            return 1
+        if not found:
+            print(f"no device named {args.name!r}", file=sys.stderr)
+            return 1
+        print(f"Device {args.name!r}: its key is cleared and pairing is open again (its secret is unchanged). "
+              f"{_PAIR_MINUTES}")
         return 0
     if not args.name and not args.all:
         print("revoke needs a NAME or --all", file=sys.stderr)
@@ -676,6 +733,16 @@ def cmd_app_device(args: argparse.Namespace) -> int:
         return 1
     print(f"revoked {n} device(s)")
     return 0 if n else 1
+
+
+def _key_text(pubkey: str | None) -> str:
+    if pubkey is None:
+        return "no key yet"
+    try:
+        from . import app_keys
+        return f"key {app_keys.fingerprint(pubkey)}"
+    except Exception:  # noqa: BLE001 - a stored key that does not parse (or no crypto library) must not stop the list
+        return "key unreadable"
 
 
 def cmd_app_api(args: argparse.Namespace) -> int:
@@ -2591,8 +2658,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("app-device", help="phone app: add / list / revoke device secrets (read-only access)")
     sp.add_argument("--state-dir", default="state", help="the state folder (default: state)")
     asub = sp.add_subparsers(dest="action", required=True)
-    asub.add_parser("add", help="make a new device secret (shown once)").add_argument("name")
-    asub.add_parser("list", help="device names and dates (never secrets)")
+    ap = asub.add_parser("add", help="make a new device secret (shown once); with --server also a pairing code to scan")
+    ap.add_argument("name")
+    ap.add_argument("--server", help="the address the phone will use, e.g. https://my-box.tailnet.ts.net:8789")
+    asub.add_parser("list", help="device names, dates and key fingerprints (never secrets)")
+    asub.add_parser("pair-again", help="forget a device's key and open pairing for 10 minutes (its secret is unchanged)").add_argument("name")
     rp = asub.add_parser("revoke", help="stop a device (or --all) from logging in")
     rp.add_argument("name", nargs="?")
     rp.add_argument("--all", action="store_true")

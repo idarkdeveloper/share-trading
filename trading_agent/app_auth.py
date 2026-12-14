@@ -2,25 +2,36 @@
 
 A device secret is shown once by ``app-device add`` and stored only as a SHA-256 hash in ``state/app/app_devices.json``
 (owner-only). ``Authenticator.check`` answers 200, 401 (no detail) or 429 (locked out / rate limited). The secret is
-never logged or put in a message. In-memory counters only: a restart forgets lockouts."""
+never logged or put in a message. Each device also has a ten-minute pairing window (``pair_until``) in which its phone
+stores one public key (``pubkey``); a key is not a secret, the device secret is. In-memory counters only: a restart forgets lockouts."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import threading
 import time
 from collections import deque
-from datetime import date
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .app_feed import _write_private, app_dir
 
+try:
+    import fcntl
+except ImportError:   # not POSIX: writers are then not serialised (the server is Linux)
+    fcntl = None   # type: ignore[assignment]
+
 DEVICES_FILE = "app_devices.json"
+LOCK_FILE = "app_devices.lock"
+PAIR_WINDOW_S = 600
+MAX_PUBKEY_CHARS = 200
 FAIL_LIMIT, FAIL_WINDOW_S, LOCK_S = 5, 600, 900
 RATE_LIMIT, RATE_WINDOW_S = 60, 60
 MAX_TRACKED = 10_000   # clients remembered for lockout; beyond this expired entries go, then the oldest
@@ -31,9 +42,21 @@ def _hash(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
-def _load(state_dir: Path, *, strict: bool = False) -> list[dict[str, str]]:
+def _text_or_none(value: Any) -> str | None:
+    """A stored string field, or None when absent, empty or of the wrong type (such a row stays; it just has no key and
+    a closed window)."""
+    return value if isinstance(value, str) and value else None
+
+
+def _stored_key(value: Any) -> str | None:
+    ok = isinstance(value, str) and 0 < len(value) <= MAX_PUBKEY_CHARS and value.isascii() and value.isprintable()
+    return value if ok else None
+
+
+def _load(state_dir: Path, *, strict: bool = False) -> list[dict[str, Any]]:
     """Well-formed rows only; a missing or garbage file is an empty list (nobody is accepted). ``strict`` (used before
-    a write) raises when the file exists but cannot be read, so it is never overwritten by mistake."""
+    a write) raises when the file exists but cannot be read, so it is never overwritten by mistake. Rows written before
+    pairing existed have no ``pair_until`` or ``pubkey``; they are returned with both as None."""
     try:
         data = json.loads((app_dir(state_dir) / DEVICES_FILE).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -44,30 +67,121 @@ def _load(state_dir: Path, *, strict: bool = False) -> list[dict[str, str]]:
         return []
     except ValueError:
         return []
-    return [r for r in data if isinstance(r, dict) and isinstance(r.get("name"), str) and isinstance(r.get("hash"), str) and _HEX64.fullmatch(r["hash"]) is not None
-            and isinstance(r.get("created"), str)] if isinstance(data, list) else []
+    if not isinstance(data, list):
+        return []
+    return [{"name": r["name"], "hash": r["hash"], "created": r["created"],
+             "pair_until": _text_or_none(r.get("pair_until")), "pubkey": _stored_key(r.get("pubkey"))}
+            for r in data if isinstance(r, dict) and isinstance(r.get("name"), str) and isinstance(r.get("hash"), str)
+            and _HEX64.fullmatch(r["hash"]) is not None and isinstance(r.get("created"), str)]
 
 
-def add_device(state_dir: Path, name: str) -> str:
-    rows = _load(state_dir, strict=True)
-    if not name.strip() or any(r["name"] == name for r in rows):
-        raise ValueError(f"device name {name!r} is empty or already used")
-    secret = secrets.token_urlsafe(32)
-    rows.append({"name": name, "hash": _hash(secret), "created": date.today().isoformat()})
+@contextmanager
+def _locked(state_dir: Path) -> Iterator[None]:
+    """Every writer (this process's threads, the CLI, the bridge) takes this advisory lock around its whole
+    read-modify-write, so none loses another's row. Where ``fcntl`` is missing (Windows) it does nothing; the server
+    runs on Linux."""
+    folder = app_dir(state_dir)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(folder / LOCK_FILE, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)   # closing the descriptor releases the lock
+
+
+def _save(state_dir: Path, rows: list[dict[str, Any]]) -> None:
     _write_private(app_dir(state_dir) / DEVICES_FILE, rows)
+
+
+def _utc(now: datetime) -> datetime:
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be a timezone-aware datetime")
+    return now.astimezone(timezone.utc)
+
+
+def _window_end(now: datetime) -> str:
+    return (_utc(now) + timedelta(seconds=PAIR_WINDOW_S)).isoformat()
+
+
+def _window_open(pair_until: str | None, now: datetime) -> bool:
+    """True only while ``now`` is strictly before a well-formed, timezone-aware ``pair_until``."""
+    if pair_until is None:
+        return False
+    try:
+        end = datetime.fromisoformat(pair_until)
+    except ValueError:
+        return False
+    return end.tzinfo is not None and end.utcoffset() is not None and _utc(now) < end
+
+
+def add_device(state_dir: Path, name: str, now: datetime | None = None) -> str:
+    """New device; its ten-minute pairing window opens at ``now`` (default: the real time)."""
+    now = datetime.now(timezone.utc) if now is None else now
+    window = _window_end(now)
+    with _locked(state_dir):
+        rows = _load(state_dir, strict=True)
+        if not name.strip() or any(r["name"] == name for r in rows):
+            raise ValueError(f"device name {name!r} is empty or already used")
+        secret = secrets.token_urlsafe(32)
+        rows.append({"name": name, "hash": _hash(secret), "created": date.today().isoformat(),
+                     "pair_until": window, "pubkey": None})
+        _save(state_dir, rows)
     return secret
 
 
+def set_pubkey(state_dir: Path, name: str, pubkey_b64: str, now: datetime) -> str:
+    """Store a device's public key once, inside its pairing window. Returns "stored" or a refusal: "no such device",
+    "already paired", "pairing window closed" (checked in that order), or "invalid key". This module cannot check that
+    the key is a P-256 key (it must not import ``cryptography``): the bridge calls ``app_keys.valid_pubkey`` first. It
+    only keeps a string of 1-200 printable ASCII characters. A stored key closes the window."""
+    _utc(now)
+    with _locked(state_dir):
+        rows = _load(state_dir, strict=True)
+        row = next((r for r in rows if r["name"] == name), None)
+        if row is None:
+            return "no such device"
+        if row["pubkey"] is not None:
+            return "already paired"
+        if not _window_open(row["pair_until"], now):
+            return "pairing window closed"
+        if not (isinstance(pubkey_b64, str) and 0 < len(pubkey_b64) <= MAX_PUBKEY_CHARS and pubkey_b64.isascii()
+                and pubkey_b64.isprintable()):
+            return "invalid key"
+        row["pubkey"], row["pair_until"] = pubkey_b64, None
+        _save(state_dir, rows)
+        return "stored"
+
+
+def pubkey_of(state_dir: Path, name: str) -> str | None:
+    return next((r["pubkey"] for r in _load(state_dir) if r["name"] == name), None)
+
+
+def reopen_pairing(state_dir: Path, name: str, now: datetime) -> bool:
+    """``app-device pair-again``: forget the device's key and open a new window. Its secret is unchanged."""
+    window = _window_end(now)
+    with _locked(state_dir):
+        rows = _load(state_dir, strict=True)
+        row = next((r for r in rows if r["name"] == name), None)
+        if row is None:
+            return False
+        row["pubkey"], row["pair_until"] = None, window
+        _save(state_dir, rows)
+        return True
+
+
 def list_devices(state_dir: Path) -> list[dict[str, Any]]:
-    return [{"name": r["name"], "created": r["created"]} for r in _load(state_dir)]
+    return [{"name": r["name"], "created": r["created"], "pubkey": r["pubkey"]} for r in _load(state_dir)]
 
 
 def revoke(state_dir: Path, name: str | None = None, *, all_: bool = False) -> int:
-    rows = _load(state_dir, strict=True)
-    keep = [] if all_ else [r for r in rows if r["name"] != name]
-    if len(keep) != len(rows):
-        _write_private(app_dir(state_dir) / DEVICES_FILE, keep)
-    return len(rows) - len(keep)
+    with _locked(state_dir):
+        rows = _load(state_dir, strict=True)
+        keep = [] if all_ else [r for r in rows if r["name"] != name]
+        if len(keep) != len(rows):
+            _save(state_dir, keep)
+        return len(rows) - len(keep)
 
 
 class Authenticator:
