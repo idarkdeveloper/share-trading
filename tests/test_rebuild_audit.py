@@ -44,3 +44,45 @@ def test_every_route_has_its_own_row():
     rows = [r for r in _read("docs/design/rebuild/audit/api.md").splitlines() if r.startswith("| `/api/")]
     first_cells = {m.group(1) for r in rows if (m := re.match(r"\| `([^`]+)`", r))}
     assert _routes() <= first_cells, sorted(_routes() - first_cells)
+
+
+PAGES = (
+    "trading_agent/ui/index.html",
+    "trading_agent/ui/replay.html",
+    "trading_agent/ui/screener.html",
+)
+
+
+def _headings() -> set[str]:
+    out = set()
+    for page in PAGES:
+        for raw in re.findall(r"<h[23][^>]*>(.*?)</h[23]>", _read(page), flags=re.S):
+            text = re.sub(r"<[^>]+>", "", raw)
+            text = re.sub(r"\$\{[^}]*\}", "", text).strip()
+            if text:
+                out.add(" ".join(text.split()))
+    return out
+
+
+def test_every_section_heading_has_a_row():
+    doc = _read("docs/design/rebuild/audit/features.md")
+    missing = sorted(h for h in _headings() if h not in doc)
+    assert not missing, f"sections missing from features.md: {missing}"
+
+
+def test_each_feature_row_has_pages_and_one_destination():
+    rows = [
+        r
+        for r in _read("docs/design/rebuild/audit/features.md").splitlines()
+        if r.startswith("| ") and not r.startswith("| Feature") and not r.startswith("| ---")
+    ]
+    assert len(rows) >= 40
+    for r in rows:
+        cells = [c.strip() for c in r.strip("|").split("|")]
+        assert len(cells) == 5 and all(cells), r
+        assert set(p.strip() for p in cells[1].split(",")) <= {"Live", "Demo", "Replay", "Screener"}, r
+        assert cells[4] in DESTINATIONS | {"Shell", "Dropped"}, r
+
+
+def test_nothing_is_dropped_without_the_owner():
+    assert "| Dropped |" not in _read("docs/design/rebuild/audit/features.md")
