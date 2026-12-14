@@ -1,5 +1,4 @@
 """The paper-first gate and the Enable switch (paper_gate.py, live_approval.api_enable). Fakes only."""
-import json
 from datetime import timedelta
 from types import SimpleNamespace
 
