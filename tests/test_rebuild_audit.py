@@ -125,3 +125,26 @@ def test_each_control_row_has_four_filled_cells():
         cells = [c.strip() for c in r.strip("|").split("|")]
         assert len(cells) == 4 and all(cells), r
         assert cells[1] in {"button", "input", "select", "textarea", "form", "dialog", "details"}, r
+
+
+def test_every_halt_refused_route_is_in_the_safety_list():
+    block = re.search(r"HALT_REFUSED_POSTS = \{(.*?)\}", _read("trading_agent/ui.py"), flags=re.S).group(1)
+    refused = set(re.findall(r'"(/api/[^"]+)"', block))
+    assert refused, "HALT_REFUSED_POSTS not found"
+    assert refused <= _listed(_read("docs/design/rebuild/audit/safety.md"))
+
+
+def test_each_safety_rule_says_where_it_is_enforced_and_tested():
+    rows = [r for r in _read("docs/design/rebuild/audit/safety.md").splitlines() if re.match(r"\| S\d+ \|", r)]
+    assert len(rows) >= 15
+    for r in rows:
+        cells = [c.strip() for c in r.strip("|").split("|")]
+        assert len(cells) == 5 and all(cells), r
+        assert cells[2] in {"Server", "Server and browser", "Browser only"}, r
+        assert "tests/" in cells[3] or cells[3] == "No test", r
+
+
+def test_no_rule_is_browser_only_without_a_note():
+    doc = _read("docs/design/rebuild/audit/safety.md")
+    if "| Browser only |" in doc:
+        assert "## Rules enforced only in the browser" in doc
