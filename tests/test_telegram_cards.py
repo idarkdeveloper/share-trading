@@ -98,7 +98,7 @@ def test_length_limits_hold_for_enormous_inputs_and_the_visible_part_is_never_cu
     e = tc.deal_card(esc_heavy, deal=pv.SAMPLE_DEAL)
     assert len(e["html"]) <= 4096 and e["html"].endswith("</blockquote>")
     long_news = tc.news_card({**pv.SAMPLE_NEWS, "story": "Paragraph. " * 2000, "headline": "Z" * 500}, BASE)
-    assert len(long_news["html"]) <= 4096 and len(visible(long_news["html"])) <= 900 and len(re.sub("<[^>]+>", "", visible(long_news["html"]).split("\n")[1])) <= 121
+    assert len(long_news["html"]) <= 4096 and len(visible(long_news["html"])) <= 1200 and len(re.sub("<[^>]+>", "", visible(long_news["html"]).split("\n")[3])) <= 121
 
 
 def test_the_first_line_is_at_most_seventy_characters():
@@ -152,16 +152,43 @@ def test_config_reads_dashboard_url(monkeypatch, tmp_path):
 
 # ---- NEWS ----
 def test_the_news_card():
-    n = tc.news_card(pv.SAMPLE_NEWS, BASE)
+    from datetime import datetime, timedelta, timezone
+    ist = timezone(timedelta(hours=5, minutes=30))
+    n = tc.news_card(pv.SAMPLE_NEWS, BASE, datetime(2026, 10, 19, 9, 53, tzinfo=ist))
     h = n["html"]
     lines = visible(h).split("\n")
-    assert lines[0] == "<b>▼ NEWS · HDFCBANK · Negative</b>" and lines[1].startswith("<b>HDFC Bank slips as RBI flags") and lines[2] == "<i>Moneycontrol · 19 Oct 09:41 IST</i>"
-    assert "• RBI flagged rising stress" in h and "• HDFC Bank fell 1.8% in early trade." in h and "Analysts see a limited effect" in h.split("<blockquote")[1]
-    assert "<b>For you</b> Held in your portfolio" in visible(h)
-    assert len(visible(h)) <= 900
-    quiet = tc.news_card({**pv.SAMPLE_NEWS, "context": "", "impact": "POSITIVE"}, BASE)
-    assert "For you" not in quiet["html"] and quiet["html"].startswith("<b>▲ NEWS · HDFCBANK · Positive</b>")
-    assert tc.news_card({k: v for k, v in pv.SAMPLE_NEWS.items() if k != "impact"} | {"sentiment": ""}, None)["html"].startswith("<b>● NEWS · HDFCBANK · Neutral</b>")
+    assert lines[0] == "<b>▼ HDFCBANK · Negative · Medium impact</b>"                       # the verdict first
+    assert lines[1] == "HDFC Bank · Held in your portfolio: about 8% of its value" and lines[2] == ""   # who, and why you got it
+    assert lines[3].startswith("<b>HDFC Bank slips as RBI flags")
+    assert "<b>In short</b> The RBI flagged rising stress in unsecured loans and HDFC Bank fell 1.8% in early trade." in lines
+    assert [x for x in lines if x.startswith("• ")] == ["• RBI flagged rising stress in unsecured loans at large lenders.", "• HDFC Bank fell 1.8% in early trade.",
+                                                        "• Analysts see a limited effect on this quarter's earnings."]
+    assert "<i>Moneycontrol · 19 Oct 09:41 IST · sent 12 min later</i>" in lines
+    assert lines[-2] == "<i>A model wrote this summary from the article. Check the source before acting.</i>" and "For you" not in h
+    assert h.split("<blockquote expandable>")[1].startswith("Full story\nThe central bank said") and len(visible(h)) <= 1200
+    only_telegram_tags(h)
+    assert "sent" not in tc.news_card(pv.SAMPLE_NEWS, BASE)["html"]                           # no clock given: no age
+    quiet = tc.news_card({**pv.SAMPLE_NEWS, "context": "", "impact": "POSITIVE", "impact_level": None}, BASE)
+    assert quiet["html"].startswith("<b>▲ HDFCBANK · Positive</b>\nHDFC Bank\n")
+    long_ctx = "Held in your portfolio: about 8% of its value, and it is also one of the three largest positions."
+    assert "<b>For you</b> Held in your portfolio: about 8%" in tc.news_card({**pv.SAMPLE_NEWS, "context": long_ctx}, BASE)["html"]
+    assert tc.news_card({k: v for k, v in pv.SAMPLE_NEWS.items() if k != "impact"} | {"sentiment": ""}, None)["html"].startswith("<b>● HDFCBANK · Neutral · Medium impact</b>")
+    bare = {"symbol": "TCS", "headline": "TCS wins a large order", "source": "Mint", "sentiment": "positive", "url": "https://x.example/a"}
+    b = tc.news_card(bare, None)["html"]
+    assert b == "<b>▲ TCS · Positive</b>\n\n<b>TCS wins a large order</b>\n\n<i>Mint</i>\n<i>Headline only: the article was not read.</i>"
+    ex = tc.news_card({**bare, "story": "First sentence here. Second one. Third one.\n\nMore.", "story_kind": "excerpt"}, None)["html"]
+    assert "\nFirst sentence here. Second one.\n" in ex and "<i>Not a summary: the article's opening is below.</i>" in ex and "From the article\nFirst sentence" in ex
+
+
+def test_how_old_the_article_was_when_the_alert_went_out():
+    from datetime import datetime, timedelta, timezone
+    ist = timezone(timedelta(hours=5, minutes=30))
+    at = "2026-10-19T09:41:00+05:30"
+    say = lambda **d: tc.sent_later(at, datetime(2026, 10, 19, 9, 41, tzinfo=ist) + timedelta(**d))   # noqa: E731
+    assert say(seconds=30) == "" and say(minutes=-5) == "" and say(minutes=1) == "sent 1 min later" and say(minutes=59) == "sent 59 min later"
+    assert say(hours=3, minutes=20) == "sent 3 h later" and say(hours=47) == "sent 47 h later" and say(days=4) == "sent 4 days later"
+    assert tc.sent_later("not a date", datetime(2026, 10, 19, tzinfo=ist)) == "" and tc.sent_later(at, None) == ""
+    assert tc.sent_later(at, datetime(2026, 10, 19, 4, 23, tzinfo=timezone.utc)) == "sent 12 min later"   # other zones compare right
 
 
 # ---- grouped filings ----

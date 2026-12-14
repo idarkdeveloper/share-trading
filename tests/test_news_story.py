@@ -113,6 +113,7 @@ class Writer(ns.StoryWriter):
 
 GOOD = {"headline": "Quant MF sells Jubilant Pharmova stake; stock falls 4.2%", "impact": "NEGATIVE",
         "impact_level": "HIGH", "label": "Institutional exit!",
+        "in_short": "Quant Mutual Fund sold 12,50,000 Jubilant Pharmova shares and the stock fell 4.2%.",
         "takeaways": ["Quant Mutual Fund sold 12,50,000 shares in a block deal at about Rs 1,020 each.",
                       "Holding cut to 1.8% from 2.6%; deal worth about Rs 127.5 crore.",
                       "The fund bought 9,99,999 more shares last week."],   # not in the article: dropped
@@ -236,6 +237,9 @@ def test_numbers_not_in_the_article_are_dropped():
     assert out["headline"] == GOOD["headline"] and out["impact"] == "NEGATIVE" and out["impact_level"] == "HIGH"
     assert out["label"] == "INSTITUTIONAL EXIT" and len(out["takeaways"]) == 2
     assert all("9,99,999" not in t for t in out["takeaways"]) and out["story_kind"] == "summary"
+    assert out["in_short"] == GOOD["in_short"]
+    assert "in_short" not in ns.check_story({**GOOD, "in_short": "The fund sold 75,00,000 shares at Rs 999 each."}, article)
+    assert "in_short" not in ns.check_story({**GOOD, "in_short": "Too short."}, article)
     invented = {**GOOD, "full_story": "The fund sold 75,00,000 shares at Rs 999 in a deal worth Rs 750 crore and more text here."}
     assert "story" not in ns.check_story(invented, article)
     junk = ns.check_story({"impact": "SELL NOW", "impact_level": "EXTREME", "label": "<b>", "takeaways": "x",
@@ -330,7 +334,9 @@ def test_text_part_and_telegram():
     assert "KEY TAKEAWAYS\n• Quant Mutual Fund sold 12,50,000 shares" in t and "FULL STORY\n" in t
     assert f"Read the original on Rediff MoneyWiz: {REDIFF}" in t
     tg, plain, button = ns.render_telegram(card())
-    assert tg.startswith("<b>▼ NEWS · JUBLPHARMA · Negative</b>\n<b>Quant MF sells Jubilant Pharmova stake")
+    assert tg.startswith("<b>▼ JUBLPHARMA · Negative · High impact</b>\nJubilant Pharmova · held in your portfolio\n\n<b>Quant MF sells Jubilant Pharmova stake")
+    assert "<b>In short</b> Quant Mutual Fund sold 12,50,000 Jubilant Pharmova shares" in tg and "For you" not in tg
+    assert "A model wrote this summary from the article." in tg and "Full story\nJubilant Pharmova fell 4.2%" in tg
     assert "• Holding cut to 1.8% from 2.6%" in tg and len(tg) <= 4096 and "<b>" not in plain
     assert button == {"inline_keyboard": [[{"text": "Read on Rediff MoneyWiz", "url": REDIFF}]]}
     assert ns.subject(card()) == "[NEWS] JUBLPHARMA: Quant Mutual Fund offloads stake in Jubilant Pharmova"
@@ -411,7 +417,7 @@ def test_watch_sends_the_story_card_from_its_own_thread(settings):
     assert asked == [("JUBLPHARMA", "held in your portfolio")]
     assert sent["subject"] == "[NEWS] JUBLPHARMA: Quant Mutual Fund offloads stake in Jubilant Pharmova"
     assert "TRADING AGENT · NEWS ALERT" in sent["html"] and "FULL STORY" in sent["body"]
-    assert sent["telegram_button"]["inline_keyboard"][0][0]["url"] == REDIFF and "NEWS · JUBLPHARMA · Negative" in sent["telegram_html"]
+    assert sent["telegram_button"]["inline_keyboard"][0][0]["url"] == REDIFF and "▼ JUBLPHARMA · Negative · High impact" in sent["telegram_html"]
 
 
 def test_a_failing_story_still_sends_the_headline_card(settings):

@@ -16,7 +16,8 @@ SAMPLE_REC = {
 }
 SAMPLE_DEAL = {"shares": 222000.0, "price": 970.0, "value": 215340000.0, "entities": 1, "date": "2026-10-19", "side": "Sale"}
 SAMPLE_NEWS = {
-    "symbol": "HDFCBANK", "name": "HDFC Bank Limited", "impact": "NEGATIVE", "headline": "HDFC Bank slips as RBI flags concerns over a rise in unsecured loan stress",
+    "symbol": "HDFCBANK", "name": "HDFC Bank Limited", "impact": "NEGATIVE", "impact_level": "MEDIUM", "writer": "sample", "story_kind": "summary",
+    "in_short": "The RBI flagged rising stress in unsecured loans and HDFC Bank fell 1.8% in early trade.", "headline": "HDFC Bank slips as RBI flags concerns over a rise in unsecured loan stress",
     "source": "Moneycontrol", "published": "2026-10-19T09:41:00+05:30", "url": "https://www.moneycontrol.com/news/business/hdfc-bank-1234.html",
     "takeaways": ["RBI flagged rising stress in unsecured loans at large lenders.", "HDFC Bank fell 1.8% in early trade.", "Analysts see a limited effect on this quarter's earnings."],
     "context": "Held in your portfolio: about 8% of its value.", "story": "The central bank said in a note on Monday that stress in unsecured retail loans has risen.\n\nHDFC Bank shares fell 1.8% by 9:40.",
