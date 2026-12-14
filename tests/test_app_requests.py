@@ -301,8 +301,8 @@ def test_a_folder_we_own_with_the_wrong_mode_is_put_back_to_0700_and_written(tmp
     try:
         r = rq.new_request("stop", "pixel", {}, NOW)
         rq.write_request(tmp_path, r)
-        assert stat.S_IMODE(d.stat().st_mode) == 0o700
-        assert (d / f"{r['id']}.json").is_file()
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700 and stat.S_IMODE((d / "stop").stat().st_mode) == 0o700
+        assert (d / "stop" / f"{r['id']}.json").is_file()
     finally:
         d.chmod(0o700)
 

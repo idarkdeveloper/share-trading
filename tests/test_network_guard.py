@@ -11,14 +11,17 @@ def test_no_proxy_variable_is_left_in_the_environment():
 
 
 def test_a_request_to_a_real_name_raises_without_any_connect_to_an_unrecorded_port(no_real_network):
-    with pytest.raises(requests.exceptions.RequestException):
+    with pytest.raises((requests.exceptions.RequestException, OSError)):   # (OSError: an unreadable CA bundle path for another user)
         requests.get("https://example.invalid/", timeout=2)
     assert [a for a in no_real_network.attempted if a not in no_real_network.refused] == []   # nothing was allowed through
 
 
 def test_a_loopback_proxy_in_the_environment_is_not_reachable(monkeypatch, no_real_network):
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:36437")      # what this sandbox sets for every process
-    with pytest.raises(requests.exceptions.RequestException):
+    monkeypatch.delenv("REQUESTS_CA_BUNDLE", raising=False)          # (a bundle path another user cannot read would fail first)
+    monkeypatch.delenv("CURL_CA_BUNDLE", raising=False)
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    with pytest.raises((requests.exceptions.RequestException, OSError)):   # (OSError: an unreadable CA bundle path for another user)
         requests.get("https://example.invalid/", timeout=2)
     assert ("127.0.0.1", 36437) in no_real_network.refused
     assert [a for a in no_real_network.attempted if a not in no_real_network.refused] == []
