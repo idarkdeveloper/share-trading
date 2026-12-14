@@ -73,6 +73,18 @@ class _CachedCalendar:
         return bool(h.is_trading_day(day))
 
 
+def _stop_day(tz: Any) -> str:
+    """The market's calendar day, for the one-stop-alert-per-position rule."""
+    return datetime.now(tz).date().isoformat()
+
+
+def _stop_marks(raw: Any) -> dict[str, dict[str, Any]]:
+    """Which positions have been told about: {symbol: {"day", "stop", "price"}}. Marks written before 14 Dec 2026 were
+    kept under "SYMBOL:level" with a bare price; a trailing level moves with today's bar, so those repeated. They are
+    dropped here (a position still below its stop is told once more, then never again while it stays there)."""
+    return {k: v for k, v in raw.items() if isinstance(v, dict) and ":" not in k} if isinstance(raw, dict) else {}
+
+
 class Watcher:
     def __init__(self, settings: Settings, *, every: int = 60, window: tuple[str, str] = ("08:45", "18:30"),
                  tz: tzinfo = IST, check_fn: Callable[[], Any] | None = None,
@@ -418,15 +430,22 @@ class Watcher:
                                                               account="paper_broker" if practice else None)]
             except Exception as e:  # noqa: BLE001
                 log.warning("corporate-action check for stops unavailable: %s", e)
-        if not hits:
-            return []
         state_path = self.settings.state_dir / "state.json"
-        alerted = dict(State(state_path).data.get("stop_alerts", {}))  # a read only: no State is held across the sells
+        today = _stop_day(self.tz)
+        alerted = _stop_marks(State(state_path).data.get("stop_alerts"))  # a read only: no State is held across the sells
+        hit_now = {h["symbol"] for h in hits}
+        # a mark from an earlier day goes once the position is back above its stop (or gone), so a later breach is told again
+        stale = [sym for sym, m in alerted.items() if sym not in hit_now and m.get("day") != today]
+        if not hits:
+            if stale:
+                with STATE_LOCK:
+                    st = State(state_path)
+                    st.data["stop_alerts"] = {k: v for k, v in _stop_marks(st.data.get("stop_alerts")).items() if k not in stale}
+                    st.save()
+            return []
         fresh = []
         for h in hits:
-            key = f"{h['symbol']}:{round(h['stop'], 2)}"
-            if key in alerted:
-                continue
+            told = h["symbol"] in alerted and h["symbol"] not in stale
             if self.auto_exit and getattr(self._broker, "name", "").startswith("local-paper"):
                 try:
                     # re-checked inside the broker's lock: the dashboard's practice checker may have sold it already
@@ -437,17 +456,20 @@ class Watcher:
                     h["order_error"] = str(e)
                     order = None
                 if order is not None:
-                    h["order"] = order
-                elif "order_error" not in h:
-                    continue  # already sold by the other seller, or the price came back above the stop
+                    h["order"] = order      # a sale is always told, whatever was told before
+                elif "order_error" not in h or told:
+                    continue  # already sold by the other seller, the price came back above the stop, or the failure was told
+            elif told:
+                continue      # told once already: the trailing level moves with today's bar, the alert does not repeat
             fresh.append(h)
-        if fresh:
+        if fresh or stale:
             from .stops import record_stop_fill
             with STATE_LOCK:  # reload now and change only our own keys, so a write made while we sold is kept
                 st = State(state_path)
-                marks = st.data.setdefault("stop_alerts", {})
+                marks = {k: v for k, v in _stop_marks(st.data.get("stop_alerts")).items() if k not in stale}
                 for h in fresh:
-                    marks[f"{h['symbol']}:{round(h['stop'], 2)}"] = h["price"]
+                    marks[h["symbol"]] = {"day": today, "stop": h["stop"], "price": h["price"]}
+                st.data["stop_alerts"] = marks
                 st.save()
                 for h in fresh:
                     if h.get("order"):
