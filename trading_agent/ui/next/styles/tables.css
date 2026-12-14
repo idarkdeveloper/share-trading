@@ -1,0 +1,26 @@
+/* The data table and filter bar, styled from the tokens only. The table scrolls inside .table-box, so the page never
+   scrolls sideways. Rows are flat: dividers from --edge, no glass, no blur, no animation. The sticky header takes the
+   solid token so rows do not show through it. Sort state is also in words for assistive tech (aria-sort) and as an arrow. */
+.table-box { max-width: 100%; max-height: min(70vh, 640px); overflow-x: auto; overflow-y: auto; border: 1px solid var(--edge);
+  border-radius: var(--radius); color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
+.table-box[data-empty] { overflow: visible; max-height: none; border: 0; }
+.table-box .empty-state p:empty { display: none; }
+.table-box table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.table-box caption { text-align: left; padding: 12px 16px 8px; font-size: 12px; color: var(--muted); }
+.table-box th, .table-box td { padding: 0 16px; min-height: 44px; height: 44px; text-align: left; white-space: nowrap; border-top: 1px solid var(--edge); }
+.table-box thead th { position: sticky; top: 0; z-index: 1; background: var(--solid); font-size: 12px; font-weight: 600; color: var(--muted); border-top: 0; }
+.table-box [data-align="right"] { text-align: right; }
+.table-box [data-align="center"] { text-align: center; }
+.table-box .sort { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; min-width: 44px; padding: 0; margin: 0; font: inherit;
+  font-weight: 600; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.table-box th[aria-sort] .sort { color: var(--text); }
+.table-box .sort:hover { text-decoration: underline; }
+.table-box .sort:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
+.table-box tbody tr:first-child td { border-top: 0; }
+
+.filter-bar { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; color: var(--text); font-size: 14px; }
+.filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.filter-field label { font-size: 12px; color: var(--muted); }
+.filter-field input, .filter-field select { min-height: 44px; min-width: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: var(--text);
+  background: var(--solid); border: 1px solid var(--edge); border-radius: 12px; }
+.filter-field input:focus-visible, .filter-field select:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }

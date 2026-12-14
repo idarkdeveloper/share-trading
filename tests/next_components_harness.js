@@ -232,4 +232,193 @@ check("freshness takes a numeric asOf exactly when ist does", () => {
   assert.ok(Fresh.html({state: "fresh", asOf: "2026-02-30T10:00Z"}).includes("Time not verified"));
 });
 
+// ---- Task 4: DataTable and FilterBar ----
+check("Format.number groups the Indian way with at most two decimals", () => {
+  const cases = [[420000, "4,20,000"], [90000, "90,000"], [999, "999"], [1234567.5, "12,34,567.5"], [0.1 + 0.2, "0.3"], [12.345, "12.35"], [-1500, "−1,500"],
+    [0, "0"], [-0, "0"], [-0.001, "0"], [1e15, "1,00,00,00,00,00,00,000"]];
+  for (const [v, w] of cases) assert.strictEqual(F.number(v), w, String(v));
+  for (const v of [null, undefined, NaN, Infinity, "12", true, {}, 1e300]) assert.strictEqual(F.number(v), NA, String(v));
+});
+const T = require(path.join(dir, "data-table.js")), FB = require(path.join(dir, "filter-bar.js"));
+const trows = [{s: "ITC", q: 420000, d: "2026-12-14"}, {s: "infy", q: null, d: "2026-12-12"}, {s: "Tata", q: 90000, d: null}];
+const COLS = [{key: "s", label: "Share", type: "text"}, {key: "q", label: "Quantity", type: "number", align: "right"}];
+check("sort numbers with missing last both ways", () => {
+  assert.deepStrictEqual(T.sortRows(trows, "q", "asc", "number").map(r => r.s), ["Tata", "ITC", "infy"]);
+  assert.deepStrictEqual(T.sortRows(trows, "q", "desc", "number").map(r => r.s), ["ITC", "Tata", "infy"]);
+  assert.deepStrictEqual(T.sortRows(trows, "s", "asc", "text").map(r => r.s), ["infy", "ITC", "Tata"]);
+  assert.deepStrictEqual(T.sortRows(trows, "d", "desc", "date").map(r => r.s), ["ITC", "infy", "Tata"]);
+  assert.strictEqual(trows[0].s, "ITC");                      // the input is not reordered
+});
+check("sort: stable, missing last in both directions for every type, odd input never throws", () => {
+  const same = [{k: 1, id: "a"}, {k: 1, id: "b"}, {k: null, id: "c"}, {k: 1, id: "d"}, {k: NaN, id: "e"}, {id: "f"}, {k: Infinity, id: "g"}, {k: "5", id: "h"}];
+  for (const dir of ["asc", "desc"]) assert.deepStrictEqual(T.sortRows(same, "k", dir, "number").map(r => r.id), ["a", "b", "d", "c", "e", "f", "g", "h"], dir);
+  const txt = [{t: "b"}, {t: ""}, {t: "A"}, {t: null}, {t: "a"}, {t: "  "}, {t: "Z"}, {t: "ä"}];
+  for (const dir of ["asc", "desc"]) assert.deepStrictEqual(T.sortRows(txt, "t", dir, "text").slice(-3).map(r => r.t).sort(), ["", "  ", null].sort(), dir);
+  assert.deepStrictEqual(T.sortRows(txt, "t", "asc", "text").slice(0, 4).map(r => r.t), ["A", "a", "b", "Z"]);   // code order of lower case, the same under any locale
+  const dates = [{d: "2026-02-30"}, {d: "2026-12-01"}, {d: "junk"}, {d: "2026-12-01T10:00:00+05:30"}, {d: "2025-01-01"}, {d: 5}];
+  assert.deepStrictEqual(T.sortRows(dates, "d", "asc", "date").map(r => r.d), ["2025-01-01", "2026-12-01", "2026-12-01T10:00:00+05:30", "2026-02-30", "junk", 5]);
+  assert.deepStrictEqual(T.sortRows(dates, "d", "desc", "date").slice(0, 3).map(r => r.d), ["2026-12-01T10:00:00+05:30", "2026-12-01", "2025-01-01"]);
+  for (const bad of [undefined, null, "x", 5, {}]) assert.deepStrictEqual(T.sortRows(bad, "k", "asc", "text"), []);
+  assert.strictEqual(T.sortRows(same, "k", "sideways", "number").length, 8);
+  assert.deepStrictEqual(T.sortRows([{a: 2}, null, 5, {a: 1}], "a", "asc", "number").slice(0, 2), [{a: 1}, {a: 2}]);
+  const proto = [{id: 1}, {id: 2}];
+  assert.deepStrictEqual(T.sortRows(proto, "__proto__", "asc", "text").map(r => r.id), [1, 2]);
+  assert.deepStrictEqual(T.sortRows(proto, "constructor", "desc", "text").map(r => r.id), [1, 2]);
+  const frozen = Object.freeze([{n: 2}, {n: 1}]);
+  assert.deepStrictEqual(T.sortRows(frozen, "n", "asc", "number").map(r => r.n), [1, 2]);
+});
+check("filter", () => {
+  assert.deepStrictEqual(T.filterRows(trows, {s: "t"}).map(r => r.s), ["ITC", "Tata"]);
+  assert.strictEqual(T.filterRows(trows, {s: ""}).length, 3);
+  assert.strictEqual(T.filterRows(trows, {nope: "x"}).length, 0);
+});
+check("filter edge cases", () => {
+  assert.deepStrictEqual(T.filterRows(trows, {s: "ITC", q: "42"}).map(r => r.s), ["ITC"]);       // all named fields must match
+  assert.strictEqual(T.filterRows(trows, {q: "nul"}).length, 0);                                  // a missing value matches nothing
+  assert.strictEqual(T.filterRows(trows, undefined).length, 3);
+  assert.strictEqual(T.filterRows(trows, {s: "  "}).length, 3);
+  assert.strictEqual(T.filterRows(trows, {__proto__: null, s: "i"}).length, 2);
+  assert.strictEqual(T.filterRows(trows, {constructor: "x"}).length, 0);
+  assert.deepStrictEqual(T.filterRows(null, {s: "x"}), []);
+  assert.deepStrictEqual(T.filterRows(trows, {s: 5}).length, 3);                                  // a non-text filter value is ignored
+  const all = T.filterRows(trows, {}); assert.ok(all !== trows && all.length === 3);
+});
+check("table markup", () => {
+  const h = T.html({columns: [{key: "s", label: "Share", type: "text"}, {key: "q", label: "Quantity", type: "number", align: "right"}], rows: trows, sort: {key: "q", dir: "desc"}, caption: "Deals", empty: "No deals"});
+  assert.ok(h.includes('class="table-box"') && h.includes("<caption>Deals</caption>") && h.includes('aria-sort="descending"'));
+  assert.ok(h.includes("Not available"));                    // the null quantity
+  assert.ok(T.html({columns: [{key: "s", label: "S", type: "text"}], rows: [], caption: "c", empty: "No deals yet"}).includes("No deals yet"));
+  assert.ok(!T.html({columns: [{key: "s", label: "S", type: "text"}], rows: [{s: EVIL}], caption: "c", empty: "e"}).includes("<img"));
+});
+check("table structure: scope, aria-sort, sort buttons, Indian grouping, order", () => {
+  const h = T.html({columns: COLS, rows: trows, sort: {key: "q", dir: "asc"}, caption: "Deals", empty: "e"});
+  assert.strictEqual((h.match(/<th scope="col"/g) || []).length, 2);
+  assert.strictEqual((h.match(/aria-sort=/g) || []).length, 1);
+  assert.ok(/<th scope="col"[^>]*aria-sort="ascending"[^>]*><button type="button"[^>]*>Quantity/.test(h));
+  assert.ok(/<th scope="col"[^>]*><button type="button"[^>]*>Share/.test(h));
+  assert.ok(h.includes("4,20,000") && h.includes("90,000"));
+  assert.ok(h.indexOf("Tata") < h.indexOf("ITC") && h.indexOf("ITC") < h.indexOf("infy"));       // rows come out sorted
+  assert.ok(T.html({columns: COLS, rows: trows, sort: {key: "q", dir: "desc"}, caption: "c", empty: "e"}).includes('aria-sort="descending"'));
+  for (const sort of [undefined, null, {key: "nope", dir: "asc"}, {key: "q", dir: "up"}, {key: "__proto__", dir: "asc"}, "q"])
+    assert.ok(!T.html({columns: COLS, rows: trows, sort, caption: "c", empty: "e"}).includes("aria-sort"), JSON.stringify(sort));
+  const ns = T.html({columns: [{key: "s", label: "Share", type: "text", sortable: false}], rows: trows, caption: "c", empty: "e"});
+  assert.ok(!ns.includes("<button") && ns.includes('<th scope="col"'));
+  assert.ok(h.includes('data-align="right"') && !T.html({columns: [{key: "q", label: "Q", type: "number", align: 'right" onclick="x'}], rows: trows, caption: "c", empty: "e"}).includes("onclick"));
+});
+check("table never shows 0, NaN or an empty cell for a missing number", () => {
+  const cols = [{key: "q", label: "Q", type: "number"}, {key: "t", label: "T", type: "text"}, {key: "d", label: "D", type: "date"}];
+  const rs = [{q: null, t: null, d: null}, {q: undefined, t: undefined, d: undefined}, {q: NaN, t: "", d: "junk"}, {q: Infinity, t: "  ", d: NaN}, {q: "12", t: "NaN", d: "2026-02-30"}, {q: -Infinity, t: "undefined", d: 0}];
+  const h = T.html({columns: cols, rows: rs, caption: "c", empty: "e"});
+  assert.strictEqual((h.match(/Not available/g) || []).length, 18);
+  assert.ok(!/NaN|Infinity|undefined|>0</.test(h) && !/<td[^>]*>\s*<\/td>/.test(h), h);
+  assert.ok(T.html({columns: cols, rows: [{q: 0, t: "x", d: "2026-12-14"}], caption: "c", empty: "e"}).includes(">0<"));        // a real zero stays a zero
+  assert.ok(T.html({columns: cols, rows: [{q: -0, t: "x", d: "2026-12-14"}], caption: "c", empty: "e"}).includes(">0<"));
+  assert.ok(T.html({columns: cols, rows: [{q: 1234567.5, t: "x", d: "2026-12-14"}], caption: "c", empty: "e"}).includes("12,34,567.5"));
+  assert.ok(T.html({columns: cols, rows: [{q: -1500, t: "x", d: "2026-12-14"}], caption: "c", empty: "e"}).includes("−1,500"));
+  assert.ok(T.html({columns: cols, rows: [{q: 1, t: "x", d: "2026-12-14"}], caption: "c", empty: "e"}).includes("14 Dec 2026"));
+  assert.ok(/(\d{2}:\d{2} IST|\d{1,2} Dec(,| \d{4},) \d{2}:\d{2} IST)/.test(T.html({columns: cols, rows: [{q: 1, t: "x", d: "2026-12-14T08:12:00Z"}], caption: "c", empty: "e"})));
+});
+check("a column format is used, never fed a missing value, and its output is escaped and never empty", () => {
+  const seen = [];
+  const cols = [{key: "q", label: "Q", type: "number", format: (v, row) => { seen.push(v); return F.inr(v); }}, {key: "t", label: "T", type: "text", format: (v) => v === "boom" ? "" : EVIL}];
+  const h = T.html({columns: cols, rows: [{q: 1248300, t: "x"}, {q: null, t: null}, {q: NaN, t: "boom"}], caption: "c", empty: "e"});
+  assert.deepStrictEqual(seen, [1248300]);
+  assert.ok(h.includes("₹12,48,300") && !h.includes("<img") && h.includes("&lt;img"));
+  assert.ok(!/<td[^>]*><\/td>/.test(h));
+  const thrower = T.html({columns: [{key: "q", label: "Q", type: "number", format: () => { throw new Error("x"); }}], rows: [{q: 1}], caption: "c", empty: "e"});
+  assert.ok(thrower.includes("Not available"));
+  const rowArg = []; T.html({columns: [{key: "q", label: "Q", type: "number", format: (v, row) => { rowArg.push(row.id); return "x"; }}], rows: [{q: 1, id: "r1"}], caption: "c", empty: "e"});
+  assert.deepStrictEqual(rowArg, ["r1"]);
+});
+check("table escapes every field it builds from input", () => {
+  const evil = (h, where) => { assert.ok(!h.includes("<img") && !h.includes("<script"), where + ": " + h); assert.ok(h.includes("&lt;img") || h.includes("&lt;script"), where); };
+  const cols = (o) => [Object.assign({key: "k", label: "L", type: "text"}, o)];
+  evil(T.html({columns: cols({label: EVIL}), rows: [{k: "v"}], caption: "c", empty: "e"}), "label");
+  evil(T.html({columns: cols({}), rows: [{k: EVIL}], caption: "c", empty: "e"}), "cell");
+  evil(T.html({columns: cols({}), rows: [{k: "v"}], caption: EVIL, empty: "e"}), "caption");
+  evil(T.html({columns: cols({}), rows: [], caption: "c", empty: EVIL}), "empty");
+  evil(T.html({columns: cols({key: EVIL}), rows: [{[EVIL]: "v"}], caption: "c", empty: "e"}), "key");
+  evil(T.html({columns: cols({key: EVIL}), rows: [{[EVIL]: "v"}], sort: {key: EVIL, dir: "asc"}, caption: "c", empty: "e"}), "sorted key");
+  const k = T.html({columns: cols({key: `a"onmouseover="x`}), rows: [{}], caption: "c", empty: "e"});
+  assert.ok(!/ onmouseover=/.test(k) && !/"onmouseover/.test(k));
+  const cell = T.html({columns: cols({type: EVIL, align: EVIL}), rows: [{k: "v"}], caption: "c", empty: "e"});
+  assert.ok(!cell.includes("<img") && !cell.includes("onerror="));
+  for (const bad of [undefined, null, {}, {columns: "x"}, {columns: [null, 5]}, {columns: [], rows: [{a: 1}]}, "x"]) assert.ok(typeof T.html(bad) === "string");
+});
+check("an empty table shows the empty-state component", () => {
+  const h = T.html({columns: COLS, rows: [], caption: "Deals", empty: "No deals yet"});
+  assert.ok(h.includes('class="empty-state') && h.includes("No deals yet") && !h.includes("<tbody"));
+  assert.ok(h.includes('class="table-box"'));
+  for (const rows of [undefined, null, "x"]) assert.ok(T.html({columns: COLS, rows, caption: "c", empty: "none"}).includes("none"));
+  assert.ok(T.html({columns: COLS, rows: [], caption: "c"}).includes("Nothing to show"));      // no empty text given
+  assert.ok(T.html({columns: [], rows: [{a: 1}], caption: "c", empty: "no columns"}).includes("no columns"));
+});
+check("filter bar: a label for every control, escaped, fixed kinds, selected value", () => {
+  const h = FB.html({fields: [{key: "s", label: "Share", kind: "text"}, {key: "side", label: "Side", kind: "select", options: ["Buy", "Sell"]}], values: {s: "it", side: "Sell"}});
+  assert.strictEqual((h.match(/<label for="/g) || []).length, 2);
+  for (const m of h.matchAll(/<label for="([^"]+)"/g)) assert.ok(h.includes(`id="${m[1]}"`), m[1]);
+  assert.ok(h.includes('<select') && h.includes('value="it"') && /<option value="Sell" selected>/.test(h) && !/<option value="Buy" selected>/.test(h));
+  assert.ok(h.includes('<option value="">All</option>'));
+  const ev = FB.html({fields: [{key: EVIL, label: EVIL, kind: "text"}, {key: "x", label: EVIL, kind: "select", options: [EVIL, "ok"]}, {key: "y", label: "y", kind: EVIL}], values: {[EVIL]: EVIL, x: EVIL}});
+  assert.ok(!ev.includes("<img") && ev.includes("&lt;img"), ev);
+  assert.ok(!/"onerror/.test(ev) && !/<[^>]*\sonerror=/.test(ev.replace(/&lt;[^&]*&gt;/g, "")));
+  assert.ok(/<option value="[^"]*&lt;img[^"]*" selected>/.test(ev));
+  const qk = `a"onfocus="x`;
+  const keyed = FB.html({fields: [{key: qk, label: "L", kind: "select", options: ["o"]}, {key: qk + "2", label: "L", kind: "text"}], values: {}});
+  assert.ok(!/"onfocus/.test(keyed) && !/ onfocus=/.test(keyed), keyed);
+  const unk = FB.html({fields: [{key: "s", label: "S", kind: "mystery"}], values: {}});
+  assert.ok(unk.includes('type="text"') && !unk.includes("<select"));
+  const off = FB.html({fields: [{key: "side", label: "Side", kind: "select", options: ["Buy"]}], values: {side: "Nope"}});
+  assert.strictEqual((off.match(/ selected>/g) || []).length, 1); assert.ok(off.includes('<option value="" selected>'));   // an unknown value falls back to All
+  for (const bad of [undefined, null, {}, {fields: "x"}, {fields: [null, 5, {}]}, {fields: [{key: "a"}], values: null}, {fields: [{key: "__proto__", label: "p", kind: "text"}], values: {}}]) assert.ok(typeof FB.html(bad) === "string");
+  assert.ok(FB.html({fields: [{key: "s", label: "S", kind: "text"}], values: {s: 5}}).includes('value=""'));
+  assert.ok(!FB.html({fields: [{key: "s", label: "S", kind: "text"}], values: {s: null}}).includes("null"));
+  assert.ok(FB.html({fields: [{key: "s", label: "S", kind: "text"}], values: {}}).includes('type="text"'));
+});
+check("filter bar ids are unique per bar and per field", () => {
+  const f = [{key: "a b", label: "A", kind: "text"}, {key: "a_b", label: "B", kind: "text"}];
+  const ids = [...FB.html({fields: f, values: {}}).matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+  assert.strictEqual(new Set(ids).size, ids.length); assert.ok(ids.every(i => /^[A-Za-z0-9_-]+$/.test(i)), ids.join());
+  const other = [...FB.html({fields: f, values: {}, idPrefix: "deals"}).matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(other.every(i => !ids.includes(i)) && other.every(i => /^[A-Za-z0-9_-]+$/.test(i)));
+  assert.ok(FB.html({fields: f, values: {}, idPrefix: EVIL}).indexOf("<img") < 0);
+});
+// A very small element fake, enough to drive mount() without a browser.
+function fakeEl() {
+  const listeners = {}, el = {innerHTML: "", focusedKey: null, listeners};
+  el.addEventListener = (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); };
+  el.fire = (t, target) => (listeners[t] || []).forEach(fn => fn({type: t, target}));
+  el.querySelector = () => null;
+  return el;
+}
+check("table mount: sorts on click, flips direction, keeps rows safe, update re-renders", () => {
+  const el = fakeEl();
+  const m = T.mount(el, {columns: COLS, rows: trows, caption: "Deals", empty: "none", sort: {key: "q", dir: "asc"}});
+  assert.ok(el.innerHTML.includes("<table") && el.innerHTML.includes('aria-sort="ascending"'));
+  const click = (key) => el.fire("click", {closest: (sel) => /button/.test(sel) ? {getAttribute: (a) => a === "data-sort-key" ? key : null} : null});
+  click("q"); assert.ok(el.innerHTML.includes('aria-sort="descending"'));
+  click("q"); assert.ok(el.innerHTML.includes('aria-sort="ascending"'));
+  click("s"); assert.ok(/aria-sort="ascending"[^>]*><button[^>]*>Share/.test(el.innerHTML));
+  click("not-a-column"); click("__proto__"); click(null);
+  assert.ok(/aria-sort="ascending"[^>]*><button[^>]*>Share/.test(el.innerHTML));
+  el.fire("click", {closest: () => null});
+  m.update([]); assert.ok(el.innerHTML.includes("none") && !el.innerHTML.includes("<tbody"));
+  m.update([{s: "ONE", q: 1}]); assert.ok(el.innerHTML.includes("ONE"));
+  m.update(undefined); assert.ok(el.innerHTML.includes("none"));
+  assert.strictEqual(trows[0].s, "ITC");
+});
+check("filter bar mount: reports changes once, only for its own fields, with a copy", () => {
+  const el = fakeEl(), got = [];
+  const m = FB.mount(el, {fields: [{key: "s", label: "S", kind: "text"}, {key: "side", label: "Side", kind: "select", options: ["Buy", "Sell"]}], values: {}}, (v) => got.push(v));
+  assert.ok(el.innerHTML.includes("<label"));
+  const typed = (key, value, type) => el.fire(type || "input", {getAttribute: (a) => a === "data-filter-key" ? key : null, value});
+  typed("s", "it"); typed("s", "it", "change"); typed("side", "Sell"); typed("nope", "x"); typed("__proto__", "x"); typed("s", "it");
+  assert.deepStrictEqual(got, [{s: "it"}, {s: "it", side: "Sell"}]);
+  got[0].s = "tampered"; typed("s", "itc");
+  assert.deepStrictEqual(got[2], {s: "itc", side: "Sell"});
+  assert.deepStrictEqual(m.values(), {s: "itc", side: "Sell"});
+  const none = fakeEl(); FB.mount(none, {fields: [{key: "s", label: "S", kind: "text"}], values: {}}, undefined);
+  none.fire("input", {getAttribute: () => "s", value: "x"});
+});
+
 console.log(JSON.stringify({n, failures}));

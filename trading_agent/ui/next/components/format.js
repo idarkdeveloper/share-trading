@@ -72,6 +72,12 @@
     return isNaN(t.getTime()) ? null : t;
   }
 
+  // Milliseconds since the epoch for a value ist() can show, else null.
+  function toMs(v) {
+    var d = toDate(v);
+    return d && !isNaN(d.getTime()) ? d.getTime() : null;
+  }
+
   function toDate(v) {
     if (typeof v === "number") return isFinite(v) && v >= MIN_EPOCH_MS ? new Date(v) : null;
     if (typeof v === "string") return parseZoned(v);   // a time with no zone would be read in the browser's zone
@@ -103,7 +109,15 @@
   }
 
   // True exactly when ist() can show this value as a time.
-  function isTime(v) { var t = toDate(v); return !!t && !isNaN(t.getTime()); }
+  function isTime(v) { return toMs(v) !== null; }
+
+  // A plain figure with Indian grouping and at most two decimals: 1234567.5 -> "12,34,567.5". Not a number -> Not available.
+  function number(v) {
+    if (!isNum(v) || Math.abs(v) > Number.MAX_SAFE_INTEGER) return NA;
+    var p = Math.abs(v).toFixed(2).split("."), frac = p[1].replace(/0+$/, "");
+    var body = group(p[0]) + (frac ? "." + frac : "");
+    return (v < 0 && body !== "0" ? MINUS : "") + body;
+  }
 
   // The one rule for what a value cell shows: a non-empty string or a finite number, else Not available.
   function shown(v) {
@@ -114,7 +128,7 @@
     return v;
   }
 
-  var api = {esc: esc, inr: inr, signed: signed, ist: ist, isTime: isTime, shown: shown, NA: NA};
+  var api = {esc: esc, inr: inr, signed: signed, ist: ist, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();

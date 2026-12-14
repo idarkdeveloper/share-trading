@@ -1,0 +1,148 @@
+// A sortable table that scrolls inside its own box. Sorting and filtering are pure and never touch the caller's rows.
+// Every cell, header and caption is escaped; a missing or non-finite value reads "Not available", never 0 or blank.
+(function () {
+  "use strict";
+  var isNode = typeof module !== "undefined" && module.exports;
+  var F = isNode ? require("./format.js") : window.IDEV.Format;
+  var Empty = isNode ? require("./empty-state.js") : window.IDEV.EmptyState;
+  var TYPES = ["text", "number", "date"], ALIGNS = ["left", "right", "center"];
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+  var has = Object.prototype.hasOwnProperty;
+
+  function field(row, key) { return row !== null && typeof row === "object" && has.call(row, key) ? row[key] : undefined; }
+  function type(t) { return TYPES.indexOf(t) >= 0 ? t : "text"; }
+
+  // A calendar day with no time ("2026-12-14") as UTC midnight; an impossible day (30 Feb) is not a date.
+  function dayMs(v) {
+    var m = typeof v === "string" ? DAY.exec(v) : null;
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], d = +m[3], t = new Date(Date.UTC(y, mo - 1, d));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? t.getTime() : null;
+  }
+  function dateMs(v) { var d = dayMs(v); return d !== null ? d : F.toMs(v); }
+
+  // The value a column sorts by, or null when the value is missing for that column's type.
+  function sortKey(v, t) {
+    if (t === "number") return typeof v === "number" && isFinite(v) ? v : null;
+    if (t === "date") return dateMs(v);
+    return F.shown(v) === F.NA ? null : F.shown(v).toLowerCase();   // toLowerCase, not toLocaleLowerCase: the same under any locale
+  }
+
+  // A new array. Missing values come last in both directions; ties keep their original order.
+  function sortRows(rows, key, dir, kind) {
+    if (!Array.isArray(rows)) return [];
+    var t = type(kind), sign = dir === "desc" ? -1 : 1;
+    var items = rows.map(function (r, i) { return {r: r, i: i, k: sortKey(field(r, key), t)}; });
+    items.sort(function (a, b) {
+      if (a.k === null || b.k === null) return a.k === b.k ? a.i - b.i : a.k === null ? 1 : -1;
+      if (a.k !== b.k) return (a.k < b.k ? -1 : 1) * sign;
+      return a.i - b.i;
+    });
+    return items.map(function (x) { return x.r; });
+  }
+
+  function text(v) {
+    if (typeof v === "string") return v;
+    return typeof v === "number" && isFinite(v) ? String(v) : null;
+  }
+
+  // Case-insensitive "contains" on each named field; every non-empty filter must match; empty values are ignored.
+  function filterRows(rows, filters) {
+    if (!Array.isArray(rows)) return [];
+    var active = [];
+    if (filters !== null && typeof filters === "object") {
+      Object.keys(filters).forEach(function (k) {
+        var want = typeof filters[k] === "string" ? filters[k].trim().toLowerCase() : "";
+        if (want) active.push({k: k, want: want});
+      });
+    }
+    return rows.filter(function (r) {
+      return active.every(function (a) {
+        var t = text(field(r, a.k));
+        return t !== null && t.toLowerCase().indexOf(a.want) >= 0;
+      });
+    });
+  }
+
+  function validColumns(cols) {
+    return (Array.isArray(cols) ? cols : []).filter(function (c) { return c !== null && typeof c === "object" && typeof c.key === "string" && c.key !== ""; });
+  }
+
+  function cell(col, row) {
+    var t = type(col.type), v = field(row, col.key);
+    if (sortKey(v, t) === null) return F.NA;                 // missing for this column: never handed to a format, never 0
+    var out;
+    if (typeof col.format === "function") {
+      try { out = col.format(v, row); } catch (e) { return F.NA; }
+      return F.shown(out);
+    }
+    if (t === "number") return F.number(v);
+    if (t === "date") return dayMs(v) !== null ? +v.slice(8) + " " + MONTHS[+v.slice(5, 7) - 1] + " " + v.slice(0, 4) : F.ist(v);
+    return F.shown(v);
+  }
+
+  function head(col, sort) {
+    var a = ALIGNS.indexOf(col.align) >= 0 ? col.align : type(col.type) === "number" ? "right" : "left";
+    var on = sort && sort.key === col.key, attr = on ? ' aria-sort="' + (sort.dir === "desc" ? "descending" : "ascending") + '"' : "";
+    var label = F.esc(col.label === undefined || col.label === null || col.label === "" ? col.key : col.label);
+    var inner = col.sortable === false ? label :
+      '<button type="button" class="sort" data-sort-key="' + F.esc(col.key) + '">' + label +
+      (on ? ' <span class="sort-mark" aria-hidden="true">' + (sort.dir === "desc" ? "▼" : "▲") + "</span>" : "") + "</button>";
+    return '<th scope="col" data-align="' + a + '"' + attr + ">" + inner + "</th>";
+  }
+
+  function html(o) {
+    o = o && typeof o === "object" ? o : {};
+    var cols = validColumns(o.columns), rows = Array.isArray(o.rows) ? o.rows : [];
+    if (!cols.length || !rows.length)
+      return '<div class="table-box" data-empty="true">' + Empty.html({title: F.shown(o.empty) === F.NA ? "Nothing to show" : o.empty, body: ""}) + "</div>";
+    var sort = null, s = o.sort && typeof o.sort === "object" ? o.sort : null;
+    if (s) cols.forEach(function (c) { if (c.key === s.key && c.sortable !== false && (s.dir === "asc" || s.dir === "desc")) sort = {key: c.key, dir: s.dir, type: c.type}; });
+    var shown = sort ? sortRows(rows, sort.key, sort.dir, sort.type) : rows;
+    var body = shown.map(function (r) {
+      return "<tr>" + cols.map(function (c) {
+        var a = ALIGNS.indexOf(c.align) >= 0 ? c.align : type(c.type) === "number" ? "right" : "left";
+        return '<td data-align="' + a + '">' + F.esc(cell(c, r)) + "</td>";
+      }).join("") + "</tr>";
+    }).join("");
+    var caption = F.shown(o.caption) === F.NA ? "Table" : o.caption;
+    return '<div class="table-box"><table><caption>' + F.esc(caption) + "</caption><thead><tr>" +
+      cols.map(function (c) { return head(c, sort); }).join("") + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+  }
+
+  // Draws into el and re-sorts when a header button is clicked. Keeps keyboard focus and sideways scroll across redraws.
+  function mount(el, options) {
+    var o = options && typeof options === "object" ? options : {};
+    var rows = Array.isArray(o.rows) ? o.rows : [];
+    var sort = o.sort && typeof o.sort === "object" ? {key: o.sort.key, dir: o.sort.dir === "desc" ? "desc" : "asc"} : null;
+    if (!el) return {update: function () {}};
+    function draw() {
+      var active = typeof document !== "undefined" && document.activeElement, key = null;
+      if (active && typeof el.contains === "function" && el.contains(active) && active.getAttribute) key = active.getAttribute("data-sort-key");
+      var box = el.querySelector(".table-box"), left = box ? box.scrollLeft : 0;
+      el.innerHTML = html({columns: o.columns, rows: rows, sort: sort, caption: o.caption, empty: o.empty});
+      var nb = el.querySelector(".table-box");
+      if (nb && left) nb.scrollLeft = left;
+      if (key !== null && typeof el.querySelectorAll === "function") {
+        var btns = el.querySelectorAll("button[data-sort-key]");
+        for (var i = 0; i < btns.length; i++) if (btns[i].getAttribute("data-sort-key") === key) { btns[i].focus(); break; }
+      }
+    }
+    el.addEventListener("click", function (e) {
+      var b = e.target && typeof e.target.closest === "function" ? e.target.closest("button[data-sort-key]") : null;
+      var key = b ? b.getAttribute("data-sort-key") : null;
+      var col = null;
+      validColumns(o.columns).forEach(function (c) { if (c.key === key && c.sortable !== false) col = c; });
+      if (!col) return;
+      sort = sort && sort.key === col.key && sort.dir === "asc" ? {key: col.key, dir: "desc"} : {key: col.key, dir: "asc"};
+      draw();
+    });
+    draw();
+    return {update: function (next) { rows = Array.isArray(next) ? next : []; draw(); }};
+  }
+
+  var api = {sortRows: sortRows, filterRows: filterRows, html: html, mount: mount};
+  if (isNode) module.exports = api;
+  if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.DataTable = api; }
+})();
