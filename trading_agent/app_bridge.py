@@ -16,9 +16,11 @@ got for this offer in the last two minutes (used up by the attempt, whatever its
 of ours; and a valid signature over (offer, code, phone time). Only then is ``Approvals.approve(offer, via="phone")`` called,
 once, and the engine checks everything again. Codes live in memory only, so a restart forgets them.
 
-Threads: requests are handled on the calling thread (``tick``), stop requests first. The slow work (all the views, the look-ups
-and the refreshes after a request) runs on one worker thread behind a small queue, so a free price source that hangs can never
-delay a Stop. Engine calls are serialised: never two at once."""
+Threads: ``tick`` reads the request files and handles stop and pair right there, stop first, so a Stop is never held up and never
+refused for age (a late one is engaged and says so). Review, approve and reject run one at a time on a dedicated engine thread
+(an approved buy can wait minutes for its fill), look-ups and the slow views on one views worker; each has a small bounded queue.
+The engine calls are serialised; a Stop deliberately does not wait for them (the HALT file it writes first makes the approval's own
+checks refuse)."""
 
 from __future__ import annotations
 
@@ -29,7 +31,9 @@ import os
 import re
 import secrets
 import signal
+import stat
 import threading
+import time
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -53,6 +57,9 @@ LOOKUPS_PER_WINDOW = 20          # per device
 LOOKUP_WINDOW_S = 600
 LOOKUP_BUDGET_S = 60             # a look-up that has waited this long for the worker is answered "busy"
 QUEUE_MAX = 8                    # look-ups waiting for the worker
+ENGINE_QUEUE_MAX = 8             # review / approve / reject waiting for the engine thread
+MAX_ROWS = 50                    # rows of one list shown in a stop summary
+LATE_STOP = "Stopped. This request arrived late."
 SWEEP_EVERY_S = 3600
 SUMMARY_MAX = 4000
 JOIN_S = 5.0                     # how long closing waits for the worker (it may be inside a slow source)
@@ -132,7 +139,10 @@ def _safe_report(rep: Any) -> dict[str, Any]:
 
     def many(key: str, one: Callable[[Any], str]) -> list[str]:
         rows = rep.get(key)
-        return [one(x) for x in rows[:50]] if isinstance(rows, list) else []
+        if not isinstance(rows, list):
+            return []
+        shown = [one(x) for x in rows[:MAX_ROWS]]
+        return shown + ([f"and {len(rows) - MAX_ROWS} more"] if len(rows) > MAX_ROWS else [])
     out: dict[str, Any] = {
         "halted_at": rep.get("halted_at") if isinstance(rep.get("halted_at"), str) else None,
         "by": _clean_text(str(rep.get("by") or "unknown"))[:64], "already": bool(rep.get("already")), "watch": WATCH_NOTE,
@@ -146,9 +156,23 @@ def _safe_report(rep: Any) -> dict[str, Any]:
     return out
 
 
+def _stop_summary(report: dict[str, Any]) -> str:
+    """The engine's own summary of the sanitised report, with one line (after the first) that always says how many open
+    orders could not be cancelled, so a long list cut to ``MAX_ROWS`` rows never hides the count."""
+    lines = killswitch.summary(_safe_report(report)).split("\n")
+    failed, other = report.get("orders_failed"), report.get("orders_other")
+    if report.get("groww") and not str(report.get("groww")).startswith(("live orders are off", "no Groww client given")):
+        count = "unknown (Groww could not be reached), check the Groww app"
+    else:
+        count = str(len(failed) if isinstance(failed, list) else 0)
+    extra = f" Open orders not placed by the agent and left alone: {len(other)}." if isinstance(other, list) and other else ""
+    lines.insert(1, f"Open orders that could not be cancelled: {count}.{extra}")
+    return "\n".join(lines)
+
+
 class _Lookup:
-    """One look-up waiting for, or running on, the worker. Whoever finishes it first (the worker, the 60-second watchdog or
-    closing) answers it; the others find it done."""
+    """One look-up (or one review / approve / reject for the engine thread) waiting or running. Whoever finishes it first (its
+    thread, the 60-second look-up watchdog or closing) answers it; the others find it done."""
 
     def __init__(self, req: dict[str, Any], symbol: str, created: datetime, deliver: Callable[[dict[str, Any]], None]):
         self.req, self.symbol, self.created, self.deliver = req, symbol, created, deliver
@@ -165,36 +189,40 @@ class _Lookup:
 
 class Bridge:
     def __init__(self, settings: Any, views: Any, *, approvals_fn: Callable[[], Any | None],
-                 engage_fn: Callable[..., dict[str, Any]], clock: Callable[[], datetime], log_path: Path | None = None):
+                 engage_fn: Callable[..., dict[str, Any]], clock: Callable[[], datetime], log_path: Path | None = None,
+                 monotonic: Callable[[], float] = time.monotonic):
         self.settings, self.views = settings, views
+        self._mono = monotonic                      # lifetimes of codes and handled ids: a wall clock that jumps cannot stretch them
         self.state_dir = Path(settings.state_dir)
         self._approvals_fn, self._engage_fn, self.clock = approvals_fn, engage_fn, clock
         self._log_path = Path(log_path) if log_path is not None else self.state_dir / LOG_FILE
-        self._engine = threading.Lock()             # engage and every Approvals call: never two at once
+        self._engine = threading.Lock()             # every Approvals call (the engine thread, or handle() directly): never two at once
         self._lock = threading.Lock()               # guards _codes, _handled and _lookup_times
         self._log_lock = threading.Lock()
-        self._codes: OrderedDict[str, tuple[str, str, datetime]] = OrderedDict()   # code -> (offer, device, expires)
-        self._handled: dict[str, datetime] = {}
+        self._codes: OrderedDict[str, tuple[str, str, str, str, float]] = OrderedDict()   # code -> (offer, device, mode, key, expires)
+        self._handled: dict[str, float] = {}
         self._lookup_times: dict[str, deque[datetime]] = {}
         self._cv = threading.Condition()            # guards everything below, and wakes the worker
         self._jobs: deque[_Lookup] = deque()
+        self._ejobs: deque[_Lookup] = deque()
         self._open: set[_Lookup] = set()
-        self._want_pass = self._want_refresh = self._busy = self._closing = False
+        self._want_pass = self._want_refresh = self._busy = self._ebusy = self._closing = False
         self._worker: threading.Thread | None = None
+        self._eworker: threading.Thread | None = None
         self._stop = threading.Event()
 
     def now(self) -> datetime:
         return self.clock()
 
     # -- the common rules -------------------------------------------------------------------------------------------
-    def _remember(self, rid: str, now: datetime) -> bool:
+    def _remember(self, rid: str, mono: float) -> bool:
         """Notes a request id; False when it was already seen in the last ``HANDLED_KEEP_S`` seconds."""
         with self._lock:
-            for old in [i for i, t in self._handled.items() if (now - t).total_seconds() > HANDLED_KEEP_S]:
+            for old in [i for i, t in self._handled.items() if mono - t > HANDLED_KEEP_S]:
                 del self._handled[old]
             if rid in self._handled:
                 return False
-            self._handled[rid] = now
+            self._handled[rid] = mono
             while len(self._handled) > MAX_HANDLED:
                 del self._handled[next(iter(self._handled))]
             return True
@@ -203,37 +231,44 @@ class Bridge:
         with self._lock:
             return rid in self._handled
 
-    def _dispatch(self, req: dict[str, Any], deliver: Callable[[dict[str, Any]], None]) -> dict[str, Any] | _Lookup:
-        """The result body, or the queued look-up (whose body ``deliver`` receives later). Order: too old, seen before,
-        device no longer registered, then the kind."""
-        now = self.now()
-        fresh = self._remember(req["id"], now)
-        if req.get("expired") is True:
+    def _dispatch(self, req: dict[str, Any], deliver: Callable[[dict[str, Any]], None],
+                  queued: bool) -> dict[str, Any] | _Lookup:
+        """The result body, or the queued job (whose body ``deliver`` receives later). Order: too old, seen before, device no
+        longer registered, then the kind. A stop is never too old: a late stop only makes things safer, so it is engaged and
+        the result says it came late. With ``queued`` review / approve / reject go to the engine thread; otherwise they run now."""
+        now, kind, device = self.now(), req["kind"], req["device"]
+        fresh = self._remember(req["id"], self._mono())
+        late = req.get("expired") is True
+        if late and kind != "stop":
             return _refuse(TOO_OLD)
         if not fresh:
             return _refuse(UNKNOWN)
-        if req["device"] not in {d["name"] for d in app_auth.list_devices(self.state_dir)}:
+        if device not in {d["name"] for d in app_auth.list_devices(self.state_dir)}:
             return _refuse(UNKNOWN)
         args = req["args"] if isinstance(req.get("args"), dict) else {}
-        kind, device = req["kind"], req["device"]
         if kind == "stop":
-            return self._stop_all(device, args)
-        if kind == "review":
-            return self._review(device, args, now)
-        if kind == "approve":
-            return self._approve(device, args, now)
-        if kind == "reject":
-            return self._reject(args)
+            return self._stop_all(device, args, late)
+        if kind in ("review", "approve", "reject"):
+            if queued:
+                return self._enqueue_engine(req, device, args, deliver)
+            return self._engine_call(kind, device, args, now)
         if kind == "pair":
             return self._pair(device, args, now)
         if kind == "lookup":
             return self._lookup(req, device, args, now, deliver)
         return _refuse(UNKNOWN)
 
-    def _run(self, req: dict[str, Any], deliver: Callable[[dict[str, Any]], None]) -> _Lookup | None:
-        """Handles one request; ``deliver`` gets the body exactly once (at once, or from the worker for a look-up)."""
+    def _engine_call(self, kind: str, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
+        if kind == "review":
+            return self._review(device, args, now)
+        if kind == "approve":
+            return self._approve(device, args, now)
+        return self._reject(args)
+
+    def _run(self, req: dict[str, Any], deliver: Callable[[dict[str, Any]], None], queued: bool = False) -> _Lookup | None:
+        """Handles one request; ``deliver`` gets the body exactly once (at once, or from a worker thread for a queued job)."""
         try:
-            out = self._dispatch(req, deliver)
+            out = self._dispatch(req, deliver, queued)
         except _FAILURES as e:  # noqa: BLE001 - one bad request never stops the next; only the type is logged
             log.warning("request %s failed (%s)", req.get("kind"), type(e).__name__)
             out = _refuse(COULD_NOT)
@@ -251,18 +286,20 @@ class Bridge:
         def deliver(body: dict[str, Any]) -> None:
             box.append(self._finalise(req, body))
             done.set()
-        job = self._run(req, deliver)
+        job = self._run(req, deliver)   # inline: only a look-up comes back as a job
         if job is not None and not done.wait(LOOKUP_BUDGET_S):
             self._finish_lookup(job, _refuse(BUSY))
         return box[0]
 
     def tick(self) -> int:
-        """Reads the pending request files and answers each one; stop requests first. Returns how many were read."""
+        """Reads the pending request files; stop requests first, and a stop (and a pair) is carried out right here, never
+        behind anything. Review, approve and reject are queued for the engine thread and look-ups for the views worker, so
+        nothing a slow call does can make a later request too old. Returns how many were read."""
         reqs = app_requests.read_pending(self.state_dir, self.now())
         reqs.sort(key=lambda r: r["kind"] != "stop")   # stable: the rest stay oldest first
         for req in reqs:
             try:
-                self._run(req, self._publisher(req, dup=self._seen(req["id"])))
+                self._run(req, self._publisher(req, dup=self._seen(req["id"])), queued=True)
             except _FAILURES as e:  # noqa: BLE001 - whatever happened to this one, the next still runs
                 log.warning("request %s was not answered (%s)", req.get("kind"), type(e).__name__)
         self._expire_lookups(self.now())
@@ -304,7 +341,8 @@ class Bridge:
         try:
             with self._log_lock:
                 try:
-                    if os.stat(self._log_path).st_size >= LOG_ROTATE_BYTES:
+                    st = os.lstat(self._log_path)   # never follow a link: only a plain file is rotated
+                    if stat.S_ISREG(st.st_mode) and st.st_size >= LOG_ROTATE_BYTES:
                         os.chmod(self._log_path, 0o600)
                         os.replace(self._log_path, self._log_path.with_name(self._log_path.name + ".1"))
                 except FileNotFoundError:
@@ -318,23 +356,30 @@ class Bridge:
             log.warning("request log not written (%s)", type(e).__name__)
 
     # -- stop ------------------------------------------------------------------------------------------------------
-    def _stop_all(self, device: str, args: dict[str, Any]) -> dict[str, Any]:
+    def _stop_all(self, device: str, args: dict[str, Any], late: bool = False) -> dict[str, Any]:
+        """Never takes the engine lock and never waits for a worker: a Stop must not queue behind an approval. Running while an
+        approve is in flight is safe: ``engage`` writes the HALT file first, and from then on the approve's own checks
+        (``Deps.halted``) and the broker's ``halt_fn`` refuse to place anything, while the kill switch cancels what is open."""
         cancel = args.get("cancel_gtt") is True
         before = killswitch.status(self.state_dir) is not None
         report: Any = None
-        with self._engine:
-            try:
-                report = self._engage_fn(by=f"phone:{device}", cancel_gtt=cancel)
-            except _FAILURES as e:  # noqa: BLE001 - the halt file decides what is true, whatever step failed
-                log.warning("stop: the engine raised (%s)", type(e).__name__)
+        try:
+            report = self._engage_fn(by=f"phone:{device}", cancel_gtt=cancel)
+        except _FAILURES as e:  # noqa: BLE001 - the halt file decides what is true, whatever step failed
+            log.warning("stop: the engine raised (%s)", type(e).__name__)
         self._request_refresh()
         halt = killswitch.status(self.state_dir)
         if halt is None:   # never say stopped unless the file is there
             return _refuse(STOP_FAILED)
-        summary = (killswitch.summary(_safe_report(report)) if isinstance(report, dict) else STOPPED_UNSURE)[:SUMMARY_MAX]
+        summary = (_stop_summary(report) if isinstance(report, dict) else STOPPED_UNSURE)
+        if late:
+            summary = f"{LATE_STOP}\n{summary}"
         at, by = halt.get("at"), halt.get("by")
-        return {"ok": True, "already": before, "summary": summary,
+        body = {"ok": True, "already": before, "summary": summary[:SUMMARY_MAX],
                 "halt": {"at": at if isinstance(at, str) else None, "by": _clean_text(str(by or "unknown"))[:64]}}
+        if late:
+            body["late"] = True
+        return body
 
     # -- review ----------------------------------------------------------------------------------------------------
     def _approvals(self) -> Any | None:
@@ -352,29 +397,35 @@ class Bridge:
         key = app_auth.pubkey_of(self.state_dir, device)
         return isinstance(key, str) and app_keys.valid_pubkey(key) and self._mode_can_approve()
 
-    def _new_code(self, offer: str, device: str, now: datetime) -> str:
-        code = secrets.token_urlsafe(24)
+    def _new_code(self, offer: str, device: str, mode: str, key: str) -> str:
+        """A code for this offer and device, tied to the approvals mode and the device's key it was reviewed with."""
+        code, mono = secrets.token_urlsafe(24), self._mono()
         with self._lock:
-            self._drop_expired_codes(now)
-            for old, (o, d, _) in list(self._codes.items()):
+            self._drop_expired_codes(mono)
+            for old, (o, d, _m, _k, _e) in list(self._codes.items()):
                 if o == offer and d == device:
                     del self._codes[old]
-            self._codes[code] = (offer, device, now + timedelta(seconds=CODE_TTL_S))
+            self._codes[code] = (offer, device, mode, key, mono + CODE_TTL_S)
             while len(self._codes) > MAX_CODES:
                 self._codes.popitem(last=False)
         return code
 
-    def _drop_expired_codes(self, now: datetime) -> None:
-        for old in [c for c, (_, _, exp) in self._codes.items() if now >= exp]:
+    def _drop_expired_codes(self, mono: float) -> None:
+        for old in [c for c, rec in self._codes.items() if mono >= rec[4]]:
             del self._codes[old]
 
-    def _take_code(self, code: Any, now: datetime) -> tuple[str, str] | None:
-        """Uses the code up. (offer, device) it was made for, or None when there is no such live code."""
+    def _drop_device_codes(self, device: str) -> None:
+        with self._lock:
+            for old in [c for c, rec in self._codes.items() if rec[1] == device]:
+                del self._codes[old]
+
+    def _take_code(self, code: Any) -> tuple[str, str, str, str] | None:
+        """Uses the code up. (offer, device, mode, key) it was made with, or None when there is no such live code."""
         if not isinstance(code, str):
             return None
         with self._lock:
             entry = self._codes.pop(code, None)
-        return (entry[0], entry[1]) if entry is not None and now < entry[2] else None
+        return entry[:4] if entry is not None and self._mono() < entry[4] else None
 
     def _review(self, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
         offer = args.get("offer")
@@ -395,8 +446,10 @@ class Bridge:
         can = self._can_approve(device)
         body: dict[str, Any] = {"ok": bool(r.get("ok")), "offer": _public_offer(r.get("offer")), "price": _num(r.get("price")),
                                 "cash": _num(r.get("cash")), "checks": checks, "budget": _plain(r.get("budget")), "can_approve": can}
-        if can:
-            body["code"] = self._new_code(offer, device, now)
+        key = app_auth.pubkey_of(self.state_dir, device)
+        mode = getattr(ap, "mode", None)
+        if can and isinstance(key, str) and isinstance(mode, str):
+            body["code"] = self._new_code(offer, device, mode, key)
             body["code_expires_in"] = CODE_TTL_S
         return body
 
@@ -410,8 +463,10 @@ class Bridge:
             if not (isinstance(key, str) and app_keys.valid_pubkey(key)):
                 return _refuse(NO_KEY)
             offer, code, at, sig = args.get("offer"), args.get("code"), args.get("at"), args.get("sig")
-            held = self._take_code(code, now)   # used up here: a failed attempt needs a new review
-            if held is None or held != (offer, device):
+            held = self._take_code(code)   # used up here: a failed attempt needs a new review
+            # the code must be for this offer and device, in the approvals mode (practice or real) and with the key it was
+            # reviewed with: a switch of mode or a new key means the person has not seen what would now happen
+            if held is None or held != (offer, device, getattr(ap, "mode", None), key):
                 return _refuse(REVIEW_AGAIN)
             phone = _phone_time(at)
             if phone is None or abs((now - phone).total_seconds()) > SIG_SKEW_S or not isinstance(sig, str):
@@ -453,7 +508,50 @@ class Bridge:
         stored = app_auth.set_pubkey(self.state_dir, device, key, now)
         if stored != "stored":
             return _refuse(_PAIR_REFUSALS.get(stored, COULD_NOT))
+        self._drop_device_codes(device)   # a new key: no code reviewed before it may be used
         return {"ok": True, "fingerprint": app_keys.fingerprint(key)}
+
+    # -- the engine thread ----------------------------------------------------------------------------------------
+    def _enqueue_engine(self, req: dict[str, Any], device: str, args: dict[str, Any],
+                        deliver: Callable[[dict[str, Any]], None]) -> dict[str, Any] | _Lookup:
+        job = _Lookup(req, "", self.now(), deliver)
+        with self._cv:
+            if self._closing or len(self._ejobs) >= ENGINE_QUEUE_MAX:
+                return _refuse(BUSY)
+            self._ejobs.append(job)
+            self._open.add(job)
+            if self._eworker is None:
+                self._eworker = threading.Thread(target=self._ework, name="app-bridge-engine", daemon=True)
+                self._eworker.start()
+            self._cv.notify_all()
+        return job
+
+    def _ework(self) -> None:
+        """Review, approve and reject, one at a time. They may take minutes (an approved buy waits for its fill), which is
+        why a Stop is never handled here."""
+        while True:
+            with self._cv:
+                while not self._ejobs and not self._closing:
+                    self._cv.wait()
+                if self._closing:
+                    return
+                job = self._ejobs.popleft()
+                self._ebusy = True
+            try:
+                req = job.req
+                try:
+                    body = self._engine_call(req["kind"], req["device"], req["args"] if isinstance(req.get("args"), dict) else {},
+                                             self.now())
+                except _FAILURES as e:  # noqa: BLE001 - the thread never dies; only the type is logged
+                    log.warning("request %s failed (%s)", req.get("kind"), type(e).__name__)
+                    body = _refuse(COULD_NOT)
+                self._finish_lookup(job, body)
+            except _FAILURES as e:  # noqa: BLE001
+                log.warning("engine thread: answer not delivered (%s)", type(e).__name__)
+            finally:
+                with self._cv:
+                    self._ebusy = False
+                    self._cv.notify_all()
 
     # -- look-ups --------------------------------------------------------------------------------------------------
     def _lookup(self, req: dict[str, Any], device: str, args: dict[str, Any], now: datetime,
@@ -488,7 +586,7 @@ class Bridge:
     def _expire_lookups(self, now: datetime) -> None:
         """A look-up still waiting after ``LOOKUP_BUDGET_S`` is answered busy; the worker's late answer is then ignored."""
         with self._cv:
-            late = [j for j in self._open if (now - j.created).total_seconds() > LOOKUP_BUDGET_S]
+            late = [j for j in self._open if j.req["kind"] == "lookup" and (now - j.created).total_seconds() > LOOKUP_BUDGET_S]
         for job in late:
             self._finish_lookup(job, _refuse(BUSY))
 
@@ -561,23 +659,27 @@ class Bridge:
                     self._busy = False
                     self._cv.notify_all()
 
-    def drain(self, timeout: float = 10.0) -> bool:
-        """Waits until the worker has nothing queued and is idle. False on timeout."""
+    def drain(self, timeout: float = 10.0, which: str = "all") -> bool:
+        """Waits until the threads have nothing queued and are idle (``which``: "all", "engine" or "views"). False on timeout."""
+        def idle() -> bool:
+            engine = not (self._ejobs or self._ebusy)
+            views = not (self._jobs or self._want_pass or self._want_refresh or self._busy)
+            return (engine or which == "views") and (views or which == "engine")
         with self._cv:
-            return self._cv.wait_for(
-                lambda: not (self._jobs or self._want_pass or self._want_refresh or self._busy), timeout)
+            return self._cv.wait_for(idle, timeout)
 
     def close(self) -> None:
         """Stops the worker (waiting a few seconds for it) and answers any look-up still open as busy. Safe to repeat."""
         with self._cv:
             self._closing = True
             self._cv.notify_all()
-            worker, self._worker = self._worker, None
-            open_jobs = list(self._open)
-        if worker is not None and worker is not threading.current_thread():
-            worker.join(JOIN_S)
-            if worker.is_alive():
-                log.warning("the view worker is still inside a source; leaving it")
+            workers, self._worker, self._eworker = [self._worker, self._eworker], None, None
+            open_jobs = [j for j in self._open if j in self._jobs or j in self._ejobs or j.req["kind"] == "lookup"]
+        for worker in workers:
+            if worker is not None and worker is not threading.current_thread():
+                worker.join(JOIN_S)
+                if worker.is_alive():
+                    log.warning("a bridge thread is still inside a slow call; leaving it")
         for job in open_jobs:
             self._finish_lookup(job, _refuse(BUSY))
 

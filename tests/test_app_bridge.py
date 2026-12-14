@@ -91,6 +91,10 @@ class FakeApprovals:
         self.rejected: list[tuple[str, str]] = []
         self.offers = {o: self._offer(o) for o in (OFFER, OTHER_OFFER)}
         self.approve_error: Exception | None = None
+        self.mode = "dry"
+        self.approve_threads: list[str] = []
+        self.in_approve: threading.Event | None = None      # set when an approve has started
+        self.hold_approve: threading.Event | None = None    # an approve waits here until the test lets it go
         self.review_checks: list[Any] = [("price", True, "10.50 now against 10.40 in the offer (0.96% moved)")]
 
     @staticmethod
@@ -116,6 +120,11 @@ class FakeApprovals:
 
     def approve(self, oid: str, via: str) -> dict[str, Any]:
         self._note("approve", oid)
+        self.approve_threads.append(threading.current_thread().name)
+        if self.in_approve is not None:
+            self.in_approve.set()
+        if self.hold_approve is not None:
+            assert self.hold_approve.wait(10)
         if self.approve_error:
             raise self.approve_error
         o = self.offers.get(oid)
@@ -278,7 +287,8 @@ def make_bridge(settings, keys):
         order = [] if order is None else order
         fake = FakeApprovals(state, order)
         views, engage = FakeViews(state), Engage(state, order)
-        b = Rig(settings, views, approvals_fn=(lambda: fake) if approvals else (lambda: None), engage_fn=engage, clock=clock)
+        b = Rig(settings, views, approvals_fn=(lambda: fake) if approvals else (lambda: None), engage_fn=engage, clock=clock,
+                monotonic=lambda: clock.t.timestamp())
         b.approvals, b.views_fake, b.engage_fake, b.clock_fake, b.state_dir = fake, views, engage, clock, state
         made.append(b)
         return b
@@ -295,6 +305,13 @@ def b(make_bridge):
 @pytest.fixture
 def b_off(make_bridge):
     return make_bridge(approvals=False)
+
+
+def run_tick(b: Rig) -> int:
+    """One tick, then wait for the engine thread to finish what the tick handed it (the views worker is not waited for)."""
+    n = b.tick()
+    assert b.drain(10, which="engine")
+    return n
 
 
 def put(b: Rig, kind: str, args: dict[str, Any] | None = None, *, device: str = "pixel") -> str:
@@ -662,7 +679,7 @@ def test_a_reject_the_engine_refuses_passes_its_sentence(b):
 
 
 # -- the common rules ------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("kind,args", [("stop", {"cancel_gtt": True}), ("review", {"offer": OFFER}), ("approve", {"offer": OFFER}),
+@pytest.mark.parametrize("kind,args", [("review", {"offer": OFFER}), ("approve", {"offer": OFFER}),
                                        ("reject", {"offer": OFFER}), ("pair", {"pubkey": "x"}), ("lookup", {"symbol": "SAMPLEA"})])
 def test_expired_requests_are_answered_not_run(b, kind, args):
     r = b.handle(req(kind, args, expired=True, at=b.now() - timedelta(seconds=61)))
@@ -672,7 +689,7 @@ def test_expired_requests_are_answered_not_run(b, kind, args):
 
 
 def test_the_order_of_the_common_checks(b):
-    gone = req("stop", {"cancel_gtt": False}, device="nobody", expired=True)
+    gone = req("reject", {"offer": OFFER}, device="nobody", expired=True)
     assert refused(b.handle(gone), TOO_OLD)                              # expired first
     seen = req("stop", {"cancel_gtt": False}, device="nobody")
     assert refused(b.handle(seen), UNKNOWN)                              # then an unregistered device
@@ -781,10 +798,10 @@ def test_lookups_wait_on_the_worker_and_a_full_queue_is_refused_as_busy(b):
     gate = threading.Event()
     b.views_fake.block_stock = gate
     first = put(b, "lookup", {"symbol": "FIRST"})
-    b.tick()
+    run_tick(b)
     assert b.views_fake.entered_stock.wait(10)                    # the worker is now inside the first look-up
     ids = [put(b, "lookup", {"symbol": f"Q{i}"}) for i in range(app_bridge.QUEUE_MAX + 4)]
-    b.tick()
+    run_tick(b)
     busy = [i for i in ids if app_requests.load_result(b.state_dir, i) is not None]
     assert len(busy) == 4 and all(refused(result(b, i), BUSY) for i in busy)
     assert app_requests.load_result(b.state_dir, first) is None   # still waiting for its source
@@ -798,13 +815,13 @@ def test_a_lookup_that_waits_over_sixty_seconds_is_answered_busy_and_not_overwri
     gate = threading.Event()
     b.views_fake.block_stock = gate
     rid = put(b, "lookup", {"symbol": "SLOW"})
-    b.tick()
+    run_tick(b)
     assert b.views_fake.entered_stock.wait(10)
     b.clock_fake.advance(app_bridge.LOOKUP_BUDGET_S - 1)
-    b.tick()
+    run_tick(b)
     assert app_requests.load_result(b.state_dir, rid) is None
     b.clock_fake.advance(2)
-    b.tick()
+    run_tick(b)
     assert refused(result(b, rid), BUSY)
     gate.set()
     assert b.drain(10)
@@ -815,18 +832,111 @@ def test_a_lookup_that_waits_over_sixty_seconds_is_answered_busy_and_not_overwri
 def test_tick_writes_a_result_for_every_request_with_device_kind_and_time(b):
     ids = {put(b, "reject", {"offer": OFFER}): "reject", put(b, "review", {"offer": OTHER_OFFER}): "review",
            put(b, "stop", {"cancel_gtt": False}): "stop"}
-    assert b.tick() == 3
+    assert run_tick(b) == 3
     for rid, kind in ids.items():
         r = result(b, rid)
         assert r["kind"] == kind and r["device"] == "pixel" and r["done_at"].endswith("+05:30") and "ok" in r
-    assert b.tick() == 0
+    assert run_tick(b) == 0
 
 
 def test_an_expired_request_file_gets_an_answer_and_runs_nothing(b):
-    rid = put(b, "stop", {"cancel_gtt": False})
+    rid = put(b, "reject", {"offer": OFFER})
     b.clock_fake.advance(app_requests.MAX_AGE_S + 1)
+    assert run_tick(b) == 1
+    assert refused(result(b, rid), TOO_OLD) and b.approvals.calls == []
+
+
+def test_an_expired_stop_is_still_engaged_and_says_it_came_late(b):
+    rid = put(b, "stop", {"cancel_gtt": False})
+    b.clock_fake.advance(app_requests.MAX_AGE_S + 30)
+    assert run_tick(b) == 1
+    r = result(b, rid)
+    assert r["ok"] is True and r["late"] is True and r["summary"].startswith("Stopped. This request arrived late.")
+    assert len(b.engaged) == 1 and killswitch.status(b.state_dir) is not None
+
+
+def test_an_expired_stop_is_still_handled_once_and_for_a_registered_device_only(b):
+    r = req("stop", {"cancel_gtt": False}, expired=True)
+    assert b.handle(r)["ok"] is True
+    assert refused(b.handle(r), UNKNOWN) and len(b.engaged) == 1
+    assert refused(b.handle(req("stop", {"cancel_gtt": False}, device="nobody", expired=True)), UNKNOWN)
+    assert len(b.engaged) == 1
+
+
+def test_a_stop_while_an_approval_is_in_flight_is_engaged_at_once(b, key):
+    code = review_code(b)
+    b.approvals.in_approve, b.approvals.hold_approve = threading.Event(), threading.Event()
+    app_id = put(b, "approve", dict(approve_req(b, key, code)["args"]))
+    b.tick()
+    assert b.approvals.in_approve.wait(10)                            # the engine thread is now inside approve and stays there
+    stop = put(b, "stop", {"cancel_gtt": False})
     assert b.tick() == 1
-    assert refused(result(b, rid), TOO_OLD) and b.engaged == [] and not killswitch.path(b.state_dir).exists()
+    r = result(b, stop)                                               # engaged and answered while the approve is still blocked
+    assert r["ok"] is True and len(b.engaged) == 1 and not b.approvals.hold_approve.is_set()
+    assert app_requests.load_result(b.state_dir, app_id) is None
+    b.approvals.hold_approve.set()
+    assert b.drain(10, which="engine")
+
+
+def test_a_stop_that_waited_behind_a_slow_approval_in_the_old_design_is_not_expired_now(b, key):
+    """Even a Stop read 61 seconds after it was stamped (an approval ran long) is engaged, not refused."""
+    code = review_code(b)
+    b.approvals.in_approve, b.approvals.hold_approve = threading.Event(), threading.Event()
+    put(b, "approve", dict(approve_req(b, key, code)["args"]))
+    b.tick()
+    assert b.approvals.in_approve.wait(10)
+    stop = put(b, "stop", {"cancel_gtt": False})
+    b.clock_fake.advance(app_requests.MAX_AGE_S + 5)
+    b.tick()
+    assert result(b, stop)["late"] is True and len(b.engaged) == 1
+    b.approvals.hold_approve.set()
+    assert b.drain(10, which="engine")
+
+
+def test_review_approve_and_reject_run_on_the_engine_thread_not_the_tick(b, key):
+    code = review_code(b)
+    put(b, "approve", dict(approve_req(b, key, code)["args"]))
+    run_tick(b)
+    assert b.approvals.approve_threads == ["app-bridge-engine"] and b.approvals.approved == [(OFFER, "phone")]
+
+
+def test_a_full_engine_queue_is_refused_as_busy(b):
+    b.approvals.in_approve, b.approvals.hold_approve = threading.Event(), threading.Event()
+    real_review = b.approvals.review
+    gate = threading.Event()
+    b.approvals.review = lambda oid: (gate.wait(10), real_review(oid))[1]            # type: ignore[method-assign]
+    first = put(b, "review", {"offer": OFFER})
+    b.tick()
+    ids = [put(b, "review", {"offer": OFFER}) for _ in range(app_bridge.ENGINE_QUEUE_MAX + 3)]
+    b.tick()
+    busy = [i for i in ids if app_requests.load_result(b.state_dir, i) is not None]
+    assert 2 <= len(busy) <= 4 and all(refused(result(b, i), BUSY) for i in busy)
+    gate.set()
+    assert b.drain(10, which="engine") and result(b, first)["ok"] is True
+
+
+def test_an_exception_on_the_engine_thread_does_not_kill_it(b):
+    b.approvals.review = lambda oid: (_ for _ in ()).throw(RuntimeError(SECRET_TEXT))    # type: ignore[method-assign]
+    bad = put(b, "review", {"offer": OFFER})
+    run_tick(b)
+    assert refused(result(b, bad), COULD_NOT) and SECRET_TEXT not in json.dumps(result(b, bad))
+    b.approvals.review = FakeApprovals.review.__get__(b.approvals)                    # type: ignore[method-assign]
+    good = put(b, "review", {"offer": OFFER})
+    run_tick(b)
+    assert result(b, good)["ok"] is True
+
+
+def test_closing_joins_both_threads(make_bridge):
+    b = make_bridge()
+    rid = put(b, "review", {"offer": OFFER})
+    b.tick()
+    b.refresh_all()
+    assert b.drain(10)
+    workers = [b._worker, b._eworker]
+    assert all(w is not None and w.is_alive() for w in workers)
+    b.close()
+    assert not any(w.is_alive() for w in workers if w) and b._worker is None and b._eworker is None
+    assert app_requests.load_result(b.state_dir, rid) is not None
 
 
 def test_a_stop_is_handled_before_everything_else_in_the_same_tick(make_bridge):
@@ -836,18 +946,18 @@ def test_a_stop_is_handled_before_everything_else_in_the_same_tick(make_bridge):
     put(b, "review", {"offer": OTHER_OFFER})
     put(b, "lookup", {"symbol": "SAMPLEA"})
     put(b, "stop", {"cancel_gtt": False})
-    b.tick()
+    run_tick(b)
     assert order[0] == "engage" and sorted(order[1:]) == ["reject", "review"]
 
 
 def test_the_same_request_file_written_again_is_not_run_and_does_not_replace_the_answer(b):
     r = app_requests.new_request("reject", "pixel", {"offer": OFFER}, b.now())
     app_requests.write_request(b.state_dir, r)
-    b.tick()
+    run_tick(b)
     first = (app_requests.RESULTS_DIR, json.dumps(result(b, r["id"]), sort_keys=True))
     b.approvals.offers[OFFER]["status"] = "pending"
     app_requests.write_request(b.state_dir, r)
-    assert b.tick() == 1
+    assert run_tick(b) == 1
     assert b.approvals.rejected == [(OFFER, "phone")] and json.dumps(result(b, r["id"]), sort_keys=True) == first[1]
 
 
@@ -858,7 +968,7 @@ def test_two_approves_in_one_tick_place_one_order(b, key, other_key):
     a2 = app_requests.new_request("approve", "other", {"offer": OFFER, "code": theirs, "at": at, "sig": _sign(other_key, OFFER, theirs, at)}, b.now())
     for r in (a1, a2):
         app_requests.write_request(b.state_dir, r)
-    assert b.tick() == 2
+    assert run_tick(b) == 2
     assert b.approvals.approved == [(OFFER, "phone")]
     results = [result(b, a1["id"]), result(b, a2["id"])]
     assert sorted(r["ok"] for r in results) == [False, True]
@@ -870,7 +980,7 @@ def test_a_double_tap_with_one_code_places_one_order(b, key):
     at = iso(b.now())
     body = {"offer": OFFER, "code": code, "at": at, "sig": _sign(key, OFFER, code, at)}
     ids = [put(b, "approve", body), put(b, "approve", body)]
-    assert b.tick() == 2
+    assert run_tick(b) == 2
     assert b.approvals.approved == [(OFFER, "phone")]
     assert sorted(result(b, i)["ok"] for i in ids) == [False, True]
     assert [result(b, i)["refused"] for i in ids if not result(b, i)["ok"]] == [REVIEW_AGAIN]
@@ -882,7 +992,7 @@ def test_an_exception_in_one_request_is_a_refusal_and_the_next_still_runs(b, cap
     b.approvals.reject = lambda *a: (_ for _ in ()).throw(RuntimeError(SECRET_TEXT))          # type: ignore[method-assign]
     nxt = put(b, "review", {"offer": OTHER_OFFER})
     with caplog.at_level("DEBUG"):
-        assert b.tick() == 3
+        assert run_tick(b) == 3
     assert refused(result(b, rej), COULD_NOT) and result(b, nxt)["ok"] is True and result(b, stop)["ok"] is False
     blob = json.dumps([result(b, i) for i in (stop, rej, nxt)]) + caplog.text + (b.state_dir / app_bridge.LOG_FILE).read_text()
     assert SECRET_TEXT not in blob and "Traceback" not in blob and str(b.state_dir) not in json.dumps(result(b, rej))
@@ -895,7 +1005,7 @@ def test_the_log_has_no_secret_and_is_private(b, key, tmp_path):
     put(b, "approve", {"offer": OFFER, "code": code, "at": at, "sig": sig})
     put(b, "pair", {"pubkey": "AAAA"}, device="nokey")
     put(b, "reject", {"offer": OTHER_OFFER})
-    b.tick()
+    run_tick(b)
     path = b.state_dir / app_bridge.LOG_FILE
     text = path.read_text()
     lines = [json.loads(x) for x in text.splitlines()]
@@ -915,7 +1025,7 @@ def test_the_log_is_rotated_so_it_cannot_grow_without_end(b):
     path.write_bytes(b"x" * (app_bridge.LOG_ROTATE_BYTES + 10))
     b.handle(req("reject", {"offer": OFFER}))
     put(b, "reject", {"offer": OTHER_OFFER})
-    b.tick()
+    run_tick(b)
     rotated = path.with_name(path.name + ".1")
     assert rotated.exists() and path.stat().st_size < 10_000
     assert path.stat().st_size + rotated.stat().st_size <= 5 * 1024 * 1024
@@ -926,7 +1036,7 @@ def test_the_log_is_rotated_so_it_cannot_grow_without_end(b):
 def test_a_log_that_cannot_be_written_never_stops_the_work(b):
     (b.state_dir / app_bridge.LOG_FILE).mkdir()                      # a folder where the file should be
     rid = put(b, "reject", {"offer": OFFER})
-    assert b.tick() == 1 and result(b, rid)["ok"] is True
+    assert run_tick(b) == 1 and result(b, rid)["ok"] is True
 
 
 def test_results_never_hold_a_signature_key_secret_path_or_exception_text(b, key, tmp_path):
@@ -936,7 +1046,7 @@ def test_results_never_hold_a_signature_key_secret_path_or_exception_text(b, key
     sig = _sign(key, OFFER, code, at)
     ids = [put(b, "approve", {"offer": OFFER, "code": code, "at": at, "sig": sig}), put(b, "pair", {"pubkey": pub}, device="nokey"),
            put(b, "lookup", {"symbol": "SAMPLEA"}), put(b, "stop", {"cancel_gtt": True}), put(b, "reject", {"offer": OTHER_OFFER})]
-    b.tick()
+    run_tick(b)
     assert b.drain(10)
     blob = json.dumps([result(b, i) for i in ids])
     for bad in (sig, pub, code, str(tmp_path), "Traceback", "secret", "pubkey"):
@@ -956,7 +1066,7 @@ def test_a_result_that_cannot_be_written_does_not_stop_the_next(b, monkeypatch, 
     monkeypatch.setattr(app_requests, "write_result", flaky)
     ids = [put(b, "reject", {"offer": OFFER}), put(b, "review", {"offer": OTHER_OFFER})]
     with caplog.at_level("DEBUG"):
-        assert b.tick() == 2
+        assert run_tick(b) == 2
     answered = [app_requests.load_result(b.state_dir, i) for i in ids]
     assert sum(r is not None for r in answered) >= 1 and len(calls) in (2, 3)
     assert SECRET_TEXT not in caplog.text and type(error).__name__ in caplog.text
@@ -975,7 +1085,7 @@ def test_a_request_the_bridge_itself_trips_over_does_not_lose_the_rest(b, monkey
         return real(req, body)
     monkeypatch.setattr(b, "_finalise", finalise)
     ids = [put(b, "reject", {"offer": OFFER}), put(b, "review", {"offer": OTHER_OFFER})]
-    assert b.tick() == 2
+    assert run_tick(b) == 2
     assert sum(app_requests.load_result(b.state_dir, i) is not None for i in ids) == 1
 
 
@@ -1023,7 +1133,7 @@ def test_no_request_kind_removes_the_halt_file(b, key):
     assert killswitch.path(b.state_dir).read_bytes() == before
     for _ in range(3):
         put(b, "stop", {"cancel_gtt": False})
-    b.tick()
+    run_tick(b)
     assert killswitch.path(b.state_dir).read_bytes() == before
 
 
@@ -1058,11 +1168,11 @@ def test_a_stop_is_answered_at_once_while_the_worker_is_stuck_in_a_slow_source(b
     b.refresh_all()
     assert b.views_fake.entered_all.wait(10)                         # the worker is inside write_all and stays there
     rid = put(b, "stop", {"cancel_gtt": False})
-    assert b.tick() == 1
+    assert run_tick(b) == 1
     r = result(b, rid)                                               # written before the tick returned, worker still blocked
     assert r["ok"] is True and len(b.engaged) == 1 and not gate.is_set()
     other = put(b, "reject", {"offer": OFFER})
-    b.tick()
+    run_tick(b)
     assert result(b, other)["ok"] is True
     gate.set()
     assert b.drain(10)
@@ -1075,7 +1185,7 @@ def test_mode_and_offer_refreshes_after_requests_are_coalesced_on_the_worker(b):
     assert b.views_fake.entered_all.wait(10)
     for _ in range(5):
         put(b, "reject", {"offer": OTHER_OFFER})
-    b.tick()
+    run_tick(b)
     assert b.views_fake.count("offers") == 0                         # nothing ran while the worker was stuck
     gate.set()
     assert b.drain(10)
@@ -1087,11 +1197,11 @@ def test_the_worker_survives_a_view_that_raises(b):
     b.refresh_all()
     assert b.drain(10) and b.views_fake.count("all") == 1
     rid = put(b, "lookup", {"symbol": "SAMPLEA"})
-    b.tick()
+    run_tick(b)
     assert b.drain(10) and result(b, rid)["ok"] is True
 
 
-def test_approvals_and_engage_are_never_running_at_the_same_time(b):
+def test_review_and_reject_are_never_running_at_the_same_time(b):
     inside, overlap = [], []
     guard = threading.Lock()
 
@@ -1110,16 +1220,15 @@ def test_approvals_and_engage_are_never_running_at_the_same_time(b):
         return run
     b.approvals.review = slow(b.approvals.review)                    # type: ignore[method-assign]
     b.approvals.reject = slow(b.approvals.reject)                    # type: ignore[method-assign]
-    b._engage_fn = slow(b._engage_fn)
     threads = [threading.Thread(target=b.handle, args=(req("review", {"offer": OFFER}),)),
                threading.Thread(target=b.handle, args=(req("reject", {"offer": OTHER_OFFER}),)),
-               threading.Thread(target=b.handle, args=(req("stop", {"cancel_gtt": False}),))]
+               threading.Thread(target=b.handle, args=(req("review", {"offer": OTHER_OFFER}),))]
     for t in threads:
         t.start()
     for t in threads:
         t.join(10)
     assert overlap == [] and not any(t.is_alive() for t in threads)
-    assert [c[0] for c in b.approvals.calls] and len(b.engaged) == 1
+    assert len(b.approvals.calls) == 3
 
 
 def test_close_stops_the_worker_and_leaves_no_thread(make_bridge):
@@ -1452,3 +1561,121 @@ def test_the_module_imports_without_a_web_server_or_the_network():
     out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "[]"
+
+
+# -- fix round 1 -----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("reviewed,now", [("dry", "live"), ("live", "dry")])
+def test_a_code_is_only_good_in_the_mode_it_was_reviewed_in(b, key, reviewed, now):
+    b.approvals.mode = reviewed
+    code = review_code(b)
+    b.approvals.mode = now
+    assert refused(b.handle(approve_req(b, key, code)), REVIEW_AGAIN) and b.approvals.approved == []
+    b.approvals.mode = reviewed                                       # the code was used up by the attempt
+    assert refused(b.handle(approve_req(b, key, code)), REVIEW_AGAIN) and b.approvals.approved == []
+    assert b.handle(approve_req(b, key, review_code(b)))["ok"] is True
+
+
+def test_a_new_pairing_drops_the_devices_codes(b, key, keys):
+    code = review_code(b)
+    other_code = review_code(b, device="other")
+    new_key, new_pub = _key()
+    assert app_auth.reopen_pairing(b.state_dir, "pixel", b.now())
+    assert b.handle(req("pair", {"pubkey": new_pub}))["ok"] is True
+    assert refused(b.handle(approve_req(b, new_key, code)), REVIEW_AGAIN) and b.approvals.approved == []
+    assert b.handle(approve_req(b, keys["other"][0], other_code, device="other"))["ok"] is True      # others keep theirs
+
+
+def test_a_code_does_not_survive_a_change_of_the_stored_key_made_elsewhere(b, key):
+    code = review_code(b)
+    new_key, new_pub = _key()
+    assert app_auth.reopen_pairing(b.state_dir, "pixel", b.now())
+    assert app_auth.set_pubkey(b.state_dir, "pixel", new_pub, b.now()) == "stored"       # not through the bridge
+    assert refused(b.handle(approve_req(b, new_key, code)), REVIEW_AGAIN) and b.approvals.approved == []
+
+
+def test_a_long_stop_report_never_hides_how_many_orders_were_not_cancelled(b):
+    rep = Engage.clean_report("phone:pixel")
+    rep["groww"] = None
+    rep["orders_failed"] = [f"SELL 1 SAMPLE{i} (id GMK{i:010d}, ref VT-{i}): RuntimeError: x" for i in range(60)]
+    rep["orders_other"] = [f"BUY 1 OTHER{i} (id GMK9{i:09d}, ref none)" for i in range(55)]
+    b.engage_fake.report = rep
+    text = b.handle(req("stop", {"cancel_gtt": False}))["summary"]
+    assert "Open orders that could not be cancelled: 60." in text and "left alone: 55" in text
+    assert "and 10 more" in text and "GMK" not in text
+    assert text.splitlines()[1].startswith("Open orders that could not be cancelled")
+
+
+def test_the_count_is_unknown_not_zero_when_groww_could_not_be_listed(b):
+    rep = Engage.clean_report("phone:pixel")
+    rep["groww"] = "could not list today's orders (RuntimeError: x): CHECK THE GROWW APP"
+    b.engage_fake.report = rep
+    text = b.handle(req("stop", {"cancel_gtt": False}))["summary"]
+    assert "could not be cancelled: unknown" in text and "check the groww app" in text.lower()
+
+
+def test_a_clean_stop_says_zero(b):
+    assert "could not be cancelled: 0." in b.handle(req("stop", {"cancel_gtt": False}))["summary"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links")
+def test_a_log_that_is_a_link_is_never_followed_or_rotated(b, tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_bytes(b"x" * (app_bridge.LOG_ROTATE_BYTES + 5))
+    victim.chmod(0o644)
+    (b.state_dir / app_bridge.LOG_FILE).symlink_to(victim)
+    rid = put(b, "reject", {"offer": OFFER})
+    assert run_tick(b) == 1 and result(b, rid)["ok"] is True
+    assert victim.stat().st_size == app_bridge.LOG_ROTATE_BYTES + 5 and stat.S_IMODE(victim.stat().st_mode) == 0o644
+    assert (b.state_dir / app_bridge.LOG_FILE).is_symlink() and not (b.state_dir / (app_bridge.LOG_FILE + ".1")).exists()
+
+
+def test_a_stop_is_first_even_when_it_is_the_newest_request(b):
+    """The files are read oldest first; only the stop-first rule can put the newest request (the stop) at the front."""
+    order: list[str] = []
+    b.approvals.order = order
+    b.engage_fake.order = order
+    old = b.now() - timedelta(seconds=20)
+    for kind, args in (("reject", {"offer": OFFER}), ("review", {"offer": OTHER_OFFER})):
+        app_requests.write_request(b.state_dir, app_requests.new_request(kind, "pixel", args, old))
+    app_requests.write_request(b.state_dir, app_requests.new_request("stop", "pixel", {"cancel_gtt": False}, b.now()))
+    b.tick()
+    assert order[0] == "engage"
+    assert b.drain(10, which="engine")
+
+
+def test_only_a_review_result_ever_carries_a_code(b, key):
+    code = review_code(b)
+    assert "code" in b.handle(req("review", {"offer": OTHER_OFFER}))        # (before the stop: a halted engine makes no code)
+    _, pub = _key()
+    got = [b.handle(req("stop", {"cancel_gtt": False})), b.handle(approve_req(b, key, code)),
+           b.handle(req("reject", {"offer": OTHER_OFFER})), b.handle(req("pair", {"pubkey": pub}, device="nokey")),
+           b.handle(req("lookup", {"symbol": "SAMPLEA"})), b.handle(req("approve", {"offer": OFFER, "code": "x", "at": "y", "sig": "z"}))]
+    for r in got:
+        assert "code" not in r and "code_expires_in" not in r, r
+
+
+def test_a_request_id_is_remembered_up_to_the_documented_capacity(b):
+    first = req("reject", {"offer": OFFER})
+    assert b.handle(first)["ok"] is True
+    for i in range(app_bridge.MAX_HANDLED - 1):
+        assert b._remember(f"{i:032x}", b._mono())
+    assert refused(b.handle(first), UNKNOWN) and len(b.approvals.rejected) == 1
+
+
+def test_codes_and_handled_ids_follow_the_monotonic_clock_not_the_wall_clock(b, key):
+    code = review_code(b)
+    b.clock_fake.advance(-3600)                                      # the wall clock jumps back an hour (a monotonic one does not)
+    b._mono = lambda: b.clock_fake.t.timestamp() + 7200 + 121        # ... while 121 s really went by
+    assert refused(b.handle(approve_req(b, key, code)), REVIEW_AGAIN) and b.approvals.approved == []
+
+
+def test_the_signature_time_check_keeps_the_wall_clock(b, key):
+    code = review_code(b)
+    b._mono = lambda: b.clock_fake.t.timestamp() + 10                # a monotonic clock that is somewhere else entirely
+    assert b.handle(approve_req(b, key, code))["ok"] is True
+
+
+def test_the_default_clock_for_lifetimes_is_monotonic(settings):
+    b = app_bridge.Bridge(settings, FakeViews(settings.state_dir), approvals_fn=lambda: None, engage_fn=lambda **k: {}, clock=Clock())
+    assert b._mono is time.monotonic
+    b.close()
