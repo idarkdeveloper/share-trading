@@ -86,3 +86,42 @@ def test_each_feature_row_has_pages_and_one_destination():
 
 def test_nothing_is_dropped_without_the_owner():
     assert "| Dropped |" not in _read("docs/design/rebuild/audit/features.md")
+
+
+CONTROL = re.compile(r"<(button|select|input|textarea|form|details|dialog)\b([^>]*)>", re.I)
+
+
+def _controls(page: str) -> tuple[set[str], int]:
+    ids, anonymous = set(), 0
+    for _, attrs in CONTROL.findall(_read(page)):
+        m = re.search(r'\bid="([^"$]+)"', attrs)
+        if m:
+            ids.add(m.group(1))
+        else:
+            anonymous += 1
+    return ids, anonymous
+
+
+def test_every_control_with_an_id_is_listed():
+    listed = _listed(_read("docs/design/rebuild/audit/controls.md"))
+    for page in PAGES:
+        ids, _ = _controls(page)
+        missing = sorted(ids - listed)
+        assert not missing, f"{page}: controls missing from controls.md: {missing}"
+
+
+def test_controls_without_an_id_are_counted():
+    doc = _read("docs/design/rebuild/audit/controls.md")
+    for page in PAGES:
+        _, anonymous = _controls(page)
+        name = page.rsplit("/", 1)[1]
+        assert f"{name}: {anonymous} controls without an id" in doc
+
+
+def test_each_control_row_has_four_filled_cells():
+    rows = [r for r in _read("docs/design/rebuild/audit/controls.md").splitlines() if r.startswith("| `")]
+    assert len(rows) >= 150
+    for r in rows:
+        cells = [c.strip() for c in r.strip("|").split("|")]
+        assert len(cells) == 4 and all(cells), r
+        assert cells[1] in {"button", "input", "select", "textarea", "form", "dialog", "details"}, r
