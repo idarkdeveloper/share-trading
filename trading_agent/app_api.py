@@ -99,17 +99,20 @@ def _read_json_object(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _aged(doc: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+    """``doc`` with ``age_s`` (seconds since its ``as_of``; None when that cannot be read) added."""
+    as_of = _parse_aware(doc.get("as_of"))
+    age = max(0, int(((now or datetime.now(timezone.utc)) - as_of).total_seconds())) if as_of else None
+    return {**doc, "age_s": age}
+
+
 def _view(path: Path, now: datetime | None = None) -> tuple[int, dict[str, Any]]:
-    """A view file with ``age_s`` (seconds since its ``as_of``; None when that cannot be read) added, as (status, body)."""
+    """A view file with ``age_s`` added, as (status, body); 503 "no data yet" when it is missing or unreadable."""
     try:
         doc = _read_json_object(path)
     except FileNotFoundError:
         return 503, _NO_DATA
-    if doc is None:
-        return 503, _NO_DATA
-    as_of = _parse_aware(doc.get("as_of"))
-    age = max(0, int(((now or datetime.now(timezone.utc)) - as_of).total_seconds())) if as_of else None
-    return 200, {**doc, "age_s": age}
+    return (200, _aged(doc, now)) if doc is not None else (503, _NO_DATA)
 
 
 def _one_param(query: str, name: str) -> str | None:
@@ -186,7 +189,8 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
                 self._send(status, {"error": "unauthorised" if status == 401 else "too many requests"})
                 return
             self.device = name
-            path, _, query = self._target().partition("?")
+            target = self._target()
+            path, _, query = target.partition("?")
             if path == "/v1/health":
                 fresh = _fresh_feed(state_dir)
                 self._send(200, {"ok": True, "feed_age_s": fresh[1] if fresh else None})
@@ -197,6 +201,9 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
                 rng = (parse_qs(query).get("range") or ["1m"])[0]
                 self._send(200, {"points": load_history(state_dir, rng if rng in RANGES else "1m")})
             elif path in VIEW_ROUTES:
+                if "?" in target:   # these routes take no parameters
+                    self._send(400, {"error": "bad request"})
+                    return
                 self._send(*_view(app_feed.app_dir(state_dir) / VIEW_ROUTES[path], self._now()))
             elif path == "/v1/stock":
                 self._stock(query)
@@ -221,11 +228,11 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
                 self._send(503, _NO_DATA)
                 return
             try:
-                _read_json_object(path)
+                doc = _read_json_object(path)   # read once: a file removed meanwhile is simply not stored
             except FileNotFoundError:
                 self._send(404, {"error": "not stored", "lookup": True})
                 return
-            self._send(*_view(path, self._now()))
+            self._send(200, _aged(doc, self._now())) if doc is not None else self._send(503, _NO_DATA)
 
         def _search(self, query: str) -> None:
             raw = _one_param(query, "q")

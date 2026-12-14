@@ -590,9 +590,11 @@ def test_path_matching_is_exact(api, path):
     assert r.status == 404 and json.loads(body) == {"error": "not found"}
 
 
-def test_the_query_string_may_follow_an_exact_path(api):
+def test_view_routes_refuse_any_query_string(api):
     _put(api.state, app_feed.MODE_FILE, json.dumps({"as_of": _as_of()}))
-    assert api.get("/v1/mode?x=1", api.secret)[0] == 200
+    for route in VIEW_ROUTES:
+        assert api.get(route + "?x=1", api.secret)[:2] == (400, {"error": "bad request"})
+        assert api.get(route + "?", api.secret)[:2] == (400, {"error": "bad request"})
 
 
 def test_new_routes_log_no_query_and_no_symbol(api, caplog):
@@ -616,3 +618,12 @@ def test_the_module_still_imports_nothing_from_the_engine_or_the_views():
 def test_the_symbol_rule_is_the_same_in_the_views_and_the_api():
     from trading_agent import app_views
     assert app_views.SYMBOL.pattern == app_feed.SYMBOL_PATTERN
+
+
+def test_stock_reads_its_file_once(api, monkeypatch):
+    _stock_file(api.state, "SAMPLEA", price=1.0)
+    calls = []
+    real = app_api._read_json_object
+    monkeypatch.setattr(app_api, "_read_json_object", lambda p: (calls.append(p), real(p))[1])
+    assert api.get("/v1/stock?symbol=SAMPLEA", api.secret)[0] == 200
+    assert len(calls) == 1

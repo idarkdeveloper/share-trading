@@ -77,19 +77,19 @@ def act(tmp_path):
 
 
 def test_each_kind_writes_one_request_with_the_device_name(act, tmp_path):
-    status, body, _ = act.post("/v1/reject", {"offer": "K7Q2"}, act.secret)
+    status, body, _ = act.post("/v1/reject", {"offer": "a1b2c3d4e5f6"}, act.secret)
     assert status == 202 and len(body["request"]) == 32 and list(body) == ["request"]
     got = rq.read_pending(tmp_path, datetime.now(timezone.utc))
-    assert [(g["kind"], g["device"], g["args"]) for g in got] == [("reject", "pixel", {"offer": "K7Q2"})]
+    assert [(g["kind"], g["device"], g["args"]) for g in got] == [("reject", "pixel", {"offer": "a1b2c3d4e5f6"})]
     assert got[0]["id"] == body["request"]
 
 
 @pytest.mark.parametrize("kind,body,args", [
     ("stop", {"cancel_gtt": True}, {"cancel_gtt": True}),
     ("stop", {"cancel_gtt": False}, {"cancel_gtt": False}),
-    ("review", {"offer": "K7Q2"}, {"offer": "K7Q2"}),
-    ("approve", {"offer": "K7Q2", "code": "c0de", "at": "2026-12-14T09:30:00Z", "sig": "c2ln"},
-     {"offer": "K7Q2", "code": "c0de", "at": "2026-12-14T09:30:00Z", "sig": "c2ln"}),
+    ("review", {"offer": "a1b2c3d4e5f6"}, {"offer": "a1b2c3d4e5f6"}),
+    ("approve", {"offer": "a1b2c3d4e5f6", "code": "c0de", "at": "2026-12-14T09:30:00Z", "sig": "c2ln"},
+     {"offer": "a1b2c3d4e5f6", "code": "c0de", "at": "2026-12-14T09:30:00Z", "sig": "c2ln"}),
     ("pair", {"pubkey": "MFkw"}, {"pubkey": "MFkw"}),
     ("lookup", {"symbol": "tcs"}, {"symbol": "TCS"}),
     ("lookup", {"symbol": "M&M.NS"}, {"symbol": "M&M.NS"}),
@@ -102,29 +102,29 @@ def test_every_kind_accepts_its_own_fields(act, kind, body, args):
 
 
 def test_the_request_time_is_the_servers_not_the_phones(act, tmp_path):
-    act.post("/v1/approve", {"offer": "K7Q2", "code": "c", "at": "1999-01-01T00:00:00Z", "sig": "s"}, act.secret)
+    act.post("/v1/approve", {"offer": "a1b2c3d4e5f6", "code": "c", "at": "1999-01-01T00:00:00Z", "sig": "s"}, act.secret)
     got = rq.read_pending(tmp_path, datetime.now(timezone.utc))[0]
     assert got["at"].startswith(str(datetime.now(timezone.utc).year)) and got["args"]["at"] == "1999-01-01T00:00:00Z"
     assert got["at"] == T0.isoformat()   # exactly the injected server clock
 
 
 @pytest.mark.parametrize("path,body", [("/v1/stop", {"cancel_gtt": "yes"}), ("/v1/review", {}), ("/v1/review", {"offer": 5}),
-    ("/v1/approve", {"offer": "K7Q2"}), ("/v1/reject", {"offer": "K7Q2", "extra": 1}), ("/v1/pair", {"pubkey": ""}),
+    ("/v1/approve", {"offer": "a1b2c3d4e5f6"}), ("/v1/reject", {"offer": "a1b2c3d4e5f6", "extra": 1}), ("/v1/pair", {"pubkey": ""}),
     ("/v1/lookup", {"symbol": "a b"}), ("/v1/lookup", {"symbol": "../x"})])
 def test_bad_bodies_are_400_and_write_nothing(act, tmp_path, path, body):
     assert act.post(path, body, act.secret)[0] == 400
     assert rq.read_pending(tmp_path, datetime.now(timezone.utc)) == []
 
 
-GOOD_APPROVE = {"offer": "K7Q2", "code": "c", "at": "2026-12-14T09:30:00Z", "sig": "s"}
+GOOD_APPROVE = {"offer": "a1b2c3d4e5f6", "code": "c", "at": "2026-12-14T09:30:00Z", "sig": "s"}
 
 
 @pytest.mark.parametrize("path,body", [
     ("/v1/stop", {"cancel_gtt": 1}), ("/v1/stop", {"cancel_gtt": 0}), ("/v1/stop", {"cancel_gtt": None}),
     ("/v1/stop", {"cancel_gtt": [True]}), ("/v1/stop", {}), ("/v1/stop", {"cancel_gtt": True, "x": 1}),
-    ("/v1/review", {"offer": "k7q2"}), ("/v1/review", {"offer": "K"}), ("/v1/review", {"offer": "K" * 13}),
-    ("/v1/review", {"offer": "K7Q2\n"}), ("/v1/review", {"offer": ["K7Q2"]}), ("/v1/review", {"offer": None}),
-    ("/v1/review", {"offer": "K7Q\u0662"}), ("/v1/review", {"offer": "K7-2"}),
+    ("/v1/review", {"offer": "A1B2C3D4E5F6"}), ("/v1/review", {"offer": "a1b2"}), ("/v1/review", {"offer": "a" * 13}),
+    ("/v1/review", {"offer": "a1b2c3d4e5f6\n"}), ("/v1/review", {"offer": ["a1b2c3d4e5f6"]}), ("/v1/review", {"offer": None}),
+    ("/v1/review", {"offer": "a" * 11}), ("/v1/review", {"offer": "a1b2c3d4e5f\u0662"}), ("/v1/review", {"offer": "a1b2c3d4e5g6"}), ("/v1/review", {"offer": "K7Q2"}),
     ("/v1/reject", {"offer": {"a": 1}}),
     ("/v1/approve", {**GOOD_APPROVE, "code": ""}), ("/v1/approve", {**GOOD_APPROVE, "sig": ""}),
     ("/v1/approve", {**GOOD_APPROVE, "at": ""}), ("/v1/approve", {**GOOD_APPROVE, "code": "c" * 513}),
@@ -145,15 +145,15 @@ def test_field_validation_edges_are_400(act, path, body):
 
 
 def test_field_limits_that_pass(act):
-    assert act.post("/v1/approve", {"offer": "A" * 12, "code": "c" * 512, "at": "a" * 64, "sig": "s" * 512}, act.secret)[0] == 202
+    assert act.post("/v1/approve", {"offer": "a" * 12, "code": "c" * 512, "at": "a" * 64, "sig": "s" * 512}, act.secret)[0] == 202
     assert act.post("/v1/lookup", {"symbol": "a" + "b" * 19}, act.secret)[0] == 202
     assert act.post("/v1/pair", {"pubkey": "k" * 512}, act.secret)[0] == 202
-    assert act.post("/v1/review", {"offer": "AB"}, act.secret)[0] == 202
+    assert act.post("/v1/review", {"offer": "ab12cd34ef56"}, act.secret)[0] == 202
 
 
 @pytest.mark.parametrize("raw", [
-    b"", b"null", b"[]", b'"x"', b"5", b"true", b"{", b'{"offer": "K7Q2",}', b"\xef\xbb\xbf" + b'{"offer": "K7Q2"}',
-    b'{"offer": "K7Q2", "offer": "K7Q3"}', b'{"cancel_gtt": NaN}', b'{"offer": "\xff\xfe"}',
+    b"", b"null", b"[]", b'"x"', b"5", b"true", b"{", b'{"offer": "a1b2c3d4e5f6",}', b"\xef\xbb\xbf" + b'{"offer": "a1b2c3d4e5f6"}',
+    b'{"offer": "a1b2c3d4e5f6", "offer": "a1b2c3d4e5f7"}', b'{"cancel_gtt": NaN}', b'{"offer": "\xff\xfe"}',
     b'{"offer": Infinity}', b'{"offer": {"a": {"b": 1}}}', b"[" * 3000, b"{" * 2000,
 ])
 def test_a_body_that_is_not_one_json_object_is_400(act, raw):
@@ -167,7 +167,7 @@ def test_duplicate_keys_never_slip_through_with_the_last_value(act):
 
 
 def test_content_type_must_be_json(act):
-    body = json.dumps({"offer": "K7Q2"}).encode()
+    body = json.dumps({"offer": "a1b2c3d4e5f6"}).encode()
     for ct in ("text/plain", "application/x-www-form-urlencoded", "application/jsonx", "", None):
         assert act.post_raw("/v1/review", body, act.secret, content_type=ct)[0] == 400, ct
     assert act.files() == []
@@ -186,7 +186,7 @@ def test_content_length_rules(act):
         (b"POST /v1/review HTTP/1.1\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: 4097\r\n\r\n", 413),
         (b"POST /v1/review HTTP/1.1\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: 99999999999\r\n\r\n", 413),
         (b"POST /v1/review HTTP/1.1\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
-         b"1a\r\n" + b'{"offer": "K7Q2"}' + b"\r\n0\r\n\r\n", 400),
+         b"1a\r\n" + b'{"offer": "a1b2c3d4e5f6"}' + b"\r\n0\r\n\r\n", 400),
     ]:
         status, body = _raw_exchange(act, payload.replace(b"%s", act.secret.encode()))
         assert status == want and body.get("error"), (payload, status)
@@ -219,7 +219,7 @@ def test_no_secret_wrong_secret_other_paths_and_methods(act, tmp_path):
 
 
 def test_401_has_no_detail_and_looks_the_same_for_good_and_bad_bodies(act):
-    good = act.post("/v1/review", {"offer": "K7Q2"}, "wrong")
+    good = act.post("/v1/review", {"offer": "a1b2c3d4e5f6"}, "wrong")
     bad = act.post_raw("/v1/review", b"not json", "wrong", content_type="text/plain")
     assert good[:2] == bad[:2] == (401, {"error": "unauthorised"})
     assert act.files() == []
@@ -244,7 +244,7 @@ def test_only_the_six_exact_paths_exist(act, path):
 
 
 def test_the_six_exact_paths_work_and_nothing_else_writes(act):
-    for kind, body in [("stop", {"cancel_gtt": True}), ("review", {"offer": "AB"}), ("reject", {"offer": "AB"}),
+    for kind, body in [("stop", {"cancel_gtt": True}), ("review", {"offer": "ab12cd34ef56"}), ("reject", {"offer": "ab12cd34ef56"}),
                        ("pair", {"pubkey": "k"}), ("lookup", {"symbol": "TCS"}), ("approve", GOOD_APPROVE)]:
         assert act.post(f"/v1/{kind}", body, act.secret)[0] == 202, kind
     assert sorted(r["kind"] for r in act.pending()) == ["approve", "lookup", "pair", "reject", "review", "stop"]
@@ -252,7 +252,7 @@ def test_the_six_exact_paths_work_and_nothing_else_writes(act):
 
 @pytest.mark.parametrize("method", ["GET", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "FOO", "TRACE", "CONNECT"])
 def test_other_methods_are_405_and_the_body_is_not_read(act, method):
-    body = b'{"offer": "K7Q2"}'
+    body = b'{"offer": "a1b2c3d4e5f6"}'
     payload = (f"{method} /v1/review HTTP/1.1\r\nAuthorization: Bearer {act.secret}\r\nContent-Type: application/json\r\n"
                f"Content-Length: {len(body)}\r\n\r\n").encode() + body
     status, resp = _raw_exchange(act, payload) if method != "HEAD" else (act.request("HEAD", "/v1/review", act.secret)[0], None)
@@ -290,7 +290,7 @@ def test_an_unwritable_folder_is_503_with_the_fixed_sentence(act, tmp_path, monk
 def test_a_real_unwritable_requests_folder_is_503_and_leaves_nothing(act, tmp_path):
     (tmp_path / "app").mkdir(parents=True, exist_ok=True)
     (tmp_path / "app" / "requests").write_text("a file where the folder should be", encoding="utf-8")
-    status, body, headers = act.post("/v1/review", {"offer": "K7Q2"}, act.secret)
+    status, body, headers = act.post("/v1/review", {"offer": "a1b2c3d4e5f6"}, act.secret)
     assert (status, body) == (503, {"error": "The server cannot take requests right now."})
     assert not re.search(r"[0-9a-f]{32}", json.dumps(body)) and "Cache-Control" in headers
     assert (tmp_path / "app" / "requests").read_text(encoding="utf-8") == "a file where the folder should be"
@@ -326,15 +326,15 @@ def test_a_device_name_the_request_rules_refuse_is_503_not_500(tmp_path, name):
 
 def test_the_device_name_comes_from_the_authenticator_never_the_body_or_headers(act, tmp_path):
     other = add_device(tmp_path, "tablet")
-    act.request("POST", "/v1/review", act.secret, json.dumps({"offer": "AB"}).encode(),
+    act.request("POST", "/v1/review", act.secret, json.dumps({"offer": "ab12cd34ef56"}).encode(),
                 headers={"X-Device": "tablet", "X-Forwarded-For": "tablet"})
-    assert act.post("/v1/review", {"offer": "AB", "device": "tablet"}, act.secret)[0] == 400
-    act.post("/v1/review", {"offer": "CD"}, other)
-    assert sorted((r["args"]["offer"], r["device"]) for r in act.pending()) == [("AB", "pixel"), ("CD", "tablet")]
+    assert act.post("/v1/review", {"offer": "ab12cd34ef56", "device": "tablet"}, act.secret)[0] == 400
+    act.post("/v1/review", {"offer": "cd12ef34ab56"}, other)
+    assert sorted((r["args"]["offer"], r["device"]) for r in act.pending()) == [("ab12cd34ef56", "pixel"), ("cd12ef34ab56", "tablet")]
 
 
 def test_responses_are_json_no_store_with_a_minimal_banner(act):
-    for status, body, headers in (act.post("/v1/review", {"offer": "AB"}, act.secret), act.post("/v1/review", {}, act.secret),
+    for status, body, headers in (act.post("/v1/review", {"offer": "ab12cd34ef56"}, act.secret), act.post("/v1/review", {}, act.secret),
                                   act.post("/v1/review", {}, None), act.post("/v1/nope", {}, act.secret),
                                   act.request("GET", "/v1/review", act.secret)):
         assert headers["Content-Type"] == "application/json" and headers["Cache-Control"] == "no-store"
@@ -349,8 +349,8 @@ def test_a_429_from_the_authenticator_is_passed_on_and_writes_nothing(tmp_path):
     a = Act(tmp_path, auth)
     try:
         for _ in range(60):
-            assert a.post("/v1/review", {"offer": "AB"}, secret)[0] == 202
-        status, body, _ = a.post("/v1/review", {"offer": "AB"}, secret)
+            assert a.post("/v1/review", {"offer": "ab12cd34ef56"}, secret)[0] == 202
+        status, body, _ = a.post("/v1/review", {"offer": "ab12cd34ef56"}, secret)
         assert (status, body) == (429, {"error": "too many requests"})
         assert len(a.files()) == 60
     finally:
@@ -361,8 +361,8 @@ def test_failed_logins_lock_the_client_out(tmp_path):
     a = Act(tmp_path)
     secret = add_device(tmp_path, "pixel")
     try:
-        assert [a.post("/v1/review", {"offer": "AB"}, "wrong")[0] for _ in range(5)] == [401] * 5
-        assert a.post("/v1/review", {"offer": "AB"}, secret)[0] == 429
+        assert [a.post("/v1/review", {"offer": "ab12cd34ef56"}, "wrong")[0] for _ in range(5)] == [401] * 5
+        assert a.post("/v1/review", {"offer": "ab12cd34ef56"}, secret)[0] == 429
     finally:
         _close(a)
 
@@ -373,7 +373,7 @@ def test_two_simultaneous_requests_make_two_distinct_files(act):
 
     def go(i):
         barrier.wait()
-        results.append(act.post("/v1/review", {"offer": f"A{i}"}, act.secret))
+        results.append(act.post("/v1/review", {"offer": f"{i:012x}"}, act.secret))
 
     threads = [threading.Thread(target=go, args=(i,)) for i in range(8)]
     for t in threads:
@@ -383,7 +383,7 @@ def test_two_simultaneous_requests_make_two_distinct_files(act):
     assert sorted(r[0] for r in results) == [202] * 8
     ids = {r[1]["request"] for r in results}
     assert len(ids) == 8 and len(act.files()) == 8
-    assert sorted(r["args"]["offer"] for r in act.pending()) == [f"A{i}" for i in range(8)]
+    assert sorted(r["args"]["offer"] for r in act.pending()) == [f"{i:012x}" for i in range(8)]
 
 
 def test_a_stalled_client_cannot_block_others_and_is_dropped(tmp_path, monkeypatch):
@@ -396,18 +396,18 @@ def test_a_stalled_client_cannot_block_others_and_is_dropped(tmp_path, monkeypat
         body_stall = socket.create_connection(("127.0.0.1", a.port), timeout=5)
         body_stall.sendall(f"POST /v1/review HTTP/1.1\r\nAuthorization: Bearer {secret}\r\nContent-Type: application/json\r\n"
                            "Content-Length: 30\r\n\r\n{\"offer\"".encode())   # promised 30 bytes, sent 8
-        assert a.post("/v1/review", {"offer": "AB"}, secret)[0] == 202   # others are served meanwhile
+        assert a.post("/v1/review", {"offer": "ab12cd34ef56"}, secret)[0] == 202   # others are served meanwhile
         assert stalled.recv(10) == b""      # dropped after the timeout
         assert body_stall.recv(10) in (b"", )   # dropped too, no answer, nothing written for it
         stalled.close()
         body_stall.close()
-        assert [r["args"] for r in a.pending()] == [{"offer": "AB"}]
+        assert [r["args"] for r in a.pending()] == [{"offer": "ab12cd34ef56"}]
     finally:
         _close(a)
 
 
 def test_logs_never_hold_secrets_codes_signatures_keys_or_ids(act, caplog):
-    code, sig, pub, offer, at = "CODE-9f3a1x", "SIGNATURE-b64zz", "PUBKEY-b64qq", "ZZ9OFFER", "2031-02-03T04:05:06Z"
+    code, sig, pub, offer, at = "CODE-9f3a1x", "SIGNATURE-b64zz", "PUBKEY-b64qq", "0f9e8d7c6b5a", "2031-02-03T04:05:06Z"
     with caplog.at_level("DEBUG"):
         s1 = act.post("/v1/approve", {"offer": offer, "code": code, "at": at, "sig": sig}, act.secret)
         act.post("/v1/pair", {"pubkey": pub}, act.secret)
@@ -554,7 +554,7 @@ def test_the_servers_own_error_hook_names_only_the_exception_type(act, capfd, ca
 
 def test_a_body_shorter_than_content_length_is_400_and_writes_nothing(act):
     payload = (f"POST /v1/review HTTP/1.1\r\nAuthorization: Bearer {act.secret}\r\nContent-Type: application/json\r\n"
-               "Content-Length: 40\r\n\r\n").encode() + b'{"offer": "AB"}'   # 15 of the promised 40, then half-close
+               "Content-Length: 40\r\n\r\n").encode() + b'{"offer": "ab12cd34ef56"}'   # 15 of the promised 40, then half-close
     with socket.create_connection(("127.0.0.1", act.port), timeout=5) as s:
         s.sendall(payload)
         s.shutdown(socket.SHUT_WR)
@@ -563,7 +563,7 @@ def test_a_body_shorter_than_content_length_is_400_and_writes_nothing(act):
 
 
 def test_duplicate_authorization_is_the_same_401_and_duplicate_content_type_is_400(act):
-    body = b'{"offer": "AB"}'
+    body = b'{"offer": "ab12cd34ef56"}'
     head = f"POST /v1/review HTTP/1.1\r\nContent-Length: {len(body)}\r\n"
     auth = f"Authorization: Bearer {act.secret}\r\n"
     ctype = "Content-Type: application/json\r\n"
@@ -578,7 +578,7 @@ def test_duplicate_authorization_is_the_same_401_and_duplicate_content_type_is_4
     ("/v1/approve", {**GOOD_APPROVE, "code": " c"}), ("/v1/approve", {**GOOD_APPROVE, "code": "c "}),
     ("/v1/approve", {**GOOD_APPROVE, "sig": " "}), ("/v1/approve", {**GOOD_APPROVE, "at": " 2026 "}),
     ("/v1/pair", {"pubkey": " k"}), ("/v1/pair", {"pubkey": "k "}), ("/v1/pair", {"pubkey": "   "}),
-    ("/v1/review", {"offer": " AB"}), ("/v1/review", {"offer": "AB "}), ("/v1/lookup", {"symbol": " TCS"}),
+    ("/v1/review", {"offer": " ab12cd34ef56"}), ("/v1/review", {"offer": "ab12cd34ef56 "}), ("/v1/lookup", {"symbol": " TCS"}),
     ("/v1/lookup", {"symbol": "TCS "}), ("/v1/lookup", {"symbol": " "}),
 ])
 def test_text_fields_with_edge_whitespace_are_400(act, path, body):

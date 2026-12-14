@@ -10,6 +10,7 @@ import re
 import socket
 import stat
 import urllib.request
+from typing import Any
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -323,14 +324,18 @@ def _offer(oid="o1", symbol="SAMPLEA", status="pending", **extra):
 
 def test_offers_carry_only_public_fields(settings, views, monkeypatch):
     _state(settings)
-    hostile = _offer(nonce="N0NCE", order={"remark": "x", "token": "TOK"}, token="TOK2", secret="S3CRET",
+    hostile = _offer(nonce="N0NCE", order={"remark": "x", "token": "TOK"}, token="TOK2", secret="S3CRET", history=[{"what": "H1ST"}],
+                     review_code="R3V", sig="S1G", pubkey="PUBK", remark="see /home/idev/x " + "r" * 300,
                      nested={"code": "C", "deep": [{"nonce": "N"}]})
     monkeypatch.setattr(live_approval, "api_state", lambda s: _offers(open_=[hostile], recent=[_offer("o2", status="filled")]))
     views.write_offers()
     text = (app_feed.app_dir(settings.state_dir) / "offers.json").read_text(encoding="utf-8")
     doc = json.loads(text)
     assert [o["id"] for o in doc["open"]] == ["o1"] and [o["id"] for o in doc["recent"]] == ["o2"]
-    assert set(doc["open"][0]) <= set(live_approval.PUBLIC_FIELDS) - {"code"}
+    first = doc["open"][0]
+    assert set(first) == set(live_approval.PUBLIC_FIELDS) | {"remark"}        # the id the phone sends and the code it shows
+    assert first["id"] == "o1" and first["code"] == "ABC123"
+    assert "/home" not in first["remark"] and len(first["remark"]) <= 200
 
     def keys(x):
         if isinstance(x, dict):
@@ -340,8 +345,8 @@ def test_offers_carry_only_public_fields(settings, views, monkeypatch):
         elif isinstance(x, list):
             for v in x:
                 yield from keys(v)
-    assert not {"nonce", "code", "order", "token", "secret"} & set(keys(doc))
-    for bad in ("N0NCE", "TOK", "S3CRET", "ABC123"):
+    assert not {"nonce", "order", "token", "secret", "history", "review_code", "sig", "pubkey"} & set(keys(doc))
+    for bad in ("N0NCE", "TOK", "S3CRET", "H1ST", "R3V", "S1G", "PUBK"):
         assert bad not in text
     assert doc["on"] is True and doc["mode"] == "dry" and doc["remaining"] == 1000.0
     assert doc["budget"] == {"budget": 1000.0}   # only plain values of the budget block
@@ -570,30 +575,29 @@ def test_the_stock_folder_is_capped(settings, fake, env, monkeypatch):
 
 
 # -- the real App, with Groww and the network watched -----------------------------------------------------------------
-def test_no_view_and_no_lookup_reaches_the_groww_login(settings, tmp_path, monkeypatch):
+GROWW_BUILDERS = {"runner": ("make_groww", "resolve_groww_token", "make_broker", "make_practice_broker", "groww_session",
+                             "read_groww_portfolio", "token_cache", "cached_access_token"),
+                  "ui": ("make_broker", "make_practice_broker", "read_groww_portfolio", "free_prices_with_groww"),
+                  "groww": ("GrowwBroker", "cached_access_token", "totp_now", "TokenCache")}
+
+
+def _watch_groww(monkeypatch):
+    """Every way to a Groww client or token now records itself and raises; every socket and HTTP call records its host."""
     import requests
 
     from trading_agent import groww, runner, ui
-    live = dataclasses.replace(
-        settings, market="in", data_source="nse", broker="groww", groww_exchange="NSE",
-        groww_api_key="FAKEKEY-not-real", groww_api_secret="FAKESECRET-not-real", groww_live_orders=True,
-        live_approval=True, state_dir=tmp_path / "realstate")
-    assert live.use_groww and live.has_groww_credentials
     hits: list[str] = []
+    hosts: list[str] = []
 
     def boom_for(name):
         def boom(*a, **k):
             hits.append(name)
             raise AssertionError(f"the bridge reached {name}")
         return boom
-    for mod, names in ((runner, ("make_groww", "resolve_groww_token", "make_broker", "make_practice_broker",
-                                 "groww_session", "read_groww_portfolio", "cached_access_token")),
-                       (ui, ("make_broker", "make_practice_broker", "read_groww_portfolio")),
-                       (groww, ("GrowwBroker", "cached_access_token", "totp_now"))):
+    for mod, names in ((runner, GROWW_BUILDERS["runner"]), (ui, GROWW_BUILDERS["ui"]), (groww, GROWW_BUILDERS["groww"])):
         for n in names:
             if hasattr(mod, n):
                 monkeypatch.setattr(mod, n, boom_for(f"{mod.__name__}.{n}"))
-    hosts: list[str] = []
 
     def no_network(host_or_url="", *a, **k):
         hosts.append(str(host_or_url))
@@ -603,15 +607,52 @@ def test_no_view_and_no_lookup_reaches_the_groww_login(settings, tmp_path, monke
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: no_network(host))
     monkeypatch.setattr(socket, "create_connection", lambda addr, *a, **k: no_network(addr[0]))
     monkeypatch.setattr(socket.socket, "connect", lambda self, addr: no_network(addr))
+    return hits, hosts
 
+
+def _seed_real_state(live):
+    sd = live.state_dir
+    sd.mkdir(parents=True)
+    (sd / "groww_holdings.json").write_text(json.dumps(
+        {"saved_at": AS_OF, "holdings": [{"symbol": "SAMPLEA", "qty": 3, "avg_price": 10.0}]}), encoding="utf-8")
+    _state(live, [{"at": "2026-12-12T05:00:00+00:00", "action": "buy", "ticker": "SAMPLEB", "headline": "Beta"}])
+    (sd / "paper_broker.json").write_text(json.dumps(
+        {"cash": 1000.0, "starting_cash": 2000.0, "positions": {"SAMPLEC": {"qty": 2, "avg_entry_price": 5.0}},
+         "prices": {"SAMPLEC": 6.0}, "orders": []}), encoding="utf-8")
+    (sd / "groww_token.json").write_text(json.dumps(
+        {"token": "CACHED-TOKEN-xyz", "key": "k", "expires_at": "2031-01-01T00:00:00+05:30", "created_at": AS_OF}), encoding="utf-8")
+    (sd / "groww_token.block").write_text(json.dumps(
+        {"until": "2031-01-01T00:00:00+05:30", "status": 429,
+         "reason": "Groww refused for /home/idev/.env FAKEKEY-abc via api.groww.in"}), encoding="utf-8")
+    from trading_agent.live_offers import OfferBook
+    OfferBook(sd).add({"id": "a1b2c3d4e5f6", "code": "A1B2", "side": "buy", "symbol": "SAMPLEB", "qty": 1, "ref_price": 10.0,
+                       "est_value": 10.0, "mode": "dry", "created_at": AS_OF, "expires_at": "2031-01-01T00:00:00+05:30",
+                       "status": "pending", "headline": "h", "confidence": "high", "history": []})
+    OfferBook(sd).add({"id": "b1b2c3d4e5f6", "code": "B1B2", "side": "buy", "symbol": "SAMPLED", "qty": 1, "ref_price": 10.0,
+                       "est_value": 10.0, "mode": "live", "created_at": AS_OF, "expires_at": "2031-01-01T00:00:00+05:30",
+                       "status": "pending", "headline": "h", "confidence": "high", "history": []})
+
+
+@pytest.mark.parametrize("halted", [False, True])
+@pytest.mark.parametrize("approvals", ["off", "dry", "live"])
+def test_no_view_and_no_lookup_reaches_the_groww_login(settings, tmp_path, monkeypatch, approvals, halted):
+    from trading_agent import killswitch, ui
+    live = dataclasses.replace(
+        settings, market="in", data_source="nse", broker="groww", groww_exchange="NSE",
+        groww_api_key="FAKEKEY-not-real", groww_api_secret="FAKESECRET-not-real", groww_live_orders=True,
+        live_approval=approvals != "off", state_dir=tmp_path / "realstate")
+    assert live.use_groww and live.has_groww_credentials
+    hits, hosts = _watch_groww(monkeypatch)
+    _seed_real_state(live)
+    if approvals == "live":
+        live_approval.set_live_enabled(live.state_dir, True, NOW)
+    assert live_approval.effective_mode(live) == {"off": None, "dry": "dry", "live": "live"}[approvals]
+    if halted:
+        killswitch.path(live.state_dir).write_text(json.dumps(HALT), encoding="utf-8")
     env = tmp_path / "dotenv"
     env.write_text("AUTO_TRADE=false\nGROWW_LIVE_ORDERS=true\nGROWW_API_KEY=FAKEKEY-not-real\nGROWW_API_SECRET=FAKESECRET-not-real\n",
                    encoding="utf-8")
-    live.state_dir.mkdir(parents=True)
-    (live.state_dir / "groww_holdings.json").write_text(json.dumps(
-        {"saved_at": AS_OF, "holdings": [{"symbol": "SAMPLEA", "qty": 3, "avg_price": 10.0}]}), encoding="utf-8")
-    app = ui.App(live, dotenv=None)
-    v = app_views.Views(live, app, clock=lambda: NOW, dotenv=env)
+    v = app_views.Views(live, ui.App(live, dotenv=None), clock=lambda: NOW, dotenv=env)
     names = v.write_all(NOW)
     v.write_stock("SAMPLEA")
     v.write_stock("ITC")
@@ -619,10 +660,19 @@ def test_no_view_and_no_lookup_reaches_the_groww_login(settings, tmp_path, monke
     assert hits == [], hits
     assert not [h for h in hosts if "groww" in h.lower()], hosts
     blob = "".join(p.read_text(encoding="utf-8") for p in app_feed.app_dir(live.state_dir).rglob("*.json"))
-    assert "AssertionError" not in blob and "FAKEKEY" not in blob and "FAKESECRET" not in blob
-    assert _read(live, "mode.json")["badge"] in ("dry", "approve")   # approvals are on in these settings
-    assert "error" not in _read(live, "offers.json") and "error" not in _read(live, "practice.json")
-    assert "error" not in _read(live, "system.json")
+    for bad in ("AssertionError", "FAKEKEY", "FAKESECRET", "CACHED-TOKEN", "/home/idev", "api.groww.in"):
+        assert bad not in blob, bad
+    mode = _read(live, "mode.json")
+    assert mode["badge"] == ("stopped" if halted else {"off": "recommend-live", "dry": "dry", "live": "approve"}[approvals])
+    assert mode["can_approve"] is (approvals != "off" and not halted)
+    offers = _read(live, "offers.json")
+    assert offers["on"] is (approvals != "off")
+    if approvals != "off":
+        assert [o["id"] for o in offers["open"]] == ["a1b2c3d4e5f6" if approvals == "dry" else "b1b2c3d4e5f6"]
+        assert _read(live, "stocks/SAMPLEB.json" if approvals == "dry" else "stocks/SAMPLED.json")["offer"] is not None
+    for n in ("offers", "practice", "system"):
+        assert "error" not in _read(live, f"{n}.json")
+    assert _read(live, "practice.json")["positions"][0]["symbol"] == "SAMPLEC"
 
 
 def test_the_module_never_names_a_groww_entry_point():
@@ -632,3 +682,119 @@ def test_the_module_never_names_a_groww_entry_point():
     for word in ("make_groww", "resolve_groww_token", "make_broker", "practice_broker", ".snapshot(", ".lookup(",
                  ".broker", "paper_only", ".holding(", "my_portfolio", "refresh_from_groww", "groww_test", ".candles("):
         assert word not in code, word
+
+
+# -- fix round 1 ------------------------------------------------------------------------------------------------------
+def test_system_text_from_the_engine_is_scrubbed_everywhere(settings, views, fake, monkeypatch):
+    _state(settings)
+    nasty = "bad thing at /home/idev/.env with FAKEKEY-abc via api.groww.in and GROWW_API_SECRET s3cr3t https://x.example.org/p?k=1"
+    health = {"at": AS_OF, "sources": [{"id": "deals", "error": f"RuntimeError: {nasty}", "detail": nasty, "age": "5 min"}],
+              "groww": {"cooldown": {"reason": nasty, "status": 429}, "note": nasty, "token": {"valid": True}},
+              "deep": [[{"message": nasty}]]}
+    monkeypatch.setattr(FakeApp, "health", lambda self: health)
+    monkeypatch.setattr(FakeApp, "orders", lambda self, limit=50: [
+        {"symbol": "SAMPLEA", "error": nasty, "groww_order_id": "GMK1234567890", "order_reference_id": "ref-ABCDEF", "status": "failed"}])
+    monkeypatch.setattr(FakeApp, "paper_accounts", lambda self: {"accounts": [{"key": "f", "error": f"OSError: {nasty}"}]})
+    views.write_system(NOW)
+    views.write_practice(NOW)
+    for name in ("system.json", "practice.json"):
+        text = (app_feed.app_dir(settings.state_dir) / name).read_text(encoding="utf-8")
+        for bad in ("/home/idev", "FAKEKEY-abc", "api.groww.in", "s3cr3t", "x.example.org", "GROWW_API_SECRET", "GMK123456", "ABCDEF"):
+            assert bad not in text, (name, bad)
+    doc = _read(settings, "system.json")
+    assert doc["orders"][0]["groww_order_id"].endswith("7890") and len(doc["orders"][0]["groww_order_id"]) <= 8
+    assert doc["orders"][0]["order_reference_id"].endswith("CDEF")
+    assert doc["health"]["sources"][0]["error"] == "RuntimeError" and doc["health"]["sources"][0]["age"] == "5 min"
+    assert doc["health"]["groww"]["cooldown"]["status"] == 429 and doc["health"]["groww"]["token"] == {"valid": True}
+    assert all(len(v) <= 200 for v in (doc["health"]["groww"]["note"], doc["health"]["sources"][0]["detail"]))
+
+
+def test_clean_text_keeps_ordinary_sentences():
+    for ok in ("Offer expired.", "This offer is already filled.", "A token cool-down is running", "Groww is not linked",
+               "at 10.5 and 3 of 4 checks passed"):
+        assert app_views._clean_text(ok) == ok, ok
+
+
+@pytest.mark.parametrize("content", ["{not json", "[1, 2]", '{"positions": [1], "cash": 5}'])
+def test_a_corrupt_practice_file_does_not_stop_the_share_files(settings, views, fake, content):
+    _state(settings, [{"at": "x", "action": "buy", "ticker": "RECD", "headline": "h"}])
+    (settings.state_dir / "paper_broker.json").write_text(content, encoding="utf-8")
+    (settings.state_dir / "groww_holdings.json").write_text(json.dumps(
+        {"saved_at": AS_OF, "holdings": [{"symbol": "HELD", "qty": 1, "avg_price": 1.0}]}), encoding="utf-8")
+    views.write_all(NOW)
+    assert set(_read(settings, "practice.json")) == {"as_of", "error"}
+    assert sorted(p.name for p in (app_feed.app_dir(settings.state_dir) / "stocks").glob("*.json")) == ["HELD.json", "RECD.json"]
+    assert "error" not in _read(settings, "mode.json") and "error" not in _read(settings, "system.json")
+    assert views.write_stock("ANY")["symbol"] == "ANY"      # a look-up still works, and raises only for a bad symbol
+
+
+def test_a_failed_company_fetch_is_tried_again_on_the_next_refresh(settings, fake, env, monkeypatch):
+    class Flaky:
+        _nse = None
+        calls = 0
+
+        def _nse_names(self):
+            if self._nse is None:
+                Flaky.calls += 1
+                self._nse = {} if Flaky.calls == 1 else {"SAMPLEA": "Sample Alpha Limited"}
+            return self._nse
+    flaky = Flaky()
+    monkeypatch.setattr(FakeApp, "names", property(lambda self: flaky))
+    _state(settings)
+    v = app_views.Views(settings, fake, clock=lambda: NOW, dotenv=env)
+    v.write_all(NOW)
+    assert _read(settings, "companies.json")["error"] == "LookupError"
+    v.write_all(NOW)
+    assert _read(settings, "companies.json")["companies"] == [{"symbol": "SAMPLEA", "name": "Sample Alpha Limited"}]
+    flaky._nse = {}                                   # and a later failure keeps the good list meanwhile
+    monkeypatch.setattr(Flaky, "calls", 1)
+    monkeypatch.setattr(Flaky, "_nse_names", lambda self: {})
+    v.write_all(NOW)
+    assert len(_read(settings, "companies.json")["companies"]) == 1
+
+
+def test_a_halted_engine_with_an_unreadable_dotenv_still_says_stopped(settings, fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_views.killswitch, "status", lambda d: {"at": HALT["at"], "by": "x", "cancel_gtt": False})
+    doc = app_views.Views(settings, fake, clock=lambda: NOW, dotenv=tmp_path / "missing").write_mode()
+    assert doc["badge"] == "stopped" and doc["text"] == STOPPED and doc["halted"] == {"at": HALT["at"], "by": "x"}
+    assert doc["can_approve"] is False and doc["error"] == "FileNotFoundError"
+
+
+def test_practice_says_when_its_prices_were_stored(settings, views):
+    _state(settings)
+    assert views.write_practice()["priced_at"] is None
+    f = settings.state_dir / "paper_broker.json"
+    f.write_text(json.dumps({"cash": 1.0, "starting_cash": 1.0, "positions": {}, "orders": []}), encoding="utf-8")
+    t = datetime(2026, 12, 14, 9, 30, 0, tzinfo=IST).timestamp()
+    os.utime(f, (t, t))
+    assert views.write_practice()["priced_at"] == "2026-12-14T09:30:00+05:30"
+
+
+def test_a_look_up_during_a_pass_is_safe_and_is_not_pruned_by_it(settings, fake, env, monkeypatch):
+    import threading
+    _state(settings, [{"at": "x", "action": "buy", "ticker": "SLOW", "headline": "h"}])
+    v = app_views.Views(settings, fake, clock=lambda: NOW, dotenv=env)
+    started, release = threading.Event(), threading.Event()
+    real = FakeApp.stock
+    pass_thread: list[Any] = []
+
+    def stock(self, ticker, exchange="NSE"):
+        if ticker == "SLOW" and not pass_thread:
+            pass_thread.append(threading.get_ident())
+            started.set()
+            assert release.wait(10)
+        return real(self, ticker, exchange)
+    monkeypatch.setattr(FakeApp, "stock", stock)
+    t = threading.Thread(target=v.write_all, args=(NOW,))
+    t.start()
+    assert started.wait(10)
+    v.write_stock("LOOKED")          # runs on this thread while the pass is waiting inside a source
+    release.set()
+    t.join(10)
+    stocks = app_feed.app_dir(settings.state_dir) / "stocks"
+    assert sorted(p.name for p in stocks.glob("*.json")) == ["LOOKED.json", "SLOW.json"]
+    assert "LOOKED" in v._looked_up
+
+
+def test_the_class_says_it_belongs_on_a_worker_thread():
+    assert "worker thread" in (app_views.Views.__doc__ or "") and "Stop" in (app_views.Views.__doc__ or "")

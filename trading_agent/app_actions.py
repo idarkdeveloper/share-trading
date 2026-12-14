@@ -40,7 +40,7 @@ UNAVAILABLE = "The server cannot take requests right now."
 _ERRORS = {400: "bad request", 405: "method not allowed", 411: "length required", 413: "request too large",
            414: "request too long", 431: "headers too large", 505: "http version not supported"}
 _METHODS = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
-_OFFER = re.compile(r"[A-Z0-9]{2,12}")
+_OFFER = re.compile(r"[0-9a-f]{12}")   # an offer's id (secrets.token_hex(6)); its 4-letter code is only shown, never sent
 _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9&._-]{0,19}")
 _LENGTH = re.compile(r"[0-9]{1,18}")
 _FIELDS = {"stop": {"cancel_gtt"}, "review": {"offer"}, "approve": {"offer", "code", "at", "sig"}, "reject": {"offer"},
