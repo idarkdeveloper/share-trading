@@ -69,6 +69,13 @@
     return (Array.isArray(cols) ? cols : []).filter(function (c) { return c !== null && typeof c === "object" && typeof c.key === "string" && c.key !== ""; });
   }
 
+  function firstColumn(cols, key) {
+    for (var i = 0; i < cols.length; i++) if (cols[i].key === key) return cols[i];
+    return null;
+  }
+
+  var mounted = typeof WeakMap === "function" ? new WeakMap() : null;
+
   function cell(col, row) {
     var t = type(col.type), v = field(row, col.key);
     if (sortKey(v, t) === null) return F.NA;                 // missing for this column: never handed to a format, never 0
@@ -84,7 +91,7 @@
 
   function head(col, sort) {
     var a = ALIGNS.indexOf(col.align) >= 0 ? col.align : type(col.type) === "number" ? "right" : "left";
-    var on = sort && sort.key === col.key, attr = on ? ' aria-sort="' + (sort.dir === "desc" ? "descending" : "ascending") + '"' : "";
+    var on = sort && sort.col === col, attr = on ? ' aria-sort="' + (sort.dir === "desc" ? "descending" : "ascending") + '"' : "";
     var label = F.esc(col.label === undefined || col.label === null || col.label === "" ? col.key : col.label);
     var inner = col.sortable === false ? label :
       '<button type="button" class="sort" data-sort-key="' + F.esc(col.key) + '">' + label +
@@ -96,9 +103,11 @@
     o = o && typeof o === "object" ? o : {};
     var cols = validColumns(o.columns), rows = Array.isArray(o.rows) ? o.rows : [];
     if (!cols.length || !rows.length)
-      return '<div class="table-box" data-empty="true">' + Empty.html({title: F.shown(o.empty) === F.NA ? "Nothing to show" : o.empty, body: ""}) + "</div>";
+      return '<div class="table-box" data-empty="true"><p class="table-title">' + F.esc(F.shown(o.caption) === F.NA ? "Table" : o.caption) + "</p>" +
+        Empty.html({title: F.shown(o.empty) === F.NA ? "Nothing to show" : o.empty, body: "", flat: true}) + "</div>";
     var sort = null, s = o.sort && typeof o.sort === "object" ? o.sort : null;
-    if (s) cols.forEach(function (c) { if (c.key === s.key && c.sortable !== false && (s.dir === "asc" || s.dir === "desc")) sort = {key: c.key, dir: s.dir, type: c.type}; });
+    var first = s ? firstColumn(cols, s.key) : null;   // with duplicate keys the first column is the sorted one
+    if (first && first.sortable !== false && (s.dir === "asc" || s.dir === "desc")) sort = {key: first.key, dir: s.dir, type: first.type, col: first};
     var shown = sort ? sortRows(rows, sort.key, sort.dir, sort.type) : rows;
     var body = shown.map(function (r) {
       return "<tr>" + cols.map(function (c) {
@@ -116,7 +125,8 @@
     var o = options && typeof options === "object" ? options : {};
     var rows = Array.isArray(o.rows) ? o.rows : [];
     var sort = o.sort && typeof o.sort === "object" ? {key: o.sort.key, dir: o.sort.dir === "desc" ? "desc" : "asc"} : null;
-    if (!el) return {update: function () {}};
+    if (!el) return {update: function () {}, destroy: function () {}};
+    if (mounted && mounted.has(el)) mounted.get(el)();   // a second mount replaces the first
     function draw() {
       var active = typeof document !== "undefined" && document.activeElement, key = null;
       if (active && typeof el.contains === "function" && el.contains(active) && active.getAttribute) key = active.getAttribute("data-sort-key");
@@ -129,17 +139,19 @@
         for (var i = 0; i < btns.length; i++) if (btns[i].getAttribute("data-sort-key") === key) { btns[i].focus(); break; }
       }
     }
-    el.addEventListener("click", function (e) {
+    function onClick(e) {
       var b = e.target && typeof e.target.closest === "function" ? e.target.closest("button[data-sort-key]") : null;
       var key = b ? b.getAttribute("data-sort-key") : null;
-      var col = null;
-      validColumns(o.columns).forEach(function (c) { if (c.key === key && c.sortable !== false) col = c; });
-      if (!col) return;
+      var col = firstColumn(validColumns(o.columns), key);
+      if (!col || col.sortable === false) return;
       sort = sort && sort.key === col.key && sort.dir === "asc" ? {key: col.key, dir: "desc"} : {key: col.key, dir: "asc"};
       draw();
-    });
+    }
+    function destroy() { el.removeEventListener("click", onClick); if (mounted) mounted.delete(el); }
+    el.addEventListener("click", onClick);
+    if (mounted) mounted.set(el, destroy);
     draw();
-    return {update: function (next) { rows = Array.isArray(next) ? next : []; draw(); }};
+    return {update: function (next) { rows = Array.isArray(next) ? next : []; draw(); }, destroy: destroy};
   }
 
   var api = {sortRows: sortRows, filterRows: filterRows, html: html, mount: mount};

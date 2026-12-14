@@ -16,7 +16,8 @@
     var a = o.action && typeof o.action === "object" ? o.action : null;
     var href = a ? safeHref(a.href) : null;
     var link = href ? '<a class="empty-action" href="' + F.esc(href) + '">' + F.esc(a.label) + "</a>" : "";
-    return '<section class="empty-state glass"><h2>' + F.esc(o.title) + "</h2><p>" + F.esc(o.body) + "</p>" + link + "</section>";
+    var cls = o.flat === true ? "empty-state" : "empty-state glass";   // flat: inside another box, no second panel
+    return '<section class="' + cls + '"><h2>' + F.esc(o.title) + "</h2><p>" + F.esc(o.body) + "</p>" + link + "</section>";
   }
 
   var api = {html: html, safeHref: safeHref};

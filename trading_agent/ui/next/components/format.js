@@ -79,9 +79,10 @@
   }
 
   function toDate(v) {
-    if (typeof v === "number") return isFinite(v) && v >= MIN_EPOCH_MS ? new Date(v) : null;
-    if (typeof v === "string") return parseZoned(v);   // a time with no zone would be read in the browser's zone
-    return null;
+    var d = null;
+    if (typeof v === "number") d = isFinite(v) ? new Date(v) : null;
+    else if (typeof v === "string") d = parseZoned(v);   // a time with no zone would be read in the browser's zone
+    return d && d.getTime() >= MIN_EPOCH_MS ? d : null;   // one floor for numbers and strings
   }
 
   var fmt = null;

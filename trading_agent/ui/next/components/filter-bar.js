@@ -19,6 +19,10 @@
   // ids hold only letters, digits, "_" and "-", and carry the field's position so two keys never collide.
   function idOf(prefix, i, key) { return prefix + "-" + i + "-" + key.replace(/[^A-Za-z0-9_-]/g, "_"); }
 
+  var mounted = typeof WeakMap === "function" ? new WeakMap() : null, barCount = 0;
+
+  // html() is pure: with no idPrefix it always uses "filter". mount() gives each bar its own default prefix ("filter1", "filter2"...),
+  // so two bars on one page never share ids; an explicit idPrefix wins in both.
   function html(o) {
     o = o && typeof o === "object" ? o : {};
     var prefix = typeof o.idPrefix === "string" && /^[A-Za-z][A-Za-z0-9_-]*$/.test(o.idPrefix) ? o.idPrefix : "filter";
@@ -42,9 +46,14 @@
   function mount(el, options, onChange) {
     var o = options && typeof options === "object" ? options : {};
     var list = fields(o.fields), values = {};
-    list.forEach(function (f) { var v = value(o.values, f.key); if (v !== "") values[f.key] = v; });
-    if (!el) return {values: function () { return {}; }};
-    el.innerHTML = html({fields: o.fields, values: values, idPrefix: o.idPrefix});
+    list.forEach(function (f) {
+      var v = value(o.values, f.key);
+      if (v !== "" && (kind(f) !== "select" || optionsOf(f).indexOf(v) >= 0)) values[f.key] = v;   // same rule as handle()
+    });
+    if (!el) return {values: function () { return {}; }, destroy: function () {}};
+    if (mounted && mounted.has(el)) mounted.get(el)();
+    var prefix = typeof o.idPrefix === "string" ? o.idPrefix : "filter" + (++barCount);
+    el.innerHTML = html({fields: o.fields, values: values, idPrefix: prefix});
     function handle(e) {
       var t = e.target, key = t && typeof t.getAttribute === "function" ? t.getAttribute("data-filter-key") : null, f = null;
       list.forEach(function (x) { if (x.key === key) f = x; });
@@ -54,9 +63,11 @@
       values[key] = t.value;
       if (typeof onChange === "function") onChange(Object.assign({}, values));
     }
+    function destroy() { el.removeEventListener("input", handle); el.removeEventListener("change", handle); if (mounted) mounted.delete(el); }
     el.addEventListener("input", handle);
     el.addEventListener("change", handle);
-    return {values: function () { return Object.assign({}, values); }};
+    if (mounted) mounted.set(el, destroy);
+    return {values: function () { return Object.assign({}, values); }, destroy: destroy};
   }
 
   var api = {html: html, mount: mount};

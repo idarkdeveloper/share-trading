@@ -389,6 +389,7 @@ function fakeEl() {
   el.addEventListener = (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); };
   el.fire = (t, target) => (listeners[t] || []).forEach(fn => fn({type: t, target}));
   el.querySelector = () => null;
+  el.removeEventListener = (t, fn) => { listeners[t] = (listeners[t] || []).filter(f => f !== fn); };
   return el;
 }
 check("table mount: sorts on click, flips direction, keeps rows safe, update re-renders", () => {
@@ -419,6 +420,67 @@ check("filter bar mount: reports changes once, only for its own fields, with a c
   assert.deepStrictEqual(m.values(), {s: "itc", side: "Sell"});
   const none = fakeEl(); FB.mount(none, {fields: [{key: "s", label: "S", kind: "text"}], values: {}}, undefined);
   none.fire("input", {getAttribute: () => "s", value: "x"});
+});
+
+check("fix round 1: filter bar mount drops an initial select value that is not an option", () => {
+  const el = fakeEl();
+  const m = FB.mount(el, {fields: [{key: "side", label: "S", kind: "select", options: ["Buy"]}, {key: "t", label: "T", kind: "text"}], values: {side: "Nope", t: "x"}}, () => {});
+  assert.deepStrictEqual(m.values(), {t: "x"});
+  assert.deepStrictEqual(FB.mount(fakeEl(), {fields: [{key: "side", label: "S", kind: "select", options: ["Buy"]}], values: {side: "Buy"}}).values(), {side: "Buy"});
+});
+check("fix round 1: a select change carrying a value that is not an option is ignored", () => {
+  const el = fakeEl(), got = [];
+  FB.mount(el, {fields: [{key: "side", label: "S", kind: "select", options: ["Buy"]}], values: {}}, (v) => got.push(v));
+  const send = (value) => el.fire("change", {getAttribute: () => "side", value});
+  send("Hold"); send("Buy"); send("Hold");
+  assert.deepStrictEqual(got, [{side: "Buy"}]);
+});
+check("fix round 1: two bars mounted without an idPrefix get different ids; an idPrefix still wins; html stays pure", () => {
+  const f = [{key: "a", label: "A", kind: "text"}], idsOf = (e) => [...e.innerHTML.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+  const e1 = fakeEl(), e2 = fakeEl(), e3 = fakeEl();
+  FB.mount(e1, {fields: f}); FB.mount(e2, {fields: f}); FB.mount(e3, {fields: f, idPrefix: "deals"});
+  assert.ok(idsOf(e1).length === 1 && idsOf(e1)[0] !== idsOf(e2)[0]);
+  assert.ok(idsOf(e3)[0].startsWith("deals-"));
+  assert.strictEqual(FB.html({fields: f}), FB.html({fields: f}));
+});
+check("fix round 1: mounting twice on one element does not stack listeners; destroy removes them", () => {
+  const el = fakeEl(); let draws = 0;
+  const opts = {columns: [{key: "s", label: "S", type: "text", format: (v) => { draws++; return String(v); }}], rows: [{s: "a"}], caption: "c", empty: "e"};
+  T.mount(el, opts); const m = T.mount(el, opts);
+  draws = 0;
+  const click = () => el.fire("click", {closest: () => ({getAttribute: () => "s"})});
+  click(); assert.strictEqual(draws, 1);
+  m.destroy(); draws = 0; click(); assert.strictEqual(draws, 0);
+  const el2 = fakeEl(), got = [];
+  const fo = {fields: [{key: "s", label: "S", kind: "text"}], values: {}};
+  FB.mount(el2, fo, (v) => got.push(v)); const fm = FB.mount(el2, fo, (v) => got.push(v));
+  el2.fire("input", {getAttribute: () => "s", value: "x"}); assert.strictEqual(got.length, 1);
+  fm.destroy(); el2.fire("input", {getAttribute: () => "s", value: "y"}); assert.strictEqual(got.length, 1);
+});
+check("fix round 1: a sort on a sortable:false column is ignored", () => {
+  const cols = [{key: "s", label: "S", type: "text", sortable: false}, {key: "q", label: "Q", type: "number"}];
+  const h = T.html({columns: cols, rows: [{s: "b", q: 1}, {s: "a", q: 2}], sort: {key: "s", dir: "asc"}, caption: "c", empty: "e"});
+  assert.ok(!h.includes("aria-sort") && h.indexOf(">b<") < h.indexOf(">a<"));
+});
+check("fix round 1: duplicate column keys put aria-sort on the first header only", () => {
+  const cols = [{key: "q", label: "First", type: "number"}, {key: "q", label: "Second", type: "number"}];
+  const h = T.html({columns: cols, rows: [{q: 2}, {q: 1}], sort: {key: "q", dir: "asc"}, caption: "c", empty: "e"});
+  assert.strictEqual((h.match(/aria-sort=/g) || []).length, 1);
+  assert.ok(/aria-sort="ascending"[^>]*><button[^>]*>First/.test(h));
+});
+check("fix round 1: an empty table keeps its name visible and adds no nested glass", () => {
+  const h = T.html({columns: COLS, rows: [], caption: EVIL, empty: "No deals yet"});
+  assert.ok(h.includes('class="table-title"') && h.includes("&lt;img") && !h.includes("<img"));
+  assert.ok(h.indexOf("table-title") < h.indexOf("No deals yet"));
+  assert.ok(!/glass/.test(h) && h.includes('class="empty-state"'));
+  assert.ok(Empty.html({title: "t", body: "b"}).includes("glass"));          // the normal panel is unchanged
+});
+check("fix round 1: a zoned time below 1e11 ms is not a time and cannot be fresh", () => {
+  for (const v of ["1970-01-01T00:00Z", "1970-01-01T00:00:00+05:30", "1973-03-03T09:46:39Z"]) {
+    assert.strictEqual(F.ist(v, "2026-12-14T10:00:00+05:30"), "time not known", v); assert.strictEqual(F.isTime(v), false, v);
+    assert.ok(Fresh.html({state: "fresh", asOf: v}).includes("Time not verified"), v);
+  }
+  assert.strictEqual(F.isTime("1973-03-03T09:46:40Z"), true);
 });
 
 console.log(JSON.stringify({n, failures}));
