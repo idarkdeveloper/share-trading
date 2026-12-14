@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -155,27 +156,71 @@ def no_real_secrets(monkeypatch, tmp_path_factory):
     os.environ.update(saved)
 
 
+class NetworkGuard:
+    """What ``no_real_network`` saw: ``bound`` (ports this process bound itself), ``attempted`` (every (host, port) a connect was
+    tried for) and ``refused`` (those it stopped)."""
+
+    def __init__(self) -> None:
+        self.bound: set[int] = set()
+        self.attempted: list[tuple[Any, Any]] = []
+        self.refused: list[tuple[Any, Any]] = []
+
+
 @pytest.fixture(autouse=True)
 def no_real_network(monkeypatch):
-    """Any connection to a non-loopback address fails at once: tests use fakes, and a local test server on 127.0.0.1
-    still works. A real email, Telegram message, Groww or NSE call from a test is a bug this turns into an error."""
+    """Nothing leaves the machine. Every ``*_proxy`` environment variable is removed for the test (this sandbox's own HTTPS proxy
+    is on loopback and would carry a "local" connection to the real internet). A connect is allowed only to a loopback address AND
+    a port this process bound itself (a test server it started); everything else, including any other loopback port, raises. Name
+    lookups for anything but loopback raise too. A child process's own port must be allowed in that test, with a comment."""
+    import os
     import socket
 
-    real_connect = socket.socket.connect
+    for name in [k for k in os.environ if k.lower().endswith("_proxy")]:
+        monkeypatch.delenv(name, raising=False)
+    guard = NetworkGuard()
+    real_bind, real_connect, real_connect_ex = socket.socket.bind, socket.socket.connect, socket.socket.connect_ex
+
+    def bind(self, address):
+        out = real_bind(self, address)
+        try:
+            name = self.getsockname()
+            if isinstance(name, tuple):
+                guard.bound.add(name[1])
+        except OSError:
+            pass
+        return out
+
+    def check(address):
+        host, port = (address[0], address[1]) if isinstance(address, tuple) and len(address) >= 2 else (None, None)
+        guard.attempted.append((host, port))
+        if host in ("127.0.0.1", "::1", "localhost") and port in guard.bound:
+            return
+        guard.refused.append((host, port))
+        raise OSError(f"network access in tests is blocked (tried {host}:{port})")
 
     def connect(self, address):
-        host = address[0] if isinstance(address, tuple) else None
-        if host is not None and host not in ("127.0.0.1", "::1", "localhost"):
-            raise OSError(f"network access in tests is blocked (tried {host})")
+        check(address)
         return real_connect(self, address)
+
+    def connect_ex(self, address):
+        try:
+            check(address)
+        except OSError:
+            return 111   # ECONNREFUSED: connect_ex reports, it does not raise
+        return real_connect_ex(self, address)
+    monkeypatch.setattr(socket.socket, "bind", bind)
     monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
     real_getaddrinfo = socket.getaddrinfo
 
     def getaddrinfo(host, *a, **k):
         if host not in (None, "127.0.0.1", "::1", "localhost", ""):
+            guard.attempted.append((host, None))
+            guard.refused.append((host, None))
             raise OSError(f"network access in tests is blocked (tried {host})")
         return real_getaddrinfo(host, *a, **k)
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    return guard
 
 
 # -- device keys for the phone-approval tests (test_app_keys.py and test_app_bridge.py) ------------------------------------
