@@ -14,7 +14,7 @@
 
 - `app_api.py` and `app_actions.py` import nothing from `config`, `runner`, `groww`, `broker`, `ui`, `live_offers`, `live_approval`, `killswitch` or `cli`, directly or through another module. They read no `.env`.
 - `app_api.py` answers GET only. `app_actions.py` answers POST only, on exactly `/v1/stop`, `/v1/review`, `/v1/approve`, `/v1/reject`, `/v1/pair`, `/v1/lookup`.
-- The bridge never logs in to Groww for a view file. It never calls `App.my_portfolio`, `App.refresh_from_groww` or `App.groww_test`.
+- The bridge never logs in to Groww. It never calls `App.my_portfolio`, `App.refresh_from_groww`, `App.groww_test`, `App.snapshot` or `App.lookup`, and never reads `App.broker`, `App.paper_only` or `App.holding` (the audit showed each of these builds the broker, which can ask Groww for a login token: `docs/design/rebuild/audit/README.md`).
 - Requests older than 60 seconds are refused unread. Each request id is accepted once.
 - A review code is valid for 120 seconds, for one offer, one device, one use.
 - The pairing window is 600 seconds from `app-device add`.
@@ -294,9 +294,12 @@ git commit -m "phone way in: a fingerprint-protected key per device, stored insi
 - Test: `tests/test_app_views.py`, `tests/test_app_api.py`
 
 **Interfaces:**
-- Consumes: `ui.App(settings, dotenv=None)` and its read methods `snapshot()`, `deals()`, `paper_accounts()`, `health()`, `orders()`, `names()`, `stock(ticker)`, `lookup(ticker)`; `live_approval.api_state(settings)`, `live_approval.effective_mode(settings)`; `killswitch.status(state_dir)`. Confirm each method's return shape in `docs/design/rebuild/audit/api.md` (stage 0) before mapping fields.
+- Consumes: `ui.App(settings, dotenv=None)` and ONLY these of its read methods: `deals()`, `paper_accounts()`, `health()`, `orders()`, `names()`, `stock(ticker)`. Not `snapshot()` and not `lookup(ticker)`: both build the broker (`snapshot` reads `self.broker`; `lookup` reaches it through `latest_price`, `holding` and `paper_only`). Before using any other `App` method, read it and everything it calls and confirm it never touches `self.broker`.
+- Consumes, for what `snapshot` would have supplied: recommendations and runs from `State(settings.state_dir / "state.json")` (read how `App.snapshot` builds its `recommendations` and `runs` lists and reuse the same helper functions, not the method); the practice portfolio from `App.practice_broker` (a `LocalPaperBroker` on a local file; confirm it makes no Groww call).
+- Consumes: `live_approval.api_state(settings)`, `live_approval.effective_mode(settings)`; `killswitch.status(state_dir)`; `config.decode_dotenv` and `config.persisted_flags` on the bytes of the real `.env` (the bridge is started with the path of the same `.env` the watch loads and only ever reads it; the `App` it builds has `dotenv=None`, so the `App`'s own persisted flags would come from memory and are not used).
+- `deals()` and `names()` are not route handlers, so `docs/design/rebuild/audit/api.md` has no field list for them: read the methods for their return shapes. For the others, confirm the shape in `api.md`.
 - Produces (`app_views`):
-  - `mode_badge(*, auto_trade: bool, live_orders: bool, approvals: str | None, halt: dict[str, Any] | None) -> dict[str, str]` returning `{"badge", "text"}` with the six texts of the spec's "Modes" table; `approvals` is `None`, `"dry"` or `"live"`.
+  - `mode_badge(*, auto_trade: bool, real_orders: bool, approvals: str | None, halt: dict[str, Any] | None) -> dict[str, str]` returning `{"badge", "text"}` with the seven texts of the spec's "Modes" table, first match in the table's order; `auto_trade` and `real_orders` are the saved-file flags (`config.persisted_flags` returns `(real_orders, auto_trade)`); `approvals` is `None`, `"dry"` or `"live"`.
   - `class Views: __init__(self, settings: Any, app: Any, *, clock: Callable[[], datetime])`; `write_mode() -> dict`, `write_offers() -> dict`, `write_ideas() -> dict`, `write_practice() -> dict`, `write_system() -> dict`, `write_companies() -> int`, `write_stock(symbol: str) -> dict`, `write_all(now) -> list[str]` (the names written; one failing view is recorded in that view's file as `{"as_of", "error": <scrubbed>}` and does not stop the others).
   - Files, all under `state/app/`: `mode.json`, `offers.json`, `ideas.json`, `practice.json`, `system.json`, `companies.json`, `stocks/<SYMBOL>.json`. Every object file has `"as_of"` (IST ISO seconds).
   - `mode.json`: `{"as_of", "badge", "text", "halted": {"at", "by"} | null, "can_approve": bool, "dry_run": bool}`.
@@ -309,13 +312,17 @@ git commit -m "phone way in: a fingerprint-protected key per device, stored insi
 
 ```python
 @pytest.mark.parametrize("kw,badge,text", [
-    (dict(auto_trade=False, live_orders=False, approvals=None, halt=None), "recommend", "Recommendations only: no orders"),
-    (dict(auto_trade=True, live_orders=False, approvals=None, halt=None), "practice", "Practice: the agent trades practice money"),
-    (dict(auto_trade=False, live_orders=True, approvals="dry", halt=None), "dry", "Dry run: approvals go to practice"),
-    (dict(auto_trade=False, live_orders=True, approvals="live", halt=None), "approve", "Real orders: you approve each"),
-    (dict(auto_trade=True, live_orders=True, approvals=None, halt=None), "auto", "Real orders: the agent places them itself"),
-    (dict(auto_trade=False, live_orders=True, approvals="live", halt={"at": "x", "by": "y"}), "stopped", "STOPPED"),
-    (dict(auto_trade=True, live_orders=True, approvals="live", halt=None), "auto", "Real orders: the agent places them itself"),
+    (dict(auto_trade=False, real_orders=False, approvals=None, halt=None), "recommend", "Recommendations only: no orders"),
+    (dict(auto_trade=False, real_orders=True, approvals=None, halt=None), "recommend-live", "Recommendations only: real orders are switched on, nothing places them"),
+    (dict(auto_trade=True, real_orders=False, approvals=None, halt=None), "practice", "Practice: the agent trades practice money"),
+    (dict(auto_trade=True, real_orders=False, approvals="dry", halt=None), "practice", "Practice: the agent trades practice money"),
+    (dict(auto_trade=False, real_orders=False, approvals="dry", halt=None), "dry", "Dry run: approvals go to practice"),
+    (dict(auto_trade=False, real_orders=True, approvals="dry", halt=None), "dry", "Dry run: approvals go to practice"),
+    (dict(auto_trade=False, real_orders=True, approvals="live", halt=None), "approve", "Real orders: you approve each"),
+    (dict(auto_trade=True, real_orders=True, approvals=None, halt=None), "auto", "Real orders: the agent places them itself"),
+    (dict(auto_trade=True, real_orders=True, approvals="live", halt=None), "auto", "Real orders: the agent places them itself"),
+    (dict(auto_trade=False, real_orders=True, approvals="live", halt={"at": "x", "by": "y"}), "stopped", "STOPPED"),
+    (dict(auto_trade=True, real_orders=True, approvals=None, halt={"at": "x", "by": "y"}), "stopped", "STOPPED"),
 ])
 def test_mode_badge(kw, badge, text):
     assert app_views.mode_badge(**kw) == {"badge": badge, "text": text}
@@ -331,7 +338,17 @@ def test_one_failing_view_does_not_stop_the_others(tmp_path): ...    # FakeApp.d
 def test_the_error_text_is_scrubbed(tmp_path): ...                   # an exception carrying "Bearer abc.def" and a URL; neither appears in the file
 def test_views_never_touch_groww_methods(tmp_path):
     v.write_all(NOW); v.write_stock("ITC")
-    assert not {"my_portfolio", "refresh_from_groww", "groww_test", "paper_order", "kill_switch", "update_settings"} & set(app.called)
+    assert not {"my_portfolio", "refresh_from_groww", "groww_test", "paper_order", "kill_switch", "update_settings",
+                "save_settings", "snapshot", "lookup", "broker", "paper_only", "holding"} & set(app.called)
+
+def test_no_view_and_no_lookup_reaches_the_groww_login(tmp_path, monkeypatch):
+    # a REAL ui.App on settings that carry a Groww API key and secret (fake values), not the FakeApp
+    from trading_agent import runner
+    def boom(*a, **k): raise AssertionError("the bridge reached the Groww login")
+    monkeypatch.setattr(runner, "make_groww", boom); monkeypatch.setattr(runner, "resolve_groww_token", boom)
+    # also patch the names ui.py imported, if it imported them directly
+    v = Views(settings_with_groww_keys, ui.App(settings_with_groww_keys, dotenv=None), clock=lambda: NOW)
+    v.write_all(NOW); v.write_stock("ITC")      # must not raise, and no view file may hold an "error" caused by boom
 def test_offers_carry_only_public_fields(tmp_path): ...              # a fake offer with "nonce" and "order" keys; neither is in offers.json
 def test_stock_files_are_written_for_held_offered_and_recommended(tmp_path): ...
 def test_a_symbol_that_is_not_a_safe_file_name_is_refused(tmp_path):

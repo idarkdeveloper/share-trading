@@ -218,7 +218,7 @@ git commit -m "next: the laptop shell with eight destinations, served at /next b
 - Produces: `IDEV.StatusBadge.html(kind: string, text: string) -> string` where kind is one of `ok`, `warn`, `bad`, `info`, `muted`; unknown kinds render as `muted`.
 - Produces: `IDEV.Freshness.html({state: "fresh"|"stale"|"unavailable"|"unknown", asOf?: string, why?: string}) -> string`. Exact words: `Fresh · as of <time>`; `Stale · from <time> · <why>`; `Unavailable · <why>`; `Time not verified`.
 - Produces: `IDEV.MetricCard.html({label, value, sub?, tone?, freshness?}) -> string`.
-- Produces: `IDEV.ModeBanner.html({badge: "recommend"|"practice"|"dry"|"approve"|"auto"|"stopped", text: string}) -> string`; `auto` and `stopped` use the loss tone, the others the warning tone; the text is shown as given.
+- Produces: `IDEV.ModeBanner.html({badge: "recommend"|"recommend-live"|"practice"|"dry"|"approve"|"auto"|"stopped", text: string}) -> string`; `auto` and `stopped` use the loss tone, the others the warning tone; the text is shown as given.
 - Produces: `IDEV.EmptyState.html({title, body, action?: {label, href}}) -> string`.
 - Produces: `IDEV.AnalysisCard.html({symbol, call, confidence?, reason, filters: {ok: boolean, text: string}, permission: string, order: string, asOf?}) -> string`: five labelled rows in this order: `Claude's call`, `Confidence`, `Buy filters`, `Permission`, `Order`. With no `confidence`, the row reads `Not supplied`.
 - Produces: `IDEV.RiskPanel.html({rows: Array<{label, value, state: "passed"|"failed"|"incomplete"|"not-evaluated"|"rejected"}>}) -> string`. Exact state words: `Passed`, `Failed`, `Incomplete`, `Not evaluated`, `Rejected`. Only `passed` uses the profit tone.
@@ -425,19 +425,25 @@ git commit -m "next: dialog, drawer, toast and chart panel"
 
 **Interfaces:**
 - Consumes: the route list in `docs/design/rebuild/audit/api.md` (stage 0) for the exact fields of `/api/state`, `/api/kill-switch` and `/api/approvals/state`.
-- Produces: `IDEV.Api.get(path: string) -> Promise<any>` and `IDEV.Api.post(path: string, body: object) -> Promise<any>` (same-origin only: a path not starting with `/api/` rejects; a non-2xx answer rejects with `{status, message}` taken from the server's JSON `error` field); `IDEV.App.modeFrom(state: object, halt: object|null, approvals: object) -> {badge, text}` using the six badge texts in the spec's "Modes" table.
+- Produces: `IDEV.Api.get(path: string) -> Promise<any>` and `IDEV.Api.post(path: string, body: object) -> Promise<any>` (same-origin only: a path not starting with `/api/` rejects; a non-2xx answer rejects with `{status, message}` taken from the server's JSON `error` field); `IDEV.App.modeFrom(settings: object, halt: object|null, approvals: object) -> {badge, text}` using the seven badge texts in the spec's "Modes" table, first match in the table's order. `settings` is the `settings` object inside `/api/state` (not the top level); the function reads only `settings.real_orders_persisted` and `settings.auto_trade_persisted` (the saved file's flags), never `settings.mode` or `settings.auto_trade` (the dashboard's memory). `halt` is the top-level `halt` of `/api/state` (null, or an object with `at`, `by`, `cancel_gtt`, `text`). `approvals` is the answer of `GET /api/approvals` (`on`, `mode` of `dry` or `live`); on the Demo page that route answers 403, which counts as approvals off.
 
 - [ ] **Step 1: Add the failing checks**
 
 ```js
 check("modeFrom", () => {
-  assert.strictEqual(A.modeFrom({mode: "recommend"}, null, {on: false}).text, "Recommendations only: no orders");
-  assert.strictEqual(A.modeFrom({mode: "paper"}, null, {on: false}).text, "Practice: the agent trades practice money");
-  assert.strictEqual(A.modeFrom({mode: "recommend"}, null, {on: true, mode: "dry"}).text, "Dry run: approvals go to practice");
-  assert.strictEqual(A.modeFrom({mode: "live"}, null, {on: true, mode: "live"}).text, "Real orders: you approve each");
-  assert.deepStrictEqual(A.modeFrom({mode: "live", auto_trade: true}, null, {on: false}), {badge: "auto", text: "Real orders: the agent places them itself"});
-  assert.strictEqual(A.modeFrom({mode: "live"}, {at: "x", by: "y"}, {on: true, mode: "live"}).badge, "stopped");
-  assert.strictEqual(A.modeFrom({}, null, {}).badge, "recommend");     // unknown state never claims a safer mode than "no orders"... and never "live"
+  const S = (real, auto) => ({real_orders_persisted: real, auto_trade_persisted: auto, mode: "live", auto_trade: true});   // mode and auto_trade (memory) must be ignored
+  assert.deepStrictEqual(A.modeFrom(S(false, false), null, {on: false}), {badge: "recommend", text: "Recommendations only: no orders"});
+  assert.deepStrictEqual(A.modeFrom(S(true, false), null, {on: false}), {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"});
+  assert.strictEqual(A.modeFrom(S(false, true), null, {on: false}).text, "Practice: the agent trades practice money");
+  assert.strictEqual(A.modeFrom(S(false, true), null, {on: true, mode: "dry"}).badge, "practice");
+  assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "dry"}).text, "Dry run: approvals go to practice");
+  assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "live"}).text, "Real orders: you approve each");
+  assert.deepStrictEqual(A.modeFrom(S(true, true), null, {on: false}), {badge: "auto", text: "Real orders: the agent places them itself"});
+  assert.strictEqual(A.modeFrom(S(true, true), null, {on: true, mode: "live"}).badge, "auto");
+  assert.strictEqual(A.modeFrom(S(true, false), {at: "x", by: "y", text: "t"}, {on: true, mode: "live"}).badge, "stopped");
+  assert.strictEqual(A.modeFrom(S(true, true), {at: "x", by: "y"}, {on: false}).badge, "stopped");
+  assert.strictEqual(A.modeFrom({}, null, {}).badge, "recommend");            // missing fields read as off
+  assert.strictEqual(A.modeFrom(undefined, null, undefined).badge, "recommend");
 });
 check("api client refuses other hosts", async () => {
   const Api = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "services", "api-client.js"));
@@ -445,7 +451,7 @@ check("api client refuses other hosts", async () => {
 });
 ```
 
-Confirm the field names (`mode`, `auto_trade`) against `api.md` before writing the code; if they differ, change the test to the real names.
+The field names above are those recorded in `docs/design/rebuild/audit/api.md` (the `/api/state`, `/api/kill-switch` and `/api/approvals` rows). Read those rows before writing the code. `ModeBanner` (Task 3) must accept the badge `recommend-live` and draw it in the warning tone; add that case to Task 3's "mode tones" check.
 
 - [ ] **Step 2: Run and see it fail**
 

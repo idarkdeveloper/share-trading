@@ -170,21 +170,35 @@ Flutter, Android only, in a new top-level `app/` folder. Screen width 360 to 430
 
 ### Modes
 
-The badge at the top always states one of:
+The badge at the top always states one of these. The first row that applies wins.
 
 | Badge | When |
 |---|---|
-| "Recommendations only: no orders" | `AUTO_TRADE` off, approvals off |
-| "Practice: the agent trades practice money" | `AUTO_TRADE` on, live orders off |
-| "Dry run: approvals go to practice" | Approvals on, not yet enabled for real |
-| "Real orders: you approve each" | Approvals live |
-| "Real orders: the agent places them itself" (in the loss colour) | `AUTO_TRADE` on with live orders on. Approvals do not exist in this mode (`live_offers` refuses to run beside it), so the Approve screen is never offered. |
-| "STOPPED" | The halt file exists. This overrides the others. |
+| "STOPPED" | The halt file exists. |
+| "Real orders: the agent places them itself" (in the loss colour) | Automatic trading on and real orders on. Approvals do not run in this state (`live_offers` refuses to run beside automatic trading), so the Approve screen is never offered. |
+| "Practice: the agent trades practice money" | Automatic trading on, real orders off. |
+| "Real orders: you approve each" | Approvals on and enabled for real. |
+| "Dry run: approvals go to practice" | Approvals on, not yet enabled for real. |
+| "Recommendations only: real orders are switched on, nothing places them" (in the warning colour) | Automatic trading off, approvals off, real orders on. |
+| "Recommendations only: no orders" | Everything off. |
 
-The bridge works the text out on the server from the same settings and files the dashboard reads
-(`ui.py` near line 937, `live_approval.effective_mode`, `killswitch.status`) and writes it to a file. The app
-shows that text and never works it out for itself. In dry run, the Approve button reads "Place practice order" and
-the screen says so in words.
+What each word means here, and where it is read from:
+
+- **Automatic trading** and **real orders** are judged from the saved settings file, because that is what the watch
+  service loads when it starts and the watch is what places orders. The project's own functions do this
+  (`config.persisted_flags` on the file's text): real orders are on when `GROWW_LIVE_ORDERS` is on and the broker is
+  Groww; automatic trading is `AUTO_TRADE`. The dashboard's own memory can differ from the file until a restart, so
+  it is not used for the badge.
+- **Approvals** come from `live_approval.effective_mode` (off, dry or live).
+- **Stopped** comes from `killswitch.status`.
+- The current dashboard's own mode word (`settings.mode` from `App.snapshot`: `live`, `paper` or `recommend`) is not
+  the badge. It says `live` whenever real orders and a Groww login are on in memory, it never says dry run, and
+  stopped is a separate field.
+
+The bridge works the badge out on the server and writes it to a file. The phone shows that text and never works it
+out for itself. The laptop works it out in the page from `/api/state` (`settings.real_orders_persisted`,
+`settings.auto_trade_persisted`, `halt`) and `/api/approvals` (`on`, `mode`). In dry run, the Approve button reads
+"Place practice order" and the screen says so in words.
 
 ### Approve, step by step
 
@@ -259,9 +273,23 @@ tablet, but the phone's job belongs to the Android app.
 | **Strategy lab** | Factor screen, backtest the screen as a portfolio, signal lab, investor deals backtest, paper accounts, friction gate, plus a Validation view that gathers the leakage, holdout, trial-count and overfitting results the research code already produces |
 | **Replay** | The existing replay (`replay.html`, `replay.js`) in the new shell, behaviour unchanged |
 | **Screener** | The existing screener (`screener.html`, `screener.js`) in the new shell: markets, saved views, presets, filters, columns, CSV |
-| **System health** | Data health, Groww logins today, live checks, kill switch, position size and trade cost tools, and Settings (profile, investors, buy filters, email and alerts, Telegram, daily emails, appearance) |
+| **System health** | Data health, Groww logins today, live checks, kill switch, position size and trade cost tools, and Settings (profile, investors, buy filters, email and alerts, Telegram, daily emails, appearance including text size, layout and density) |
+| **Shell** (on every destination) | The mode badge, the Live and Practice switch, search (the command palette), the Ask bar and voice, the page loader and the "updated" stamp, automatic refresh, the installable-app files, the friction and canary warning banners, and the footer |
 
-The first task of the build is an audit that checks this table against the real page (see "Build order"). If the
+The audit (`docs/design/rebuild/audit/features.md`) found features this table did not name. Their homes:
+
+- **Overview:** "What needs you today" and "Since your last visit".
+- **Portfolio:** the "Stop at Groww" column on each holding, beside the stop-losses setting.
+- **Deals and orders:** the Demo banner, "Copy into practice account", "What if I sell?" and the practice stop
+  editor (all with the practice portfolio); order history notes (Why, Worst dip, Exit) and the Trades or All orders
+  switch; the deal filter chips and the investor filter, which stay remembered in the browser and the address.
+- **AI research:** the stock page overlay and the Look up card, with their hand-offs to a practice buy or sell.
+- **Screener:** the stock details drawer, saved views and the TradingView column setting.
+- **Replay:** the Scorecard, "Deals you could have followed", the blind-ticker test line and the hindsight warning.
+- Three routes no page calls (`/api/jobs`, `/api/orders`, `/api/quote`) get no screen; whether to remove them is
+  the owner's call.
+
+The first task of the build was an audit that checks this table against the real page (see "Build order"). If the
 audit finds a feature this table misses, it gets a home before any screen is built.
 
 ### Rules for every laptop screen
@@ -274,8 +302,13 @@ audit finds a feature this table misses, it gets a home before any screen is bui
   because returns are positive.
 - Order states are: Proposed, Pending checks, Blocked (with reason), Awaiting approval, Submitted, Confirmed,
   Rejected, Unknown. Unknown triggers a status check by order reference, never a resend.
-- The frontend never calculates a financial figure the engine can supply, never writes the live-order switches,
-  and stores no secret in the browser.
+- The frontend never calculates a financial figure the engine can supply and stores no secret in the browser. It
+  can never write `GROWW_LIVE_ORDERS`. Two controls that lead to real orders exist on today's dashboard: Order mode
+  (`AUTO_TRADE`, which needs the typed word REAL whenever the saved result is automatic real trading) and the Enable
+  card for approvals (the typed word ENABLE and a green scorecard). Whether the new screens keep these two controls
+  is the owner's decision (question 1 of the audit summary, `docs/design/rebuild/audit/README.md`); until it is
+  made, the new screens keep both exactly as guarded today and add no easier route.
+- The words "Paper trading only" are never shown when real orders can be on.
 - The four freshness states apply as on the phone. Times are IST.
 
 ### Components
@@ -321,8 +354,15 @@ Who writes the files:
   and writes files only.
 - The bridge uses the same functions the dashboard uses for the same figures, so the two cannot disagree. It
   does this by building the dashboard's own `App` object (`ui.py`) without the web server and calling a fixed list
-  of its read methods. No code is moved out of `ui.py`. A test proves the bridge never calls a method that logs in
-  to Groww or changes anything.
+  of its read methods. No code is moved out of `ui.py`.
+- The audit found that two of the dashboard's read methods are not safe for this: `App.snapshot` and `App.lookup`
+  both build the broker, and with a Groww login by API key that can ask Groww for a new login token. The bridge
+  must not call either. What they would have supplied comes from elsewhere: recommendations and runs from the saved
+  state file, the practice portfolio from the practice account's own file, and a share's page from `App.stock`,
+  which uses the free price source. A test replaces the Groww login code with one that fails the test if it is ever
+  reached, then runs every view and every look-up.
+- Whether the bridge may use the Groww login at all (for fresher figures) is the owner's decision (question 2 of
+  the audit summary). Until it is made, the answer built is no.
 
 ### Changing something
 

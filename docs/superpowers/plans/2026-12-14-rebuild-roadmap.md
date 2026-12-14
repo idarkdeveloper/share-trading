@@ -4,9 +4,9 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 
 | Stage | Plan | Status | Needs | Where it can be built |
 |---|---|---|---|---|
-| 0 | [Audit](2026-12-14-rebuild-0-audit.md) | Written | Nothing | Cloud session |
-| 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Written; needs the corrections below before building | Stage 0's route list for Task 6 | Cloud session |
-| 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Written; needs the corrections below before building | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
+| 0 | [Audit](2026-12-14-rebuild-0-audit.md) | Done: `docs/design/rebuild/audit/` | Nothing | Cloud session |
+| 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Written; corrected after the audit (see below) | Stage 0's route list for Task 6 | Cloud session |
+| 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Written; corrected after the audit (see below); one owner decision can still change it | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
 | 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
 | 5 | Laptop: Overview and Portfolio | Not written | Stages 0 and 1 | Cloud session |
@@ -40,42 +40,31 @@ the owner decides about real orders.
 - Two small packages are added on the server: `cryptography` (to check the phone's signature) and `segno` (to print
   the pairing code in the terminal).
 
-## Corrections the audit requires (pending)
+## Corrections made after the audit
 
-The audit (`docs/design/rebuild/audit/`) found places where the design and the stage plans disagree with the current
-dashboard. The design and the stage 1 to 4 plans are not edited yet; each item below says where. Stages 1 and 2 must
-not be built until their items are settled. Line numbers are those of the files as they stand now.
+The audit (`docs/design/rebuild/audit/`) found places where the design and the stage plans disagreed with the
+current dashboard. These were corrected on 2026-12-14:
 
-- Stage 2 plan, `docs/superpowers/plans/2026-12-14-rebuild-2-way-in.md` line 297 (the "Consumes" line that lists the
-  `App` read methods for the bridge):
-  - `snapshot()` and `lookup(ticker)` can ask Groww for a login token. `snapshot` reads `self.broker`
-    (`App.snapshot` in `trading_agent/ui.py`); `lookup` reaches the broker through `latest_price`, `holding` and
-    `paper_only`. The design says the bridge never logs in to Groww, so the plan contradicts it. Waits for the owner's
-    answer to question 2 of the audit summary (may the bridge use the Groww login?).
-  - `deals()` and `names()` on that line are not route handlers, so `api.md` has no field list for them.
-  - The bridge builds `ui.App(settings, dotenv=None)`. With no `.env` the dashboard's saved-settings flags
-    (`real_orders_persisted`, `auto_trade_persisted`) fall back to the dashboard's memory (`App._persisted_orders`).
-- Design, `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md`, "Modes" (heading line 171, table lines 175 to
-  182, source sentence lines 184 and 185):
-  - The dashboard's mode value (`settings.mode` in `/api/state`, from `App.snapshot`) has three values: `live`,
-    `paper` and `recommend`. Real orders on with `AUTO_TRADE` off reads `live` there, which the table calls
-    "Recommendations only".
-  - It never carries the dry run; that is the Approvals card's practice-run state (`/api/approvals/state`).
-  - Halt is a separate `halt` field.
-  - The badge must say whether it uses the dashboard's memory (`auto_trade`, `mode`) or the saved settings
-    (`auto_trade_persisted`, `real_orders_persisted`).
-  - Line 185 cites "`ui.py` near line 937"; name `App.snapshot` instead.
-- Design, line 277 ("the frontend never writes the live-order switches"): today the dashboard writes `AUTO_TRADE`
-  (guarded by the word REAL, safety S52) and has the Enable card (S38). Waits for the owner's answer to question 1 of
-  the audit summary (`docs/design/rebuild/audit/README.md`).
-- Design, destination table (lines 252 to 262): the items under "Not in the design's table" in
-  `docs/design/rebuild/audit/features.md` (the section starting at line 127) need destinations there, and so does the footer rule: the
-  words "Paper trading only." are hidden when real orders can be on (S52, `features.md` row "The footer disclaimer").
-- Stage 1 plan, `docs/superpowers/plans/2026-12-14-rebuild-1-look-and-shell.md`, the `modeFrom` signature (line 428),
-  its test (lines 433 to 440) and the note on line 448:
-  - It assumes `mode` and `auto_trade` are top-level fields of `/api/state`; they are under `settings`.
-  - It assumes `mode` is `live` only when approvals are live; in the dashboard it is `live` whenever real orders and
-    a Groww login are on, with approvals on or off.
-- Existing code, not part of this branch, for the owner to decide: `/api/close` on the Live page reads the real
-  broker's positions before it refuses (`App.close_position`, `trading_agent/ui.py` line 1982), so it can answer 400
-  "no open position" before the 403 (safety S41).
+- **Design, "Modes":** rewritten. Seven badge texts, first match wins. Automatic trading and real orders are judged
+  from the saved settings file (what the watch loads), not from the dashboard's memory. The dashboard's own mode word
+  (`live`, `paper`, `recommend`) is not the badge. A new text covers real orders on with nothing placing them.
+- **Design, destination table:** a Shell row, and a home for every feature the audit found the table had missed.
+- **Design, rules for every laptop screen:** the frontend can never write `GROWW_LIVE_ORDERS`; the Order mode
+  control and the Enable card stay exactly as guarded today until the owner decides (below); "Paper trading only" is
+  never shown when real orders can be on.
+- **Design and stage 2 plan, the phone's bridge:** it must not call `App.snapshot` or `App.lookup` (both build the
+  broker and can ask Groww for a login token). The plan now names the methods it may call, where the rest of the
+  data comes from, and a test that fails if the Groww login is ever reached. It reads the saved-settings flags from
+  the real `.env` with `config.persisted_flags`.
+- **Stage 1 and 2 plans, the badge:** `modeFrom` and `mode_badge` take the saved-file flags
+  (`real_orders_persisted`, `auto_trade_persisted`), with the corrected field locations and the seven texts.
+
+## Still open: the owner's decisions
+
+Both are set out in `docs/design/rebuild/audit/README.md`.
+
+1. **May the new dashboard switch on automatic real trading and press Enable for real approvals at all?** Until
+   answered, the new screens keep both controls exactly as guarded today. A "no" removes them from stages 6 and 9;
+   Enable would then need a command written first, because the dashboard card is the only supported way today.
+2. **May the phone's bridge use the Groww login?** Until answered, the answer built is no (as the design says). A
+   "yes" would allow fresher figures on the phone and changes stage 2, Task 4.
