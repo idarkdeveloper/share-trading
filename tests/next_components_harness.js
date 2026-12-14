@@ -511,4 +511,17 @@ check("fix round 2: a time at or after 2100 is not a time and cannot be fresh", 
   assert.strictEqual(F.isTime("2099-12-31T23:59Z"), true); assert.strictEqual(F.isTime(4102444799999), true);
 });
 
+check("task 5 carry-over: FilterBar.html's second argument cannot reach id or for unless it is a generated prefix", () => {
+  const f = [{key: "a", label: "A", kind: "text"}];
+  for (const bad of ['x" onclick="y', "filter", "_bar", "_bar1x", "", 5, {}, "_bar1 ", "_bar1\n"]) {
+    const h = FB.html({fields: f}, bad);
+    assert.ok(h.includes('id="filter-0-a"') && h.includes('for="filter-0-a"') && !h.includes("onclick"), String(bad));
+  }
+  assert.ok(FB.html({fields: f}, "_bar7").includes('id="_bar7-0-a"'));
+});
+check("task 5 carry-over: automatically generated FilterBar ids start with _bar", () => {
+  const e = fakeEl(); FB.mount(e, {fields: [{key: "a", label: "A", kind: "text"}]});
+  assert.ok(/<input type="text" id="_bar\d+-0-a"/.test(e.innerHTML), e.innerHTML);
+});
+
 console.log(JSON.stringify({n, failures}));

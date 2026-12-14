@@ -22,13 +22,14 @@
   var mounted = typeof WeakMap === "function" ? new WeakMap() : null, barCount = 0;
 
   var VALID_PREFIX = /^[A-Za-z][A-Za-z0-9_-]*$/;
+  var AUTO_PREFIX = /^_bar\d+$/;   // the only shape html() accepts as its second argument
 
-  // html() is pure: a valid explicit idPrefix wins; otherwise it uses `auto` (a prefix only mount() passes) or "filter".
+  // html() is pure: a valid explicit idPrefix wins; otherwise it uses `auto` (a generated "_barN" prefix only mount() passes; anything else is ignored) or "filter".
   // mount() gives each bar its own generated prefix ("_bar1", "_bar2"...). That shape starts with "_", which VALID_PREFIX
   // rejects, so a generated prefix can never equal an explicit one, and a bad explicit prefix falls back to a generated one.
   function html(o, auto) {
     o = o && typeof o === "object" ? o : {};
-    var prefix = typeof o.idPrefix === "string" && VALID_PREFIX.test(o.idPrefix) ? o.idPrefix : typeof auto === "string" ? auto : "filter";
+    var prefix = typeof o.idPrefix === "string" && VALID_PREFIX.test(o.idPrefix) ? o.idPrefix : typeof auto === "string" && AUTO_PREFIX.test(auto) ? auto : "filter";
     var parts = fields(o.fields).map(function (f, i) {
       var id = idOf(prefix, i, f.key), v = value(o.values, f.key);
       var label = F.esc(F.shown(f.label) === F.NA ? f.key : f.label);
