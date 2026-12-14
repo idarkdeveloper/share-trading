@@ -147,7 +147,7 @@
       sort = sort && sort.key === col.key && sort.dir === "asc" ? {key: col.key, dir: "desc"} : {key: col.key, dir: "asc"};
       draw();
     }
-    function destroy() { el.removeEventListener("click", onClick); if (mounted) mounted.delete(el); }
+    function destroy() { el.removeEventListener("click", onClick); if (mounted && mounted.get(el) === destroy) mounted.delete(el); }   // never drops a newer mount
     el.addEventListener("click", onClick);
     if (mounted) mounted.set(el, destroy);
     draw();

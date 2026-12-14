@@ -58,6 +58,8 @@
   var ISO_ZONED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-](\d{2}):(\d{2}))$/;
   // Epoch milliseconds below this are seconds, zero or negatives (1973-03-03): never a time we can trust.
   var MIN_EPOCH_MS = 1e11;
+  // and from 2100-01-01 on is a typo or a sentinel (9999-12-31, 8.64e15), not a time either.
+  var MAX_EPOCH_MS = Date.UTC(2100, 0, 1);
 
   // A zoned ISO string whose parts are all real (no 30 Feb, no 24:00, no +25:00); the engine's time or nothing.
   function parseZoned(str) {
@@ -82,7 +84,7 @@
     var d = null;
     if (typeof v === "number") d = isFinite(v) ? new Date(v) : null;
     else if (typeof v === "string") d = parseZoned(v);   // a time with no zone would be read in the browser's zone
-    return d && d.getTime() >= MIN_EPOCH_MS ? d : null;   // one floor for numbers and strings
+    return d && d.getTime() >= MIN_EPOCH_MS && d.getTime() < MAX_EPOCH_MS ? d : null;   // one floor and one ceiling for numbers and strings
   }
 
   var fmt = null;

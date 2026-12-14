@@ -483,4 +483,32 @@ check("fix round 1: a zoned time below 1e11 ms is not a time and cannot be fresh
   assert.strictEqual(F.isTime("1973-03-03T09:46:40Z"), true);
 });
 
+check("fix round 2: an old mount's destroy does not unregister a newer mount", () => {
+  const count = (el) => Object.values(el.listeners).reduce((n, l) => n + l.length, 0);
+  const el = fakeEl(), opts = {columns: COLS, rows: trows, caption: "c", empty: "e"};
+  const m1 = T.mount(el, opts); T.mount(el, opts); m1.destroy(); T.mount(el, opts);
+  assert.strictEqual(el.listeners.click.length, 1);
+  const el2 = fakeEl(), fo = {fields: [{key: "s", label: "S", kind: "text"}], values: {}};
+  const f1 = FB.mount(el2, fo, () => {}); FB.mount(el2, fo, () => {}); f1.destroy(); FB.mount(el2, fo, () => {});
+  assert.strictEqual(count(el2), 2);                       // one "input" and one "change"
+});
+check("fix round 2: generated id prefixes cannot collide with a valid explicit one, and a bad explicit one is not shared", () => {
+  const f = [{key: "a", label: "A", kind: "text"}], id = (o) => { const e = fakeEl(); FB.mount(e, Object.assign({fields: f}, o)); return /<input type="text" id="([^"]+)"/.exec(e.innerHTML)[1]; };
+  const auto = []; for (let i = 0; i < 6; i++) auto.push(id({}));
+  for (let i = 1; i <= 12; i++) auto.push(id({idPrefix: "filter" + i}), id({idPrefix: "_bar" + i}));   // valid explicit, and a shape that is not valid
+  const bad = [id({idPrefix: "9x"}), id({idPrefix: "a b"}), id({idPrefix: EVIL}), id({idPrefix: ""})];
+  const all = auto.concat(bad);
+  assert.strictEqual(new Set(all).size, all.length, all.join());
+  assert.ok(all.every(i => /^[A-Za-z0-9_-]+$/.test(i)));
+  assert.ok(id({idPrefix: "filter4"}).startsWith("filter4-"));
+  assert.ok(FB.html({fields: f, idPrefix: "_bar1"}).includes('id="filter-0-a"'));     // html() never trusts an explicit generated-looking prefix
+});
+check("fix round 2: a time at or after 2100 is not a time and cannot be fresh", () => {
+  for (const v of ["9999-12-31T23:59Z", "2100-01-01T00:00Z", "2100-01-01T05:30:00+05:30", 8.64e15, 4102444800000]) {
+    assert.strictEqual(F.ist(v, "2026-12-14T10:00:00+05:30"), "time not known", String(v)); assert.strictEqual(F.isTime(v), false, String(v));
+    assert.ok(Fresh.html({state: "fresh", asOf: v}).includes("Time not verified"), String(v));
+  }
+  assert.strictEqual(F.isTime("2099-12-31T23:59Z"), true); assert.strictEqual(F.isTime(4102444799999), true);
+});
+
 console.log(JSON.stringify({n, failures}));

@@ -21,11 +21,14 @@
 
   var mounted = typeof WeakMap === "function" ? new WeakMap() : null, barCount = 0;
 
-  // html() is pure: with no idPrefix it always uses "filter". mount() gives each bar its own default prefix ("filter1", "filter2"...),
-  // so two bars on one page never share ids; an explicit idPrefix wins in both.
-  function html(o) {
+  var VALID_PREFIX = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+  // html() is pure: a valid explicit idPrefix wins; otherwise it uses `auto` (a prefix only mount() passes) or "filter".
+  // mount() gives each bar its own generated prefix ("_bar1", "_bar2"...). That shape starts with "_", which VALID_PREFIX
+  // rejects, so a generated prefix can never equal an explicit one, and a bad explicit prefix falls back to a generated one.
+  function html(o, auto) {
     o = o && typeof o === "object" ? o : {};
-    var prefix = typeof o.idPrefix === "string" && /^[A-Za-z][A-Za-z0-9_-]*$/.test(o.idPrefix) ? o.idPrefix : "filter";
+    var prefix = typeof o.idPrefix === "string" && VALID_PREFIX.test(o.idPrefix) ? o.idPrefix : typeof auto === "string" ? auto : "filter";
     var parts = fields(o.fields).map(function (f, i) {
       var id = idOf(prefix, i, f.key), v = value(o.values, f.key);
       var label = F.esc(F.shown(f.label) === F.NA ? f.key : f.label);
@@ -52,8 +55,7 @@
     });
     if (!el) return {values: function () { return {}; }, destroy: function () {}};
     if (mounted && mounted.has(el)) mounted.get(el)();
-    var prefix = typeof o.idPrefix === "string" ? o.idPrefix : "filter" + (++barCount);
-    el.innerHTML = html({fields: o.fields, values: values, idPrefix: prefix});
+    el.innerHTML = html({fields: o.fields, values: values, idPrefix: o.idPrefix}, "_bar" + (++barCount));
     function handle(e) {
       var t = e.target, key = t && typeof t.getAttribute === "function" ? t.getAttribute("data-filter-key") : null, f = null;
       list.forEach(function (x) { if (x.key === key) f = x; });
@@ -63,7 +65,7 @@
       values[key] = t.value;
       if (typeof onChange === "function") onChange(Object.assign({}, values));
     }
-    function destroy() { el.removeEventListener("input", handle); el.removeEventListener("change", handle); if (mounted) mounted.delete(el); }
+    function destroy() { el.removeEventListener("input", handle); el.removeEventListener("change", handle); if (mounted && mounted.get(el) === destroy) mounted.delete(el); }   // never drops a newer mount
     el.addEventListener("input", handle);
     el.addEventListener("change", handle);
     if (mounted) mounted.set(el, destroy);
