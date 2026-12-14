@@ -599,23 +599,17 @@ def test_the_time_stamp_takes_ascii_digits_only(tmp_path):
         rq._check_request(dict(_req_with(), at="\u0662026-12-14T08:00:00+00:00"))
 
 
-def test_the_first_requests_arriving_together_all_succeed(tmp_path):
-    # the folder does not exist yet: eight writers race to make it, and none may fail on "File exists"
-    errors: list[Exception] = []
+def test_a_folder_that_appears_between_the_check_and_the_mkdir_is_fine(tmp_path, monkeypatch):
+    # another request makes requests/ in the gap between "does it exist" and "make it": no error, the write succeeds
+    from pathlib import Path
+    real_mkdir = Path.mkdir
 
-    def go(state, barrier):
-        barrier.wait()
-        try:
-            rq.write_request(state, rq.new_request("stop", "pixel", {}, datetime.now(timezone.utc)))
-        except Exception as e:  # noqa: BLE001
-            errors.append(e)
+    def racing_mkdir(self, *a, **k):
+        if self.name == rq.REQUESTS_DIR and not k.get("exist_ok"):
+            real_mkdir(self, *a, **k)   # the other writer got there first
+            raise FileExistsError(17, "File exists")
+        return real_mkdir(self, *a, **k)
 
-    for n in range(20):   # the race is narrow: many rounds, each in a fresh state folder
-        state, barrier = tmp_path / str(n), threading.Barrier(8)
-        threads = [threading.Thread(target=go, args=(state, barrier)) for _ in range(8)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(10)
-        assert len(rq.read_pending(state, datetime.now(timezone.utc))) == 8
-    assert errors == []
+    monkeypatch.setattr(Path, "mkdir", racing_mkdir)
+    rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, datetime.now(timezone.utc)))
+    assert len(rq.read_pending(tmp_path, datetime.now(timezone.utc))) == 1

@@ -14,6 +14,7 @@ code, signature, key, query string) is logged or echoed."""
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import logging
 import os
@@ -60,8 +61,9 @@ def _no_constant(name: str) -> Any:
 
 
 def _text(value: Any, limit: int) -> str | None:
-    """Non-empty printable ASCII of at most ``limit`` characters, else None."""
-    if isinstance(value, str) and 0 < len(value) <= limit and value.isascii() and value.isprintable():
+    """Printable ASCII of 1 to ``limit`` characters with no leading or trailing space, else None."""
+    if (isinstance(value, str) and 0 < len(value) <= limit and value.isascii() and value.isprintable()
+            and value == value.strip()):
         return value
     return None
 
@@ -104,8 +106,10 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
         sys_version = ""
         device: str | None = None
         timeout = REQUEST_TIMEOUT_S
+        _answered = False
 
         def _send(self, status: int, body: Any) -> None:
+            self._answered = True
             data = json.dumps(body).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -130,7 +134,10 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
             return parts[1] if len(parts) == 3 else ""
 
         def _secret(self) -> str | None:
-            scheme, _, token = (self.headers.get("Authorization") or "").partition(" ")
+            given = self.headers.get_all("Authorization") or []
+            if len(given) != 1:   # two Authorization headers: no secret (the same 401 as none at all)
+                return None
+            scheme, _, token = given[0].partition(" ")
             return token.strip() if scheme.lower() == "bearer" else None
 
         def _body(self) -> bytes | None:
@@ -149,13 +156,25 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
             if int(text) > MAX_BODY:
                 self._fail(413)
                 return None
-            return self.rfile.read(int(text))
+            raw = self.rfile.read(int(text))
+            if len(raw) != int(text):   # the client hung up before sending what it promised
+                self._fail(400)
+                return None
+            return raw
 
         def do_POST(self) -> None:
+            self.close_connection = True
             try:
                 self._post()
             except OSError:   # the client went away or stalled past the timeout: nothing to say, nothing written
-                self.close_connection = True
+                pass
+            except Exception as e:  # noqa: BLE001 - whatever it was, the phone gets the fixed sentence and the log the type only
+                log.error("app-actions: unexpected %s", type(e).__name__)
+                try:
+                    if not self.wfile.closed and not self._answered:
+                        self._send(503, {"error": UNAVAILABLE})
+                except OSError:
+                    pass
 
         def _post(self) -> None:
             kind = ROUTES.get(self._target())
@@ -170,8 +189,8 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
             raw = self._body()
             if raw is None:
                 return
-            ctype = (self.headers.get("Content-Type") or "").partition(";")[0].strip().lower()
-            if ctype != "application/json":
+            types = self.headers.get_all("Content-Type") or []
+            if len(types) != 1 or types[0].partition(";")[0].strip().lower() != "application/json":
                 self._fail(400)
                 return
             try:
@@ -205,13 +224,21 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
     return Handler
 
 
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """The standard hook prints a full traceback (exception text included) to stderr: log the type name only."""
+        exc = sys.exc_info()[1]
+        log.error("app-actions: unhandled %s", type(exc).__name__)
+
+
 def make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None,
                 clock: Callable[[], datetime] | None = None) -> ThreadingHTTPServer:
     state_dir = Path(state_dir)
-    server = ThreadingHTTPServer(
+    server = _Server(
         (host, port),
         make_handler(state_dir, authenticator or Authenticator(state_dir), clock or (lambda: datetime.now(timezone.utc))))
-    server.daemon_threads = True
     return server
 
 
@@ -233,7 +260,18 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--port", type=int, help=f"default: {DEFAULT_PORT}")
 
 
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def run(args: argparse.Namespace) -> int:
+    if not _is_loopback(args.host):
+        print("Listening beyond this machine: put this behind Tailscale only.", file=sys.stderr)
     port = args.port if args.port is not None else DEFAULT_PORT
     try:
         serve(Path(args.state_dir), args.host, port)

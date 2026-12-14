@@ -507,3 +507,94 @@ def test_a_bad_port_env_is_not_read(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(app_actions, "serve", lambda state, host, port: seen.update(port=port))
     assert app_actions.main(["--state-dir", str(tmp_path)]) == 0 and seen["port"] == 8789
+
+
+# ------------------------------------------------------------------- hardening round
+
+MARK = "MARKER-7731-secretish"
+
+
+def _no_trace(capfd, caplog):
+    out = capfd.readouterr()
+    for text in (out.err, out.out, caplog.text):
+        assert MARK not in text and "Traceback" not in text, text
+
+
+@pytest.mark.parametrize("target,exc", [("write", RuntimeError), ("auth", KeyError), ("new", ZeroDivisionError)])
+def test_an_unexpected_exception_is_the_fixed_503_with_no_trace(tmp_path, monkeypatch, capfd, caplog, target, exc):
+    secret = add_device(tmp_path, "pixel")
+    auth = Authenticator(tmp_path)
+    a = Act(tmp_path, auth)
+    boom = lambda *x, **k: (_ for _ in ()).throw(exc(MARK))   # noqa: E731
+    if target == "write":
+        monkeypatch.setattr(rq, "write_request", boom)
+    elif target == "auth":
+        monkeypatch.setattr(auth, "check", boom)
+    else:
+        monkeypatch.setattr(rq, "new_request", boom)
+    try:
+        with caplog.at_level("DEBUG"):
+            status, body, _ = a.post("/v1/stop", {"cancel_gtt": False}, secret)
+        assert (status, body) == (503, {"error": "The server cannot take requests right now."})
+        assert a.files() == []
+    finally:
+        _close(a)
+    _no_trace(capfd, caplog)
+
+
+def test_the_servers_own_error_hook_names_only_the_exception_type(act, capfd, caplog):
+    with caplog.at_level("DEBUG"):
+        try:
+            raise RuntimeError(MARK)
+        except RuntimeError:
+            act.server.handle_error(None, ("127.0.0.1", 1))
+    _no_trace(capfd, caplog)
+    assert "RuntimeError" in caplog.text
+
+
+def test_a_body_shorter_than_content_length_is_400_and_writes_nothing(act):
+    payload = (f"POST /v1/review HTTP/1.1\r\nAuthorization: Bearer {act.secret}\r\nContent-Type: application/json\r\n"
+               "Content-Length: 40\r\n\r\n").encode() + b'{"offer": "AB"}'   # 15 of the promised 40, then half-close
+    with socket.create_connection(("127.0.0.1", act.port), timeout=5) as s:
+        s.sendall(payload)
+        s.shutdown(socket.SHUT_WR)
+        data = s.recv(4096)
+    assert data.split(b" ")[1] == b"400" and act.files() == []
+
+
+def test_duplicate_authorization_is_the_same_401_and_duplicate_content_type_is_400(act):
+    body = b'{"offer": "AB"}'
+    head = f"POST /v1/review HTTP/1.1\r\nContent-Length: {len(body)}\r\n"
+    auth = f"Authorization: Bearer {act.secret}\r\n"
+    ctype = "Content-Type: application/json\r\n"
+    s401, b401 = _raw_exchange(act, (head + auth + auth + ctype + "\r\n").encode() + body)
+    s_none, b_none = _raw_exchange(act, (head + ctype + "\r\n").encode() + body)
+    assert (s401, b401) == (s_none, b_none) == (401, {"error": "unauthorised"})
+    assert _raw_exchange(act, (head + auth + ctype + ctype + "\r\n").encode() + body)[0] == 400
+    assert act.files() == []
+
+
+@pytest.mark.parametrize("path,body", [
+    ("/v1/approve", {**GOOD_APPROVE, "code": " c"}), ("/v1/approve", {**GOOD_APPROVE, "code": "c "}),
+    ("/v1/approve", {**GOOD_APPROVE, "sig": " "}), ("/v1/approve", {**GOOD_APPROVE, "at": " 2026 "}),
+    ("/v1/pair", {"pubkey": " k"}), ("/v1/pair", {"pubkey": "k "}), ("/v1/pair", {"pubkey": "   "}),
+    ("/v1/review", {"offer": " AB"}), ("/v1/review", {"offer": "AB "}), ("/v1/lookup", {"symbol": " TCS"}),
+    ("/v1/lookup", {"symbol": "TCS "}), ("/v1/lookup", {"symbol": " "}),
+])
+def test_text_fields_with_edge_whitespace_are_400(act, path, body):
+    assert act.post(path, body, act.secret)[0] == 400 and act.files() == []
+
+
+def test_a_text_field_with_inner_spaces_is_still_fine(act):
+    assert act.post("/v1/pair", {"pubkey": "a b"}, act.secret)[0] == 202
+
+
+@pytest.mark.parametrize("host,warns", [("127.0.0.1", False), ("::1", False), ("localhost", False), ("127.0.0.2", False),
+                                        ("0.0.0.0", True), ("100.64.0.5", True), ("192.168.1.2", True), ("::", True),
+                                        ("example.com", True)])
+def test_a_host_beyond_loopback_gets_one_warning_line_and_still_starts(tmp_path, monkeypatch, capsys, host, warns):
+    seen = {}
+    monkeypatch.setattr(app_actions, "serve", lambda state, h, port: seen.update(host=h))
+    assert app_actions.main(["--state-dir", str(tmp_path), "--host", host]) == 0 and seen["host"] == host
+    err = capsys.readouterr().err
+    assert (err.strip() == "Listening beyond this machine: put this behind Tailscale only.") if warns else err == ""
