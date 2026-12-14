@@ -1,0 +1,441 @@
+# idev25 rebuild: new screens on the existing engine
+
+Status: DRAFT for the owner's approval. Nothing is built. Written 2026-12-14.
+
+Mockups (sample figures only): the canvas "Phone app look options" in the owner's Claude artifacts, bottom two
+rows marked CHOSEN. Flat previews for the builder are in this repository:
+`docs/design/rebuild/phone-chosen-look.jpg` and `docs/design/rebuild/laptop-overview.jpg`. They were rendered with a
+fallback font and without the real blur, so they show layout and colour, not the final finish.
+
+This document replaces the look and screen list of `2026-10-18-phone-app-design.md`. That document's server facts,
+its Tailscale decision and its "the phone never holds Groww keys" rule still stand. Where the two disagree, this one
+wins.
+
+## Intent
+
+The owner wants the app's screens rebuilt from a blank page: a true Android app for the phone and a redesigned
+dashboard for the laptop, both with one modern look. The reason: the engine is trusted and well tested, but the
+dashboard has grown into one very large page that was not designed as a whole, and the phone app designed in October
+was never finished. The owner is usually away from the laptop and wants to see the money, act on a waiting order and
+stop everything from the phone.
+
+The engine does not change. Every trading rule, safety check, research method and test stays as it is.
+
+## Goals
+
+1. **One look on both devices:** glass panels on a midnight-blue ground, with a floating dock on the phone and a
+   sidebar on the laptop (see "The look").
+2. **Android app that can look, stop and approve from the first release:** portfolio, ideas, practice accounts,
+   stock pages, search and ask; the kill switch; review, place and reject of orders the agent has offered, with a
+   fingerprint.
+3. **Laptop dashboard reorganised into eight destinations** that hold every feature the current dashboard has. No
+   feature is lost.
+4. **One secured way in for the phone**, where reading is separated from the three things that change something.
+5. **The old dashboard keeps working until the new one covers it**, then it is removed.
+
+## Non-goals
+
+- No change to the trading engine, research code, order code, safety checks, Telegram bot or emails, except one
+  link added to the offer alert and figure-building code moved into shared modules unchanged (both described below).
+- No new order types. The phone cannot type in an order. It can only act on an offer the agent made
+  (`live_offers.py`), exactly as Telegram and the Approvals card do today.
+- No settings changes from the phone. Settings stay on the laptop.
+- No releasing the kill switch from the phone or the new dashboard. Stopping is allowed everywhere; starting again
+  stays the server's own command (`kill-switch --release`), as now. Telegram and the current dashboard cannot
+  release it either, and that does not change.
+- No iPhone app, no Play Store release, no public internet address.
+- No phone push notifications in this project (see "Calls I made").
+- Hindi commands and the US, UK and Japan displays from the October list are not in this project.
+
+## Anti-goals
+
+- Anything that makes the Groww account or the money less safe than today, even if the app works. A feature that
+  needs a weaker lock is dropped.
+- A screen that shows a real order as placed before the engine confirms it.
+- Real and practice money added into one total, or shown without saying which is which.
+- A figure with no "as of" time, or a stale figure that looks live.
+- Glass that makes a number hard to read.
+
+## Constraints
+
+- The server is the Oracle machine described in the October document: 2 ARM cores, about 10 GB free memory. The
+  services are `trading-agent-watch`, `trading-agent-dashboard` and `trading-agent-app-api`.
+- The phone reaches the server over Tailscale only.
+- The Android app is built on the owner's Windows PC with Flutter. It cannot be built, run or seen from a cloud
+  session, so every phone check in the plan is a step the owner runs.
+- The Groww daily login cap and market-hours window are never worked around.
+- Tests use fakes only. No real keys in code, tests, logs or chat.
+- CI runs `ruff`, `mypy` and `pytest` on Python 3.15. The JavaScript harnesses in `tests/*.js` run under Node from
+  pytest. All of it stays green at every stage.
+
+## Decisions made by the owner (2026-12-14)
+
+- New screens on the existing engine. The engine is not rewritten.
+- A true Android app plus a redesigned laptop dashboard (not one web app for both).
+- The phone may look, stop and approve from day one.
+- Card style: glass. Navigation on the phone: floating dock, no tab bar. Palette: midnight blue.
+- The pasted "idev25 product design and frontend architecture blueprint" is a reference for the laptop: its eight
+  destinations, component list, freshness states, five separate concepts and safety rules are adopted here.
+- This session produces the design and the build plans only. No product code.
+
+## Approaches considered
+
+### What kind of app (the owner picked B)
+
+| | Approach | Trade-off |
+|---|---|---|
+| A | One web app, installed on the phone's home screen, replacing the dashboard and the unfinished Android app | One codebase, testable in a cloud session. Less native feel; I recommended it. |
+| **B** | **A true Android app plus a redesigned laptop dashboard** | **Best phone feel. Two apps to keep in step; the Android part can only be checked by the owner.** |
+| C | Android app only, dashboard retired | Simplest to use. Research, backtest and replay tables are poor on a phone. |
+
+### How the phone's stop and approve reach the engine (my pick: A; the owner has not been asked)
+
+Today `app_api.py` is read-only by construction: it reads two files, never loads `.env` and imports no Groww code.
+Stop and approve need a way to change something without giving that process the keys.
+
+| | Approach | Trade-off |
+|---|---|---|
+| **A** | **Request files.** A phone-facing process writes a small request file (stop, review, approve, reject, pair or look up a share) into `state/app/requests/`. A new small service that holds engine access, the bridge, picks it up within about a second, runs the existing code (`killswitch.engage`, `Approvals.review/approve/reject`) and writes a result file the API hands back. | **The phone-facing processes still hold no keys and cannot reach any other route. A break-in there can only ask for those few things, and each is checked again by the engine. Costs: one new small service and a second or so of delay.** |
+| B | The phone API forwards three fixed routes to the dashboard on `127.0.0.1:8787` | Least new code and an instant answer. But the phone-facing process can then open a connection to a service whose other routes change settings and practice accounts, protected only by a list in code. The dashboard must also be running. |
+| C | The phone talks to the dashboard directly, with a login added | One server to maintain. Every dashboard write route becomes reachable from the phone's network path. Rejected in October for this reason. |
+
+### Laptop frontend technology (my pick: A)
+
+| | Approach | Trade-off |
+|---|---|---|
+| **A** | **Modular plain JavaScript and CSS, no build step**, as the blueprint proposes | **Matches what exists (`common.js`, the Node harnesses, vendored chart library). Nothing new to install on the server.** |
+| B | A framework with a build step (React and Vite) | Better component tooling. Adds Node to the deploy and CI, and rewrites the test harnesses, for a single-user app. |
+
+## The look
+
+One visual language, written once as named tokens and used by both apps (CSS variables on the laptop, a Dart theme
+on the phone).
+
+| Token | Value | Use |
+|---|---|---|
+| Ground | `#0C1322` with three soft light sources (blue top-left, teal right, indigo bottom-left) | Page background |
+| Glass | `rgba(150,180,225,0.13)`, 18 px blur, 1 px edge `rgba(190,212,245,0.26)` | Cards and panels |
+| Dense glass | `rgba(13,21,38,0.80)`, same blur and edge | Money and safety panels (see below) |
+| Text | `#EDF3FB` | Primary text |
+| Muted | `#B4C2D6` | Labels and secondary text |
+| Action | `#2563EB` with white text | Buttons, the waiting-order banner, the active dock item |
+| Profit | `#5FE0AC` | Gains, passed checks |
+| Loss | `#FF8A8A` | Losses, the Stop control |
+| Warning | `#F8C257` | Mode badge, late data, expiry |
+
+- **Type:** Inter (already shipped in `ui/fonts`), tabular figures for every number. Phone sizes: 38 px for the
+  total, 16 px headings, 14 px body, 12 px labels. Laptop: 24 px page title, 26 px key figures, 14 px body.
+- **Radius:** 20 px cards on the phone, 18 px on the laptop, full pills for badges and the dock.
+- **Shape as well as colour:** every gain or loss carries a sign or arrow; every status carries its word.
+- **Glass rules (my calls, to keep the owner's choice readable):**
+  1. Text on glass must reach a contrast of 4.5 to 1 against the brightest part of the ground behind it. The tints
+     above were chosen for that; the builder measures it.
+  2. The Approve screen, the kill-switch confirmation and any panel that states an amount of real money use dense
+     glass.
+  3. At most one blurred layer over another. No glass on table rows.
+  4. A "Reduce effects" setting, and the phone's own reduce-transparency setting, swap glass for solid `#182438`
+     panels. On the laptop, browsers without blur support get the same solid panels.
+  5. No animated background. The light sources do not move.
+
+## The phone app
+
+Flutter, Android only, in a new top-level `app/` folder. Screen width 360 to 430 px. Touch targets at least 44 px.
+
+### Moving around
+
+- **Floating dock** at the bottom of the four main screens: Home, Ideas, Practice, More. The active item shows its
+  name; the others are icons with spoken labels for screen readers.
+- **Stop** and the **mode badge** sit at the top of every screen, the dock screens and the pages under them.
+- **Search** is a button in the header of the dock screens. It finds shares and companies; typed or spoken
+  questions go to the same place (see "Search and ask").
+- A waiting order is not a dock item. It appears as the banner on Home, as a count on the Ideas icon, and opens
+  from the Telegram alert.
+
+### Screens
+
+| Screen | Shows | Actions |
+|---|---|---|
+| **Home** | Groww total, today's change, returns, "as of" time; the waiting-order banner; holdings as cards; Claude's latest recommendations with a small trend line | Open a holding, an idea or the waiting order; pull to refresh the stored figures |
+| **Ideas** | One feed: Claude's recommendations (with the checks that allowed or blocked each), disclosed deals, promoter and fund buying. Filter by kind. | Open a share; open a waiting order |
+| **Practice** | The practice portfolio and the paper accounts (forward test, residual momentum, top-10 and the others in `/api/paper-accounts`), each clearly marked "practice money" | Look only |
+| **More** | Data health (failing sources first), Groww login count, order history, the kill-switch state, app settings (Reduce effects, lock timeout), about | Engage the kill switch |
+| **Stock** | Price, range buttons (1D, 1W, 1M, 1Y, Max), chart, what you hold, Claude's view, deals and insider activity for that share | Open the waiting order for that share if there is one |
+| **Approve** | The offer: side, share, quantity, limit, fresh price with its time, order value, cash after, budget left, each safety check with pass or fail, Claude's reason, expiry countdown | Reject; Place real order (fingerprint) |
+| **Order result** | Placed, filled, cancelled unfilled, refused (with the reason) or unknown | If unknown: "Check status", which looks the order up by its reference. Never "try again". |
+| **Stop** | What stopping does, in five plain lines | Hold to stop (see "Stop") |
+| **Search and ask** | Results as you type; answers as cards | Open a share, the portfolio, the news |
+| **Pairing** | First run: scan a code shown by the server's command line | Pair this phone |
+
+### Modes
+
+The badge at the top always states one of:
+
+| Badge | When |
+|---|---|
+| "Recommendations only: no orders" | `AUTO_TRADE` off, approvals off |
+| "Practice: the agent trades practice money" | `AUTO_TRADE` on, live orders off |
+| "Dry run: approvals go to practice" | Approvals on, not yet enabled for real |
+| "Real orders: you approve each" | Approvals live |
+| "Real orders: the agent places them itself" (in the loss colour) | `AUTO_TRADE` on with live orders on. Approvals do not exist in this mode (`live_offers` refuses to run beside it), so the Approve screen is never offered. |
+| "STOPPED" | The halt file exists. This overrides the others. |
+
+The bridge works the text out on the server from the same settings and files the dashboard reads
+(`ui.py` near line 937, `live_approval.effective_mode`, `killswitch.status`) and writes it to a file. The app
+shows that text and never works it out for itself. In dry run, the Approve button reads "Place practice order" and
+the screen says so in words.
+
+### Approve, step by step
+
+1. The agent makes an offer and sends its Telegram alert as now. The alert gains a link that opens the app on that
+   offer. Telegram buttons accept only web links, so the link is the server's Tailscale web address
+   (`https://<host>.<tailnet>.ts.net/...`, the `tailscale serve` address from the runbook, section 15). Android
+   cannot verify app links for a private address, so the owner turns on "open supported links" for the app once;
+   until then the link shows a one-line page with an "Open in the app" button.
+2. Opening the offer asks the engine for a **review**: fresh price, fresh checks, a one-time code for this offer.
+   The screen shows them with the time.
+3. "Place real order" is enabled only if every check passed and the offer has not expired. Pressing it asks for the
+   fingerprint.
+4. The fingerprint unlocks a key held in the phone's secure hardware. The app signs the offer id, the one-time code
+   and the time with it and sends the request.
+5. The bridge verifies the signature, then runs the existing `Approvals.approve(offer_id, via="phone")`, which
+   re-checks everything and claims the offer once. (`"app"` is already what the dashboard records, so the phone
+   gets its own word and the offer history stays clear.) The app shows "Sending…" and then the engine's answer.
+6. If no answer comes within 15 seconds the app shows "Unknown: checking" and keeps asking for the offer's state.
+   It never sends the approval again.
+
+Reject is one tap and a confirm, with no fingerprint: rejecting can only make things safer.
+
+### Stop
+
+Stop is reachable in one tap from every screen. It opens a sheet that says what will happen and has a
+hold-for-two-seconds button. No fingerprint and no typed word: speed matters more here, and stopping only makes
+things safer. The request carries the same meaning as typing HALT on the dashboard. The sheet has the dashboard's
+own extra choice, "Also cancel stop-loss orders at Groww", off by default. The app then shows STOPPED everywhere
+and says that starting again is done on the server.
+
+After a stop the app still works for looking: the bridge keeps running, so the mode, the offers (which can still be
+rejected) and the stored figures are served. The watch service is stopped by the kill switch, so the portfolio
+figures age and are marked Stale with the reason "stopped".
+
+### Search and ask
+
+Search by name or symbol uses the stored company list. Typed or spoken commands are read-only and limited to the
+October list: show a share, show the news, show the portfolio, show cash, show the practice accounts. Speech is
+turned into text on the phone; the server only ever receives text. A command that asks to buy, sell or change
+anything is answered with "This app cannot do that from a command."
+
+### Freshness and missing data
+
+Every figure block carries one of four states, in words and colour: **Fresh** (with its time), **Stale** (old
+figure, original time, why), **Unavailable** (the source failed; nothing is substituted), **Unknown** (no verified
+time; never shown as live). The app opens instantly on its last saved answer, marked with its time. Zero and "not
+available" are shown differently. Outside market hours the app says "Market closed: figures from the close".
+
+## The laptop dashboard
+
+Plain JavaScript and CSS served by the existing `ui.py`, built beside the old dashboard and swapped in at the end.
+Widths from 1024 px up are the target; below that the sidebar collapses and panels stack, so it stays usable on a
+tablet, but the phone's job belongs to the Android app.
+
+### Shell
+
+- **Sidebar** with the eight destinations and a count on any that need attention.
+- **Header:** page title, mode badge, "as of" line, search (Ctrl K, the existing command palette kept and extended
+  to investors and saved screens), Stop.
+- **Waiting-order banner** under the header on every page while an offer is pending.
+- Live, Practice (the `/demo` page) and Replay are told apart by a labelled badge and a tinted edge on the shell,
+  never by colour alone.
+
+### Destinations, and where every current feature goes
+
+| Destination | Holds (current dashboard sections) |
+|---|---|
+| **Overview** | Portfolio value, today's change, cash, practice account value, performance chart, market regime, data and research status, investor activity, Claude's latest |
+| **Portfolio** | My Groww portfolio, profit and loss by holding, allocation by sector, asset allocation, market cap, sector allocation, news on your holdings, returns (XIRR), dividends, realised profit and charges, Groww reports, stop-losses at Groww |
+| **Deals and orders** | Disclosed deals, promoter and director buying, funds buying and selling, Approvals, waiting orders, order history, paper order, practice portfolio |
+| **AI research** | Recommendations (with dismissed and restore), Claude's track record, look up a stock, ask, recent runs |
+| **Strategy lab** | Factor screen, backtest the screen as a portfolio, signal lab, investor deals backtest, paper accounts, friction gate, plus a Validation view that gathers the leakage, holdout, trial-count and overfitting results the research code already produces |
+| **Replay** | The existing replay (`replay.html`, `replay.js`) in the new shell, behaviour unchanged |
+| **Screener** | The existing screener (`screener.html`, `screener.js`) in the new shell: markets, saved views, presets, filters, columns, CSV |
+| **System health** | Data health, Groww logins today, live checks, kill switch, position size and trade cost tools, and Settings (profile, investors, buy filters, email and alerts, Telegram, daily emails, appearance) |
+
+The first task of the build is an audit that checks this table against the real page (see "Build order"). If the
+audit finds a feature this table misses, it gets a home before any screen is built.
+
+### Rules for every laptop screen
+
+- A recommendation shows five separate things, never merged: Claude's call, Claude's confidence (only if the
+  engine supplies one; never invented), whether the buy filters allow it, whether an order is permitted, and the
+  order's actual state.
+- A disclosed deal is labelled as an input to research, not as a recommendation.
+- A research result shows Passed, Failed, Incomplete, Not evaluated or Rejected. A failed check is never green
+  because returns are positive.
+- Order states are: Proposed, Pending checks, Blocked (with reason), Awaiting approval, Submitted, Confirmed,
+  Rejected, Unknown. Unknown triggers a status check by order reference, never a resend.
+- The frontend never calculates a financial figure the engine can supply, never writes the live-order switches,
+  and stores no secret in the browser.
+- The four freshness states apply as on the phone. Times are IST.
+
+### Components
+
+MetricCard, DataTable (sort, filter, sticky header, horizontal scroll in its own box), StatusBadge, ModeBanner,
+ChartPanel (the vendored Lightweight Charts), FilterBar, DetailDrawer, AnalysisCard, RiskPanel,
+ConfirmationDialog, EmptyState, FreshnessIndicator, Toast. Each is one file with one job and a Node test.
+
+### Files (target layout; the builder may adjust names)
+
+`trading_agent/ui/next/` with `index.html`, `styles/` (tokens, layout, components, tables, charts), `components/`,
+`pages/` (one per destination), `services/` (one thin module per group of existing `/api/*` routes), `state/`.
+The services call the routes that exist today. A new server route is added only when a screen needs data no route
+supplies, and it is read-only unless this document names it.
+
+## The way in for the phone
+
+### Reading
+
+`app_api.py` keeps its rule: GET only, a fixed list of routes, no `.env`, no Groww code, a read-only view of
+`state/app/`. It gains read routes for the new screens. Each serves a file from `state/app/`, as `/v1/portfolio`
+does today.
+
+| Route | Serves |
+|---|---|
+| `/v1/portfolio`, `/v1/history`, `/v1/health` | As today |
+| `/v1/mode` | The mode badge text and the halt state |
+| `/v1/ideas` | Recommendations with their checks, deals, insider and fund activity |
+| `/v1/practice` | The practice portfolio and paper accounts |
+| `/v1/system` | Data health, Groww login count, order history |
+| `/v1/stock?symbol=` | Price, candles, holding, Claude's view and deals for one share. Written ahead of time for every share held, offered or in the ideas feed. Any other share is fetched by a look-up request (below). |
+| `/v1/search?q=` | Company matches, filtered by the read process from one stored list of names and symbols |
+| `/v1/offers` | Pending offers and the result of recent ones |
+| `/v1/requests/<id>` | The result of a request (below) |
+
+Who writes the files:
+
+- The portfolio feed stays where it is, in the watch service (`app_feed.py`), inside the Groww window, so the
+  login cap is untouched.
+- Everything else is written by the **bridge**, a new small service (`trading-agent-app-bridge`) that runs with
+  the engine's settings, like the dashboard does. It runs at all hours and under the kill switch. It never logs in
+  to Groww for a feed file: it uses stored snapshots and the free price source. Under the kill switch it reads
+  and writes files only.
+- The bridge uses the same functions the dashboard uses for the same figures, so the two cannot disagree. Where
+  such a function lives inside the `App` class in `ui.py`, the builder moves it into a shared module with no change
+  in behaviour, covered by the existing tests. That is the only change this project makes to existing engine-side
+  code, apart from the Telegram link.
+
+### Changing something
+
+A second small process, `trading-agent-app-actions`, accepts exactly six POST routes: `/v1/stop`, `/v1/review`,
+`/v1/approve`, `/v1/reject`, `/v1/pair` and `/v1/lookup`. It also holds no keys and imports no Groww code. Its
+only power is to write a request file into `state/app/requests/`. Keeping it apart from the read process means the
+read process stays provably unable to write.
+
+`/v1/lookup` asks for the stock file of a share that was not written ahead of time. It changes nothing; it is a
+request only because the read process may not write and may not reach the network. The bridge answers it from the
+free price source and stored data, keeps the answer for ten minutes and allows one look-up at a time.
+
+The bridge checks the requests folder about once a second and:
+
+1. verifies the request (below);
+2. runs the existing engine function;
+3. writes the result where `/v1/requests/<id>` can serve it;
+4. records who asked, what and when in an append-only log.
+
+Requests older than 60 seconds are refused unread. Each request id is accepted once.
+
+### Who is allowed
+
+- **Pairing:** `python -m trading_agent app-device add <name>` on the server shows the new device secret once, as
+  it does today, now also as a code the phone can scan. The phone stores the secret, creates a key pair inside its
+  secure hardware (a key that can only be used after a fingerprint) and sends the public half through `/v1/pair`.
+  The bridge stores it only if that device has no key yet. `app-device list` shows each device's key fingerprint,
+  and the app shows the same fingerprint, so the owner can see they match. Until a key is stored, the device can
+  look, stop and reject, and cannot approve.
+- **Every request** carries the device secret, checked in constant time, with the existing rate limit and lockout.
+- **Review** needs the device secret. It returns the fresh figures and a one-time code tied to that offer, valid
+  for two minutes.
+- **Approve** needs the device secret and a signature, made with the fingerprint-protected key, over the offer id,
+  the one-time code and the time. A copied device secret alone cannot approve.
+- **Stop and reject** need only the device secret.
+- **Removing a phone:** `app-device revoke` (the existing command) removes its secret and, now, its key. Lost phone: remove it, then nothing it
+  holds works.
+- Everything the engine already enforces still applies after these checks: the budget, the per-order limit, the
+  price move limit, the buy filters, the market window, the kill switch, one order per offer.
+
+### The laptop
+
+The dashboard keeps its current protection (bound to the machine's own address, with the Host and Origin check, and
+reached from elsewhere only through Tailscale). I am not adding a login to it in this project; see "Calls I made".
+
+## Build order
+
+Each stage ends with something the owner can see, all tests green and the old screens still working. Each gets its
+own build plan.
+
+| Stage | What | Shown to the owner |
+|---|---|---|
+| 0 | **Audit.** Four lists made from the real code: every feature and its new home; every `/api/*` call with its fields and handler; every button, filter, dialog and chart; every safety rule the screens depend on. Baseline screenshots of every current tab. | The four lists |
+| 1 | **The look.** Tokens, type, the glass rules measured for contrast, the component set, the laptop shell with empty destinations. | The shell in the browser |
+| 2 | **The way in.** New read routes and feed files; the actions process; the bridge service; pairing with the hardware key; systemd units; all against fakes. | A command-line demo against the practice broker |
+| 3 | **Android app, look only.** Pairing, Home, Ideas, Practice, More, Stock, Search. | The app on the owner's phone |
+| 4 | **Android app, stop and approve.** Stop, Approve, Order result, the Telegram link. Used in dry run for at least a week before real orders. | A dry-run approval from the phone |
+| 5 | **Laptop: Overview and Portfolio.** | Two pages at `/next` |
+| 6 | **Laptop: Deals and orders, AI research.** | |
+| 7 | **Laptop: Strategy lab.** | |
+| 8 | **Laptop: Replay and Screener in the new shell.** | |
+| 9 | **Laptop: System health and Settings.** | |
+| 10 | **Swap.** The new dashboard becomes `/`; the old one stays at `/classic` for one release, then is deleted with its stylesheet and tests. Guide, runbook and README screenshots updated. | |
+
+Stages 3 and 4 need the owner's PC and phone. Stages 5 to 9 can be built and checked in a cloud session with a
+browser. The two tracks do not depend on each other after stage 2, so either can go first.
+
+## Testing
+
+- The existing Python suite and JavaScript harnesses pass before and after every stage.
+- The way in: fakes for the broker, the clock and the files. Cases include a wrong or missing secret, a missing or
+  wrong signature, a reused one-time code, a reused request id, an old request, an expired offer, a moved price,
+  each limit, the kill switch engaged, two approvals racing for one offer, a request the reader does not
+  recognise, and proof that neither phone-facing process can import Groww code or read `.env`.
+- Laptop: a Node test per component and per service module; a check per page at 1440, 1024 and 768 px that
+  nothing scrolls sideways; contrast measured for text on glass; keyboard reach and focus for every control;
+  screenshots compared with the stage's approved ones.
+- Phone: Flutter unit and widget tests with a fake server; the approve flow tested for no answer, refusal, double
+  tap and expiry. Checks on the real phone are a written list the owner runs.
+- A security review of stage 2 and of stage 4 before either is switched on.
+
+## Calls I made (the owner has not agreed to these; each can be overruled)
+
+1. **Request files for stop and approve** (approach A above), not forwarding to the dashboard. They are handled by
+   a new bridge service and not by the watch service, because the kill switch stops the watch, and the phone must
+   still show the state and reject offers after a stop.
+2. **A fingerprint-protected hardware key signs each approval.** A fingerprint prompt that the server cannot verify
+   would be decoration.
+3. **Stop needs a two-second hold and no fingerprint. Reject needs no fingerprint.**
+4. **The kill switch cannot be released from the phone or the new dashboard.** It stays a command on the server.
+5. **No phone push notifications.** The Telegram alert that exists today is the signal, and it gains a link that
+   opens the app (a one-time Android setting makes the link open the app directly). Push needs a Google service or
+   a self-hosted relay, which is a separate decision.
+6. **No login added to the laptop dashboard.** It stays reachable only on the machine itself or over Tailscale.
+   Earlier in this conversation I said the way in would get "a proper login"; for the phone it does (secret plus
+   hardware key). For the laptop I judge Tailscale plus the existing checks enough for one owner, and a login is a
+   small later addition if the owner wants it.
+7. **Plain JavaScript on the laptop**, no framework.
+8. **Dense glass on money and safety panels, and a "Reduce effects" switch**, so the owner's glass choice never
+   costs readability.
+9. **Action colour `#2563EB`** in place of the blueprint's `#3B82F6`, because white text on the lighter blue fails
+   the contrast rule.
+10. **Approve is not in the dock.** A waiting order is shown on Home, on the Ideas icon and in the Telegram link.
+11. **Eight laptop destinations**, with Settings inside System health, and the tools (position size, trade cost)
+    there too.
+12. **English only** on the phone for now.
+13. **The phone app starts from an empty `app/` folder.** The repository holds no Flutter code from October.
+14. **`AUTO_TRADE` with live orders is shown, not hidden:** a red badge says the agent places real orders itself,
+    and approvals are not offered, as the engine already rules.
+15. **Phone approvals are recorded as `via="phone"`**, apart from the dashboard's `"app"`.
+
+## Left to the builder
+
+- File and module names, and how the feed files are split.
+- The exact request and result file format, as long as the rules under "Changing something" hold.
+- The Flutter packages for charts, secure storage, biometrics and speech.
+- How blur is drawn on the phone, as long as the glass rules and a smooth scroll hold.
+- Page-level layout details not shown in the mockups, following the tokens and components.
