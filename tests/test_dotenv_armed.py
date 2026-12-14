@@ -173,8 +173,20 @@ def _emulate(text, windows):
     return on("AUTO_TRADE") and on("GROWW_LIVE_ORDERS") and broker == "groww"
 
 
+def _emulate_bytes(data, windows):
+    """The loader's reading of the bytes, written out independently: one UTF-8 BOM stripped, else cp1252."""
+    data = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace")
+    return _emulate(text, windows)
+
+
 def test_no_accepted_auto_trade_request_arms_either_reading_without_the_word():
-    from trading_agent.ui import _upsert_env
+    """Generated files as BYTES (0-3 leading BOMs, U+FEFF inside a name, CRLF, no trailing newline, any case): the
+    save plan judges exactly the bytes it would write, and no accepted plan arms either reading of them."""
+    from trading_agent.ui import _plan_env_save
     rng = random.Random(20261214)
     keys = ["AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN"]
     values = {"AUTO_TRADE": ["true", "false", "false", ""], "GROWW_LIVE_ORDERS": ["true", "true", "false", ""],
@@ -188,14 +200,18 @@ def test_no_accepted_auto_trade_request_arms_either_reading_without_the_word():
                 lines.append(rng.choice(noise))
                 continue
             k = rng.choice(keys)
-            name = rng.choice([k, k.lower(), k.title(), k])
+            name = rng.choice([k, k.lower(), k.title(), k, k[:4] + "\ufeff" + k[4:], "\ufeff" + k])
             lines.append(f"{name}={rng.choice(values[k])}")
-        before = "\n".join(lines) + "\n"
-        after = _upsert_env(before, {"AUTO_TRADE": "true"})
-        if arming_needs_word(before, after):
+        sep = rng.choice(["\n", "\r\n"])
+        text = sep.join(lines) + (sep if rng.random() < 0.7 else "")
+        before = b"\xef\xbb\xbf" * rng.randint(0, 3) + text.encode("utf-8")
+        before_text, after, judged = _plan_env_save(before, {"AUTO_TRADE": "true"})
+        assert before_text == decode_dotenv(before) and judged == decode_dotenv(after)
+        assert not after.startswith(b"\xef\xbb\xbf")
+        if arming_needs_word(before_text, judged):
             refused += 1
             continue
         accepted += 1
         for windows in (False, True):
-            assert not (_emulate(after, windows) and not _emulate(before, windows)), (windows, before)
+            assert not (_emulate_bytes(after, windows) and not _emulate_bytes(before, windows)), (windows, before)
     assert accepted > 200 and refused > 200   # the generator reaches both outcomes

@@ -14,7 +14,10 @@ import json
 import re
 import math
 import logging
+import os
+import stat
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -79,6 +82,9 @@ HALT_REFUSED_POSTS = {"/api/integration/run", "/api/order", "/api/practice/copy-
 
 # The word typed to let the agent place real orders by itself (checked like HALT in App.kill_switch).
 AUTO_TRADE_REAL_WORD = "REAL"
+# One settings save at a time, in this process: reading .env, the REAL check, the write and the memory changes are one
+# step, so two requests can never interleave between one's check and its write.
+_ENV_LOCK = threading.Lock()
 
 EDITABLE_ENV_KEYS = {
     "watch_investor": "WATCH_INVESTOR",  # one name (older form); watch_investors below is the list
@@ -2240,6 +2246,10 @@ class App:
 
     def update_settings(self, changes: dict[str, Any]) -> dict[str, Any]:
         self._on_live_page("Settings change the real agent")
+        with _ENV_LOCK:   # held from reading .env through the check, the write and the memory changes
+            return self._update_settings_locked(changes)
+
+    def _update_settings_locked(self, changes: dict[str, Any]) -> dict[str, Any]:
         applied: dict[str, str] = {}
         ops: list[Callable[..., None]] = []   # memory changes, run only after every value checked and .env written
         is_demo = self.dotenv is None and self.demo_trades is not None
@@ -2320,11 +2330,21 @@ class App:
             applied[env_key] = value
         for k, v in applied.items():
             _check_env_value(k, v)   # nothing is written or changed if any value is unsafe
-        if applied and self._arms_real_orders(applied) and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD:
-            raise ValueError("Real Groww orders are switched on, so this would let the agent place real orders by "
-                             f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.")
-        if applied and self.dotenv is not None:
-            _write_env(self.dotenv, applied)
+        if applied:
+            # The check judges the exact bytes that will be written, read the way the loader reads bytes, and those
+            # bytes are what is written (atomically). The offline sample has no file: memory stands in.
+            target = _env_target(self.dotenv) if self.dotenv is not None else None
+            if target is None:
+                needs_word = self._arms_in_memory(applied)
+            else:
+                before_text, after_bytes, after_judged = _plan_env_save(_read_env_bytes(target), applied)
+                needs_word = arming_needs_word(before_text, after_judged)   # either reading of the file newly armed
+            if needs_word and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD:
+                raise ValueError("Real Groww orders are switched on, so this would let the agent place real orders by "
+                                 f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.")
+            _between_check_and_write()
+            if target is not None:
+                _replace_file(target, after_bytes)
         for op in ops:
             op()
         if "bse_deals" in changes and self._data is not None and hasattr(self._data, "bse"):
@@ -2337,18 +2357,13 @@ class App:
             self._settings_version += 1
         return applied
 
-    def _arms_real_orders(self, applied: dict[str, str]) -> bool:
-        """Would saving ``applied`` turn a .env that does not yet place real orders by itself into one that does
-        (AUTO_TRADE on, GROWW_LIVE_ORDERS on, a Groww broker)? Judged by the project's own rule, ``config.armed``, on
-        the file text the writer will start from, with names read the way a Windows watch reads them."""
-        if self.dotenv is None:   # the offline sample has no file: memory stands in (it has no Groww login)
-            s = self.settings
-            before = bool(s.auto_trade and s.groww_live_orders and s.use_groww)
-            after = (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
-                and bool(s.groww_live_orders and s.use_groww)
-            return after and not before
-        text = _read_env_text(self.dotenv)   # refuses a file that is not UTF-8, as the writer would
-        return arming_needs_word(text, _upsert_env(text, applied))   # judged under both readings of the file
+    def _arms_in_memory(self, applied: dict[str, str]) -> bool:
+        """The offline sample (no .env): would ``applied`` newly arm real orders in memory? It has no Groww login."""
+        s = self.settings
+        before = bool(s.auto_trade and s.groww_live_orders and s.use_groww)
+        after = (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
+            and bool(s.groww_live_orders and s.use_groww)
+        return after and not before
 
     def _persisted_orders(self) -> tuple[bool, bool]:
         """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page.
@@ -2862,31 +2877,99 @@ def _check_type(key: str, value: Any) -> None:
         raise ValueError(f"{key} must be text")
 
 
+def _between_check_and_write() -> None:
+    """Test hook, a no-op: called after the REAL check and before the .env write, so a test can pause one request there."""
+
+
 def _check_env_value(key: str, value: Any) -> None:
-    """A .env value must stay on one line: a line break (or NUL) would let a form field add another setting."""
+    """A .env value must stay on one line: a line break (or NUL) would let a form field add another setting. It must
+    also be text that can be saved as UTF-8 (a lone surrogate cannot), so the refusal names the setting."""
     text = str(value)
     if chr(0) in text or text != "".join(text.splitlines()):
         raise ValueError(f"{key}: the value must be on one line (no line breaks or control characters)")
-
-
-def _read_env_text(path: Path) -> str:
-    """The .env as text, the one text the guard and the writer both start from (BOM stripped). A file that is not UTF-8
-    is refused: it would have to be re-encoded to be saved, and nothing is written."""
-    if not path.exists():
-        return ""
     try:
-        return path.read_bytes().decode("utf-8-sig")
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(f"{key}: the value has a character that cannot be saved (not valid text)") from None
+
+
+_NOT_UTF8 = "The settings file (.env) is not UTF-8, so nothing was saved. Save it as UTF-8 and try again."
+
+
+def _env_target(path: Path) -> Path:
+    """The file a save replaces: the .env itself, or the file it links to, so a symlinked .env stays a link and
+    every path to the file sees the save (as an in-place write did)."""
+    return Path(os.path.realpath(path))
+
+
+def _read_env_bytes(path: Path) -> bytes:
+    """The file's bytes as they are; empty when there is no file. Anything else that stops the read refuses the save."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return b""
+    except OSError as e:
+        raise ValueError(f"The settings file (.env) could not be read ({type(e).__name__}), so nothing was saved.") from None
+
+
+def _plan_env_save(before: bytes, values: dict[str, str]) -> tuple[str, bytes, str]:
+    """The one path from the file's bytes to the bytes a save writes (pure). Returns (the text the loader reads from
+    ``before``, the exact bytes to write, the text the loader will read from them). The edit starts from the file as
+    strict UTF-8 with every leading U+FEFF taken off, so a saved file never starts with a BOM; a file that is not UTF-8
+    is refused (it would have to be re-encoded), and so is a result that cannot be encoded."""
+    try:
+        base = before.decode("utf-8")
     except UnicodeDecodeError:
-        raise ValueError("The settings file (.env) is not UTF-8, so nothing was saved. "
-                         "Save it as UTF-8 and try again.") from None
+        raise ValueError(_NOT_UTF8) from None
+    after_text = _upsert_env(base.lstrip("\ufeff"), values)
+    try:
+        after = after_text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("A setting has a character that cannot be saved (not valid text), so nothing was saved.") from None
+    return decode_dotenv(before), after, decode_dotenv(after)
+
+
+def _replace_file(path: Path, data: bytes) -> None:
+    """Write exactly ``data`` as ``path``: a private temporary file in the same folder (the existing file's permission
+    bits, 0o600 for a new file), flushed, then ``os.replace``. The file in place is never opened for writing; on any
+    failure it is left as it was and the temporary file is removed. A file this process may not write is refused."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+        except FileNotFoundError:
+            mode = 0o600
+        else:
+            if not os.access(path, os.W_OK):   # read-only: an in-place write would have been refused too
+                raise PermissionError("read-only")
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    except OSError as e:
+        raise ValueError(f"The settings file (.env) could not be written ({type(e).__name__}), so nothing was saved.") from None
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        if isinstance(e, OSError):
+            raise ValueError(f"The settings file (.env) could not be written ({type(e).__name__}), "
+                             "so nothing was saved.") from None
+        raise
 
 
 def _write_env(path: Path, values: dict[str, str]) -> None:
-    """Upsert KEY=value lines; keeps comments and other keys as they are. Refuses unsafe values before writing."""
+    """Upsert KEY=value lines; keeps comments and other keys as they are. Refuses unsafe values before writing. The
+    same plan and atomic write as a settings save (without the REAL check, which belongs to ``update_settings``)."""
     for k, v in values.items():
         _check_env_value(k, v)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_upsert_env(_read_env_text(path), values), encoding="utf-8")
+    target = _env_target(path)
+    _replace_file(target, _plan_env_save(_read_env_bytes(target), values)[1])
 
 
 def _upsert_env(text: str, values: dict[str, str]) -> str:

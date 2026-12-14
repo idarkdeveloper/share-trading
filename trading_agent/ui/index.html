@@ -372,7 +372,7 @@
     </section>
   </section>
   <nav class="ws-bottom" id="ws-bottom" aria-label="Sections"><button type="button" data-ws-go="overview"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"></path></svg>Overview</button><button type="button" data-ws-go="holdings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v13H3zM8 7V4h8v3M3 12h18"></path></svg>Holdings</button><button type="button" data-ws-go="deals"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg>Deals</button><button type="button" data-ws-go="research"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3"></path></svg>Research</button><button type="button" data-ws-go="paper"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v12H3zM3 11h18M7 15h4"></path></svg>Paper</button><button type="button" data-ws-go="tools"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0 5 5l-9.6 9.6a2 2 0 0 1-2.8-2.8l9.6-9.6a4 4 0 0 0-2.2-2.2z"></path></svg>Tools</button><button type="button" data-ws-go="health"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>Health</button></nav>
-<footer>Paper trading only. Bulk-deal client names can be brokers acting for someone else. Not financial advice.</footer>
+<footer><span id="foot-paper">Paper trading only. </span>Bulk-deal client names can be brokers acting for someone else. Not financial advice.</footer>
   </div>
 </main>
 
@@ -487,6 +487,7 @@
          histogram, ddHistogram, rupeesShort, inr, sinr, spct, daysAgo, shortDay, clip, lookupTakeaway, attachSuggest,
          currency, sym, quoteHtml, factorTakeaway, signalTakeaway, signalRows, sizeTakeaway, orderModeText, needsRealWord} = TA;
   let S = null, pollTimer = null;
+  let orderModeFlags = "";   // the saved flags the Settings dialog's Order mode option was last painted from
   TA.setCurrency(() => (S && S.settings && S.settings.currency) || "INR");
   const MODE = document.body.dataset.mode || "live";
   document.querySelectorAll(".tabs a").forEach(a => { if(a.dataset.tab === "portfolio"){ a.setAttribute("aria-current", "page"); if(MODE === "demo") a.setAttribute("href", "/demo"); } });
@@ -1092,8 +1093,14 @@
     b.setAttribute("aria-expanded", String(open));
     const sub = document.getElementById(b.getAttribute("aria-controls")); if(sub) sub.hidden = !open;
   });
+  function repaintOrderMode(){   // only while the Settings dialog is open and the saved flags changed since it was painted
+    const d = $("dlg"); if(!d || !d.open || $("set-live").hidden) return;
+    if([S.settings.real_orders_persisted ? "live" : S.settings.mode, !!S.settings.auto_trade_persisted].join("|") !== orderModeFlags) paintOrderMode();
+  }
   function render(keepPositions){   // keepPositions: leave the positions table alone (a stop editor is open in it)
     const s = S.settings, a = S.account, c = S.connections;
+    $("foot-paper").hidden = !!(s.real_orders_persisted || s.mode === "live");   // real orders can be on: never say "paper only"
+    repaintOrderMode();   // a poll that changes the saved real-orders flags repaints an open Settings dialog
     SAFE.paintStrip(SAFE.modeStrip(MODE, {liveOrders: S.live_orders === true, halt: S.halt, brake: S.day_brake}));
     $("subtitle").title = s.market === "in" ? "Groww · NSE bulk & block deals" : "Alpaca · QuiverQuant disclosures";
     const inv = investorsOf(s);
@@ -2461,6 +2468,11 @@
   // "live" when the saved .env would make Automatic trading place real Groww orders (what the watch will do), whatever this page's own mode says
   const realMode = () => S.settings.real_orders_persisted ? "live" : S.settings.mode;
   const syncRealWord = () => { $("m-real-field").hidden = !needsRealWord(realMode(), !!S.settings.auto_trade_persisted, $("m-paper").checked); };
+  function paintOrderMode(){   // the option's label and sub-text, and the word box, from the saved .env flags
+    const t = orderModeText(realMode());
+    $("m-paper-label").innerHTML = esc(t.label) + (t.pill ? ' <span class="pill bad" style="margin-left:6px">REAL MONEY</span>' : ""); $("m-paper-sub").textContent = t.sub;
+    orderModeFlags = [realMode(), !!S.settings.auto_trade_persisted].join("|"); syncRealWord();
+  }
   document.querySelectorAll('input[name="auto_trade"]').forEach(r => r.addEventListener("change", syncRealWord));
   let liveWaiting = false;   // the dialog was opened before the state loaded, so the settings sections are held back
   $("btn-settings").addEventListener("click", () => {
@@ -2472,9 +2484,7 @@
     $("f-source").innerHTML = SOURCES[s.market].map(([v,l]) => `<option value="${v}" ${v===s.watch_source?"selected":""}>${l}</option>`).join("");
     $("f-email").value = s.notify_email_to; $("f-webhook").value = s.notify_webhook_url; $("f-tg-chat").value = ""; $("f-tg-chat").placeholder = s.telegram_chat_set ? "saved: leave blank to keep, type clear to remove" : "123456789 or @channel"; $("f-tg-on").checked = s.telegram_alerts !== false; $("f-tg-cmd").checked = !!s.telegram_commands; $("f-tg-token").value = ""; $("f-hb").value = ""; $("f-tg-token").placeholder = s.telegram_token_set ? "saved: leave blank to keep, type clear to remove" : "123456:ABC… from @BotFather"; $("f-hb").placeholder = s.heartbeat_set ? "saved: leave blank to keep, type clear to remove" : "https://hc-ping.com/…";
     (s.auto_trade ? $("m-paper") : $("m-reco")).checked = true;
-    { const t = orderModeText(realMode());   // with real Groww orders on, this choice is real money: say so, and ask for the word
-      $("m-paper-label").innerHTML = esc(t.label) + (t.pill ? ' <span class="pill bad" style="margin-left:6px">REAL MONEY</span>' : ""); $("m-paper-sub").textContent = t.sub;
-      $("m-real-word").value = ""; syncRealWord(); }
+    $("m-real-word").value = ""; paintOrderMode();   // with real Groww orders on, this choice is real money: say so, and ask for the word
     $("f-market").value = s.market; $("f-cash").value = s.paper_starting_cash;
     $("f-gtt").checked = !!s.groww_gtt_stops; $("f-ddpi").checked = !!s.groww_ddpi_confirmed; $("f-t1").checked = !!s.groww_sell_t1; $("f-bse").checked = s.bse_deals !== false; $("f-flows").checked = s.flows_breadth !== false; $("f-bands").checked = s.price_band_filter !== false; $("f-asm").checked = s.asm_gsm_filter !== false; $("f-results").checked = s.results_blackout_filter !== false; $("f-pledge").checked = s.pledge_filter !== false; $("f-tv").checked = !!s.tradingview_screener; $("f-tv").disabled = s.tradingview_allowed === false; if(s.tradingview_allowed === false) $("f-tv-note").textContent = "Not available here: this copy is set as the server (TA_ROLE=server), which never calls TradingView.";
     $("f-dg-writer").value = s.digest_writer || "claude";
