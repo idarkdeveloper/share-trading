@@ -1,0 +1,350 @@
+import json
+import os
+import stat
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from trading_agent import app_requests as rq
+from trading_agent.app_feed import app_dir
+
+NOW = datetime(2026, 12, 14, 8, 0, 0, tzinfo=timezone.utc)
+POSIX = os.name != "nt"
+
+
+def _req_dir(tmp_path):
+    d = app_dir(tmp_path) / rq.REQUESTS_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _age(path, seconds_old, now=NOW):
+    t = (now - timedelta(seconds=seconds_old)).timestamp()
+    os.utime(path, (t, t))
+
+
+def test_round_trip_oldest_first_and_removed(tmp_path):
+    a = rq.new_request("stop", "pixel", {}, NOW)
+    b = rq.new_request("reject", "pixel", {"offer": "K7Q2"}, NOW + timedelta(seconds=1))
+    rq.write_request(tmp_path, b)
+    rq.write_request(tmp_path, a)
+    got = rq.read_pending(tmp_path, NOW + timedelta(seconds=2))
+    assert [g["id"] for g in got] == [a["id"], b["id"]] and not any(g.get("expired") for g in got)
+    assert got[1]["args"] == {"offer": "K7Q2"} and got[1]["kind"] == "reject" and got[1]["device"] == "pixel"
+    assert rq.read_pending(tmp_path, NOW + timedelta(seconds=3)) == []
+    assert list(_req_dir(tmp_path).iterdir()) == []
+
+
+def test_new_request_shape():
+    r = rq.new_request("stop", "pixel", {"n": 1, "ok": True, "x": None, "f": 1.5, "s": "a"}, NOW)
+    assert set(r) == {"id", "kind", "device", "at", "args"}
+    assert len(r["id"]) == 32 and set(r["id"]) <= set("0123456789abcdef")
+    assert r["at"] == "2026-12-14T08:00:00+00:00"
+    assert rq.new_request("stop", "p", {}, NOW)["id"] != rq.new_request("stop", "p", {}, NOW)["id"]
+
+
+def test_new_request_converts_to_utc_seconds():
+    from trading_agent.timezones import IST
+    r = rq.new_request("stop", "p", {}, datetime(2026, 12, 14, 13, 30, 5, 999, tzinfo=IST))
+    assert r["at"] == "2026-12-14T08:00:05+00:00"
+
+
+def test_naive_now_is_refused(tmp_path):
+    naive = datetime(2026, 12, 14, 8, 0, 0)
+    with pytest.raises(ValueError):
+        rq.new_request("stop", "p", {}, naive)
+    with pytest.raises(ValueError):
+        rq.read_pending(tmp_path, naive)
+    with pytest.raises(ValueError):
+        rq.sweep_results(tmp_path, naive)
+
+
+def test_old_requests_come_back_marked_expired(tmp_path):
+    rq.write_request(tmp_path, rq.new_request("approve", "pixel", {"offer": "K7Q2"}, NOW))
+    got = rq.read_pending(tmp_path, NOW + timedelta(seconds=61))
+    assert got[0]["expired"] is True
+    assert list(_req_dir(tmp_path).iterdir()) == []
+
+
+def test_sixty_seconds_exactly_is_still_fresh(tmp_path):
+    rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, NOW))
+    got = rq.read_pending(tmp_path, NOW + timedelta(seconds=60))
+    assert len(got) == 1 and not got[0].get("expired")
+
+
+def test_a_half_written_file_waits_then_goes(tmp_path):
+    d = _req_dir(tmp_path)
+    p = d / ("a" * 32 + ".json")
+    p.write_text('{"id": "a')
+    _age(p, 1)
+    assert rq.read_pending(tmp_path, NOW) == [] and p.exists()
+    _age(p, 10)
+    assert rq.read_pending(tmp_path, NOW) == [] and not p.exists()
+
+
+def test_a_half_written_file_is_read_on_the_next_pass_once_complete(tmp_path):
+    d = _req_dir(tmp_path)
+    req = rq.new_request("stop", "pixel", {}, NOW)
+    p = d / (req["id"] + ".json")
+    full = json.dumps(req)
+    p.write_text(full[:20])
+    _age(p, 1)
+    assert rq.read_pending(tmp_path, NOW) == [] and p.exists()
+    p.write_text(full)
+    got = rq.read_pending(tmp_path, NOW + timedelta(seconds=1))
+    assert [g["id"] for g in got] == [req["id"]] and not p.exists()
+
+
+def test_a_future_mtime_counts_as_fresh(tmp_path):
+    d = _req_dir(tmp_path)
+    p = d / ("a" * 32 + ".json")
+    p.write_text("{")
+    _age(p, -100)
+    assert rq.read_pending(tmp_path, NOW) == [] and p.exists()
+
+
+@pytest.mark.parametrize("kind,device,args", [
+    ("release", "p", {}), ("stop", "", {}), ("stop", "p", {"a": {"b": 1}}), ("stop", "p", {"a": [1]}),
+    ("stop", "p", {"a": "x" * 513}), ("stop", "p", {str(i): i for i in range(9)}),
+    ("stop", 5, {}), ("stop", "p", [("a", 1)]), ("stop", "p", {1: "a"}), ("stop", "p", {"a": float("nan")}),
+    (5, "p", {})])
+def test_bad_requests_are_refused(kind, device, args):
+    with pytest.raises(ValueError):
+        rq.new_request(kind, device, args, NOW)
+
+
+def test_limits_are_inclusive():
+    rq.new_request("stop", "p", {str(i): "x" * 512 for i in range(8)}, NOW)
+
+
+def _write_raw(tmp_path, name, body, age=100):
+    p = _req_dir(tmp_path) / name
+    p.write_text(body if isinstance(body, str) else json.dumps(body))
+    _age(p, age)
+    return p
+
+
+def _good(**over):
+    r = rq.new_request("stop", "pixel", {}, NOW)
+    r.update(over)
+    return r
+
+
+def test_wellformed_json_with_wrong_content_is_treated_like_garbage(tmp_path):
+    cases = {}
+    r = _good(); cases["bad_kind"] = (r, dict(r, kind="release"))
+    r = _good(); cases["id_mismatch"] = (r, dict(r, id="c" * 32))
+    r = _good(); cases["bad_args"] = (r, dict(r, args={"a": {"b": 1}}))
+    r = _good(); cases["no_device"] = (r, dict(r, device=""))
+    r = _good(); cases["bad_at"] = (r, dict(r, at="yesterday"))
+    r = _good(); cases["naive_at"] = (r, dict(r, at="2026-12-14T08:00:00"))
+    r = _good(); cases["z_at"] = (r, dict(r, at="2026-12-14T08:00:00Z"))
+    r = _good(); cases["extra_key"] = (r, dict(r, extra=1))
+    r = _good(); cases["not_dict"] = (r, [1, 2])
+    paths = {}
+    for k, (orig, body) in cases.items():
+        paths[k] = _write_raw(tmp_path, orig["id"] + ".json", body, age=100)
+    # the id mismatch case is stored under its original id; make them all distinct files
+    assert rq.read_pending(tmp_path, NOW) == []
+    assert not any(p.exists() for p in paths.values())
+
+
+def test_wellformed_but_wrong_content_waits_when_fresh(tmp_path):
+    r = _good()
+    p = _write_raw(tmp_path, r["id"] + ".json", dict(r, kind="release"), age=1)
+    assert rq.read_pending(tmp_path, NOW) == [] and p.exists()
+
+
+def test_a_request_from_the_future_is_malformed(tmp_path):
+    r = rq.new_request("stop", "pixel", {}, NOW + timedelta(seconds=6))
+    p = _write_raw(tmp_path, r["id"] + ".json", r, age=100)
+    assert rq.read_pending(tmp_path, NOW) == [] and not p.exists()
+    ok = rq.new_request("stop", "pixel", {}, NOW + timedelta(seconds=5))
+    rq.write_request(tmp_path, ok)
+    assert [g["id"] for g in rq.read_pending(tmp_path, NOW)] == [ok["id"]]
+
+
+def test_one_bad_file_does_not_stop_the_rest(tmp_path):
+    _write_raw(tmp_path, "d" * 32 + ".json", "not json", age=100)
+    _write_raw(tmp_path, "e" * 32 + ".json", "[]", age=100)
+    a = rq.new_request("stop", "pixel", {}, NOW)
+    rq.write_request(tmp_path, a)
+    assert [g["id"] for g in rq.read_pending(tmp_path, NOW)] == [a["id"]]
+
+
+def test_equal_times_sort_by_id(tmp_path):
+    reqs = [rq.new_request("stop", "pixel", {}, NOW) for _ in range(5)]
+    for r in reqs:
+        rq.write_request(tmp_path, r)
+    assert [g["id"] for g in rq.read_pending(tmp_path, NOW)] == sorted(r["id"] for r in reqs)
+
+
+def test_a_file_that_vanishes_is_skipped(tmp_path, monkeypatch):
+    a = rq.new_request("stop", "pixel", {}, NOW)
+    b = rq.new_request("stop", "pixel", {}, NOW + timedelta(seconds=1))
+    rq.write_request(tmp_path, a)
+    rq.write_request(tmp_path, b)
+    real_open = os.open
+
+    def flaky(path, *args, **kw):
+        if str(path).endswith(a["id"] + ".json"):
+            os.unlink(path)
+        return real_open(path, *args, **kw)
+
+    monkeypatch.setattr(os, "open", flaky)
+    assert [g["id"] for g in rq.read_pending(tmp_path, NOW + timedelta(seconds=2))] == [b["id"]]
+
+
+def test_a_missing_folder_is_no_requests(tmp_path):
+    assert rq.read_pending(tmp_path, NOW) == []
+
+
+def test_files_other_than_32_hex_json_are_ignored(tmp_path):
+    d = _req_dir(tmp_path)
+    for name in ("notes.txt", "short.json", "A" * 32 + ".json", "a" * 33 + ".json", "a" * 32 + ".json.tmp", "a" * 32 + ".json.1.2.tmp"):
+        (d / name).write_text(json.dumps({"id": "short"}))
+        _age(d / name, 100)
+    (d / ("b" * 32 + ".json")).mkdir()
+    assert rq.read_pending(tmp_path, NOW) == []
+    assert sorted(p.name for p in d.iterdir()) == sorted(["notes.txt", "short.json", "A" * 32 + ".json", "a" * 33 + ".json",
+                                                           "a" * 32 + ".json.tmp", "a" * 32 + ".json.1.2.tmp", "b" * 32 + ".json"])
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks")
+def test_symlinks_are_neither_followed_nor_deleted(tmp_path):
+    d = _req_dir(tmp_path)
+    outside = tmp_path / "outside.json"
+    r = _good()
+    outside.write_text(json.dumps(r))
+    link = d / (r["id"] + ".json")
+    link.symlink_to(outside)
+    assert rq.read_pending(tmp_path, NOW) == []
+    assert link.is_symlink() and outside.exists()
+    dangling = d / ("f" * 32 + ".json")
+    dangling.symlink_to(tmp_path / "nowhere")
+    assert rq.read_pending(tmp_path, NOW) == [] and dangling.is_symlink()
+
+
+def test_results(tmp_path):
+    rq.write_result(tmp_path, "b" * 32, {"ok": True})
+    assert rq.load_result(tmp_path, "b" * 32) == {"ok": True}
+    assert rq.load_result(tmp_path, "c" * 32) is None
+    for bad in ("../x", "b" * 31, "b" * 33, "B" * 32, "", "b" * 32 + ".json", "b" * 32 + "/..", "b" * 32 + "\n", None, 5, b"b" * 32):
+        assert rq.load_result(tmp_path, bad) is None
+    if POSIX:
+        p = app_dir(tmp_path) / rq.RESULTS_DIR / ("b" * 32 + ".json")
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+
+
+def test_write_result_refuses_bad_ids(tmp_path):
+    for bad in ("../x", "B" * 32, "", None):
+        with pytest.raises(ValueError):
+            rq.write_result(tmp_path, bad, {"ok": True})
+    assert not (app_dir(tmp_path) / rq.RESULTS_DIR).exists()
+
+
+def test_load_result_garbage_or_non_dict_is_none(tmp_path):
+    d = app_dir(tmp_path) / rq.RESULTS_DIR
+    d.mkdir(parents=True)
+    (d / ("a" * 32 + ".json")).write_text("{")
+    (d / ("b" * 32 + ".json")).write_text("[1]")
+    assert rq.load_result(tmp_path, "a" * 32) is None and rq.load_result(tmp_path, "b" * 32) is None
+
+
+@pytest.mark.skipif(not POSIX, reason="file modes")
+def test_folders_and_files_are_owner_only(tmp_path):
+    old = os.umask(0)
+    try:
+        r = rq.new_request("stop", "pixel", {}, NOW)
+        p = rq.write_request(tmp_path, r)
+        rq.write_result(tmp_path, r["id"], {"ok": True})
+    finally:
+        os.umask(old)
+    assert p == app_dir(tmp_path) / rq.REQUESTS_DIR / (r["id"] + ".json")
+    assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    for d in (app_dir(tmp_path) / rq.REQUESTS_DIR, app_dir(tmp_path) / rq.RESULTS_DIR):
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+
+
+def test_write_request_validates(tmp_path):
+    with pytest.raises(ValueError):
+        rq.write_request(tmp_path, {"id": "x"})
+
+
+def test_write_failure_raises_oserror_and_leaves_nothing(tmp_path, monkeypatch):
+    r = rq.new_request("stop", "pixel", {}, NOW)
+
+    def full(fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError):
+        rq.write_request(tmp_path, r)
+    assert list(_req_dir(tmp_path).iterdir()) == []
+    with pytest.raises(OSError):
+        rq.write_result(tmp_path, r["id"], {"ok": True})
+    assert list((app_dir(tmp_path) / rq.RESULTS_DIR).iterdir()) == []
+
+
+@pytest.mark.skipif(not POSIX or os.geteuid() == 0, reason="needs an unprivileged user")
+def test_unwritable_folder_raises_oserror(tmp_path):
+    d = _req_dir(tmp_path)
+    d.chmod(0o500)
+    try:
+        with pytest.raises(OSError):
+            rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, NOW))
+    finally:
+        d.chmod(0o700)
+
+
+def test_unwritable_folder_by_blocking_file_raises_oserror(tmp_path):
+    (tmp_path / "app").write_text("a file where the folder should be")
+    with pytest.raises(OSError):
+        rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, NOW))
+
+
+def test_sweep_results(tmp_path):
+    d = app_dir(tmp_path) / rq.RESULTS_DIR
+    rq.write_result(tmp_path, "a" * 32, {"ok": 1})
+    rq.write_result(tmp_path, "b" * 32, {"ok": 2})
+    rq.write_result(tmp_path, "c" * 32, {"ok": 3})
+    _age(d / ("a" * 32 + ".json"), rq.KEEP_RESULTS_S + 1)
+    _age(d / ("b" * 32 + ".json"), rq.KEEP_RESULTS_S)
+    _age(d / ("c" * 32 + ".json"), 5)
+    (d / "notes.txt").write_text("x")
+    _age(d / "notes.txt", 99999)
+    (d / ("e" * 32 + ".json")).mkdir()
+    assert rq.sweep_results(tmp_path, NOW) == 1
+    assert sorted(p.name for p in d.iterdir()) == sorted(["b" * 32 + ".json", "c" * 32 + ".json", "notes.txt", "e" * 32 + ".json"])
+    assert rq.sweep_results(tmp_path, NOW) == 0
+
+
+def test_sweep_with_no_folder_is_zero(tmp_path):
+    assert rq.sweep_results(tmp_path, NOW) == 0
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks")
+def test_sweep_leaves_symlinks(tmp_path):
+    d = app_dir(tmp_path) / rq.RESULTS_DIR
+    d.mkdir(parents=True)
+    target = tmp_path / "t.json"
+    target.write_text("{}")
+    _age(target, 99999)
+    (d / ("a" * 32 + ".json")).symlink_to(target)
+    assert rq.sweep_results(tmp_path, NOW) == 0 and target.exists()
+
+
+def test_the_module_pulls_in_no_engine_code():
+    code = (
+        "import sys\n"
+        "import trading_agent.app_requests\n"
+        "bad = [m for m in ('config', 'runner', 'groww', 'broker', 'ui', 'live_offers', 'live_approval', 'killswitch', 'cli')\n"
+        "       if 'trading_agent.' + m in sys.modules]\n"
+        "print(','.join(bad))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         env={**os.environ, "PYTHONPATH": os.path.dirname(os.path.dirname(os.path.abspath(__file__)))})
+    assert out.stdout.strip() == ""
