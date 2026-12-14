@@ -716,7 +716,7 @@ def cmd_app_device(args: argparse.Namespace) -> int:
     if args.action == "confirm":
         from . import app_keys
         try:
-            answer = app_auth.confirm_key(state_dir, args.name, args.fingerprint, app_keys.fingerprint)
+            answer = app_auth.confirm_key(state_dir, args.name, "".join(args.fingerprint), app_keys.fingerprint)
         except (RuntimeError, OSError) as e:
             print(_device_error(e), file=sys.stderr)
             return 1
@@ -769,7 +769,8 @@ def _key_text(pubkey: str | None, confirmed: bool = False) -> str:
         fingerprint = app_keys.fingerprint(pubkey)
     except Exception:  # noqa: BLE001 - a stored key that does not parse (or no crypto library) must not stop the list
         return "key unreadable"
-    return f"key {fingerprint} ({'confirmed' if confirmed else 'NOT confirmed: cannot approve'})"
+    state = "confirmed" if confirmed else "NOT confirmed: cannot approve"
+    return f"key {fingerprint} ({state}) (compare with the phone; confirm only with the code from the phone's screen)"
 
 
 def cmd_app_api(args: argparse.Namespace) -> int:
@@ -2701,7 +2702,7 @@ def build_parser() -> argparse.ArgumentParser:
     asub.add_parser("list", help="device names, dates and key fingerprints (never secrets)")
     cp = asub.add_parser("confirm", help="confirm a phone's key by typing the 16-character code its screen shows (it cannot approve before)")
     cp.add_argument("name")
-    cp.add_argument("fingerprint", help="the code the phone shows after pairing, e.g. 3f9a 77c1 0b2e 55d0 (spaces and case do not matter)")
+    cp.add_argument("fingerprint", nargs="+", help="the code the phone's own screen shows after pairing, e.g. 3f9a 77c1 0b2e 55d0 (spaces and case do not matter)")
     pp = asub.add_parser("pair-again", help="forget a device's key, give it a NEW secret and open pairing for 10 minutes")
     pp.add_argument("name")
     pp.add_argument("--server", help="the address the phone will use, e.g. https://my-box.tailnet.ts.net:8789 (also prints the code to scan)")

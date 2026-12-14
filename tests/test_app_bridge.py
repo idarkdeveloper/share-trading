@@ -2323,7 +2323,8 @@ def test_every_new_key_is_logged_and_sent_through_the_notifier_with_nothing_else
     fp = app_keys.fingerprint(pub)
     assert b.notices.wait(1)
     (subject, body), = b.notices.sent
-    assert body == f"A phone key was added for nokey: {fp}. If this was not you, run app-device revoke nokey."
+    assert body == (f"A phone key was added for nokey: {fp} (compare with the phone; confirm only with the code from the phone's "
+                    "screen). If this was not you, run app-device revoke nokey.")
     assert "nokey" in subject
     assert pub not in subject + body and pub not in caplog.text and pub not in json.dumps(r)
     assert f"a phone key was added for nokey: {fp}" in caplog.text
@@ -2834,3 +2835,14 @@ def test_no_trading_agent_module_is_first_imported_after_the_bridge_is_built(mod
     line = next(ln for ln in r.stdout.splitlines() if ln.startswith("LATE:"))
     assert line == "LATE:", line
 
+
+
+def test_a_pair_request_stamped_before_the_new_window_opened_is_refused(b):
+    app_auth.add_device(b.state_dir, "late", T0)
+    b.clock_fake.advance(3600)
+    assert app_auth.reopen_pairing(b.state_dir, "late", b.now())   # the owner ran pair-again now
+    _, pub = _key()
+    old = req("pair", {"pubkey": pub}, device="late", at=b.now() - timedelta(seconds=30))   # accepted with the OLD secret earlier
+    assert refused(b.handle(old), "The pairing time has passed. Run app-device pair-again on the server.")
+    assert app_auth.pubkey_of(b.state_dir, "late") is None and b.notices.sent == []
+    assert b.handle(req("pair", {"pubkey": pub}, device="late", at=b.now()))["ok"] is True

@@ -831,8 +831,10 @@ must stay there, which is the default, while the phone services are used.
    and prints the new secret and code exactly as `add` did.
 
    **Then confirm the phone's key on the server. Until you do, the phone can read, reject an offer and press Stop, but it
-   cannot approve anything.** After pairing the app shows a code of four groups of four letters and digits (the key's
-   fingerprint). Read it off the phone's screen and type it on the server:
+   cannot approve anything.** After pairing, the app shows a code of four groups of four letters and digits: the app worked it out
+   itself from its own key. **Type the code shown on the PHONE's own screen. Never copy it from `app-device list`, from the
+   Telegram or email message, or from anywhere else: those show what the server stored, which is exactly what you are checking.**
+   (If the phone's code and the server's differ, the app shows a red warning: do not confirm, revoke the phone.) Type it on the server:
 
        sudo -u agent .venv/bin/python -m trading_agent app-device --state-dir /opt/trading-agent/state confirm pixel 1a2b3c4d5e6f7a8b
 
@@ -869,7 +871,7 @@ Go through this list on the day. If any line is not true, stay on the dry run (s
    account holds the shares. Nothing went to Groww.
 2. **The phone is confirmed**: `app-device ... list` shows `key ... (confirmed)` for your phone, and you typed the code from
    the phone's own screen yourself (step 7).
-3. **The fingerprint matched**: the four groups the phone shows are the same as `list` shows. You received the "A phone key was
+3. **The fingerprint matched**: the four groups the phone shows are the same as `list` shows, and you typed the one from the PHONE's screen, never one copied from `list`, the message or anywhere else, and the app showed no red warning. You received the "A phone key was
    added" message for that phone, and for no other.
 4. **Access rules**: both services listen on the Tailscale address only, no `tailscale serve` for ports 8788 and 8789, and the Tailscale
    access rule lets only your phone reach them (step 4).
@@ -884,7 +886,7 @@ Go through this list on the day. If any line is not true, stay on the dry run (s
 | If someone has... | They can | They cannot |
 |---|---|---|
 | **your phone's secret, but not your fingerprint** | Read what the app shows, reject an offer, press Stop, look shares up. | Approve an order. Release a Stop. |
-| **a taken-over phone-facing service** (the read or the actions service) | The same, for every phone. They could also try to pair their own key. | Approve with that key: it cannot approve until you confirm its code on the server (step 7), and you also get a message about it. Release a Stop. |
+| **a taken-over phone-facing service** (the read or the actions service) | The same, for every phone. They could also try to pair their own key. | Get that key confirmed, as long as you type the code from the phone's own screen and the app shows no red warning (the server can show you a false code, never the phone). Approve with an unconfirmed key. Release a Stop. |
 | **anything on the phone path at all** | Nothing | Release a Stop: only the server command in step 10, typed by you on the server, does. |
 
 ### Stop from the phone
@@ -930,6 +932,8 @@ Go through this list on the day. If any line is not true, stay on the dry run (s
     - **"This phone cannot approve yet. Confirm it on the server."**: the phone has a key that you have not confirmed. Run
       `app-device list`: it says "(NOT confirmed: cannot approve)". Type the code from the phone's screen with
       `app-device confirm pixel <the code>` (step 7).
+    - **"This phone is already paired."** right after you added the device: someone else paired first (they held the secret). Run
+      `app-device revoke pixel`, add it again (step 7), and check who can reach the server (step 4's access rules).
     - **"Review this order again."**: the review code is gone: it lives two minutes, works once, and is forgotten when the
       bridge restarts. Press Review, then Approve.
     - **"This request is too old. Try again."**: the request waited more than 60 seconds, usually because the bridge is

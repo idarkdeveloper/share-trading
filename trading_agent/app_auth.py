@@ -180,11 +180,14 @@ def add_device(state_dir: Path, name: str, now: datetime | None = None) -> str:
     return secret
 
 
-def set_pubkey(state_dir: Path, name: str, pubkey_b64: str, now: datetime) -> str:
+def set_pubkey(state_dir: Path, name: str, pubkey_b64: str, now: datetime, requested_at: datetime | None = None) -> str:
     """Store a device's public key once, inside its pairing window. Returns "stored" or a refusal: "no such device",
     "already paired", "pairing window closed" (checked in that order), or "invalid key". This module cannot check that
     the key is a P-256 key (it must not import ``cryptography``): the bridge calls ``app_keys.valid_pubkey`` first. It
-    only keeps a string of 1-200 printable ASCII characters. A stored key closes the window."""
+    only keeps a string of 1-200 printable ASCII characters. A stored key closes the window. ``requested_at`` (the server's own stamp on
+    the request, whole seconds) must not be earlier than the moment the current window opened (``pair_until`` minus the window length,
+    one second of rounding allowed): a request that was accepted with a device's OLD secret just before ``pair-again`` must not land in
+    the new window."""
     _utc(now)
     with _locked(state_dir):
         rows = _load(state_dir, strict=True)
@@ -195,6 +198,10 @@ def set_pubkey(state_dir: Path, name: str, pubkey_b64: str, now: datetime) -> st
             return "already paired"
         if not _window_open(row["pair_until"], now):
             return "pairing window closed"
+        if requested_at is not None:
+            opened = datetime.fromisoformat(row["pair_until"]) - timedelta(seconds=PAIR_WINDOW_S)   # type: ignore[arg-type]
+            if _utc(requested_at) + timedelta(seconds=1) < opened:
+                return "pairing window closed"
         if not (isinstance(pubkey_b64, str) and 0 < len(pubkey_b64) <= MAX_PUBKEY_CHARS and pubkey_b64.isascii()
                 and pubkey_b64.isprintable()):
             return "invalid key"

@@ -326,3 +326,27 @@ def test_the_runbook_gives_the_pairing_flow_the_checklist_and_the_table():
 def test_the_runbook_checks_the_read_service_too_and_says_what_it_could_not_verify():
     assert "trading-agent-app-api" in SECTION.split("6. **Prove the actions service is shut in.**")[1].split("7. **Pair a phone.**")[0]
     assert "Seccomp:" in SECTION and "not verified" in SECTION and "IPAddressDeny" in SECTION
+
+
+def test_the_runbook_tells_the_owner_to_type_the_code_from_the_phones_screen():
+    assert "Type the code shown on the PHONE's own screen. Never copy it from `app-device list`" in SECTION
+    assert "the app shows no red warning" in SECTION and "This phone is already paired." in SECTION
+    assert "app-device revoke pixel" in SECTION.split("This phone is already paired.")[1][:400]
+    assert "from the PHONE's screen" in SECTION.split("### Before you switch real approvals on")[1].split("### What someone")[0]
+    table = SECTION[SECTION.index("### What someone could do with..."):SECTION.index("### Stop from the phone")]
+    assert "Get that key confirmed, as long as you type the code from the phone's own screen" in table
+
+
+def test_the_plans_make_the_phone_compute_its_own_fingerprint_and_limit_cleartext():
+    import re as _re
+    from trading_agent import app_keys
+    plans = ROOT / "docs" / "superpowers" / "plans"
+    three = (plans / "2026-12-14-rebuild-3-android-look.md").read_text(encoding="utf-8")
+    four = (plans / "2026-12-14-rebuild-4-android-stop-approve.md").read_text(encoding="utf-8")
+    for text in (three, four):
+        assert "This server registered a different key. Do not confirm. Revoke this phone on the server." in text
+    assert "100.64.0.0/10" in three and "fd7a:115c:a1e0::/48" in three and "https://<host>.<tailnet>.ts.net" not in three
+    der = _re.search(r"const der = '([^']+)'", three).group(1)
+    fp = _re.search(r"fingerprintOf\(base64Decode\(der\)\), '([0-9a-f ]+)'", three).group(1)
+    assert app_keys.fingerprint(der) == fp
+    assert der in four and fp in four

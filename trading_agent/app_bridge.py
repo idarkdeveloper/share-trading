@@ -162,6 +162,15 @@ def _sign_fields(offer: Any) -> dict[str, Any] | None:
     return fields
 
 
+def _phone_stamp(text: Any) -> datetime | None:
+    """The server's own stamp on a request (``...+00:00``, whole seconds), or None."""
+    try:
+        dt = datetime.fromisoformat(text) if isinstance(text, str) else None
+        return dt if dt is not None and dt.tzinfo is not None else None
+    except ValueError:
+        return None
+
+
 def _line(text: Any) -> str:
     """One line from the stop report with the Groww ids removed and anything that looks private cleaned."""
     return _clean_text(_IDS.sub("", str(text)))[:120]
@@ -374,7 +383,7 @@ class Bridge:
                 return self._enqueue_engine(req, device, args, deliver)
             return self._engine_call(kind, device, args, now)
         if kind == "pair":
-            return self._pair(device, args, now)
+            return self._pair(device, args, now, _phone_stamp(req.get("at")))
         if kind == "lookup":
             return self._lookup(req, device, args, now, deliver)
         return _refuse(UNKNOWN)
@@ -711,11 +720,11 @@ class Bridge:
         return {"ok": True, "offer": _public_offer(rejected)}
 
     # -- pair ------------------------------------------------------------------------------------------------------
-    def _pair(self, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
+    def _pair(self, device: str, args: dict[str, Any], now: datetime, stamped: datetime | None = None) -> dict[str, Any]:
         key = args.get("pubkey")
         if not isinstance(key, str) or not app_keys.valid_pubkey(key):
             return _refuse(BAD_KEY)
-        stored = app_auth.set_pubkey(self.state_dir, device, key, now)
+        stored = app_auth.set_pubkey(self.state_dir, device, key, now, stamped)
         if stored != "stored":
             return _refuse(_PAIR_REFUSALS.get(stored, COULD_NOT))
         self._drop_device_codes(device)   # a new key: no code reviewed before it may be used
@@ -732,8 +741,8 @@ class Bridge:
             return
         notify = self._notify_fn
         subject = f"[PHONE KEY] a phone key was added for {device}"
-        body = (f"A phone key was added for {device}: {fingerprint}. "
-                f"If this was not you, run app-device revoke {device}.")
+        body = (f"A phone key was added for {device}: {fingerprint} (compare with the phone; confirm only with the code from the "
+                f"phone's screen). If this was not you, run app-device revoke {device}.")
 
         def send() -> None:
             try:

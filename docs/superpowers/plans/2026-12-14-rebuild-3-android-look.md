@@ -172,25 +172,37 @@ git commit -m "phone app: API client, saved answers and the four freshness state
 - Test: `app/test/pair_link_test.dart`, `app/test/pairing_screen_test.dart`
 
 **Interfaces:**
-- Produces: `({Uri server, String name, String secret})? parsePairLink(String text)` for `idev25://pair?name=…&secret=…&server=…`; null unless the scheme and host match, the server is `https` with a host ending `.ts.net` or is a private or Tailscale address, the secret is 20 to 128 URL-safe characters and the name is 1 to 40 characters.
+- Produces: `({Uri server, String name, String secret})? parsePairLink(String text)` for `idev25://pair?name=…&secret=…&server=…`; null unless the scheme and host match, the server is `http://<address>:<port>` where the address is a literal inside 100.64.0.0/10 or fd7a:115c:a1e0::/48 (the server's Tailscale address; WireGuard encrypts the tailnet, so plain `http` is fine there) and nothing else (no `https`, no names), the secret is 20 to 128 URL-safe characters and the name is 1 to 40 characters.
 - Produces: `abstract class DeviceKey { Future<String> createAndExportPublicKey(); Future<bool> exists(); Future<String> sign(List<int> message); Future<void> delete(); }`. The Android implementation makes an EC P-256 key in the Android Keystore with user authentication required for every use and strong biometrics only; the public key is exported as base64 of DER SubjectPublicKeyInfo; `sign` returns base64 of a DER ECDSA SHA-256 signature. A fake for tests.
-- Screen flow: scan (or paste) → show the server and device name and ask "Pair this phone?" → save the secret → create the key → `POST /v1/pair` → poll `/v1/requests/<id>` up to 15 seconds → show the fingerprint from the result with "Type this code on the server: `app-device confirm <name> <code>`. Until you do, this phone can look and stop but cannot approve." → Home. If the device has no fingerprint sensor enrolled: pair without a key and say "This phone can look and stop, but cannot approve orders until a fingerprint is set up."
+- Cleartext rule: the app's HTTP client allows plain `http` ONLY to an address inside 100.64.0.0/10 or fd7a:115c:a1e0::/48, checked in code before every request (not only at pairing); any other `http` host is refused before anything is sent.
+- Fingerprint rule (the owner's only protection against a taken-over server showing a false code): the app computes the fingerprint ITSELF, locally: SHA-256 over the DER SubjectPublicKeyInfo bytes of its own public key, the first 16 hex characters, in groups of four (the same rule as the server's `app_keys.fingerprint`). The pairing screen shows ONLY that value. It compares it with the `fingerprint` in the pair result; if they differ it shows a blocking red warning: "This server registered a different key. Do not confirm. Revoke this phone on the server." and no code is offered for typing.
+- Screen flow: scan (or paste) → show the server and device name and ask "Pair this phone?" → save the secret → create the key → `POST /v1/pair` → poll `/v1/requests/<id>` up to 15 seconds → show the locally computed fingerprint (after checking it against the result's) with "Type this code on the server: `app-device confirm <name> <code>`. Type the code shown HERE, never one copied from the server. Until you do, this phone can look and stop but cannot approve." → Home. If the device has no fingerprint sensor enrolled: pair without a key and say "This phone can look and stop, but cannot approve orders until a fingerprint is set up."
 
 - [ ] **Step 1: Write the failing tests**
 
 ```dart
 test('parsePairLink accepts the server command output', () {
-  final p = parsePairLink('idev25://pair?name=pixel&secret=${'a' * 43}&server=https%3A%2F%2Fbox.tail1234.ts.net')!;
-  expect(p.name, 'pixel'); expect(p.server.host, 'box.tail1234.ts.net');
+  final p = parsePairLink('idev25://pair?name=pixel&secret=${'a' * 43}&server=http%3A%2F%2F100.101.102.103%3A8789')!;
+  expect(p.name, 'pixel'); expect(p.server.host, '100.101.102.103'); expect(p.server.port, 8789);
 });
 test('parsePairLink refuses anything else', () {
-  for (final bad in ['', 'https://evil.example', 'idev25://pair?name=p&secret=short&server=https://a.ts.net',
-      'idev25://pair?name=p&secret=${'a' * 43}&server=http://a.ts.net', 'idev25://pair?name=p&secret=${'a' * 43}&server=https://evil.example',
-      'idev25://approve?name=p', 'idev25://pair?secret=${'a' * 43}&server=https://a.ts.net']) {
+  for (final bad in ['', 'https://evil.example', 'idev25://pair?name=p&secret=short&server=http://100.101.102.103:8789',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://a.ts.net', 'idev25://pair?name=p&secret=${'a' * 43}&server=http://evil.example',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://8.8.8.8:8789', 'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.128.0.1:8789',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=https://a.ts.net',
+      'idev25://approve?name=p', 'idev25://pair?secret=${'a' * 43}&server=http://100.101.102.103:8789']) {
     expect(parsePairLink(bad), isNull, reason: bad);
   }
 });
-testWidgets('pairing saves the secret, sends the public key and shows the fingerprint', (t) async {});
+test('the fingerprint is computed locally from known DER bytes', () {
+  // vector made with the server's app_keys.fingerprint (a throwaway key, private half discarded)
+  const der = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPm2lzKnhg/uvIKZRylw1SXqxOXvYcKVZMEcLo8irPsEIgzBHML+UA4cfee5sqgmNzOUnUWzS5LX7rZdq7A0SVg==';   // base64 of the DER SubjectPublicKeyInfo
+  expect(fingerprintOf(base64Decode(der)), 'af59 77fa c67a f50a');
+});
+testWidgets('a pair result whose fingerprint differs shows the blocking red warning and offers no code', (t) async {
+  // expects the text: This server registered a different key. Do not confirm. Revoke this phone on the server.
+});
+testWidgets('pairing saves the secret, sends the public key and shows the locally computed fingerprint', (t) async {});
 testWidgets('no fingerprint enrolled: pairs for looking and says approving is off', (t) async {});
 testWidgets('the pair request refused: the secret is cleared and the reason is shown', (t) async {});
 testWidgets('the secret is never shown on screen', (t) async {});
@@ -202,7 +214,7 @@ testWidgets('the secret is never shown on screen', (t) async {});
 
 - [ ] **Step 4: Owner: run the tests, then pair a real phone against the server in dry run.**
 
-Run: `flutter test`, then `flutter run` with the phone on USB, then on the server `python -m trading_agent app-device add pixel --server https://<host>.<tailnet>.ts.net` and scan the code.
+Run: `flutter test`, then `flutter run` with the phone on USB, then on the server `python -m trading_agent app-device add pixel --server http://100.101.102.103:8789` (your own `tailscale ip -4`) and scan the code.
 Expected: the fingerprint on the phone equals the one `app-device list` prints, which says "(NOT confirmed: cannot approve)" until `app-device confirm pixel <code>` is run on the server.
 
 - [ ] **Step 5: Commit**

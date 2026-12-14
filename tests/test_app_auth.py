@@ -557,7 +557,7 @@ def test_cli_list_shows_the_fingerprint_or_no_key_yet(tmp_path, capsys):
     assert app_auth.set_pubkey(tmp_path, "broken", "NOT-A-KEY", now) == "stored"   # app_auth cannot check the curve
     assert _cli(tmp_path, "list") == 0
     lines = {ln.split()[0]: ln for ln in capsys.readouterr().out.splitlines()}
-    assert lines["keyed"].endswith(f"key {app_keys.fingerprint(pub)} (NOT confirmed: cannot approve)") and "(added " in lines["keyed"]
+    assert lines["keyed"].endswith(f"key {app_keys.fingerprint(pub)} (NOT confirmed: cannot approve) {SCREEN_HINT}") and "(added " in lines["keyed"]
     assert lines["bare"].endswith("no key yet")
     assert lines["broken"].endswith("key unreadable")
     assert pub not in "".join(lines.values())
@@ -731,6 +731,7 @@ def test_a_file_changed_in_the_same_clock_tick_with_the_same_size_is_not_missed(
 
 # -- task 7, commit 2: a new phone key cannot approve until the owner confirms it on the server ------------------------------
 FP = "3f9a 77c1 0b2e 55d0"
+SCREEN_HINT = "(compare with the phone; confirm only with the code from the phone's screen)"
 
 
 def _fp_fn(key):
@@ -826,7 +827,7 @@ def test_cli_confirm_and_list(tmp_path, capsys):
     assert app_auth.set_pubkey(tmp_path, "pixel", pub, datetime.now(timezone.utc)) is not None
     fp = app_keys.fingerprint(pub)
     assert _cli(tmp_path, "list") == 0
-    assert f"key {fp} (NOT confirmed: cannot approve)" in capsys.readouterr().out
+    assert f"key {fp} (NOT confirmed: cannot approve) {SCREEN_HINT}" in capsys.readouterr().out
     assert _cli(tmp_path, "confirm", "pixel", "0000 0000 0000 0000") == 1
     cap = capsys.readouterr()
     assert "does not match" in cap.err and cap.out.strip() == "" and "Traceback" not in cap.err
@@ -872,3 +873,28 @@ def test_cli_pair_again_with_server_prints_the_pairing_code_like_add(tmp_path, c
     secret = [w for w in out.split() if len(w) >= 43 and "idev25" not in w][0]
     assert len(made) == 1 and secret in made[0]
     assert Authenticator(tmp_path).check(secret, "c") == ("pixel", 200)
+
+
+def test_confirm_takes_the_code_typed_with_spaces_as_four_words(tmp_path, capsys):
+    from trading_agent import app_keys
+    pub = _real_pub()
+    add_device(tmp_path, "pixel")
+    app_auth.set_pubkey(tmp_path, "pixel", pub, datetime.now(timezone.utc))
+    fp = app_keys.fingerprint(pub)
+    assert _cli(tmp_path, "confirm", "pixel", *fp.split()) == 0
+    assert app_auth.approver_key_of(tmp_path, "pixel") == pub
+    assert _cli(tmp_path, "confirm", "pixel", "0000", "0000", "0000", "0000") == 1   # (already confirmed, a wrong code still refuses)
+    assert "does not match" in capsys.readouterr().err
+
+
+def test_a_request_stamped_before_the_window_opened_cannot_store_a_key(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    later = T0 + timedelta(hours=2)
+    assert app_auth.reopen_pairing(tmp_path, "pixel", later) is not None
+    before = later - timedelta(seconds=5)       # accepted with the old secret just before pair-again
+    assert app_auth.set_pubkey(tmp_path, "pixel", "ATTACK", later + timedelta(seconds=1), before) == "pairing window closed"
+    assert app_auth.pubkey_of(tmp_path, "pixel") is None
+    assert app_auth.set_pubkey(tmp_path, "pixel", "REAL", later + timedelta(seconds=1), later) == "stored"      # at the opening: fine
+    add_device(tmp_path, "other", now=later)
+    # a stamp rounded down to the whole second is still the same moment
+    assert app_auth.set_pubkey(tmp_path, "other", "K", later + timedelta(seconds=2), later - timedelta(milliseconds=900)) == "stored"
