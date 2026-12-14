@@ -2685,18 +2685,17 @@ def test_a_settings_path_that_is_a_folder_is_refused_plainly(server):
     assert status == 400 and "nothing was saved" in j["error"] and env.is_dir()
 
 
-def test_two_requests_cannot_interleave_between_the_check_and_the_write(server, monkeypatch):
-    """C2, forced: B (turn on, no word) is paused after its check while the file is armed; A (turn off) is started.
-    Whatever order the two end up in, the file must not end armed."""
+def test_a_turn_off_answered_ok_is_not_overwritten_by_a_save_paused_between_its_check_and_its_write(server, monkeypatch):
+    """C2, forced: on an armed file B (a with-word save of another setting, so it really writes) is paused after its
+    check. A ({"auto_trade": false}) must wait on the lock; once B is released both are answered 200 and the file ends
+    with AUTO_TRADE=false. Without the lock B would write its stale armed bytes over A's accepted turn-off."""
     import trading_agent.ui as ui
     base, app = server
     env = _live_env(app, auto="true")
     paused, release = threading.Event(), threading.Event()
-    first = []
 
     def hook():
-        if not first:
-            first.append(threading.current_thread().name)
+        if threading.current_thread().name == "B":
             paused.set()
             release.wait(10)
     monkeypatch.setattr(ui, "_between_check_and_write", hook)
@@ -2704,43 +2703,61 @@ def test_two_requests_cannot_interleave_between_the_check_and_the_write(server, 
 
     def run(name, body):
         try:
-            results[name] = app.update_settings(body)
-        except ValueError as e:
+            results[name] = app.save_settings(body)
+        except Exception as e:  # noqa: BLE001 - a failure is reported by the assertions below
             results[name] = e
-    b = threading.Thread(target=run, args=("B", {"auto_trade": True}), name="B")
-    b.start()
-    assert paused.wait(10) and first == ["B"]
+    b = threading.Thread(target=run, args=("B", {"price_band_filter": False, "confirm_real": "REAL"}), name="B")
     a = threading.Thread(target=run, args=("A", {"auto_trade": False}), name="A")
-    a.start()
-    a.join(0.5)       # with a lock, A waits here for B; without one it finishes now
-    release.set()
-    a.join(10)
-    b.join(10)
-    assert set(results) == {"A", "B"}
+    b.start()
+    try:
+        assert paused.wait(10), "B never reached the pause"
+        a.start()
+        a.join(0.5)
+        assert a.is_alive(), "A finished while B was paused between its check and its write: nothing held the lock"
+    finally:
+        release.set()
+        for t in (a, b):
+            if t.ident is not None:
+                t.join(10)
+    assert not a.is_alive() and not b.is_alive()
+    assert results["A"]["ok"] is True and results["B"]["ok"] is True, results
+    text = env.read_text(encoding="utf-8")
+    assert "AUTO_TRADE=false" in text and "PRICE_BAND_FILTER=false" in text, text
     assert _watch_would_load(env, monkeypatch) is False and _windows_armed(env) is False
 
 
-def test_two_hundred_concurrent_on_off_pairs_never_end_armed_without_the_word(server, monkeypatch):
-    from trading_agent.config import decode_dotenv, save_needs_word
+def test_two_hundred_concurrent_with_word_saves_and_turn_offs_always_end_off(server, monkeypatch):
+    """Each round starts armed and runs a with-word save of another setting beside {"auto_trade": false}; both are
+    answered 200, the file ends with AUTO_TRADE=false and no temporary file is left behind."""
+    import os
+    import time
+    import trading_agent.ui as ui
     base, app = server
     env = _live_env(app, auto="true")
+    listing = sorted(os.listdir(env.parent))
+    monkeypatch.setattr(ui, "_between_check_and_write", lambda: time.sleep(0.0005))   # widen the window a lock must cover
     for i in range(200):
         env.write_text(LIVE_ENV.format(auto="true"), encoding="utf-8")
         start = threading.Barrier(2)
+        results = {}
 
-        def run(body, start=start):
+        def run(name, body, start=start, results=results):
             start.wait(5)
             try:
-                app.update_settings(body)
-            except ValueError:
-                pass
-        ts = [threading.Thread(target=run, args=(b,)) for b in ({"auto_trade": False}, {"auto_trade": True})]
+                results[name] = app.save_settings(body)
+            except Exception as e:  # noqa: BLE001 - reported by the assertions below
+                results[name] = e
+        ts = [threading.Thread(target=run, args=("B", {"price_band_filter": bool(i % 2), "confirm_real": "REAL"})),
+              threading.Thread(target=run, args=("A", {"auto_trade": False}))]
         for t in ts:
             t.start()
         for t in ts:
             t.join(10)
-        text = decode_dotenv(env.read_bytes())
-        assert not save_needs_word(text), (i, text)
+        assert all(not t.is_alive() for t in ts), i
+        assert results["A"]["ok"] is True and results["B"]["ok"] is True, (i, results)
+        text = env.read_text(encoding="utf-8")
+        assert "AUTO_TRADE=false" in text, (i, text)
+        assert sorted(os.listdir(env.parent)) == listing, (i, "a temporary file was left behind")
     assert _watch_would_load(env, monkeypatch) is False
 
 
