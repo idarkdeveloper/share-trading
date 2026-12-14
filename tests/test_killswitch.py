@@ -357,3 +357,93 @@ def test_a_busy_gtt_lock_never_stops_the_switch_before_the_token_and_the_alert(l
     assert rep["gtts_cancelled"] and "GTT records not updated" in rep["gtts_state_error"]
     assert not (live.state_dir / "groww_token.json").exists() and notes.sent             # steps 4 and 5 ran
     assert "GTT records not updated" in notes.sent[0][1]
+
+
+# --------------------------------------------------------------------------- #
+# orders placed through an approval are the agent's too
+# --------------------------------------------------------------------------- #
+APPROVED = "a1b2c3d4e5f6"
+
+
+def _open_row(ref, oid="G50", symbol="HDFCBANK"):
+    return {"groww_order_id": oid, "order_reference_id": ref, "order_status": "OPEN", "transaction_type": "BUY",
+            "quantity": 4, "trading_symbol": symbol}
+
+
+def _engage_with(live, rows):
+    routes = groww_routes()
+    routes[("GET", "/order/list")] = ok({"order_list": rows})
+    sess = FakeSession(routes)
+    rep = killswitch.engage(live, by="phone:test", broker_fn=lambda: GrowwBroker("tok", session=sess, live_orders=True), now=AT)
+    return rep, [kw.get("json", {}).get("groww_order_id") for m, u, kw in sess.writes() if u.endswith("/order/cancel")]
+
+
+def _book_offer(live, oid=APPROVED):
+    from trading_agent.live_offers import OfferBook
+    OfferBook(live.state_dir).add({"id": oid, "code": oid[:4].upper(), "side": "buy", "symbol": "HDFCBANK", "qty": 4, "ref_price": 1.0,
+                                   "est_value": 4.0, "mode": "live", "created_at": AT.isoformat(), "expires_at": AT.isoformat(),
+                                   "status": "placed", "headline": "h", "confidence": "high", "history": []})
+
+
+def test_the_reference_an_approved_order_is_sent_with_is_valid_deterministic_and_the_agents():
+    from trading_agent import groww_check, live_approval
+    from trading_agent.groww import valid_reference_id
+    ref = live_approval.approved_reference(APPROVED)
+    assert ref == "AP-A1B2C3D4E5F6" and len(ref) == 15 and valid_reference_id(ref)
+    assert live_approval.approved_reference(APPROVED) == ref                      # a retry cannot make a second order
+    assert ref.startswith(killswitch.AGENT_PREFIXES) and ref.startswith(groww_check.AGENT_REFERENCE_PREFIXES)
+    assert killswitch.AGENT_PREFIXES == groww_check.AGENT_REFERENCE_PREFIXES
+
+
+def test_an_approved_order_is_sent_to_groww_under_the_ap_reference(settings, monkeypatch):
+    from trading_agent import live_approval
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    sent = []
+
+    class G:
+        def submit_order(self, symbol, side, *, qty, reference_id=None):
+            sent.append(reference_id)
+            return {"status": "filled", "qty": qty}
+    monkeypatch.setattr(runner, "make_groww", lambda *a, **k: G())
+    deps = live_approval.build_deps(dataclasses.replace(settings, market="in"), "live")
+    deps.place({"symbol": "ITC", "side": "buy"}, 1, APPROVED)
+    assert sent == ["AP-A1B2C3D4E5F6"]
+
+
+def test_the_switch_cancels_an_open_approved_order_by_its_ap_reference(live):
+    rep, cancelled = _engage_with(live, [_open_row("AP-A1B2C3D4E5F6")])
+    assert cancelled == ["G50"] and rep["orders_other"] == []
+
+
+def test_the_switch_cancels_an_open_order_placed_under_a_bare_offer_id_that_is_in_the_book(live):
+    _book_offer(live)
+    rep, cancelled = _engage_with(live, [_open_row(APPROVED)])
+    assert cancelled == ["G50"] and rep["orders_other"] == []
+
+
+def test_a_bare_hex_reference_that_is_not_an_offer_is_left_alone(live):
+    _book_offer(live)
+    rep, cancelled = _engage_with(live, [_open_row("ffffffffffff", "G51"), _open_row("A1B2C3D4E5F6", "G52"),
+                                         _open_row("a1b2c3d4e5f", "G53")])
+    assert cancelled == [] and len(rep["orders_other"]) == 3
+
+
+def test_an_order_placed_in_the_groww_app_is_still_never_cancelled(live):
+    _book_offer(live)
+    rep, cancelled = _engage_with(live, [_open_row("APP-123", "G60"), _open_row("", "G61"), _open_row("XAP-A1B2C3D4E5F6", "G62")])
+    assert cancelled == [] and len(rep["orders_other"]) == 3
+
+
+def test_the_bare_id_rule_needs_the_book_and_never_raises_without_one(live):
+    rep, cancelled = _engage_with(live, [_open_row(APPROVED)])          # no live_offers.json at all
+    assert cancelled == [] and len(rep["orders_other"]) == 1
+    (live.state_dir / "live_offers.json").write_text("{not json")
+    rep, cancelled = _engage_with(live, [_open_row(APPROVED)])
+    assert cancelled == [] and len(rep["orders_other"]) == 1
+
+
+def test_groww_check_counts_ap_orders_as_the_agents(settings):
+    from trading_agent import groww_check
+    assert "AP-" in groww_check.AGENT_REFERENCE_PREFIXES
+    assert "AP-A1B2C3D4E5F6".startswith(groww_check.AGENT_REFERENCE_PREFIXES)
+    assert not "APP-123".startswith(groww_check.AGENT_REFERENCE_PREFIXES)

@@ -5,7 +5,7 @@
 1. write ``state/HALT`` (persistent; a restart keeps it),
 2. stop the watch (the dashboard's own watch thread is stopped; a separate watch service sees the file at its next
    tick and idles: it stays alive, so systemd or Docker do not restart it in a loop, but runs nothing),
-3. cancel every open agent order at Groww (reference TA-/VT-/SL-); GTT stop-losses are listed and, only with
+3. cancel every open agent order at Groww (reference TA-/VT-/SL-/AP-); GTT stop-losses are listed and, only with
    ``cancel_gtt``, cancelled too (by default they stay: they protect the holdings while everything else is stopped),
 4. delete the cached Groww token (GROWW_ACCESS_TOKEN in .env cannot be deleted from here; the file blocks its use),
 5. alert by Telegram and email through the existing notifier.
@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 FILE = "HALT"
 LOG_FILE = "halt_log.jsonl"
-AGENT_PREFIXES = ("TA-", "VT-", "SL-")   # the agent's order references (groww_check.AGENT_REFERENCE_PREFIXES)
+AGENT_PREFIXES = ("TA-", "VT-", "SL-", "AP-")   # the agent's order references (groww_check.AGENT_REFERENCE_PREFIXES); AP- is an approved offer
 ORDER_PAGES, ORDER_PAGE_SIZE = 5, 100
 RELEASE_HINT = "python -m trading_agent kill-switch --release"
 
@@ -181,7 +181,7 @@ def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_
         if classify_status(r.get("order_status")) != "open":
             continue
         line = f"{r.get('transaction_type')} {r.get('quantity')} {r.get('trading_symbol')} (id {oid}, ref {ref or 'none'})"
-        if not oid or not ref.startswith(AGENT_PREFIXES):   # placed in the app, or no reference: never cancelled here
+        if not oid or not (ref.startswith(AGENT_PREFIXES) or _approved_bare_id(settings, ref)):   # placed in the app, or no reference: never cancelled here
             out["orders_other"].append(line)
             continue
         try:
@@ -218,6 +218,19 @@ def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_
             out["gtts_state_error"] = (f"GTT records not updated ({type(e).__name__}: {e}); the next GTT sync after "
                                        "the release finds these GTTs cancelled at Groww")
     return out
+
+
+def _approved_bare_id(settings: Any, ref: str) -> bool:
+    """Orders approved before references carried the AP- prefix were sent with the bare offer id (12 lower-case hex). Such an
+    order is the agent's only if that id is an offer in the approvals book (a file read: no broker is built)."""
+    import re
+    if not re.fullmatch(r"[0-9a-f]{12}", ref):
+        return False
+    try:
+        from .live_offers import OfferBook
+        return OfferBook(Path(settings.state_dir)).get(ref) is not None
+    except Exception:  # noqa: BLE001 - an unreadable book means "not provably ours": the order is reported, not cancelled
+        return False
 
 
 def _forget_gtts(settings: Any, ids: set[str]) -> None:

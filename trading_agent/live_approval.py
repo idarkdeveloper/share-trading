@@ -59,6 +59,13 @@ def _plain(html: str) -> str:
     return _h.unescape(re.sub(r"<[^>]+>", "", html))
 
 
+def approved_reference(offer_id: str) -> str:
+    """The Groww order reference of an approved order: ``AP-`` and the offer id in capitals (15 characters, one hyphen). The same
+    offer always gives the same reference, so a retry cannot place a second order, and the kill switch and the agent check
+    recognise it as the agent's (killswitch.AGENT_PREFIXES)."""
+    return f"AP-{offer_id.upper()}"
+
+
 def build_deps(settings: Any, mode: str) -> Deps:
     from . import day_brake, killswitch, safety
     from .bands import book_for as bands_for
@@ -105,7 +112,7 @@ def build_deps(settings: Any, mode: str) -> Deps:
 
     def place(offer: dict[str, Any], qty: int, ref: str) -> dict[str, Any]:
         if mode == "live":
-            return groww().submit_order(offer["symbol"], offer["side"], qty=qty, reference_id=ref)
+            return groww().submit_order(offer["symbol"], offer["side"], qty=qty, reference_id=approved_reference(ref))
         o = dry().submit_order(offer["symbol"], offer["side"], qty=qty)
         return {**o, "status": o.get("status") or "filled", "filled_quantity": o.get("qty", qty),
                 "average_fill_price": o.get("filled_avg_price")}
