@@ -5,7 +5,7 @@
 
   function html(o) {
     o = o && typeof o === "object" ? o : {};
-    var known = typeof o.asOf === "string" && F.ist(o.asOf) !== "time not known";
+    var known = F.isTime(o.asOf);
     var why = o.why === undefined || o.why === null || o.why === "" ? "" : " · " + F.esc(o.why);
     var state = "unknown", tone = "none", text = "Time not verified";
     if (o.state === "fresh" && known) { state = "fresh"; tone = "profit"; text = "Fresh · as of " + F.esc(F.ist(o.asOf)); }

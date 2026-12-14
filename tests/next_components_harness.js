@@ -214,4 +214,22 @@ check("analysis card never leaves an empty cell", () => {
 });
 check("confidence is escaped", () => assert.ok(Ana.html({symbol: "s", call: "c", reason: "r", confidence: EVIL, filters: {ok: true, text: "t"}, permission: "p", order: "o"}).includes("&lt;img")));
 
+check("ist: epoch seconds, zero and negatives are not times; impossible dates do not roll over", () => {
+  const now = "2026-12-14T10:00:00+05:30", bad = "time not known";
+  for (const v of [1765700000, 0, -1, -86400000, 99999999999, 1e10, "2026-02-30T10:00Z", "2026-04-31T00:00+05:30", "2026-02-29T10:00:00Z",
+    "2026-12-14T24:00:00Z", "2026-12-14T10:60:00Z", "2026-12-14T10:00:60Z", "2026-12-14T10:00:00+25:00", "2026-12-14T10:00:00+05:75"])
+    assert.strictEqual(F.ist(v, now), bad, String(v));
+  assert.strictEqual(F.ist("2028-02-29T08:12:00Z", "2028-02-29T10:00:00Z"), "13:42 IST");   // a real leap day still works
+  assert.strictEqual(F.ist(1e11, "1973-03-03T12:00:00Z"), "15:16 IST");
+  assert.strictEqual(F.isTime(Date.UTC(2026, 11, 14)), true);
+  assert.strictEqual(F.isTime(5), false); assert.strictEqual(F.isTime("2026-02-30T10:00Z"), false);
+});
+check("freshness takes a numeric asOf exactly when ist does", () => {
+  const ms = Date.UTC(2026, 11, 14, 8, 12);
+  assert.ok(Fresh.html({state: "fresh", asOf: ms}).includes("Fresh · as of"));
+  assert.ok(Fresh.html({state: "stale", asOf: ms}).includes("Stale · from"));
+  for (const v of [0, 1765700000, -5, NaN]) assert.ok(Fresh.html({state: "fresh", asOf: v}).includes("Time not verified"), String(v));
+  assert.ok(Fresh.html({state: "fresh", asOf: "2026-02-30T10:00Z"}).includes("Time not verified"));
+});
+
 console.log(JSON.stringify({n, failures}));

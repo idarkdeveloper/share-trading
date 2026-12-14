@@ -55,7 +55,29 @@
     return v > 0 ? {text: "▲ +" + body, tone: "profit"} : {text: "▼ " + MINUS + body, tone: "loss"};
   }
 
-  var ISO_ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+  var ISO_ZONED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-](\d{2}):(\d{2}))$/;
+  // Epoch milliseconds below this are seconds, zero or negatives (1973-03-03): never a time we can trust.
+  var MIN_EPOCH_MS = 1e11;
+
+  // A zoned ISO string whose parts are all real (no 30 Feb, no 24:00, no +25:00); the engine's time or nothing.
+  function parseZoned(str) {
+    var m = ISO_ZONED.exec(str);
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], d = +m[3], hh = +m[4], mi = +m[5], ss = m[6] === undefined ? 0 : +m[6];
+    if (mo < 1 || mo > 12 || hh > 23 || mi > 59 || ss > 59) return null;
+    if (m[8] !== undefined && (+m[8] > 23 || +m[9] > 59)) return null;
+    var check = new Date(Date.UTC(y, mo - 1, d));
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null;   // rolled over: not a real day
+    var t = new Date(str);
+    return isNaN(t.getTime()) ? null : t;
+  }
+
+  function toDate(v) {
+    if (typeof v === "number") return isFinite(v) && v >= MIN_EPOCH_MS ? new Date(v) : null;
+    if (typeof v === "string") return parseZoned(v);   // a time with no zone would be read in the browser's zone
+    return null;
+  }
+
   var fmt = null;
   function parts(date) {
     if (!fmt) fmt = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", year: "numeric", month: "numeric", day: "numeric",
@@ -68,11 +90,8 @@
   // India time whatever the browser's zone. "13:42 IST" today (India's today); "12 Dec, 15:35 IST" otherwise.
   function ist(iso, now) {
     var bad = "time not known";
-    var t;
-    if (typeof iso === "number" && isFinite(iso)) t = new Date(iso);
-    else if (typeof iso === "string" && ISO_ZONED.test(iso)) t = new Date(iso);   // a time with no zone would be read in the browser's zone
-    else return bad;
-    if (isNaN(t.getTime())) return bad;
+    var t = toDate(iso);
+    if (!t || isNaN(t.getTime())) return bad;
     var n = now === undefined ? new Date() : new Date(now);
     var a = parts(t), time = a.hh + ":" + a.mm + " IST";
     if (!isNaN(n.getTime())) {
@@ -83,6 +102,9 @@
     return a.d + " " + MONTHS[a.m - 1] + " " + a.y + ", " + time;
   }
 
+  // True exactly when ist() can show this value as a time.
+  function isTime(v) { var t = toDate(v); return !!t && !isNaN(t.getTime()); }
+
   // The one rule for what a value cell shows: a non-empty string or a finite number, else Not available.
   function shown(v) {
     if (typeof v === "number") return isFinite(v) ? String(v === 0 ? 0 : v) : NA;
@@ -92,7 +114,7 @@
     return v;
   }
 
-  var api = {esc: esc, inr: inr, signed: signed, ist: ist, shown: shown, NA: NA};
+  var api = {esc: esc, inr: inr, signed: signed, ist: ist, isTime: isTime, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();
