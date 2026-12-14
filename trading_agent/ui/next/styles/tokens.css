@@ -1,0 +1,81 @@
+/* Design tokens for the laptop dashboard. Every token lives in this one :root block;
+   tests/test_next_tokens.py reads it and checks text contrast. */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("/fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root {
+  --ground: #0C1322;
+  --light-blue: rgba(59,130,246,0.40);
+  --light-teal: rgba(73,214,160,0.26);
+  --light-indigo: rgba(99,102,241,0.34);
+  --glass: rgba(40,62,104,0.45);
+  --glass-dense: rgba(13,21,38,0.80);
+  --edge: rgba(190,212,245,0.26);
+  --blur: 18px;
+  --solid: #182438;
+  --text: #EDF3FB;
+  --muted: #B4C2D6;
+  --action: #2563EB;
+  --on-action: #FFFFFF;
+  --profit: #5FE0AC;
+  --loss: #FF9A9A;
+  --warning: #F8C257;
+  --radius: 18px;
+  --font: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+}
+
+html { color-scheme: dark; }
+
+body {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--ground);
+  background-image:
+    radial-gradient(circle at 12% 6%, var(--light-blue), transparent 45%),
+    radial-gradient(circle at 95% 48%, var(--light-teal), transparent 45%),
+    radial-gradient(circle at 20% 100%, var(--light-indigo), transparent 45%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+
+.glass, .glass-dense {
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  -webkit-backdrop-filter: blur(var(--blur));
+  backdrop-filter: blur(var(--blur));
+}
+.glass { background: var(--glass); }
+.glass-dense { background: var(--glass-dense); }
+
+/* Fallback 1: the user turned effects off. */
+[data-effects="reduced"] .glass,
+[data-effects="reduced"] .glass-dense {
+  background: var(--solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Fallback 2: the browser cannot blur what is behind a panel. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass, .glass-dense {
+    background: var(--solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Fallback 3: the system asks for reduced transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .glass-dense {
+    background: var(--solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
