@@ -125,7 +125,9 @@ def test_systemd_analyze_verify_finds_nothing_but_the_missing_server_venv(unit, 
     copy = tmp_path / unit.name
     copy.write_text(unit.read_text(encoding="utf-8"), encoding="utf-8")
     run = subprocess.run(["systemd-analyze", "verify", str(copy)], capture_output=True, text=True, timeout=60)
-    problems = [ln for ln in (run.stdout + run.stderr).splitlines() if ln.strip() and "is not executable" not in ln]
+    # systemd-analyze also loads the machine's own units and reports on those; only lines about OUR file count here
+    problems = [ln for ln in (run.stdout + run.stderr).splitlines()
+                if unit.name in ln and "is not executable" not in ln]
     assert problems == [], problems
 
 
