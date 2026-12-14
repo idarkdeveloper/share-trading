@@ -101,6 +101,27 @@ def test_a_newly_listed_share_under_its_stop_is_reported_apart_and_never_sold(se
     assert w.check_trailing_stops() == [] and len(notifier.sent) == 1             # told once
 
 
+def test_a_holding_under_a_moving_stop_is_told_once_not_every_tick(settings):
+    """A live holding (no auto-exit): the trailing stop moves with each price, the alert does not repeat."""
+    broker, notifier, w = _falling(settings, "INFY", 40, auto_exit=False)
+    assert len(w.check_trailing_stops()) == 1 and len(notifier.sent) == 1
+    for px in (59.5, 58.0, 61.0):                      # each price gives a different stop level
+        broker.set_price("INFY", px)
+        w.check_trailing_stops()
+    assert len(notifier.sent) == 1
+    st = State(settings.state_dir / "state.json").data
+    assert list(st["stop_told"]) == ["INFY"] and len(st["stop_alerts"]) == 1     # and the list does not grow
+    broker.set_price("INFY", 130); assert w.check_trailing_stops() == []         # back above its stop, same day: still quiet
+    broker.set_price("INFY", 60); w.check_trailing_stops()
+    assert len(notifier.sent) == 1
+    # a later day: it recovered, so the next fall is told again
+    with_old = State(settings.state_dir / "state.json"); with_old.data["stop_told"]["INFY"] = "2026-01-01"; with_old.save()
+    broker.set_price("INFY", 130); w.check_trailing_stops()
+    assert "INFY" not in State(settings.state_dir / "state.json").data["stop_told"]
+    broker.set_price("INFY", 60); w.check_trailing_stops()
+    assert len(notifier.sent) == 2
+
+
 def test_real_stop_hits_and_doubtful_ones_share_one_message(settings):
     broker, notifier, w = _falling(settings, ["INFY", "VISL"], {"INFY": 40, "VISL": 12})
     hits = {h["symbol"]: h for h in w.check_trailing_stops()}
