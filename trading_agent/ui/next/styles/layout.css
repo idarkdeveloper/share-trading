@@ -24,7 +24,7 @@ h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 600; }
 #nav .count { font-size: 12px; font-variant-numeric: tabular-nums; }
 header button { min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14px;
   color: var(--text); background: transparent; border: 1px solid var(--edge); cursor: pointer; }
-#search:disabled { color: var(--muted); cursor: not-allowed; }
+#search:disabled { color: var(--muted); cursor: not-allowed; border-style: dashed; opacity: 1; }
 #stop { border-color: var(--loss); color: var(--loss); font-weight: 600; }
 
 /* a long unbroken string (a name, a reason, a mode word) wraps instead of pushing the page or a panel sideways */

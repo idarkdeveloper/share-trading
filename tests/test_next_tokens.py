@@ -200,7 +200,7 @@ def test_only_tokens_css_sets_glass_backgrounds_and_the_shell_panels_use_the_gla
             if any(".glass" in x for x in sels):   # also matches .glass-dense
                 assert not re.search(r"(^|;|\s)(background|background-color|background-image|backdrop-filter|-webkit-backdrop-filter)\s*:", body), (f.name, sels)
             for x in sels:   # the sidebar and the header take their look from .glass, not from a rule of their own
-                if re.match(r"^(#nav|header)(?![\w-])", x) and " " not in x:
+                if re.search(r"(^|[\s>+~])((?:nav)?#nav|header)(?![\w-])[^\s>+~]*$", x):   # the last compound is the nav or the header, alone or after any ancestors
                     assert not re.search(r"(^|;|\s)(background[\w-]*|backdrop-filter|-webkit-backdrop-filter)\s*:", body), (f.name, x)
     assert "layout.css" in seen and "components.css" in seen
     html = (STYLES.parent / "index.html").read_text(encoding="utf-8")

@@ -116,8 +116,19 @@
       }).join("") + "</tr>";
     }).join("");
     var caption = F.shown(o.caption) === F.NA ? "Table" : o.caption;
-    return '<div class="table-box"><table><caption>' + F.esc(caption) + "</caption><thead><tr>" +
+    return '<div class="table-box" tabindex="0" role="region" aria-label="' + F.esc(caption) + '"><table><caption>' + F.esc(caption) + "</caption><thead><tr>" +
       cols.map(function (c) { return head(c, sort); }).join("") + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+  }
+
+  // True when a scroll box has more content to its right than it shows. Drives the edge cue (data-more="right").
+  function moreToRight(b) {
+    if (b === null || typeof b !== "object") return false;
+    var l = b.scrollLeft, c = b.clientWidth, w = b.scrollWidth;
+    return typeof l === "number" && typeof c === "number" && typeof w === "number" && isFinite(l + c + w) && w - c - l > 1;
+  }
+  function cue(box) {
+    if (!box || typeof box.setAttribute !== "function") return;
+    if (moreToRight(box)) box.setAttribute("data-more", "right"); else if (typeof box.removeAttribute === "function") box.removeAttribute("data-more");
   }
 
   // Draws into el and re-sorts when a header button is clicked. Keeps keyboard focus and sideways scroll across redraws.
@@ -134,6 +145,7 @@
       el.innerHTML = html({columns: o.columns, rows: rows, sort: sort, caption: o.caption, empty: o.empty});
       var nb = el.querySelector(".table-box");
       if (nb && left) nb.scrollLeft = left;
+      cue(nb);
       if (key !== null && typeof el.querySelectorAll === "function") {
         var btns = el.querySelectorAll("button[data-sort-key]");
         for (var i = 0; i < btns.length; i++) if (btns[i].getAttribute("data-sort-key") === key) { btns[i].focus(); break; }
@@ -147,14 +159,18 @@
       sort = sort && sort.key === col.key && sort.dir === "asc" ? {key: col.key, dir: "desc"} : {key: col.key, dir: "asc"};
       draw();
     }
-    function destroy() { el.removeEventListener("click", onClick); if (mounted && mounted.get(el) === destroy) mounted.delete(el); }   // never drops a newer mount
+    function onScroll() { cue(el.querySelector(".table-box")); }
+    function destroy() { el.removeEventListener("click", onClick); el.removeEventListener("scroll", onScroll, true);
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("resize", onScroll); if (mounted && mounted.get(el) === destroy) mounted.delete(el); }   // never drops a newer mount
     el.addEventListener("click", onClick);
+    el.addEventListener("scroll", onScroll, true);   // scroll does not bubble; the capture phase sees the box's own scrolling
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("resize", onScroll);
     if (mounted) mounted.set(el, destroy);
     draw();
     return {update: function (next) { rows = Array.isArray(next) ? next : []; draw(); }, destroy: destroy};
   }
 
-  var api = {sortRows: sortRows, filterRows: filterRows, html: html, mount: mount};
+  var api = {sortRows: sortRows, filterRows: filterRows, html: html, mount: mount, moreToRight: moreToRight};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.DataTable = api; }
 })();

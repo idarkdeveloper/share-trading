@@ -182,7 +182,7 @@ The badge at the top always states one of these. The first row that applies wins
 | "Recommendations only: real orders are switched on, nothing places them" (in the warning colour) | Automatic trading off, approvals off, real orders on. |
 | "Recommendations only: no orders" | Everything off. |
 
-Built order differs in one place: live approvals reported by the engine outrank the practice row, because approvals are judged from the running engine while the two flags are read from the saved file; when they disagree the badge shows the riskier reading (2026-12-14).
+Built order differs in one place: live approvals reported by the engine outrank the practice row, because approvals are judged from the dashboard's own running settings and the approvals switch, while the two flags are read from the saved file; the row is taken whenever approvals are on and the mode is not exactly "dry", whatever the flags say; when they disagree the badge shows the riskier reading (2026-12-14).
 
 What each word means here, and where it is read from:
 

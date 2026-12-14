@@ -884,9 +884,35 @@ check("toast: at the cap the oldest non-alert goes first, and alerts are kept", 
   assert.ok(texts().includes("alert-1"), texts().join()); assert.ok(!texts().includes("note-1")); assert.ok(texts().includes("note-5"));
   const len = region.children.length; Toast.show("note-6"); assert.strictEqual(region.children.length, len);
   Toast.clear();
-  for (let i = 0; i < 6; i++) Toast.show("e" + i, "warning");   // only alerts: the cap still holds, the oldest alert goes
-  assert.ok(region.children.length <= 5 && texts().includes("e5") && !texts().includes("e0"), texts().join());
+  for (let i = 0; i < 6; i++) Toast.show("e" + i, "warning");   // only alerts: all stay, a new alert always shows
+  assert.ok(texts().includes("e5") && texts().includes("e0"), texts().join());
   Toast.clear();
+});
+check("toast: an info or profit toast never evicts an alert; alerts leave only by Dismiss", () => {
+  const doc = toastDoc();
+  for (const [t, k] of [["loss1", "loss"], ["warn1", "warning"], ["info1", "info"], ["profit1", "profit"], ["loss2", "loss"], ["loss3", "loss"], ["loss4", "loss"], ["warning NEWEST", "warning"], ["info last", "info"]]) Toast.show(t, k);
+  const region = find(doc.body, "toast-region"), texts = () => region.children.map(c => c.all().find(x => x.attrs.class === "toast-text").textContent);
+  for (const a of ["loss1", "warn1", "loss2", "loss3", "loss4", "warning NEWEST"]) assert.ok(texts().includes(a), a + " in " + texts().join());
+  assert.ok(!texts().includes("info1") && !texts().includes("profit1"), "plain toasts made room: " + texts().join());
+  const n = region.children.length; Toast.show("more info"); assert.ok(texts().includes("loss1") && texts().includes("warning NEWEST"));
+  assert.ok(region.children.length <= n + 1);
+  Toast.clear();
+  for (let i = 0; i < 6; i++) Toast.show("e" + i, "loss");   // a new alert always shows, even over the cap
+  assert.strictEqual(region.children.length, 6); assert.ok(texts().includes("e0") && texts().includes("e5"));
+  Toast.show("plain"); assert.strictEqual(region.children.length, 7); assert.ok(texts().includes("e0"), "shown, and no alert evicted");
+  Toast.clear();
+});
+check("table: a non-empty box is a keyboard-scrollable region named from the caption; the sideways cue is a pure rule", () => {
+  const T = require(path.join(dir, "data-table.js"));
+  const h = T.html({columns: [{key: "a", label: "A"}], rows: [{a: 1}], caption: EVIL});
+  assert.ok(/<div class="table-box" tabindex="0" role="region" aria-label="[^"]*&lt;img/.test(h), h.slice(0, 200)); assert.ok(!h.includes("<img"));
+  assert.ok(/<div class="table-box" tabindex="0" role="region" aria-label="Table"/.test(T.html({columns: [{key: "a", label: "A"}], rows: [{a: 1}]})));
+  assert.ok(!/tabindex/.test(T.html({columns: [{key: "a", label: "A"}], rows: [], caption: "c"})), "an empty table has nothing to scroll");
+  assert.strictEqual(T.moreToRight({scrollLeft: 0, clientWidth: 100, scrollWidth: 300}), true);
+  assert.strictEqual(T.moreToRight({scrollLeft: 198, clientWidth: 100, scrollWidth: 300}), true);
+  assert.strictEqual(T.moreToRight({scrollLeft: 200, clientWidth: 100, scrollWidth: 300}), false);
+  assert.strictEqual(T.moreToRight({scrollLeft: 0, clientWidth: 300, scrollWidth: 300}), false);
+  for (const bad of [null, undefined, {}, {scrollLeft: NaN, clientWidth: 1, scrollWidth: 9}, 5]) assert.strictEqual(T.moreToRight(bad), false);
 });
 check("toast: ignores empty or non-string text and never prints undefined", () => {
   const doc = toastDoc();
@@ -1016,6 +1042,8 @@ check("chart mount: a soft area under the line when the library has area series,
     assert.ok(alpha(s.o.topColor) > 0 && alpha(s.o.topColor) <= 0.35 && alpha(s.o.bottomColor) < alpha(s.o.topColor));
     assert.ok(c.opts.rightPriceScale.scaleMargins.bottom >= 0.15 && c.opts.rightPriceScale.scaleMargins.top > 0, "room for the attribution logo under the line");
     assert.ok(!("data-empty" in el.box.attrs));
+    assert.strictEqual(c.opts.timeScale.fixLeftEdge, true); assert.strictEqual(c.opts.timeScale.fixRightEdge, true); assert.strictEqual(c.opts.timeScale.borderVisible, false);
+    assert.strictEqual(c.opts.rightPriceScale.borderVisible, false); assert.ok(c.opts.rightPriceScale.scaleMargins.top >= 0.1, "room so the top price label is not clipped");
   });
 });
 check("chart mount: an empty chart is a compact message (data-empty), a drawn one is not", () => {

@@ -3,6 +3,9 @@
    solid token so rows do not show through it. Sort state is also in words for assistive tech (aria-sort) and as an arrow. */
 .table-box { max-width: 100%; max-height: min(70vh, 640px); overflow-x: auto; overflow-y: auto; border: 1px solid var(--edge);
   border-radius: var(--radius); color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
+/* more to the right: a soft edge on the right side that goes away once the box is scrolled to its end */
+.table-box[data-more="right"] { box-shadow: inset -18px 0 14px -14px var(--muted); }
+.table-box:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
 .table-box[data-empty] { overflow: visible; max-height: none; border: 0; }
 .table-box .empty-state p:empty { display: none; }
 .table-box table { width: 100%; border-collapse: separate; border-spacing: 0; }

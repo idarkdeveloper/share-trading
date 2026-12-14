@@ -121,7 +121,9 @@
           autoSize: true,
           layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: fontFamily(), fontSize: 12, attributionLogo: true},
           grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
-          rightPriceScale: {borderVisible: false, scaleMargins: {top: 0.1, bottom: 0.2}},   // bottom room keeps the attribution logo off the line timeScale: {borderVisible: false, fixLeftEdge: true, fixRightEdge: true},
+          // bottom room keeps the attribution logo off the line; top and bottom room keep the first and last price labels whole
+          rightPriceScale: {borderVisible: false, scaleMargins: {top: 0.12, bottom: 0.2}},
+          timeScale: {borderVisible: false, fixLeftEdge: true, fixRightEdge: true},
           localization: {priceFormatter: function (v) { return F.number(v); }}
         });
         var top = withAlpha(line, 0.28), bottom = withAlpha(line, 0), s;

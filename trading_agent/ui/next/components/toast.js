@@ -44,9 +44,12 @@
 
   function insert(doc, text, t) {
     var r = region(doc);
-    while (r.children.length >= MAX) {                         // the oldest goes first, but a message that must be seen goes last
-      var kids = Array.prototype.slice.call(r.children), victim = kids[0];
+    // At the cap the oldest plain toast goes. An alert is never evicted (it leaves only by Dismiss), so with only alerts on screen
+    // a new toast simply shows beyond the cap.
+    while (r.children.length >= MAX) {
+      var kids = Array.prototype.slice.call(r.children), victim = null;
       for (var i = 0; i < kids.length; i++) if (kids[i].getAttribute("role") !== "alert") { victim = kids[i]; break; }
+      if (victim === null) break;
       drop(victim);
     }
     var node = doc.createElement("div"), mark = doc.createElement("span"), msg = doc.createElement("span"), btn = doc.createElement("button");
