@@ -768,12 +768,16 @@ must stay there, which is the default, while the phone services are used.
    2. Keep an explicit rule so that your own laptop can still reach this server (ssh, and the dashboard's port from section 15).
    3. Add the rule that lets only your phone reach ports 8788 and 8789 of this server.
 
-   A minimal example of the `"acls"` list, with placeholder names that you replace with your own devices (or their tags):
+   A minimal example of the `"acls"` list. Use the devices' Tailscale addresses (`tailscale ip -4` on each device prints it; here
+   100.101.102.103 is the server, 100.111.112.113 your phone and 100.121.122.123 your laptop) or `tag:` names, not bare device names:
 
        "acls": [
-         {"action": "accept", "src": ["<your laptop>"], "dst": ["<this server>:22,<the dashboard's port>"]},
-         {"action": "accept", "src": ["<your phone>"],  "dst": ["<this server>:8788,8789"]}
+         {"action": "accept", "src": ["100.121.122.123"], "dst": ["100.101.102.103:22,<the dashboard's port>"]},
+         {"action": "accept", "src": ["100.111.112.113"], "dst": ["100.101.102.103:8788,8789"]}
        ]
+
+   The exact wording of rules changes over time: follow Tailscale's own help page if the editor refuses this example. The admin page's
+   preview (next) is the real check, not this text.
 
    4. Then check it with the admin page's own rule preview (the "Preview rules" tab, or the policy editor's tests): pick a device that is
       NOT your phone and see that it cannot reach this server's ports 8788 and 8789, and that your laptop still reaches port 22.

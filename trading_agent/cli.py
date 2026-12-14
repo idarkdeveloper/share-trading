@@ -670,6 +670,22 @@ def _server_url(text: str) -> str | None:
     return parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower()).geturl()
 
 
+TAILNET_WARNING = "The phone app only connects to a Tailscale address such as http://100.x.y.z:8789."
+
+
+def _tailnet_url(url: str) -> bool:
+    """True for ``http://`` to a literal address inside 100.64.0.0/10 or fd7a:115c:a1e0::/48: the only form the app accepts."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    try:
+        ip = ipaddress.ip_address(parts.hostname or "")
+    except ValueError:
+        return False
+    nets = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+    return parts.scheme == "http" and any(ip.version == n.version and ip in n for n in nets)
+
+
 def _print_pairing_code(name: str, secret: str, server: str) -> None:
     from urllib.parse import urlencode
     link = "idev25://pair?" + urlencode({"name": name, "secret": secret, "server": server})
@@ -694,8 +710,10 @@ def cmd_app_device(args: argparse.Namespace) -> int:
             server = _server_url(args.server)
             if server is None:
                 print("--server must be an http or https address with a host and nothing else, 200 characters at most "
-                      "(for example https://my-box.tailnet.ts.net:8789)", file=sys.stderr)
+                      "(for example http://100.101.102.103:8789)", file=sys.stderr)
                 return 1
+            if not _tailnet_url(server):
+                print(TAILNET_WARNING, file=sys.stderr)
         try:
             secret = app_auth.add_device(state_dir, args.name)
         except (ValueError, RuntimeError, OSError) as e:
@@ -731,8 +749,10 @@ def cmd_app_device(args: argparse.Namespace) -> int:
             server = _server_url(args.server)
             if server is None:
                 print("--server must be an http or https address with a host and nothing else, 200 characters at most "
-                      "(for example https://my-box.tailnet.ts.net:8789)", file=sys.stderr)
+                      "(for example http://100.101.102.103:8789)", file=sys.stderr)
                 return 1
+            if not _tailnet_url(server):
+                print(TAILNET_WARNING, file=sys.stderr)
         try:
             new_secret = app_auth.reopen_pairing(state_dir, args.name, datetime.now(timezone.utc))
         except (RuntimeError, OSError) as e:
@@ -2698,14 +2718,14 @@ def build_parser() -> argparse.ArgumentParser:
     asub = sp.add_subparsers(dest="action", required=True)
     ap = asub.add_parser("add", help="make a new device secret (shown once); with --server also a pairing code to scan")
     ap.add_argument("name")
-    ap.add_argument("--server", help="the address the phone will use, e.g. https://my-box.tailnet.ts.net:8789")
+    ap.add_argument("--server", help="the address the phone will use, e.g. http://100.101.102.103:8789 (your server's Tailscale address, `tailscale ip -4`)")
     asub.add_parser("list", help="device names, dates and key fingerprints (never secrets)")
     cp = asub.add_parser("confirm", help="confirm a phone's key by typing the 16-character code its screen shows (it cannot approve before)")
     cp.add_argument("name")
     cp.add_argument("fingerprint", nargs="+", help="the code the phone's own screen shows after pairing, e.g. 3f9a 77c1 0b2e 55d0 (spaces and case do not matter)")
     pp = asub.add_parser("pair-again", help="forget a device's key, give it a NEW secret and open pairing for 10 minutes")
     pp.add_argument("name")
-    pp.add_argument("--server", help="the address the phone will use, e.g. https://my-box.tailnet.ts.net:8789 (also prints the code to scan)")
+    pp.add_argument("--server", help="the address the phone will use, e.g. http://100.101.102.103:8789 (your server's Tailscale address, `tailscale ip -4`) (also prints the code to scan)")
     rp = asub.add_parser("revoke", help="stop a device (or --all) from logging in")
     rp.add_argument("name", nargs="?")
     rp.add_argument("--all", action="store_true")

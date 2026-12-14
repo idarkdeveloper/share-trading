@@ -363,7 +363,9 @@ def test_the_tailscale_rules_paragraph_replaces_the_default_rule_keeps_the_lapto
     assert "Tailscale's rules only ever ALLOW" in SECTION
     assert "**Replace** the default allow-everything rule" in SECTION and '"src": ["*"], "dst": ["*:*"]' in SECTION
     assert "your own laptop can still reach this server (ssh" in SECTION
-    assert '"<this server>:8788,8789"' in SECTION and '"<this server>:22,' in SECTION
+    assert '"100.101.102.103:8788,8789"' in SECTION and '"100.101.102.103:22,' in SECTION and "<this server>" not in SECTION
+    assert '"src": ["100.111.112.113"]' in SECTION and "or `tag:` names, not bare device names" in SECTION
+    assert "follow Tailscale's own help page if the editor refuses this example" in SECTION and "preview" in SECTION
     assert "Preview rules" in SECTION and "NOT your phone" in SECTION
     assert "can lock you out of ssh over Tailscale" in SECTION and "Keep another way in" in SECTION
 
@@ -375,3 +377,9 @@ def test_the_runbook_says_how_to_see_whether_the_ip_allow_list_is_enforced_and_w
     # the retry numbers quoted in the runbook are the units' own
     assert one(API, "RestartSec") == "30" == one(ACTIONS, "RestartSec") and one(API, "Restart") == "on-failure"
     assert "every 30 seconds" in SECTION and "After=tailscaled.service" in SECTION
+
+
+def test_the_runbook_and_the_cli_use_the_tailnet_address_form_for_the_server():
+    assert "ts.net" not in SECTION.split("### Steps")[1]
+    assert SECTION.count("--server http://100.101.102.103:8789") >= 2
+    assert "<ADDRESS>" in SECTION

@@ -2884,3 +2884,27 @@ def test_twenty_stops_after_a_clean_engage_run_it_once_and_the_same_stop_file_ke
         b.handle(req("stop", {"cancel_gtt": False}))
         b.clock_fake.advance(0.5)
     assert len(b.engaged) == 1
+
+
+def test_a_reject_put_into_the_stop_folder_is_removed_and_never_carried_out(b):
+    sd = app_feed.app_dir(b.state_dir) / "requests" / "stop"
+    sd.mkdir(parents=True, exist_ok=True)
+    r = app_requests.new_request("reject", "pixel", {"offer": OFFER}, b.now())
+    (sd / f"{r['id']}.json").write_text(json.dumps(r))
+    assert run_tick(b) == 0
+    assert b.approvals.rejected == [] and list(sd.iterdir()) == [] and app_requests.load_result(b.state_dir, r["id"]) is None
+
+
+def test_twenty_thousand_non_stop_files_in_the_stop_folder_and_the_owners_stop_written_first_engage_it_in_the_first_pass(b):
+    stop = put(b, "stop", {"cancel_gtt": False})
+    sd = app_feed.app_dir(b.state_dir) / "requests" / "stop"
+    for p in sd.iterdir():
+        _age_file(p, b, 50)
+    for _ in range(20_000):
+        r = app_requests.new_request("reject", "pixel", {"offer": OFFER}, b.now())
+        path = sd / f"{r['id']}.json"
+        path.write_text(json.dumps(r))
+        _age_file(path, b, 1)
+    assert b.tick() == 1 and len(b.engaged) == 1
+    assert app_requests.load_result(b.state_dir, stop)["ok"] is True
+    assert list(sd.iterdir()) == [] and b.approvals.rejected == []

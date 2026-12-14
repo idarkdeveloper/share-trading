@@ -757,3 +757,50 @@ def test_a_linked_stop_folder_is_never_followed(tmp_path):
     assert rq.read_pending(tmp_path, NOW) == [] and (outside / f"{r['id']}.json").exists()
     with pytest.raises(OSError):
         rq.write_request(tmp_path, rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW))
+
+
+# -- fix round 2: requests/stop holds Stop requests and nothing else ------------------------------------------------------------
+def _into_stop_folder(tmp_path, req, age=0.0):
+    sd = app_dir(tmp_path) / "requests" / "stop"
+    sd.mkdir(parents=True, exist_ok=True)
+    path = sd / f"{req['id']}.json"
+    path.write_text(json.dumps(req))
+    _age(path, age)
+    return path
+
+
+def test_a_request_that_is_not_a_stop_in_the_stop_folder_is_removed_and_never_returned(tmp_path):
+    reject = rq.new_request("reject", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW)
+    p = _into_stop_folder(tmp_path, reject)
+    bad_name = _into_stop_folder(tmp_path, rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW))
+    wrong_id = bad_name.with_name("f" * 32 + ".json")            # a stop whose file name is not its own id
+    bad_name.rename(wrong_id)
+    garbage = p.with_name("e" * 32 + ".json")
+    garbage.write_text("{not json")
+    big = p.with_name("d" * 32 + ".json")
+    big.write_text(" " * (rq.MAX_FILE_BYTES + 10))
+    stats: dict = {}
+    assert rq.read_pending(tmp_path, NOW, stats) == []
+    assert list((app_dir(tmp_path) / "requests" / "stop").iterdir()) == [] and stats["removed"] == 4
+
+
+def test_twenty_thousand_non_stop_files_in_the_stop_folder_cannot_push_out_a_stop_written_first(tmp_path):
+    stop = rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW)
+    _into_stop_folder(tmp_path, stop, age=50)               # the oldest file in the folder
+    sd = app_dir(tmp_path) / "requests" / "stop"
+    for _ in range(20_000):
+        r = rq.new_request("reject", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW)
+        p = sd / f"{r['id']}.json"
+        p.write_text(json.dumps(r))
+        _age(p, 1)
+    stats: dict = {}
+    got = rq.read_pending(tmp_path, NOW, stats)
+    assert [g["id"] for g in got] == [stop["id"]] and [g["kind"] for g in got] == ["stop"]
+    assert list(sd.iterdir()) == [] and stats["removed"] == 20_000
+
+
+def test_a_stop_in_the_ordinary_requests_folder_is_still_read(tmp_path):
+    d = _req_dir(tmp_path)
+    stop = rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW)
+    _plain_request(d, stop)
+    assert [g["id"] for g in rq.read_pending(tmp_path, NOW)] == [stop["id"]]

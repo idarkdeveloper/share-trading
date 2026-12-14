@@ -321,3 +321,42 @@ def test_forty_eight_idle_connections_from_one_address_cannot_shut_out_another_a
     finally:
         for c in idle:
             c.close()
+
+
+def test_the_actions_servers_send_path_swallows_a_vanished_client_without_an_unhandled_error(servers, tmp_path, caplog):
+    add_device(tmp_path, "pixel")
+    s = servers(app_actions)
+    caplog.set_level(logging.DEBUG)
+    handlers = []
+    real_send = s.server.RequestHandlerClass._send
+
+    def send_to_a_dead_socket(self, status, body):
+        handlers.append(status)
+        class Gone:             # the client is gone: every write fails
+            def write(self, data):
+                raise BrokenPipeError("client went away")
+
+            def flush(self):    # (the real socket writer is unbuffered: its flush does nothing)
+                pass
+
+            closed = False
+
+            def close(self):
+                pass
+        self.wfile = Gone()
+        return real_send(self, status, body)
+    s.server.RequestHandlerClass._send = send_to_a_dead_socket
+    try:
+        c = socket.create_connection(("127.0.0.1", s.port), timeout=3)   # a bad request line: the answer comes from send_error,
+        c.sendall(b"NOT-HTTP\r\n\r\n")                                  # outside do_POST's own OSError guard
+        c.settimeout(3)
+        try:
+            while c.recv(4096):
+                pass
+        except OSError:
+            pass
+        c.close()
+        time.sleep(0.3)
+    finally:
+        s.server.RequestHandlerClass._send = real_send
+    assert handlers and "unhandled" not in caplog.text and "unexpected" not in caplog.text

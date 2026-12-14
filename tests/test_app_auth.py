@@ -921,3 +921,39 @@ def test_a_request_stamped_before_the_window_opened_cannot_store_a_key(tmp_path)
     add_device(tmp_path, "other", now=later)
     # a stamp rounded down to the whole second is still the same moment
     assert app_auth.set_pubkey(tmp_path, "other", "K", later + timedelta(seconds=2), later - timedelta(milliseconds=900)) == "stored"
+
+
+# -- fix round 2 ------------------------------------------------------------------------------------------------------------------
+TAILNET_WARNING = "The phone app only connects to a Tailscale address such as http://100.x.y.z:8789."
+
+
+@pytest.mark.parametrize("server", ["http://100.101.102.103:8789", "http://100.64.0.1:8789", "http://100.127.255.254:8789",
+                                    "http://[fd7a:115c:a1e0::1]:8789"])
+def test_a_tailscale_address_is_accepted_without_a_warning(tmp_path, capsys, server):
+    assert _cli(tmp_path, "add", "pixel", "--server", server) == 0
+    assert TAILNET_WARNING not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("server", ["https://box.example.ts.net:8789", "http://localhost:8789/", "http://100.128.0.1:8789",
+                                    "https://100.101.102.103:8789", "http://192.168.1.5:8789", "http://box.tail1234.ts.net:8789"])
+def test_any_other_address_is_still_accepted_with_one_plain_warning_line(tmp_path, capsys, server):
+    assert _cli(tmp_path, "add", "pixel", "--server", server) == 0
+    err = capsys.readouterr().err
+    assert err.strip().splitlines() == [TAILNET_WARNING] and list_devices(tmp_path)
+
+
+def test_pair_again_warns_the_same_way_and_the_help_uses_the_tailnet_form(tmp_path, capsys):
+    add_device(tmp_path, "pixel")
+    assert _cli(tmp_path, "pair-again", "pixel", "--server", "https://box.example.ts.net") == 0
+    assert capsys.readouterr().err.strip() == TAILNET_WARNING
+    with pytest.raises(SystemExit):
+        cli.main(["app-device", "add", "--help"])
+    out = capsys.readouterr().out
+    assert "http://100.101.102.103:8789" in out and "ts.net" not in out
+
+
+def test_a_basic_credential_string_without_the_word_authorization_is_hidden():
+    from trading_agent.app_feed import clean_text
+    out = clean_text("sent Basic dXNlcjpwYXNzd29yZA== to the broker")
+    assert "dXNlcjpwYXNz" not in out and "Basic" not in out
+    assert clean_text("a basic rule applies") == "a basic rule applies"

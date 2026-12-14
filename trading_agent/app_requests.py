@@ -250,6 +250,54 @@ def _newest_files(folder: Path, now: datetime, stats: dict[str, int], skip: tupl
     return [Path(p) for _, p in heapq.nlargest(MAX_PER_PASS, valid)]
 
 
+def _genuine_stops(folder: Path, now: datetime, stats: dict[str, int]) -> list[Path]:
+    """``requests/stop`` holds Stop requests and nothing else. Every file in it is checked: one that is not a well-formed request of
+    kind exactly "stop" for its own file name (or is too big, or not JSON) is removed at once, counted as junk, never returned and
+    never run. Only genuine Stops count toward the ``MAX_PER_PASS`` bound (the newest by file time), so filling the folder with
+    other requests cannot push a Stop out; the pass stays bounded by ``MAX_SCAN`` entries. Links, folders and pipes are left
+    alone and counted, as everywhere."""
+    found: list[tuple[float, str]] = []
+    try:
+        it = os.scandir(folder)
+    except OSError:
+        return []
+    with it:
+        for e in itertools.islice(it, MAX_SCAN):
+            try:
+                st = e.stat(follow_symlinks=False)
+                if not stat.S_ISREG(st.st_mode):
+                    stats["left_alone"] = stats.get("left_alone", 0) + 1
+                    continue
+                genuine = False
+                if _FILE.fullmatch(e.name):
+                    raw = _read_regular(Path(e.path))
+                    if raw is not None and len(raw) <= MAX_FILE_BYTES:
+                        try:
+                            req = json.loads(raw.decode("utf-8"))
+                            _check_request(req, e.name[:-5])
+                            genuine = req["kind"] == "stop"
+                        except (ValueError, RecursionError):
+                            genuine = False
+                    elif raw is None:
+                        continue   # gone or unreadable right now: leave it for the next pass
+                if genuine:
+                    found.append((st.st_mtime, e.path))
+                elif _TMP.fullmatch(e.name) and stamp_age(now, st.st_mtime) < TMP_AGE_S:
+                    continue   # the writer's temporary file, perhaps still being written
+                elif not _TMP.fullmatch(e.name) and not _FILE.fullmatch(e.name) and stamp_age(now, st.st_mtime) < JUNK_AGE_S:
+                    continue   # (any other name: the usual short grace)
+                else:
+                    os.unlink(e.path)
+                    stats["removed"] = stats.get("removed", 0) + 1
+            except OSError:
+                continue
+    return [Path(p) for _, p in heapq.nlargest(MAX_PER_PASS, found)]
+
+
+def stamp_age(now: datetime, mtime: float) -> float:
+    return now.timestamp() - mtime
+
+
 def read_pending(state_dir: Path, now: datetime, stats: dict[str, int] | None = None) -> list[dict[str, Any]]:
     """Well-formed requests, oldest first, each file removed as it is returned. One older than ``MAX_AGE_S`` (by the
     time the actions process stamped) comes back with ``"expired": True`` and must not be acted on. At most ``MAX_PER_PASS``
@@ -263,7 +311,7 @@ def read_pending(state_dir: Path, now: datetime, stats: dict[str, int] | None = 
     folder = _folder_or_none(state_dir, REQUESTS_DIR)
     stop_folder = _folder_or_none(state_dir, f"{REQUESTS_DIR}/{STOP_DIR}")
     # the Stop folder is read first and fully (at most MAX_PER_PASS files), then the rest of the newest files
-    paths = (_newest_files(stop_folder, now, stats) if stop_folder else []) + (
+    paths = (_genuine_stops(stop_folder, now, stats) if stop_folder else []) + (
         _newest_files(folder, now, stats, skip=(STOP_DIR,)) if folder else [])
     for path in paths:
         raw = _read_regular(path)
