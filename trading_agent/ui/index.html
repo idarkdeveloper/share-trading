@@ -2462,9 +2462,11 @@
   const realMode = () => S.settings.real_orders_persisted ? "live" : S.settings.mode;
   const syncRealWord = () => { $("m-real-field").hidden = !needsRealWord(realMode(), !!S.settings.auto_trade_persisted, $("m-paper").checked); };
   document.querySelectorAll('input[name="auto_trade"]').forEach(r => r.addEventListener("change", syncRealWord));
+  let liveWaiting = false;   // the dialog was opened before the state loaded, so the settings sections are held back
   $("btn-settings").addEventListener("click", () => {
-    if($("set-live").hidden){ $("dlg").showModal(); return; }   // Demo: Appearance only
-    if(!S || !S.settings){ toast("Still loading. Try again in a moment."); return; }   // the Order mode wording needs the state first
+    if($("set-live").hidden && !liveWaiting){ $("dlg").showModal(); return; }   // Demo: Appearance only
+    if(!S || !S.settings){ liveWaiting = true; $("set-live").hidden = true; $("dlg").showModal(); return; }   // before the first state load: Appearance only; the Order mode wording needs the state
+    if(liveWaiting){ liveWaiting = false; $("set-live").hidden = false; }
     const s = S.settings, c = S.connections;
     $("f-investors").value = investorsOf(s).join("\n");
     $("f-source").innerHTML = SOURCES[s.market].map(([v,l]) => `<option value="${v}" ${v===s.watch_source?"selected":""}>${l}</option>`).join("");

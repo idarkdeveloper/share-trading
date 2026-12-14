@@ -26,6 +26,15 @@ def parse_dotenv(text: str) -> dict[str, str]:
     return out
 
 
+def fold_keys(values: dict[str, str]) -> dict[str, str]:
+    """Names upper-cased, the first value across cases kept (file order). Windows upper-cases environment names, so a
+    watch there reads ``groww_live_orders=true`` as set; this is how the dashboard's check reads a file, on every platform."""
+    out: dict[str, str] = {}
+    for key, value in values.items():
+        out.setdefault(key.upper(), value)
+    return out
+
+
 def decode_dotenv(data: bytes) -> str:
     try:
         return data.decode("utf-8-sig")

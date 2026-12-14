@@ -29,7 +29,7 @@ from urllib.parse import urlparse
 
 from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
-from .config import (DIGEST_WRITERS, _bool, armed, broker_choice, decode_dotenv, parse_dotenv, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
+from .config import (DIGEST_WRITERS, _bool, armed, broker_choice, decode_dotenv, fold_keys, parse_dotenv, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
                      parse_forward_start, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
@@ -937,6 +937,7 @@ class App:
         for i, r in enumerate(st.data["recommendations"]):
             recs.append({**r, "index": i})
         recs.reverse()
+        real_persisted, auto_persisted = self._persisted_orders()   # the saved .env, read once per snapshot
         if s.groww_live_orders and s.use_groww:
             mode = "live"
         elif s.auto_trade:
@@ -975,8 +976,8 @@ class App:
                 "investors": s.investors,
                 "watch_source": s.watch_source, "data_source": s.data_source,
                 "broker": getattr(broker, "name", s.broker), "mode": mode,
-                "auto_trade": s.auto_trade, "real_orders_persisted": self._persisted_orders()[0],
-                "auto_trade_persisted": self._persisted_orders()[1], "claude_model": s.claude_model,
+                "auto_trade": s.auto_trade, "real_orders_persisted": real_persisted,
+                "auto_trade_persisted": auto_persisted, "claude_model": s.claude_model,
                 "notify_email_to": s.notify_email_to or "",
                 "notify_webhook_url": s.notify_webhook_url or "",
                 # secrets are never sent back to the page: only whether they are set
@@ -2336,31 +2337,32 @@ class App:
             self._settings_version += 1
         return applied
 
-    def _saved_env_text(self) -> str:
-        """The .env as the watch will read it (it is a separate process: only the file counts, not this process's
-        memory or environment)."""
-        if self.dotenv is None or not self.dotenv.exists():
-            return ""
-        return decode_dotenv(self.dotenv.read_bytes())
-
     def _arms_real_orders(self, applied: dict[str, str]) -> bool:
         """Would saving ``applied`` turn a .env that does not yet place real orders by itself into one that does
-        (AUTO_TRADE on, GROWW_LIVE_ORDERS on, a Groww broker)? Judged by the project's own rule, ``config.armed``."""
+        (AUTO_TRADE on, GROWW_LIVE_ORDERS on, a Groww broker)? Judged by the project's own rule, ``config.armed``, on
+        the file text the writer will start from, with names read the way a Windows watch reads them."""
         if self.dotenv is None:   # the offline sample has no file: memory stands in (it has no Groww login)
             s = self.settings
             before = bool(s.auto_trade and s.groww_live_orders and s.use_groww)
             after = (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
                 and bool(s.groww_live_orders and s.use_groww)
             return after and not before
-        text = self._saved_env_text()
-        return armed(parse_dotenv(_upsert_env(text, applied)).get) and not armed(parse_dotenv(text).get)
+        text = _read_env_text(self.dotenv)   # refuses a file that is not UTF-8, as the writer would
+        return (armed(fold_keys(parse_dotenv(_upsert_env(text, applied))).get)
+                and not armed(fold_keys(parse_dotenv(text)).get))
 
     def _persisted_orders(self) -> tuple[bool, bool]:
-        """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page."""
+        """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page.
+        An unreadable file falls back to memory so the page still loads."""
+        s = self.settings
+        memory = (bool(s.groww_live_orders and s.use_groww), bool(s.auto_trade))
         if self.dotenv is None:
-            s = self.settings
-            return bool(s.groww_live_orders and s.use_groww), bool(s.auto_trade)
-        get = parse_dotenv(self._saved_env_text()).get
+            return memory
+        try:
+            text = decode_dotenv(self.dotenv.read_bytes()) if self.dotenv.exists() else ""
+        except OSError:
+            return memory
+        get = fold_keys(parse_dotenv(text)).get
         return _bool(get("GROWW_LIVE_ORDERS"), False) and broker_choice(get) == "groww", _bool(get("AUTO_TRADE"), False)
 
     def _switch_market(self, market: str) -> None:
@@ -2869,27 +2871,41 @@ def _check_env_value(key: str, value: Any) -> None:
         raise ValueError(f"{key}: the value must be on one line (no line breaks or control characters)")
 
 
+def _read_env_text(path: Path) -> str:
+    """The .env as text, the one text the guard and the writer both start from (BOM stripped). A file that is not UTF-8
+    is refused: it would have to be re-encoded to be saved, and nothing is written."""
+    if not path.exists():
+        return ""
+    try:
+        return path.read_bytes().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError("The settings file (.env) is not UTF-8, so nothing was saved. "
+                         "Save it as UTF-8 and try again.") from None
+
+
 def _write_env(path: Path, values: dict[str, str]) -> None:
     """Upsert KEY=value lines; keeps comments and other keys as they are. Refuses unsafe values before writing."""
     for k, v in values.items():
         _check_env_value(k, v)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_upsert_env(path.read_text(encoding="utf-8") if path.exists() else "", values), encoding="utf-8")
+    path.write_text(_upsert_env(_read_env_text(path), values), encoding="utf-8")
 
 
 def _upsert_env(text: str, values: dict[str, str]) -> str:
-    """The .env text after KEY=value lines are replaced or added (what ``_write_env`` writes); pure."""
+    """The .env text after KEY=value lines are replaced or added (what ``_write_env`` writes); pure. A name matches in
+    any case (Windows reads names upper-case) and is written in the form given."""
+    by_upper = {k.upper(): k for k in values}
     done: set[str] = set()
     out = []
     for line in text.splitlines():
-        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
-        if key in values:
-            out.append(f"{key}={values[key]}")
+        key = line.split("=", 1)[0].strip().upper() if "=" in line and not line.lstrip().startswith("#") else None
+        if key in by_upper:
+            out.append(f"{by_upper[key]}={values[by_upper[key]]}")
             done.add(key)
         else:
             out.append(line)
     for key, value in values.items():
-        if key not in done:
+        if key.upper() not in done:
             out.append(f"{key}={value}")
     return chr(10).join(out) + chr(10)
 

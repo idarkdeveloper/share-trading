@@ -2225,14 +2225,14 @@ def _env_text(path):
 
 def _watch_would_load(env, monkeypatch):
     """What a restarted watch builds from the file, with the process environment cleared so nothing masks the file."""
-    from trading_agent.config import armed, load_settings, parse_dotenv
+    from trading_agent.config import armed, decode_dotenv, load_settings, parse_dotenv
     for name in ("AUTO_TRADE", "GROWW_LIVE_ORDERS", "BROKER", "GROWW_ACCESS_TOKEN", "GROWW_API_KEY", "GROWW_API_SECRET",
                  "GROWW_TOTP_SECRET", "ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY", "MARKET", "STATE_DIR"):
         monkeypatch.setenv(name, "x")
         monkeypatch.delenv(name)
     s = load_settings(dotenv=env)
     on = bool(s.auto_trade and s.groww_live_orders and s.use_groww)
-    assert armed(parse_dotenv(env.read_text(encoding="utf-8")).get) is on
+    assert armed(parse_dotenv(decode_dotenv(env.read_bytes())).get) is on
     return on
 
 
@@ -2376,6 +2376,83 @@ def test_snapshot_reports_real_orders_persisted(server):
     assert flags() == {"real_orders_persisted": False, "auto_trade_persisted": False}
 
 
+LOWER_LIVE = "MARKET=in\nGROWW_ACCESS_TOKEN=t\ngroww_live_orders=true\nAUTO_TRADE=false\n"
+
+
+def test_names_in_any_case_count_the_way_a_windows_watch_reads_them(server):
+    base, app = server
+    env = _live_env(app, text=LOWER_LIVE)    # Windows upper-cases environment names: that watch sees live orders on
+    before = _env_text(env)
+    status, j = _post(base + "/api/settings", {"auto_trade": True})
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and _env_text(env) == before
+    for text in ("MARKET=in\nBroker=groww\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n",
+                 "MARKET=in\ngroww_access_token=t\nGroww_Live_Orders=true\nauto_trade=false\n"):
+        env = _live_env(app, text=text)
+        status, j = _post(base + "/api/settings", {"auto_trade": True})
+        assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL, text
+
+
+def test_turning_off_a_lowercase_auto_trade_line_leaves_one_line_and_an_unarmed_file(server):
+    from trading_agent.config import armed, fold_keys, parse_dotenv
+    base, app = server
+    env = _live_env(app, text="MARKET=in\ngroww_access_token=tok\ngroww_live_orders=true\nauto_trade=true\n")
+    status, j = _post(base + "/api/settings", {"auto_trade": False})
+    assert status == 200
+    text = _env_text(env)
+    assert [l for l in text.splitlines() if l.lower().startswith("auto_trade")] == ["AUTO_TRADE=false"]
+    assert armed(fold_keys(parse_dotenv(text)).get) is False
+
+
+def test_upsert_env_matches_names_in_any_case_and_writes_the_upper_case_name():
+    from trading_agent.ui import _upsert_env
+    assert _upsert_env("a=1\nauto_trade=true\nAuto_Trade=true\nB=2\n", {"AUTO_TRADE": "false"}) == \
+        "a=1\nAUTO_TRADE=false\nAUTO_TRADE=false\nB=2\n"
+    assert _upsert_env("# auto_trade=true\n", {"AUTO_TRADE": "false"}) == "# auto_trade=true\nAUTO_TRADE=false\n"
+    assert _upsert_env("", {"X": "1"}) == "X=1\n"
+
+
+def test_a_bom_file_is_edited_as_the_watch_reads_it(server, monkeypatch):
+    base, app = server
+    env = _live_env(app)
+    bom = b"\xef\xbb\xbf"
+    env.write_bytes(bom + b"AUTO_TRADE=true\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\n")
+    assert env.read_bytes().startswith(bom + b"AUTO_TRADE=true")
+    assert _watch_would_load(env, monkeypatch) is True
+    status, j = _post(base + "/api/settings", {"auto_trade": False})
+    assert status == 200
+    written = env.read_bytes()
+    assert not written.startswith(bom) and written.decode().count("AUTO_TRADE") == 1
+    assert _watch_would_load(env, monkeypatch) is False
+    env.write_bytes(bom + b"AUTO_TRADE=false\n" + b"GROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\n")
+    status, j = _post(base + "/api/settings", {"auto_trade": True})
+    assert status == 400 and env.read_bytes().startswith(bom)
+    status, j = _post(base + "/api/settings", {"auto_trade": True, "confirm_real": "REAL"})
+    assert status == 200 and env.read_bytes().decode().count("AUTO_TRADE") == 1
+    assert _watch_would_load(env, monkeypatch) is True
+
+
+def test_a_settings_file_that_is_not_utf8_is_refused_and_left_alone(server):
+    base, app = server
+    env = _live_env(app)
+    data = "MARKET=in\nNOTE=caf\xe9\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n".encode("cp1252")
+    env.write_bytes(data)
+    for body in ({"bse_deals": False}, {"auto_trade": True}, {"auto_trade": True, "confirm_real": "REAL"}):
+        status, j = _post(base + "/api/settings", body)
+        assert status == 400 and "not UTF-8" in j["error"] and "nothing was saved" in j["error"], body
+        assert env.read_bytes() == data and app.settings.bse_deals is not False
+
+
+def test_snapshot_flags_follow_the_windows_reading_and_survive_an_unreadable_file(server):
+    base, app = server
+    flags = lambda: {k: _get(base + "/api/state")[1]["settings"][k] for k in ("real_orders_persisted", "auto_trade_persisted")}  # noqa: E731
+    env = _live_env(app, text="GROWW_ACCESS_TOKEN=tok\ngroww_live_orders=true\nauto_trade=true\n")
+    assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": True}
+    env.unlink()
+    env.mkdir()    # a .env that cannot be read: the page still loads, and the flags come from memory
+    app.settings.broker, app.settings.groww_live_orders, app.settings.auto_trade = "groww", True, False
+    assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": False}
+
+
 def test_order_mode_wording_and_the_real_word_rule():
     import shutil
     import subprocess
@@ -2393,4 +2470,4 @@ def test_the_settings_page_asks_for_the_word_in_a_labelled_box():
     assert "Type REAL to let the agent place real orders by itself" in html
     assert 'id="m-paper"' in html and "orderModeText" in html and "needsRealWord" in html
     assert "real_orders_persisted" in html and "auto_trade_persisted" in html   # judged from the saved file, not the page's mode
-    assert "Still loading. Try again in a moment." in html   # the dialog does not open before the first state load
+    assert "liveWaiting" in html   # before the first state load the dialog shows Appearance only, not the Order mode text
