@@ -9,7 +9,7 @@
   var Mode = lib("ModeBanner", "../components/mode-banner.js"), Empty = lib("EmptyState", "../components/empty-state.js"), Analysis = lib("AnalysisCard", "../components/analysis-card.js");
   var Risk = lib("RiskPanel", "../components/risk-panel.js"), Table = lib("DataTable", "../components/data-table.js"), Filters = lib("FilterBar", "../components/filter-bar.js");
   var Dialog = lib("ConfirmationDialog", "../components/confirmation-dialog.js"), Drawer = lib("DetailDrawer", "../components/detail-drawer.js");
-  var Toast = lib("Toast", "../components/toast.js"), Chart = lib("ChartPanel", "../components/chart-panel.js");
+  var Toast = lib("Toast", "../components/toast.js"), Chart = lib("ChartPanel", "../components/chart-panel.js"), App = lib("App", "../app.js");
 
   var EVIL = '<img src=x onerror=alert(1)> & "quoted" \'text\'';
   var ASOF = "2026-12-14T09:30:00+05:30";
@@ -46,9 +46,12 @@
   function section(id, title, body) { return '<section class="gallery-section" aria-labelledby="gh-' + id + '"><h2 id="gh-' + id + '">' + F.esc(title) + "</h2>" + body + "</section>"; }
 
   function markup() {
-    var modes = ["recommend", "recommend-live", "practice", "dry", "approve", "auto", "stopped"].map(function (b) {
-      return Mode.html({badge: b, text: "Sample sentence for the " + b + " badge"});
-    }).join("") + Mode.html({badge: "", text: "Could not reach the engine"}) + Mode.html({badge: EVIL, text: EVIL});
+    // the real sentences, straight from the shell's own mode function, so the gallery cannot drift from the spec's table
+    var on = {real_orders_persisted: true, auto_trade_persisted: false}, off = {real_orders_persisted: false, auto_trade_persisted: false};
+    var seven = [App.modeFrom(off, null, {on: false}), App.modeFrom(on, null, {on: false}), App.modeFrom({real_orders_persisted: false, auto_trade_persisted: true}, null, {on: false}),
+      App.modeFrom(on, null, {on: true, mode: "dry"}), App.modeFrom(on, null, {on: true, mode: "live"}),
+      App.modeFrom({real_orders_persisted: true, auto_trade_persisted: true}, null, {on: false}), App.modeFrom(on, {at: "sample"}, {on: false})];
+    var modes = seven.map(function (m) { return Mode.html(m); }).join("") + Mode.html({badge: "", text: "Could not reach the engine"}) + Mode.html({badge: EVIL, text: EVIL});
     var metrics = [
       Metric.html({label: "Total value", value: F.inr(1248300), sub: "Sample figure", tone: "none", freshness: {state: "fresh", asOf: ASOF}}),
       Metric.html({label: "Day change", value: F.signed(8420, "inr").text, tone: F.signed(8420, "inr").tone}),

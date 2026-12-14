@@ -35,10 +35,12 @@
   border: 1px solid var(--edge); border-left-width: 4px; border-radius: 12px; }
 .toast[data-tone="profit"] { border-left-color: var(--profit); }
 .toast[data-tone="loss"] { border-left-color: var(--loss); }
+.toast[data-tone="warning"] { border-left-color: var(--warning); }
 .toast[data-tone="info"] { border-left-color: var(--action); }
 .toast-mark { font-weight: 700; }
 .toast[data-tone="profit"] .toast-mark { color: var(--profit); }
 .toast[data-tone="loss"] .toast-mark { color: var(--loss); }
+.toast[data-tone="warning"] .toast-mark { color: var(--warning); }
 .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* chart panel */

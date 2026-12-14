@@ -117,13 +117,30 @@
   }
 
   // After a stop the POST itself answered ok:true (the server writes HALT before it answers). If the refresh that follows cannot
-  // tell, keep saying STOPPED with the button off; only a later refresh that really loaded can say otherwise.
-  function reconcile(next, confirmedHalt) {
-    if (next && next.known === false && confirmedHalt === true)
+  // tell, keep saying STOPPED with the button off, but only for STOP_HOLD_MS from that answer: after that the page admits it does
+  // not know. `confirmedAt` is the time (ms) of this page's own confirmed stop, or null. A halt merely read from a refresh is never held.
+  var STOP_HOLD_MS = 5 * 60 * 1000;
+  function reconcile(next, confirmedAt, now) {
+    if (next && next.known === false && typeof confirmedAt === "number" && isFinite(confirmedAt) && typeof now === "number" && now - confirmedAt < STOP_HOLD_MS)
       return stoppedView(next.asOf);
     return next;
   }
   function stoppedView(asOf) { return {known: true, halted: true, mode: {badge: "stopped", text: STOPPED_TEXT}, asOf: asOf, offers: 0}; }
+
+  // The page's current view. apply() takes each refresh's reading; markStopped() is called only after this page's own stop POST
+  // answered ok:true. Only markStopped starts a hold, and a refresh that loaded and is not halted ends it.
+  function makeViewState(clock) {
+    var view = LOADING, confirmedAt = null;
+    return {
+      view: function () { return view; },
+      apply: function (next) {
+        if (next && next.known === true && next.halted !== true) confirmedAt = null;
+        view = reconcile(next, confirmedAt, clock());
+        return view;
+      },
+      markStopped: function () { confirmedAt = clock(); view = stoppedView(view.asOf); return view; }
+    };
+  }
 
   // Calls render(value) only when value differs from the last one, so a status region is not re-announced every refresh.
   function makeRenderOnce(render) {
@@ -207,9 +224,14 @@
           if (!isObj(res) || res.ok !== true) return failed({status: 200, message: "The engine did not confirm the stop. Check the Stop button and the mode badge."});
           var more = typeof res.summary === "string" && res.summary.length > 0 && res.summary.length <= 300 ? " " + res.summary : "";
           if (typeof deps.markStopped === "function") deps.markStopped();   // before the refresh, which may fail
-          deps.toast("Trading is stopped." + more, "info");
-          // keep the button off until the refresh has told the page the engine is halted, so a second press cannot slip in
-          return Promise.resolve(deps.refresh()).then(function () {}, function () {}).then(function () { deps.setBusy(false); return finish("stopped"); });
+          // keep the button off until the refresh has settled, so a second press cannot slip in; then say what the page now shows
+          return Promise.resolve(deps.refresh()).then(function () {}, function () {}).then(function () {
+            var stopped = typeof deps.isStopped === "function" ? deps.isStopped() === true : true;
+            if (stopped) deps.toast("Trading is stopped." + more, "info");
+            else deps.toast("The engine answered stopped but now reports it is not. Check the server.", "warning");
+            deps.setBusy(false);
+            return finish("stopped");
+          });
         }, failed);
       });
     };
@@ -221,7 +243,7 @@
     var main = document.getElementById("page");
     var modeEl = document.getElementById("mode"), asofEl = document.getElementById("asof");
     var bannerEl = document.getElementById("banner"), stopBtn = document.getElementById("stop");
-    var view = LOADING, busy = false, lastAsOf = null, confirmedHalt = false;
+    var vs = makeViewState(function () { return Date.now(); }), view = vs.view(), busy = false, lastAsOf = null;
     var modeOnce = makeRenderOnce(function (html) { if (modeEl) modeEl.innerHTML = html; });
     var Toast = toast();
     Toast.prepare();   // the polite live region must exist before the first message
@@ -241,9 +263,7 @@
     var refresher = makeRefresher({
       load: function () { return Promise.all([settle(Api.get("/api/state")), settle(Api.get("/api/approvals"))]); },
       apply: function (r) {
-        var next = interpret(r[0], r[1]);
-        if (next.known) confirmedHalt = next.halted;   // a refresh that really loaded is the truth
-        view = reconcile(next, confirmedHalt); paint();
+        view = vs.apply(interpret(r[0], r[1])); paint();
       }
     });
     var poller = makePoller({every: 60000, tick: function () { refresher.refresh(); },
@@ -256,7 +276,8 @@
       confirm: function (opts) { return dialog().open(opts); },
       post: function (path, body) { return Api.post(path, body); },
       toast: function (text, tone) { Toast.show(text, tone); },
-      markStopped: function () { confirmedHalt = true; view = stoppedView(view.asOf); paint(); },
+      markStopped: function () { view = vs.markStopped(); paint(); },
+      isStopped: function () { return vs.view().halted === true; },
       setBusy: function (b) { busy = b; paint(); },
       refresh: function () { return refresher.refresh({force: true}); }
     });
@@ -288,7 +309,7 @@
 
   var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeRenderOnce: makeRenderOnce};
+    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

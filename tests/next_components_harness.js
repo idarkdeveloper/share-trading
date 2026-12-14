@@ -817,6 +817,12 @@ check("toast: aria-live polite region, text only via textContent, tone from a fi
   Toast.show("it failed", "loss"); assert.strictEqual(region.children[3].getAttribute("role"), "alert"); assert.strictEqual(region.children[3].getAttribute("data-tone"), "loss");
   Toast.clear(); assert.strictEqual(region.children.length, 0);
 });
+check("toast: a warning tone exists, is announced politely, and is never colour alone", () => {
+  const doc = toastDoc(); Toast.show("careful", "warning");
+  const t = find(doc.body, "toast"); assert.strictEqual(t.getAttribute("data-tone"), "warning"); assert.strictEqual(t.getAttribute("role"), null);
+  assert.ok(t.all().some(c => c.attrs.class === "toast-mark" && c.textContent === "!"));
+  Toast.clear();
+});
 check("toast: ignores empty or non-string text and never prints undefined", () => {
   const doc = toastDoc();
   for (const v of [undefined, null, "", "   ", 5, {}, []]) Toast.show(v);

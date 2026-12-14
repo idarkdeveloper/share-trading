@@ -192,7 +192,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
     // The page background is fixed to the window, which is right for a person scrolling (checked in a browser: the lights stay
     // put) but a full-page capture paints it once, in the first window height, leaving a hard band on a long page. For the capture
     // only, let it scroll with the page so the lights spread over the whole picture.
-    const tag = await page.addStyleTag({ content: 'body { background-attachment: scroll !important; }' });
+    const tag = await page.addStyleTag({ content: 'html { min-height: 100vh; } body { background-attachment: scroll !important; }' });
     await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: QUALITY });
     await tag.evaluate((e) => e.remove());
     shots.push(file);

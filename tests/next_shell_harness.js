@@ -312,7 +312,7 @@ function stopRig(o) {
   r.deps = {
     confirm: (opts) => { r.dialogs.push(opts); return o.confirm ? o.confirm() : Promise.resolve(true); },
     post: (p, b) => { r.posts.push({p, b}); return o.post ? o.post() : Promise.resolve({ok: true, summary: "done"}); },
-    markStopped: () => { r.stopped++; }, toast: (text, tone) => r.toasts.push({text, tone}), setBusy: (b) => r.busy.push(b), refresh: () => { r.refreshes++; return Promise.resolve(); }
+    markStopped: () => { r.stopped++; }, isStopped: () => (o.isStopped === undefined ? true : o.isStopped), toast: (text, tone) => r.toasts.push({text, tone}), setBusy: (b) => r.busy.push(b), refresh: () => { r.refreshes++; return Promise.resolve(); }
   };
   return r;
 }
@@ -350,20 +350,58 @@ acheck("stop: a confirmed stop is remembered from the POST's own ok:true, even i
   const g = stopRig({post: () => Promise.resolve({ok: false})}); g.deps.markStopped = () => { g.stopped++; };
   await A.makeStopFlow(g.deps)(); assert.strictEqual(g.stopped, 0);
 });
-check("reconcile: after a confirmed stop an unknown refresh keeps STOPPED and a disabled button; a known refresh decides", () => {
+const MIN = 60000, T0 = 1700000000000;
+check("reconcile: a confirmed stop keeps STOPPED across a failed refresh for at most 5 minutes, then Mode not known", () => {
   const unknown = A.interpret(bad(0, "Could not reach the engine"), undefined);
-  const kept = A.reconcile(unknown, true);
-  assert.strictEqual(kept.halted, true); assert.strictEqual(kept.mode.badge, "stopped"); assert.strictEqual(kept.known, true);
-  assert.deepStrictEqual(A.stopView(kept, false), {disabled: true, label: "Stopped"});
-  assert.strictEqual(A.reconcile(unknown, false), unknown);                            // nothing confirmed: still Mode not known
+  const at = (ms) => A.reconcile(unknown, T0, T0 + ms);
+  for (const ms of [0, 1, MIN, 4 * MIN, 5 * MIN - 1]) { const k = at(ms); assert.strictEqual(k.halted, true, "held at " + ms); assert.strictEqual(k.mode.badge, "stopped"); assert.deepStrictEqual(A.stopView(k, false), {disabled: true, label: "Stopped"}); }
+  for (const ms of [5 * MIN, 5 * MIN + 1, 60 * MIN]) { const k = at(ms); assert.strictEqual(k.known, false, "expired at " + ms); assert.strictEqual(k.halted, false); assert.deepStrictEqual(A.stopView(k, false), {disabled: false, label: "Stop"}); }
+  assert.strictEqual(A.STOP_HOLD_MS, 5 * MIN);
+  assert.strictEqual(A.reconcile(unknown, null, T0), unknown);                         // nothing confirmed by this page: still Mode not known
   const known = A.interpret(ok(STATE({page: "demo"})), bad(403, "x"));
-  assert.strictEqual(A.reconcile(known, true), known);                                 // a later good answer says otherwise (released on the server)
-  assert.strictEqual(A.reconcile(A.interpret(ok(STATE({halt: {at: "x"}})), ok({on: false})), true).halted, true);
+  assert.strictEqual(A.reconcile(known, T0, T0 + 1), known);                           // a later good answer says otherwise
+  assert.strictEqual(A.reconcile(A.interpret(ok(STATE({halt: {at: "x"}})), ok({on: false})), T0, T0 + 1).halted, true);
+  for (const bad_ of [NaN, "x", undefined, -1]) assert.strictEqual(A.reconcile(unknown, bad_, T0), unknown, String(bad_));
+});
+check("view state: a halt only READ from a refresh is never remembered; only this page's own confirmed stop is, for 5 minutes", () => {
+  let now = T0; const vs = A.makeViewState(() => now);
+  const halted = A.interpret(ok(STATE({halt: {at: "x", by: "y"}})), ok({on: false}));
+  const unknown = A.interpret(bad(500, "boom"), undefined);
+  assert.strictEqual(vs.apply(halted).halted, true);
+  const after = vs.apply(unknown);                                                      // released on the server while the snapshot fails
+  assert.strictEqual(after.known, false); assert.strictEqual(after.halted, false); assert.strictEqual(after.mode.badge, "");
+  assert.deepStrictEqual(A.stopView(after, false), {disabled: false, label: "Stop"});
+  assert.strictEqual(vs.apply(unknown).known, false);                                   // and it stays that way
+  // a stop this page confirmed
+  assert.strictEqual(vs.markStopped().halted, true);
+  assert.strictEqual(vs.apply(unknown).halted, true);                                   // held while refreshes fail
+  now += 4 * MIN; assert.strictEqual(vs.apply(unknown).halted, true);
+  now += 2 * MIN; const late = vs.apply(unknown); assert.strictEqual(late.known, false); assert.deepStrictEqual(A.stopView(late, false), {disabled: false, label: "Stop"});
+  // a known not-halted answer clears it for good
+  now = T0; vs.markStopped(); assert.strictEqual(vs.apply(A.interpret(ok(STATE({page: "demo"})), bad(403, "x"))).halted, false);
+  assert.strictEqual(vs.apply(unknown).known, false);
+  // a refresh that reads a halt does not start a hold
+  vs.apply(halted); assert.strictEqual(vs.apply(unknown).known, false);
 });
 check("render only on change: two identical refreshes render the mode once", () => {
   const seen = []; const r = A.makeRenderOnce((html) => seen.push(html));
   r("<a>"); r("<a>"); r("<a>"); assert.deepStrictEqual(seen, ["<a>"]);
   r("<b>"); r("<b>"); r("<a>"); assert.deepStrictEqual(seen, ["<a>", "<b>", "<a>"]);
+});
+acheck("stop: the 'stopped' toast waits for the refresh and is only said if the view is stopped afterwards", async () => {
+  const order = [];
+  const r = stopRig(); const refresh = r.deps.refresh; r.deps.refresh = () => { order.push("refresh"); return refresh(); };
+  const toast = r.deps.toast; r.deps.toast = (t, k) => { order.push("toast"); toast(t, k); };
+  await A.makeStopFlow(r.deps)();
+  assert.deepStrictEqual(order, ["refresh", "toast"]); assert.ok(/^Trading is stopped\./.test(r.toasts[0].text)); assert.strictEqual(r.toasts[0].tone, "info");
+  // ok:true, then a refresh that loaded and says the engine is NOT halted
+  const w = stopRig({isStopped: false}); assert.strictEqual(await A.makeStopFlow(w.deps)(), "stopped");
+  assert.strictEqual(w.toasts.length, 1); assert.strictEqual(w.toasts[0].tone, "warning");
+  assert.strictEqual(w.toasts[0].text, "The engine answered stopped but now reports it is not. Check the server.");
+  assert.ok(!/Trading is stopped/.test(w.toasts[0].text));
+  // a refresh that could not load while the view was marked stopped still says stopped
+  const f = stopRig(); f.deps.refresh = () => Promise.reject(new Error("refresh failed")); await A.makeStopFlow(f.deps)();
+  assert.ok(/^Trading is stopped\./.test(f.toasts[0].text));
 });
 acheck("stop: the post is exactly one call to the kill-switch route with the exact body, and success refreshes and says so", async () => {
   const r = stopRig(); const out = await A.makeStopFlow(r.deps)();

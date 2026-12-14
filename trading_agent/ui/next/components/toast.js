@@ -4,8 +4,8 @@
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
-  var TONES = {info: "i", profit: "✓", loss: "!"};   // fixed list, own-property lookup
-  var MAX = 4, LIFE = {info: 6000, profit: 6000, loss: 10000};
+  var TONES = {info: "i", profit: "✓", loss: "!", warning: "!"};   // fixed list, own-property lookup
+  var MAX = 4, LIFE = {info: 6000, profit: 6000, loss: 10000, warning: 10000};
   var timers = [];   // {node, handle}
 
   function region(doc) {
