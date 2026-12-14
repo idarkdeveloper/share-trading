@@ -58,6 +58,7 @@ _SCALARS = (str, int, float, bool)
 # the texts of the laptop's badge (trading_agent/ui/next/app.js); a test checks every one is there byte for byte
 STOPPED_TEXT = "All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this."
 UNKNOWN_TEXT = "Mode not known: could not read the engine"
+SETTINGS_CHANGED_TEXT = "Mode not known: settings changed, restarting"
 
 
 def mode_badge(*, auto_trade: bool, real_orders: bool, approvals: str | None, halt: dict[str, Any] | None) -> dict[str, str]:
@@ -203,6 +204,7 @@ class Views:
         self.app = app
         self.clock = clock
         self.dotenv = Path(dotenv) if dotenv is not None else None
+        self.settings_changed = False   # set by the bridge when .env changed under it: the mode is then not known
         self._looked_up: dict[str, datetime] = {}   # share -> when a look-up request had its file written
         self._companies_tried: datetime | None = None   # when the last company-list fetch came back empty
         self._lock = threading.Lock()   # guards _looked_up (and so what a pass prunes); never held while a source is read
@@ -266,6 +268,11 @@ class Views:
         error: str | None = None
         try:
             halt = killswitch.status(self.settings.state_dir)   # first: a stopped engine says STOPPED whatever else fails
+            if self.settings_changed and not isinstance(halt, dict):
+                changed: dict[str, Any] = {"as_of": as_of, "badge": "unknown", "text": SETTINGS_CHANGED_TEXT, "halted": None,
+                                           "can_approve": False, "dry_run": False}
+                self._put(app_feed.MODE_FILE, changed)
+                return changed
             try:
                 if self.dotenv is None:
                     raise FileNotFoundError("no .env path given")

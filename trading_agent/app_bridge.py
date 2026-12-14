@@ -35,6 +35,7 @@ ends the process early.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -75,6 +76,7 @@ SWEEP_EVERY_S = 3600
 SHUTDOWN_WAIT_S = 240.0          # default wait for an approval in flight at shutdown: the buy timeout (120 s) plus 120 s
 SHUTDOWN_EXTRA_S = 120.0
 SUMMARY_MAX = 4000
+EXIT_SETTINGS_CHANGED = 75       # run_forever's result when it ended because .env changed (EX_TEMPFAIL): the unit starts it again
 POLL_S = 0.2                     # how often the loop looks for a signal while it pauses
 JOIN_S = 5.0                     # how long closing waits for the worker (it may be inside a slow source)
 
@@ -85,6 +87,7 @@ NO_KEY = "This phone cannot approve yet. Pair it on the server."
 TOO_OLD = "This request is too old. Try again."
 UNKNOWN = "Unknown request."
 COULD_NOT = "The server could not do that."
+SETTINGS_CHANGED = "The server's settings changed. Try again in a minute."
 BUSY = "The server is busy. Try again."
 NOT_A_SHARE = "That is not a share this app can look up."
 TOO_MANY_LOOKUPS = "Too many look-ups. Try again in a few minutes."
@@ -204,8 +207,21 @@ class _Lookup:
 class Bridge:
     def __init__(self, settings: Any, views: Any, *, approvals_fn: Callable[[], Any | None],
                  engage_fn: Callable[..., dict[str, Any]], clock: Callable[[], datetime], log_path: Path | None = None,
-                 monotonic: Callable[[], float] = time.monotonic, shutdown_wait_s: float | None = None):
+                 monotonic: Callable[[], float] = time.monotonic, shutdown_wait_s: float | None = None,
+                 env_path: Path | None = None, stat_fn: Callable[[Path], Any] = os.stat):
         self.settings, self.views = settings, views
+        # The settings were read once, at start. If the .env file the owner edits no longer has the bytes it had then, this
+        # bridge is working from stale settings (it could go on placing real orders after the owner switched them off): it
+        # refuses review and approve from that moment, shows an unknown mode, and ends itself so the service manager starts
+        # it again with the new settings. The check is one stat per pass; the file is read only when the stat changed.
+        self._env_path = Path(env_path) if env_path is not None else None
+        self._stat = stat_fn
+        self._env_stat: tuple[Any, ...] | None = None
+        self._env_digest: str | None = None
+        self._settings_changed = False
+        self.exit_status = 0
+        if self._env_path is not None:
+            self._env_stat, self._env_digest = self._env_state()
         buy = getattr(settings, "buy_timeout_s", None)
         self._shutdown_wait = float(shutdown_wait_s if shutdown_wait_s is not None
                                     else buy + SHUTDOWN_EXTRA_S if isinstance(buy, (int, float)) and buy > 0 else SHUTDOWN_WAIT_S)
@@ -233,6 +249,47 @@ class Bridge:
 
     def now(self) -> datetime:
         return self.clock()
+
+    # -- stale settings ---------------------------------------------------------------------------------------------
+    def _env_state(self) -> tuple[tuple[Any, ...] | None, str | None]:
+        """(stat key, digest of the bytes) of the .env file; (None, None) when it does not exist or cannot be read."""
+        try:
+            st = self._stat(self._env_path)   # type: ignore[arg-type]
+        except OSError:
+            return None, None
+        key = (st.st_mtime_ns, st.st_size, st.st_ino)
+        try:
+            return key, hashlib.sha256(Path(self._env_path).read_bytes()).hexdigest()   # type: ignore[arg-type]
+        except OSError:
+            return key, "unreadable"
+
+    def _check_env(self) -> None:
+        if self._env_path is None or self._settings_changed:
+            return
+        try:
+            st = self._stat(self._env_path)
+            key: tuple[Any, ...] | None = (st.st_mtime_ns, st.st_size, st.st_ino)
+        except OSError:
+            key = None
+        if key == self._env_stat:
+            return
+        if key is None:
+            digest = None
+        else:
+            try:
+                digest = hashlib.sha256(Path(self._env_path).read_bytes()).hexdigest()
+            except OSError:
+                digest = "unreadable"
+        if digest == self._env_digest:
+            self._env_stat = key   # touched, same bytes
+            return
+        self._settings_changed = True
+        log.warning("the settings file changed: review and approve are refused and the bridge restarts itself")
+        try:
+            self.views.settings_changed = True
+            self.views.write_mode()
+        except _FAILURES as e:  # noqa: BLE001 - the refusal does not depend on the file being written
+            log.warning("mode file not rewritten (%s)", type(e).__name__)
 
     # -- the common rules -------------------------------------------------------------------------------------------
     def _remember(self, rid: str, mono: float) -> bool:
@@ -281,9 +338,13 @@ class Bridge:
     def _engine_call(self, kind: str, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
         if device not in {d["name"] for d in app_auth.list_devices(self.state_dir)}:   # revoked while the job waited
             return _refuse(UNKNOWN)
+        if kind in ("review", "approve") and self._settings_changed:
+            return _refuse(SETTINGS_CHANGED)   # nothing is placed and no code is issued from stale settings
         if kind == "review":
             return self._review(device, args, now)
         if kind == "approve":
+            # An approve already past the check above is finished normally: it was authorised under the old settings, and
+            # the engine reads nothing again once it holds its Approvals.
             return self._approve(device, args, now)
         return self._reject(args)
 
@@ -317,6 +378,7 @@ class Bridge:
         """Reads the pending request files; stop requests first, and a stop (and a pair) is carried out right here, never
         behind anything. Review, approve and reject are queued for the engine thread and look-ups for the views worker, so
         nothing a slow call does can make a later request too old. Returns how many were read."""
+        self._check_env()
         reqs = app_requests.read_pending(self.state_dir, self.now())
         reqs.sort(key=lambda r: r["kind"] != "stop")   # stable: the rest stay oldest first
         for req in reqs:
@@ -772,7 +834,7 @@ class Bridge:
                 return
             self._stop.wait(min(POLL_S, left))
 
-    def run_forever(self, every_s: float = 1.0, views_every_s: float = 60.0) -> None:
+    def run_forever(self, every_s: float = 1.0, views_every_s: float = 60.0) -> int:
         """Handles requests every ``every_s`` seconds, asks for every view every ``views_every_s`` seconds and sweeps old
         results hourly. Nothing a pass raises ends it. The first SIGTERM or SIGINT starts a clean shutdown (see the module
         docstring); later ones are ignored until it is over."""
@@ -788,6 +850,9 @@ class Bridge:
             while not self._stopping():
                 try:
                     self.tick()
+                    if self._settings_changed:
+                        self._stop.set()   # a graceful shutdown follows, exactly as for SIGTERM
+                        break
                     now = self.now()
                     if next_views is None or now >= next_views:
                         self.refresh_all()
@@ -809,6 +874,8 @@ class Bridge:
                 for signum, old in previous.items():
                     if old is not None:
                         signal.signal(signum, old)
+        self.exit_status = EXIT_SETTINGS_CHANGED if self._settings_changed else 0
+        return self.exit_status
 
 
 # -- the real wiring ------------------------------------------------------------------------------------------------
@@ -828,4 +895,4 @@ def build(settings: Any, *, dotenv: Path | None = None, clock: Callable[[], date
     clock = clock or (lambda: datetime.now(timezone.utc))
     views = app_views.Views(settings, App(settings, dotenv=None), clock=clock, dotenv=dotenv)
     return Bridge(settings, views, approvals_fn=lambda: live_approval.approvals_for(settings),
-                  engage_fn=_engage_for(settings), clock=clock)
+                  engage_fn=_engage_for(settings), clock=clock, env_path=dotenv)

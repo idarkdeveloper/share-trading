@@ -765,8 +765,8 @@ def cmd_app_bridge(args: argparse.Namespace) -> int:
     by the engine). No web server is started."""
     from . import app_bridge
     settings = _settings(args)
-    app_bridge.build(settings, dotenv=Path(".env")).run_forever()
-    return 0
+    status = app_bridge.build(settings, dotenv=Path(".env")).run_forever()
+    return status if isinstance(status, int) else 0   # 75: the settings file changed, the service manager starts it again
 
 
 def cmd_history(args: argparse.Namespace) -> int:

@@ -281,7 +281,7 @@ def make_bridge(settings, keys):
     first = {"done": False}
 
     def make(*, approvals: bool = True, clock: Clock | None = None, order: list[str] | None = None,
-             shutdown_wait_s: float | None = None) -> Rig:
+             shutdown_wait_s: float | None = None, env_path: Path | None = None, stat_fn: Any = None) -> Rig:
         clock = clock or Clock()
         if not first["done"]:
             first["done"] = True
@@ -293,7 +293,8 @@ def make_bridge(settings, keys):
         fake = FakeApprovals(state, order)
         views, engage = FakeViews(state), Engage(state, order)
         b = Rig(settings, views, approvals_fn=(lambda: fake) if approvals else (lambda: None), engage_fn=engage, clock=clock,
-                monotonic=lambda: clock.t.timestamp(), shutdown_wait_s=shutdown_wait_s)
+                monotonic=lambda: clock.t.timestamp(), shutdown_wait_s=shutdown_wait_s,
+                env_path=env_path, **({"stat_fn": stat_fn} if stat_fn else {}))
         b.approvals, b.views_fake, b.engage_fake, b.clock_fake, b.state_dir = fake, views, engage, clock, state
         made.append(b)
         return b
@@ -1376,8 +1377,9 @@ def test_the_cli_registers_app_bridge_and_allows_it_under_halt(settings, tmp_pat
     seen: dict[str, Any] = {}
 
     class FakeBridge:
-        def run_forever(self) -> None:
+        def run_forever(self) -> int:
             seen["ran"] = True
+            return seen.get("status", 0)
 
     def build(s, **kw):
         seen.update(settings=s, **kw)
@@ -2024,3 +2026,144 @@ def test_wait_for_engine_says_whether_the_call_finished(make_bridge, key):
     hold.set()
     assert b.drain(10, which="engine")
     assert b._wait_for_engine(0.01) is True
+
+
+# -- task 6 fix round 1: the .env changed under a running bridge -----------------------------------------------------------
+SETTINGS_CHANGED = "The server's settings changed. Try again in a minute."
+
+
+@pytest.fixture
+def env(tmp_path):
+    path = tmp_path / "dotenv-for-bridge"
+    path.write_text("LIVE_APPROVAL=true\nGROWW_LIVE_ORDERS=false\n", encoding="utf-8")
+    return path
+
+
+def test_a_changed_env_file_refuses_review_and_approve_but_not_stop_reject_pair_or_lookup(make_bridge, env, key):
+    b = make_bridge(env_path=env)
+    code = review_code(b)                                              # a code issued before the change
+    env.write_text("LIVE_APPROVAL=false\n", encoding="utf-8")
+    rid_a = put(b, "approve", dict(approve_req(b, key, code)["args"]))
+    rid_r = put(b, "review", {"offer": OFFER})
+    run_tick(b)
+    assert refused(result(b, rid_a), SETTINGS_CHANGED) and refused(result(b, rid_r), SETTINGS_CHANGED)
+    assert "code" not in result(b, rid_r) and b.approvals.approved == []
+    others = [put(b, "reject", {"offer": OTHER_OFFER}), put(b, "pair", {"pubkey": _key()[1]}, device="nokey"),
+              put(b, "lookup", {"symbol": "SAMPLEA"}), put(b, "stop", {"cancel_gtt": False})]
+    b.tick()
+    assert b.drain(10)
+    assert [result(b, i).get("refused") for i in others] == [None] * 4 and len(b.engaged) == 1
+    assert b.approvals.rejected == [(OTHER_OFFER, "phone")]
+
+
+def test_an_approve_already_inside_the_engine_when_the_file_changes_finishes_and_the_loop_then_exits_with_75(make_bridge, env, key):
+    b = make_bridge(env_path=env)
+    b.approvals.hold_after_check = True
+    rid, hold = _hold_an_approval(b, key)
+    box: list[Any] = []
+    t = threading.Thread(target=lambda: box.append(b.run_forever(every_s=0.01)), daemon=True)
+    t.start()
+    assert b.approvals.in_approve.wait(10)                             # authorised under the old settings, inside the engine
+    env.write_text("LIVE_APPROVAL=false\n", encoding="utf-8")
+    t.join(0.3)
+    assert t.is_alive() and app_requests.load_result(b.state_dir, rid) is None      # it is waiting for the order, not abandoning it
+    hold.set()
+    t.join(10)
+    assert not t.is_alive() and box == [app_bridge.EXIT_SETTINGS_CHANGED] == [75]
+    assert result(b, rid)["ok"] is True and b.approvals.approved == [(OFFER, "phone")]
+
+
+def test_a_loop_that_saw_no_change_returns_zero(b):
+    t = _run_in_thread(b)
+    b.stop()
+    t.join(5)
+    assert not t.is_alive() and b.exit_status == 0
+
+
+def test_the_command_passes_the_exit_status_on(monkeypatch, settings):
+    from trading_agent import cli
+
+    class FakeBridge:
+        def run_forever(self) -> int:
+            return 75
+    monkeypatch.setattr(cli, "_settings", lambda a: settings)
+    monkeypatch.setattr(app_bridge, "build", lambda s, **kw: FakeBridge())
+    assert cli.main(["app-bridge"]) == 75
+
+
+def test_touching_the_file_without_changing_its_bytes_does_not_trigger(make_bridge, env):
+    b = make_bridge(env_path=env)
+    b.tick()
+    os.utime(env, (1_000_000_000, 1_000_000_000))
+    b.tick()
+    assert b._settings_changed is False
+    env.write_text("LIVE_APPROVAL=true\nGROWW_LIVE_ORDERS=false\n", encoding="utf-8")      # rewritten with the same bytes
+    b.tick()
+    assert b._settings_changed is False
+    env.write_text("LIVE_APPROVAL=true\nGROWW_LIVE_ORDERS=true\n", encoding="utf-8")
+    b.tick()
+    assert b._settings_changed is True
+
+
+def test_a_file_that_disappears_triggers_and_a_file_missing_from_the_start_is_its_own_state(make_bridge, env, tmp_path):
+    b = make_bridge(env_path=env)
+    env.unlink()
+    b.tick()
+    assert b._settings_changed is True
+    gone = tmp_path / "never-there"
+    c = make_bridge(env_path=gone)
+    c.tick()
+    c.tick()
+    assert c._settings_changed is False                                # missing at the start and still missing: unchanged
+    gone.write_text("LIVE_APPROVAL=true\n", encoding="utf-8")
+    c.tick()
+    assert c._settings_changed is True
+
+
+def test_the_check_costs_one_stat_per_pass_and_reads_the_file_only_when_the_stat_changed(make_bridge, env, monkeypatch):
+    calls: list[Any] = []
+
+    def spy(path):
+        calls.append(path)
+        return os.stat(path)
+    b = make_bridge(env_path=env, stat_fn=spy)
+    n = len(calls)
+    reads: list[Any] = []
+    real_read = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda self: (reads.append(self), real_read(self))[1])
+    for _ in range(3):
+        b.tick()
+    assert len(calls) - n == 3 and reads == []
+    env.write_text("LIVE_APPROVAL=false\n", encoding="utf-8")
+    b.tick()
+    assert len(calls) - n == 4 and reads == [env]
+
+
+def test_a_stop_still_works_and_the_mode_file_says_unknown_after_the_change(settings, tmp_path, monkeypatch):
+    from trading_agent import runner
+
+    live = _live_settings(settings, tmp_path, live_orders=False, approvals=True)
+    _watched(monkeypatch)
+    monkeypatch.setattr(runner, "free_prices", lambda s: (lambda sym: 10.4))
+    live.state_dir.mkdir(parents=True)
+    dotenv = _wiring_env(tmp_path)
+    app_auth.add_device(live.state_dir, "pixel", T0)
+    clock = Clock()
+    bridge = app_bridge.build(live, dotenv=dotenv, clock=clock)
+    try:
+        dotenv.write_text("AUTO_TRADE=false\nGROWW_LIVE_ORDERS=false\n", encoding="utf-8")
+        rid = put_to(live.state_dir, clock, "review", {"offer": "ffffffffffff"})
+        bridge.tick()
+        assert bridge.drain(30)
+        assert refused(app_requests.load_result(live.state_dir, rid), SETTINGS_CHANGED)
+        mode = json.loads((app_feed.app_dir(live.state_dir) / app_feed.MODE_FILE).read_text(encoding="utf-8"))
+        assert mode["badge"] == "unknown" and mode["text"] == "Mode not known: settings changed, restarting"
+        assert mode["can_approve"] is False
+        bridge.views.write_mode()                                      # a later pass must not repaint a calm badge
+        mode = json.loads((app_feed.app_dir(live.state_dir) / app_feed.MODE_FILE).read_text(encoding="utf-8"))
+        assert mode["badge"] == "unknown"
+        stop = put_to(live.state_dir, clock, "stop", {"cancel_gtt": False})
+        bridge.tick()
+        assert app_requests.load_result(live.state_dir, stop)["ok"] is True
+    finally:
+        bridge.close()
