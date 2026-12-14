@@ -36,7 +36,7 @@ The engine does not change. Every trading rule, safety check, research method an
 ## Non-goals
 
 - No change to the trading engine, research code, order code, safety checks, Telegram bot or emails, except one
-  link added to the offer alert and figure-building code moved into shared modules unchanged (both described below).
+  link added to the offer alert (described below).
 - No new order types. The phone cannot type in an order. It can only act on an offer the agent made
   (`live_offers.py`), exactly as Telegram and the Approvals card do today.
 - No settings changes from the phone. Settings stay on the laptop.
@@ -113,14 +113,14 @@ on the phone).
 
 | Token | Value | Use |
 |---|---|---|
-| Ground | `#0C1322` with three soft light sources (blue top-left, teal right, indigo bottom-left) | Page background |
-| Glass | `rgba(150,180,225,0.13)`, 18 px blur, 1 px edge `rgba(190,212,245,0.26)` | Cards and panels |
+| Ground | `#0C1322` with three soft light sources: blue `rgba(59,130,246,0.40)` top-left, teal `rgba(73,214,160,0.26)` right, indigo `rgba(99,102,241,0.34)` bottom-left | Page background |
+| Glass | `rgba(40,62,104,0.45)`, 18 px blur, 1 px edge `rgba(190,212,245,0.26)` | Cards and panels |
 | Dense glass | `rgba(13,21,38,0.80)`, same blur and edge | Money and safety panels (see below) |
 | Text | `#EDF3FB` | Primary text |
 | Muted | `#B4C2D6` | Labels and secondary text |
 | Action | `#2563EB` with white text | Buttons, the waiting-order banner, the active dock item |
 | Profit | `#5FE0AC` | Gains, passed checks |
-| Loss | `#FF8A8A` | Losses, the Stop control |
+| Loss | `#FF9A9A` | Losses, the Stop control |
 | Warning | `#F8C257` | Mode badge, late data, expiry |
 
 - **Type:** Inter (already shipped in `ui/fonts`), tabular figures for every number. Phone sizes: 38 px for the
@@ -128,8 +128,10 @@ on the phone).
 - **Radius:** 20 px cards on the phone, 18 px on the laptop, full pills for badges and the dock.
 - **Shape as well as colour:** every gain or loss carries a sign or arrow; every status carries its word.
 - **Glass rules (my calls, to keep the owner's choice readable):**
-  1. Text on glass must reach a contrast of 4.5 to 1 against the brightest part of the ground behind it. The tints
-     above were chosen for that; the builder measures it.
+  1. Text must reach a contrast of 4.5 to 1 against the brightest part of the ground behind it, on glass and on
+     the bare ground. The values above were measured for that on 2026-12-14 (the mockups used a lighter glass that
+     failed it for muted and loss text, so the glass here is a little darker and bluer than drawn). A test keeps it
+     true.
   2. The Approve screen, the kill-switch confirmation and any panel that states an amount of real money use dense
      glass.
   3. At most one blurred layer over another. No glass on table rows.
@@ -317,10 +319,10 @@ Who writes the files:
   the engine's settings, like the dashboard does. It runs at all hours and under the kill switch. It never logs in
   to Groww for a feed file: it uses stored snapshots and the free price source. Under the kill switch it reads
   and writes files only.
-- The bridge uses the same functions the dashboard uses for the same figures, so the two cannot disagree. Where
-  such a function lives inside the `App` class in `ui.py`, the builder moves it into a shared module with no change
-  in behaviour, covered by the existing tests. That is the only change this project makes to existing engine-side
-  code, apart from the Telegram link.
+- The bridge uses the same functions the dashboard uses for the same figures, so the two cannot disagree. It
+  does this by building the dashboard's own `App` object (`ui.py`) without the web server and calling a fixed list
+  of its read methods. No code is moved out of `ui.py`. A test proves the bridge never calls a method that logs in
+  to Groww or changes anything.
 
 ### Changing something
 
@@ -345,9 +347,9 @@ Requests older than 60 seconds are refused unread. Each request id is accepted o
 ### Who is allowed
 
 - **Pairing:** `python -m trading_agent app-device add <name>` on the server shows the new device secret once, as
-  it does today, now also as a code the phone can scan. The phone stores the secret, creates a key pair inside its
+  it does today, now also as a code the phone can scan, and opens a ten-minute pairing window for that device. The phone stores the secret, creates a key pair inside its
   secure hardware (a key that can only be used after a fingerprint) and sends the public half through `/v1/pair`.
-  The bridge stores it only if that device has no key yet. `app-device list` shows each device's key fingerprint,
+  The bridge stores it only if that device has no key yet and its pairing window is still open. `app-device list` shows each device's key fingerprint,
   and the app shows the same fingerprint, so the owner can see they match. Until a key is stored, the device can
   look, stop and reject, and cannot approve.
 - **Every request** carries the device secret, checked in constant time, with the existing rate limit and lockout.
