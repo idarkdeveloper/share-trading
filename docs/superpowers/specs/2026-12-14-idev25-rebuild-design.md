@@ -389,9 +389,13 @@ Requests older than 60 seconds are refused unread. Each request id is accepted o
 - **Pairing:** `python -m trading_agent app-device add <name>` on the server shows the new device secret once, as
   it does today, now also as a code the phone can scan, and opens a ten-minute pairing window for that device. The phone stores the secret, creates a key pair inside its
   secure hardware (a key that can only be used after a fingerprint) and sends the public half through `/v1/pair`.
-  The bridge stores it only if that device has no key yet and its pairing window is still open. `app-device list` shows each device's key fingerprint,
-  and the app shows the same fingerprint, so the owner can see they match. Until a key is stored, the device can
-  look, stop and reject, and cannot approve.
+  The bridge stores it only if that device has no key yet and its pairing window is still open. A newly stored key is
+  **not yet trusted**: the app shows its fingerprint (16 hex characters) and the owner types it on the server with
+  `app-device confirm <name> <fingerprint>`, which succeeds only if all 16 characters match. `app-device list` shows
+  "(confirmed)" or "(NOT confirmed: cannot approve)". Until a key is stored and confirmed, the device can look, stop and
+  reject, and cannot approve (a review still returns the offer and checks, with no code and a plain
+  `cannot_approve` instruction). Every new key also sends the owner a Telegram or email message, so a key added by
+  someone else is noticed. `app-device pair-again` gives the device a new secret as well as forgetting its key.
 - **Every request** carries the device secret, checked in constant time, with the existing rate limit and lockout.
 - **Review** needs the device secret. It returns the fresh figures and a one-time code tied to that offer, valid
   for two minutes.

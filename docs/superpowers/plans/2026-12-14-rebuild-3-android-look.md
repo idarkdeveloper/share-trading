@@ -174,7 +174,7 @@ git commit -m "phone app: API client, saved answers and the four freshness state
 **Interfaces:**
 - Produces: `({Uri server, String name, String secret})? parsePairLink(String text)` for `idev25://pair?name=…&secret=…&server=…`; null unless the scheme and host match, the server is `https` with a host ending `.ts.net` or is a private or Tailscale address, the secret is 20 to 128 URL-safe characters and the name is 1 to 40 characters.
 - Produces: `abstract class DeviceKey { Future<String> createAndExportPublicKey(); Future<bool> exists(); Future<String> sign(List<int> message); Future<void> delete(); }`. The Android implementation makes an EC P-256 key in the Android Keystore with user authentication required for every use and strong biometrics only; the public key is exported as base64 of DER SubjectPublicKeyInfo; `sign` returns base64 of a DER ECDSA SHA-256 signature. A fake for tests.
-- Screen flow: scan (or paste) → show the server and device name and ask "Pair this phone?" → save the secret → create the key → `POST /v1/pair` → poll `/v1/requests/<id>` up to 15 seconds → show the fingerprint from the result with "Check this matches `app-device list` on the server" → Home. If the device has no fingerprint sensor enrolled: pair without a key and say "This phone can look and stop, but cannot approve orders until a fingerprint is set up."
+- Screen flow: scan (or paste) → show the server and device name and ask "Pair this phone?" → save the secret → create the key → `POST /v1/pair` → poll `/v1/requests/<id>` up to 15 seconds → show the fingerprint from the result with "Type this code on the server: `app-device confirm <name> <code>`. Until you do, this phone can look and stop but cannot approve." → Home. If the device has no fingerprint sensor enrolled: pair without a key and say "This phone can look and stop, but cannot approve orders until a fingerprint is set up."
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -203,7 +203,7 @@ testWidgets('the secret is never shown on screen', (t) async {});
 - [ ] **Step 4: Owner: run the tests, then pair a real phone against the server in dry run.**
 
 Run: `flutter test`, then `flutter run` with the phone on USB, then on the server `python -m trading_agent app-device add pixel --server https://<host>.<tailnet>.ts.net` and scan the code.
-Expected: the fingerprint on the phone equals the one `app-device list` prints.
+Expected: the fingerprint on the phone equals the one `app-device list` prints, which says "(NOT confirmed: cannot approve)" until `app-device confirm pixel <code>` is run on the server.
 
 - [ ] **Step 5: Commit**
 

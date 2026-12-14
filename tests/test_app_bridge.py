@@ -243,6 +243,26 @@ class Engage:
         return self.report if self.report is not None else self.clean_report(kw["by"], prev is not None)
 
 
+class Notices:
+    """A fake notifier: records (subject, body); ``wait(n)`` blocks until n messages arrived (they are sent from a thread)."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+        self.error: Exception | None = None
+        self._cv = threading.Condition()
+
+    def __call__(self, subject: str, body: str) -> None:
+        with self._cv:
+            self.sent.append((subject, body))
+            self._cv.notify_all()
+        if self.error is not None:
+            raise self.error
+
+    def wait(self, n: int = 1, timeout: float = 5.0) -> bool:
+        with self._cv:
+            return self._cv.wait_for(lambda: len(self.sent) >= n, timeout)
+
+
 class Rig(app_bridge.Bridge):
     """The bridge with its fakes within reach (the plan's tests read ``b.approvals``, ``b.engaged`` and ``b.now()``)."""
     approvals: FakeApprovals
@@ -250,6 +270,7 @@ class Rig(app_bridge.Bridge):
     engage_fake: Engage
     clock_fake: Clock
     state_dir: Path
+    notices: Notices
 
     @property
     def engaged(self) -> list[dict[str, Any]]:
@@ -281,7 +302,8 @@ def make_bridge(settings, keys):
     first = {"done": False}
 
     def make(*, approvals: bool = True, clock: Clock | None = None, order: list[str] | None = None,
-             shutdown_wait_s: float | None = None, env_path: Path | None = None, stat_fn: Any = None) -> Rig:
+             shutdown_wait_s: float | None = None, env_path: Path | None = None, stat_fn: Any = None,
+             notify_fn: Any = None) -> Rig:
         clock = clock or Clock()
         if not first["done"]:
             first["done"] = True
@@ -289,12 +311,15 @@ def make_bridge(settings, keys):
                 app_auth.add_device(state, name, T0)
             for name in ("pixel", "other"):
                 assert app_auth.set_pubkey(state, name, keys[name][1], T0) == "stored"
+                assert app_auth.confirm_key(state, name, app_keys.fingerprint(keys[name][1]), app_keys.fingerprint) == "confirmed"
         order = [] if order is None else order
+        notices = Notices()
         fake = FakeApprovals(state, order)
         views, engage = FakeViews(state), Engage(state, order)
         b = Rig(settings, views, approvals_fn=(lambda: fake) if approvals else (lambda: None), engage_fn=engage, clock=clock,
                 monotonic=lambda: clock.t.timestamp(), shutdown_wait_s=shutdown_wait_s,
-                env_path=env_path, **({"stat_fn": stat_fn} if stat_fn else {}))
+                env_path=env_path, **({"stat_fn": stat_fn} if stat_fn else {}), notify_fn=notify_fn or notices)
+        b.notices = notices
         b.approvals, b.views_fake, b.engage_fake, b.clock_fake, b.state_dir = fake, views, engage, clock, state
         made.append(b)
         return b
@@ -763,9 +788,14 @@ def test_pair_after_the_window_is_refused_with_the_way_to_reopen_it(b):
     assert app_auth.pubkey_of(b.state_dir, "nokey") is None
 
 
-def test_a_paired_key_then_works_for_approving(b):
+def confirm(b, name, pub):
+    assert app_auth.confirm_key(b.state_dir, name, app_keys.fingerprint(pub), app_keys.fingerprint) == "confirmed"
+
+
+def test_a_paired_key_then_works_for_approving_once_the_owner_has_confirmed_it(b):
     k, pub = _key()
     assert b.handle(req("pair", {"pubkey": pub}, device="nokey"))["ok"]
+    confirm(b, "nokey", pub)
     code = review_code(b, device="nokey")
     assert b.handle(approve_req(b, k, code, device="nokey"))["ok"] is True
 
@@ -1463,6 +1493,7 @@ def test_the_real_wiring_never_reaches_the_groww_login_for_stop_review_reject_pa
         app_auth.add_device(live.state_dir, name, T0)
     k, pub = _key()
     assert app_auth.set_pubkey(live.state_dir, "pixel", pub, T0) == "stored"
+    assert app_auth.confirm_key(live.state_dir, "pixel", app_keys.fingerprint(pub), app_keys.fingerprint) == "confirmed"
     bridge = app_bridge.build(live, dotenv=_wiring_env(tmp_path), clock=clock)
     try:
         _, pair_key = _key()
@@ -1588,6 +1619,7 @@ def test_a_new_pairing_drops_the_devices_codes(b, key, keys):
     new_key, new_pub = _key()
     assert app_auth.reopen_pairing(b.state_dir, "pixel", b.now())
     assert b.handle(req("pair", {"pubkey": new_pub}))["ok"] is True
+    confirm(b, "pixel", new_pub)
     assert refused(b.handle(approve_req(b, new_key, code)), REVIEW_AGAIN) and b.approvals.approved == []
     assert b.handle(approve_req(b, keys["other"][0], other_code, device="other"))["ok"] is True      # others keep theirs
 
@@ -1597,6 +1629,7 @@ def test_a_code_does_not_survive_a_change_of_the_stored_key_made_elsewhere(b, ke
     new_key, new_pub = _key()
     assert app_auth.reopen_pairing(b.state_dir, "pixel", b.now())
     assert app_auth.set_pubkey(b.state_dir, "pixel", new_pub, b.now()) == "stored"       # not through the bridge
+    confirm(b, "pixel", new_pub)
     assert refused(b.handle(approve_req(b, new_key, code)), REVIEW_AGAIN) and b.approvals.approved == []
 
 
@@ -2203,3 +2236,128 @@ def test_a_file_whose_stat_changed_and_cannot_be_read_counts_as_changed_and_the_
     t.start()
     t.join(10)
     assert not t.is_alive() and box == [75] and b._settings_changed is True
+
+
+# -- task 7, commit 2: a new phone key cannot approve until the owner confirms it on the server -----------------------------
+CONFIRM_FIRST = "This phone cannot approve yet. Confirm it on the server."
+
+
+def test_an_unconfirmed_key_gets_the_offer_and_checks_but_no_code_and_a_plain_instruction(b):
+    _, pub = _key()
+    assert b.handle(req("pair", {"pubkey": pub}, device="nokey"))["ok"]
+    r = b.handle(req("review", {"offer": OFFER}, device="nokey", at=b.now()))
+    assert r["ok"] is True and r["offer"]["id"] == OFFER and r["checks"] and r["price"] == 10.5
+    assert "code" not in r and r["can_approve"] is False
+    assert r["cannot_approve"] == "Confirm this phone on the server: app-device confirm nokey <the code on this screen>"
+    assert b.views_fake.can_approve is True   # the engine-mode rule (mode.json) is untouched by this
+
+
+def test_a_confirmed_phone_has_no_cannot_approve_field_and_a_phone_with_no_key_does_not_get_the_confirm_text(b):
+    r = b.handle(req("review", {"offer": OFFER}, at=b.now()))
+    assert "cannot_approve" not in r and "code" in r
+    r = b.handle(req("review", {"offer": OFFER}, device="nokey", at=b.now()))
+    assert "code" not in r and "cannot_approve" not in r and r["can_approve"] is False
+
+
+def test_the_attack_an_attacker_who_pairs_first_never_gets_a_code_and_cannot_approve(b):
+    attacker, pub = _key()
+    assert b.handle(req("pair", {"pubkey": pub}, device="nokey"))["ok"]   # the attacker holds the device's secret and pairs first
+    r = b.handle(req("review", {"offer": OFFER}, device="nokey", at=b.now()))
+    assert "code" not in r
+    for guess in ("whatever", secrets.token_urlsafe(24)):
+        assert refused(b.handle(approve_req(b, attacker, guess, device="nokey")), CONFIRM_FIRST)
+    assert b.approvals.approved == [] and ("approve", OFFER) not in b.approvals.calls
+
+
+def test_the_owner_confirming_the_wrong_fingerprint_is_refused_and_nothing_changes(b):
+    _, pub = _key()
+    assert b.handle(req("pair", {"pubkey": pub}, device="nokey"))["ok"]
+    _, other_pub = _key()
+    assert app_auth.confirm_key(b.state_dir, "nokey", app_keys.fingerprint(other_pub), app_keys.fingerprint) \
+        == "the fingerprint does not match"
+    assert "code" not in b.handle(req("review", {"offer": OFFER}, device="nokey", at=b.now()))
+
+
+def test_after_pair_again_the_old_secret_is_dead_the_real_phone_pairs_and_the_right_fingerprint_unlocks_approving(b):
+    secret = app_auth.add_device(b.state_dir, "fresh", T0)
+    attacker, apub = _key()
+    assert b.handle(req("pair", {"pubkey": apub}, device="fresh"))["ok"]
+    new_secret = app_auth.reopen_pairing(b.state_dir, "fresh", b.now())
+    assert new_secret and app_auth.Authenticator(b.state_dir).check(secret, "c") == (None, 401)   # the attacker's secret is dead
+    assert app_auth.Authenticator(b.state_dir).check(new_secret, "c") == ("fresh", 200)
+    phone, ppub = _key()
+    assert b.handle(req("pair", {"pubkey": ppub}, device="fresh", at=b.now()))["ok"]
+    assert "code" not in b.handle(req("review", {"offer": OFFER}, device="fresh", at=b.now()))
+    assert app_auth.confirm_key(b.state_dir, "fresh", app_keys.fingerprint(apub), app_keys.fingerprint) \
+        == "the fingerprint does not match"   # the attacker's fingerprint no longer matches anything
+    confirm(b, "fresh", ppub)
+    code = review_code(b, device="fresh")
+    assert b.handle(approve_req(b, attacker, code, device="fresh"))["refused"] == UNVERIFIED   # only the phone's own key signs
+    code = review_code(b, device="fresh")
+    assert b.handle(approve_req(b, phone, code, device="fresh"))["ok"] is True and b.approvals.approved == [(OFFER, "phone")]
+
+
+def test_a_key_stored_before_this_change_cannot_approve_until_confirmed(b, keys):
+    with app_auth._locked(b.state_dir):
+        rows = app_auth._load(b.state_dir, strict=True)
+        for r in rows:
+            r.pop("confirmed", None)
+        app_auth._save(b.state_dir, rows)
+    r = b.handle(req("review", {"offer": OFFER}, at=b.now()))
+    assert "code" not in r and r["cannot_approve"].startswith("Confirm this phone on the server")
+    confirm(b, "pixel", keys["pixel"][1])
+    assert "code" in b.handle(req("review", {"offer": OFFER}, at=b.now()))
+
+
+def test_a_code_issued_before_the_confirmation_was_removed_cannot_be_used(b, key, keys):
+    code = review_code(b)
+    assert app_auth.reopen_pairing(b.state_dir, "pixel", b.now())   # the key and its confirmation are gone
+    assert refused(b.handle(approve_req(b, key, code)), NO_KEY) and b.approvals.approved == []
+
+
+def test_every_new_key_is_logged_and_sent_through_the_notifier_with_nothing_else(b, caplog):
+    k, pub = _key()
+    with caplog.at_level("INFO"):
+        r = b.handle(req("pair", {"pubkey": pub}, device="nokey"))
+    fp = app_keys.fingerprint(pub)
+    assert b.notices.wait(1)
+    (subject, body), = b.notices.sent
+    assert body == f"A phone key was added for nokey: {fp}. If this was not you, run app-device revoke nokey."
+    assert "nokey" in subject
+    assert pub not in subject + body and pub not in caplog.text and pub not in json.dumps(r)
+    assert f"a phone key was added for nokey: {fp}" in caplog.text
+
+
+def test_a_refused_pairing_sends_nothing(b):
+    _, pub = _key()
+    assert b.handle(req("pair", {"pubkey": pub}, device="nokey"))["ok"]
+    assert b.notices.wait(1)
+    assert refused(b.handle(req("pair", {"pubkey": pub}, device="nokey")), "This phone is already paired.")
+    assert refused(b.handle(req("pair", {"pubkey": "AAAA"}, device="other")), "That key is not valid.")
+    time.sleep(0.1)
+    assert len(b.notices.sent) == 1
+
+
+def test_a_notifier_that_fails_never_fails_the_pairing(make_bridge, caplog):
+    nb = make_bridge()
+    nb.notices.error = RuntimeError(SECRET_TEXT)
+    _, pub = _key()
+    with caplog.at_level("DEBUG"):
+        r = nb.handle(req("pair", {"pubkey": pub}, device="nokey"))
+        assert nb.notices.wait(1)
+        time.sleep(0.2)
+    assert r["ok"] is True and app_auth.pubkey_of(nb.state_dir, "nokey") == pub
+    assert SECRET_TEXT not in caplog.text and "RuntimeError" in caplog.text
+
+
+def test_a_slow_notifier_does_not_hold_up_the_bridge(make_bridge):
+    gate = threading.Event()
+
+    def slow(subject, body):
+        assert gate.wait(10)
+    nb = make_bridge(notify_fn=slow)
+    _, pub = _key()
+    started = time.monotonic()
+    assert nb.handle(req("pair", {"pubkey": pub}, device="nokey"))["ok"] is True
+    assert time.monotonic() - started < 3
+    gate.set()

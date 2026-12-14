@@ -11,7 +11,8 @@ refusals on word for word), or log a code, signature, key or secret. Reading and
 views are built from files and the free price sources). Stop and real approvals go through the engine's own functions,
 which use Groww exactly as the dashboard's Stop and Approve do, and only when real orders are switched on.
 
-Approving a real order needs, in this order: approvals on; a stored P-256 key for the device; a review code that this device
+Approving a real order needs, in this order: approvals on; a stored P-256 key for the device that the owner has confirmed on the
+server (``app-device confirm``: a key a phone has just paired is stored unconfirmed and can only read, reject and stop); a review code that this device
 got for this offer in the last two minutes (used up by the attempt, whatever its outcome); a phone time within five minutes
 of ours; and a valid signature over (offer, code, phone time). Only then is ``Approvals.approve(offer, via="phone")`` called,
 once, and the engine checks everything again. Codes live in memory only, so a restart forgets them.
@@ -84,6 +85,7 @@ OFF = "Live approvals are switched off."
 REVIEW_AGAIN = "Review this order again."
 UNVERIFIED = "The approval could not be verified."
 NO_KEY = "This phone cannot approve yet. Pair it on the server."
+CONFIRM_FIRST = "This phone cannot approve yet. Confirm it on the server."
 TOO_OLD = "This request is too old. Try again."
 UNKNOWN = "Unknown request."
 COULD_NOT = "The server could not do that."
@@ -208,8 +210,10 @@ class Bridge:
     def __init__(self, settings: Any, views: Any, *, approvals_fn: Callable[[], Any | None],
                  engage_fn: Callable[..., dict[str, Any]], clock: Callable[[], datetime], log_path: Path | None = None,
                  monotonic: Callable[[], float] = time.monotonic, shutdown_wait_s: float | None = None,
-                 env_path: Path | None = None, stat_fn: Callable[[Path], Any] = os.stat):
+                 env_path: Path | None = None, stat_fn: Callable[[Path], Any] = os.stat,
+                 notify_fn: Callable[[str, str], Any] | None = None):
         self.settings, self.views = settings, views
+        self._notify_fn = notify_fn   # (subject, body): the notifier the dashboard's Stop uses (Telegram / email)
         # The settings were read once, at start. If the .env file the owner edits no longer has the bytes it had then, this
         # bridge is working from stale settings (it could go on placing real orders after the owner switched them off): it
         # refuses review and approve from that moment, shows an unknown mode, and ends itself so the service manager starts
@@ -484,8 +488,8 @@ class Bridge:
             return False
         return isinstance(doc, dict) and doc.get("can_approve") is True
 
-    def _can_approve(self, device: str) -> bool:
-        key = app_auth.pubkey_of(self.state_dir, device)
+    def _can_approve(self, key: Any) -> bool:
+        """``key`` is the device's CONFIRMED key (``app_auth.approver_key_of``) or None."""
         return isinstance(key, str) and app_keys.valid_pubkey(key) and self._mode_can_approve()
 
     def _new_code(self, offer: str, device: str, mode: str, key: str) -> str:
@@ -534,14 +538,16 @@ class Bridge:
         for c in (r.get("checks") or [])[:20]:
             name, ok, text = c
             checks.append({"name": _clean_text(str(name))[:40], "ok": bool(ok), "text": _clean_text(str(text))})
-        can = self._can_approve(device)
+        key = app_auth.approver_key_of(self.state_dir, device)   # only a key the owner confirmed on the server may approve
+        can = self._can_approve(key)
         body: dict[str, Any] = {"ok": bool(r.get("ok")), "offer": _public_offer(r.get("offer")), "price": _num(r.get("price")),
                                 "cash": _num(r.get("cash")), "checks": checks, "budget": _plain(r.get("budget")), "can_approve": can}
-        key = app_auth.pubkey_of(self.state_dir, device)
         mode = getattr(ap, "mode", None)
         if can and isinstance(key, str) and isinstance(mode, str):
             body["code"] = self._new_code(offer, device, mode, key)
             body["code_expires_in"] = CODE_TTL_S
+        elif key is None and app_auth.pubkey_of(self.state_dir, device) is not None:
+            body["cannot_approve"] = f"Confirm this phone on the server: app-device confirm {device} <the code on this screen>"
         return body
 
     # -- approve ---------------------------------------------------------------------------------------------------
@@ -550,7 +556,9 @@ class Bridge:
             ap = self._approvals()
             if ap is None:
                 return _refuse(OFF)
-            key = app_auth.pubkey_of(self.state_dir, device)
+            key = app_auth.approver_key_of(self.state_dir, device)
+            if key is None and app_auth.pubkey_of(self.state_dir, device) is not None:
+                return _refuse(CONFIRM_FIRST)   # a key is stored, but the owner has not confirmed it on the server
             if not (isinstance(key, str) and app_keys.valid_pubkey(key)):
                 return _refuse(NO_KEY)
             offer, code, at, sig = args.get("offer"), args.get("code"), args.get("at"), args.get("sig")
@@ -600,7 +608,28 @@ class Bridge:
         if stored != "stored":
             return _refuse(_PAIR_REFUSALS.get(stored, COULD_NOT))
         self._drop_device_codes(device)   # a new key: no code reviewed before it may be used
-        return {"ok": True, "fingerprint": app_keys.fingerprint(key)}
+        fingerprint = app_keys.fingerprint(key)
+        self._announce_pairing(device, fingerprint)
+        return {"ok": True, "fingerprint": fingerprint}
+
+    def _announce_pairing(self, device: str, fingerprint: str) -> None:
+        """Every new phone key is logged (device name and fingerprint, nothing else) and sent to the owner through the notifier
+        Stop uses, so a key the owner did not add is noticed. Sent from a short thread, so a slow notifier never holds up a
+        Stop; a failure is only logged and never fails the pairing."""
+        log.info("a phone key was added for %s: %s", device, fingerprint)
+        if self._notify_fn is None:
+            return
+        notify = self._notify_fn
+        subject = f"[PHONE KEY] a phone key was added for {device}"
+        body = (f"A phone key was added for {device}: {fingerprint}. "
+                f"If this was not you, run app-device revoke {device}.")
+
+        def send() -> None:
+            try:
+                notify(subject, body)
+            except _FAILURES as e:  # noqa: BLE001 - the pairing stands whatever the notifier does; only the type is logged
+                log.warning("the new-key message was not sent (%s)", type(e).__name__)
+        threading.Thread(target=send, name="app-bridge-notify", daemon=True).start()
 
     # -- the engine thread ----------------------------------------------------------------------------------------
     def _enqueue_engine(self, req: dict[str, Any], device: str, args: dict[str, Any],
@@ -901,5 +930,8 @@ def build(settings: Any, *, dotenv: Path | None = None, clock: Callable[[], date
     from .ui import App   # imported here: only the dashboard's read helpers are used, and no web server is started
     clock = clock or (lambda: datetime.now(timezone.utc))
     views = app_views.Views(settings, App(settings, dotenv=None), clock=clock, dotenv=dotenv)
+    def notify(subject: str, body: str) -> Any:
+        from .runner import make_notifier
+        return make_notifier(settings).send(subject, body)
     return Bridge(settings, views, approvals_fn=lambda: live_approval.approvals_for(settings),
-                  engage_fn=_engage_for(settings), clock=clock, env_path=dotenv)
+                  engage_fn=_engage_for(settings), clock=clock, env_path=dotenv, notify_fn=notify)

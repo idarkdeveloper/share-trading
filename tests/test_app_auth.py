@@ -29,7 +29,7 @@ def test_add_returns_a_long_secret_and_stores_only_a_hash(tmp_path):
     assert "phone" in path.read_text(encoding="utf-8")
     if os.name != "nt":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert list_devices(tmp_path)[0].keys() == {"name", "created", "pubkey"}   # pubkey added in task 3
+    assert list_devices(tmp_path)[0].keys() == {"name", "created", "pubkey", "confirmed"}
 
 
 def test_correct_secret_accepted_wrong_or_missing_rejected(tmp_path):
@@ -243,7 +243,7 @@ def test_devices_file_lives_in_state_app_owner_only_and_not_at_the_old_place(tmp
     assert ("app", 0o700) in modes
     assert (tmp_path / "app" / "app_devices.json").is_file()
     assert [p.name for p in tmp_path.iterdir()] == ["app"]
-    assert list_devices(tmp_path) == [{"name": "phone", "created": list_devices(tmp_path)[0]["created"], "pubkey": None}]
+    assert list_devices(tmp_path) == [{"name": "phone", "created": list_devices(tmp_path)[0]["created"], "pubkey": None, "confirmed": False}]
 
 
 def test_cli_unwritable_app_folder_is_a_one_line_error_without_a_secret(tmp_path, monkeypatch, capsys):
@@ -345,7 +345,7 @@ def test_devices_from_before_this_change_still_log_in_and_cannot_pair(tmp_path):
     assert Authenticator(tmp_path).check(secret, "c") == ("old", 200)
     assert app_auth.set_pubkey(tmp_path, "old", "PUB", T0) == "pairing window closed"
     assert app_auth.pubkey_of(tmp_path, "old") is None
-    assert list_devices(tmp_path) == [{"name": "old", "created": "2026-10-01", "pubkey": None}]
+    assert list_devices(tmp_path) == [{"name": "old", "created": "2026-10-01", "pubkey": None, "confirmed": False}]
 
 
 @pytest.mark.parametrize("extra", [
@@ -360,9 +360,11 @@ def test_rows_with_wrong_typed_new_fields_still_log_in_have_no_key_and_a_closed_
     assert app_auth.pubkey_of(tmp_path, "odd") is None
     assert [d["pubkey"] for d in list_devices(tmp_path)] == [None]
     assert app_auth.set_pubkey(tmp_path, "odd", "PUB", T0) == "pairing window closed"
-    assert app_auth.reopen_pairing(tmp_path, "odd", T0) is True        # and the owner can repair it
+    new_secret = app_auth.reopen_pairing(tmp_path, "odd", T0)        # and the owner can repair it
+    assert new_secret is not None
     assert app_auth.set_pubkey(tmp_path, "odd", "PUB", T0 + timedelta(seconds=1)) == "stored"
-    assert Authenticator(tmp_path).check(secret, "c")[0] == "odd"      # the secret never changed
+    assert Authenticator(tmp_path).check(secret, "c") == (None, 401)   # the old secret is dead,
+    assert Authenticator(tmp_path).check(new_secret, "c")[0] == "odd"  # the new one works
 
 
 def test_revoke_removes_the_key(tmp_path):
@@ -373,16 +375,18 @@ def test_revoke_removes_the_key(tmp_path):
     assert "PUB" not in (app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE).read_text(encoding="utf-8")
 
 
-def test_pair_again_clears_the_key_reopens_the_window_and_keeps_the_secret(tmp_path):
+def test_pair_again_clears_the_key_reopens_the_window_and_gives_a_new_secret(tmp_path):
     secret = add_device(tmp_path, "pixel", now=T0)
     app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
     later = T0 + timedelta(days=3)
-    assert app_auth.reopen_pairing(tmp_path, "pixel", later) is True
+    new_secret = app_auth.reopen_pairing(tmp_path, "pixel", later)
+    assert isinstance(new_secret, str) and new_secret != secret and len(new_secret) >= 43
     assert app_auth.pubkey_of(tmp_path, "pixel") is None
-    assert Authenticator(tmp_path).check(secret, "c") == ("pixel", 200)
+    assert Authenticator(tmp_path).check(secret, "c") == (None, 401)   # the old secret is dead at once
+    assert Authenticator(tmp_path).check(new_secret, "c") == ("pixel", 200)
     assert app_auth.set_pubkey(tmp_path, "pixel", "NEW", later + timedelta(seconds=600)) == "pairing window closed"
     assert app_auth.set_pubkey(tmp_path, "pixel", "NEW", later + timedelta(seconds=599)) == "stored"
-    assert app_auth.reopen_pairing(tmp_path, "nobody", later) is False
+    assert app_auth.reopen_pairing(tmp_path, "nobody", later) is None
 
 
 def test_add_for_an_existing_name_still_refuses_and_changes_nothing(tmp_path):
@@ -553,7 +557,7 @@ def test_cli_list_shows_the_fingerprint_or_no_key_yet(tmp_path, capsys):
     assert app_auth.set_pubkey(tmp_path, "broken", "NOT-A-KEY", now) == "stored"   # app_auth cannot check the curve
     assert _cli(tmp_path, "list") == 0
     lines = {ln.split()[0]: ln for ln in capsys.readouterr().out.splitlines()}
-    assert lines["keyed"].endswith(f"key {app_keys.fingerprint(pub)}") and "(added " in lines["keyed"]
+    assert lines["keyed"].endswith(f"key {app_keys.fingerprint(pub)} (NOT confirmed: cannot approve)") and "(added " in lines["keyed"]
     assert lines["bare"].endswith("no key yet")
     assert lines["broken"].endswith("key unreadable")
     assert pub not in "".join(lines.values())
@@ -564,7 +568,8 @@ def test_cli_pair_again(tmp_path, capsys):
     app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
     assert _cli(tmp_path, "pair-again", "pixel") == 0
     out = capsys.readouterr().out
-    assert "Pair within 10 minutes." in out and secret not in out
+    assert "Pair within 10 minutes." in out and secret not in out   # the old secret is dead and never printed
+    assert "NEW secret" in out and "old one has stopped working" in out
     assert app_auth.pubkey_of(tmp_path, "pixel") is None
     assert app_auth.set_pubkey(tmp_path, "pixel", "NEW", datetime.now(timezone.utc)) == "stored"
     assert _cli(tmp_path, "pair-again", "nobody") == 1
@@ -722,3 +727,148 @@ def test_a_file_changed_in_the_same_clock_tick_with_the_same_size_is_not_missed(
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
     assert auth.check(first, "c") == (None, 401)
     assert auth.check("second", "c") == ("phone", 200)
+
+
+# -- task 7, commit 2: a new phone key cannot approve until the owner confirms it on the server ------------------------------
+FP = "3f9a 77c1 0b2e 55d0"
+
+
+def _fp_fn(key):
+    if key == "BROKEN":
+        raise ValueError("not a key")
+    return FP if key == "PUB" else "0000 1111 2222 3333"
+
+
+def test_a_new_key_is_stored_unconfirmed_and_cannot_approve(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    assert _rows(tmp_path)[0]["confirmed"] is False
+    assert app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0) == "stored"
+    assert app_auth.pubkey_of(tmp_path, "pixel") == "PUB"
+    assert app_auth.approver_key_of(tmp_path, "pixel") is None
+    assert app_auth.approver_key_of(tmp_path, "nobody") is None
+    assert [d["confirmed"] for d in list_devices(tmp_path)] == [False]
+
+
+def test_a_key_stored_before_this_change_is_not_confirmed(tmp_path):
+    secret = add_device(tmp_path, "pixel", now=T0)
+    rows = _rows(tmp_path)
+    rows[0].pop("confirmed")
+    rows[0]["pubkey"] = "PUB"
+    _write_rows(tmp_path, rows)
+    assert app_auth.pubkey_of(tmp_path, "pixel") == "PUB"
+    assert app_auth.approver_key_of(tmp_path, "pixel") is None
+    rows[0]["confirmed"] = "yes"   # only the boolean true counts
+    _write_rows(tmp_path, rows)
+    assert app_auth.approver_key_of(tmp_path, "pixel") is None
+    assert Authenticator(tmp_path).check(secret, "c") == ("pixel", 200)   # still logs in, reads, stops
+
+
+def test_confirm_key_answers_in_this_order_and_only_the_full_fingerprint_confirms(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    assert app_auth.confirm_key(tmp_path, "nobody", FP, _fp_fn) == "no such device"
+    assert app_auth.confirm_key(tmp_path, "pixel", FP, _fp_fn) == "no key yet"
+    app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
+    wrong = "the fingerprint does not match"
+    for text in ("0000 1111 2222 3333", "3f9a 77c1 0b2e", "3f9a", "", " ", "3f9a77c10b2e55d", "3f9a77c10b2e55d00", "3f9a 77c1 0b2e 55d0 ab",
+                 "zzzz 77c1 0b2e 55d0", "3f9a-77c1-0b2e-55d0", "3f9a\x00 77c1 0b2e 55d0"):
+        assert app_auth.confirm_key(tmp_path, "pixel", text, _fp_fn) == wrong, text
+        assert app_auth.approver_key_of(tmp_path, "pixel") is None
+    assert app_auth.confirm_key(tmp_path, "pixel", "3F9A77C10B2E55D0", _fp_fn) == "confirmed"   # spaces and case do not matter
+    assert app_auth.approver_key_of(tmp_path, "pixel") == "PUB"
+    assert [d["confirmed"] for d in list_devices(tmp_path)] == [True]
+
+
+def test_confirm_key_with_a_key_the_fingerprint_function_cannot_read_never_confirms(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    app_auth.set_pubkey(tmp_path, "pixel", "BROKEN", T0)
+    assert app_auth.confirm_key(tmp_path, "pixel", FP, _fp_fn) == "the fingerprint does not match"
+    assert app_auth.approver_key_of(tmp_path, "pixel") is None
+
+
+def test_confirm_key_compares_in_constant_time(tmp_path, monkeypatch):
+    add_device(tmp_path, "pixel", now=T0)
+    app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
+    calls = []
+    real = hmac.compare_digest
+    monkeypatch.setattr(app_auth.hmac, "compare_digest", lambda a, b: calls.append(1) or real(a, b))
+    app_auth.confirm_key(tmp_path, "pixel", "0000 1111 2222 3333", _fp_fn)
+    assert calls
+
+
+def test_confirm_key_on_a_corrupt_devices_file_changes_nothing(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    _devices_path(tmp_path).write_text("{oops", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        app_auth.confirm_key(tmp_path, "pixel", FP, _fp_fn)
+    assert _devices_path(tmp_path).read_text(encoding="utf-8") == "{oops"
+
+
+def test_pair_again_and_revoke_clear_the_confirmation(tmp_path):
+    add_device(tmp_path, "pixel", now=T0)
+    app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0)
+    assert app_auth.confirm_key(tmp_path, "pixel", FP, _fp_fn) == "confirmed"
+    assert app_auth.reopen_pairing(tmp_path, "pixel", T0 + timedelta(hours=1)) is not None
+    assert app_auth.approver_key_of(tmp_path, "pixel") is None and app_auth.pubkey_of(tmp_path, "pixel") is None
+    assert _rows(tmp_path)[0]["confirmed"] is False
+    assert app_auth.set_pubkey(tmp_path, "pixel", "PUB", T0 + timedelta(hours=1)) == "stored"
+    assert app_auth.approver_key_of(tmp_path, "pixel") is None   # a new key starts unconfirmed
+    app_auth.confirm_key(tmp_path, "pixel", FP, _fp_fn)
+    assert app_auth.revoke(tmp_path, "pixel") == 1
+    assert app_auth.approver_key_of(tmp_path, "pixel") is None
+
+
+def test_cli_confirm_and_list(tmp_path, capsys):
+    from trading_agent import app_keys
+    pub = _real_pub()
+    add_device(tmp_path, "pixel")
+    assert _cli(tmp_path, "confirm", "pixel", "0000 0000 0000 0000") == 1
+    assert "no key yet" in capsys.readouterr().err
+    assert app_auth.set_pubkey(tmp_path, "pixel", pub, datetime.now(timezone.utc)) is not None
+    fp = app_keys.fingerprint(pub)
+    assert _cli(tmp_path, "list") == 0
+    assert f"key {fp} (NOT confirmed: cannot approve)" in capsys.readouterr().out
+    assert _cli(tmp_path, "confirm", "pixel", "0000 0000 0000 0000") == 1
+    cap = capsys.readouterr()
+    assert "does not match" in cap.err and cap.out.strip() == "" and "Traceback" not in cap.err
+    assert app_auth.approver_key_of(tmp_path, "pixel") is None
+    assert _cli(tmp_path, "confirm", "nobody", fp) == 1
+    assert "no such device" in capsys.readouterr().err
+    assert _cli(tmp_path, "confirm", "pixel", fp.replace(" ", "").upper()) == 0
+    out = capsys.readouterr().out
+    assert "confirmed" in out and "can now approve" in out
+    assert app_auth.approver_key_of(tmp_path, "pixel") == pub
+    assert _cli(tmp_path, "list") == 0
+    assert f"key {fp} (confirmed)" in capsys.readouterr().out
+
+
+def _real_pub():
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    return base64.b64encode(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
+
+
+def test_cli_pair_again_gives_a_new_secret_and_says_so(tmp_path, capsys):
+    old = add_device(tmp_path, "pixel", now=T0)
+    assert _cli(tmp_path, "pair-again", "pixel") == 0
+    out = capsys.readouterr().out
+    new = [w for w in out.split() if len(w) >= 43][0]
+    assert new != old and old not in out
+    assert Authenticator(tmp_path).check(old, "c") == (None, 401)
+    assert Authenticator(tmp_path).check(new, "c") == ("pixel", 200)
+    assert "NEW secret" in out and "old one has stopped working" in out and "Copy it now" in out
+
+
+def test_cli_pair_again_with_server_prints_the_pairing_code_like_add(tmp_path, capsys, monkeypatch):
+    import segno
+    made = []
+    real = segno.make
+    monkeypatch.setattr(segno, "make", lambda data, *a, **k: made.append(data) or real(data, *a, **k))
+    add_device(tmp_path, "pixel", now=T0)
+    assert _cli(tmp_path, "pair-again", "pixel", "--server", "https://box.example.ts.net:8789") == 0
+    out = capsys.readouterr().out
+    secret = [w for w in out.split() if len(w) >= 43 and "idev25" not in w][0]
+    assert len(made) == 1 and secret in made[0]
+    assert Authenticator(tmp_path).check(secret, "c") == ("pixel", 200)

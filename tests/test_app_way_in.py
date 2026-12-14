@@ -168,6 +168,11 @@ class Phone:
             time.sleep(0.02)
         return status, body
 
+    def confirm(self) -> None:
+        """The owner types the fingerprint the phone shows on the server: the one command that lets this key approve."""
+        assert cli.main(["app-device", "--state-dir", str(self.way.state), "confirm", self.name,
+                         app_keys.fingerprint(self.pub).replace(" ", "")]) == 0
+
     def ask(self, kind: str, body: dict[str, Any]) -> dict[str, Any]:
         status, out = self.answer(self.post(kind, body))
         assert status == 200, (status, out)
@@ -257,6 +262,14 @@ def test_the_phone_pairs_reviews_approves_looks_up_and_stops_against_the_practic
     listing = capsys.readouterr().out
     assert "pixel  (added" in listing and f"key {paired['fingerprint']}" in listing
     assert "key " + app_keys.fingerprint(b.pub) in listing
+    assert listing.count("(NOT confirmed: cannot approve)") == 2     # a new key can read, reject and stop, nothing more
+    unconfirmed = a.ask("review", {"offer": o1})
+    assert unconfirmed["ok"] is True and "code" not in unconfirmed and unconfirmed["cannot_approve"].startswith("Confirm this phone")
+    assert a.ask("approve", a.approve_body(o1, "not-a-code"))["refused"] == "This phone cannot approve yet. Confirm it on the server."
+    a.confirm()
+    b.confirm()
+    assert cli.main(["app-device", "--state-dir", str(way.state), "list"]) == 0
+    assert capsys.readouterr().out.count("(confirmed)") == 2
 
     # 2. the offer is on the phone's list, with its id and short code
     way.bridge.refresh_all()
@@ -330,7 +343,7 @@ def test_the_phone_pairs_reviews_approves_looks_up_and_stops_against_the_practic
     # 10. the request log: one line per request, and no secret, code, signature or key anywhere in it
     text = way.log_text()
     lines = [json.loads(line) for line in text.splitlines()]
-    assert len(lines) == way.posted == 11 and len({line["id"] for line in lines}) == 11
+    assert len(lines) == way.posted == 13 and len({line["id"] for line in lines}) == 13
     assert {line["kind"] for line in lines} == {"pair", "review", "approve", "lookup", "stop", "reject"}
     for needle in [*way.secrets.values(), *sent_codes, *sent_sigs, a.pub, b.pub, o1, o2]:
         assert needle not in text, needle
@@ -351,6 +364,8 @@ def test_the_signature_check_is_really_wired_a_wrong_key_a_wrong_time_and_a_used
     a, b = way.phones["pixel"], way.phones["other"]
     o1, o2 = way.make_offer("SAMPLEB"), way.make_offer("SAMPLEC")
     assert a.ask("pair", {"pubkey": a.pub})["ok"] is True and b.ask("pair", {"pubkey": b.pub})["ok"] is True
+    a.confirm()
+    b.confirm()
     unverified = "The approval could not be verified."
     # a correct signature, built by hand, is accepted (so the refusals below are about the signature and nothing else)
     code0 = a.ask("review", {"offer": o2})["code"]
@@ -378,6 +393,7 @@ def test_the_signature_check_is_really_wired_a_wrong_key_a_wrong_time_and_a_used
 def test_with_approvals_off_review_approve_and_reject_say_so_and_stop_still_works(way_off, outside_world):
     a = way_off.phones["pixel"]
     assert a.ask("pair", {"pubkey": a.pub})["ok"] is True
+    a.confirm()
     way_off.bridge.refresh_all()
     way_off.settle()
     status, offers = a.get("/v1/offers")

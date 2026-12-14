@@ -711,19 +711,43 @@ def cmd_app_device(args: argparse.Namespace) -> int:
         return 0
     if args.action == "list":
         for d in app_auth.list_devices(state_dir):
-            print(f"{d['name']}  (added {d['created']})  {_key_text(d['pubkey'])}")
+            print(f"{d['name']}  (added {d['created']})  {_key_text(d['pubkey'], d['confirmed'])}")
         return 0
-    if args.action == "pair-again":
+    if args.action == "confirm":
+        from . import app_keys
         try:
-            found = app_auth.reopen_pairing(state_dir, args.name, datetime.now(timezone.utc))
+            answer = app_auth.confirm_key(state_dir, args.name, args.fingerprint, app_keys.fingerprint)
         except (RuntimeError, OSError) as e:
             print(_device_error(e), file=sys.stderr)
             return 1
-        if not found:
+        if answer != "confirmed":
+            print(f"not confirmed: {answer}", file=sys.stderr)
+            return 1
+        print(f"Device {args.name!r}: key confirmed. This phone can now approve orders (when approvals are on).")
+        return 0
+    if args.action == "pair-again":
+        server = None
+        if args.server is not None:
+            server = _server_url(args.server)
+            if server is None:
+                print("--server must be an http or https address with a host and nothing else, 200 characters at most "
+                      "(for example https://my-box.tailnet.ts.net:8789)", file=sys.stderr)
+                return 1
+        try:
+            new_secret = app_auth.reopen_pairing(state_dir, args.name, datetime.now(timezone.utc))
+        except (RuntimeError, OSError) as e:
+            print(_device_error(e), file=sys.stderr)
+            return 1
+        if new_secret is None:
             print(f"no device named {args.name!r}", file=sys.stderr)
             return 1
-        print(f"Device {args.name!r}: its key is cleared and pairing is open again (its secret is unchanged). "
-              f"{_PAIR_MINUTES}")
+        print(f"Device {args.name!r}: its key is cleared and pairing is open again. It has a NEW secret (enter it in the "
+              f"app); the old one has stopped working at once:\n\n  {new_secret}\n\nCopy it now; it is not shown again.")
+        if server is not None:
+            print()
+            _print_pairing_code(args.name, new_secret, server)
+        else:
+            print(_PAIR_MINUTES)
         return 0
     if not args.name and not args.all:
         print("revoke needs a NAME or --all", file=sys.stderr)
@@ -737,14 +761,15 @@ def cmd_app_device(args: argparse.Namespace) -> int:
     return 0 if n else 1
 
 
-def _key_text(pubkey: str | None) -> str:
+def _key_text(pubkey: str | None, confirmed: bool = False) -> str:
     if pubkey is None:
         return "no key yet"
     try:
         from . import app_keys
-        return f"key {app_keys.fingerprint(pubkey)}"
+        fingerprint = app_keys.fingerprint(pubkey)
     except Exception:  # noqa: BLE001 - a stored key that does not parse (or no crypto library) must not stop the list
         return "key unreadable"
+    return f"key {fingerprint} ({'confirmed' if confirmed else 'NOT confirmed: cannot approve'})"
 
 
 def cmd_app_api(args: argparse.Namespace) -> int:
@@ -2667,14 +2692,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("resmom-paper", help="residual momentum's (variant E's) paper account (practice money only)")
     sp.add_argument("--run", action="store_true", help="do today's after-close run now (start, monthly rebalance, mark)")
     sp.set_defaults(func=cmd_resmom_paper)
-    sp = sub.add_parser("app-device", help="phone app: add / list / pair-again / revoke devices (secrets and keys)")
+    sp = sub.add_parser("app-device", help="phone app: add / list / confirm / pair-again / revoke devices (secrets and keys)")
     sp.add_argument("--state-dir", default="state", help="the state folder (default: state)")
     asub = sp.add_subparsers(dest="action", required=True)
     ap = asub.add_parser("add", help="make a new device secret (shown once); with --server also a pairing code to scan")
     ap.add_argument("name")
     ap.add_argument("--server", help="the address the phone will use, e.g. https://my-box.tailnet.ts.net:8789")
     asub.add_parser("list", help="device names, dates and key fingerprints (never secrets)")
-    asub.add_parser("pair-again", help="forget a device's key and open pairing for 10 minutes (its secret is unchanged)").add_argument("name")
+    cp = asub.add_parser("confirm", help="confirm a phone's key by typing the 16-character code its screen shows (it cannot approve before)")
+    cp.add_argument("name")
+    cp.add_argument("fingerprint", help="the code the phone shows after pairing, e.g. 3f9a 77c1 0b2e 55d0 (spaces and case do not matter)")
+    pp = asub.add_parser("pair-again", help="forget a device's key, give it a NEW secret and open pairing for 10 minutes")
+    pp.add_argument("name")
+    pp.add_argument("--server", help="the address the phone will use, e.g. https://my-box.tailnet.ts.net:8789 (also prints the code to scan)")
     rp = asub.add_parser("revoke", help="stop a device (or --all) from logging in")
     rp.add_argument("name", nargs="?")
     rp.add_argument("--all", action="store_true")

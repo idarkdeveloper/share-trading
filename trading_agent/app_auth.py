@@ -3,7 +3,8 @@
 A device secret is shown once by ``app-device add`` and stored only as a SHA-256 hash in ``state/app/app_devices.json``
 (owner-only). ``Authenticator.check`` answers 200, 401 (no detail) or 429 (locked out / rate limited). The secret is
 never logged or put in a message. Each device also has a ten-minute pairing window (``pair_until``) in which its phone
-stores one public key (``pubkey``); a key is not a secret, the device secret is. In-memory counters only: a restart forgets lockouts."""
+stores one public key (``pubkey``); a key is not a secret, the device secret is. A stored key may approve nothing until the
+owner confirms its fingerprint on the server (``confirm_key``). In-memory counters only: a restart forgets lockouts."""
 
 from __future__ import annotations
 
@@ -60,9 +61,16 @@ _cache: dict[str, tuple[tuple[int, int, int], list[dict[str, Any]]]] = {}
 _cache_lock = threading.Lock()
 
 
+def _row(r: dict[str, Any]) -> dict[str, Any]:
+    pubkey = _stored_key(r.get("pubkey"))
+    # ``confirmed`` counts only as the boolean true, and only for a row that has a key: a key stored before this field
+    # existed has never been confirmed by the owner
+    return {"name": r["name"], "hash": r["hash"], "created": r["created"], "pair_until": _text_or_none(r.get("pair_until")),
+            "pubkey": pubkey, "confirmed": pubkey is not None and r.get("confirmed") is True}
+
+
 def _rows(data: Any) -> list[dict[str, Any]]:
-    return [{"name": r["name"], "hash": r["hash"], "created": r["created"],
-             "pair_until": _text_or_none(r.get("pair_until")), "pubkey": _stored_key(r.get("pubkey"))}
+    return [_row(r)
             for r in data if isinstance(r, dict) and isinstance(r.get("name"), str) and isinstance(r.get("hash"), str)
             and _HEX64.fullmatch(r["hash"]) is not None and isinstance(r.get("created"), str)]
 
@@ -167,7 +175,7 @@ def add_device(state_dir: Path, name: str, now: datetime | None = None) -> str:
             raise ValueError(f"device name {name!r} is empty or already used")
         secret = secrets.token_urlsafe(32)
         rows.append({"name": name, "hash": _hash(secret), "created": date.today().isoformat(),
-                     "pair_until": window, "pubkey": None})
+                     "pair_until": window, "pubkey": None, "confirmed": False})
         _save(state_dir, rows)
     return secret
 
@@ -190,7 +198,7 @@ def set_pubkey(state_dir: Path, name: str, pubkey_b64: str, now: datetime) -> st
         if not (isinstance(pubkey_b64, str) and 0 < len(pubkey_b64) <= MAX_PUBKEY_CHARS and pubkey_b64.isascii()
                 and pubkey_b64.isprintable()):
             return "invalid key"
-        row["pubkey"], row["pair_until"] = pubkey_b64, None
+        row["pubkey"], row["pair_until"], row["confirmed"] = pubkey_b64, None, False   # the owner confirms it on the server
         _save(state_dir, rows)
         return "stored"
 
@@ -199,21 +207,64 @@ def pubkey_of(state_dir: Path, name: str) -> str | None:
     return next((r["pubkey"] for r in _load(state_dir) if r["name"] == name), None)
 
 
-def reopen_pairing(state_dir: Path, name: str, now: datetime) -> bool:
-    """``app-device pair-again``: forget the device's key and open a new window. Its secret is unchanged."""
+def approver_key_of(state_dir: Path, name: str) -> str | None:
+    """The device's key, only when the owner has confirmed it on the server (``confirm_key``): the one key an approval
+    may be checked against. A key that is stored but not confirmed can read, reject and stop, never approve."""
+    return next((r["pubkey"] for r in _load(state_dir) if r["name"] == name and r["confirmed"]), None)
+
+
+def _hex16(text: Any) -> str | None:
+    """The sixteen hex characters of a fingerprint typed with or without spaces, in any case; None for anything else."""
+    if not isinstance(text, str):
+        return None
+    flat = re.sub(r"\s+", "", text).lower()
+    return flat if re.fullmatch(r"[0-9a-f]{16}", flat) else None
+
+
+def confirm_key(state_dir: Path, name: str, fingerprint_text: str, fingerprint_fn: Callable[[str], str]) -> str:
+    """``app-device confirm``: the owner read the fingerprint off the phone's screen and types it on the server. Returns
+    "confirmed", "no such device", "no key yet" or "the fingerprint does not match". All sixteen hex characters are
+    needed (spaces and case are ignored) and they are compared in constant time. ``fingerprint_fn`` (``app_keys.
+    fingerprint``) is passed in because this module must not import ``cryptography``."""
+    with _locked(state_dir):
+        rows = _load(state_dir, strict=True)
+        row = next((r for r in rows if r["name"] == name), None)
+        if row is None:
+            return "no such device"
+        if row["pubkey"] is None:
+            return "no key yet"
+        given = _hex16(fingerprint_text)
+        try:
+            actual = _hex16(fingerprint_fn(row["pubkey"]))
+        except Exception:  # noqa: BLE001 - a key that cannot be read can never be confirmed
+            actual = None
+        if given is None or actual is None or not hmac.compare_digest(given, actual):
+            return "the fingerprint does not match"
+        if not row["confirmed"]:
+            row["confirmed"] = True
+            _save(state_dir, rows)
+        return "confirmed"
+
+
+def reopen_pairing(state_dir: Path, name: str, now: datetime) -> str | None:
+    """``app-device pair-again``: forget the device's key (and its confirmation), open a new window and give the device a
+    NEW secret (the old one stops working at once). Returns the new secret, or None when there is no such device."""
     window = _window_end(now)
     with _locked(state_dir):
         rows = _load(state_dir, strict=True)
         row = next((r for r in rows if r["name"] == name), None)
         if row is None:
-            return False
-        row["pubkey"], row["pair_until"] = None, window
+            return None
+        secret = secrets.token_urlsafe(32)
+        row["hash"] = _hash(secret)
+        row["pubkey"], row["pair_until"], row["confirmed"] = None, window, False
         _save(state_dir, rows)
-        return True
+        return secret
 
 
 def list_devices(state_dir: Path) -> list[dict[str, Any]]:
-    return [{"name": r["name"], "created": r["created"], "pubkey": r["pubkey"]} for r in _load(state_dir)]
+    return [{"name": r["name"], "created": r["created"], "pubkey": r["pubkey"], "confirmed": r["confirmed"]}
+            for r in _load(state_dir)]
 
 
 def revoke(state_dir: Path, name: str | None = None, *, all_: bool = False) -> int:

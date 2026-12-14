@@ -772,12 +772,23 @@ must stay there, which is the default, while the phone services are used.
    Use the name you like instead of `pixel`. **Anyone who can see that code or the secret can pair as your phone: do not
    photograph it, paste it into a chat or run this on a shared screen.** In the app, start pairing, scan the code, and set
    the fingerprint lock when it asks. You have **10 minutes**; if they pass, the app says "The pairing time has passed":
-   run `sudo -u agent .venv/bin/python -m trading_agent app-device --state-dir /opt/trading-agent/state pair-again pixel`
-   and scan again (the secret stays the same, the old key is forgotten).
-   Then compare: `... app-device --state-dir /opt/trading-agent/state list` shows `pixel  (added ...)  key 1a2b 3c4d 5e6f 7a8b`.
-   The app shows four groups of four letters and digits too. **They must be identical.** If they are not, run `revoke pixel`
-   and start again. Every `app-device` command must be run as `agent` (`sudo -u agent`), never as root: a file made by
-   root cannot be changed by the bridge.
+   run `sudo -u agent .venv/bin/python -m trading_agent app-device --state-dir /opt/trading-agent/state pair-again pixel --server <ADDRESS>`
+   and scan again. **`pair-again` gives the phone a NEW secret** (the old one stops working at once, and the old key is forgotten),
+   and prints the new secret and code exactly as `add` did.
+
+   **Then confirm the phone's key on the server. Until you do, the phone can read, reject an offer and press Stop, but it
+   cannot approve anything.** After pairing the app shows a code of four groups of four letters and digits (the key's
+   fingerprint). Read it off the phone's screen and type it on the server:
+
+       sudo -u agent .venv/bin/python -m trading_agent app-device --state-dir /opt/trading-agent/state confirm pixel 1a2b3c4d5e6f7a8b
+
+   (spaces and capital letters do not matter, but all 16 characters are needed). It says "key confirmed" when the code is the
+   right one and refuses when it is not. Check with `... app-device --state-dir /opt/trading-agent/state list`: it must show
+   `pixel  (added ...)  key 1a2b 3c4d 5e6f 7a8b (confirmed)`; before you confirm it says `(NOT confirmed: cannot approve)`.
+   If the code you typed does not match the one on the phone, or you did not just pair, run `revoke pixel` and start again.
+   **You also get a Telegram or email message for every new phone key** ("A phone key was added for pixel: ..."). If you did
+   not just pair a phone, run `revoke pixel` at once. Every `app-device` command must be run as `agent` (`sudo -u agent`),
+   never as root: a file made by root cannot be changed by the bridge.
 
 8. **First use is a dry run.** (The words of the app's buttons may differ a little from the ones below; the steps are the same.) In `.env` set `LIVE_APPROVAL=true` and keep `AUTO_TRADE=false` and `GROWW_LIVE_ORDERS=false`
    (the section "Approving real orders yourself" at the end of this file), then `sudo systemctl restart trading-agent-watch trading-agent-dashboard trading-agent-app-bridge`. (The bridge would notice the `.env` change and restart itself within about a second anyway, and says "The server's settings changed. Try again in a minute." until it is back; a restart can take up to 4 1/2 minutes if an approval is in flight.) The phone's badge reads
@@ -836,6 +847,9 @@ must stay there, which is the default, while the phone services are used.
       (its unit does) and `agent` must be able to read `.env`.
     - **"This phone cannot approve yet. Pair it on the server."**: this device has no key. Run `app-device list`: it says
       "no key yet". Run `pair-again` (step 7).
+    - **"This phone cannot approve yet. Confirm it on the server."**: the phone has a key that you have not confirmed. Run
+      `app-device list`: it says "(NOT confirmed: cannot approve)". Type the code from the phone's screen with
+      `app-device confirm pixel <the code>` (step 7).
     - **"Review this order again."**: the review code is gone: it lives two minutes, works once, and is forgotten when the
       bridge restarts. Press Review, then Approve.
     - **"This request is too old. Try again."**: the request waited more than 60 seconds, usually because the bridge is
