@@ -291,14 +291,30 @@ def test_write_failure_raises_oserror_and_leaves_nothing(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not POSIX or os.geteuid() == 0, reason="needs an unprivileged user")
-def test_unwritable_folder_raises_oserror(tmp_path):
+def test_a_folder_we_own_with_the_wrong_mode_is_put_back_to_0700_and_written(tmp_path):
+    """The folder is ours, so a write repairs its mode (0500 here) and goes through. A folder whose mode cannot be
+    repaired is covered by the chmod-refused test."""
     d = _req_dir(tmp_path)
     d.chmod(0o500)
     try:
-        with pytest.raises(OSError):
-            rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, NOW))
+        r = rq.new_request("stop", "pixel", {}, NOW)
+        rq.write_request(tmp_path, r)
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+        assert (d / f"{r['id']}.json").is_file()
     finally:
         d.chmod(0o700)
+
+
+def test_a_folder_whose_mode_cannot_be_repaired_refuses_the_write(tmp_path, monkeypatch):
+    d = _req_dir(tmp_path)
+
+    def refuse(*a, **k):
+        raise PermissionError("not ours")
+
+    monkeypatch.setattr(rq.os, "chmod", refuse)
+    with pytest.raises(OSError):
+        rq.write_request(tmp_path, rq.new_request("stop", "pixel", {}, NOW))
+    assert list(d.iterdir()) == []
 
 
 def test_unwritable_folder_by_blocking_file_raises_oserror(tmp_path):
