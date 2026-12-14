@@ -10,6 +10,7 @@
   color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 .metric-label { font-size: 12px; color: var(--muted); }
 .metric-value { font-size: 26px; line-height: 1.2; font-weight: 600; margin-top: 4px; color: var(--tone, var(--text)); }
+.metric[data-tone="none"] .metric-value { color: var(--text); }
 .metric-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .metric-fresh { margin-top: 8px; }
 

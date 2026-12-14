@@ -73,7 +73,7 @@ check("ist is India time whatever the process zone, and today is judged in India
   // 18:00 UTC on the 14th is 23:30 IST on the 14th; now is 00:10 IST on the 15th: not today
   assert.strictEqual(F.ist("2026-12-14T18:00:00Z", "2026-12-14T18:40:00Z"), "14 Dec, 23:30 IST");
   assert.strictEqual(F.ist("2025-12-12T10:05:00Z", now), "12 Dec 2025, 15:35 IST");
-  for (const v of ["", "   ", 5, {}, undefined]) assert.strictEqual(F.ist(v, now), "time not known");
+  for (const v of ["", "   ", {}, undefined]) assert.strictEqual(F.ist(v, now), "time not known");
 });
 check("freshness words", () => {
   assert.ok(Fresh.html({state: "fresh", asOf: "2026-12-14T13:42:00+05:30"}).includes("Fresh · as of"));
@@ -177,5 +177,41 @@ check("status badge words and kinds", () => {
   for (const k of ["ok", "warn", "bad", "info", "muted"]) assert.ok(Badge.html(k, "Word").includes(`data-kind="${k}"`) && Badge.html(k, "Word").includes(">Word<"));
   for (const k of ["nope", undefined, null, "__proto__", "OK"]) assert.ok(Badge.html(k, "W").includes('data-kind="muted"'), String(k));
 });
+
+check("ist accepts only an epoch number or a full ISO date-time with a zone", () => {
+  const now = "2026-12-14T10:00:00+05:30", bad = "time not known";
+  for (const v of ["2026-12-14T13:42:00", "2026-12-14T13:42", "1", "0", "Dec 14", "2026-12-14", "2026-12-14 13:42:00+05:30", "2026-13-45T99:99:00Z",
+    {}, [], true, false, NaN, Infinity, null, undefined]) assert.strictEqual(F.ist(v, now), bad, String(v));
+  assert.strictEqual(F.ist("2026-12-14T13:42+05:30", now), "13:42 IST");
+  assert.strictEqual(F.ist("2026-12-14T08:12:00.250Z", now), "13:42 IST");
+  assert.strictEqual(F.ist(Date.UTC(2026, 11, 14, 8, 12), now), "13:42 IST");
+  assert.ok(Fresh.html({state: "fresh", asOf: "2026-12-14T13:42:00"}).includes("Time not verified"));
+  assert.ok(!Fresh.html({state: "fresh", asOf: "2026-12-14T13:42:00"}).includes('data-tone="profit"'));
+});
+check("stale with no usable time", () => {
+  assert.ok(Fresh.html({state: "stale"}).includes(">Stale · time not known<"));
+  assert.ok(Fresh.html({state: "stale", asOf: "junk", why: "stopped"}).includes("Stale · time not known · stopped"));
+});
+check("mode banner words", () => {
+  const w = {stopped: "STOPPED", auto: "Real orders · agent places them", practice: "Practice · agent trades practice money",
+    approve: "Real orders · you approve each", dry: "Dry run · approvals go to practice",
+    "recommend-live": "Recommendations only · real orders on", recommend: "Recommendations only · no orders"};
+  for (const [b, t] of Object.entries(w)) { const h = Mode.html({badge: b, text: "x"}); assert.ok(h.includes(`>${t}<`), b); assert.ok(!/live prices/i.test(h), b); }
+});
+check("Format.shown is the one rule for a value", () => {
+  for (const v of [null, undefined, NaN, Infinity, -Infinity, "", "  ", "NaN", " nan ", "undefined", "NULL", true, false, {}, [], [1]]) assert.strictEqual(F.shown(v), NA, String(v));
+  assert.strictEqual(F.shown(-0), "0"); assert.strictEqual(F.shown(0), "0"); assert.strictEqual(F.shown(12.5), "12.5");
+  assert.strictEqual(F.shown("₹5"), "₹5");
+  for (const v of [NaN, Infinity, {}, true, null, undefined, "", "NaN", [1]]) {
+    assert.ok(Risk.html({rows: [{label: "L", value: v, state: "passed"}]}).includes(`>${NA}<`), String(v));
+    assert.ok(Card.html({label: "L", value: v}).includes(`>${NA}<`), String(v));
+  }
+});
+check("analysis card never leaves an empty cell", () => {
+  const h = Ana.html({symbol: "", call: null, reason: "r", filters: {ok: true, text: ""}, permission: undefined, order: "  "});
+  assert.ok(!/<dd><\/dd>/.test(h) && !/<h3><\/h3>/.test(h));
+  assert.ok((h.match(/Not available/g) || []).length >= 4);
+});
+check("confidence is escaped", () => assert.ok(Ana.html({symbol: "s", call: "c", reason: "r", confidence: EVIL, filters: {ok: true, text: "t"}, permission: "p", order: "o"}).includes("&lt;img")));
 
 console.log(JSON.stringify({n, failures}));

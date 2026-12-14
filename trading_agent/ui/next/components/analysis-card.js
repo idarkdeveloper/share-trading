@@ -20,10 +20,10 @@
     var fOk = f.ok === true;
     var filters = (fOk ? "Passed" : "Not passed") + (f.text ? " · " + F.esc(f.text) : "");
     var asOf = o.asOf ? '<p class="analysis-asof">As of ' + F.esc(F.ist(o.asOf)) + "</p>" : "";
-    return '<article class="analysis glass"><h3>' + F.esc(o.symbol) + '</h3><p class="analysis-reason">' + F.esc(o.reason) + "</p><dl>" +
-      row("Claude's call", F.esc(o.call)) + row("Confidence", F.esc(confidence(o.confidence))) +
+    return '<article class="analysis glass"><h3>' + F.esc(F.shown(o.symbol)) + '</h3><p class="analysis-reason">' + F.esc(o.reason) + "</p><dl>" +
+      row("Claude's call", F.esc(F.shown(o.call))) + row("Confidence", F.esc(confidence(o.confidence))) +
       row("Buy filters", filters, ' data-tone="' + (fOk ? "profit" : "warning") + '"') +
-      row("Permission", F.esc(o.permission)) + row("Order", F.esc(o.order)) + "</dl>" + asOf + "</article>";
+      row("Permission", F.esc(F.shown(o.permission))) + row("Order", F.esc(F.shown(o.order))) + "</dl>" + asOf + "</article>";
   }
 
   var api = {html: html};

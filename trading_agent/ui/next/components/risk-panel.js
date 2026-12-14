@@ -14,9 +14,8 @@
       r = r && typeof r === "object" ? r : {};
       var id = typeof r.state === "string" && Object.prototype.hasOwnProperty.call(STATES, r.state) ? r.state : "not-evaluated";
       var s = STATES[id];
-      var value = r.value === undefined || r.value === null || String(r.value).trim() === "" ? F.NA : r.value;
       return '<li class="risk-row" data-state="' + id + '" data-tone="' + s.tone + '"><span class="risk-label">' + F.esc(r.label) +
-        '</span><span class="risk-value">' + F.esc(value) + '</span><span class="risk-state">' + s.word + "</span></li>";
+        '</span><span class="risk-value">' + F.esc(F.shown(r.value)) + '</span><span class="risk-state">' + s.word + "</span></li>";
     });
     return '<ul class="risk-panel glass">' + items.join("") + "</ul>";
   }

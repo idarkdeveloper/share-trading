@@ -3,8 +3,9 @@
   "use strict";
   var F = typeof module !== "undefined" && module.exports ? require("./format.js") : window.IDEV.Format;
   var BADGES = {
-    "recommend": "Recommend only", "recommend-live": "Recommend, live prices", "practice": "Practice",
-    "dry": "Dry run", "approve": "Approve each deal", "auto": "Automatic", "stopped": "Stopped"
+    "recommend": "Recommendations only · no orders", "recommend-live": "Recommendations only · real orders on",
+    "practice": "Practice · agent trades practice money", "dry": "Dry run · approvals go to practice",
+    "approve": "Real orders · you approve each", "auto": "Real orders · agent places them", "stopped": "STOPPED"
   };
 
   function html(o) {

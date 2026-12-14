@@ -55,6 +55,7 @@
     return v > 0 ? {text: "▲ +" + body, tone: "profit"} : {text: "▼ " + MINUS + body, tone: "loss"};
   }
 
+  var ISO_ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
   var fmt = null;
   function parts(date) {
     if (!fmt) fmt = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", year: "numeric", month: "numeric", day: "numeric",
@@ -67,8 +68,10 @@
   // India time whatever the browser's zone. "13:42 IST" today (India's today); "12 Dec, 15:35 IST" otherwise.
   function ist(iso, now) {
     var bad = "time not known";
-    if (typeof iso !== "string" || !iso.trim()) return bad;
-    var t = new Date(iso);
+    var t;
+    if (typeof iso === "number" && isFinite(iso)) t = new Date(iso);
+    else if (typeof iso === "string" && ISO_ZONED.test(iso)) t = new Date(iso);   // a time with no zone would be read in the browser's zone
+    else return bad;
     if (isNaN(t.getTime())) return bad;
     var n = now === undefined ? new Date() : new Date(now);
     var a = parts(t), time = a.hh + ":" + a.mm + " IST";
@@ -80,7 +83,16 @@
     return a.d + " " + MONTHS[a.m - 1] + " " + a.y + ", " + time;
   }
 
-  var api = {esc: esc, inr: inr, signed: signed, ist: ist, NA: NA};
+  // The one rule for what a value cell shows: a non-empty string or a finite number, else Not available.
+  function shown(v) {
+    if (typeof v === "number") return isFinite(v) ? String(v === 0 ? 0 : v) : NA;
+    if (typeof v !== "string") return NA;
+    var t = v.trim();
+    if (t === "" || /^(nan|undefined|null)$/i.test(t)) return NA;
+    return v;
+  }
+
+  var api = {esc: esc, inr: inr, signed: signed, ist: ist, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();
