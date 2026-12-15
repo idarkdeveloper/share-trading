@@ -48,13 +48,15 @@
     // The engine also sets market_closed on a fallback copy that does NOT cover the last session, so market_closed alone proves nothing.
     // Anything we cannot compare (no freshness answer, an unreadable last_close or saved_at) is stale.
     var lastClose = fr && isObj(fr.prices) ? F.toMs(fr.prices.last_close) : null, savedMs = saved ? F.toMs(d.saved_at) : null;
-    var closedCopy = saved && d.market_closed === true && lastClose !== null && savedMs !== null && savedMs >= lastClose;
+    var future = savedMs !== null && savedMs > now;   // a copy saved "later than now" cannot be believed: never fresh, never "before the last close"
+    var closedCopy = saved && !future && d.market_closed === true && lastClose !== null && savedMs !== null && savedMs >= lastClose;
     var age = d.age_trading_days, ageOk = typeof age === "number" && isFinite(age) && age >= 0 && Math.floor(age) === age;
     var fresh;
     if (closedCopy) fresh = {state: "fresh", asOf: d.saved_at, why: savedToday(d.saved_at, now) ? "from today's close" : "from the last close"};
     else if (saved) {
       var when = F.isTime(d.saved_at) ? "holdings saved " + F.ist(d.saved_at, now) : null, why;
-      if (!ageOk) why = "saved figures, age not known";
+      if (future) why = when || "saved figures, time not known";
+      else if (!ageOk) why = "saved figures, age not known";
       else if (age >= 1) why = "saved figures, " + ageWords(d);
       else if (when && d.market_closed === true && lastClose !== null && savedMs !== null) why = when + ", before the last close";
       else why = when || "saved figures, time not known";
@@ -68,12 +70,17 @@
     var bits = [];
     if (saved) {
       var reason = text(d.reason), prices = text(d.prices);   // the engine's own words for where the prices came from
-      bits.push("Holdings saved " + F.ist(d.saved_at, now) + (prices ? ", prices: " + prices : "") + "." + (closedCopy ? "" : " " + ageWords(d) + ", not a live read") + (reason ? " (" + reason + ")" : "") + (closedCopy ? "" : "."));
+      if (closedCopy || (!future && !(ageOk && age === 0))) {
+        bits.push("Holdings saved " + F.ist(d.saved_at, now) + (prices ? ", prices: " + prices : "") + "." + (closedCopy ? "" : " " + ageWords(d) + ", not a live read") + (reason ? " (" + reason + ")" : "") + (closedCopy ? "" : "."));
+      } else {   // saved after "now", or saved today with nothing newer known: never "0 trading days old"
+        var before = !future && d.market_closed === true && lastClose !== null && savedMs !== null;
+        bits.push("Holdings saved " + F.ist(d.saved_at, now) + (before ? ", before the last close" : "") + ". Not a live read." + (prices ? " Prices: " + prices + "." : "") + (reason ? " (" + reason + ")" : ""));
+      }
     } else {
       bits.push("Read from Groww at " + F.ist(d.at) + ".");
     }
     if (unpriced > 0) bits.push((unpriced === 1 ? "1 holding has no price" : unpriced + " holdings have no price") + (noneWorth ? "." : unpriced === 1 ? "; the total leaves it out." : "; the total leaves them out."));
-    return {state: "ready", value: {text: noneWorth ? NA : F.inr(d.value)}, change: {text: changeText, tone: pl.tone, label: "Profit or loss on holdings"},
+    return {state: "ready", value: {text: noneWorth ? NA : F.inr(d.value)}, change: {text: changeText, tone: pl.tone, label: "Profit or loss on holdings", pl: pl.text, pct: pct.text},
       sentence: bits.join(" "), freshness: fresh};
   }
 
@@ -88,8 +95,8 @@
     var d = dataOf(h), ok = head.state === "ready", why = head.state === "empty" ? (d && d.linked === false ? "Groww is not linked" : "No holdings") : "Could not load this";
     var value = {label: "Portfolio value", icon: "value", value: ok ? head.value.text : NA, tone: "none"};
     if (ok) value.freshness = head.freshness; else value.sub = why;
-    var change = {label: "Profit or loss on holdings", icon: "change", value: ok ? head.change.text : NA, tone: ok ? head.change.tone : "none"};
-    if (!ok) change.sub = why;
+    var change = {label: "Profit or loss", icon: "change", value: ok ? head.change.pl : NA, tone: ok ? head.change.tone : "none"};   // the engine's pl alone; its pl_pct is the sub-line
+    change.sub = ok ? (head.change.pct === NA ? "" : head.change.pct + " · ") + "on holdings" : why;
     var cash = {label: "Cash", icon: "cash", value: NA, sub: why, tone: "none"};   // the engine's own cash; saved answers carry none
     if (d && d.linked !== false && Array.isArray(d.holdings)) {
       cash.value = F.inr(d.cash);
@@ -240,7 +247,7 @@
     var rows = list.slice(0, 8).map(function (x) {
       var d = x.d, sell = d.transaction === "Sale", buy = d.transaction === "Purchase";
       return {investor: text(d.investor) || NA, symbol: text(d.ticker) || NA, action: {word: buy ? "Buy" : sell ? "Sell" : (text(d.transaction) || NA), kind: buy ? "ok" : sell ? "bad" : "muted"},
-        size: text(d.size) || NA, date: x.day ? x.day.text : NA,   // the size is the engine's text, never read into numbers
+        size: text(d.size) || NA, sourceTag: text(d.size) && d.size.indexOf("₹") < 0 ? text(d.source) : null, date: x.day ? x.day.text : NA,   // the size is the engine's text, never read into numbers
         analysis: Object.prototype.hasOwnProperty.call(ANALYSIS, d.status) ? ANALYSIS[d.status] : (text(d.status) || NA)};
     });
     return {rows: rows, total: list.length};

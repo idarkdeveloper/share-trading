@@ -31,6 +31,7 @@
 .ov-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .ov-chips, .ov-since-list, .ov-readings, .ov-status-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ov-status-list { flex-direction: row; flex-wrap: wrap; gap: 8px 20px; }   /* one wrapping row: each item is its label above its pill */
 .ov-reasons { margin: 0; display: flex; flex-direction: column; }
 .ov-chips { flex-direction: row; flex-wrap: wrap; }
 .ov-chip, .ov-more { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; color: var(--text); text-decoration: none; font-weight: 600; }
@@ -48,7 +49,8 @@
 .ov-score { flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
 .ov-reasons li { color: var(--muted); font-size: 12px; }
 .ov-readings { margin-top: 8px; }
-.ov-readings li, .ov-status-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.ov-readings li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.ov-status-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .ov-reading-text { font-variant-numeric: tabular-nums; color: var(--tone, var(--text)); }
 .ov-page .chart-box { height: 250px; }
 .ov-page .chart-panel { padding: 0; border: 0; }
@@ -79,3 +81,6 @@
 .ov-regime-head .ov-button { flex: none; }
 .ov-table td { white-space: normal; overflow-wrap: anywhere; }
 .ov-table td:nth-child(5) { white-space: nowrap; }
+
+.ov-tag { display: inline-block; margin-left: 4px; padding: 0 6px; font-size: 11px; color: var(--muted); border: 1px solid var(--edge); border-radius: 999px; }
+.ov-tiles .metric-value, .ov-tiles .metric-sub .nb { white-space: nowrap; }

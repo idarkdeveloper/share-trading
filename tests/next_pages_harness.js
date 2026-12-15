@@ -187,8 +187,8 @@ check("overview model: live read", () => {
   const m = build(live());
   assert.strictEqual(m.headline.state, "ready"); assert.strictEqual(m.headline.freshness.state, "fresh");
   assert.strictEqual(m.headline.value.text, "₹24,800"); assert.strictEqual(m.headline.change.text, "▼ −₹200 (▼ −0.80%)"); assert.strictEqual(m.headline.change.tone, "loss");
-  assert.deepStrictEqual(m.tiles.map((t) => t.label), ["Portfolio value", "Profit or loss on holdings", "Cash", "Holdings", "Deals to analyse", "Practice account"]);
-  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["₹24,800", "▼ −₹200 (▼ −0.80%)", "₹50,000", "3", "2", "₹10,00,000"]); assert.strictEqual(m.tiles[2].sub, "As of 10:25 IST");
+  assert.deepStrictEqual(m.tiles.map((t) => t.label), ["Portfolio value", "Profit or loss", "Cash", "Holdings", "Deals to analyse", "Practice account"]);
+  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["₹24,800", "▼ −₹200", "₹50,000", "3", "2", "₹10,00,000"]); assert.strictEqual(m.tiles[1].sub, "▼ −0.80% · on holdings"); assert.strictEqual(m.tiles[2].sub, "As of 10:25 IST");
   assert.deepStrictEqual(m.tiles.map((t) => t.icon), ["value", "change", "cash", "holdings", "deals", "practice"]); assert.strictEqual(m.tiles[4].sub, "Inputs to research"); assert.strictEqual(m.tiles[1].tone, "loss");
   assert.strictEqual(m.tiles[0].freshness.state, "fresh"); assert.ok(!JSON.stringify(m).includes("Today"));
   assert.deepStrictEqual(m.needsYou.map((n) => n.href), ["#research", "#portfolio", "#deals", "#health"]);
@@ -309,6 +309,41 @@ check("overview model: saved figures are fresh only when saved at or after the e
   const r = asResults(fx("overview-saved")); assert.ok(/prices: yahoo \(delayed\)/.test(build(r).headline.sentence)); r.holdings.data.prices = "groww"; assert.ok(/prices: groww/.test(build(r).headline.sentence) && !/yahoo/i.test(build(r).headline.sentence));
   delete r.holdings.data.prices; assert.ok(!/prices:/.test(build(r).headline.sentence) && !/yahoo/i.test(build(r).headline.sentence));
 });
+check("overview model: the profit-or-loss tile shows the engine's pl alone, its percentage and 'on holdings' in the sub-line", () => {
+  const t = (f) => { const r = live(); f(r); return build(r).tiles[1]; };
+  assert.deepStrictEqual([t(() => {}).label, t(() => {}).value, t(() => {}).sub, t(() => {}).tone], ["Profit or loss", "▼ −₹200", "▼ −0.80% · on holdings", "loss"]);
+  const g = t((r) => { r.holdings.data.pl = 150; r.holdings.data.pl_pct = 0.012; }); assert.deepStrictEqual([g.value, g.sub, g.tone], ["▲ +₹150", "▲ +1.20% · on holdings", "profit"]);
+  const np = t((r) => { delete r.holdings.data.pl_pct; }); assert.strictEqual(np.value, "▼ −₹200"); assert.ok(!/NaN|undefined|null/.test(np.sub) && /on holdings$/.test(np.sub), np.sub);
+  const nv = t((r) => { delete r.holdings.data.pl; }); assert.strictEqual(nv.value, "Not available"); assert.ok(!nv.value.includes("("));
+  assert.ok(!/\n|\r/.test(t(() => {}).value + t(() => {}).sub));
+});
+check("overview model: a saved copy of age 0 never says '0 trading days old'", () => {
+  const mk = (o, fresh) => { const r = asResults(fx("overview-saved")); Object.assign(r.holdings.data, o); if (fresh !== undefined) r.freshness = fresh; return build(r).headline; };
+  let h = mk({age_trading_days: 0, market_closed: true, saved_at: "2026-12-14T15:29:59+05:30"});
+  assert.ok(!/0 trading days/.test(h.sentence) && !/0 trading days/.test(h.freshness.why), h.sentence);
+  assert.ok(h.sentence.startsWith("Holdings saved 14 Dec, 15:29 IST, before the last close. Not a live read."), h.sentence); assert.ok(/prices: yahoo \(delayed\)/i.test(h.sentence), h.sentence);
+  h = mk({age_trading_days: 0, market_closed: false, saved_at: "2026-12-15T09:00:00+05:30"}); assert.ok(!/0 trading days/.test(h.sentence) && /^Holdings saved 09:00 IST\. Not a live read\./.test(h.sentence) && !/before the last close/.test(h.sentence), h.sentence);
+  h = mk({age_trading_days: 2, market_closed: true, saved_at: "2026-12-11T15:45:00+05:30"}); assert.ok(/2 trading days old/.test(h.sentence), h.sentence);
+});
+check("overview model: a saved_at later than now is never fresh", () => {
+  const mk = (o) => { const r = asResults(fx("overview-saved")); Object.assign(r.holdings.data, o); return build(r).headline; };
+  for (const age of [0, 1, 3]) {
+    const h = mk({age_trading_days: age, market_closed: true, saved_at: "2026-12-15T11:00:00+05:30"});   // now is 10:30 IST
+    assert.strictEqual(h.freshness.state, "stale", String(age)); assert.strictEqual(h.freshness.why, "holdings saved 11:00 IST", String(age)); assert.ok(/^Holdings saved 11:00 IST\. Not a live read\./.test(h.sentence), h.sentence);
+  }
+  const ok = mk({age_trading_days: 0, market_closed: true, saved_at: "2026-12-15T10:30:00+05:30"}); assert.strictEqual(ok.freshness.state, "fresh");   // exactly now is not later than now
+});
+check("overview model: cash of 0 is shown as ₹0, not as missing", () => {
+  const r = live(); r.holdings.data.cash = 0; const c = build(r).tiles[2]; assert.strictEqual(c.value, "₹0"); assert.strictEqual(c.sub, "As of 10:25 IST");
+});
+check("overview model: a size without a rupee sign carries the deal's own source as a small tag", () => {
+  const rows = build(live()).investors.rows; const by = (sym) => rows.find((x) => x.symbol === sym);
+  assert.strictEqual(by("SAMPLE-A").sourceTag, null); assert.strictEqual(by("SAMPLE-D").sourceTag, null);   // sizes with ₹
+  assert.strictEqual(by("SAMPLE-B").sourceTag, "congress"); assert.strictEqual(by("SAMPLE-C").sourceTag, "insider");   // "$1,001 - $15,000", "100 sh @ 12.5"
+  const x = live(); delete x.state.data.deals[2].source; assert.strictEqual(build(x).investors.rows.find((r) => r.symbol === "SAMPLE-B").sourceTag, null);
+  const y = live(); y.state.data.deals[2].size = ""; assert.strictEqual(build(y).investors.rows.find((r) => r.symbol === "SAMPLE-B").sourceTag, null);   // no size, no tag
+  const z = live(); z.state.data.deals[2].source = "<img>"; assert.strictEqual(build(z).investors.rows.find((r) => r.symbol === "SAMPLE-B").sourceTag, "<img>");
+});
 check("overview model: a friction gate that could not be read is named in the could-not-check line", () => {
   const r = live(); r.state.data.forward = {error: "forward file unreadable"}; assert.ok(/Could not check: friction gate$/.test(build(r).needsNote), build(r).needsNote);
   const n = live(); n.state.data.forward = null; assert.strictEqual(build(n).needsNote, null);
@@ -330,7 +365,7 @@ check("overview model: the sentence under the tiles is short and quotes no marke
 check("overview model: investor activity rows come from the deals, newest first, at most 8, with the engine's size text untouched", () => {
   const m = build(live()), rows = m.investors.rows;
   assert.deepStrictEqual(rows.map((r) => r.symbol), ["SAMPLE-A", "SAMPLE-D", "SAMPLE-B", "SAMPLE-C", "SAMPLE-E"]);
-  assert.deepStrictEqual(rows[0], {investor: "Sample Investor One", symbol: "SAMPLE-A", action: {word: "Buy", kind: "ok"}, size: "1000 sh @ ₹100", date: "12 Dec 2026", analysis: "Not analysed yet"});
+  assert.deepStrictEqual(rows[0], {investor: "Sample Investor One", symbol: "SAMPLE-A", action: {word: "Buy", kind: "ok"}, size: "1000 sh @ ₹100", sourceTag: null, date: "12 Dec 2026", analysis: "Not analysed yet"});
   assert.deepStrictEqual(rows.map((r) => r.size), ["1000 sh @ ₹100", "500 sh (₹25000)", "$1,001 - $15,000", "100 sh @ 12.5", "Not available"]);
   assert.deepStrictEqual(rows[1].action, {word: "Sell", kind: "bad"}); assert.strictEqual(rows[1].analysis, "Analysed");
   for (const r of rows) assert.ok(!("quantity" in r) && !("price" in r));   // no number is read out of the size text
@@ -512,9 +547,9 @@ check("overview page: first paint is loading everywhere, then every section sett
     assert.ok(r.root.html(k).includes('data-section="' + SECTIONS[k] + '"') && r.root.html(k).includes('data-state="' + state + '"'), k + ": " + r.root.html(k).slice(0, 160));
   }
   const tiles = r.root.html("tiles");
-  assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss on holdings") && tiles.includes("▼ −₹200") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
+  assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss") && tiles.includes("▼ −₹200") && tiles.includes("▼ −0.80%") && tiles.includes("on holdings") && !tiles.includes("▼ −₹200 (") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
   assert.strictEqual((tiles.match(/<article class="metric/g) || []).length, 6); assert.strictEqual((tiles.match(/<svg class="icon"/g) || []).length, 6); assert.ok(tiles.includes("₹50,000") && tiles.includes("As of 10:25 IST"));
-  assert.ok(r.root.html("investors").includes("Disclosed deals are inputs to research, not recommendations.") && r.root.html("investors").includes("SAMPLE-D") && r.root.html("investors").includes("500 sh (₹25000)") && r.root.html("investors").includes("<th scope=\"col\">Analysis</th>") && !/Quantity|Disclosed price/.test(r.root.html("investors")) && r.root.html("investors").includes('href="#deals">View all →') && r.root.html("investors").includes("Following: Sample Investor One"));
+  assert.ok(r.root.html("investors").includes("Disclosed deals are inputs to research, not recommendations.") && r.root.html("investors").includes("SAMPLE-D") && r.root.html("investors").includes("500 sh (₹25000)") && r.root.html("investors").includes("$1,001 - $15,000 <span class=\"ov-tag\">congress</span>") && !r.root.html("investors").includes("₹100 <span") && r.root.html("investors").includes("<th scope=\"col\">Analysis</th>") && !/Quantity|Disclosed price/.test(r.root.html("investors")) && r.root.html("investors").includes('href="#deals">View all →') && r.root.html("investors").includes("Following: Sample Investor One"));
   assert.ok(r.root.html("latest").includes("analysis-compact") && r.root.html("latest").includes('href="#research">View all →') && !r.root.html("latest").includes("Claude's call"));
   assert.ok(r.root.html("needs").includes('href="#research"') && r.root.html("needs").includes("1 holding is down 10% or more"));
   assert.ok(r.root.html("regime").includes("Risk on") && r.root.html("regime").includes('data-action="regime-refresh"'));

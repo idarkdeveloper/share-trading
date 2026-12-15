@@ -1333,6 +1333,11 @@ check("metric card: an optional icon key; the default markup is unchanged", () =
   assert.strictEqual(Card.html({label: "L", value: 1, icon: "zzz"}), Card.html({label: "L", value: 1})); assert.ok(Card.html({label: "L", value: 1}).includes('<div class="metric-label">L</div>'));
   assert.ok(Card.html({label: "<b>", value: 1, icon: "value"}).includes("&lt;b&gt;"));
 });
+check("metric card: the sub-line may wrap only between its dot-separated parts, and is escaped", () => {
+  const h = Card.html({label: "L", value: 1, sub: "▼ −0.80% · on holdings"});
+  assert.ok(h.includes('<div class="metric-sub"><span class="nb">▼ −0.80%</span> · <span class="nb">on holdings</span></div>'), h);
+  assert.ok(Card.html({label: "L", value: 1, sub: "<i> · x"}).includes('<span class="nb">&lt;i&gt;</span>') && !Card.html({label: "L", value: 1, sub: ""}).includes("metric-sub"));
+});
 check("analysis card: compact keeps the five things apart, shows the call as a badge, and leaves the default alone", () => {
   const o = {symbol: "SAMPLE-A", reason: "why", call: "Buy", confidence: undefined, filters: null, permission: "Needs your approval", order: "No order linked", asOf: "2026-12-15T05:00:00+00:00"};
   const c = Ana.html({...o, compact: true});

@@ -11,7 +11,8 @@
   function html(o) {
     o = o && typeof o === "object" ? o : {};
     var tone = TONES.indexOf(o.tone) >= 0 ? o.tone : "none";
-    var sub = o.sub === undefined || o.sub === null || o.sub === "" ? "" : '<div class="metric-sub">' + F.esc(o.sub) + "</div>";
+    // the sub-line may wrap between its " · " parts but never inside one (a figure such as "▼ −0.80%" stays whole)
+    var sub = o.sub === undefined || o.sub === null || o.sub === "" ? "" : '<div class="metric-sub">' + String(o.sub).split(" · ").map(function (t) { return '<span class="nb">' + F.esc(t) + "</span>"; }).join(" · ") + "</div>";
     var fresh = o.freshness ? '<div class="metric-fresh">' + Fresh.html(o.freshness) + "</div>" : "";
     var icon = Icons.html(o.icon);   // an optional key into a fixed map; an unknown key draws nothing, and without an icon the markup is as it always was
     return '<article class="metric glass" data-tone="' + tone + '"><div class="metric-label">' + (icon ? icon + "<span>" + F.esc(o.label) + "</span>" : F.esc(o.label)) +

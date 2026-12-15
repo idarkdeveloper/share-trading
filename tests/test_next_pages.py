@@ -138,3 +138,19 @@ def test_deal_sizes_in_the_fixtures_are_forms_the_engine_writes():
     for p in FIXTURES:
         for deal in _load(p)["state"]["deals"]:
             assert all(form.match(part) for part in deal["size"].split(" + ")), f"{p.name}: {deal['size']!r}"
+
+
+# ---- the Overview's status items: one horizontal, wrapping row, label above its pill -------------------------------------------
+def _rule(css: str, selector: str) -> str:
+    bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    hits = [body for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", bare) if selector in [x.strip() for x in sel.split(",")]]
+    assert hits, selector
+    return " ".join(hits)
+
+
+def test_status_items_sit_in_one_wrapping_row_with_the_label_above_the_pill():
+    css = (HERE.parent / "trading_agent/ui/next/styles/pages.css").read_text(encoding="utf-8")
+    row = _rule(css, ".ov-status-list")
+    assert re.search(r"flex-direction:\s*row\b", row) and re.search(r"flex-wrap:\s*wrap\b", row), row
+    item = _rule(css, ".ov-status-list li")
+    assert re.search(r"flex-direction:\s*column\b", item) and not re.search(r"justify-content:\s*space-between", item), item
