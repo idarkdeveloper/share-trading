@@ -1,0 +1,49 @@
+import 'package:material_ui/material_ui.dart';
+import '../pairing/device_key.dart';
+import 'api_client.dart';
+import 'cache.dart';
+import 'secret_store.dart';
+import 'view_store.dart';
+
+/// Everything the screens share: one client, one store per view.
+class AppServices {
+  AppServices({required this.api, required this.cache, required this.secrets, required this.key, DateTime Function()? now})
+      : _now = now ?? DateTime.now {
+    mode = _store('/v1/mode');
+    // the portfolio's own `stale` flag and market_closed decide; a long window leaves age out of it
+    portfolio = _store('/v1/portfolio', staleAfter: const Duration(days: 3650));
+    offers = _store('/v1/offers');
+    ideas = _store('/v1/ideas');
+    practice = _store('/v1/practice');
+    system = _store('/v1/system');
+  }
+
+  final ApiClient api;
+  final Cache cache;
+  final SecretStore secrets;
+  final DeviceKey key;
+  final DateTime Function() _now;
+  late final ViewStore mode, portfolio, offers, ideas, practice, system;
+  final Map<String, ViewStore> _stocks = {};
+
+  ViewStore _store(String path, {Map<String, String>? query, Duration? staleAfter}) =>
+      ViewStore(path: path, query: query, api: api, cache: cache, now: _now, staleAfter: staleAfter ?? const Duration(minutes: 15));
+
+  ViewStore stock(String symbol) => _stocks.putIfAbsent(symbol, () => _store('/v1/stock', query: {'symbol': symbol}));
+
+  List<ViewStore> get all => [mode, portfolio, offers, ideas, practice, system];
+  Listenable get changes => Listenable.merge(all);
+  bool get unpaired => all.any((s) => s.state.unpaired);
+  int get openOffers => (offers.state.data?['open'] is List) ? (offers.state.data!['open'] as List).length : 0;
+
+  Future<void> loadAll() => Future.wait(all.map((s) => s.load()));
+  Future<void> refreshHome() => Future.wait([mode, portfolio, offers, ideas].map((s) => s.refresh()));
+}
+
+class ServicesScope extends InheritedWidget {
+  const ServicesScope({super.key, required this.services, required super.child});
+  final AppServices services;
+  static AppServices of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<ServicesScope>()!.services;
+  @override
+  bool updateShouldNotify(ServicesScope old) => old.services != services;
+}

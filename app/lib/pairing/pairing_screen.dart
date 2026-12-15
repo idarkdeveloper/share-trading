@@ -43,7 +43,7 @@ class _PairingScreenState extends State<PairingScreen> {
   void _use(String text) {
     final link = parsePairLink(text);
     if (link == null) {
-      setState(() => _error = 'That is not a valid pairing link. Run app-device add on the server and scan its code.');
+      setState(() => _error = 'That is not a valid pairing link. Run app-device add on the server (the name may use letters, digits, dot, dash and underscore) and scan its code.');
       return;
     }
     _paste.clear(); // the pasted text holds the secret

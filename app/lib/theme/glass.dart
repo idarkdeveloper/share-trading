@@ -13,15 +13,16 @@ class EffectsScope extends InheritedWidget {
 
 /// A glass panel. Solid when the phone asks for high contrast or the app setting reduces effects.
 class Glass extends StatelessWidget {
-  const Glass({super.key, required this.child, this.dense = false, this.padding = const EdgeInsets.all(16)});
+  const Glass({super.key, required this.child, this.dense = false, this.padding = const EdgeInsets.all(16), this.radius = Tokens.radius});
   final Widget child;
   final bool dense;
   final EdgeInsets padding;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
     final solid = MediaQuery.maybeHighContrastOf(context) == true || EffectsScope.of(context);
-    final shape = BorderRadius.circular(Tokens.radius);
+    final shape = BorderRadius.circular(radius);
     final box = DecoratedBox(
       decoration: BoxDecoration(
         color: solid ? Tokens.solid : (dense ? Tokens.glassDense : Tokens.glass),
