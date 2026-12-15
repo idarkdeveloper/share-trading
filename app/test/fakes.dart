@@ -7,6 +7,7 @@ import 'package:app/data/services.dart';
 import 'package:app/pairing/device_key.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// A fake key: a fixed public key, a recorded sign call, switches for each failure.
 class FakeDeviceKey implements DeviceKey {
@@ -63,6 +64,7 @@ class FakeServer {
       });
 
   AppServices services({DateTime? now}) {
+    SharedPreferences.setMockInitialValues({});
     final api = ApiClient(
       api: Uri.parse('http://100.101.102.103:8788'), actions: Uri.parse('http://100.101.102.103:8789'),
       secret: () async => 'sample-secret-sample-secret-sample-secret', client: client, timeout: const Duration(seconds: 2),
@@ -107,4 +109,36 @@ Map<String, (int, Object)> standardRoutes({Map<String, dynamic>? portfolio, Map<
       '/v1/ideas': (200, ideas ?? sampleIdeas()),
       '/v1/practice': (503, {'error': 'no data yet'}),
       '/v1/system': (503, {'error': 'no data yet'}),
+    };
+
+Map<String, dynamic> sampleDeal({String ticker = 'SAMPLEA', String type = 'institution', String source = 'bulk'}) => {
+      'source': source, 'investor': 'Sample Fund One', 'ticker': ticker, 'transaction': 'Purchase', 'transaction_date': '2026-12-12',
+      'report_date': '2026-12-13', 'size': '100000 shares', 'exchange': 'NSE', 'key': 'k-$ticker', 'status': 'new', 'client_type': type, 'who': <String>[],
+    };
+
+Map<String, dynamic> sampleRec({String symbol = 'SAMPLEA', List<Map<String, dynamic>>? checks, String? orderState, String? confidence}) => {
+      'index': 0, 'symbol': symbol, 'action': 'buy', 'summary': 'Sample reason for the call', 'at': istStamp(const Duration(hours: 1)),
+      'checks': checks ?? [{'name': 'Liquidity', 'ok': true, 'text': 'Enough volume'}, {'name': 'Price', 'ok': true, 'text': 'Near the plan'}],
+      'order_state': orderState, 'dismissed': false, 'confidence': ?confidence,
+    };
+
+Map<String, dynamic> samplePractice({bool started = true}) => {
+      'as_of': istStamp(const Duration(minutes: 2)), 'age_s': 120, 'started': started, 'since': '2026-11-01', 'cash': 50000, 'starting_cash': 100000,
+      'value': 104500, 'pl': 4500, 'pl_pct': 0.045, 'fees_paid': 120, 'priced_at': istStamp(const Duration(minutes: 2)),
+      'positions': [{'symbol': 'SAMPLEA', 'qty': 10, 'avg_price': 90, 'price': 100, 'value': 1000, 'pl': 100, 'pl_pct': 0.11, 'stop': null}],
+      'orders': [],
+      'accounts': {'universe': 'SAMPLEIDX', 'accounts': [
+        {'key': 'fwd', 'title': 'Forward test', 'about': 'A sample practice strategy', 'started': true, 'since': '2026-10-01', 'benchmark': 'SAMPLEIDX',
+         'value': 105000, 'strategy_return': 0.05, 'benchmark_return': 0.03, 'gap': 0.02},
+        {'key': 'top10', 'title': 'Top ten', 'about': 'Another sample strategy', 'started': false},
+      ]},
+    };
+
+List<Map<String, dynamic>> sampleCandles(int n, {double start = 100}) =>
+    [for (var i = 0; i < n; i++) {'d': '2026-11-${(i % 28 + 1).toString().padLeft(2, '0')}', 'o': start + i, 'h': start + i + 2, 'l': start + i - 1, 'c': start + i + 1, 'v': 1000}];
+
+Map<String, dynamic> sampleStock({String symbol = 'SAMPLEA', bool candles = true, Map<String, dynamic>? holding, Map<String, dynamic>? claude, String? offer}) => {
+      'as_of': istStamp(const Duration(minutes: 2)), 'age_s': 120, 'symbol': symbol, 'name': '$symbol Sample Ltd', 'price': 105.5, 'prev_close': 104,
+      'candles': {'1w': candles ? sampleCandles(5) : [], '1m': candles ? sampleCandles(22) : [], '1y': <Object>[]},
+      'holding': holding, 'claude': claude, 'deals': [sampleDeal(ticker: symbol)], 'offer': offer,
     };

@@ -1,0 +1,55 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:app/data/services.dart';
+import 'package:app/practice/practice_screen.dart';
+import 'fakes.dart';
+import 'helpers.dart';
+
+Future<void> _open(WidgetTester t, Map<String, (int, Object)> routes) async {
+  final sv = FakeServer(routes).services();
+  setScreen(t, const Size(390, 1400));
+  await t.pumpWidget(wrap(ServicesScope(services: sv, child: PracticeScreen(onOpenStock: (_) {})), overlay: true, size: const Size(390, 1400)));
+  await sv.loadAll();
+  await t.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('practice blocks all say Practice money', (t) async {
+    await _open(t, standardRoutes()..['/v1/practice'] = (200, samplePractice()));
+    // one for the portfolio and one for each of the two paper accounts
+    expect(find.text('Practice money'), findsNWidgets(3));
+    expect(find.text('Practice portfolio'), findsOneWidget);
+    expect(find.text('Forward test'), findsOneWidget);
+    expect(find.text('Not started yet'), findsOneWidget);
+  });
+
+  testWidgets('a paper account shows its return against its benchmark in words', (t) async {
+    await _open(t, standardRoutes()..['/v1/practice'] = (200, samplePractice()));
+    expect(find.textContaining('Strategy ▲ +5.00%'), findsOneWidget);
+    expect(find.textContaining('SAMPLEIDX ▲ +3.00%'), findsOneWidget);
+    expect(find.textContaining('Gap ▲ +2.00%'), findsOneWidget);
+  });
+
+  testWidgets('no practice figure is shown next to a Groww label', (t) async {
+    await _open(t, standardRoutes()..['/v1/practice'] = (200, samplePractice()));
+    expect(find.textContaining('Groww'), findsNothing);
+  });
+
+  testWidgets('a practice portfolio that has not started says so', (t) async {
+    await _open(t, standardRoutes()..['/v1/practice'] = (200, samplePractice(started: false)));
+    expect(find.textContaining('Not started yet. Practice trades appear here'), findsOneWidget);
+  });
+
+  testWidgets('no figures yet still draws', (t) async {
+    await _open(t, standardRoutes());
+    expect(find.text('No figures yet. The server writes them in market hours.'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('there is no order control on the practice screen', (t) async {
+    await _open(t, standardRoutes()..['/v1/practice'] = (200, samplePractice()));
+    for (final w in ['Buy', 'Sell', 'Place', 'Stop']) {
+      expect(find.text(w), findsNothing, reason: w);
+    }
+  });
+}

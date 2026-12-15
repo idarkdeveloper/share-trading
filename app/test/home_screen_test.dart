@@ -8,6 +8,7 @@ import 'helpers.dart';
 Future<AppServices> _open(WidgetTester t, Map<String, (int, Object)> routes, {Size size = const Size(390, 900), FakeServer? server}) async {
   final srv = server ?? FakeServer(routes);
   final sv = srv.services();
+  setScreen(t, size);
   await t.pumpWidget(wrap(ServicesScope(services: sv, child: HomeScreen(onOpenStock: (_) {})), overlay: true, size: size));
   await sv.loadAll();
   await t.pumpAndSettle();
@@ -41,6 +42,7 @@ void main() {
 
   testWidgets('the server unreachable with nothing saved says so, and the progress bar ends', (t) async {
     final sv = FakeServer({}).services(); // every path 404s: not a stored share, so Unreachable
+    setScreen(t, const Size(390, 900));
     await t.pumpWidget(wrap(ServicesScope(services: sv, child: HomeScreen(onOpenStock: (_) {})), overlay: true, size: const Size(390, 900)));
     await sv.loadAll();
     await t.pumpAndSettle();
