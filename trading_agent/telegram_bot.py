@@ -945,7 +945,9 @@ class CommandBot:
                 try:
                     ap.approve(oid, "telegram")   # the result (placed, filled, refused by the broker) is sent by the approvals
                 except Refused as r:
-                    self.reply(f"Not placed: {e(r)}")
+                    from .live_offers import UNKNOWN_SENTENCE
+                    # a second press on an offer whose outcome is not known: say that, never "Not placed"
+                    self.reply(e(r) if str(r) == UNKNOWN_SENTENCE else f"Not placed: {e(r)}")
                 except Exception as ex:  # noqa: BLE001
                     log.exception("approved order failed")
                     self.reply(f"Not placed: {e(type(ex).__name__)}: {e(str(ex)[:200])}")

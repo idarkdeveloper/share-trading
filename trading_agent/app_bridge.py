@@ -110,6 +110,7 @@ STOP_FAILED = "Trading could not be stopped from here. Run python -m trading_age
 STOPPED_UNSURE = ("Trading is stopped, but cancelling open orders at Groww may not have finished. Open orders may remain: "
                   "check the Groww app.")
 ORDER_FAILED = "The order did not go through. Check the Groww app before doing anything else."
+ORDER_UNKNOWN = "Not known whether the order reached Groww. Check the Groww app now. It will not be sent again."
 GROWW_TROUBLE = "could not reach Groww or list its orders: CHECK THE GROWW APP FOR OPEN ORDERS"
 WATCH_NOTE = "a separate watch service idles from its next tick"
 GTT_STATE = "GTT records not updated; the next GTT sync finds these GTTs cancelled at Groww"
@@ -720,6 +721,8 @@ class Bridge:
         public = _public_offer(placed)
         if public.get("status") == "failed":
             return {**_refuse(ORDER_FAILED), "offer": public}
+        if public.get("status") == "unknown":   # the order may have gone: neither a success nor "did not go through"
+            return {"ok": False, "unknown": ORDER_UNKNOWN, "offer": public}
         return {"ok": True, "offer": public}
 
     @staticmethod

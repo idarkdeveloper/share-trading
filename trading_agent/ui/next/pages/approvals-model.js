@@ -71,6 +71,7 @@
       return {word: "Submitted: placed but nothing filled", tone: "warning"};
     }
     if (st === "failed") return {word: (o.mode === "dry" ? "Not placed in the practice account" : "Rejected by the broker: NOT placed") + (text(o.error) ? ". " + o.error : ""), tone: "loss"};   // failed: the order was not placed (live_offers._place)
+    if (st === "unknown") return {word: "Outcome not known: check Groww" + (text(o.error) ? ". " + o.error : ""), tone: "warning"};   // the order may have reached Groww (live_offers._place): never worded as placed or as not placed
     if (st === "rejected") return {word: "Rejected: nothing placed", tone: "none"};
     if (st === "expired") return {word: "Expired: nothing placed", tone: "none"};
     return {word: "Unknown: " + (text(st) || NA), tone: "warning"};

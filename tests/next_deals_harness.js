@@ -412,6 +412,8 @@ check("model: the order words, one for every state the engine produces", () => {
   assert.deepStrictEqual(w({status: "failed", error: null}), {word: "Not placed in the practice account", tone: "loss"});
   assert.deepStrictEqual(w({mode: "live", status: "failed", error: "X: y"}), {word: "Rejected by the broker: NOT placed. X: y", tone: "loss"});
   assert.deepStrictEqual(w({mode: undefined, status: "failed", error: null}), {word: "Rejected by the broker: NOT placed", tone: "loss"});   // not known to be practice: the stricter word
+  assert.deepStrictEqual(w({mode: "live", status: "unknown", error: "E1 text"}), {word: "Outcome not known: check Groww. E1 text", tone: "warning"});
+  assert.deepStrictEqual(w({mode: "live", status: "unknown", error: null}), {word: "Outcome not known: check Groww", tone: "warning"});
   assert.deepStrictEqual(w({status: "rejected"}), {word: "Rejected: nothing placed", tone: "none"});
   assert.deepStrictEqual(w({status: "expired"}), {word: "Expired: nothing placed", tone: "none"});
   assert.deepStrictEqual(w({status: "weird"}), {word: "Unknown: weird", tone: "warning"});
@@ -476,6 +478,7 @@ check("model: outcome of the four answers, and nothing unclear is ever 'refused'
   const failed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "failed", error: "X: y", filled: null})}; assert.strictEqual(o(failed, null).kind, "refused");
   const placed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "placed", filled: null})}; assert.strictEqual(o(placed, null).kind, "placing");
   const weird = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "weird"})}; assert.strictEqual(o(weird, null).kind, "unknown");
+  const unk = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "unknown"})}; assert.deepStrictEqual(o(unk, null), U);   // the engine's own "outcome not known": never placed, never refused
 });
 check("model: the mode sentences and wording rules: never 'Paper trading only', never Execute, REAL in words", () => {
   const texts = [];
@@ -591,8 +594,9 @@ check("model: the engine's status words are all handled (the engine has no singl
   const re = /(?:status\s*=\s*|"status":\s*)"(\w+)"/g, re2 = /else "(\w+)"\s*$/gm;
   while ((m = re.exec(eng))) found.add(m[1]);
   while ((m = re2.exec(eng))) if (/"done" if/.test(eng.slice(Math.max(0, m.index - 200), m.index))) found.add(m[1]);
-  assert.deepStrictEqual([...found].sort(), ["done", "executing", "expired", "failed", "pending", "placed", "rejected"]);
+  assert.deepStrictEqual([...found].sort(), ["done", "executing", "expired", "failed", "pending", "placed", "rejected", "unknown"]);
   for (const st of found) { const w = ApprovalsModel.build({approvals: res(Object.assign(fxd("dry"), {recent: [Object.assign({}, FXD.dry.recent[0], {status: st})]})), state: res(fxd("state_live"))}, NOW, EMPTY()).recent[0].status.word; assert.ok(!/^Unknown/.test(w), st + ": " + w); }
+  assert.strictEqual(ApprovalsModel.build({approvals: res(Object.assign(fxd("dry"), {recent: [Object.assign({}, FXD.dry.recent[0], {status: "unknown"})]})), state: res(fxd("state_live"))}, NOW, EMPTY()).recent[0].status.word.indexOf("Outcome not known: check Groww"), 0);
 });
 
 

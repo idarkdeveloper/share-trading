@@ -678,6 +678,23 @@ def test_a_failed_order_is_not_reported_as_a_success(b, key):
     assert SECRET_TEXT not in json.dumps(out) and "/home/idev" not in json.dumps(out)
 
 
+def test_an_order_whose_outcome_is_not_known_is_neither_a_success_nor_a_failure(b, key):
+    """The engine's offer is 'unknown': the order may have reached Groww. The phone is never told ok:true (placed) and never
+    'did not go through' (not placed): it gets the engine's own 'not known' sentence."""
+    code = review_code(b)
+    real = b.approvals.approve
+
+    def unknown(oid, via):
+        o = real(oid, via)
+        o.update(status="unknown", error="The order may have reached Groww (ReadTimeout). Reference AP-ABCDEF123456.")
+        return o
+    b.approvals.approve = unknown                        # type: ignore[method-assign]
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is False and out["unknown"] == app_bridge.ORDER_UNKNOWN and "refused" not in out
+    assert out["offer"]["status"] == "unknown"
+    assert app_bridge.ORDER_FAILED not in json.dumps(out) and "NOT placed" not in json.dumps(out)
+
+
 def test_a_restart_forgets_codes(b, key, make_bridge):
     code = review_code(b)
     b2 = make_bridge(clock=b.clock_fake)

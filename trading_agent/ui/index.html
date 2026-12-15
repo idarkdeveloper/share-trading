@@ -852,7 +852,7 @@
     b.setAttribute("aria-expanded", String(open)); b.textContent = open ? "Hide" : "Show";
   });
   const aprTime = (iso) => String(iso || "").slice(11, 16);
-  const aprStatus = {pending: "waiting", executing: "placing…", placed: "placed, not filled yet", done: "done", failed: "NOT placed", rejected: "rejected", expired: "expired"};
+  const aprStatus = {pending: "waiting", executing: "placing…", placed: "placed, not filled yet", done: "done", failed: "NOT placed", unknown: "outcome NOT KNOWN: check Groww", rejected: "rejected", expired: "expired"};
   async function loadApprovals(){
     if(MODE !== "live") return;
     try { APR = await api("/api/approvals"); } catch(e){ return; }
@@ -935,7 +935,7 @@
       if(act === "approve"){
         const r = await api("/api/approvals/approve", {id});
         delete APR_REVIEW[id];
-        toast(r.started ? "Placing the order… the result follows here and in Telegram." : "Done: " + (r.offer && (aprStatus[r.offer.status] || r.offer.status)));
+        toast(r.started ? "Placing the order… the result follows here and in Telegram." : r.offer && r.offer.status === "unknown" ? "Outcome not known: the order may have reached Groww. Check Groww now. It will not be sent again." : "Done: " + (r.offer && (aprStatus[r.offer.status] || r.offer.status)));
         setTimeout(loadApprovals, 6000);
       }
     } catch(e){ toast(e.message); if(act === "approve") delete APR_REVIEW[id]; }

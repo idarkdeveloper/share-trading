@@ -120,14 +120,14 @@ def test_the_order_words_are_the_specs_and_the_engines_statuses_are_all_covered(
     import re
     src = MODEL.read_text(encoding="utf-8")
     for word in ("Awaiting approval", "Pending checks", "Blocked: ", "Submitted: placing", "Submitted: placed, not filled yet", "Confirmed: filled ", "Submitted: placed but nothing filled",
-                 "Rejected by the broker: NOT placed", "Not placed in the practice account", "Rejected: nothing placed", "Expired: nothing placed", "Unknown: ", "Unknown: checking",
+                 "Rejected by the broker: NOT placed", "Not placed in the practice account", "Rejected: nothing placed", "Expired: nothing placed", "Outcome not known: check Groww", "Unknown: ", "Unknown: checking",
                  "The engine did not say whether the order went.", "and in your messages"):
         assert word in src, word
     assert "Telegram" not in src and "No answer from the engine" not in src
     # the engine has no single list of statuses: they are the words assigned to an offer's `status` in live_offers.py
     eng = (HERE.parent / "trading_agent" / "live_offers.py").read_text(encoding="utf-8")
     found = set(re.findall(r'(?:status\s*=\s*|"status":\s*)"(\w+)"', eng)) | set(re.findall(r'"done" if .* else "(\w+)"', eng))
-    assert found == {"pending", "executing", "placed", "done", "failed", "rejected", "expired"}, found
+    assert found == {"pending", "executing", "placed", "done", "failed", "rejected", "expired", "unknown"}, found
     for status in found:
         assert re.search(rf'"{status}"', src), status
     assert "Paper trading only" not in src

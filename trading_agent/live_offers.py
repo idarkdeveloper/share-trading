@@ -30,6 +30,7 @@ from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from .broker import OrderOutcomeUnknown
 from .state import atomic_write
 from .timezones import IST
 
@@ -45,6 +46,15 @@ BUY_FROM = dtime(9, 17)          # no buys before this (IST), as the broker's ow
 PRICE_MOVE_PCT = 1.0             # approval is refused when the price moved more than this since the offer
 DEFAULT_SIZE_PCT = 10.0          # of the budget, when the recommendation names no amount
 KEEP_OFFERS = 300
+# An order that is being placed (executing), placed and not filled yet, or may have reached Groww with no known outcome
+# (unknown): the money of a buy in one of these is at work even though the ledger does not hold it yet.
+IN_FLIGHT = ("executing", "placed", "unknown")
+UNKNOWN_SENTENCE = "This offer's order may have reached Groww and its outcome is not known. Check Groww."
+
+
+def _already(status: str) -> str:
+    """Why an offer that is not pending cannot be acted on again."""
+    return UNKNOWN_SENTENCE if status == "unknown" else f"This offer is already {status}."
 _LOCAL = threading.RLock()
 
 
@@ -160,8 +170,8 @@ class OfferBook:
 
     def _save(self, d: dict[str, Any]) -> None:
         offers = d["offers"]
-        if len(offers) > KEEP_OFFERS:   # drop the oldest finished ones; never a pending or executing offer
-            old = sorted((o for o in offers.values() if o["status"] not in ("pending", "executing", "placed")),
+        if len(offers) > KEEP_OFFERS:   # drop the oldest finished ones; never a pending, executing, placed or unknown offer
+            old = sorted((o for o in offers.values() if o["status"] not in ("pending", "executing", "placed", "unknown")),
                          key=lambda o: o["created_at"])
             for o in old[:len(offers) - KEEP_OFFERS]:
                 offers.pop(o["id"], None)
@@ -200,13 +210,11 @@ class OfferBook:
             if o is None:
                 return None, "No such offer."
             if o["status"] != "pending":
-                return None, f"This offer is already {o['status']}."
+                return None, _already(o["status"])
             if o["side"] == "buy" and limit is not None:
                 led = d["ledger"].get(o["mode"], {})
                 used = sum(float(r.get("cost") or 0) for r in led.values())
-                busy = sum(float(x["est_value"]) for x in d["offers"].values()
-                           if x["mode"] == o["mode"] and x["side"] == "buy" and x["status"] in ("executing", "placed")
-                           and x["id"] != o["id"] and not x.get("filled"))
+                busy = self.placing(d, o["mode"], o["id"])
                 if used + busy + float(o["est_value"]) > limit * 1.0001:
                     return None, (f"The budget does not fit this buy with the orders being placed right now "
                                   f"({_inr(used)} at work + {_inr(busy)} placing + {_inr(float(o['est_value']))}).")
@@ -214,6 +222,17 @@ class OfferBook:
             o.setdefault("history", []).append({"at": now, "what": f"approved via {via}"})
             self._save(d)
             return o, None
+
+    @staticmethod
+    def placing(d: dict[str, Any], mode: str, exclude: str | None = None, statuses: tuple[str, ...] = IN_FLIGHT) -> float:
+        """The money of buys of ``mode`` that are being placed, placed and not filled, or whose outcome is not known
+        (``IN_FLIGHT``), at their offered value: it is not in the ledger yet, so it must be counted here. Not ``exclude``."""
+        return sum(float(x["est_value"]) for x in d["offers"].values()
+                   if x["mode"] == mode and x["side"] == "buy" and x["status"] in statuses
+                   and x["id"] != exclude and not x.get("filled"))
+
+    def in_flight(self, mode: str, statuses: tuple[str, ...] = IN_FLIGHT) -> float:
+        return self.placing(self.load(), mode, None, statuses)
 
     def apply_fill(self, mode: str, symbol: str, side: str, qty: float, price: float) -> None:
         """Keep the ledger of what this feature holds: quantity and what was paid for it."""
@@ -350,7 +369,7 @@ class Approvals:
         if window:
             raise Refused(window)
         for o in self.book.load()["offers"].values():
-            if o["symbol"] == symbol and o["side"] == side and o["mode"] == self.mode and o["status"] in ("pending", "executing"):
+            if o["symbol"] == symbol and o["side"] == side and o["mode"] == self.mode and o["status"] in ("pending", "executing", "unknown"):
                 raise Refused(f"An offer to {side} {symbol} is already open (#{o['code']}).")
         price = float(self.deps.price(symbol) or 0)
         if not price > 0:
@@ -362,7 +381,7 @@ class Approvals:
             if blocked:
                 raise Refused(blocked)
             target = want if want > 0 else b["budget"] * DEFAULT_SIZE_PCT / 100.0
-            room = b["budget"] - self.book.used(self.mode)
+            room = b["budget"] - self.book.used(self.mode) - self.book.in_flight(self.mode)
             amount = min(target, b["max_order"], room, float(self.deps.cash()))
             qty = int(amount // price)
             if qty < 1:
@@ -435,8 +454,13 @@ class Approvals:
             blocked = self.deps.buy_block(symbol)
             add("market filters", not blocked, blocked or "no filter or brake blocks this buy")
             used = self.book.used(self.mode)
-            add("budget", used + value <= b["budget"] * 1.0001,
-                f"{_inr(used)} at work + {_inr(value)} against a budget of {_inr(b['budget'])}")
+            # The review counts the buys whose outcome is not known. Buys being placed right now are counted by claim(), under
+            # the lock, which is where two approvals at the same moment are told apart (and has its own sentence).
+            busy = self.book.in_flight(self.mode, ("unknown",))
+            add("budget", used + busy + value <= b["budget"] * 1.0001,
+                f"{_inr(used)} at work + {_inr(value)} against a budget of {_inr(b['budget'])}" if not busy else
+                f"{_inr(used)} at work + {_inr(busy)} being placed or not known + {_inr(value)} "
+                f"against a budget of {_inr(b['budget'])}")
             cash = float(self.deps.cash())
             add("cash", value <= cash, f"{_inr(cash)} free for {_inr(value)}")
         else:
@@ -463,7 +487,8 @@ class Approvals:
         price = float(self.deps.price(offer["symbol"]) or 0)
         res: dict[str, Any] = {"offer": offer, "price": price, "checks": [], "ok": False, "budget": self.budget()}
         if offer["status"] != "pending":
-            res["checks"] = [("status", False, f"this offer is {offer['status']}")]
+            res["checks"] = [("status", False, UNKNOWN_SENTENCE if offer["status"] == "unknown"
+                              else f"this offer is {offer['status']}")]
             return res
         reviewed = self.book.update(offer_id, ("pending",), reviewed_at=_iso(now), event={"at": _iso(now), "what": "reviewed"})
         res["offer"] = reviewed or offer
@@ -492,7 +517,7 @@ class Approvals:
         o = self.book.update(offer_id, ("pending",), status="rejected", event={"at": _iso(now), "what": f"rejected via {via}"})
         if o is None:
             cur = self.book.get(offer_id)
-            raise Refused("No such offer." if cur is None else f"This offer is already {cur['status']}.")
+            raise Refused("No such offer." if cur is None else _already(cur["status"]))
         return o
 
     def approve(self, offer_id: str, via: str) -> dict[str, Any]:
@@ -504,7 +529,7 @@ class Approvals:
         self._expire_if_due(offer, now)
         offer = self.book.get(offer_id) or offer
         if offer["status"] != "pending":
-            raise Refused(f"This offer is already {offer['status']}.")
+            raise Refused(_already(offer["status"]))
         problem = self._mode_problem(offer)
         if problem:
             raise Refused(problem)
@@ -526,12 +551,29 @@ class Approvals:
         oid, qty, side, symbol = offer["id"], int(offer["qty"]), offer["side"], offer["symbol"]
         try:
             order = self.deps.place(offer, qty, oid)
+        except OrderOutcomeUnknown as e:   # before Exception: the order may exist, so it is neither placed nor failed
+            log.warning("approved %s %s %s: the outcome is not known (%s)", side, qty, symbol, e.cause_type)
+            extra = {"groww_order_id": e.groww_order_id} if e.groww_order_id else {}
+            done = self.book.update(oid, ("executing",), status="unknown", reference=e.reference,
+                                    error=f"The order may have reached Groww ({e.cause_type}). Reference {e.reference}.",
+                                    lookups=0, event={"at": _iso(self.deps.now()), "what": f"outcome not known: {e.cause_type}"},
+                                    **extra)
+            if done is not None:   # one message, from the process whose compare-and-set won
+                self._tell(done)
+            return done or offer
         except Exception as e:  # noqa: BLE001 - nothing is retried: a second try could place a second order
             log.warning("approved %s %s %s failed: %s", side, qty, symbol, e)
             done = self.book.update(oid, ("executing",), status="failed", error=f"{type(e).__name__}: {e}"[:300],
                                     event={"at": _iso(self.deps.now()), "what": f"failed: {type(e).__name__}"})
             self._tell(done or offer)
             return done or offer
+        return self._finish(offer, order, price, ("executing",))
+
+    def _finish(self, offer: dict[str, Any], order: dict[str, Any], price: float, expect: tuple[str, ...],
+                **extra: Any) -> dict[str, Any]:
+        """The broker's order is known: write it to the offer (if its status is still one of ``expect``), the ledger and the
+        order history, and tell the user once."""
+        oid, side, symbol = offer["id"], offer["side"], offer["symbol"]
         filled = _filled(order)
         fill_price = _fill_price(order, price)
         status = "done" if order.get("status") in ("filled", "partial", "failed") else "placed"
@@ -539,8 +581,10 @@ class Approvals:
             status = "failed"
         result = {k: order.get(k) for k in ("groww_order_id", "order_reference_id", "order_status", "status", "limit_price",
                                             "filled_quantity", "average_fill_price", "remark", "fees") if order.get(k) is not None}
-        done = self.book.update(oid, ("executing",), status=status, order=result, filled=filled, fill_price=fill_price,
+        done = self.book.update(oid, expect, status=status, order=result, filled=filled, fill_price=fill_price, **extra,
                                 event={"at": _iso(self.deps.now()), "what": f"order {order.get('status')}, filled {filled:g}"})
+        if done is None and "executing" not in expect:
+            return offer   # another process wrote this result first (it applied the fill and told the user): once only
         if filled > 0:
             self.book.apply_fill(self.mode, symbol, side, filled, fill_price)
         try:
@@ -588,6 +632,15 @@ class Approvals:
         except Exception as e:  # noqa: BLE001 - the offer record is the truth; a message is a courtesy
             log.warning("could not send the result of offer %s: %s", offer.get("code"), e)
 
+    @staticmethod
+    def _recent(mine: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Every offer whose outcome is not known first (never cut off), then the other finished ones, newest first, 15 in all."""
+        def newest(rows: Any) -> list[dict[str, Any]]:
+            return sorted(rows, key=lambda o: o["created_at"], reverse=True)
+        unknown = newest(o for o in mine if o["status"] == "unknown")
+        rest = newest(o for o in mine if o["status"] not in ("pending", "unknown"))
+        return unknown + rest[:max(0, 15 - len(unknown))]
+
     # -- views --------------------------------------------------------------------------------------------
     def summary(self) -> dict[str, Any]:
         now = self.deps.now()
@@ -600,7 +653,7 @@ class Approvals:
                 "approved_today": sum(1 for o in mine if o.get("approved_at", "")[:10] == today),
                 "open": sorted((o for o in mine if o["status"] == "pending" and (_parse(o["expires_at"]) or now) > now),
                                key=lambda o: o["created_at"]),
-                "recent": sorted((o for o in mine if o["status"] != "pending"), key=lambda o: o["created_at"], reverse=True)[:15],
+                "recent": self._recent(mine),
                 "positions": self.book.ledger(self.mode)}
 
 
@@ -633,14 +686,25 @@ def result_text(offer: dict[str, Any]) -> str:
     dry = offer["mode"] == "dry"
     head = f"{'PRACTICE ' if dry else ''}{offer['side'].upper()} {offer['qty']} × {offer['symbol']} (#{offer['code']})"
     st = offer["status"]
+    ref = offer.get("reference") or "?"
+    if st == "unknown":
+        if offer.get("gave_up_at"):
+            return (f"<b>{_e(head)}: outcome still NOT KNOWN</b> after {_e(offer.get('lookups') or 0)} look-ups. Check Groww now "
+                    f"(reference {_e(ref)}). If Groww has no such order, run on the server: "
+                    f"python -m trading_agent offer-outcome {_e(offer['code'])} --not-placed")
+        return (f"<b>{_e(head)}: outcome NOT KNOWN.</b> The order may have reached Groww. Check Groww now for "
+                f"{offer['side'].upper()} {offer['qty']} × {_e(offer['symbol'])} (reference {_e(ref)}). It will not be sent again. "
+                "The engine looks it up at Groww and tells you what it finds.")
+    found = "found at Groww: " if offer.get("found_later") else ""   # an order that was 'not known' and has been found
     if st == "failed":
-        return f"<b>{_e(head)}: NOT placed.</b> {_e(offer.get('error') or 'The broker refused it.')}"
+        return f"<b>{_e(head)}: {found}NOT placed.</b> {_e(offer.get('error') or 'The broker refused it.')}"
     filled = float(offer.get("filled") or 0)
     o = offer.get("order") or {}
     if st == "placed":
-        return f"<b>{_e(head)}: placed</b>, not filled yet (order {_e(o.get('groww_order_id') or '?')}). I will tell you when it is."
+        end = "Check Groww for the fill." if found else "I will tell you when it is."
+        return f"<b>{_e(head)}: {found}placed</b>, not filled yet (order {_e(o.get('groww_order_id') or '?')}). {end}"
     if filled <= 0:
-        return f"<b>{_e(head)}: placed but nothing filled.</b> {_e(o.get('remark') or '')}"
+        return f"<b>{_e(head)}: {found}placed but nothing filled.</b> {_e(o.get('remark') or '')}"
     px = float(offer.get("fill_price") or offer["ref_price"])
     part = "" if filled >= offer["qty"] else f" (part: {filled:g} of {offer['qty']})"
-    return f"<b>{_e(head)}: filled</b>{part} {filled:g} × {px:,.2f} = {_inr(filled * px)}."
+    return f"<b>{_e(head)}: {found}filled</b>{part} {filled:g} × {px:,.2f} = {_inr(filled * px)}."

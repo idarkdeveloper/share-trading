@@ -202,3 +202,20 @@ def test_placing_in_telegram_without_a_review_is_refused(tmp_path, monkeypatch):
     b.handle(tap(f"lo:{o['id']}:rv", uid=51))
     b.handle(tap(f"lo:{o['id']}:pl", uid=52))
     assert len(w.placed) == 1
+
+
+def test_an_order_that_may_have_reached_groww_is_never_called_not_placed_in_telegram(bot):
+    from trading_agent.broker import OrderOutcomeUnknown
+    o = bot.a.make_offer(rec(notional=7_600))
+    bot.w.fail_with = OrderOutcomeUnknown("AP-ABCDEF123456", TimeoutError("x"))
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    assert bot.a.book.get(o["id"])["status"] == "unknown"
+    assert len(bot.w.sent) == 1 and "outcome NOT KNOWN" in bot.w.sent[0]       # the one message is the engine's
+    assert not any("Not placed" in t for t in bot.api.texts())
+    bot.w.fail_with = None
+    bot.bot.handle(tap(f"lo:{o['id']}:pl", uid=51))                             # a second press
+    assert bot.w.placed == [] and len(bot.w.sent) == 1
+    last = bot.api.texts()[-1]
+    assert "outcome is not known" in last and "Not placed" not in last
+    bot.bot.handle(tap(f"lo:{o['id']}:rj", uid=52))                              # reject says the same
+    assert bot.a.book.get(o["id"])["status"] == "unknown"

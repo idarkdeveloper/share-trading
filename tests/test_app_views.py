@@ -893,3 +893,23 @@ def test_a_plain_stock_error_sentence_stays(views, fake):
     object.__setattr__(fake, "stock", lambda ticker, exchange="NSE": {
         "ticker": ticker, "name": "X", "price": {"last": 1.0, "prev_close": 1.0}, "error": "No price for this share right now."})
     assert views.write_stock("SAMPLEA")["error"] == "No price for this share right now."
+
+
+def test_an_unknown_order_reaches_the_phone_as_unknown_never_as_placed(settings, views, monkeypatch, tmp_path):
+    """The engine's 'outcome not known' offer passes through the feed with its status: not 'placed', not 'failed'."""
+    from trading_agent.broker import OrderOutcomeUnknown
+    from trading_agent.live_approval import _public
+    from .test_live_offers import make, rec as offer_rec
+    w, a = make(tmp_path / "eng")
+    o = a.make_offer(offer_rec(ticker="ITC", notional=5_000))
+    w.fail_with = OrderOutcomeUnknown("AP-ABCDEF123456", TimeoutError("x"))
+    done = a.approve(o["id"], "app")
+    pub = app_views._public_offer(_public(done))
+    assert pub["status"] == "unknown" and "may have reached Groww" in pub["error"] and pub["filled"] is None
+    recs = [{"at": "2026-12-12T05:00:00+00:00", "action": "buy", "ticker": "ITC", "headline": "h", "confidence": "high", "investor": "X"}]
+    _state(settings, recs)
+    pub["created_at"] = "2026-12-13T05:00:00+00:00"
+    monkeypatch.setattr(live_approval, "api_state", lambda s: _offers(recent=[pub]))
+    views.write_offers()
+    got = views.write_ideas()["recommendations"]
+    assert got[0]["order_state"] == "unknown"
