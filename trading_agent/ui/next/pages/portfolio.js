@@ -12,7 +12,12 @@
   var Spark = lib("Sparkline", "../components/sparkline.js"), Table = lib("DataTable", "../components/data-table.js");
   var F = lib("Format", "../components/format.js");
 
-  var TITLES = {"pf-chart": "Portfolio value over time", "pf-holdings": "Holdings", "pf-pl": "Profit or loss by holding", "pf-stops": "Stop-losses at Groww", "pf-actions": "Refresh"};
+  var TITLES = {"pf-chart": "Portfolio value over time", "pf-holdings": "Holdings", "pf-pl": "Profit or loss by holding", "pf-stops": "Stop-losses at Groww", "pf-actions": "Refresh",
+    "pf-allocation": "Allocation", "pf-news": "News on your holdings", "pf-returns": "Your return", "pf-dividends": "Dividends", "pf-realised": "Realised profit and charges", "pf-import": "Import Groww reports"};
+  var GENERIC = "Could not load this.";
+  // a section's id is its data-section; the realised-profit card sits in its own slot because the tile above already uses the slot named pf-realised
+  function slotOf(id) { return id === "pf-realised" ? "pf-realised-card" : id; }
+  var REPORT_IDS = ["pf-returns", "pf-dividends", "pf-realised"];
   var MAIN = ["pf-holdings", "pf-pl", "pf-stops", "pf-actions"];   // the sections drawn from the holdings group of routes
   var TONES = ["profit", "loss", "warning", "flat", "none"];
   var COLUMNS = [   // label, sort key, type, alignment. Stop at Groww sits right after Name so it is in view without scrolling sideways; Symbol stays put (sticky)
@@ -78,6 +83,60 @@
     return tabs + "<div data-chart-mount></div>" + (tab === "invested" ? '<p class="ov-note">' + esc(c.investedNote) + "</p>" : "");
   }
 
+
+  // ---- the second half: allocation, news, returns, dividends, realised profit, import --------------------------------------------------------
+  function allocationBody(a, basis) {
+    var tabs = '<div class="pf-tabs" role="group" aria-label="Share of">' + [["current", "Current value"], ["invested", "Invested"]].map(function (t) {
+      return '<button type="button" data-basis="' + t[0] + '" aria-pressed="' + (t[0] === basis ? "true" : "false") + '">' + esc(t[1]) + "</button>";
+    }).join("") + "</div>";
+    return '<p class="ov-line">' + esc(a.summary) + "</p>" + tabs + '<div class="pf-alloc">' + [a.asset, a.cap, a.sector].map(function (l) { return Bars.html(l); }).join("") + "</div>" +
+      a.notes.map(function (n) { return '<p class="ov-note">' + esc(n) + "</p>"; }).join("") + '<p class="ov-note">' + esc(a.definition) + "</p>";
+  }
+
+  function newsBody(m) {
+    var items = m.items.map(function (n) {
+      var title = n.href ? '<a class="pf-headline" href="' + esc(n.href) + '" target="_blank" rel="noopener noreferrer">' + esc(n.title) + "</a>" : '<span class="pf-headline">' + esc(n.title) + "</span>";
+      var word = n.tag === "positive" ? "Positive" : n.tag === "negative" ? "Negative" : "Neutral";
+      return '<li class="pf-news-item"><div class="pf-news-top"><span class="pf-sym">' + esc(n.symbol) + '</span><span class="pf-change" data-tone="' + tone(n.change.tone) + '">Today ' + esc(n.change.text) + "</span>" +
+        '<span class="pf-tag" data-tag="' + n.tag + '">' + word + "</span></div>" + title + '<div class="pf-news-meta">' + esc(n.source ? n.source + " · " + n.time : n.time) + "</div></li>";
+    }).join("");
+    return '<p class="ov-note">News on your holdings is an input to your research, not a recommendation.</p>' + (m.note ? '<p class="ov-note">' + esc(m.note) + "</p>" : "") + '<ul class="pf-newslist">' + items + "</ul>";
+  }
+
+  function big(t) { return '<div class="pf-big" data-tone="' + tone(t.tone) + '">' + esc(t.text) + "</div>"; }
+  function pairs(list) { return '<ul class="pf-pairs">' + list.map(function (x) { return "<li><span>" + x[0] + "</span><span>" + x[1] + "</span></li>"; }).join("") + "</ul>"; }
+  function returnsBody(r) {
+    return big(r.headline) + '<p class="ov-note">a year, before charges · ' + esc(r.period) + " · " + esc(r.bought) + " bought" + (r.withDividends ? ", dividends included" : "") + "</p>" +
+      pairs(r.rows.map(function (b) { return ["The same money in " + esc(b.label), '<span data-tone="' + tone(b.xirr.tone) + '">' + esc(b.xirr.text) + '</span> · <span data-tone="' + tone(b.gap.tone) + '">' + esc(b.gap.text) + "</span>"]; })) +
+      (r.skipped ? '<p class="ov-note">' + esc(r.skipped) + "</p>" : "") + '<p class="ov-note">' + esc(r.imported) + "</p>";
+  }
+  function dividendsBody(d) {
+    return '<div class="pf-big">' + esc(d.total) + '</div><p class="ov-note">' + esc(d.line) + "</p>" + Bars.html(d.quarters) +
+      (d.top.length ? '<p class="ov-note">Most from: ' + d.top.map(function (t) { return esc(t.company) + " " + esc(t.amount); }).join(" · ") + "</p>" : "") + '<p class="ov-note">' + esc(d.imported) + "</p>";
+  }
+  function realisedBody(r) {
+    var st = r.stats;
+    return big(st.realised) + '<p class="ov-note">realised, ' + esc(st.period) + "</p>" +
+      pairs(st.split.map(function (x) { return [esc(x.name) + " (" + esc(plural(x.lots)) + ")", '<span data-tone="' + tone(x.pnl.tone) + '">' + esc(x.pnl.text) + "</span>"]; }).concat([["Charges paid", esc(r.charges.total)]])) +
+      (r.charges.rows.length ? '<p class="ov-note">' + r.charges.rows.slice(0, 4).map(function (c) { return esc(c.name) + " " + esc(c.amount); }).join(" · ") + "</p>" : "") +
+      '<p class="ov-note">Still held: ' + esc(st.held) + ". The split is by how long each lot was held, not tax advice.</p>" + '<p class="ov-note">' + esc(r.imported) + "</p>";
+  }
+  function plural(n) { return n + (n === 1 ? " lot" : " lots"); }
+
+  function importBody(imp) {
+    var off = imp.busy ? " disabled" : "";
+    return '<p class="ov-note">Import the Dividend Report (PDF) or the Stocks P&amp;L report (xlsx) you downloaded from Groww. Only the table rows are kept. This is not an order and sends nothing to Groww.</p>' +
+      '<div class="pf-actions"><button type="button" class="ov-button" data-action="choose-report"' + off + ">" + (imp.busy ? "Importing…" : "Choose a report") + "</button>" +
+      '<input type="file" hidden accept=".pdf,.xlsx" data-import-file aria-label="Groww report file"' + off + "></div>" +
+      '<p class="ov-note pf-import-msg" role="status" data-import-msg' + (imp.msg ? ' data-tone="' + tone(imp.tone) + '"' : "") + ">" + F.esc(imp.msg || "") + "</p>";
+  }
+
+  function base64Of(buf) {
+    var bytes = new Uint8Array(buf), bin = "";
+    for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return bin;
+  }
+
   // ---- the page ----------------------------------------------------------------------------------------------------------------
   function create(deps) {
     var Portfolio = deps.Portfolio, Model = deps.Model, Chart = deps.ChartPanel, Toast = deps.Toast;
@@ -86,6 +145,7 @@
     var loaders = {}, lastHtml = {}, lastRaw = null, model = null, chartRes = null, chart = null, chartSeq = 0, mainSeq = 0;
     var sort = {key: "valueNum", dir: "desc"}, range = "1M", tab = "value", busy = null, focusId = null;
     var sparks = {}, queue = [], active = 0, sparkGen = 0;
+    var anRes = null, basis = "current", newsRes = null, repRes = null, anSeq = 0, newsSeq = 0, repSeq = 0, imp = {busy: false, msg: "", tone: "none"}, onChange = null;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
     function put(name, html) { var el = slot(name); if (!el || lastHtml[name] === html) return; lastHtml[name] = html; el.innerHTML = html; }
@@ -159,6 +219,7 @@
         put("pf-stops", section("pf-stops", {state: "ready", body: stopsBody(m)}));
       }
       drawActions();
+      drawAllocation();
       if (sparksNeeded) { startSparks(); cue(); } else { sparkGen++; queue = []; }
       if (focusId && MAIN.indexOf(focusId) >= 0) { focusHeading(focusId); focusId = null; }
     }
@@ -185,8 +246,82 @@
       if (focusId === "pf-chart") { focusHeading("pf-chart"); focusId = null; }
     }
 
+
+    // ---- the second half ------------------------------------------------------------------------------------------------------------
+    function draw(id, o) { put(slotOf(id), section(id, o)); if (o.state !== "loading" && focusId === id) { focusHeading(slotOf(id)); focusId = null; } }
+    function failed(id) { draw(id, {state: "error"}); }
+
+    function drawAllocation() {
+      if (!alive || !anRes) return;
+      var a = Model.analysis(anRes, basis);
+      if (a.state === "error") { failed("pf-allocation"); return; }
+      if (a.state === "empty") { draw("pf-allocation", {state: "empty", message: a.message}); return; }
+      var hf = model && model.state === "ready" ? model.freshness : null, when = a.asOf;
+      var fresh = hf && hf.state === "stale" ? hf : {state: hf && hf.state === "fresh" && F.isTime(when) ? "fresh" : "unverified", asOf: when};
+      draw("pf-allocation", {state: "ready", body: allocationBody(a, basis), freshness: fresh});
+    }
+
+    function drawNews() {
+      if (!alive || !newsRes) return;
+      var m = Model.news(newsRes, now());
+      if (m.state === "error") { failed("pf-news"); return; }
+      if (m.state === "empty") { draw("pf-news", {state: "empty", message: m.message}); return; }
+      draw("pf-news", {state: "ready", body: newsBody(m), freshness: {state: F.isTime(m.asOf) ? "fresh" : "unverified", asOf: m.asOf}});
+    }
+
+    function drawReports() {
+      if (!alive || !repRes) return;
+      var m = Model.reports(repRes, now());
+      var parts = [["pf-returns", m.returns, returnsBody], ["pf-dividends", m.dividends, dividendsBody], ["pf-realised", m.realised, realisedBody]];
+      parts.forEach(function (x) {
+        if (x[1].state === "error") failed(x[0]);
+        else if (x[1].state === "empty") draw(x[0], {state: "empty", message: x[1].message});
+        else draw(x[0], {state: "ready", body: x[2](x[1])});
+      });
+      var t = m.realised.tile;
+      put("pf-realised", Metric.html({label: t.label, value: t.value, sub: t.sub, tone: t.tone, icon: t.icon}));
+    }
+
+    function drawImport() { if (alive) draw("pf-import", {state: "ready", body: importBody(imp)}); }
+
+    function switchBasis(b) {
+      if (b !== "current" && b !== "invested") return;
+      basis = b; drawAllocation();
+    }
+
+    function importFailed(message) {
+      imp = {busy: false, msg: message, tone: "loss"};
+      Toast.show(message, "loss"); drawImport(); focusHeading("pf-import");
+    }
+
+    function startImport(f) {
+      if (!alive || imp.busy) return;
+      var problem = Model.importCheck({name: f ? f.name : null, size: f ? f.size : null});
+      if (problem) { imp = {busy: false, msg: problem, tone: "warning"}; drawImport(); return; }
+      var g = gen, send = typeof deps.btoa === "function" ? deps.btoa : (typeof btoa === "function" ? btoa : null);
+      // a neutral name: the engine puts the name in its refusal sentence, and a Groww file name can hold the account number
+      var name = /\.pdf$/i.test(f.name) ? "report.pdf" : "report.xlsx";
+      imp = {busy: true, msg: "Sending the report…", tone: "none"}; drawImport();
+      var read;
+      try { read = Promise.resolve(f.arrayBuffer()); } catch (e) { read = Promise.reject(e); }
+      read.then(function (buf) {
+        if (!send) throw new Error("no encoder");
+        return Portfolio.importReport(name, send(base64Of(buf)));
+      }).then(function (answer) {
+        if (!alive || g !== gen) return;
+        var msg = Model.importResult(answer);
+        imp = {busy: false, msg: msg, tone: "profit"};
+        Toast.show(msg, "profit"); drawImport(); focusHeading("pf-import");
+        loadReports();
+      }, function (err) {
+        if (!alive || g !== gen) return;
+        // the engine's own words only from a real {status, message} failure; anything else (an unreadable file, an exception) is a plain sentence
+        importFailed(err && typeof err === "object" && typeof err.status === "number" && typeof err.message === "string" && F.shown(err.message) !== F.NA ? err.message : GENERIC);
+      });
+    }
+
     // ---- loading ------------------------------------------------------------------------------------------------------------------
-    function showLoading(id) { put(id, section(id, {state: "loading"})); }
+    function showLoading(id) { put(slotOf(id), section(id, {state: "loading"})); }
 
     function loadMain(opts) {
       var s = ++mainSeq, refresh = opts && opts.refresh === true;
@@ -203,7 +338,24 @@
       });
     }
 
+
+    function loadAnalysis() {
+      var q = ++anSeq;
+      return loaders.analysis.load({analysis: function () { return Portfolio.analysis(); }}).then(function (r) { if (r === null || !alive || q !== anSeq) return; anRes = r; drawAllocation(); });
+    }
+    function loadNews() {
+      var q = ++newsSeq;
+      return loaders.news.load({news: function () { return Portfolio.news(); }}).then(function (r) { if (r === null || !alive || q !== newsSeq) return; newsRes = r; drawNews(); });
+    }
+    function loadReports() {
+      var q = ++repSeq;
+      return loaders.reports.load({reports: function () { return Portfolio.reports(); }}).then(function (r) { if (r === null || !alive || q !== repSeq) return; repRes = r; drawReports(); });
+    }
+
     function retry(id) {
+      if (id === "pf-allocation") { focusId = id; draw(id, {state: "loading"}); loadAnalysis(); return; }
+      if (id === "pf-news") { focusId = id; showLoading(id); loadNews(); return; }
+      if (REPORT_IDS.indexOf(id) >= 0) { focusId = id; REPORT_IDS.forEach(function (x) { draw(x, {state: "loading"}); }); loadReports(); return; }
       if (id === "pf-chart") { focusId = id; showLoading(id); dropChart(); loadChart(); return; }
       if (MAIN.indexOf(id) < 0) return;
       focusId = id;
@@ -268,19 +420,23 @@
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       dropChart();
       if (root && onClick) root.removeEventListener("click", onClick);
+      if (root && onChange) root.removeEventListener("change", onChange);
       if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
       if (onScroll && deps.win) deps.win.removeEventListener("resize", onScroll);
-      root = onClick = onScroll = null; busy = null; focusId = null;
+      root = onClick = onChange = onScroll = null; busy = null; focusId = null;
     }
 
     function render(el) {
       teardown();
       alive = true; root = el; lastHtml = {}; lastRaw = null; model = null; chartRes = null; sparks = {}; busy = null; tab = "value";
-      loaders = {main: deps.Loader.create(), chart: deps.Loader.create()};
+      loaders = {main: deps.Loader.create(), chart: deps.Loader.create(), analysis: deps.Loader.create(), news: deps.Loader.create(), reports: deps.Loader.create()};
+      anRes = newsRes = repRes = null; basis = "current"; imp = {busy: false, msg: "", tone: "none"};
       el.innerHTML = '<div class="pf-page"><div data-slot="pf-line"></div>' +
         '<div class="pf-tiles"><div data-slot="pf-tiles"></div><div data-slot="pf-realised"></div></div>' +
         '<div class="pf-mid"><div data-slot="pf-chart"></div><div class="pf-side"><div data-slot="pf-stops"></div><div data-slot="pf-actions"></div></div></div>' +
-        '<div data-slot="pf-holdings"></div><div data-slot="pf-pl"></div></div>';
+        '<div data-slot="pf-holdings"></div><div data-slot="pf-pl"></div>' +
+        '<div data-slot="pf-allocation"></div><div data-slot="pf-news"></div>' +
+        '<div class="pf-trio"><div data-slot="pf-returns"></div><div data-slot="pf-dividends"></div><div data-slot="pf-realised-card"></div></div><div data-slot="pf-import"></div></div>';
       onClick = function (e) {
         var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
         if (!t) return;
@@ -290,15 +446,27 @@
         if (s) { sortBy(s.getAttribute("data-sort-key")); return; }
         var b = t.closest("button[data-tab]");
         if (b) { switchTab(b.getAttribute("data-tab")); return; }
+        var bs = t.closest("button[data-basis]");
+        if (bs) { switchBasis(bs.getAttribute("data-basis")); return; }
         var a = t.closest("button[data-action]"), act = a ? a.getAttribute("data-action") : null;
         if (act === "refresh") refresh(); else if (act === "refresh-groww") refreshGroww();
+        else if (act === "choose-report" && !imp.busy) { var el = slot("pf-import"), inp = el ? el.querySelector("input[data-import-file]") : null; if (inp && typeof inp.click === "function") inp.click(); }
+      };
+      onChange = function (e) {
+        var t = e && e.target;
+        if (!t || typeof t.getAttribute !== "function" || t.getAttribute("data-import-file") === null) return;
+        var f = t.files && t.files[0] ? t.files[0] : null;
+        try { t.value = ""; } catch (err) { /* a browser that refuses: the same file simply cannot be chosen twice in a row */ }   // so choosing the same file again still fires
+        if (f) startImport(f);
       };
       onScroll = function () { cue(); };
       el.addEventListener("click", onClick);
+      el.addEventListener("change", onChange);
       el.addEventListener("scroll", onScroll, true);   // scroll does not bubble; the capture phase sees the table box's own scrolling
       if (deps.win) deps.win.addEventListener("resize", onScroll);
-      ["pf-holdings", "pf-pl", "pf-chart", "pf-stops"].forEach(showLoading);
-      return Promise.all([loadMain(), loadChart()]);
+      ["pf-holdings", "pf-pl", "pf-chart", "pf-stops", "pf-allocation", "pf-news", "pf-returns", "pf-dividends", "pf-realised"].forEach(showLoading);
+      drawImport();
+      return Promise.all([loadMain(), loadChart(), loadAnalysis(), loadNews(), loadReports()]);
     }
 
     return {render: render, leave: teardown};

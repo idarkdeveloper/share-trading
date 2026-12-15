@@ -879,7 +879,7 @@ check("portfolio model: nothing prints NaN, undefined or null, and engine text i
 });
 
 // ---- the Portfolio page, driven with a fake element, fake services, fake timers --------------------------------------------------
-const PF_SLOTS = ["pf-line", "pf-tiles", "pf-realised", "pf-chart", "pf-stops", "pf-actions", "pf-holdings", "pf-pl"];
+const PF_SLOTS = ["pf-line", "pf-tiles", "pf-realised", "pf-chart", "pf-stops", "pf-actions", "pf-holdings", "pf-pl", "pf-allocation", "pf-news", "pf-returns", "pf-dividends", "pf-realised-card", "pf-import"];
 function pfRoot() {
   const root = {listeners: {}, adds: 0, removes: 0, slots: {}, writes: {}, focused: [], sparkSets: []};
   root.addEventListener = (t, f) => { root.adds++; (root.listeners[t] = root.listeners[t] || []).push(f); };
@@ -906,6 +906,8 @@ function pfRoot() {
   root.clickAction = (name) => root.fire("click", btn("data-action", name));
   root.clickSort = (key) => root.fire("click", btn("data-sort-key", key));
   root.clickTab = (id) => root.fire("click", btn("data-tab", id));
+  root.clickBasis = (b) => root.fire("click", btn("data-basis", b));
+  root.chooseFile = (file) => { const input = {files: file ? [file] : [], value: "C:\\fakepath\\" + (file ? file.name : ""), getAttribute: (a) => (a === "data-import-file" ? "" : null), closest: () => null}; root.fire("change", input); return input; };
   return root;
 }
 function pfRig(fixtureName, over) {
@@ -917,7 +919,16 @@ function pfRig(fixtureName, over) {
     return gates[name] ? gates[name].p.then(run) : run();
   };
   const cand = {inflight: 0, max: 0, asked: [], gate: null};
+  const fxa = fx("portfolio-analysis"), fxr = fx("portfolio-reports"), pick = (o) => (over && over.answers && over.answers[o.k]) || o.d;
+  const answer = (src, name, key) => (arg) => {
+    calls.push([name]); counts[name] = (counts[name] || 0) + 1;
+    const run = () => { const v = src[pick({k: name, d: key})]; return v && v.__error ? Promise.reject({status: v.__error.status, message: v.__error.message}) : Promise.resolve(clone(v)); };
+    return gates[name] ? gates[name].p.then(run) : run();
+  };
+  const imports = [];
   const Portfolio = {holdings: route("holdings", "holdings", true), equityHistory: route("equity", "equity"),
+    analysis: answer(fxa, "analysis", "analysis"), news: answer(fxa, "news", "news"), reports: answer(fxr, "reports", "reports"),
+    importReport: (name, b64) => { imports.push([name, b64]); counts.importReport = (counts.importReport || 0) + 1; return gates.importReport ? gates.importReport.p : Promise.resolve(clone(fxr.import_pnl)); },
     candles: (sym) => { cand.asked.push(sym); cand.inflight++; cand.max = Math.max(cand.max, cand.inflight);
       const fin = (f) => (v) => { cand.inflight--; return f(v); };
       const run = () => (fxd.candles && fxd.candles[sym] ? Promise.resolve(clone(fxd.candles[sym])) : Promise.reject({status: 500, message: "x"}));
@@ -929,7 +940,7 @@ function pfRig(fixtureName, over) {
   const deps = {Market, Portfolio, Loader, Model: PortfolioModel, win, now: () => NOW,
     ChartPanel: {mount: (el, o) => { chart.mounts++; chart.last = o; return {update: (p, c) => { chart.updates.push([p, c]); }, destroy: () => { chart.destroys++; }}; }},
     Toast: {show: (t, tone) => { toasts.push([t, tone]); }}};
-  return {deps, calls, gates, counts, win, chart, toasts, cand, root: pfRoot(), page: PortfolioPage.create(deps)};
+  return {deps, calls, gates, counts, win, chart, toasts, cand, imports, root: pfRoot(), page: PortfolioPage.create(deps)};
 }
 const symOrder = (html) => [...html.matchAll(/class="pf-sym">([^<]*)</g)].map((m) => m[1]);
 
@@ -938,7 +949,7 @@ check("portfolio page: first paint is loading, then every section settles with t
   for (const id of ["pf-holdings", "pf-pl", "pf-chart", "pf-stops"]) assert.ok(r.root.html(id).includes('data-state="loading"'), id);
   await done; await settle();
   for (const id of ["pf-holdings", "pf-pl", "pf-chart", "pf-stops", "pf-actions"]) assert.ok(r.root.html(id).includes('data-state="ready"') && r.root.html(id).includes('data-section="' + id + '"'), id);
-  assert.ok(r.root.innerHTML.includes('data-slot="pf-realised"') && r.root.html("pf-realised") === "");   // Task 5's slot, empty
+  assert.ok(r.root.innerHTML.includes('data-slot="pf-realised"') && /Realised profit/.test(r.root.html("pf-realised")));   // Task 5's tile slot
   const t = r.root.html("pf-holdings");
   assert.deepStrictEqual([...t.matchAll(/<th scope="col"[^>]*>(?:<button[^>]*>)?([^<]*)/g)].map((m) => m[1].trim()), ["Symbol", "Name", "Stop at Groww", "30 days", "Shares", "Buy price", "Price", "Value", "Profit or loss"]);
   assert.deepStrictEqual(symOrder(t), ["SAMPLE-A", "SAMPLE-B", "SAMPLE-D", "SAMPLE-E", "SAMPLE-C"]);   // value, largest first; the unpriced one last
@@ -1092,7 +1103,7 @@ check("portfolio page: engine text is escaped, nothing prints NaN, undefined or 
   await r.page.render(r.root); await settle();
   for (const k of PF_SLOTS.filter((x) => x !== "pf-realised")) { assert.ok(!r.root.html(k).includes("<img"), k); assert.ok(!/NaN|undefined|\bnull\b/.test(r.root.html(k)), k); }
   assert.ok(r.root.html("pf-holdings").includes("&lt;img")); r.page.leave();
-  const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8"); assert.ok(!/\/api\/settings|localStorage|sessionStorage|<form|<input|<select/.test(src));
+  const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8"); assert.ok(!/\/api\/settings|localStorage|sessionStorage|<form|<select/.test(src) && (src.match(/<input/g) || []).length === 1);
   assert.ok(!/Execute|Place order|Buy now|Sell now/i.test(src));
 });
 
@@ -1146,6 +1157,195 @@ check("range pick: the day boundary is India's, not UTC's, so removing the IST s
 });
 check("portfolio page: the tile sub-lines carry no separator dot that could be left alone at the end of a wrapped line", async () => {
   const m = pfm(pfLive()); for (const t of m.stats) assert.ok(!/ · | ·$|^· /.test(t.sub), t.sub);
+});
+
+
+// ---- Task 5: allocation, news, returns, dividends, realised profit and the report import ------------------------------------------------------
+const FA = fx("portfolio-analysis"), FR = fx("portfolio-reports");
+const res = (d) => (d && d.__error ? {ok: false, status: d.__error.status, message: d.__error.message} : {ok: true, data: d});
+const an = (key, basis) => PortfolioModel.analysis({analysis: res(FA[key || "analysis"])}, basis || "current");
+const rep = (key) => PortfolioModel.reports({reports: res(FR[key || "reports"])}, NOW);
+const rowsOf = (list) => list.rows.map((r) => r.label + "|" + r.text);
+
+check("analysis model: both bases are the engine's own shares and amounts, never worked out here", () => {
+  const c = an(), i = an(null, "invested");
+  assert.strictEqual(c.state, "ready"); assert.strictEqual(c.basis, "current");
+  assert.deepStrictEqual(rowsOf(c.asset), ["Stocks · 5 holdings|100.00% · ₹35,800"]);
+  assert.deepStrictEqual(rowsOf(c.cap), ["Large cap · 2 stocks|55.31% · ₹19,800", "Mid cap · 1 stock|16.76% · ₹6,000", "Small cap · 0 stocks|0.00% · ₹0", "Other · 2 stocks|27.93% · ₹10,000"]);
+  assert.deepStrictEqual(rowsOf(c.sector), ["Financial Services · 2 stocks|41.34% · ₹14,800", "Information Technology · 1 stock|30.73% · ₹11,000", "Others · 2 stocks|27.93% · ₹10,000"]);
+  assert.deepStrictEqual(rowsOf(i.cap), ["Large cap · 2 stocks|57.14% · ₹20,000", "Mid cap · 1 stock|14.29% · ₹5,000", "Small cap · 0 stocks|0.00% · ₹0", "Other · 2 stocks|28.57% · ₹10,000"]);
+  assert.strictEqual(i.basis, "invested"); assert.strictEqual(an(null, "nonsense").basis, "current");
+  assert.ok(c.cap.rows[0].value === FA.analysis.cap[0].share_current && i.cap.rows[0].value === FA.analysis.cap[0].share_invested);
+  assert.ok(c.notes.some((n) => /Counted at what you paid \(no price yet\): SAMPLE-C\./.test(n)));
+  assert.strictEqual(c.asOf, FA.analysis.as_of);
+});
+check("analysis model: unavailable is an empty state with the engine's message; a failed route is the plain error; gaps are said", () => {
+  const u = an("analysis_unavailable"); assert.strictEqual(u.state, "empty"); assert.strictEqual(u.message, "I could not read your portfolio: Groww is not linked.");
+  const e = PortfolioModel.analysis({analysis: {ok: false, status: 500, message: "boom"}}, "current"); assert.strictEqual(e.state, "error"); assert.strictEqual(e.message, "Could not load this. Try again.");
+  assert.strictEqual(PortfolioModel.analysis({analysis: {ok: true, data: {available: true}}}, "current").state, "error");
+  const g = an("analysis_debt_and_gaps"); assert.deepStrictEqual(g.asset.rows.map((r) => r.label), ["Stocks · 5 holdings", "Debt · 1 holding"]);
+  assert.ok(g.notes.some((n) => /market-cap lists could not be read/.test(n)) && g.notes.some((n) => /sector list could not be read/.test(n)));
+});
+check("analysis model: at most six named sectors are listed and the rest are counted, the engine's Others row kept", () => {
+  const m = an("analysis_many_sectors"); assert.strictEqual(m.sector.rows.length, 6);
+  assert.deepStrictEqual(m.sector.rows.map((r) => r.label.split(" · ")[0]), ["Sector One", "Sector Two", "Sector Three", "Sector Four", "Sector Five", "Sector Six"]);
+  assert.ok(m.notes.some((n) => /six largest sectors; 3 more are not listed/.test(n)));
+  const d = JSON.parse(JSON.stringify(FA.analysis_many_sectors)); d.sector.push({name: "Others", count: 1, current: 1, invested: 1, pl: 0, share_current: 0.001, share_invested: 0.001});
+  const o = PortfolioModel.analysis({analysis: {ok: true, data: d}}, "current"); assert.strictEqual(o.sector.rows.length, 7); assert.ok(/^Others/.test(o.sector.rows[6].label));
+});
+check("analysis model: a missing share or amount reads Not available, never 0", () => {
+  const d = JSON.parse(JSON.stringify(FA.analysis)); d.cap[0].share_current = null; d.cap[0].current = null;
+  const m = PortfolioModel.analysis({analysis: {ok: true, data: d}}, "current"); assert.ok(/Not available/.test(m.cap.rows[0].text) && !/^0/.test(m.cap.rows[0].text));
+});
+check("news model: engine items with their change, the safe link kept, unsafe ones dropped, and the rate-limit answer is the plain error", () => {
+  const m = PortfolioModel.news({news: res(FA.news)}, NOW); assert.strictEqual(m.state, "ready"); assert.strictEqual(m.items.length, 3);
+  const a = m.items[0]; assert.deepStrictEqual([a.symbol, a.tag, a.source, a.time, a.href, a.change.text, a.change.tone], ["SAMPLE-A", "positive", "Sample Wire", "14:20 IST", "https://example.invalid/news/a1", "▲ +10.00%", "profit"]);
+  assert.strictEqual(m.items[1].href, null); assert.strictEqual(m.items[1].change.text, "▼ −2.22%"); assert.strictEqual(m.items[2].change.text, "Not available"); assert.strictEqual(m.items[2].href, "http://example.invalid/news/d1");
+  const mk = (link) => { const d = JSON.parse(JSON.stringify(FA.news)); d.items[0].link = link; return PortfolioModel.news({news: res(d)}, NOW).items[0].href; };
+  for (const bad of ["javascript:alert(1)", "//evil.example/x", "data:text/html,x", "https://", " https://x.test/a", "ftp://x.test", "vbscript:x", "/relative", "https://a b.test", null, 5]) assert.strictEqual(mk(bad), null, String(bad));
+  assert.strictEqual(mk("HTTPS://example.invalid/a?b=1#c"), "HTTPS://example.invalid/a?b=1#c");
+  const e = PortfolioModel.news({news: res(FA.news_rate_limited)}, NOW); assert.strictEqual(e.state, "error"); assert.strictEqual(e.message, "Could not load this. Try again.");
+  const z = PortfolioModel.news({news: res(FA.news_empty)}, NOW); assert.strictEqual(z.state, "empty"); assert.strictEqual(z.message, "No news items found.");
+  const bt = JSON.parse(JSON.stringify(FA.news)); bt.items[0].published = "garbage"; assert.strictEqual(PortfolioModel.news({news: res(bt)}, NOW).items[0].time, "time not known");
+});
+check("reports model: returns, dividends and realised profit are the engine's figures; every empty state names the report to import", () => {
+  const m = rep();
+  assert.strictEqual(m.returns.state, "ready"); assert.strictEqual(m.returns.headline.text, "▲ +72.26%"); assert.strictEqual(m.returns.headline.tone, "profit");
+  assert.deepStrictEqual(m.returns.rows.map((r) => [r.label, r.xirr.text, r.gap.text]), [["Nifty 50", "▲ +3.38%", "▲ +68.87 pts ahead"], ["Nifty Midcap 150", "▲ +5.81%", "▲ +66.44 pts ahead"]]);
+  assert.strictEqual(m.returns.period, "1 May 2025 to 10 Dec 2026"); assert.strictEqual(m.returns.bought, "₹5,000"); assert.deepStrictEqual(m.skipped, ["Nifty Smallcap 250"]);
+  assert.ok(/Nifty Smallcap 250/.test(m.returns.skipped));
+  assert.strictEqual(m.dividends.state, "ready"); assert.strictEqual(m.dividends.total, "₹1,700"); assert.ok(/4 payments from 3 stocks/.test(m.dividends.line));
+  assert.deepStrictEqual(rowsOf(m.dividends.quarters), ["Oct – Dec 2026|₹750", "Jul – Sep 2026|₹0", "Apr – Jun 2026|₹500", "Jan – Mar 2026|₹450"]);
+  assert.deepStrictEqual(m.dividends.top.map((t) => [t.company, t.amount]), [["Sample Company A", "₹950"], ["Sample Company B", "₹500"], ["Sample Company D", "₹250"]]);
+  const r = m.realised; assert.strictEqual(r.state, "ready"); assert.strictEqual(r.stats.realised.text, "▲ +₹1,000"); assert.strictEqual(r.stats.realised.tone, "profit");
+  assert.deepStrictEqual(r.stats.split.map((x) => [x.name, x.lots, x.pnl.text]), [["Over a year", 2, "▲ +₹950"], ["Intraday", 1, "▲ +₹50"]]);
+  assert.strictEqual(r.charges.total, "₹39"); assert.deepStrictEqual(r.charges.rows.map((c) => c.name + " " + c.amount), ["Brokerage ₹20", "STT ₹15", "Total GST ₹4"]);
+  assert.ok(/1 lot, cost ₹2,000, now ₹3,000/.test(r.stats.held)); assert.strictEqual(r.tile.value, "▲ +₹1,000"); assert.ok(/1 Apr 2025 to 10 Dec 2026/.test(r.tile.sub));
+  const e = rep("reports_empty");
+  assert.ok(e.returns.state === "empty" && /Stocks P&L report/.test(e.returns.message)); assert.ok(e.dividends.state === "empty" && /Dividend Report/.test(e.dividends.message));
+  assert.ok(e.realised.state === "empty" && /Stocks P&L report/.test(e.realised.message)); assert.strictEqual(e.realised.tile.value, "Not available");
+  assert.ok(/Dividend Report/.test(rep("reports_pnl_only").dividends.message) && rep("reports_dividends_only").dividends.state === "ready" && /Stocks P&L/.test(rep("reports_dividends_only").returns.message));
+  const n = rep("reports_no_return"); assert.ok(n.returns.state === "empty" && /could not be worked out/.test(n.returns.message) && n.realised.state === "ready");
+  const f = PortfolioModel.reports({reports: {ok: false, status: 500, message: "x"}}, NOW);
+  for (const k of ["returns", "dividends", "realised"]) assert.ok(f[k].state === "error" && f[k].message === "Could not load this. Try again.", k);
+  assert.strictEqual(f.realised.tile.value, "Not available");
+  const nr = JSON.parse(JSON.stringify(FR.reports)); nr.pnl.realised = null; const q = PortfolioModel.reports({reports: res(nr)}, NOW);
+  assert.strictEqual(q.realised.stats.realised.text, "Not available"); assert.strictEqual(q.realised.tile.value, "Not available");
+});
+check("importCheck: type by the name's end (any case), 1 byte to the engine's limit, and its three sentences", () => {
+  const C = PortfolioModel.importCheck, T = "Choose a Groww report: a PDF or an Excel file.", E = "That file is empty.", B = "That file is too large (3 MB at most).";
+  assert.strictEqual(C({name: "d.PDF", size: 100}), null); assert.strictEqual(C({name: "p.xlsx", size: 1}), null); assert.strictEqual(C({name: "p.XLSX", size: 3000000}), null);
+  assert.strictEqual(C({name: "x.exe", size: 100}), T); assert.strictEqual(C({name: "x.pdf.exe", size: 100}), T); assert.strictEqual(C({name: "pdf", size: 100}), T); assert.strictEqual(C({name: "", size: 5}), T);
+  assert.strictEqual(C({name: "d.pdf", size: 0}), E); assert.strictEqual(C({name: "d.pdf", size: 3000001}), B); assert.strictEqual(C({name: "d.pdf", size: 10 * 1024 * 1024 + 1}), B);
+  for (const bad of [null, undefined, {}, {name: 5, size: 1}, {name: "a.pdf", size: NaN}, {name: "a.pdf", size: "5"}, {name: "a.pdf", size: -1}, {name: "a.pdf", size: Infinity}]) assert.ok(typeof C(bad) === "string", JSON.stringify(bad));
+});
+check("importResult: the toast is built from the engine's counts and total, never from the file", () => {
+  assert.strictEqual(PortfolioModel.importResult(FR.import_pnl), "Profit and loss report imported: 4 lots.");
+  assert.strictEqual(PortfolioModel.importResult(FR.import_dividends), "Dividend report imported: 4 payments, ₹1,700.");
+  assert.ok(/do not add up to the report's total/.test(PortfolioModel.importResult({...FR.import_dividends, check: false})));
+  for (const odd of [null, {}, {ok: true}, {kind: "pnl", lots: "x"}, "text"]) assert.strictEqual(PortfolioModel.importResult(odd), "Report imported.");
+});
+check("Format.pct: a fraction as a plain percentage, missing as Not available", () => {
+  assert.strictEqual(Format.pct(0.5531), "55.31%"); assert.strictEqual(Format.pct(0), "0.00%"); assert.strictEqual(Format.pct(null), "Not available"); assert.strictEqual(Format.pct(NaN), "Not available"); assert.strictEqual(Format.pct("0.5"), "Not available");
+});
+
+// ---- the Portfolio page, second half ----------------------------------------------------------------------------------------------------------
+const SECOND = ["pf-allocation", "pf-news", "pf-returns", "pf-dividends", "pf-realised-card", "pf-import"];
+check("portfolio page: allocation, news, returns, dividends, realised and import all draw, and the realised tile fills its slot", async () => {
+  const r = pfRig(); const done = r.page.render(r.root);
+  for (const id of ["pf-allocation", "pf-news", "pf-returns", "pf-dividends"]) assert.ok(r.root.html(id).includes('data-state="loading"'), id);
+  await done; await settle(); await settle();
+  for (const id of SECOND) assert.ok(r.root.html(id).includes('data-state="ready"') && r.root.html(id).includes('data-section="' + (id === "pf-realised-card" ? "pf-realised" : id) + '"'), id + ": " + r.root.html(id).slice(0, 200));
+  assert.ok(/Large cap/.test(r.root.html("pf-allocation")) && /55\.31%/.test(r.root.html("pf-allocation")) && /data-basis="current"[^>]*aria-pressed="true"/.test(r.root.html("pf-allocation")));
+  assert.ok(/Realised profit/.test(r.root.html("pf-realised")) && /▲ \+<\/span>₹1,000/.test(r.root.html("pf-realised")));
+  assert.ok(/input to your research, not a recommendation/.test(r.root.html("pf-news")));
+  assert.ok(/72\.26%/.test(r.root.html("pf-returns")) && /₹1,700/.test(r.root.html("pf-dividends")) && /Over a year/.test(r.root.html("pf-realised-card")));
+  r.page.leave();
+});
+check("portfolio page: the Current and Invested toggle redraws from the answer already held, with no new request", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); await settle(); const before = r.counts.analysis;
+  r.root.clickBasis("invested"); assert.strictEqual(r.counts.analysis, before);
+  assert.ok(/57\.14%/.test(r.root.html("pf-allocation")) && !/55\.31%/.test(r.root.html("pf-allocation")) && /data-basis="invested"[^>]*aria-pressed="true"/.test(r.root.html("pf-allocation")));
+  r.root.clickBasis("current"); assert.ok(/55\.31%/.test(r.root.html("pf-allocation"))); r.root.clickBasis("bogus"); assert.ok(/55\.31%/.test(r.root.html("pf-allocation")));
+  assert.strictEqual(r.counts.analysis, before); r.page.leave();
+});
+check("portfolio page: allocation unavailable is one plain empty state with the engine's reason and no retry", async () => {
+  const r = pfRig(null, {answers: {analysis: "analysis_unavailable"}}); await r.page.render(r.root); await settle(); await settle();
+  const h = r.root.html("pf-allocation"); assert.ok(h.includes('data-state="empty"') && h.includes("I could not read your portfolio: Groww is not linked.") && !/data-retry/.test(h)); r.page.leave();
+});
+check("portfolio page: a failing news route (429) marks only the news section, which retries alone", async () => {
+  const r = pfRig(null, {answers: {news: "news_rate_limited"}}); await r.page.render(r.root); await settle(); await settle();
+  const h = r.root.html("pf-news"); assert.ok(h.includes('data-state="error"') && h.includes("Could not load this. Try again.") && h.includes('data-retry="pf-news"') && !/Too many news/.test(h));
+  for (const id of ["pf-allocation", "pf-returns", "pf-dividends", "pf-holdings", "pf-chart"]) assert.ok(r.root.html(id).includes('data-state="ready"'), id);
+  const c = {...r.counts}; r.root.clickRetry("pf-news"); await settle(); await settle();
+  assert.strictEqual(r.counts.news, c.news + 1); assert.strictEqual(r.counts.analysis, c.analysis); assert.strictEqual(r.counts.reports, c.reports); assert.strictEqual(r.counts.holdings, c.holdings); r.page.leave();
+});
+check("portfolio page: analysis 500 and a reports timeout each fail their own sections alone", async () => {
+  const r = pfRig(null, {Portfolio: {analysis: () => Promise.reject({status: 500, message: "boom"}), reports: () => Promise.reject({status: 0, message: "The engine did not answer in time."})}});
+  await r.page.render(r.root); await settle(); await settle();
+  for (const id of ["pf-allocation", "pf-returns", "pf-dividends", "pf-realised-card"]) assert.ok(r.root.html(id).includes('data-state="error"') && r.root.html(id).includes("Could not load this. Try again.") && /data-retry="pf-/.test(r.root.html(id)), id);
+  assert.ok(/Not available/.test(r.root.html("pf-realised")) && !/boom|did not answer/.test(r.root.html("pf-allocation") + r.root.html("pf-returns")));
+  for (const id of ["pf-news", "pf-holdings", "pf-chart"]) assert.ok(r.root.html(id).includes('data-state="ready"'), id); r.page.leave();
+});
+check("portfolio page: a late answer after leaving, or an older one after a newer load, never draws", async () => {
+  const r = pfRig(); r.gates.news = deferred(); r.gates.reports = deferred(); r.page.render(r.root); await settle();
+  const w = r.root.writes["pf-news"], w2 = r.root.writes["pf-returns"]; r.page.leave(); r.gates.news.res(); r.gates.reports.res(); await settle(); await settle();
+  assert.strictEqual(r.root.writes["pf-news"], w); assert.strictEqual(r.root.writes["pf-returns"], w2);
+  const q = pfRig(); await q.page.render(q.root); await settle(); await settle(); q.gates.news = deferred(); q.root.clickRetry("pf-news"); await settle();
+  const old = q.gates.news; q.gates.news = null; q.root.clickRetry("pf-news"); await settle(); await settle(); const html = q.root.html("pf-news"); assert.ok(html.includes("Sample Company A") || html.includes("SAMPLE-A"));
+  const stale = JSON.parse(JSON.stringify(FA.news)); stale.items[0].title = "STALE TITLE"; q.deps.Portfolio.news = () => Promise.resolve(stale);
+  old.res(); await settle(); await settle(); assert.ok(!/STALE TITLE/.test(q.root.html("pf-news"))); q.page.leave();
+});
+check("portfolio page: news links open in a new tab safely, an unsafe link is plain text, and engine text is escaped", async () => {
+  const d = JSON.parse(JSON.stringify(FA.news)); d.items[1].link = "javascript:alert(1)"; d.items[0].title = "<img src=x onerror=alert(1)>"; d.items[2].source = '"><script>'; d.note = "<b>note</b>";
+  const r = pfRig(null, {Portfolio: {news: () => Promise.resolve(d)}}); await r.page.render(r.root); await settle(); await settle();
+  const h = r.root.html("pf-news"); const anchors = [...h.matchAll(/<a [^>]*>/g)].map((m) => m[0]);
+  assert.strictEqual(anchors.length, 2); assert.ok(anchors.every((a) => /target="_blank"/.test(a) && /rel="noopener noreferrer"/.test(a) && /href="https?:\/\//.test(a)), anchors.join("|"));
+  assert.ok(!/javascript:/.test(h) && !h.includes("<img") && !h.includes("<script") && !h.includes("<b>note")); assert.ok(h.includes("&lt;img")); assert.ok(/Sample Company B reports a lower quarter/.test(h)); r.page.leave();
+});
+check("portfolio page: with nothing imported each report section says which report to import", async () => {
+  const r = pfRig(null, {answers: {reports: "reports_empty"}}); await r.page.render(r.root); await settle(); await settle();
+  assert.ok(r.root.html("pf-returns").includes('data-state="empty"') && /Stocks P&amp;L report/.test(r.root.html("pf-returns")));
+  assert.ok(/Dividend Report/.test(r.root.html("pf-dividends")) && /Stocks P&amp;L report/.test(r.root.html("pf-realised-card")) && /Not available/.test(r.root.html("pf-realised")) && !/₹0\b/.test(r.root.html("pf-realised"))); r.page.leave();
+});
+const file = (name, size, text) => ({name, size, arrayBuffer: () => Promise.resolve(new TextEncoder().encode(text || "hello").buffer)});
+check("portfolio page: a file that fails the check shows its sentence and sends nothing", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); await settle();
+  r.root.chooseFile(file("notes.exe", 10)); await settle(); assert.ok(/Choose a Groww report: a PDF or an Excel file\./.test(r.root.html("pf-import")));
+  r.root.chooseFile(file("a.pdf", 0)); await settle(); assert.ok(/That file is empty\./.test(r.root.html("pf-import")));
+  r.root.chooseFile(file("a.pdf", 3000001)); await settle(); assert.ok(/too large \(3 MB at most\)/.test(r.root.html("pf-import")));
+  r.root.chooseFile(null); await settle(); assert.strictEqual(r.imports.length, 0); assert.deepStrictEqual(r.toasts, []); r.page.leave();
+});
+check("portfolio page: a good file is read as base64, sent once under a neutral name, off while in flight, then reports reload and the toast is the engine's counts", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); await settle(); r.gates.importReport = deferred(); const rc = r.counts.reports;
+  const input = r.root.chooseFile(file("Client_1234567890_pnl.XLSX", 5, "ABC")); await settle();
+  assert.strictEqual(input.value, ""); assert.strictEqual(r.imports.length, 1); assert.deepStrictEqual(r.imports[0], ["report.xlsx", "QUJD"]);
+  const h = r.root.html("pf-import"); assert.ok(/data-action="choose-report"[^>]*disabled/.test(h) && /data-import-file[^>]*disabled|disabled[^>]*data-import-file/.test(h));
+  r.root.chooseFile(file("again.pdf", 5)); r.root.clickAction("choose-report"); await settle(); assert.strictEqual(r.imports.length, 1);
+  r.gates.importReport.res(JSON.parse(JSON.stringify(FR.import_pnl))); await settle(); await settle(); await settle();
+  assert.deepStrictEqual(r.toasts, [["Profit and loss report imported: 4 lots.", "profit"]]); assert.strictEqual(r.counts.reports, rc + 1);
+  assert.ok(!/disabled/.test(r.root.html("pf-import").replace(/<h2[^>]*>/, ""))); assert.ok(!r.toasts.some((t) => /1234567890|ABC/.test(t[0])));
+  r.page.leave();
+});
+check("portfolio page: a refused import shows the engine's own reason (inline and in a toast), no file name, and a non-engine failure is the plain sentence", async () => {
+  const msg = FR.import_refused.not_a_report.__error.message, r = pfRig(); await r.page.render(r.root); await settle(); await settle();
+  r.deps.Portfolio.importReport = () => { r.imports.push(1); return Promise.reject({status: 400, message: msg}); };
+  r.root.chooseFile(file("Client_1234567890.pdf", 5)); await settle(); await settle();
+  assert.deepStrictEqual(r.toasts, [[msg, "loss"]]); assert.ok(r.root.html("pf-import").includes("Groww&#39;s Dividend Report") || r.root.html("pf-import").includes("Dividend Report (PDF)"));
+  assert.ok(!/1234567890/.test(r.root.html("pf-import") + JSON.stringify(r.toasts))); assert.ok(!/disabled/.test(r.root.html("pf-import").replace(/<h2[^>]*>/, "")));
+  r.deps.Portfolio.importReport = () => Promise.reject(new Error("secret file contents 9999")); r.root.chooseFile(file("a.pdf", 5)); await settle(); await settle();
+  assert.deepStrictEqual(r.toasts[1], ["Could not load this.", "loss"]); assert.ok(!/9999/.test(r.root.html("pf-import")));
+  r.deps.Portfolio.importReport = () => Promise.reject({status: 0, message: "<b>x</b>"}); r.root.chooseFile(file("a.pdf", 5)); await settle(); await settle(); assert.ok(!r.root.html("pf-import").includes("<b>x"));
+  r.page.leave();
+});
+check("portfolio page: leaving during an import draws and toasts nothing, and a second file cannot start", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); await settle(); r.gates.importReport = deferred(); r.root.chooseFile(file("a.pdf", 5)); await settle();
+  r.page.leave(); r.gates.importReport.res(JSON.parse(JSON.stringify(FR.import_pnl))); await settle(); await settle(); assert.deepStrictEqual(r.toasts, []);
+  const q = pfRig(); await q.page.render(q.root); await settle(); await settle(); q.gates.importReport = deferred(); q.root.chooseFile(file("a.pdf", 5)); q.root.chooseFile(file("b.pdf", 5)); await settle(); assert.strictEqual(q.imports.length, 1); q.page.leave();
+});
+check("portfolio page: the second half adds no form, no settings call, no outside request and no storage", () => {
+  const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8") + require("fs").readFileSync(path.join(dir, "pages", "portfolio-model.js"), "utf8");
+  assert.ok(!/<form|XMLHttpRequest|\bfetch\b|sendBeacon|localStorage|sessionStorage|\/api\/settings|https?:\/\/[a-z]/i.test(src.replace(/\/\/.*$/gm, "").replace(/\^https\?:\\\/\\\/[^\n]*/g, "")));
 });
 
 (async () => {
