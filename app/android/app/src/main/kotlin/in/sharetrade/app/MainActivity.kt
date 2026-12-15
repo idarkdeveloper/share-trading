@@ -1,5 +1,6 @@
 package `in`.sharetrade.app
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// the fingerprint prompt needs a FragmentActivity
+class MainActivity : FlutterFragmentActivity()
