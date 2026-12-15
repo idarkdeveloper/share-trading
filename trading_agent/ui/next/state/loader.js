@@ -7,9 +7,11 @@
   var GENERIC = "Could not load this.", MAX_MESSAGE = 200;
 
   function failure(e) {
-    var hasStatus = e !== null && typeof e === "object" && typeof e.status === "number" && isFinite(e.status);
-    var message = hasStatus && typeof e.message === "string" && e.message.trim() !== "" ? e.message.slice(0, MAX_MESSAGE) : GENERIC;
-    return {ok: false, status: hasStatus ? e.status : 0, message: message};
+    try {
+      var hasStatus = e !== null && typeof e === "object" && typeof e.status === "number" && isFinite(e.status);
+      var message = hasStatus && typeof e.message === "string" && e.message.trim() !== "" ? e.message.slice(0, MAX_MESSAGE) : GENERIC;
+      return {ok: false, status: hasStatus ? e.status : 0, message: message};
+    } catch (err) { return {ok: false, status: 0, message: GENERIC}; }   // a getter that throws, a revoked proxy
   }
 
   function put(obj, key, value) { Object.defineProperty(obj, key, {value: value, enumerable: true, writable: true, configurable: true}); }

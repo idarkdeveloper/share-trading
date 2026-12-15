@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   var GENERIC = "Could not load this.";
-  var SYMBOL = /^[A-Za-z0-9&._-]{1,20}$/;
+  var SYMBOL = /^(?=.*[A-Za-z0-9])[A-Za-z0-9&._-]{1,20}$/;   // at least one letter or digit, so never "." or ".."
   var MAX_NAME = 200;
 
   function refuse() { return Promise.reject({status: 0, message: GENERIC}); }

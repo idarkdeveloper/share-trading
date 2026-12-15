@@ -475,54 +475,41 @@ acheck("stop: a press while the dialog is still open is refused too (busy covers
 function tick_() { return new Promise((r) => setImmediate(r)); }
 
 // ---- what the shell may POST -----------------------------------------------------------------------------------------------
-// The allow-list, per file under next/: the string literals passed to a call spelled `.post(` or `post(`. Comments are ignored and
-// the text inside strings is not searched. A first argument that is not one plain quoted string is itself a failure.
+// A plain rule with no parsing: in every .js file under next/ except services/api-client.js, each raw occurrence of the word `post`
+// (lines whose trimmed text starts with // are skipped) must be the start of post("<literal>" followed by , or ) with the literal in
+// that file's allow-list; the one other use is the stop flow's wrapper key in app.js. Anything else fails, naming file and line.
 const POST_ALLOW = {"app.js": ["/api/kill-switch"], "services/portfolio-service.js": ["/api/groww-report", "/api/groww/refresh"]};
-// Same length as the source: comments become spaces and the inside of every string becomes \u0001, so positions line up.
-function sanitize(src) {
-  let out = "", i = 0;
-  while (i < src.length) {
-    const c = src[i], d = src[i + 1];
-    if (c === "/" && d === "/") { while (i < src.length && src[i] !== "\n") { out += " "; i++; } }
-    else if (c === "/" && d === "*") {
-      const end = src.indexOf("*/", i + 2), stop = end < 0 ? src.length : end + 2;
-      for (; i < stop; i++) out += src[i] === "\n" ? "\n" : " ";
-    } else if (c === '"' || c === "'" || c === "`") {
-      out += c; i++;
-      while (i < src.length && src[i] !== c) { if (src[i] === "\\" && i + 1 < src.length) { out += "\u0001\u0001"; i += 2; } else { out += src[i] === "\n" ? "\n" : "\u0001"; i++; } }
-      if (i < src.length) { out += c; i++; }
-    } else { out += c; i++; }
-  }
-  return out;
-}
-function postCalls(src) {
-  const code = sanitize(src), literals = [], bad = [], re = /\bpost\s*\(/g;
-  let m;
-  while ((m = re.exec(code)) !== null) {
-    let i = m.index + m[0].length;
-    while (/\s/.test(code[i] || "")) i++;
-    const q = code[i], close = q === '"' || q === "'" ? code.indexOf(q, i + 1) : -1;
-    let j = close + 1;
-    while (close >= 0 && /\s/.test(code[j] || "")) j++;
-    const lit = close >= 0 && (code[j] === "," || code[j] === ")") ? src.slice(i + 1, close) : null;
-    if (lit === null || lit.includes("\\")) bad.push(m.index); else literals.push(lit);
-  }
-  return {literals: Array.from(new Set(literals)).sort(), bad};   // a set: the stop flow names its route at its call and at the Api call
-}
+const WRAPPER_KEY = "post: function (path, body)";
+const NETWORK = /\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\s*\(|requestSubmit|<form\b|\bimport\s*\(/;
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
 function postProblems(files) {
   const problems = [];
-  for (const rel of Object.keys(files).filter((r) => r.endsWith(".js")).sort()) {
-    const r = postCalls(files[rel]);
-    if (r.bad.length) problems.push(rel + ": a post( call whose first argument is not one plain quoted string");
-    const want = POST_ALLOW[rel] || [];
-    if (JSON.stringify(r.literals) !== JSON.stringify(want)) problems.push(rel + ": posts " + JSON.stringify(r.literals) + ", may post " + JSON.stringify(want));
-  }
-  for (const rel of Object.keys(files)) {
-    if (files[rel].includes("/api/settings")) problems.push(rel + ": names /api/settings");
-    if (files[rel].includes("/api/approvals/")) problems.push(rel + ": names /api/approvals/");
+  for (const rel of Object.keys(files).sort()) {
+    const text = files[rel];
+    if (rel === "index.html" && /<form\b/i.test(text)) problems.push(rel + ": has a <form");
+    if (text.includes("/api/settings")) problems.push(rel + ": names /api/settings");
+    if (text.includes("/api/approvals/")) problems.push(rel + ": names /api/approvals/");
+    if (!rel.endsWith(".js") || rel === "services/api-client.js") continue;
+    const allowed = POST_ALLOW[rel] || [];
+    text.split("\n").forEach((line, i) => {
+      if (NETWORK.test(line)) problems.push(rel + ":" + (i + 1) + ": a network call outside the Api client");
+      if (line.trim().startsWith("//")) return;
+      const re = /\bpost\b/g;
+      let m;
+      while ((m = re.exec(line)) !== null) {
+        const rest = line.slice(m.index), lit = /^post\("([^"\\]+)"\s*[,)]/.exec(rest);
+        if (lit && allowed.includes(lit[1])) continue;
+        if (rel === "app.js" && rest.startsWith(WRAPPER_KEY)) continue;
+        problems.push(rel + ":" + (i + 1) + ": `post` is not a call with an allowed literal path");
+      }
+    });
   }
   return problems;
+}
+function postLiterals(text) {
+  const out = new Set(), re = /\bpost\("([^"\\]+)"/g; let m;
+  for (const line of text.split("\n")) if (!line.trim().startsWith("//")) { re.lastIndex = 0; while ((m = re.exec(line)) !== null) out.add(m[1]); }
+  return Array.from(out).sort();
 }
 function nextFiles() {
   const fs = require("fs");
@@ -534,47 +521,59 @@ function nextFiles() {
 check("source scan: the only POST literals under next/ are the allow-list, per file", () => {
   const files = nextFiles();
   assert.deepStrictEqual(postProblems(files), []);
-  assert.deepStrictEqual(postCalls(files["app.js"]).literals, ["/api/kill-switch"]);
-  assert.deepStrictEqual(postCalls(files["services/portfolio-service.js"]).literals, ["/api/groww-report", "/api/groww/refresh"]);
+  assert.deepStrictEqual(postLiterals(files["app.js"]), ["/api/kill-switch"]);
+  assert.deepStrictEqual(postLiterals(files["services/portfolio-service.js"]), ["/api/groww-report", "/api/groww/refresh"]);
   assert.ok(Object.keys(files).filter((r) => r.endsWith(".js")).length >= 20);   // the scan really walked the tree
 });
-check("source scan: the kill-switch route is named in app.js alone, there is no network call but the Api client, and no storage", () => {
+check("source scan: the kill-switch route is named in app.js alone, and there is no browser storage", () => {
   const hits = [];
   for (const [rel, t] of Object.entries(nextFiles())) {
     (t.match(/\/api\/kill-switch/g) || []).forEach(() => hits.push(rel));
-    if (rel.endsWith(".js") && rel !== "services/api-client.js") {
-      assert.ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource/.test(t), "network calls go through IDEV.Api only: " + rel);
-      assert.ok(!/localStorage|sessionStorage|document\.cookie|indexedDB/.test(t), "no browser storage in " + rel);
-    }
+    if (rel.endsWith(".js")) assert.ok(!/localStorage|sessionStorage|document\.cookie|indexedDB/.test(t), "no browser storage in " + rel);
   }
   assert.ok(hits.length > 0 && hits.every((rel) => rel === "app.js"), JSON.stringify(hits));
   const gallery = path.join(A_DIR, "pages", "gallery.js"), fs = require("fs");
   assert.ok(fs.existsSync(gallery)); assert.ok(!/\/api\/|Api\./.test(fs.readFileSync(gallery, "utf8")), "the gallery calls no route");
 });
-check("source scan, by mutation: a stray post, a moved kill-switch post, a computed first argument or a banned route each fail", () => {
+check("source scan, by mutation: every way round the allow-list or the network rule fails", () => {
   const base = nextFiles(), copy = (f) => Object.assign({}, base, f);
   assert.deepStrictEqual(postProblems(base), []);
+  const add = (rel, line) => ({[rel]: base[rel] + "\n" + line + "\n"});
   const bads = {
     "a settings post in a page": copy({"pages/overview.js": 'IDEV.Api.post("/api/settings", {});'}),
-    "single quotes": copy({"pages/overview.js": "Api.post('/api/settings', {});"}),
+    "single quotes": copy({"pages/overview.js": "Api.post('/api/other', {});"}),
     "an unknown post in a page": copy({"pages/portfolio.js": 'Api.post("/api/other", {});'}),
-    "a bare post( call": copy({"pages/portfolio.js": 'post("/api/groww/refresh", {});'}),
+    "a post appended to format.js (regex quotes in it)": copy(add("components/format.js", 'Api.post("/api/other", {});')),
+    "bracket call": copy({"pages/portfolio.js": 'Api["post"]("/api/x");'}),
+    "post kept in a variable": copy({"pages/portfolio.js": 'const p = Api.post; p("/api/x");'}),
+    ".call": copy({"pages/portfolio.js": 'Api.post.call(Api, "/api/x");'}),
+    ".apply": copy({"pages/portfolio.js": 'Api.post.apply(Api, ["/api/x"]);'}),
+    ".bind": copy({"pages/portfolio.js": 'Api.post.bind(Api)("/api/x");'}),
+    "optional call": copy({"pages/portfolio.js": 'Api.post?.("/api/x");'}),
+    "destructured": copy({"pages/portfolio.js": 'var {post: send} = Api; send("/api/x");'}),
     "a computed path": copy({"pages/portfolio.js": "Api.post(path, {});"}),
     "a concatenated path": copy({"pages/portfolio.js": 'Api.post("/api/" + x, {});'}),
     "a template path": copy({"pages/portfolio.js": "Api.post(`/api/x`, {});"}),
-    "a post with no argument": copy({"pages/portfolio.js": "Api.post();"}),
+    "no argument": copy({"pages/portfolio.js": "Api.post();"}),
     "a spaced call": copy({"pages/portfolio.js": 'Api . post ( "/api/other" , {});'}),
-    "the kill-switch post moved out of app.js": copy({"app.js": base["app.js"].replace('"/api/kill-switch", body', "path, body").replace(/deps\.post\("\/api\/kill-switch"/, "deps.noop(\"/api/kill-switch\""), "pages/gallery.js": 'Api.post("/api/kill-switch", {});'}),
-    "the kill-switch post also in a page": copy({"pages/gallery.js": 'Api.post("/api/kill-switch", {});'}),
+    "the kill-switch literal in a second file": copy({"pages/gallery.js": 'Api.post("/api/kill-switch", {});'}),
     "the groww post in another file": copy({"pages/overview.js": 'Api.post("/api/groww/refresh", {});'}),
-    "a groww post missing": copy({"services/portfolio-service.js": base["services/portfolio-service.js"].replace('"/api/groww-report"', '"/api/groww-reportx"')}),
+    "a groww literal changed": copy({"services/portfolio-service.js": base["services/portfolio-service.js"].replace('"/api/groww-report"', '"/api/groww-reportx"')}),
+    "a stray post after a comment slash on the same line": copy({"pages/overview.js": 'var a = 1; // x\nvar b = 2; Api.post("/api/other", {}); // y'}),
+    "the wrapper key outside app.js": copy({"pages/overview.js": "var o = {post: function (path, body) {}};"}),
+    "fetch": copy({"pages/overview.js": 'fetch("/api/x", {method: "POST"});'}),
+    "sendBeacon": copy({"pages/overview.js": 'navigator.sendBeacon("/api/x");'}),
+    "form submit": copy({"pages/overview.js": "form.submit();"}),
+    "requestSubmit": copy({"pages/overview.js": "form.requestSubmit();"}),
+    "dynamic import": copy({"pages/overview.js": 'import("/x.js");'}),
+    "XMLHttpRequest": copy({"pages/overview.js": "new XMLHttpRequest();"}),
+    "a form in index.html": copy({"index.html": base["index.html"] + '\n<form method="post"></form>\n'}),
     "settings named in a comment": copy({"pages/overview.js": "// POST /api/settings later"}),
     "an approvals action route named": copy({"pages/overview.js": 'var u = "/api/approvals/approve";'}),
   };
   for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
-  // things that are not calls do not trip the scan
-  const fine = copy({"pages/overview.js": '// Api.post("/api/other")\n/* post("/x") */\nvar s = "post(\\"/y\\")"; var o = {post: function () {}}; x.poster(1); var m = "a post (b)";'});
-  assert.deepStrictEqual(postProblems(fine), []);
+  // a comment line that starts with // is skipped; the words postpone and compost are not the word post
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;'})), []);
 });
 
 (async () => {

@@ -1,6 +1,6 @@
 // The laptop shell: eight destinations, a hash router, the side navigation, the page frame, the engine's mode badge and the Stop
 // button. No framework. Safety rules for this file:
-//  - the engine is read with GET only (/api/state, /api/approvals); the single POST in the whole shell is the stop flow below;
+//  - the engine is read with GET only (/api/state, /api/approvals); the only POST in this file is the stop flow below (the shell's full allow-list is pinned by the source scan in the tests);
 //  - the mode badge is worked out from the saved settings only (see modeFrom) and is never guessed: when the state did not
 //    load, the header says "Mode not known", never a reassuring default;
 //  - stopping is always reachable: the button is enabled unless the engine is known to be halted or a stop is in flight.
@@ -222,7 +222,7 @@
     "Stop-losses already placed at the broker stay in place and keep protecting your holdings; this page never cancels them. " +
     "This page cannot undo it. Only the command python -m trading_agent kill-switch --release, run on the server, does.";
 
-  // The one place that may send a POST, and it sends only this: the kill-switch route, the word HALT, no GTT cancelling.
+  // The only place in this file that may send a POST, and it sends only this: the kill-switch route, the word HALT, no GTT cancelling.
   // deps: confirm(options) -> Promise<boolean>, post(path, body), toast(text, tone), setBusy(bool), refresh() -> Promise.
   function makeStopFlow(deps) {
     var running = false;

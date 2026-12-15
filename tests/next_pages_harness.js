@@ -50,11 +50,16 @@ check("portfolio service returns the server's answer and its rejection untouched
 });
 check("candles refuses anything that is not a short plain symbol, and sends nothing", async () => {
   const r = rig(), S = PortfolioService.create(r.Api);
-  const bad = [undefined, null, 5, {}, [], "", " ", "A B", "a/b", "../x", "A?x=1", "A#b", "A%26B", "x\u0000", "<b>", "é", "A".repeat(21), "a\nb", "A,B", "A;B", "A:B", "A@B"];
+  const bad = [undefined, null, 5, {}, [], "", " ", ".", "..", "-", "__", "._-", "...",  "A B", "a/b", "../x", "A?x=1", "A#b", "A%26B", "x\u0000", "<b>", "é", "A".repeat(21), "a\nb", "A,B", "A;B", "A:B", "A@B"];
   for (const s of bad) await assert.rejects(() => S.candles(s), (e) => e.status === 0 && e.message === "Could not load this.", JSON.stringify(s));
   assert.deepStrictEqual(r.calls, []);
   for (const s of ["SAMPLE-A", "M&M", "A.B", "a_b", "A".repeat(20), "7"]) await S.candles(s);
   assert.deepStrictEqual(r.calls.map((c) => c[1]), ["SAMPLE-A", "M%26M", "A.B", "a_b", "A".repeat(20), "7"].map((s) => "/api/candles?ticker=" + s + "&range=1M"));
+});
+check("refresh is honoured only when exactly true: refresh 1 or \"yes\" adds nothing", async () => {
+  const r = rig(), P = PortfolioService.create(r.Api), M = MarketService.create(r.Api);
+  await M.regime({refresh: 1}); await M.regime({refresh: "yes"}); await P.holdings({refresh: "yes"}); await P.holdings({refresh: 1});
+  assert.deepStrictEqual(r.calls.map((c) => c[1]), ["/api/regime", "/api/regime", "/api/my-portfolio", "/api/my-portfolio"]);
 });
 check("importReport refuses a bad name or an empty body and sends nothing", async () => {
   const r = rig(), S = PortfolioService.create(r.Api);
@@ -96,6 +101,15 @@ check("loader: odd rejections and throws become the plain sentence, with no exce
   assert.deepStrictEqual(r.emptymsg, {ok: false, status: 502, message: "Could not load this."}); assert.deepStrictEqual(r.nummsg, {ok: false, status: 500, message: "Could not load this."});
   assert.deepStrictEqual(r.nan, {ok: false, ...GENERIC}); assert.deepStrictEqual(r.notfn, {ok: false, ...GENERIC}); assert.deepStrictEqual(r.nonpromise, {ok: true, data: 7});
   assert.ok(!JSON.stringify(r).includes("secret") && !JSON.stringify(r).includes("STACK"));
+});
+check("loader: a rejection whose status or message getter throws, or a revoked proxy, becomes the plain sentence and never hangs or crashes", async () => {
+  const trap = {get status() { throw new Error("no"); }, message: "x"}, trap2 = {status: 500, get message() { throw new Error("no"); }};
+  const rev = Proxy.revocable({}, {}); rev.revoke();
+  const seen = []; const onRej = (e) => seen.push(e); process.on("unhandledRejection", onRej);
+  const L = Loader.create(), r = await L.load({a: () => Promise.reject(trap), b: () => Promise.reject(trap2), c: () => Promise.reject(rev.proxy), d: () => { throw trap; }});
+  await later(5); process.off("unhandledRejection", onRej);
+  assert.deepStrictEqual(r, {a: {ok: false, ...GENERIC}, b: {ok: false, ...GENERIC}, c: {ok: false, ...GENERIC}, d: {ok: false, ...GENERIC}});
+  assert.deepStrictEqual(seen, []);
 });
 check("loader: a server message is cut to 200 characters", async () => {
   const L = Loader.create(), r = await L.load({a: () => Promise.reject({status: 500, message: "x".repeat(500)})});
