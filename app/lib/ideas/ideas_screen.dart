@@ -74,7 +74,7 @@ class IdeasScreen extends StatelessWidget {
               _Filters(selected: filter, onSelect: sv.settings.setIdeasFilter),
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: freshnessOf(s),
+                child: freshnessChip(s),
               ),
               const SizedBox(height: 8),
               if (d == null)

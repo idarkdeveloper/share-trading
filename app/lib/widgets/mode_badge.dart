@@ -19,20 +19,30 @@ class ModeBadge extends StatelessWidget {
     container: true,
     label: stopped ? 'STOPPED. $text' : text,
     child: ExcludeSemantics(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          StatusPill(stopped ? 'STOPPED' : text, color: color),
-          if (stopped)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                text,
-                style: const TextStyle(fontSize: 12, color: Tokens.loss),
-              ),
-            ),
-        ],
+      // its own dark card: this sits at the very top, over the brightest part of the glow
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Tokens.glassDense,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatusPill(stopped ? 'STOPPED' : text, color: color),
+              if (stopped)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
+                  child: Text(
+                    text,
+                    style: const TextStyle(fontSize: 12, color: Tokens.loss),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     ),
   );

@@ -6,7 +6,8 @@ import 'package:app/theme/tokens.dart';
 void main() {
   test('token values match the design', () {
     expect(Tokens.ground, const Color(0xFF0B0A0D));
-    expect(Tokens.action, const Color(0xFF845CD9));
+    expect(Tokens.action, const Color(0xFF7C4DFF));
+    expect(Tokens.accentText, const Color(0xFFB9A2FF));
     expect(Tokens.loss, const Color(0xFFFF9A9A));
     expect(Tokens.profit, const Color(0xFF5FE0AC));
     expect(Tokens.warning, const Color(0xFFF8C257));
@@ -20,22 +21,25 @@ void main() {
     expect(Tokens.radius, 22);
   });
 
-  test('text is readable on the cards over the brightest part of the glow', () {
-    const lights = [Tokens.glowTop, Tokens.glowMid];
-    for (final light in lights) {
+  test('text is readable on the cards over the brightest part of the glow, and on the white-on-violet action', () {
+    const inks = [
+      Tokens.text,
+      Tokens.muted,
+      Tokens.accentText,
+      Tokens.profit,
+      Tokens.loss,
+      Tokens.warning,
+    ];
+    for (final light in [Tokens.glowTop, Tokens.glowMid]) {
       final bare = Color.alphaBlend(light, Tokens.ground);
+      // the large primary figure is the one thing that may sit on the bare glow, in the text colour
+      expect(contrast(Tokens.text, bare), greaterThanOrEqualTo(4.5));
+      // everything else sits on a card, accent-coloured text included
       for (final surface in [
-        bare,
         Color.alphaBlend(Tokens.glass, bare),
         Color.alphaBlend(Tokens.glassDense, bare),
       ]) {
-        for (final ink in [
-          Tokens.text,
-          Tokens.muted,
-          Tokens.profit,
-          Tokens.loss,
-          Tokens.warning,
-        ]) {
+        for (final ink in inks) {
           expect(
             contrast(ink, surface),
             greaterThanOrEqualTo(4.5),
@@ -44,6 +48,7 @@ void main() {
         }
       }
     }
+    expect(contrast(Tokens.onAccent, Tokens.accent), greaterThanOrEqualTo(4.5));
   });
 
   test('action and the solid fallback are readable', () {

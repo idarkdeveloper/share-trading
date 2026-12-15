@@ -7,6 +7,7 @@ import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/on_card.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/status_pill.dart';
 import '../widgets/store_view.dart';
@@ -34,7 +35,7 @@ class PracticeScreen extends StatelessWidget {
             children: [
               if (s.loading) const LinearProgressIndicator(minHeight: 2),
               screenTitle('Practice'),
-              freshnessOf(s),
+              freshnessChip(s),
               const SizedBox(height: 8),
               if (d == null)
                 EmptyState(emptyText(s), icon: Icons.school_outlined)
@@ -51,9 +52,11 @@ class PracticeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 if (accounts.isEmpty)
-                  const Text(
-                    'No paper accounts yet.',
-                    style: TextStyle(fontSize: 14, color: Tokens.muted),
+                  const OnCard(
+                    child: Text(
+                      'No paper accounts yet.',
+                      style: TextStyle(fontSize: 14, color: Tokens.muted),
+                    ),
                   ),
                 for (final a in accounts)
                   Padding(

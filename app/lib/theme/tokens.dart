@@ -6,10 +6,10 @@ import 'package:material_ui/material_ui.dart';
 class Tokens {
   Tokens._();
   // The phone's look (owner's choice, 2026-12-15): near-black ground, a static rose glow from the top, frosted cards,
-  // a violet accent. Two starting values were adjusted so every text colour reaches 4.5:1 on its real backdrop:
-  // glowTop alpha 0.55 -> 0.42, accent #9B6CFF -> #845CD9. theme_test.dart keeps this true.
+  // a violet accent. The glow is strong (0.60, as in the owner's reference pictures) because only the main text
+  // colour sits on it; muted, coloured and status text sit on cards. theme_test.dart keeps all of it at 4.5:1 or better.
   static const Color ground = Color(0xFF0B0A0D);
-  static const Color glowTop = Color.fromRGBO(214, 128, 140, 0.42);
+  static const Color glowTop = Color.fromRGBO(214, 128, 140, 0.60);
   static const Color glowMid = Color.fromRGBO(122, 62, 92, 0.40);
   static const Color glass = Color.fromRGBO(38, 30, 38, 0.62);
   static const Color glassDense = Color.fromRGBO(20, 16, 20, 0.86);
@@ -17,8 +17,13 @@ class Tokens {
   static const Color solid = Color(0xFF1B161B);
   static const Color text = Color(0xFFF6EEF0);
   static const Color muted = Color(0xFFC9B8BF);
-  static const Color action = Color(0xFF845CD9);
-  static const Color onAction = Color(0xFFFFFFFF);
+  static const Color accent = Color(0xFF7C4DFF);
+  static const Color accentText = Color(
+    0xFFB9A2FF,
+  ); // violet used as text, on cards only
+  static const Color onAccent = Color(0xFFFFFFFF);
+  static const Color action = accent;
+  static const Color onAction = onAccent;
   static const Color profit = Color(0xFF5FE0AC);
   static const Color loss = Color(0xFFFF9A9A);
   static const Color warning = Color(0xFFF8C257);

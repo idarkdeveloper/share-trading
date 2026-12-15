@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
 import '../theme/tokens.dart';
+import '../widgets/on_card.dart';
 import '../widgets/sparkline.dart';
 import '../widgets/status_pill.dart';
 
@@ -17,53 +18,59 @@ class IdeaRow extends StatelessWidget {
     final symbol = strAt(rec, 'symbol') ?? 'Unknown';
     final action = (strAt(rec, 'action') ?? 'no call').toUpperCase();
     final summary = strAt(rec, 'summary');
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: Tokens.minTouch),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            symbol,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Tokens.text,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: Tokens.minTouch),
+          child: OnCard(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              symbol,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Tokens.text,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
+                          StatusPill(action),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        summary ?? 'No summary',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Tokens.muted,
                         ),
-                        const SizedBox(width: 8),
-                        StatusPill(action),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      summary ?? 'No summary',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: Tokens.muted),
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (trend.length >= 2)
-                SizedBox(
-                  width: 64,
-                  child: Sparkline(trend, color: Tokens.muted),
-                ),
-            ],
+                if (trend.length >= 2)
+                  SizedBox(
+                    width: 64,
+                    child: Sparkline(trend, color: Tokens.muted),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

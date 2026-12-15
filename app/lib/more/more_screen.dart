@@ -49,7 +49,7 @@ class MoreScreen extends StatelessWidget {
             children: [
               if (s.loading) const LinearProgressIndicator(minHeight: 2),
               screenTitle('More'),
-              freshnessOf(s),
+              freshnessChip(s),
               const SizedBox(height: 8),
               if (d == null)
                 EmptyState(emptyText(s), icon: Icons.more_horiz_rounded)

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api_client.dart';
+import 'on_card.dart';
 import '../data/view_store.dart';
 import 'freshness_line.dart';
 
@@ -15,6 +16,12 @@ class StoreBuilder extends StatelessWidget {
     builder: (c, _) => builder(c, store.state),
   );
 }
+
+/// The freshness line on its own small card, for places where it would sit on the bare glow.
+Widget freshnessChip(ViewState s) => Align(
+  alignment: Alignment.centerLeft,
+  child: OnCard(child: freshnessOf(s)),
+);
 
 FreshnessLine freshnessOf(ViewState s) =>
     FreshnessLine(state: s.freshness, asOf: s.asOf, why: s.why);

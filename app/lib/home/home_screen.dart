@@ -7,6 +7,7 @@ import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/on_card.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/store_view.dart';
 import 'holding_card.dart';
@@ -241,9 +242,11 @@ class _Holdings extends StatelessWidget {
           ),
         ),
         if (holdings.isEmpty)
-          const Text(
-            'No holdings to show.',
-            style: TextStyle(fontSize: 14, color: Tokens.muted),
+          const OnCard(
+            child: Text(
+              'No holdings to show.',
+              style: TextStyle(fontSize: 14, color: Tokens.muted),
+            ),
           )
         else
           LayoutBuilder(
@@ -300,9 +303,11 @@ class _Ideas extends StatelessWidget {
           ),
         ),
         if (live.isEmpty)
-          const Text(
-            'No recommendations right now.',
-            style: TextStyle(fontSize: 14, color: Tokens.muted),
+          const OnCard(
+            child: Text(
+              'No recommendations right now.',
+              style: TextStyle(fontSize: 14, color: Tokens.muted),
+            ),
           )
         else
           for (final r in live)

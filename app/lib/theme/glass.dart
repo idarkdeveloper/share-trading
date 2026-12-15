@@ -68,16 +68,16 @@ class AppGround extends StatelessWidget {
         Positioned.fill(
           child: DecoratedBox(
             decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0, -1.1),
-                radius:
-                    1.25, // of the screen width: about the top 55% of a phone
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                // one static wash, brightest at the top and gone by about 60% of the screen height
                 colors: [
                   Tokens.glowTop,
                   Tokens.glowMid,
                   Tokens.glowMid.withAlpha(0),
                 ],
-                stops: const [0, 0.45, 1],
+                stops: const [0, 0.3, 0.6],
               ),
             ),
           ),
