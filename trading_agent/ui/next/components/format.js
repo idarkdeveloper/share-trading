@@ -55,6 +55,15 @@
     return v > 0 ? {text: "▲ +" + body, tone: "profit"} : {text: "▼ " + MINUS + body, tone: "loss"};
   }
 
+  // A fraction the engine supplied (0.5531) as a plain percentage, "55.31%"; no sign or arrow, so only for shares, never for a gain or loss.
+  function pct(v) {
+    if (!isNum(v)) return NA;
+    var p = Math.abs(v) * 100;
+    if (!isFinite(p) || p > Number.MAX_SAFE_INTEGER) return NA;
+    var t = p.toFixed(2) + "%";
+    return v < 0 && t !== "0.00%" ? MINUS + t : t;
+  }
+
   var ISO_ZONED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-](\d{2}):(\d{2}))$/;
   // Epoch milliseconds below this are seconds, zero or negatives (1973-03-03): never a time we can trust.
   var MIN_EPOCH_MS = 1e11;
@@ -139,7 +148,7 @@
     return v;
   }
 
-  var api = {esc: esc, inr: inr, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
+  var api = {esc: esc, inr: inr, pct: pct, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();

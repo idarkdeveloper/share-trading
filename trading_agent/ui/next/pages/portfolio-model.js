@@ -168,7 +168,146 @@
       investedNote: "Invested counts every holding; value counts only holdings with a price."};
   }
 
-  var api = {holdings: holdings, plBars: plBars, chart: chart, pick: RP.pick, RANGES: RP.RANGES};
+  // ================= allocation, news, returns, dividends, realised profit and the report import =================================
+  var MAX_IMPORT_BYTES = 3 * 1000 * 1000;   // inside the engine's limit (a decoded report of at most 3 MiB, sent as base64 in a body of at most 4 MiB)
+  var BAD_TYPE = "Choose a Groww report: a PDF or an Excel file.";
+
+  function arr(v) { return Array.isArray(v) ? v.filter(isObj) : null; }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+  function count(v) { return isNum(v) && v >= 0 && Math.floor(v) === v ? v : null; }
+
+  // ---- allocation: the engine's own shares for the chosen basis, its own amounts, the six largest sectors ----------------------------
+  function shareRows(rows, basis, noun) {
+    var shareKey = basis === "invested" ? "share_invested" : "share_current", amountKey = basis === "invested" ? "invested" : "current";
+    return rows.map(function (r) {
+      var n = count(r.count), share = numOrNull(r[shareKey]);
+      var label = (text(r.name) || NA) + (n === null ? "" : " · " + plural(n, noun, noun + "s"));
+      var pct = F.pct(share), amt = F.inr(r[amountKey]);
+      return {label: label, value: share, text: pct === NA ? NA : pct + " · " + amt, bySort: share};
+    });
+  }
+  function bySharesDesc(rows, basis) {   // sorting only; the engine's "Others" stays last
+    var key = basis === "invested" ? "share_invested" : "share_current";
+    var named = rows.filter(function (r) { return r.name !== "Others"; }).map(function (r, i) { return {r: r, i: i}; });
+    named.sort(function (a, b) {
+      var x = numOrNull(a.r[key]), y = numOrNull(b.r[key]);
+      if (x === null || y === null) return x === y ? a.i - b.i : (x === null ? 1 : -1);
+      return y - x || a.i - b.i;
+    });
+    return named.map(function (x) { return x.r; }).concat(rows.filter(function (r) { return r.name === "Others"; }));
+  }
+  function analysis(raw, basis) {
+    basis = basis === "invested" ? "invested" : "current";
+    var d = dataOf(isObj(raw) ? raw.analysis : null);
+    var base = {state: "error", message: ERROR_TEXT, basis: basis, asOf: null, summary: "", asset: null, cap: null, sector: null, notes: []};
+    if (!d) return base;
+    if (d.available === false) return Object.assign(base, {state: "empty", message: text(d.message) || NA});
+    var asset = arr(d.asset), cap = arr(d.cap), sector = arr(d.sector);
+    if (d.available !== true || !asset || !cap || !sector) return base;
+    var named = sector.filter(function (r) { return r.name !== "Others"; }).length;
+    var ordered = bySharesDesc(sector, basis), shown = ordered.filter(function (r) { return r.name !== "Others"; }).slice(0, 6).concat(ordered.filter(function (r) { return r.name === "Others"; }));
+    var hidden = named > 6 ? named - 6 : 0;
+    var notes = [];
+    if (d.caps_known === false) notes.push("The market-cap lists could not be read, so every stock shows as Other.");
+    if (d.sectors_known === false) notes.push("The sector list could not be read, so every stock shows as Others.");
+    if (Array.isArray(d.unpriced) && d.unpriced.length) notes.push("Counted at what you paid (no price yet): " + d.unpriced.filter(function (x) { return text(x); }).join(", ") + ".");
+    if (hidden) notes.push("Showing the six largest sectors; " + hidden + " more are not listed.");
+    var list = function (caption, rows, noun) { return {caption: caption, empty: "Nothing to show", rows: shareRows(rows, basis, noun)}; };
+    var nh = count(d.holdings), ns = count(d.stocks);
+    return {state: "ready", message: "", basis: basis, asOf: text(d.as_of), summary: (nh === null ? "" : plural(nh, "holding", "holdings")) + (ns === null ? "" : (nh === null ? "" : " · ") + plural(ns, "stock", "stocks")) + (nh === null && ns === null ? "" : " · ") + "from your Groww holdings",
+      asset: list("Asset class", asset, "holding"), cap: list("Market cap", cap, "stock"), sector: list("Sector", shown, "stock"), notes: notes,
+      definition: "Large cap is the NIFTY 100, mid cap the NIFTY Midcap 150, small cap the NIFTY Smallcap 250; anything else is Other. Sector is NSE's industry for NIFTY 500 stocks; the rest are Others. Market cap and sector cover stocks only."};
+  }
+
+  // ---- news on the holdings: an input to research ---------------------------------------------------------------------------------------
+  var SAFE_LINK = /^https?:\/\/[A-Za-z0-9][^\s\/?#@]*(?:[\/?#]\S*)?$/i;
+  function safeLink(v) { return typeof v === "string" && SAFE_LINK.test(v) ? v : null; }
+  function news(raw, now) {
+    now = typeof now === "number" ? now : Date.now();
+    var d = dataOf(isObj(raw) ? raw.news : null);
+    if (!d || !Array.isArray(d.items)) return {state: "error", message: ERROR_TEXT, items: [], note: "", asOf: null};
+    var items = d.items.filter(isObj).map(function (n) {
+      var tag = n.tag === "positive" || n.tag === "negative" ? n.tag : "neutral", ch = F.signed(n.change_pct, "pct");
+      return {symbol: text(n.symbol) || NA, name: text(n.name) || "", title: text(n.title) || NA, tag: tag, source: text(n.source) || "", time: F.ist(n.published, now), href: safeLink(n.link),
+        change: {text: ch.text, tone: ch.tone}};
+    });
+    var note = text(d.note) || "";
+    if (!items.length) return {state: "empty", message: note || "No recent news on your holdings.", items: [], note: note, asOf: text(d.as_of)};
+    return {state: "ready", message: "", items: items, note: note, asOf: text(d.as_of)};
+  }
+
+  // ---- the imported reports ------------------------------------------------------------------------------------------------------------------
+  function day(s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? F.istDay(s + "T00:00:00+05:30") : "time not known"; }
+  function period(a, b) { return day(a) + " to " + day(b); }
+  function gapOf(g) {
+    var s = F.signed(g, "pct");
+    if (s.text === NA) return {text: NA, tone: "none"};
+    var word = s.tone === "profit" ? " ahead" : s.tone === "loss" ? " behind" : " level";
+    return {text: s.text.replace(/%$/, " pts") + word, tone: s.tone};
+  }
+  function importedLine(at, now) { return F.isTime(at) ? "Imported " + F.ist(at, now) + "." : "Import time not known."; }
+  var NEED_PNL = "Import your Groww Stocks P&L report (xlsx) to see this.", NEED_DIV = "Import your Groww Dividend Report (PDF) to see this.";
+
+  function reports(raw, now) {
+    now = typeof now === "number" ? now : Date.now();
+    var d = dataOf(isObj(raw) ? raw.reports : null);
+    var tile = function (value, sub, tone) { return {label: "Realised profit", icon: "change", value: value, sub: sub, tone: tone || "none"}; };
+    if (!d) {
+      var e = {state: "error", message: ERROR_TEXT};
+      return {returns: e, dividends: Object.assign({}, e), realised: Object.assign({tile: tile(NA, "Could not load this")}, e), skipped: []};
+    }
+    var skipped = Array.isArray(d.skipped) ? d.skipped.filter(function (x) { return text(x); }) : [];
+    // returns
+    var rt = d.returns, returns;
+    if (!isObj(d.pnl)) returns = {state: "empty", message: NEED_PNL};
+    else if (!isObj(rt) || rt.available !== true) returns = {state: "empty", message: "The return could not be worked out from this report."};
+    else {
+      var head = F.signed(rt.xirr, "pct");
+      returns = {state: "ready", message: "", headline: {text: head.text, tone: head.tone}, period: period(rt.from, rt.to), bought: F.inr(rt.bought), withDividends: rt.with_dividends === true,
+        rows: (arr(rt.benchmarks) || []).map(function (b) { var x = F.signed(b.xirr, "pct"); return {label: text(b.label) || NA, xirr: {text: x.text, tone: x.tone}, gap: gapOf(b.gap)}; }),
+        skipped: skipped.length ? "Not shown (its price history is too short for this period): " + skipped.join(", ") + "." : "", imported: importedLine(d.pnl.imported_at, now)};
+    }
+    // dividends
+    var dv = d.dividends, dividends;
+    if (!isObj(dv)) dividends = {state: "empty", message: NEED_DIV};
+    else {
+      var qs = (arr(dv.quarters) || []).slice(-8).reverse();
+      var np = count(dv.count), ns = count(dv.stocks);
+      dividends = {state: "ready", message: "", total: F.inr(dv.total),
+        line: (np === null ? "" : plural(np, "payment", "payments")) + (ns === null ? "" : (np === null ? "" : " from ") + plural(ns, "stock", "stocks")) + (np === null && ns === null ? "" : " · ") + "report covers " + period(dv.from, dv.to),
+        quarters: {caption: "By quarter, newest first", empty: "No dividends in the report", rows: qs.map(function (q) { return {label: (text(q.label) || NA) + (isNum(q.year) ? " " + q.year : ""), value: numOrNull(q.amount), text: F.inr(q.amount)}; })},
+        top: (arr(dv.by_stock) || []).slice(0, 3).map(function (s) { return {company: text(s.company) || NA, amount: F.inr(s.amount)}; }), imported: importedLine(dv.imported_at, now)};
+    }
+    // realised profit and charges
+    var p = d.pnl, realised;
+    if (!isObj(p)) realised = {state: "empty", message: NEED_PNL, tile: tile(NA, "Import the Stocks P&L report")};
+    else {
+      var rl = F.signed(p.realised, "inr"), un = F.signed(p.unrealised, "inr"), lots = count(p.held_lots);
+      realised = {state: "ready", message: "", tile: tile(rl.text, "Realised, " + period(p.from, p.to), rl.tone),
+        stats: {realised: {text: rl.text, tone: rl.tone}, period: period(p.from, p.to), unrealised: {text: un.text, tone: un.tone},
+          split: (arr(p.split) || []).filter(function (x) { return count(x.lots) > 0; }).map(function (x) { var s = F.signed(x.pnl, "inr"); return {name: text(x.name) || NA, lots: x.lots, pnl: {text: s.text, tone: s.tone}}; }),
+          held: (lots === null ? NA : plural(lots, "lot", "lots")) + ", cost " + F.inr(p.held_cost) + ", now " + F.inr(p.held_value) + " (" + un.text + ")"},
+        charges: {total: F.inr(p.charges_total), rows: (arr(p.charges) || []).map(function (c) { return {name: text(c.name) || NA, amount: F.inr(c.amount)}; })}, imported: importedLine(p.imported_at, now)};
+    }
+    return {returns: returns, dividends: dividends, realised: realised, skipped: skipped};
+  }
+
+  // ---- the import: the check before sending and the sentence after -----------------------------------------------------------------
+  function importCheck(file) {
+    if (!isObj(file) || typeof file.name !== "string" || !/\.(pdf|xlsx)$/i.test(file.name)) return BAD_TYPE;
+    if (typeof file.size !== "number" || !isFinite(file.size) || file.size < 1) return "That file is empty.";
+    if (file.size > MAX_IMPORT_BYTES) return "That file is too large (3 MB at most).";
+    return null;
+  }
+  // The toast after a good import: the engine's own counts and total, never anything read from the file.
+  function importResult(a) {
+    if (isObj(a) && a.kind === "dividends" && count(a.rows) !== null && isNum(a.total))
+      return "Dividend report imported: " + plural(a.rows, "payment", "payments") + ", " + F.inr(a.total) + "." + (a.check === false ? " The rows do not add up to the report's total." : "");
+    if (isObj(a) && a.kind === "pnl" && count(a.lots) !== null) return "Profit and loss report imported: " + plural(a.lots, "lot", "lots") + ".";
+    return "Report imported.";
+  }
+
+  var api = {holdings: holdings, plBars: plBars, chart: chart, pick: RP.pick, RANGES: RP.RANGES, analysis: analysis, news: news, reports: reports, importCheck: importCheck, importResult: importResult, MAX_IMPORT_BYTES: MAX_IMPORT_BYTES};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.PortfolioModel = api; }
 })();

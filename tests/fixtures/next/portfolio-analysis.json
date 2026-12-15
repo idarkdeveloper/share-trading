@@ -1,0 +1,369 @@
+{
+ "analysis": {
+  "asset": [
+   {
+    "name": "Stocks",
+    "count": 5,
+    "current": 35800.0,
+    "invested": 35000.0,
+    "pl": 800.0,
+    "share_current": 1.0,
+    "share_invested": 1.0
+   }
+  ],
+  "cap": [
+   {
+    "name": "Large cap",
+    "count": 2,
+    "current": 19800.0,
+    "invested": 20000.0,
+    "pl": -200.0,
+    "share_current": 0.553072625698324,
+    "share_invested": 0.5714285714285714
+   },
+   {
+    "name": "Mid cap",
+    "count": 1,
+    "current": 6000.0,
+    "invested": 5000.0,
+    "pl": 1000.0,
+    "share_current": 0.16759776536312848,
+    "share_invested": 0.14285714285714285
+   },
+   {
+    "name": "Small cap",
+    "count": 0,
+    "current": 0.0,
+    "invested": 0.0,
+    "pl": 0.0,
+    "share_current": 0.0,
+    "share_invested": 0.0
+   },
+   {
+    "name": "Other",
+    "count": 2,
+    "current": 10000.0,
+    "invested": 10000.0,
+    "pl": 0.0,
+    "share_current": 0.27932960893854747,
+    "share_invested": 0.2857142857142857
+   }
+  ],
+  "sector": [
+   {
+    "name": "Financial Services",
+    "count": 2,
+    "current": 14800.0,
+    "invested": 15000.0,
+    "pl": -200.0,
+    "share_current": 0.4134078212290503,
+    "share_invested": 0.42857142857142855
+   },
+   {
+    "name": "Information Technology",
+    "count": 1,
+    "current": 11000.0,
+    "invested": 10000.0,
+    "pl": 1000.0,
+    "share_current": 0.30726256983240224,
+    "share_invested": 0.2857142857142857
+   },
+   {
+    "name": "Others",
+    "count": 2,
+    "current": 10000.0,
+    "invested": 10000.0,
+    "pl": 0.0,
+    "share_current": 0.27932960893854747,
+    "share_invested": 0.2857142857142857
+   }
+  ],
+  "totals": {
+   "current": 35800.0,
+   "invested": 35000.0
+  },
+  "holdings": 5,
+  "stocks": 5,
+  "unpriced": [
+   "SAMPLE-C"
+  ],
+  "caps_known": true,
+  "sectors_known": true,
+  "available": true,
+  "as_of": "2026-12-15T04:59:00+00:00"
+ },
+ "analysis_debt_and_gaps": {
+  "asset": [
+   {
+    "name": "Stocks",
+    "count": 5,
+    "current": 35800.0,
+    "invested": 35000.0,
+    "pl": 800.0,
+    "share_current": 0.7816593886462883,
+    "share_invested": 0.7777777777777778
+   },
+   {
+    "name": "Debt",
+    "count": 1,
+    "current": 10000.0,
+    "invested": 10000.0,
+    "pl": 0.0,
+    "share_current": 0.2183406113537118,
+    "share_invested": 0.2222222222222222
+   }
+  ],
+  "cap": [
+   {
+    "name": "Large cap",
+    "count": 0,
+    "current": 0.0,
+    "invested": 0.0,
+    "pl": 0.0,
+    "share_current": 0.0,
+    "share_invested": 0.0
+   },
+   {
+    "name": "Mid cap",
+    "count": 0,
+    "current": 0.0,
+    "invested": 0.0,
+    "pl": 0.0,
+    "share_current": 0.0,
+    "share_invested": 0.0
+   },
+   {
+    "name": "Small cap",
+    "count": 0,
+    "current": 0.0,
+    "invested": 0.0,
+    "pl": 0.0,
+    "share_current": 0.0,
+    "share_invested": 0.0
+   },
+   {
+    "name": "Other",
+    "count": 5,
+    "current": 35800.0,
+    "invested": 35000.0,
+    "pl": 800.0,
+    "share_current": 1.0,
+    "share_invested": 1.0
+   }
+  ],
+  "sector": [
+   {
+    "name": "Others",
+    "count": 5,
+    "current": 35800.0,
+    "invested": 35000.0,
+    "pl": 800.0,
+    "share_current": 1.0,
+    "share_invested": 1.0
+   }
+  ],
+  "totals": {
+   "current": 45800.0,
+   "invested": 45000.0
+  },
+  "holdings": 6,
+  "stocks": 5,
+  "unpriced": [
+   "SAMPLE-C"
+  ],
+  "caps_known": false,
+  "sectors_known": false,
+  "available": true,
+  "as_of": "2026-12-15T04:59:00+00:00"
+ },
+ "analysis_many_sectors": {
+  "asset": [
+   {
+    "name": "Stocks",
+    "count": 9,
+    "current": 4500.0,
+    "invested": 4590.0,
+    "pl": -90.0,
+    "share_current": 1.0,
+    "share_invested": 1.0
+   }
+  ],
+  "cap": [
+   {
+    "name": "Large cap",
+    "count": 0,
+    "current": 0.0,
+    "invested": 0.0,
+    "pl": 0.0,
+    "share_current": 0.0,
+    "share_invested": 0.0
+   },
+   {
+    "name": "Mid cap",
+    "count": 9,
+    "current": 4500.0,
+    "invested": 4590.0,
+    "pl": -90.0,
+    "share_current": 1.0,
+    "share_invested": 1.0
+   },
+   {
+    "name": "Small cap",
+    "count": 0,
+    "current": 0.0,
+    "invested": 0.0,
+    "pl": 0.0,
+    "share_current": 0.0,
+    "share_invested": 0.0
+   }
+  ],
+  "sector": [
+   {
+    "name": "Sector One",
+    "count": 1,
+    "current": 900.0,
+    "invested": 900.0,
+    "pl": 0.0,
+    "share_current": 0.2,
+    "share_invested": 0.19607843137254902
+   },
+   {
+    "name": "Sector Two",
+    "count": 1,
+    "current": 800.0,
+    "invested": 810.0,
+    "pl": -10.0,
+    "share_current": 0.17777777777777778,
+    "share_invested": 0.17647058823529413
+   },
+   {
+    "name": "Sector Three",
+    "count": 1,
+    "current": 700.0,
+    "invested": 720.0,
+    "pl": -20.0,
+    "share_current": 0.15555555555555556,
+    "share_invested": 0.1568627450980392
+   },
+   {
+    "name": "Sector Four",
+    "count": 1,
+    "current": 600.0,
+    "invested": 600.0,
+    "pl": 0.0,
+    "share_current": 0.13333333333333333,
+    "share_invested": 0.13071895424836602
+   },
+   {
+    "name": "Sector Five",
+    "count": 1,
+    "current": 500.0,
+    "invested": 510.0,
+    "pl": -10.0,
+    "share_current": 0.1111111111111111,
+    "share_invested": 0.1111111111111111
+   },
+   {
+    "name": "Sector Six",
+    "count": 1,
+    "current": 400.0,
+    "invested": 420.0,
+    "pl": -20.0,
+    "share_current": 0.08888888888888889,
+    "share_invested": 0.0915032679738562
+   },
+   {
+    "name": "Sector Seven",
+    "count": 1,
+    "current": 300.0,
+    "invested": 300.0,
+    "pl": 0.0,
+    "share_current": 0.06666666666666667,
+    "share_invested": 0.06535947712418301
+   },
+   {
+    "name": "Sector Eight",
+    "count": 1,
+    "current": 200.0,
+    "invested": 210.0,
+    "pl": -10.0,
+    "share_current": 0.044444444444444446,
+    "share_invested": 0.0457516339869281
+   },
+   {
+    "name": "Sector Nine",
+    "count": 1,
+    "current": 100.0,
+    "invested": 120.0,
+    "pl": -20.0,
+    "share_current": 0.022222222222222223,
+    "share_invested": 0.026143790849673203
+   }
+  ],
+  "totals": {
+   "current": 4500.0,
+   "invested": 4590.0
+  },
+  "holdings": 9,
+  "stocks": 9,
+  "unpriced": [],
+  "caps_known": true,
+  "sectors_known": true,
+  "available": true,
+  "as_of": "2026-12-15T04:59:00+00:00"
+ },
+ "analysis_unavailable": {
+  "available": false,
+  "message": "I could not read your portfolio: Groww is not linked."
+ },
+ "news": {
+  "items": [
+   {
+    "symbol": "SAMPLE-A",
+    "name": "Sample Company A",
+    "title": "Sample Company A opens a new plant",
+    "tag": "positive",
+    "source": "Sample Wire",
+    "time_ist": "14:20",
+    "published": "2026-12-15T14:20:00+05:30",
+    "link": "https://example.invalid/news/a1",
+    "change_pct": 0.10000000000000009
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "title": "Sample Company B reports a lower quarter",
+    "tag": "negative",
+    "source": "Sample Daily",
+    "time_ist": "11:05",
+    "published": "2026-12-15T11:05:00+05:30",
+    "link": "",
+    "change_pct": -0.022222222222222254
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "name": "Sample Company D",
+    "title": "Sample Company D announces a dividend",
+    "tag": "neutral",
+    "source": "Sample Daily",
+    "time_ist": "09:40",
+    "published": "2026-12-15T09:40:00+05:30",
+    "link": "http://example.invalid/news/d1",
+    "change_pct": null
+   }
+  ],
+  "note": null,
+  "as_of": "2026-12-15T10:10:00+00:00"
+ },
+ "news_empty": {
+  "items": [],
+  "note": "No news items found.",
+  "as_of": "2026-12-15T10:10:00+00:00"
+ },
+ "news_rate_limited": {
+  "__error": {
+   "status": 429,
+   "message": "Too many news requests in a minute; wait a little."
+  }
+ }
+}

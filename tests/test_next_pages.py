@@ -61,16 +61,18 @@ def _load(p):
 
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
-                                          "portfolio-cooldown.json", "portfolio-error.json"}
+                                          "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
-            if key in NAME_KEYS and value not in ("", None):
+            if key in NAME_KEYS and value not in ("", None) and "benchmarks" not in path:   # a benchmark is a public index fund the engine names, not a holding
                 assert isinstance(value, str) and NAME_KEYS[key].match(value), f"{p.name}: {key}={value!r}"
             if key in ("investors", "who"):
                 assert all(INVESTOR.match(v) for v in value), f"{p.name}: {key}={value!r}"
             if key == "name" and "holdings" in path:
                 assert COMPANY.match(value), f"{p.name}: holding name {value!r}"
+            if key == "company" or (key == "name" and path and path[-1] == "items"):
+                assert COMPANY.match(value), f"{p.name}: company {value!r}"
         for s in _strings(data):
             assert not re.search(r"\S+@\S+\.\S+", s), f"{p.name}: an address-like string {s!r}"
             for m in re.finditer(r"https?://[^\s\"']*", s):
@@ -238,3 +240,35 @@ def test_status_items_sit_in_one_wrapping_row_with_the_label_above_the_pill():
     assert re.search(r"flex-direction:\s*row\b", row) and re.search(r"flex-wrap:\s*wrap\b", row), row
     item = _rule(css, ".ov-status-list li")
     assert re.search(r"flex-direction:\s*column\b", item) and not re.search(r"justify-content:\s*space-between", item), item
+
+
+# ---- the Portfolio's second half: allocation, news, returns, dividends, realised profit and the report import -----------------------------
+def test_allocation_news_and_report_fixtures_are_what_the_engine_builds(tmp_path):
+    """The two fixture files are rebuilt from the engine's own functions (portfolio_analysis.analyse, App.portfolio_news,
+    report_analysis, groww_reports, App.import_groww_report) over invented input and must match to the last digit."""
+    from tests import next_portfolio_answers as built
+    want = built.build(tmp_path)
+    for name, body in want.items():
+        assert _load(PF / f"{name}.json") == json.loads(json.dumps(body)), name
+
+
+def test_the_report_import_limit_is_inside_what_the_engine_accepts():
+    """The page refuses a file before sending it; its limit must be one the engine would not refuse in turn: a decoded report of at most
+    groww_reports.MAX_REPORT_BYTES, sent as base64 inside a body of at most REPORT_POST_BYTES (so about 3 MB, not the plan's 10 MB)."""
+    from trading_agent import groww_reports as gr
+    from trading_agent.ui import REPORT_POST_BYTES
+    src = (HERE.parent / "trading_agent/ui/next/pages/portfolio-model.js").read_text(encoding="utf-8")
+    m = re.search(r"MAX_IMPORT_BYTES\s*=\s*([\d_*\s]+);", src)
+    assert m, "MAX_IMPORT_BYTES is not set in portfolio-model.js"
+    limit = eval(m.group(1).replace("_", ""), {"__builtins__": {}})  # noqa: S307 - a literal like 3 * 1000 * 1000 from our own file
+    assert 0 < limit <= gr.MAX_REPORT_BYTES
+    body = 4 * ((limit + 2) // 3) + len('{"name":"","data":""}') + 200   # base64, the JSON around it and a 200-character name
+    assert body <= REPORT_POST_BYTES
+
+
+def test_the_import_refusals_the_page_shows_are_the_engines_words(tmp_path):
+    from tests import next_portfolio_answers as built
+    refused = _load(PF / "portfolio-reports.json")["import_refused"]
+    assert refused["not_a_report"]["__error"]["message"] == "report.pdf: send Groww's Dividend Report (PDF) or Stocks P&L report (xlsx)"
+    assert refused["broken"]["__error"]["message"] == "the file did not arrive intact; try again"
+    assert built.build(tmp_path)["portfolio-reports"]["import_refused"] == refused
