@@ -25,13 +25,13 @@ def test_components_in_node_harness(tz):
 
 def test_components_are_linked_in_order_and_the_stylesheet_never_restyles_glass():
     html = (HERE.parent / "trading_agent/ui/next/index.html").read_text(encoding="utf-8")
-    names = ["format", "status-badge", "freshness", "metric-card", "mode-banner", "empty-state", "analysis-card", "risk-panel", "data-table", "filter-bar",
-             "confirmation-dialog", "detail-drawer", "toast", "chart-panel"]
+    names = ["format", "icons", "status-badge", "freshness", "metric-card", "mode-banner", "empty-state", "analysis-card", "risk-panel", "data-table", "filter-bar",
+             "confirmation-dialog", "detail-drawer", "toast", "chart-panel", "bar-list", "sparkline", "section"]
     pos = [html.index(f"/next/static/components/{n}.js") for n in names]
     assert pos == sorted(pos) and pos[-1] < html.index("/next/static/app.js")
-    assert html.index("styles/layout.css") < html.index("styles/components.css") < html.index("styles/tables.css") < html.index("styles/charts.css")
+    assert html.index("styles/layout.css") < html.index("styles/components.css") < html.index("styles/tables.css") < html.index("styles/charts.css") < html.index("styles/pages.css")
     import re
-    for name in ("components", "tables", "charts"):
+    for name in ("components", "tables", "charts", "pages"):
         css = (HERE.parent / f"trading_agent/ui/next/styles/{name}.css").read_text(encoding="utf-8")
         for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
             if "glass" in sel:
@@ -87,15 +87,3 @@ def test_the_chart_library_is_the_vendored_one_the_server_really_serves():
     assert "http://" not in html and "https://" not in html
     src = (HERE.parent / "trading_agent/ui/next/components/chart-panel.js").read_text(encoding="utf-8")
     assert "http://" not in src and "https://" not in src
-
-
-def test_while_a_dialog_is_open_the_drawer_below_goes_solid_and_the_rule_lives_in_tokens_css():
-    import re
-    css = (HERE.parent / "trading_agent/ui/next/styles/tokens.css").read_text(encoding="utf-8")
-    bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", bare)
-    hits = [(sel, body) for sel, body in rules if "[data-dialog-open]" in sel and ".detail-drawer" in sel]
-    assert hits, "tokens.css must hold the one-blur-at-a-time rule for the drawer"
-    for sel, body in hits:
-        assert "background: var(--solid)" in body and "backdrop-filter: none" in body and "-webkit-backdrop-filter: none" in body
-        assert "glass-dense" in sel   # specific enough to beat .glass-dense

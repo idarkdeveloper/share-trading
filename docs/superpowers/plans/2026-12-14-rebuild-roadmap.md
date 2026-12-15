@@ -9,8 +9,8 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Built; not switched on; checks on the server pending (runbook section 18) | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
 | 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
-| 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Written; being built | Stages 0 and 1 | Cloud session |
-| 6 | Laptop: Deals and orders, AI research | Not written | Stages 0 and 1 | Cloud session |
+| 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
+| 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
 | 7 | Laptop: Strategy lab | Not written | Stages 0 and 1 | Cloud session |
 | 8 | Laptop: Replay and Screener in the new shell | Not written | Stages 0 and 1 | Cloud session |
 | 9 | Laptop: System health and Settings | Not written | Stages 0 and 1 | Cloud session |
@@ -31,7 +31,10 @@ the owner decides about real orders.
 
 ## What changed in the design while planning
 
-- The glass is a little darker and bluer than the mockups (`rgba(40,62,104,0.45)`, blue light at 0.40, loss colour
+- Changed by the owner on 2026-12-15: the laptop is now flat dark teal (see the spec's "The look") and the phone has its own
+  look, rose glow on near-black with frosted cards and a violet accent. The two no longer share tokens. The note below
+  describes the stage 1 glass and is kept as history.
+- (History) The glass is a little darker and bluer than the mockups (`rgba(40,62,104,0.45)`, blue light at 0.40, loss colour
   `#FF9A9A`). Measured, the drawn values left muted and loss text below the 4.5 to 1 readability rule at the brightest
   spot.
 - The bridge does not move code out of `ui.py`. It builds the dashboard's own `App` object without the web server
@@ -64,6 +67,7 @@ current dashboard. These were corrected on 2026-12-14:
 1. **The new dashboard keeps both controls that lead to real orders:** Order mode (automatic trading, guarded by
    the typed word REAL) and the Enable card for real approvals (the typed word ENABLE and a green scorecard). They
    stay guarded exactly as today, and no easier route is added. They belong to stages 6 (Approvals) and 9 (Settings).
+   2026-12-15: stage 6 built approvals only; Order mode and Enable are left for stage 9, pending the owner's confirmation.
 2. **The phone's bridge never reaches the Groww login for anything the phone reads or looks up.** Stop and real approvals go
    through the engine's own functions, which use Groww exactly as the dashboard's Stop and Approve do, and only when real orders
    are switched on. Stage 2 is built as its plan now says: no `App.snapshot`, no `App.lookup`, and a test that fails if the

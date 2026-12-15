@@ -7,6 +7,7 @@ const F = require(path.join(dir, "format.js")), Fresh = require(path.join(dir, "
 const Card = require(path.join(dir, "metric-card.js")), Mode = require(path.join(dir, "mode-banner.js"));
 const Ana = require(path.join(dir, "analysis-card.js")), Risk = require(path.join(dir, "risk-panel.js"));
 const Badge = require(path.join(dir, "status-badge.js")), Empty = require(path.join(dir, "empty-state.js"));
+const Bar = require(path.join(dir, "bar-list.js")), Spark = require(path.join(dir, "sparkline.js")), Sect = require(path.join(dir, "section.js"));
 const EVIL = `<img src=x onerror=1>&"'`;
 const NA = "Not available";
 
@@ -52,6 +53,15 @@ check("signed edge cases", () => {
   for (const v of [undefined, NaN, Infinity, -Infinity, "5", "abc"])
     for (const k of ["inr", "pct"]) assert.deepStrictEqual(F.signed(v, k), {text: NA, tone: "none"}, String(v));
   assert.deepStrictEqual(F.signed(5, "bogus"), {text: NA, tone: "none"});
+});
+check("signed percent: the engine's own percentage (a trade's pct), never scaled", () => {
+  assert.deepStrictEqual(F.signed(3.2, "percent"), {text: "▲ +3.20%", tone: "profit"});
+  assert.deepStrictEqual(F.signed(-0.5, "percent"), {text: "▼ −0.50%", tone: "loss"});
+  assert.deepStrictEqual(F.signed(0, "percent"), {text: "0.00%", tone: "flat"});
+  assert.deepStrictEqual(F.signed(-0, "percent"), {text: "0.00%", tone: "flat"});
+  assert.deepStrictEqual(F.signed(0.004, "percent"), {text: "0.00%", tone: "flat"});   // rounds to zero: no arrow
+  assert.deepStrictEqual(F.signed(100, "percent"), {text: "▲ +100.00%", tone: "profit"});
+  for (const v of [undefined, null, NaN, Infinity, -Infinity, "3.2", 1e20, [], {}]) assert.deepStrictEqual(F.signed(v, "percent"), {text: NA, tone: "none"}, String(v));
 });
 check("esc", () => {
   assert.strictEqual(F.esc(`<>&"'`), "&lt;&gt;&amp;&quot;&#39;");
@@ -707,6 +717,52 @@ acheck("dialog: without a typed word the confirm button is enabled and confirms"
   assert.strictEqual(d.confirm.disabled, false); assert.strictEqual(d.input, undefined);
   d.confirm.fire("click"); assert.strictEqual(await d.p, true);
 });
+acheck("dialog rows: drawn as a dl between the body and the typed box, every label and value as text", async () => {
+  const doc = domFake();
+  const rows = [{label: "Mode", value: "REAL money"}, {label: EVIL, value: EVIL}, {label: "Order", value: "BUY 12 × SAMPLE-A"}];
+  const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: "A1B2", rows});
+  const box = d.dlg.children[0], kinds = box.children.map(c => c.tag);
+  assert.deepStrictEqual(kinds, ["h2", "p", "dl", "label", "input", "p", "div"]);   // title, body, rows, typed word, how to type it, buttons
+  const dl = box.children[2]; assert.ok((dl.attrs.class || "").split(/\s+/).includes("dialog-rows"));
+  assert.deepStrictEqual(dl.children.map(c => c.tag), ["dt", "dd", "dt", "dd", "dt", "dd"]);
+  assert.deepStrictEqual(dl.children.map(c => c.textContent), ["Mode", "REAL money", EVIL, EVIL, "Order", "BUY 12 × SAMPLE-A"]);
+  for (const c of [d.dlg, ...d.dlg.all()]) assert.strictEqual(c.innerHTML, "", "no innerHTML on " + c.tag);
+  assert.ok(d.dlg.getAttribute("aria-describedby").includes(box.children[1].getAttribute("id")));
+  assert.strictEqual(d.confirm.disabled, true);                                  // rows change nothing about the typed word
+  d.input.value = "A1B2"; d.input.fire("input"); assert.strictEqual(d.confirm.disabled, false);
+  d.cancel.fire("click"); assert.strictEqual(await d.p, false);
+});
+acheck("dialog: a typed word shows how to type it, worded for the word's own length and case", async () => {
+  const doc = domFake();
+  for (const [word, want] of [["A1B2", "Type the 4 characters exactly as shown, in capitals."], ["HALT", "Type the 4 characters exactly as shown, in capitals."], ["REAL", "Type the 4 characters exactly as shown, in capitals."], ["ENABLE", "Type the 6 characters exactly as shown, in capitals."], ["Sample", "Type the 6 characters exactly as shown."]]) {
+    const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: word});
+    const hint = d.dlg.all().find(c => c.tag === "p" && (c.attrs.class || "").includes("dialog-hint"));
+    assert.ok(hint, word); assert.strictEqual(hint.textContent, want); assert.ok(d.input.getAttribute("aria-describedby").split(" ").includes(hint.getAttribute("id")));
+    assert.strictEqual(d.dlg.all().find(c => c.tag === "label").textContent, "Type " + word + " to confirm");   // the label is as it was
+    d.cancel.fire("click"); await d.p;
+  }
+  const none = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go"}); assert.ok(!none.dlg.all().some(c => (c.attrs.class || "").includes("dialog-hint"))); none.cancel.fire("click"); await none.p;
+  const broken = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: ""}); assert.ok(!broken.dlg.all().some(c => (c.attrs.class || "").includes("dialog-hint"))); assert.strictEqual(broken.confirm.disabled, true); broken.cancel.fire("click"); await broken.p;
+});
+acheck("dialog rows: a row that is not two non-empty strings is skipped, and no more than twelve are drawn", async () => {
+  const doc = domFake(), good = {label: "a", value: "b"};
+  const junk = [null, undefined, "x", 5, [], ["a", "b"], {}, {label: "a"}, {value: "b"}, {label: "", value: "b"}, {label: "a", value: ""}, {label: "  ", value: "b"}, {label: "a", value: "\n"}, {label: 5, value: "b"}, Object.assign(["x"], {label: "a", value: "b"}), {label: "a", value: 5}, {label: "a", value: null}, {label: {}, value: "b"}, good];
+  const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", rows: junk});
+  assert.deepStrictEqual(d.dlg.children[0].children[2].children.map(c => c.textContent), ["a", "b"]); d.cancel.fire("click"); await d.p;
+  const many = Array.from({length: 13}, (_, i) => ({label: "L" + i, value: "V" + i}));
+  const e = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", rows: many});
+  const dd = e.dlg.all().filter(c => c.tag === "dd"); assert.strictEqual(dd.length, 12); assert.strictEqual(dd[11].textContent, "V11"); e.cancel.fire("click"); await e.p;
+  const twelve = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", rows: many.slice(0, 12)}); assert.strictEqual(twelve.dlg.all().filter(c => c.tag === "dd").length, 12); twelve.cancel.fire("click"); await twelve.p;
+  assert.deepStrictEqual(Dlg.model({rows: [junk[1], good, ...many]}).rows.length, 12); assert.deepStrictEqual(Dlg.model({rows: [good]}).rows, [good]); assert.deepStrictEqual(Dlg.model({}).rows, []);
+});
+acheck("dialog rows: without usable rows nothing changes, the markup is the old markup", async () => {
+  const doc = domFake();
+  for (const opts of [{}, {rows: undefined}, {rows: []}, {rows: [null, {}]}, {rows: "x"}, {rows: {label: "a", value: "b"}}, {rows: {0: {label: "a", value: "b"}, length: 1}}, {rows: 5}, {rows: null}]) {
+    const d = openDialog(doc, Object.assign({title: "t", body: "b", confirmLabel: "Go"}, opts));
+    assert.deepStrictEqual(d.dlg.children[0].children.map(c => c.tag), ["h2", "p", "div"], JSON.stringify(opts)); assert.strictEqual(d.dlg.all().filter(c => c.tag === "dl").length, 0);
+    assert.strictEqual(d.dlg.getAttribute("aria-describedby"), d.dlg.children[0].children[1].getAttribute("id")); d.cancel.fire("click"); await d.p;
+  }
+});
 acheck("dialog: Enter in the typed box confirms only when the word is exact", async () => {
   const doc = domFake(), d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: "HALT"});
   for (const v of ["", "halt", "HAL"]) { d.input.value = v; const ev = d.input.fire("keydown", {key: "Enter"}); assert.ok(ev.defaultPrevented); }
@@ -809,6 +865,18 @@ check("drawer: a second close() after focus moved elsewhere leaves focus where i
   const d = Drawer.open({title: "t", html: ""}); d.close(); assert.strictEqual(doc.activeElement, opener);
   elsewhere.focus(); d.close(); d.close(); assert.strictEqual(doc.activeElement, elsewhere);
   find(doc.body, "drawer-close") && assert.fail("drawer should be gone");
+});
+check("drawer: className and onClose are optional; onClose runs once, after focus is back, however the drawer closed", () => {
+  for (const how of ["close", "escape", "scrim", "button", "closeOpen"]) {
+    const doc = domFake(), opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus(); const seen = [];
+    const d = Drawer.open({title: "t", html: "", className: "rs-drawer other-1", onClose: () => seen.push(doc.activeElement === opener)});
+    assert.strictEqual(find(doc.body, "drawer-root").attrs.class, "drawer-root rs-drawer other-1");
+    if (how === "close") d.close(); else if (how === "escape") doc.fire("keydown", {key: "Escape"}); else if (how === "scrim") find(doc.body, "drawer-scrim").fire("click"); else if (how === "button") find(doc.body, "drawer-close").fire("click"); else Drawer.closeOpen();
+    d.close(); Drawer.closeOpen(); assert.deepStrictEqual(seen, [true], how);
+  }
+  const doc = domFake(), d = Drawer.open({title: "t", html: "", className: '"><script>', onClose: () => { throw new Error("handler failed"); }});
+  assert.strictEqual(find(doc.body, "drawer-root").attrs.class, "drawer-root", "an odd class name is dropped"); assert.doesNotThrow(() => d.close()); assert.ok(!find(doc.body, "drawer-root"));
+  const e = domFake(), p = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(e.body, "drawer-root").attrs.class, "drawer-root"); p.close();
 });
 check("drawer: while a confirmation dialog is open, Escape and Tab belong to the dialog, not the drawer", () => {
   const doc = domFake(), d = Drawer.open({title: "t", html: ""}), aside = find(doc.body, "detail-drawer");
@@ -1024,7 +1092,7 @@ check("chart mount: draws a line in the profit colour for a rise and the loss co
     assert.strictEqual(el.box.attrs.role, "img"); assert.ok(el.box.attrs["aria-label"].includes(EVIL) && /rises/.test(el.box.attrs["aria-label"]));
     m.update([{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 1}]);
     assert.ok(lw.charts[0].removed && lw.charts.length === 2); assert.strictEqual(lw.charts[1].series[0].o.color, "#FF9A9A");
-    m.update([{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 3}]); assert.strictEqual(lw.charts[2].series[0].o.color, "#B4C2D6");
+    m.update([{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 3}]); assert.strictEqual(lw.charts[2].series[0].o.color, "#9DB4BF");
     m.destroy();
     assert.ok(lw.charts[2].removed); assert.strictEqual(el.innerHTML, "");
     assert.strictEqual(Object.values(el.listeners).reduce((a, l) => a + l.length, 0), 0);
@@ -1039,11 +1107,24 @@ check("chart mount: a soft area under the line when the library has area series,
     assert.strictEqual(s.kind, lw.AreaSeries); assert.deepStrictEqual(s.data, C.series(pts3)); assert.strictEqual(s.o.lineColor, "#5FE0AC");
     const alpha = (v) => { const m = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(v); assert.ok(m, v); return +m[4]; };
     assert.deepStrictEqual(/^rgba\((\d+),\s*(\d+),\s*(\d+)/.exec(s.o.topColor).slice(1).map(Number), [0x5F, 0xE0, 0xAC]);   // the token colour, low alpha
-    assert.ok(alpha(s.o.topColor) > 0 && alpha(s.o.topColor) <= 0.35 && alpha(s.o.bottomColor) < alpha(s.o.topColor));
+    assert.ok(alpha(s.o.topColor) > 0 && alpha(s.o.topColor) <= 0.20 && alpha(s.o.bottomColor) < alpha(s.o.topColor)); assert.strictEqual(s.o.lineWidth, 1);   // a thin line, a faint fill
     assert.ok(c.opts.rightPriceScale.scaleMargins.bottom >= 0.15 && c.opts.rightPriceScale.scaleMargins.top > 0, "room for the attribution logo under the line");
     assert.ok(!("data-empty" in el.box.attrs));
     assert.strictEqual(c.opts.timeScale.fixLeftEdge, true); assert.strictEqual(c.opts.timeScale.fixRightEdge, true); assert.strictEqual(c.opts.timeScale.borderVisible, false);
     assert.strictEqual(c.opts.rightPriceScale.borderVisible, false); assert.ok(c.opts.rightPriceScale.scaleMargins.top >= 0.1, "room so the top price label is not clipped");
+  });
+});
+check("chart mount: an optional second line is drawn dashed in the muted colour, only when given, and update drops it unless it is passed again", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Dashed: 2};
+  withWindow({LightweightCharts: lw}, () => {
+    const second = [{t: "2026-12-10", v: 5}, {t: "2026-12-11", v: 5}, {t: "2026-12-12", v: 5}];
+    const m = C.mount(el, {title: "t", points: pts3, compare: second, ranges: [], range: null});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 2); assert.deepStrictEqual(c.series[1].data, C.series(second));
+    assert.strictEqual(c.series[1].o.lineStyle, 2); assert.strictEqual(c.series[1].o.color, "#9DB4BF"); assert.ok(/dashed line/.test(el.box.attrs["aria-label"]));
+    m.update(pts3); assert.strictEqual(lw.charts[1].series.length, 1);
+    m.update(pts3, second); assert.strictEqual(lw.charts[2].series.length, 2);
+    m.update(pts3, "junk"); assert.strictEqual(lw.charts[3].series.length, 1);
+    m.update(pts3, [{t: "x", v: 1}]); assert.strictEqual(lw.charts[4].series.length, 1);   // nothing usable in it: no second line
   });
 });
 check("chart mount: an empty chart is a compact message (data-empty), a drawn one is not", () => {
@@ -1112,6 +1193,200 @@ check("chart mount: a second mount on one element replaces the first and its des
   });
 });
 
+// ---- bar list, sparkline and section (stage 5, task 2) ----
+const widths = (h) => [...h.matchAll(/style="width:([^"]*)"/g)].map(m => m[1]);
+const rowsOf = (h) => h.split("<li").slice(1);
+check("bar list: every text field is escaped, and an attribute cannot be broken out of", () => {
+  const h = Bar.html({caption: EVIL, rows: [{label: EVIL, text: EVIL, value: 5, tone: EVIL}], empty: EVIL});
+  assert.ok(!h.includes("<img") && h.includes("&lt;img"), h);
+  assert.ok(!Bar.html({caption: EVIL, rows: [], empty: EVIL}).includes("<img"));
+  assert.ok(Bar.html({caption: EVIL, rows: []}).includes("&lt;img"));
+  assert.ok(Bar.html({caption: "c", rows: [], empty: EVIL}).includes("&lt;img"));
+  for (const field of ["caption", "label", "text"]) {
+    const o = {caption: "c", rows: [{label: "l", text: "t", value: 1}]};
+    if (field === "caption") o.caption = EVIL; else o.rows[0][field] = EVIL;
+    const out = Bar.html(o); assert.ok(!out.includes("<img") && out.includes("&lt;img"), field);
+  }
+  const E = `"><script>x</script>`;
+  assert.ok(!Bar.html({caption: E, rows: [{label: E, text: E, value: 1, tone: E}]}).includes("<script"));
+  assert.ok(Bar.html({caption: "c", rows: [{label: "l", text: "t", value: 1, tone: "evil"}]}).includes('data-tone="none"'));
+});
+check("bar list: widths are |value| / max|value|, rounded to two decimals, clamped, and a zero maximum draws nothing", () => {
+  const h = Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 50}, {label: "b", text: "B", value: 100}, {label: "c", text: "C", value: 1}, {label: "d", text: "D", value: 0}]});
+  assert.deepStrictEqual(widths(h), ["50.00%", "100.00%", "1.00%", "0.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 1}, {label: "b", text: "B", value: 3}]})), ["33.33%", "100.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 0}, {label: "b", text: "B", value: -0}]})), ["0.00%", "0.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 1e308}, {label: "b", text: "B", value: -1e308}]})), ["100.00%", "100.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 5e-324}, {label: "b", text: "B", value: 1e300}]})), ["0.00%", "100.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: -50}, {label: "b", text: "B", value: 100}]})), ["50.00%", "100.00%"]);
+});
+check("bar list: a missing or non-finite value shows Not available whatever text was passed, with a zero-width bar", () => {
+  for (const v of [undefined, null, NaN, Infinity, -Infinity, "12", true, {}, [], [3]]) {
+    const h = Bar.html({caption: "c", rows: [{label: "a", text: "SHOULD-NOT-SHOW", value: v}, {label: "b", text: "B", value: 10}]});
+    assert.ok(!h.includes("SHOULD-NOT-SHOW") && h.includes(NA), String(v));
+    assert.deepStrictEqual(widths(h), ["0.00%", "100.00%"], String(v));
+  }
+  const noValue = Bar.html({caption: "c", rows: [{label: "a", text: "T"}]});
+  assert.ok(noValue.includes(NA) && !noValue.includes(">T<") && widths(noValue)[0] === "0.00%");
+  // a good value with no usable text still reads Not available, not an empty cell
+  for (const t of [undefined, null, "", NaN]) assert.ok(Bar.html({caption: "c", rows: [{label: "a", text: t, value: 1}]}).includes(NA), String(t));
+  const all = Bar.html({caption: "c", rows: [{label: "a", text: "x", value: null}, {label: "b", text: "y", value: NaN}]});
+  assert.deepStrictEqual(widths(all), ["0.00%", "0.00%"]);
+  assert.ok(Bar.html({caption: "c", rows: [{label: "a", text: "12.5%", value: 12.5}]}).includes("12.5%"));
+});
+check("bar list: diverging takes side and tone from the sign, and ignores the row tone", () => {
+  const h = Bar.html({caption: "c", diverging: true, rows: [{label: "a", text: "▼ −5", value: -5, tone: "profit"}, {label: "b", text: "▲ +10", value: 10, tone: "loss"}, {label: "z", text: "0", value: 0, tone: "profit"}, {label: "m", text: "x", value: null}]});
+  const r = rowsOf(h);
+  assert.ok(/data-side="left"/.test(r[0]) && /data-tone="loss"/.test(r[0]) && !/data-tone="profit"/.test(r[0]), r[0]);
+  assert.ok(/data-side="right"/.test(r[1]) && /data-tone="profit"/.test(r[1]) && !/data-tone="loss"/.test(r[1]), r[1]);
+  assert.ok(!/data-side="(left|right)"/.test(r[2]) && /data-tone="none"/.test(r[2]), r[2]);
+  assert.ok(!/data-side="(left|right)"/.test(r[3]) && /data-tone="none"/.test(r[3]) && r[3].includes(NA), r[3]);
+  assert.deepStrictEqual(widths(h), ["50.00%", "100.00%"]);   // a zero or missing row draws no bar at all
+  assert.ok(!/class="bar-fill"/.test(r[2]) && !/class="bar-fill"/.test(r[3]));
+  const plain = rowsOf(Bar.html({caption: "c", rows: [{label: "a", text: "x", value: -5, tone: "profit"}]}))[0];
+  assert.ok(!/data-side=/.test(plain) && /data-tone="profit"/.test(plain));
+});
+check("bar list: a list with a caption, aria-hidden bars, and a plain empty message for no rows or bad input", () => {
+  const h = Bar.html({caption: "Sector weights", rows: [{label: "A", text: "1", value: 1}]});
+  assert.ok(/<ul[^>]*aria-label="Sector weights"/.test(h));
+  assert.ok((h.match(/aria-hidden="true"/g) || []).length >= 1);
+  assert.ok(/class="bar-track"[^>]*aria-hidden="true"/.test(h));
+  assert.ok(Bar.html({caption: "c", rows: [], empty: "No sectors"}).includes("No sectors"));
+  for (const v of [undefined, null, "x", 5, {}, {caption: "c"}, {caption: "c", rows: "x"}, {caption: "c", rows: [null, 5, "x", undefined]}]) {
+    assert.doesNotThrow(() => Bar.html(v)); assert.ok(typeof Bar.html(v) === "string");
+  }
+  assert.ok(!/NaN|Infinity|undefined|null/.test(Bar.html({caption: undefined, rows: [{}, {label: null, text: undefined, value: undefined}]})));
+  assert.ok(!/NaN|Infinity/.test(Bar.html({caption: "c", rows: [{label: "a", text: "a", value: 1e308}, {label: "b", text: "b", value: -1e308}], diverging: true})));
+});
+const pts = (h) => { const m = /points="([^"]*)"/.exec(h); return m ? m[1] : null; };
+check("sparkline: gaps are skipped, a single point is No chart, and no coordinate is NaN", () => {
+  const h = Spark.html({values: [1, null, 3], label: "Trend"});
+  assert.ok(/<svg[^>]*role="img"[^>]*aria-label="Trend"/.test(h) && /width="96"/.test(h) && /height="28"/.test(h), h);
+  assert.strictEqual(pts(h).split(" ").length, 2);
+  assert.ok(/stroke="currentColor"/.test(h));
+  for (const v of [[5], [], [null, null], [NaN, Infinity], [null, 4, NaN], null, undefined, "12", {}, 5]) {
+    const o = Spark.html({values: v, label: "x"});
+    assert.ok(o.includes('<span class="spark-none">No chart</span>') && !o.includes("<svg"), JSON.stringify(v));
+  }
+  const flat = Spark.html({values: [7, 7, 7], label: "flat"});
+  assert.deepStrictEqual([...new Set(pts(flat).split(" ").map(p => p.split(",")[1]))], ["14"]);
+  const up = pts(Spark.html({values: [1, 2, 3], label: "up"})).split(" ").map(p => Number(p.split(",")[1]));
+  assert.ok(up[0] > up[1] && up[1] > up[2] && up.every(y => y >= 0 && y <= 28));
+});
+check("sparkline: the label is escaped and junk values never put NaN, Infinity or undefined in the output", () => {
+  const h = Spark.html({values: [1, 2], label: EVIL}); assert.ok(!h.includes("<img") && h.includes("&lt;img"));
+  assert.ok(Spark.html({values: [1, 2], label: undefined}).includes('aria-label="Chart"'));
+  const junk = [1, null, undefined, NaN, Infinity, -Infinity, "3", true, {}, [], 2.5, -4, 1e308, -1e308, 5e-324, 0, -0];
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < 300; i++) {
+    const len = Math.floor(rnd() * 12), vals = []; for (let j = 0; j < len; j++) vals.push(junk[Math.floor(rnd() * junk.length)]);
+    const o = Spark.html({values: vals, label: "f"});
+    assert.ok(!/NaN|Infinity|undefined|null/.test(o), JSON.stringify(vals) + " -> " + o);
+    if (o.includes("<svg")) assert.ok(/^[-0-9.]+,[-0-9.]+( [-0-9.]+,[-0-9.]+)+$/.test(pts(o)), pts(o));
+  }
+  const huge = pts(Spark.html({values: [1e308, -1e308], label: "h"})); assert.ok(!/NaN|Infinity/.test(huge) && huge.split(" ").length === 2);
+  assert.ok(/\d\.\d{3}/.test(pts(Spark.html({values: [0.123456, 0.9, 0.5], label: "r"}))) === false);   // at most two decimals
+});
+check("sparkline: more than 400 values are thinned evenly to 400", () => {
+  const many = []; for (let i = 0; i < 1000; i++) many.push(i % 17);
+  assert.strictEqual(pts(Spark.html({values: many, label: "m"})).split(" ").length, 400);
+  const few = []; for (let i = 0; i < 400; i++) few.push(i);
+  assert.strictEqual(pts(Spark.html({values: few, label: "m"})).split(" ").length, 400);
+  const xs = pts(Spark.html({values: many, label: "m"})).split(" ").map(p => Number(p.split(",")[0]));
+  assert.ok(xs.every((x, i) => i === 0 || x > xs[i - 1]) && xs[0] >= 0 && xs[399] <= 96);
+});
+check("section: the four states, an unknown state, escaping and the trusted body", () => {
+  const body = "<p>BODY-OK</p>";
+  const ready = Sect.html({id: "holdings", title: "Holdings", state: "ready", body});
+  assert.ok(/<h2[^>]*>Holdings<\/h2>/.test(ready) && ready.includes(body) && /class="[^"]*glass/.test(ready) && !ready.includes("aria-busy=\"true\""), ready);
+  const loading = Sect.html({id: "holdings", title: "Holdings", state: "loading", body});
+  assert.ok(loading.includes("Loading…") && loading.includes('aria-busy="true"') && !loading.includes("BODY-OK"), loading);
+  const empty = Sect.html({id: "holdings", title: "Holdings", state: "empty", message: "No holdings yet", body});
+  assert.ok(empty.includes('<div class="section-empty"><p>No holdings yet</p></div>') && !empty.includes("empty-state") && !empty.includes("BODY-OK"), empty);
+  assert.strictEqual((empty.match(/<h2/g) || []).length, 1, "no nested heading");
+  assert.ok(Sect.html({id: "x", title: "T", state: "empty"}).includes("<p>Nothing to show yet.</p>"));
+  const error = Sect.html({id: "holdings", title: "Holdings", state: "error", body});
+  assert.ok(error.includes("Could not load this. Try again.") && !error.includes("BODY-OK") && !error.includes("<button"), error);
+  assert.ok(Sect.html({id: "holdings", title: "Holdings", state: "error", message: "Groww said no"}).includes("Groww said no"));
+  for (const st of ["bogus", undefined, null, 5, "__proto__", "constructor", "READY"]) {
+    const o = Sect.html({id: "x", title: "T", state: st, body}); assert.ok(o.includes("Could not load this. Try again.") && !o.includes("BODY-OK"), String(st));
+  }
+  const E = Sect.html({id: "x", title: EVIL, state: "empty", message: EVIL}); assert.ok(!E.includes("<img") && E.includes("&lt;img"));
+  const E2 = Sect.html({id: "x", title: "T", state: "error", message: EVIL, retry: true}); assert.ok(!E2.includes("<img") && E2.includes("&lt;img"));
+  const E3 = Sect.html({id: "x", title: EVIL, state: "loading"}); assert.ok(!E3.includes("<img"));
+});
+check("section: a hostile id becomes section, a good id reaches the retry button, and the button is a real button", () => {
+  for (const bad of [`"><img src=x onerror=1>`, "UPPER", "has space", "", "a".repeat(41), "x_y", null, undefined, 5, "a\n", "<b>", "ü"]) {
+    const o = Sect.html({id: bad, title: "T", state: "error", retry: true});
+    assert.ok(o.includes('data-retry="section"') && !o.includes("<img") && !o.includes("onerror="), String(bad));
+  }
+  const good = Sect.html({id: "a".repeat(40), title: "T", state: "error", retry: true}); assert.ok(good.includes('data-retry="' + "a".repeat(40) + '"'));
+  const o = Sect.html({id: "news-feed", title: "News", state: "error", retry: true});
+  assert.ok(/<button type="button"[^>]*data-retry="news-feed"[^>]*>Try again<\/button>|<button[^>]*data-retry="news-feed"[^>]*type="button"[^>]*>Try again<\/button>/.test(o), o);
+  assert.strictEqual((o.match(/<button/g) || []).length, 1);
+  for (const r of [false, undefined, "yes", 1]) assert.ok(!Sect.html({id: "x", title: "T", state: "error", retry: r}).includes("<button"), String(r));
+  assert.ok(!Sect.html({id: "x", title: "T", state: "ready", body: "", retry: true}).includes("<button"));
+});
+check("section: freshness appears when given and bad arguments do not throw", () => {
+  const h = Sect.html({id: "x", title: "T", state: "ready", body: "", freshness: {state: "stale", asOf: "2026-12-14T09:00:00+05:30", why: "saved copy"}});
+  assert.ok(h.includes("Stale · from") && h.includes("saved copy"));
+  assert.ok(!Sect.html({id: "x", title: "T", state: "ready", body: ""}).includes("freshness"));
+  assert.ok(Sect.html({id: "x", title: "T", state: "loading", freshness: {state: "fresh"}}).includes("Time not verified"));
+  for (const v of [undefined, null, "x", 5, {}]) { assert.doesNotThrow(() => Sect.html(v)); assert.ok(!/NaN|undefined|null/.test(Sect.html(v)), String(v)); }
+  assert.ok(Sect.html({id: "x", title: "T", state: "ready", body: 5}).length > 0 && !/>5</.test(Sect.html({id: "x", title: "T", state: "ready", body: 5})));
+});
+
+// ---- review round 1 ----
+check("sparkline: thinning keeps the finite points (nulls are dropped first, then the list is thinned)", () => {
+  const a = new Array(1000).fill(null); a[1] = 5; a[3] = 6; a[998] = 7;
+  assert.strictEqual(pts(Spark.html({values: a, label: "x"})).split(" ").length, 3);
+  const b = new Array(1000).fill(null); b[1] = 5; b[2] = 9;
+  assert.strictEqual(pts(Spark.html({values: b, label: "x"})).split(" ").length, 2);
+  const c = []; for (let i = 0; i < 1000; i++) c.push(i % 7 === 0 ? null : i % 13);
+  const out = pts(Spark.html({values: c, label: "x"})).split(" "); assert.strictEqual(out.length, 400);
+  const xs = out.map(p => Number(p.split(",")[0])); assert.ok(xs.every((x, i) => i === 0 || x > xs[i - 1]));
+  assert.ok(xs[0] < 5 && xs[399] > 91);   // first and last finite points kept, x from the original index
+  const d = new Array(1000).fill(null); d[10] = 1; d[990] = 2;
+  const dx = pts(Spark.html({values: d, label: "x"})).split(" ").map(p => Number(p.split(",")[0])); assert.ok(dx[1] - dx[0] > 80);
+});
+check("section: an unknown state shows the default sentence even with a message, body only in ready, a non-string message never reads [object Object]", () => {
+  const o = Sect.html({id: "x", title: "T", state: "bogus", message: "MY-MESSAGE", retry: true});
+  assert.ok(o.includes("Could not load this. Try again.") && !o.includes("MY-MESSAGE"), o);
+  for (const st of ["loading", "empty", "error"]) assert.ok(!Sect.html({id: "x", title: "T", state: st, message: "<p>MSG-AS-BODY</p>", body: "<p>BODY-X</p>"}).includes("<p>BODY-X</p>"), st);
+  assert.ok(!Sect.html({id: "x", title: "T", state: "ready", message: "MSG-ONLY"}).includes("MSG-ONLY"));
+  for (const m of [{}, [], 5, NaN, true, null]) {
+    for (const st of ["empty", "error"]) { const h = Sect.html({id: "x", title: "T", state: st, message: m}); assert.ok(!/\[object|NaN|undefined|null/.test(h), st + String(m)); }
+  }
+  for (const t of [NaN, {}, null, undefined]) assert.ok(!/\[object|NaN|undefined|null/.test(Sect.html({id: "x", title: t, state: "ready", body: ""})), String(t));
+  assert.ok(Sect.html({id: "x", title: NaN, state: "ready", body: ""}).includes(NA));
+});
+check("section: two sections with bad ids never share a DOM id; a good id keeps its stable heading id", () => {
+  const ids = (h) => [...h.matchAll(/ id="([^"]*)"/g)].map(m => m[1]);
+  const a = ids(Sect.html({id: "BAD", title: "A", state: "ready", body: ""})), b = ids(Sect.html({id: "BAD", title: "B", state: "ready", body: ""}));
+  assert.notStrictEqual(a[0], b[0]);
+  const h = Sect.html({id: "BAD", title: "A", state: "ready", body: ""}); assert.ok(h.includes('aria-labelledby="' + ids(h)[0] + '"'));
+  assert.strictEqual(ids(Sect.html({id: "news", title: "A", state: "ready", body: ""}))[0], ids(Sect.html({id: "news", title: "B", state: "ready", body: ""}))[0]);
+  assert.ok(Sect.html({id: "BAD", title: "A", state: "ready", body: ""}).includes('data-section="section"'));
+});
+check("bar list: bad captions and labels never print NaN or [object Object], and an empty caption leaves no empty aria-label", () => {
+  for (const v of [NaN, {}, [], 5, null, undefined, "", true]) {
+    const h = Bar.html({caption: v, rows: [{label: v, text: "t", value: 1}], empty: v});
+    assert.ok(!/\[object|NaN|undefined|null|aria-label=""/.test(h), String(v) + h);
+    assert.ok(!/NaN|\[object|aria-label=""/.test(Bar.html({caption: v, rows: [], empty: v})), String(v));
+  }
+  assert.ok(/aria-label="List"/.test(Bar.html({caption: "", rows: [{label: "a", text: "t", value: 1}]})));
+  assert.ok(Bar.html({caption: "", rows: [{label: NaN, text: "t", value: 1}]}).includes(">" + NA + "<"));
+});
+check("bar list: no figure, no bar size; tone on a missing row is none; diverging only when strictly true", () => {
+  for (const t of [undefined, null, "", NaN]) {
+    const h = Bar.html({caption: "c", rows: [{label: "a", text: t, value: 50, tone: "profit"}, {label: "b", text: "B", value: 100}]});
+    assert.deepStrictEqual(widths(h), ["0.00%", "100.00%"], String(t));
+  }
+  const m = rowsOf(Bar.html({caption: "c", rows: [{label: "a", text: "x", value: NaN, tone: "profit"}]}))[0]; assert.ok(/data-tone="none"/.test(m) && !/data-tone="profit"/.test(m));
+  for (const d of ["true", 1, "yes", {}, [], undefined]) { const h = Bar.html({caption: "c", diverging: d, rows: [{label: "a", text: "x", value: -5}]}); assert.ok(!/data-side=|data-diverging/.test(h), String(d)); }
+  assert.ok(/data-side="left"/.test(Bar.html({caption: "c", diverging: true, rows: [{label: "a", text: "x", value: -5}]})));
+});
+
 // Every async check has a time limit, so one that never settles is reported by name instead of Node exiting silently.
 const LIMIT_MS = 5000;
 let finished = false;
@@ -1121,6 +1396,89 @@ function withLimit(name, p) {
   const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + LIMIT_MS + " ms")), LIMIT_MS); });
   return Promise.race([p, limit]).finally(() => clearTimeout(timer));
 }
+check("chart panel: the attribution stays, its link is taken out of the Tab order", () => {
+  const el = chartShell(), anchors = [{attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }}, {attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }}];
+  el.box.querySelectorAll = (sel) => (sel === "a" ? anchors : []);
+  global.window = {LightweightCharts: {createChart: () => ({addSeries: () => ({setData() {}}), timeScale: () => ({fitContent() {}}), remove() {}}), LineSeries: {}, AreaSeries: {}, ColorType: {Solid: "s"}}};
+  try { C.mount(el, {points: [{t: "2026-12-01", v: 1}, {t: "2026-12-02", v: 2}]}); } finally { delete global.window; }
+  assert.ok(anchors.every((a) => a.attrs.tabindex === "-1" && a.attrs.rel === "noopener noreferrer"), "an outside link carries rel noopener noreferrer"); assert.ok(/attributionLogo: true/.test(require("fs").readFileSync(path.join(dir, "chart-panel.js"), "utf8")));
+});
+check("icons: a fixed map, aria-hidden, currentColor, and an unknown key draws nothing", () => {
+  const I = require(path.join(dir, "icons.js"));
+  for (const k of ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health", "value", "change", "cash", "holdings", "practice"]) { const h = I.html(k); assert.ok(/^<svg[^>]*aria-hidden="true"/.test(h) && h.includes("currentColor") && !/<script|href|http|<image|<use/.test(h), k); }
+  for (const bad of ["zzz", "", null, undefined, 5, {}, "__proto__", "constructor", "<svg>"]) assert.strictEqual(I.html(bad), "", String(bad));
+});
+check("metric card: an optional icon key; the default markup is unchanged", () => {
+  assert.ok(Card.html({label: "L", value: 1, icon: "value"}).includes('<span>L</span>') && Card.html({label: "L", value: 1, icon: "value"}).includes("<svg"));
+  assert.strictEqual(Card.html({label: "L", value: 1, icon: "zzz"}), Card.html({label: "L", value: 1})); assert.ok(Card.html({label: "L", value: 1}).includes('<div class="metric-label">L</div>'));
+  assert.ok(Card.html({label: "<b>", value: 1, icon: "value"}).includes("&lt;b&gt;"));
+});
+check("metric card: a sign and arrow stay with the start of their figure, and a one-part sub-line is plain text that wraps normally", () => {
+  const h = Card.html({label: "L", value: "▼ −₹1,23,45,678.50", sub: "Shown on the practice page"});
+  assert.ok(h.includes('<div class="metric-value"><span class="nb">▼ −</span>₹1,<wbr>23,<wbr>45,<wbr>678.50</div>'), h);   // breaks only after the sign and at group commas
+  assert.ok(h.includes('<div class="metric-sub">Shown on the practice page</div>'), h);
+  assert.ok(Card.html({label: "L", value: "▲ +0.68%"}).includes('<span class="nb">▲ +</span>0.68%'));
+  assert.ok(Card.html({label: "L", value: "₹12,48,300"}).includes('<div class="metric-value">₹12,<wbr>48,<wbr>300</div>'));
+  assert.ok(Card.html({label: "L", value: "<b>"}).includes('<div class="metric-value">&lt;b&gt;</div>'));
+});
+check("metric card: the sub-line may wrap only between its dot-separated parts, and is escaped", () => {
+  const h = Card.html({label: "L", value: 1, sub: "▼ −0.80% · on holdings"});
+  assert.ok(h.includes('<div class="metric-sub"><span class="nb">▼ −0.80%</span> · <span class="nb">on holdings</span></div>'), h);
+  assert.ok(Card.html({label: "L", value: 1, sub: "<i> · x"}).includes('<span class="nb">&lt;i&gt;</span>') && !Card.html({label: "L", value: 1, sub: ""}).includes("metric-sub"));
+});
+check("analysis card: compact keeps the five things apart, shows the call as a badge, and leaves the default alone", () => {
+  const o = {symbol: "SAMPLE-A", reason: "why", call: "Buy", confidence: undefined, filters: null, permission: "Needs your approval", order: "No order linked", asOf: "2026-12-15T05:00:00+00:00"};
+  const c = Ana.html({...o, compact: true});
+  assert.ok(c.includes("analysis-compact") && /<span class="badge" data-kind="ok">Buy<\/span>/.test(c) && c.includes("Not supplied") && c.includes("Buy filters") && c.includes("Not available") && c.includes("Needs your approval") && c.includes("No order linked"));
+  assert.ok(!c.includes("Claude's call")); assert.ok(/data-kind="bad">Sell</.test(Ana.html({...o, call: "Sell", compact: true}))); assert.ok(/data-kind="muted">Hold</.test(Ana.html({...o, call: "Hold", compact: true})));
+  assert.ok(!/badge/.test(Ana.html({...o, call: null, compact: true}))); assert.strictEqual(Ana.html({...o, compact: false}), Ana.html(o)); assert.ok(Ana.html(o).includes("Claude's call"));
+  assert.ok(Ana.html({...o, symbol: "<img>", reason: "<img>", compact: true}).indexOf("<img") < 0);
+});
+
+acheck("dialog: with a Stop button registered, every dialog carries one that closes it (false, never true) and runs the stop flow; a dialog opened with emergency false, or while it is not available, has none", async () => {
+  const doc = domFake(); let ran = 0, avail = true; Dlg.setEmergency({available: () => avail, run: () => { ran++; }});
+  try {
+    let d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK", typed: "ABCD"}); const stop = find(d.dlg, "dialog-stop");
+    assert.ok(stop && stop.textContent === "Stop all trading" && stop.getAttribute("type") === "button" && !stop.disabled);
+    assert.deepStrictEqual(find(d.dlg, "dialog-actions").children.map((c) => c.className), ["dialog-stop", "dialog-cancel", "dialog-confirm"]);
+    assert.strictEqual(ran, 0); stop.fire("click"); assert.strictEqual(await d.p, false); await tick(); assert.strictEqual(ran, 1); assert.strictEqual(doc.body.children.filter((c) => c.tag === "dialog").length, 0);
+    d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK", emergency: false}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p;
+    avail = false; d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p;
+    Dlg.setEmergency({available: () => { throw new Error("x"); }, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.ok(d.dlg && !find(d.dlg, "dialog-stop")); d.cancel.fire("click"); await d.p;
+    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5]) { Dlg.setEmergency(bad); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p; }
+    Dlg.setEmergency({available: () => true, run: () => { throw new Error("boom"); }}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false); await tick();
+    // Stop never confirms the dialog it closes, even one with no typed word
+    Dlg.setEmergency({available: () => true, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false);
+  } finally { Dlg.setEmergency(null); }
+});
+
+acheck("drawer: with the shell's Stop registered the drawer carries it in its header; it closes the drawer first and then runs the shell's own run(); none when unavailable, unregistered or emergency false", async () => {
+  const doc = domFake(); doc.body.style = {overflow: "auto"}; let ran = 0, avail = true; const order = [];
+  Dlg.setEmergency({available: () => avail, run: () => { ran++; order.push(doc.body.children.some((c) => c.attrs.class && /drawer-root/.test(c.attrs.class)) ? "open" : "closed"); }});
+  try {
+    assert.strictEqual(typeof Dlg.getEmergency().run, "function"); const opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus();
+    let d = Drawer.open({title: "t", html: ""}); const stop = find(doc.body, "drawer-stop");
+    assert.ok(stop && stop.textContent === "Stop all trading" && stop.getAttribute("type") === "button" && !stop.disabled); assert.deepStrictEqual(find(doc.body, "drawer-head").children.map((c) => c.className), ["drawer-title", "drawer-stop", "drawer-close"]);
+    assert.strictEqual(doc.body.style.overflow, "hidden", "the page behind does not scroll while the drawer is open");
+    stop.fire("click"); assert.ok(!find(doc.body, "detail-drawer"), "closed at once"); assert.strictEqual(ran, 0, "run() comes after the drawer is gone"); await tick(); assert.strictEqual(ran, 1); assert.deepStrictEqual(order, ["closed"]); assert.strictEqual(doc.body.style.overflow, "auto", "the page scrolls again");
+    d = Drawer.open({title: "t", html: "", emergency: false}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close();
+    avail = false; d = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close();
+    Dlg.setEmergency({available: () => { throw new Error("x"); }, run: () => {}}); d = Drawer.open({title: "t", html: ""}); assert.ok(find(doc.body, "detail-drawer") && !find(doc.body, "drawer-stop")); d.close();
+    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5]) { Dlg.setEmergency(bad); assert.strictEqual(Dlg.getEmergency(), null); d = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close(); }
+    Dlg.setEmergency({available: () => true, run: () => { throw new Error("boom"); }}); d = Drawer.open({title: "t", html: ""}); find(doc.body, "drawer-stop").fire("click"); await tick();   // the stop flow reports its own failures
+    Dlg.setEmergency({available: () => true, run: () => {}}); d = Drawer.open({title: "t", html: ""}); const f = [find(doc.body, "drawer-stop"), find(doc.body, "drawer-close")]; assert.ok(f.every(Boolean), "Stop is among the controls the keyboard trap cycles through"); d.close();
+    const fs = require("fs"), src = fs.readFileSync(path.join(dir, "detail-drawer.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/\.post\(|fetch\(|\/api\/|localStorage|XMLHttpRequest/.test(src), "the drawer sends nothing itself"); assert.strictEqual((src.match(/emergency\.run/g) || []).length, 1, "it only ever calls the registered run()"); assert.strictEqual((src.match(/setEmergency/g) || []).length, 0, "it never registers one");
+    const dsrc = fs.readFileSync(path.join(dir, "confirmation-dialog.js"), "utf8"); assert.strictEqual((dsrc.match(/function getEmergency\(\) \{ return emergency; \}/g) || []).length, 1);
+  } finally { Dlg.setEmergency(null); }
+});
+acheck("drawer: scroll lock is put back to what it was, however the drawer closed, and a second drawer does not lose it", async () => {
+  for (const before of ["", "auto", "scroll"]) {
+    const doc = domFake(); doc.body.style = {overflow: before}; const d = Drawer.open({title: "t", html: ""}); assert.strictEqual(doc.body.style.overflow, "hidden"); Drawer.closeOpen(); assert.strictEqual(doc.body.style.overflow, before); d.close(); assert.strictEqual(doc.body.style.overflow, before);
+  }
+  const doc = domFake(); doc.body.style = {overflow: "auto"}; Drawer.open({title: "a", html: ""}); const b = Drawer.open({title: "b", html: ""}); assert.strictEqual(doc.body.style.overflow, "hidden"); b.close(); assert.strictEqual(doc.body.style.overflow, "auto", "the second drawer saved what the page had, not the first drawer's lock");
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(t.name, Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

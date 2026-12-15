@@ -1,0 +1,346 @@
+{
+ "reports_empty": {
+  "dividends": null,
+  "pnl": null,
+  "returns": null,
+  "skipped": []
+ },
+ "reports_dividends_only": {
+  "dividends": {
+   "total": 1700.0,
+   "count": 4,
+   "from": "2025-04-01",
+   "to": "2026-12-10",
+   "quarters": [
+    {
+     "year": 2026,
+     "quarter": 1,
+     "label": "Jan – Mar",
+     "amount": 450.0
+    },
+    {
+     "year": 2026,
+     "quarter": 2,
+     "label": "Apr – Jun",
+     "amount": 500.0
+    },
+    {
+     "year": 2026,
+     "quarter": 3,
+     "label": "Jul – Sep",
+     "amount": 0.0
+    },
+    {
+     "year": 2026,
+     "quarter": 4,
+     "label": "Oct – Dec",
+     "amount": 750.0
+    }
+   ],
+   "by_stock": [
+    {
+     "company": "Sample Company A",
+     "isin": "INE000A01011",
+     "amount": 950.0,
+     "count": 2
+    },
+    {
+     "company": "Sample Company B",
+     "isin": "INE000B01012",
+     "amount": 500.0,
+     "count": 1
+    },
+    {
+     "company": "Sample Company D",
+     "isin": "INE000D01014",
+     "amount": 250.0,
+     "count": 1
+    }
+   ],
+   "stocks": 3,
+   "imported_at": "2026-12-12T09:30:00+00:00"
+  },
+  "pnl": null,
+  "returns": null,
+  "skipped": []
+ },
+ "reports": {
+  "dividends": {
+   "total": 1700.0,
+   "count": 4,
+   "from": "2025-04-01",
+   "to": "2026-12-10",
+   "quarters": [
+    {
+     "year": 2026,
+     "quarter": 1,
+     "label": "Jan – Mar",
+     "amount": 450.0
+    },
+    {
+     "year": 2026,
+     "quarter": 2,
+     "label": "Apr – Jun",
+     "amount": 500.0
+    },
+    {
+     "year": 2026,
+     "quarter": 3,
+     "label": "Jul – Sep",
+     "amount": 0.0
+    },
+    {
+     "year": 2026,
+     "quarter": 4,
+     "label": "Oct – Dec",
+     "amount": 750.0
+    }
+   ],
+   "by_stock": [
+    {
+     "company": "Sample Company A",
+     "isin": "INE000A01011",
+     "amount": 950.0,
+     "count": 2
+    },
+    {
+     "company": "Sample Company B",
+     "isin": "INE000B01012",
+     "amount": 500.0,
+     "count": 1
+    },
+    {
+     "company": "Sample Company D",
+     "isin": "INE000D01014",
+     "amount": 250.0,
+     "count": 1
+    }
+   ],
+   "stocks": 3,
+   "imported_at": "2026-12-12T09:30:00+00:00"
+  },
+  "pnl": {
+   "from": "2025-04-01",
+   "to": "2026-12-10",
+   "realised": 1000.0,
+   "unrealised": 1000.0,
+   "charges_total": 39.0,
+   "charges": [
+    {
+     "name": "Brokerage",
+     "amount": 20.0
+    },
+    {
+     "name": "STT",
+     "amount": 15.0
+    },
+    {
+     "name": "Total GST",
+     "amount": 4.0
+    }
+   ],
+   "split": [
+    {
+     "name": "Over a year",
+     "pnl": 950.0,
+     "lots": 2
+    },
+    {
+     "name": "Under a year",
+     "pnl": 0.0,
+     "lots": 0
+    },
+    {
+     "name": "Intraday",
+     "pnl": 50.0,
+     "lots": 1
+    }
+   ],
+   "held_lots": 1,
+   "held_cost": 2000.0,
+   "held_value": 3000.0,
+   "imported_at": "2026-12-12T09:30:00+00:00"
+  },
+  "returns": {
+   "available": true,
+   "xirr": 0.72255525613652,
+   "from": "2025-05-01",
+   "to": "2026-12-10",
+   "days": 588,
+   "bought": 5000.0,
+   "dividends": 1700.0,
+   "with_dividends": true,
+   "benchmarks": [
+    {
+     "symbol": "NIFTYBEES",
+     "label": "Nifty 50",
+     "xirr": 0.033808375492545006,
+     "gap": 0.688746880643975
+    },
+    {
+     "symbol": "MID150BEES",
+     "label": "Nifty Midcap 150",
+     "xirr": 0.05813708878325559,
+     "gap": 0.6644181673532644
+    }
+   ]
+  },
+  "skipped": [
+   "Nifty Smallcap 250"
+  ]
+ },
+ "reports_pnl_only": {
+  "dividends": null,
+  "pnl": {
+   "from": "2025-04-01",
+   "to": "2026-12-10",
+   "realised": 1000.0,
+   "unrealised": 1000.0,
+   "charges_total": 39.0,
+   "charges": [
+    {
+     "name": "Brokerage",
+     "amount": 20.0
+    },
+    {
+     "name": "STT",
+     "amount": 15.0
+    },
+    {
+     "name": "Total GST",
+     "amount": 4.0
+    }
+   ],
+   "split": [
+    {
+     "name": "Over a year",
+     "pnl": 950.0,
+     "lots": 2
+    },
+    {
+     "name": "Under a year",
+     "pnl": 0.0,
+     "lots": 0
+    },
+    {
+     "name": "Intraday",
+     "pnl": 50.0,
+     "lots": 1
+    }
+   ],
+   "held_lots": 1,
+   "held_cost": 2000.0,
+   "held_value": 3000.0,
+   "imported_at": "2026-12-12T09:30:00+00:00"
+  },
+  "returns": {
+   "available": true,
+   "xirr": 0.375546715432337,
+   "from": "2025-05-01",
+   "to": "2026-12-10",
+   "days": 588,
+   "bought": 5000.0,
+   "dividends": 0,
+   "with_dividends": false,
+   "benchmarks": [
+    {
+     "symbol": "NIFTYBEES",
+     "label": "Nifty 50",
+     "xirr": 0.033808375492545006,
+     "gap": 0.34173833993979197
+    },
+    {
+     "symbol": "MID150BEES",
+     "label": "Nifty Midcap 150",
+     "xirr": 0.05813708878325559,
+     "gap": 0.3174096266490814
+    }
+   ]
+  },
+  "skipped": [
+   "Nifty Smallcap 250"
+  ]
+ },
+ "reports_no_return": {
+  "dividends": null,
+  "pnl": {
+   "from": "2026-12-10",
+   "to": "2026-12-10",
+   "realised": 50.0,
+   "unrealised": 0.0,
+   "charges_total": 5.0,
+   "charges": [],
+   "split": [
+    {
+     "name": "Over a year",
+     "pnl": 0.0,
+     "lots": 0
+    },
+    {
+     "name": "Under a year",
+     "pnl": 0.0,
+     "lots": 0
+    },
+    {
+     "name": "Intraday",
+     "pnl": 50.0,
+     "lots": 1
+    }
+   ],
+   "held_lots": 0,
+   "held_cost": 0,
+   "held_value": 0,
+   "imported_at": "2026-12-12T09:30:00+00:00"
+  },
+  "returns": {
+   "available": false,
+   "xirr": null,
+   "from": "2026-12-10",
+   "to": "2026-12-10",
+   "days": 0,
+   "bought": 1000.0,
+   "dividends": 0,
+   "with_dividends": false,
+   "benchmarks": []
+  },
+  "skipped": [
+   "Nifty 50",
+   "Nifty Midcap 150",
+   "Nifty Smallcap 250"
+  ]
+ },
+ "import_pnl": {
+  "ok": true,
+  "kind": "pnl",
+  "lots": 4,
+  "realised": 1000.0,
+  "unrealised": 1000.0
+ },
+ "import_dividends": {
+  "ok": true,
+  "kind": "dividends",
+  "rows": 4,
+  "total": 1700.0,
+  "check": true
+ },
+ "import_refused": {
+  "not_a_report": {
+   "__error": {
+    "status": 400,
+    "message": "report.pdf: send Groww's Dividend Report (PDF) or Stocks P&L report (xlsx)"
+   }
+  },
+  "wrong_workbook": {
+   "__error": {
+    "status": 400,
+    "message": "report.xlsx: no trades found in the P&L report"
+   }
+  },
+  "broken": {
+   "__error": {
+    "status": 400,
+    "message": "the file did not arrive intact; try again"
+   }
+  }
+ }
+}

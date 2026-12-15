@@ -1,0 +1,71 @@
+{
+ "holdings": {
+  "linked": true,
+  "error": "Groww refused a new login token (429 Too Many Requests). Next try after 12:30 IST. Nothing else to do; the agent keeps working without Groww data until then.",
+  "blocked_until": "2026-12-15T12:30:00+05:30",
+  "cooldown_until": "2026-12-15T12:30:00+05:30"
+ },
+ "state": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "groww_gtt_stops": true,
+   "demo": false
+  },
+  "connections": {
+   "groww": true,
+   "groww_credentials": true,
+   "groww_live_orders": true,
+   "groww_gtt_active": true,
+   "data": "nse",
+   "prices": "groww"
+  },
+  "protection": {
+   "live_orders": true,
+   "default": {
+    "kind": "none",
+    "tone": "bad",
+    "warning": null,
+    "text": "No stop set: nothing sells this holding"
+   },
+   "by_symbol": {
+    "SAMPLE-A": {
+     "kind": "gtt",
+     "tone": "solid",
+     "text": "GTT at Groww ₹95.00 (#sample-gtt-1) · updated 2026-12-15 03:00 UTC",
+     "warning": null
+    },
+    "SAMPLE-B": {
+     "kind": "server",
+     "tone": "warn",
+     "text": "Server stop ₹180.00: alert only, nothing sells automatically (needs the watch service running)",
+     "warning": null
+    },
+    "SAMPLE-C": {
+     "kind": "gtt",
+     "tone": "solid",
+     "text": "GTT at Groww ₹450.00 (#sample-gtt-2) · updated 2026-12-15 03:00 UTC",
+     "warning": null
+    },
+    "SAMPLE-E": {
+     "kind": "gtt",
+     "tone": "solid",
+     "text": "GTT at Groww ₹900.00 (#sample-gtt-3) · updated 2026-12-15 03:00 UTC",
+     "warning": null
+    }
+   }
+  },
+  "live_orders": true,
+  "halt": null
+ },
+ "freshness": {
+  "prices": {
+   "last_close": "2026-12-14T15:30:00+05:30",
+   "bar_at": "2026-12-14"
+  }
+ },
+ "equity": {
+  "days": []
+ },
+ "candles": {}
+}

@@ -3,18 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Overview · idev25</title>
+<title>Overview · Trading</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/next/static/styles/tokens.css">
 <link rel="stylesheet" href="/next/static/styles/layout.css">
 <link rel="stylesheet" href="/next/static/styles/components.css">
 <link rel="stylesheet" href="/next/static/styles/tables.css">
 <link rel="stylesheet" href="/next/static/styles/charts.css">
+<link rel="stylesheet" href="/next/static/styles/pages.css">
+<link rel="stylesheet" href="/next/static/styles/research.css">
+<link rel="stylesheet" href="/next/static/styles/deals.css">
 </head>
 <body data-shell="idev25">
 <a class="skip-link" href="#page">Skip to content</a>
 <div class="shell">
   <nav id="nav" class="glass" aria-label="Pages">
-    <div class="brand"><strong>idev25</strong><span>Trading workstation</span></div>
+    <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg></span><div class="brand-text"><strong>Trading</strong><span>Workstation</span></div></div>
     <div id="navlist"></div>
   </nav>
   <div class="content">
@@ -22,6 +27,7 @@
       <div class="head-left">
         <h1 id="title">Overview</h1>
         <div id="mode"><span class="chip">Mode not known</span></div>
+        <span id="market" class="chip"></span>
       </div>
       <div class="head-right">
         <span id="asof" class="chip">As of not available</span>
@@ -34,6 +40,7 @@
   </div>
 </div>
 <script src="/next/static/components/format.js"></script>
+<script src="/next/static/components/icons.js"></script>
 <script src="/next/static/components/status-badge.js"></script>
 <script src="/next/static/components/freshness.js"></script>
 <script src="/next/static/components/metric-card.js"></script>
@@ -48,11 +55,37 @@
 <script src="/next/static/components/toast.js"></script>
 <script src="/static/lightweight-charts.js"></script>
 <script src="/next/static/components/chart-panel.js"></script>
+<script src="/next/static/components/bar-list.js"></script>
+<script src="/next/static/components/sparkline.js"></script>
+<script src="/next/static/components/section.js"></script>
+<script src="/next/static/services/service-util.js"></script>
 <script src="/next/static/services/api-client.js"></script>
 <script src="/next/static/services/portfolio-service.js"></script>
 <script src="/next/static/services/market-service.js"></script>
+<script src="/next/static/services/approvals-service.js"></script>
+<script src="/next/static/services/deals-service.js"></script>
+<script src="/next/static/services/research-service.js"></script>
 <script src="/next/static/state/loader.js"></script>
+<script src="/next/static/state/last-visit.js"></script>
+<script src="/next/static/state/address.js"></script>
 <script src="/next/static/app.js"></script>
+<script src="/next/static/pages/holdings-freshness.js"></script>
+<script src="/next/static/pages/holdings-tiles.js"></script>
+<script src="/next/static/pages/range-pick.js"></script>
+<script src="/next/static/pages/permission.js"></script>
+<script src="/next/static/pages/overview-model.js"></script>
+<script src="/next/static/pages/portfolio-model.js"></script>
+<script src="/next/static/pages/portfolio-reports.js"></script>
+<script src="/next/static/pages/portfolio.js"></script>
+<script src="/next/static/pages/overview.js"></script>
+<script src="/next/static/pages/approvals-model.js"></script>
+<script src="/next/static/pages/deals-model.js"></script>
+<script src="/next/static/pages/deals-sections.js"></script>
+<script src="/next/static/pages/deals.js"></script>
+<script src="/next/static/pages/research-model.js"></script>
+<script src="/next/static/pages/stock-model.js"></script>
+<script src="/next/static/pages/research-stock.js"></script>
+<script src="/next/static/pages/research.js"></script>
 <script src="/next/static/pages/gallery.js"></script>
 </body>
 </html>

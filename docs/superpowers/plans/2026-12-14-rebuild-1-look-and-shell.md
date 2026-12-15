@@ -13,7 +13,8 @@
 ## Global Constraints
 
 - The old dashboard at `/`, `/demo`, `/replay` and `/screener` is not changed and keeps passing its tests.
-- Token values, exactly: ground `#0C1322`; lights blue `rgba(59,130,246,0.40)`, teal `rgba(73,214,160,0.26)`, indigo `rgba(99,102,241,0.34)`; glass `rgba(40,62,104,0.45)`; dense glass `rgba(13,21,38,0.80)`; edge `rgba(190,212,245,0.26)`; blur `18px`; solid fallback `#182438`; text `#EDF3FB`; muted `#B4C2D6`; action `#2563EB`; profit `#5FE0AC`; loss `#FF9A9A`; warning `#F8C257`; card radius `18px`.
+- Historical note: these are the stage 1 glass values. Changed by the owner on 2026-12-15 (was: glass panels on midnight blue); the laptop's values are now those in the spec's "The look" (flat dark teal), and the tasks below are left as written.
+- Token values, exactly (as of stage 1): ground `#0C1322`; lights blue `rgba(59,130,246,0.40)`, teal `rgba(73,214,160,0.26)`, indigo `rgba(99,102,241,0.34)`; glass `rgba(40,62,104,0.45)`; dense glass `rgba(13,21,38,0.80)`; edge `rgba(190,212,245,0.26)`; blur `18px`; solid fallback `#182438`; text `#EDF3FB`; muted `#B4C2D6`; action `#2563EB`; profit `#5FE0AC`; loss `#FF9A9A`; warning `#F8C257`; card radius `18px`.
 - Type: Inter, `font-variant-numeric: tabular-nums` on every number. Page title 24 px, key figures 26 px, body 14 px, labels 12 px.
 - Text contrast is at least 4.5 to 1 on glass and on the bare ground at the brightest point of each light.
 - At most one blurred layer over another. No glass on table rows. No animated background.

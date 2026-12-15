@@ -10,6 +10,7 @@
   function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
   var F = lib("Format", "./components/format.js");
   var ModeBanner = lib("ModeBanner", "./components/mode-banner.js");
+  var Icons = lib("Icons", "./components/icons.js");
   var Api = lib("Api", "./services/api-client.js");
   function dialog() { return lib("ConfirmationDialog", "./components/confirmation-dialog.js"); }
   function drawer() { return lib("DetailDrawer", "./components/detail-drawer.js"); }
@@ -28,10 +29,12 @@
   var HIDDEN = [{id: "gallery", label: "Component gallery"}];   // reachable by address only, not in the navigation
   var pages = Object.create(null);
 
-  // "#deals" -> "deals"; an empty, unknown or odd hash lands on Overview, never a blank page.
+  // "#deals" -> "deals"; an empty, unknown or odd hash lands on Overview, never a blank page. Whatever follows a "?" (a page's
+  // filters, see state/address.js) is ignored here.
   function route(hash) {
     if (typeof hash !== "string" || hash.charAt(0) !== "#") return "overview";
-    var id = hash.slice(1);
+    var id = hash.slice(1), q = id.indexOf("?");
+    if (q >= 0) id = id.slice(0, q);
     for (var i = 0; i < DESTINATIONS.length; i++) if (DESTINATIONS[i].id === id) return id;
     for (var j = 0; j < HIDDEN.length; j++) if (HIDDEN[j].id === id) return id;
     return "overview";
@@ -44,12 +47,26 @@
       var n = Object.prototype.hasOwnProperty.call(c, d.id) ? c[d.id] : null;
       var badge = typeof n === "number" && isFinite(n) ? ' <span class="count">' + F.esc(n) + "</span>" : "";
       var here = d.id === cur ? ' aria-current="page"' : "";
-      return '<li><a href="#' + d.id + '"' + here + ">" + F.esc(d.label) + badge + "</a></li>";
+      return '<li><a href="#' + d.id + '"' + here + ">" + Icons.html(d.id) + '<span class="nav-label">' + F.esc(d.label) + "</span>" + badge + "</a></li>";
     });
     return "<ul>" + items.join("") + "</ul>";
   }
 
   var started = false, current = "overview", redraw = null;
+  // The view the header shows now (kept for the pages: the Deals page asks whether trading is stopped or the mode is not known).
+  var latestView = null;
+  function shellView() { return latestView; }
+  var pageOffers = null, repaintHeader = null;
+  function setRepaint(f) { repaintHeader = typeof f === "function" ? f : null; }
+  // The Deals page tells the header how many offers its own last read found (null: none known). The header and the navigation are redrawn at once.
+  function setPageOffers(n) { pageOffers = typeof n === "number" ? n : null; if (typeof repaintHeader === "function") repaintHeader(); }
+  // A page may ask to be told each time the header's view is painted (the Deals page redraws, so its buttons follow a stop or a lost mode at once).
+  var shellListeners = [];
+  function onShellView(f) {
+    if (typeof f !== "function") return function () {};
+    shellListeners.push(f);
+    return function () { var i = shellListeners.indexOf(f); if (i >= 0) shellListeners.splice(i, 1); };
+  }
 
   function shouldRenderOnRegister(isStarted, currentId, id) { return !!isStarted && currentId === id; }
 
@@ -84,6 +101,21 @@
     if (on) return {badge: "dry", text: "Dry run: approvals go to practice"};
     if (real) return {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"};
     return {badge: "recommend", text: "Recommendations only: no orders"};
+  }
+
+  // What the navigation shows beside "Deals and orders": the number of offers the engine's own open list holds (rows counted, nothing
+  // added up), only when it is a whole number of 1 or more. Nothing is shown at 0 or when the count is not known.
+  function navCounts(view) {
+    var n = isObj(view) ? view.offers : null;
+    return typeof n === "number" && isFinite(n) && Math.floor(n) === n && n >= 1 ? {deals: n} : {};
+  }
+
+  // The count the header shows: while the Deals page is open its own read of the engine's open list wins over the header's last read (both are
+  // the engine's rows; only the newer one is shown), but never over a stopped or unknown view.
+  function effectiveOffers(view, pageCount, onDeals) {
+    var v = isObj(view) ? view : {};
+    if (onDeals === true && v.known === true && v.halted !== true && typeof pageCount === "number" && isFinite(pageCount) && Math.floor(pageCount) === pageCount && pageCount >= 0) return pageCount;
+    return v.offers;
   }
 
   function unknownView(text) { return {known: false, halted: false, mode: {badge: "", text: text}, asOf: null, offers: 0}; }
@@ -150,7 +182,9 @@
     var modeOnce = makeRenderOnce(function (html) { if (els.mode) els.mode.innerHTML = html; });
     var bannerOnce = makeRenderOnce(function (html) { if (els.banner) els.banner.innerHTML = html; });
     var lastAsOf = null;
-    return function (view, busy) {
+    var marketOnce = makeRenderOnce(function (html) { if (els.market) els.market.innerHTML = html; });
+    return function (view, busy, market) {
+      if (typeof market === "string") marketOnce(market);
       if (view.asOf !== null) lastAsOf = view.asOf;
       modeOnce(ModeBanner.html(view.mode));
       if (els.asof) els.asof.textContent = asOfText(lastAsOf);
@@ -169,6 +203,18 @@
       run(d.closeDrawer); run(d.cancelDialog);
       if (isObj(page)) run(function () { if (typeof page.leave === "function") page.leave(); });
     };
+  }
+
+  // The market status and the date in the header, from what the engine supplied: freshness.market_open (strictly true or false, else
+  // nothing is said about the market) and the IST day of state.now (a time we cannot trust shows no date). Word plus a dot: never colour alone.
+  function marketHtml(freshRes, stateRes) {
+    var f = isObj(freshRes) && freshRes.ok === true && isObj(freshRes.value) ? freshRes.value : null;
+    var st = isObj(stateRes) && stateRes.ok === true && isObj(stateRes.value) ? stateRes.value : null;
+    var bits = [];
+    if (f && (f.market_open === true || f.market_open === false))
+      bits.push('<span class="mkt-dot" data-open="' + (f.market_open ? "true" : "false") + '" aria-hidden="true"></span>' + (f.market_open ? "NSE open" : "NSE closed"));
+    if (st && F.isTime(st.now)) bits.push(F.esc(F.istDay(st.now)));
+    return bits.join(" · ");
   }
 
   function asOfText(now) { return F.isTime(now) ? "As of " + F.ist(now) : "As of not available"; }
@@ -265,21 +311,31 @@
     var title = document.getElementById("title");
     var main = document.getElementById("page");
     var stopBtn = document.getElementById("stop");
-    var painter = makePainter({mode: document.getElementById("mode"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
-    var vs = makeViewState(function () { return Date.now(); }), view = vs.view(), busy = false;
+    var painter = makePainter({mode: document.getElementById("mode"), market: document.getElementById("market"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
+    var vs = makeViewState(function () { return Date.now(); }), view = vs.view(), busy = false, market = "";
     var leave = makeLeaver({closeDrawer: function () { drawer().closeOpen(); }, cancelDialog: function () { dialog().cancelOpen(); }});
     var Toast = toast();
     Toast.prepare();   // the polite live region must exist before the first message
+    // Stop is never blocked by a confirmation: while one is open the page behind it is inert, so the dialog carries a Stop button of its own. It cancels
+    // the open confirmation (nothing is sent) and starts the stop flow.
+    dialog().setEmergency({available: function () { return view.halted !== true && !busy; }, run: function () { if (stopBtn && !stopBtn.disabled) { stopBtn.focus(); stop(); } }});
 
-    function paint() { painter(view, busy); }
+    var lastNav = null;
+    setRepaint(function () { if (started) paint(); });
+    function paintNav() {
+      if (shown === null) return;
+      var html = navHtml(shown, navCounts({offers: effectiveOffers(view, pageOffers, shown === "deals")}));
+      if (html !== lastNav) { lastNav = html; nav.innerHTML = html; }
+    }
+    function paint() { latestView = view; painter(shown === "deals" ? Object.assign({}, view, {offers: effectiveOffers(view, pageOffers, true)}) : view, busy, market); paintNav(); shellListeners.slice().forEach(function (f) { try { f(view); } catch (e) { /* a page's own failure never stops the header */ } }); }
 
     function settle(p) {
       return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
     }
     var refresher = makeRefresher({
-      load: function () { return Promise.all([settle(Api.get("/api/state")), settle(Api.get("/api/approvals"))]); },
+      load: function () { return Promise.all([settle(Api.get("/api/state")), settle(Api.get("/api/approvals")), settle(Api.get("/api/freshness"))]); },
       apply: function (r) {
-        view = vs.apply(interpret(r[0], r[1])); paint();
+        view = vs.apply(interpret(r[0], r[1])); market = marketHtml(r[2], r[0]); paint();
       }
     });
     var poller = makePoller({every: 60000, tick: function () { refresher.refresh(); },
@@ -289,7 +345,7 @@
     window.addEventListener("focus", vis.onFocus);
 
     var stop = makeStopFlow({
-      confirm: function (opts) { return dialog().open(opts); },
+      confirm: function (opts) { return dialog().open(Object.assign({}, opts, {emergency: false})); },   // the stop flow's own dialog has no Stop button inside it
       post: function (path, body) { return path === "/api/kill-switch" ? Api.post("/api/kill-switch", body) : Promise.reject({status: 0, message: "That address is not one the stop flow may call."}); },
       toast: function (text, tone) { Toast.show(text, tone); },
       markStopped: function () { view = vs.markStopped(); paint(); },
@@ -308,9 +364,9 @@
       var id = route(window.location.hash);
       current = id; shown = id;
       var name = label(id);
-      nav.innerHTML = navHtml(id, {});
+      lastNav = null; paintNav();
       title.textContent = name;
-      document.title = name + " · idev25";
+      document.title = name + " · Trading";
       var page = pages[id];
       if (page && typeof page.render === "function") {
         page.render(main);
@@ -328,9 +384,9 @@
     if (document.hidden !== true) poller.start();
   }
 
-  var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
+  var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
+    navCounts: navCounts, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

@@ -1,6 +1,9 @@
 // The only way the shell talks to the engine: same-origin /api/ paths, JSON in and out, one 15-second limit per request.
 // A path must be a string that starts with "/api/" and holds only plain path characters, so no other host, scheme, folder or
 // encoded dot-segment can be reached. A failure always rejects with {status, message}: status 0 means no answer came at all.
+// A POST goes only to one of six exact paths, the frozen list below (the stop switch, the two Groww calls, the three approval
+// calls). The match is exact: no trimming, no case change, no decoding, so a longer path, a slash on the end, a query, a full
+// URL or an encoded spelling is refused and nothing is sent. The list cannot be changed or reached from outside this file.
 // Nothing is kept in the browser (no storage, no cookies are written here).
 (function () {
   "use strict";
@@ -8,9 +11,20 @@
   var SAFE = /^\/api\/[A-Za-z0-9_\-\/.?=&%,]+$/;   // letters, digits and a few path/query marks; no space, control, "\", "#", ":" or "@"
   var BAD = /\/\/|\.\.|%2e|%2f|%5c|%00/i;   // "//", "..", an encoded dot, slash, backslash or NUL
 
+  var POST_PATHS = Object.freeze([
+    "/api/kill-switch",
+    "/api/groww/refresh",
+    "/api/groww-report",
+    "/api/approvals/review",
+    "/api/approvals/approve",
+    "/api/approvals/reject"
+  ]);
+  var REFUSED = "That address is not one the dashboard may call.";
+
   function fail(status, message) { return {status: status, message: message}; }
 
   function okPath(p) { return typeof p === "string" && SAFE.test(p) && !BAD.test(p); }
+  function okPost(p) { return typeof p === "string" && POST_PATHS.indexOf(p) >= 0; }
 
   // The server's own words from its JSON {"error": "..."} when it sent some, else a plain sentence. Never "undefined" or markup.
   function messageOf(text, status) {
@@ -27,7 +41,7 @@
     var timeoutMs = typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : TIMEOUT_MS;
 
     function send(path, init) {
-      if (!okPath(path)) return Promise.reject(fail(0, "That address is not one the dashboard may call."));
+      if (!okPath(path)) return Promise.reject(fail(0, REFUSED));
       var f = "fetch" in opts ? opts.fetch : typeof fetch === "function" ? fetch : undefined;
       if (typeof f !== "function") return Promise.reject(fail(0, "This browser cannot reach the engine."));
       var ctl = typeof AbortController === "function" ? new AbortController() : null, timedOut = false, timer = null;
@@ -53,19 +67,20 @@
       return Promise.race([request, limit]).then(function (v) { clearTimeout(timer); return v; }, function (e) { clearTimeout(timer); throw e; });
     }
 
-    return {
+    return Object.freeze({
       get: function (path) { return send(path, {method: "GET", headers: {"Accept": "application/json"}}); },
       post: function (path, body) {
+        if (!okPost(path)) return Promise.reject(fail(0, REFUSED));
         if (body === null || typeof body !== "object" || Array.isArray(body)) return Promise.reject(fail(0, "The request body must be an object."));
         var text;
         try { text = JSON.stringify(body); } catch (e) { return Promise.reject(fail(0, "The request body could not be written.")); }
         return send(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text});
       }
-    };
+    });
   }
 
   var base = create();
-  var api = {get: base.get, post: base.post, create: create, TIMEOUT_MS: TIMEOUT_MS};
+  var api = Object.freeze({get: base.get, post: base.post, create: create, TIMEOUT_MS: TIMEOUT_MS});
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Api = api; }
 })();

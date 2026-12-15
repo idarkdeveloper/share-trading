@@ -43,6 +43,9 @@
       var p = Math.abs(v) * 100;
       if (!isFinite(p) || p > Number.MAX_SAFE_INTEGER) return none;
       body = p.toFixed(2) + "%";
+    } else if (kind === "percent") {   // the engine already supplied a percentage (3.2 is 3.2 percent), as a trade's pct and a worst dip's pct are
+      if (Math.abs(v) > Number.MAX_SAFE_INTEGER) return none;
+      body = Math.abs(v).toFixed(2) + "%";
     } else if (kind === "inr") {
       var r = rupeeBody(Math.abs(v));
       if (r === null) return none;
@@ -50,9 +53,19 @@
     } else {
       return none;
     }
-    var zero = kind === "pct" ? body === "0.00%" : body === "₹0";
+    var zero = kind === "pct" || kind === "percent" ? body === "0.00%" : body === "₹0";
     if (zero) return {text: body, tone: "flat"};
     return v > 0 ? {text: "▲ +" + body, tone: "profit"} : {text: "▼ " + MINUS + body, tone: "loss"};
+  }
+
+  // A fraction the engine supplied (0.5531) as a plain percentage, "55.31%": no arrow and no "+", so only for shares, never for a gain or loss (a negative still
+  // shows its minus, "−5.00%"; a value that rounds to zero shows "0.00%").
+  function pct(v) {
+    if (!isNum(v)) return NA;
+    var p = Math.abs(v) * 100;
+    if (!isFinite(p) || p > Number.MAX_SAFE_INTEGER) return NA;
+    var t = p.toFixed(2) + "%";
+    return v < 0 && t !== "0.00%" ? MINUS + t : t;
   }
 
   var ISO_ZONED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-](\d{2}):(\d{2}))$/;
@@ -111,6 +124,14 @@
     return a.d + " " + MONTHS[a.m - 1] + " " + a.y + ", " + time;
   }
 
+  // The India calendar day of a time we can trust, "15 Dec 2026"; "time not known" otherwise.
+  function istDay(iso) {
+    var t = toDate(iso);
+    if (!t) return "time not known";
+    var a = parts(t);
+    return a.d + " " + MONTHS[a.m - 1] + " " + a.y;
+  }
+
   // True exactly when ist() can show this value as a time.
   function isTime(v) { return toMs(v) !== null; }
 
@@ -131,7 +152,7 @@
     return v;
   }
 
-  var api = {esc: esc, inr: inr, signed: signed, ist: ist, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
+  var api = {esc: esc, inr: inr, pct: pct, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();

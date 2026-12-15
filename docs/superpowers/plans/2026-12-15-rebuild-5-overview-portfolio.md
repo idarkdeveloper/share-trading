@@ -15,7 +15,7 @@
 - The old dashboard at `/`, `/demo`, `/replay` and `/screener` is not changed. No file outside `trading_agent/ui/next/`, `tools/`, `tests/` and `docs/` changes. `trading_agent/ui.py` is not changed.
 - The frontend never calculates a financial figure the engine supplies: totals, profit and loss, percentages, shares of the whole, returns and XIRR are read from the answers. The only arithmetic allowed is picking, sorting, counting rows and scaling a bar's width from numbers the engine gave.
 - A missing or non-finite number shows "Not available" (`Format.shown` and the Format formatters); never 0, "NaN" or an empty cell. Text from the engine is escaped by every render function.
-- Every gain or loss carries a sign or arrow; every status carries its word; colour is never the only signal. Text contrast at least 4.5 to 1. Token values are not changed.
+- Every gain or loss carries a sign or arrow; every status carries its word; colour is never the only signal. Text contrast at least 4.5 to 1. Token values are those of the 2026-12-15 restyle (the spec's "The look", laptop table).
 - Times are IST through `Format.ist`. A time that is missing, naive or impossible reads "time not known" and is never shown as fresh.
 - The four freshness states (fresh, stale, unavailable, time not verified) are shown with the Freshness component wherever a figure has an age.
 - The words "Paper trading only" are never shown when real orders can be on. A disclosed deal is labelled an input to research, not a recommendation.

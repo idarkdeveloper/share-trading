@@ -1,7 +1,7 @@
 /* Design tokens for the laptop dashboard. Every token lives in this one :root block;
-   tests/test_next_tokens.py reads it and checks text contrast.
-   This file is the only place that may set the background or backdrop-filter of .glass and
-   .glass-dense: the three fallbacks win by coming later in this file. */
+   tests/test_next_tokens.py reads it and checks text contrast on the ground, the panel and the raised panel.
+   The look is flat since 2026-12-15 (it was glass on midnight blue): one dark teal ground, flat panels outlined by a hairline,
+   no blur, no glow, no background lights. This file is the only place that may set the background of .glass and .glass-dense. */
 @font-face { font-family: "Inter Fallback"; src: local("Arial"); ascent-override: 90.44%;
   descent-override: 22.52%; line-gap-override: 0%; size-adjust: 106.5%; }
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
@@ -12,24 +12,29 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
 :root {
-  --ground: #0C1322;
-  --light-blue: rgba(59,130,246,0.40);
-  --light-teal: rgba(73,214,160,0.26);
-  --light-indigo: rgba(99,102,241,0.34);
-  --glass: rgba(40,62,104,0.45);
-  --glass-dense: rgba(13,21,38,0.80);
-  --edge: rgba(190,212,245,0.26);
-  --blur: 18px;
-  --solid: #182438;
-  --text: #EDF3FB;
-  --muted: #B4C2D6;
-  --action: #2563EB;
+  --ground: #061016;
+  --panel: #0B1C24;
+  --panel-2: #112A34;
+  /* kept names, the look is flat since 2026-12-15: the panel classes .glass and .glass-dense now fill with these flat colours */
+  --glass: var(--panel);
+  --glass-dense: var(--panel-2);
+  --solid: var(--panel-2);
+  --edge: rgba(126,170,190,0.28);
+  --edge-strong: rgba(126,170,190,0.45);
+  --blur: 0;
+  --text: #E6F0F4;
+  --muted: #9DB4BF;
+  --accent: #7AD7EE;
+  --action: #2B6577;
+  --action-hover: #357A8F;
   --on-action: #FFFFFF;
   --profit: #5FE0AC;
   --loss: #FF9A9A;
   --warning: #F8C257;
-  --radius: 18px;
+  --radius: 6px;
+  --radius-sm: 4px;
   --font: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 html { color-scheme: dark; }
@@ -38,64 +43,23 @@ body {
   margin: 0;
   color: var(--text);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
   background-color: var(--ground);
-  background-image:
-    radial-gradient(ellipse 45% 45% at 12% 6%, var(--light-blue), transparent 100%),
-    radial-gradient(ellipse 45% 45% at 95% 48%, var(--light-teal), transparent 100%),
-    radial-gradient(ellipse 45% 45% at 20% 100%, var(--light-indigo), transparent 100%);
-  background-attachment: fixed;
-  background-repeat: no-repeat;
 }
 
+/* The panel classes: a flat fill and a hairline outline. The raised (dense) panel, used by the dialog and the drawer, has the stronger edge. */
 .glass, .glass-dense {
   border: 1px solid var(--edge);
   border-radius: var(--radius);
-  -webkit-backdrop-filter: blur(var(--blur));
-  backdrop-filter: blur(var(--blur));
 }
 .glass { background: var(--glass); }
-.glass-dense { background: var(--glass-dense); }
+.glass-dense { background: var(--glass-dense); border-color: var(--edge-strong); }
 
-/* One blurred layer at a time: while a confirmation dialog is open (the page marks <html data-dialog-open>), the drawer under it
-   goes solid. The dialog is blurred glass; the drawer must not be blurred beneath it. */
-[data-dialog-open] .detail-drawer.glass-dense {
-  background: var(--solid);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-/* One blurred layer only: components placed inside the drawer or a dialog (cards, panels, the chart) sit on that surface and
-   must not blur it a second time. */
-.detail-drawer .glass, .detail-drawer .glass-dense, dialog .glass, dialog .glass-dense {
+/* A panel placed inside another panel (a card in a section, a chart in the drawer or a dialog) has no fill of its own: it sits on its parent
+   and keeps only its hairline outline. */
+.detail-drawer .glass, .detail-drawer .glass-dense, dialog .glass, dialog .glass-dense,
+.section .glass, .section .glass-dense {
   background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-/* Fallback 1: the user turned effects off. */
-[data-effects="reduced"] .glass,
-[data-effects="reduced"] .glass-dense {
-  background: var(--solid);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-/* Fallback 2: the browser cannot blur what is behind a panel. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass, .glass-dense {
-    background: var(--solid);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-
-/* Fallback 3: the system asks for reduced transparency. */
-@media (prefers-reduced-transparency: reduce) {
-  .glass, .glass-dense {
-    background: var(--solid);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
 }

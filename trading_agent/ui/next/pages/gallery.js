@@ -10,6 +10,7 @@
   var Risk = lib("RiskPanel", "../components/risk-panel.js"), Table = lib("DataTable", "../components/data-table.js"), Filters = lib("FilterBar", "../components/filter-bar.js");
   var Dialog = lib("ConfirmationDialog", "../components/confirmation-dialog.js"), Drawer = lib("DetailDrawer", "../components/detail-drawer.js");
   var Toast = lib("Toast", "../components/toast.js"), Chart = lib("ChartPanel", "../components/chart-panel.js"), App = lib("App", "../app.js");
+  var Bars = lib("BarList", "../components/bar-list.js"), Spark = lib("Sparkline", "../components/sparkline.js"), Sect = lib("Section", "../components/section.js");
 
   var EVIL = '<img src=x onerror=alert(1)> & "quoted" \'text\'';
   var LONG = new Array(301).join("A");   // 300 characters, no space to break at
@@ -74,9 +75,33 @@
     var longs = '<div class="gallery-stack"><p>' + Badge.html("warn", LONG) + "</p>" + Mode.html({badge: "approve", text: LONG}) + Mode.html({badge: "", text: LONG}) +
       Metric.html({label: "Long reason", value: F.inr(1000), freshness: {state: "stale", asOf: ASOF, why: LONG}}) +
       '<div id="g-filters-long"></div><div id="g-table-long"></div></div>';
+    var bars = '<div class="gallery-grid">' +
+      Bars.html({caption: "Sample sector weights (invented)", rows: [{label: "Sample sector A", text: "40%", value: 40}, {label: "Sample sector B", text: "25%", value: 25, tone: "profit"},
+        {label: "Sample sector C", text: "Missing text ignored", value: null}, {label: EVIL, text: EVIL, value: 10}, {label: LONG, text: "5%", value: 5}]}) +
+      Bars.html({caption: "Sample gains and losses (invented)", diverging: true, rows: [{label: "SAMPLE-A", text: "▲ +₹8,420", value: 8420}, {label: "SAMPLE-B", text: "▼ −₹1,150", value: -1150},
+        {label: "SAMPLE-C", text: "₹0", value: 0}, {label: "SAMPLE-D", text: "x", value: NaN}, {label: LONG, text: "▼ −₹300", value: -300}]}) +
+      Bars.html({caption: "A list with no rows", rows: [], empty: "No sample rows"}) + "</div>";
+    var sparks = '<div class="gallery-row"><span>Rising ' + Spark.html({values: [1, 2, 4, 3, 6, 8], label: "Sample rising trend"}) + "</span>" +
+      "<span>Falling " + Spark.html({values: [9, 7, 8, 4, 3, 1], label: "Sample falling trend"}) + "</span>" +
+      "<span>With gaps " + Spark.html({values: [3, null, 5, NaN, 2, 6], label: "Sample trend with gaps"}) + "</span>" +
+      "<span>Flat " + Spark.html({values: [5, 5, 5], label: "Sample flat trend"}) + "</span>" +
+      "<span>One point " + Spark.html({values: [5], label: "Sample single point"}) + "</span>" +
+      "<span>Hostile label " + Spark.html({values: [1, 3, 2], label: EVIL}) + "</span></div>";
+    var sections = '<div class="gallery-grid">' +
+      Sect.html({id: "sample-ready", title: "Sample ready section", state: "ready", body: Bars.html({caption: "Sample split (invented)", rows: [{label: "Sample part A", text: "60%", value: 60}, {label: "Sample part B", text: "40%", value: 40}]}), freshness: {state: "fresh", asOf: ASOF}}) +
+      Sect.html({id: "sample-nested", title: "Sample section holding glass cards", state: "ready", freshness: {state: "stale", asOf: ASOF, why: "sample copy"}, body:
+        '<div class="gallery-stack">' + Metric.html({label: "Sample figure", value: F.signed(8420, "inr").text, tone: F.signed(8420, "inr").tone, freshness: {state: "fresh", asOf: ASOF}}) +
+        Analysis.html({symbol: "SAMPLE-A", reason: "An invented reason inside a section.", call: "Hold", confidence: "Low", filters: {ok: false, text: "One sample check failed"}, permission: "Not needed", order: "None"}) +
+        Bars.html({caption: "Sample split inside a section (invented)", rows: [{label: "Sample part A", text: "70%", value: 70}, {label: "Sample part B", text: "30%", value: 30}]}) + "</div>"}) +
+      Sect.html({id: "sample-loading", title: "Sample loading section", state: "loading"}) +
+      Sect.html({id: "sample-empty", title: "Sample empty section", state: "empty", message: "No sample rows to show."}) +
+      Sect.html({id: "sample-error", title: "Sample error section", state: "error", retry: true, freshness: {state: "unavailable", why: "sample feed down"}}) +
+      Sect.html({id: "<b>bad id</b>", title: EVIL, state: "error", message: EVIL, retry: true}) +
+      Sect.html({id: "sample-long", title: LONG, state: "empty", message: LONG}) + "</div>";
     var buttons = '<div class="gallery-row">' +
       '<button type="button" id="g-open-typed">Open a typed-word confirmation</button><button type="button" id="g-open-plain">Open a plain confirmation</button>' +
-      '<button type="button" id="g-open-drawer">Open the detail drawer</button><button type="button" id="g-open-long">Open a dialog with a very long title</button></div>' +
+      '<button type="button" id="g-open-drawer">Open the detail drawer</button><button type="button" id="g-open-long">Open a dialog with a very long title</button>' +
+      '<button type="button" id="g-open-rows">Open a confirmation with its facts and a code to type</button></div>' +
       '<div class="gallery-row"><button type="button" data-toast="info">Info toast</button><button type="button" data-toast="profit">Profit toast</button>' +
       '<button type="button" data-toast="loss">Loss toast</button><button type="button" data-toast="long">Long text toast</button></div>';
     return '<div class="gallery">' +
@@ -88,6 +113,9 @@
       section("empty", "Empty states", '<div class="gallery-grid">' + empties + "</div>") +
       section("table", "Filter bar and a wide table", '<div id="g-filters"></div><div id="g-table"></div><div id="g-table-empty"></div>') +
       section("chart", "Chart panel", '<div id="g-chart"></div><div id="g-chart-empty"></div>') +
+      section("bars", "Bar lists", bars) +
+      section("spark", "Sparklines", sparks) +
+      section("sections", "Sections", sections) +
       section("long", "Very long text (300 characters, no spaces)", longs) +
       section("actions", "Dialog, drawer and messages (these change nothing)", buttons) + "</div>";
   }
@@ -125,9 +153,18 @@
     $("g-open-long").addEventListener("click", function () {
       Dialog.open({title: LONG, body: LONG, confirmLabel: "Yes, continue"}).then(function (yes) { say(yes ? "Long sample confirmed. Nothing was changed." : "Long sample cancelled. Nothing was changed.", "info"); });
     });
+    $("g-open-rows").addEventListener("click", function () {
+      Dialog.open({title: "Sample order confirmation", body: "This is only a sample. Typing the code and confirming shows a message and changes nothing.", typed: "A1B2", confirmLabel: "Confirm the sample",
+        rows: [{label: "Mode", value: "REAL money (sample)"}, {label: "Order", value: "BUY 12 × SAMPLE-A"}, {label: "Offer", value: "#A1B2"}, {label: "Price in the offer", value: "₹250"},
+          {label: "Valid until", value: "10:56 IST"}]})
+        .then(function (yes) { say(yes ? "Sample confirmed. Nothing was changed." : "Sample cancelled. Nothing was changed.", "info"); });
+    });
     $("g-open-drawer").addEventListener("click", function () {
       Drawer.open({title: "Sample detail", html: Analysis.html({symbol: "SAMPLE-B", reason: "An invented reason shown in the drawer.", call: "Hold", confidence: "Low",
         filters: {ok: false, text: "One sample check failed"}, permission: "Not needed", order: "None"}) + Risk.html({rows: [{label: "Sample check", value: "Sample value", state: "passed"}]})});
+    });
+    main.querySelectorAll("button[data-retry]").forEach(function (b) {
+      b.addEventListener("click", function () { say("Sample retry. Nothing was changed.", "info"); });
     });
     main.querySelectorAll("button[data-toast]").forEach(function (b) {
       b.addEventListener("click", function () {
