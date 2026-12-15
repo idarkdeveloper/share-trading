@@ -93,6 +93,11 @@ Stop is the real kill switch: it asks you to type HALT, then stops all trading b
 broker stay in place. The shell cannot undo a stop. The only way to release it is `python -m trading_agent kill-switch --release`,
 run on the server.
 
+### The phone: Stop and Approve
+
+The phone's Stop and Approve are set up from the runbook, sections 17 (the phone can look) and 18 (the phone can stop and approve). The server's side of this is built; the Android app that uses it is a later stage.
+Nothing is on until you have done those steps: updating the server switches none of it on.
+
 ## Replay and Demo
 
 The dashboard has three tabs: **Live** (today), **Replay** and **Demo**.

@@ -5,8 +5,8 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | Stage | Plan | Status | Needs | Where it can be built |
 |---|---|---|---|---|
 | 0 | [Audit](2026-12-14-rebuild-0-audit.md) | Done: `docs/design/rebuild/audit/` | Nothing | Cloud session |
-| 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Built; awaiting the owner's look check | Stage 0's route list for Task 6 | Cloud session |
-| 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Written; corrected after the audit (see below) | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
+| 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Built; look approved by the owner (2026-12-14) | Stage 0's route list for Task 6 | Cloud session |
+| 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Built; not switched on; checks on the server pending (runbook section 18) | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
 | 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
 | 5 | Laptop: Overview and Portfolio | Not written | Stages 0 and 1 | Cloud session |
@@ -68,3 +68,22 @@ current dashboard. These were corrected on 2026-12-14:
    through the engine's own functions, which use Groww exactly as the dashboard's Stop and Approve do, and only when real orders
    are switched on. Stage 2 is built as its plan now says: no `App.snapshot`, no `App.lookup`, and a test that fails if the
    Groww login is reached for a view or a look-up.
+
+## Build decisions (2026-12-14)
+
+These are the build controller's decisions, made while building stage 2 and recorded here so the later plans agree with the
+code. They are not the owner's decisions above, and the owner can change any of them.
+
+1. **Addresses.** The phone talks to two services on the server's Tailscale address, over plain HTTP inside the tailnet: the
+   read service at `http://100.x.y.z:8788` and the actions service at `http://100.x.y.z:8789`. The pairing link carries both
+   (`server=` for the actions service, `api=` for the read service; the server command takes `--api` and, left out, derives it
+   from `--server` by changing the port to 8788). There is no `*.ts.net` name and no `tailscale serve` for these two ports.
+   Stage 3's `parsePairLink` reads both fields, requires both hosts to be inside 100.64.0.0/10 or fd7a:115c:a1e0::/48, and
+   accepts a device name of at most 40 characters (the server's rule: 1 to 40 ordinary characters).
+2. **Links from Telegram to an offer.** The link is `http://<the paired read address>:8788/open/offer/<12-hex id>`; the route
+   lives on the read service. The app's `offerIdFromLink` accepts it only when the host and port equal the paired READ address.
+   The route, the `APP_LINK_BASE` setting and the Telegram button are not built yet: they are stage 4 work (stage 4 plan, Task 4).
+3. **The stopped badge.** The server sends the badge word `stopped` and its own sentence (the one the laptop shows,
+   `app_views.STOPPED_TEXT`). The phone shows the word STOPPED as the badge label and the server's sentence beneath it.
+4. **The owner confirms a new phone key on the server** by typing the code shown on the PHONE's own screen
+   (`app-device confirm`); until then the phone can look, reject and stop, and cannot approve.

@@ -14,12 +14,12 @@
 
 - Android only. Built on the owner's Windows PC. No cloud build service and no account with one. Installed as an APK. No Play Store.
 - This stage sends GET requests only, plus one `POST /v1/pair`. There is no stop, approve or reject in this stage, and no code path that could send one.
-- The phone never holds Groww keys or tokens and never calls Groww or any host but the owner's server.
+- The phone never holds Groww keys or tokens and never calls Groww or any address but the two on the pairing link: the owner's server on its Tailscale address, the read service (`api=`, port 8788) and the actions service (`server=`, port 8789), over plain `http` inside the tailnet. There is no `*.ts.net` name and no `tailscale serve` for these two services.
 - The device secret is kept only in Android's encrypted storage. It is never logged, never shown after pairing, never put in a crash report.
 - Token values are those in the spec's "The look" table (ground `#0C1322`, glass `rgba(40,62,104,0.45)`, dense glass `rgba(13,21,38,0.80)`, edge `rgba(190,212,245,0.26)`, text `#EDF3FB`, muted `#B4C2D6`, action `#2563EB`, profit `#5FE0AC`, loss `#FF9A9A`, warning `#F8C257`, solid `#182438`, blur 18, card radius 20). Sizes: total 38, headings 16, body 14, labels 12. Inter, tabular figures.
 - Touch targets at least 44 logical pixels. Every icon-only control has a spoken label.
 - Every figure block shows one of the four freshness states in words. A missing value shows "Not available", never 0.
-- The mode badge text is the server's `text` from `/v1/mode`, shown unchanged.
+- The mode badge is drawn from `/v1/mode`: its text is the server's `text`, shown unchanged. When the badge is `stopped` the server sends the word `stopped` and its own sentence (the same one the laptop shows, `app_views.STOPPED_TEXT`); the phone shows the word STOPPED as the badge label and the server's sentence beneath it.
 - English only.
 - A cloud session cannot build or run this app. Every step marked **Owner** is run by the owner on their PC or phone; the worker prepares the exact command and what to look for.
 
@@ -46,7 +46,7 @@
 - Produces: `class Glass extends StatelessWidget { const Glass({required Widget child, bool dense = false, EdgeInsets padding}) }`. It draws a solid `Tokens.solid` panel when `MediaQuery.highContrast` is on or the app setting `reduceEffects` is true, and a blurred panel otherwise.
 - Produces: `String formatInr(num? v)` (`₹12,48,300`, `₹421.10`, `Not available` for null or non-finite); `({String text, Tone tone}) formatSigned(num? v, {bool percent = false})` with `enum Tone { profit, loss, flat, none }` (`▲ +₹8,420`, `▼ −₹1,150`, `▲ +0.68%`); `String formatIst(DateTime? t, DateTime now)` (`13:42 IST`, `12 Dec, 15:35 IST`, `time not known`).
 - Produces: `enum Freshness { fresh, stale, unavailable, unknown }`; `FreshnessLine({required Freshness state, DateTime? asOf, String? why})` with the exact words `Fresh · as of <time>`, `Stale · from <time> · <why>`, `Unavailable · <why>`, `Time not verified`.
-- Produces: `ModeBadge({required String badge, required String text})`: `auto` and `stopped` use `Tokens.loss`, others `Tokens.warning`.
+- Produces: `ModeBadge({required String badge, required String text})`: `auto` and `stopped` use `Tokens.loss`, others `Tokens.warning`. For every badge except `stopped` the label is `text`; for `stopped` the label is the word STOPPED and `text` (the server's sentence) is shown beneath it.
 
 - [ ] **Step 1: Owner: create the project**
 
@@ -98,6 +98,7 @@ testWidgets('glass turns solid when effects are reduced', (t) async {
   expect(find.byType(BackdropFilter), findsNothing);
 });
 testWidgets('mode badge tones', (t) async { /* auto and stopped -> Tokens.loss; approve -> Tokens.warning */ });
+testWidgets('stopped shows the word STOPPED and the server sentence beneath it', (t) async { /* badge 'stopped', text 'All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this.' */ });
 ```
 
 - [ ] **Step 3: Owner: run them and see them fail**
@@ -129,7 +130,7 @@ git commit -m "phone app: project, the look as tokens and glass widgets"
 
 **Interfaces:**
 - Produces: `sealed class ApiResult<T>` with `Ok(T value)`, `NotStored()` (the stock 404 with `lookup: true`), `NoDataYet()` (503), `Unpaired()` (401), `Busy()` (429), `Unreachable(String why)`.
-- Produces: `class ApiClient { ApiClient({required Uri server, required Future<String?> Function() secret, http.Client? client}); Future<ApiResult<Map<String, dynamic>>> get(String path, {Map<String, String>? query}); Future<ApiResult<Map<String, dynamic>>> pair(String pubkeyB64); }`. `get` refuses any path not starting with `/v1/`. Timeout 10 seconds. It never follows a redirect to another host.
+- Produces: `class ApiClient { ApiClient({required Uri api, required Uri actions, required Future<String?> Function() secret, http.Client? client}); Future<ApiResult<Map<String, dynamic>>> get(String path, {Map<String, String>? query}); Future<ApiResult<Map<String, dynamic>>> pair(String pubkeyB64); }`. `get` goes to the read address (`api`, port 8788) and refuses any path not starting with `/v1/`; `pair` is a POST to the actions address (`actions`, port 8789). Timeout 10 seconds. It never follows a redirect to another host.
 - Produces: `abstract class SecretStore { Future<String?> read(); Future<void> write(String secret); Future<void> clear(); }` with an Android encrypted implementation and an in-memory fake for tests.
 - Produces: `class Cache { Future<void> put(String key, Map<String, dynamic> json); Future<Map<String, dynamic>?> get(String key); Future<void> clearAll(); }`.
 - Produces: `class ViewState { final Map<String, dynamic>? data; final Freshness freshness; final DateTime? asOf; final String? why; final bool loading; }` and `class ViewStore extends ChangeNotifier { ViewStore({required String path, required ApiClient api, required Cache cache, Duration staleAfter, DateTime Function() now}); ViewState get state; Future<void> load(); Future<void> refresh(); }`.
@@ -172,7 +173,7 @@ git commit -m "phone app: API client, saved answers and the four freshness state
 - Test: `app/test/pair_link_test.dart`, `app/test/pairing_screen_test.dart`
 
 **Interfaces:**
-- Produces: `({Uri server, String name, String secret})? parsePairLink(String text)` for `idev25://pair?name=…&secret=…&server=…`; null unless the scheme and host match, the server is `http://<address>:<port>` where the address is a literal inside 100.64.0.0/10 or fd7a:115c:a1e0::/48 (the server's Tailscale address; WireGuard encrypts the tailnet, so plain `http` is fine there) and nothing else (no `https`, no names), the secret is 20 to 128 URL-safe characters and the name is 1 to 40 characters.
+- Produces: `({Uri server, Uri api, String name, String secret})? parsePairLink(String text)` for `idev25://pair?name=…&secret=…&server=…&api=…` (`server` is the actions service, port 8789; `api` is the read service, port 8788); null unless the scheme and host match, BOTH `server` and `api` are present and are `http://<address>:<port>` where the address is a literal inside 100.64.0.0/10 or fd7a:115c:a1e0::/48 (the server's Tailscale address; WireGuard encrypts the tailnet, so plain `http` is fine there) and nothing else (no `https`, no names), the secret is 20 to 128 URL-safe characters and the name is 1 to 40 characters (the rule the server's `app-device add` enforces).
 - Produces: `abstract class DeviceKey { Future<String> createAndExportPublicKey(); Future<bool> exists(); Future<String> sign(List<int> message); Future<void> delete(); }`. The Android implementation makes an EC P-256 key in the Android Keystore with user authentication required for every use and strong biometrics only; the public key is exported as base64 of DER SubjectPublicKeyInfo; `sign` returns base64 of a DER ECDSA SHA-256 signature. A fake for tests.
 - Cleartext rule: the app's HTTP client allows plain `http` ONLY to an address inside 100.64.0.0/10 or fd7a:115c:a1e0::/48, checked in code before every request (not only at pairing); any other `http` host is refused before anything is sent.
 - Fingerprint rule (the owner's only protection against a taken-over server showing a false code): the app computes the fingerprint ITSELF, locally: SHA-256 over the DER SubjectPublicKeyInfo bytes of its own public key, the first 16 hex characters, in groups of four (the same rule as the server's `app_keys.fingerprint`). The pairing screen shows ONLY that value. It compares it with the `fingerprint` in the pair result; if they differ it shows a blocking red warning: "This server registered a different key. Do not confirm. Revoke this phone on the server." and no code is offered for typing.
@@ -182,15 +183,24 @@ git commit -m "phone app: API client, saved answers and the four freshness state
 
 ```dart
 test('parsePairLink accepts the server command output', () {
-  final p = parsePairLink('idev25://pair?name=pixel&secret=${'a' * 43}&server=http%3A%2F%2F100.101.102.103%3A8789')!;
+  final p = parsePairLink('idev25://pair?name=pixel&secret=${'a' * 43}&server=http%3A%2F%2F100.101.102.103%3A8789&api=http%3A%2F%2F100.101.102.103%3A8788')!;
   expect(p.name, 'pixel'); expect(p.server.host, '100.101.102.103'); expect(p.server.port, 8789);
+  expect(p.api.host, '100.101.102.103'); expect(p.api.port, 8788);
 });
 test('parsePairLink refuses anything else', () {
-  for (final bad in ['', 'https://evil.example', 'idev25://pair?name=p&secret=short&server=http://100.101.102.103:8789',
-      'idev25://pair?name=p&secret=${'a' * 43}&server=http://a.ts.net', 'idev25://pair?name=p&secret=${'a' * 43}&server=http://evil.example',
-      'idev25://pair?name=p&secret=${'a' * 43}&server=http://8.8.8.8:8789', 'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.128.0.1:8789',
-      'idev25://pair?name=p&secret=${'a' * 43}&server=https://a.ts.net',
-      'idev25://approve?name=p', 'idev25://pair?secret=${'a' * 43}&server=http://100.101.102.103:8789']) {
+  const ok = 'server=http://100.101.102.103:8789&api=http://100.101.102.103:8788';
+  for (final bad in ['', 'https://evil.example', 'idev25://pair?name=p&secret=short&$ok',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://a.ts.net&api=http://100.101.102.103:8788',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://evil.example&api=http://100.101.102.103:8788',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://8.8.8.8:8789&api=http://100.101.102.103:8788',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.128.0.1:8789&api=http://100.101.102.103:8788',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=https://a.ts.net&api=http://100.101.102.103:8788',
+      // the link must carry BOTH addresses, and both must be inside the tailnet
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.101.102.103:8789',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.101.102.103:8789&api=http://8.8.8.8:8788',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.101.102.103:8789&api=https://a.ts.net',
+      'idev25://pair?name=${'n' * 41}&secret=${'a' * 43}&$ok',
+      'idev25://approve?name=p', 'idev25://pair?secret=${'a' * 43}&$ok']) {
     expect(parsePairLink(bad), isNull, reason: bad);
   }
 });
@@ -214,7 +224,7 @@ testWidgets('the secret is never shown on screen', (t) async {});
 
 - [ ] **Step 4: Owner: run the tests, then pair a real phone against the server in dry run.**
 
-Run: `flutter test`, then `flutter run` with the phone on USB, then on the server `python -m trading_agent app-device add pixel --server http://100.101.102.103:8789` (your own `tailscale ip -4`) and scan the code.
+Run: `flutter test`, then `flutter run` with the phone on USB, then on the server `python -m trading_agent app-device add pixel --server http://100.101.102.103:8789` (your own `tailscale ip -4`; the code also carries the read address, the same address on port 8788) and scan the code.
 Expected: the fingerprint on the phone equals the one `app-device list` prints, which says "(NOT confirmed: cannot approve)" until `app-device confirm pixel <code>` is run on the server.
 
 - [ ] **Step 5: Commit**

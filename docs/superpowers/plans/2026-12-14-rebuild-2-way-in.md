@@ -10,14 +10,25 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (sections "The way in for the phone", "Modes", "Approve, step by step", "Stop").
 
+> **As built (2026-12-14).** This plan is now a record of what was built, brought to the code as it stands; the code and the
+> runbook (section 18) are the authority where they differ from a line written before the build. What changed on the way, and
+> why: a Stop is never refused for age and has its own folder (`requests/stop`) and its own rate allowance; the phone's key is
+> stored unconfirmed and the owner confirms it on the server by typing the code from the PHONE's own screen
+> (`app-device confirm`), after which `pair-again` gives the device a NEW secret; the approval signature is version 2 and covers the mode,
+> buy or sell, the share and the quantity as well as the offer, the code and the time; a review whose checks fail issues no
+> code; the pairing link carries both service addresses (`server=` for the actions service, `api=` for the read service) and
+> the phone reaches both over plain `http` on the server's Tailscale address; both services cap connections (48 in all, 8 per
+> address) and give each request 10 seconds. The history (reviews, fix rounds, accepted risks) is in the build ledger kept in
+> the working folder `.superpowers/sdd/2026-12-14-rebuild-2-way-in/` (`progress.md` and the task reports; it is not part of the repository).
+
 ## Global Constraints
 
 - `app_api.py` and `app_actions.py` import nothing from `config`, `runner`, `groww`, `broker`, `ui`, `live_offers`, `live_approval`, `killswitch` or `cli`, directly or through another module. They read no `.env`.
 - `app_api.py` answers GET only. `app_actions.py` answers POST only, on exactly `/v1/stop`, `/v1/review`, `/v1/approve`, `/v1/reject`, `/v1/pair`, `/v1/lookup`.
 - The bridge never logs in to Groww. It never calls `App.my_portfolio`, `App.refresh_from_groww`, `App.groww_test`, `App.snapshot` or `App.lookup`, and never reads `App.broker`, `App.paper_only` or `App.holding` (the audit showed each of these builds the broker, which can ask Groww for a login token: `docs/design/rebuild/audit/README.md`).
-- Requests older than 60 seconds are refused unread. Each request id is accepted once.
-- A review code is valid for 120 seconds, for one offer, one device, one use.
-- The pairing window is 600 seconds from `app-device add`.
+- A request older than 60 seconds (by the time the actions process stamped on it) is answered "This request is too old. Try again." and not acted on, except a Stop, which is never refused for age: a late Stop is carried out and its answer says it came late. Each request id is accepted once.
+- A review code is valid for 120 seconds, for one offer, one device, one use, and only in the approvals mode, with the device key and for the order (mode, side, share, quantity) it was reviewed with. A review whose checks fail, or of an offer that is no longer pending, issues no code.
+- The pairing window is 600 seconds from `app-device add` (or `app-device pair-again`).
 - Approval is recorded as `via="phone"`. Stop is recorded as `by="phone:<device name>"`.
 - The kill switch cannot be released through any of this.
 - Secrets, tokens, keys and reply bodies never appear in logs, results or error text. Errors shown to the phone are the engine's own refusal sentences or one of the fixed strings in this plan.
@@ -45,9 +56,9 @@
 - Consumes: `app_feed.app_dir(state_dir) -> Path`, `app_feed._write_private(path, body)`.
 - Produces:
   - `KINDS = ("stop", "review", "approve", "reject", "pair", "lookup")`, `MAX_AGE_S = 60`, `REQUESTS_DIR = "requests"`, `RESULTS_DIR = "results"`, `KEEP_RESULTS_S = 3600`.
-  - `new_request(kind: str, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]` returns `{"id": <32 hex>, "kind", "device", "at": <UTC ISO seconds>, "args"}`; raises `ValueError` for an unknown kind, an empty device, or args that are not a flat dict of str, int, float, bool or None with at most 8 keys and 512 characters per value.
-  - `write_request(state_dir: Path, req: dict[str, Any]) -> Path` writes `requests/<id>.json` atomically (temporary name, then rename), mode 0600.
-  - `read_pending(state_dir: Path, now: datetime) -> list[dict[str, Any]]` returns well-formed requests oldest first and removes each file it returns. A file that does not parse is left alone if it is under 5 seconds old and deleted otherwise. A request older than `MAX_AGE_S` is removed and returned with `"expired": True`.
+  - `new_request(kind: str, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]` returns `{"id": <32 hex>, "kind", "device", "at": <UTC ISO seconds>, "args"}`; raises `ValueError` for an unknown kind, a device name that is not 1 to 64 printable characters without white space at either end (`app_auth.add_device` allows 1 to 40, so every name it accepts passes), or args that are not a flat dict of str, int, float, bool or None with at most 8 keys (names of 1 to 32 characters), whole numbers below 2**53 and 512 characters per value.
+  - `write_request(state_dir: Path, req: dict[str, Any]) -> Path` writes `requests/<id>.json` atomically (temporary name, then rename), mode 0600, in a folder that is owner-only and not a link. A Stop is written into the sub-folder `requests/stop/` instead, which holds Stop requests only.
+  - `read_pending(state_dir: Path, now: datetime, stats: dict | None = None) -> list[dict[str, Any]]` returns well-formed requests oldest first and removes each file it returns. It reads `requests/stop/` first and fully, then at most 500 of the newest other files, looks at no more than 50,000 directory entries a pass, and reads no file over 64 KiB. In `requests/stop/` a file with its final name that is not a well-formed Stop (bad JSON, another kind, another id, too big) is deleted AT ONCE and never returned; a file that merely cannot be opened right now (permission, too many open files) is never deleted. Elsewhere a file that does not parse is left alone if it is under 5 seconds old and deleted otherwise; any file whose name is not `<32 hex>.json` is junk, removed after 5 seconds (the writer's own temporary name after 60 seconds); links, folders and pipes are never followed or removed, only counted in `stats`. A request older than `MAX_AGE_S` is removed and returned with `"expired": True`. `count_pending(state_dir, limit)` counts the entries of `requests/` (not the Stop folder), no further than `limit`.
   - `write_result(state_dir: Path, req_id: str, body: dict[str, Any]) -> None` writes `results/<id>.json`.
   - `load_result(state_dir: Path, req_id: str) -> dict[str, Any] | None`; `None` for an id that is not 32 hex characters or has no file.
   - `sweep_results(state_dir: Path, now: datetime) -> int` deletes results older than `KEEP_RESULTS_S`.
@@ -111,7 +122,7 @@ Expected: FAIL, module not found.
 - [ ] **Step 4: Run them and see them pass**
 
 Run: `python -m pytest tests/test_app_requests.py -q`
-Expected: 10 passed.
+Expected: all pass (the file has grown well past these first six tests: caps, folder modes, junk rules, the Stop folder).
 
 - [ ] **Step 5: Commit**
 
@@ -129,8 +140,8 @@ git commit -m "phone way in: request and result files"
 
 **Interfaces:**
 - Consumes: `app_auth.Authenticator(state_dir).check(secret, client) -> tuple[str | None, int]`, `app_requests.new_request`, `app_requests.write_request`.
-- Produces: `make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None, clock: Callable[[], datetime] | None = None) -> ThreadingHTTPServer`; `add_arguments(p)`; `main(argv: list[str] | None = None) -> int`; default port `8789`, host from `APP_ACTIONS_HOST` (default `127.0.0.1`).
-- HTTP contract: `POST /v1/<kind>` with `Authorization: Bearer <secret>` and a JSON object body of at most 4096 bytes. Answers `202 {"request": "<id>"}`. Body fields by kind: `stop` `{"cancel_gtt": bool}`; `review` `{"offer": str}`; `approve` `{"offer": str, "code": str, "at": str, "sig": str}`; `reject` `{"offer": str}`; `pair` `{"pubkey": str}`; `lookup` `{"symbol": str}`. Unknown fields are a 400. Errors: 400 `{"error": "bad request"}`, 401 (no body detail), 404 for any other path, 405 for any other method (body not read), 413 over 4096 bytes, 429 from the authenticator, 503 `{"error": "The server cannot take requests right now."}` when the file cannot be written.
+- Produces: `make_server(state_dir: Path, host: str, port: int, authenticator: Authenticator | None = None, clock: Callable[[], datetime] | None = None, *, deadline_s=10.0, max_connections=48, max_per_address=8) -> ThreadingHTTPServer`; `add_arguments(p)`; `main(argv: list[str] | None = None) -> int`; default port `8789`, host from `APP_ACTIONS_HOST` (default `127.0.0.1`).
+- HTTP contract: `POST /v1/<kind>` with `Authorization: Bearer <secret>` and a JSON object body of at most 4096 bytes. Answers `202 {"request": "<id>"}`. Body fields by kind: `stop` `{"cancel_gtt": bool}`; `review` `{"offer": str}`; `approve` `{"offer": str, "code": str, "at": str, "sig": str}`; `reject` `{"offer": str}`; `pair` `{"pubkey": str}`; `lookup` `{"symbol": str}`. Unknown fields are a 400. Errors: 400 `{"error": "bad request"}` (also for a chunked body, a repeated length, a content type other than `application/json`), 401 `{"error": "unauthorised"}` (no other detail), 404 for any other path, 405 for any other method (body not read), 411 when there is no `Content-Length`, 413 over 4096 bytes, 429 from the authenticator (`{"error": "too many requests"}`: only callers with a WRONG secret count toward the lock-out, so wrong guesses cannot lock the owner out; a Stop has its own allowance of 10 a minute per device, apart from everything else), 503 `{"error": "The server cannot take requests right now."}` when the file cannot be written, and also, for everything except a Stop, when more than 200 requests are already waiting (the bridge is stopped or flooded). Limits: the whole request must arrive within 10 seconds, at most 48 connections at once and at most 8 from one address; an extra connection is closed at once.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -210,8 +221,8 @@ git commit -m "phone way in: the actions process (six POST routes, writes a requ
 
 **Interfaces:**
 - Produces (`app_keys`, used by the bridge only): `approval_message(offer_id: str, code: str, at: str, *, mode: str, side: str, symbol: str, qty: int) -> bytes` returning `f"idev25-approve|v2|{offer_id}|{code}|{at}|{mode}|{side}|{symbol}|{qty}".encode()` (mode `dry`/`live`, side `buy`/`sell`, every field printable ASCII without `|`, qty a positive whole number; the signature covers what is being bought, not only which offer; the bridge puts the four order fields in the review answer as `"sign"` and rebuilds the message from the offer book when it verifies); `verify_approval(pubkey_b64: str, offer_id: str, code: str, at: str, sig_b64: str, *, mode: str, side: str, symbol: str, qty: int) -> bool` (ECDSA P-256 with SHA-256, DER signature, public key as base64 of DER SubjectPublicKeyInfo; `False` for anything malformed, never an exception); `valid_pubkey(pubkey_b64: str) -> bool` (parses and is P-256); `fingerprint(pubkey_b64: str) -> str` (the first 16 hex characters of SHA-256 over the DER bytes, in groups of four: `"3f9a 77c1 0b2e 55d0"`).
-- Produces (`app_auth`): `PAIR_WINDOW_S = 600`; `add_device(state_dir, name, now: datetime | None = None) -> str` also stores `"pair_until"` (UTC ISO); `set_pubkey(state_dir: Path, name: str, pubkey_b64: str, now: datetime) -> str` returns `"stored"`, or the refusal `"no such device"`, `"already paired"`, `"pairing window closed"`; `pubkey_of(state_dir: Path, name: str) -> str | None`; `list_devices` rows gain `"pubkey": str | None`. `app_auth` must not import `app_keys` or `cryptography` (the phone-facing processes import `app_auth`).
-- CLI: `app-device add NAME [--server URL]` prints the secret as today, then a terminal QR of `idev25://pair?name=<name>&secret=<secret>&server=<url>` when `--server` is given, then "Pair within 10 minutes." `app-device list` prints `name  (added DATE)  key 3f9a 77c1 0b2e 55d0` or `no key yet`. `app-device pair-again NAME` reopens the window and clears the key.
+- Produces (`app_auth`): `PAIR_WINDOW_S = 600`; `add_device(state_dir, name, now: datetime | None = None) -> str` also stores `"pair_until"` (UTC ISO); `set_pubkey(state_dir: Path, name: str, pubkey_b64: str, now: datetime, requested_at: datetime | None = None) -> str` returns `"stored"`, or the refusal `"no such device"`, `"already paired"`, `"pairing window closed"` or `"invalid key"` (checked in that order; `requested_at`, the server's own stamp on the request, must not be earlier than the moment the window opened, so a request accepted with the OLD secret just before `pair-again` cannot land in the new window); a stored key is NOT confirmed; `pubkey_of(state_dir: Path, name: str) -> str | None`; `approver_key_of(state_dir, name) -> str | None` (the key only when the owner has confirmed it: the one key an approval may be checked against); `confirm_key(state_dir, name, fingerprint_text, fingerprint_fn) -> str` ("confirmed", "no such device", "no key yet" or "the fingerprint does not match"); `reopen_pairing(state_dir, name, now) -> str | None` (forgets the key and its confirmation, opens a new window and returns a NEW secret); `check_device_name(name)` (1 to 40 printable characters, no white space at either end); `list_devices` rows gain `"pubkey": str | None` and `"confirmed": bool`. `app_auth` must not import `app_keys` or `cryptography` (the phone-facing processes import `app_auth`).
+- CLI: `app-device add NAME [--server URL] [--api URL]` prints the secret as today, then a terminal QR of `idev25://pair?name=<name>&secret=<secret>&server=<actions url>&api=<read url>` when `--server` is given (`--api` is the read service's address and, left out, is the `--server` address on port 8788), then "Pair within 10 minutes." An address that is not `http` to a Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48) is accepted with one warning line. `app-device list` prints `name  (added DATE)  key 3f9a 77c1 0b2e 55d0 (confirmed)` or `(NOT confirmed: cannot approve)`, or `no key yet`. `app-device confirm NAME CODE...` confirms the key when the owner types the code shown on the PHONE's own screen. `app-device pair-again NAME [--server URL] [--api URL]` reopens the window, clears the key and gives the device a NEW secret (the old one stops working at once). `app-device revoke NAME|--all`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -299,7 +310,7 @@ git commit -m "phone way in: a fingerprint-protected key per device, stored insi
 - Consumes: `live_approval.api_state(settings)`, `live_approval.effective_mode(settings)`; `killswitch.status(state_dir)`; `config.decode_dotenv` and `config.persisted_flags` on the bytes of the real `.env` (the bridge is started with the path of the same `.env` the watch loads and only ever reads it; the `App` it builds has `dotenv=None`, so the `App`'s own persisted flags would come from memory and are not used).
 - `deals()` and `names()` are not route handlers, so `docs/design/rebuild/audit/api.md` has no field list for them: read the methods for their return shapes. For the others, confirm the shape in `api.md`.
 - Produces (`app_views`):
-  - `mode_badge(*, auto_trade: bool, real_orders: bool, approvals: str | None, halt: dict[str, Any] | None) -> dict[str, str]` returning `{"badge", "text"}` with the seven texts of the spec's "Modes" table, first match in the table's order; `auto_trade` and `real_orders` are the saved-file flags (`config.persisted_flags` returns `(real_orders, auto_trade)`); `approvals` is `None`, `"dry"` or `"live"`.
+  - `mode_badge(*, auto_trade: bool, real_orders: bool, approvals: str | None, halt: dict[str, Any] | None) -> dict[str, str]` returning `{"badge", "text"}` with the seven texts of the spec's "Modes" table, first match in the table's order; `auto_trade` and `real_orders` are the saved-file flags (`config.persisted_flags` returns `(real_orders, auto_trade)`); `approvals` is `None`, `"dry"` or `"live"`. As built, the stopped row is `{"badge": "stopped", "text": app_views.STOPPED_TEXT}`: the server sends the badge word `stopped` and the same sentence the laptop shows ("All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this."); the phone shows the word STOPPED as the badge label and the server's sentence beneath it. Live approvals reported by the engine outrank the practice row (the order of the laptop shell).
   - `class Views: __init__(self, settings: Any, app: Any, *, clock: Callable[[], datetime])`; `write_mode() -> dict`, `write_offers() -> dict`, `write_ideas() -> dict`, `write_practice() -> dict`, `write_system() -> dict`, `write_companies() -> int`, `write_stock(symbol: str) -> dict`, `write_all(now) -> list[str]` (the names written; one failing view is recorded in that view's file as `{"as_of", "error": <scrubbed>}` and does not stop the others).
   - Files, all under `state/app/`: `mode.json`, `offers.json`, `ideas.json`, `practice.json`, `system.json`, `companies.json`, `stocks/<SYMBOL>.json`. Every object file has `"as_of"` (IST ISO seconds).
   - `mode.json`: `{"as_of", "badge", "text", "halted": {"at", "by"} | null, "can_approve": bool, "dry_run": bool}`.
@@ -321,8 +332,8 @@ git commit -m "phone way in: a fingerprint-protected key per device, stored insi
     (dict(auto_trade=False, real_orders=True, approvals="live", halt=None), "approve", "Real orders: you approve each"),
     (dict(auto_trade=True, real_orders=True, approvals=None, halt=None), "auto", "Real orders: the agent places them itself"),
     (dict(auto_trade=True, real_orders=True, approvals="live", halt=None), "auto", "Real orders: the agent places them itself"),
-    (dict(auto_trade=False, real_orders=True, approvals="live", halt={"at": "x", "by": "y"}), "stopped", "STOPPED"),
-    (dict(auto_trade=True, real_orders=True, approvals=None, halt={"at": "x", "by": "y"}), "stopped", "STOPPED"),
+    (dict(auto_trade=False, real_orders=True, approvals="live", halt={"at": "x", "by": "y"}), "stopped", app_views.STOPPED_TEXT),
+    (dict(auto_trade=True, real_orders=True, approvals=None, halt={"at": "x", "by": "y"}), "stopped", app_views.STOPPED_TEXT),
     # approvals reported by the engine outrank the practice row, whatever the saved flags say (the order of the laptop shell)
     (dict(auto_trade=True, real_orders=False, approvals="live", halt=None), "approve", "Real orders: you approve each"),
     (dict(auto_trade=False, real_orders=False, approvals="live", halt=None), "approve", "Real orders: you approve each"),
@@ -405,17 +416,20 @@ git commit -m "phone way in: view files written from the dashboard's own figures
 - Test: `tests/test_app_bridge.py`
 
 **Interfaces:**
-- Consumes: Tasks 1, 3, 4; `killswitch.engage(settings, *, by, cancel_gtt, broker_fn, notifier)`, `killswitch.summary(report)`, `killswitch.status(state_dir)`; `live_approval.approvals_for(settings) -> Approvals | None`, `live_approval._public(offer)`; `Approvals.review(offer_id) -> {"offer", "price", "cash", "ok", "checks", "budget"}`, `Approvals.approve(offer_id, via)`, `Approvals.reject(offer_id, via)`, `live_offers.Refused`; `runner.make_groww(settings, halt_ok=True)`, `runner.make_notifier(settings)`.
+- Consumes: Tasks 1, 3, 4; `killswitch.engage(settings, *, by, cancel_gtt, broker_fn, notifier)`, `killswitch.summary(report)`, `killswitch.status(state_dir)`; `live_approval.approvals_for(settings) -> Approvals | None`, `app_views._public_offer(offer)`; `Approvals.review(offer_id) -> {"offer", "price", "cash", "ok", "checks", "budget"}`, `Approvals.approve(offer_id, via)`, `Approvals.reject(offer_id, via)`, `live_offers.Refused`; `runner.make_groww(settings, halt_ok=True)`, `runner.make_notifier(settings)`.
 - Produces: `class Bridge: __init__(self, settings: Any, views: Views, *, approvals_fn: Callable[[], Any | None], engage_fn: Callable[..., dict[str, Any]], clock: Callable[[], datetime], log_path: Path | None = None)`; `handle(req: dict[str, Any]) -> dict[str, Any]`; `tick() -> int` (requests handled); `run_forever(every_s: float = 1.0, views_every_s: float = 60.0) -> None`; `CODE_TTL_S = 120`; `SIG_SKEW_S = 300`; `LOG_FILE = "app_requests.jsonl"` (in `state/`, not `state/app/`).
 - Result bodies (what `/v1/requests/<id>` serves), always with `"kind"` and `"done_at"`:
   - success: `{"ok": true, ...}`; refusal: `{"ok": false, "refused": "<sentence>"}`.
   - `stop` → `{"ok": true, "summary": <killswitch.summary>, "halt": {"at", "by"}}`.
-  - `review` → `{"ok": <all checks passed>, "offer", "price", "cash", "checks", "budget", "code": <token>, "code_expires_in": 120}`; no `code` when `can_approve` is false for this device.
+  - `review` → `{"ok": <all checks passed>, "offer", "price", "cash", "checks", "budget", "can_approve", "sign": {"mode", "side", "symbol", "qty"}, "code": <token>, "code_expires_in": 120}`; no `code` (and no `code_expires_in`) when the device has no confirmed key or its mode cannot approve, or when `ok` is false or the offer is not pending; the answer then carries `"cannot_approve": <plain sentence>` ("This order cannot be approved right now." for a failed check or a finished offer; "Confirm this phone on the server: app-device confirm <name> <the code on this screen>" for an unconfirmed key).
   - `approve` → `{"ok": true, "offer": <public offer>}`.
   - `reject` → `{"ok": true, "offer": <public offer>}`.
   - `pair` → `{"ok": true, "fingerprint": "…"}`.
   - `lookup` → `{"ok": true, "symbol"}` after `views.write_stock`.
-- Fixed refusal sentences: `"This request is too old. Try again."` (expired); `"Review this order again."` (missing, used, expired or mismatched code); `"This phone cannot approve yet. Pair it on the server."` (no key); `"The approval could not be verified."` (bad signature or time outside `SIG_SKEW_S`); `"Live approvals are switched off."`; `"That is not a share this app can look up."`; `"Unknown request."`. Engine refusals (`Refused`) are passed through as their own sentence.
+- Fixed sentences (every one the three modules `app_bridge.py`, `app_actions.py` and `app_api.py` say, alphabetical; the engine's own refusals, for example "No price for SAMPLEA right now: nothing placed.", pass through word for word after cleaning):
+  - Phone-facing refusals and notes: "Already stopped."; "Live approvals are switched off."; "No such offer."; "Review this order again."; "Stopped. This request arrived late."; "That is not a share this app can look up."; "That key is not valid."; "The approval could not be verified."; "The order did not go through. Check the Groww app before doing anything else."; "The pairing time has passed. Run app-device pair-again on the server."; "The server could not do that."; "The server is busy. Try again."; "The server's settings changed. Try again in a minute."; "This order cannot be approved right now."; "This phone cannot approve yet. Confirm it on the server."; "This phone cannot approve yet. Pair it on the server."; "This phone is already paired."; "This request is too old. Try again."; "Too many look-ups. Try again in a few minutes."; "Trading could not be stopped from here. Run python -m trading_agent kill-switch on the server."; "Trading is stopped, but cancelling open orders at Groww may not have finished. Open orders may remain: check the Groww app."; "Unknown request.".
+  - Lines of a Stop's summary: "a separate watch service idles from its next tick"; "could not reach Groww or list its orders: CHECK THE GROWW APP FOR OPEN ORDERS"; "GTT records not updated; the next GTT sync finds these GTTs cancelled at Groww".
+  - HTTP answers of the two services (`{"error": ...}`): "bad request"; "headers too large"; "http version not supported"; "length required"; "method not allowed"; "no data yet"; "not found"; "not ready"; "not stored" (with `"lookup": true`); "request too large"; "request too long"; "The server cannot take requests right now."; "too many requests"; "unauthorised".
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -472,7 +486,7 @@ Expected: FAIL, module not found.
 
 - [ ] **Step 3: Implement `app_bridge.py`**
 
-Codes live in memory: `{code: (offer_id, device, expires_at)}`, removed on use or expiry. The time inside the signed message (`args["at"]`) must parse as UTC and be within `SIG_SKEW_S` of the bridge clock. Handled ids are remembered for 10 minutes. `run_forever` calls `tick()` every `every_s`, `views.write_all` every `views_every_s`, `write_mode` and `write_offers` after every handled request, and `app_requests.sweep_results` hourly; it catches and logs every exception so the loop never dies. The `app-bridge` subcommand loads settings as `cmd_ui` does, builds `ui.App(settings)` without serving, and wires the real `approvals_for`, `killswitch.engage` (with `broker_fn=lambda: make_groww(settings, halt_ok=True)` and `notifier=make_notifier(settings)`).
+Codes live in memory: `{code: (offer_id, device, mode, key, expires_at, sign)}`, removed on use or expiry (and when the device pairs again). The time inside the signed message (`args["at"]`) must parse as UTC and be within `SIG_SKEW_S` of the bridge clock. Handled ids are remembered for 10 minutes. `run_forever` calls `tick()` every `every_s`, `views.write_all` every `views_every_s`, `write_mode` and `write_offers` after every handled request, and `app_requests.sweep_results` hourly; it catches and logs every exception so the loop never dies. The `app-bridge` subcommand loads settings as `cmd_ui` does, builds `ui.App(settings)` without serving, and wires the real `approvals_for`, `killswitch.engage` (with `broker_fn=lambda: make_groww(settings, halt_ok=True)` and `notifier=make_notifier(settings)`).
 
 - [ ] **Step 4: Run them and see them pass**
 
@@ -491,7 +505,7 @@ git commit -m "phone way in: the bridge carries out stop, review, approve, rejec
 **Files:**
 - Create: `deploy/systemd/trading-agent-app-actions.service`, `deploy/systemd/trading-agent-app-bridge.service`
 - Create: `tests/test_app_way_in.py`
-- Modify: `docs/runbook.md` (a new section after section 17), `.env.example` (`APP_ACTIONS_HOST`), `deploy/install-self-update.sh` (restart the two new units if enabled, the way it treats `trading-agent-app-api`)
+- Modify: `docs/runbook.md` (a new section 18 after section 17), `.env.example` (`APP_ACTIONS_HOST`), `deploy/install-self-update.sh` (restart the two new units if enabled, the way it treats `trading-agent-app-api`)
 
 **Interfaces:**
 - Consumes: everything above; the dry-run wiring used by `tests/test_live_approval.py` (find its fixture that builds a real `Approvals` in `dry` mode on fakes and reuse it).
@@ -521,9 +535,9 @@ Expected after fixes: pass. Any failure here is a wiring bug in Tasks 2 to 5; fi
 
 `trading-agent-app-actions.service`: copy `trading-agent-app-api.service` and change the description, `ExecStart` (`python -m trading_agent.app_actions --state-dir /opt/trading-agent/state`), `Environment=APP_ACTIONS_HOST=127.0.0.1`, and add `BindPaths=/opt/trading-agent/state/app/requests` so that one folder is writable and the rest of `state/app` stays read-only. `trading-agent-app-bridge.service`: copy `trading-agent-dashboard.service` and change the description and `ExecStart` (`python -m trading_agent app-bridge`); it listens on no port.
 
-- [ ] **Step 4: Write the runbook section "Phone app: stop and approve"**
+- [ ] **Step 4: Write the runbook section 18, "Phone app: stop and approve"**
 
-Steps: create `state/app/requests` and `state/app/results` owned by `agent`, mode 0700; install and verify both units (`systemd-analyze verify`, `systemd-analyze security`); prove the isolation of the actions process the way section 17 step 5 does for the API (it cannot list `/opt/trading-agent/.env`, cannot write outside `requests`); pair a phone (`app-device add NAME --server https://<host>.<tailnet>.ts.net`, check the fingerprint in `app-device list` against the app); a dry-run approval; what to do if a phone is lost (`app-device revoke`); that release is `kill-switch --release` on the server only.
+Steps: create `state/app/requests` and `state/app/results` owned by `agent`, mode 0700; install and verify both units (`systemd-analyze verify`, `systemd-analyze security`); prove the isolation of the actions process the way section 17 step 5 does for the API (it cannot list `/opt/trading-agent/.env`, cannot write outside `requests`); pair a phone (`app-device add NAME --server http://100.x.y.z:8789`, plain `http` to the server's Tailscale address; the code carries the read address too; then the owner types the code shown on the PHONE's own screen with `app-device confirm`); a dry-run approval; what to do if a phone is lost (`app-device revoke`); that release is `kill-switch --release` on the server only.
 
 - [ ] **Step 5: Run everything**
 

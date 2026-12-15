@@ -174,13 +174,15 @@ The badge at the top always states one of these. The first row that applies wins
 
 | Badge | When |
 |---|---|
-| "STOPPED" | The halt file exists. |
+| "STOPPED", with the server's sentence beneath it (see the note below the table) | The halt file exists. |
 | "Real orders: the agent places them itself" (in the loss colour) | Automatic trading on and real orders on. Approvals do not run in this state (`live_offers` refuses to run beside automatic trading), so the Approve screen is never offered. |
 | "Practice: the agent trades practice money" | Automatic trading on, real orders off. |
 | "Real orders: you approve each" | Approvals on and enabled for real. |
 | "Dry run: approvals go to practice" | Approvals on, not yet enabled for real. |
 | "Recommendations only: real orders are switched on, nothing places them" (in the warning colour) | Automatic trading off, approvals off, real orders on. |
 | "Recommendations only: no orders" | Everything off. |
+
+The stopped row, as built: the server sends the badge word `stopped` and its own sentence, the same one the laptop shows ("All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this."). The phone shows the word STOPPED as the badge label and that sentence beneath it.
 
 Built order differs in one place: live approvals reported by the engine outrank the practice row, because approvals are judged from the dashboard's own running settings and the approvals switch, while the two flags are read from the saved file; the row is taken whenever approvals are on and the mode is not exactly "dry", whatever the flags say; when they disagree the badge shows the riskier reading (2026-12-14).
 
@@ -205,10 +207,12 @@ out for itself. The laptop works it out in the page from `/api/state` (`settings
 ### Approve, step by step
 
 1. The agent makes an offer and sends its Telegram alert as now. The alert gains a link that opens the app on that
-   offer. Telegram buttons accept only web links, so the link is the server's Tailscale web address
-   (`https://<host>.<tailnet>.ts.net/...`, the `tailscale serve` address from the runbook, section 15). Android
-   cannot verify app links for a private address, so the owner turns on "open supported links" for the app once;
-   until then the link shows a one-line page with an "Open in the app" button.
+   offer. Telegram buttons accept only web links, so the link is
+   `http://<the paired read address>:8788/open/offer/<offer id>`: a route of the read service, on the server's Tailscale
+   address, plain `http` inside the tailnet (no `*.ts.net` name and no `tailscale serve` for the phone services). Android
+   cannot verify app links for a private address, so the link shows a one-line page with an "Open in the app" button
+   (the owner's decision on how the app takes the link directly is part of stage 4). **Stage 4 work, not built yet:** the
+   `/open/offer/<id>` route and the Telegram button do not exist in the code today.
 2. Opening the offer asks the engine for a **review**: fresh price, fresh checks, a one-time code for this offer
    (only for a phone whose key the owner has confirmed on the server). The answer also names the four things the
    signature will cover, as a `sign` block taken from the offer book at that moment: mode (`dry` or `live`), side,
@@ -380,7 +384,8 @@ read process stays provably unable to write.
 
 `/v1/lookup` asks for the stock file of a share that was not written ahead of time. It changes nothing; it is a
 request only because the read process may not write and may not reach the network. The bridge answers it from the
-free price source and stored data, keeps the answer for ten minutes and allows one look-up at a time.
+free price source and stored data. It keeps the stock file for 24 hours, allows each device 20 look-ups in 10 minutes
+and has one waiting line of 8 look-ups; a look-up that finds the line full is answered "The server is busy. Try again."
 
 The bridge checks the requests folder about once a second and:
 
@@ -389,12 +394,12 @@ The bridge checks the requests folder about once a second and:
 3. writes the result where `/v1/requests/<id>` can serve it;
 4. records who asked, what and when in an append-only log.
 
-Requests older than 60 seconds are refused unread. Each request id is accepted once.
+A request older than 60 seconds (by the time the actions process stamped on it) is answered "This request is too old. Try again." and not acted on, except a Stop, which is never refused for age: a late Stop is carried out and the answer says it came late. Each request id is accepted once.
 
 ### Who is allowed
 
 - **Pairing:** `python -m trading_agent app-device add <name>` on the server shows the new device secret once, as
-  it does today, now also as a code the phone can scan, and opens a ten-minute pairing window for that device. The phone stores the secret, creates a key pair inside its
+  it does today, now also as a code the phone can scan (it carries both service addresses: `server=` for the actions service on port 8789 and `api=` for the read service on port 8788, both on the server's Tailscale address), and opens a ten-minute pairing window for that device. The phone stores the secret, creates a key pair inside its
   secure hardware (a key that can only be used after a fingerprint) and sends the public half through `/v1/pair`.
   The bridge stores it only if that device has no key yet and its pairing window is still open. A newly stored key is
   **not yet trusted**: the app computes the fingerprint (16 hex characters) ITSELF from its own key (SHA-256 over the key's

@@ -316,7 +316,7 @@ def test_the_runbook_gives_the_pairing_flow_the_checklist_and_the_table():
     for needle in ("Dry run done", "The phone is confirmed", "fingerprint matched", "Access rules", "other ways to Stop"):
         assert needle in SECTION, needle
     table = SECTION[SECTION.index("### What someone could do with..."):SECTION.index("### Stop from the phone")]
-    assert table.count("\n| **") == 3 and "Release a Stop" in table and "Approve an order" in table
+    assert table.count("\n| **") == 4 and "Release a Stop" in table and "Approve an order" in table
     # every command the section names for app-device exists
     cli_text = (ROOT / "trading_agent" / "cli.py").read_text(encoding="utf-8")
     for sub in ("confirm", "pair-again", "revoke", "list", "add"):

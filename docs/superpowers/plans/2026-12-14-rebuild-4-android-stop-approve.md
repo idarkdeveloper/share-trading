@@ -80,7 +80,7 @@ git commit -m "phone app: the action client (one POST, then wait for the result)
 - Produces: `enum StopState { idle, sending, stopped, unknown, failed }`; `class StopController extends ChangeNotifier { StopState state; String? message; Future<void> stop({required bool cancelGtt}); }`.
 - Produces: `HoldButton({required Duration hold, required VoidCallback onHeld, required String label})`: fills while held; releasing early cancels; fires once.
 - The sheet's words, exactly: title "Stop all trading"; lines "The agent stops watching and placing orders.", "Open orders the agent placed at Groww are cancelled.", "The saved Groww login is deleted.", "You get an alert.", "Starting again is done on the server."; a switch "Also cancel stop-loss orders at Groww", off; the button "Hold for 2 seconds to stop".
-- After a stop: the mode store is refreshed at once; every screen's badge reads STOPPED; the sheet shows the server's summary.
+- After a stop: the mode store is refreshed at once; every screen's badge label reads STOPPED with the server's own sentence beneath it (the server sends the badge `stopped` and `app_views.STOPPED_TEXT`; the phone does not word it itself); the sheet shows the server's summary.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -171,6 +171,8 @@ git commit -m "phone app: review, place with a fingerprint, and reject an offere
 
 ### Task 4: The Telegram link
 
+**Not built yet (checked against the code on 2026-12-14): this whole task is stage 4 work.** Today `trading_agent/app_api.py` answers GET only on its authenticated `/v1/...` routes (its module text and its tests pin that list); there is no `/open/offer/<id>` route, no `APP_LINK_BASE` setting and no app button in the Telegram offer message. This task builds all three, and changes the read service's pinned route list and its tests on purpose (the new route is the one that needs no secret).
+
 **Files:**
 - Modify: `trading_agent/live_offers.py` (`offer_text` already takes `approvals_url`; add the app link beside it), `trading_agent/telegram_bot.py` or the card module that builds the offer message's buttons, `trading_agent/config.py` and `.env.example` (`APP_LINK_BASE`, empty by default)
 - Modify: `trading_agent/app_api.py` (one GET route `/open/offer/<id>`, no secret needed, that returns a tiny page)
@@ -178,9 +180,9 @@ git commit -m "phone app: review, place with a fingerprint, and reject an offere
 - Test: `tests/test_live_offers.py`, `tests/test_app_api.py`, `app/test/link_test.dart`
 
 **Interfaces:**
-- Produces (Python): with `APP_LINK_BASE=https://<host>.<tailnet>.ts.net` the offer message gains a button "Open in the app" whose URL is `<APP_LINK_BASE>/open/offer/<offer id>`. With it empty, the message is byte-for-byte what it is today.
+- Produces (Python): with `APP_LINK_BASE=http://100.101.102.103:8788` (the server's Tailscale address and the READ service's port: the same address the phone was paired with as `api=`; no `*.ts.net` name and no `tailscale serve`) the offer message gains a button "Open in the app" whose URL is `<APP_LINK_BASE>/open/offer/<offer id>`, that is `http://<the paired read address>:8788/open/offer/<12-hex id>`. With it empty, the message is byte-for-byte what it is today. Check in this task whether Telegram accepts a button whose address is a Tailscale address; if it refuses, the message carries the link as plain text instead, and the result of the check is written here.
 - Produces (Python): `GET /open/offer/<id>` answers 200 with a static HTML page: the words "Open this offer in the idev25 app" and one link `idev25://offer/<id>`. The id is the offer's id and must match `^[0-9a-f]{12}$` (so `a1b2c3d4e5f6` is valid; the 4-character code `A1B2`, `a1b2c3d4e5f` and upper-case hex are not), else 404. The screen shows the offer's code (`#A1B2`) and sends the id. The page holds no data about the offer, no script and no secret.
-- Produces (Dart): `String? offerIdFromLink(Uri uri)` accepting `idev25://offer/<id>` and `https://<paired server host>/open/offer/<id>` only; anything else is null. The app opens the Approve screen for that id after its usual lock check. A link never causes any request other than the review.
+- Produces (Dart): `String? offerIdFromLink(Uri uri, {Uri? pairedApi})` accepting `idev25://offer/<id>` and `http://<host>:<port>/open/offer/<id>` only when the host AND port equal the paired READ address (`api=` from the pairing link); anything else is null. The app opens the Approve screen for that id after its usual lock check. A link never causes any request other than the review.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -198,9 +200,11 @@ def test_bad_offer_ids_are_404(api):
 ```dart
 test('offerIdFromLink', () {
   expect(offerIdFromLink(Uri.parse('idev25://offer/a1b2c3d4e5f6')), 'a1b2c3d4e5f6');
-  expect(offerIdFromLink(Uri.parse('https://box.tail1234.ts.net/open/offer/a1b2c3d4e5f6'), pairedHost: 'box.tail1234.ts.net'), 'a1b2c3d4e5f6');
-  for (final bad in ['idev25://approve/a1b2c3d4e5f6', 'https://evil.example/open/offer/a1b2c3d4e5f6', 'idev25://offer/A1B2', 'idev25://offer/a1b2c3d4e5f6/x']) {
-    expect(offerIdFromLink(Uri.parse(bad), pairedHost: 'box.tail1234.ts.net'), isNull, reason: bad);
+  final paired = Uri.parse('http://100.101.102.103:8788');
+  expect(offerIdFromLink(Uri.parse('http://100.101.102.103:8788/open/offer/a1b2c3d4e5f6'), pairedApi: paired), 'a1b2c3d4e5f6');
+  for (final bad in ['idev25://approve/a1b2c3d4e5f6', 'http://evil.example/open/offer/a1b2c3d4e5f6', 'http://100.101.102.104:8788/open/offer/a1b2c3d4e5f6',
+      'http://100.101.102.103:8789/open/offer/a1b2c3d4e5f6', 'https://100.101.102.103:8788/open/offer/a1b2c3d4e5f6', 'idev25://offer/A1B2', 'idev25://offer/a1b2c3d4e5f6/x']) {
+    expect(offerIdFromLink(Uri.parse(bad), pairedApi: paired), isNull, reason: bad);
   }
 });
 testWidgets('a link opens the Approve screen and sends only a review', (t) async {});

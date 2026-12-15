@@ -616,10 +616,19 @@ reaching the server from the phone over Tailscale, step 4 below gives the one re
    folder). With a plain `ProtectHome=true` the service fails to start with `status=203/EXEC`. If you installed a
    test override earlier at `/etc/systemd/system/trading-agent-app-api.service.d/python-home.conf`, delete it
    (`sudo rm -r /etc/systemd/system/trading-agent-app-api.service.d`) once the unit file has these lines.
-3. Create the app folder as `agent` BEFORE starting the unit (the bind mount needs it to exist):
-   `sudo -u agent mkdir -p -m 700 /opt/trading-agent/state/app`, then `stat -c '%U %a' /opt/trading-agent/state/app`
-   must print `agent 700`. If `state/app` is ever deleted and recreated (a restore, a manual fix), restart
-   `trading-agent-app-api` afterwards: its bind mount keeps pointing at the old deleted directory.
+3. Create the folders as `agent` BEFORE starting the unit. The unit's mount rules need all of them to exist: its unit hides
+   the folder `requests` (nothing in it is ever shown to this service), and with any of them missing the service does not
+   start at all and `systemctl status trading-agent-app-api` says `status=226/NAMESPACE`. Section 18 uses the same folders
+   for Stop and Approve; make them now so that this section can be followed on its own:
+
+       sudo -u agent mkdir -p /opt/trading-agent/state/app/requests/stop /opt/trading-agent/state/app/results
+       sudo chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/requests/stop /opt/trading-agent/state/app/results
+       stat -c '%U %a %n' /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/requests/stop /opt/trading-agent/state/app/results
+
+   All four lines must start with `agent 700` (use your service user's name instead of `agent` if it is different). If
+   `state/app` or one of these folders is ever deleted and made again (a restore, a manual fix), restart
+   `trading-agent-app-api` afterwards (and `trading-agent-app-actions` if you use section 18): a service's view of a folder is
+   fixed when it starts, and keeps pointing at the old deleted one.
 4. Install the unit: `sudo cp deploy/systemd/trading-agent-app-api.service /etc/systemd/system/`. The unit file says
    `APP_API_HOST=127.0.0.1` (only this machine). To let the phone in over Tailscale, do NOT edit the unit file (an update would
    undo it): make a small override file instead. `tailscale ip -4` prints the server's Tailscale address (for example
@@ -691,15 +700,17 @@ must stay there, which is the default, while the phone services are used.
    `cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt`
 
 2. **Make the folders** the services use, owned by `agent`, private to it (do this BEFORE starting a service; the
-   actions service needs the first one to exist):
+   actions service needs the first one to exist). Section 17 step 3 already made them; running this again changes nothing
+   that is right:
 
        sudo -u agent mkdir -p /opt/trading-agent/state/app/requests/stop /opt/trading-agent/state/app/results
        sudo chown agent:agent /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results /opt/trading-agent/state/app/requests/stop
        sudo chmod 700 /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results /opt/trading-agent/state/app/requests/stop
        stat -c '%U %a %n' /opt/trading-agent/state/app /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/results /opt/trading-agent/state/app/requests/stop
 
-   (Use your service user's name instead of `agent` if it is different.) All four lines must start with `agent 700`. (`requests/stop` is where Stop requests go: the bridge reads it first on every pass, so a Stop is never lost behind a pile of other requests.) If either folder is ever deleted and made again, restart
-   `trading-agent-app-actions` afterwards (its view of the folder is fixed when it starts).
+   (Use your service user's name instead of `agent` if it is different.) All four lines must start with `agent 700`. (`requests/stop` is where Stop requests go: the bridge reads it first on every pass, so a Stop is never lost behind a pile of other requests.) If a folder is ever deleted and made again, restart BOTH
+   `trading-agent-app-api` and `trading-agent-app-actions` afterwards (each one's view of its folders is fixed when it starts):
+   `sudo systemctl restart trading-agent-app-api trading-agent-app-actions`.
 
 3. **Install the three units and check them.** (The actions unit has the same Python-folder line as section 17, step 2: if `readlink -f`
    there showed another folder, change the `BindReadOnlyPaths=/home/agent/...` line in it to that folder too. The read service's
@@ -797,8 +808,11 @@ must stay there, which is the default, while the phone services are used.
    It must print `active` twice. If not: `sudo journalctl -u trading-agent-app-bridge -n 50 --no-pager` (and the same for
    `-actions`). Run the installer again now, so that the next automatic update may restart the two new services:
    `cd /opt/trading-agent && sudo bash deploy/install-self-update.sh` (without it the next `/update` is refused with "not allowed to restart").
-   Both phone services are limited to 64 threads (`TasksMax=64`) and 256 MB. They serve at most 48 connections at once, give each
-   request 10 seconds in all, and close an extra connection at once, so a flood of slow connections cannot keep your Stop out.
+   Both phone services are limited to 64 threads (`TasksMax=64`) and 256 MB. They serve at most 48 connections at once and at most 8
+   from any one address, give each request 10 seconds in all, and close an extra connection at once. So one misbehaving device
+   cannot hold more than 8 of the 48 connections and cannot keep your Stop out on its own. Several devices together still could,
+   which is why the access rules of step 4 (only your phone reaches these two ports) matter. The dashboard's Stop button, the
+   Telegram bot and the server command always remain.
    Restart the read service too, so it runs with its new unit file: `sudo systemctl restart trading-agent-app-api`.
 
 6. **Prove the actions service is shut in.** It must not see `.env` or the Groww token, and may write only into
@@ -811,10 +825,14 @@ must stay there, which is the default, while the phone services are used.
        sudo nsenter -t $PID -m setpriv --reuid=agent --regid=agent --init-groups touch /opt/trading-agent/state/app/probe
        sudo nsenter -t $PID -m setpriv --reuid=agent --regid=agent --init-groups touch /opt/trading-agent/state/app/requests/probe
        sudo rm -f /opt/trading-agent/state/app/requests/probe
+       sudo nsenter -t $PID -m setpriv --reuid=agent --regid=agent --init-groups touch /opt/trading-agent/state/app/requests/stop/probe
+       sudo nsenter -t $PID -m setpriv --reuid=agent --regid=agent --init-groups rm /opt/trading-agent/state/app/requests/stop/probe
 
    Expected, line by line: the first lists only `.venv`, `state`, `trading_agent`; the second lists only `app`; the third
    says `No such file or directory`; the fourth says `Read-only file system`; the fifth prints nothing (it worked: this is
-   the one place it may write). Also `sudo nsenter -t $PID -m ls -A /opt/trading-agent/state/app/results` must show nothing
+   the one place it may write). The last two lines, which make a file inside `requests/stop` and remove it again, must also print
+   nothing: that is the folder your Stop requests are written into, so if either says `Read-only file system` or `Permission
+   denied`, a Stop from the phone could not be written (check step 2, restart the actions service, and do not go on). Also `sudo nsenter -t $PID -m ls -A /opt/trading-agent/state/app/results` must show nothing
    (the results folder is hidden from this service). Anything else: `sudo systemctl stop trading-agent-app-actions` and do not go on.
 
    And for the read service, which must see no request files and write nothing:
@@ -850,8 +868,10 @@ must stay there, which is the default, while the phone services are used.
    `<ADDRESS>` is the address the phone will use to reach the **actions** service, as chosen in step 4: the Tailscale address,
    `--server http://100.101.102.103:8789` (your own `tailscale ip -4`, port 8789, plain `http`: the traffic is inside Tailscale's
    encrypted tunnel). The phone must be able to reach **both** the read service (port 8788) and the actions service (port 8789)
-   over Tailscale. The pairing code carries only the one address; if the read service is reached at a different address, the app's
-   settings (stage 3) will ask for it separately.
+   over Tailscale, so the pairing code carries both addresses: `server=` (the actions service) and `api=` (the read service).
+   The read address is taken to be the same address on port 8788; only if yours is different, add it yourself:
+   `--api http://100.101.102.103:8788`. The name you give the phone is 1 to 40 ordinary characters with no space at the
+   start or end; the command says so and adds nothing if it is not.
 
    Use the name you like instead of `pixel`. **Anyone who can see that code or the secret can pair as your phone: do not
    photograph it, paste it into a chat or run this on a shared screen.** In the app, start pairing, scan the code, and set
@@ -883,7 +903,7 @@ must stay there, which is the default, while the phone services are used.
    one:
    1. Open the offer and press **Review**. The server checks the price, your cash, the market hours and the stop switch, and
       the phone shows each check. All must be ticked.
-   2. Press **Approve** and give your fingerprint. The phone signs the offer, the code and the time, and sends that.
+   2. Press **Approve** and give your fingerprint. The phone signs the mode (practice or real), buy or sell, the share and the quantity, as well as the offer, the code and the time, and sends that.
    3. Within a few seconds the offer says "done" and the practice account (`state/live_approval_dry.json`, shown on the
       dashboard's Approvals card) holds the shares. No order went to Groww.
    4. Press Approve again on the same offer: the answer is "Review this order again." and nothing more is bought. That is
@@ -893,6 +913,29 @@ must stay there, which is the default, while the phone services are used.
 9. **Real orders come later and only from the dashboard.** When the scorecard is green, the steps of the section "Approving real orders yourself" apply unchanged:
    `GROWW_LIVE_ORDERS=true` in `.env` and a restart of the watch, the dashboard and `trading-agent-app-bridge` (it also restarts itself within about a second when it sees `.env` change; a restart can take up to 4 1/2 minutes if an approval is in flight), and you type ENABLE on the dashboard's Approvals card. The phone cannot do that for you. Whenever you switch real orders or approvals **off**, do the same restart: until the bridge has restarted it refuses review and approve rather than work from the old settings.
    After that the badge reads "Real orders: you approve each" and the same four steps place a real order at Groww.
+
+### To prove on your server before real approvals
+
+I could not run systemd, Tailscale or a phone where this was written, so these are the things to prove on your own server.
+Do each one once and tick it off. Every command is typed on the server.
+
+1. **The system-call filter is on and both phone services answer.** `PID=$(sudo systemctl show -p MainPID --value trading-agent-app-api)`
+   then `sudo grep Seccomp: /proc/$PID/status` must say `Seccomp:	2`; the same with `trading-agent-app-actions`. Then
+   `curl -s -o /dev/null -w '%{http_code}\n' http://100.101.102.103:8788/v1/health` prints `401` (no secret) and
+   `curl -s -o /dev/null -w '%{http_code}\n' http://100.101.102.103:8789/v1/stop` prints `405` (answering, and it only takes POST). Use your own address.
+2. **The address allow-list is enforced:** `sudo journalctl -b | grep -i "IP firewall"` prints nothing (step 3).
+3. **A missing folder stops the service (optional test):** `sudo systemctl stop trading-agent-app-api`, `sudo -u agent mv /opt/trading-agent/state/app/requests /opt/trading-agent/state/app/requests.off`,
+   `sudo systemctl start trading-agent-app-api` must fail, and `systemctl status trading-agent-app-api` shows `status=226/NAMESPACE`. Put it back:
+   `sudo -u agent mv /opt/trading-agent/state/app/requests.off /opt/trading-agent/state/app/requests` and `sudo systemctl start trading-agent-app-api`.
+4. **The bridge can write only under `state/`, and a Stop still works:** the probes of step 6 passed, and then, in dry run only, press Stop on the
+   phone. The phone says trading is stopped. `sudo journalctl -u trading-agent-app-bridge --since "10 minutes ago" --no-pager | grep -i -E "read-only|permission denied"`
+   prints nothing. Then release it on the server (step 10).
+5. **The Tailscale rules work:** your phone opens `http://100.101.102.103:8788/v1/health` in its browser and gets an answer (the words `unauthorised`); another device
+   on your Tailscale network gets none; your laptop still gets in with ssh (step 4).
+6. **The services come up after a reboot:** `sudo reboot`, wait, then `systemctl is-active trading-agent-app-bridge trading-agent-app-actions trading-agent-app-api` prints `active` three times,
+   `ss -ltn | grep -E ':(8788|8789)'` shows only the Tailscale address, and `sudo journalctl -b | grep -i "IP firewall"` prints nothing.
+7. **The actions service can write `requests/stop`:** the last two lines of step 6 printed nothing.
+8. **Several dry-run approvals** worked (step 8), and a rejected one, and an approve repeated on the same offer was refused.
 
 ### Before you switch real approvals on
 
@@ -906,7 +949,8 @@ Go through this list on the day. If any line is not true, stay on the dry run (s
    added" message for that phone, and for no other.
 4. **Access rules**: both services listen on the Tailscale address only, no `tailscale serve` for ports 8788 and 8789, and the Tailscale
    access rule lets only your phone reach them (step 4).
-5. **The proofs of step 6 passed** for all three services, and `systemd-analyze security` gave about 1.4, 1.4 and 3.5.
+5. **The proofs of step 6 passed** for all three services, `systemd-analyze security` gave about 1.4, 1.4 and 3.5, and every line of
+   "To prove on your server before real approvals" above is ticked.
 6. **The three other ways to Stop work, and you tried each once on a quiet day**: the dashboard's Stop button, the Telegram bot's stop,
    and `sudo -u agent .venv/bin/python -m trading_agent kill-switch` on the server. None of them depends on the phone services, so
    they work even if these three are down. (Then release it again at the server, as step 10 says.)
@@ -917,7 +961,8 @@ Go through this list on the day. If any line is not true, stay on the dry run (s
 | If someone has... | They can | They cannot |
 |---|---|---|
 | **your phone's secret, but not your fingerprint** | Read what the app shows, reject an offer, press Stop, look shares up. | Approve an order. Release a Stop. |
-| **a taken-over phone-facing service** (the read or the actions service) | The same, for every phone. They could also try to pair their own key. | Get that key confirmed, as long as you type the code from the phone's own screen and the app shows no red warning (the server can show you a false code, never the phone). Approve with an unconfirmed key. Release a Stop. |
+| **a taken-over READ service** (`trading-agent-app-api`) | See what every phone reads, and each phone's secret (a phone sends it with every request), and show a phone wrong information. It cannot write requests itself. | Get a key confirmed, as long as you type the code from the phone's own screen and the app shows no red warning. Approve an order. Release a Stop. |
+| **a taken-over ACTIONS service** (`trading-agent-app-actions`) | Forge Stop, reject, review, look-up and pair requests for any device (they could try to pair their own key), and see each phone's secret. | Get that key confirmed, as long as you type the code from the phone's own screen and the app shows no red warning (the server can show you a false code, never the phone). Approve an order (that needs your fingerprint's signature from a confirmed key). Release a Stop. |
 | **anything on the phone path at all** | Nothing | Release a Stop: only the server command in step 10, typed by you on the server, does. |
 
 ### Stop from the phone
@@ -972,7 +1017,10 @@ Go through this list on the day. If any line is not true, stay on the dry run (s
     - **A phone service will not start and `systemctl status` says `status=226/NAMESPACE`**: a folder it hides is missing. Do step 2, then
       `sudo systemctl restart trading-agent-app-api trading-agent-app-actions`.
     - **"The server cannot take requests right now."**: the actions service cannot write into `state/app/requests` (folder
-      missing, wrong owner, or disk full). Repeat step 2 and `df -h`.
+      missing, wrong owner, or disk full), or the bridge is stopped and more than 200 requests are waiting (then only Stop is
+      taken: start the bridge, `sudo systemctl start trading-agent-app-bridge`). Repeat step 2 and `df -h`. If it happens to ONE
+      phone only, that phone's name breaks the name rule (an old name with a space at the end, or a very long one): run
+      `app-device list`, then `revoke` that name and `add` the phone again with a plain name (1 to 40 ordinary characters).
     - **"Live approvals are switched off."**: `LIVE_APPROVAL=false` in `.env` (the section "Approving real orders yourself" at the end of this file). If you have just switched it on, restart the bridge (`sudo systemctl restart trading-agent-app-bridge`) and wait a minute.
     - **`systemctl status trading-agent-app-bridge` says "failed"**: run
       `sudo systemctl reset-failed trading-agent-app-bridge && sudo systemctl start trading-agent-app-bridge`, then look at
@@ -981,6 +1029,25 @@ Go through this list on the day. If any line is not true, stay on the dry run (s
       `python -m trading_agent kill-switch` on the server do not depend on the bridge.
     - **"The server's settings changed. Try again in a minute."**: you edited `.env`; the bridge is restarting itself with the new settings (up to 4 1/2 minutes if an approval was in flight). Wait, then try again.
     - **"The server is busy. Try again."**: many things at once, or the bridge is shutting down. Try again in a minute.
+    - **"The approval could not be verified."**: most often the phone's clock is more than 5 minutes away from the server's. Set
+      the phone's clock to automatic, then press Review and Approve again. If the clock is right and it keeps happening, pair
+      the phone again (step 7).
+    - **"This offer was made in practice mode and approvals are now real. Wait for a new offer."**
+      or the other way round, **"This offer was made with real orders and approvals are now practice. Wait for a new offer."**:
+      you switched modes after the offer was made. Seen right after switching: wait for the agent's next offer.
+    - **"Unknown request."**: the phone was revoked, or the same request arrived twice. Open the app again and try once. If the
+      phone was revoked (`app-device list` no longer shows it), add the phone again (step 7).
+    - **"The server could not do that."**: something went wrong inside the bridge that it does not show on the phone. Look at
+      `sudo journalctl -u trading-agent-app-bridge -n 50 --no-pager`.
+    - **"Too many look-ups. Try again in a few minutes."**: one phone may look up 20 shares in 10 minutes. Wait.
+    - **"That is not a share this app can look up."**: the share code is not one the app can look up (upper-case letters, digits
+      and `& . _ -`, up to 20). Check the spelling.
+    - **"That key is not valid."**: the phone sent a key the server cannot use. Pair again (`pair-again`, step 7).
+    - **The badge reads "Mode not known: settings changed, restarting"**: you changed `.env`; the bridge is restarting itself. Wait a minute.
+    - **The services answer 401** (the phone is refused without a reason): the phone's secret no longer works, because you ran
+      `pair-again` (it gives the phone a NEW secret) or `revoke` for it. Pair the phone again (step 7).
+    - **The services answer 429** (too many requests): too many requests from that phone, or too many wrong secrets from that address. Wait a
+      minute and try again. Stop has its own allowance, separate from everything else.
     - The app cannot connect at all: Tailscale on the phone and the server, then step 4 (the address) and
       `systemctl is-active trading-agent-app-actions`.
 
