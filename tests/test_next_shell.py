@@ -161,7 +161,8 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "state/loader.js", "state/last-visit.js", "app.js", "pages/overview-model.js", "pages/overview.js", "pages/gallery.js"]
+             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js",
+             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/overview-model.js", "pages/overview.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -170,7 +171,14 @@ def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     assert 'href="#gallery"' not in _get(shell_server, "/next/static/app.js")[2]   # the gallery is not in the nav
 
 
-POST_ALLOW = {"app.js": {"/api/kill-switch"}, "services/portfolio-service.js": {"/api/groww-report", "/api/groww/refresh"}}
+APPROVALS = "services/approvals-service.js"
+APPROVAL_LITERALS = {"/api/approvals/review", "/api/approvals/approve", "/api/approvals/reject"}
+POST_ALLOW = {"app.js": {"/api/kill-switch"}, "services/portfolio-service.js": {"/api/groww-report", "/api/groww/refresh"}, APPROVALS: APPROVAL_LITERALS}
+# named nowhere under next/, comments included; "/api/approvals/" itself is allowed in the approvals service alone, and there only as one of its three literals
+BANNED = ("/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
+          "/api/ask", "/api/reset", "/api/practice/", '/api/order"', "/api/order/", "/demo/api")
+APPROVALS_ROOT = "/api/approvals/"
+ALLOWED_CALL = re.compile(r'post\("(' + "|".join(re.escape(x) for x in sorted(APPROVAL_LITERALS)) + r')"\s*[,)]')
 WRAPPER_KEY = "post: function (path, body)"
 NETWORK = re.compile(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\s*\(|requestSubmit|<form\b|\bimport\s*\(")
 
@@ -184,9 +192,17 @@ def _post_problems(files):
         text = files[rel]
         if rel == "index.html" and re.search(r"<form\b", text, re.I):
             problems.append(f"{rel}: has a <form")
-        for banned in ("/api/settings", "/api/approvals/"):
+        for banned in BANNED:
             if banned in text:
                 problems.append(f"{rel}: names {banned}")
+        if APPROVALS_ROOT in text:
+            if rel != APPROVALS:
+                problems.append(f"{rel}: names {APPROVALS_ROOT}")
+            else:   # what is left once the three allowed calls are taken out must not name it
+                for n, line in enumerate(text.split("\n"), 1):
+                    left = line if line.strip().startswith("//") else ALLOWED_CALL.sub("", line)
+                    if APPROVALS_ROOT in left:
+                        problems.append(f"{rel}:{n}: names {APPROVALS_ROOT} other than as one of its three calls")
         if not rel.endswith(".js") or rel == "services/api-client.js":
             continue
         allowed = POST_ALLOW.get(rel, set())
@@ -217,6 +233,10 @@ def test_the_only_posts_under_next_are_the_allow_list_per_file():
     assert _post_problems(texts) == []
     assert _post_literals(texts["app.js"]) == {"/api/kill-switch"}
     assert _post_literals(texts["services/portfolio-service.js"]) == {"/api/groww-report", "/api/groww/refresh"}
+    assert _post_literals(texts[APPROVALS]) == APPROVAL_LITERALS
+    assert [texts[APPROVALS].count(f'post("{lit}"') for lit in sorted(APPROVAL_LITERALS)] == [1, 1, 1]   # one call each
+    assert [k for k, t in texts.items() if APPROVALS_ROOT in t] == [APPROVALS]
+    assert not [k for k, t in texts.items() if any(b in t for b in BANNED)]
     assert [k for k, t in texts.items() if "/api/kill-switch" in t] == ["app.js"]
     assert len([k for k in texts if k.endswith(".js")]) >= 20   # the scan really walked the tree
     assert "fetch" in texts["services/api-client.js"]           # the one file the network rule leaves out
@@ -263,11 +283,41 @@ def test_the_post_scan_fails_on_every_way_round_the_allow_list():
         "form in index.html": put("index.html", base["index.html"] + '\n<form method="post"></form>\n'),
         "settings named in a comment": put("pages/overview.js", "// POST /api/settings later"),
         "approvals action route named": put("pages/overview.js", 'var u = "/api/approvals/approve";'),
+        "an approval literal in a page file": put("pages/overview.js", 'IDEV.Api.post("/api/approvals/approve", {id: x});'),
+        "an approval literal in the other services": put("services/portfolio-service.js", base["services/portfolio-service.js"] + '\nApi.post("/api/approvals/reject", {id: x});\n'),
+        "an approval literal in app.js": put("app.js", base["app.js"] + '\nApi.post("/api/approvals/approve", {id: x});\n'),
+        "approvals root in a page comment": put("pages/overview.js", "// the offers live under /api/approvals/ somewhere"),
+        "approvals enable in the service": add(APPROVALS, 'Api.post("/api/approvals/enable", {});'),
+        "approvals enable in the service, in a comment": add(APPROVALS, "// /api/approvals/enable"),
+        "approvals budget in a page": put("pages/overview.js", 'var u = "/api/approvals/budget";'),
+        "approvals max-order in a page": put("pages/overview.js", 'var u = "/api/approvals/max-order";'),
+        "approvals state in a page": put("pages/overview.js", 'var u = "/api/approvals/state";'),
+        "a fourth approvals literal in the service": add(APPROVALS, 'Api.post("/api/approvals/other", {id: id});'),
+        "a fourth approvals literal that is only read": add(APPROVALS, 'var x = "/api/approvals/list";'),
+        "a concatenated approvals path": add(APPROVALS, 'Api.post("/api/approvals/" + action, {id: id});'),
+        "a template approvals path": add(APPROVALS, "Api.post(`/api/approvals/${action}`, {id: id});"),
+        "the review literal in single quotes": put(APPROVALS, base[APPROVALS].replace('"/api/approvals/review"', "'/api/approvals/review'")),
+        "the review literal changed": put(APPROVALS, base[APPROVALS].replace('"/api/approvals/review"', '"/api/approvals/reviewx"')),
+        "an approval literal moved to a comment": put(APPROVALS, base[APPROVALS].replace('Api.post("/api/approvals/review", {id: id})', 'Api.post(path, {id: id}) // post("/api/approvals/review"')),
+        "an approval post with an allowed literal but the words post stray": add(APPROVALS, "var p = Api.post;"),
+        "a bad post in the service": add(APPROVALS, 'Api.post("/api/other", {});'),
+        "dismiss in a comment": put("pages/overview.js", "// POST /api/dismiss later"),
+        "dismiss in a page": put("pages/overview.js", 'var u = "/api/dismiss";'),
+        "restore": put("pages/overview.js", 'var u = "/api/restore";'),
+        "ask": put("pages/overview.js", 'var u = "/api/ask";'),
+        "reset": put("pages/overview.js", 'var u = "/api/reset";'),
+        "practice": put("pages/overview.js", 'var u = "/api/practice/switch";'),
+        "order quoted": put("pages/overview.js", 'var u = "/api/order";'),
+        "order with a path": put("pages/overview.js", 'var u = "/api/order/1";'),
+        "demo api": put("pages/overview.js", 'var u = "/demo/api/state";'),
+        "approve call in app.js": put("app.js", base["app.js"] + '\nvar x = ApprovalsService.approve(id); post("/api/approvals/approve", {});\n'),
     }
     for name, files in bads.items():
         assert _post_problems(files) != [], name
     # a comment line that starts with // is skipped; the words postpone and compost are not the word post
     assert _post_problems(put("pages/overview.js", '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;')) == []
+    # the orders list and the plain approvals read are not the banned routes
+    assert _post_problems(put("pages/overview.js", 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";')) == []
 
 
 def test_the_allow_list_skips_links_and_dotfiles(tmp_path):

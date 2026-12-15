@@ -29,10 +29,12 @@
   var HIDDEN = [{id: "gallery", label: "Component gallery"}];   // reachable by address only, not in the navigation
   var pages = Object.create(null);
 
-  // "#deals" -> "deals"; an empty, unknown or odd hash lands on Overview, never a blank page.
+  // "#deals" -> "deals"; an empty, unknown or odd hash lands on Overview, never a blank page. Whatever follows a "?" (a page's
+  // filters, see state/address.js) is ignored here.
   function route(hash) {
     if (typeof hash !== "string" || hash.charAt(0) !== "#") return "overview";
-    var id = hash.slice(1);
+    var id = hash.slice(1), q = id.indexOf("?");
+    if (q >= 0) id = id.slice(0, q);
     for (var i = 0; i < DESTINATIONS.length; i++) if (DESTINATIONS[i].id === id) return id;
     for (var j = 0; j < HIDDEN.length; j++) if (HIDDEN[j].id === id) return id;
     return "overview";

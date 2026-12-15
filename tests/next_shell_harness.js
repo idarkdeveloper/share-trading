@@ -478,7 +478,14 @@ function tick_() { return new Promise((r) => setImmediate(r)); }
 // A plain rule with no parsing: in every .js file under next/ except services/api-client.js, each raw occurrence of the word `post`
 // (lines whose trimmed text starts with // are skipped) must be the start of post("<literal>" followed by , or ) with the literal in
 // that file's allow-list; the one other use is the stop flow's wrapper key in app.js. Anything else fails, naming file and line.
-const POST_ALLOW = {"app.js": ["/api/kill-switch"], "services/portfolio-service.js": ["/api/groww-report", "/api/groww/refresh"]};
+const APPROVALS = "services/approvals-service.js";
+const APPROVAL_LITERALS = ["/api/approvals/approve", "/api/approvals/reject", "/api/approvals/review"];
+const POST_ALLOW = {"app.js": ["/api/kill-switch"], "services/portfolio-service.js": ["/api/groww-report", "/api/groww/refresh"], [APPROVALS]: APPROVAL_LITERALS};
+// named nowhere under next/, comments included; "/api/approvals/" itself is allowed in the approvals service alone, and there only as one of its three literals
+const BANNED = ["/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
+  "/api/ask", "/api/reset", "/api/practice/", '/api/order"', "/api/order/", "/demo/api"];
+const APPROVALS_ROOT = "/api/approvals/";
+const ALLOWED_CALL = new RegExp('post\\("(' + APPROVAL_LITERALS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')"\\s*[,)]', "g");
 const WRAPPER_KEY = "post: function (path, body)";
 const NETWORK = /\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\s*\(|requestSubmit|<form\b|\bimport\s*\(/;
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
@@ -487,8 +494,14 @@ function postProblems(files) {
   for (const rel of Object.keys(files).sort()) {
     const text = files[rel];
     if (rel === "index.html" && /<form\b/i.test(text)) problems.push(rel + ": has a <form");
-    if (text.includes("/api/settings")) problems.push(rel + ": names /api/settings");
-    if (text.includes("/api/approvals/")) problems.push(rel + ": names /api/approvals/");
+    for (const b of BANNED) if (text.includes(b)) problems.push(rel + ": names " + b);
+    if (text.includes(APPROVALS_ROOT)) {
+      if (rel !== APPROVALS) problems.push(rel + ": names " + APPROVALS_ROOT);
+      else text.split("\n").forEach((line, i) => {   // what is left once the three allowed calls are taken out must not name it
+        const left = line.trim().startsWith("//") ? line : line.replace(ALLOWED_CALL, "");
+        if (left.includes(APPROVALS_ROOT)) problems.push(rel + ":" + (i + 1) + ": names " + APPROVALS_ROOT + " other than as one of its three calls");
+      });
+    }
     if (!rel.endsWith(".js") || rel === "services/api-client.js") continue;
     const allowed = POST_ALLOW[rel] || [];
     text.split("\n").forEach((line, i) => {
@@ -523,6 +536,10 @@ check("source scan: the only POST literals under next/ are the allow-list, per f
   assert.deepStrictEqual(postProblems(files), []);
   assert.deepStrictEqual(postLiterals(files["app.js"]), ["/api/kill-switch"]);
   assert.deepStrictEqual(postLiterals(files["services/portfolio-service.js"]), ["/api/groww-report", "/api/groww/refresh"]);
+  assert.deepStrictEqual(postLiterals(files[APPROVALS]), APPROVAL_LITERALS.slice().sort());
+  assert.deepStrictEqual(APPROVAL_LITERALS.map((l) => files[APPROVALS].split('post("' + l + '"').length - 1), [1, 1, 1]);   // one call each
+  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(APPROVALS_ROOT)), [APPROVALS]);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => BANNED.some((b) => files[k].includes(b))), []);
   assert.ok(Object.keys(files).filter((r) => r.endsWith(".js")).length >= 20);   // the scan really walked the tree
 });
 check("source scan: the kill-switch route is named in app.js alone, and there is no browser storage", () => {
@@ -572,10 +589,40 @@ check("source scan, by mutation: every way round the allow-list or the network r
     "a form in index.html": copy({"index.html": base["index.html"] + '\n<form method="post"></form>\n'}),
     "settings named in a comment": copy({"pages/overview.js": "// POST /api/settings later"}),
     "an approvals action route named": copy({"pages/overview.js": 'var u = "/api/approvals/approve";'}),
+    "an approval literal in a page file": copy({"pages/overview.js": 'IDEV.Api.post("/api/approvals/approve", {id: x});'}),
+    "an approval literal in the other services": copy(add("services/portfolio-service.js", 'Api.post("/api/approvals/reject", {id: x});')),
+    "an approval literal in app.js": copy(add("app.js", 'Api.post("/api/approvals/approve", {id: x});')),
+    "approvals root in a page comment": copy({"pages/overview.js": "// the offers live under /api/approvals/ somewhere"}),
+    "approvals enable in the service": copy(add(APPROVALS, 'Api.post("/api/approvals/enable", {});')),
+    "approvals enable in the service, in a comment": copy(add(APPROVALS, "// /api/approvals/enable")),
+    "approvals budget in a page": copy({"pages/overview.js": 'var u = "/api/approvals/budget";'}),
+    "approvals max-order in a page": copy({"pages/overview.js": 'var u = "/api/approvals/max-order";'}),
+    "approvals state in a page": copy({"pages/overview.js": 'var u = "/api/approvals/state";'}),
+    "a fourth approvals literal in the service": copy(add(APPROVALS, 'Api.post("/api/approvals/other", {id: id});')),
+    "a fourth approvals literal that is only read": copy(add(APPROVALS, 'var x = "/api/approvals/list";')),
+    "a concatenated approvals path": copy(add(APPROVALS, 'Api.post("/api/approvals/" + action, {id: id});')),
+    "a template approvals path": copy(add(APPROVALS, "Api.post(`/api/approvals/${action}`, {id: id});")),
+    "the review literal in single quotes": copy({[APPROVALS]: base[APPROVALS].replace('"/api/approvals/review"', "'/api/approvals/review'")}),
+    "the review literal changed": copy({[APPROVALS]: base[APPROVALS].replace('"/api/approvals/review"', '"/api/approvals/reviewx"')}),
+    "an approval literal moved to a comment": copy({[APPROVALS]: base[APPROVALS].replace('Api.post("/api/approvals/review", {id: id})', 'Api.post(path, {id: id}) // post("/api/approvals/review"')}),
+    "a stray post word in the service": copy(add(APPROVALS, "var p = Api.post;")),
+    "a bad post in the service": copy(add(APPROVALS, 'Api.post("/api/other", {});')),
+    "dismiss in a comment": copy({"pages/overview.js": "// POST /api/dismiss later"}),
+    "dismiss in a page": copy({"pages/overview.js": 'var u = "/api/dismiss";'}),
+    "restore": copy({"pages/overview.js": 'var u = "/api/restore";'}),
+    "ask": copy({"pages/overview.js": 'var u = "/api/ask";'}),
+    "reset": copy({"pages/overview.js": 'var u = "/api/reset";'}),
+    "practice": copy({"pages/overview.js": 'var u = "/api/practice/switch";'}),
+    "order quoted": copy({"pages/overview.js": 'var u = "/api/order";'}),
+    "order with a path": copy({"pages/overview.js": 'var u = "/api/order/1";'}),
+    "demo api": copy({"pages/overview.js": 'var u = "/demo/api/state";'}),
+    "an approve call in app.js": copy(add("app.js", 'var x = ApprovalsService.approve(id); post("/api/approvals/approve", {});')),
   };
   for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
   // a comment line that starts with // is skipped; the words postpone and compost are not the word post
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;'})), []);
+  // the orders list and the plain approvals read are not the banned routes
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";'})), []);
 });
 
 check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {
