@@ -161,7 +161,7 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "state/loader.js", "app.js", "pages/gallery.js"]
+             "services/market-service.js", "state/loader.js", "state/last-visit.js", "app.js", "pages/overview-model.js", "pages/overview.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):

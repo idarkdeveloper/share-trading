@@ -8,6 +8,8 @@ const MarketService = require(path.join(dir, "services", "market-service.js"));
 const Loader = require(path.join(dir, "state", "loader.js"));
 const OverviewModel = require(path.join(dir, "pages", "overview-model.js"));
 const LastVisit = require(path.join(dir, "state", "last-visit.js"));
+const OverviewPage = require(path.join(dir, "pages", "overview.js"));
+const Format = require(path.join(dir, "components", "format.js"));
 
 const failures = []; let n = 0;
 const pending = [];
@@ -352,6 +354,171 @@ check("last visit: mark writes only {at, deals} under liveSeen, and never throws
   assert.doesNotThrow(() => LastVisit.create({getItem() { return null; }, setItem() { throw new Error("full"); }}).mark({at: "x", deals: []}));
   lv.mark({at: "x", deals: Array.from({length: 700}, (_, i) => "k" + i)}); assert.strictEqual(JSON.parse(st.m.get("liveSeen")).deals.length, 500);
   assert.strictEqual(JSON.parse(st.m.get("liveSeen")).deals[499], "k699");
+});
+
+// ---- the Overview page, driven with a fake element, fake services, fake timers ---------------------------------------------------
+const SECTIONS = {headline: "ov-headline", needs: "ov-needs", since: "ov-since", chart: "ov-chart", regime: "ov-regime", status: "ov-status", investors: "ov-investors", latest: "ov-latest"};
+function fakeRoot() {
+  const root = {listeners: {}, adds: 0, removes: 0, slots: {}, writes: {}};
+  const names = [...Object.keys(SECTIONS), "tiles"];
+  root.addEventListener = (t, f) => { root.adds++; (root.listeners[t] = root.listeners[t] || []).push(f); };
+  root.removeEventListener = (t, f) => { root.removes++; root.listeners[t] = (root.listeners[t] || []).filter((x) => x !== f); };
+  root.fire = (t, target) => (root.listeners[t] || []).slice().forEach((f) => f({type: t, target}));
+  let html = "";
+  Object.defineProperty(root, "innerHTML", {get: () => html, set: (v) => { html = String(v); names.forEach((n) => { root.slots[n] = mkSlot(n); }); }});
+  function mkSlot(n) {
+    let h = ""; const slot = {mount: {innerHTML: ""}};
+    root.writes[n] = 0;
+    Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; }});
+    slot.querySelector = (sel) => (/data-chart-mount/.test(sel) && /data-chart-mount/.test(h) ? slot.mount : null);
+    return slot;
+  }
+  root.querySelector = (sel) => { const m = /\[data-slot="([a-z]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
+  root.html = (n) => root.slots[n].innerHTML;
+  root.clickRetry = (id) => root.fire("click", {closest: (sel) => (sel.indexOf("data-retry") >= 0 ? {getAttribute: (a) => (a === "data-retry" ? id : null)} : null)});
+  root.clickAction = (name) => root.fire("click", {closest: (sel) => (sel.indexOf("data-action") >= 0 ? {getAttribute: (a) => (a === "data-action" ? name : null)} : null)});
+  return root;
+}
+function fakeTarget() {
+  const t = {listeners: {}, adds: 0, removes: 0, hidden: false};
+  t.addEventListener = (n, f) => { t.adds++; (t.listeners[n] = t.listeners[n] || []).push(f); };
+  t.removeEventListener = (n, f) => { t.removes++; t.listeners[n] = (t.listeners[n] || []).filter((x) => x !== f); };
+  t.fire = (n) => (t.listeners[n] || []).slice().forEach((f) => f({type: n}));
+  t.live = () => Object.values(t.listeners).reduce((a, l) => a + l.length, 0);
+  return t;
+}
+function rig2(fixtureName, over) {
+  const fxd = fx(fixtureName || "overview-live"), calls = [], gates = {}, counts = {};
+  const route = (key, name, extra) => (arg) => {
+    calls.push(extra ? [name, arg] : [name]); counts[name] = (counts[name] || 0) + 1;
+    const run = () => { const v = fxd[key]; return v && v.__error ? Promise.reject({status: v.__error.status, message: v.__error.message}) : Promise.resolve(JSON.parse(JSON.stringify(v))); };
+    return gates[name] ? gates[name].p.then(run) : run();
+  };
+  const Market = {state: route("state", "state"), regime: route("regime", "regime", true), freshness: route("freshness", "freshness"), integration: route("integration", "integration"),
+    health: route("health", "health"), approvals: route("approvals", "approvals")};
+  const Portfolio = {holdings: route("holdings", "holdings"), equityHistory: route("equity", "equity")};
+  Object.assign(Market, over && over.Market); Object.assign(Portfolio, over && over.Portfolio);
+  const timers = {fns: [], cleared: 0}, doc = fakeTarget(), win = fakeTarget(), marks = [], chart = {mounts: 0, updates: 0, destroys: 0, last: null};
+  let stored = over && over.lastVisit !== undefined ? over.lastVisit : null;
+  const deps = {Market, Portfolio, Loader, Model: OverviewModel, Format, doc, win, now: () => NOW,
+    LastVisit: {read: () => stored, mark: (m) => { marks.push(m); stored = m; }},
+    ChartPanel: {mount: (el, o) => { chart.mounts++; chart.last = o; return {update: () => { chart.updates++; }, destroy: () => { chart.destroys++; }}; }},
+    setInterval: (f, ms) => { timers.fns.push({f, ms, on: true}); return timers.fns.length; }, clearInterval: (id) => { if (timers.fns[id - 1] && timers.fns[id - 1].on) { timers.fns[id - 1].on = false; timers.cleared++; } }};
+  return {deps, calls, gates, counts, timers, doc, win, marks, chart, root: fakeRoot(), page: OverviewPage.create(deps), setStored: (v) => { stored = v; }};
+}
+const settle = () => new Promise((r) => setTimeout(r, 15));
+const SLOT_KEYS = Object.keys(SECTIONS);
+
+check("overview page: first paint is loading everywhere, then every section settles on its own", async () => {
+  const r = rig2(); const done = r.page.render(r.root);
+  for (const k of SLOT_KEYS) { assert.ok(r.root.html(k).includes('data-section="' + SECTIONS[k] + '"') && r.root.html(k).includes('data-state="loading"'), k); }
+  await done;
+  for (const [k, state] of Object.entries({headline: "ready", needs: "ready", since: null, chart: "ready", regime: "ready", status: "ready", investors: "ready", latest: "ready"})) {
+    if (state === null) { assert.strictEqual(r.root.html(k), "", k); continue; }
+    assert.ok(r.root.html(k).includes('data-section="' + SECTIONS[k] + '"') && r.root.html(k).includes('data-state="' + state + '"'), k + ": " + r.root.html(k).slice(0, 160));
+  }
+  assert.ok(r.root.html("headline").includes("₹24,800") && r.root.html("headline").includes("Profit or loss on holdings") && /Fresh/.test(r.root.html("headline")));
+  assert.ok(r.root.html("tiles").includes("₹50,000") && r.root.html("tiles").includes("Practice account") && !r.root.html("tiles").includes("Today"));
+  assert.ok(r.root.html("needs").includes('href="#research"') && r.root.html("needs").includes("1 holding is down 10% or more"));
+  assert.ok(r.root.html("regime").includes("Risk on") && r.root.html("regime").includes('data-action="regime-refresh"'));
+  assert.ok(r.root.html("latest").includes("SAMPLE-A") && r.root.html("latest").includes("No order linked") && r.root.html("latest").includes("Needs your approval"));
+  assert.ok(r.root.html("status").includes("1 failing") && r.root.html("investors").includes("Sample Investor One"));
+  assert.strictEqual(r.chart.mounts, 1); assert.deepStrictEqual(r.chart.last.points.length, 5);
+  assert.deepStrictEqual(Object.fromEntries(Object.entries(r.counts)), {state: 1, holdings: 1, equity: 1, regime: 1, freshness: 1, integration: 1, health: 1, approvals: 1});
+  r.page.leave();
+});
+check("overview page: a failed part shows its own error with a retry that reloads only that part", async () => {
+  const bad = fx("overview-live"); bad.regime = {__error: {status: 500, message: "x"}}; const r = rig2(); r.deps.Market.regime = () => { r.counts.regime = (r.counts.regime || 0) + 1; return Promise.reject({status: 500, message: "x"}); };
+  await r.page.render(r.root);
+  assert.ok(r.root.html("regime").includes('data-state="error"') && r.root.html("regime").includes("Could not load this. Try again.") && r.root.html("regime").includes('data-retry="ov-regime"'));
+  assert.ok(r.root.html("headline").includes('data-state="ready"')); assert.ok(/Market:/.test(r.root.html("headline")) === false);   // the headline lost only its market sentence
+  const before = {...r.root.writes}, callsBefore = r.calls.length; r.root.clickRetry("ov-regime"); r.root.clickRetry("ov-nonsense"); r.root.clickRetry("ov-regime\" x");
+  assert.ok(r.root.html("regime").includes('data-state="loading"')); await settle();
+  assert.strictEqual(r.counts.regime, 2); assert.deepStrictEqual(r.calls.slice(callsBefore).map((c) => c[0]), []);   // the regime stub above is not logged
+  for (const k of SLOT_KEYS) if (k !== "regime") assert.strictEqual(r.root.writes[k], before[k], "slot " + k + " was redrawn");
+  assert.ok(r.root.html("regime").includes('data-state="error"')); r.page.leave();
+  const h = rig2(); h.deps.Portfolio.holdings = () => Promise.reject({status: 500, message: "x"}); await h.page.render(h.root);
+  assert.ok(h.root.html("headline").includes('data-state="error"') && h.root.html("regime").includes('data-state="ready"') && h.root.html("chart").includes('data-state="ready"')); h.page.leave();
+});
+check("overview page: retry brings the part back, and only its calls are made", async () => {
+  let fail = true; const r = rig2(null, {Portfolio: {equityHistory: () => (fail ? Promise.reject({status: 500, message: "x"}) : Promise.resolve({days: [{day: "2026-12-14", value: 1}]}))}});
+  await r.page.render(r.root); assert.ok(r.root.html("chart").includes('data-state="error"')); assert.strictEqual(r.chart.mounts, 0);
+  fail = false; const n = r.calls.length; r.root.clickRetry("ov-chart"); await settle();
+  assert.deepStrictEqual(r.calls.slice(n), []); assert.ok(r.root.html("chart").includes('data-state="ready"')); assert.strictEqual(r.chart.mounts, 1); r.page.leave();
+});
+check("overview page: leave cancels the loads, destroys the chart, and a late answer draws nothing", async () => {
+  const r = rig2(); r.gates.holdings = deferred(); r.gates.regime = deferred();
+  const done = r.page.render(r.root); await settle(); const writes = JSON.stringify(r.root.writes);
+  r.page.leave(); r.gates.holdings.res(); r.gates.regime.res(); await done; await settle();
+  assert.strictEqual(JSON.stringify(r.root.writes), writes); assert.strictEqual(r.timers.fns.filter((t) => t.on).length, 0);
+  const r2 = rig2(); await r2.page.render(r2.root); assert.strictEqual(r2.chart.mounts, 1); r2.page.leave(); assert.strictEqual(r2.chart.destroys, 1);
+  assert.strictEqual(r2.root.listeners.click.length, 0); assert.strictEqual(r2.doc.live(), 0); assert.strictEqual(r2.win.live(), 0);
+  const r3 = rig2(); await r3.page.render(r3.root); r3.gates.state = deferred(); r3.root.clickRetry("ov-latest"); const w = r3.root.writes.latest; r3.page.leave(); r3.gates.state.res(); await settle(); assert.strictEqual(r3.root.writes.latest, w);
+  assert.doesNotThrow(() => { r3.page.leave(); r3.page.leave(); });
+});
+check("overview page: nothing survives 50 renders and leaves", async () => {
+  const r = rig2();
+  for (let i = 0; i < 50; i++) { r.root = fakeRoot(); await r.page.render(r.root); assert.strictEqual(r.root.listeners.click.length, 1); r.page.leave(); assert.strictEqual(r.root.listeners.click.length, 0); }
+  assert.strictEqual(r.doc.live(), 0); assert.strictEqual(r.win.live(), 0); assert.strictEqual(r.timers.fns.filter((t) => t.on).length, 0); assert.strictEqual(r.doc.adds, r.doc.removes); assert.strictEqual(r.win.adds, r.win.removes);
+  const root = fakeRoot(); await r.page.render(root); const root2 = fakeRoot(); await r.page.render(root2);   // a second render without a leave tidies the first
+  assert.strictEqual(root.listeners.click.length, 0); assert.strictEqual(root2.listeners.click.length, 1); assert.strictEqual(r.timers.fns.filter((t) => t.on).length, 1); r.page.leave();
+});
+check("overview page: refreshes every 60 s while shown and visible, never overlapping, and stops when hidden", async () => {
+  const r = rig2(); await r.page.render(r.root); const t = r.timers.fns[0]; assert.strictEqual(t.ms, 60000); assert.strictEqual(r.timers.fns.length, 1);
+  const n = r.counts.state; t.f(); await settle(); assert.strictEqual(r.counts.state, n + 1);
+  assert.ok(!r.root.html("headline").includes('data-state="loading"'), "a refresh keeps the figures on screen");
+  r.gates.state = deferred(); t.f(); const m = r.counts.state; t.f(); t.f(); assert.strictEqual(r.counts.state, m); r.gates.state.res(); await settle();
+  r.doc.hidden = true; const k = r.counts.state; t.f(); await settle(); assert.strictEqual(r.counts.state, k);
+  r.doc.fire("visibilitychange"); assert.strictEqual(t.on, false); r.doc.hidden = false; r.doc.fire("visibilitychange"); await settle(); assert.ok(r.counts.state > k); assert.strictEqual(r.timers.fns.filter((x) => x.on).length, 1);
+  r.page.leave();
+});
+check("overview page: an older answer never overwrites a newer one", async () => {
+  const r = rig2(); r.gates.equity = deferred(); const done = r.page.render(r.root); await settle();
+  const old = r.gates.equity; r.gates.equity = null; r.root.clickRetry("ov-chart"); await settle(); assert.ok(r.root.html("chart").includes('data-state="ready"'));
+  const w = r.root.writes.chart; old.res(); await done; await settle();   // the first load's equity answer would arrive after the retry's; it must not draw or remount
+  assert.strictEqual(r.root.writes.chart, w); assert.strictEqual(r.chart.mounts, 1); r.page.leave();
+});
+check("overview page: Mark all seen stores the model's marker and hides the section", async () => {
+  const lv = {at: "2026-12-14T00:00:00+00:00", deals: ["e21d2be561c1342e"]}; const r = rig2(null, {lastVisit: lv}); await r.page.render(r.root);
+  assert.ok(r.root.html("since").includes('data-state="ready"') && r.root.html("since").includes("1 new disclosed deal") && /Input to research/.test(r.root.html("since")) && r.root.html("since").includes('data-action="mark-seen"'));
+  r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); assert.deepStrictEqual(r.marks[0], {at: "2026-12-15T05:00:00+00:00", deals: ["e21d2be561c1342e", "05ce920f9d60e612"]}); assert.strictEqual(r.root.html("since"), "");
+  r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); r.page.leave();
+});
+check("overview page: a browser with no marker gets one when the tab is hidden or the page is left, once", async () => {
+  const r = rig2(); await r.page.render(r.root); assert.strictEqual(r.marks.length, 0); assert.strictEqual(r.root.html("since"), "");
+  r.doc.hidden = true; r.doc.fire("visibilitychange"); assert.strictEqual(r.marks.length, 1); r.win.fire("pagehide"); assert.strictEqual(r.marks.length, 1);
+  const r2 = rig2(null, {lastVisit: {at: "2026-12-14T00:00:00+00:00", deals: []}}); await r2.page.render(r2.root); r2.win.fire("pagehide"); assert.strictEqual(r2.marks.length, 0); r2.page.leave(); r.page.leave();
+});
+check("overview page: the regime Refresh asks once, is off while it runs, and a failure shows the error sentence", async () => {
+  const r = rig2(); await r.page.render(r.root); r.gates.regime = deferred(); const n = r.calls.filter((c) => c[0] === "regime").length;
+  r.root.clickAction("regime-refresh"); r.root.clickAction("regime-refresh");
+  assert.deepStrictEqual(r.calls.filter((c) => c[0] === "regime").slice(n), [["regime", {refresh: true}]]);
+  assert.ok(/<button[^>]*data-action="regime-refresh"[^>]*disabled/.test(r.root.html("regime")), r.root.html("regime")); r.gates.regime.res(); await settle();
+  assert.ok(!/disabled/.test(r.root.html("regime")) && r.root.html("regime").includes("Risk on"));
+  r.deps.Market.regime = (o) => { r.calls.push(["regime", o]); return Promise.reject({status: 429, message: "slow down"}); };
+  r.root.clickAction("regime-refresh"); await settle(); assert.ok(r.root.html("regime").includes('data-state="error"') && r.root.html("regime").includes("Could not load this. Try again.") && !/Refreshing/.test(r.root.html("regime")));
+  assert.ok(r.root.html("headline").includes('data-state="ready"')); r.page.leave();
+});
+check("overview page: saved figures read as stale, an unlinked account as one plain empty state", async () => {
+  const s = rig2("overview-saved"); await s.page.render(s.root);
+  assert.ok(s.root.html("headline").includes('data-state="stale"') || /Stale/.test(s.root.html("headline"))); assert.ok(/saved figures, 2 trading days old/.test(s.root.html("headline")) && !/Fresh/.test(s.root.html("headline")));
+  assert.ok(/saved figures/i.test(s.root.html("headline"))); s.page.leave();
+  const u = rig2("overview-unlinked"); await u.page.render(u.root);
+  assert.ok(u.root.html("headline").includes('data-state="empty"') && u.root.html("headline").includes("Groww is not linked") && !u.root.html("headline").includes("₹0")); assert.ok(!/waiting for your approval/.test(u.root.html("needs")));
+  assert.ok(u.root.html("tiles").includes("Not available")); u.page.leave();
+});
+check("overview page: engine text is escaped, and nothing prints NaN, undefined or null", async () => {
+  const EVIL = '<img src=x onerror=alert(1)>';
+  const r = rig2(null, {Market: {state: () => { const d = fx("overview-live").state; d.recommendations[0].rationale = EVIL; d.recommendations[0].ticker = EVIL; d.settings.investors = [EVIL]; return Promise.resolve(d); },
+    regime: () => { const d = fx("overview-live").regime; d.guidance = EVIL; d.signals = [EVIL]; d.summary = EVIL; d.markets.nifty50.label = EVIL; return Promise.resolve(d); }}});
+  await r.page.render(r.root);
+  for (const k of [...SLOT_KEYS, "tiles"]) { assert.ok(!r.root.html(k).includes("<img"), k); assert.ok(!/NaN|undefined|\bnull\b/.test(r.root.html(k)), k); }
+  assert.ok(r.root.html("latest").includes("&lt;img")); assert.ok(r.root.html("regime").includes("&lt;img")); r.page.leave();
+});
+check("overview page: the chart is made once and updated, and goes when the section stops being ready", async () => {
+  const r = rig2(); await r.page.render(r.root); r.root.slots.chart.mount.innerHTML = "x"; r.timers.fns[0].f(); await settle(); assert.strictEqual(r.chart.mounts, 1); assert.strictEqual(r.chart.updates, 1);
+  r.deps.Portfolio.equityHistory = () => Promise.reject({status: 500, message: "x"}); r.timers.fns[0].f(); await settle();
+  assert.strictEqual(r.chart.destroys, 1); assert.ok(r.root.html("chart").includes('data-state="error"')); r.page.leave(); assert.strictEqual(r.chart.destroys, 1);
 });
 
 (async () => {

@@ -29,9 +29,9 @@ def test_components_are_linked_in_order_and_the_stylesheet_never_restyles_glass(
              "confirmation-dialog", "detail-drawer", "toast", "chart-panel", "bar-list", "sparkline", "section"]
     pos = [html.index(f"/next/static/components/{n}.js") for n in names]
     assert pos == sorted(pos) and pos[-1] < html.index("/next/static/app.js")
-    assert html.index("styles/layout.css") < html.index("styles/components.css") < html.index("styles/tables.css") < html.index("styles/charts.css")
+    assert html.index("styles/layout.css") < html.index("styles/components.css") < html.index("styles/tables.css") < html.index("styles/charts.css") < html.index("styles/pages.css")
     import re
-    for name in ("components", "tables", "charts"):
+    for name in ("components", "tables", "charts", "pages"):
         css = (HERE.parent / f"trading_agent/ui/next/styles/{name}.css").read_text(encoding="utf-8")
         for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
             if "glass" in sel:

@@ -1,0 +1,40 @@
+/* The Overview page's layout and its few own pieces, from the tokens only. Panel backgrounds and blur come from .glass in tokens.css
+   (nothing here sets either). One column below 1024 px; the chart sits beside the regime panel from 1024 px up. Nothing scrolls sideways:
+   every grid cell can shrink and long engine text wraps. Every control is at least 44 px and shows a focus ring. */
+.ov-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ov-page > *, .ov-top > *, .ov-mid > *, .ov-bottom > * { min-width: 0; }
+.ov-top { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.ov-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 16px; }
+.ov-mid, .ov-bottom { display: grid; grid-template-columns: 1fr; gap: 16px; }
+[data-slot]:empty { display: none; }
+@media (min-width: 1024px) {
+  .ov-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
+  .ov-mid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
+}
+@media (min-width: 1280px) {
+  .ov-bottom { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+}
+
+.ov-figure-label, .ov-change-label, .ov-note, .ov-status-label, .ov-reading-label { font-size: 12px; color: var(--muted); }
+.ov-figure-value { font-size: 32px; line-height: 1.2; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.ov-change { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 8px; }
+.ov-change-value { font-size: 18px; font-weight: 600; color: var(--tone, var(--text)); font-variant-numeric: tabular-nums; }
+.ov-sentence, .ov-guidance, .ov-note { margin: 8px 0 0; line-height: 1.5; }
+.ov-guidance { color: var(--text); }
+
+.ov-chips, .ov-since-list, .ov-reasons, .ov-readings, .ov-status-list, .ov-investors { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ov-chips { flex-direction: row; flex-wrap: wrap; }
+.ov-chip { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 16px; border: 1px solid var(--edge); border-radius: 12px; color: var(--text); text-decoration: none; font-weight: 600; }
+.ov-chip:hover { text-decoration: underline; }
+.ov-chip:focus-visible, .ov-button:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
+.ov-button { min-height: 44px; min-width: 44px; margin-top: 12px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text);
+  background: transparent; border: 1px solid var(--edge); cursor: pointer; }
+.ov-button:disabled { color: var(--muted); cursor: not-allowed; border-style: dashed; }
+
+.ov-regime-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.ov-score { font-size: 14px; font-variant-numeric: tabular-nums; }
+.ov-reasons li { color: var(--muted); }
+.ov-readings { margin-top: 12px; }
+.ov-readings li, .ov-status-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.ov-reading-text { font-variant-numeric: tabular-nums; color: var(--tone, var(--text)); }
+.ov-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; margin-top: 12px; }
