@@ -4,11 +4,13 @@
 
 **Goal:** An Android app the owner installs on their phone that pairs with the server and shows Home, Ideas, Practice, More, a Stock page and Search, in the chosen look, changing nothing.
 
+> Changed by the owner on 2026-12-15 (was: midnight-blue glass matching the laptop). The laptop is now flat dark teal; the two no longer share tokens. The phone's look is the one in the spec's "The look" (phone table): near-black ground with a static rose glow, frosted cards, violet accent. The values below are starting points: the builder adjusts them until text is at least 4.5 to 1 on its real backdrop and reports the final values.
+
 **Architecture:** A Flutter app in a new top-level `app/` folder. One `ApiClient` talks to the read routes of stage 2; one `Store` per screen holds the last answer, saves it to disk and exposes a freshness state; screens are plain widgets built from a small set of shared glass widgets. No screen in this stage sends a POST except pairing.
 
 **Tech Stack:** Flutter stable with Dart 3, `flutter test`. Packages are the builder's choice (the spec leaves them open); check each on pub.dev for a current release and Android support before adding it. Expected kinds: HTTP client, secure storage, key-value storage, a chart library, a QR scanner, speech to text, `intl`.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (sections "The look", "The phone app", "Reading"). Mockup: `docs/design/rebuild/phone-chosen-look.jpg`. Server contract: `docs/superpowers/plans/2026-12-14-rebuild-2-way-in.md`, Task 4 Interfaces.
+**Spec:** `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (sections "The look", "The phone app", "Reading"). Mockup: `docs/design/rebuild/phone-chosen-look.jpg` (history: the superseded midnight-blue look; the current look is the owner's second reference, see the note above). Server contract: `docs/superpowers/plans/2026-12-14-rebuild-2-way-in.md`, Task 4 Interfaces.
 
 ## Global Constraints
 
@@ -16,7 +18,7 @@
 - This stage sends GET requests only, plus one `POST /v1/pair`. There is no stop, approve or reject in this stage, and no code path that could send one.
 - The phone never holds Groww keys or tokens and never calls Groww or any address but the two on the pairing link: the owner's server on its Tailscale address, the read service (`api=`, port 8788) and the actions service (`server=`, port 8789), over plain `http` inside the tailnet. There is no `*.ts.net` name and no `tailscale serve` for these two services.
 - The device secret is kept only in Android's encrypted storage. It is never logged, never shown after pairing, never put in a crash report.
-- Token values are those in the spec's "The look" table (ground `#0C1322`, glass `rgba(40,62,104,0.45)`, dense glass `rgba(13,21,38,0.80)`, edge `rgba(190,212,245,0.26)`, text `#EDF3FB`, muted `#B4C2D6`, action `#2563EB`, profit `#5FE0AC`, loss `#FF9A9A`, warning `#F8C257`, solid `#182438`, blur 18, card radius 20). Sizes: total 38, headings 16, body 14, labels 12. Inter, tabular figures.
+- Token values are those in the spec's "The look" phone table, as starting points to be adjusted by the contrast test (ground `#0B0A0D`; glow top `rgba(214,128,140,0.55)` fading through `rgba(122,62,92,0.40)` to transparent by about 55% of the screen height, one static gradient, no animation; card `rgba(38,30,38,0.62)`, blur 18, edge `rgba(255,225,232,0.18)`; dense card `rgba(20,16,20,0.86)`; solid fallback `#1B161B`; text `#F6EEF0`; muted `#C9B8BF`; accent violet `#9B6CFF` with on-accent `#FFFFFF`, action = accent; profit `#5FE0AC`; loss `#FF9A9A`; warning `#F8C257`; card radius 22). Kept: the four-item dock (Home, Ideas, Practice, More), every safety and honesty rule, the mode badge sentences from the server, and "Reduce effects" switching the frosted cards to the solid fallback. Sizes: total 38, headings 16, body 14, labels 12. Inter, tabular figures.
 - Touch targets at least 44 logical pixels. Every icon-only control has a spoken label.
 - Every figure block shows one of the four freshness states in words. A missing value shows "Not available", never 0.
 - The mode badge is drawn from `/v1/mode`: its text is the server's `text`, shown unchanged. When the badge is `stopped` the server sends the word `stopped` and its own sentence (the same one the laptop shows, `app_views.STOPPED_TEXT`); the phone shows the word STOPPED as the badge label and the server's sentence beneath it.
@@ -42,7 +44,7 @@
 - Modify: `.gitignore` (Flutter build folders), `.github/workflows/ci.yml` (a job that runs `flutter analyze` and `flutter test` in `app/`)
 
 **Interfaces:**
-- Produces: `class Tokens` with `static const Color ground, glass, glassDense, edge, text, muted, action, onAction, profit, loss, warning, solid` and `static const double blur = 18, radius = 20`; `ThemeData buildTheme()`.
+- Produces: `class Tokens` with `static const Color ground, glowTop, glowMid, glass, glassDense, edge, text, muted, accent, onAccent, action (= accent), profit, loss, warning, solid` and `static const double blur = 18, radius = 22`; `ThemeData buildTheme()`.
 - Produces: `class Glass extends StatelessWidget { const Glass({required Widget child, bool dense = false, EdgeInsets padding}) }`. It draws a solid `Tokens.solid` panel when `MediaQuery.highContrast` is on or the app setting `reduceEffects` is true, and a blurred panel otherwise.
 - Produces: `String formatInr(num? v)` (`₹12,48,300`, `₹421.10`, `Not available` for null or non-finite); `({String text, Tone tone}) formatSigned(num? v, {bool percent = false})` with `enum Tone { profit, loss, flat, none }` (`▲ +₹8,420`, `▼ −₹1,150`, `▲ +0.68%`); `String formatIst(DateTime? t, DateTime now)` (`13:42 IST`, `12 Dec, 15:35 IST`, `time not known`).
 - Produces: `enum Freshness { fresh, stale, unavailable, unknown }`; `FreshnessLine({required Freshness state, DateTime? asOf, String? why})` with the exact words `Fresh · as of <time>`, `Stale · from <time> · <why>`, `Unavailable · <why>`, `Time not verified`.
@@ -57,15 +59,17 @@ Expected: an `app/` folder; `flutter doctor` shows Flutter and the Android toolc
 
 ```dart
 test('token values match the design', () {
-  expect(Tokens.ground, const Color(0xFF0C1322));
-  expect(Tokens.action, const Color(0xFF2563EB));
+  // the starting values; if the contrast test below needs different ones, change both and report the final values
+  expect(Tokens.ground, const Color(0xFF0B0A0D));
+  expect(Tokens.action, const Color(0xFF9B6CFF));
   expect(Tokens.loss, const Color(0xFFFF9A9A));
-  expect(Tokens.glass, const Color.fromRGBO(40, 62, 104, 0.45));
-  expect(Tokens.glassDense, const Color.fromRGBO(13, 21, 38, 0.80));
+  expect(Tokens.glass, const Color.fromRGBO(38, 30, 38, 0.62));
+  expect(Tokens.glassDense, const Color.fromRGBO(20, 16, 20, 0.86));
+  expect(Tokens.solid, const Color(0xFF1B161B));
 });
-test('text is readable on glass over each light', () {
-  // the same sum as tests/test_next_tokens.py: composite light over ground, glass over that, contrast >= 4.5
-  for (final light in [const Color.fromRGBO(59, 130, 246, 0.40), const Color.fromRGBO(73, 214, 160, 0.26), const Color.fromRGBO(99, 102, 241, 0.34)]) {
+test('text is readable on the cards over the brightest part of the glow, and on the white-on-violet action', () {
+  // composite the brightest glow colour over the ground, the card over that, contrast >= 4.5 (the builder adjusts the values until this holds)
+  for (final light in [Tokens.glowTop, Tokens.glowMid]) {
     final bare = Color.alphaBlend(light, Tokens.ground);
     for (final surface in [bare, Color.alphaBlend(Tokens.glass, bare), Color.alphaBlend(Tokens.glassDense, bare)]) {
       for (final ink in [Tokens.text, Tokens.muted, Tokens.profit, Tokens.loss, Tokens.warning]) {
@@ -73,6 +77,7 @@ test('text is readable on glass over each light', () {
       }
     }
   }
+  expect(contrast(Tokens.onAccent, Tokens.accent), greaterThanOrEqualTo(4.5));
 });
 test('formatInr', () {
   expect(formatInr(1248300), '₹12,48,300');
@@ -261,11 +266,11 @@ testWidgets('there is no Stop control in this stage', (t) async { expect(find.te
 
 - [ ] **Step 2: Owner: run and see them fail.**
 
-- [ ] **Step 3: Implement.** One blurred layer at most over another: the dock is glass, cards are glass, nothing glass sits inside a card.
+- [ ] **Step 3: Implement.** Any widget golden images are taken only after the final token values are settled by the contrast test. One blurred layer at most over another: the dock is glass, cards are glass, nothing glass sits inside a card.
 
-- [ ] **Step 4: Owner: run the tests, then look at Home on the phone beside `docs/design/rebuild/phone-chosen-look.jpg`.**
+- [ ] **Step 4: Owner: run the tests, then look at Home on the phone beside the new reference (the old `docs/design/rebuild/phone-chosen-look.jpg` shows the superseded midnight-blue look and stays as history).**
 
-Expected: same structure and colours; scrolling is smooth with the blur on. If it stutters, turn on "Reduce effects" in More (Task 6) and say so in the report.
+Expected: the same structure as the owner's second reference (Vaulta AI, rose glow, frosted cards, violet accent; `phone-chosen-look.jpg` is the superseded midnight-blue look, kept as history); scrolling is smooth with the blur on. If it stutters, turn on "Reduce effects" in More (Task 6) and say so in the report.
 
 - [ ] **Step 5: Commit**
 

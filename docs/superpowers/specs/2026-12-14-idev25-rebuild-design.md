@@ -6,7 +6,8 @@ Status: approved by the owner on 2026-12-14. Stage 0 (audit), stage 1 (the look 
 
 Mockups (sample figures only): the canvas "Phone app look options" in the owner's Claude artifacts, bottom two
 rows marked CHOSEN. Flat previews for the builder are in this repository:
-`docs/design/rebuild/phone-chosen-look.jpg` and `docs/design/rebuild/laptop-overview.jpg`. They were rendered with a
+`docs/design/rebuild/phone-chosen-look.jpg` and `docs/design/rebuild/laptop-overview.jpg` (both kept as history: they show
+the midnight-blue look the owner replaced on 2026-12-15). They were rendered with a
 fallback font and without the real blur, so they show layout and colour, not the final finish.
 
 This document replaces the look and screen list of `2026-10-18-phone-app-design.md`. That document's server facts,
@@ -25,8 +26,9 @@ The engine does not change. Every trading rule, safety check, research method an
 
 ## Goals
 
-1. **One look on both devices:** glass panels on a midnight-blue ground, with a floating dock on the phone and a
-   sidebar on the laptop (see "The look").
+1. **Two looks, one set of rules:** a flat dark-teal workspace with a sidebar on the laptop, and frosted cards on a
+   rose-glow dark ground with a floating dock on the phone (see "The look"). They no longer share tokens, but they
+   share every safety and honesty rule.
 2. **Android app that can look, stop and approve from the first release:** portfolio, ideas, practice accounts,
    stock pages, search and ask; the kill switch; review, place and reject of orders the agent has offered, with a
    fingerprint.
@@ -76,7 +78,7 @@ The engine does not change. Every trading rule, safety check, research method an
 - A true Android app plus a redesigned laptop dashboard (not one web app for both).
 - The phone may look, stop and approve from day one.
 - Card style: glass. Navigation on the phone: floating dock, no tab bar. Palette: midnight blue.
-  (The laptop's look was changed by the owner on 2026-12-15, see "The look".)
+  (Changed by the owner on 2026-12-15, see "The look": the laptop is flat dark teal, the phone is rose glow on near-black with violet.)
 - The pasted "idev25 product design and frontend architecture blueprint" is a reference for the laptop: its eight
   destinations, component list, freshness states, five separate concepts and safety rules are adopted here.
 - This session produces the design and the build plans only. No product code.
@@ -111,9 +113,9 @@ Stop and approve need a way to change something without giving that process the 
 
 ## The look
 
-Changed by the owner on 2026-12-15 (was: glass panels on midnight blue). The laptop is now flat dark teal. The phone's look is the
-subject of the next change and is still the midnight-blue glass described in "The phone app" until it is written here.
-The look is written as named tokens (CSS variables on the laptop, a Dart theme on the phone).
+Changed by the owner on 2026-12-15 (was: glass panels on midnight blue). The laptop is now flat dark teal; the phone has
+its own look (second table). The two no longer share tokens. Both are written once as named tokens (CSS variables on the
+laptop, a Dart theme on the phone).
 
 ### Laptop: a flat, dense, technical workspace
 
@@ -147,6 +149,41 @@ copied, not their brand, layout or features. Final values, as built and measured
 - **Rules:** text at least 4.5 to 1 on every surface it sits on (measured by the test and by `tools/next_check.js` from the
   real computed colours); a visible focus ring on every control; no animation; a panel inside a panel keeps only its hairline;
   only `tokens.css` sets panel fills. The Stop button is a loss-coloured hairline and text, filled on hover or focus.
+
+### Phone: frosted cards on a rose glow
+
+Changed by the owner on 2026-12-15 (was: midnight-blue glass matching the laptop). The laptop is now flat dark teal; the two
+no longer share tokens. The owner chose a second reference (Vaulta AI on Behance): a near-black ground with a warm
+rose-to-mauve glow rising from the top of the screen, soft frosted cards on top of it, large light figures, a violet accent
+and a floating dock. These values are the starting point: the builder must adjust them until text is at least 4.5 to 1 on
+its real backdrop (the glow, then the card over it) and report the final values.
+
+| Token | Value | Use |
+|---|---|---|
+| Ground | `#0B0A0D` | Screen background |
+| Glow | one static vertical gradient from the top: `rgba(214,128,140,0.55)` through `rgba(122,62,92,0.40)` to transparent at about 55% of the screen height; no animation | Behind the top of every screen |
+| Card (frosted) | `rgba(38,30,38,0.62)`, blur 18, edge `rgba(255,225,232,0.18)` | Cards and panels |
+| Dense card | `rgba(20,16,20,0.86)`, same blur and edge | Money and safety panels (see below) |
+| Solid fallback | `#1B161B` | "Reduce effects" and reduced transparency |
+| Text | `#F6EEF0` | Primary text |
+| Muted | `#C9B8BF` | Labels and secondary text |
+| Accent | violet `#9B6CFF` with `#FFFFFF` on it | Buttons, the waiting-order banner, the active dock item (action = accent) |
+| Profit / Loss / Warning | `#5FE0AC` / `#FF9A9A` / `#F8C257` | As before |
+| Radius | 22 | Cards |
+
+- **Type:** Inter (already shipped in `ui/fonts`), tabular figures for every number. Phone sizes: 38 px for the total,
+  16 px headings, 14 px body, 12 px labels; the large figures are light in weight.
+- **Shape as well as colour:** every gain or loss carries a sign or arrow; every status carries its word. Pills and the dock are full pills.
+- **Frosted-card rules (to keep the look readable):**
+  1. Text must reach 4.5 to 1 against the brightest part of the glow behind it, on a card and on the bare ground. The
+     plan's own test step checks this and the builder adjusts values until it holds.
+  2. The Approve screen, the kill-switch confirmation and any panel that states an amount of real money use the dense card.
+  3. At most one blurred layer over another. No frosted card on table rows.
+  4. A "Reduce effects" setting, and the phone's own reduce-transparency setting, swap the frosted cards for solid `#1B161B`
+     panels.
+  5. No animated background. The glow does not move.
+  6. The four-item dock (Home, Ideas, Practice, More), the mode badge sentences from the server and every safety and
+     honesty rule are unchanged.
 
 ## The phone app
 
@@ -488,10 +525,10 @@ browser. The two tracks do not depend on each other after stage 2, so either can
    hardware key). For the laptop I judge Tailscale plus the existing checks enough for one owner, and a login is a
    small later addition if the owner wants it.
 7. **Plain JavaScript on the laptop**, no framework.
-8. **Dense glass on money and safety panels, and a "Reduce effects" switch**, so the owner's glass choice never
-   costs readability.
-9. **Action colour `#2563EB`** in place of the blueprint's `#3B82F6`, because white text on the lighter blue fails
-   the contrast rule.
+8. **Dense cards on money and safety panels, and a "Reduce effects" switch** on the phone, so the owner's frosted-card
+   choice never costs readability.
+9. **Action colour:** the laptop's muted steel-teal `#2B6577` and the phone's violet accent, each chosen so that white text
+   passes the contrast rule (was `#2563EB`, in place of the blueprint's `#3B82F6`, until 2026-12-15).
 10. **Approve is not in the dock.** A waiting order is shown on Home, on the Ideas icon and in the Telegram link.
 11. **Eight laptop destinations**, with Settings inside System health, and the tools (position size, trade cost)
     there too.
