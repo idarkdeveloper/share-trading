@@ -23,3 +23,9 @@ graphify-out/
 
 # the new shell keeps browser code in a folder also called state/: that one is source, not data
 !trading_agent/ui/next/state/
+
+# the phone app's build output
+app/build/
+app/.dart_tool/
+app/android/.gradle/
+app/android/local.properties

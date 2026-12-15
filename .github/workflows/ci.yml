@@ -44,3 +44,17 @@ jobs:
       - run: python -m pytest -q -n auto                                # tests spread over the runner's cores
       - run: python -m trading_agent check --demo --dry-run
       - run: python -m trading_agent --market us check --demo --dry-run
+  phone-app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
