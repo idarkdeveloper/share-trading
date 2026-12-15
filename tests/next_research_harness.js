@@ -388,7 +388,7 @@ check("runs: odd, missing and unordered records read plainly", () => {
 // ---- the page -----------------------------------------------------------------------------------------------------------------------
 function fakeRoot() {
   const root = {listeners: {}, adds: 0, removes: 0, slots: {}, writes: {}, focused: []};
-  const names = ["rs-recs", "rs-track", "rs-runs", "rs-lookup"];
+  const names = ["rs-recs", "rs-track", "rs-runs", "rs-lookup", "rs-suggest", "rs-groww", "rs-card"];
   root.addEventListener = (t, f) => { root.adds++; (root.listeners[t] = root.listeners[t] || []).push(f); };
   root.removeEventListener = (t, f) => { root.removes++; root.listeners[t] = (root.listeners[t] || []).filter((x) => x !== f); };
   root.fire = (t, target) => (root.listeners[t] || []).slice().forEach((f) => f({type: t, target}));
@@ -401,7 +401,16 @@ function fakeRoot() {
     slot.querySelectorAll = (sel) => (/data-fold-key/.test(sel) ? [...h.matchAll(/data-fold-key="([^"]*)"/g)].map((m) => ({getAttribute: () => m[1].replace(/&amp;/g, "&"), focus: () => { root.focused.push("fold:" + m[1]); }})) : []);
     return slot;
   }
-  root.querySelector = (sel) => { const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
+  root.input = {value: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, closest(sel) { return /lookup-input/.test(sel) ? this : null; }};
+  root.lookupBtn = {disabled: false};
+  root.querySelector = (sel) => { if (/lookup-input/.test(sel)) return root.input; if (sel === 'button[data-action="lookup"]') return root.lookupBtn;
+    const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
+  const el2 = (kind, attrs) => ({attrs, disabled: false, getAttribute: (a) => (a in attrs ? attrs[a] : null), closest(sel) { return (kind === "option" && /role="option"/.test(sel)) || (kind === "action" && sel === "button[data-action]") || (kind === "retry" && sel === "button[data-retry]") ? this : null; }});
+  root.clickOption = (symbol) => root.fire("click", el2("option", {"data-symbol": symbol}));
+  root.clickAct = (act, extra) => root.fire("click", el2("action", Object.assign({"data-action": act}, extra)));
+  root.retryLookup = () => root.fire("click", el2("retry", {"data-retry": "rs-lookup"}));
+  root.type = (v) => { root.input.value = v; root.fire("input", root.input); };
+  root.key = (key) => { const ev = {type: "keydown", key, target: root.input, prevented: false, preventDefault() { this.prevented = true; }}; (root.listeners.keydown || []).slice().forEach((f) => f(ev)); return ev; };
   root.html = (n) => root.slots[n].innerHTML;
   const attr = (o) => (a) => (a in o ? o[a] : null);
   root.clickRetry = (id) => root.fire("click", {closest: (sel) => (sel.indexOf("data-retry") >= 0 ? {getAttribute: attr({"data-retry": id})} : null)});
@@ -414,6 +423,15 @@ function target() {
   t.removeEventListener = (n, f) => { t.listeners[n] = (t.listeners[n] || []).filter((x) => x !== f); };
   t.fire = (n) => (t.listeners[n] || []).slice().forEach((f) => f({type: n})); t.live = () => Object.values(t.listeners).reduce((a, l) => a + l.length, 0); return t;
 }
+function fakeDrawerRoot() {
+  const root = {listeners: {}, slots: {}, writes: {}};
+  root.addEventListener = (t, f) => { (root.listeners[t] = root.listeners[t] || []).push(f); };
+  root.removeEventListener = (t, f) => { root.listeners[t] = (root.listeners[t] || []).filter((x) => x !== f); };
+  root.querySelector = (sel) => { const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); if (!m) return null; const n = m[1]; if (!root.slots[n]) { let h = ""; root.writes[n] = 0; const slot = {}; Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; }}); slot.querySelector = (s) => (/chart-mount/.test(s) && /data-chart-mount/.test(h) ? {chart: true} : null); root.slots[n] = slot; } return root.slots[n]; };
+  root.html = (n) => root.querySelector('[data-slot="' + n + '"]').innerHTML;
+  root.clickRetry = (id) => (root.listeners.click || []).slice().forEach((f) => f({target: {closest: (sel) => (sel === "button[data-retry]" ? {getAttribute: () => id} : null)}}));
+  return root;
+}
 function pageRig(over) {
   over = over || {};
   const calls = [], gates = {}, fixture = over.fixture ? clone(over.fixture) : clone(FIXTURE), counts = {};
@@ -424,11 +442,30 @@ function pageRig(over) {
   };
   const gate = (name) => { let go; const p = new Promise((r) => { go = r; }); gates[name] = {p, go}; return gates[name]; };
   const Market = {state: route("state", "state"), approvals: route("approvals", "approvals"), regime: () => { throw new Error("not read here"); }};
-  const Research = {scorecard: route("scorecard", "scorecard")};
+  const STOCK = over.stockFixture || JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "research-stock.json"), "utf8")), args = {};
+  const route2 = (name, get) => (...a) => {
+    calls.push(name); counts[name] = (counts[name] || 0) + 1; (args[name] = args[name] || []).push(a);
+    const run = () => { const v = over.answers && over.answers[name] !== undefined ? (typeof over.answers[name] === "function" ? over.answers[name](...a) : over.answers[name]) : get(...a); return v && v.__error ? Promise.reject({status: v.__error.status, message: v.__error.message}) : Promise.resolve(clone(v)); };
+    return gates[name] ? gates[name].p.then(run) : run();
+  };
+  const lookups = {"SAMPLE-A": "lookup", "SAMPLE-B": "lookup_unpriced", "SAMPLE-C": "lookup_band"};
+  const Research = {scorecard: route("scorecard", "scorecard"), search: route2("search", (q) => (/^sample-a$/i.test(q) ? STOCK.search_one : /^zz/i.test(q) ? STOCK.search_none : STOCK.search)),
+    lookup: route2("lookup", (t) => STOCK[lookups[String(t).toUpperCase()] || "lookup"]), stock: route2("stock", () => STOCK.stock), candles: route2("candles", (t, r) => STOCK.candles[r] || STOCK.candles["6M"]),
+    news: route2("news", () => STOCK.news), announcements: route2("announcements", () => STOCK.announcements)};
+  const Deals = {insiderFor: route2("insider", () => STOCK.insider_for), fundsFor: route2("funds", () => STOCK.funds_for)};
+  const dwin = target(); dwin.location = {hash: over.hash || "#research"}; const hist = {replaced: [], replaceState(a, b, u) { this.replaced.push(u); dwin.location.hash = u; }};
+  const stash = {fires: [], timeouts: [], cleared: 0, drawer: null, opens: [], chartMounts: []};
+  const Drawer = {open: (o) => { const root = fakeDrawerRoot(); stash.drawer = {o, root, closed: 0, title: {textContent: o.title}, top: null, domRoot: {style: {}}}; stash.opens.push(stash.drawer); const d = stash.drawer;
+    d.close = () => { if (d.closed) return; d.closed = 1; stash.drawer = null; if (o.onClose) o.onClose(); }; return {close: d.close}; }};
+  const Chart = {mount: (el, o) => { const c = {o, updates: 0, destroys: 0, update: () => { c.updates++; }, destroy: () => { c.destroys++; }}; stash.chartMounts.push(c); return c; }};
   const timers = {fns: [], cleared: 0}, doc = target(), win = target(); let stored = over.lastVisit !== undefined ? over.lastVisit : MARKER, writes = 0;
-  const deps = {Market, Research, Loader, Model, doc, win, now: () => NOW, LastVisit: {read: () => stored, mark: () => { writes++; }, exists: () => true},
+  const docq = (sel) => (stash.drawer ? (sel === "[data-drawer-root]" ? stash.drawer.root : sel === ".drawer-title" ? stash.drawer.title : sel === ".drawer-root.rs-drawer" ? stash.drawer.domRoot : sel === "header" ? {getBoundingClientRect: () => ({bottom: 77})} : null) : null);
+  doc.querySelector = docq;
+  const deps = {Market, Research, Deals, Drawer, Chart, Address: require(path.join(dir, "state", "address.js")), history: hist, Loader, Model, doc, win: dwin, now: () => NOW,
+    setTimeout: (f, ms) => { stash.timeouts.push({f, ms, on: true}); return stash.timeouts.length; }, clearTimeout: (id) => { if (stash.timeouts[id - 1] && stash.timeouts[id - 1].on) { stash.timeouts[id - 1].on = false; stash.cleared++; } }, LastVisit: {read: () => stored, mark: () => { writes++; }, exists: () => true},
     setInterval: (f, ms) => { timers.fns.push({f, ms, on: true}); return timers.fns.length; }, clearInterval: (id) => { if (timers.fns[id - 1] && timers.fns[id - 1].on) { timers.fns[id - 1].on = false; timers.cleared++; } }};
-  return {deps, calls, counts, gate, gates, timers, doc, win, root: fakeRoot(), page: ResearchPage.create(deps), writes: () => writes, fixture};
+  const flush = () => { const live = stash.timeouts.filter((t) => t.on); live.forEach((t) => { t.on = false; t.f(); }); return live.length; };
+  return {deps, calls, counts, args, gate, gates, timers, doc, win: dwin, dwin, stash, hist, flush, STOCK, root: fakeRoot(), page: ResearchPage.create(deps), writes: () => writes, fixture};
 }
 const settle = () => new Promise((r) => setTimeout(r, 15));
 const strip = (h) => h.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ");
@@ -436,7 +473,7 @@ const strip = (h) => h.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/
 check("research page: first paint is loading, then each section settles; the state and the approvals are asked once, the scorecard once", async () => {
   const r = pageRig(), done = r.page.render(r.root);
   for (const s of ["rs-recs", "rs-track", "rs-runs"]) assert.ok(r.root.html(s).includes('data-section="' + s + '"') && r.root.html(s).includes('data-state="loading"'), s);
-  assert.strictEqual(r.root.html("rs-lookup"), "", "the look-up slot is left empty for the next task");
+  assert.ok(r.root.html("rs-lookup").includes('data-section="rs-lookup"'), "the look-up box is there from the first paint");
   await done;
   for (const s of ["rs-recs", "rs-track", "rs-runs"]) assert.ok(r.root.html(s).includes('data-state="ready"'), s);
   assert.deepStrictEqual(r.calls.slice().sort(), ["approvals", "scorecard", "state"]);
@@ -529,6 +566,224 @@ check("analysis card: a caller may say in its own words why the buy filters have
   assert.ok(AnalysisCard.html({symbol: "s", call: "c", reason: "r", filters: {note: "  "}, permission: "p", order: "o"}).includes("<dd>Not available</dd>"));
   assert.ok(AnalysisCard.html({symbol: "s", call: "c", reason: "r", filters: {ok: true, text: "fine"}, permission: "p", order: "o"}).includes("Passed · fine"));
   assert.ok(AnalysisCard.html({symbol: "s", call: "c", reason: "r", filters: {ok: false, note: "ignored"}, permission: "p", order: "o"}).includes("<dd>Not passed</dd>"));
+});
+// ======================= the stock look-up and the stock drawer (stage 6, task 6) =====================================================
+const STOCK = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "research-stock.json"), "utf8"));
+const StockModel = require(path.join(dir, "pages", "stock-model.js"));
+const StockPage = require(path.join(dir, "pages", "research-stock.js"));
+const DetailDrawer = require(path.join(dir, "components", "detail-drawer.js"));
+const lookupOf = (key, over) => ok(Object.assign(clone(STOCK[key || "lookup"]), over));
+const stOf = (groww) => ok(Object.assign(clone(FIXTURE.state), {connections: Object.assign({}, FIXTURE.state.connections, {groww})}));
+const rawOf = (over) => Object.assign({stock: ok(STOCK.stock), candles: ok(STOCK.candles["6M"]), news: ok(STOCK.news), announcements: ok(STOCK.announcements), insider: ok(STOCK.insider_for), funds: ok(STOCK.funds_for)}, over);
+
+check("stock fixture: the engine's own keys, invented names only", () => {
+  assert.deepStrictEqual(Object.keys(STOCK).sort(), ["announcements", "announcements_error", "candles", "candles_empty", "funds_for", "insider_empty", "insider_for", "lookup", "lookup_band", "lookup_unpriced", "news", "news_empty", "search", "search_none", "search_one", "stock"]);
+  for (const m of JSON.stringify(STOCK).match(/SAMPLE-[A-Z]\b|Sample (?:Person|Investor|Mutual Fund|Insurance) [A-Za-z]+|Sample Company [A-Z]\b/g)) assert.ok(/^SAMPLE-[A-F]$|^Sample Company [A-F]$|^Sample (Person|Investor|Insurance) (One|Two)$|^Sample Mutual Fund One$/.test(m), m);
+});
+check("stock model: safeLink keeps only http and https addresses with a host", () => {
+  for (const [u, want] of [["https://x.example.invalid/a", "https://x.example.invalid/a"], ["http://x.example.invalid", "http://x.example.invalid"], ["HTTPS://X.EXAMPLE.INVALID/p?q=1#f", "HTTPS://X.EXAMPLE.INVALID/p?q=1#f"], ["https://x.example.invalid:8080/a", "https://x.example.invalid:8080/a"],
+    ["javascript:alert(1)", null], ["JaVaScRiPt:alert(1)", null], ["//evil.example", null], ["//evil.example/x.pdf", null], ["data:text/html,x", null], ["", null], ["   ", null], ["ftp://x.example.invalid", null], ["https://", null], ["https:///path", null],
+    ["https://x.example.invalid/a b", null], ["https://x.example.invalid/\u0000", null], ["https://u:p@x.example.invalid/", null], ["https://x.example.invalid\\@evil.example", null], ["/relative/path", null], ["https:/x.example.invalid", null],
+    ['https://x.example.invalid/"onmouseover="x', null], ["https://x.example.invalid/<b>", null], ["https://" + "a".repeat(2100), null], [undefined, null], [null, null], [5, null], [{}, null], [["https://x.example.invalid"], null], ["https://x y.invalid", null], ["https://-bad.invalid/", null]])
+    assert.strictEqual(StockModel.safeLink(u), want, JSON.stringify(u));
+});
+check("stock model: the card is the engine's fractions formatted, with no verdict or score of its own", () => {
+  const m = StockModel.card(lookupOf(), stOf(false)); assert.strictEqual(m.state, "ready");
+  assert.deepStrictEqual([m.symbol, m.name, m.price, m.matched, m.grow], ["SAMPLE-A", "Sample Company A", "₹112.50", null, null]);
+  const e = STOCK.lookup.momentum; assert.strictEqual(m.momentum.rows[0].value, Format.signed(e.ret_1m, "pct").text); assert.strictEqual(m.momentum.rows[0].label, "1 month");
+  assert.deepStrictEqual(m.momentum.rows.map((r) => r.label), ["1 month", "3 months", "6 months", "12 months", "12 months, leaving out the last month", "From the 52-week high", "Above the 200-day average"]);
+  assert.strictEqual(m.momentum.rows[6].value, "Yes"); assert.strictEqual(m.momentum.word, "Strong"); assert.strictEqual(m.momentum.summary, STOCK.lookup.momentum_summary);
+  const five = StockModel.card(lookupOf("lookup", {momentum: Object.assign({}, STOCK.lookup.momentum, {ret_1m: 0.052})}), null); assert.strictEqual(five.momentum.rows[0].value, "▲ +5.20%"); assert.strictEqual(five.momentum.rows[0].tone, "profit");
+  assert.strictEqual(StockModel.card(lookupOf("lookup", {momentum: Object.assign({}, STOCK.lookup.momentum, {ret_1m: -0.0123, above_200dma: false})}), null).momentum.rows[0].value, "▼ −1.23%");
+  assert.strictEqual(m.held, "The practice account holds 10 shares, average price ₹112.50; stop at ₹103.19 (trailing)."); assert.strictEqual(m.band, "Price band: Not available".replace("Price band: ", ""));
+  assert.deepStrictEqual(Object.keys(m).filter((k) => /score|grade|check|rating|verdict|recommend|buy|sell|signal/i.test(k)), [], "nothing of the page's own");
+  assert.strictEqual(m.filters.note, "filter data unavailable: promoter pledges (buys are held back only by the other rules)"); assert.deepStrictEqual([m.filters.known, m.filters.flags, m.filters.block], [true, [], false]);
+});
+check("stock model: an unpriced stock, a banded one with reasons, and a held one read as the engine said", () => {
+  const u = StockModel.card(lookupOf("lookup_unpriced"), null); assert.strictEqual(u.price, "Not available"); assert.strictEqual(u.band, "price band 10%: a fall can be hard to exit; caution"); assert.strictEqual(u.held, null);
+  const b = StockModel.card(lookupOf("lookup_band"), null); assert.strictEqual(b.band, "price band 5%: liquidity can vanish in a fall; not bought"); assert.strictEqual(b.bandSkip, true);
+  assert.deepStrictEqual(b.filters.flags, ["ASM Stage 1", "Results due 17 Dec"]); assert.strictEqual(b.filters.reasons.length, 2); assert.strictEqual(b.filters.block, true); assert.strictEqual(b.momentum.word, "Insufficient"); assert.strictEqual(b.momentum.rows[2].value, "Not available"); assert.strictEqual(b.momentum.rows[6].value, "Not available");
+  for (const bad of [{price: 0.5}, {price: "112"}, {price: NaN}, {price: null}, {price: undefined}]) assert.strictEqual(StockModel.card(lookupOf("lookup", bad), null).price, bad.price === 0.5 ? "₹0.50" : "Not available", JSON.stringify(bad));
+  const none = StockModel.card(lookupOf("lookup", {filter_flags: undefined, filter_reasons: undefined, band: undefined, band_note: undefined, momentum: {error: "x"}, momentum_summary: undefined, position: undefined, name: null}), null);
+  assert.deepStrictEqual([none.filters.known, none.band, none.name, none.momentum.word, none.momentum.summary, none.held], [false, "Not available", "Not available", "Not available", "Not available", null]);
+  assert.strictEqual(StockModel.card(lookupOf("lookup", {matched_from: "sample"}), null).matched, "sample");
+  for (const r of [bad(500, "x"), undefined, null, ok({}), ok([]), ok({ticker: ""})]) { const m = StockModel.card(r, null); assert.strictEqual(m.state, "error"); assert.strictEqual(m.message, "Could not load this. Try again."); }
+});
+check("stock model: the Groww line only when the engine says Groww is set up", () => {
+  assert.strictEqual(StockModel.card(lookupOf(), stOf(true)).grow, "With Groww set up, this price is read through Groww, which can use one of Groww's daily logins.");
+  for (const st of [stOf(false), null, undefined, ok({}), ok({connections: {}}), ok({connections: {groww: "yes"}}), bad(500, "x"), ok({connections: {groww: 1}})]) assert.strictEqual(StockModel.card(lookupOf(), st).grow, null, JSON.stringify(st));
+  assert.strictEqual(StockModel.card(lookupOf(), {connections: {groww: true}}).grow !== null, true, "a bare state object works too");
+});
+check("stock model: the drawer's parts, each its own state, with the engine's figures and times", () => {
+  const m = StockModel.drawer(rawOf(), NOW);
+  assert.strictEqual(m.title, "Sample Company A"); assert.strictEqual(m.asOf, STOCK.stock.fetched_at * 1000); assert.strictEqual(Format.ist(m.asOf, NOW), "10:30 IST");
+  assert.deepStrictEqual(m.price.rows.map((r) => r.label), ["Last", "Change", "Open", "Previous close", "Day low", "Day high", "Volume"]);
+  assert.deepStrictEqual([m.price.rows[0].value, m.price.rows[1].value, m.price.rows[1].tone, m.price.rows[6].value], ["₹112.50", "▲ +4.17% (▲ +₹4.50)", "profit", "6,54,321"]);
+  const f = Object.fromEntries(m.figures.rows.map((r) => [r.label, r.value])); assert.deepStrictEqual(f, {"Market cap": STOCK.stock.fundamentals.market_cap_text, "P/E": "22.5", "Industry P/E": "Not available", "P/B": "4.5", "EPS": "₹5", ROE: "20.00%", "Dividend yield": "1.25%", "Debt to equity": "0.45", "Book value": "₹25", "Face value": "₹1", "52-week low": "₹80", "52-week high": "₹130"});
+  assert.ok(m.chart.state === "ready" && m.chart.points.length === 60 && m.chart.points[0].t === STOCK.candles["6M"].bars[0].time && m.chart.points[0].v === STOCK.candles["6M"].bars[0].close);
+  assert.deepStrictEqual(m.news.items.map((i) => [i.title, i.link, i.source]), [["Sample Company A wins an invented order", "https://news.example.invalid/a/1", "Example Wire"], ["Analysts raise a target on Sample Company A", "http://news.example.invalid/a/2", "Example Daily"], ["A headline whose link is not a web address", null, "Example Wire"]]);
+  assert.strictEqual(m.news.items[0].when, "11 Dec, 19:30 IST".replace("19:30", Format.ist(STOCK.news.items[0].published, NOW).split(", ")[1].replace(" IST", "")) + (Format.ist(STOCK.news.items[0].published, NOW).endsWith("IST") ? "" : "")); assert.ok(/IST$/.test(m.news.items[0].when));
+  assert.ok(m.news.note.includes("not recommendations"));
+  assert.strictEqual(m.announcements.items[0].at, "2026-12-12 17:45:02", "NSE's own text, as written"); assert.strictEqual(m.announcements.items[0].link, "https://nsearchives.example.invalid/corp/sample-a-board.pdf"); assert.strictEqual(m.announcements.items[1].link, null, "//evil.example is dropped"); assert.strictEqual(m.announcements.items[2].link, null);
+  assert.deepStrictEqual(m.insider.rows[0], {date: "10 Dec 2026", who: "Sample Person One", category: "Promoter Group", side: "Buy", mode: "Market Purchase", qty: "5,000", value: "₹5,50,000"});
+  assert.deepStrictEqual(m.funds.rows[1], {date: "2 Dec 2026", who: "Sample Insurance Two", side: "Sell", kind: "block", exchange: "BSE", qty: "50,000", price: "₹104", value: "₹52,00,000"});
+  assert.ok(/Inputs to research, not recommendations\.$/.test(m.insider.note) && /Inputs to research, not recommendations\.$/.test(m.funds.note) && /^Updated /.test(m.insider.note));
+  for (const k of ["price", "figures", "chart", "news", "announcements", "insider", "funds"]) assert.strictEqual(m[k].state, "ready", k);
+});
+check("stock model: a failed part marks only itself; empty and odd answers read plainly", () => {
+  for (const [key, parts] of [["stock", ["price", "figures"]], ["candles", ["chart"]], ["news", ["news"]], ["announcements", ["announcements"]], ["insider", ["insider"]], ["funds", ["funds"]]]) {
+    const m = StockModel.drawer(rawOf({[key]: bad(500, "boom")}), NOW);
+    for (const k of ["price", "figures", "chart", "news", "announcements", "insider", "funds"]) assert.strictEqual(m[k].state, parts.includes(k) ? "error" : "ready", key + " -> " + k);
+    assert.strictEqual(m[parts[0]].message, "Could not load this. Try again.");
+  }
+  const e = StockModel.drawer(rawOf({candles: ok(STOCK.candles_empty), news: ok(STOCK.news_empty), announcements: ok(STOCK.announcements_error), insider: ok(STOCK.insider_empty), funds: ok({trades: [], error: "the book is old", days: 30})}), NOW);
+  assert.deepStrictEqual([e.chart.state, e.chart.message], ["empty", "price history unavailable"]); assert.deepStrictEqual([e.news.state, e.news.message], ["empty", "No headlines were found for this stock."]);
+  assert.deepStrictEqual([e.announcements.state, e.announcements.message], ["empty", "NSE did not answer (invented)"]); assert.strictEqual(e.insider.message, "No insider trades in this stock in the last 30 days."); assert.strictEqual(e.funds.message, "the book is old");
+  const odd = StockModel.drawer({}, NOW); for (const k of ["price", "figures", "chart", "news", "announcements", "insider", "funds"]) assert.strictEqual(odd[k].state, "error", k); assert.strictEqual(odd.asOf, null); assert.strictEqual(odd.title, null);
+  for (const t of [undefined, null, 5, "x", [], {}, {fetched_at: "1"}]) assert.strictEqual(StockModel.drawer(rawOf({stock: ok({price: {}, fundamentals: null, fetched_at: t})}), NOW).asOf, null, JSON.stringify(t));
+  assert.strictEqual(StockModel.drawer(rawOf({stock: ok({price: {}, fundamentals: null, week52: null, fetched_at: 1.7e9})}), NOW).figures.rows.every((r) => r.value === "Not available"), true, "no fundamentals: every figure is Not available, never 0");
+  const every = []; (function walk(v) { if (typeof v === "string") every.push(v); else if (v && typeof v === "object") Object.values(v).forEach(walk); })(StockModel.drawer(rawOf({stock: ok({price: {}})}), NOW)); every.forEach((s) => assert.ok(!/\bNaN\b|undefined|\bnull\b/.test(s), s));
+});
+check("stock model: at most 50 insider and fund rows are drawn", () => {
+  const many = (rows) => Array.from({length: 60}, (_, i) => Object.assign({}, rows[0], {date: "2026-12-10"}));
+  const m = StockModel.drawer(rawOf({insider: ok(Object.assign(clone(STOCK.insider_for), {trades: many(STOCK.insider_for.trades)})), funds: ok(Object.assign(clone(STOCK.funds_for), {trades: many(STOCK.funds_for.trades)}))}), NOW);
+  assert.deepStrictEqual([m.insider.rows.length, m.funds.rows.length], [50, 50]);
+});
+check("stock model: the model never changes what it is given", () => {
+  const raw = rawOf(), b = JSON.stringify(raw); StockModel.drawer(raw, NOW); assert.strictEqual(JSON.stringify(raw), b); const l = lookupOf(), bl = JSON.stringify(l); StockModel.card(l, stOf(true)); assert.strictEqual(JSON.stringify(l), bl);
+  const src = fs.readFileSync(path.join(dir, "pages", "stock-model.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.ok(!/\.\s*(reduce|toFixed)\(|\bMath\.(round|floor|ceil|pow|sqrt|min|max)\(|\*\s*(100\b|1e)/.test(src.replace(/fetched_at \* 1000/g, "")), "no arithmetic on figures");
+});
+// ---- the look-up box ----------------------------------------------------------------------------------------------------------------
+const textOf = (h) => strip(h);
+check("look-up: typing asks only for suggestions, after 250 ms and 2 characters; the look-up is never sent by typing", async () => {
+  const r = pageRig(); await r.page.render(r.root); r.root.type("s"); assert.strictEqual(r.stash.timeouts.filter((x) => x.on).length, 0, "one character asks for nothing");
+  r.root.type("sa"); r.root.type("sam"); assert.strictEqual(r.stash.timeouts.filter((x) => x.on).length, 1, "a newer keystroke replaces the waiting one"); assert.strictEqual(r.stash.timeouts.filter((x) => x.on)[0].ms, 250);
+  assert.strictEqual(r.counts.search || 0, 0); r.flush(); await settle(); assert.strictEqual(r.counts.search, 1); assert.deepStrictEqual(r.args.search[0], ["sam"]); assert.strictEqual(r.counts.lookup || 0, 0, "typing never looks up");
+  const h = r.root.html("rs-suggest"); assert.ok(h.includes('role="listbox"') && (h.match(/role="option"/g) || []).length === 6 && h.includes('data-symbol="SAMPLE-A"') && h.includes("Sample Company A"));
+  assert.strictEqual(r.root.input.attrs["aria-expanded"], "true"); assert.strictEqual(r.root.html("rs-card"), "");
+  r.root.type(" "); assert.strictEqual(r.root.html("rs-suggest"), "", "back under two characters: the list goes"); assert.strictEqual(r.root.input.attrs["aria-expanded"], "false"); assert.strictEqual(r.counts.lookup || 0, 0); r.page.leave();
+});
+check("look-up: a newer query's answer wins, and a late older one draws nothing", async () => {
+  const r = pageRig(); await r.page.render(r.root); const held = {}; r.deps.Research.search = (q) => new Promise((res) => { held[q] = () => res(clone(q === "sample" ? STOCK.search : STOCK.search_one)); });
+  r.root.type("sample"); r.flush(); r.root.type("sample-a"); r.flush(); held["sample-a"](); await settle(); held["sample"](); await settle();
+  assert.strictEqual((r.root.html("rs-suggest").match(/role="option"/g) || []).length, 1, "only the second query's suggestion"); assert.ok(r.root.html("rs-suggest").includes("SAMPLE-A"));
+  r.root.type("sample"); r.flush(); r.page.leave(); held["sample"](); await settle(); assert.ok((r.root.html("rs-suggest").match(/role="option"/g) || []).length <= 1, "nothing draws after leaving");
+});
+check("look-up: a suggestions answer that comes after the look-up was sent draws nothing", async () => {
+  const r = pageRig(); await r.page.render(r.root); let release; r.deps.Research.search = () => new Promise((res) => { release = () => res(clone(STOCK.search)); });
+  r.root.type("sample"); r.flush(); await settle(); r.root.input.value = "sample"; r.root.key("Enter"); await settle(); assert.strictEqual(r.counts.lookup, 1);
+  release(); await settle(); assert.strictEqual(r.root.html("rs-suggest"), "", "the list does not come back over the card"); assert.strictEqual(r.root.input.attrs["aria-expanded"], "false"); r.page.leave();
+});
+check("look-up: arrow keys move through the options, Enter on one looks it up once and draws the card with Open stock page", async () => {
+  const r = pageRig(); await r.page.render(r.root); r.root.type("sample"); r.flush(); await settle();
+  let ev = r.root.key("ArrowDown"); assert.ok(ev.prevented && r.root.html("rs-suggest").includes('id="rs-opt-0" class="rs-option" aria-selected="true"') && r.root.input.attrs["aria-activedescendant"] === "rs-opt-0");
+  r.root.key("ArrowDown"); assert.strictEqual(r.root.input.attrs["aria-activedescendant"], "rs-opt-1"); r.root.key("ArrowUp"); r.root.key("ArrowUp"); assert.strictEqual(r.root.input.attrs["aria-activedescendant"], "rs-opt-5", "wraps round");
+  r.root.key("ArrowDown"); assert.strictEqual(r.root.input.attrs["aria-activedescendant"], "rs-opt-0"); assert.strictEqual(r.counts.lookup || 0, 0, "arrows look nothing up");
+  ev = r.root.key("Enter"); await settle(); assert.ok(ev.prevented); assert.strictEqual(r.counts.lookup, 1); assert.deepStrictEqual(r.args.lookup[0], ["SAMPLE-A"]); assert.strictEqual(r.root.input.value, "SAMPLE-A"); assert.strictEqual(r.root.html("rs-suggest"), "");
+  const c = r.root.html("rs-card"); assert.ok(c.includes("Sample Company A") && c.includes("₹112.50") && c.includes('data-action="open-stock" data-symbol="SAMPLE-A">Open stock page</button>') && c.includes("The practice account holds 10 shares"));
+  assert.ok(!/\b(NaN|undefined|null)\b/.test(textOf(c))); assert.strictEqual(r.root.lookupBtn.disabled, false); r.page.leave();
+});
+check("look-up: Enter with nothing chosen looks up what was typed; empty text asks for nothing; a click on an option looks it up", async () => {
+  const r = pageRig(); await r.page.render(r.root); r.root.input.value = "  "; r.root.key("Enter"); await settle(); assert.strictEqual(r.counts.lookup || 0, 0); assert.ok(r.root.html("rs-card").includes("Type a company name or an NSE code first."));
+  r.root.input.value = " Sample Company C "; r.root.key("Enter"); await settle(); assert.strictEqual(r.counts.lookup, 1); assert.deepStrictEqual(r.args.lookup[0], ["Sample Company C"]);
+  r.root.input.value = "SAMPLE-C"; r.root.clickAct("lookup"); await settle(); assert.strictEqual(r.counts.lookup, 2); assert.ok(r.root.html("rs-card").includes("ASM Stage 1") && r.root.html("rs-card").includes("price band 5%: liquidity can vanish in a fall; not bought") && r.root.html("rs-card").includes("results due 17 Dec"));
+  r.root.type("sample"); r.flush(); await settle(); r.root.clickOption("SAMPLE-B"); await settle(); assert.strictEqual(r.counts.lookup, 3); assert.deepStrictEqual(r.args.lookup[2], ["SAMPLE-B"]); assert.ok(r.root.html("rs-card").includes("Not available"), "no price reads Not available");
+  r.page.leave();
+});
+check("look-up: one look-up at a time, none repeated by the page, a failed one offers a retry the person presses", async () => {
+  const r = pageRig(); await r.page.render(r.root); const g = r.gate("lookup"); r.root.input.value = "SAMPLE-A"; r.root.clickAct("lookup"); await settle();
+  assert.strictEqual(r.root.lookupBtn.disabled, true); assert.ok(r.root.html("rs-card").includes("Looking up")); r.root.clickAct("lookup"); r.root.key("Enter"); r.root.clickOption("SAMPLE-A"); await settle(); assert.strictEqual(r.counts.lookup, 1, "a second press while one is open sends nothing");
+  g.go(); await settle(); assert.strictEqual(r.counts.lookup, 1); delete r.gates.lookup;
+  const f = pageRig({answers: {lookup: {__error: {status: 500, message: "groww said <b>no</b>"}}}}); await f.page.render(f.root); f.root.input.value = "SAMPLE-A"; f.root.clickAct("lookup"); await settle();
+  const c = f.root.html("rs-card"); assert.ok(c.includes("Could not load this. Try again.") && c.includes('data-retry="rs-lookup"') && !c.includes("groww said")); f.timers.fns.forEach((x) => x.on && x.f()); await settle(); f.flush(); await settle(); assert.strictEqual(f.counts.lookup, 1, "nothing retries by itself");
+  f.root.retryLookup(); await settle(); assert.strictEqual(f.counts.lookup, 2); assert.deepStrictEqual(f.args.lookup[1], ["SAMPLE-A"]); f.page.leave(); r.page.leave();
+});
+check("look-up: a search that fails says so and leaves the box usable; no match says so", async () => {
+  const r = pageRig({answers: {search: {__error: {status: 500, message: "x"}}}}); await r.page.render(r.root); r.root.type("sample"); r.flush(); await settle(); assert.ok(textOf(r.root.html("rs-suggest")).includes("Suggestions are not available. You can still press Look up.")); assert.strictEqual(r.counts.search, 1);
+  const n = pageRig(); await n.page.render(n.root); n.root.type("zzzz"); n.flush(); await settle(); assert.ok(textOf(n.root.html("rs-suggest")).includes("No matches.")); assert.strictEqual(n.root.input.attrs["aria-expanded"], "false"); r.page.leave(); n.page.leave();
+});
+check("look-up: the Groww line only when the engine says Groww is set up; hostile engine text is escaped", async () => {
+  const off = pageRig(); await off.page.render(off.root); assert.strictEqual(off.root.html("rs-groww"), "");
+  const st = clone(FIXTURE.state); st.connections.groww = true; const on = pageRig({fixture: Object.assign(clone(FIXTURE), {state: st})}); await on.page.render(on.root);
+  assert.ok(textOf(on.root.html("rs-groww")).includes("With Groww set up, this price is read through Groww, which can use one of Groww's daily logins."));
+  on.root.input.value = "SAMPLE-A"; on.root.clickAct("lookup"); await settle(); assert.ok(textOf(on.root.html("rs-card")).includes("Groww's daily logins."));
+  const evil = pageRig({answers: {lookup: Object.assign(clone(STOCK.lookup), {name: "<img src=x onerror=alert(1)>", momentum_summary: "<script>x</script>", filter_reasons: ["<b>r</b>"], filter_flags: ["<i>f</i>"], band_note: "<u>b</u>", matched_from: "<s>m</s>"})}});
+  await evil.page.render(evil.root); evil.root.input.value = "SAMPLE-A"; evil.root.clickAct("lookup"); await settle(); const c = evil.root.html("rs-card");
+  for (const raw of ["<img", "<script>", "<b>r</b>", "<i>f</i>", "<u>b</u>", "<s>m</s>"]) assert.ok(!c.includes(raw), raw); assert.ok(c.includes("&lt;img src=x onerror=alert(1)&gt;") && c.includes("&lt;b&gt;r&lt;/b&gt;"));
+  const lg = pageRig(); await lg.page.render(lg.root); lg.root.input.value = "SAMPLE-A"; lg.root.clickAct("lookup"); const late = lg.root.slots["rs-card"].innerHTML; lg.page.leave(); await settle(); assert.strictEqual(lg.root.slots["rs-card"].innerHTML, late, "a look-up answer after leaving draws nothing");
+  off.page.leave(); on.page.leave(); evil.page.leave();
+});
+
+// ---- the stock drawer -----------------------------------------------------------------------------------------------------------------
+check("drawer: Open stock page opens it below the header, puts ?stock in the address and loads six parts, never the look-up", async () => {
+  const r = pageRig(); await r.page.render(r.root); const before = r.counts.lookup || 0;
+  r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle();
+  assert.strictEqual(r.stash.opens.length, 1); const d = r.stash.opens[0]; assert.strictEqual(d.o.title, "SAMPLE-A"); assert.strictEqual(d.o.className, "rs-drawer"); assert.strictEqual(d.domRoot.style.top, "77px", "below the header, so Stop stays in view");
+  assert.deepStrictEqual(r.hist.replaced, ["#research?stock=SAMPLE-A"]); for (const k of ["stock", "candles", "news", "announcements", "insider", "funds"]) assert.strictEqual(r.counts[k], 1, k);
+  assert.deepStrictEqual(r.args.candles[0], ["SAMPLE-A", "6M"]); assert.deepStrictEqual(r.args.insider[0], ["SAMPLE-A"]); assert.strictEqual(r.counts.lookup || 0, before, "the drawer reads six other things and never the look-up");
+  for (const id of ["st-price", "st-chart", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"]) assert.ok(d.root.html(id).includes('data-section="' + id + '"') && d.root.html(id).includes('data-state="ready"'), id);
+  assert.strictEqual(d.title.textContent, "Sample Company A"); assert.deepStrictEqual(r.stash.chartMounts[0].o.ranges, ["1M", "6M", "1Y"]); assert.strictEqual(r.stash.chartMounts[0].o.range, "6M"); assert.strictEqual(r.stash.chartMounts[0].o.points.length, 60);
+  const text = textOf(d.root.html("st-price") + d.root.html("st-figures") + d.root.html("st-announcements") + d.root.html("st-insider") + d.root.html("st-funds"));
+  assert.ok(text.includes("As of 10:30 IST.") && text.includes("₹112.50") && text.includes("22.5") && text.includes("2026-12-12 17:45:02") && text.includes("Sample Person One") && text.includes("Sample Mutual Fund One") && text.includes("Inputs to research, not recommendations."));
+  assert.ok(!/\b(NaN|undefined|null)\b/.test(text)); r.page.leave();
+});
+check("drawer: closing it removes the address parameter; leaving the page closes it without touching the address and cancels its loads", async () => {
+  const r = pageRig(); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0];
+  d.close(); assert.strictEqual(d.closed, 1); assert.strictEqual(r.hist.replaced[r.hist.replaced.length - 1], "#research"); assert.strictEqual(r.dwin.location.hash, "#research");
+  const l = pageRig(); await l.page.render(l.root); const g = l.gate("news"); l.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d2 = l.stash.opens[0], n = l.hist.replaced.length, writes = {...d2.root.writes};
+  l.dwin.location.hash = "#portfolio"; l.page.leave(); assert.strictEqual(d2.closed, 1, "leaving closes the drawer"); assert.strictEqual(l.hist.replaced.length, n, "the address is left alone when the page is left");
+  g.go(); await settle(); assert.deepStrictEqual(d2.root.writes, writes, "a late answer draws nothing"); assert.strictEqual(l.dwin.location.hash, "#portfolio"); r.page.leave();
+});
+check("drawer: #research?stock=SAMPLE-A opens it on render, with no look-up; closing the old one for another symbol leaves the address alone", async () => {
+  const r = pageRig({hash: "#research?stock=SAMPLE-A"}); await r.page.render(r.root); await settle(); assert.strictEqual(r.stash.opens.length, 1); assert.strictEqual(r.stash.opens[0].o.title, "SAMPLE-A"); assert.strictEqual(r.hist.replaced.length, 0, "the address already says it");
+  assert.strictEqual(r.counts.lookup || 0, 0); assert.strictEqual(r.counts.stock, 1);
+  r.dwin.location.hash = "#research?stock=SAMPLE-C"; r.dwin.fire("hashchange"); await settle(); assert.strictEqual(r.stash.opens.length, 2); assert.strictEqual(r.stash.opens[0].closed, 1); assert.strictEqual(r.stash.opens[1].o.title, "SAMPLE-C"); assert.strictEqual(r.hist.replaced.length, 0);
+  r.dwin.fire("hashchange"); assert.strictEqual(r.stash.opens.length, 2, "the same symbol again opens nothing new");
+  r.dwin.location.hash = "#research"; r.dwin.fire("hashchange"); assert.strictEqual(r.stash.opens[1].closed, 1); r.page.leave(); assert.strictEqual(r.dwin.live(), 0, "the hashchange listener is gone");
+  const o = pageRig({hash: "#overview?stock=SAMPLE-A"}); await o.page.render(o.root); assert.strictEqual(o.stash.opens.length, 0, "only on the research page"); o.page.leave();
+});
+check("drawer: a hostile symbol in the address is refused by the services' own check, nothing is sent, and it shows as plain text", async () => {
+  const ResearchService = require(path.join(dir, "services", "research-service.js")), DealsService = require(path.join(dir, "services", "deals-service.js")), sent = [];
+  const Api = {get: (p) => { sent.push(p); return Promise.resolve({}); }, post: () => { throw new Error("post"); }};
+  for (const hostile of ["%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E", "..%2F..%2Fetc", "A%20B", "%3Cb%3Ex%3C%2Fb%3E"]) {
+    const r = pageRig({hash: "#research?stock=" + hostile}); const real = ResearchService.create(Api), deals = DealsService.create(Api);
+    Object.assign(r.deps.Research, {stock: real.stock, candles: real.candles, news: real.news, announcements: real.announcements}); Object.assign(r.deps.Deals, {insiderFor: deals.insiderFor, fundsFor: deals.fundsFor});
+    await r.page.render(r.root); await settle(); const d = r.stash.opens[0]; assert.ok(d, hostile); assert.strictEqual(d.o.title, decodeURIComponent(hostile), "the title is plain text for the drawer to escape");
+    for (const id of ["st-price", "st-chart", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"]) assert.ok(d.root.html(id).includes('data-state="error"'), id + " " + hostile);
+    const all = ["st-price", "st-news", "st-funds"].map((i) => d.root.html(i)).join(""); assert.ok(!/<img|<b>|onerror/.test(all.replace(/&lt;[^]*?&gt;/g, "")), hostile); r.page.leave();
+  }
+  assert.deepStrictEqual(sent, [], "not one request went out");
+});
+check("drawer: each part loads and fails on its own, with its own retry; a failed refresh of one part never touches the others", async () => {
+  const r = pageRig({answers: {news: {__error: {status: 500, message: "boom"}}}}); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0];
+  assert.ok(d.root.html("st-news").includes('data-state="error"') && d.root.html("st-news").includes('data-retry="st-news"') && !d.root.html("st-news").includes("boom"));
+  for (const id of ["st-price", "st-chart", "st-figures", "st-announcements", "st-insider", "st-funds"]) assert.ok(d.root.html(id).includes('data-state="ready"'), id);
+  delete r.deps.Research.news; r.deps.Research.news = () => Promise.resolve(clone(STOCK.news)); d.root.clickRetry("st-news"); await settle(); assert.ok(d.root.html("st-news").includes('data-state="ready"')); assert.strictEqual(r.counts.stock, 1, "a retry reads only its own part");
+  const s = pageRig({answers: {stock: {__error: {status: 500, message: "x"}}, funds: {__error: {status: 500, message: "x"}}}}); await s.page.render(s.root); s.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const e = s.stash.opens[0];
+  assert.deepStrictEqual(["st-price", "st-figures", "st-funds"].map((i) => /data-state="error"/.test(e.root.html(i))), [true, true, true]); assert.ok(/data-state="ready"/.test(e.root.html("st-chart")) && /data-state="ready"/.test(e.root.html("st-news")) && /data-state="ready"/.test(e.root.html("st-insider")));
+  assert.strictEqual(e.title.textContent, "SAMPLE-A"); r.page.leave(); s.page.leave();
+});
+check("drawer: the chart range change reads that range once; a failure keeps the chart and its range and says so", async () => {
+  const r = pageRig(); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0], c0 = r.stash.chartMounts[0];
+  c0.o.onRange("6M"); await settle(); assert.strictEqual(r.counts.candles, 1, "the range already showing is not read again"); c0.o.onRange("5Y"); c0.o.onRange("x"); await settle(); assert.strictEqual(r.counts.candles, 1);
+  c0.o.onRange("1M"); await settle(); assert.strictEqual(r.counts.candles, 2); assert.deepStrictEqual(r.args.candles[1], ["SAMPLE-A", "1M"]); const c1 = r.stash.chartMounts[r.stash.chartMounts.length - 1]; assert.strictEqual(c1.o.range, "1M"); assert.strictEqual(c1.o.points.length, STOCK.candles["1M"].bars.length); assert.ok(r.stash.chartMounts[0].destroys >= 1, "the old chart is destroyed");
+  r.deps.Research.candles = () => Promise.reject({status: 500, message: "x"}); c1.o.onRange("1Y"); await settle(); const c2 = r.stash.chartMounts[r.stash.chartMounts.length - 1];
+  assert.strictEqual(c2.o.range, "1M", "the range that is really shown"); assert.ok(textOf(d.root.html("st-chart")).includes("Could not load the 1Y range. Showing 1M.") && d.root.html("st-chart").includes('data-state="ready"'));
+  r.deps.Research.candles = () => Promise.resolve(clone(STOCK.candles_empty)); c2.o.onRange("6M"); await settle(); assert.ok(d.root.html("st-chart").includes('data-state="empty"') && d.root.html("st-chart").includes("price history unavailable")); r.page.leave();
+});
+check("drawer: outside links carry rel and target, other addresses stay plain text, engine text is escaped", async () => {
+  const st = clone(STOCK); st.news.items[0].title = "<img src=x onerror=1> hot"; st.announcements.announcements[0].text = "<script>x</script>"; st.insider_for.trades[0].person = "<b>p</b>"; st.funds_for.trades[0].client = "<i>c</i>"; st.stock.name = "<u>n</u>"; st.news.items[2].title = "<s>no link</s> title";
+  const r = pageRig({stockFixture: st}); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0], all = ["st-price", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"].map((i) => d.root.html(i)).join("");
+  const links = all.match(/<a [^>]*>/g) || []; assert.strictEqual(links.length, 3, "two headlines and one filing"); for (const a of links) assert.ok(/^<a href="https?:\/\/[^"]+" target="_blank" rel="noopener noreferrer">$/.test(a), a);
+  assert.ok(!all.includes("javascript:") && !all.includes("//evil.example") && !all.includes("href=\"//")); for (const raw of ["<img", "<script>", "<b>p</b>", "<i>c</i>", "<u>n</u>", "<s>no link</s>"]) assert.ok(!all.includes(raw), raw); assert.ok(all.includes("&lt;s&gt;no link&lt;/s&gt; title"), "a headline with no usable link is escaped text");
+  assert.ok(all.includes("&lt;img src=x onerror=1&gt; hot") && all.includes("&lt;script&gt;x&lt;/script&gt;") && all.includes("&lt;b&gt;p&lt;/b&gt;") && all.includes("&lt;i&gt;c&lt;/i&gt;")); assert.strictEqual(d.title.textContent, "<u>n</u>", "the title goes to the drawer as plain text, which escapes it"); r.page.leave();
+});
+check("drawer: the page only reads, and the look-up is sent from one place only", () => {
+  const src = ["research-stock.js", "stock-model.js"].map((f) => fs.readFileSync(path.join(dir, "pages", f), "utf8")).join("\n"), code = src.split("\n").map((l) => l.split(/ \/\/ /)[0]).filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.ok(!/\.post\(|fetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|eval\(|new Function|\.innerHTML\s*\+=|window\.open|\/api\//.test(code), "no write, no storage, no address of its own");
+  assert.strictEqual((code.match(/Research\.lookup\(/g) || []).length, 1, "the look-up is called in one place (the explicit submit)"); assert.strictEqual((code.match(/function doLookup/g) || []).length, 1);
+  const open = code.slice(code.indexOf("function openStock"), code.indexOf("function fromAddress")), load = code.slice(code.indexOf("function loadPart"), code.indexOf("function onRange")); assert.ok(!/doLookup|lookup/i.test(open + load), "opening the drawer never reaches the look-up");
 });
 check("research page: recent runs draw with a fold button per group", async () => {
   const r = pageRig(); await r.page.render(r.root); const h = r.root.html("rs-runs"), text = strip(h);

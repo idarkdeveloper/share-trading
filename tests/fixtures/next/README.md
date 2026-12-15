@@ -134,3 +134,37 @@ of `runner.run_once` (baseline, skipped, dry run, a full run with `usage` from `
 What the engine supplies neither of, so every card says so in words: the buy-filter result of a recommendation (a buy reads "Not recorded with the call", anything else "Not a buy") and a link from a recommendation to an offer (a buy or sell reads "Not linked by the engine: see Deals and orders", anything else "No order: not a buy or sell").
 
 What the engine does not supply, so the page shows "Not available" or leaves it out: the buy-filter result of a recommendation, a link from a recommendation to an offer, a confidence number.
+
+## `deals-feeds.json` (the Deals and orders page, part 2: order history, disclosed deals, promoter and fund buying)
+
+Built by `tests/next_deals_feeds_answers.py`, rebuilt and compared to the last digit by `tests/test_next_deals_sections.py`; invented names only (`SAMPLE-A` to `SAMPLE-F`, "Sample Investor One", "Sample Insider One",
+"Sample Mutual Fund One"), hostile text in a deal's size, an order's remark, an insider person and a fund client.
+
+| key | route | engine function it mirrors |
+|---|---|---|
+| `state` | `GET /api/state` | `App.snapshot()` over a `state.json` whose `live_orders` were written by `live.record_order` (filled buys and sells making two closed trades, one held with a price, one held without, an open order, a part-filled-then-cancelled one, a rejected one with the exchange's words) and `live.record_order_error` (no Groww order id); the practice broker's one position carries `current_price`. Reduced to `now, page, settings (a subset), halt, deals, deals_error, orders (App.orders), trade_view (trades.trade_view)`. Deals come from `nse._norm_deal`, `nse._norm_insider`, `bse.to_trade` and `quiver._norm_congress` (a raw code `Pledge`, an empty size, a hostile size). |
+| `state_priced` | `GET /api/state` | the same with every held position priced, so `trade_view.summary.unrealised_known` is true. |
+| `state_empty`, `state_deals_failed` | `GET /api/state` | nothing recorded; and `deals_error` set beside three deals. |
+| `worst` | `GET /api/trade-worst` | `App.trade_worst()` over a fake price service: one trade never below its buy, one with a dip (`pct` is a percentage), the others with no price history. |
+| `insider`, `insider_failed`, `insider_nodata`, `insider_error_only`, `insider_quiet` | `GET /api/insider` | `InsiderBook.view()` over rows made by `insider_watch.compact`, written to the book's own file: 12 notable rows; an update that failed after a good one; no book yet; an error with no update; a book with nothing above the minimum. `who` is `insider_watch.who`'s role word. |
+| `funds`, `funds_failed` | `GET /api/big-money` | `BigMoneyBook.view()` over rows made by `big_money.compact` (13 notable rows, buys and sales, BSE and NSE). |
+
+What the engine does not supply, so the page shows "Not available" or a plain word: a deal's value (its `size` is text, shown as written), a live order's charges (`Not reported by Groww`), a held trade's profit when no position carries a price, a worst dip for a stock past the 25 the engine looks up.
+The page's tables are hand-built (`dx-table`) rather than `DataTable`: they need a sticky first column, one cell holding several lines (a figure and its percentage and its note), day heading rows inside the body and a full-width notes line under each trade, none of which `DataTable`'s one-value-per-cell sort/format model offers; they keep its box, its scroll cue and its look.
+
+## `research-stock.json` (the look-up card and the stock drawer)
+
+Built by `build_stock` in `tests/next_research_answers.py`, rebuilt and compared to the last digit by `tests/test_next_research.py`. Nothing touches the network, and no broker named `groww` is built.
+
+| key | what it is |
+|---|---|
+| `search`, `search_one`, `search_none` | `App.search` (the real `CompanyNames.search`) over an invented names list (`SAMPLE-A` to `SAMPLE-F`, "Sample Company A"): rows `{symbol, name, score}` (the page ignores `score`). |
+| `lookup`, `lookup_band`, `lookup_unpriced` | `App.lookup` on an App with a practice broker (a fake price function), a fake price history feeding the real `MomentumScreen`, a fake data source, the real `BandBook` and `FilterBook` over stored invented lists (the books' clock fixed at 15 Dec 2026 10:30 IST). `lookup`: held (10 shares), strong momentum, no band. `lookup_band`: price band 5% (the engine's "not bought" note), ASM and results-due flags with reasons, momentum "insufficient". `lookup_unpriced`: `price` null, band 10%. The year of closes (`history`) is dropped: the page does not read it. |
+| `stock` | `StockService.get` over a fake source with invented Yahoo figures, kept to `ticker, exchange, name, fund, price, week52, fundamentals, fetched_at (epoch seconds), error, errors`. |
+| `candles`, `candles_empty` | `candles.build_candles` over invented bars for `1M` and `6M` (`1Y` reuses `6M` in the checks); the empty one is the engine's "price history unavailable". |
+| `news`, `news_empty` | `news.news_for` over a fake feed whose invented RSS goes through the engine's `parse_rss`; links on `example.invalid` and one `javascript:` link. |
+| `announcements`, `announcements_error` | `App.announcements` over rows normalised by `nse._norm_announcement`: `at` is NSE's own text with no zone; one `file` on `example.invalid`, one `//evil.example`, one empty; the error one is the engine's `error` text. |
+| `insider_for`, `insider_empty`, `funds_for` | `InsiderBook.view(symbol)` and `BigMoneyBook.view(symbol)` over rows made by the books' own `compact`. |
+
+What the engine does not supply, so the card does not show it: a checklist score or a buy verdict (the old page works one out in the browser; this one shows only the engine's momentum word, its summary text, its band note and its buy-rule flags and reasons).
+`/api/lookup` can use one of Groww's daily logins when Groww is set up; the page sends it only when the owner presses Look up, presses Enter or chooses a suggestion, never from typing, the address or page load.

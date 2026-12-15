@@ -3,7 +3,8 @@
 //
 // RAW HTML: `html` is the one deliberate raw-HTML entry in this component set. Callers may pass ONLY strings built by IDEV
 // component html() functions (which escape their input), never engine text, company names, headlines or any other text
-// that did not go through them. The `title` is plain text and is always escaped.
+// that did not go through them. The `title` is plain text and is always escaped. Optional: `className` (letters, digits, spaces and hyphens, added to the root
+// element) and `onClose` (called once, after focus has gone back, however the drawer closed).
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -18,7 +19,7 @@
     if (!doc || !doc.body || typeof doc.createElement !== "function") return noop;
     if (current) current();                  // one at a time; closing it first also returns focus to the original opener
     var opener = doc.activeElement, closed = false, n = ++count;
-    var root = el(doc, "div", "drawer-root"), scrim = el(doc, "div", "drawer-scrim"), aside = el(doc, "aside", "detail-drawer glass-dense");
+    var root = el(doc, "div", "drawer-root" + (typeof o.className === "string" && /^[a-z0-9 \-]{1,40}$/.test(o.className) ? " " + o.className : "")), scrim = el(doc, "div", "drawer-scrim"), aside = el(doc, "aside", "detail-drawer glass-dense");
     var head = el(doc, "div", "drawer-head"), h = el(doc, "h2", "drawer-title"), closeBtn = el(doc, "button", "drawer-close"), body = el(doc, "div", "drawer-body");
     h.setAttribute("id", "_drw" + n); h.textContent = typeof o.title === "string" ? o.title : "";   // textContent: escaped by the browser
     closeBtn.setAttribute("type", "button"); closeBtn.textContent = "Close"; closeBtn.setAttribute("aria-label", "Close panel");
@@ -45,6 +46,7 @@
       doc.removeEventListener("keydown", onKey);
       root.remove();
       if (opener && opener !== doc.body && typeof opener.focus === "function" && opener.isConnected !== false) opener.focus();
+      if (typeof o.onClose === "function") { try { o.onClose(); } catch (e) { /* the caller's own handler failed: the drawer is closed anyway */ } }   // however it closed: the button, the scrim, Escape, or closeOpen()
     }
     closeBtn.addEventListener("click", close);
     scrim.addEventListener("click", close);

@@ -1,5 +1,5 @@
-// The AI research page, part 1: the agent's recommendations with their own reasons, the track record of those calls, and the recent runs. A slot for
-// the stock look-up (rs-lookup) is left empty for the next task. This page only reads: a recommendation is Claude's view, not an order, so nothing here
+// The AI research page: the agent's recommendations with their own reasons, the track record of those calls, the recent runs, and (research-stock.js) a stock
+// look-up with a stock drawer. This page only reads: a recommendation is Claude's view, not an order, so nothing here
 // places, offers or dismisses anything, and no request here is anything but a GET. The model (research-model.js) decides every word and figure; this file
 // draws them with the stage 1 and 5 components, escapes engine text and wires the three actions: a retry per section, Refresh on the track record and the
 // fold of quiet runs.
@@ -15,7 +15,7 @@
   function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
   var Table = lib("DataTable", "../components/data-table.js");
   var Sec = lib("Section", "../components/section.js"), Card = lib("AnalysisCard", "../components/analysis-card.js"), Badge = lib("StatusBadge", "../components/status-badge.js");
-  var F = lib("Format", "../components/format.js");
+  var F = lib("Format", "../components/format.js"), StockPage = lib("ResearchStock", "./research-stock.js");
 
   var EVERY_MS = 60000, SHOWN_CARDS = 12, WHY_PREVIEW = 600;
   var TITLES = {"rs-recs": "Recommendations", "rs-track": "Track record", "rs-runs": "Recent runs"};
@@ -109,7 +109,8 @@
   // ---- the page ----------------------------------------------------------------------------------------------------------------
   function create(deps) {
     var Market = deps.Market, Research = deps.Research, Model = deps.Model, LV = deps.LastVisit;
-    var alive = false, root = null, onClick = null, onVisible = null, onScroll = null, timer = null, gen = 0, seq = 0, focusId = null;
+    var alive = false, root = null, onClick = null, onVisible = null, onScroll = null, onInput = null, onKey = null, timer = null, gen = 0, seq = 0, focusId = null;
+    var stock = StockPage.create({deps: deps, alive: function () { return alive; }, root: function () { return root; }, put: put, now: now});
     var loaders = {}, stamp = {}, lastHtml = {}, lastRaw = {}, open = {}, busy = false, readAt = null, lastGood = null, showAll = false;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
@@ -155,6 +156,7 @@
     function paint(name, res) {
       if (!alive) return;
       lastRaw[name] = res;
+      if (name === "rs-recs") stock.onState(res.state);
       var m, html;
       if (name === "rs-recs") {
         m = Model.recommendations({state: res.state, approvals: res.approvals}, LV.read(), now());
@@ -229,21 +231,25 @@
       alive = false; gen++;
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       stopTimer();
+      stock.stop();
       if (root && onClick) root.removeEventListener("click", onClick);
+      if (root && onInput) root.removeEventListener("input", onInput);
+      if (root && onKey) root.removeEventListener("keydown", onKey);
       if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
       if (onScroll && deps.win) deps.win.removeEventListener("resize", onScroll);
       if (onVisible && deps.doc) deps.doc.removeEventListener("visibilitychange", onVisible);
-      root = onClick = onVisible = onScroll = null; busy = false; focusId = null;
+      root = onClick = onVisible = onScroll = onInput = onKey = null; busy = false; focusId = null;
     }
 
     function render(el) {
       teardown();
       alive = true; root = el; lastHtml = {}; lastRaw = {}; stamp = {}; open = {}; busy = false; readAt = null; lastGood = null; showAll = false; focusId = null;
       NAMES.forEach(function (n) { loaders[n] = deps.Loader.create(); });
-      el.innerHTML = '<div class="rs-page"><div data-slot="rs-recs"></div><div data-slot="rs-track"></div><div data-slot="rs-runs"></div><div data-slot="rs-lookup"></div></div>';
+      el.innerHTML = '<div class="rs-page"><div data-slot="rs-lookup"></div><div data-slot="rs-recs"></div><div data-slot="rs-track"></div><div data-slot="rs-runs"></div></div>';
       onClick = function (e) {
         var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
         if (!t) return;
+        if (stock.onClick(t)) return;
         var r = t.closest("button[data-retry]");
         if (r) { retry(r.getAttribute("data-retry")); return; }
         var f = t.closest("button[data-fold-key]");
@@ -254,13 +260,18 @@
         if (act === "refresh-track") refreshTrack();
         else if (act === "show-all-cards") { showAll = true; if (lastRaw["rs-recs"]) paint("rs-recs", lastRaw["rs-recs"]); focusHeading("rs-recs"); }
       };
+      onInput = function (e) { var t = e && e.target && typeof e.target.closest === "function" ? e.target.closest('[data-role="lookup-input"]') : null; if (t) stock.onInput(t.value); };
+      onKey = function (e) { stock.onKey(e); };
       onVisible = function () { if (deps.doc.hidden === true) stopTimer(); else { startTimer(); cycleState(false); } };
       onScroll = function () { cue(); };
       el.addEventListener("click", onClick);
+      el.addEventListener("input", onInput);
+      el.addEventListener("keydown", onKey);
       el.addEventListener("scroll", onScroll, true);   // scroll does not bubble; the capture phase sees a table box's own scrolling
       if (deps.win) deps.win.addEventListener("resize", onScroll);
       deps.doc.addEventListener("visibilitychange", onVisible);
       if (deps.doc.hidden !== true) startTimer();
+      stock.start();
       return Promise.all([cycleState(true), loadTrack()]);
     }
 
@@ -273,10 +284,12 @@
     window.IDEV = window.IDEV || {};
     window.IDEV.ResearchPage = api;
     var I = window.IDEV;
-    if (I.App && I.MarketService && I.ResearchService && I.Loader && I.ResearchModel && I.LastVisit) {
-      I.App.register("research", create({Market: I.MarketService, Research: I.ResearchService, Loader: I.Loader, Model: I.ResearchModel, LastVisit: I.LastVisit,
+    if (I.App && I.MarketService && I.ResearchService && I.DealsService && I.Loader && I.ResearchModel && I.LastVisit && I.DetailDrawer && I.ChartPanel && I.Address && I.StockModel) {
+      I.App.register("research", create({Market: I.MarketService, Research: I.ResearchService, Deals: I.DealsService, Loader: I.Loader, Model: I.ResearchModel, LastVisit: I.LastVisit,
+        Drawer: I.DetailDrawer, Chart: I.ChartPanel, Address: I.Address, history: window.history,
         doc: document, win: window, now: function () { return Date.now(); },
-        setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
+        setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); },
+        setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); }}));
     }
   }
 })();

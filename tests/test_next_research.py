@@ -122,3 +122,62 @@ def test_the_page_reads_only_and_stays_within_its_files():
     assert "Execute" not in page and "Buy now" not in page and "Paper buy" not in page
     html = (NEXT / "index.html").read_text(encoding="utf-8")
     assert html.index("pages/permission.js") < html.index("pages/overview-model.js") < html.index("pages/research-model.js") < html.index("pages/research.js")
+
+
+# ---- part 2: the stock look-up and the stock drawer ---------------------------------------------------------------------------------
+STOCK = HERE / "fixtures" / "next" / "research-stock.json"
+
+
+def _stock():
+    return json.loads(STOCK.read_text(encoding="utf-8"))
+
+
+def test_research_stock_fixture_is_what_the_engine_builds(tmp_path):
+    """Rebuilt from App.search / App.lookup / App.announcements, the stock service, candles.build_candles, news.news_for and the two books' view(symbol)."""
+    from tests import next_research_answers as built
+    assert _stock() == json.loads(json.dumps(built.build(tmp_path)["research-stock"]))
+
+
+def test_research_stock_fixture_shapes_are_the_engines_shapes(tmp_path):
+    from trading_agent import big_money, insider_watch, news, nse
+    from trading_agent.candles import build_candles
+    from trading_agent.quiver import DisclosedTrade
+    fx = _stock()
+    assert all(set(o) == {"symbol", "name", "score"} for k in ("search", "search_one") for o in fx[k]) and fx["search_none"] == []
+    base = {"ticker", "name", "momentum", "matched_from", "momentum_summary", "announcements", "announcements_error", "price", "band", "band_note", "band_skip",
+            "filter_flags", "filter_block", "filter_reasons", "filters_note"}   # App.lookup for an Indian stock, minus the year of closes the page does not read
+    assert set(fx["lookup"]) == base | {"position"} and set(fx["lookup_band"]) == base == set(fx["lookup_unpriced"])
+    assert fx["lookup"]["position"].keys() == {"qty", "avg_entry_price", "stop", "stop_type", "stop_label"}
+    assert fx["lookup"]["price"] == 112.5 and fx["lookup_unpriced"]["price"] is None and fx["lookup_band"]["band_skip"] is True and fx["lookup_band"]["filter_block"] is True
+    assert {"ret_1m", "ret_3m", "ret_6m", "ret_12m", "ret_12_1", "pct_from_52w_high", "above_200dma", "verdict", "as_of"} <= set(fx["lookup"]["momentum"])
+    assert fx["lookup"]["momentum"]["above_200dma"] is True and fx["lookup_band"]["momentum"]["above_200dma"] is None and fx["lookup_band"]["momentum"]["ret_6m"] is None
+    assert fx["lookup_band"]["filters_note"].startswith("filter data unavailable")
+    st = fx["stock"]
+    assert set(st) == {"ticker", "exchange", "name", "fund", "price", "week52", "fundamentals", "fetched_at", "error", "errors"} and isinstance(st["fetched_at"], float)
+    assert set(st["price"]) == {"last", "open", "prev_close", "day_low", "day_high", "volume", "change", "change_pct", "name"} - {"name"} | set()
+    assert {"market_cap_text", "pe", "industry_pe", "pb", "eps", "roe", "dividend_yield", "debt_to_equity", "book_value", "face_value"} <= set(st["fundamentals"])
+    assert set(fx["candles"]["6M"]) == set(build_candles("SAMPLE-A", "6M", [], None)) - {"error"} and all(set(b) == {"time", "open", "high", "low", "close", "volume"} for b in fx["candles"]["6M"]["bars"])
+    assert fx["candles_empty"]["error"] == "price history unavailable" and fx["candles_empty"]["bars"] == []
+    assert fx["news"]["items"] and all(set(i) == {"id", "title", "link", "source", "published", "sentiment", "event", "confidence"} for i in fx["news"]["items"])
+    assert any(i["link"].startswith("javascript:") for i in fx["news"]["items"]) and all(i["link"].startswith(("http://news.example.invalid", "https://news.example.invalid", "javascript:")) for i in fx["news"]["items"])
+    assert set(fx["news"]) == {"items", "errors", "tagger", "ticker"}
+    row = nse._norm_announcement({})
+    assert all(set(a) == set(row) for a in fx["announcements"]["announcements"]) and set(fx["announcements"]) == {"ticker", "exchange", "announcements", "error"}
+    assert [a["file"] for a in fx["announcements"]["announcements"]] == ["https://nsearchives.example.invalid/corp/sample-a-board.pdf", "//evil.example/redirect.pdf", ""]
+    assert fx["announcements"]["announcements"][0]["at"] == "2026-12-12 17:45:02"   # NSE's own text, no zone
+    assert fx["announcements_error"]["announcements"] == [] and fx["announcements_error"]["error"]
+    ins = insider_watch.compact(DisclosedTrade("insider", "x", "SAMPLE-A", "Purchase", "2026-12-10", "2026-12-11", "1 sh (₹1)", {}))
+    assert ins is not None and all(set(t) == set(ins) for t in fx["insider_for"]["trades"]) and set(fx["insider_for"]) == {"updated", "days", "error", "min_value", "symbol", "trades"} and fx["insider_empty"]["trades"] == []
+    fund = big_money.compact(DisclosedTrade("bulk", "Sample Mutual Fund One", "SAMPLE-A", "Purchase", "2026-12-09", "2026-12-09", "1 sh @ ₹1", {}, "NSE"))
+    assert fund is not None and all(set(t) == set(fund) for t in fx["funds_for"]["trades"]) and {t["exchange"] for t in fx["funds_for"]["trades"]} == {"NSE", "BSE"}
+    _ = news   # the news answer's own keys are the engine's news_for
+
+
+def test_the_stock_drawer_and_lookup_are_wired_and_read_only():
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    order = ["pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js"]
+    assert [html.index(o) for o in order] == sorted(html.index(o) for o in order) and "styles/research.css" in html
+    css = (NEXT / "styles" / "research.css").read_text(encoding="utf-8")
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", css), "fills come from the tokens"
+    stock = (NEXT / "pages" / "research-stock.js").read_text(encoding="utf-8")
+    assert stock.count("Research.lookup(") == 1   # the look-up is sent from one place only: the explicit submit

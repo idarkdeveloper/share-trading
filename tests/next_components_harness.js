@@ -866,6 +866,18 @@ check("drawer: a second close() after focus moved elsewhere leaves focus where i
   elsewhere.focus(); d.close(); d.close(); assert.strictEqual(doc.activeElement, elsewhere);
   find(doc.body, "drawer-close") && assert.fail("drawer should be gone");
 });
+check("drawer: className and onClose are optional; onClose runs once, after focus is back, however the drawer closed", () => {
+  for (const how of ["close", "escape", "scrim", "button", "closeOpen"]) {
+    const doc = domFake(), opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus(); const seen = [];
+    const d = Drawer.open({title: "t", html: "", className: "rs-drawer other-1", onClose: () => seen.push(doc.activeElement === opener)});
+    assert.strictEqual(find(doc.body, "drawer-root").attrs.class, "drawer-root rs-drawer other-1");
+    if (how === "close") d.close(); else if (how === "escape") doc.fire("keydown", {key: "Escape"}); else if (how === "scrim") find(doc.body, "drawer-scrim").fire("click"); else if (how === "button") find(doc.body, "drawer-close").fire("click"); else Drawer.closeOpen();
+    d.close(); Drawer.closeOpen(); assert.deepStrictEqual(seen, [true], how);
+  }
+  const doc = domFake(), d = Drawer.open({title: "t", html: "", className: '"><script>', onClose: () => { throw new Error("handler failed"); }});
+  assert.strictEqual(find(doc.body, "drawer-root").attrs.class, "drawer-root", "an odd class name is dropped"); assert.doesNotThrow(() => d.close()); assert.ok(!find(doc.body, "drawer-root"));
+  const e = domFake(), p = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(e.body, "drawer-root").attrs.class, "drawer-root"); p.close();
+});
 check("drawer: while a confirmation dialog is open, Escape and Tab belong to the dialog, not the drawer", () => {
   const doc = domFake(), d = Drawer.open({title: "t", html: ""}), aside = find(doc.body, "detail-drawer");
   doc.documentElement.setAttribute("data-dialog-open", "true");

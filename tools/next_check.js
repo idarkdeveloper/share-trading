@@ -900,7 +900,8 @@ async function runStage6(browser, base, problems, shots) {
       if (name === 'filtered') st.hash = 'deals?side=Sell&view=all&date=Last%207%20days';
       st.post = dealsPost(st);
       st.allow = name === 'unknown' ? [{ path: '/api/approvals/approve', status: 500 }] : name === 'refused' ? [{ path: '/api/approvals/approve', status: 400 }] : name === 'failing' ? [{ path: '/api/insider', status: 500 }] : [];
-      st.prepare = async (page, fail) => { await dealsPrepare(page, st, fail); if (name !== 'dry') await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };
+      st.prepare = async (page, fail) => { await dealsPrepare(page, st, fail); if (name !== 'dry') await page.waitForTimeout(800);   // let the approvals' own re-read after an answer draw and refocus first, so the blur below is the last word
+        if (name !== 'dry') await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };
       await checkOne(browser, base, 'deals', size, problems, shots, st);
     }
   }
@@ -916,7 +917,90 @@ function researchAnswers(name) {
   const failed = { __error: { status: 500, message: 'the scorecard could not be read (fixture)' } };
   let reads = 0;   // `refreshfailed`: the first read is good, every later one fails
   const scorecard = name === 'failing' ? failed : name === 'refreshfailed' ? () => (++reads === 1 ? fx.scorecard : failed) : empty ? fx.scorecard_empty : fx.scorecard;
-  return { '/api/state': empty ? fx.state_empty : fx.state, '/api/approvals': fx.approvals, '/api/freshness': ov.freshness, '/api/scorecard': scorecard };
+  const state = empty ? fx.state_empty : fx.state;
+  if (name === 'drawer') state.connections.groww = true;   // the engine says Groww is set up: the plain line about its daily logins shows beside the look-up
+  const sk = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'research-stock.json'), 'utf8'));
+  const sym = (u, k) => (u.searchParams.get(k) || '').toUpperCase();
+  const hits = { search: 0, lookup: 0 };   // how many times each was asked: the look-up must be sent only by an explicit submit
+  const lookups = { 'SAMPLE-A': sk.lookup, 'SAMPLE-C': sk.lookup_band };
+  return { '/api/state': state, '/api/approvals': fx.approvals, '/api/freshness': ov.freshness, '/api/scorecard': scorecard,
+    __hits: hits,
+    '/api/search': (u) => (hits.search++, /^sample-a$/i.test(u.searchParams.get('q') || '') ? sk.search_one : /^zz/i.test(u.searchParams.get('q') || '') ? sk.search_none : sk.search),
+    '/api/lookup': (u) => (hits.lookup++, lookups[sym(u, 'ticker')] || sk.lookup_unpriced), '/api/stock': sk.stock, '/api/candles': (u) => sk.candles[u.searchParams.get('range')] || sk.candles['6M'],
+    '/api/news': name === 'partfailing' ? { __error: { status: 500, message: 'the news could not be read (fixture)' } } : sk.news, '/api/announcements': sk.announcements,
+    '/api/insider': (u) => (sym(u, 'symbol') === 'SAMPLE-A' ? sk.insider_for : sk.insider_empty), '/api/big-money': sk.funds_for };
+}
+
+// The look-up: nothing is sent on page load or while typing except suggestions; Enter on a chosen suggestion sends exactly one look-up.
+async function researchLookupPrepare(page, st, fail) {
+  const hits = st.answers.__hits;
+  if (hits.lookup) fail('the look-up was sent on page load');
+  await page.click('#rs-q'); await page.keyboard.type('sample', { delay: 25 });
+  await page.waitForSelector('[role="option"]', { timeout: 5000 }).catch(() => fail('no suggestions appeared after typing'));
+  if (hits.lookup) fail('typing sent the look-up');
+  if (hits.search < 1 || hits.search > 2) fail(`typing five letters sent ${hits.search} suggestion requests (debounced, so one or two)`);
+  if ((await page.getAttribute('#rs-q', 'aria-expanded')) !== 'true') fail('the suggestions are open but the box does not say aria-expanded');
+  await page.keyboard.press('ArrowDown');
+  if ((await page.getAttribute('#rs-q', 'aria-activedescendant')) !== 'rs-opt-0') fail('ArrowDown did not move to the first suggestion');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.rs-stock-card', { timeout: 5000 }).catch(() => fail('Enter on a suggestion drew no card'));
+  if (hits.lookup !== 1) fail(`expected one look-up, got ${hits.lookup}`);
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); });
+}
+
+// The drawer: opened from the card by keyboard, below the header (Stop stays visible and clickable), tab stays inside, Escape closes it and focus returns.
+async function researchDrawerChecks(page, st, width, fail) {
+  const opener = page.locator('button[data-action="open-stock"]');
+  if (await opener.count() !== 1) { fail('no Open stock page button'); return; }
+  const lookups = async () => st.answers.__hits.lookup, before = await lookups();
+  await opener.focus(); await page.keyboard.press('Enter');
+  await page.waitForSelector('.detail-drawer', { timeout: 3000 }).catch(() => fail('the drawer did not open'));
+  await page.waitForFunction(() => !document.querySelector('.detail-drawer [data-state="loading"]'), null, { timeout: 8000 }).catch(() => fail('a drawer part is still loading after 8 seconds'));
+  await page.waitForTimeout(300);
+  const geo = await page.evaluate(() => { const d = document.querySelector('.detail-drawer'), h = document.querySelector('header').getBoundingClientRect(), s = document.getElementById('stop').getBoundingClientRect();
+    const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { dTop: d.getBoundingClientRect().top, hBottom: h.bottom, stopHit: !!hit && (hit.id === 'stop' || !!hit.closest('#stop')), hash: location.hash, inside: d.contains(document.activeElement), title: document.querySelector('.drawer-title').textContent }; });
+  if (geo.hBottom > 0 && geo.dTop < geo.hBottom - 1) fail(`the drawer starts at ${geo.dTop} px, above the header's bottom edge (${geo.hBottom} px)`);
+  if (geo.hBottom > 0 && !geo.stopHit) fail('the drawer or its scrim covers the Stop button');
+  if (geo.hash !== '#research?stock=SAMPLE-A') fail(`the address reads ${geo.hash}, not #research?stock=SAMPLE-A`);
+  if (!geo.inside) fail('focus did not move into the drawer');
+  if (!/Sample Company A/.test(geo.title)) fail(`the drawer title is "${geo.title}"`);
+  const secs = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.detail-drawer [data-section]')].map((x) => [x.getAttribute('data-section'), x.getAttribute('data-state')])));
+  const wantSecs = { 'st-price': 'ready', 'st-chart': 'ready', 'st-figures': 'ready', 'st-news': st.name === 'partfailing' ? 'error' : 'ready', 'st-announcements': 'ready', 'st-insider': 'ready', 'st-funds': 'ready' };
+  if (JSON.stringify(secs) !== JSON.stringify(wantSecs)) fail(`the drawer parts read ${JSON.stringify(secs)}, expected ${JSON.stringify(wantSecs)}`);
+  const dtext = await page.evaluate(() => document.querySelector('.detail-drawer').textContent.replace(/\s+/g, ' '));
+  for (const w of ['2026-12-12 17:45:02', 'Inputs to research, not recommendations.', 'Sample Person One', 'Sample Mutual Fund One', 'Market cap', 'As of 10:30 IST.']) if (!dtext.includes(w)) fail(`the drawer never says "${w}"`);
+  if (st.name === 'partfailing') { if (!/Could not load this\. Try again\./.test(dtext) || !(await page.locator('.detail-drawer button[data-retry="st-news"]').count())) fail('the failing news part lacks its message or retry'); if (/news could not be read/.test(dtext)) fail('the engine\'s error text reached the drawer'); }
+  else if (!dtext.includes('Headlines are inputs to your research, not recommendations.')) fail('the news does not say it is an input to research');
+  if (/\b(NaN|undefined|null)\b/.test(dtext)) fail('the drawer text holds NaN, undefined or null');
+  const links = await page.evaluate(() => [...document.querySelectorAll('.detail-drawer a:not(#tv-attr-logo)')].map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') })));
+  links.forEach((l) => { if (!/^https?:\/\//.test(l.href || '') || l.target !== '_blank' || l.rel !== 'noopener noreferrer') fail(`an outside link without target and rel, or not http(s): ${JSON.stringify(l)}`); });
+  if (!links.length) fail('the drawer draws no outside link although the fixture has good ones');
+  if (await page.evaluate(() => /javascript:|\/\/evil/.test(document.querySelector('.detail-drawer').innerHTML))) fail('a javascript: or //host address reached the drawer');
+  if (await page.locator('.detail-drawer canvas').count() === 0) fail('the drawer chart did not draw (no canvas)');
+  const low = await page.evaluate(contrastFailures, MIN_CONTRAST); low.slice(0, 5).forEach((l) => fail(`drawer contrast ${l.ratio}:1 for "${l.text}" in ${l.where}`));
+  const controls = await page.evaluate(markControls); controls.filter((c) => /detail-drawer|drawer-|retry|data-range|rs-table|section-retry/.test(c.what) || true).forEach((c) => { if ((c.h < 44 || c.w < 44) && !/#tv-attr-logo/.test(c.what) && !/^a /.test(c.what)) fail(`drawer touch target under 44 px: ${c.what} is ${c.w}x${c.h}`); });
+  for (let k = 0; k < 40; k++) { await page.keyboard.press('Tab'); if (!(await page.evaluate(() => document.querySelector('.detail-drawer').contains(document.activeElement)))) { fail(`Tab left the drawer after ${k + 1} presses`); break; } }
+  await page.keyboard.press('Escape');
+  const closed = await page.evaluate(() => ({ open: !!document.querySelector('.detail-drawer'), active: document.activeElement && document.activeElement.getAttribute('data-action'), hash: location.hash }));
+  if (closed.open) fail('Escape did not close the drawer');
+  if (closed.active !== 'open-stock') fail(`focus did not return to Open stock page (it is on ${closed.active})`);
+  if (closed.hash !== '#research') fail(`closing the drawer left the address at ${closed.hash}`);
+  // the same drawer from an address, with no look-up sent
+  await page.evaluate(() => { window.scrollTo(0, 0); location.hash = '#research?stock=SAMPLE-A'; });
+  await page.waitForSelector('.detail-drawer', { timeout: 3000 }).catch(() => fail('#research?stock=SAMPLE-A did not open the drawer'));
+  await page.waitForFunction(() => !document.querySelector('.detail-drawer [data-state="loading"]'), null, { timeout: 8000 }).catch(() => fail('a drawer part is still loading after 8 seconds (opened from the address)'));
+  await page.waitForTimeout(300);
+  if (st.name === 'partfailing') await page.evaluate(() => document.querySelector('.detail-drawer [data-section="st-news"]').scrollIntoView());
+  if (S6_SHOTS) { fs.mkdirSync(S6_SHOTS, { recursive: true }); const f = path.join(S6_SHOTS, st.name === 'partfailing' ? 'research-drawer-part-failing-1440.png' : 'research-drawer-1440.png'); await page.screenshot({ path: f, fullPage: false, type: 'png' }); st.shots.push(f); }
+  const top = await page.evaluate(() => { const h = document.querySelector('header').getBoundingClientRect(), s = document.getElementById('stop').getBoundingClientRect(), d = document.querySelector('.detail-drawer').getBoundingClientRect();
+    const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { hBottom: h.bottom, dTop: d.top, stopHit: !!hit && (hit.id === 'stop' || !!hit.closest('#stop')), onScreen: s.top >= 0 && s.bottom <= window.innerHeight }; });
+  if (!top.onScreen || top.hBottom <= 0) fail('the page was not at the top, so the Stop button check proves nothing');
+  if (!top.stopHit) fail('with the page at the top, the drawer or its scrim covers the Stop button');
+  if (top.dTop < top.hBottom - 1) fail(`with the page at the top the drawer starts at ${top.dTop} px, above the header's bottom (${top.hBottom} px)`);
+  if (await lookups() !== before) fail('opening the drawer from an address sent a look-up');
+  await page.keyboard.press('Escape');
+  if ((await page.evaluate(() => location.hash)) !== '#research') fail('closing the address-opened drawer left a parameter in the address');
+  if (await page.locator('.detail-drawer').count()) fail('the address-opened drawer did not close');
 }
 async function research6Checks(page, st, width, fail) {
   const text = await page.evaluate(() => document.body.innerText);
@@ -926,8 +1010,9 @@ async function research6Checks(page, st, width, fail) {
   if (store.local.length || store.session.length || store.cookie) fail(`something is in browser storage: ${JSON.stringify(store)}`);
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
   const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
-  const want = { live: { 'rs-recs': 'ready', 'rs-track': 'ready', 'rs-runs': 'ready' }, empty: { 'rs-recs': 'empty', 'rs-track': 'empty', 'rs-runs': 'empty' },
-    failing: { 'rs-recs': 'ready', 'rs-track': 'error', 'rs-runs': 'ready' }, refreshfailed: { 'rs-recs': 'ready', 'rs-track': 'ready', 'rs-runs': 'ready' } }[st.name];
+  const allReady = { 'rs-lookup': 'ready', 'rs-recs': 'ready', 'rs-track': 'ready', 'rs-runs': 'ready' };
+  const want = { live: allReady, lookup: allReady, drawer: allReady, partfailing: allReady, empty: { 'rs-lookup': 'ready', 'rs-recs': 'empty', 'rs-track': 'empty', 'rs-runs': 'empty' },
+    failing: { 'rs-lookup': 'ready', 'rs-recs': 'ready', 'rs-track': 'error', 'rs-runs': 'ready' }, refreshfailed: allReady }[st.name];
   if (JSON.stringify(sections) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(sections)}, expected ${JSON.stringify(want)}`);
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('.rs-fold-btn, [data-retry]') || (e.matches('[data-action="refresh-track"]') && /^Refresh/.test(e.textContent.trim())))))
@@ -937,11 +1022,24 @@ async function research6Checks(page, st, width, fail) {
   if (await page.locator('#page a[href]').count()) fail('the research page holds a link');
   if (st.name === 'live') {
     for (const w of ['A recommendation is Claude\'s view, not an order.', 'Inputs to research, not recommendations.', 'Failed: wrong at 20 days', 'Passed: right at 60 days', 'Incomplete: too recent',
+    .filter((e) => !(e.id === 'rs-q' || e.matches('[role="option"]') || (e.tagName === 'BUTTON' && e.matches('[data-action="lookup"], [data-action="open-stock"]'))))
       'Not evaluated: watch or hold', 'Dismiss and restore stay on the current dashboard for now.', 'baseline: recorded as seen, not analysed', 'Prompted by Sample Investor One\'s deal', 'Later disclosed deals on this share', 'Not evaluated: price history could not be read', 'cost not known', 'Read at 10:30 IST']) {
       if (!flat.includes(w)) fail(`the live page never says "${w}"`);
     }
     if (!/Buy filters ?Not recorded with the call/.test(flat) || !/Buy filters ?Not a buy/.test(flat)) fail('a card does not say in words why its buy filters have no result');
     if (!/No order: not a buy or sell/.test(flat) || !/Not linked by the engine: see Deals and orders/.test(flat)) fail('a card does not say in words that no order is linked');
+  if (st.name === 'drawer' || st.name === 'partfailing' || st.name === 'lookup') {
+    const card = await page.evaluate(() => { const c = document.querySelector('.rs-stock-card'); return c ? c.textContent.replace(/\s+/g, ' ') : null; });
+    if (!card) fail('no look-up card is drawn');
+    else for (const w of ['Sample Company A', '\u20b9112.50', 'Strong', 'The practice account holds 10 shares', 'Open stock page', 'filter data unavailable: promoter pledges']) if (!card.includes(w)) fail(`the look-up card never says "${w}"`);
+    if (card && /Buy now|Paper buy|Execute|\bscore\b/i.test(card)) fail('the card holds an order word or a score of its own');
+    const g = await page.evaluate(() => { const e = document.querySelector('[data-slot="rs-groww"]'); return e ? e.textContent.trim() : null; });
+    const line = 'With Groww set up, this price is read through Groww, which can use one of Groww\'s daily logins.';
+    if (st.name === 'drawer' ? g !== line : g) fail(`the Groww line reads "${g}"`);
+    if (st.name === 'drawer' && !card.includes(line)) fail('the card does not repeat the Groww line');
+    if (/data-section="rs-lookup"/.test('') ) fail('');
+    if (st.name === 'drawer' || st.name === 'partfailing') { if (width === 1440) await researchDrawerChecks(page, st, width, fail); }
+  }
     // the Verdict of every call is fully inside the visible part of its table box, with no sideways scrolling
     const out = await page.evaluate(() => [...document.querySelectorAll('td.rs-verdict')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect(); return { left: r.left - b.left, right: b.right - r.right, text: c.innerText.slice(0, 40) }; }).filter((x) => x.left < -1 || x.right < -1));
     if (!(await page.locator('td.rs-verdict').count())) fail('no Verdict cell is drawn'); else out.forEach((x) => fail(`the Verdict cell "${x.text}" is not fully inside the visible table box (${JSON.stringify(x)})`));
@@ -976,14 +1074,15 @@ async function research6Checks(page, st, width, fail) {
     if (!/Could not load this\. Try again\./.test(text) || !(await page.locator('button[data-retry="rs-track"]').count())) fail('the failing track record lacks its message or retry button');
     if (/the scorecard could not be read/.test(text)) fail('the engine\'s error text reached the page');
   }
-  const shot = { live: 'research-v2-' + width, empty: width === 1440 ? 'research-v2-empty-1440' : null, failing: width === 1440 ? 'research-v2-failing-1440' : null, refreshfailed: width === 1440 ? 'research-v2-refresh-failed-1440' : null }[st.name];
+  const shot = { lookup: 'research-lookup-' + width, live: 'research-v2-' + width, empty: width === 1440 ? 'research-v2-empty-1440' : null, failing: width === 1440 ? 'research-v2-failing-1440' : null, refreshfailed: width === 1440 ? 'research-v2-refresh-failed-1440' : null }[st.name];
   if (shot) await dealsShot(page, st, shot);
 }
 
 async function runResearch6(browser, base, problems, shots) {
-  for (const name of ['live', 'empty', 'failing', 'refreshfailed']) {
-    for (const size of name === 'live' ? SIZES : [SIZES[0]]) {
-      const st = { name, answers: researchAnswers(name), allow: name === 'failing' || name === 'refreshfailed' ? [{ path: '/api/scorecard', status: 500 }] : [], shoot: () => false, clock: null, posts: [], shots };
+  for (const name of ['live', 'empty', 'failing', 'refreshfailed', 'lookup', 'drawer', 'partfailing']) {
+    for (const size of name === 'live' || name === 'lookup' ? SIZES : [SIZES[0]]) {
+      const st = { name, answers: researchAnswers(name), allow: name === 'failing' || name === 'refreshfailed' ? [{ path: '/api/scorecard', status: 500 }] : name === 'partfailing' ? [{ path: '/api/news', status: 500 }] : [], shoot: () => false, clock: null, posts: [], shots };
+      if (name === 'lookup' || name === 'drawer' || name === 'partfailing') st.prepare = (page, fail) => researchLookupPrepare(page, st, fail);
       if (name === 'refreshfailed') st.prepare = async (page, fail) => {
         await page.click('button[data-action="refresh-track"]');
         await page.waitForSelector('[data-stale="true"]', { timeout: 5000 }).catch(() => fail('the failed refresh never drew the stale track record'));
