@@ -15,10 +15,10 @@
   var TITLES = {"pf-chart": "Portfolio value over time", "pf-holdings": "Holdings", "pf-pl": "Profit or loss by holding", "pf-stops": "Stop-losses at Groww", "pf-actions": "Refresh"};
   var MAIN = ["pf-holdings", "pf-pl", "pf-stops", "pf-actions"];   // the sections drawn from the holdings group of routes
   var TONES = ["profit", "loss", "warning", "flat", "none"];
-  var COLUMNS = [   // label, sort key, type, alignment
-    ["Symbol", "symbol", "text", "left"], ["Name", "name", "text", "left"], ["30 days", null, null, "left"], ["Shares", "sharesNum", "number", "right"],
-    ["Buy price", "buyNum", "number", "right"], ["Price", "priceNum", "number", "right"], ["Value", "valueNum", "number", "right"],
-    ["Profit or loss", "plValue", "number", "right"], ["Stop at Groww", "stopWord", "text", "left"]];
+  var COLUMNS = [   // label, sort key, type, alignment. Stop at Groww sits right after Name so it is in view without scrolling sideways; Symbol stays put (sticky)
+    ["Symbol", "symbol", "text", "left"], ["Name", "name", "text", "left"], ["Stop at Groww", "stopWord", "text", "left"], ["30 days", null, null, "left"],
+    ["Shares", "sharesNum", "number", "right"], ["Buy price", "buyNum", "number", "right"], ["Price", "priceNum", "number", "right"], ["Value", "valueNum", "number", "right"],
+    ["Profit or loss", "plValue", "number", "right"]];
   var MAX_SPARKS = 4;
 
   function tone(t) { return TONES.indexOf(t) >= 0 ? t : "none"; }
@@ -50,10 +50,11 @@
     var body = shown.map(function (r) {
       var cached = sparks[r.symbol];
       return "<tr><td><span class=\"pf-sym\">" + esc(r.symbol) + "</span></td><td class=\"pf-name\">" + esc(r.name) + "</td>" +
+        '<td><span class="pf-stop" data-tone="' + tone(r.stop.tone) + '"' + (r.stop.why ? ' title="' + esc(r.stop.why) + '"' : "") + ">" + esc(r.stop.text) + "</span>" +
+        (r.stop.detail ? '<div class="pf-stop-detail">' + esc(r.stop.detail) + "</div>" : "") + "</td>" +
         '<td class="pf-spark" data-spark="' + r.idx + '">' + (cached || '<span class="spark-wait">…</span>') + "</td>" +
         '<td data-align="right">' + esc(r.shares) + '</td><td data-align="right">' + esc(r.buy) + '</td><td data-align="right">' + esc(r.price) + '</td><td data-align="right">' + esc(r.value) + "</td>" +
-        '<td data-align="right" data-tone="' + tone(r.pl.tone) + '"><div class="pf-pl">' + esc(r.pl.text) + '</div><div class="pf-pct">' + esc(r.plPct) + "</div></td>" +
-        '<td><span class="pf-stop" data-tone="' + tone(r.stop.tone) + '"' + (r.stop.why ? ' title="' + esc(r.stop.why) + '"' : "") + ">" + esc(r.stop.text) + "</span></td></tr>";
+        '<td data-align="right" data-tone="' + tone(r.pl.tone) + '"><div class="pf-pl">' + esc(r.pl.text) + '</div><div class="pf-pct">' + esc(r.plPct) + "</div></td></tr>";
     }).join("");
     return '<div class="table-box pf-table" tabindex="0" role="region" aria-label="Holdings"><table><caption class="ov-sr">Holdings</caption><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>";
   }
@@ -113,10 +114,11 @@
       while (alive && active < MAX_SPARKS && queue.length) {
         (function (job) {
           var g = sparkGen;
-          active++;
+          active++;   // one counter for every request in flight, whatever its generation: the limit holds across a refresh
           var done = function (html) {
-            if (g !== sparkGen) return;
-            active--; sparks[job.sym] = html; setSpark(job.idx, html); pump();
+            active--;
+            if (g === sparkGen) { sparks[job.sym] = html; setSpark(job.idx, html); }   // an answer from before a refresh or a leave is dropped, never drawn
+            pump();
           };
           var p;
           try { p = Promise.resolve(Portfolio.candles(job.sym)); } catch (e) { p = Promise.reject(e); }
@@ -125,7 +127,7 @@
       }
     }
     function startSparks() {
-      sparkGen++; active = 0; queue = [];
+      sparkGen++; queue = [];
       var seen = {};
       model.rows.forEach(function (r, i) {
         if (r.symbol === F.NA || sparks[r.symbol] !== undefined || seen[r.symbol]) return;
@@ -157,7 +159,7 @@
         put("pf-stops", section("pf-stops", {state: "ready", body: stopsBody(m)}));
       }
       drawActions();
-      if (sparksNeeded) { startSparks(); cue(); } else { sparkGen++; queue = []; active = 0; }
+      if (sparksNeeded) { startSparks(); cue(); } else { sparkGen++; queue = []; }
       if (focusId && MAIN.indexOf(focusId) >= 0) { focusHeading(focusId); focusId = null; }
     }
 
@@ -235,7 +237,8 @@
       }, function (err) {
         if (!alive || g !== gen) return;
         busy = null;
-        var msg = err && typeof err === "object" && typeof err.message === "string" && F.shown(err.message) !== F.NA ? err.message : "Could not load this.";
+        // the server's own words only from a real {status, message} failure (the Api client's); anything else is the plain sentence
+        var msg = err && typeof err === "object" && typeof err.status === "number" && typeof err.message === "string" && F.shown(err.message) !== F.NA ? err.message : "Could not load this.";
         Toast.show(msg, "loss");
         drawActions(); focusHeading("pf-actions"); focusId = null;
       });
@@ -261,7 +264,7 @@
     }
 
     function teardown() {
-      alive = false; gen++; sparkGen++; queue = []; active = 0;
+      alive = false; gen++; sparkGen++; queue = [];
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       dropChart();
       if (root && onClick) root.removeEventListener("click", onClick);

@@ -65,7 +65,7 @@
     var cash = {label: "Cash", icon: "cash", value: NA, sub: why, tone: "none"};   // the engine's own cash; saved answers carry none
     if (d && d.linked !== false && Array.isArray(d.holdings)) {
       cash.value = F.inr(d.cash);
-      cash.sub = cash.value !== NA && F.isTime(d.cash_as_of) ? "As of " + F.ist(d.cash_as_of, now) : cash.value !== NA ? "" : d.source === "saved" ? "Not in saved figures" : "Not supplied";
+      cash.sub = cash.value !== NA && F.isTime(d.cash_as_of) ? "As of " + F.ist(d.cash_as_of, now) : cash.value !== NA ? "" : "Not supplied";
     }
     var deals = {label: "Deals to analyse", icon: "deals", value: NA, sub: "Could not load this", tone: "none"};
     if (st && Array.isArray(st.deals)) {

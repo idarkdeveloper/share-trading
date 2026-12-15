@@ -61,7 +61,7 @@ def _load(p):
 
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
-                                          "portfolio-error.json"}
+                                          "portfolio-cooldown.json", "portfolio-error.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
@@ -140,9 +140,9 @@ def test_portfolio_fixture_shapes_are_the_engines_shapes(tmp_path):
     from trading_agent.timezones import IST
 
     now = datetime(2026, 12, 15, 10, 30, tzinfo=IST)
-    live, saved, error = (_load(PF / f"portfolio-{n}.json") for n in ("live", "saved", "error"))
-    assert set(live) == set(saved) == set(error) == {"holdings", "state", "freshness", "equity", "candles"}
-    for fx in (live, saved):   # the rows and totals are runner._assemble's own, to the last digit
+    live, saved, cool, error = (_load(PF / f"portfolio-{n}.json") for n in ("live", "saved", "cooldown", "error"))
+    assert set(live) == set(saved) == set(cool) == set(error) == {"holdings", "state", "freshness", "equity", "candles"}
+    for fx in (live, saved, cool):   # the rows and totals are runner._assemble's own, to the last digit
         rows = [{k: h[k] for k in ("symbol", "name", "exchange", "kind", "maturity")} | {"qty": h["qty"], "sellable_qty": h["sellable_qty"], "avg_price": h["avg_price"],
                 "price": h["price"]} for h in fx["holdings"]["holdings"]]
         want = runner._assemble(rows, fx["holdings"]["at"])
@@ -152,9 +152,16 @@ def test_portfolio_fixture_shapes_are_the_engines_shapes(tmp_path):
     h = live["holdings"]
     assert len(h["holdings"]) == 5 and h["unpriced"] == ["SAMPLE-C"] and [x for x in h["holdings"] if x["price"] is None][0]["value"] is None
     assert {"cash", "cash_as_of", "prices_as_of", "bands", "filter_flags", "corp_actions", "corp_actions_note"} <= set(h)
-    s = saved["holdings"]
+    s, c = saved["holdings"], cool["holdings"]
+    base = {"source", "saved_at", "reason", "prices", "age_trading_days", "linked", "cash", "cash_as_of", "bands", "filter_flags", "corp_actions", "corp_actions_note"}
+    # the off-hours saved copy (read_groww_portfolio: window closed, the one off-hours read spent): market_closed, the engine's text, no cool-down
     assert s["source"] == "saved" and s["market_closed"] is True and s["age_trading_days"] == runner.trading_days_old(s["saved_at"], now) == 3
-    assert s["prices"] == "yahoo (delayed)" and s["cash"] is None
+    assert s["reason"] == "market closed \u2014 Groww is read again at the next open" and "blocked_until" not in s and "cooldown_until" not in s
+    assert s["prices"] == "yahoo (delayed)" and s["cash"] is None and base <= set(s)
+    # the saved copy served because Groww refused the token (_from_snapshot with the failure text and blocked_until; App adds cooldown_until): no market_closed
+    assert c["source"] == "saved" and "market_closed" not in c and c["age_trading_days"] == 3
+    assert c["reason"] == _block_message(429, datetime.fromisoformat(c["blocked_until"]), now, None) and c["cooldown_until"] == c["blocked_until"] and base <= set(c)
+    assert set(c) - set(s) == {"blocked_until", "cooldown_until"} and set(s) - set(c) == {"market_closed"}
     e = error["holdings"]
     assert set(e) == {"linked", "error", "blocked_until", "cooldown_until"} and e["linked"] is True and "holdings" not in e
     until = datetime.fromisoformat(e["blocked_until"])
@@ -176,6 +183,23 @@ def test_portfolio_fixture_shapes_are_the_engines_shapes(tmp_path):
         assert ans == build_candles(sym, "1M", bars, None), sym
     assert live["candles"]["SAMPLE-C"]["bars"] == [] and live["candles"]["SAMPLE-C"]["error"] == "price history unavailable"
     assert set(live["freshness"]) == {"prices"} and set(live["freshness"]["prices"]) == {"last_close", "bar_at"}
+
+
+def test_the_stop_doubts_the_page_shows_are_the_engines_own_words():
+    from trading_agent import safety
+
+    ok = {"level": "ok", "age_s": 5}
+    gtt = {"smart_order_id": "s1", "trigger": 95.0, "qty": 100, "status": "ACTIVE"}
+    solid = safety.protection({**gtt, "last_error": "refused the modify"}, 95.0, live_orders=True, watch=ok, qty=100)
+    assert (solid["kind"], solid["tone"], solid["warning"]) == ("gtt", "solid", "GTT problem: refused the modify")   # solid, yet doubted
+    unconfirmed = safety.protection({**gtt, "status": "WEIRD"}, 95.0, live_orders=True, watch=ok, qty=100)
+    assert unconfirmed["tone"] == "warn" and unconfirmed["text"].endswith("status WEIRD is unconfirmed")
+    partial = safety.protection({**gtt, "qty": 5}, 95.0, live_orders=True, watch=ok, qty=10)
+    assert partial["tone"] == "warn" and partial["text"].endswith("covers 5 of 10 shares")
+    dead = safety.protection({**gtt, "status": "CANCELLED", "last_error": "cancel failed"}, None, live_orders=True, watch=ok, qty=100)
+    assert (dead["kind"], dead["warning"]) == ("none", "GTT problem: cancel failed")
+    unseen = safety.protection(None, 180.0, live_orders=True, watch={"level": "unseen", "age_s": None}, qty=1)
+    assert unseen["kind"] == "server" and unseen["text"].endswith("watch service not seen")
 
 
 def test_integration_and_approvals_top_levels_are_what_the_engine_returns(settings):

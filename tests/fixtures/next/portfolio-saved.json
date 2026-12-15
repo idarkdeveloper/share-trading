@@ -88,18 +88,16 @@
   ],
   "source": "saved",
   "saved_at": "2026-12-10T15:45:00+05:30",
-  "reason": "Groww is cooling down after a refused login",
-  "market_closed": true,
+  "reason": "market closed — Groww is read again at the next open",
   "prices": "yahoo (delayed)",
   "age_trading_days": 3,
-  "blocked_until": "2026-12-15T12:30:00+05:30",
-  "cooldown_until": "2026-12-15T12:30:00+05:30",
+  "cash": null,
+  "cash_as_of": null,
   "bands": {},
   "filter_flags": {},
   "corp_actions": {},
   "corp_actions_note": null,
-  "cash": null,
-  "cash_as_of": null
+  "market_closed": true
  },
  "state": {
   "now": "2026-12-15T05:00:00+00:00",

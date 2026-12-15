@@ -336,6 +336,47 @@ async function checkBigFigures(browser, base, problems) {
   }
 }
 
+// The Portfolio holdings table, fed from the fixture (the sample dashboard has no Groww holdings): the Stop at Groww column must be inside the
+// visible box without scrolling sideways at 1024 and 768 px, and the Symbol column must stay in view when the table is scrolled to its end.
+async function checkPortfolioStopColumn(browser, base, problems) {
+  const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'next', 'portfolio-live.json'), 'utf8'));
+  const origin = new URL(base).origin;
+  for (const width of [1024, 768]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const fail = (msg) => problems.push(`portfolio stop column @${width}: ${msg}`);
+    await page.route('**/*', (route) => {
+      const r = route.request(), u = new URL(r.url());
+      if (r.method() !== 'GET' || u.origin !== origin) { fail(`blocked ${r.method()} ${r.url()}`); route.abort(); return; }
+      const json = (v) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(v) });
+      if (u.pathname === '/api/my-portfolio') return json(fx.holdings);
+      if (u.pathname === '/api/state') return json(fx.state);
+      if (u.pathname === '/api/freshness') return json(fx.freshness);
+      if (u.pathname === '/api/equity-history') return json(fx.equity);
+      if (u.pathname === '/api/candles') return json(fx.candles[u.searchParams.get('ticker')] || { bars: [] });
+      route.continue();
+    });
+    await page.goto(`${base}/next#portfolio`, { waitUntil: 'load', timeout: 30000 });
+    try { await page.waitForSelector('.pf-table tbody tr', { timeout: 15000 }); } catch (e) { fail('the holdings table did not draw'); await ctx.close(); continue; }
+    await page.evaluate(() => document.fonts.ready);
+    const r = await page.evaluate(() => {
+      const box = document.querySelector('.pf-table'), b = box.getBoundingClientRect();
+      const th = [...box.querySelectorAll('thead th')].find((t) => /Stop at Groww/.test(t.textContent)), tb = th.getBoundingClientRect();
+      const cells = [...box.querySelectorAll('tbody tr')].map((tr) => tr.children[2].getBoundingClientRect());
+      const inside = [tb, ...cells].every((c) => c.left >= b.left - 0.5 && c.right <= b.right + 0.5);
+      const before = box.scrollLeft;
+      box.scrollLeft = box.scrollWidth;
+      const first = box.querySelector('tbody tr td:first-child').getBoundingClientRect();
+      return { inside, before, symbolKept: Math.abs(first.left - b.left) < 3 && first.right <= b.right, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth };
+    });
+    if (!r.inside) fail('the Stop at Groww column is not fully inside the visible table box');
+    if (r.before !== 0) fail('the table was already scrolled');
+    if (!r.symbolKept) fail('the Symbol column does not stay in view when the table is scrolled sideways');
+    if (r.sw > r.cw) fail(`the page scrolls sideways (${r.sw} > ${r.cw})`);
+    await ctx.close();
+  }
+}
+
 async function main() {
   if (SHOTS) { fs.mkdirSync(OUT, { recursive: true }); for (const f of fs.readdirSync(OUT)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(OUT, f)); }
   const sample = ARG_BASE ? null : await startSample();
@@ -347,6 +388,7 @@ async function main() {
     browser = await chromium.launch();
     for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
     await checkBigFigures(browser, base, problems);
+    await checkPortfolioStopColumn(browser, base, problems);
   } finally {
     if (browser) await browser.close();
     if (sample) await sample.stop();

@@ -183,7 +183,7 @@ check("fixtures: asResults makes Loader results, and a failed route becomes {ok:
 });
 
 check("fixtures: the Portfolio fixtures hold the routes the Portfolio model reads", () => {
-  for (const n of ["live", "saved", "error"]) {
+  for (const n of ["live", "saved", "cooldown", "error"]) {
     const r = asResults(fx("portfolio-" + n));
     assert.deepStrictEqual(Object.keys(r).sort(), ["candles", "equity", "freshness", "holdings", "state"]); assert.ok(Object.values(r).every((v) => v.ok === true));
   }
@@ -378,7 +378,7 @@ check("overview model: the Cash tile is the engine's cash, with its time, and ne
   assert.deepStrictEqual([cash((r) => { delete r.holdings.data.cash; }).value, cash((r) => { delete r.holdings.data.cash; }).sub], ["Not available", "Not supplied"]);
   for (const bad of [null, "50000", NaN, {}, true]) assert.strictEqual(cash((r) => { r.holdings.data.cash = bad; }).value, "Not available", String(bad));
   assert.strictEqual(cash((r) => { r.holdings.data.cash_as_of = null; }).sub, ""); assert.strictEqual(cash((r) => { r.holdings.data.cash_as_of = "garbage"; }).sub, "");
-  const saved = build(asResults(fx("overview-saved"))).tiles[2]; assert.deepStrictEqual([saved.value, saved.sub], ["Not available", "Not in saved figures"]);
+  const saved = build(asResults(fx("overview-saved"))).tiles[2]; assert.deepStrictEqual([saved.value, saved.sub], ["Not available", "Not supplied"]);
   assert.strictEqual(build(asResults(fx("overview-unlinked"))).tiles[2].sub, "Groww is not linked");
   assert.strictEqual(cash((r) => { r.holdings = {ok: false, status: 500, message: "x"}; }).value, "Not available");
 });
@@ -718,7 +718,7 @@ check("portfolio model: live read", () => {
   assert.strictEqual(m.state, "ready"); assert.strictEqual(m.kind, "ok"); assert.strictEqual(m.freshness.state, "fresh");
   assert.deepStrictEqual(m.stats.map((s) => s.label), ["Value of holdings", "Invested", "Profit or loss", "Cash"]);
   assert.deepStrictEqual(m.stats.map((s) => s.value), ["₹30,800", "₹35,000", "▲ +₹800", "₹50,000"]);   // the engine's own value, invested, pl and cash
-  assert.strictEqual(m.stats[2].sub, "▲ +2.67% · on holdings with a price"); assert.strictEqual(m.stats[2].tone, "profit"); assert.strictEqual(m.stats[3].sub, "As of 10:25 IST");
+  assert.strictEqual(m.stats[2].sub, "▲ +2.67% on holdings with a price"); assert.strictEqual(m.stats[2].tone, "profit"); assert.strictEqual(m.stats[3].sub, "As of 10:25 IST");
   assert.strictEqual(m.rows.length, 5); assert.strictEqual(m.unpricedLine, "1 holding has no price right now.");
   assert.strictEqual(m.stats[0].sub, "1 without a price");
   const np = m.rows.find((r) => r.symbol === "SAMPLE-C"); assert.strictEqual(np.price, "Not available"); assert.strictEqual(np.value, "Not available"); assert.strictEqual(np.plValue, null);
@@ -736,16 +736,24 @@ check("portfolio model: live read", () => {
   assert.ok(/^Read from Groww at 10:29 IST\./.test(m.line), m.line);
   assert.ok(!/Today/.test(JSON.stringify(m)));
 });
-check("portfolio model: saved snapshot is stale, says how old, and reads no stop or cash", () => {
+check("portfolio model: the off-hours saved copy is stale, says how old, reads no stop, and cash only when the engine's feed supplied it", () => {
   const m = pfm(pfSaved());
   assert.strictEqual(m.freshness.state, "stale"); assert.ok(/3 trading days/.test(m.freshness.why), m.freshness.why); assert.ok(/3 trading days old, not a live read/.test(m.line), m.line);
-  assert.strictEqual(m.stats[3].value, "Not available"); assert.strictEqual(m.stats[3].sub, "Not in saved figures");
+  assert.ok(/market closed/.test(m.line)); assert.strictEqual(m.stats[3].value, "Not available"); assert.strictEqual(m.stats[3].sub, "Not supplied");
   assert.ok(m.rows.every((r) => r.stop.text === "Not known" && r.stop.tone === "none"));
   assert.deepStrictEqual(m.stopSummary, {known: false, protected: null, none: null, unknown: null, line: "Stop-loss status is not known for saved figures."});
   assert.ok(!/0 protected|protected · /.test(JSON.stringify(m.stopSummary)));
+  assert.strictEqual(m.cooldown, null); assert.strictEqual(m.canRefreshFromGroww, true);   // no cool-down: the owner may ask Groww outside its window
+  assert.strictEqual(m.stats[0].freshness.state, "stale"); assert.ok(!m.stats[0].freshness.why);
+  const feed = pfSaved(); feed.holdings.data.cash = 1234; feed.holdings.data.cash_as_of = "2026-12-15T09:00:00+05:30";   // the engine adds the feed's cash to a saved answer too
+  assert.deepStrictEqual([pfm(feed).stats[3].value, pfm(feed).stats[3].sub], ["₹1,234", "As of 09:00 IST"]);
+});
+check("portfolio model: a saved copy served because Groww refused the token carries the cool-down and cannot refresh", () => {
+  const m = pfm(asResults(fx("portfolio-cooldown")));
+  assert.strictEqual(m.freshness.state, "stale"); assert.ok(/Groww refused a new login token/.test(m.line));
   assert.strictEqual(m.canRefreshFromGroww, false); assert.strictEqual(m.refreshReason, "Groww asked us to wait until 12:30 IST.");
   assert.deepStrictEqual(m.cooldown, {until: "2026-12-15T12:30:00+05:30", text: "Groww asked us to wait until 12:30 IST."});
-  assert.strictEqual(m.stats[0].freshness.state, "stale"); assert.ok(!m.stats[0].freshness.why);
+  assert.ok(m.rows.every((r) => r.stop.text === "Not known"));
 });
 check("portfolio model: Groww error is one plain reason with no rows and no figures", () => {
   const m = pfm(pfErr());
@@ -814,7 +822,7 @@ check("portfolio model: a holding with a missing or odd field shows Not availabl
 });
 check("portfolio model: every money figure is the engine's field, nothing is added up, multiplied or divided here", () => {
   const r = pfLive(); r.holdings.data.value = 99999; r.holdings.data.invested = 12345; r.holdings.data.pl = -777; r.holdings.data.pl_pct = -0.5; r.holdings.data.cash = 1;
-  const m = pfm(r); assert.deepStrictEqual(m.stats.map((s) => s.value), ["₹99,999", "₹12,345", "▼ −₹777", "₹1"]); assert.strictEqual(m.stats[2].sub, "▼ −50.00% · on holdings with a price");
+  const m = pfm(r); assert.deepStrictEqual(m.stats.map((s) => s.value), ["₹99,999", "₹12,345", "▼ −₹777", "₹1"]); assert.strictEqual(m.stats[2].sub, "▼ −50.00% on holdings with a price");
   const q = pfLive(); const a = q.holdings.data.holdings[0]; a.qty = 1; a.price = 7; a.avg_price = 3; a.value = 11000; a.pl = 1000; a.pl_pct = 0.1;   // the row's own value, not qty times price
   const x = pfm(q).rows.find((y) => y.symbol === "SAMPLE-A"); assert.deepStrictEqual([x.value, x.pl.text, x.plPct, x.price, x.buy], ["₹11,000", "▲ +₹1,000", "▲ +10.00%", "₹7", "₹3"]);
   const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio-model.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n").replace(/"[^"\n]*"/g, '""');
@@ -932,7 +940,7 @@ check("portfolio page: first paint is loading, then every section settles with t
   for (const id of ["pf-holdings", "pf-pl", "pf-chart", "pf-stops", "pf-actions"]) assert.ok(r.root.html(id).includes('data-state="ready"') && r.root.html(id).includes('data-section="' + id + '"'), id);
   assert.ok(r.root.innerHTML.includes('data-slot="pf-realised"') && r.root.html("pf-realised") === "");   // Task 5's slot, empty
   const t = r.root.html("pf-holdings");
-  assert.deepStrictEqual([...t.matchAll(/<th scope="col"[^>]*>(?:<button[^>]*>)?([^<]*)/g)].map((m) => m[1].trim()), ["Symbol", "Name", "30 days", "Shares", "Buy price", "Price", "Value", "Profit or loss", "Stop at Groww"]);
+  assert.deepStrictEqual([...t.matchAll(/<th scope="col"[^>]*>(?:<button[^>]*>)?([^<]*)/g)].map((m) => m[1].trim()), ["Symbol", "Name", "Stop at Groww", "30 days", "Shares", "Buy price", "Price", "Value", "Profit or loss"]);
   assert.deepStrictEqual(symOrder(t), ["SAMPLE-A", "SAMPLE-B", "SAMPLE-D", "SAMPLE-E", "SAMPLE-C"]);   // value, largest first; the unpriced one last
   assert.ok(t.includes('aria-sort="descending"') && /1 holding has no price right now/.test(r.root.html("pf-line")) && /Fresh/.test(r.root.html("pf-line")));
   assert.ok(/Value of holdings/.test(r.root.html("pf-tiles")) && /₹30,800/.test(r.root.html("pf-tiles")) && /Cash/.test(r.root.html("pf-tiles")));
@@ -1014,8 +1022,8 @@ check("portfolio page: a refused Refresh from Groww shows the server's own messa
     assert.deepStrictEqual(r.toasts, [[message, "loss"]]); assert.ok(!/data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions"))); assert.strictEqual(r.root.html("pf-tiles"), before); assert.strictEqual(r.counts.groww, 1);
     r.root.clickAction("refresh-groww"); assert.strictEqual(r.counts.groww, 2, "pressed again by the owner, not retried by the page"); r.page.leave();
   }
-  const odd = pfRig(); await odd.page.render(odd.root); await settle(); odd.gates.groww = deferred(); odd.root.clickAction("refresh-groww"); odd.gates.groww.rej(new Error("secret")); await settle();
-  assert.deepStrictEqual(odd.toasts, [["secret", "loss"]]); odd.page.leave();
+  const odd = pfRig(); await odd.page.render(odd.root); await settle(); odd.gates.groww = deferred(); odd.root.clickAction("refresh-groww"); odd.gates.groww.rej(new Error("secret path /srv/x")); await settle();
+  assert.deepStrictEqual(odd.toasts, [["Could not load this.", "loss"]]);   // an exception object is not the server\'s answer: no text of it is shown odd.page.leave();
 });
 check("portfolio page: a late answer, including the Groww refresh's, never draws after leaving or over a newer load", async () => {
   const r = pfRig(); await r.page.render(r.root); await settle(); r.gates.groww = deferred(); r.root.clickAction("refresh-groww"); const w = JSON.stringify(r.root.writes); r.page.leave(); r.gates.groww.res(fx("portfolio-live").holdings); await settle();
@@ -1086,6 +1094,58 @@ check("portfolio page: engine text is escaped, nothing prints NaN, undefined or 
   assert.ok(r.root.html("pf-holdings").includes("&lt;img")); r.page.leave();
   const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8"); assert.ok(!/\/api\/settings|localStorage|sessionStorage|<form|<input|<select/.test(src));
   assert.ok(!/Execute|Place order|Buy now|Sell now/i.test(src));
+});
+
+// ---- fix round 1: the engine's doubts about a stop, the sparkline limit across a refresh, the range pick's IST day ----------------------------------------
+const ENGINE_STOPS = {   // safety.protection's own outputs (tests/test_next_pages.py pins these against the engine)
+  solid_warning: {kind: "gtt", tone: "solid", text: "GTT at Groww ₹95.00 (#s1)", warning: "GTT problem: refused the modify"},
+  unconfirmed: {kind: "gtt", tone: "warn", text: "GTT at Groww ₹95.00 (#s1) · status WEIRD is unconfirmed", warning: null},
+  partial: {kind: "gtt", tone: "warn", text: "GTT at Groww ₹95.00 (#s1) · covers 5 of 10 shares", warning: null},
+  dead_warning: {kind: "none", tone: "bad", text: "No stop set: nothing sells this holding", warning: "GTT problem: cancel failed"},
+  server_unseen: {kind: "server", tone: "bad", text: "Server stop ₹180.00: alert only, nothing sells automatically (needs the watch service running) · watch service not seen", warning: null}};
+const withStop = (p, sym) => { const r = pfLive(); r.state.data.protection.by_symbol[sym || "SAMPLE-A"] = p; return r; };
+check("portfolio model: a GTT the engine doubts is never Protected, is kept out of the count, and its words are in the row", () => {
+  let m = pfm(withStop(ENGINE_STOPS.solid_warning)); let a = m.rows.find((r) => r.symbol === "SAMPLE-A");
+  assert.deepStrictEqual([a.stop.text, a.stop.tone, a.stop.detail], ["Not known", "none", "GTT problem: refused the modify"]); assert.strictEqual(m.stopSummary.line, "2 protected · 2 without a stop-loss · 1 not known");
+  a = pfm(withStop(ENGINE_STOPS.unconfirmed)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.detail], ["Not known", "status WEIRD is unconfirmed"]);
+  a = pfm(withStop(ENGINE_STOPS.partial)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.detail], ["Not known", "covers 5 of 10 shares"]);
+  a = pfm(withStop(ENGINE_STOPS.dead_warning)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.tone, a.stop.detail], ["No stop-loss", "warning", "GTT problem: cancel failed"]);
+  a = pfm(withStop(ENGINE_STOPS.server_unseen)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.detail], ["No stop-loss", ""]);
+  const both = {kind: "gtt", tone: "warn", text: "GTT at Groww ₹95.00 (#s1) · status X is unconfirmed · covers 5 of 10 shares · updated 2026-12-15 03:00 UTC", warning: "GTT problem: y"};
+  assert.strictEqual(pfm(withStop(both)).rows.find((r) => r.symbol === "SAMPLE-A").stop.detail, "status X is unconfirmed · covers 5 of 10 shares · GTT problem: y");
+  assert.strictEqual(pfm(pfLive()).rows.find((r) => r.symbol === "SAMPLE-A").stop.detail, "");   // a clean GTT has nothing to add
+  for (const w of ["", "  ", null, 5]) assert.strictEqual(pfm(withStop({...ENGINE_STOPS.solid_warning, warning: w})).rows.find((r) => r.symbol === "SAMPLE-A").stop.text, "Protected", String(w));   // a blank warning is not a doubt
+});
+check("portfolio page: the engine's doubt about a stop is a visible line in the cell, not only a tooltip", async () => {
+  for (const key of ["solid_warning", "unconfirmed", "partial"]) {
+    const r = pfRig(null, {Market: {state: () => { const d = fx("portfolio-live").state; d.protection.by_symbol["SAMPLE-A"] = ENGINE_STOPS[key]; return Promise.resolve(d); }}}); await r.page.render(r.root); await settle();
+    const row = r.root.html("pf-holdings").split("<tr>").find((x) => x.includes(">SAMPLE-A<")); const want = {solid_warning: "GTT problem: refused the modify", unconfirmed: "status WEIRD is unconfirmed", partial: "covers 5 of 10 shares"}[key];
+    assert.ok(/pf-stop" data-tone="none"[^>]*>Not known<\/span><div class="pf-stop-detail">/.test(row) && row.includes('<div class="pf-stop-detail">' + want + "</div>"), row);
+    assert.ok(!/Protected/.test(row)); assert.ok(r.root.html("pf-stops").includes("2 protected · 2 without a stop-loss · 1 not known")); r.page.leave();
+  }
+});
+check("portfolio page: at most four sparkline requests are in flight even across a Refresh, and an answer from before it never draws", async () => {
+  const held = []; let inflight = 0, max = 0;
+  const r = pfRig(null, {Portfolio: {candles: (sym) => { inflight++; max = Math.max(max, inflight); const d = deferred(); held.push({sym, d}); return d.p.finally(() => { inflight--; }); }}});
+  await r.page.render(r.root); await settle(); assert.strictEqual(held.length, 4);
+  r.root.clickAction("refresh"); await settle(); await settle();   // a refresh redraws the table while four are still held open
+  assert.strictEqual(held.length, 4); assert.ok(max <= 4, "max " + max);
+  const stale = {bars: [{close: 999}, {close: 1}]};   // falling; the later answers rise, so the two drawings differ
+  const staleHtml = Spark_html(stale);
+  held.slice(0, 4).forEach((h) => h.d.res(stale)); await settle(); await settle();
+  assert.ok(max <= 4, "max " + max); assert.ok(!r.root.sparkSets.some((x) => x[1] === staleHtml), "an answer from before the refresh was drawn");
+  for (let i = 0; i < 6; i++) { held.slice(4).filter((h) => !h.done).forEach((h) => { h.done = true; h.d.res({bars: [{close: 5}, {close: 6}]}); }); await settle(); await settle(); }
+  assert.ok(max <= 4, "max " + max); assert.ok(r.root.sparkSets.length === 5 && r.root.sparkSets.every((x) => x[1] !== staleHtml), "drawn " + r.root.sparkSets.length); r.page.leave();
+});
+function Spark_html(ans) { return require(path.join(dir, "components", "sparkline.js")).html({values: ans.bars.map((b) => b.close), label: "SAMPLE-A, last 30 days"}); }
+check("range pick: the day boundary is India's, not UTC's, so removing the IST shift fails", () => {
+  const late = Date.parse("2026-12-15T20:00:00Z");   // 01:30 IST on 16 December
+  const pts = ["2026-12-08", "2026-12-09", "2026-12-10"].map((t, i) => ({t, v: i}));
+  assert.deepStrictEqual(RangePick.pick(pts, "1W", late).map((p) => p.t), ["2026-12-09", "2026-12-10"]);   // 16 Dec minus 7 days is 9 Dec; a UTC day (15 Dec) would keep 8 Dec
+  assert.deepStrictEqual(RangePick.pick(pts, "1W", Date.parse("2026-12-15T10:00:00Z")).map((p) => p.t), ["2026-12-08", "2026-12-09", "2026-12-10"]);
+});
+check("portfolio page: the tile sub-lines carry no separator dot that could be left alone at the end of a wrapped line", async () => {
+  const m = pfm(pfLive()); for (const t of m.stats) assert.ok(!/ · | ·$|^· /.test(t.sub), t.sub);
 });
 
 (async () => {

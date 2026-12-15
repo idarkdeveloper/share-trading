@@ -28,15 +28,23 @@
     var by = isObj(prot.by_symbol) ? prot.by_symbol : {}, key = String(sym).toUpperCase();
     return has.call(by, key) ? by[key] : prot.default;
   }
+  // The engine's doubts about a stop (safety.protection): `warning` ("GTT problem: ..."), a status it could not confirm, or a GTT that covers
+  // only part of the shares. Each is shown as a visible detail line, and a stop with any doubt is never called Protected.
+  function doubts(p) {
+    var out = [];
+    String(text(p.text) || "").split(" · ").forEach(function (part) { if (/unconfirmed|covers .* of .* shares/.test(part)) out.push(part); });
+    if (text(p.warning)) out.push(p.warning);
+    return out.join(" · ");
+  }
   function stopOf(sym, prot) {
-    var unknown = {text: "Not known", tone: "none", why: ""};
+    var unknown = {text: "Not known", tone: "none", why: "", detail: ""};
     if (!prot) return unknown;
     var p = protectionFor(sym, prot);
     if (!isObj(p)) return unknown;
-    var why = [text(p.text), text(p.warning)].filter(Boolean).join(" · ");
-    if (p.kind === "gtt" && p.tone === "solid") return {text: "Protected", tone: "profit", why: why};
-    if (p.kind === "gtt") return {text: "Not known", tone: "none", why: why};   // a GTT the engine itself doubts (unconfirmed, part of the shares) is not called protected
-    if (p.kind === "server" || p.kind === "none") return {text: "No stop-loss", tone: "warning", why: why};   // a server stop only alerts: nothing sells at Groww
+    var why = [text(p.text), text(p.warning)].filter(Boolean).join(" · "), detail = doubts(p);
+    if (p.kind === "gtt" && p.tone === "solid" && !text(p.warning)) return {text: "Protected", tone: "profit", why: why, detail: detail};
+    if (p.kind === "gtt") return {text: "Not known", tone: "none", why: why, detail: detail || text(p.text) || ""};
+    if (p.kind === "server" || p.kind === "none") return {text: "No stop-loss", tone: "warning", why: why, detail: detail};   // a server stop only alerts: nothing sells at Groww
     return unknown;
   }
 
@@ -46,7 +54,7 @@
       shares: F.number(h.qty), sharesNum: numOrNull(h.qty), buy: F.inr(h.avg_price), buyNum: numOrNull(h.avg_price),
       price: F.inr(h.price), priceNum: numOrNull(h.price), value: F.inr(h.value), valueNum: numOrNull(h.value),
       pl: {text: pl.text, tone: pl.tone}, plPct: pct.text, plValue: numOrNull(h.pl),
-      stop: sym ? stopOf(sym, prot) : {text: "Not known", tone: "none", why: ""}};
+      stop: sym ? stopOf(sym, prot) : {text: "Not known", tone: "none", why: "", detail: ""}};
   }
 
   // ---- refresh from Groww, the cool-down and the stop-losses setting -------------------------------------------------------------
@@ -117,9 +125,10 @@
     var value = {label: "Value of holdings", icon: "value", value: noneWorth ? NA : F.inr(d.value), tone: "none", sub: unpriced > 0 ? unpriced + " without a price" : "",
       freshness: fresh.state === "stale" ? {state: "stale", asOf: fresh.asOf} : fresh};
     var invested = {label: "Invested", icon: "holdings", value: F.inr(d.invested), sub: "what you paid, all holdings", tone: "none"};
-    var change = {label: "Profit or loss", icon: "change", value: pl.text, tone: pl.tone, sub: pl.text === NA ? "" : (pct.text === NA ? "" : pct.text + " · ") + "on holdings with a price"};
+    var change = {label: "Profit or loss", icon: "change", value: pl.text, tone: pl.tone, sub: pl.text === NA ? "" : (pct.text === NA ? "" : pct.text + " ") + "on holdings with a price"}   // no dot: a wrapped line never starts or ends with a lone separator
+    ;;
     var cash = {label: "Cash", icon: "cash", value: F.inr(d.cash), sub: "", tone: "none"};
-    cash.sub = cash.value !== NA && F.isTime(d.cash_as_of) ? "As of " + F.ist(d.cash_as_of, now) : cash.value !== NA ? "" : saved ? "Not in saved figures" : "Not supplied";
+    cash.sub = cash.value !== NA && F.isTime(d.cash_as_of) ? "As of " + F.ist(d.cash_as_of, now) : cash.value !== NA ? "" : "Not supplied";
 
     var counts = {p: 0, n: 0, u: 0};
     rows.forEach(function (r) { if (r.stop.text === "Protected") counts.p++; else if (r.stop.text === "No stop-loss") counts.n++; else counts.u++; });

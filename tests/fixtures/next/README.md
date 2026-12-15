@@ -48,14 +48,14 @@ Not checked against a function, because the engine has none to call: a recommend
 currency, investor) with `at` added by `State.record_recommendation`; `index` and `dismissed` are added by the dashboard. That key list is
 frozen in the test and must be updated by hand if the tool changes.
 
-## The Portfolio fixtures (`portfolio-live.json`, `portfolio-saved.json`, `portfolio-error.json`)
+## The Portfolio fixtures (`portfolio-live.json`, `portfolio-saved.json`, `portfolio-cooldown.json`, `portfolio-error.json`)
 
 Same rules: invented names, answers shaped by the engine's own functions, key sets and values checked again by
 `test_portfolio_fixture_shapes_are_the_engines_shapes`. Each file holds the answer of the routes the Portfolio model reads, under the key the model uses.
 
 | key | route | engine function it mirrors |
 |---|---|---|
-| `holdings` | `GET /api/my-portfolio` | live: `runner._assemble` over five invented holdings (`SAMPLE-C` has no price, so it is in `unpriced`) plus `bands`, `filter_flags`, `corp_actions`, `corp_actions_note`, `cash`, `cash_as_of`, `prices_as_of`, `prices_src`. Saved: `runner._from_snapshot`'s keys (`source`, `saved_at`, `reason`, `prices`, `age_trading_days`, `market_closed`) plus `blocked_until`, `cooldown_until`, three trading days old. Error: `{linked, error, blocked_until, cooldown_until}` with the text `groww._block_message` writes. |
+| `holdings` | `GET /api/my-portfolio` | live: `runner._assemble` over five invented holdings (`SAMPLE-C` has no price, so it is in `unpriced`) plus `bands`, `filter_flags`, `corp_actions`, `corp_actions_note`, `cash`, `cash_as_of`, `prices_as_of`, `prices_src`. `portfolio-saved.json` is the off-hours saved copy (`read_groww_portfolio` outside the Groww window with the one off-hours read spent: `runner._from_snapshot`'s keys and `market_closed: true`, the engine's text "market closed — Groww is read again at the next open", no cool-down), three trading days old. `portfolio-cooldown.json` is the saved copy served when Groww refuses the token (`reason` is the refusal text, `blocked_until`, and `cooldown_until` from `App._cooldown`; no `market_closed`). Both carry `cash` and `cash_as_of` as `App.my_portfolio` adds them: the feed's cash when its file is fresh, else null (shown as Not supplied). Error: `{linked, error, blocked_until, cooldown_until}` with the text `groww._block_message` writes. |
 | `state` | `GET /api/state` | A subset of `App.snapshot`: `now`, `page`, `settings` (`groww_gtt_stops`), `connections` (`groww_gtt_active`), `protection` (`safety.protection_map`: `SAMPLE-A`, `SAMPLE-C`, `SAMPLE-E` have a GTT at Groww, `SAMPLE-B` only a server stop that alerts, `SAMPLE-D` nothing), `live_orders`, `halt`. |
 | `freshness` | `GET /api/freshness` | Only `prices.last_close` and `prices.bar_at` (what the saved-copy rule compares against). |
 | `equity` | `GET /api/equity-history` | `equity_history.read_days`: `{days: [{day, value, invested}]}`. |

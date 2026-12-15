@@ -101,7 +101,13 @@
 .pf-tiles > [data-slot]:not(:empty) { display: contents; }
 .pf-mid { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .pf-side { display: flex; flex-direction: column; gap: 10px; }
-@media (min-width: 1280px) { .pf-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
+@media (min-width: 1280px) {
+  .pf-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: stretch; }
+  /* the card column is as tall as the chart: its cards share the height (nothing is added to fill it) */
+  .pf-mid > [data-slot], .pf-side > [data-slot] { display: flex; flex-direction: column; }
+  .pf-side > [data-slot] { flex: 1 1 auto; }
+  .pf-mid .section { flex: 1 1 auto; }
+}
 .pf-page .chart-box { height: 280px; }
 .pf-page .chart-panel { padding: 0; border: 0; }
 .pf-page .chart-box[data-empty] { height: auto; }
@@ -128,3 +134,9 @@
 .pf-stop::before { content: "● "; }
 .pf-stop[data-tone="none"]::before { content: "○ "; }
 .pf-stop[data-tone="warning"]::before { content: "▲ "; }
+/* Symbol stays in view while the table scrolls sideways; the Stop column is the third, so it is visible without scrolling at 768 px and up */
+.pf-table th:first-child, .pf-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+.pf-table thead th:first-child { z-index: 3; background: var(--panel-2); }
+.pf-table tbody tr:hover td:first-child { background: var(--panel-2); }
+.pf-table td.pf-stopcell, .pf-table td:nth-child(3) { white-space: normal; min-width: 130px; max-width: 200px; }
+.pf-stop-detail { margin-top: 2px; font-size: 11px; line-height: 1.3; color: var(--warning); overflow-wrap: anywhere; }
