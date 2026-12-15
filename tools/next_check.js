@@ -659,7 +659,7 @@ async function runStage5(browser, base, problems, shots) {
 const S6 = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'deals-approvals.json'), 'utf8'));
 function dealsAnswers(name) {
   const fx = S6(), ov = FX('overview-live');
-  const ap = { dry: fx.dry, real: fx.live, stopped: fx.dry, unknown: fx.dry }[name];
+  const ap = { dry: fx.dry, real: fx.live, stopped: fx.dry, unknown: fx.dry, refused: fx.dry, keys: fx.live }[name];
   const state = name === 'stopped' ? fx.state_halted : fx.state_live;
   return { '/api/state': state, '/api/approvals': ap, '/api/freshness': ov.freshness };
 }
@@ -674,6 +674,7 @@ function dealsPost(st) {
       const base = open.mode === 'live' ? fx.review_live_ok : fx.review_ok;
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.assign({}, base, { offer: open })) });
     }
+    if (u.pathname === '/api/approvals/approve' && st.name === 'refused') return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'The price moved too far from the offer (fixture).' }) });
     if (u.pathname === '/api/approvals/approve' && st.name === 'unknown') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'the engine could not be reached (fixture)' }) });
     rec.fulfilled = false;
     st.fail(`blocked POST ${u.pathname} in the ${st.name} state`);
@@ -689,17 +690,54 @@ async function dealsShot(page, st, name) {
 }
 async function dealsPrepare(page, st, fail) {
   const press = async (sel) => { const b = page.locator(sel).first(); if (await b.count() === 0 || await b.isDisabled()) { fail(`the button ${sel} is missing or off in the ${st.name} state`); return false; } await b.click(); return true; };
-  if (st.name === 'real' || st.name === 'unknown') {
+  if (st.name === 'real' || st.name === 'unknown' || st.name === 'refused') {
     if (!(await press('button[data-action="review"]'))) return;
     await page.waitForFunction(() => { const b = document.querySelector('button[data-action="place"]'); return b && !b.disabled; }, null, { timeout: 5000 }).catch(async () => fail(`Place did not turn on after a passed Review in the ${st.name} state: ${await page.evaluate(() => [...document.querySelectorAll('.dl-reasons, .dl-blocked, .dl-status')].map((e) => e.innerText).join(' | '))}`));
   }
-  if (st.name === 'unknown') {
+  if (st.name === 'unknown' || st.name === 'refused') {
     if (!(await press('button[data-action="place"]'))) return;
     await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('the practice confirmation did not open'));
     if (await page.locator('dialog[open] .dialog-input').count()) fail('a practice order asked for a typed word');
     if (await page.locator('dialog[open] .dialog-confirm').count()) await page.click('dialog[open] .dialog-confirm');
-    await page.waitForFunction(() => /Unknown: checking/i.test(document.body.innerText), null, { timeout: 8000 }).catch(async () => fail('the page did not read "Unknown: checking" after the approve answer failed: ' + await page.evaluate(() => document.querySelector('#page').innerText.slice(300, 900).replace(/\s+/g, ' '))));
+    if (st.name === 'refused') await page.waitForFunction(() => /Result: The price moved/i.test(document.body.innerText) && !!document.querySelector('button[data-action="review"]:not([disabled])'), null, { timeout: 8000 }).catch(() => fail('the page did not show the refusal as the Result and offer a new Review'));
+    else await page.waitForFunction(() => /Unknown: checking/i.test(document.body.innerText), null, { timeout: 8000 }).catch(async () => fail('the page did not read "Unknown: checking" after the approve answer failed: ' + await page.evaluate(() => document.querySelector('#page').innerText.slice(300, 900).replace(/\s+/g, ' '))));
   }
+}
+// The keyboard-only path of the REAL offer: Tab to Review, Enter, Tab to Place, Enter, the typed code, Escape; where focus is at each step; then Stop
+// from inside the open confirmation. Every POST is still answered locally; the Stop flow's dialog is cancelled, never confirmed.
+async function dealsKeys(page, st, fail) {
+  const focused = () => page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return 'body'; return (a.tagName || '').toLowerCase() + (a.getAttribute('data-action') ? ':' + a.getAttribute('data-action') : '') + (a.classList.contains('dl-offer') ? ':offer' : '') + (a.classList.contains('dialog-input') ? ':input' : '') + (a.classList.contains('dialog-stop') ? ':stop' : '') + (a.classList.contains('dialog-cancel') ? ':cancel' : '') + (a.classList.contains('dialog-confirm') ? ':confirm' : ''); });
+  const tabTo = async (want, key = 'Tab', max = 60) => { for (let i = 0; i < max; i++) { if ((await focused()) === want) return true; await page.keyboard.press(key); } return (await focused()) === want; };
+  const code = S6().live.open[0].code;
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); window.scrollTo(0, 0); });
+  // a fresh load: only the keyboard from here (Review was not pressed in this state's prepare)
+  if (!(await tabTo('button:review'))) { fail('keys: Tab never reached the Review button'); return; }
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => { const b = document.querySelector('button[data-action="place"]'); return b && !b.disabled; }, null, { timeout: 5000 }).catch(() => fail('keys: Place did not turn on after Review by keyboard'));
+  let f = await focused(); if (f !== 'button:place') fail(`keys: after Review focus is on "${f}", expected button:place`);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('keys: the confirmation did not open from the keyboard'));
+  f = await focused(); if (f !== 'button:cancel' && f !== 'dialog-cancel' && !/cancel/.test(f)) fail(`keys: the confirmation opened with focus on "${f}", expected its Cancel button`);
+  if (!(await tabTo('input:input', 'Shift+Tab', 6))) fail('keys: Shift+Tab never reached the typed-code input');
+  await page.keyboard.type(code.toLowerCase());
+  if (!(await page.isDisabled('dialog[open] .dialog-confirm'))) fail('keys: Confirm turned on for the code in the wrong case');
+  await page.keyboard.press('Control+A'); await page.keyboard.type(code);
+  if (await page.isDisabled('dialog[open] .dialog-confirm')) fail('keys: Confirm stayed off for the exact code typed');
+  await page.keyboard.press('Escape');
+  if (await page.locator('dialog[open]').count()) fail('keys: Escape did not close the confirmation');
+  f = await focused(); if (f !== 'button:place') fail(`keys: after Escape focus is on "${f}", expected button:place`);
+  // Stop is reachable from inside an open confirmation, in the Tab order, and starts the Stop flow without sending anything
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('keys: the confirmation did not open again'));
+  const stopCount = await page.locator('dialog[open] .dialog-stop').count();
+  if (stopCount !== 1) { fail(`keys: the open confirmation has ${stopCount} Stop buttons`); return; }
+  if (!(await tabTo('button:stop', 'Shift+Tab', 8)) && !(await tabTo('button:stop', 'Tab', 8))) fail('keys: Tab never reached the Stop button inside the confirmation');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => { const d = document.querySelector('dialog[open]'); return d && /Stop all trading\?/.test(d.innerText); }, null, { timeout: 3000 }).catch(() => fail('keys: Stop inside the confirmation did not open the Stop flow'));
+  const stopDlg = await page.evaluate(() => { const d = document.querySelector('dialog[open]'); return d ? { stopInside: !!d.querySelector('.dialog-stop'), typed: !!d.querySelector('.dialog-input'), n: document.querySelectorAll('dialog[open]').length, text: d.innerText } : null; });
+  if (!stopDlg || stopDlg.stopInside || !stopDlg.typed || stopDlg.n !== 1 || !/HALT/.test(stopDlg.text)) fail(`keys: the Stop flow's own dialog is wrong: ${JSON.stringify(stopDlg)}`);
+  await page.keyboard.press('Escape');   // cancelled: the stop is never confirmed here
+  if (await page.locator('dialog[open]').count()) fail('keys: Escape did not close the Stop flow dialog');
 }
 async function deals6Checks(page, st, width, fail) {
   const text = await page.evaluate(() => document.body.innerText);
@@ -717,11 +755,11 @@ async function deals6Checks(page, st, width, fail) {
     if (/logs in to Groww/.test(text)) fail('the practice state tells of a login to Groww');
   }
   if (st.name === 'real') {
-    if (!/REAL/.test(text) || !/Place REAL order/i.test(text) || !/Review reads the price and your cash from Groww now\. If the saved Groww login has expired, it logs in to Groww again\./.test(text)) fail('the real state does not say REAL on the offer and the Groww note near Review');
+    if (!/REAL/.test(text) || !/Place REAL order/i.test(text) || !/Review reads the price and your cash from Groww now, and may log in to Groww to do it\. Placing checks the price and cash at Groww again\./.test(text)) fail('the real state does not say REAL on the offer and the Groww note near Review');
     if (/Practice run/.test(text)) fail('the real state says Practice run');
     if (places.length !== 1 || places[0]) fail('Place is not on after the review of the real offer');
     if (process.env.S6_DEBUG) console.log(await page.evaluate(() => document.querySelector('#page').innerText.slice(0, 2500)));
-    await dealsShot(page, st, 'deals-approvals-real-1440');
+    await dealsShot(page, st, 'deals-approvals-real-v2-1440');
     await page.click('button[data-action="place"]');
     await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('the REAL confirmation did not open'));
     const code = S6().live.open[0].code;
@@ -730,7 +768,7 @@ async function deals6Checks(page, st, width, fail) {
     if (!dlg || !dlg.hasInput || !dlg.off || !/REAL/.test(dlg.text) || !new RegExp('Type ' + code, 'i').test(dlg.text)) fail('the REAL confirmation is not a typed-code dialog with Confirm off');
     for (const bad of ['', code.toLowerCase(), ' ' + code, code.slice(1), code + ' ']) { await page.fill('dialog[open] .dialog-input', bad); if (!(await page.isDisabled('dialog[open] .dialog-confirm'))) fail(`Confirm turned on for ${JSON.stringify(bad)}`); }
     await page.fill('dialog[open] .dialog-input', code.slice(0, 3));
-    await dealsShot(page, st, 'deals-confirm-real-1440');
+    await dealsShot(page, st, 'deals-confirm-real-v2-1440');
     await page.fill('dialog[open] .dialog-input', code);
     if (await page.isDisabled('dialog[open] .dialog-confirm')) fail('Confirm stayed off for the exact code');
     await page.keyboard.press('Escape');   // cancelled: the order is never confirmed here
@@ -746,23 +784,31 @@ async function deals6Checks(page, st, width, fail) {
     if (places.some((d) => !d)) fail('Place is on after an Unknown');
     if (/nothing (was )?placed/i.test(text.replace('Nothing was sent', ''))) fail('the page says nothing was placed after an Unknown');
   }
-  if (st.name === 'dry') await dealsShot(page, st, `deals-approvals-dry-${width}`);
-  else if (st.name === 'stopped') { if (width === 1440) await dealsShot(page, st, 'deals-stopped-1440'); }
-  else if (st.name === 'unknown') { if (width === 1440) await dealsShot(page, st, 'deals-unknown-1440'); }
+  if (st.name === 'refused') {
+    if (!/Result: The price moved too far/i.test(text) || /Submitted: placing|Sending…|Unknown: checking/i.test(text)) fail('the refused state does not show the engine\'s words as the Result, or shows placing wording');
+    if (places.some((d) => !d)) fail('Place is on right after a refusal: it needs a new Review');
+    if (!reviews.some((d) => !d)) fail('Review did not come back after the refusal and a read that still shows the offer waiting');
+  }
+  if (st.name === 'keys') await dealsKeys(page, st, fail);
+  if (st.name === 'dry') await dealsShot(page, st, `deals-approvals-dry-v2-${width}`);
+  else if (st.name === 'stopped') { if (width === 1440) await dealsShot(page, st, 'deals-stopped-v2-1440'); }
+  else if (st.name === 'unknown') { if (width === 1440) await dealsShot(page, st, 'deals-unknown-v2-1440'); }
+  else if (st.name === 'refused') { if (width === 1440) await dealsShot(page, st, 'deals-refused-v2-1440'); }
   const approves = st.posts.filter((p) => p.path === '/api/approvals/approve').length, rejectsSent = st.posts.filter((p) => p.path === '/api/approvals/reject').length;
   if (rejectsSent) fail(`a reject was sent in the ${st.name} state`);
-  if (approves !== (st.name === 'unknown' ? 1 : 0)) fail(`${approves} approve request(s) in the ${st.name} state, expected ${st.name === 'unknown' ? 1 : 0}`);
+  const wantApproves = st.name === 'unknown' || st.name === 'refused' ? 1 : 0;
+  if (approves !== wantApproves) fail(`${approves} approve request(s) in the ${st.name} state, expected ${wantApproves}`);
   if (st.posts.some((p) => !p.fulfilled)) fail('a POST was not answered by the fixture');
   if (st.posts.some((p) => p.path !== '/api/approvals/review' && p.path !== '/api/approvals/approve')) fail('a POST to a path other than review and approve');
 }
 
 async function runStage6(browser, base, problems, shots) {
-  for (const name of ['dry', 'real', 'stopped', 'unknown']) {
+  for (const name of ['dry', 'real', 'stopped', 'unknown', 'refused', 'keys']) {
     const sizes = name === 'dry' ? SIZES : [SIZES[0]];
     for (const size of sizes) {
       const st = { name, answers: dealsAnswers(name), allow: [], shoot: () => false, clock: null, posts: [], shots, stopped: name === 'stopped', fail: (m) => problems.push(`deals/${name} @${size[0]}: ${m}`) };
       st.post = dealsPost(st);
-      st.allow = name === 'unknown' ? [{ path: '/api/approvals/approve', status: 500 }] : [];
+      st.allow = name === 'unknown' ? [{ path: '/api/approvals/approve', status: 500 }] : name === 'refused' ? [{ path: '/api/approvals/approve', status: 400 }] : [];
       st.prepare = async (page, fail) => { await dealsPrepare(page, st, fail); if (name !== 'dry') await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };
       await checkOne(browser, base, 'deals', size, problems, shots, st);
     }
