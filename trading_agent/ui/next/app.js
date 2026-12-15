@@ -142,10 +142,12 @@
     function start() {
       var at = o.now(), my = ++seq, ep = epoch, p;
       try { p = Promise.resolve(o.load()); } catch (e) { p = Promise.reject(e); }
-      var q = p.then(function (data) { var r = {ok: true, data: copy(data), at: at, seq: my}; if (ep === epoch && (cache === null || my > cache.seq)) cache = r; return r; },
-        function (e) { var r = failure(e); r.at = at; r.seq = my; return r; });
+      function bad(e) { var r = failure(e); r.at = at; r.seq = my; return r; }
+      // an answer that cannot be copied (absurdly deep, say) is a failed read like any other: it must never leave the read stuck in flight
+      var q = p.then(function (data) { var r; try { r = {ok: true, data: copy(data), at: at, seq: my}; } catch (e) { return bad(null); } if (ep === epoch && (cache === null || my > cache.seq)) cache = r; return r; }, bad);
       inflight = q;
-      q.then(function () { if (inflight === q) inflight = null; });
+      function clear() { if (inflight === q) inflight = null; }
+      q.then(clear, clear);
       return q;
     }
     function read(opts) {
@@ -202,6 +204,7 @@
       return stoppedView(next.asOf);
     return next;
   }
+  var UNSURE_TEXT = "Not known whether the stop went through: checking the engine";
   function stoppedView(asOf) { return {known: true, halted: true, mode: {badge: "stopped", text: STOPPED_TEXT}, asOf: asOf, offers: 0}; }
 
   // The page's current view. apply() takes each refresh's reading; markStopped() is called only after this page's own stop request
@@ -210,20 +213,29 @@
   // as running (it counts as "not known", which the hold turns into STOPPED for 5 minutes and into "Mode not known" after that). The header also
   // never takes an answer from a read that began before the one it showed last. Without a `seq` (older callers) the first rule is the clock's alone.
   function makeViewState(clock) {
-    var view = LOADING, confirmedAt = null, confirmedSeq = null, lastSeq = null;
+    var view = LOADING, confirmedAt = null, confirmedSeq = null, lastSeq = null, unsure = false, unsureSeq = null;
     function num(v) { return typeof v === "number" && isFinite(v); }
+    function after(seq, mark) { return num(seq) && mark !== null && seq > mark; }   // did this answer's read begin after `mark`? No number on either side: no.
     return {
       view: function () { return view; },
       apply: function (next, seq) {
         if (num(seq)) { if (lastSeq !== null && seq < lastSeq) return view; lastSeq = seq; }
+        // After a stop attempt whose outcome is not known, nothing read before it may say "running" (the request may have reached the engine).
+        if (unsure) {
+          if (after(seq, unsureSeq)) unsure = false;
+          else if (next && next.known === true && next.halted !== true) next = unknownView(UNSURE_TEXT);
+        }
         if (next && next.known === true && next.halted !== true) {
-          if (confirmedAt !== null && num(seq) && confirmedSeq !== null && seq <= confirmedSeq) next = unknownView("Mode not known: the answer is from before the stop");
+          // Fail closed: only an answer whose read began after the stop was confirmed ends the hold. One with no sequence never does.
+          if (confirmedAt !== null && !after(seq, confirmedSeq)) next = unknownView("Mode not known: the answer is from before the stop");
           else confirmedAt = null;
         }
         view = reconcile(next, confirmedAt, clock());
         return view;
       },
-      markStopped: function (seqNow) { confirmedAt = clock(); confirmedSeq = num(seqNow) ? seqNow : null; view = stoppedView(view.asOf); return view; }
+      markStopped: function (seqNow) { unsure = false; confirmedAt = clock(); confirmedSeq = num(seqNow) ? seqNow : null; view = stoppedView(view.asOf); return view; },
+      // this page's stop request failed or was not confirmed: the engine may or may not be stopped. Say so until a read begun after this answers.
+      markUnsure: function (seqNow) { if (view && view.halted === true) return view; unsure = true; unsureSeq = num(seqNow) ? seqNow : null; view = unknownView(UNSURE_TEXT); return view; }
     };
   }
 
@@ -343,9 +355,10 @@
         try { sent = Promise.resolve(deps.post("/api/kill-switch", {confirm: "HALT", cancel_gtt: false})); } catch (e) { sent = Promise.reject(e); }
         function failed(err) {
           var m = isObj(err) && typeof err.message === "string" && err.message.trim() !== "" ? err.message : "No reason was given.";
-          deps.setBusy(false);
+          if (typeof deps.markUnsure === "function") deps.markUnsure();   // before the refresh: nothing read before the attempt may say "running"
           deps.toast("The stop did not go through. " + m, "loss");
-          return Promise.resolve(deps.refresh()).then(function () {}, function () {}).then(function () { return finish("failed"); });
+          // the button stays off ("Stopping…") until the refresh has settled, exactly as after a stop that worked: a press in between would be swallowed
+          return Promise.resolve(deps.refresh()).then(function () {}, function () {}).then(function () { deps.setBusy(false); return finish("failed"); });
         }
         return sent.then(function (res) {
           if (!isObj(res) || res.ok !== true) return failed({status: 200, message: "The engine did not confirm the stop. Check the Stop button and the mode badge."});
@@ -382,6 +395,7 @@
       toast: o.toast,
       forget: function () { o.shared.forget(); },
       markStopped: function () { view = vs.markStopped(o.shared.lastSeq()); o.changed(); },
+      markUnsure: function () { view = vs.markUnsure(o.shared.lastSeq()); o.changed(); },
       isStopped: function () { return vs.view().halted === true; },
       setBusy: function (b) { busy = b; o.changed(); },
       refresh: function () { return refresher.refresh({force: true}); }

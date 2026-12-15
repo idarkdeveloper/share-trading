@@ -87,3 +87,15 @@ characters, contrast at least 4.5:1, focus outlines, 44 px touch targets, no dup
 The same list is in the roadmap under "Not yet assigned to a stage"; the owner decides where each goes before stage 10.
 - **The Stop registration is first-wins** and `app.js` makes it when the page starts, after the chart library has run. So the chart library is scanned (it must not name
   `setEmergency`, `getEmergency`, `ConfirmationDialog` or `IDEV`) and `index.html` may load no other script from outside `/next/static/`.
+
+## Known limits after the last review (2026-12-15)
+
+- **An "Unknown" result can clear while the engine is still working on the order, in rare cases.** The page ends an Unknown when the engine no
+  longer lists the offer and the page's own clock is more than five minutes past the offer's expiry. The engine's approvals answer carries no
+  clock of its own, so a computer clock that is ahead, or a very slow Groww (minutes of timeouts before the engine claims the order), can end
+  it early. Nothing can be sent twice because of this: Place on that offer never comes back, and the engine claims an offer once, under a lock,
+  re-checking the budget. What is lost is the warning. Closing it fully needs the engine to send its own time with the approvals answer.
+- **After a stop request that fails or is not confirmed**, the header says "Not known whether the stop went through: checking the engine" and
+  the Stop button stays off until the read that follows has settled. Nothing read before the attempt is shown as "running" again.
+- **A confirmed stop** can be ended on screen only by an answer whose read began after the stop was confirmed. An answer that carries no read
+  number never ends it.
