@@ -1309,6 +1309,62 @@ check("a stale read never replaces a newer one (poll order), and the flow's own 
   r.queue = null; const q = rigD(), s = await shown(q); await reviewed(q, s.root, O0.id); await placeAndConfirm(q, s.root, O0.id); assert.strictEqual(q.approves().length, 1);
 });
 
+// ==== final review, commit A ==================================================================================================================
+function emergencyProblems(files) {   // {relative path: text}: the Stop registration is set only by app.js and read only by the drawer (each file's own definition aside)
+  const out = [];
+  for (const [rel, text] of Object.entries(files)) {
+    if (!/\.(js|html)$/.test(rel)) continue;
+    if (/setEmergency/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "app.js" && rel !== "components/confirmation-dialog.js") out.push(rel + " names setEmergency");
+    if (/getEmergency/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "components/detail-drawer.js" && rel !== "components/confirmation-dialog.js") out.push(rel + " names getEmergency");
+    if (/\bemergency\s*=[^=]/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "components/confirmation-dialog.js" && rel !== "components/detail-drawer.js") out.push(rel + " assigns emergency");
+  }
+  return out;
+}
+function nextFiles() { const out = {}; (function walk(d, pre) { for (const f of fs.readdirSync(d, {withFileTypes: true})) { if (f.isDirectory()) walk(path.join(d, f.name), pre + f.name + "/"); else if (/\.(js|html)$/.test(f.name)) out[pre + f.name] = fs.readFileSync(path.join(d, f.name), "utf8"); } })(dir, ""); return out; }
+check("emergency: the registration is set only in app.js and read only in the drawer, and the scan catches every other way", () => {
+  const base = nextFiles(); assert.ok(Object.keys(base).length >= 20); assert.deepStrictEqual(emergencyProblems(base), []);
+  assert.strictEqual((base["app.js"].match(/setEmergency\(/g) || []).length, 1); assert.ok(/getEmergency\(/.test(base["components/detail-drawer.js"]));
+  const add = (rel, line) => Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"});
+  for (const [name, files] of Object.entries({
+    "setEmergency(null) in a page": add("pages/deals.js", "IDEV.ConfirmationDialog.setEmergency(null);"),
+    "setEmergency in the drawer": add("components/detail-drawer.js", "Dlg.setEmergency(null);"),
+    "setEmergency by bracket": add("pages/research.js", 'D["setEmergency"](null);'),
+    "setEmergency kept in a variable": add("pages/research.js", "var f = D.setEmergency; f(null);"),
+    "getEmergency in a page": add("pages/deals.js", "var e = D.getEmergency(); e.run = function () {};"),
+    "getEmergency in app.js": add("app.js", "var e = dialog().getEmergency();"),
+    "emergency reassigned elsewhere": add("pages/overview.js", "emergency = {available: function () { return false; }, run: function () {}};"),
+    "in index.html": Object.assign({}, base, {"index.html": base["index.html"] + "<!-- setEmergency(null) -->"}),
+    "in a stylesheet-free new file": Object.assign({}, base, {"pages/new.js": "D.setEmergency(null);"})
+  })) assert.ok(emergencyProblems(files).length > 0, name);
+});
+
+async function unknownOnce(r, root, id) { r.errs.approve = {status: 0, message: "x"}; await reviewed(r, root, id); await placeAndConfirm(r, root, id); delete r.errs.approve; assert.ok(/Unknown: checking/.test(root.html())); }
+check("stuck Unknown: a read that began after the answer listing the offer in NEITHER list ends it (the offer can no longer be placed); until then, and for a read that began before, the block stays", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O1.id);
+  await unknownOnce(r, root, O0.id);   // the answer is in; its own read (not queued) still lists the offer as pending
+  assert.strictEqual(recOf(r).unknown[O0.id], true); assert.ok(root.find("place", O1.id).disabled, "an Unknown holds every Place");
+  r.queue = []; r.doc.fire("visibilitychange"); await flush(2); r.ap.open = r.ap.open.filter((o) => o.id !== O0.id);   // a read begins now, the engine's list loses the offer after it began...
+  const early = r.queue.slice(); r.doc.fire("visibilitychange"); await flush(2); const late = r.queue.slice(early.length);   // ... and a second read begins after that
+  early.forEach((d) => d.res()); await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], true, "the first read began while the offer was still listed: it ends nothing");
+  late.forEach((d) => d.res()); r.queue = null; await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], undefined, "a read that began after the answer lists it in neither list: ended"); assert.ok(!/Unknown: checking/.test(root.html()));
+  assert.strictEqual(recOf(r).sent[O0.id], true, "the offer itself is never sent again"); assert.strictEqual(r.approves().length, 1); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.approves().length, 1);
+  assert.ok(!root.find("place", O1.id).disabled || root.find("place", O1.id).disabled === false, "other offers are free again");
+});
+check("stuck Unknown: an offer still listed (open or recent, not final) keeps its Unknown, however long", async () => {
+  for (const [name, set] of [["open", () => {}], ["executing", (r) => { r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "executing"})); }], ["placed", (r) => { r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "placed"})); }]]) {
+    const r = rigD(), {root} = await shown(r); await unknownOnce(r, root, O0.id); set(r); for (let i = 0; i < 20; i++) { r.clock += 30000; r.tickAll(); await flush(); }
+    assert.strictEqual(recOf(r).unknown[O0.id], true, name); assert.ok(/Unknown: checking|Submitted: placing|Submitted: placed/.test(root.html()), name); assert.ok(root.buttons().every((b) => b.action !== "place" || b.disabled), name);
+  }
+});
+check("stuck Unknown: the 5-second reading stops after 2 minutes per Unknown and the normal 20-second interval follows, still saying Unknown", async () => {
+  const r = rigD(), {root} = await shown(r); await unknownOnce(r, root, O0.id); r.queue = null;
+  let c = r.count("state"); r.tickAll(); await flush(); r.tickAll(); await flush(); assert.strictEqual(r.count("state") - c, 2, "fast: every tick reads");
+  r.clock += 119000; c = r.count("state"); r.tickAll(); await flush(); assert.strictEqual(r.count("state") - c, 1, "still fast just under 2 minutes");
+  r.clock += 2000; c = r.count("state"); const ticks = []; for (let i = 0; i < 8; i++) { const b = r.count("state"); r.tickAll(); await flush(); ticks.push(r.count("state") - b); }
+  assert.strictEqual(ticks.reduce((a, b) => a + b, 0), 2, "after 2 minutes: one read in four ticks: " + JSON.stringify(ticks)); assert.ok(/Unknown: checking/.test(root.html()) && recOf(r).unknown[O0.id] === true);
+  const q = rigD(), s = await shown(q); await unknownOnce(q, s.root, O0.id); q.clock += 130000; await reviewed(q, s.root, O1.id).catch(() => {});   // a second Unknown starts its own 2 minutes
+});
+
 check("page life: leave() stops the timer, the listeners and the loads; a poll answer after leave draws nothing; the page reads again only while shown and visible", async () => {
   const r = rigD(), {page, root} = await shown(r); assert.strictEqual(r.timers.filter((t) => t.on).length, 1); assert.strictEqual(r.timers[0].ms, 5000); const a = root.adds;
   r.doc.hidden = true; r.doc.fire("visibilitychange"); assert.strictEqual(r.timers.filter((t) => t.on).length, 0); const c0 = r.count("state"); r.tickAll(); await flush(); assert.strictEqual(r.count("state"), c0);

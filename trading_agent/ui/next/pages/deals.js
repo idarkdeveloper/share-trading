@@ -21,7 +21,7 @@
 
   var SLOT = "dl-approvals", TITLE = "Offers waiting for your approval";
   var SLOTS = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];   // the four after the first are drawn by deals-sections.js
-  var TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
+  var UNKNOWN_FAST_MS = 120000, TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
   var ID_RE = /^[0-9a-f]{12}$/;
   var SENT = "This page has already sent this order. It is not sent again unless the engine refused it and the offers read again still show it waiting.";
   var BUSY_FLOW = "Another order is being confirmed or sent. Wait for it.";
@@ -44,10 +44,10 @@
   // ---- the page's own record, one per service object ---------------------------------------------------------------------------
   // reviews {id: {at, answer}}; busy {id: "review"|"approve"|"reject"}; unknown {id: true}; sent {id: true} (an approve request was made, for good);
   // placing {id: true} (the engine said it started the order); pending {id: n} (an approve answer came and the offers have not been read since: n is
-// the answer's number, rec.n counts them); rejected {id: true} (a reject was SENT for the offer, for good); results {id: {text, tone, kind}}; flow = the id being confirmed or sent;
+// the answer's number, rec.n counts them); unknownAt {id: {n, at}} (the answer number and page-clock time of an Unknown); rejected {id: true} (a reject was SENT for the offer, for good); results {id: {text, tone, kind}}; flow = the id being confirmed or sent;
   // dialog = a confirmation is open; subs = the draw functions of the pages that are shown.
   var RECS = typeof WeakMap === "function" ? new WeakMap() : null, ALONE = null;
-  function newRec() { return {reviews: {}, busy: {}, unknown: {}, sent: {}, placing: {}, results: {}, pending: {}, rejected: {}, flowInfo: null, n: 0, flow: null, dialog: false, subs: []}; }
+  function newRec() { return {reviews: {}, busy: {}, unknown: {}, sent: {}, placing: {}, results: {}, pending: {}, unknownAt: {}, rejected: {}, flowInfo: null, n: 0, flow: null, dialog: false, subs: []}; }
   function recFor(svc) {
     if (RECS && svc !== null && (typeof svc === "object" || typeof svc === "function")) { var r = RECS.get(svc); if (!r) { r = newRec(); RECS.set(svc, r); } return r; }
     return ALONE || (ALONE = newRec());
@@ -262,7 +262,7 @@
       Object.keys(rec.placing).forEach(function (id) { if (open[id] !== true) { delete rec.placing[id]; if (rec.busy[id] === "approve") delete rec.busy[id]; } });
       Object.keys(rec.unknown).forEach(function (id) {
         var s = status[id];
-        if (open[id] !== true && (s === "done" || s === "failed" || s === "rejected" || s === "expired")) { delete rec.unknown[id]; delete rec.results[id]; }   // never while executing or placed
+        if (open[id] !== true && (s === "done" || s === "failed" || s === "rejected" || s === "expired")) { delete rec.unknown[id]; delete rec.unknownAt[id]; delete rec.results[id]; }   // never while executing or placed
       });
       Object.keys(rec.results).forEach(function (id) { if (open[id] !== true && rec.unknown[id] !== true && rec.placing[id] !== true) delete rec.results[id]; });
     }
@@ -271,6 +271,13 @@
       var reopened = [], r = raw && raw.approvals;
       if (!r || r.ok !== true || !isObj(r.data) || !Array.isArray(r.data.open) || !Array.isArray(r.data.recent)) return reopened;
       var d = r.data, executing = d.recent.some(function (o) { return isObj(o) && o.status === "executing"; });
+      // An Unknown ends too when a read that began after its answer lists the offer in neither list: it can no longer be placed. Until then the block stays.
+      var inLists = {};
+      d.open.concat(d.recent).forEach(function (o) { if (isObj(o) && typeof o.id === "string") inLists[o.id] = true; });
+      Object.keys(rec.unknown).forEach(function (id) {
+        var u = rec.unknownAt[id];
+        if (u && u.n <= mark && inLists[id] !== true) { delete rec.unknown[id]; delete rec.unknownAt[id]; delete rec.results[id]; }
+      });
       Object.keys(rec.pending).forEach(function (id) {
         if (rec.pending[id] > mark) return;
         delete rec.pending[id];
@@ -288,7 +295,11 @@
       if (r && r.ok === true && isObj(r.data) && r.data.on === true && Array.isArray(r.data.open)) n = r.data.open.length;
       try { if (deps.Shell && typeof deps.Shell.setOffers === "function") deps.Shell.setOffers(n); } catch (e) { /* the header keeps its own count */ }
     }
-    function fast() { return Object.keys(rec.placing).length > 0 || Object.keys(rec.unknown).length > 0 || Object.keys(rec.pending).length > 0; }
+    // Fast (5 s) reading while an order is being placed, an answer awaits its read, or an Unknown is under 2 minutes old; after that the normal interval, still saying Unknown.
+    function fast() {
+      var t = now();
+      return Object.keys(rec.placing).length > 0 || Object.keys(rec.pending).length > 0 || Object.keys(rec.unknown).some(function (id) { var u = rec.unknownAt[id]; return !u || !(t - u.at >= UNKNOWN_FAST_MS); });
+    }
 
     function load() {
       var g = gen, s = ++seq, mark = rec.n, rs = ++readSeq;
@@ -391,7 +402,7 @@
       delete rec.reviews[id];
       rec.busy[id] = "approve"; rec.pending[id] = ++rec.n;   // stays until the offers are read again (settleReads)
       if (o.kind === "placing") rec.placing[id] = true;
-      else if (o.kind === "unknown") rec.unknown[id] = true;
+      else if (o.kind === "unknown") { rec.unknown[id] = true; rec.unknownAt[id] = {n: rec.n, at: now()}; }
       rec.results[id] = {text: o.text, tone: o.tone, kind: o.kind};
       if (alive && g === gen) {
         toast(o.text, TONE_TOAST[tone(o.tone)] || "info");

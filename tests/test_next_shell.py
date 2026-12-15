@@ -448,3 +448,52 @@ def test_the_shell_links_the_app_icons_the_server_already_serves(shell_server):
     for path in ("/icons/icon-192.png", "/icons/apple-touch-icon.png"):
         status, resp, _ = _get(shell_server, path)
         assert status == 200 and resp.getheader("Content-Type") == "image/png", path
+
+
+# ---- the Stop registration (final review): set once, only by app.js; read only by the drawer ------------------------------------------------
+EMERGENCY_SET_OK = {"app.js", "components/confirmation-dialog.js"}
+EMERGENCY_GET_OK = {"components/detail-drawer.js", "components/confirmation-dialog.js"}
+
+
+def _emergency_problems(files):
+    out = []
+    for rel, text in sorted(files.items()):
+        if not rel.endswith((".js", ".html")):
+            continue
+        code = "\n".join(line for line in text.split("\n") if not line.strip().startswith("//"))
+        if "setEmergency" in code and rel not in EMERGENCY_SET_OK:
+            out.append(f"{rel}: names setEmergency")
+        if "getEmergency" in code and rel not in EMERGENCY_GET_OK:
+            out.append(f"{rel}: names getEmergency")
+        if re.search(r"\bemergency\s*=[^=]", code) and rel not in EMERGENCY_GET_OK:
+            out.append(f"{rel}: assigns emergency")
+    return out
+
+
+def test_the_stop_registration_is_set_only_by_the_shell_and_read_only_by_the_drawer():
+    texts = _next_texts()
+    assert _emergency_problems(texts) == []
+    assert texts["app.js"].count("setEmergency(") == 1 and "getEmergency(" in texts["components/detail-drawer.js"]
+    dialog = texts["components/confirmation-dialog.js"]
+    assert "if (emergency !== null) return;" in dialog and "Object.freeze({available: e.available, run: e.run})" in dialog   # first valid one only, frozen
+
+
+def test_the_stop_registration_scan_fails_on_every_other_way_to_touch_it():
+    base = _next_texts()
+
+    def add(rel, line):
+        return {**base, rel: base.get(rel, "") + "\n" + line + "\n"}
+
+    bads = {
+        "null from a page": add("pages/deals.js", "IDEV.ConfirmationDialog.setEmergency(null);"),
+        "from the drawer": add("components/detail-drawer.js", "Dlg.setEmergency(null);"),
+        "bracket": add("pages/research.js", 'D["setEmergency"](null);'),
+        "kept in a variable": add("pages/research.js", "var f = D.setEmergency; f(null);"),
+        "get in a page": add("pages/deals.js", "var e = D.getEmergency(); e.run = function () {};"),
+        "get in app.js": add("app.js", "var e = dialog().getEmergency();"),
+        "reassigned": add("pages/overview.js", "emergency = null;"),
+        "new file": {**base, "pages/new.js": "D.setEmergency(null);"},
+        "html comment": add("index.html", "<!-- setEmergency(null) -->"),
+    }
+    for name, files in bads.items():
+        assert _emergency_problems(files), name
