@@ -52,11 +52,15 @@ def test_research_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert sum(1 for r in st["recommendations"] if r.get("dismissed")) == 1
     assert {r["action"] for r in st["recommendations"]} == {"buy", "sell", "watch", "hold"} and any(r["ticker"] == "PORTFOLIO" for r in st["recommendations"])
     assert any("<img" in r["rationale"] for r in st["recommendations"])
+    assert any("<i>" in d["size"] for d in st["deals"]) and any("<i>" in str(r.get("model")) for r in st["runs"]) and any("<script>" in str(r["error"]) for r in fx["scorecard"]["rows"])   # hostile engine text in a deal, a run and an error
+    early = [d for d in st["deals"] if d["transaction_date"] < "2026-09-01" and d["ticker"] == "SAMPLE-A"]
+    assert early and any(d["transaction_date"] > "2026-09-05" and d["ticker"] == "SAMPLE-A" for d in st["deals"])   # a deal before the first SAMPLE-A call and some after
     assert [r["at"] for r in st["runs"]] == sorted((r["at"] for r in st["runs"]), reverse=True)   # newest first
     shapes = {frozenset(k for k in r if k != "at") for r in st["runs"]}
     full = frozenset({"new_trades", "recommendations", "orders", "model", "refusal", "fallback_used", "stop", "usage"})
     assert shapes == {frozenset({"new_trades", "baseline"}), frozenset({"new_trades", "skipped"}), frozenset({"new_trades", "dry_run"}), full}
     assert {r["stop"] for r in st["runs"] if "stop" in r} == {"end_turn", "refusal", "step_limit", "max_tokens"}
+    assert any(r["usage"]["cost_usd"] is None for r in st["runs"] if "usage" in r) and any(isinstance(r["usage"]["cost_usd"], float) for r in st["runs"] if "usage" in r)   # an unknown model has no cost, a priced one has
     assert all(set(r["usage"]) == {"requests", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"} for r in st["runs"] if "usage" in r)
     assert fx["approvals"] == {"on": False}
     # the scorecard: the engine's own key sets, tried on one invented recommendation
@@ -83,6 +87,11 @@ def test_research_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert rows[("SAMPLE-E", "buy", "2026-12-10")]["error"] is None and all(v is None for v in rows[("SAMPLE-E", "buy", "2026-12-10")]["excess"].values())   # too recent
     assert rows[("SAMPLE-F", "buy", "2026-09-10")]["error"].startswith("RuntimeError: ")                                                                     # its history raised
     assert rows[("SAMPLE-C", "sell", "2026-12-14")]["error"] == "no trading day after the recommendation yet"
+    import inspect
+    import re
+    assert "no trading day after the recommendation yet" in inspect.getsource(score_recommendations)   # the engine's own words, which the page reads as "too recent"
+    assert re.search(r'TOO_RECENT_ERROR = "no trading day after the recommendation yet"', (NEXT / "pages" / "research-model.js").read_text(encoding="utf-8"))
+    assert 'PORTFOLIO' in (NEXT.parent.parent / "agent.py").read_text(encoding="utf-8") and "offer_for_recommendation" in (NEXT.parent.parent / "agent.py").read_text(encoding="utf-8")
     assert not any(r["ticker"] == "PORTFOLIO" for r in sc["rows"])   # a general note is not scored
     assert fx["scorecard_empty"]["rows"] == [] and fx["scorecard_empty"]["summary"]["recommendations"] == 0 and fx["state_empty"]["recommendations"] == [] and fx["state_empty"]["runs"] == []
 

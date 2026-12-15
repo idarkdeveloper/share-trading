@@ -24,7 +24,8 @@
     var f = o.filters && typeof o.filters === "object" ? o.filters : {};
     // only an explicit result is Passed or Not passed; missing or odd filter data is Not available, never a failure
     var state = f.ok === true ? "pass" : f.ok === false ? "fail" : "none";
-    var filters = state === "none" ? F.NA : (state === "pass" ? "Passed" : "Not passed") + (F.shown(f.text) !== F.NA ? " · " + F.esc(f.text) : "");
+    // with no result, a caller may say in its own words why (filters: {note}); otherwise it is Not available
+    var filters = state === "none" ? (typeof f.note === "string" && F.shown(f.note) !== F.NA ? F.esc(f.note) : F.NA) : (state === "pass" ? "Passed" : "Not passed") + (F.shown(f.text) !== F.NA ? " · " + F.esc(f.text) : "");
     var asOf = o.asOf ? '<p class="analysis-asof">As of ' + F.esc(F.ist(o.asOf)) + "</p>" : "";
     if (o.compact === true) {
       var call = F.shown(o.call);

@@ -218,12 +218,12 @@
     return {rows: rows, total: list.length};
   }
 
-  function permission(raw) { return Perm.text(raw.state, raw.approvals); }   // the shared line (permission.js), the same one the AI research page shows
+  function permission(raw, rec) { return Perm.text(raw.state, raw.approvals, rec ? {action: rec.action, ticker: rec.ticker} : undefined); }   // the shared line (permission.js), the same one the AI research page shows
 
   function confidenceOf(c) { return isNum(c) ? c : text(c); }
   function cap(s) { var t = text(s); return t ? t.charAt(0).toUpperCase() + t.slice(1) : null; }
 
-  function latest(st, perm) {
+  function latest(st, raw) {
     var recs = (Array.isArray(st.recommendations) ? st.recommendations : []).filter(function (r) { return isObj(r) && !r.dismissed; });
     recs = recs.map(function (r, i) { return {r: r, i: i, ms: F.toMs(r.at)}; }).sort(function (a, b) {
       if (a.ms === null && b.ms === null) return a.i - b.i;
@@ -233,7 +233,7 @@
     }).slice(0, 3);
     return recs.map(function (x) {
       return {symbol: x.r.ticker, reason: text(x.r.headline) || x.r.rationale, call: cap(x.r.action), confidence: confidenceOf(x.r.confidence),
-        filters: null, permission: perm, order: "No order linked", asOf: x.r.at};
+        filters: null, permission: permission(raw, x.r), order: "No order linked", asOf: x.r.at};
     });
   }
 
@@ -278,7 +278,7 @@
     }
     states.investors = investors.state;
 
-    var cards = st ? latest(st, permission(r)) : [];
+    var cards = st ? latest(st, r) : [];
     states.latest = !st ? "error" : cards.length ? "ready" : "empty";
 
     return {headline: head, tiles: tiles(r.holdings, st, head, now), chart: chart, regime: reg, status: status, needsYou: nd.chips, needsNote: nd.note,

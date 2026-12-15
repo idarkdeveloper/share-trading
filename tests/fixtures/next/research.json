@@ -72,6 +72,22 @@
     "who": [
      "Sample Investor One"
     ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-08-28",
+    "report_date": "2026-08-29",
+    "size": "800 sh @ ₹95 <i>big</i>",
+    "exchange": "NSE",
+    "key": "5120a80f902c0ec2",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
    }
   ],
   "recommendations": [
@@ -201,7 +217,7 @@
      "output_tokens": 1800,
      "cache_read_tokens": 9000,
      "cache_write_tokens": 1200,
-     "cost_usd": 0.0123
+     "cost_usd": 0.0648
     }
    },
    {
@@ -220,19 +236,19 @@
     "stop": "step_limit",
     "usage": {
      "requests": 3,
-     "input_tokens": 21000,
-     "output_tokens": 1800,
-     "cache_read_tokens": 9000,
-     "cache_write_tokens": 1200,
-     "cost_usd": 0.0456
+     "input_tokens": 84000,
+     "output_tokens": 7200,
+     "cache_read_tokens": 36000,
+     "cache_write_tokens": 4800,
+     "cost_usd": 0.2592
     }
    },
    {
     "at": "2026-12-14T11:30:00+00:00",
     "new_trades": 1,
     "recommendations": 0,
-    "orders": 0,
-    "model": "sample-model",
+    "orders": 1,
+    "model": "sample-model-b <i>unpriced</i>",
     "refusal": true,
     "fallback_used": true,
     "stop": "refusal",
@@ -260,7 +276,7 @@
      "output_tokens": 1800,
      "cache_read_tokens": 9000,
      "cache_write_tokens": 1200,
-     "cost_usd": 0.0123
+     "cost_usd": 0.0648
     }
    },
    {
@@ -731,7 +747,7 @@
     "correct": {},
     "r": {},
     "risk": null,
-    "error": "RuntimeError: no price history (invented)",
+    "error": "RuntimeError: no price history (invented) <script>x</script>",
     "benchmark": "NIFTYBEES"
    },
    {

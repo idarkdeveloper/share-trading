@@ -2,7 +2,7 @@
 // runs. Pure: it picks, counts, sorts and formats; it never adds, subtracts, multiplies or derives a figure. Every number shown is a field the engine
 // supplied (suggested_notional_usd, mean_excess, hit_rate, expectancy_r, excess, usage.cost_usd) passed through Format, and every count is a count of
 // rows. A missing value reads Not available, never 0. Engine text is kept as given; every render escapes it.
-//   recommendations(raw {state, approvals}, lastVisit, now) -> {state, message?, cards, dismissed, dismissedNote, note?, freshness}
+//   recommendations(raw {state, approvals}, lastVisit, now) -> {state, message?, cards, dismissed, dismissedNote, note?, readLine, agentLine}
 //   track(raw {scorecard}, now)                              -> {state, message?, headline, table, calls, notes}
 //   runs(raw {state}, now)                                   -> {state, message?, rows}
 // raw holds one Loader result per route ({ok, data} or {ok: false, status, message}). `now` is the page's clock in ms (the same one Format.ist is given).
@@ -18,7 +18,9 @@
   var DISMISSED_NOTE = "Dismiss and restore stay on the current dashboard for now.";
   var DEALS_NOTE = "Inputs to research, not recommendations.";
   var MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  var FRESH_MS = 3 * 60 * 1000, MAX_DEALS = 8;
+  var MAX_DEALS = 8, LONG_WHY = 600;
+  // the engine's own text for a call with no trading day after it yet (scorecard.py score_recommendations); a shape test reads it from the engine
+  var TOO_RECENT_ERROR = "no trading day after the recommendation yet";
   var ACTION_ORDER = ["buy", "sell", "watch", "hold"];
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -47,36 +49,63 @@
     return "Suggested size " + F.number(n) + " " + (text(r.currency) || "(currency not known)");
   }
 
-  // Where the call came from: the investor the engine named, and every disclosed deal the page holds on the same share (inputs to research).
-  function sourcesOf(r, ticker, deals) {
-    var out = [], who = text(r.investor);
-    if (who) out.push({kind: "prompt", text: "Prompted by " + who + "'s deal"});
-    if (ticker && ticker !== "PORTFOLIO") {
-      var mine = deals.filter(function (d) { return isObj(d) && typeof d.ticker === "string" && d.ticker.toUpperCase() === ticker; });
-      mine.slice(0, MAX_DEALS).forEach(function (d) {
-        out.push({kind: "deal", text: [text(d.investor) || NA, text(d.transaction) || NA, text(d.size) || NA, day(d.transaction_date) || "date not known"].join(" · ")});
-      });
-      if (mine.length > MAX_DEALS) out.push({kind: "more", text: "and " + (mine.length - MAX_DEALS) + " more disclosed deals on this share"});
-    }
+  // The India calendar day ("2026-12-15") of a time we can trust, else null. India keeps one offset all year, so this is a plain shift.
+  function istKey(ms) { return ms === null ? null : new Date(ms + 19800000).toISOString().slice(0, 10); }
+  // A deal's own date, "YYYY-MM-DD": transaction_date, else report_date when that is missing; a date that is not a real day is null.
+  function dealKey(d) {
+    var v = text(d.transaction_date) ? d.transaction_date : d.report_date;
+    return day(v) ? v : null;
+  }
+  function dealLine(d, key) {
+    return [text(d.investor) || NA, text(d.transaction) || NA, text(d.size) || NA, key ? day(key) : "date not known"].join(" \u00b7 ");
+  }
+  function capped(list, what) {
+    var out = list.slice(0, MAX_DEALS);
+    if (list.length > MAX_DEALS) out.push({kind: "more", text: "and " + (list.length - MAX_DEALS) + " more " + what});
     return out;
   }
 
+  // Where the call came from. Sources are the investor the engine named and the disclosed deals on the same share made on or before the India day of the
+  // call (a deal made later cannot have prompted it); later deals and deals with no readable date are listed apart. All of them are inputs to research.
+  function sourcesOf(r, ticker, deals, callKey) {
+    var before = [], later = [], undated = [], who = text(r.investor);
+    if (who) before.push({kind: "prompt", text: "Prompted by " + who + "'s deal"});
+    var drawn = [];
+    if (ticker && ticker !== "PORTFOLIO") {
+      deals.forEach(function (d) {
+        if (!isObj(d) || typeof d.ticker !== "string" || d.ticker.toUpperCase() !== ticker) return;
+        var key = dealKey(d), line = {kind: "deal", text: dealLine(d, key)};
+        if (key === null || callKey === null) undated.push(line); else if (key <= callKey) drawn.push(line); else later.push(line);
+      });
+    }
+    return {sources: before.concat(capped(drawn, "disclosed deals on this share")), later: capped(later, "later disclosed deals on this share"), undated: capped(undated, "deals with no readable date")};
+  }
+
+  function orderable(action, ticker) { return (action === "buy" || action === "sell") && !!ticker && ticker !== "PORTFOLIO"; }
+
   function card(r, ctx) {
-    var ticker = upper(r.ticker), ms = F.toMs(r.at);
+    var ticker = upper(r.ticker), ms = F.toMs(r.at), action = typeof r.action === "string" ? r.action.toLowerCase() : "";
+    var src = sourcesOf(r, ticker, ctx.deals, istKey(ms)), can = orderable(action, ticker), why = text(r.rationale);
     return {symbol: text(r.ticker) || undefined, call: upper(r.action) || undefined, reason: text(r.headline) || undefined,
       confidence: text(r.confidence) || undefined,   // the engine's word (low, medium, high); a number is never shown as a confidence
-      filters: null,   // the buy filters run when the recommendation is sent and are not saved with it (engine fact 25)
-      permission: ctx.permission, order: "No order linked",
-      why: text(r.rationale) || null, made: F.ist(r.at, ctx.now), size: sizeLine(r),
-      isNew: ctx.markMs !== null && ms !== null && ms > ctx.markMs, sources: sourcesOf(r, ticker, ctx.deals),
+      // the buy filters run when the recommendation is sent and are not saved with it (engine fact 25); only a buy has them at all
+      filters: {note: action === "buy" ? "Not recorded with the call" : "Not a buy"},
+      permission: Perm.text(ctx.rawState, ctx.rawApprovals, {action: action, ticker: ticker}),   // an offer exists only for a buy or sell of one stock (live_offers.make_offer)
+      order: can ? "Not linked by the engine: see Deals and orders" : "No order: not a buy or sell",
+      why: why || null, whyLong: !!why && Array.from(why).length > LONG_WHY, made: F.ist(r.at, ctx.now), size: sizeLine(r),
+      isNew: ctx.markMs !== null && ms !== null && ms > ctx.markMs, sources: src.sources, laterDeals: src.later, undatedDeals: src.undated,
+      note: ticker === "PORTFOLIO",
       lookup: ticker && ticker !== "PORTFOLIO" ? ticker : null, index: isNum(r.index) ? r.index : null};
   }
 
-  function freshness(st, now) {
-    var ms = F.toMs(st.now);
-    if (ms === null) return {state: "unknown", asOf: null};
-    if (isNum(now) && now - ms > FRESH_MS) return {state: "stale", asOf: st.now, why: "the engine's answer is more than 3 minutes old"};
-    return {state: "fresh", asOf: st.now};
+  // "Read at ..." is the engine's own time for the answer (the server's read time); the newest run record says when the agent last looked. No threshold is invented.
+  function agentLine(st, now) {
+    if (!Array.isArray(st.runs)) return "Last agent run: time not known";
+    var recs = st.runs.filter(isObj);
+    if (!recs.length) return "Last agent run: none recorded";
+    var best = null;
+    recs.forEach(function (r) { var ms = F.toMs(r.at); if (ms !== null && (best === null || ms > best.ms)) best = {ms: ms, at: r.at}; });
+    return best ? "Last agent run " + F.ist(best.at, now) : "Last agent run: time not known";
   }
 
   function recommendations(raw, lastVisit, now) {
@@ -84,13 +113,13 @@
     var st = dataOf(raw.state);
     if (!st || !Array.isArray(st.recommendations)) return failed({cards: [], dismissed: [], dismissedNote: DISMISSED_NOTE});
     var lv = isObj(lastVisit) && typeof lastVisit.at === "string" ? lastVisit : null;
-    var ctx = {permission: Perm.text(raw.state, raw.approvals), markMs: lv ? F.toMs(lv.at) : null, deals: Array.isArray(st.deals) ? st.deals : [], now: now};
+    var ctx = {rawState: raw.state, rawApprovals: raw.approvals, markMs: lv ? F.toMs(lv.at) : null, deals: Array.isArray(st.deals) ? st.deals : [], now: now};
     var open = [], gone = [];
     st.recommendations.forEach(function (r) {
       if (!isObj(r)) return;
       (r.dismissed === true ? gone : open).push(card(r, ctx));
     });
-    var o = {cards: open, dismissed: gone, dismissedNote: DISMISSED_NOTE, freshness: freshness(st, now), permission: ctx.permission};
+    var o = {cards: open, dismissed: gone, dismissedNote: DISMISSED_NOTE, readLine: F.isTime(st.now) ? "Read at " + F.ist(st.now, now) : "Read at: time not known", agentLine: agentLine(st, now)};
     if (!open.length && !gone.length) { o.state = "empty"; o.message = "No recommendations yet."; return o; }
     o.state = "ready";
     if (!open.length) o.note = "No open recommendations.";
@@ -119,7 +148,10 @@
       if (c === false) return {word: "Failed", text: "Failed: wrong at " + horizons[i] + " days", tone: "loss"};
     }
     if (action === "watch" || action === "hold") return {word: "Not evaluated", text: "Not evaluated: watch or hold", tone: "none"};
-    if (text(row.error)) return {word: "Not evaluated", text: "Not evaluated: " + row.error, tone: "none"};
+    if (text(row.error)) {
+      if (row.error === TOO_RECENT_ERROR) return {word: "Incomplete", text: "Incomplete: too recent", tone: "warning"};   // the engine's own words for "no trading day yet"
+      return {word: "Not evaluated", text: "Not evaluated: price history could not be read", tone: "none", detail: row.error};   // the raw engine text goes in a second, escaped line
+    }
     return {word: "Incomplete", text: "Incomplete: too recent", tone: "warning"};
   }
 
@@ -129,8 +161,10 @@
       horizons: horizons.map(function (h) {
         var x = ex[String(h)];
         if (x === null) return {label: h + " days", text: "Pending", tone: "none"};   // the engine has no figure yet
-        var s = F.signed(x, "pct");
-        return {label: h + " days", text: s.text, tone: v.word === "Failed" ? "none" : s.tone};   // a failed call's figures are not drawn green
+        var s = F.signed(x, "pct"), c = isObj(row.correct) ? row.correct[String(h)] : undefined;
+        // the arrow and sign show the direction; the colour says whether the call was right (the engine's own `correct`), so a buy that beat its index
+        // but not its cost is red, and a sell that fell is green
+        return {label: h + " days", text: s.text, tone: s.text === NA ? "none" : c === true ? "profit" : c === false ? "loss" : "none"};
       }), verdict: v, index: isNum(row.index) ? row.index : null};
   }
 
@@ -146,7 +180,7 @@
       if (!isObj(per)) return;
       Object.keys(per).filter(function (h) { return isObj(per[h]); }).sort(function (x, y) { return (+x || 0) - (+y || 0); }).forEach(function (h) {
         var s = per[h], m = F.signed(s.mean_excess, "pct");
-        rows.push({call: cap(a) || NA, after: /^\d+$/.test(h) ? h + " days" : h, n: F.number(s.n), mean: {text: m.text, tone: m.tone},
+        rows.push({call: cap(a) || NA, after: /^\d+$/.test(h) ? h + " days" : h, n: F.number(s.n), mean: {text: m.text, tone: "none"},
           right: isNum(s.hit_rate) ? F.pct(s.hit_rate) : "Not scored", expectancy: expectancy(s.expectancy_r)});
       });
     });
@@ -166,8 +200,8 @@
     var total = isNum(summary.recommendations) ? summary.recommendations : rows.length;
     var headline = scored ? right + " of " + scored + " scored calls right at 20 days · " + total + " calls in all" : "No scored calls at 20 days yet · " + total + " calls in all";
     var notes = [];
-    if (text(summary.benchmark)) notes.push("Compared with: " + summary.benchmark + ".");
-    if (isNum(summary.pending) && summary.pending > 0) notes.push(summary.pending + (summary.pending === 1 ? " call is" : " calls are") + " too recent to score.");
+    if (text(summary.benchmark)) notes.push("Compared with: " + summary.benchmark + (/\s/.test(summary.benchmark) ? "" : " index") + ".");
+    if (isNum(summary.pending) && summary.pending > 0) notes.push(summary.pending + (summary.pending === 1 ? " call has" : " calls have") + " no figures yet (too recent, or no price history).");
     if (isNum(summary.assumed_membership) && summary.assumed_membership > 0) notes.push(summary.assumed_membership + (summary.assumed_membership === 1 ? " call was" : " calls were") + " scored against an index whose membership was assumed (before recorded history).");
     if (isNum(summary.unknown_membership) && summary.unknown_membership > 0) notes.push(summary.unknown_membership + (summary.unknown_membership === 1 ? " call was" : " calls were") + " scored against the main index fund because the index it belonged to was not known.");
     (Array.isArray(summary.membership_warnings) ? summary.membership_warnings : []).forEach(function (w) { if (text(w)) notes.push(w); });
@@ -186,11 +220,20 @@
     return r.skipped === true && !r.baseline && !r.dry_run && !r.new_trades && !r.recommendations && !r.orders && !r.refusal && !r.fallback_used && !r.stop && !r.error && !r.usage;
   }
 
+  function count(n, one) { return isNum(n) ? F.number(n) + " " + one + (n === 1 ? "" : "s") : NA + " " + one + "s"; }
+
+  // The engine rounds usage.cost_usd to 4 decimals; null means it did not know the model's price (agent.Usage.add), so no cost is guessed.
+  function costOf(u) {
+    if (!isObj(u)) return "";
+    if (!isNum(u.cost_usd)) return "cost not known";
+    return u.cost_usd > 0 && u.cost_usd < 0.0001 ? "<$0.0001" : "$" + u.cost_usd.toFixed(4);
+  }
+
   function whatOf(r) {
     if (r.baseline) return "baseline: recorded as seen, not analysed";
     if (r.skipped) return "skipped";
     if (r.dry_run) return "dry run";
-    var bits = [(isNum(r.recommendations) ? F.number(r.recommendations) : NA) + " recommendations", (isNum(r.orders) ? F.number(r.orders) : NA) + " orders", text(r.model) || "model not recorded"];
+    var bits = [count(r.recommendations, "recommendation"), count(r.orders, "order"), text(r.model) || "model not recorded"];
     if (r.refusal === true) bits.push("refused");
     if (r.fallback_used === true) bits.push("fallback used");
     if (r.stop === "step_limit") bits.push("hit step limit"); else if (r.stop === "max_tokens") bits.push("reply cut short");
@@ -198,10 +241,10 @@
   }
 
   function runRow(r, now) {
-    var nt = r.new_trades, u = isObj(r.usage) ? r.usage : null;
+    var nt = r.new_trades, u = r.usage;
     return {type: "run", key: typeof r.at === "string" ? r.at : "", when: F.ist(r.at, now),
       found: isNum(nt) ? (nt > 0 ? nt + (nt === 1 ? " new deal" : " new deals") : "nothing new") : "new deals: " + NA,
-      what: whatOf(r), cost: u && isNum(u.cost_usd) ? "$" + u.cost_usd.toFixed(3) : ""};
+      what: whatOf(r), cost: costOf(u)};
   }
 
   function runs(raw, now) {
@@ -223,7 +266,7 @@
     return {state: "ready", rows: rows.map(function (x) { return x.type === "group" && x.count === 1 ? x.runs[0] : x; })};
   }
 
-  var api = {recommendations: recommendations, track: track, runs: runs, DISMISSED_NOTE: DISMISSED_NOTE, DEALS_NOTE: DEALS_NOTE};
+  var api = {TOO_RECENT_ERROR: TOO_RECENT_ERROR, recommendations: recommendations, track: track, runs: runs, DISMISSED_NOTE: DISMISSED_NOTE, DEALS_NOTE: DEALS_NOTE};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ResearchModel = api; }
 })();

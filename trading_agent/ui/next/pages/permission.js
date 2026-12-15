@@ -13,7 +13,15 @@
   var PERMISSION = {recommend: "No order is placed in this mode", "recommend-live": "No order is placed in this mode", practice: "Practice order only",
     dry: "Needs your approval", approve: "Needs your approval", auto: "The agent may place it", stopped: "Trading is stopped"};
 
-  function text(stateResult, approvalsResult) {
+  var NOT_AN_OFFER = "No order: not a buy or sell";
+
+  // call (optional) is {action, ticker}: only a buy or sell of one stock ever becomes an offer (live_offers.make_offer refuses the rest, and agent.py asks for
+  // an offer only for those), so any other call reads "No order: not a buy or sell" whatever the mode. Without a call the line is the mode's alone.
+  function text(stateResult, approvalsResult, call) {
+    if (isObj(call)) {
+      var action = typeof call.action === "string" ? call.action.toLowerCase() : "", ticker = typeof call.ticker === "string" ? call.ticker.toUpperCase().trim() : "";
+      if ((action !== "buy" && action !== "sell") || ticker === "" || ticker === "PORTFOLIO") return NOT_AN_OFFER;
+    }
     function wrap(r) { return good(r) ? {ok: true, value: r.data} : {ok: false, error: {status: isObj(r) && isNum(r.status) ? r.status : 0, message: isObj(r) ? r.message : ""}}; }
     try {
       var v = app().interpret(wrap(stateResult), wrap(approvalsResult));
@@ -22,7 +30,7 @@
     } catch (e) { return "Not known"; }
   }
 
-  var api = {text: text};
+  var api = {text: text, NOT_AN_OFFER: NOT_AN_OFFER};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Permission = api; }
 })();

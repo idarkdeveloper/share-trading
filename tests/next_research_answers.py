@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from types import SimpleNamespace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from trading_agent import ui as ui_mod
-from trading_agent.agent import Usage
+from trading_agent.agent import PRICES_PER_MTOK, Usage
 from trading_agent.broker import LocalPaperBroker
 from trading_agent.config import Settings
 from trading_agent.costs import cost_model_for
@@ -32,7 +33,8 @@ from trading_agent.state import State
 from trading_agent.ui import App
 
 NOW = datetime(2026, 12, 15, 10, 30, tzinfo=timezone(timedelta(hours=5, minutes=30)))   # 15 Dec 2026, 10:30 IST
-MODEL = "sample-model"
+MODEL = "sample-model"                       # priced for this fixture through the engine's own price table (see _runs)
+MODEL_B = "sample-model-b <i>unpriced</i>"   # not in the table, so the engine's cost for it is None; markup in an engine-written text
 KEEP = ("now", "page", "settings", "connections", "halt", "deals", "recommendations", "runs")
 SETTINGS_KEEP = ("market", "currency", "watch_investor", "investors", "auto_trade", "real_orders_persisted", "auto_trade_persisted")
 MARKUP = "<img src=x onerror=alert(1)> Sample reason with <b>markup</b> & a quote \" and an apostrophe '."
@@ -65,28 +67,39 @@ RECS: list[dict[str, Any]] = [
 ]
 DISMISSED = 2   # SAMPLE-D's watch note was dismissed by the owner
 
-# ---- runs, oldest first, as the runner's own record_run calls store them -------------------------------------------------------------
-USAGE = Usage(requests=3, input_tokens=21000, output_tokens=1800, cache_read_tokens=9000, cache_write_tokens=1200, cost_usd=0.0123).to_dict()
-RUNS: list[dict[str, Any]] = [
-    {"at": "2026-12-14T03:30:00+00:00", "new_trades": 3, "baseline": True},
-    *({"at": f"2026-12-14T0{4 + i}:30:00+00:00", "new_trades": 0, "skipped": True} for i in range(5)),
-    {"at": "2026-12-14T09:30:00+00:00", "new_trades": 2, "dry_run": True},
-    {"at": "2026-12-14T10:30:00+00:00", "new_trades": 2, "recommendations": 2, "orders": 0, "model": MODEL, "refusal": False, "fallback_used": False,
-     "stop": "end_turn", "usage": USAGE},
-    {"at": "2026-12-14T11:30:00+00:00", "new_trades": 1, "recommendations": 0, "orders": 0, "model": MODEL, "refusal": True, "fallback_used": True,
-     "stop": "refusal", "usage": {**USAGE, "cost_usd": None}},
-    {"at": "2026-12-15T02:30:00+00:00", "new_trades": 1, "recommendations": 1, "orders": 0, "model": MODEL, "refusal": False, "fallback_used": False,
-     "stop": "step_limit", "usage": {**USAGE, "cost_usd": 0.0456}},
-    {"at": "2026-12-15T03:30:00+00:00", "new_trades": 0, "skipped": True},
-    {"at": "2026-12-15T04:30:00+00:00", "new_trades": 1, "recommendations": 1, "orders": 0, "model": MODEL, "refusal": False, "fallback_used": False,
-     "stop": "max_tokens", "usage": USAGE},
-]
+# ---- runs, oldest first, as the runner's own record_run calls store them; usage is what agent.Usage computes ---------------------------
+def _usage(model: str, scale: int) -> dict[str, Any]:
+    u = Usage()
+    for _ in range(3):
+        u.add(model, SimpleNamespace(input_tokens=7000 * scale, output_tokens=600 * scale, cache_read_input_tokens=3000 * scale, cache_creation_input_tokens=400 * scale))
+    return u.to_dict()
+
+
+def _runs() -> list[dict[str, Any]]:
+    with mock.patch.dict(PRICES_PER_MTOK, {MODEL: (2.0, 10.0, 0.2)}):   # an invented price for an invented model, through the engine's own cost code
+        priced, big, unpriced = _usage(MODEL, 1), _usage(MODEL, 4), _usage(MODEL_B, 1)
+    return [
+        {"at": "2026-12-14T03:30:00+00:00", "new_trades": 3, "baseline": True},
+        *({"at": f"2026-12-14T0{4 + i}:30:00+00:00", "new_trades": 0, "skipped": True} for i in range(5)),
+        {"at": "2026-12-14T09:30:00+00:00", "new_trades": 2, "dry_run": True},
+        {"at": "2026-12-14T10:30:00+00:00", "new_trades": 2, "recommendations": 2, "orders": 0, "model": MODEL, "refusal": False, "fallback_used": False,
+         "stop": "end_turn", "usage": priced},
+        {"at": "2026-12-14T11:30:00+00:00", "new_trades": 1, "recommendations": 0, "orders": 1, "model": MODEL_B, "refusal": True, "fallback_used": True,
+         "stop": "refusal", "usage": unpriced},
+        {"at": "2026-12-15T02:30:00+00:00", "new_trades": 1, "recommendations": 1, "orders": 0, "model": MODEL, "refusal": False, "fallback_used": False,
+         "stop": "step_limit", "usage": big},
+        {"at": "2026-12-15T03:30:00+00:00", "new_trades": 0, "skipped": True},
+        {"at": "2026-12-15T04:30:00+00:00", "new_trades": 1, "recommendations": 1, "orders": 0, "model": MODEL, "refusal": False, "fallback_used": False,
+         "stop": "max_tokens", "usage": priced},
+    ]
+
 
 # ---- deals the followed investors made ---------------------------------------------------------------------------------------------
 DEALS: list[DisclosedTrade] = [
     DisclosedTrade("bulk", "Sample Investor One", "SAMPLE-A", "Purchase", "2026-12-12", "2026-12-12", "1000 sh @ ₹100", {}, "NSE"),
     DisclosedTrade("insider", "Sample Investor Two", "SAMPLE-E", "Sale", "2026-12-12", "2026-12-13", "500 sh (₹25000)", {}, "NSE"),
     DisclosedTrade("bulk", "Sample Investor One", "SAMPLE-A", "Purchase", "2026-11-20", "2026-11-20", "400 sh @ ₹98", {}, "NSE"),
+    DisclosedTrade("bulk", "Sample Investor One", "SAMPLE-A", "Purchase", "2026-08-28", "2026-08-29", "800 sh @ ₹95 <i>big</i>", {}, "NSE"),   # before the first SAMPLE-A call
 ]
 
 
@@ -104,7 +117,7 @@ class _Prices:
 
     def history(self, sym: str, rng: str) -> list[dict[str, Any]]:
         if sym == "SAMPLE-F":
-            raise RuntimeError("no price history (invented)")
+            raise RuntimeError("no price history (invented) <script>x</script>")
         return _bars("2026-07-01", 167, self.DAILY[sym], phase=len(sym) + ord(sym[-1]) % 7)
 
 
@@ -172,7 +185,7 @@ def _approvals_off(root: Path) -> dict[str, Any]:
 def build(root: Path) -> dict[str, Any]:
     root = Path(root)
     out: dict[str, Any] = {}
-    out["state"] = _snapshot(root / "state", RECS, RUNS, DEALS, DEALS[1:2])
+    out["state"] = _snapshot(root / "state", RECS, _runs(), DEALS, DEALS[1:2])
     out["state_empty"] = _snapshot(root / "state_empty", [], [], [], [])
     out["approvals"] = _approvals_off(root / "approvals")
     out["scorecard"] = _scorecard(root / "scorecard", RECS)

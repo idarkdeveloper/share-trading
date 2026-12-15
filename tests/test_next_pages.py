@@ -31,8 +31,7 @@ FIXTURES = sorted((HERE / "fixtures" / "next").glob("*.json"))
 SYMBOL = re.compile(r"^SAMPLE-[A-Z]$")
 COMPANY = re.compile(r"^Sample Company [A-Z]$")
 INVESTOR = re.compile(r"^Sample Investor [A-Za-z]+$")
-TICKER = re.compile(r"^(SAMPLE-[A-Z]|PORTFOLIO)$")   # PORTFOLIO is the engine's own word for a general note (agent.py send_recommendation), not a name
-NAME_KEYS = {"symbol": SYMBOL, "ticker": TICKER, "investor": INVESTOR, "watch_investor": INVESTOR}
+NAME_KEYS = {"symbol": SYMBOL, "ticker": SYMBOL, "investor": INVESTOR, "watch_investor": INVESTOR}
 
 
 def _walk(node, path=()):
@@ -68,6 +67,8 @@ def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
+            if key == "ticker" and value == "PORTFOLIO" and p.name == "research.json" and path[:2] == ("state", "recommendations"):
+                continue   # the engine's own word for a general note (agent.py send_recommendation), allowed in a stored recommendation record only
             if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}):   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding
                 assert isinstance(value, str) and NAME_KEYS[key].match(value), f"{p.name}: {key}={value!r}"
             if key in ("investors", "who"):

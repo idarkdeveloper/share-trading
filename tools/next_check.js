@@ -822,7 +822,9 @@ async function runStage6(browser, base, problems, shots) {
 function researchAnswers(name) {
   const fx = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'research.json'), 'utf8')), ov = FX('overview-live');
   const empty = name === 'empty';
-  const scorecard = name === 'failing' ? { __error: { status: 500, message: 'the scorecard could not be read (fixture)' } } : empty ? fx.scorecard_empty : fx.scorecard;
+  const failed = { __error: { status: 500, message: 'the scorecard could not be read (fixture)' } };
+  let reads = 0;   // `refreshfailed`: the first read is good, every later one fails
+  const scorecard = name === 'failing' ? failed : name === 'refreshfailed' ? () => (++reads === 1 ? fx.scorecard : failed) : empty ? fx.scorecard_empty : fx.scorecard;
   return { '/api/state': empty ? fx.state_empty : fx.state, '/api/approvals': fx.approvals, '/api/freshness': ov.freshness, '/api/scorecard': scorecard };
 }
 async function research6Checks(page, st, width, fail) {
@@ -834,7 +836,7 @@ async function research6Checks(page, st, width, fail) {
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
   const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
   const want = { live: { 'rs-recs': 'ready', 'rs-track': 'ready', 'rs-runs': 'ready' }, empty: { 'rs-recs': 'empty', 'rs-track': 'empty', 'rs-runs': 'empty' },
-    failing: { 'rs-recs': 'ready', 'rs-track': 'error', 'rs-runs': 'ready' } }[st.name];
+    failing: { 'rs-recs': 'ready', 'rs-track': 'error', 'rs-runs': 'ready' }, refreshfailed: { 'rs-recs': 'ready', 'rs-track': 'ready', 'rs-runs': 'ready' } }[st.name];
   if (JSON.stringify(sections) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(sections)}, expected ${JSON.stringify(want)}`);
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('.rs-fold-btn, [data-retry]') || (e.matches('[data-action="refresh-track"]') && /^Refresh/.test(e.textContent.trim())))))
@@ -844,10 +846,14 @@ async function research6Checks(page, st, width, fail) {
   if (await page.locator('#page a[href]').count()) fail('the research page holds a link');
   if (st.name === 'live') {
     for (const w of ['A recommendation is Claude\'s view, not an order.', 'Inputs to research, not recommendations.', 'Failed: wrong at 20 days', 'Passed: right at 60 days', 'Incomplete: too recent',
-      'Not evaluated: watch or hold', 'Dismiss and restore stay on the current dashboard for now.', 'baseline: recorded as seen, not analysed', 'Prompted by Sample Investor One\'s deal', 'No order linked']) {
+      'Not evaluated: watch or hold', 'Dismiss and restore stay on the current dashboard for now.', 'baseline: recorded as seen, not analysed', 'Prompted by Sample Investor One\'s deal', 'Later disclosed deals on this share', 'Not evaluated: price history could not be read', 'cost not known', 'Read at 10:30 IST']) {
       if (!flat.includes(w)) fail(`the live page never says "${w}"`);
     }
-    if (!/Buy filters ?Not available/.test(flat)) fail('a card does not say its buy filters are Not available');
+    if (!/Buy filters ?Not recorded with the call/.test(flat) || !/Buy filters ?Not a buy/.test(flat)) fail('a card does not say in words why its buy filters have no result');
+    if (!/No order: not a buy or sell/.test(flat) || !/Not linked by the engine: see Deals and orders/.test(flat)) fail('a card does not say in words that no order is linked');
+    // the Verdict of every call is fully inside the visible part of its table box, with no sideways scrolling
+    const out = await page.evaluate(() => [...document.querySelectorAll('td.rs-verdict')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect(); return { left: r.left - b.left, right: b.right - r.right, text: c.innerText.slice(0, 40) }; }).filter((x) => x.left < -1 || x.right < -1));
+    if (!(await page.locator('td.rs-verdict').count())) fail('no Verdict cell is drawn'); else out.forEach((x) => fail(`the Verdict cell "${x.text}" is not fully inside the visible table box (${JSON.stringify(x)})`));
     if (await page.locator('#page img').count()) fail('markup in the engine\'s reasoning became a real element (an img)');
     if (!flat.includes('<img src=x onerror=alert(1)>')) fail('the hostile reasoning is not shown as plain text');
     const cards = await page.evaluate(() => [...document.querySelectorAll('.rs-card')].map((c) => ({ why: c.querySelector('.rs-why') ? c.querySelector('.rs-why').scrollHeight <= c.querySelector('.rs-why').clientHeight + 1 : false })));
@@ -868,18 +874,30 @@ async function research6Checks(page, st, width, fail) {
     }
   }
   if (st.name === 'empty') for (const w of ['No recommendations yet.', 'No recommendations to score yet.', 'No runs yet.']) if (!text.includes(w)) fail(`the empty page never says "${w}"`);
+  const trackButtons = () => page.evaluate(() => [...document.querySelectorAll('[data-section="rs-track"] button')].map((b) => b.textContent.trim()));
+  if (st.name === 'refreshfailed') {
+    if (!/From the read at [^.]*IST; the refresh failed\./.test(flat)) fail('the failed refresh does not say which read the figures are from');
+    if (!/Failed: wrong at 20 days/.test(flat) || !/2 of 3 scored calls right/.test(flat)) fail('the earlier figures are not on screen after the failed refresh');
+    const b = await trackButtons(); if (b.length !== 1 || b[0] !== 'Try again') fail(`expected one Try again button in the stale track record, got ${JSON.stringify(b)}`);
+  }
   if (st.name === 'failing') {
+    const b = await trackButtons(); if (b.length !== 1 || b[0] !== 'Try again') fail(`expected one Try again button in the failed track record, got ${JSON.stringify(b)}`);
     if (!/Could not load this\. Try again\./.test(text) || !(await page.locator('button[data-retry="rs-track"]').count())) fail('the failing track record lacks its message or retry button');
     if (/the scorecard could not be read/.test(text)) fail('the engine\'s error text reached the page');
   }
-  const shot = { live: width === 1440 ? 'research-1440' : width === 1024 ? 'research-1024' : 'research-768', empty: width === 1440 ? 'research-empty-1440' : null, failing: width === 1440 ? 'research-failing-1440' : null }[st.name];
+  const shot = { live: 'research-v2-' + width, empty: width === 1440 ? 'research-v2-empty-1440' : null, failing: width === 1440 ? 'research-v2-failing-1440' : null, refreshfailed: width === 1440 ? 'research-v2-refresh-failed-1440' : null }[st.name];
   if (shot) await dealsShot(page, st, shot);
 }
 
 async function runResearch6(browser, base, problems, shots) {
-  for (const name of ['live', 'empty', 'failing']) {
+  for (const name of ['live', 'empty', 'failing', 'refreshfailed']) {
     for (const size of name === 'live' ? SIZES : [SIZES[0]]) {
-      const st = { name, answers: researchAnswers(name), allow: name === 'failing' ? [{ path: '/api/scorecard', status: 500 }] : [], shoot: () => false, clock: null, posts: [], shots };
+      const st = { name, answers: researchAnswers(name), allow: name === 'failing' || name === 'refreshfailed' ? [{ path: '/api/scorecard', status: 500 }] : [], shoot: () => false, clock: null, posts: [], shots };
+      if (name === 'refreshfailed') st.prepare = async (page, fail) => {
+        await page.click('button[data-action="refresh-track"]');
+        await page.waitForSelector('[data-stale="true"]', { timeout: 5000 }).catch(() => fail('the failed refresh never drew the stale track record'));
+        await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); });
+      };
       await checkOne(browser, base, 'research', size, problems, shots, st);
     }
   }

@@ -8,7 +8,7 @@
   var U = node ? require("./service-util.js") : window.IDEV.ServiceUtil, refuse = U.refuse, enc = U.enc;
   var TICKER = /^[A-Z0-9&.^=-]{1,25}$/;
   var RANGES = {"1M": true, "6M": true, "1Y": true};
-  var MAX_TEXT = 80;
+  var MAX_TEXT = 80, SCORECARD_TIMEOUT_MS = 60000;
   var PATHY = /\.\.|[\/\\]/;
   // what Python's str.isprintable() refuses (the engine's check at ui.py ~3281, 3294, 3336): any other, format, surrogate, private-use
   // or unassigned character and any separator except the ordinary space U+0020. So NBSP, zero-width, soft hyphen and BOM are refused here.
@@ -26,7 +26,9 @@
   function create(Api) {
     function withTicker(t, build) { var s = tickerOf(t); return s === null ? refuse() : Api.get(build(enc(s))); }
     return {
-      scorecard: function () { return Api.get("/api/scorecard"); },
+      // the scorecard reads a price history per ticker and can take far longer than the client's 15 seconds: it gets its own, longer limit (a client made
+      // here, same rules, GET only); a test double without create() is used as it is
+      scorecard: function () { return (typeof Api.create === "function" ? Api.create({timeoutMs: SCORECARD_TIMEOUT_MS}) : Api).get("/api/scorecard"); },
       search: function (q) { var t = textOf(q); return t === null ? refuse() : Api.get("/api/search?q=" + enc(t)); },
       lookup: function (text) { var t = textOf(text); return t === null ? refuse() : Api.get("/api/lookup?ticker=" + enc(t)); },
       stock: function (t) { return withTicker(t, function (e) { return "/api/stock?ticker=" + e + "&exchange=NSE"; }); },

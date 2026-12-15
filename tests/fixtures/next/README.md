@@ -129,4 +129,8 @@ round-trip cost (so `correct` is false while `returns` and `excess` are positive
 last price bar (`error` "no trading day after the recommendation yet"); one whose history raised; a PORTFOLIO note (not scored); one dismissed; one with markup in its rationale. The five run shapes
 of `runner.run_once` (baseline, skipped, dry run, a full run with `usage` from `agent.Usage.to_dict`, with refusal, step limit and reply cut short). No broker named `groww` and no network is touched.
 
+`usage` on a run is `agent.Usage.to_dict()` after `Usage.add` over a fake usage object: one model priced through the engine's own price table (an invented price patched in for the build), one not in the table (so `cost_usd` is None, as the engine computes it).
+
+What the engine supplies neither of, so every card says so in words: the buy-filter result of a recommendation (a buy reads "Not recorded with the call", anything else "Not a buy") and a link from a recommendation to an offer (a buy or sell reads "Not linked by the engine: see Deals and orders", anything else "No order: not a buy or sell").
+
 What the engine does not supply, so the page shows "Not available" or leaves it out: the buy-filter result of a recommendation, a link from a recommendation to an offer, a confidence number.
