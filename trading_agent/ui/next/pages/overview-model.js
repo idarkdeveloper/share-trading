@@ -29,7 +29,7 @@
 
   function savedToday(iso, now) { return F.isTime(iso) && /^\d\d:\d\d IST$/.test(F.ist(iso, now)); }
 
-  function headline(h, regime, now) {
+  function headline(h, now) {
     var d = dataOf(h);
     var empty = function (message, fresh) {
       return {state: "empty", message: message, value: {text: NA}, change: {text: NA, tone: "none", label: "Profit or loss on holdings"}, sentence: "", freshness: fresh};
@@ -64,8 +64,6 @@
       bits.push("Read from Groww at " + F.ist(d.at) + ".");
     }
     if (unpriced > 0) bits.push((unpriced === 1 ? "1 holding has no price" : unpriced + " holdings have no price") + (noneWorth ? "." : unpriced === 1 ? "; the total leaves it out." : "; the total leaves them out."));
-    var summary = regime && text(regime.summary);
-    if (summary) bits.push("Market: " + summary);
     return {state: "ready", value: {text: noneWorth ? NA : F.inr(d.value)}, change: {text: changeText, tone: pl.tone, label: "Profit or loss on holdings"},
       sentence: bits.join(" "), freshness: fresh};
   }
@@ -76,20 +74,26 @@
     return {label: "Practice account", value: NA, sub: "Shown on the practice page"};
   }
 
-  function tiles(h, st) {
-    var d = dataOf(h), cash, count, saved = d && d.source === "saved";
-    if (!d || (d.linked !== false && !Array.isArray(d.holdings))) {
-      cash = {label: "Cash", value: NA, sub: d && text(d.error) ? "Groww could not be read" : "Could not load this"};
-      count = {label: "Holdings", value: NA, sub: cash.sub};
-    } else if (d.linked === false) {
-      cash = {label: "Cash", value: NA, sub: "Groww is not linked"}; count = {label: "Holdings", value: NA, sub: "Groww is not linked"};
-    } else {
-      var cv = F.inr(d.cash);
-      cash = {label: "Cash", value: cv, sub: cv !== NA && F.isTime(d.cash_as_of) ? "As of " + F.ist(d.cash_as_of) : saved ? "Not in saved figures" : cv === NA ? "Not supplied" : ""};
-      var un = Array.isArray(d.unpriced) ? d.unpriced.length : 0;
-      count = {label: "Holdings", value: F.number(d.holdings.length), sub: un > 0 ? un + " without a price" : saved ? "From saved figures" : ""};
+  // Five compact tiles. Each figure is a field the engine supplied (see the header comment); the model only picks and counts.
+  function tiles(h, st, head) {
+    var d = dataOf(h), ok = head.state === "ready", why = head.state === "empty" ? (d && d.linked === false ? "Groww is not linked" : "No holdings") : "Could not load this";
+    var value = {label: "Portfolio value", icon: "value", value: ok ? head.value.text : NA, tone: "none"};
+    if (ok) value.freshness = head.freshness; else value.sub = why;
+    var change = {label: "Profit or loss on holdings", icon: "change", value: ok ? head.change.text : NA, tone: ok ? head.change.tone : "none"};
+    if (!ok) change.sub = why;
+    var deals = {label: "New deals", icon: "deals", value: NA, sub: "Could not load this", tone: "none"};
+    if (st && Array.isArray(st.deals)) {
+      deals.value = F.number(st.deals.filter(function (x) { return isObj(x) && x.status === "new"; }).length);   // the engine's own status field
+      deals.sub = "Inputs to research";
     }
-    return [cash, count, practiceTile(st)];
+    var count = {label: "Holdings", icon: "holdings", value: NA, sub: why, tone: "none"};
+    if (d && d.linked !== false && Array.isArray(d.holdings)) {
+      var un = Array.isArray(d.unpriced) ? d.unpriced.length : 0;
+      count.value = F.number(d.holdings.length);
+      count.sub = un > 0 ? un + " without a price" : d.source === "saved" ? "From saved figures" : "";
+    }
+    var practice = practiceTile(st); practice.icon = "practice"; practice.tone = "none";
+    return [value, change, deals, count, practice];
   }
 
   // ---- the regime panel --------------------------------------------------------------------------------------------------------
@@ -211,6 +215,27 @@
     return {deals: deals, recommendations: recs, stops: stops, since: lv.at};
   }
 
+  // The deal's size is the engine's text ("1000 sh @ 100"); the quantity and price are read out of it the way the current page does.
+  function sizeParts(v) {
+    var m = /^\s*([\d,]+(?:\.\d+)?)\s*(?:sh)?\s*@\s*[^\d]*([\d,]+(?:\.\d+)?)\s*$/.exec(typeof v === "string" ? v : "");
+    if (!m) return null;
+    var q = Number(m[1].replace(/,/g, "")), p = Number(m[2].replace(/,/g, ""));
+    return isFinite(q) && isFinite(p) ? {qty: q, price: p} : null;
+  }
+  function dealRows(st) {
+    var list = (Array.isArray(st.deals) ? st.deals : []).filter(isObj).map(function (d, i) { return {d: d, i: i, day: day(d.transaction_date)}; });
+    list.sort(function (a, b) {
+      if (!a.day || !b.day) return a.day === b.day ? a.i - b.i : a.day ? -1 : 1;
+      return a.day.key === b.day.key ? a.i - b.i : a.day.key < b.day.key ? 1 : -1;   // newest first
+    });
+    var rows = list.slice(0, 8).map(function (x) {
+      var d = x.d, z = sizeParts(d.size), sell = d.transaction === "Sale", buy = d.transaction === "Purchase";
+      return {investor: text(d.investor) || NA, symbol: text(d.ticker) || NA, action: {word: buy ? "Buy" : sell ? "Sell" : (text(d.transaction) || NA), kind: buy ? "ok" : sell ? "bad" : "muted"},
+        quantity: z ? F.number(z.qty) : NA, price: z ? F.inr(z.price) : NA, date: x.day ? x.day.text : NA, status: d.status === "new" ? "New" : "—"};
+    });
+    return {rows: rows, total: list.length};
+  }
+
   var PERMISSION = {recommend: "No order is placed in this mode", "recommend-live": "No order is placed in this mode", practice: "Practice order only",
     dry: "Needs your approval", approve: "Needs your approval", auto: "The agent may place it", stopped: "Trading is stopped"};
 
@@ -235,7 +260,7 @@
       return b.ms - a.ms || a.i - b.i;
     }).slice(0, 3);
     return recs.map(function (x) {
-      return {symbol: x.r.ticker, reason: x.r.rationale, call: cap(x.r.action), confidence: confidenceOf(x.r.confidence),
+      return {symbol: x.r.ticker, reason: text(x.r.headline) || x.r.rationale, call: cap(x.r.action), confidence: confidenceOf(x.r.confidence),
         filters: null, permission: perm, order: "No order linked", asOf: x.r.at};
     });
   }
@@ -247,7 +272,7 @@
     KEYS.forEach(function (k) { r[k] = isObj(raw[k]) ? raw[k] : {ok: false, status: 0, message: "Could not load this."}; });
     var st = dataOf(r.state), states = {};
 
-    var head = headline(r.holdings, dataOf(r.regime), now);
+    var head = headline(r.holdings, now);
     states.headline = head.state;
 
     var pts = [];
@@ -271,21 +296,34 @@
     states.since = !st ? (lv ? "error" : "hidden") : sl && (sl.deals || sl.recommendations || sl.stops) ? "ready" : "hidden";
 
     var investors;
-    if (!st) investors = {names: [], line: "", state: "error"};
+    if (!st) investors = {names: [], line: "", rows: [], total: 0, state: "error"};
     else {
       var names = (st.settings && Array.isArray(st.settings.investors) ? st.settings.investors : st.settings && text(st.settings.watch_investor) ? [st.settings.watch_investor] : []).filter(text);
-      investors = names.length ? {names: names, line: "Following " + names.join(", "), state: "ready"} : {names: [], line: "No investors followed", state: "empty"};
+      var seen = [], uniq = names.filter(function (n) { if (seen.indexOf(n) >= 0) return false; seen.push(n); return true; });
+      var dr = dealRows(st);
+      investors = dr.rows.length ? {names: uniq, line: uniq.length ? "Following: " + uniq.join(", ") : "", rows: dr.rows, total: dr.total, state: "ready"}
+        : {names: uniq, line: uniq.length ? "Following: " + uniq.join(", ") : "", rows: [], total: 0, message: "No disclosed deals yet.", state: "empty"};
     }
     states.investors = investors.state;
 
     var cards = st ? latest(st, permission(r)) : [];
     states.latest = !st ? "error" : cards.length ? "ready" : "empty";
 
-    return {headline: head, tiles: tiles(r.holdings, st), chart: chart, regime: reg, status: status, needsYou: nd.chips, needsNote: nd.note,
+    return {headline: head, tiles: tiles(r.holdings, st, head), chart: chart, regime: reg, status: status, needsYou: nd.chips, needsNote: nd.note,
       sinceLastVisit: sl, marker: marker(st, now), investors: investors, latest: cards, states: states};
   }
 
-  var api = {build: build};
+  // Which saved days a range shows (a pick by date, no arithmetic on the values). The engine saves one value per trading day, so there is no 1D.
+  var RANGE_DAYS = {"1W": 7, "1M": 30, "1Y": 365};
+  function pick(points, range, now) {
+    var list = Array.isArray(points) ? points : [];
+    if (range === "All" || !Object.prototype.hasOwnProperty.call(RANGE_DAYS, range)) return list.length < 2 ? [] : list.slice();
+    var ist = new Date(now + 19800000), from = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - RANGE_DAYS[range])).toISOString().slice(0, 10);
+    var out = list.filter(function (p) { return typeof p.t === "string" && p.t >= from; });
+    return out.length < 2 ? [] : out;   // fewer than two days: the chart's own "No data" state
+  }
+
+  var api = {build: build, pick: pick, RANGES: ["1W", "1M", "1Y", "All"]};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.OverviewModel = api; }
 })();

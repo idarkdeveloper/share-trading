@@ -61,3 +61,12 @@ main { min-width: 0; max-width: 100%; }
 .gallery .gallery-row button { min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14px; color: var(--text);
   background: var(--solid); border: 1px solid var(--edge); cursor: pointer; }
 .gallery .gallery-row button:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
+
+/* sidebar icons and the header's market status */
+#nav a { justify-content: flex-start; }
+#nav a .icon { flex: none; width: 20px; height: 20px; }
+#nav a .nav-label { flex: 1 1 auto; min-width: 0; }
+.mkt-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
+.mkt-dot[data-open="true"] { background: var(--profit); }
+.mkt-dot[data-open="false"] { background: var(--warning); }
+#market:empty { display: none; }

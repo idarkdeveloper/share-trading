@@ -11,11 +11,11 @@
   var F = lib("Format", "../components/format.js");
 
   var SECTIONS = {headline: "ov-headline", needs: "ov-needs", since: "ov-since", chart: "ov-chart", regime: "ov-regime", status: "ov-status", investors: "ov-investors", latest: "ov-latest"};
-  var TITLES = {headline: "Your portfolio", needs: "What needs you today", since: "Since your last visit", chart: "Portfolio value over time", regime: "Market regime",
-    status: "Status", investors: "Investors you follow", latest: "Claude's latest"};
+  var TITLES = {headline: "Your portfolio", needs: "What needs you today", since: "Since your last visit", chart: "Portfolio performance", regime: "Market regime",
+    status: "Status", investors: "Investor activity", latest: "Claude's latest"};
   var NAMES = Object.keys(SECTIONS);
   // the routes each section reads (every input the model uses for it)
-  var KEYS = {headline: ["holdings", "state", "regime"], needs: ["state", "holdings", "approvals", "health"], since: ["state"], chart: ["equity"], regime: ["regime"],
+  var KEYS = {headline: ["holdings", "state"], needs: ["state", "holdings", "approvals", "health"], since: ["state"], chart: ["equity"], regime: ["regime"],
     status: ["freshness", "integration", "health"], investors: ["state"], latest: ["state", "approvals"]};
   var LINKS = ["#research", "#portfolio", "#deals", "#health", "#strategy"];
   var TONES = ["profit", "loss", "warning", "flat", "none"];
@@ -49,9 +49,8 @@
       return '<li data-tone="' + tone(r.tone) + '"><span class="ov-reading-label">' + esc(r.label) + '</span><span class="ov-reading-text">' + esc(r.text) + "</span></li>";
     }).join("") + "</ul>" : "";
     var asOf = g.asOfLine ? '<p class="ov-note">' + esc(g.asOfLine) + "</p>" : "";
-    return '<div class="ov-regime-head" data-tone="' + tone(g.tone) + '">' + Badge.html(BADGE[tone(g.tone)], g.label) + '<span class="ov-score">Score ' + esc(g.score) + "</span></div>" +
-      reasons + (g.guidance ? '<p class="ov-guidance">' + esc(g.guidance) + "</p>" : "") + asOf + read +
-      '<button type="button" class="ov-button" data-action="regime-refresh"' + (busy ? " disabled" : "") + ">" + (busy ? "Refreshing…" : "Refresh") + "</button>";
+    return '<div class="ov-regime-head" data-tone="' + tone(g.tone) + '">' + Badge.html(BADGE[tone(g.tone)], g.label) + '<span class="ov-score">Score ' + esc(g.score) + "</span>" + '<button type="button" class="ov-button" data-action="regime-refresh"' + (busy ? " disabled" : "") + ">" + (busy ? "Refreshing…" : "Refresh") + "</button>" + "</div>" +
+      reasons + (g.guidance ? '<p class="ov-guidance">' + esc(g.guidance) + "</p>" : "") + asOf + read;
   }
 
   function statusBody(list) {
@@ -60,18 +59,27 @@
     }).join("") + "</ul>";
   }
 
-  function investorsBody(i) { return '<p class="ov-note">' + esc(i.line) + '</p><ul class="ov-investors">' + i.names.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>"; }
+  var COLUMNS = [["Investor", "investor"], ["Company", "symbol"], ["Action", "action"], ["Quantity", "quantity"], ["Disclosed price", "price"], ["Date", "date"], ["Status", "status"]];
+  // The table is drawn here, not with DataTable, because the Action cell holds a StatusBadge (DataTable escapes every cell to plain text).
+  function investorsBody(i) {
+    var head = "<tr>" + COLUMNS.map(function (c) { return '<th scope="col"' + (c[1] === "quantity" || c[1] === "price" ? ' data-align="right"' : "") + ">" + esc(c[0]) + "</th>"; }).join("") + "</tr>";
+    var rows = i.rows.map(function (r) {
+      return "<tr>" + COLUMNS.map(function (c) {
+        var v = r[c[1]], num = c[1] === "quantity" || c[1] === "price";
+        return "<td" + (num ? ' data-align="right"' : "") + ">" + (c[1] === "action" ? Badge.html(v.kind, v.word) : esc(v)) + "</td>";
+      }).join("") + "</tr>";
+    }).join("");
+    return '<p class="ov-note">Disclosed deals are inputs to research, not recommendations.</p><div class="table-box ov-table" tabindex="0" role="region" aria-label="Investor activity"><table><caption class="ov-sr">Investor activity, newest first</caption><thead>' + head +
+      "</thead><tbody>" + rows + "</tbody></table></div>" + (i.line ? '<p class="ov-note">' + esc(i.line) + "</p>" : "") +
+      '<a class="ov-more" href="#deals">View all →</a>';
+  }
 
   function latestBody(list) {
-    return '<p class="ov-note">These are Claude\'s views, not orders. Each card keeps the call, confidence, filters, permission and order apart.</p><div class="ov-cards">' +
-      list.map(function (c) { return Analysis.html({symbol: c.symbol, reason: c.reason, call: c.call, confidence: c.confidence, filters: c.filters, permission: c.permission, order: c.order, asOf: c.asOf}); }).join("") + "</div>";
+    return '<p class="ov-note">Claude\'s views, not orders.</p><div class="ov-cards">' +
+      list.map(function (c) { return Analysis.html({compact: true, symbol: c.symbol, reason: c.reason, call: c.call, confidence: c.confidence, filters: c.filters, permission: c.permission, order: c.order, asOf: c.asOf}); }).join("") + '</div><a class="ov-more" href="#research">View all →</a>';
   }
 
-  function headBody(h) {
-    return '<div class="ov-figure"><div class="ov-figure-label">Value of holdings</div><div class="ov-figure-value">' + esc(h.value.text) + "</div></div>" +
-      '<div class="ov-change" data-tone="' + tone(h.change.tone) + '"><span class="ov-change-label">' + esc(h.change.label) + '</span><span class="ov-change-value">' + esc(h.change.text) + "</span></div>" +
-      (h.sentence ? '<p class="ov-sentence">' + esc(h.sentence) + "</p>" : "");
-  }
+  function headBody(h) { return '<p class="ov-line">' + esc(h.sentence) + "</p>"; }
 
   // the heading takes focus after an action redraws its section (tabindex -1: focusable by script, not a Tab stop)
   function section(name, o) { return Sec.html(Object.assign({id: SECTIONS[name], title: TITLES[name], retry: true}, o)).replace("<h2 id=", '<h2 tabindex="-1" id='); }
@@ -86,10 +94,11 @@
     var body = {headline: function () { return headBody(m.headline); }, needs: function () { return chips(m); }, since: function () { return sinceBody(m.sinceLastVisit); },
       chart: function () { return '<div data-chart-mount></div>'; }, regime: function () { return regimeBody(m.regime, extra === true); }, status: function () { return statusBody(m.status); },
       investors: function () { return investorsBody(m.investors); }, latest: function () { return latestBody(m.latest); }}[name]();
-    return section(name, {state: "ready", body: body, freshness: name === "headline" ? m.headline.freshness : undefined});
+    if (name === "headline") return body;   // a short muted line under the tiles; a Section frame only when it is empty or failed
+    return section(name, {state: "ready", body: body});
   }
 
-  function tilesHtml(m) { return m.tiles.map(function (t) { return Metric.html({label: t.label, value: t.value, sub: t.sub, tone: "none"}); }).join(""); }
+  function tilesHtml(m) { return m.tiles.map(function (t) { return Metric.html({label: t.label, value: t.value, sub: t.sub, tone: t.tone, icon: t.icon, freshness: t.freshness}); }).join(""); }
 
   // ---- the page ----------------------------------------------------------------------------------------------------------------
   function create(deps) {
@@ -100,7 +109,7 @@
 
     var alive = false, root = null, onClick = null, onVisible = null, onHide = null, timer = null;
     var loaders = {}, stamp = {}, seq = 0, lastHtml = {}, lastRaw = {}, chart = null;
-    var gen = 0, cycleOpen = 0, refreshing = 0, lastMarker = null, sinceShown = false, shared = null;
+    var range = "1M", chartPoints = [], gen = 0, cycleOpen = 0, refreshing = 0, lastMarker = null, sinceShown = false, shared = null;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
     var focusName = null;
@@ -120,10 +129,12 @@
       if (name === "since") { lastMarker = m.marker; sinceShown = m.states.since === "ready"; }
       if (name === "chart") {
         if (m.states.chart === "ready") {
-          if (chart && lastHtml.chart) { chart.update(m.chart.points); return; }
+          chartPoints = m.chart.points;
+          if (chart && lastHtml.chart) { chart.update(Model.pick(chartPoints, range, now())); return; }
           put("chart", draw("chart", m));
           var mount = slot("chart") ? slot("chart").querySelector("[data-chart-mount]") : null;
-          if (mount) chart = Chart.mount(mount, {title: "Value of holdings", points: m.chart.points, ranges: []});
+          if (mount) chart = Chart.mount(mount, {points: Model.pick(chartPoints, range, now()), ranges: Model.RANGES, range: range,
+            onRange: function (r) { range = r; if (chart) chart.update(Model.pick(chartPoints, range, now())); }});
           if (focusName === "chart") { focusHeading("chart"); focusName = null; }
           return;
         }
@@ -216,9 +227,10 @@
       teardown();
       alive = true; root = el; lastHtml = {}; lastRaw = {}; stamp = {}; lastMarker = null; sinceShown = false;
       NAMES.forEach(function (n) { loaders[n] = deps.Loader.create(); });
-      el.innerHTML = '<div class="ov-page"><div class="ov-top"><div data-slot="headline"></div><div class="ov-tiles" data-slot="tiles"></div></div>' +
-        '<div data-slot="needs"></div><div data-slot="since"></div><div class="ov-mid"><div data-slot="chart"></div><div data-slot="regime"></div></div>' +
-        '<div class="ov-bottom"><div data-slot="status"></div><div data-slot="investors"></div><div data-slot="latest"></div></div></div>';
+      el.innerHTML = '<div class="ov-page"><div class="ov-tiles" data-slot="tiles"></div><div data-slot="headline"></div><div data-slot="needs"></div>' +
+        '<div class="ov-mid"><div data-slot="chart"></div><div data-slot="regime"></div></div>' +
+        '<div class="ov-mid"><div data-slot="investors"></div><div data-slot="latest"></div></div>' +
+        '<div class="ov-bottom"><div data-slot="status"></div><div data-slot="since"></div></div></div>';
       onClick = function (e) {
         var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
         if (!t) return;

@@ -111,6 +111,14 @@
     return a.d + " " + MONTHS[a.m - 1] + " " + a.y + ", " + time;
   }
 
+  // The India calendar day of a time we can trust, "15 Dec 2026"; "time not known" otherwise.
+  function istDay(iso) {
+    var t = toDate(iso);
+    if (!t) return "time not known";
+    var a = parts(t);
+    return a.d + " " + MONTHS[a.m - 1] + " " + a.y;
+  }
+
   // True exactly when ist() can show this value as a time.
   function isTime(v) { return toMs(v) !== null; }
 
@@ -131,7 +139,7 @@
     return v;
   }
 
-  var api = {esc: esc, inr: inr, signed: signed, ist: ist, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
+  var api = {esc: esc, inr: inr, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();

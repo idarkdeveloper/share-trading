@@ -25,7 +25,7 @@ def test_components_in_node_harness(tz):
 
 def test_components_are_linked_in_order_and_the_stylesheet_never_restyles_glass():
     html = (HERE.parent / "trading_agent/ui/next/index.html").read_text(encoding="utf-8")
-    names = ["format", "status-badge", "freshness", "metric-card", "mode-banner", "empty-state", "analysis-card", "risk-panel", "data-table", "filter-bar",
+    names = ["format", "icons", "status-badge", "freshness", "metric-card", "mode-banner", "empty-state", "analysis-card", "risk-panel", "data-table", "filter-bar",
              "confirmation-dialog", "detail-drawer", "toast", "chart-panel", "bar-list", "sparkline", "section"]
     pos = [html.index(f"/next/static/components/{n}.js") for n in names]
     assert pos == sorted(pos) and pos[-1] < html.index("/next/static/app.js")

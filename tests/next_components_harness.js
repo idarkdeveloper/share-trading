@@ -1316,6 +1316,25 @@ function withLimit(name, p) {
   const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + LIMIT_MS + " ms")), LIMIT_MS); });
   return Promise.race([p, limit]).finally(() => clearTimeout(timer));
 }
+check("icons: a fixed map, aria-hidden, currentColor, and an unknown key draws nothing", () => {
+  const I = require(path.join(dir, "icons.js"));
+  for (const k of ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health", "value", "change", "holdings", "practice"]) { const h = I.html(k); assert.ok(/^<svg[^>]*aria-hidden="true"/.test(h) && h.includes("currentColor") && !/<script|href|http|<image|<use/.test(h), k); }
+  for (const bad of ["zzz", "", null, undefined, 5, {}, "__proto__", "constructor", "<svg>"]) assert.strictEqual(I.html(bad), "", String(bad));
+});
+check("metric card: an optional icon key; the default markup is unchanged", () => {
+  assert.ok(Card.html({label: "L", value: 1, icon: "value"}).includes('<span>L</span>') && Card.html({label: "L", value: 1, icon: "value"}).includes("<svg"));
+  assert.strictEqual(Card.html({label: "L", value: 1, icon: "zzz"}), Card.html({label: "L", value: 1})); assert.ok(Card.html({label: "L", value: 1}).includes('<div class="metric-label">L</div>'));
+  assert.ok(Card.html({label: "<b>", value: 1, icon: "value"}).includes("&lt;b&gt;"));
+});
+check("analysis card: compact keeps the five things apart, shows the call as a badge, and leaves the default alone", () => {
+  const o = {symbol: "SAMPLE-A", reason: "why", call: "Buy", confidence: undefined, filters: null, permission: "Needs your approval", order: "No order linked", asOf: "2026-12-15T05:00:00+00:00"};
+  const c = Ana.html({...o, compact: true});
+  assert.ok(c.includes("analysis-compact") && /<span class="badge" data-kind="ok">Buy<\/span>/.test(c) && c.includes("Not supplied") && c.includes("Buy filters") && c.includes("Not available") && c.includes("Needs your approval") && c.includes("No order linked"));
+  assert.ok(!c.includes("Claude's call")); assert.ok(/data-kind="bad">Sell</.test(Ana.html({...o, call: "Sell", compact: true}))); assert.ok(/data-kind="muted">Hold</.test(Ana.html({...o, call: "Hold", compact: true})));
+  assert.ok(!/badge/.test(Ana.html({...o, call: null, compact: true}))); assert.strictEqual(Ana.html({...o, compact: false}), Ana.html(o)); assert.ok(Ana.html(o).includes("Claude's call"));
+  assert.ok(Ana.html({...o, symbol: "<img>", reason: "<img>", compact: true}).indexOf("<img") < 0);
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(t.name, Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

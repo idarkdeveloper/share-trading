@@ -10,6 +10,7 @@
   function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
   var F = lib("Format", "./components/format.js");
   var ModeBanner = lib("ModeBanner", "./components/mode-banner.js");
+  var Icons = lib("Icons", "./components/icons.js");
   var Api = lib("Api", "./services/api-client.js");
   function dialog() { return lib("ConfirmationDialog", "./components/confirmation-dialog.js"); }
   function drawer() { return lib("DetailDrawer", "./components/detail-drawer.js"); }
@@ -44,7 +45,7 @@
       var n = Object.prototype.hasOwnProperty.call(c, d.id) ? c[d.id] : null;
       var badge = typeof n === "number" && isFinite(n) ? ' <span class="count">' + F.esc(n) + "</span>" : "";
       var here = d.id === cur ? ' aria-current="page"' : "";
-      return '<li><a href="#' + d.id + '"' + here + ">" + F.esc(d.label) + badge + "</a></li>";
+      return '<li><a href="#' + d.id + '"' + here + ">" + Icons.html(d.id) + '<span class="nav-label">' + F.esc(d.label) + "</span>" + badge + "</a></li>";
     });
     return "<ul>" + items.join("") + "</ul>";
   }
@@ -150,7 +151,9 @@
     var modeOnce = makeRenderOnce(function (html) { if (els.mode) els.mode.innerHTML = html; });
     var bannerOnce = makeRenderOnce(function (html) { if (els.banner) els.banner.innerHTML = html; });
     var lastAsOf = null;
-    return function (view, busy) {
+    var marketOnce = makeRenderOnce(function (html) { if (els.market) els.market.innerHTML = html; });
+    return function (view, busy, market) {
+      if (typeof market === "string") marketOnce(market);
       if (view.asOf !== null) lastAsOf = view.asOf;
       modeOnce(ModeBanner.html(view.mode));
       if (els.asof) els.asof.textContent = asOfText(lastAsOf);
@@ -169,6 +172,18 @@
       run(d.closeDrawer); run(d.cancelDialog);
       if (isObj(page)) run(function () { if (typeof page.leave === "function") page.leave(); });
     };
+  }
+
+  // The market status and the date in the header, from what the engine supplied: freshness.market_open (strictly true or false, else
+  // nothing is said about the market) and the IST day of state.now (a time we cannot trust shows no date). Word plus a dot: never colour alone.
+  function marketHtml(freshRes, stateRes) {
+    var f = isObj(freshRes) && freshRes.ok === true && isObj(freshRes.value) ? freshRes.value : null;
+    var st = isObj(stateRes) && stateRes.ok === true && isObj(stateRes.value) ? stateRes.value : null;
+    var bits = [];
+    if (f && (f.market_open === true || f.market_open === false))
+      bits.push('<span class="mkt-dot" data-open="' + (f.market_open ? "true" : "false") + '" aria-hidden="true"></span>' + (f.market_open ? "NSE open" : "NSE closed"));
+    if (st && F.isTime(st.now)) bits.push(F.esc(F.istDay(st.now)));
+    return bits.join(" · ");
   }
 
   function asOfText(now) { return F.isTime(now) ? "As of " + F.ist(now) : "As of not available"; }
@@ -265,21 +280,21 @@
     var title = document.getElementById("title");
     var main = document.getElementById("page");
     var stopBtn = document.getElementById("stop");
-    var painter = makePainter({mode: document.getElementById("mode"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
-    var vs = makeViewState(function () { return Date.now(); }), view = vs.view(), busy = false;
+    var painter = makePainter({mode: document.getElementById("mode"), market: document.getElementById("market"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
+    var vs = makeViewState(function () { return Date.now(); }), view = vs.view(), busy = false, market = "";
     var leave = makeLeaver({closeDrawer: function () { drawer().closeOpen(); }, cancelDialog: function () { dialog().cancelOpen(); }});
     var Toast = toast();
     Toast.prepare();   // the polite live region must exist before the first message
 
-    function paint() { painter(view, busy); }
+    function paint() { painter(view, busy, market); }
 
     function settle(p) {
       return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
     }
     var refresher = makeRefresher({
-      load: function () { return Promise.all([settle(Api.get("/api/state")), settle(Api.get("/api/approvals"))]); },
+      load: function () { return Promise.all([settle(Api.get("/api/state")), settle(Api.get("/api/approvals")), settle(Api.get("/api/freshness"))]); },
       apply: function (r) {
-        view = vs.apply(interpret(r[0], r[1])); paint();
+        view = vs.apply(interpret(r[0], r[1])); market = marketHtml(r[2], r[0]); paint();
       }
     });
     var poller = makePoller({every: 60000, tick: function () { refresher.refresh(); },
@@ -310,7 +325,7 @@
       var name = label(id);
       nav.innerHTML = navHtml(id, {});
       title.textContent = name;
-      document.title = name + " · idev25";
+      document.title = name + " · Trading";
       var page = pages[id];
       if (page && typeof page.render === "function") {
         page.render(main);
@@ -328,7 +343,7 @@
     if (document.hidden !== true) poller.start();
   }
 
-  var api = {DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
+  var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
     makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;

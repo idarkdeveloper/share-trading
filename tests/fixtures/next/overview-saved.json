@@ -164,6 +164,54 @@
     "who": [
      "Sample Investor Two"
     ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-11",
+    "report_date": "2026-12-12",
+    "size": "2,500 sh @ 1,250.5",
+    "exchange": "NSE",
+    "key": "32c0768f37103e0f",
+    "status": "new",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-C",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-10",
+    "report_date": "2026-12-11",
+    "size": "10,000 sh @ 75",
+    "exchange": "NSE",
+    "key": "aa9953b2c01deaf3",
+    "status": "analysed",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-E",
+    "transaction": "Acquisition",
+    "transaction_date": "2026-12-09",
+    "report_date": "2026-12-10",
+    "size": "not reported",
+    "exchange": "NSE",
+    "key": "43d357875cd49b87",
+    "status": "analysed",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor One"
+    ]
    }
   ],
   "deals_error": null,

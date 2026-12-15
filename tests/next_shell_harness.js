@@ -578,6 +578,29 @@ check("source scan, by mutation: every way round the allow-list or the network r
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;'})), []);
 });
 
+check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {
+  const html = require("fs").readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "next", "index.html"), "utf8");
+  assert.ok(html.includes('<div class="brand"><strong>Trading</strong><span>Workstation</span></div>')); assert.ok(html.includes("<title>Overview · Trading</title>")); assert.ok(html.includes('data-shell="idev25"'));
+  assert.ok(require("fs").readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "next", "app.js"), "utf8").includes('document.title = name + " · Trading"'));
+});
+check("shell: every destination has an inline icon that is hidden from assistive tech, and the label and current page stay", () => {
+  const h = A.navHtml("deals", {});
+  for (const d of A.DESTINATIONS) assert.ok(new RegExp('href="#' + d.id + '"[^>]*>(<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>)<span class="nav-label">' + d.label + "</span>").test(h), d.id);
+  assert.ok(/aria-current="page"[^>]*><svg/.test(h)); assert.strictEqual((h.match(/<svg/g) || []).length, 8); assert.ok(!/<img|<i |font-face|src=|url\(/i.test(h));
+});
+check("shell: the header says NSE open or closed only when the engine says so, with a dot and the word, and the IST day", () => {
+  const st = {ok: true, value: {now: "2026-12-15T05:00:00+00:00"}};
+  const m = (o) => A.marketHtml({ok: true, value: o}, st);
+  assert.ok(m({market_open: true}).includes("NSE open") && m({market_open: true}).includes('data-open="true"') && m({market_open: true}).includes("15 Dec 2026"));
+  assert.ok(m({market_open: false}).includes("NSE closed") && m({market_open: false}).includes('data-open="false"'));
+  for (const bad of ["true", 1, null, undefined, "open"]) assert.ok(!/NSE/.test(m({market_open: bad})), String(bad));
+  assert.strictEqual(A.marketHtml({ok: false, error: {status: 500}}, st), "15 Dec 2026"); assert.strictEqual(A.marketHtml({ok: false}, {ok: false}), "");
+  assert.ok(!/NaN|undefined|null/.test(A.marketHtml({ok: true, value: {market_open: true}}, {ok: true, value: {now: "garbage"}})));
+  assert.strictEqual(F_.istDay("2026-12-14T20:00:00+00:00"), "15 Dec 2026"); assert.strictEqual(F_.istDay("2026-12-14T20:00:00"), "time not known");
+  const paints = []; const els = {market: {set innerHTML(v) { paints.push(v); }}, mode: null, asof: null, banner: null, stop: null};
+  const p = A.makePainter(els); const view = {mode: {badge: "recommend", text: "x"}, asOf: null, offers: 0, halted: false}; p(view, false, "NSE open"); p(view, false, "NSE open"); p(view, false, ""); assert.deepStrictEqual(paints, ["NSE open", ""]);
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
