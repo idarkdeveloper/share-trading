@@ -1,5 +1,6 @@
 import 'package:biometric_signature/biometric_signature.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/tokens.dart';
 
@@ -23,7 +24,40 @@ class PhoneAuthenticator implements Authenticator {
   }
 }
 
+/// Remembers when the app was left, so a full restart cannot skip the lock.
+abstract class LeftAtStore {
+  Future<DateTime?> read();
+  Future<void> write(DateTime? t);
+}
+
+class PrefsLeftAtStore implements LeftAtStore {
+  static const _k = 'lock:leftAt';
+  @override
+  Future<DateTime?> read() async {
+    final v = (await SharedPreferences.getInstance()).getString(_k);
+    return v == null ? null : DateTime.tryParse(v);
+  }
+
+  @override
+  Future<void> write(DateTime? t) async {
+    final p = await SharedPreferences.getInstance();
+    t == null
+        ? await p.remove(_k)
+        : await p.setString(_k, t.toUtc().toIso8601String());
+  }
+}
+
+class MemoryLeftAtStore implements LeftAtStore {
+  DateTime? value;
+  @override
+  Future<DateTime?> read() async => value;
+  @override
+  Future<void> write(DateTime? t) async => value = t;
+}
+
 /// Covers the app and asks for the fingerprint or screen lock when it is reopened after [lockMinutes] away.
+/// Fails closed: it locks first and asks second, and any error leaves it locked. A phone with no screen lock at all
+/// cannot be asked, so it is not locked.
 class AppLockGate extends StatefulWidget {
   const AppLockGate({
     super.key,
@@ -31,19 +65,21 @@ class AppLockGate extends StatefulWidget {
     required this.lockMinutes,
     required this.authenticator,
     this.now,
+    this.store,
   });
   final Widget child;
   final int lockMinutes;
   final Authenticator authenticator;
   final DateTime Function()? now;
+  final LeftAtStore? store;
 
   @override
   State<AppLockGate> createState() => _AppLockGateState();
 }
 
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
-  DateTime? _leftAt;
   bool _locked = false;
+  late final LeftAtStore _store = widget.store ?? PrefsLeftAtStore();
 
   DateTime _now() => (widget.now ?? DateTime.now)();
 
@@ -51,6 +87,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _checkAway(); // a cold start counts too: the time of the last pause was saved
   }
 
   @override
@@ -61,51 +98,80 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.paused) _leftAt = _now();
-    if (s == AppLifecycleState.resumed && _leftAt != null) {
-      final away = _now().difference(_leftAt!);
-      _leftAt = null;
-      if (away >= Duration(minutes: widget.lockMinutes)) _lock();
+    if (s == AppLifecycleState.paused) _store.write(_now());
+    if (s == AppLifecycleState.resumed) _checkAway();
+  }
+
+  Future<void> _checkAway() async {
+    final left = await _store.read();
+    if (left == null) return;
+    if (_now().difference(left) >= Duration(minutes: widget.lockMinutes)) {
+      await _lock();
     }
   }
 
   Future<void> _lock() async {
-    if (!await widget.authenticator.available()) return;
-    if (!mounted) return;
-    setState(() => _locked = true);
+    if (_locked || !mounted) return;
+    setState(
+      () => _locked = true,
+    ); // closed first; opened only by a good answer
+    bool canAsk;
+    try {
+      canAsk = await widget.authenticator.available();
+    } on Object {
+      canAsk = true; // could not tell: stay locked
+    }
+    if (!canAsk) {
+      if (mounted) setState(() => _locked = false);
+      return;
+    }
     await _ask();
   }
 
   Future<void> _ask() async {
-    final ok = await widget.authenticator.authenticate();
-    if (ok && mounted) setState(() => _locked = false);
+    bool ok;
+    try {
+      ok = await widget.authenticator.authenticate();
+    } on Object {
+      ok = false;
+    }
+    if (ok) {
+      await _store.write(null);
+      if (mounted) setState(() => _locked = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => Stack(
     children: [
-      widget.child,
+      // kept alive (so nothing is lost) but not drawn, not tappable and not readable while locked
+      Offstage(
+        offstage: _locked,
+        child: ExcludeSemantics(excluding: _locked, child: widget.child),
+      ),
       if (_locked)
         Positioned.fill(
-          child: Material(
-            color: Tokens.ground,
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.lock_outline_rounded,
-                    size: 40,
-                    color: Tokens.muted,
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Locked',
-                    style: TextStyle(fontSize: 16, color: Tokens.text),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(onPressed: _ask, child: const Text('Unlock')),
-                ],
+          child: BlockSemantics(
+            child: Material(
+              color: Tokens.ground,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 40,
+                      color: Tokens.muted,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Locked',
+                      style: TextStyle(fontSize: 16, color: Tokens.text),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(onPressed: _ask, child: const Text('Unlock')),
+                  ],
+                ),
               ),
             ),
           ),

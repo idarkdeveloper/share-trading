@@ -407,3 +407,12 @@ Map<String, dynamic> sampleSystem({bool halted = false}) => {
     {'symbol': 'SAMPLEB', 'side': 'sell', 'qty': 1, 'status': 'filled'},
   ],
 };
+
+class ThrowingAuthenticator implements Authenticator {
+  ThrowingAuthenticator({this.onAvailable = false});
+  final bool onAvailable;
+  @override
+  Future<bool> available() async => onAvailable ? throw StateError('no') : true;
+  @override
+  Future<bool> authenticate() async => throw StateError('no');
+}

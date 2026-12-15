@@ -156,72 +156,118 @@ void main() {
   group('lock after idle', () {
     Future<void> away(
       WidgetTester t,
-      DateTime Function() clock,
       void Function(Duration) advance,
       Duration d,
     ) async {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await t.pump();
       advance(d);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pumpAndSettle();
     }
+
+    Widget gate(
+      Authenticator a,
+      DateTime Function() now,
+      MemoryLeftAtStore s, {
+      int minutes = 5,
+    }) => wrap(
+      AppLockGate(
+        lockMinutes: minutes,
+        authenticator: a,
+        now: now,
+        store: s,
+        child: const Text('inside'),
+      ),
+    );
 
     testWidgets('reopened after the time, it asks; before, it does not', (
       t,
     ) async {
       var now = DateTime.utc(2026, 12, 14, 8);
       final auth = FakeAuthenticator(result: false);
-      await t.pumpWidget(
-        wrap(
-          AppLockGate(
-            lockMinutes: 5,
-            authenticator: auth,
-            now: () => now,
-            child: const Text('inside'),
-          ),
-        ),
-      );
-      await away(
-        t,
-        () => now,
-        (d) => now = now.add(d),
-        const Duration(minutes: 2),
-      );
+      await t.pumpWidget(gate(auth, () => now, MemoryLeftAtStore()));
+      await away(t, (d) => now = now.add(d), const Duration(minutes: 2));
       expect(auth.asked, 0);
       expect(find.text('Locked'), findsNothing);
-      await away(
-        t,
-        () => now,
-        (d) => now = now.add(d),
-        const Duration(minutes: 6),
-      );
+      await away(t, (d) => now = now.add(d), const Duration(minutes: 6));
       expect(auth.asked, 1);
       expect(find.text('Locked'), findsOneWidget);
       auth.result = true;
       await t.tap(find.text('Unlock'));
       await t.pumpAndSettle();
       expect(find.text('Locked'), findsNothing);
+      expect(find.text('inside'), findsOneWidget);
+    });
+
+    testWidgets(
+      'while locked the app underneath cannot be seen, tapped or read by a screen reader',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        await t.pumpWidget(
+          gate(
+            FakeAuthenticator(result: false),
+            () => now,
+            MemoryLeftAtStore(),
+          ),
+        );
+        await away(t, (d) => now = now.add(d), const Duration(minutes: 6));
+        expect(
+          find.text('inside'),
+          findsNothing,
+        ); // offstage: not found by default
+        expect(
+          find.text('inside', skipOffstage: false),
+          findsOneWidget,
+        ); // but kept alive
+        expect(find.bySemanticsLabel('inside'), findsNothing);
+      },
+    );
+
+    testWidgets('an error while asking leaves it locked', (t) async {
+      var now = DateTime.utc(2026, 12, 14, 8);
+      final auth = ThrowingAuthenticator();
+      await t.pumpWidget(gate(auth, () => now, MemoryLeftAtStore()));
+      await away(t, (d) => now = now.add(d), const Duration(minutes: 6));
+      expect(find.text('Locked'), findsOneWidget);
+    });
+
+    testWidgets('an error finding out if a lock exists leaves it locked', (
+      t,
+    ) async {
+      var now = DateTime.utc(2026, 12, 14, 8);
+      await t.pumpWidget(
+        gate(
+          ThrowingAuthenticator(onAvailable: true),
+          () => now,
+          MemoryLeftAtStore(),
+        ),
+      );
+      await away(t, (d) => now = now.add(d), const Duration(minutes: 6));
+      expect(find.text('Locked'), findsOneWidget);
+    });
+
+    testWidgets('a full restart after the time starts locked', (t) async {
+      final now = DateTime.utc(2026, 12, 14, 8, 30);
+      final store = MemoryLeftAtStore()..value = DateTime.utc(2026, 12, 14, 8);
+      await t.pumpWidget(
+        gate(FakeAuthenticator(result: false), () => now, store),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Locked'), findsOneWidget);
     });
 
     testWidgets('a phone with no screen lock is never locked out', (t) async {
       var now = DateTime.utc(2026, 12, 14, 8);
-      final auth = FakeAuthenticator(isAvailable: false);
       await t.pumpWidget(
-        wrap(
-          AppLockGate(
-            lockMinutes: 1,
-            authenticator: auth,
-            now: () => now,
-            child: const Text('inside'),
-          ),
+        gate(
+          FakeAuthenticator(isAvailable: false),
+          () => now,
+          MemoryLeftAtStore(),
+          minutes: 1,
         ),
       );
-      await away(
-        t,
-        () => now,
-        (d) => now = now.add(d),
-        const Duration(minutes: 30),
-      );
+      await away(t, (d) => now = now.add(d), const Duration(minutes: 30));
       expect(find.text('Locked'), findsNothing);
       expect(find.text('inside'), findsOneWidget);
     });
