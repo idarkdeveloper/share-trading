@@ -207,7 +207,9 @@ shows the refusal.
    automatically.
 
 Real orders on Groww are sent only when **both** `AUTO_TRADE=true` and
-`GROWW_LIVE_ORDERS=true`. Every call that can place, change or cancel an order (orders and
+`GROWW_LIVE_ORDERS=true`. `GROWW_LIVE_ORDERS` can only be set in `.env`. `AUTO_TRADE` can also be set on the
+dashboard (Settings → Order mode), but once live orders are on that option is labelled REAL MONEY and is
+refused unless you type `REAL MONEY`; the services warn at start whenever both are on. Every call that can place, change or cancel an order (orders and
 GTT smart orders) refuses with `LiveOrdersDisabled` before touching the network unless
 `GROWW_LIVE_ORDERS=true`. When live:
 
@@ -994,7 +996,7 @@ treated as missing (no filtering).
 | `GROWW_DDPI_CONFIRMED` | `false` (default). Your own confirmation that DDPI is active in the Groww app; while false, live sells alert once a day that they may be rejected. |
 | `GROWW_SELL_T1` | `false` (default) = live sells use free demat shares only. `true` = also T1 shares (BTST: short-delivery / auction risk). |
 | *(prices)* | Yahoo Finance is used automatically when Groww Live Data is unavailable or no broker is linked. |
-| `AUTO_TRADE` | `false` (default) = recommendations only. `true` = Claude may place orders. |
+| `AUTO_TRADE` | `false` (default) = recommendations only. `true` = Claude may place orders: paper orders, or **real** ones when `GROWW_LIVE_ORDERS=true`. The dashboard (Settings → Order mode) then asks you to type `REAL MONEY` before switching it on, and start-up prints a warning while both are `true`. |
 | `PAPER_STARTING_CASH` | Cash for the simulator when no brokerage is linked (default ₹5,00,000). |
 | `RESEND_API_KEY` + `NOTIFY_EMAIL_TO` | Email each recommendation via Resend. |
 | `NOTIFY_WEBHOOK_URL` | POST `{"text": ...}` to Slack/Discord/n8n/etc. |

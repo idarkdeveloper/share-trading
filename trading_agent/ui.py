@@ -2240,6 +2240,18 @@ class App:
         is_demo = self.dotenv is None and self.demo_trades is not None
         st = self.settings
         new_market = st.market
+        # Automatic trading while orders are real is never one click: the words must be typed. Checked before anything
+        # is written, so a refusal changes nothing. Only a change to on asks; saving other settings while it is on, or
+        # switching it off, does not. GROWW_LIVE_ORDERS itself is never written from here.
+        if ("auto_trade" in changes and not st.auto_trade and safety.orders_are_real(st)
+                and _bool_setting("auto_trade", changes["auto_trade"])):
+            if changes.get("auto_trade_confirm") != safety.AUTO_REAL_WORD:
+                raise ValueError(
+                    "This would place REAL orders on Groww with real money: live orders are on (GROWW_LIVE_ORDERS=true), "
+                    "so with automatic trading the agent buys and sells by itself, with no approval step. "
+                    f"Type {safety.AUTO_REAL_WORD} (in capitals) to confirm, or choose Recommendations only.")
+            log.warning("AUTO_TRADE switched on from the dashboard while live orders are on: the agent may now place "
+                        "REAL orders on Groww by itself.")
         if isinstance(changes.get("market"), str) and changes["market"].strip().lower() in ("in", "us"):
             new_market = changes["market"].strip().lower()
         for key, env_key in EDITABLE_ENV_KEYS.items():
@@ -3395,6 +3407,10 @@ def serve(settings: Settings | None = None, *, host: str = "127.0.0.1", port: in
     app = sample_app(settings, context) if demo else App(settings, context=context)
     app.start_research_warm()  # the research tools' price histories, a little after start (RESEARCH_WARM=false turns it off)
     app.ensure_stop_checker()  # practice stop-losses are checked while the dashboard runs, tab open or not
+    auto_real = None if demo else safety.auto_real_warning(settings)
+    if auto_real:   # both switches set by hand in .env: say so where the person starting the dashboard sees it
+        log.warning("%s", auto_real)
+        print("WARNING: " + auto_real, file=sys.stderr)
     server = make_server(app, host, port)
     url = f"http://{host}:{server.server_address[1]}/"
     print(f"Trading Agent dashboard: {url}  (Ctrl+C to stop)")

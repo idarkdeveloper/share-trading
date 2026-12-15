@@ -18,6 +18,7 @@ from .momentum import MomentumScreen
 from .notify import Notifier
 from .prices import YahooPrices
 from .regime import GlobalContext
+from .safety import auto_real_warning
 from .quiver import DisclosedTrade, fetch_followed
 from .state import State
 
@@ -225,6 +226,9 @@ def make_broker(settings: Settings, price_fn: Any | None = None) -> Broker:
         if settings.groww_live_orders:
             groww = make_groww(settings, price_fn)  # GrowwTokenUnavailable: live orders are refused, not faked
             log.warning("GROWW_LIVE_ORDERS=true: orders will use REAL money on Groww.")
+            auto_real = auto_real_warning(settings)
+            if auto_real:
+                log.warning("%s", auto_real)
             return groww
         try:
             groww = make_groww(settings, price_fn)

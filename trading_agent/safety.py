@@ -20,6 +20,26 @@ OPEN, CLOSE = dtime(9, 15), dtime(15, 30)   # NSE cash market, IST
 WARN_AFTER_S, BAD_AFTER_S = 5 * 60, 15 * 60   # watch age in market hours: amber, then red (at least; see thresholds())
 
 
+# Typed on the dashboard before AUTO_TRADE may be switched on while orders are real (App.update_settings), in the style of
+# HALT (the kill switch) and ENABLE (live approvals). It matches the red pill the Settings dialog shows beside the option.
+AUTO_REAL_WORD = "REAL MONEY"
+
+
+def orders_are_real(settings: Any) -> bool:
+    """GROWW_LIVE_ORDERS=true with Groww as the broker: an order the agent places goes to Groww with real money."""
+    return bool(getattr(settings, "groww_live_orders", False) and getattr(settings, "use_groww", False))
+
+
+def auto_real_warning(settings: Any) -> str | None:
+    """The start-up warning when the agent would trade real money by itself (both switches on), else None. Both are set
+    by hand in .env, the documented double opt-in, so start-up warns and carries on: refusing to start would also stop
+    the deal alerts and the stop checks that guard the holdings."""
+    if not (getattr(settings, "auto_trade", False) and orders_are_real(settings)):
+        return None
+    return ("AUTO_TRADE=true with GROWW_LIVE_ORDERS=true: the agent places REAL orders on Groww by itself, with real "
+            "money and no approval step. If that is not intended, set AUTO_TRADE=false in .env and restart.")
+
+
 def thresholds(every: Any) -> tuple[int, int]:
     """(amber, red) heartbeat ages in seconds, scaled with the watch interval so a slow tick is not a false alarm."""
     try:
