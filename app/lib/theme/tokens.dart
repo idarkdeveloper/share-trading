@@ -19,7 +19,7 @@ class Tokens {
   static const Color muted = Color(0xFFC9B8BF);
   static const Color accent = Color(0xFFC0436A);
   static const Color accentText = Color(
-    0xFFB9A2FF,
+    0xFFF4A6BC,
   ); // violet used as text, on cards only
   static const Color onAccent = Color(0xFFFFFFFF);
   static const Color action = accent;
