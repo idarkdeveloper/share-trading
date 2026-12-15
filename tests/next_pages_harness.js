@@ -45,11 +45,12 @@ check("portfolio service asks the audited routes", async () => {
 });
 check("portfolio service: the read routes, one GET each, and refresh only when exactly true", async () => {
   const r = rig(), S = PortfolioService.create(r.Api);
-  await S.equityHistory(); await S.sectors(); await S.analysis(); await S.news(); await S.reports();
+  await S.equityHistory(); await S.analysis(); await S.news(); await S.reports();
   for (const o of [undefined, null, {}, {refresh: false}, {refresh: 1}, {refresh: "1"}, "refresh", []]) await S.holdings(o);
-  assert.deepStrictEqual(r.calls.slice(0, 5), [["GET", "/api/equity-history"], ["GET", "/api/portfolio-sectors"], ["GET", "/api/portfolio-analysis"],
+  assert.deepStrictEqual(r.calls.slice(0, 4), [["GET", "/api/equity-history"], ["GET", "/api/portfolio-analysis"],
     ["GET", "/api/portfolio-news"], ["GET", "/api/groww-reports"]]);
-  assert.ok(r.calls.slice(5).every((c) => c[0] === "GET" && c[1] === "/api/my-portfolio"), JSON.stringify(r.calls.slice(5)));
+  assert.strictEqual(PortfolioService.sectors, undefined);   // the page reads the sector list from /api/portfolio-analysis
+  assert.ok(r.calls.slice(4).every((c) => c[0] === "GET" && c[1] === "/api/my-portfolio"), JSON.stringify(r.calls.slice(4)));
 });
 check("portfolio service returns the server's answer and its rejection untouched", async () => {
   const S = PortfolioService.create({get: () => Promise.resolve({linked: true}), post: () => Promise.reject({status: 409, message: "cool-down"})});
@@ -84,7 +85,7 @@ check("market service asks the audited routes, GET only", async () => {
 });
 check("the default instances use the real Api client and keep create for tests", () => {
   for (const S of [PortfolioService, MarketService]) assert.strictEqual(typeof S.create, "function");
-  for (const m of ["holdings", "equityHistory", "sectors", "analysis", "news", "reports", "candles", "refreshFromGroww", "importReport"]) assert.strictEqual(typeof PortfolioService[m], "function", m);
+  for (const m of ["holdings", "equityHistory", "analysis", "news", "reports", "candles", "refreshFromGroww", "importReport"]) assert.strictEqual(typeof PortfolioService[m], "function", m);
   for (const m of ["state", "regime", "freshness", "integration", "health", "approvals"]) assert.strictEqual(typeof MarketService[m], "function", m);
 });
 
@@ -992,6 +993,13 @@ function pfRig(fixtureName, over) {
 }
 const symOrder = (html) => [...html.matchAll(/class="pf-sym">([^<]*)</g)].map((m) => m[1]);
 
+check("portfolio page: the second half lives in portfolio-reports.js, and the byte-to-text helper is called binaryString", () => {
+  const R = require(path.join(dir, "pages", "portfolio-reports.js")); assert.strictEqual(typeof R.create, "function");
+  const read = (f) => require("fs").readFileSync(path.join(dir, "pages", f), "utf8");
+  assert.ok(/function binaryString/.test(read("portfolio-reports.js")) && !/base64Of/.test(read("portfolio.js") + read("portfolio-reports.js")));
+  assert.ok(!/function (allocationBody|newsBody|returnsBody|dividendsBody|realisedBody|importBody)/.test(read("portfolio.js")) && /function (allocationBody|newsBody|returnsBody|dividendsBody|realisedBody|importBody)/.test(read("portfolio-reports.js")));
+  assert.ok(/pages\/portfolio-reports\.js[\s\S]*pages\/portfolio\.js/.test(read("../index.html")), "the shell loads portfolio-reports.js before portfolio.js");
+});
 check("portfolio page: first paint is loading, then every section settles with the holdings table, chart, stops card and refresh card", async () => {
   const r = pfRig(); const done = r.page.render(r.root);
   for (const id of ["pf-holdings", "pf-pl", "pf-chart", "pf-stops"]) assert.ok(r.root.html(id).includes('data-state="loading"'), id);
@@ -1154,7 +1162,7 @@ check("portfolio page: engine text is escaped, nothing prints NaN, undefined or 
   await r.page.render(r.root); await settle();
   for (const k of PF_SLOTS.filter((x) => x !== "pf-realised")) { assert.ok(!r.root.html(k).includes("<img"), k); assert.ok(!/NaN|undefined|\bnull\b/.test(r.root.html(k)), k); }
   assert.ok(r.root.html("pf-holdings").includes("&lt;img")); r.page.leave();
-  const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8"); assert.ok(!/\/api\/settings|localStorage|sessionStorage|<form|<select/.test(src) && (src.match(/<input/g) || []).length === 1);
+  const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8") + require("fs").readFileSync(path.join(dir, "pages", "portfolio-reports.js"), "utf8"); assert.ok(!/\/api\/settings|localStorage|sessionStorage|<form|<select/.test(src) && (src.match(/<input/g) || []).length === 1);
   assert.ok(!/Execute|Place order|Buy now|Sell now/i.test(src));
 });
 
@@ -1398,7 +1406,7 @@ check("portfolio page: leaving during an import draws and toasts nothing, and a 
   const q = pfRig(); await q.page.render(q.root); await settle(); await settle(); q.gates.importReport = deferred(); q.root.chooseFile(file("a.pdf", 5)); q.root.chooseFile(file("b.pdf", 5)); await settle(); assert.strictEqual(q.imports.length, 1); q.page.leave();
 });
 check("portfolio page: the second half adds no form, no settings call, no outside request and no storage", () => {
-  const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8") + require("fs").readFileSync(path.join(dir, "pages", "portfolio-model.js"), "utf8");
+  const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8") + require("fs").readFileSync(path.join(dir, "pages", "portfolio-reports.js"), "utf8") + require("fs").readFileSync(path.join(dir, "pages", "portfolio-model.js"), "utf8");
   assert.ok(!/<form|XMLHttpRequest|\bfetch\b|sendBeacon|localStorage|sessionStorage|\/api\/settings|https?:\/\/[a-z]/i.test(src.replace(/\/\/.*$/gm, "").replace(/\^https\?:\\\/\\\/[^\n]*/g, "")));
 });
 

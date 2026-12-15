@@ -16,7 +16,6 @@
         return Api.get(refresh ? "/api/my-portfolio?refresh=1" : "/api/my-portfolio");
       },
       equityHistory: function () { return Api.get("/api/equity-history"); },
-      sectors: function () { return Api.get("/api/portfolio-sectors"); },
       analysis: function () { return Api.get("/api/portfolio-analysis"); },
       news: function () { return Api.get("/api/portfolio-news"); },
       reports: function () { return Api.get("/api/groww-reports"); },
