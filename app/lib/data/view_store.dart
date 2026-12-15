@@ -91,6 +91,8 @@ class ViewStore extends ChangeNotifier {
         _failed(had, 'The server has no figures yet');
       case Busy():
         _failed(had, 'The server is busy; try again in a moment');
+      case NotReady():
+        _failed(had, 'The server is not ready; try again in a moment');
       case Unreachable(:final why):
         _failed(had, why);
     }

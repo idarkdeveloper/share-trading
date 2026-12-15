@@ -31,6 +31,11 @@ class Busy<T> extends ApiResult<T> {
   const Busy();
 }
 
+/// 404 "not ready": a request the server has not answered yet.
+class NotReady<T> extends ApiResult<T> {
+  const NotReady();
+}
+
 class Unreachable<T> extends ApiResult<T> {
   const Unreachable(this.why);
   final String why;
@@ -94,6 +99,7 @@ class ApiClient {
     if (code == 503) return const NoDataYet();
     final json = _object(r.body);
     if (code == 404 && json?['lookup'] == true) return const NotStored();
+    if (code == 404 && json?['error'] == 'not ready') return const NotReady();
     if ((code == 200 || code == 202) && json != null) return Ok(json);
     if (code >= 300 && code < 400) return const Unreachable('The server redirected; refused');
     return Unreachable('The server answered $code');

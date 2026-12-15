@@ -8,11 +8,13 @@ environment:
 
 dependencies:
   biometric_signature: ^14.0.0
+  crypto: ^3.0.8
   flutter:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
   http: ^1.7.0
   material_ui: ^1.14.0
+  mobile_scanner: ^7.5.1
   shared_preferences: ^2.5.6
 
 dev_dependencies:
