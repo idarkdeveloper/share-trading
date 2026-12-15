@@ -6,8 +6,8 @@ import 'package:app/theme/tokens.dart';
 void main() {
   test('token values match the design', () {
     expect(Tokens.ground, const Color(0xFF0B0A0D));
-    expect(Tokens.action, const Color(0xFF7C4DFF));
-    expect(Tokens.accentText, const Color(0xFFB9A2FF));
+    expect(Tokens.action, const Color(0xFFC0436A));
+    expect(Tokens.accentText, const Color(0xFFF4A6BC));
     expect(Tokens.loss, const Color(0xFFFF9A9A));
     expect(Tokens.profit, const Color(0xFF5FE0AC));
     expect(Tokens.warning, const Color(0xFFF8C257));

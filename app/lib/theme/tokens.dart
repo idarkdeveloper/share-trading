@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 class Tokens {
   Tokens._();
   // The phone's look (owner's choice, 2026-12-15): near-black ground, a static rose glow from the top, frosted cards,
-  // a violet accent. The glow is strong (0.60, as in the owner's reference pictures) because only the main text
+  // a rose accent. The glow is strong (0.60, as in the owner's reference pictures) because only the main text
   // colour sits on it; muted, coloured and status text sit on cards. theme_test.dart keeps all of it at 4.5:1 or better.
   static const Color ground = Color(0xFF0B0A0D);
   static const Color glowTop = Color.fromRGBO(214, 128, 140, 0.60);
@@ -17,7 +17,7 @@ class Tokens {
   static const Color solid = Color(0xFF1B161B);
   static const Color text = Color(0xFFF6EEF0);
   static const Color muted = Color(0xFFC9B8BF);
-  static const Color accent = Color(0xFF7C4DFF);
+  static const Color accent = Color(0xFFC0436A);
   static const Color accentText = Color(
     0xFFB9A2FF,
   ); // violet used as text, on cards only
