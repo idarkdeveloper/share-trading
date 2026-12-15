@@ -154,7 +154,7 @@ def test_research_stock_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert fx["lookup_band"]["filters_note"].startswith("filter data unavailable")
     st = fx["stock"]
     assert set(st) == {"ticker", "exchange", "name", "fund", "price", "week52", "fundamentals", "fetched_at", "error", "errors"} and isinstance(st["fetched_at"], float)
-    assert set(st["price"]) == {"last", "open", "prev_close", "day_low", "day_high", "volume", "change", "change_pct", "name"} - {"name"} | set()
+    assert set(st["price"]) == {"last", "open", "prev_close", "day_low", "day_high", "volume", "change", "change_pct"}
     assert {"market_cap_text", "pe", "industry_pe", "pb", "eps", "roe", "dividend_yield", "debt_to_equity", "book_value", "face_value"} <= set(st["fundamentals"])
     assert set(fx["candles"]["6M"]) == set(build_candles("SAMPLE-A", "6M", [], None)) - {"error"} and all(set(b) == {"time", "open", "high", "low", "close", "volume"} for b in fx["candles"]["6M"]["bars"])
     assert fx["candles_empty"]["error"] == "price history unavailable" and fx["candles_empty"]["bars"] == []
@@ -170,7 +170,12 @@ def test_research_stock_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert ins is not None and all(set(t) == set(ins) for t in fx["insider_for"]["trades"]) and set(fx["insider_for"]) == {"updated", "days", "error", "min_value", "symbol", "trades"} and fx["insider_empty"]["trades"] == []
     fund = big_money.compact(DisclosedTrade("bulk", "Sample Mutual Fund One", "SAMPLE-A", "Purchase", "2026-12-09", "2026-12-09", "1 sh @ ₹1", {}, "NSE"))
     assert fund is not None and all(set(t) == set(fund) for t in fx["funds_for"]["trades"]) and {t["exchange"] for t in fx["funds_for"]["trades"]} == {"NSE", "BSE"}
-    _ = news   # the news answer's own keys are the engine's news_for
+    # the engine's error shapes: a failed Yahoo read, a failed feed, a feed that failed in part, and a book kept from an earlier read with the latest error beside it
+    assert fx["stock_error"]["error"].startswith("RuntimeError: ") and all(v is None for v in fx["stock_error"]["price"].values()) and fx["stock_error"]["fundamentals"] is None
+    assert fx["news_error"]["items"] == [] and fx["news_error"]["errors"] and set(fx["news_error"]) == set(fx["news"])
+    assert len(fx["news_partial"]["items"]) == 1 and fx["news_partial"]["errors"]
+    assert fx["insider_error"]["error"] and len(fx["insider_error"]["trades"]) == 1 and set(fx["insider_error"]) == set(fx["insider_for"])
+    assert set(news.news_for("S", "n", type("F", (), {"fetch_company": staticmethod(lambda s, n: ([], []))})(), type("T", (), {"name": "none"})(), None)) == {"items", "errors", "tagger"}
 
 
 def test_the_stock_drawer_and_lookup_are_wired_and_read_only():

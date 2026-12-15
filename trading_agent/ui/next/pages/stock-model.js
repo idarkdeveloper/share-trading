@@ -13,7 +13,8 @@
   var F = isNode ? require("../components/format.js") : window.IDEV.Format;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
-  var GROWW_LINE = "With Groww set up, this price is read through Groww, which can use one of Groww's daily logins.";
+  var GROWW_LINE = "With Groww set up, a look-up may read the price through Groww, which can use one of Groww's daily logins.";
+  var GROWW_UNKNOWN = "It is not known whether Groww is set up; a look-up may read the price through Groww.";
   var DEALS_NOTE = "Inputs to research, not recommendations.";
   var NEWS_NOTE = "Headlines are inputs to your research, not recommendations.";
   var MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -63,17 +64,22 @@
     return "The practice account holds " + F.number(p.qty) + " shares, average price " + inr(p.avg_entry_price) + "; " + stop + ".";
   }
 
+  // The plain line about Groww: set up, not set up (nothing said) or not known (state unread or odd).
+  function growwLine(on) { return on === true ? GROWW_LINE : on === false ? null : GROWW_UNKNOWN; }
+
   function card(lookup, stateResult) {
     var d = dataOf(lookup);
     if (!d || !text(d.ticker)) return failed({symbol: NA, name: NA, matched: null, price: NA, momentum: {word: NA, summary: NA, rows: []}, band: NA, filters: {known: false, flags: [], reasons: [], note: null}, held: null, grow: null});
     var st = dataOf(stateResult) || (isObj(stateResult) && isObj(stateResult.connections) ? stateResult : null);
+    var groww = st && isObj(st.connections) && typeof st.connections.groww === "boolean" ? st.connections.groww : null;   // strictly true or false; anything else is not known
     // the engine's own words for the band (its note starts "price band 5%: ..."); with no note, only the label it gave
     var band = text(d.band_note) || (text(d.band) ? "Price band " + d.band : NA);
     return {state: "ready", symbol: d.ticker, name: text(d.name) || NA, matched: text(d.matched_from), price: isNum(d.price) ? inr(d.price) : NA,
       momentum: momentumOf(d), band: band, bandSkip: d.band_skip === true,
       filters: {known: Array.isArray(d.filter_flags), flags: (Array.isArray(d.filter_flags) ? d.filter_flags : []).filter(text), reasons: (Array.isArray(d.filter_reasons) ? d.filter_reasons : []).filter(text),
         note: text(d.filters_note), block: d.filter_block === true},
-      held: heldOf(d), grow: st && isObj(st.connections) && st.connections.groww === true ? GROWW_LINE : null};
+      priceTime: F.isTime(d.price_at) ? F.ist(d.price_at) : "time not known",   // the engine gives a look-up price no time of its own
+      held: heldOf(d), grow: growwLine(groww)};
   }
 
   // ---- the drawer ---------------------------------------------------------------------------------------------------------------
@@ -82,6 +88,7 @@
     if (!d) return failed({});
     var out = build(d);
     if (out === null) return {state: "empty", message: emptyMessage};
+    if (out.unread) return {state: "empty", message: out.unread};
     out.state = "ready";
     return out;
   }
@@ -113,7 +120,9 @@
         var published = text(i.published) ? F.ist(i.published, now) : "time not known";
         return {title: text(i.title) || NA, link: safeLink(i.link), source: text(i.source) || NA, when: published};
       });
-      return items.length ? {items: items, note: NEWS_NOTE} : null;
+      var errs = (Array.isArray(d.errors) ? d.errors : []).filter(text);
+      if (items.length) return {items: items, note: NEWS_NOTE + (errs.length ? " Some news could not be read: " + errs.join("; ") : "")};
+      return errs.length ? {unread: "Could not be read: " + errs.join("; ")} : null;   // a failed feed is not "no headlines"
     }, "No headlines were found for this stock.");
   }
 
@@ -130,6 +139,12 @@
   function side(v) { return v === "buy" ? "Buy" : v === "sell" ? "Sell" : "Other"; }
   function updated(d, now) { return F.isTime(d.updated) ? "Updated " + F.ist(d.updated, now) + "." : "Update time not known."; }
 
+  // The rows are kept when the engine reports an error alongside them, and marked as from the earlier read, with the engine's words.
+  function bookNote(d, now) {
+    var err = text(d.error);
+    return updated(d, now) + (err ? " The latest read failed (" + err + "), so these rows are from the earlier read." : "") + " " + DEALS_NOTE;
+  }
+
   function insiderOf(res, now) {
     var d = dataOf(res);
     if (!d || !Array.isArray(d.trades)) return failed({});
@@ -137,7 +152,7 @@
       return {date: day(t.date), who: text(t.person) || NA, category: text(t.category) || NA, side: side(t.side), mode: text(t.mode) || NA, qty: F.number(t.qty), value: inr(t.value)};
     });
     if (!rows.length) return {state: "empty", message: text(d.error) || "No insider trades in this stock in the last " + (isNum(d.days) ? d.days : "few") + " days."};
-    return {state: "ready", rows: rows, note: updated(d, now) + " " + DEALS_NOTE};
+    return {state: "ready", rows: rows, stale: text(d.error) !== null, note: bookNote(d, now)};
   }
 
   function fundsOf(res, now) {
@@ -147,21 +162,34 @@
       return {date: day(t.date), who: text(t.client) || NA, side: side(t.side), kind: text(t.kind) || NA, exchange: text(t.exchange) || NA, qty: F.number(t.qty), price: inr(t.price), value: inr(t.value)};
     });
     if (!rows.length) return {state: "empty", message: text(d.error) || "No fund deals in this stock in the last " + (isNum(d.days) ? d.days : "few") + " days."};
-    return {state: "ready", rows: rows, note: updated(d, now) + " " + DEALS_NOTE};
+    return {state: "ready", rows: rows, stale: text(d.error) !== null, note: bookNote(d, now)};
+  }
+
+  // The engine's reason when the stock page could not be read: its `error` text, or (with no figures at all) the reasons it listed per part; null when there are figures.
+  function stockProblem(d) {
+    var p = d.price, any = Object.keys(p).some(function (k) { return isNum(p[k]); }), fund = isObj(d.fundamentals), w = isObj(d.week52) && (isNum(d.week52.low) || isNum(d.week52.high));
+    var reason = text(d.error);
+    if (!reason && !any && !fund && !w) {
+      var listed = isObj(d.errors) ? Object.keys(d.errors).map(function (k) { return d.errors[k]; }).filter(text) : [];
+      reason = listed.length ? listed.join("; ") : "the stock page returned no figures.";
+    }
+    return reason;
   }
 
   function drawer(raw, now) {
     raw = isObj(raw) ? raw : {};
-    var d = dataOf(raw.stock), ok = d && isObj(d.price);
+    var d = dataOf(raw.stock), ok = d && isObj(d.price), problem = ok ? stockProblem(d) : null;
     var asOf = d && isNum(d.fetched_at) && F.isTime(d.fetched_at * 1000) ? d.fetched_at * 1000 : null;   // fetched_at is epoch seconds
     var title = d && text(d.name) ? d.name : d && text(d.ticker) ? d.ticker : null;
-    var pr = ok ? {state: "ready", rows: priceRows(d.price)} : failed({rows: []});
-    var fg = ok ? {state: "ready", rows: figureRows(d)} : failed({rows: []});
+    var unread = problem !== null ? {state: "empty", message: "Could not be read: " + problem} : null;
+    var pr = unread || (ok ? {state: "ready", rows: priceRows(d.price)} : failed({rows: []}));
+    var fg = unread || (ok ? {state: "ready", rows: figureRows(d)} : failed({rows: []}));
+    if (unread) asOf = null;
     return {title: title, asOf: asOf, price: pr, figures: fg, chart: chartOf(raw.candles), news: newsOf(raw.news, now), announcements: announcementsOf(raw.announcements),
       insider: insiderOf(raw.insider, now), funds: fundsOf(raw.funds, now)};
   }
 
-  var api = {safeLink: safeLink, card: card, drawer: drawer, GROWW_LINE: GROWW_LINE, DEALS_NOTE: DEALS_NOTE};
+  var api = {safeLink: safeLink, card: card, drawer: drawer, GROWW_LINE: GROWW_LINE, GROWW_UNKNOWN: GROWW_UNKNOWN, growwLine: growwLine, DEALS_NOTE: DEALS_NOTE};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.StockModel = api; }
 })();

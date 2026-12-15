@@ -1401,7 +1401,7 @@ check("chart panel: the attribution stays, its link is taken out of the Tab orde
   el.box.querySelectorAll = (sel) => (sel === "a" ? anchors : []);
   global.window = {LightweightCharts: {createChart: () => ({addSeries: () => ({setData() {}}), timeScale: () => ({fitContent() {}}), remove() {}}), LineSeries: {}, AreaSeries: {}, ColorType: {Solid: "s"}}};
   try { C.mount(el, {points: [{t: "2026-12-01", v: 1}, {t: "2026-12-02", v: 2}]}); } finally { delete global.window; }
-  assert.ok(anchors.every((a) => a.attrs.tabindex === "-1")); assert.ok(/attributionLogo: true/.test(require("fs").readFileSync(path.join(dir, "chart-panel.js"), "utf8")));
+  assert.ok(anchors.every((a) => a.attrs.tabindex === "-1" && a.attrs.rel === "noopener noreferrer"), "an outside link carries rel noopener noreferrer"); assert.ok(/attributionLogo: true/.test(require("fs").readFileSync(path.join(dir, "chart-panel.js"), "utf8")));
 });
 check("icons: a fixed map, aria-hidden, currentColor, and an unknown key draws nothing", () => {
   const I = require(path.join(dir, "icons.js"));
@@ -1450,6 +1450,33 @@ acheck("dialog: with a Stop button registered, every dialog carries one that clo
     // Stop never confirms the dialog it closes, even one with no typed word
     Dlg.setEmergency({available: () => true, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false);
   } finally { Dlg.setEmergency(null); }
+});
+
+acheck("drawer: with the shell's Stop registered the drawer carries it in its header; it closes the drawer first and then runs the shell's own run(); none when unavailable, unregistered or emergency false", async () => {
+  const doc = domFake(); doc.body.style = {overflow: "auto"}; let ran = 0, avail = true; const order = [];
+  Dlg.setEmergency({available: () => avail, run: () => { ran++; order.push(doc.body.children.some((c) => c.attrs.class && /drawer-root/.test(c.attrs.class)) ? "open" : "closed"); }});
+  try {
+    assert.strictEqual(typeof Dlg.getEmergency().run, "function"); const opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus();
+    let d = Drawer.open({title: "t", html: ""}); const stop = find(doc.body, "drawer-stop");
+    assert.ok(stop && stop.textContent === "Stop all trading" && stop.getAttribute("type") === "button" && !stop.disabled); assert.deepStrictEqual(find(doc.body, "drawer-head").children.map((c) => c.className), ["drawer-title", "drawer-stop", "drawer-close"]);
+    assert.strictEqual(doc.body.style.overflow, "hidden", "the page behind does not scroll while the drawer is open");
+    stop.fire("click"); assert.ok(!find(doc.body, "detail-drawer"), "closed at once"); assert.strictEqual(ran, 0, "run() comes after the drawer is gone"); await tick(); assert.strictEqual(ran, 1); assert.deepStrictEqual(order, ["closed"]); assert.strictEqual(doc.body.style.overflow, "auto", "the page scrolls again");
+    d = Drawer.open({title: "t", html: "", emergency: false}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close();
+    avail = false; d = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close();
+    Dlg.setEmergency({available: () => { throw new Error("x"); }, run: () => {}}); d = Drawer.open({title: "t", html: ""}); assert.ok(find(doc.body, "detail-drawer") && !find(doc.body, "drawer-stop")); d.close();
+    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5]) { Dlg.setEmergency(bad); assert.strictEqual(Dlg.getEmergency(), null); d = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close(); }
+    Dlg.setEmergency({available: () => true, run: () => { throw new Error("boom"); }}); d = Drawer.open({title: "t", html: ""}); find(doc.body, "drawer-stop").fire("click"); await tick();   // the stop flow reports its own failures
+    Dlg.setEmergency({available: () => true, run: () => {}}); d = Drawer.open({title: "t", html: ""}); const f = [find(doc.body, "drawer-stop"), find(doc.body, "drawer-close")]; assert.ok(f.every(Boolean), "Stop is among the controls the keyboard trap cycles through"); d.close();
+    const fs = require("fs"), src = fs.readFileSync(path.join(dir, "detail-drawer.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/\.post\(|fetch\(|\/api\/|localStorage|XMLHttpRequest/.test(src), "the drawer sends nothing itself"); assert.strictEqual((src.match(/emergency\.run/g) || []).length, 1, "it only ever calls the registered run()"); assert.strictEqual((src.match(/setEmergency/g) || []).length, 0, "it never registers one");
+    const dsrc = fs.readFileSync(path.join(dir, "confirmation-dialog.js"), "utf8"); assert.strictEqual((dsrc.match(/function getEmergency\(\) \{ return emergency; \}/g) || []).length, 1);
+  } finally { Dlg.setEmergency(null); }
+});
+acheck("drawer: scroll lock is put back to what it was, however the drawer closed, and a second drawer does not lose it", async () => {
+  for (const before of ["", "auto", "scroll"]) {
+    const doc = domFake(); doc.body.style = {overflow: before}; const d = Drawer.open({title: "t", html: ""}); assert.strictEqual(doc.body.style.overflow, "hidden"); Drawer.closeOpen(); assert.strictEqual(doc.body.style.overflow, before); d.close(); assert.strictEqual(doc.body.style.overflow, before);
+  }
+  const doc = domFake(); doc.body.style = {overflow: "auto"}; Drawer.open({title: "a", html: ""}); const b = Drawer.open({title: "b", html: ""}); assert.strictEqual(doc.body.style.overflow, "hidden"); b.close(); assert.strictEqual(doc.body.style.overflow, "auto", "the second drawer saved what the page had, not the first drawer's lock");
 });
 
 (async () => {

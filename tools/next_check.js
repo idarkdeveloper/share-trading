@@ -924,19 +924,21 @@ function researchAnswers(name) {
   const failed = { __error: { status: 500, message: 'the scorecard could not be read (fixture)' } };
   let reads = 0;   // `refreshfailed`: the first read is good, every later one fails
   const scorecard = name === 'failing' ? failed : name === 'refreshfailed' ? () => (++reads === 1 ? fx.scorecard : failed) : empty ? fx.scorecard_empty : fx.scorecard;
-  const state = empty ? fx.state_empty : fx.state;
+  const state = name === 'back' ? FX('overview-live').state : empty ? fx.state_empty : fx.state;
   if (name === 'drawer') state.connections.groww = true;   // the engine says Groww is set up: the plain line about its daily logins shows beside the look-up
   const sk = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'research-stock.json'), 'utf8'));
   const sym = (u, k) => (u.searchParams.get(k) || '').toUpperCase();
-  const hits = { search: 0, lookup: 0 };   // how many times each was asked: the look-up must be sent only by an explicit submit
+  const hits = { search: 0, lookup: 0, stock: 0, news: 0 };   // how many times each was asked: the look-up must be sent only by an explicit submit
   const lookups = { 'SAMPLE-A': sk.lookup, 'SAMPLE-C': sk.lookup_band };
   return { '/api/state': state, '/api/approvals': fx.approvals, '/api/freshness': ov.freshness, '/api/scorecard': scorecard,
     __hits: hits,
     '/api/search': (u) => (hits.search++, /^sample-a$/i.test(u.searchParams.get('q') || '') ? sk.search_one : /^zz/i.test(u.searchParams.get('q') || '') ? sk.search_none : sk.search),
-    '/api/lookup': (u) => (hits.lookup++, lookups[sym(u, 'ticker')] || sk.lookup_unpriced), '/api/stock': sk.stock, '/api/candles': (u) => sk.candles[u.searchParams.get('range')] || sk.candles['6M'],
-    '/api/news': name === 'partfailing' ? { __error: { status: 500, message: 'the news could not be read (fixture)' } } : sk.news, '/api/announcements': sk.announcements,
-    '/api/insider': (u) => (sym(u, 'symbol') === 'SAMPLE-A' ? sk.insider_for : sk.insider_empty), '/api/big-money': sk.funds_for };
+    '/api/lookup': (u) => (hits.lookup++, lookups[sym(u, 'ticker')] || sk.lookup_unpriced), '/api/stock': () => (hits.stock++, sk.stock), '/api/candles': (u) => sk.candles[u.searchParams.get('range')] || sk.candles['6M'],
+    '/api/news': () => (hits.news++, name === 'partfailing' ? { __error: { status: 500, message: 'the news could not be read (fixture)' } } : sk.news), '/api/announcements': sk.announcements,
+    '/api/insider': (u) => (sym(u, 'symbol') === 'SAMPLE-A' ? sk.insider_for : sk.insider_empty), '/api/big-money': sk.funds_for, ...(name === 'back' ? backExtras() : {}) };
 }
+// the Overview's own routes, for the state that goes to it and back (the research page then reads the Overview's state answer)
+function backExtras() { const o = overviewAnswers('live'); delete o['/api/state']; delete o['/api/approvals']; delete o['/api/freshness']; return o; }
 
 // The look-up: nothing is sent on page load or while typing except suggestions; Enter on a chosen suggestion sends exactly one look-up.
 async function researchLookupPrepare(page, st, fail) {
@@ -955,60 +957,154 @@ async function researchLookupPrepare(page, st, fail) {
   await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); });
 }
 
-// The drawer: opened from the card by keyboard, below the header (Stop stays visible and clickable), tab stays inside, Escape closes it and focus returns.
+// A picture of what is on screen now (the drawer is a fixed panel, so a full-page picture would show it out of place).
+async function shotView(page, st, name) {
+  if (!S6_SHOTS) return;
+  fs.mkdirSync(S6_SHOTS, { recursive: true });
+  const file = path.join(S6_SHOTS, name + '.png');
+  await page.screenshot({ path: file, fullPage: false, type: 'png' });
+  st.shots.push(file);
+}
+
+// The drawer, opened from the card by keyboard: full height, the page behind it locked, and Stop carried in its own header (the page's Stop is covered); Tab stays inside and reaches
+// Stop; Stop closes it and opens the stop confirmation (cancelled here, never confirmed); Escape closes it and focus returns to the opener. Run at four widths, after scrolling the
+// drawer and after a resize while it is open.
 async function researchDrawerChecks(page, st, width, fail) {
-  const opener = page.locator('button[data-action="open-stock"]');
+  const hits = st.answers.__hits, opener = page.locator('button[data-action="open-stock"]');
   if (await opener.count() !== 1) { fail('no Open stock page button'); return; }
-  const lookups = async () => st.answers.__hits.lookup, before = await lookups();
+  const before = hits.lookup;
+  const stopState = () => page.evaluate(() => {
+    const d = document.querySelector('.detail-drawer'), s = document.querySelector('.drawer-stop');
+    if (!d || !s) return { d: !!d, s: !!s };
+    const dr = d.getBoundingClientRect(), r = s.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { d: true, s: true, top: dr.top, bottom: dr.bottom, right: dr.right, vh: window.innerHeight, vw: window.innerWidth, onScreen: r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth,
+      hit: !!hit && (hit === s || s.contains(hit)), size: [Math.round(r.width), Math.round(r.height)], text: s.textContent };
+  });
+  const checkStop = async (when) => {
+    const g = await stopState();
+    if (!g.s) { fail(`${when}: the drawer has no Stop all trading button`); return; }
+    if (Math.abs(g.top) > 1 || Math.abs(g.bottom - g.vh) > 1) fail(`${when}: the drawer is not full height (top ${g.top}, bottom ${g.bottom}, window ${g.vh})`);
+    if (!g.onScreen) fail(`${when}: the drawer's Stop is not fully on screen`);
+    if (!g.hit) fail(`${when}: something covers the drawer's Stop button`);
+    if (g.size[0] < 44 || g.size[1] < 44) fail(`${when}: the drawer's Stop is ${g.size.join('x')}, under 44 px`);
+    if (g.text !== 'Stop all trading') fail(`${when}: the drawer's Stop reads "${g.text}"`);
+  };
   await opener.focus(); await page.keyboard.press('Enter');
   await page.waitForSelector('.detail-drawer', { timeout: 3000 }).catch(() => fail('the drawer did not open'));
   await page.waitForFunction(() => !document.querySelector('.detail-drawer [data-state="loading"]'), null, { timeout: 8000 }).catch(() => fail('a drawer part is still loading after 8 seconds'));
   await page.waitForTimeout(300);
-  const geo = await page.evaluate(() => { const d = document.querySelector('.detail-drawer'), h = document.querySelector('header').getBoundingClientRect(), s = document.getElementById('stop').getBoundingClientRect();
-    const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { dTop: d.getBoundingClientRect().top, hBottom: h.bottom, stopHit: !!hit && (hit.id === 'stop' || !!hit.closest('#stop')), hash: location.hash, inside: d.contains(document.activeElement), title: document.querySelector('.drawer-title').textContent }; });
-  if (geo.hBottom > 0 && geo.dTop < geo.hBottom - 1) fail(`the drawer starts at ${geo.dTop} px, above the header's bottom edge (${geo.hBottom} px)`);
-  if (geo.hBottom > 0 && !geo.stopHit) fail('the drawer or its scrim covers the Stop button');
-  if (geo.hash !== '#research?stock=SAMPLE-A') fail(`the address reads ${geo.hash}, not #research?stock=SAMPLE-A`);
-  if (!geo.inside) fail('focus did not move into the drawer');
-  if (!/Sample Company A/.test(geo.title)) fail(`the drawer title is "${geo.title}"`);
-  const secs = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.detail-drawer [data-section]')].map((x) => [x.getAttribute('data-section'), x.getAttribute('data-state')])));
-  const wantSecs = { 'st-price': 'ready', 'st-chart': 'ready', 'st-figures': 'ready', 'st-news': st.name === 'partfailing' ? 'error' : 'ready', 'st-announcements': 'ready', 'st-insider': 'ready', 'st-funds': 'ready' };
-  if (JSON.stringify(secs) !== JSON.stringify(wantSecs)) fail(`the drawer parts read ${JSON.stringify(secs)}, expected ${JSON.stringify(wantSecs)}`);
+  await checkStop('open');
+  const info = await page.evaluate(() => ({ hash: location.hash, inside: document.querySelector('.detail-drawer').contains(document.activeElement), title: document.querySelector('.drawer-title').textContent, overflow: getComputedStyle(document.body).overflow, y: window.scrollY }));
+  if (info.hash !== '#research?stock=SAMPLE-A') fail(`the address reads ${info.hash}, not #research?stock=SAMPLE-A`);
+  if (!info.inside) fail('focus did not move into the drawer');
+  if (!/Sample Company A/.test(info.title)) fail(`the drawer title is "${info.title}"`);
+  if (info.overflow !== 'hidden') fail(`the page behind the drawer is not locked (body overflow is ${info.overflow})`);
+  await page.mouse.move(10, 300); await page.mouse.wheel(0, 800); await page.waitForTimeout(250);   // a wheel over the dimmed page (the drawer covers all of a narrow window)
+  if ((await page.evaluate(() => window.scrollY)) !== info.y) fail('the page behind the drawer scrolled while it was open');
+  // the news may cost money at the engine: read only when asked
+  if (hits.news !== 0) fail(`the news was read (${hits.news}) before Show news was pressed`);
+  const ask = await page.evaluate(() => { const s = document.querySelector('.detail-drawer [data-section="st-news"]'); return s ? { text: s.textContent.replace(/\s+/g, ' '), button: !!s.querySelector('button[data-action="show-news"]') } : null; });
+  if (!ask || !ask.button || !/Reading news may use the paid headline tagger, if it is switched on\./.test(ask.text)) fail(`the News part does not ask first: ${JSON.stringify(ask)}`);
+  const secs0 = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.detail-drawer [data-section]')].map((x) => [x.getAttribute('data-section'), x.getAttribute('data-state')])));
+  for (const k of ['st-price', 'st-chart', 'st-figures', 'st-announcements', 'st-insider', 'st-funds']) if (secs0[k] !== 'ready') fail(`the drawer part ${k} reads ${secs0[k]}`);
+  await page.focus('button[data-action="show-news"]'); await page.keyboard.press('Enter');
+  await page.waitForFunction(() => { const s = document.querySelector('.detail-drawer [data-section="st-news"]'); return s && s.getAttribute('data-state') !== 'loading' && !s.querySelector('button[data-action="show-news"]'); }, null, { timeout: 5000 }).catch(() => fail('Show news did not read the news'));
+  if (hits.news !== 1) fail(`Show news sent ${hits.news} news requests`);
+  const wantNews = st.name === 'partfailing' ? 'error' : 'ready', gotNews = await page.evaluate(() => document.querySelector('.detail-drawer [data-section="st-news"]').getAttribute('data-state'));
+  if (gotNews !== wantNews) fail(`the news part reads ${gotNews}, expected ${wantNews}`);
   const dtext = await page.evaluate(() => document.querySelector('.detail-drawer').textContent.replace(/\s+/g, ' '));
   for (const w of ['2026-12-12 17:45:02', 'Inputs to research, not recommendations.', 'Sample Person One', 'Sample Mutual Fund One', 'Market cap', 'As of 10:30 IST.']) if (!dtext.includes(w)) fail(`the drawer never says "${w}"`);
   if (st.name === 'partfailing') { if (!/Could not load this\. Try again\./.test(dtext) || !(await page.locator('.detail-drawer button[data-retry="st-news"]').count())) fail('the failing news part lacks its message or retry'); if (/news could not be read/.test(dtext)) fail('the engine\'s error text reached the drawer'); }
   else if (!dtext.includes('Headlines are inputs to your research, not recommendations.')) fail('the news does not say it is an input to research');
   if (/\b(NaN|undefined|null)\b/.test(dtext)) fail('the drawer text holds NaN, undefined or null');
-  const links = await page.evaluate(() => [...document.querySelectorAll('.detail-drawer a:not(#tv-attr-logo)')].map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') })));
+  const links = await page.evaluate(() => [...document.querySelectorAll('.detail-drawer a')].map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') })));
   links.forEach((l) => { if (!/^https?:\/\//.test(l.href || '') || l.target !== '_blank' || l.rel !== 'noopener noreferrer') fail(`an outside link without target and rel, or not http(s): ${JSON.stringify(l)}`); });
   if (!links.length) fail('the drawer draws no outside link although the fixture has good ones');
   if (await page.evaluate(() => /javascript:|\/\/evil/.test(document.querySelector('.detail-drawer').innerHTML))) fail('a javascript: or //host address reached the drawer');
   if (await page.locator('.detail-drawer canvas').count() === 0) fail('the drawer chart did not draw (no canvas)');
   const low = await page.evaluate(contrastFailures, MIN_CONTRAST); low.slice(0, 5).forEach((l) => fail(`drawer contrast ${l.ratio}:1 for "${l.text}" in ${l.where}`));
-  const controls = await page.evaluate(markControls); controls.filter((c) => /detail-drawer|drawer-|retry|data-range|rs-table|section-retry/.test(c.what) || true).forEach((c) => { if ((c.h < 44 || c.w < 44) && !/#tv-attr-logo/.test(c.what) && !/^a /.test(c.what)) fail(`drawer touch target under 44 px: ${c.what} is ${c.w}x${c.h}`); });
-  for (let k = 0; k < 40; k++) { await page.keyboard.press('Tab'); if (!(await page.evaluate(() => document.querySelector('.detail-drawer').contains(document.activeElement)))) { fail(`Tab left the drawer after ${k + 1} presses`); break; } }
+  const controls = await page.evaluate(markControls); controls.forEach((c) => { if ((c.h < 44 || c.w < 44) && !/#tv-attr-logo/.test(c.what) && !/^a /.test(c.what)) fail(`drawer touch target under 44 px: ${c.what} is ${c.w}x${c.h}`); });
+  // Tab stays inside the drawer and reaches Stop; Shift+Tab does too
+  let sawStop = false;
+  for (let k = 0; k < 40; k++) {
+    await page.keyboard.press('Tab');
+    const f = await page.evaluate(() => ({ inside: document.querySelector('.detail-drawer').contains(document.activeElement), stop: document.activeElement.classList.contains('drawer-stop') }));
+    if (!f.inside) { fail(`Tab left the drawer after ${k + 1} presses`); break; }
+    if (f.stop) sawStop = true;
+  }
+  if (!sawStop) fail('Tab never reached the drawer\'s Stop button');
+  // after scrolling the drawer, and after a resize while it is open, Stop is still in view and the drawer still full height
+  await page.evaluate(() => { const d = document.querySelector('.detail-drawer'); d.scrollTop = d.scrollHeight; });
+  await page.waitForTimeout(150); await checkStop('after scrolling the drawer');
+  if (width === 1440 && st.name === 'drawer') await shotView(page, st, 'research-drawer-v2-scrolled-1440');
+  const vp = page.viewportSize();
+  await page.setViewportSize({ width: vp.width, height: Math.max(420, vp.height - 200) }); await page.waitForTimeout(250); await checkStop('after the window got shorter');
+  await page.setViewportSize({ width: Math.max(360, vp.width - 60), height: vp.height }); await page.waitForTimeout(250); await checkStop('after the window got narrower');
+  await page.setViewportSize(vp); await page.waitForTimeout(250);
+  await page.evaluate(() => { document.querySelector('.detail-drawer').scrollTop = 0; });
+  await shotView(page, st, st.name === 'partfailing' ? 'research-drawer-part-failing-1440' : 'research-drawer-v2-' + width);
+  if (st.name === 'partfailing' && width !== 1440) { /* one picture at 1440 only */ }
   await page.keyboard.press('Escape');
-  const closed = await page.evaluate(() => ({ open: !!document.querySelector('.detail-drawer'), active: document.activeElement && document.activeElement.getAttribute('data-action'), hash: location.hash }));
+  const closed = await page.evaluate(() => ({ open: !!document.querySelector('.detail-drawer'), active: document.activeElement && document.activeElement.getAttribute('data-action'), hash: location.hash, overflow: getComputedStyle(document.body).overflow }));
   if (closed.open) fail('Escape did not close the drawer');
   if (closed.active !== 'open-stock') fail(`focus did not return to Open stock page (it is on ${closed.active})`);
   if (closed.hash !== '#research') fail(`closing the drawer left the address at ${closed.hash}`);
-  // the same drawer from an address, with no look-up sent
+  if (closed.overflow === 'hidden') fail('the page stayed locked after the drawer closed');
+  if (width !== 1440 || st.name !== 'drawer') return;
+  // Stop inside the drawer: the drawer closes first, then the shell's stop confirmation opens; it is cancelled here, never confirmed
+  await opener.focus(); await page.keyboard.press('Enter'); await page.waitForSelector('.detail-drawer', { timeout: 3000 }).catch(() => fail('the drawer did not reopen'));
+  await page.click('.drawer-stop');
+  await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('Stop in the drawer did not open the stop confirmation'));
+  const after = await page.evaluate(() => ({ drawer: !!document.querySelector('.detail-drawer'), title: (document.querySelector('dialog[open]') || {}).innerText || '' }));
+  if (after.drawer) fail('the drawer is still open over the stop confirmation');
+  if (!/Stop all trading\?/.test(after.title)) fail(`the stop confirmation reads "${after.title.slice(0, 60)}"`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  if (await page.locator('dialog[open]').count()) fail('Escape did not cancel the stop confirmation');
+  // the same drawer from an address, with no look-up sent, and focus inside it after the app's own focus move
   await page.evaluate(() => { window.scrollTo(0, 0); location.hash = '#research?stock=SAMPLE-A'; });
   await page.waitForSelector('.detail-drawer', { timeout: 3000 }).catch(() => fail('#research?stock=SAMPLE-A did not open the drawer'));
   await page.waitForFunction(() => !document.querySelector('.detail-drawer [data-state="loading"]'), null, { timeout: 8000 }).catch(() => fail('a drawer part is still loading after 8 seconds (opened from the address)'));
   await page.waitForTimeout(300);
-  if (st.name === 'partfailing') await page.evaluate(() => document.querySelector('.detail-drawer [data-section="st-news"]').scrollIntoView());
-  if (S6_SHOTS) { fs.mkdirSync(S6_SHOTS, { recursive: true }); const f = path.join(S6_SHOTS, st.name === 'partfailing' ? 'research-drawer-part-failing-1440.png' : 'research-drawer-1440.png'); await page.screenshot({ path: f, fullPage: false, type: 'png' }); st.shots.push(f); }
-  const top = await page.evaluate(() => { const h = document.querySelector('header').getBoundingClientRect(), s = document.getElementById('stop').getBoundingClientRect(), d = document.querySelector('.detail-drawer').getBoundingClientRect();
-    const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { hBottom: h.bottom, dTop: d.top, stopHit: !!hit && (hit.id === 'stop' || !!hit.closest('#stop')), onScreen: s.top >= 0 && s.bottom <= window.innerHeight }; });
-  if (!top.onScreen || top.hBottom <= 0) fail('the page was not at the top, so the Stop button check proves nothing');
-  if (!top.stopHit) fail('with the page at the top, the drawer or its scrim covers the Stop button');
-  if (top.dTop < top.hBottom - 1) fail(`with the page at the top the drawer starts at ${top.dTop} px, above the header's bottom (${top.hBottom} px)`);
-  if (await lookups() !== before) fail('opening the drawer from an address sent a look-up');
+  if (hits.lookup !== before) fail('opening the drawer from an address sent a look-up');
+  if (!(await page.evaluate(() => document.querySelector('.detail-drawer').contains(document.activeElement)))) fail('opened by an address change, focus is not inside the drawer');
+  await checkStop('opened from the address');
   await page.keyboard.press('Escape');
   if ((await page.evaluate(() => location.hash)) !== '#research') fail('closing the address-opened drawer left a parameter in the address');
   if (await page.locator('.detail-drawer').count()) fail('the address-opened drawer did not close');
 }
+
+// Back and address changes through the real app: with the drawer open, going to another page or pressing Back must not be turned back into #research; an
+// address that is not a stock code gets one plain message and no request; focus lands inside the drawer when an address change opens it.
+async function researchBackChecks(page, st, fail) {
+  const hits = st.answers.__hits, h1 = () => page.evaluate(() => document.querySelector('h1').textContent);
+  await page.evaluate(() => { location.hash = '#overview'; });
+  await page.waitForFunction(() => document.querySelector('h1').textContent === 'Overview', null, { timeout: 5000 }).catch(() => fail('the Overview did not open'));
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { location.hash = '#research?stock=SAMPLE-A'; });
+  await page.waitForSelector('.detail-drawer', { timeout: 5000 }).catch(() => fail('the address change did not open the drawer'));
+  await page.waitForTimeout(400);
+  if (!(await page.evaluate(() => document.querySelector('.detail-drawer').contains(document.activeElement)))) fail('opened by an address change through the app, focus is not inside the drawer (it is on <main> behind it)');
+  await page.waitForTimeout(500);
+  await page.goBack(); await page.waitForTimeout(900);
+  const one = await page.evaluate(() => [location.hash, document.querySelector('h1').textContent, !!document.querySelector('.detail-drawer'), getComputedStyle(document.body).overflow]);
+  if (one[0] !== '#overview' || one[1] !== 'Overview') fail(`Back with the drawer open went to ${one[0]} (${one[1]}), not the Overview`);
+  if (one[2]) fail('the drawer stayed open after Back'); if (one[3] === 'hidden') fail('the page stayed locked after Back');
+  await page.goBack(); await page.waitForTimeout(700);
+  const two = await page.evaluate(() => [location.hash, document.querySelector('h1').textContent]);
+  if (two[0] !== '#research' || two[1] !== 'AI research') fail(`the second Back went to ${two[0]} (${two[1]}), not #research`);
+  await page.goForward(); await page.waitForTimeout(500); await page.goForward(); await page.waitForTimeout(700);
+  // a symbol that is not a stock code
+  await page.waitForTimeout(800); const stockHits = hits.stock;
+  await page.evaluate(() => { location.hash = '#research?stock=%3Cimg%20src%3Dx%3E'; });
+  await page.waitForSelector('.detail-drawer', { timeout: 5000 }).catch(() => fail('a bad symbol opened no drawer'));
+  await page.waitForTimeout(300);
+  const bad = await page.evaluate(() => { const d = document.querySelector('.detail-drawer'); return d ? { text: d.textContent.replace(/\s+/g, ' '), sections: d.querySelectorAll('[data-section]').length, retries: d.querySelectorAll('[data-retry]').length, img: !!d.querySelector('img'), title: d.querySelector('.drawer-title').textContent } : null; });
+  if (!bad || !/That is not a stock code\./.test(bad.text) || bad.sections || bad.retries || bad.img) fail(`a bad symbol does not read as one plain message: ${JSON.stringify(bad)}`);
+  if (bad && bad.title !== '<img src=x>') fail(`the bad symbol is not shown as plain text: ${bad.title}`);
+  if (hits.stock !== stockHits) fail('a bad symbol sent a stock request');
+  await page.keyboard.press('Escape');
+}
+
 async function research6Checks(page, st, width, fail) {
   const text = await page.evaluate(() => document.body.innerText);
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/i, /\bExecute\b/, /Buy now/i, /Paper buy/i, /Place (REAL |practice )?order/i]) if (bad.test(text)) fail(`the page text holds ${bad}`);
@@ -1018,7 +1114,7 @@ async function research6Checks(page, st, width, fail) {
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
   const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
   const allReady = { 'rs-lookup': 'ready', 'rs-recs': 'ready', 'rs-track': 'ready', 'rs-runs': 'ready' };
-  const want = { live: allReady, lookup: allReady, drawer: allReady, partfailing: allReady, empty: { 'rs-lookup': 'ready', 'rs-recs': 'empty', 'rs-track': 'empty', 'rs-runs': 'empty' },
+  const want = { live: allReady, lookup: allReady, drawer: allReady, partfailing: allReady, back: Object.assign({}, allReady, { 'rs-runs': 'empty' }), empty: { 'rs-lookup': 'ready', 'rs-recs': 'empty', 'rs-track': 'empty', 'rs-runs': 'empty' },
     failing: { 'rs-lookup': 'ready', 'rs-recs': 'ready', 'rs-track': 'error', 'rs-runs': 'ready' }, refreshfailed: allReady }[st.name];
   if (JSON.stringify(sections) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(sections)}, expected ${JSON.stringify(want)}`);
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
@@ -1034,11 +1130,11 @@ async function research6Checks(page, st, width, fail) {
     else for (const w of ['Sample Company A', '\u20b9112.50', 'Strong', 'The practice account holds 10 shares', 'Open stock page', 'filter data unavailable: promoter pledges']) if (!card.includes(w)) fail(`the look-up card never says "${w}"`);
     if (card && /Buy now|Paper buy|Execute|\bscore\b/i.test(card)) fail('the card holds an order word or a score of its own');
     const g = await page.evaluate(() => { const e = document.querySelector('[data-slot="rs-groww"]'); return e ? e.textContent.trim() : null; });
-    const line = 'With Groww set up, this price is read through Groww, which can use one of Groww\'s daily logins.';
+    const line = 'With Groww set up, a look-up may read the price through Groww, which can use one of Groww\'s daily logins.', unknown = 'It is not known whether Groww is set up; a look-up may read the price through Groww.';
     if (st.name === 'drawer' ? g !== line : g) fail(`the Groww line reads "${g}"`);
     if (st.name === 'drawer' && !card.includes(line)) fail('the card does not repeat the Groww line');
-    if (/data-section="rs-lookup"/.test('') ) fail('');
-    if (st.name === 'drawer' || st.name === 'partfailing') { if (width === 1440) await researchDrawerChecks(page, st, width, fail); }
+    if (!card.includes('Price time time not known') && !/Price time\s*time not known/.test(card)) fail('the card does not say the look-up price has no time');
+    if (st.name === 'drawer' || (st.name === 'partfailing' && width === 1440)) await researchDrawerChecks(page, st, width, fail);
   }
   if (st.name === 'live') {
     for (const w of ['A recommendation is Claude\'s view, not an order.', 'Inputs to research, not recommendations.', 'Failed: wrong at 20 days', 'Passed: right at 60 days', 'Incomplete: too recent',
@@ -1086,10 +1182,11 @@ async function research6Checks(page, st, width, fail) {
 }
 
 async function runResearch6(browser, base, problems, shots) {
-  for (const name of ['live', 'empty', 'failing', 'refreshfailed', 'lookup', 'drawer', 'partfailing']) {
-    for (const size of name === 'live' || name === 'lookup' ? SIZES : [SIZES[0]]) {
+  for (const name of ['live', 'empty', 'failing', 'refreshfailed', 'lookup', 'drawer', 'partfailing', 'back']) {
+    for (const size of name === 'live' || name === 'lookup' ? SIZES : name === 'drawer' ? [...SIZES, [480, 800]] : [SIZES[0]]) {
       const st = { name, answers: researchAnswers(name), allow: name === 'failing' || name === 'refreshfailed' ? [{ path: '/api/scorecard', status: 500 }] : name === 'partfailing' ? [{ path: '/api/news', status: 500 }] : [], shoot: () => false, clock: null, posts: [], shots };
       if (name === 'lookup' || name === 'drawer' || name === 'partfailing') st.prepare = (page, fail) => researchLookupPrepare(page, st, fail);
+      if (name === 'back') st.prepare = async (page, fail) => { await researchBackChecks(page, st, fail); await page.evaluate(() => { if (location.hash !== '#research') location.hash = '#research'; }); await page.waitForTimeout(600); await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };
       if (name === 'refreshfailed') st.prepare = async (page, fail) => {
         await page.click('button[data-action="refresh-track"]');
         await page.waitForSelector('[data-stale="true"]', { timeout: 5000 }).catch(() => fail('the failed refresh never drew the stale track record'));

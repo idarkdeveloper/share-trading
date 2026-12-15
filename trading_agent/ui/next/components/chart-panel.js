@@ -144,8 +144,8 @@
           c2.setData(other);
         }
         chart.timeScale().fitContent();
-        // the attribution (the licence asks for it) stays visible; its link to an outside site is not a Tab stop
-        try { Array.prototype.forEach.call(typeof box.querySelectorAll === "function" ? box.querySelectorAll("a") : [], function (a) { a.setAttribute("tabindex", "-1"); }); } catch (e) { /* the link stays as the library made it */ }
+        // the attribution (the licence asks for it) stays visible; its link to an outside site is not a Tab stop and opens with rel="noopener noreferrer"
+        try { Array.prototype.forEach.call(typeof box.querySelectorAll === "function" ? box.querySelectorAll("a") : [], function (a) { a.setAttribute("tabindex", "-1"); a.setAttribute("rel", "noopener noreferrer"); }); } catch (e) { /* the link stays as the library made it */ }
         box.setAttribute("role", "img");
         box.setAttribute("aria-label", (title ? title + ". " : "") + sentence + (other.length ? " A dashed line shows the second series: " + describe(compare) : ""));
       } catch (e) { unchart(); fallback(box, "Chart not available", sentence); }

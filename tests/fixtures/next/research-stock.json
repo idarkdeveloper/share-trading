@@ -3396,6 +3396,84 @@
   "tagger": "none",
   "ticker": "SAMPLE-A"
  },
+ "stock_error": {
+  "ticker": "SAMPLE-A",
+  "exchange": "NSE",
+  "name": null,
+  "fund": false,
+  "price": {
+   "last": null,
+   "open": null,
+   "prev_close": null,
+   "day_low": null,
+   "day_high": null,
+   "volume": null,
+   "change": null,
+   "change_pct": null
+  },
+  "week52": {
+   "low": null,
+   "high": null
+  },
+  "fundamentals": null,
+  "fetched_at": 1797310800.0,
+  "error": "RuntimeError: Yahoo did not answer (invented)",
+  "errors": {
+   "yahoo": "RuntimeError: Yahoo did not answer (invented)"
+  }
+ },
+ "news_error": {
+  "items": [],
+  "errors": [
+   "news: RuntimeError: the feed did not answer (invented)"
+  ],
+  "tagger": "none",
+  "ticker": "SAMPLE-A"
+ },
+ "news_partial": {
+  "items": [
+   {
+    "id": "5062057ffb47ead2ab1138678caf4e3d5042a3b5",
+    "title": "Sample Company A wins an invented order",
+    "link": "https://news.example.invalid/a/1",
+    "source": "Example Wire",
+    "published": "2026-12-11T14:00:00+05:30",
+    "sentiment": null,
+    "event": null,
+    "confidence": null
+   }
+  ],
+  "errors": [
+   "second feed: TimeoutError: no answer (invented)"
+  ],
+  "tagger": "none",
+  "ticker": "SAMPLE-A"
+ },
+ "insider_error": {
+  "updated": "2026-12-14T10:00:00+05:30",
+  "days": 30,
+  "error": "NSE refused the request (invented)",
+  "min_value": 10000000.0,
+  "symbol": "SAMPLE-A",
+  "trades": [
+   {
+    "category": "Promoter Group",
+    "company": "Sample Company A",
+    "date": "2026-12-10",
+    "filed_at": null,
+    "held_after": null,
+    "instrument": null,
+    "mode": "Market Purchase",
+    "person": "Sample Person One",
+    "price": 110.0,
+    "qty": 5000.0,
+    "reported": "2026-12-11",
+    "side": "buy",
+    "symbol": "SAMPLE-A",
+    "value": 550000.0
+   }
+  ]
+ },
  "news_empty": {
   "items": [],
   "errors": [],

@@ -127,7 +127,10 @@
   // The shell registers {available(): boolean, run()} once; nothing else may.
   function setEmergency(e) { emergency = e && typeof e.available === "function" && typeof e.run === "function" ? e : null; }
 
-  var api = {model: model, open: open, cancelOpen: cancelOpen, setEmergency: setEmergency};
+  // The registered emergency control, for another modal that wants to carry it too (the detail drawer): {available, run} or null. Read-only here; only the shell sets it.
+  function getEmergency() { return emergency; }
+
+  var api = {model: model, open: open, cancelOpen: cancelOpen, setEmergency: setEmergency, getEmergency: getEmergency};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ConfirmationDialog = api; }
 })();

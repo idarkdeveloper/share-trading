@@ -6,9 +6,13 @@
 //    One look-up is in flight at a time and none is ever repeated by the page itself; a failed one offers a retry the person presses;
 //  - the drawer (#research?stock=SYMBOL, or "Open stock page") never calls the look-up: it reads the stock page, the chart, the news, the announcements and
 //    the insider and fund deals of that stock, each as its own part that loads and fails alone, with its own retry; a late answer never draws;
-//  - the drawer sits below the header, so the Stop button stays visible and clickable; Escape or Close or the scrim closes it and focus goes back to what
-//    opened it. Closing it removes ?stock from the address (Address.replace); leaving the page closes it without touching the address;
-//  - a symbol in the address is used as text only: the services' own symbol check refuses a bad one (nothing is sent), and it is shown as plain text;
+//  - the drawer is full height and locks the page behind it; the shell's Stop is carried in the drawer's own header (detail-drawer.js, the registration the
+//    confirmation dialog uses). Escape, Close or the scrim closes it and focus goes back to what opened it. Closing it removes ?stock from the address
+//    (Address.replace) only while the address still names this stock, so Back or a link to another page is never overwritten; leaving the page closes it
+//    without touching the address; opened by an address change, focus is put in the drawer after the app's own focus move;
+//  - News may cost money at the engine (the headline tagger runs on every news read when it is switched on), so the drawer reads it only when the person
+//    presses Show news; the other parts are read when it opens, and a stock read less than a minute ago is not read again;
+//  - a symbol in the address is used as text only: one the services would refuse is shown as plain text with one message, and nothing is sent;
 //  - outside links are http: or https: only (StockModel.safeLink), with target="_blank" and rel="noopener noreferrer"; anything else is plain text.
 (function () {
   "use strict";
@@ -16,7 +20,8 @@
   function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
   var Sec = lib("Section", "../components/section.js"), F = lib("Format", "../components/format.js"), Stock = lib("StockModel", "./stock-model.js");
 
-  var DEBOUNCE_MS = 250, MIN_CHARS = 2, MAX_OPTIONS = 8, DEFAULT_RANGE = "6M", RANGES = ["1M", "6M", "1Y"];
+  var DEBOUNCE_MS = 250, MIN_CHARS = 2, MAX_OPTIONS = 8, DEFAULT_RANGE = "6M", RANGES = ["1M", "6M", "1Y"], FRESH_MS = 60000;
+  var NEWS_LINE = "Reading news may use the paid headline tagger, if it is switched on.", BAD_SYMBOL = "That is not a stock code.";
   var PARTS = {stock: ["st-price", "st-figures"], candles: ["st-chart"], news: ["st-news"], announcements: ["st-announcements"], insider: ["st-insider"], funds: ["st-funds"]};
   var ORDER = ["st-price", "st-chart", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"];
   var TITLES = {"rs-lookup": "Look up a stock", "st-price": "Price", "st-chart": "Price chart", "st-figures": "Key figures", "st-news": "News", "st-announcements": "Announcements",
@@ -42,7 +47,7 @@
     var f = m.filters, flags = f.known ? (f.flags.length ? f.flags.map(esc).join(", ") : "None") : F.NA;
     return '<article class="rs-stock-card" data-symbol-card="' + F.esc(m.symbol) + '"><h3>' + esc(m.name) + ' <span class="rs-sym">' + esc(m.symbol) + "</span></h3>" +
       (m.matched ? '<p class="rs-note">Matched from "' + esc(m.matched) + '".</p>' : "") +
-      dl([{label: "Price", value: m.price}, {label: "Momentum", value: m.momentum.word}, {label: "Prices to", value: m.momentum.asOf || F.NA}].concat(m.momentum.rows)) +
+      dl([{label: "Price", value: m.price}, {label: "Price time", value: m.priceTime}, {label: "Momentum", value: m.momentum.word}, {label: "Prices to", value: m.momentum.asOf || F.NA}].concat(m.momentum.rows)) +
       '<p class="rs-summary">' + esc(m.momentum.summary) + "</p>" +
       dl([{label: "Price band", value: m.band}, {label: "Buy rule flags", value: flags}]) +
       (f.known && f.reasons.length ? '<ul class="rs-reasons">' + f.reasons.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + "</ul>" : "") +
@@ -53,7 +58,7 @@
 
   function create(env) {
     var deps = env.deps, Research = deps.Research, Deals = deps.Deals;
-    var lk = null, dr = null, timer = null, loaders = {}, stateRes = null, leaving = false, hashFn = null, seq = 0;
+    var lk = null, dr = null, timer = null, loaders = {}, stateRes = null, leaving = false, hashFn = null, seq = 0, cache = {};
 
     function now() { return env.now(); }
     function reset() { lk = {text: "", opts: [], active: -1, note: "", busy: false, last: "", card: null, sawSearch: false}; }
@@ -71,8 +76,9 @@
 
     function paintGroww() {
       var d = stateRes && stateRes.ok === true && stateRes.data && typeof stateRes.data === "object" ? stateRes.data : null;
-      var on = d && d.connections && d.connections.groww === true;
-      env.put("rs-groww", on ? '<span data-groww-line>' + F.esc(Stock.GROWW_LINE) + "</span>" : "");
+      var on = d && d.connections && typeof d.connections.groww === "boolean" ? d.connections.groww : null;   // strictly true or false; unread or odd is not known
+      var line = Stock.growwLine(on);
+      env.put("rs-groww", line ? '<span data-groww-line>' + F.esc(line) + "</span>" : "");
     }
 
     function paintSuggest() {
@@ -159,7 +165,8 @@
     // ---- the drawer ------------------------------------------------------------------------------------------------------------
     function dslot(name) { return dr && dr.root ? dr.root.querySelector('[data-slot="' + name + '"]') : null; }
     function dput(name, html) { var s = dslot(name); if (!s || dr.html[name] === html) return; dr.html[name] = html; s.innerHTML = html; }
-    function drawerHtml() { return '<div data-drawer-root>' + ORDER.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + "</div>"; }
+    function drawerHtml() { return '<div data-drawer-root><p class="rs-note" data-slot="st-read"></p>' + ORDER.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + "</div>"; }
+    function newsAsk() { return section("st-news", {state: "ready", body: '<p class="rs-note">' + F.esc(NEWS_LINE) + '</p><div class="rs-actions"><button type="button" class="ov-button" data-action="show-news">Show news</button></div>'}); }
 
     function bodyFor(id, m) {
       if (id === "st-price") return dl(m.price.rows) + '<p class="rs-note">' + (m.asOf === null ? "As of: time not known." : "As of " + esc(F.ist(m.asOf, now())) + ".") + "</p>";
@@ -215,8 +222,17 @@
           if (res.r.ok === true) { mine.range = opts.range; mine.rangeNote = ""; mine.raw.candles = res.r; }
           else mine.rangeNote = "Could not load the " + opts.range + " range. Showing " + mine.range + ".";
         } else mine.raw[part] = res.r;
+        if (res.r.ok === true && (part !== "candles" || (mine.range === DEFAULT_RANGE))) remember(mine.sym, part, res.r);   // a read worth keeping for a minute (a failure never is)
         paintPart(part);
       });
+    }
+
+    // A stock read less than a minute ago is not read again when its drawer is reopened (the cache lives as long as the page is shown); the drawer says "Read at".
+    function remember(sym, part, res) { var c = cache[sym] || (cache[sym] = {raw: {}, at: {}}); c.raw[part] = res; c.at[part] = now(); }
+    function paintRead() {
+      if (!dr || !dr.cachedAt.length) { dput("st-read", ""); return; }
+      var oldest = Math.min.apply(null, dr.cachedAt);   // the earliest of the times being shown again
+      dput("st-read", '<p class="rs-note" data-read>Read at ' + esc(F.ist(oldest, now())) + " (an earlier read of this stock, less than a minute old).</p>");
     }
 
     function onRange(r) { if (dr && r !== dr.range && RANGES.indexOf(r) >= 0) loadPart("candles", {range: r}); }
@@ -233,30 +249,51 @@
       unchart();
       if (d.root && d.onClick) d.root.removeEventListener("click", d.onClick);
       dr = null;
-      if (!leaving) { try { deps.Address.replace("research", {}, deps.history); } catch (e) { /* no history */ } }
+      // the parameter is removed only while the address still names this stock: after Back, a link or a click on another page it is that page's address now
+      if (!leaving && addressNames(d.sym)) { try { deps.Address.replace("research", {}, deps.history); } catch (e) { /* no history */ } }
+    }
+
+    function addressNames(sym) {
+      try { var a = deps.Address.parse(deps.win.location.hash); return a.page === "research" && typeof a.params.stock === "string" && a.params.stock.trim() === sym; } catch (e) { return false; }
+    }
+
+    function refocus(d) {   // the app moves focus to the page area after it draws a page; the drawer is modal, so focus goes back into it afterwards
+      if (dr !== d) return;
+      var aside = deps.doc.querySelector(".detail-drawer");
+      if (aside && typeof aside.contains === "function" && aside.contains(deps.doc.activeElement)) return;
+      var c = deps.doc.querySelector(".drawer-close");
+      if (c && typeof c.focus === "function") c.focus();
     }
 
     function openStock(sym, fromAddress) {
       var text = typeof sym === "string" ? Array.from(sym.trim()).slice(0, 80).join("") : "";
       if (text === "") return;
       if (dr) closeDrawer(true);
-      var d = {sym: text, raw: {}, seq: {}, html: {}, loaders: {}, range: DEFAULT_RANGE, rangeNote: "", chart: null, root: null, handle: null, onClick: null};
+      var d = {sym: text, raw: {}, seq: {}, html: {}, loaders: {}, range: DEFAULT_RANGE, rangeNote: "", chart: null, root: null, handle: null, onClick: null, cachedAt: [], bad: false, newsAsked: false};
+      d.bad = typeof Research.validSymbol === "function" && Research.validSymbol(text) !== true;   // one the services would refuse: plain text, one message, nothing sent
       Object.keys(PARTS).forEach(function (p) { d.seq[p] = 0; d.loaders[p] = deps.Loader.create(); });
       dr = d;
-      d.handle = deps.Drawer.open({title: text, html: drawerHtml(), className: "rs-drawer", onClose: function () { finishClose(d); }});
+      d.handle = deps.Drawer.open({title: text, html: d.bad ? '<div data-drawer-root><p class="section-error">' + F.esc(BAD_SYMBOL) + "</p></div>" : drawerHtml(), className: "rs-drawer", onClose: function () { finishClose(d); }});
       d.root = deps.doc.querySelector("[data-drawer-root]");
-      var rootEl = deps.doc.querySelector(".drawer-root.rs-drawer"), head = deps.doc.querySelector("header");
-      if (rootEl && rootEl.style && head && typeof head.getBoundingClientRect === "function") rootEl.style.top = Math.max(0, head.getBoundingClientRect().bottom) + "px";   // below the header: Stop stays in view
       if (!d.root) { closeDrawer(true); return; }
+      if (!fromAddress) { try { deps.Address.replace("research", {stock: text}, deps.history); } catch (e) { /* no history */ } }
+      if (fromAddress && typeof deps.setTimeout === "function") deps.setTimeout(function () { refocus(d); }, 0);
+      if (d.bad) return;
       d.onClick = function (e) {
-        var t = e && e.target && typeof e.target.closest === "function" ? e.target : null, b = t ? t.closest("button[data-retry]") : null;
-        var id = b ? b.getAttribute("data-retry") : null;
-        if (id && PART_OF[id]) loadPart(PART_OF[id]);
+        var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
+        var b = t ? t.closest("button[data-retry]") : null, id = b ? b.getAttribute("data-retry") : null;
+        if (id && PART_OF[id]) { loadPart(PART_OF[id]); return; }
+        var a = t ? t.closest("button[data-action]") : null;
+        if (a && a.getAttribute("data-action") === "show-news" && a.disabled !== true && !d.newsAsked) { d.newsAsked = true; dput("st-news", section("st-news", {state: "loading"})); loadPart("news"); }
       };
       d.root.addEventListener("click", d.onClick);
-      ORDER.forEach(function (id) { dput(id, section(id, {state: "loading"})); });
-      if (!fromAddress) { try { deps.Address.replace("research", {stock: text}, deps.history); } catch (e) { /* no history */ } }
-      Object.keys(PARTS).forEach(function (p) { loadPart(p); });
+      var c = cache[text], fresh = function (p) { return c && c.raw[p] && now() - c.at[p] < FRESH_MS; };
+      ORDER.forEach(function (id) { dput(id, id === "st-news" && !fresh("news") ? newsAsk() : section(id, {state: "loading"})); });
+      Object.keys(PARTS).forEach(function (p) {
+        if (fresh(p)) { d.raw[p] = c.raw[p]; d.cachedAt.push(c.at[p]); if (p === "news") d.newsAsked = true; paintPart(p); }
+        else if (p !== "news") loadPart(p);   // the news is read only when the person asks
+      });
+      paintRead();
     }
 
     function fromAddress() {
@@ -268,9 +305,10 @@
 
     // ---- the page's hooks ----------------------------------------------------------------------------------------------------------
     function start() {
-      reset(); leaving = false; dr = null; stateRes = null; seq++;
+      reset(); leaving = false; dr = null; stateRes = null; seq++; cache = {};
       loaders = {search: deps.Loader.create(), lookup: deps.Loader.create()};
       env.put("rs-lookup", shell());
+      paintGroww();   // until the state is read it is not known whether Groww is set up
       if (deps.win && deps.win.addEventListener) { hashFn = function () { fromAddress(); }; deps.win.addEventListener("hashchange", hashFn); }
       fromAddress();
     }

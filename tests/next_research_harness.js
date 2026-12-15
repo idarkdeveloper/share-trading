@@ -430,6 +430,7 @@ function fakeDrawerRoot() {
   root.querySelector = (sel) => { const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); if (!m) return null; const n = m[1]; if (!root.slots[n]) { let h = ""; root.writes[n] = 0; const slot = {}; Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; }}); slot.querySelector = (s) => (/chart-mount/.test(s) && /data-chart-mount/.test(h) ? {chart: true} : null); root.slots[n] = slot; } return root.slots[n]; };
   root.html = (n) => root.querySelector('[data-slot="' + n + '"]').innerHTML;
   root.clickRetry = (id) => (root.listeners.click || []).slice().forEach((f) => f({target: {closest: (sel) => (sel === "button[data-retry]" ? {getAttribute: () => id} : null)}}));
+  root.clickAct = (act) => (root.listeners.click || []).slice().forEach((f) => f({target: {closest: (sel) => (sel === "button[data-action]" ? {getAttribute: () => act, disabled: false} : null)}}));
   return root;
 }
 function pageRig(over) {
@@ -448,24 +449,25 @@ function pageRig(over) {
     const run = () => { const v = over.answers && over.answers[name] !== undefined ? (typeof over.answers[name] === "function" ? over.answers[name](...a) : over.answers[name]) : get(...a); return v && v.__error ? Promise.reject({status: v.__error.status, message: v.__error.message}) : Promise.resolve(clone(v)); };
     return gates[name] ? gates[name].p.then(run) : run();
   };
-  const lookups = {"SAMPLE-A": "lookup", "SAMPLE-B": "lookup_unpriced", "SAMPLE-C": "lookup_band"};
-  const Research = {scorecard: route("scorecard", "scorecard"), search: route2("search", (q) => (/^sample-a$/i.test(q) ? STOCK.search_one : /^zz/i.test(q) ? STOCK.search_none : STOCK.search)),
+  const lookups = {"SAMPLE-A": "lookup", "SAMPLE-B": "lookup_unpriced", "SAMPLE-C": "lookup_band"}, clock = {t: NOW};
+  const validSymbol = require(path.join(dir, "services", "research-service.js")).create({get: () => Promise.resolve({})}).validSymbol;
+  const Research = {validSymbol, scorecard: route("scorecard", "scorecard"), search: route2("search", (q) => (/^sample-a$/i.test(q) ? STOCK.search_one : /^zz/i.test(q) ? STOCK.search_none : STOCK.search)),
     lookup: route2("lookup", (t) => STOCK[lookups[String(t).toUpperCase()] || "lookup"]), stock: route2("stock", () => STOCK.stock), candles: route2("candles", (t, r) => STOCK.candles[r] || STOCK.candles["6M"]),
     news: route2("news", () => STOCK.news), announcements: route2("announcements", () => STOCK.announcements)};
   const Deals = {insiderFor: route2("insider", () => STOCK.insider_for), fundsFor: route2("funds", () => STOCK.funds_for)};
   const dwin = target(); dwin.location = {hash: over.hash || "#research"}; const hist = {replaced: [], replaceState(a, b, u) { this.replaced.push(u); dwin.location.hash = u; }};
   const stash = {fires: [], timeouts: [], cleared: 0, drawer: null, opens: [], chartMounts: []};
-  const Drawer = {open: (o) => { const root = fakeDrawerRoot(); stash.drawer = {o, root, closed: 0, title: {textContent: o.title}, top: null, domRoot: {style: {}}}; stash.opens.push(stash.drawer); const d = stash.drawer;
+  const Drawer = {open: (o) => { const root = fakeDrawerRoot(); stash.drawer = {o, root, closed: 0, title: {textContent: o.title}, top: null, domRoot: {style: {}}, aside: {contains: () => stash.inside === true}, closeBtn: {focus: () => { stash.focused = (stash.focused || 0) + 1; stash.inside = true; }}}; stash.opens.push(stash.drawer); const d = stash.drawer;
     d.close = () => { if (d.closed) return; d.closed = 1; stash.drawer = null; if (o.onClose) o.onClose(); }; return {close: d.close}; }};
   const Chart = {mount: (el, o) => { const c = {o, updates: 0, destroys: 0, update: () => { c.updates++; }, destroy: () => { c.destroys++; }}; stash.chartMounts.push(c); return c; }};
   const timers = {fns: [], cleared: 0}, doc = target(), win = target(); let stored = over.lastVisit !== undefined ? over.lastVisit : MARKER, writes = 0;
-  const docq = (sel) => (stash.drawer ? (sel === "[data-drawer-root]" ? stash.drawer.root : sel === ".drawer-title" ? stash.drawer.title : sel === ".drawer-root.rs-drawer" ? stash.drawer.domRoot : sel === "header" ? {getBoundingClientRect: () => ({bottom: 77})} : null) : null);
+  const docq = (sel) => (stash.drawer ? (sel === "[data-drawer-root]" ? stash.drawer.root : sel === ".drawer-title" ? stash.drawer.title : sel === ".drawer-root.rs-drawer" ? stash.drawer.domRoot : sel === ".detail-drawer" ? stash.drawer.aside : sel === ".drawer-close" ? stash.drawer.closeBtn : null) : (sel === ".detail-drawer" || sel === ".drawer-close") && stash.opens.length ? (sel === ".detail-drawer" ? stash.opens[stash.opens.length - 1].aside : stash.opens[stash.opens.length - 1].closeBtn) : null);
   doc.querySelector = docq;
-  const deps = {Market, Research, Deals, Drawer, Chart, Address: require(path.join(dir, "state", "address.js")), history: hist, Loader, Model, doc, win: dwin, now: () => NOW,
+  const deps = {Market, Research, Deals, Drawer, Chart, Address: require(path.join(dir, "state", "address.js")), history: hist, Loader, Model, doc, win: dwin, now: () => clock.t,
     setTimeout: (f, ms) => { stash.timeouts.push({f, ms, on: true}); return stash.timeouts.length; }, clearTimeout: (id) => { if (stash.timeouts[id - 1] && stash.timeouts[id - 1].on) { stash.timeouts[id - 1].on = false; stash.cleared++; } }, LastVisit: {read: () => stored, mark: () => { writes++; }, exists: () => true},
     setInterval: (f, ms) => { timers.fns.push({f, ms, on: true}); return timers.fns.length; }, clearInterval: (id) => { if (timers.fns[id - 1] && timers.fns[id - 1].on) { timers.fns[id - 1].on = false; timers.cleared++; } }};
   const flush = () => { const live = stash.timeouts.filter((t) => t.on); live.forEach((t) => { t.on = false; t.f(); }); return live.length; };
-  return {deps, calls, counts, args, gate, gates, timers, doc, win: dwin, dwin, stash, hist, flush, STOCK, root: fakeRoot(), page: ResearchPage.create(deps), writes: () => writes, fixture};
+  return {deps, calls, counts, args, gate, gates, timers, doc, win: dwin, dwin, stash, hist, flush, STOCK, clock, root: fakeRoot(), page: ResearchPage.create(deps), writes: () => writes, fixture};
 }
 const settle = () => new Promise((r) => setTimeout(r, 15));
 const strip = (h) => h.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ");
@@ -577,13 +579,13 @@ const stOf = (groww) => ok(Object.assign(clone(FIXTURE.state), {connections: Obj
 const rawOf = (over) => Object.assign({stock: ok(STOCK.stock), candles: ok(STOCK.candles["6M"]), news: ok(STOCK.news), announcements: ok(STOCK.announcements), insider: ok(STOCK.insider_for), funds: ok(STOCK.funds_for)}, over);
 
 check("stock fixture: the engine's own keys, invented names only", () => {
-  assert.deepStrictEqual(Object.keys(STOCK).sort(), ["announcements", "announcements_error", "candles", "candles_empty", "funds_for", "insider_empty", "insider_for", "lookup", "lookup_band", "lookup_unpriced", "news", "news_empty", "search", "search_none", "search_one", "stock"]);
+  assert.deepStrictEqual(Object.keys(STOCK).sort(), ["announcements", "announcements_error", "candles", "candles_empty", "funds_for", "insider_empty", "insider_error", "insider_for", "lookup", "lookup_band", "lookup_unpriced", "news", "news_empty", "news_error", "news_partial", "search", "search_none", "search_one", "stock", "stock_error"]);
   for (const m of JSON.stringify(STOCK).match(/SAMPLE-[A-Z]\b|Sample (?:Person|Investor|Mutual Fund|Insurance) [A-Za-z]+|Sample Company [A-Z]\b/g)) assert.ok(/^SAMPLE-[A-F]$|^Sample Company [A-F]$|^Sample (Person|Investor|Insurance) (One|Two)$|^Sample Mutual Fund One$/.test(m), m);
 });
 check("stock model: safeLink keeps only http and https addresses with a host", () => {
   for (const [u, want] of [["https://x.example.invalid/a", "https://x.example.invalid/a"], ["http://x.example.invalid", "http://x.example.invalid"], ["HTTPS://X.EXAMPLE.INVALID/p?q=1#f", "HTTPS://X.EXAMPLE.INVALID/p?q=1#f"], ["https://x.example.invalid:8080/a", "https://x.example.invalid:8080/a"],
     ["javascript:alert(1)", null], ["JaVaScRiPt:alert(1)", null], ["//evil.example", null], ["//evil.example/x.pdf", null], ["data:text/html,x", null], ["", null], ["   ", null], ["ftp://x.example.invalid", null], ["https://", null], ["https:///path", null],
-    ["https://x.example.invalid/a b", null], ["https://x.example.invalid/\u0000", null], ["https://u:p@x.example.invalid/", null], ["https://x.example.invalid\\@evil.example", null], ["/relative/path", null], ["https:/x.example.invalid", null],
+    ["https://x.example.invalid/a b", null], ["https://x.example.invalid/\u0000", null], ["https://u:p@x.example.invalid/", null], ["https://x.example.invalid\\@evil.example", null], ["/relative/path", null], ["javascript://host/%0Aalert(1)", null], ["https://x.example.invalid/a\\b", null], ["https://x.example.invalid/a%5Cb", "https://x.example.invalid/a%5Cb"], ["javascript://example.invalid/%0Ahttps://x.example.invalid", null], ["JAVASCRIPT://x/%0A", null], ["vbscript:x", null], ["https://x.example.invalid/\n", null], ["https:/x.example.invalid", null],
     ['https://x.example.invalid/"onmouseover="x', null], ["https://x.example.invalid/<b>", null], ["https://" + "a".repeat(2100), null], [undefined, null], [null, null], [5, null], [{}, null], [["https://x.example.invalid"], null], ["https://x y.invalid", null], ["https://-bad.invalid/", null]])
     assert.strictEqual(StockModel.safeLink(u), want, JSON.stringify(u));
 });
@@ -595,7 +597,7 @@ check("stock model: the card is the engine's fractions formatted, with no verdic
   assert.strictEqual(m.momentum.rows[6].value, "Yes"); assert.strictEqual(m.momentum.word, "Strong"); assert.strictEqual(m.momentum.summary, STOCK.lookup.momentum_summary);
   const five = StockModel.card(lookupOf("lookup", {momentum: Object.assign({}, STOCK.lookup.momentum, {ret_1m: 0.052})}), null); assert.strictEqual(five.momentum.rows[0].value, "▲ +5.20%"); assert.strictEqual(five.momentum.rows[0].tone, "profit");
   assert.strictEqual(StockModel.card(lookupOf("lookup", {momentum: Object.assign({}, STOCK.lookup.momentum, {ret_1m: -0.0123, above_200dma: false})}), null).momentum.rows[0].value, "▼ −1.23%");
-  assert.strictEqual(m.held, "The practice account holds 10 shares, average price ₹112.50; stop at ₹103.19 (trailing)."); assert.strictEqual(m.band, "Price band: Not available".replace("Price band: ", ""));
+  assert.strictEqual(m.held, "The practice account holds 10 shares, average price ₹112.50; stop at ₹103.19 (trailing)."); assert.strictEqual(m.band, "Not available"); assert.strictEqual(m.priceTime, "time not known", "the engine gives a look-up price no time");
   assert.deepStrictEqual(Object.keys(m).filter((k) => /score|grade|check|rating|verdict|recommend|buy|sell|signal/i.test(k)), [], "nothing of the page's own");
   assert.strictEqual(m.filters.note, "filter data unavailable: promoter pledges (buys are held back only by the other rules)"); assert.deepStrictEqual([m.filters.known, m.filters.flags, m.filters.block], [true, [], false]);
 });
@@ -609,10 +611,12 @@ check("stock model: an unpriced stock, a banded one with reasons, and a held one
   assert.strictEqual(StockModel.card(lookupOf("lookup", {matched_from: "sample"}), null).matched, "sample");
   for (const r of [bad(500, "x"), undefined, null, ok({}), ok([]), ok({ticker: ""})]) { const m = StockModel.card(r, null); assert.strictEqual(m.state, "error"); assert.strictEqual(m.message, "Could not load this. Try again."); }
 });
-check("stock model: the Groww line only when the engine says Groww is set up", () => {
-  assert.strictEqual(StockModel.card(lookupOf(), stOf(true)).grow, "With Groww set up, this price is read through Groww, which can use one of Groww's daily logins.");
-  for (const st of [stOf(false), null, undefined, ok({}), ok({connections: {}}), ok({connections: {groww: "yes"}}), bad(500, "x"), ok({connections: {groww: 1}})]) assert.strictEqual(StockModel.card(lookupOf(), st).grow, null, JSON.stringify(st));
-  assert.strictEqual(StockModel.card(lookupOf(), {connections: {groww: true}}).grow !== null, true, "a bare state object works too");
+check("stock model: the Groww line says set up, says nothing when not set up, and says it is not known when the state was not read", () => {
+  const line = "With Groww set up, a look-up may read the price through Groww, which can use one of Groww's daily logins.", unknown = "It is not known whether Groww is set up; a look-up may read the price through Groww.";
+  assert.strictEqual(StockModel.card(lookupOf(), stOf(true)).grow, line); assert.strictEqual(StockModel.card(lookupOf(), stOf(false)).grow, null);
+  for (const st of [null, undefined, ok({}), ok({connections: {}}), ok({connections: {groww: "yes"}}), bad(500, "x"), ok({connections: {groww: 1}}), ok({connections: null})]) assert.strictEqual(StockModel.card(lookupOf(), st).grow, unknown, JSON.stringify(st));
+  assert.strictEqual(StockModel.card(lookupOf(), {connections: {groww: true}}).grow, line, "a bare state object works too"); assert.strictEqual(StockModel.card(lookupOf(), {connections: {groww: false}}).grow, null);
+  assert.deepStrictEqual([StockModel.growwLine(true), StockModel.growwLine(false), StockModel.growwLine(null)], [line, null, unknown]);
 });
 check("stock model: the drawer's parts, each its own state, with the engine's figures and times", () => {
   const m = StockModel.drawer(rawOf(), NOW);
@@ -641,13 +645,31 @@ check("stock model: a failed part marks only itself; empty and odd answers read 
   assert.deepStrictEqual([e.announcements.state, e.announcements.message], ["empty", "NSE did not answer (invented)"]); assert.strictEqual(e.insider.message, "No insider trades in this stock in the last 30 days."); assert.strictEqual(e.funds.message, "the book is old");
   const odd = StockModel.drawer({}, NOW); for (const k of ["price", "figures", "chart", "news", "announcements", "insider", "funds"]) assert.strictEqual(odd[k].state, "error", k); assert.strictEqual(odd.asOf, null); assert.strictEqual(odd.title, null);
   for (const t of [undefined, null, 5, "x", [], {}, {fetched_at: "1"}]) assert.strictEqual(StockModel.drawer(rawOf({stock: ok({price: {}, fundamentals: null, fetched_at: t})}), NOW).asOf, null, JSON.stringify(t));
-  assert.strictEqual(StockModel.drawer(rawOf({stock: ok({price: {}, fundamentals: null, week52: null, fetched_at: 1.7e9})}), NOW).figures.rows.every((r) => r.value === "Not available"), true, "no fundamentals: every figure is Not available, never 0");
+  assert.strictEqual(StockModel.drawer(rawOf({stock: ok({price: {last: 10}, fundamentals: null, week52: null, fetched_at: 1.7e9})}), NOW).figures.rows.every((r) => r.value === "Not available"), true, "no fundamentals: every figure is Not available, never 0");
   const every = []; (function walk(v) { if (typeof v === "string") every.push(v); else if (v && typeof v === "object") Object.values(v).forEach(walk); })(StockModel.drawer(rawOf({stock: ok({price: {}})}), NOW)); every.forEach((s) => assert.ok(!/\bNaN\b|undefined|\bnull\b/.test(s), s));
 });
 check("stock model: at most 50 insider and fund rows are drawn", () => {
   const many = (rows) => Array.from({length: 60}, (_, i) => Object.assign({}, rows[0], {date: "2026-12-10"}));
   const m = StockModel.drawer(rawOf({insider: ok(Object.assign(clone(STOCK.insider_for), {trades: many(STOCK.insider_for.trades)})), funds: ok(Object.assign(clone(STOCK.funds_for), {trades: many(STOCK.funds_for.trades)}))}), NOW);
   assert.deepStrictEqual([m.insider.rows.length, m.funds.rows.length], [50, 50]);
+});
+check("stock model: a deal row with no client, or no person, reads Not available", () => {
+  const f = clone(STOCK.funds_for); delete f.trades[0].client; f.trades[1].client = ""; const i = clone(STOCK.insider_for); delete i.trades[0].person; i.trades[1].person = "  ";
+  const m = StockModel.drawer(rawOf({funds: ok(f), insider: ok(i)}), NOW); assert.deepStrictEqual([m.funds.rows[0].who, m.funds.rows[1].who, m.insider.rows[0].who, m.insider.rows[1].who], ["Not available", "Not available", "Not available", "Not available"]);
+});
+check("stock model: engine errors show: an unread stock page, a failed news feed, rows kept beside a failed read", () => {
+  const sErr = StockModel.drawer(rawOf({stock: ok(STOCK.stock_error)}), NOW);
+  assert.deepStrictEqual([sErr.price.state, sErr.price.message, sErr.figures.state, sErr.figures.message, sErr.asOf], ["empty", "Could not be read: RuntimeError: Yahoo did not answer (invented)", "empty", "Could not be read: RuntimeError: Yahoo did not answer (invented)", null], "no fresh As of, no ready figures");
+  const noText = clone(STOCK.stock_error); noText.error = null; noText.errors = {yahoo: "RuntimeError: reason from the part"}; assert.strictEqual(StockModel.drawer(rawOf({stock: ok(noText)}), NOW).price.message, "Could not be read: RuntimeError: reason from the part");
+  noText.errors = {}; assert.strictEqual(StockModel.drawer(rawOf({stock: ok(noText)}), NOW).price.message, "Could not be read: the stock page returned no figures.");
+  const withErr = clone(STOCK.stock); withErr.error = "partial read"; assert.strictEqual(StockModel.drawer(rawOf({stock: ok(withErr)}), NOW).price.state, "empty", "the engine's error text wins");
+  assert.strictEqual(StockModel.drawer(rawOf({stock: ok({ticker: "SAMPLE-A", fetched_at: 1.7e9})}), NOW).price.state, "error", "an answer with no price object is not drawn as figures"); assert.strictEqual(StockModel.drawer(rawOf({stock: ok({price: null})}), NOW).figures.state, "error");
+  const nErr = StockModel.drawer(rawOf({news: ok(STOCK.news_error)}), NOW).news; assert.deepStrictEqual([nErr.state, nErr.message], ["empty", "Could not be read: news: RuntimeError: the feed did not answer (invented)"], "a failed feed is not 'no headlines'");
+  const nPart = StockModel.drawer(rawOf({news: ok(STOCK.news_partial)}), NOW).news; assert.strictEqual(nPart.state, "ready"); assert.strictEqual(nPart.items.length, 1); assert.ok(nPart.note.includes("Some news could not be read: second feed: TimeoutError: no answer (invented)"));
+  assert.strictEqual(StockModel.drawer(rawOf({news: ok(STOCK.news_empty)}), NOW).news.message, "No headlines were found for this stock.");
+  const ins = StockModel.drawer(rawOf({insider: ok(STOCK.insider_error), funds: ok(Object.assign(clone(STOCK.funds_for), {error: "BSE refused (invented)"}))}), NOW);
+  assert.strictEqual(ins.insider.state, "ready"); assert.strictEqual(ins.insider.rows.length, 1); assert.strictEqual(ins.insider.stale, true); assert.ok(ins.insider.note.includes("The latest read failed (NSE refused the request (invented)), so these rows are from the earlier read.") && ins.insider.note.includes("Updated "));
+  assert.strictEqual(ins.funds.stale, true); assert.ok(ins.funds.note.includes("BSE refused (invented)")); assert.strictEqual(StockModel.drawer(rawOf(), NOW).insider.stale, false);
 });
 check("stock model: the model never changes what it is given", () => {
   const raw = rawOf(), b = JSON.stringify(raw); StockModel.drawer(raw, NOW); assert.strictEqual(JSON.stringify(raw), b); const l = lookupOf(), bl = JSON.stringify(l); StockModel.card(l, stOf(true)); assert.strictEqual(JSON.stringify(l), bl);
@@ -674,6 +696,11 @@ check("look-up: a suggestions answer that comes after the look-up was sent draws
   const r = pageRig(); await r.page.render(r.root); let release; r.deps.Research.search = () => new Promise((res) => { release = () => res(clone(STOCK.search)); });
   r.root.type("sample"); r.flush(); await settle(); r.root.input.value = "sample"; r.root.key("Enter"); await settle(); assert.strictEqual(r.counts.lookup, 1);
   release(); await settle(); assert.strictEqual(r.root.html("rs-suggest"), "", "the list does not come back over the card"); assert.strictEqual(r.root.input.attrs["aria-expanded"], "false"); r.page.leave();
+});
+check("look-up: suggestion names and codes are escaped", async () => {
+  const evil = [{symbol: "SAMPLE-A", name: "<img src=x onerror=alert(1)>", score: 100}, {symbol: "<b>S</b>", name: "<script>x</script>", score: 80}];
+  const r = pageRig({answers: {search: evil}}); await r.page.render(r.root); r.root.type("sample"); r.flush(); await settle(); const h = r.root.html("rs-suggest");
+  assert.ok(!h.includes("<img") && !h.includes("<script>") && !h.includes("<b>S</b>") && h.includes("&lt;img src=x onerror=alert(1)&gt;") && h.includes('data-symbol="&lt;b&gt;S&lt;/b&gt;"'), h); r.page.leave();
 });
 check("look-up: arrow keys move through the options, Enter on one looks it up once and draws the card with Open stock page", async () => {
   const r = pageRig(); await r.page.render(r.root); r.root.type("sample"); r.flush(); await settle();
@@ -703,11 +730,12 @@ check("look-up: a search that fails says so and leaves the box usable; no match 
   const r = pageRig({answers: {search: {__error: {status: 500, message: "x"}}}}); await r.page.render(r.root); r.root.type("sample"); r.flush(); await settle(); assert.ok(textOf(r.root.html("rs-suggest")).includes("Suggestions are not available. You can still press Look up.")); assert.strictEqual(r.counts.search, 1);
   const n = pageRig(); await n.page.render(n.root); n.root.type("zzzz"); n.flush(); await settle(); assert.ok(textOf(n.root.html("rs-suggest")).includes("No matches.")); assert.strictEqual(n.root.input.attrs["aria-expanded"], "false"); r.page.leave(); n.page.leave();
 });
-check("look-up: the Groww line only when the engine says Groww is set up; hostile engine text is escaped", async () => {
+check("look-up: the Groww line says set up, nothing when not set up, and not known until the state is read; hostile engine text is escaped", async () => {
+  const unread = pageRig(); const held = unread.gate("state"); const early = unread.page.render(unread.root); await settle(); assert.ok(textOf(unread.root.html("rs-groww")).includes("It is not known whether Groww is set up; a look-up may read the price through Groww."), "before the state is read"); held.go(); await early; unread.page.leave();
   const off = pageRig(); await off.page.render(off.root); assert.strictEqual(off.root.html("rs-groww"), "");
   const st = clone(FIXTURE.state); st.connections.groww = true; const on = pageRig({fixture: Object.assign(clone(FIXTURE), {state: st})}); await on.page.render(on.root);
-  assert.ok(textOf(on.root.html("rs-groww")).includes("With Groww set up, this price is read through Groww, which can use one of Groww's daily logins."));
-  on.root.input.value = "SAMPLE-A"; on.root.clickAct("lookup"); await settle(); assert.ok(textOf(on.root.html("rs-card")).includes("Groww's daily logins."));
+  assert.ok(textOf(on.root.html("rs-groww")).includes("With Groww set up, a look-up may read the price through Groww, which can use one of Groww's daily logins."));
+  on.root.input.value = "SAMPLE-A"; on.root.clickAct("lookup"); await settle(); assert.ok(textOf(on.root.html("rs-card")).includes("a look-up may read the price through Groww, which can use one of Groww's daily logins.") && textOf(on.root.html("rs-card")).includes("Price time time not known"));
   const evil = pageRig({answers: {lookup: Object.assign(clone(STOCK.lookup), {name: "<img src=x onerror=alert(1)>", momentum_summary: "<script>x</script>", filter_reasons: ["<b>r</b>"], filter_flags: ["<i>f</i>"], band_note: "<u>b</u>", matched_from: "<s>m</s>"})}});
   await evil.page.render(evil.root); evil.root.input.value = "SAMPLE-A"; evil.root.clickAct("lookup"); await settle(); const c = evil.root.html("rs-card");
   for (const raw of ["<img", "<script>", "<b>r</b>", "<i>f</i>", "<u>b</u>", "<s>m</s>"]) assert.ok(!c.includes(raw), raw); assert.ok(c.includes("&lt;img src=x onerror=alert(1)&gt;") && c.includes("&lt;b&gt;r&lt;/b&gt;"));
@@ -716,13 +744,17 @@ check("look-up: the Groww line only when the engine says Groww is set up; hostil
 });
 
 // ---- the stock drawer -----------------------------------------------------------------------------------------------------------------
-check("drawer: Open stock page opens it below the header, puts ?stock in the address and loads six parts, never the look-up", async () => {
+check("drawer: Open stock page opens it full height, puts ?stock in the address and loads five parts, never the look-up; the news waits for Show news", async () => {
   const r = pageRig(); await r.page.render(r.root); const before = r.counts.lookup || 0;
   r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle();
-  assert.strictEqual(r.stash.opens.length, 1); const d = r.stash.opens[0]; assert.strictEqual(d.o.title, "SAMPLE-A"); assert.strictEqual(d.o.className, "rs-drawer"); assert.strictEqual(d.domRoot.style.top, "77px", "below the header, so Stop stays in view");
-  assert.deepStrictEqual(r.hist.replaced, ["#research?stock=SAMPLE-A"]); for (const k of ["stock", "candles", "news", "announcements", "insider", "funds"]) assert.strictEqual(r.counts[k], 1, k);
-  assert.deepStrictEqual(r.args.candles[0], ["SAMPLE-A", "6M"]); assert.deepStrictEqual(r.args.insider[0], ["SAMPLE-A"]); assert.strictEqual(r.counts.lookup || 0, before, "the drawer reads six other things and never the look-up");
-  for (const id of ["st-price", "st-chart", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"]) assert.ok(d.root.html(id).includes('data-section="' + id + '"') && d.root.html(id).includes('data-state="ready"'), id);
+  assert.strictEqual(r.stash.opens.length, 1); const d = r.stash.opens[0]; assert.strictEqual(d.o.title, "SAMPLE-A"); assert.strictEqual(d.o.className, "rs-drawer"); assert.strictEqual(d.domRoot.style.top, undefined, "no measuring of the header: the drawer is full height");
+  assert.deepStrictEqual(r.hist.replaced, ["#research?stock=SAMPLE-A"]); for (const k of ["stock", "candles", "announcements", "insider", "funds"]) assert.strictEqual(r.counts[k], 1, k);
+  assert.strictEqual(r.counts.news || 0, 0, "the news may cost money at the engine: not read until asked");
+  assert.deepStrictEqual(r.args.candles[0], ["SAMPLE-A", "6M"]); assert.deepStrictEqual(r.args.insider[0], ["SAMPLE-A"]); assert.strictEqual(r.counts.lookup || 0, before, "the drawer reads other things and never the look-up");
+  for (const id of ["st-price", "st-chart", "st-figures", "st-announcements", "st-insider", "st-funds"]) assert.ok(d.root.html(id).includes('data-section="' + id + '"') && d.root.html(id).includes('data-state="ready"'), id);
+  const ask = d.root.html("st-news"); assert.ok(ask.includes('data-state="ready"') && textOf(ask).includes("Reading news may use the paid headline tagger, if it is switched on.") && ask.includes('<button type="button" class="ov-button" data-action="show-news">Show news</button>'));
+  assert.deepStrictEqual(["st-price", "st-chart", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"].map((id) => /<h2[^>]*>([^<]*)<\/h2>/.exec(d.root.html(id))[1]), ["Price", "Price chart", "Key figures", "News", "Announcements", "Insider trades", "Fund deals"]);
+  d.root.clickAct("show-news"); await settle(); assert.strictEqual(r.counts.news, 1); assert.ok(d.root.html("st-news").includes('data-state="ready"') && textOf(d.root.html("st-news")).includes("Sample Company A wins an invented order")); d.root.clickAct("show-news"); await settle(); assert.strictEqual(r.counts.news, 1, "the button is gone once the news is shown");
   assert.strictEqual(d.title.textContent, "Sample Company A"); assert.deepStrictEqual(r.stash.chartMounts[0].o.ranges, ["1M", "6M", "1Y"]); assert.strictEqual(r.stash.chartMounts[0].o.range, "6M"); assert.strictEqual(r.stash.chartMounts[0].o.points.length, 60);
   const text = textOf(d.root.html("st-price") + d.root.html("st-figures") + d.root.html("st-announcements") + d.root.html("st-insider") + d.root.html("st-funds"));
   assert.ok(text.includes("As of 10:30 IST.") && text.includes("₹112.50") && text.includes("22.5") && text.includes("2026-12-12 17:45:02") && text.includes("Sample Person One") && text.includes("Sample Mutual Fund One") && text.includes("Inputs to research, not recommendations."));
@@ -743,20 +775,61 @@ check("drawer: #research?stock=SAMPLE-A opens it on render, with no look-up; clo
   r.dwin.location.hash = "#research"; r.dwin.fire("hashchange"); assert.strictEqual(r.stash.opens[1].closed, 1); r.page.leave(); assert.strictEqual(r.dwin.live(), 0, "the hashchange listener is gone");
   const o = pageRig({hash: "#overview?stock=SAMPLE-A"}); await o.page.render(o.root); assert.strictEqual(o.stash.opens.length, 0, "only on the research page"); o.page.leave();
 });
-check("drawer: a hostile symbol in the address is refused by the services' own check, nothing is sent, and it shows as plain text", async () => {
+check("drawer: a symbol the services would refuse shows as plain text with one message, no parts, nothing sent", async () => {
   const ResearchService = require(path.join(dir, "services", "research-service.js")), DealsService = require(path.join(dir, "services", "deals-service.js")), sent = [];
   const Api = {get: (p) => { sent.push(p); return Promise.resolve({}); }, post: () => { throw new Error("post"); }};
-  for (const hostile of ["%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E", "..%2F..%2Fetc", "A%20B", "%3Cb%3Ex%3C%2Fb%3E"]) {
+  for (const hostile of ["%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E", "..%2F..%2Fetc", "A%20B", "%3Cb%3Ex%3C%2Fb%3E", "A".repeat(26), "A".repeat(21), "%C3%A9", "A%2FB"]) {
     const r = pageRig({hash: "#research?stock=" + hostile}); const real = ResearchService.create(Api), deals = DealsService.create(Api);
-    Object.assign(r.deps.Research, {stock: real.stock, candles: real.candles, news: real.news, announcements: real.announcements}); Object.assign(r.deps.Deals, {insiderFor: deals.insiderFor, fundsFor: deals.fundsFor});
+    Object.assign(r.deps.Research, {validSymbol: real.validSymbol, stock: real.stock, candles: real.candles, news: real.news, announcements: real.announcements}); Object.assign(r.deps.Deals, {insiderFor: deals.insiderFor, fundsFor: deals.fundsFor});
     await r.page.render(r.root); await settle(); const d = r.stash.opens[0]; assert.ok(d, hostile); assert.strictEqual(d.o.title, decodeURIComponent(hostile), "the title is plain text for the drawer to escape");
-    for (const id of ["st-price", "st-chart", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"]) assert.ok(d.root.html(id).includes('data-state="error"'), id + " " + hostile);
-    const all = ["st-price", "st-news", "st-funds"].map((i) => d.root.html(i)).join(""); assert.ok(!/<img|<b>|onerror/.test(all.replace(/&lt;[^]*?&gt;/g, "")), hostile); r.page.leave();
+    assert.ok(d.o.html.includes("That is not a stock code.") && !d.o.html.includes("data-section") && !d.o.html.includes("data-retry") && !d.o.html.includes(decodeURIComponent(hostile).slice(0, 3) + "<") , hostile + " " + d.o.html);
+    assert.strictEqual(Object.keys(d.root.writes).length, 0, "no part is drawn"); r.page.leave();
   }
   assert.deepStrictEqual(sent, [], "not one request went out");
+  const ok2 = pageRig({hash: "#research?stock=sample-a"}); await ok2.page.render(ok2.root); await settle(); assert.ok(!ok2.stash.opens[0].o.html.includes("not a stock code") && ok2.counts.stock === 1, "a lower-case code is fine"); ok2.page.leave();
+});
+check("drawer: Back or an address change while it is open leaves that address alone; closing it by itself removes only its own parameter", async () => {
+  const r = pageRig(); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0], n = r.hist.replaced.length; assert.strictEqual(r.dwin.location.hash, "#research?stock=SAMPLE-A");
+  r.dwin.location.hash = "#overview"; d.close(); assert.strictEqual(r.hist.replaced.length, n, "the shell closed the drawer after the address changed: nothing is rewritten"); assert.strictEqual(r.dwin.location.hash, "#overview");
+  const e = pageRig(); await e.page.render(e.root); e.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const m = e.hist.replaced.length; e.stash.opens[0].close(); assert.strictEqual(e.hist.replaced.length, m + 1); assert.strictEqual(e.dwin.location.hash, "#research", "Escape or Close: the parameter goes");
+  const c = pageRig(); await c.page.render(c.root); c.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const k = c.hist.replaced.length; c.dwin.location.hash = "#research?stock=SAMPLE-C"; c.stash.opens[0].close(); assert.strictEqual(c.hist.replaced.length, k, "another stock's address is not removed by this one closing");
+  const o = pageRig(); await o.page.render(o.root); o.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const q = o.hist.replaced.length; o.dwin.location.hash = "#research?x=1&stock=SAMPLE-A%20"; o.stash.opens[0].close(); assert.strictEqual(o.hist.replaced.length, q + 1, "the same stock with other parameters or a trailing space still counts");
+  const src = fs.readFileSync(path.join(dir, "pages", "research-stock.js"), "utf8"); assert.strictEqual((src.match(/Address\.replace\(/g) || []).length, 2, "two replaces: open (from a click) and close (only while the address names this stock)");
+  r.page.leave(); e.page.leave(); c.page.leave(); o.page.leave();
+});
+check("drawer: opened by an address change, focus goes into the drawer after the app's own focus move", async () => {
+  const r = pageRig({hash: "#research?stock=SAMPLE-A"}); await r.page.render(r.root); await settle(); assert.ok(!r.stash.focused, "nothing is focused before the app has moved focus"); const queued = r.stash.timeouts.filter((x) => x.on && x.ms === 0); assert.strictEqual(queued.length, 1, "one deferred step, after the page area was focused");
+  r.stash.inside = false; r.flush(); assert.strictEqual(r.stash.focused, 1, "the close button gets focus"); r.page.leave();
+  const b = pageRig(); await b.page.render(b.root); b.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); assert.strictEqual(b.stash.timeouts.filter((x) => x.ms === 0).length, 0, "opened by the card's own button: focus is already in the drawer"); b.page.leave();
+  const k = pageRig({hash: "#research?stock=SAMPLE-A"}); await k.page.render(k.root); k.stash.inside = true; k.flush(); assert.ok(!k.stash.focused, "focus already inside: left alone"); k.page.leave();
+  const g = pageRig({hash: "#research?stock=SAMPLE-A"}); await g.page.render(g.root); g.stash.opens[0].close(); g.flush(); assert.ok(!g.stash.focused, "a drawer that was closed meanwhile takes no focus"); g.page.leave();
+});
+check("drawer: a stock read less than a minute ago is not read again; a range change reads only the chart; failures are never kept", async () => {
+  const r = pageRig(); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); r.stash.opens[0].root.clickAct("show-news"); await settle();
+  const first = {...r.counts}; r.stash.opens[0].close(); r.clock.t = NOW + 30000; r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d2 = r.stash.opens[1];
+  for (const k of ["stock", "candles", "news", "announcements", "insider", "funds"]) assert.strictEqual(r.counts[k], first[k], k + " is not read again");
+  assert.ok(textOf(d2.root.html("st-read")).includes("Read at 10:30 IST (an earlier read of this stock, less than a minute old)."), d2.root.html("st-read")); assert.ok(d2.root.html("st-news").includes("Sample Company A wins an invented order") && d2.root.html("st-price").includes("data-state=\"ready\""));
+  assert.strictEqual(r.stash.chartMounts[r.stash.chartMounts.length - 1].o.range, "6M");
+  const before = {...r.counts}; r.stash.chartMounts[r.stash.chartMounts.length - 1].o.onRange("1M"); await settle(); const after = r.counts; for (const k of ["stock", "news", "announcements", "insider", "funds"]) assert.strictEqual(after[k], before[k], "a range change reads only the chart: " + k); assert.strictEqual(after.candles, before.candles + 1);
+  d2.close(); r.clock.t = NOW + 30000; r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); assert.strictEqual(r.counts.candles, after.candles, "the 6M chart that was read is what is kept, not the 1M one");
+  const again = r.stash.chartMounts[r.stash.chartMounts.length - 1].o; assert.deepStrictEqual([again.range, again.points.length], ["6M", 60], "the reopened chart is the 6M one"); r.stash.opens[2].close();
+  r.clock.t = NOW + 61000; r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); for (const k of ["stock", "candles", "announcements", "insider", "funds"]) assert.ok(r.counts[k] > first[k], k + " is read again after a minute"); assert.strictEqual(r.counts.news, first.news, "the news is not re-read unless asked"); r.stash.opens[3].close();
+  const f = pageRig({answers: {stock: {__error: {status: 500, message: "x"}}}}); await f.page.render(f.root); f.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); f.stash.opens[0].close(); f.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); assert.strictEqual(f.counts.stock, 2, "a failed read is read again");
+  const o = pageRig(); await o.page.render(o.root); o.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); o.stash.opens[0].close(); await o.page.render(o.root); o.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); assert.strictEqual(o.counts.stock, 2, "leaving and coming back starts clean"); r.page.leave(); f.page.leave(); o.page.leave();
+});
+check("drawer: engine errors reach the page: an unread stock, a failed news feed, rows kept with a failed read", async () => {
+  const r = pageRig({answers: {stock: STOCK.stock_error, news: STOCK.news_error, insider: STOCK.insider_error}}); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0]; d.root.clickAct("show-news"); await settle();
+  assert.ok(d.root.html("st-price").includes('data-state="empty"') && textOf(d.root.html("st-price")).includes("Could not be read: RuntimeError: Yahoo did not answer (invented)") && !textOf(d.root.html("st-price")).includes("As of"));
+  assert.ok(textOf(d.root.html("st-figures")).includes("Could not be read: RuntimeError: Yahoo did not answer (invented)")); assert.ok(textOf(d.root.html("st-news")).includes("Could not be read: news: RuntimeError: the feed did not answer (invented)") && !d.root.html("st-news").includes("No headlines"));
+  assert.ok(d.root.html("st-insider").includes('data-state="ready"') && textOf(d.root.html("st-insider")).includes("Sample Person One") && textOf(d.root.html("st-insider")).includes("The latest read failed (NSE refused the request (invented)), so these rows are from the earlier read.")); r.page.leave();
+});
+check("research service: validSymbol is the engine's pattern with the Deals service's shorter limit", () => {
+  const S = ResearchService.create({get: () => Promise.resolve({}), post: () => Promise.reject(1)});
+  for (const ok1 of ["SAMPLE-A", "sample-a", " TCS ", "M&M", "A".repeat(20), "A.B", "^X"]) assert.strictEqual(S.validSymbol(ok1), true, ok1);
+  for (const no of ["", " ", "A B", "A/B", "..", "A".repeat(21), "A".repeat(26), "<b>", "é", undefined, null, 5, {}, "A?x=1", "A#b", "A%26B"]) assert.strictEqual(S.validSymbol(no), false, String(no));
 });
 check("drawer: each part loads and fails on its own, with its own retry; a failed refresh of one part never touches the others", async () => {
-  const r = pageRig({answers: {news: {__error: {status: 500, message: "boom"}}}}); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0];
+  const r = pageRig({answers: {news: {__error: {status: 500, message: "boom"}}}}); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0]; d.root.clickAct("show-news"); await settle();
   assert.ok(d.root.html("st-news").includes('data-state="error"') && d.root.html("st-news").includes('data-retry="st-news"') && !d.root.html("st-news").includes("boom"));
   for (const id of ["st-price", "st-chart", "st-figures", "st-announcements", "st-insider", "st-funds"]) assert.ok(d.root.html(id).includes('data-state="ready"'), id);
   delete r.deps.Research.news; r.deps.Research.news = () => Promise.resolve(clone(STOCK.news)); d.root.clickRetry("st-news"); await settle(); assert.ok(d.root.html("st-news").includes('data-state="ready"')); assert.strictEqual(r.counts.stock, 1, "a retry reads only its own part");
@@ -774,7 +847,7 @@ check("drawer: the chart range change reads that range once; a failure keeps the
 });
 check("drawer: outside links carry rel and target, other addresses stay plain text, engine text is escaped", async () => {
   const st = clone(STOCK); st.news.items[0].title = "<img src=x onerror=1> hot"; st.announcements.announcements[0].text = "<script>x</script>"; st.insider_for.trades[0].person = "<b>p</b>"; st.funds_for.trades[0].client = "<i>c</i>"; st.stock.name = "<u>n</u>"; st.news.items[2].title = "<s>no link</s> title";
-  const r = pageRig({stockFixture: st}); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0], all = ["st-price", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"].map((i) => d.root.html(i)).join("");
+  const r = pageRig({stockFixture: st}); await r.page.render(r.root); r.root.clickAct("open-stock", {"data-symbol": "SAMPLE-A"}); await settle(); const d = r.stash.opens[0]; d.root.clickAct("show-news"); await settle(); const all = ["st-price", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"].map((i) => d.root.html(i)).join("");
   const links = all.match(/<a [^>]*>/g) || []; assert.strictEqual(links.length, 3, "two headlines and one filing"); for (const a of links) assert.ok(/^<a href="https?:\/\/[^"]+" target="_blank" rel="noopener noreferrer">$/.test(a), a);
   assert.ok(!all.includes("javascript:") && !all.includes("//evil.example") && !all.includes("href=\"//")); for (const raw of ["<img", "<script>", "<b>p</b>", "<i>c</i>", "<u>n</u>", "<s>no link</s>"]) assert.ok(!all.includes(raw), raw); assert.ok(all.includes("&lt;s&gt;no link&lt;/s&gt; title"), "a headline with no usable link is escaped text");
   assert.ok(all.includes("&lt;img src=x onerror=1&gt; hot") && all.includes("&lt;script&gt;x&lt;/script&gt;") && all.includes("&lt;b&gt;p&lt;/b&gt;") && all.includes("&lt;i&gt;c&lt;/i&gt;")); assert.strictEqual(d.title.textContent, "<u>n</u>", "the title goes to the drawer as plain text, which escapes it"); r.page.leave();

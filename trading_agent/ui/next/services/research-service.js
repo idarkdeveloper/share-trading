@@ -31,6 +31,8 @@
       scorecard: function () { return (typeof Api.create === "function" ? Api.create({timeoutMs: SCORECARD_TIMEOUT_MS}) : Api).get("/api/scorecard"); },
       search: function (q) { var t = textOf(q); return t === null ? refuse() : Api.get("/api/search?q=" + enc(t)); },
       lookup: function (text) { var t = textOf(text); return t === null ? refuse() : Api.get("/api/lookup?ticker=" + enc(t)); },
+      // true when a stock code is one the services will send (the engine's own pattern, and the Deals service's shorter limit): a page asks before it opens a stock view
+      validSymbol: function (t) { var s = tickerOf(t); return s !== null && s.length <= 20; },
       stock: function (t) { return withTicker(t, function (e) { return "/api/stock?ticker=" + e + "&exchange=NSE"; }); },
       candles: function (t, range) {
         if (typeof range !== "string" || RANGES[range] !== true) return refuse();

@@ -166,5 +166,8 @@ Built by `build_stock` in `tests/next_research_answers.py`, rebuilt and compared
 | `announcements`, `announcements_error` | `App.announcements` over rows normalised by `nse._norm_announcement`: `at` is NSE's own text with no zone; one `file` on `example.invalid`, one `//evil.example`, one empty; the error one is the engine's `error` text. |
 | `insider_for`, `insider_empty`, `funds_for` | `InsiderBook.view(symbol)` and `BigMoneyBook.view(symbol)` over rows made by the books' own `compact`. |
 
+Error shapes the engine produces, kept so the drawer shows them: `stock_error` (`StockService.get` when Yahoo does not answer: no figures, `error` and `errors` text), `news_error` (`news_for` over a feed that failed: no items, the engine's `errors`), `news_partial` (one item and an error beside it), `insider_error` (the insider book kept from an earlier read with the latest read's `error` beside the rows).
+`/api/news` can be a paid call: `news.news_for` starts the headline tagger in the background on every read when `NEWS_TAGGER` resolves to a real tagger (`claude` is paid), and `/api/state` does not say which is set, so the drawer reads the news only when the person presses Show news.
+
 What the engine does not supply, so the card does not show it: a checklist score or a buy verdict (the old page works one out in the browser; this one shows only the engine's momentum word, its summary text, its band note and its buy-rule flags and reasons).
 `/api/lookup` can use one of Groww's daily logins when Groww is set up; the page sends it only when the owner presses Look up, presses Enter or chooses a suggestion, never from typing, the address or page load.

@@ -271,6 +271,16 @@ def _book_files(root: Path) -> None:
     fb.store("results", {"SAMPLE-C": [{"date": "2026-12-17", "filed": None}]}, now.date(), now)   # no pledge list: "filter data unavailable"
 
 
+def _stock_error_payload() -> dict[str, Any]:
+    """The stock service when Yahoo does not answer: no figures and the engine's own error text."""
+    def down(y: str) -> dict[str, Any]:
+        raise RuntimeError("Yahoo did not answer (invented)")
+    src = sp.StockSources(modules=down, shareholding=lambda s: [], daily_bars=lambda t, e: [], universe=lambda: [], peer_pe=lambda s: None, price_pair=lambda s: None,
+                          face_value=lambda s: None, band=lambda s: None)
+    got = sp.StockService(src, clock=lambda: NOW.timestamp()).get("SAMPLE-A")
+    return {k: got[k] for k in ("ticker", "exchange", "name", "fund", "price", "week52", "fundamentals", "fetched_at", "error", "errors")}
+
+
 def _stock_payload() -> dict[str, Any]:
     def raw(v: float) -> dict[str, float]:
         return {"raw": v}
@@ -296,8 +306,28 @@ class _Feed:
         return news_mod.parse_rss(xml, "Example", split_publisher=True), []
 
 
+class _FailFeed:
+    def fetch_company(self, symbol: str, name: str | None) -> tuple[list[dict[str, Any]], list[str]]:
+        return [], ["news: RuntimeError: the feed did not answer (invented)"]
+
+
+class _PartFeed(_Feed):
+    def fetch_company(self, symbol: str, name: str | None) -> tuple[list[dict[str, Any]], list[str]]:
+        items, _ = super().fetch_company(symbol, name)
+        return items[:1], ["second feed: TimeoutError: no answer (invented)"]
+
+
 class _NoTagger:
     name = "none"
+
+
+def _insider_error_view(root: Path) -> dict[str, Any]:
+    """The book kept from an earlier read, with the error the latest read left (insider_watch.InsiderBook: {"error": ...} beside the rows)."""
+    rows = [insider_watch.compact(DisclosedTrade("insider", "Sample Person One", "SAMPLE-A", "Purchase", "2026-12-10", "2026-12-11", "5000 sh (₹550000)",
+                                                 {"company": "Sample Company A", "personCategory": "Promoter Group", "acqMode": "Market Purchase"}))]
+    book = insider_watch.InsiderBook(root)
+    book._save({"updated": "2026-12-14T10:00:00+05:30", "days": 30, "rows": rows, "seen": [], "error": "NSE refused the request (invented)"})
+    return book.view("SAMPLE-A")
 
 
 def _insider_view(root: Path) -> dict[str, Any]:
@@ -341,6 +371,10 @@ def build_stock(root: Path) -> dict[str, Any]:
     out["candles"] = {r: build_candles("SAMPLE-A", r, bars, None) for r in ("1M", "6M")}
     out["candles_empty"] = build_candles("SAMPLE-A", "6M", [], None)
     out["news"] = {**news_mod.news_for("SAMPLE-A", "Sample Company A", _Feed(), _NoTagger(), None), "ticker": "SAMPLE-A"}
+    out["stock_error"] = _stock_error_payload()
+    out["news_error"] = {**news_mod.news_for("SAMPLE-A", "Sample Company A", _FailFeed(), _NoTagger(), None), "ticker": "SAMPLE-A"}
+    out["news_partial"] = {**news_mod.news_for("SAMPLE-A", "Sample Company A", _PartFeed(), _NoTagger(), None), "ticker": "SAMPLE-A"}
+    out["insider_error"] = _insider_error_view(root / "insE")
     out["news_empty"] = {"items": [], "errors": [], "tagger": "none", "ticker": "SAMPLE-A"}
     out["insider_for"], out["insider_empty"] = _insider_view(root / "ins")
     out["funds_for"] = _funds_view(root / "funds")
