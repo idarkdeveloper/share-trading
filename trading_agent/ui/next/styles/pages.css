@@ -1,86 +1,89 @@
-/* The Overview page's layout and its few own pieces, from the tokens only. Panel backgrounds and blur come from .glass in tokens.css
-   (nothing here sets either). One column below 1024 px; the chart sits beside the regime panel from 1024 px up. Nothing scrolls sideways:
+/* The Overview page's layout and its few own pieces, from the tokens only. Panel fills come from .glass in tokens.css
+   (nothing here sets one). One column below 1024 px; the chart sits beside the regime panel from 1024 px up. Nothing scrolls sideways:
    every grid cell can shrink and long engine text wraps. Every control is at least 44 px and shows a focus ring. */
-.ov-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ov-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ov-page > *, .ov-mid > *, .ov-bottom > * { min-width: 0; }
 [data-slot]:empty { display: none; }
 /* five compact tiles: 5 across from 1280 px, 3 + 2 from 1024 px, 2 across from 600 px, one column below */
-.ov-tiles { display: grid; grid-template-columns: 1fr; gap: 12px; }
-.ov-mid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.ov-tiles { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.ov-mid { display: grid; grid-template-columns: 1fr; gap: 10px; }
 /* the last row: Status and Since your last visit share it; when one is hidden the other takes the whole row */
-.ov-bottom { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.ov-bottom { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
 .ov-bottom > * { flex: 1 1 320px; }
 @media (min-width: 520px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1024px) {
-  .ov-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .ov-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
-  }
+@media (min-width: 1024px) { .ov-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* beside each other only when the content column is wide enough for both (the sidebar takes 240 px of the window) */
+@media (min-width: 1280px) { .ov-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
 @media (min-width: 1440px) { .ov-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-.ov-tiles .metric { padding: 12px 14px; }
-.ov-tiles .metric-label { display: flex; align-items: center; gap: 8px; }
-.ov-tiles .metric-label .icon { flex: none; width: 18px; height: 18px; color: var(--text); }
-.ov-tiles .metric-value { font-size: 18px; overflow-wrap: break-word; margin-top: 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.ov-tiles .metric-sub, .ov-tiles .metric-fresh { margin-top: 2px; font-size: 12px; }
-.ov-page .section { padding: 12px 14px; }
-.ov-page .section > h2 { margin-bottom: 6px; }
-.ov-line { margin: 0; padding: 0 4px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.ov-tiles .metric { padding: 10px 12px; }
+.ov-tiles .metric-label { display: flex; align-items: center; gap: 6px; }
+.ov-tiles .metric-label .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
+/* a figure never breaks across lines: "▼ −₹200" stays whole (the sub-line wraps only between its dot-separated parts) */
+.ov-tiles .metric-value { white-space: nowrap; margin-top: 6px; }
+.ov-tiles .metric-sub, .ov-tiles .metric-fresh { margin-top: 3px; }
+.ov-tiles .metric-sub .nb { white-space: nowrap; }   /* these sub-lines are short and fixed: they wrap only between their dot-separated parts */
+.ov-line { margin: 0; padding: 0 2px; font-size: 12px; color: var(--muted); line-height: 1.4; }
 
-.ov-note, .ov-status-label, .ov-reading-label { font-size: 12px; color: var(--muted); }
-.ov-note { margin: 4px 0 0; line-height: 1.4; }
-.ov-guidance { margin: 6px 0 0; line-height: 1.4; }
+.ov-note, .ov-status-label, .ov-reading-label { color: var(--muted); }
+.ov-note { margin: 4px 0 0; font-size: 12px; line-height: 1.4; }
+.ov-guidance { margin: 8px 0 0; line-height: 1.4; }
 .ov-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .ov-chips, .ov-since-list, .ov-readings, .ov-status-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.ov-status-list { flex-direction: row; flex-wrap: wrap; gap: 8px 20px; }   /* one wrapping row: each item is its label above its pill */
+.ov-status-list { flex-direction: row; flex-wrap: wrap; gap: 10px 24px; }   /* one wrapping row: each item is its label above its pill */
 .ov-reasons { margin: 0; display: flex; flex-direction: column; }
 .ov-chips { flex-direction: row; flex-wrap: wrap; }
-.ov-chip, .ov-more { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; color: var(--text); text-decoration: none; font-weight: 600; }
-.ov-chip { padding: 0 16px; border: 1px solid var(--edge); border-radius: 12px; }
-.ov-more { margin-top: 4px; padding: 0 4px; }
-.ov-chip:hover, .ov-more:hover { text-decoration: underline; }
-.ov-chip:focus-visible, .ov-button:focus-visible, .ov-more:focus-visible, .section > h2:focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
-.ov-button { min-height: 44px; min-width: 44px; margin-top: 0; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text);
-  background: transparent; border: 1px solid var(--edge); cursor: pointer; }
-.ov-button:disabled { color: var(--muted); cursor: not-allowed; border-style: dashed; }
+.ov-chip, .ov-more { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; text-decoration: none; font-weight: 600; }
+.ov-chip { padding: 0 14px; color: var(--text); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.ov-chip:hover { background: var(--panel-2); }
+.ov-more { margin-top: 2px; padding: 0 2px; color: var(--accent); font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.ov-more:hover { text-decoration: underline; }
+.ov-chip:focus-visible, .ov-button:focus-visible, .ov-more:focus-visible, .section > h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ov-button { min-height: 44px; min-width: 44px; margin-top: 0; padding: 0 14px; border-radius: var(--radius-sm); font: inherit; font-size: 13px; font-weight: 600; color: var(--text);
+  background: transparent; border: 1px solid var(--edge-strong); cursor: pointer; }
+.ov-button:hover { background: var(--panel-2); }
+.ov-button:disabled { color: var(--muted); cursor: not-allowed; border-style: dashed; border-color: var(--edge); background: transparent; }
 
 /* the regime: a large word in a full-width pill with the score beside it */
-.ov-regime-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-.ov-regime-head .badge { flex: 1 1 auto; justify-content: center; text-align: center; padding: 8px 12px; font-size: 20px; font-weight: 600; border-radius: 999px; }
-.ov-score { flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ov-regime-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ov-regime-head .badge { flex: 1 1 auto; justify-content: center; text-align: center; padding: 8px 12px; font-size: 16px; font-weight: 600; letter-spacing: 0.1em; }
+.ov-score { flex: none; font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
 .ov-reasons li { color: var(--muted); font-size: 12px; }
 .ov-readings { margin-top: 8px; }
 .ov-readings li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
 .ov-status-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .ov-reading-text { font-variant-numeric: tabular-nums; color: var(--tone, var(--text)); }
-.ov-page .chart-box { height: 250px; }
+.ov-page .chart-box { height: 240px; }
 .ov-page .chart-panel { padding: 0; border: 0; }
 
 /* investor activity: a plain table (no sticky header or inner scroll needed for 8 rows); the box scrolls sideways inside itself on a narrow window */
 .ov-table { max-height: none; margin-top: 6px; }
-.ov-table th, .ov-table td { height: 36px; min-height: 36px; padding: 0 10px; font-size: 13px; }
+.ov-table th, .ov-table td { height: 32px; min-height: 32px; padding: 0 10px; font-size: 13px; }
+.ov-table td:nth-child(2), .ov-table td:nth-child(4), .ov-table td:nth-child(5) { font-family: var(--mono); font-size: 12px; }
 .ov-table caption { display: none; }
 
 /* Claude's latest: compact cards */
 .ov-cards { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 6px; }
-.analysis-compact { padding: 10px 12px; }
+.analysis-compact { padding: 8px 10px; }
 .analysis-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.analysis-top h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.analysis-top h3 { margin: 0; font-family: var(--mono); font-size: 13px; letter-spacing: 0.04em; overflow-wrap: anywhere; }
 .analysis-compact .analysis-reason { margin: 4px 0 6px; font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .analysis-compact dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; margin: 0; }
 .analysis-compact .row { display: flex; flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 0; border-top: 0; min-width: 0; }
 .analysis-compact dt, .analysis-compact dd { flex: none; }
-.analysis-compact dt { font-size: 11px; color: var(--muted); }
+.analysis-compact dt { color: var(--muted); }
 .analysis-compact dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
-.analysis-compact .analysis-asof { margin: 6px 0 0; font-size: 11px; }
+.analysis-compact .analysis-asof { margin: 6px 0 0; }
 .ov-page .chart-box[data-empty] { height: auto; }
 .ov-reasons { display: block; padding-left: 16px; list-style: disc; }   /* one reason per line, each with a bullet */
-.ov-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.ov-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; }
 .ov-readings li { flex-direction: column; flex-wrap: nowrap; gap: 0; }
-.ov-readings .ov-reading-text { font-size: 12px; }
-@media (min-width: 1280px) { .ov-readings .ov-reading-text { white-space: nowrap; } }
+.ov-readings .ov-reading-text { font-family: var(--mono); font-size: 12px; }
 .ov-regime-head .ov-button { flex: none; }
 .ov-table td { white-space: normal; overflow-wrap: anywhere; }
 .ov-table td:nth-child(5) { white-space: nowrap; }
 
-.ov-tag { display: inline-block; margin-left: 4px; padding: 0 6px; font-size: 11px; color: var(--muted); border: 1px solid var(--edge); border-radius: 999px; }
-.ov-tiles .metric-value, .ov-tiles .metric-sub .nb { white-space: nowrap; }
+.ov-tag { display: inline-block; margin-left: 4px; padding: 0 6px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+/* a status sentence is long: keep it readable in sentence case rather than as a shouting upper-case tag */
+.ov-status-list .badge { text-transform: none; letter-spacing: 0.02em; font-size: 12px; }
+.ov-table .badge, .ov-regime-head .badge, .ov-tag { white-space: nowrap; }

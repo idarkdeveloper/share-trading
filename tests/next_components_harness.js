@@ -1025,7 +1025,7 @@ check("chart mount: draws a line in the profit colour for a rise and the loss co
     assert.strictEqual(el.box.attrs.role, "img"); assert.ok(el.box.attrs["aria-label"].includes(EVIL) && /rises/.test(el.box.attrs["aria-label"]));
     m.update([{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 1}]);
     assert.ok(lw.charts[0].removed && lw.charts.length === 2); assert.strictEqual(lw.charts[1].series[0].o.color, "#FF9A9A");
-    m.update([{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 3}]); assert.strictEqual(lw.charts[2].series[0].o.color, "#B4C2D6");
+    m.update([{t: "2026-12-10", v: 3}, {t: "2026-12-12", v: 3}]); assert.strictEqual(lw.charts[2].series[0].o.color, "#9DB4BF");
     m.destroy();
     assert.ok(lw.charts[2].removed); assert.strictEqual(el.innerHTML, "");
     assert.strictEqual(Object.values(el.listeners).reduce((a, l) => a + l.length, 0), 0);
@@ -1040,7 +1040,7 @@ check("chart mount: a soft area under the line when the library has area series,
     assert.strictEqual(s.kind, lw.AreaSeries); assert.deepStrictEqual(s.data, C.series(pts3)); assert.strictEqual(s.o.lineColor, "#5FE0AC");
     const alpha = (v) => { const m = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(v); assert.ok(m, v); return +m[4]; };
     assert.deepStrictEqual(/^rgba\((\d+),\s*(\d+),\s*(\d+)/.exec(s.o.topColor).slice(1).map(Number), [0x5F, 0xE0, 0xAC]);   // the token colour, low alpha
-    assert.ok(alpha(s.o.topColor) > 0 && alpha(s.o.topColor) <= 0.35 && alpha(s.o.bottomColor) < alpha(s.o.topColor));
+    assert.ok(alpha(s.o.topColor) > 0 && alpha(s.o.topColor) <= 0.20 && alpha(s.o.bottomColor) < alpha(s.o.topColor)); assert.strictEqual(s.o.lineWidth, 1);   // a thin line, a faint fill
     assert.ok(c.opts.rightPriceScale.scaleMargins.bottom >= 0.15 && c.opts.rightPriceScale.scaleMargins.top > 0, "room for the attribution logo under the line");
     assert.ok(!("data-empty" in el.box.attrs));
     assert.strictEqual(c.opts.timeScale.fixLeftEdge, true); assert.strictEqual(c.opts.timeScale.fixRightEdge, true); assert.strictEqual(c.opts.timeScale.borderVisible, false);

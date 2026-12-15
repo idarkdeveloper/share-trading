@@ -11,7 +11,7 @@ def _read() -> str:
 
 def _tokens() -> dict[str, str]:
     root = re.search(r":root\s*\{(.*?)\}", _read(), flags=re.S).group(1)
-    return {k: v.strip() for k, v in re.findall(r"(--[a-z-]+)\s*:\s*([^;]+);", root)}
+    return {k: v.strip() for k, v in re.findall(r"(--[a-z0-9-]+)\s*:\s*([^;]+);", root)}
 
 
 def _rgba(v: str) -> tuple[float, float, float, float]:
@@ -39,24 +39,30 @@ def _contrast(a, b):
 
 
 EXPECTED = {
-    "--ground": "#0C1322",
-    "--light-blue": "rgba(59,130,246,0.40)",
-    "--light-teal": "rgba(73,214,160,0.26)",
-    "--light-indigo": "rgba(99,102,241,0.34)",
-    "--glass": "rgba(40,62,104,0.45)",
-    "--glass-dense": "rgba(13,21,38,0.80)",
-    "--edge": "rgba(190,212,245,0.26)",
-    "--blur": "18px",
-    "--solid": "#182438",
-    "--text": "#EDF3FB",
-    "--muted": "#B4C2D6",
-    "--action": "#2563EB",
+    "--ground": "#061016",
+    "--panel": "#0A1920",
+    "--panel-2": "#0E222B",
+    "--glass": "var(--panel)",          # kept names; the look is flat since 2026-12-15
+    "--glass-dense": "var(--panel-2)",
+    "--solid": "var(--panel-2)",
+    "--edge": "rgba(126,170,190,0.22)",
+    "--edge-strong": "rgba(126,170,190,0.40)",
+    "--blur": "0",
+    "--text": "#E6F0F4",
+    "--muted": "#9DB4BF",
+    "--accent": "#7AD7EE",
+    "--action": "#2B6577",
+    "--action-hover": "#357A8F",
     "--on-action": "#FFFFFF",
     "--profit": "#5FE0AC",
     "--loss": "#FF9A9A",
     "--warning": "#F8C257",
-    "--radius": "18px",
+    "--radius": "6px",
+    "--radius-sm": "4px",
 }
+MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace'
+INKS = ("--text", "--muted", "--accent", "--profit", "--loss", "--warning")
+SURFACES = ("--ground", "--panel", "--panel-2")
 
 
 def _same(actual: str, want: str) -> bool:
@@ -77,100 +83,49 @@ def test_token_values_match_the_design():
     for name, want in EXPECTED.items():
         assert name in t and _same(t[name], want), (name, t.get(name), want)
     assert t["--font"].startswith('"Inter"')
+    assert t["--mono"] == MONO
+    assert not [k for k in t if k.startswith("--light")], "the background lights are gone"
 
 
 def test_one_root_block_and_no_tokens_declared_elsewhere():
     css = _strip_comments(_read())
     assert len(re.findall(r":root\s*\{", css)) == 1
     outside = re.sub(r":root\s*\{.*?\}", "", css, count=1, flags=re.S)
-    assert not re.search(r"--[a-z-]+\s*:", outside), "a custom property is declared outside :root"
+    assert not re.search(r"--[a-z0-9-]+\s*:", outside), "a custom property is declared outside :root"
 
 
-def test_text_is_readable_on_glass_and_on_the_bare_ground_at_every_light():
+def _resolve(t: dict[str, str], name: str) -> str:
+    v = t[name]
+    m = re.fullmatch(r"var\((--[a-z0-9-]+)\)", v)
+    return _resolve(t, m.group(1)) if m else v
+
+
+def test_every_ink_is_readable_on_the_ground_the_panel_and_the_raised_panel():
     t = _tokens()
-    ground = _rgba(t["--ground"])
-    for light in ("--light-blue", "--light-teal", "--light-indigo"):
-        bare = _over(_rgba(t[light]), ground)
-        for surface in (bare, _over(_rgba(t["--glass"]), bare), _over(_rgba(t["--glass-dense"]), bare)):
-            for ink in ("--text", "--muted", "--profit", "--loss", "--warning"):
-                assert _contrast(_rgba(t[ink]), surface) >= 4.5, (light, ink)
+    for surface in SURFACES:
+        for ink in INKS:
+            ratio = _contrast(_rgba(_resolve(t, ink)), _rgba(_resolve(t, surface)))
+            assert ratio >= 4.5, (ink, surface, round(ratio, 2))
 
 
-def test_action_and_solid_fallback_are_readable():
+def test_action_buttons_and_the_kept_panel_names_are_readable():
     t = _tokens()
-    assert _contrast(_rgba(t["--on-action"]), _rgba(t["--action"])) >= 4.5
-    for ink in ("--text", "--muted", "--profit", "--loss", "--warning"):
-        assert _contrast(_rgba(t[ink]), _rgba(t["--solid"])) >= 4.5
+    for action in ("--action", "--action-hover"):
+        assert _contrast(_rgba(t["--on-action"]), _rgba(t[action])) >= 4.5, action
+    for kept in ("--glass", "--glass-dense", "--solid"):   # the kept names point at flat panel colours
+        for ink in INKS:
+            assert _contrast(_rgba(_resolve(t, ink)), _rgba(_resolve(t, kept))) >= 4.5, (kept, ink)
+
+
+def test_the_page_is_one_flat_colour_with_no_lights_and_no_gradients():
+    css = _strip_comments(_read())
+    assert "gradient" not in css and "--light" not in css
+    body = re.search(r"\bbody\s*\{(.*?)\}", css, flags=re.S).group(1)
+    assert "background-color: var(--ground)" in body and "background-image" not in body and "background-attachment" not in body
 
 
 def _decls(body: str) -> set[str]:
     return {re.sub(r"\s+", " ", d.strip()) for d in body.split(";") if d.strip()}
-
-
-def _fallback_rules() -> dict[str, tuple[str, set[str]]]:
-    css = _strip_comments(_read())
-    pats = {
-        "attribute": r'([^{}]*\[data-effects="reduced"\][^{}]*)\{([^{}]*)\}',
-        "supports": r"@supports not \(\(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\)\)\s*\{\s*([^{}]*)\{([^{}]*)\}",
-        "media": r"@media \(prefers-reduced-transparency: reduce\)\s*\{\s*([^{}]*)\{([^{}]*)\}",
-    }
-    out = {}
-    for name, pat in pats.items():
-        m = re.search(pat, css)
-        assert m, f"fallback missing: {name}"
-        out[name] = (m.group(1), _decls(m.group(2)))
-    return out
-
-
-def test_glass_falls_back_to_solid():
-    for name, (selector, decls) in _fallback_rules().items():
-        parts = [x.strip() for x in selector.split(",")]
-        assert any(x.endswith(".glass") for x in parts), name
-        assert any(x.endswith(".glass-dense") for x in parts), name
-        for need in ("background: var(--solid)", "backdrop-filter: none", "-webkit-backdrop-filter: none"):
-            assert need in decls, (name, need)
-
-
-GRADIENT = re.compile(
-    r"radial-gradient\(\s*ellipse\s+([\d.]+)%\s+([\d.]+)%\s+at\s+([\d.]+)%\s+([\d.]+)%\s*,"
-    r"\s*var\((--[a-z-]+)\)\s*,\s*transparent 100%\s*\)"
-)
-
-
-def _lights() -> list[tuple[float, float, float, float, str]]:
-    css = _strip_comments(_read())
-    body = re.search(r"\bbody\s*\{(.*?)\}", css, flags=re.S).group(1)
-    n = body.count("radial-gradient(")
-    found = GRADIENT.findall(body)
-    assert n == 3 and len(found) == 3, (
-        "each of the three radial-gradients needs an explicit 'ellipse A% B% at X% Y%' and a last stop of 'transparent 100%'"
-    )
-    return [(float(a) / 100, float(b) / 100, float(x) / 100, float(y) / 100, tok) for a, b, x, y, tok in found]
-
-
-def _backdrop(x: float, y: float, lights, t) -> tuple[float, float, float, float]:
-    c = _rgba(t["--ground"])
-    for a, b, cx, cy, tok in reversed(lights):  # first listed is on top
-        d = (((x - cx) / a) ** 2 + ((y - cy) / b) ** 2) ** 0.5
-        if d < 1:
-            r, g, bl, alpha = _rgba(t[tok])
-            c = _over((r, g, bl, alpha * (1 - d)), c)
-    return c
-
-
-def test_text_is_readable_over_the_real_backdrop():
-    t = _tokens()
-    lights = _lights()
-    n = 80
-    best = max(
-        (_backdrop(i / n, j / n, lights, t) for i in range(n + 1) for j in range(n + 1)),
-        key=_lum,
-    )
-    blue_alone = _over(_rgba(t["--light-blue"]), _rgba(t["--ground"]))
-    assert _lum(best) <= _lum(blue_alone) + 0.002, (_lum(best), _lum(blue_alone))
-    for surface in (best, _over(_rgba(t["--glass"]), best), _over(_rgba(t["--glass-dense"]), best)):
-        for ink in ("--text", "--muted", "--profit", "--loss", "--warning"):
-            assert _contrast(_rgba(t[ink]), surface) >= 4.5, ink
 
 
 STYLES = CSS.parent
@@ -182,12 +137,16 @@ def _rules(css: str) -> list[tuple[list[str], str]]:
     return [([x.strip() for x in sel.split(",") if x.strip()], body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", bare)]
 
 
-def test_glass_inside_the_drawer_or_a_dialog_does_not_blur_again():
+def test_panels_inside_a_section_the_drawer_or_a_dialog_are_hairline_boxes_on_their_parent():
     hits = [body for sels, body in _rules(_read()) if all(n in sels for n in NESTED)]
-    assert hits, "tokens.css must hold one rule that clears the glass of anything placed inside the drawer or a dialog"
-    decls = _decls(hits[0])
-    for need in ("background: transparent", "backdrop-filter: none", "-webkit-backdrop-filter: none"):
-        assert need in decls, need
+    assert hits, "tokens.css must hold one rule that clears the fill of a panel placed inside the drawer, a dialog or a section"
+    assert "background: transparent" in _decls(hits[0])
+
+
+def test_there_is_no_backdrop_filter_or_blur_anywhere_in_the_next_styles():
+    for f in sorted(STYLES.glob("*.css")):
+        bare = _strip_comments(f.read_text(encoding="utf-8"))
+        assert not re.search(r"backdrop-filter|blur\(|@supports not|data-effects|data-dialog-open", bare), f.name
 
 
 def test_only_tokens_css_sets_glass_backgrounds_and_the_shell_panels_use_the_glass_classes():
@@ -209,16 +168,16 @@ def test_only_tokens_css_sets_glass_backgrounds_and_the_shell_panels_use_the_gla
 
 def test_the_tests_catch_tampering(monkeypatch):
     original = _read()
-    reduced = re.search(r'\[data-effects="reduced"\] \.glass,.*?\}', original, flags=re.S).group(0)
     mutations = {
         "second :root": original + "\n:root { --muted: #4A5A70; --loss: #803030; }\n",
-        "light alpha": original.replace("rgba(59,130,246,0.40)", "rgba(59,130,246,0.10)"),
+        "panel alpha": original.replace("--panel: #0A1920;", "--panel: rgba(10,25,32,0.5);"),
         "edge red": re.sub(r"--edge: [^;]+;", "--edge: red;", original),
-        "reduced rule gutted": original.replace(
-            reduced, reduced.replace('[data-effects="reduced"] .glass,\n', "").replace("background: var(--solid);", "")
-        ),
+        "a light came back": original.replace("--ground: #061016;", "--ground: #061016;\n  --light-blue: rgba(59,130,246,0.40);"),
+        "dim muted": original.replace("--muted: #9DB4BF;", "--muted: #4A5A70;"),
+        "gradient body": original.replace("background-color: var(--ground);", "background-color: var(--ground);\n  background-image: radial-gradient(circle, red, transparent);"),
     }
-    checks = (test_token_values_match_the_design, test_one_root_block_and_no_tokens_declared_elsewhere, test_glass_falls_back_to_solid)
+    checks = (test_token_values_match_the_design, test_one_root_block_and_no_tokens_declared_elsewhere,
+              test_every_ink_is_readable_on_the_ground_the_panel_and_the_raised_panel, test_the_page_is_one_flat_colour_with_no_lights_and_no_gradients)
     for name, css in mutations.items():
         assert css != original, name
         failed = False

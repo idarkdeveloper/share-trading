@@ -12,7 +12,7 @@
   var DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
   var NONE = "No data to chart";
   // The token values, used only when the page does not define the CSS variable (the one place these hex values live in script).
-  var TOKENS = {"--profit": "#5FE0AC", "--loss": "#FF9A9A", "--muted": "#B4C2D6", "--edge": "rgba(190,212,245,0.26)"};
+  var TOKENS = {"--profit": "#5FE0AC", "--loss": "#FF9A9A", "--muted": "#9DB4BF", "--edge": "rgba(126,170,190,0.22)"};
   var mounted = typeof WeakMap === "function" ? new WeakMap() : null;
 
   // {time: epoch seconds, label: words} for a date-only day or a zoned date-time string; null for anything else.
@@ -64,8 +64,15 @@
     } catch (e) { /* fall through to the token value */ }
     return TOKENS[name];
   }
-  function fontFamily() {
-    try { if (typeof getComputedStyle === "function" && typeof document !== "undefined" && document.body) return getComputedStyle(document.body).fontFamily || undefined; } catch (e) { /* none */ }
+  // the chart's axis text is set in the page's monospace face (the --mono token), as every figure is; the body face when that cannot be read
+  function monoFamily() {
+    try {
+      if (typeof getComputedStyle === "function" && typeof document !== "undefined" && document.documentElement) {
+        var v = String(getComputedStyle(document.documentElement).getPropertyValue("--mono") || "").trim();
+        if (v) return v;
+      }
+      if (typeof getComputedStyle === "function" && typeof document !== "undefined" && document.body) return getComputedStyle(document.body).fontFamily || undefined;
+    } catch (e) { /* none */ }
     return undefined;
   }
 
@@ -119,17 +126,17 @@
         var d = direction(data), line = token(d > 0 ? "--profit" : d < 0 ? "--loss" : "--muted");
         chart = LW.createChart(box, {
           autoSize: true,
-          layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: fontFamily(), fontSize: 12, attributionLogo: true},
+          layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 11, attributionLogo: true},
           grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
           // bottom room keeps the attribution logo off the line; top and bottom room keep the first and last price labels whole
           rightPriceScale: {borderVisible: false, scaleMargins: {top: 0.12, bottom: 0.2}},
           timeScale: {borderVisible: false, fixLeftEdge: true, fixRightEdge: true},
           localization: {priceFormatter: function (v) { return F.number(v); }}
         });
-        var top = withAlpha(line, 0.28), bottom = withAlpha(line, 0), s;
+        var top = withAlpha(line, 0.14), bottom = withAlpha(line, 0), s;
         if (LW.AreaSeries && top && bottom)   // a soft fill under the line, from the line's own token colour
-          s = chart.addSeries(LW.AreaSeries, {lineColor: line, topColor: top, bottomColor: bottom, lineWidth: 2, priceLineVisible: false, lastValueVisible: false});
-        else s = chart.addSeries(LW.LineSeries, {color: line, lineWidth: 2, priceLineVisible: false, lastValueVisible: false});
+          s = chart.addSeries(LW.AreaSeries, {lineColor: line, topColor: top, bottomColor: bottom, lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
+        else s = chart.addSeries(LW.LineSeries, {color: line, lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
         s.setData(data);
         chart.timeScale().fitContent();
         // the attribution (the licence asks for it) stays visible; its link to an outside site is not a Tab stop

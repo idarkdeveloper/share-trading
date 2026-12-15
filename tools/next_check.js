@@ -10,8 +10,7 @@
 // Read-only by construction: the page is never asked to press Stop, and every request that is not a GET to the same origin is
 // blocked and fails the run.
 // Fails (exit 1) on: sideways page scroll, a console error or failed request, a control that Tab cannot reach, a focused control
-// with no visible outline, a duplicate id, a text node whose contrast is under 4.5 to 1 against its panel (worst case over the brightest point
-// of each background light), a header that still says "Mode not known" once the sample answered, a gallery chart that did not draw.
+// with no visible outline, a duplicate id, a text node whose contrast is under 4.5 to 1 against the real computed colour of the surface it sits on, a header that still says "Mode not known" once the sample answered, a gallery chart that did not draw.
 // With --shots: 27 JPEG screenshots (quality 70) in docs/design/rebuild/stage1/<page>-<width>.jpg.
 const fs = require('fs');
 const os = require('os');
@@ -78,7 +77,8 @@ async function startSample() {
   return { base: `http://127.0.0.1:${port}`, stop };
 }
 
-// Runs inside the page: the text nodes whose contrast is under the minimum, worst case over the brightest point of each light.
+// Runs inside the page: the text nodes whose contrast is under the minimum, measured from the real computed colours (the ground, then every
+// background between the text and the page).
 function contrastFailures(min) {
   const parse = (c) => {
     const h = /^#([0-9a-f]{6})$/i.exec((c || '').trim());
@@ -100,8 +100,7 @@ function contrastFailures(min) {
   const root = getComputedStyle(document.documentElement);
   const tok = (n) => parse(root.getPropertyValue(n).trim());
   const ground = tok('--ground');
-  // under a panel the page shows the ground, or the ground lit by the brightest point of one light
-  const bases = [ground].concat(['--light-blue', '--light-teal', '--light-indigo'].map((n) => over(tok(n), ground)));
+  const bases = [ground];   // the page is one flat colour
   const out = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -201,12 +200,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
 
   const file = path.join(OUT, `${id}-${width}.jpg`);
   if (SHOTS) {
-    // The page background is fixed to the window, which is right for a person scrolling (checked in a browser: the lights stay
-    // put) but a full-page capture paints it once, in the first window height, leaving a hard band on a long page. For the capture
-    // only, let it scroll with the page so the lights spread over the whole picture.
-    const tag = await page.addStyleTag({ content: 'html { min-height: 100vh; } body { background-attachment: scroll !important; }' });
     await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: QUALITY });
-    await tag.evaluate((e) => e.remove());
     shots.push(file);
   }
 

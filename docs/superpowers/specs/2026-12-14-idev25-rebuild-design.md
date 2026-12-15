@@ -76,6 +76,7 @@ The engine does not change. Every trading rule, safety check, research method an
 - A true Android app plus a redesigned laptop dashboard (not one web app for both).
 - The phone may look, stop and approve from day one.
 - Card style: glass. Navigation on the phone: floating dock, no tab bar. Palette: midnight blue.
+  (The laptop's look was changed by the owner on 2026-12-15, see "The look".)
 - The pasted "idev25 product design and frontend architecture blueprint" is a reference for the laptop: its eight
   destinations, component list, freshness states, five separate concepts and safety rules are adopted here.
 - This session produces the design and the build plans only. No product code.
@@ -110,36 +111,42 @@ Stop and approve need a way to change something without giving that process the 
 
 ## The look
 
-One visual language, written once as named tokens and used by both apps (CSS variables on the laptop, a Dart theme
-on the phone).
+Changed by the owner on 2026-12-15 (was: glass panels on midnight blue). The laptop is now flat dark teal. The phone's look is the
+subject of the next change and is still the midnight-blue glass described in "The phone app" until it is written here.
+The look is written as named tokens (CSS variables on the laptop, a Dart theme on the phone).
+
+### Laptop: a flat, dense, technical workspace
+
+The owner chose a desktop trading-workspace style (reference pictures, TAO.bot on Behance) in place of glass: a very dark
+teal-navy ground; panels that are flat and barely lighter than the ground, separated by hairline 1 px outlines; nearly square
+corners; no blur, no glow, no background lights; small upper-case letter-spaced labels in a monospace face; figures in
+tabular mono; one cool cyan-teal accent used sparingly; dense rows; charts with thin lines and faint grids. The feel is
+copied, not their brand, layout or features. Final values, as built and measured on 2026-12-15 (no value needed adjusting;
+`tests/test_next_tokens.py` pins them and measures every ink on the ground, the panel and the raised panel):
 
 | Token | Value | Use |
 |---|---|---|
-| Ground | `#0C1322` with three soft light sources: blue `rgba(59,130,246,0.40)` top-left, teal `rgba(73,214,160,0.26)` right, indigo `rgba(99,102,241,0.34)` bottom-left | Page background |
-| Glass | `rgba(40,62,104,0.45)`, 18 px blur, 1 px edge `rgba(190,212,245,0.26)` | Cards and panels |
-| Dense glass | `rgba(13,21,38,0.80)`, same blur and edge | Money and safety panels (see below) |
-| Text | `#EDF3FB` | Primary text |
-| Muted | `#B4C2D6` | Labels and secondary text |
-| Action | `#2563EB` with white text | Buttons, the waiting-order banner, the active dock item |
-| Profit | `#5FE0AC` | Gains, passed checks |
-| Loss | `#FF9A9A` | Losses, the Stop control |
-| Warning | `#F8C257` | Mode badge, late data, expiry |
+| Ground | `#061016` (one flat colour, no lights) | Page background |
+| Panel | `#0A1920` | Cards, sections, sidebar, header (the kept names `--glass` and the class `.glass` point here) |
+| Panel 2 | `#0E222B` | Raised or nested: table header, inputs, dialog, drawer, toast (`--glass-dense`, `--solid`) |
+| Edge | `rgba(126,170,190,0.22)` | Hairline outline of every panel and row |
+| Edge strong | `rgba(126,170,190,0.40)` | Dialog, drawer, buttons, inputs |
+| Text | `#E6F0F4` | Primary text (15.5:1 on the panel) |
+| Muted | `#9DB4BF` | Labels and secondary text (7.6:1 on panel 2) |
+| Accent | `#7AD7EE` | Active item, links, focus ring (10:1 or more) |
+| Action | `#2B6577`, hover `#357A8F`, with `#FFFFFF` text | Primary button (6.5:1, hover 4.8:1) |
+| Profit / Loss / Warning | `#5FE0AC` / `#FF9A9A` / `#F8C257` | Gains and passed checks / losses and the Stop control / mode badge, late data |
+| Radius | 6 px panels, 4 px pills, inputs and buttons | |
+| Blur | 0 (there is none) | |
 
-- **Type:** Inter (already shipped in `ui/fonts`), tabular figures for every number. Phone sizes: 38 px for the
-  total, 16 px headings, 14 px body, 12 px labels. Laptop: 24 px page title, 26 px key figures, 14 px body.
-- **Radius:** 20 px cards on the phone, 18 px on the laptop, full pills for badges and the dock.
+- **Type:** body and headings Inter 13 px; page title 20 px; section titles 13 px upper-case mono; key figures 20 px mono;
+  labels, table headers and tags 11 px upper-case, letter-spacing 0.08em, mono
+  (`ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace`); every figure tabular.
+- **Density:** panels padded 12 to 14 px, gaps 10 to 12 px, table rows 32 px. Controls stay at least 44 px.
 - **Shape as well as colour:** every gain or loss carries a sign or arrow; every status carries its word.
-- **Glass rules (my calls, to keep the owner's choice readable):**
-  1. Text must reach a contrast of 4.5 to 1 against the brightest part of the ground behind it, on glass and on
-     the bare ground. The values above were measured for that on 2026-12-14 (the mockups used a lighter glass that
-     failed it for muted and loss text, so the glass here is a little darker and bluer than drawn). A test keeps it
-     true.
-  2. The Approve screen, the kill-switch confirmation and any panel that states an amount of real money use dense
-     glass.
-  3. At most one blurred layer over another. No glass on table rows.
-  4. A "Reduce effects" setting, and the phone's own reduce-transparency setting, swap glass for solid `#182438`
-     panels. On the laptop, browsers without blur support get the same solid panels.
-  5. No animated background. The light sources do not move.
+- **Rules:** text at least 4.5 to 1 on every surface it sits on (measured by the test and by `tools/next_check.js` from the
+  real computed colours); a visible focus ring on every control; no animation; a panel inside a panel keeps only its hairline;
+  only `tokens.css` sets panel fills. The Stop button is a loss-coloured hairline and text, filled on hover or focus.
 
 ## The phone app
 

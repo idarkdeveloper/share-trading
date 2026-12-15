@@ -1,54 +1,56 @@
 /* The confirmation dialog, detail drawer, toast and chart panel, styled from the tokens only. The dialog and the drawer take
-   their glass from the .glass-dense class in tokens.css (no background or blur is declared for it here). Scrims and the dialog
-   backdrop are plain dim layers with no blur, and the drawer below an open dialog goes solid (that rule is in tokens.css, the one file that sets glass), so there is never one
-   blurred layer over another. No animation. Every control is at least 44 px and shows a focus ring. */
+   their flat raised panel from the .glass-dense class in tokens.css (no background is declared for it here). Scrims and the dialog
+   backdrop are plain dim layers. No animation. Every control is at least 44 px and shows a focus ring. */
 
 /* confirmation dialog */
-.confirm-dialog { width: min(480px, calc(100vw - 32px)); max-width: 100%; padding: 0; color: var(--text); font-size: 14px; }
-.confirm-dialog::backdrop { background: var(--ground); opacity: 0.7; }
-.dialog-box { padding: 24px; display: flex; flex-direction: column; gap: 12px; }
-.dialog-title { margin: 0; font-size: 20px; font-weight: 600; }
+.confirm-dialog { width: min(480px, calc(100vw - 32px)); max-width: 100%; padding: 0; color: var(--text); font-size: 13px; }
+.confirm-dialog::backdrop { background: var(--ground); opacity: 0.75; }
+.dialog-box { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+.dialog-title { margin: 0; font-size: 18px; font-weight: 600; }
 .dialog-text { margin: 0; color: var(--text); overflow-wrap: anywhere; }
-.dialog-label { font-size: 12px; color: var(--muted); }
-.dialog-input { min-height: 44px; padding: 0 12px; font: inherit; font-size: 14px; color: var(--text); background: var(--solid); border: 1px solid var(--edge); border-radius: 12px; }
-.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 8px; }
-.dialog-actions button, .drawer-close, .toast-close, .chart-ranges button { min-height: 44px; min-width: 44px; padding: 0 16px; font: inherit; font-size: 14px; font-weight: 600;
-  color: var(--text); background: transparent; border: 1px solid var(--edge); border-radius: 12px; cursor: pointer; }
+.dialog-label { color: var(--muted); }
+.dialog-input { min-height: 44px; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.dialog-actions button, .drawer-close, .toast-close, .chart-ranges button { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.dialog-actions button:hover, .drawer-close:hover, .toast-close:hover, .chart-ranges button:hover { background: var(--panel); }
 .dialog-actions .dialog-confirm { color: var(--on-action); background: var(--action); border-color: var(--action); }
-.dialog-actions .dialog-confirm:disabled { color: var(--muted); background: var(--solid); border-color: var(--edge); cursor: not-allowed; }
+.dialog-actions .dialog-confirm:hover { background: var(--action-hover); border-color: var(--action-hover); }
+.dialog-actions .dialog-confirm:disabled { color: var(--muted); background: var(--panel); border-color: var(--edge); cursor: not-allowed; }
 .dialog-actions button:focus-visible, .dialog-input:focus-visible, .drawer-close:focus-visible, .toast-close:focus-visible, .chart-ranges button:focus-visible {
-  outline: 3px solid var(--warning); outline-offset: 2px; }
+  outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* detail drawer */
 .drawer-root { position: fixed; inset: 0; z-index: 40; }
-.drawer-scrim { position: absolute; inset: 0; background: var(--ground); opacity: 0.6; }
-.detail-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); box-sizing: border-box; overflow-y: auto; padding: 20px 24px;
+.drawer-scrim { position: absolute; inset: 0; background: var(--ground); opacity: 0.7; }
+.detail-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); box-sizing: border-box; overflow-y: auto; padding: 16px 20px;
   color: var(--text); border-radius: var(--radius) 0 0 var(--radius); }
-.detail-drawer:focus-visible { outline: 3px solid var(--warning); outline-offset: -3px; }
-.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.drawer-title { margin: 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
-.drawer-body { font-size: 14px; }
+.detail-drawer:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--edge); }
+.drawer-title { margin: 0; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.drawer-body { font-size: 13px; }
 
 /* toast */
 .toast-region { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 32px)); }
-.toast { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; color: var(--text); font-size: 14px; background: var(--solid);
-  border: 1px solid var(--edge); border-left-width: 4px; border-radius: 12px; }
+.toast { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; color: var(--text); font-size: 13px; background: var(--panel-2);
+  border: 1px solid var(--edge-strong); border-left-width: 3px; border-radius: var(--radius); }
 .toast[data-tone="profit"] { border-left-color: var(--profit); }
 .toast[data-tone="loss"] { border-left-color: var(--loss); }
 .toast[data-tone="warning"] { border-left-color: var(--warning); }
-.toast[data-tone="info"] { border-left-color: var(--action); }
-.toast-mark { font-weight: 700; }
+.toast[data-tone="info"] { border-left-color: var(--accent); }
+.toast-mark { font-weight: 600; }
 .toast[data-tone="profit"] .toast-mark { color: var(--profit); }
 .toast[data-tone="loss"] .toast-mark { color: var(--loss); }
 .toast[data-tone="warning"] .toast-mark { color: var(--warning); }
 .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* chart panel */
-.chart-panel { padding: 16px; color: var(--text); font-variant-numeric: tabular-nums; }
-.chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.chart-title { margin: 0; font-size: 14px; font-weight: 600; }
-.chart-ranges { display: flex; flex-wrap: wrap; gap: 8px; }
-.chart-ranges button[aria-pressed="true"] { color: var(--on-action); background: var(--action); border-color: var(--action); }
-.chart-box { width: 100%; height: 280px; min-width: 0; }
+.chart-panel { padding: 12px 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.chart-title { margin: 0; font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
+.chart-ranges { display: flex; flex-wrap: wrap; gap: 6px; }
+.chart-ranges button { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; font-weight: 500; }
+.chart-ranges button[aria-pressed="true"] { color: var(--accent); background: var(--panel-2); border-color: var(--accent); }
+.chart-box { width: 100%; height: 260px; min-width: 0; }
 .chart-box[data-empty] { height: auto; }
 .chart-box .empty-state p:empty { display: none; }

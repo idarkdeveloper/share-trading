@@ -87,15 +87,3 @@ def test_the_chart_library_is_the_vendored_one_the_server_really_serves():
     assert "http://" not in html and "https://" not in html
     src = (HERE.parent / "trading_agent/ui/next/components/chart-panel.js").read_text(encoding="utf-8")
     assert "http://" not in src and "https://" not in src
-
-
-def test_while_a_dialog_is_open_the_drawer_below_goes_solid_and_the_rule_lives_in_tokens_css():
-    import re
-    css = (HERE.parent / "trading_agent/ui/next/styles/tokens.css").read_text(encoding="utf-8")
-    bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", bare)
-    hits = [(sel, body) for sel, body in rules if "[data-dialog-open]" in sel and ".detail-drawer" in sel]
-    assert hits, "tokens.css must hold the one-blur-at-a-time rule for the drawer"
-    for sel, body in hits:
-        assert "background: var(--solid)" in body and "backdrop-filter: none" in body and "-webkit-backdrop-filter: none" in body
-        assert "glass-dense" in sel   # specific enough to beat .glass-dense
