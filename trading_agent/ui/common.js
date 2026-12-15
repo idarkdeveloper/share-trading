@@ -585,6 +585,27 @@ window.TA = (function(){
       if(o.liveOrders === false) return {kind: "live", icon: "lock", text: "LIVE · your real Groww account · read-only on this page · live orders OFF"};
       return {kind: "live", icon: "lock", text: "LIVE · your real Groww account · read-only on this page · checking the live-orders setting"};
     }
+    // The Settings dialog's second order-mode option. It writes AUTO_TRADE=true, which is paper trading only while live
+    // orders are off: with them on the agent sends real orders by itself, so the option is named for that, carries the
+    // REAL MONEY pill, and (until it is on) asks for the typed words the server also requires.
+    const AUTO_REAL_WORD = "REAL MONEY";
+    function orderMode(liveOrders, autoTrade){
+      if(liveOrders !== true) return {label: "Paper trading", pill: false, confirm: false, word: AUTO_REAL_WORD,
+        sub: "Claude places simulated orders, max 10% of equity each, whole shares."};
+      if(autoTrade) return {label: "Automatic trading on Groww", pill: true, confirm: false, word: AUTO_REAL_WORD,
+        sub: "ON NOW: Claude places real orders on Groww by itself, max 10% of equity each, with no approval step. Choose Recommendations only to stop."};
+      return {label: "Automatic trading on Groww", pill: true, confirm: true, word: AUTO_REAL_WORD,
+        sub: `Not paper: live orders are on (GROWW_LIVE_ORDERS=true), so Claude places real orders on Groww by itself, max 10% of equity each, with no approval step. Type ${AUTO_REAL_WORD} below to choose it.`};
+    }
+    function paintOrderMode(res){
+      try {
+        const l = $("m-paper-label"); if(!l) return;
+        l.innerHTML = res.label + (res.pill ? ' <span class="pill bad" style="margin-left:6px">REAL MONEY</span>' : "");
+        $("m-paper-sub").textContent = res.sub;
+        $("m-auto-confirm").hidden = !res.confirm;
+        if(!res.confirm) $("f-auto-word").value = "";
+      } catch(e){}
+    }
     function paintStrip(res){
       try {
         const el = $("modestrip"); if(!el) return;
@@ -673,7 +694,7 @@ window.TA = (function(){
       (tops || []).forEach(t => { if(t.top <= line && (t.bottom == null || t.bottom > line) && (!best || t.top > best.top)) best = t; });
       return best ? best.anchor : "";
     }
-    return {modeStrip, paintStrip, freshnessChip, paintChip, ageText, protectionHtml, icon, slug, parseUrl, buildUrl, pickSection, day};
+    return {modeStrip, paintStrip, orderMode, paintOrderMode, freshnessChip, paintChip, ageText, protectionHtml, icon, slug, parseUrl, buildUrl, pickSection, day};
   })();
   // ---- stock chart: TradingView Lightweight Charts v5 (vendored at /static/lightweight-charts.js) for the lookup card.
   // Candles + volume + EMA/BB lines in the main pane, RSI and MACD in their own panes, a hover legend, range and

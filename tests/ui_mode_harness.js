@@ -9,7 +9,8 @@ const sample = process.argv[3] === "sample";
 const mpFail = process.argv[3] === "mpfail";
 const savedMode = process.argv[3] === "saved";   // Groww refusing logins: the saved holdings, priced from Yahoo
 const noMarker = process.argv[3] === "nomarker";
-const liveOrders = process.argv[3] === "liveorders";   // GROWW_LIVE_ORDERS on: the strip warns, holdings show which stop protects them
+const autoLive = process.argv[3] === "autolive";   // AUTO_TRADE and GROWW_LIVE_ORDERS both on: the agent trades real money by itself
+const liveOrders = process.argv[3] === "liveorders" || autoLive;   // GROWW_LIVE_ORDERS on: the strip warns, holdings show which stop protects them
 const multi = process.argv[3] === "multi" || process.argv[3] === "multi-saved";   // several followed investors
 const intervals = [], stored = process.argv[3] === "multi-saved" ? {dealFilter: JSON.stringify(["VIJAY KEDIA"])} : {};
 const ui = path.join(__dirname, "..", "trading_agent", "ui");
@@ -39,7 +40,7 @@ function el(id) {
 
 const baseSettings = {market: "in", currency: "INR", watch_investor: "Ashish Kacholia",
   investors: multi ? ["ASHISH KACHOLIA", "VIJAY KEDIA", "DOLLY KHANNA"] : ["Ashish Kacholia"], watch_source: "deals", data_source: "nse",
-  broker: "local-paper", mode: "paper", auto_trade: false, claude_model: "claude-opus-5-5", notify_email_to: "",
+  broker: "local-paper", mode: "paper", auto_trade: autoLive, claude_model: "claude-opus-5-5", notify_email_to: "",
   notify_webhook_url: "", paper_starting_cash: 100000, groww_gtt_stops: false, max_slippage_pct: 1, demo: sample};
 const state = {
   now: "2026-10-10T10:00:00+00:00", page: mode, regime: null, watch: {on: false, every: 60, auto_exit: false}, orders: [],
@@ -188,6 +189,7 @@ setTimeout(async () => {
     strip_text: el("modestrip-text").textContent, strip_class: el("modestrip").className, strip_icon: el("modestrip-icon").innerHTML,
     strip_theme: document.documentElement.dataset.strip, fresh_text: el("fresh-text").textContent, fresh_class: el("freshness").className,
     prot_th_hidden: el("mp-prot-th").hidden,
+    order_mode_label: el("m-paper-label").innerHTML, order_mode_sub: el("m-paper-sub").textContent, order_mode_confirm_hidden: el("m-auto-confirm").hidden,
     settings_hidden: el("btn-settings").hidden, set_live_hidden: el("set-live").hidden,
   }));
   process.exit(0);

@@ -101,10 +101,19 @@ sudo systemctl restart trading-agent-watch trading-agent-dashboard   # apply
 | Setting | Value | Meaning |
 |---|---|---|
 | `GROWW_LIVE_ORDERS` | `false` | `true` = orders go to Groww with real money |
-| `AUTO_TRADE` | `false` | `true` = the agent may place orders by itself |
+| `AUTO_TRADE` | `false` | `true` = the agent may place orders by itself: paper orders while `GROWW_LIVE_ORDERS=false`, **real** orders when it is `true` |
 | `GROWW_GTT_STOPS` | `false` | `true` = keep a stop-loss (GTT) at Groww for each live holding |
 | `GROWW_ALLOWED_IP` | `130.210.18.7` | live orders are refused from any other IP |
 | `MAX_SLIPPAGE_PCT` | `0.5` | live limit orders are placed within this % of the last price |
+
+`AUTO_TRADE` is also the dashboard's **Settings → Order mode** choice. While `GROWW_LIVE_ORDERS=false` the second option
+reads "Paper trading" and saves with one click. While `GROWW_LIVE_ORDERS=true` (with Groww as the broker) the same option
+reads "Automatic trading on Groww" with a red REAL MONEY pill, and the dashboard refuses to switch it on unless you type
+`REAL MONEY` in the box under it: the agent would then place real orders by itself, with none of the live-approval
+checks (the scorecard, the word `ENABLE`, your approval of each order). Switching it off, or saving other settings, never asks. The other order of events (`AUTO_TRADE=true`
+already, `GROWW_LIVE_ORDERS=true` added to `.env` later) is two edits by hand, so nothing is refused: the dashboard and
+the watch service print a warning at start ("the agent places REAL orders on Groww by itself"), and the Settings option
+shows "ON NOW". If you want real orders that you approve one by one, keep `AUTO_TRADE=false` and use `LIVE_APPROVAL`.
 
 ### Strategy, alerts and daily emails
 
