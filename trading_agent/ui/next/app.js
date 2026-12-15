@@ -27,7 +27,6 @@
   ];
   var HIDDEN = [{id: "gallery", label: "Component gallery"}];   // reachable by address only, not in the navigation
   var pages = Object.create(null);
-  var KILL_SWITCH = "/api/kill-switch";
 
   // "#deals" -> "deals"; an empty, unknown or odd hash lands on Overview, never a blank page.
   function route(hash) {
@@ -237,7 +236,7 @@
         if (!yes) return finish("cancelled");
         deps.setBusy(true);
         var sent;
-        try { sent = Promise.resolve(deps.post(KILL_SWITCH, {confirm: "HALT", cancel_gtt: false})); } catch (e) { sent = Promise.reject(e); }
+        try { sent = Promise.resolve(deps.post("/api/kill-switch", {confirm: "HALT", cancel_gtt: false})); } catch (e) { sent = Promise.reject(e); }
         function failed(err) {
           var m = isObj(err) && typeof err.message === "string" && err.message.trim() !== "" ? err.message : "No reason was given.";
           deps.setBusy(false);
@@ -291,7 +290,7 @@
 
     var stop = makeStopFlow({
       confirm: function (opts) { return dialog().open(opts); },
-      post: function (path, body) { return Api.post(path, body); },
+      post: function (path, body) { return path === "/api/kill-switch" ? Api.post("/api/kill-switch", body) : Promise.reject({status: 0, message: "That address is not one the stop flow may call."}); },
       toast: function (text, tone) { Toast.show(text, tone); },
       markStopped: function () { view = vs.markStopped(); paint(); },
       isStopped: function () { return vs.view().halted === true; },

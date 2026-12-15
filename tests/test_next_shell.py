@@ -159,7 +159,8 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
-    order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/api-client.js", "app.js", "pages/gallery.js"]
+    order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/api-client.js", "services/portfolio-service.js",
+             "services/market-service.js", "state/loader.js", "app.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -168,14 +169,126 @@ def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     assert 'href="#gallery"' not in _get(shell_server, "/next/static/app.js")[2]   # the gallery is not in the nav
 
 
-def test_the_shell_reads_state_with_get_only_and_the_one_post_is_the_kill_switch():
-    """The stop flow is the only code that may POST, and only to the kill-switch route (the Node harness scans the same)."""
+POST_ALLOW = {"app.js": {"/api/kill-switch"}, "services/portfolio-service.js": {"/api/groww-report", "/api/groww/refresh"}}
+
+
+def _sanitize(src):
+    """Same length as the source: comments become spaces and the inside of every string becomes \x01, so positions line up."""
+    out, i, n = [], 0, len(src)
+    while i < n:
+        c, d = src[i], src[i + 1] if i + 1 < n else ""
+        if c == "/" and d == "/":
+            while i < n and src[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif c == "/" and d == "*":
+            end = src.find("*/", i + 2)
+            stop = n if end < 0 else end + 2
+            out.extend("\n" if ch == "\n" else " " for ch in src[i:stop])
+            i = stop
+        elif c in "\"'`":
+            out.append(c)
+            i += 1
+            while i < n and src[i] != c:
+                if src[i] == "\\" and i + 1 < n:
+                    out.append("\x01\x01")
+                    i += 2
+                else:
+                    out.append("\n" if src[i] == "\n" else "\x01")
+                    i += 1
+            if i < n:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _post_calls(src):
+    """(set of string literals passed to a call spelled .post( or post(, number of calls whose first argument is not one plain quoted string)."""
     import re
-    texts = {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8") for f in NEXT.rglob("*.js")}
+    code = _sanitize(src)
+    literals, bad = set(), 0
+    for m in re.finditer(r"\bpost\s*\(", code):
+        i = m.end()
+        while i < len(code) and code[i].isspace():
+            i += 1
+        q = code[i] if i < len(code) else ""
+        close = code.find(q, i + 1) if q in ("'", '"') else -1
+        j = close + 1
+        while close >= 0 and j < len(code) and code[j].isspace():
+            j += 1
+        lit = src[i + 1:close] if close >= 0 and j < len(code) and code[j] in ",)" else None
+        if lit is None or "\\" in lit:
+            bad += 1
+        else:
+            literals.add(lit)
+    return literals, bad
+
+
+def _post_problems(files):
+    """files: {relative path: text}. A list of problems; empty when the shell sends only what it may."""
+    problems = []
+    for rel in sorted(r for r in files if r.endswith(".js")):
+        literals, bad = _post_calls(files[rel])
+        if bad:
+            problems.append(f"{rel}: a post( call whose first argument is not one plain quoted string")
+        if literals != POST_ALLOW.get(rel, set()):
+            problems.append(f"{rel}: posts {sorted(literals)}, may post {sorted(POST_ALLOW.get(rel, set()))}")
+    for rel, text in files.items():
+        for banned in ("/api/settings", "/api/approvals/"):
+            if banned in text:
+                problems.append(f"{rel}: names {banned}")
+    return problems
+
+
+def _next_texts():
+    return {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8") for f in NEXT.rglob("*") if f.suffix in (".js", ".html", ".css")}
+
+
+def test_the_only_posts_under_next_are_the_allow_list_per_file():
+    import re
+    texts = _next_texts()
+    assert _post_problems(texts) == []
+    assert _post_calls(texts["app.js"])[0] == {"/api/kill-switch"}
+    assert _post_calls(texts["services/portfolio-service.js"])[0] == {"/api/groww-report", "/api/groww/refresh"}
     assert [k for k, t in texts.items() if "/api/kill-switch" in t] == ["app.js"]
-    assert [k for k, t in texts.items() if re.search(r"\bApi\.post\(", t)] == ["app.js"]
-    assert not [k for k, t in texts.items() if re.search(r"/api/approvals/\w", t)]
-    assert [k for k, t in texts.items() if re.search(r"\bfetch\b", t)] == ["services/api-client.js"]   # the only code that touches the network
+    js = {k: t for k, t in texts.items() if k.endswith(".js")}
+    assert len(js) >= 20   # the scan really walked the tree
+    assert [k for k, t in js.items() if re.search(r"\bfetch\b", t)] == ["services/api-client.js"]   # the only code that touches the network
+
+
+def test_the_post_scan_fails_on_a_stray_or_moved_or_computed_post():
+    base = _next_texts()
+    assert _post_problems(base) == []
+
+    def with_(**files):
+        return {**base, **{k.replace("__", "/").replace("_js", ".js"): v for k, v in files.items()}}
+
+    bads = {
+        "settings post in a page": with_(pages__overview_js='IDEV.Api.post("/api/settings", {});'),
+        "single quotes": with_(pages__overview_js="Api.post('/api/settings', {});"),
+        "unknown post": with_(pages__portfolio_js='Api.post("/api/other", {});'),
+        "bare post call": with_(pages__portfolio_js='post("/api/groww/refresh", {});'),
+        "computed path": with_(pages__portfolio_js="Api.post(path, {});"),
+        "concatenated path": with_(pages__portfolio_js='Api.post("/api/" + x, {});'),
+        "template path": with_(pages__portfolio_js="Api.post(`/api/x`, {});"),
+        "no argument": with_(pages__portfolio_js="Api.post();"),
+        "spaced call": with_(pages__portfolio_js='Api . post ( "/api/other" , {});'),
+        "kill-switch post in a page": with_(pages__gallery_js='Api.post("/api/kill-switch", {});'),
+        "kill-switch post gone from app.js": with_(app_js=base["app.js"].replace('"/api/kill-switch"', '"/api/x"')),
+        "groww post in another file": with_(pages__overview_js='Api.post("/api/groww/refresh", {});'),
+        "groww post missing": with_(services__portfolio_service_js=base["services/portfolio-service.js"].replace('"/api/groww-report"', '"/api/groww-reportx"')),
+        "settings named in a comment": with_(pages__overview_js="// POST /api/settings later"),
+        "approvals action named": with_(pages__overview_js='var u = "/api/approvals/approve";'),
+    }
+    for name, files in bads.items():
+        assert _post_problems(files) != [], name
+    # the mutated names above must really be new keys or replaced files, not typos that left the tree unchanged
+    assert "pages/overview.js" in bads["settings post in a page"] and "services/portfolio-service.js" in bads["groww post missing"]
+    fine = {**base, "pages/overview.js": '// Api.post("/api/other")\n/* post("/x") */\nvar s = "post(\\"/y\\")"; var o = {post: function () {}}; x.poster(1); var m = "a post (b)";'}
+    assert _post_problems(fine) == []
 
 
 def test_the_allow_list_skips_links_and_dotfiles(tmp_path):
