@@ -4,10 +4,10 @@
 // with a fake Api; the pages that do come later. create(Api) is for tests; the default instance uses IDEV.Api.
 (function () {
   "use strict";
-  var GENERIC = "Could not load this.";
+  var node = typeof module !== "undefined" && module.exports;
+  var U = node ? require("./service-util.js") : window.IDEV.ServiceUtil, refuse = U.refuse, enc = U.enc;
   var ID = /^[0-9a-f]{12}$/;
 
-  function refuse() { return Promise.reject({status: 0, message: GENERIC}); }
   function okId(id) { return typeof id === "string" && ID.test(id); }
 
   function create(Api) {
@@ -19,7 +19,6 @@
     };
   }
 
-  var node = typeof module !== "undefined" && module.exports;
   var api = create(node ? require("./api-client.js") : (typeof window !== "undefined" && window.IDEV ? window.IDEV.Api : undefined));
   api.create = create;
   if (node) module.exports = api;

@@ -223,6 +223,37 @@ acheck("api client refuses other hosts and odd paths without calling fetch", asy
   assert.strictEqual(f.calls.length, 0);
   await c.get("/api/state"); await c.get("/api/state?x=1&y=2"); assert.strictEqual(f.calls.length, 2);
 });
+const SIX_POSTS = ["/api/kill-switch", "/api/groww/refresh", "/api/groww-report", "/api/approvals/review", "/api/approvals/approve", "/api/approvals/reject"];
+acheck("api client: each of the six allowed POST paths sends, exactly once, as a POST with a JSON body", async () => {
+  const Api = A_api(), f = fakeFetch(reply(200, {ok: true})), c = Api.create({fetch: f});
+  for (const p of SIX_POSTS) await c.post(p, {a: 1});
+  assert.deepStrictEqual(f.calls.map((x) => x.url), SIX_POSTS);
+  for (const call of f.calls) { assert.strictEqual(call.init.method, "POST"); assert.strictEqual(call.init.body, '{"a":1}'); }
+});
+acheck("api client: any other POST path is refused with the plain message and sends nothing (no fetch call at all)", async () => {
+  const Api = A_api(), f = fakeFetch(reply(200, {})), c = Api.create({fetch: f});
+  const bads = ["/api/approvals/x/approve", "/api/approvals/approve/", "/api/approvals/approve?x=1", "/api/approvals/approve?", "/api/kill-switch/", "/api/kill-switch?force=1",
+    "/API/KILL-SWITCH", "/api/Kill-Switch", "/api/approvals/Approve", "/api/approvals/%61pprove", "/api/approvals/approve%00", "/api/approvals/appro%76e", "/api/kill%2dswitch",
+    "//api/kill-switch", "/api//kill-switch", "/api/approvals//approve", "///api/kill-switch", "https://evil.example/api/kill-switch", "http://localhost/api/kill-switch",
+    "//evil.example/api/kill-switch", "api/kill-switch", " /api/kill-switch", "/api/kill-switch ", "\t/api/kill-switch", "/api/kill-switch\n", "/api/kill-switch#x", "/api/groww/refresh/x",
+    "/api/groww-reports", "/api/groww/report", "/api/approvals", "/api/approvals/", "/api/approvals/budget", "/api/settings", "/api/order", "/api/orders", "/api/approvals/review\u0000",
+    "/api/approvals/reject\\", "/api/./kill-switch", "/api/x/../kill-switch", "/api/groww-report;x", "", "/", "/api", "/api/", "javascript:/api/kill-switch", "/api/kill-switch​", "/api/kіll-switch"];
+  assert.ok(bads.length >= 25);
+  for (const p of bads) await assert.rejects(() => c.post(p, {}), (e) => e.status === 0 && e.message === "That address is not one the dashboard may call.", JSON.stringify(p));
+  for (const p of [null, undefined, 5, true, {}, [], ["/api/kill-switch"], {toString() { return "/api/kill-switch"; }}, new String("/api/kill-switch"), Symbol.iterator, () => "/api/kill-switch"])
+    await assert.rejects(() => c.post(p, {}), (e) => e.status === 0, String(typeof p));
+  await assert.rejects(() => Api.post("/api/approvals/x/approve", {}), (e) => e.status === 0);   // the default client too
+  await assert.rejects(() => Api.post("/api/other", {}), (e) => e.status === 0);
+  assert.strictEqual(f.calls.length, 0);
+  await c.get("/api/approvals/x/approve"); assert.strictEqual(f.calls.length, 1, "a GET is not limited by the POST list");
+});
+check("api client: the module and its clients cannot be re-configured from outside", () => {
+  const Api = A_api(), c = Api.create({});
+  assert.ok(Object.isFrozen(Api) && Object.isFrozen(c));
+  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "create", "get", "post"]);
+  for (const o of [Api, c]) { const before = o.post; try { o.post = () => 0; o.extra = 1; delete o.get; } catch (e) { /* frozen */ } assert.strictEqual(o.post, before); assert.ok(!("extra" in o) && typeof o.get === "function"); }
+  assert.ok(!("POST_PATHS" in Api) && !("allow" in Api) && !("paths" in Api));
+});
 acheck("api client: GET and POST send what the server requires, and nothing is stored in the browser", async () => {
   const Api = A_api(), f = fakeFetch(reply(200, {ok: true, n: 1})), c = Api.create({fetch: f});
   global.localStorage = {setItem() { throw new Error("storage used"); }}; global.sessionStorage = {setItem() { throw new Error("storage used"); }};
@@ -235,7 +266,7 @@ acheck("api client: GET and POST send what the server requires, and nothing is s
     assert.strictEqual(p.init.headers["Content-Type"], "application/json"); assert.strictEqual(p.init.body, '{"confirm":"HALT","cancel_gtt":false}');
     for (const call of f.calls) assert.ok(call.init.signal, "has an abort signal");
   } finally { delete global.localStorage; delete global.sessionStorage; }
-  for (const body of [null, undefined, "x", 5, [], () => 1]) await assert.rejects(() => c.post("/api/x", body));   // a body must be an object
+  for (const body of [null, undefined, "x", 5, [], () => 1]) await assert.rejects(() => c.post("/api/kill-switch", body));   // a body must be an object
 });
 acheck("api client: a non-2xx answer rejects with {status, message} from the server's error field, or a plain fallback", async () => {
   const Api = A_api();
@@ -482,19 +513,50 @@ const APPROVALS = "services/approvals-service.js";
 const APPROVAL_LITERALS = ["/api/approvals/approve", "/api/approvals/reject", "/api/approvals/review"];
 const POST_ALLOW = {"app.js": ["/api/kill-switch"], "services/portfolio-service.js": ["/api/groww-report", "/api/groww/refresh"], [APPROVALS]: APPROVAL_LITERALS};
 // named nowhere under next/, comments included; "/api/approvals/" itself is allowed in the approvals service alone, and there only as one of its three literals
+// Spelled in any quote (or none): these are plain substrings, and "/api/order" counts whatever follows it unless that is a letter, digit,
+// "_" or "-" (so "/api/orders" and "/api/order-x" are other names).
 const BANNED = ["/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
-  "/api/ask", "/api/reset", "/api/practice/", '/api/order"', "/api/order/", "/demo/api"];
+  "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api"];
+const BANNED_ORDER = /\/api\/order(?![A-Za-z0-9_\-])/;
+const bannedIn = (text) => BANNED.filter((b) => text.includes(b)).concat(BANNED_ORDER.test(text) ? ["/api/order"] : []);
+// The one place the six POST paths may be written in services/api-client.js: a single frozen list, each path once, nothing else in it.
+// Everywhere else in that file the paths (and "/api/approvals/") must not appear; this is the only allowed location for them.
+const API_CLIENT = "services/api-client.js";
+const POST_PATHS = ["/api/kill-switch", "/api/groww/refresh", "/api/groww-report", "/api/approvals/review", "/api/approvals/approve", "/api/approvals/reject"];
+const POST_LIST = /var POST_PATHS = Object\.freeze\(\[([^\]]*)\]\);/g;
+const LIST_BODY = /^\s*"[^"\n]+"(\s*,\s*"[^"\n]+")*\s*$/;
+// Returns {problems, rest}: rest is the file text with the list taken out, which is what the other rules then read.
+function apiListProblems(text) {
+  const found = Array.from(text.matchAll(POST_LIST)), problems = [];
+  if (found.length !== 1) return {problems: [API_CLIENT + ": needs exactly one `var POST_PATHS = Object.freeze([...]);` (found " + found.length + ")"], rest: text};
+  const body = found[0][1], rest = text.replace(POST_LIST, "");
+  const lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
+  if (lits === null) problems.push(API_CLIENT + ": the POST_PATHS list holds something other than plain string literals");
+  else if (lits.slice().sort().join("|") !== POST_PATHS.slice().sort().join("|")) problems.push(API_CLIENT + ": the POST_PATHS list is not exactly the six allowed paths: " + lits.join(", "));
+  for (const lit of POST_PATHS) if (rest.includes(lit)) problems.push(API_CLIENT + ": names " + lit + " outside the POST_PATHS list");
+  return {problems, rest};
+}
+// the text the generic rules read for a file: api-client.js without its list
+const scanText = (rel, text) => (rel === API_CLIENT ? text.replace(POST_LIST, "") : text);
 const APPROVALS_ROOT = "/api/approvals/";
 const ALLOWED_CALL = new RegExp('post\\("(' + APPROVAL_LITERALS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')"\\s*[,)]', "g");
 const WRAPPER_KEY = "post: function (path, body)";
 const NETWORK = /\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\s*\(|requestSubmit|<form\b|\bimport\s*\(/;
+const NETWORK_HTML = new RegExp(NETWORK.source, "i");
+const SCRIPT_TAG = /<script\b[^>]*>/gi, INLINE_HANDLER = /<[a-z!][^>]*[\s\/"']on[a-z]+\s*=/i;
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
 function postProblems(files) {
   const problems = [];
   for (const rel of Object.keys(files).sort()) {
-    const text = files[rel];
-    if (rel === "index.html" && /<form\b/i.test(text)) problems.push(rel + ": has a <form");
-    for (const b of BANNED) if (text.includes(b)) problems.push(rel + ": names " + b);
+    const raw = files[rel];
+    for (const b of bannedIn(raw)) problems.push(rel + ": names " + b);   // read on the whole file, the list included
+    let text = raw;
+    if (rel === API_CLIENT) { const r = apiListProblems(raw); problems.push(...r.problems); text = r.rest; }
+    if (rel.endsWith(".html")) {   // the same network rule as the scripts, and no script of its own and no inline handler
+      raw.split("\n").forEach((line, i) => { if (NETWORK_HTML.test(line)) problems.push(rel + ":" + (i + 1) + ": a network call or form in html"); });
+      for (const t of raw.match(SCRIPT_TAG) || []) if (!/\bsrc\s*=/i.test(t)) problems.push(rel + ": a <script> without src");
+      if (INLINE_HANDLER.test(raw)) problems.push(rel + ": an on<event>= attribute");
+    }
     if (text.includes(APPROVALS_ROOT)) {
       if (rel !== APPROVALS) problems.push(rel + ": names " + APPROVALS_ROOT);
       else text.split("\n").forEach((line, i) => {   // what is left once the three allowed calls are taken out must not name it
@@ -502,7 +564,7 @@ function postProblems(files) {
         if (left.includes(APPROVALS_ROOT)) problems.push(rel + ":" + (i + 1) + ": names " + APPROVALS_ROOT + " other than as one of its three calls");
       });
     }
-    if (!rel.endsWith(".js") || rel === "services/api-client.js") continue;
+    if (!rel.endsWith(".js") || rel === API_CLIENT) continue;
     const allowed = POST_ALLOW[rel] || [];
     text.split("\n").forEach((line, i) => {
       if (NETWORK.test(line)) problems.push(rel + ":" + (i + 1) + ": a network call outside the Api client");
@@ -538,14 +600,18 @@ check("source scan: the only POST literals under next/ are the allow-list, per f
   assert.deepStrictEqual(postLiterals(files["services/portfolio-service.js"]), ["/api/groww-report", "/api/groww/refresh"]);
   assert.deepStrictEqual(postLiterals(files[APPROVALS]), APPROVAL_LITERALS.slice().sort());
   assert.deepStrictEqual(APPROVAL_LITERALS.map((l) => files[APPROVALS].split('post("' + l + '"').length - 1), [1, 1, 1]);   // one call each
-  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(APPROVALS_ROOT)), [APPROVALS]);
-  assert.deepStrictEqual(Object.keys(files).filter((k) => BANNED.some((b) => files[k].includes(b))), []);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => scanText(k, files[k]).includes(APPROVALS_ROOT)), [APPROVALS]);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => bannedIn(files[k]).length > 0), []);
+  // the six paths: each once, in the one frozen list of the Api client, and the list holds exactly them
+  assert.deepStrictEqual(apiListProblems(files[API_CLIENT]).problems, []);
+  assert.deepStrictEqual(POST_PATHS.map((l) => files[API_CLIENT].split('"' + l + '"').length - 1), [1, 1, 1, 1, 1, 1]);
+  assert.ok(files["index.html"] && Object.keys(files).some((k) => k.endsWith(".html")));
   assert.ok(Object.keys(files).filter((r) => r.endsWith(".js")).length >= 20);   // the scan really walked the tree
 });
 check("source scan: the kill-switch route is named in app.js alone, and there is no browser storage", () => {
   const hits = [];
   for (const [rel, t] of Object.entries(nextFiles())) {
-    (t.match(/\/api\/kill-switch/g) || []).forEach(() => hits.push(rel));
+    (scanText(rel, t).match(/\/api\/kill-switch/g) || []).forEach(() => hits.push(rel));
     // the one place the shell keeps anything: the "last visit" marker (key liveSeen), in state/last-visit.js
     if (rel.endsWith(".js") && rel !== "state/last-visit.js") assert.ok(!/localStorage|sessionStorage|document\.cookie|indexedDB/.test(t), "no browser storage in " + rel);
     if (rel === "state/last-visit.js") { assert.ok(!/sessionStorage|document\.cookie|indexedDB/.test(t)); assert.deepStrictEqual(t.match(/"liveSeen"/g).length, 1, "one key"); }
@@ -616,6 +682,49 @@ check("source scan, by mutation: every way round the allow-list or the network r
     "order quoted": copy({"pages/overview.js": 'var u = "/api/order";'}),
     "order with a path": copy({"pages/overview.js": 'var u = "/api/order/1";'}),
     "demo api": copy({"pages/overview.js": 'var u = "/demo/api/state";'}),
+    "a seventh path in the Api client's list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/other"\n')}),
+    "a banned route added to the Api client's list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/settings"\n')}),
+    "a banned approvals route added to the list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/approvals/enable"\n')}),
+    "a path dropped from the list": copy({[API_CLIENT]: base[API_CLIENT].replace('    "/api/groww-report",\n', "")}),
+    "a path twice in the list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/kill-switch",\n', '"/api/kill-switch",\n    "/api/kill-switch",\n')}),
+    "the list written twice": copy(add(API_CLIENT, 'var POST_PATHS = Object.freeze(["/api/kill-switch"]);')),
+    "the list not frozen": copy({[API_CLIENT]: base[API_CLIENT].replace("var POST_PATHS = Object.freeze([", "var POST_PATHS = ([").replace('"/api/approvals/reject"\n  ]);', '"/api/approvals/reject"\n  ]);')}),
+    "a list path written again outside the list": copy(add(API_CLIENT, 'var again = "/api/kill-switch";')),
+    "an approvals path in a comment of the Api client": copy(add(API_CLIENT, "// POST /api/approvals/approve")),
+    "an expression in the list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/" + "x"\n')}),
+    "the order route in single quotes": copy({"pages/overview.js": "var u = '/api/order';"}),
+    "the order route in backticks": copy({"pages/overview.js": "var u = `/api/order`;"}),
+    "the order route in a comment": copy({"pages/overview.js": "// POST /api/order here"}),
+    "the order route with a query": copy({"pages/overview.js": 'var u = "/api/order?x=1";'}),
+    "settings in single quotes": copy({"pages/overview.js": "var u = '/api/settings';"}),
+    "settings in backticks": copy({"pages/overview.js": "var u = `/api/settings`;"}),
+    "dismiss in backticks": copy({"pages/overview.js": "var u = `/api/dismiss`;"}),
+    "restore in single quotes": copy({"pages/overview.js": "var u = '/api/restore';"}),
+    "ask in backticks": copy({"pages/overview.js": "var u = `/api/ask`;"}),
+    "reset in single quotes": copy({"pages/overview.js": "var u = '/api/reset';"}),
+    "practice in backticks": copy({"pages/overview.js": "var u = `/api/practice/x`;"}),
+    "budget in single quotes": copy({"pages/overview.js": "var u = '/api/approvals/budget';"}),
+    "max-order in backticks": copy({"pages/overview.js": "var u = `/api/approvals/max-order`;"}),
+    "enable in single quotes": copy({"pages/overview.js": "var u = '/api/approvals/enable';"}),
+    "state in backticks": copy({"pages/overview.js": "var u = `/api/approvals/state`;"}),
+    "demo api in backticks": copy({"pages/overview.js": "var u = `/demo/api/state`;"}),
+    "html: fetch in index.html": copy({"index.html": base["index.html"] + '\n<p>fetch("/api/x")</p>\n'}),
+    "html: XMLHttpRequest in index.html": copy({"index.html": base["index.html"] + "\nnew XMLHttpRequest()\n"}),
+    "html: sendBeacon in index.html": copy({"index.html": base["index.html"] + "\nnavigator.sendBeacon('/x')\n"}),
+    "html: WebSocket in index.html": copy({"index.html": base["index.html"] + "\nnew WebSocket('x')\n"}),
+    "html: EventSource in index.html": copy({"index.html": base["index.html"] + "\nnew EventSource('x')\n"}),
+    "html: an upper-case FORM": copy({"index.html": base["index.html"] + "\n<FORM action='/x'></FORM>\n"}),
+    "html: an inline script": copy({"index.html": base["index.html"] + "\n<script>var a = 1;</script>\n"}),
+    "html: an inline module script": copy({"index.html": base["index.html"] + '\n<script type="module">var a = 1;</script>\n'}),
+    "html: an upper-case inline SCRIPT": copy({"index.html": base["index.html"] + "\n<SCRIPT>var a = 1;</SCRIPT>\n"}),
+    "html: a script tag split over lines with no src": copy({"index.html": base["index.html"] + '\n<script\n  type="text/javascript"\n>x</script>\n'}),
+    "html: onclick": copy({"index.html": base["index.html"].replace('<button id="stop"', '<button onclick="x()" id="stop"')}),
+    "html: onload on body": copy({"index.html": base["index.html"].replace("<body ", '<body onload="x()" ')}),
+    "html: onerror on an image": copy({"index.html": base["index.html"] + '\n<img src="x" onerror=x()>\n'}),
+    "html: upper-case ONCLICK": copy({"index.html": base["index.html"] + '\n<a href="#" ONCLICK="x()">a</a>\n'}),
+    "html: a handler with no space before it": copy({"index.html": base["index.html"] + '\n<a href="#"onclick="x()">a</a>\n'}),
+    "html: a handler after a slash": copy({"index.html": base["index.html"] + "\n<img/onerror=x()>\n"}),
+    "html: a second html file with a script": copy({"extra.html": '<!DOCTYPE html><script>fetch("/x")</script>'}),
     "an approve call in app.js": copy(add("app.js", 'var x = ApprovalsService.approve(id); post("/api/approvals/approve", {});')),
   };
   for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
@@ -623,6 +732,8 @@ check("source scan, by mutation: every way round the allow-list or the network r
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;'})), []);
   // the orders list and the plain approvals read are not the banned routes
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";'})), []);
+  // the page's own scripts with src, and words that only contain "on", are fine in html
+  assert.deepStrictEqual(postProblems(copy({"index.html": base["index.html"] + '\n<script src="/x.js"></script><p data-on="1">a on= b</p>\n'})), []);
 });
 
 check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {

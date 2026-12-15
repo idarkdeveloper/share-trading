@@ -1,22 +1,26 @@
 // The AI research page's reads: the track record, the stock look-up and the stock page. GET only, one call each, no retry, no
 // cache, no arithmetic. Every argument is checked against the engine's own limits first; a bad one is refused and nothing is
-// sent. create(Api) is for tests; the default instance uses IDEV.Api.
+// sent. lookup() may reach the Groww login at the engine (ui.py ~1296: lookup -> resolve and the market data), so a page uses
+// search() for type-ahead and calls lookup() only when the person submits. create(Api) is for tests; the default instance uses IDEV.Api.
 (function () {
   "use strict";
-  var GENERIC = "Could not load this.";
+  var node = typeof module !== "undefined" && module.exports;
+  var U = node ? require("./service-util.js") : window.IDEV.ServiceUtil, refuse = U.refuse, enc = U.enc;
   var TICKER = /^[A-Z0-9&.^=-]{1,25}$/;
   var RANGES = {"1M": true, "6M": true, "1Y": true};
   var MAX_TEXT = 80;
-  var CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+  var PATHY = /\.\.|[\/\\]/;
+  // what Python's str.isprintable() refuses (the engine's check at ui.py ~3281, 3294, 3336): any other, format, surrogate, private-use
+  // or unassigned character and any separator except the ordinary space U+0020. So NBSP, zero-width, soft hyphen and BOM are refused here.
+  var UNPRINTABLE = /[\p{C}\p{Z}]/u;
 
-  function refuse() { return Promise.reject({status: 0, message: GENERIC}); }
-  function enc(s) { return encodeURIComponent(s).replace(/[!'()*~]/g, function (c) { return "%" + c.charCodeAt(0).toString(16).toUpperCase(); }); }
-  function tickerOf(t) { if (typeof t !== "string") return null; var u = t.trim().toUpperCase(); return TICKER.test(u) ? u : null; }
-  // 1 to 80 characters after trimming, none of them a control character
+  function tickerOf(t) { if (typeof t !== "string") return null; var u = t.trim().toUpperCase(); return !PATHY.test(u) && TICKER.test(u) ? u : null; }
+  // 1 to 80 characters after trimming ordinary spaces, all printable as the engine counts it; "..", "/" and "\" are refused too.
+  // The check is made on what was typed, before any trimming, so a leading or trailing NBSP or BOM is refused rather than dropped.
   function textOf(q) {
-    if (typeof q !== "string") return null;
-    var t = q.trim(), len = Array.from(t).length;
-    return len >= 1 && len <= MAX_TEXT && !CONTROL.test(t) ? t : null;
+    if (typeof q !== "string" || UNPRINTABLE.test(q.replace(/ /g, ""))) return null;
+    var t = q.replace(/^ +| +$/g, ""), len = Array.from(t).length;
+    return len >= 1 && len <= MAX_TEXT && !PATHY.test(t) ? t : null;
   }
 
   function create(Api) {
@@ -35,7 +39,6 @@
     };
   }
 
-  var node = typeof module !== "undefined" && module.exports;
   var api = create(node ? require("./api-client.js") : (typeof window !== "undefined" && window.IDEV ? window.IDEV.Api : undefined));
   api.create = create;
   if (node) module.exports = api;

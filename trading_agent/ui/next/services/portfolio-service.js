@@ -3,11 +3,10 @@
 // create(Api) is for tests; the default instance uses IDEV.Api.
 (function () {
   "use strict";
-  var GENERIC = "Could not load this.";
+  var node = typeof module !== "undefined" && module.exports;
+  var refuse = (node ? require("./service-util.js") : window.IDEV.ServiceUtil).refuse;
   var SYMBOL = /^(?=.*[A-Za-z0-9])[A-Za-z0-9&._-]{1,20}$/;   // at least one letter or digit, so never "." or ".."
   var MAX_NAME = 200;
-
-  function refuse() { return Promise.reject({status: 0, message: GENERIC}); }
 
   function create(Api) {
     return {
@@ -31,7 +30,6 @@
     };
   }
 
-  var node = typeof module !== "undefined" && module.exports;
   var api = create(node ? require("./api-client.js") : (typeof window !== "undefined" && window.IDEV ? window.IDEV.Api : undefined));
   api.create = create;
   if (node) module.exports = api;

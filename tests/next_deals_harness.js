@@ -29,6 +29,7 @@ function rig(reply) {
 }
 const GENERIC = {status: 0, message: "Could not load this."};
 const ID = "0a1b2c3d4e5f";
+const GENERIC_ERR = (e) => e.status === 0 && e.message === "Could not load this.";
 
 check("approvals service: one GET and three POSTs, the exact literals, body {id}", async () => {
   const r = rig(), S = ApprovalsService.create(r.Api);
@@ -68,9 +69,9 @@ check("approvals service: nothing else is exposed that could send", () => {
 
 check("deals service: the routes, GET only, one call each", async () => {
   const r = rig(), S = DealsService.create(r.Api);
-  await S.insider(); await S.funds(); await S.tradeWorst(); await S.insiderFor("sample-a"); await S.fundsFor(" M&M "); await S.insiderFor("A.B-C");
+  await S.insider(); await S.funds(); await S.tradeWorst(); await S.insiderFor("sample-a"); await S.fundsFor(" SAMPLE-A&B "); await S.insiderFor("A.B-C");
   assert.deepStrictEqual(r.calls, [["GET", "/api/insider"], ["GET", "/api/big-money"], ["GET", "/api/trade-worst"], ["GET", "/api/insider?symbol=SAMPLE-A"],
-    ["GET", "/api/big-money?symbol=M%26M"], ["GET", "/api/insider?symbol=A.B-C"]]);
+    ["GET", "/api/big-money?symbol=SAMPLE-A%26B"], ["GET", "/api/insider?symbol=A.B-C"]]);
 });
 check("deals service refuses a symbol the engine would refuse, and sends nothing", async () => {
   const r = rig(), S = DealsService.create(r.Api);
@@ -97,13 +98,33 @@ check("address: limits on keys, pairs and values; junk reads as nothing", () => 
   assert.strictEqual(Address.build("deals", {a: 5, b: null, c: ["x"], d: {}}), "#deals");
   for (const bad of [null, undefined, 5, [], "x"]) assert.strictEqual(Address.build("deals", bad), "#deals");
   for (const p of [undefined, null, "", "Deals", "de-als", "a".repeat(21), "../x", 5]) assert.strictEqual(Address.build(p, {a: "b"}), "#overview?a=b", String(p));
-  for (const bad of [undefined, null, 5, "", "deals", "#", {}]) assert.deepStrictEqual(Address.parse(bad), {page: "", params: {}}, String(bad));
+  for (const bad of [undefined, null, 5, "", "deals", {}]) assert.deepStrictEqual(Address.parse(bad), {page: "", params: {}}, String(bad));   // not an address at all
+  // an unknown page reads as "overview", the same check build makes; a good page and its pairs are kept
+  for (const p of ["#", "#?a=b", "#Deals?a=b", "#de-als", "#" + "a".repeat(21) + "?a=b", "#../x?a=b", "#deals/x", "#a1"])
+    assert.strictEqual(Address.parse(p).page, "overview", p);
+  assert.deepStrictEqual(Address.parse("#Deals?a=b"), {page: "overview", params: {a: "b"}}); assert.deepStrictEqual(Address.parse("#" + "a".repeat(20) + "?a=b").page, "a".repeat(20));
+  // a lone surrogate cannot be encoded: build drops that pair and never throws
+  assert.strictEqual(Address.build("deals", {a: "x\ud800", b: "ok"}), "#deals?b=ok"); assert.strictEqual(Address.build("deals", {a: "\udfff"}), "#deals");
+  assert.strictEqual(Address.build("deals", {a: "ok\ud83d\ude00"}), "#deals?a=ok%F0%9F%98%80");   // a whole pair is fine
+  assert.strictEqual(Address.replace("deals", {a: "\ud800"}, {replaceState: () => {}}), true);
   assert.deepStrictEqual(Address.parse("#deals?"), {page: "deals", params: {}});
   assert.deepStrictEqual(Address.parse("#deals?a=1&a=2&B=3&c&d=&e=%E0%A4%A&f=ok"), {page: "deals", params: {a: "1", f: "ok"}});
   const many = "#deals?" + "abcdefghijkl".split("").map((c) => c + "=1").join("&");
   assert.strictEqual(Object.keys(Address.parse(many).params).length, 8);
   assert.deepStrictEqual(Address.parse("#deals?a=" + "x".repeat(81)).params, {});
   const p = Address.parse("#deals?__proto__=x&constructor=y&toString=z").params; assert.strictEqual(Object.getPrototypeOf(p), Object.prototype); assert.deepStrictEqual(Object.keys(p), ["constructor"]); assert.strictEqual(p.toString, Object.prototype.toString);
+});
+check("service util: one shared refuse, enc and generic message, and the services use them", async () => {
+  const U = require(path.join(dir, "services", "service-util.js"));
+  assert.deepStrictEqual(Object.keys(U).sort(), ["GENERIC", "enc", "refuse"]); assert.ok(Object.isFrozen(U)); assert.strictEqual(U.GENERIC, "Could not load this.");
+  await assert.rejects(() => U.refuse(), (e) => e.status === 0 && e.message === U.GENERIC);
+  assert.strictEqual(U.enc("A&B (c)!*~'"), "A%26B%20%28c%29%21%2A%7E%27");
+  for (const f of ["approvals", "deals", "research", "portfolio"]) { const t = fs.readFileSync(path.join(dir, "services", f + "-service.js"), "utf8"); assert.ok(!/function (enc|refuse)\b|var GENERIC/.test(t), f); assert.ok(t.includes("service-util.js"), f); }
+});
+check("deals service: \"..\", \"/\" and \"\\\" in a symbol get the plain refusal, never the client's path message", async () => {
+  const seen = [], S = DealsService.create(ApiClient.create({fetch: (p) => { seen.push(p); return Promise.resolve({ok: true, status: 200, text: () => Promise.resolve("{}")}); }}));
+  for (const bad of ["..", "...", "A..B", "..A", "A..", "A/B", "A\\B", "/"]) for (const m of ["insiderFor", "fundsFor"]) await assert.rejects(() => S[m](bad), GENERIC_ERR, m + bad);
+  assert.deepStrictEqual(seen, []);
 });
 check("address: replace writes through replaceState only, with the built address", () => {
   const seen = [], history = {replaceState: (...a) => seen.push(a), pushState: () => { throw new Error("pushState"); }};

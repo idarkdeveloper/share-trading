@@ -3,12 +3,13 @@
 // before it is sent; anything else is refused and nothing is sent. create(Api) is for tests; the default instance uses IDEV.Api.
 (function () {
   "use strict";
-  var GENERIC = "Could not load this.";
+  var node = typeof module !== "undefined" && module.exports;
+  var U = node ? require("./service-util.js") : window.IDEV.ServiceUtil, refuse = U.refuse, enc = U.enc;
   var SYMBOL = /^[A-Z0-9&.\-]{1,20}$/;
+  var PATHY = /\.\.|[\/\\]/;
 
-  function refuse() { return Promise.reject({status: 0, message: GENERIC}); }
-  function enc(s) { return encodeURIComponent(s).replace(/[!'()*~]/g, function (c) { return "%" + c.charCodeAt(0).toString(16).toUpperCase(); }); }
-  function symbolOf(s) { if (typeof s !== "string") return null; var u = s.trim().toUpperCase(); return SYMBOL.test(u) ? u : null; }
+  // ".." , "/" and "\" are refused here, whatever the pattern says, so the answer is the plain refusal and never the client's own path message
+  function symbolOf(s) { if (typeof s !== "string") return null; var u = s.trim().toUpperCase(); return !PATHY.test(u) && SYMBOL.test(u) ? u : null; }
 
   function create(Api) {
     return {
@@ -20,7 +21,6 @@
     };
   }
 
-  var node = typeof module !== "undefined" && module.exports;
   var api = create(node ? require("./api-client.js") : (typeof window !== "undefined" && window.IDEV ? window.IDEV.Api : undefined));
   api.create = create;
   if (node) module.exports = api;

@@ -160,7 +160,7 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
-    order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/api-client.js", "services/portfolio-service.js",
+    order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
              "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js",
              "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
@@ -175,12 +175,49 @@ APPROVALS = "services/approvals-service.js"
 APPROVAL_LITERALS = {"/api/approvals/review", "/api/approvals/approve", "/api/approvals/reject"}
 POST_ALLOW = {"app.js": {"/api/kill-switch"}, "services/portfolio-service.js": {"/api/groww-report", "/api/groww/refresh"}, APPROVALS: APPROVAL_LITERALS}
 # named nowhere under next/, comments included; "/api/approvals/" itself is allowed in the approvals service alone, and there only as one of its three literals
+# spelled in any quote (or none): plain substrings, and "/api/order" counts whatever follows it unless that is a letter, digit, "_" or "-"
+# (so "/api/orders" and "/api/order-x" are other names)
 BANNED = ("/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
-          "/api/ask", "/api/reset", "/api/practice/", '/api/order"', "/api/order/", "/demo/api")
+          "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api")
+BANNED_ORDER = re.compile(r"/api/order(?![A-Za-z0-9_\-])")
+
+
+def _banned_in(text):
+    return [b for b in BANNED if b in text] + (["/api/order"] if BANNED_ORDER.search(text) else [])
+
+
+# The one place the six POST paths may be written in services/api-client.js: a single frozen list, each path once, nothing else in it.
+# Everywhere else in that file the paths (and "/api/approvals/") must not appear; this is the only allowed location for them.
+API_CLIENT = "services/api-client.js"
+POST_PATHS = ["/api/kill-switch", "/api/groww/refresh", "/api/groww-report", "/api/approvals/review", "/api/approvals/approve", "/api/approvals/reject"]
+POST_LIST = re.compile(r"var POST_PATHS = Object\.freeze\(\[([^\]]*)\]\);")
+LIST_BODY = re.compile(r'\s*"[^"\n]+"(\s*,\s*"[^"\n]+")*\s*')
+
+
+def _api_list_problems(text):
+    """Returns (problems, rest): rest is the file text with the list taken out, which is what the other rules then read."""
+    found = POST_LIST.findall(text)
+    if len(found) != 1:
+        return [f"{API_CLIENT}: needs exactly one `var POST_PATHS = Object.freeze([...]);` (found {len(found)})"], text
+    body, rest, problems = found[0], POST_LIST.sub("", text), []
+    if not LIST_BODY.fullmatch(body):
+        problems.append(f"{API_CLIENT}: the POST_PATHS list holds something other than plain string literals")
+    elif sorted(re.findall(r'"([^"]+)"', body)) != sorted(POST_PATHS):
+        problems.append(f"{API_CLIENT}: the POST_PATHS list is not exactly the six allowed paths: {body.strip()}")
+    problems += [f"{API_CLIENT}: names {lit} outside the POST_PATHS list" for lit in POST_PATHS if lit in rest]
+    return problems, rest
+
+
+def _scan_text(rel, text):
+    """The text the generic rules read for a file: api-client.js without its list."""
+    return POST_LIST.sub("", text) if rel == API_CLIENT else text
 APPROVALS_ROOT = "/api/approvals/"
 ALLOWED_CALL = re.compile(r'post\("(' + "|".join(re.escape(x) for x in sorted(APPROVAL_LITERALS)) + r')"\s*[,)]')
 WRAPPER_KEY = "post: function (path, body)"
 NETWORK = re.compile(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\s*\(|requestSubmit|<form\b|\bimport\s*\(")
+NETWORK_HTML = re.compile(NETWORK.pattern, re.I)
+SCRIPT_TAG = re.compile(r"<script\b[^>]*>", re.I)
+INLINE_HANDLER = re.compile(r"<[a-z!][^>]*[\s/\"']on[a-z]+\s*=", re.I)
 
 
 def _post_problems(files):
@@ -189,12 +226,18 @@ def _post_problems(files):
     one other use is the stop flow's wrapper key in app.js. files: {relative path: text}. Returns problems naming file and line."""
     problems = []
     for rel in sorted(files):
-        text = files[rel]
-        if rel == "index.html" and re.search(r"<form\b", text, re.I):
-            problems.append(f"{rel}: has a <form")
-        for banned in BANNED:
-            if banned in text:
-                problems.append(f"{rel}: names {banned}")
+        raw = text = files[rel]
+        problems += [f"{rel}: names {b}" for b in _banned_in(raw)]   # read on the whole file, the list included
+        if rel == API_CLIENT:
+            list_problems, text = _api_list_problems(raw)
+            problems += list_problems
+        if rel.endswith(".html"):   # the same network rule as the scripts, and no script of its own and no inline handler
+            for n, line in enumerate(raw.split("\n"), 1):
+                if NETWORK_HTML.search(line):
+                    problems.append(f"{rel}:{n}: a network call or form in html")
+            problems += [f"{rel}: a <script> without src" for t in SCRIPT_TAG.findall(raw) if not re.search(r"\bsrc\s*=", t, re.I)]
+            if INLINE_HANDLER.search(raw):
+                problems.append(f"{rel}: an on<event>= attribute")
         if APPROVALS_ROOT in text:
             if rel != APPROVALS:
                 problems.append(f"{rel}: names {APPROVALS_ROOT}")
@@ -203,7 +246,7 @@ def _post_problems(files):
                     left = line if line.strip().startswith("//") else ALLOWED_CALL.sub("", line)
                     if APPROVALS_ROOT in left:
                         problems.append(f"{rel}:{n}: names {APPROVALS_ROOT} other than as one of its three calls")
-        if not rel.endswith(".js") or rel == "services/api-client.js":
+        if not rel.endswith(".js") or rel == API_CLIENT:
             continue
         allowed = POST_ALLOW.get(rel, set())
         for n, line in enumerate(text.split("\n"), 1):
@@ -235,9 +278,12 @@ def test_the_only_posts_under_next_are_the_allow_list_per_file():
     assert _post_literals(texts["services/portfolio-service.js"]) == {"/api/groww-report", "/api/groww/refresh"}
     assert _post_literals(texts[APPROVALS]) == APPROVAL_LITERALS
     assert [texts[APPROVALS].count(f'post("{lit}"') for lit in sorted(APPROVAL_LITERALS)] == [1, 1, 1]   # one call each
-    assert [k for k, t in texts.items() if APPROVALS_ROOT in t] == [APPROVALS]
-    assert not [k for k, t in texts.items() if any(b in t for b in BANNED)]
-    assert [k for k, t in texts.items() if "/api/kill-switch" in t] == ["app.js"]
+    assert [k for k, t in texts.items() if APPROVALS_ROOT in _scan_text(k, t)] == [APPROVALS]
+    assert not [k for k, t in texts.items() if _banned_in(t)]
+    assert [k for k, t in texts.items() if "/api/kill-switch" in _scan_text(k, t)] == ["app.js"]
+    assert _api_list_problems(texts[API_CLIENT])[0] == []   # the six paths: each once, in the one frozen list of the Api client
+    assert [texts[API_CLIENT].count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6
+    assert "index.html" in texts
     assert len([k for k in texts if k.endswith(".js")]) >= 20   # the scan really walked the tree
     assert "fetch" in texts["services/api-client.js"]           # the one file the network rule leaves out
 
@@ -310,6 +356,49 @@ def test_the_post_scan_fails_on_every_way_round_the_allow_list():
         "order quoted": put("pages/overview.js", 'var u = "/api/order";'),
         "order with a path": put("pages/overview.js", 'var u = "/api/order/1";'),
         "demo api": put("pages/overview.js", 'var u = "/demo/api/state";'),
+        "a seventh path in the Api client's list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/other"\n')),
+        "a banned route added to the Api client's list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/settings"\n')),
+        "a banned approvals route added to the list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/approvals/enable"\n')),
+        "a path dropped from the list": put(API_CLIENT, base[API_CLIENT].replace('    "/api/groww-report",\n', "")),
+        "a path twice in the list": put(API_CLIENT, base[API_CLIENT].replace('"/api/kill-switch",\n', '"/api/kill-switch",\n    "/api/kill-switch",\n')),
+        "the list written twice": add(API_CLIENT, 'var POST_PATHS = Object.freeze(["/api/kill-switch"]);'),
+        "the list not frozen": put(API_CLIENT, base[API_CLIENT].replace("var POST_PATHS = Object.freeze([", "var POST_PATHS = ([")),
+        "a list path written again outside the list": add(API_CLIENT, 'var again = "/api/kill-switch";'),
+        "an approvals path in a comment of the Api client": add(API_CLIENT, "// POST /api/approvals/approve"),
+        "an expression in the list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/" + "x"\n')),
+        "the order route in single quotes": put("pages/overview.js", "var u = '/api/order';"),
+        "the order route in backticks": put("pages/overview.js", "var u = `/api/order`;"),
+        "the order route in a comment": put("pages/overview.js", "// POST /api/order here"),
+        "the order route with a query": put("pages/overview.js", 'var u = "/api/order?x=1";'),
+        "settings in single quotes": put("pages/overview.js", "var u = '/api/settings';"),
+        "settings in backticks": put("pages/overview.js", "var u = `/api/settings`;"),
+        "dismiss in backticks": put("pages/overview.js", "var u = `/api/dismiss`;"),
+        "restore in single quotes": put("pages/overview.js", "var u = '/api/restore';"),
+        "ask in backticks": put("pages/overview.js", "var u = `/api/ask`;"),
+        "reset in single quotes": put("pages/overview.js", "var u = '/api/reset';"),
+        "practice in backticks": put("pages/overview.js", "var u = `/api/practice/x`;"),
+        "budget in single quotes": put("pages/overview.js", "var u = '/api/approvals/budget';"),
+        "max-order in backticks": put("pages/overview.js", "var u = `/api/approvals/max-order`;"),
+        "enable in single quotes": put("pages/overview.js", "var u = '/api/approvals/enable';"),
+        "state in backticks": put("pages/overview.js", "var u = `/api/approvals/state`;"),
+        "demo api in backticks": put("pages/overview.js", "var u = `/demo/api/state`;"),
+        "html: fetch in index.html": put("index.html", base["index.html"] + '\n<p>fetch("/api/x")</p>\n'),
+        "html: XMLHttpRequest in index.html": put("index.html", base["index.html"] + "\nnew XMLHttpRequest()\n"),
+        "html: sendBeacon in index.html": put("index.html", base["index.html"] + "\nnavigator.sendBeacon('/x')\n"),
+        "html: WebSocket in index.html": put("index.html", base["index.html"] + "\nnew WebSocket('x')\n"),
+        "html: EventSource in index.html": put("index.html", base["index.html"] + "\nnew EventSource('x')\n"),
+        "html: an upper-case FORM": put("index.html", base["index.html"] + "\n<FORM action='/x'></FORM>\n"),
+        "html: an inline script": put("index.html", base["index.html"] + "\n<script>var a = 1;</script>\n"),
+        "html: an inline module script": put("index.html", base["index.html"] + '\n<script type="module">var a = 1;</script>\n'),
+        "html: an upper-case inline SCRIPT": put("index.html", base["index.html"] + "\n<SCRIPT>var a = 1;</SCRIPT>\n"),
+        "html: a script tag split over lines with no src": put("index.html", base["index.html"] + '\n<script\n  type="text/javascript"\n>x</script>\n'),
+        "html: onclick": put("index.html", base["index.html"].replace('<button id="stop"', '<button onclick="x()" id="stop"')),
+        "html: onload on body": put("index.html", base["index.html"].replace("<body ", '<body onload="x()" ')),
+        "html: onerror on an image": put("index.html", base["index.html"] + '\n<img src="x" onerror=x()>\n'),
+        "html: upper-case ONCLICK": put("index.html", base["index.html"] + '\n<a href="#" ONCLICK="x()">a</a>\n'),
+        "html: a handler with no space before it": put("index.html", base["index.html"] + '\n<a href="#"onclick="x()">a</a>\n'),
+        "html: a handler after a slash": put("index.html", base["index.html"] + "\n<img/onerror=x()>\n"),
+        "html: a second html file with a script": put("extra.html", '<!DOCTYPE html><script>fetch("/x")</script>'),
         "approve call in app.js": put("app.js", base["app.js"] + '\nvar x = ApprovalsService.approve(id); post("/api/approvals/approve", {});\n'),
     }
     for name, files in bads.items():
@@ -318,6 +407,8 @@ def test_the_post_scan_fails_on_every_way_round_the_allow_list():
     assert _post_problems(put("pages/overview.js", '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;')) == []
     # the orders list and the plain approvals read are not the banned routes
     assert _post_problems(put("pages/overview.js", 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";')) == []
+    # the page's own scripts with src, and words that only contain "on", are fine in html
+    assert _post_problems(put("index.html", base["index.html"] + '\n<script src="/x.js"></script><p data-on="1">a on= b</p>\n')) == []
 
 
 def test_the_allow_list_skips_links_and_dotfiles(tmp_path):

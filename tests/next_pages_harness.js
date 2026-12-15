@@ -39,8 +39,8 @@ const GENERIC = {status: 0, message: "Could not load this."};
 check("portfolio service asks the audited routes", async () => {
   const calls = []; const Api = {get: p => (calls.push(["GET", p]), Promise.resolve({})), post: (p, b) => (calls.push(["POST", p, b]), Promise.resolve({}))};
   const S = PortfolioService.create(Api);
-  await S.holdings(); await S.holdings({refresh: true}); await S.candles("M&M"); await S.refreshFromGroww(); await S.importReport("d.pdf", "QUJD");
-  assert.deepStrictEqual(calls, [["GET", "/api/my-portfolio"], ["GET", "/api/my-portfolio?refresh=1"], ["GET", "/api/candles?ticker=M%26M&range=1M"],
+  await S.holdings(); await S.holdings({refresh: true}); await S.candles("SAMPLE-A&B"); await S.refreshFromGroww(); await S.importReport("d.pdf", "QUJD");
+  assert.deepStrictEqual(calls, [["GET", "/api/my-portfolio"], ["GET", "/api/my-portfolio?refresh=1"], ["GET", "/api/candles?ticker=SAMPLE-A%26B&range=1M"],
     ["POST", "/api/groww/refresh", {}], ["POST", "/api/groww-report", {name: "d.pdf", data: "QUJD"}]]);
 });
 check("portfolio service: the read routes, one GET each, and refresh only when exactly true", async () => {
@@ -62,8 +62,8 @@ check("candles refuses anything that is not a short plain symbol, and sends noth
   const bad = [undefined, null, 5, {}, [], "", " ", ".", "..", "-", "__", "._-", "...",  "A B", "a/b", "../x", "A?x=1", "A#b", "A%26B", "x\u0000", "<b>", "é", "A".repeat(21), "a\nb", "A,B", "A;B", "A:B", "A@B"];
   for (const s of bad) await assert.rejects(() => S.candles(s), (e) => e.status === 0 && e.message === "Could not load this.", JSON.stringify(s));
   assert.deepStrictEqual(r.calls, []);
-  for (const s of ["SAMPLE-A", "M&M", "A.B", "a_b", "A".repeat(20), "7"]) await S.candles(s);
-  assert.deepStrictEqual(r.calls.map((c) => c[1]), ["SAMPLE-A", "M%26M", "A.B", "a_b", "A".repeat(20), "7"].map((s) => "/api/candles?ticker=" + s + "&range=1M"));
+  for (const s of ["SAMPLE-A", "SAMPLE-A&B", "A.B", "a_b", "A".repeat(20), "7"]) await S.candles(s);
+  assert.deepStrictEqual(r.calls.map((c) => c[1]), ["SAMPLE-A", "SAMPLE-A%26B", "A.B", "a_b", "A".repeat(20), "7"].map((s) => "/api/candles?ticker=" + s + "&range=1M"));
 });
 check("refresh is honoured only when exactly true: refresh 1 or \"yes\" adds nothing", async () => {
   const r = rig(), P = PortfolioService.create(r.Api), M = MarketService.create(r.Api);

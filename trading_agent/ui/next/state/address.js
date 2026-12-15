@@ -1,7 +1,9 @@
 // Filters and choices that live in the address, never in browser storage: "#deals?side=Sell&view=all". parse reads one,
 // build writes one, replace swaps the address without a page change (history.replaceState fires no hashchange).
 // Keys are 1 to 12 lower-case letters, at most 8 pairs, values at most 80 characters; anything else is dropped, never kept.
-// A value is only ever a string and is encoded on the way out, so markup in it stays text. Pure: no window, no storage.
+// A value is only ever a string and is encoded on the way out, so markup in it stays text. A page name must be 1 to 20 lower-case
+// letters in both directions: parse and build both turn an unknown page into "overview" (text that is not an address at all, with
+// no leading "#", still parses to page ""), and a pair whose value cannot be encoded (a lone surrogate) is dropped by build, never thrown. Pure: no window, no storage.
 (function () {
   "use strict";
   var KEY = /^[a-z]{1,12}$/, PAGE = /^[a-z]{1,20}$/, MAX_PAIRS = 8, MAX_VALUE = 80;
@@ -13,7 +15,8 @@
     var out = {page: "", params: {}};
     if (typeof hash !== "string" || hash.charAt(0) !== "#") return out;
     var body = hash.slice(1), q = body.indexOf("?");
-    out.page = q >= 0 ? body.slice(0, q) : body;
+    var page = q >= 0 ? body.slice(0, q) : body;
+    out.page = PAGE.test(page) ? page : "overview";
     if (q < 0) return out;
     var pairs = body.slice(q + 1).split("&"), count = 0;
     for (var i = 0; i < pairs.length && count < MAX_PAIRS; i++) {
@@ -29,11 +32,14 @@
   function build(page, params) {
     var base = "#" + (typeof page === "string" && PAGE.test(page) ? page : "overview");
     if (params === null || typeof params !== "object" || Array.isArray(params)) return base;
-    var keys = Object.keys(params).filter(function (k) {
+    var pairs = [];
+    Object.keys(params).filter(function (k) {
       var v = params[k];
       return KEY.test(k) && typeof v === "string" && v !== "" && Array.from(v).length <= MAX_VALUE;
-    }).sort().slice(0, MAX_PAIRS);
-    return keys.length === 0 ? base : base + "?" + keys.map(function (k) { return k + "=" + enc(params[k]); }).join("&");
+    }).sort().forEach(function (k) {
+      try { pairs.push(k + "=" + enc(params[k])); } catch (e) { /* a lone surrogate cannot be encoded: drop the pair */ }
+    });
+    return pairs.length === 0 ? base : base + "?" + pairs.slice(0, MAX_PAIRS).join("&");
   }
 
   function replace(page, params, history) {
