@@ -10,7 +10,7 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
 | 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
-| 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Written | Stages 0 and 1 | Cloud session |
+| 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
 | 7 | Laptop: Strategy lab | Not written | Stages 0 and 1 | Cloud session |
 | 8 | Laptop: Replay and Screener in the new shell | Not written | Stages 0 and 1 | Cloud session |
 | 9 | Laptop: System health and Settings | Not written | Stages 0 and 1 | Cloud session |
@@ -67,6 +67,7 @@ current dashboard. These were corrected on 2026-12-14:
 1. **The new dashboard keeps both controls that lead to real orders:** Order mode (automatic trading, guarded by
    the typed word REAL) and the Enable card for real approvals (the typed word ENABLE and a green scorecard). They
    stay guarded exactly as today, and no easier route is added. They belong to stages 6 (Approvals) and 9 (Settings).
+   2026-12-15: stage 6 built approvals only; Order mode and Enable are left for stage 9, pending the owner's confirmation.
 2. **The phone's bridge never reaches the Groww login for anything the phone reads or looks up.** Stop and real approvals go
    through the engine's own functions, which use Groww exactly as the dashboard's Stop and Approve do, and only when real orders
    are switched on. Stage 2 is built as its plan now says: no `App.snapshot`, no `App.lookup`, and a test that fails if the
