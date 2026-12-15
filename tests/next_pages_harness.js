@@ -6,6 +6,8 @@ const dir = path.join(__dirname, "..", "trading_agent", "ui", "next");
 const PortfolioService = require(path.join(dir, "services", "portfolio-service.js"));
 const MarketService = require(path.join(dir, "services", "market-service.js"));
 const Loader = require(path.join(dir, "state", "loader.js"));
+const OverviewModel = require(path.join(dir, "pages", "overview-model.js"));
+const LastVisit = require(path.join(dir, "state", "last-visit.js"));
 
 const failures = []; let n = 0;
 const pending = [];
@@ -171,6 +173,185 @@ check("fixtures: asResults makes Loader results, and a failed route becomes {ok:
   assert.deepStrictEqual(r.holdings, {ok: true, data: {linked: false}});
   assert.deepStrictEqual(Object.keys(r).sort(), ["approvals", "equity", "freshness", "health", "holdings", "integration", "regime", "state"]);
   for (const n of ["live", "saved", "unlinked"]) for (const [k, v] of Object.entries(asResults(fx("overview-" + n)))) assert.ok(v.ok === true || v.ok === false, n + "." + k);
+});
+
+// ---- the Overview model ------------------------------------------------------------------------------------------------------
+const live = () => asResults(fx("overview-live"));
+const build = (raw, lv) => OverviewModel.build(raw, NOW, lv === undefined ? null : lv);
+const everyString = (v, f) => { if (typeof v === "string") f(v); else if (v && typeof v === "object") Object.values(v).forEach((x) => everyString(x, f)); };
+
+check("overview model: live read", () => {
+  const m = build(live());
+  assert.strictEqual(m.headline.state, "ready"); assert.strictEqual(m.headline.freshness.state, "fresh");
+  assert.strictEqual(m.headline.value.text, "₹24,800"); assert.strictEqual(m.headline.change.text, "▼ −₹200 (▼ −0.80%)"); assert.strictEqual(m.headline.change.tone, "loss");
+  assert.deepStrictEqual(m.tiles.map((t) => t.label), ["Cash", "Holdings", "Practice account"]);
+  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["₹50,000", "3", "₹10,00,000"]);
+  assert.deepStrictEqual(m.needsYou.map((n) => n.href), ["#research", "#portfolio", "#deals", "#health"]);
+  assert.deepStrictEqual(m.needsYou.map((n) => n.text), ["1 recommendation to look at", "1 holding is down 10% or more", "1 order is waiting for your approval", "1 data source is failing"]);
+  assert.strictEqual(m.needsNote, null);
+  assert.strictEqual(m.latest.length, 1);
+  const c = m.latest[0];
+  assert.ok("confidence" in c && "filters" in c && "permission" in c && "order" in c);
+  assert.strictEqual(c.symbol, "SAMPLE-A"); assert.strictEqual(c.confidence, "medium"); assert.strictEqual(c.filters, null); assert.strictEqual(c.order, "No order linked");
+  assert.strictEqual(c.permission, "Needs your approval"); assert.strictEqual(c.call, "Buy");
+  assert.deepStrictEqual(m.chart.points.map((p) => [p.t, p.v]).slice(0, 2), [["2026-12-09", 24000], ["2026-12-10", 24500]]);
+  assert.deepStrictEqual(m.investors.names, ["Sample Investor One", "Sample Investor Two"]);
+  for (const k of ["headline", "needs", "since", "chart", "regime", "status", "investors", "latest"]) assert.ok(["ready", "empty", "error", "hidden"].includes(m.states[k]), k);
+  assert.strictEqual(m.states.since, "hidden"); assert.strictEqual(m.states.headline, "ready");
+});
+check("overview model: saved snapshot is stale and says so", () => {
+  const m = build(asResults(fx("overview-saved")));
+  assert.strictEqual(m.headline.freshness.state, "stale"); assert.ok(/saved/i.test(m.headline.sentence) && /2 trading days/.test(m.headline.sentence));
+  assert.strictEqual(m.headline.freshness.why, "saved figures, 2 trading days old"); assert.strictEqual(m.headline.freshness.asOf, "2026-12-11T15:45:00+05:30");
+  assert.strictEqual(m.tiles[0].value, "Not available");   // cash is null in the saved answer
+  const one = asResults(fx("overview-saved")); one.holdings.data.age_trading_days = 1;
+  assert.strictEqual(build(one).headline.freshness.why, "saved figures, 1 trading day old");
+  for (const bad of [undefined, null, "2", -1, 1.5, NaN]) { const r = asResults(fx("overview-saved")); r.holdings.data.age_trading_days = bad; assert.strictEqual(build(r).headline.freshness.why, "saved figures, age not known", String(bad)); assert.strictEqual(build(r).headline.freshness.state, "stale"); }
+  const nt = asResults(fx("overview-saved")); nt.holdings.data.saved_at = "2026-12-11T15:45:00"; assert.strictEqual(build(nt).headline.freshness.state, "stale");
+});
+check("overview model: not linked, and approvals refused", () => {
+  const m = build(asResults(fx("overview-unlinked")));
+  assert.strictEqual(m.headline.state, "empty"); assert.ok(!JSON.stringify(m).includes("₹0")); assert.ok(m.needsYou.every((n) => n.href !== "#deals"));
+  assert.strictEqual(m.needsNote, null); assert.ok(m.needsYou.some((n) => n.href === "#health"));   // a 403 on the demo page is "off", not a failure
+  assert.strictEqual(m.tiles[1].value, "Not available");
+  const nd = asResults(fx("overview-unlinked")); nd.state.data.page = "live";
+  assert.ok(/Could not check: approvals/.test(build(nd).needsNote));   // anywhere else a 403 is a failure
+});
+check("overview model: a failed part marks only its own section", () => {
+  const raw = live(); raw.regime = {ok: false, status: 500, message: "x"};
+  const m = build(raw); assert.strictEqual(m.regime.state, "error"); assert.strictEqual(m.states.regime, "error"); assert.strictEqual(m.headline.state, "ready");
+  for (const [k, sec] of [["holdings", "headline"], ["equity", "chart"], ["state", "latest"]]) {
+    const r = live(); r[k] = {ok: false, status: 429, message: "slow down"}; const mm = build(r);
+    assert.strictEqual(mm.states[sec], "error", k);
+    for (const other of ["chart", "regime", "status"]) if (other !== sec && !(k === "state" && other === "regime")) assert.notStrictEqual(mm.states[other], "error", k + " -> " + other);
+  }
+  const r = live(); r.holdings = {ok: false, status: 500, message: "x"}; assert.ok(/Could not check: holdings/.test(build(r).needsNote)); assert.ok(build(r).needsYou.every((n) => n.href !== "#portfolio"));
+});
+check("overview model: no figure is invented", () => {
+  const raw = live(); delete raw.holdings.data.value; raw.holdings.data.pl = "12"; delete raw.holdings.data.cash;
+  const m = build(raw); assert.strictEqual(m.headline.value.text, "Not available"); assert.strictEqual(m.tiles[0].value, "Not available"); assert.strictEqual(m.headline.change.text, "Not available");
+  for (const bad of [null, "5", NaN, Infinity, {}, [], true]) { const r = live(); r.holdings.data.value = bad; r.holdings.data.cash = bad; r.holdings.data.pl_pct = bad; const x = build(r);
+    assert.strictEqual(x.headline.value.text, "Not available"); assert.strictEqual(x.tiles[0].value, "Not available"); assert.ok(!/NaN|undefined|null|₹0\b/.test(JSON.stringify(x.headline)), JSON.stringify(x.headline)); }
+  const r2 = live(); r2.state.data.account.equity = "9"; assert.strictEqual(build(r2).tiles[2].value, "Not available");
+});
+check("overview model: everything unpriced, and no holdings at all, are never rupees zero", () => {
+  const r = live(); r.holdings.data.holdings.forEach((h) => { h.price = null; h.value = null; h.pl = null; h.pl_pct = null; }); r.holdings.data.value = 0; r.holdings.data.pl = 0; r.holdings.data.pl_pct = null; r.holdings.data.unpriced = ["SAMPLE-A", "SAMPLE-B", "SAMPLE-C"];
+  const m = build(r); assert.strictEqual(m.headline.value.text, "Not available"); assert.strictEqual(m.headline.change.text, "Not available"); assert.ok(/3 holdings have no price/.test(m.headline.sentence)); assert.ok(!JSON.stringify(m.headline).includes("₹0"));
+  const some = live(); some.holdings.data.unpriced = ["SAMPLE-C"]; assert.ok(/1 holding has no price/.test(build(some).headline.sentence)); assert.strictEqual(build(some).headline.value.text, "₹24,800");
+  const e = live(); e.holdings.data.holdings = []; e.holdings.data.unpriced = []; e.holdings.data.value = 0; const em = build(e);
+  assert.strictEqual(em.headline.state, "empty"); assert.strictEqual(em.headline.message, "No holdings"); assert.ok(!JSON.stringify(em.headline).includes("₹0")); assert.strictEqual(em.tiles[1].value, "0");
+  const err = live(); err.holdings.data = {linked: true, error: "Groww refused the login; no holdings are saved yet"}; const x = build(err);
+  assert.strictEqual(x.headline.state, "empty"); assert.strictEqual(x.headline.freshness.state, "unavailable"); assert.ok(/refused/.test(x.headline.message));
+});
+check("overview model: down 10 percent or more is a comparison on the engine's own fraction", () => {
+  for (const [v, n] of [[-0.10, 1], [-0.1000001, 1], [-0.0999, 0], [-12, 1], [null, 0], ["-0.5", 0], [NaN, 0], [-Infinity, 0], [undefined, 0]]) {
+    const r = live(); r.holdings.data.holdings.forEach((h) => { h.pl_pct = 0; }); r.holdings.data.holdings[0].pl_pct = v;
+    const down = build(r).needsYou.filter((x) => x.href === "#portfolio").length; assert.strictEqual(down, n, String(v));
+  }
+  const two = live(); two.holdings.data.holdings.forEach((h) => { h.pl_pct = -0.5; }); assert.strictEqual(build(two).needsYou.find((x) => x.href === "#portfolio").text, "3 holdings are down 10% or more");
+  const sv = asResults(fx("overview-saved")); assert.ok(/saved figures/.test(build(sv).needsYou.find((x) => x.href === "#portfolio").text));
+});
+check("overview model: the chips are honest about what could not be checked, and hidden only when all is read and clear", () => {
+  const clear = live(); clear.state.data.recommendations = []; clear.holdings.data.holdings.forEach((h) => { h.pl_pct = 0; }); clear.approvals.data.open = []; clear.health.data.counts.failing = 0; clear.health.data.sources[0].status = "ok";
+  const m = build(clear); assert.deepStrictEqual(m.needsYou, []); assert.strictEqual(m.needsNote, null); assert.strictEqual(m.states.needs, "hidden");
+  clear.health = {ok: false, status: 500, message: "x"}; clear.approvals = {ok: false, status: 500, message: "x"};
+  const n = build(clear); assert.strictEqual(n.states.needs, "ready"); assert.strictEqual(n.needsNote, "Could not check: approvals, data sources");
+  const g = live(); g.state.data.forward.telemetry.gate.tripped = true; assert.strictEqual(build(g).needsYou.at(-1).text, "The friction gate has tripped"); assert.strictEqual(build(g).needsYou.at(-1).href, "#strategy");
+  const old = live(); old.state.data.recommendations[0].at = "2026-12-01T05:00:00+00:00"; assert.ok(build(old).needsYou.every((x) => x.href !== "#research"));
+  const w = live(); w.state.data.recommendations.push({...w.state.data.recommendations[0], index: 7, action: "watch"}, {...w.state.data.recommendations[0], index: 8}); assert.strictEqual(build(w).needsYou[0].text, "2 recommendations to look at");
+});
+check("overview model: the regime panel", () => {
+  const m = build(live());
+  assert.strictEqual(m.regime.state, "ready"); assert.strictEqual(m.regime.label, "Risk on"); assert.strictEqual(m.regime.tone, "profit"); assert.strictEqual(m.regime.score, "+3");
+  assert.deepStrictEqual(m.regime.reasons, ["Nifty above 200-day MA", "S&P 500 +0.2% over 5 days", "India VIX 14.0 (calm)"]); assert.ok(/Normal sizing/.test(m.regime.guidance));
+  assert.deepStrictEqual(m.regime.readings[0], {label: "Nifty 50", text: "24,180 · ▲ +0.08%", tone: "profit"});
+  assert.strictEqual(m.regime.readings.length, 7);
+  for (const [v, label, tone] of [["risk_off", "Risk off", "loss"], ["neutral", "Neutral", "none"], ["weird", "Not known", "none"], [undefined, "Not known", "none"], [5, "Not known", "none"]]) {
+    const r = live(); r.regime.data.regime = v; const x = build(r).regime; assert.strictEqual(x.label, label); assert.strictEqual(x.tone, tone);
+  }
+  const r = live(); r.regime.data.score = "high"; assert.strictEqual(build(r).regime.score, "Not available"); r.regime.data.score = -2; assert.strictEqual(build(r).regime.score, "−2");
+  const bad = live(); bad.regime.data = {error: "boom"}; assert.strictEqual(build(bad).regime.state, "error");
+  const part = live(); delete part.regime.data.markets.brent; part.regime.data.markets.nikkei.ret_1d = null; const rd = build(part).regime.readings;
+  assert.strictEqual(rd.length, 6); assert.strictEqual(rd.find((x) => x.label === "Nikkei").text, "38,290 · Not available");
+});
+check("overview model: the status strip", () => {
+  const m = build(live()); const by = Object.fromEntries(m.status.map((s) => [s.label, s]));
+  assert.deepStrictEqual(m.status.map((s) => s.label), ["Data", "Integration check", "Data sources"]);
+  assert.ok(/watch/i.test(by["Data"].text)); assert.strictEqual(by["Data"].tone, "profit");
+  assert.strictEqual(by["Integration check"].text, "Integration: ok 08:35 · 2/2"); assert.strictEqual(by["Integration check"].tone, "profit");
+  assert.strictEqual(by["Data sources"].text, "1 failing"); assert.strictEqual(by["Data sources"].tone, "loss");
+  const r = live(); r.freshness.data.market_open = false; assert.ok(/close/i.test(build(r).status[0].text)); assert.strictEqual(build(r).status[0].tone, "none");
+  const w = live(); w.freshness.data.watch.level = "bad"; w.freshness.data.watch.age_s = 900; assert.strictEqual(build(w).status[0].tone, "loss"); assert.ok(/15 min/.test(build(w).status[0].text));
+  const f = live(); f.integration = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(f).status[1].text, "Not available"); assert.strictEqual(build(f).states.status, "ready");
+  const all = live(); for (const k of ["freshness", "integration", "health"]) all[k] = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(all).states.status, "error");
+});
+check("overview model: practice account only when it is the practice account", () => {
+  for (const [acc, val] of [[{paper: false, currency: "INR", equity: 5, cash: 1}, "Not available"], [{paper: true, currency: "USD", equity: 5, cash: 1}, "Not available"], [{paper: "true", currency: "INR", equity: 5}, "Not available"], [undefined, "Not available"]]) {
+    const r = live(); r.state.data.account = acc; const t = build(r).tiles[2]; assert.strictEqual(t.value, val); assert.strictEqual(t.sub, "Shown on the practice page");
+  }
+});
+check("overview model: the permission line comes from the engine's mode and is never guessed", () => {
+  const want = {recommend: "No order is placed in this mode", practice: "Practice order only", dry: "Needs your approval", auto: "The agent may place it"};
+  const r = live(); r.approvals.data.on = false; assert.strictEqual(build(r).latest[0].permission, "No order is placed in this mode");
+  const a = live(); a.state.data.settings.auto_trade_persisted = true; a.approvals.data.on = false; assert.strictEqual(build(a).latest[0].permission, "Practice order only");
+  const au = live(); au.state.data.settings.auto_trade_persisted = true; au.state.data.settings.real_orders_persisted = true; au.approvals.data.on = false; assert.strictEqual(build(au).latest[0].permission, "The agent may place it");
+  const h = live(); h.state.data.halt = {at: "x"}; assert.strictEqual(build(h).latest[0].permission, "Trading is stopped");
+  const nk = live(); nk.approvals = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(nk).latest[0].permission, "Not known");
+  const nd = asResults(fx("overview-unlinked")); nd.state.data.recommendations = live().state.data.recommendations; assert.strictEqual(build(nd).latest[0].permission, "No order is placed in this mode");
+  assert.ok(want);
+});
+check("overview model: the latest cards keep the five things apart", () => {
+  const r = live(); r.state.data.recommendations = [1, 2, 3, 4, 5].map((i) => ({at: "2026-12-1" + i + "T05:00:00+00:00", action: "buy", ticker: "SAMPLE-" + "ABCDE"[i - 1], headline: "h", rationale: "why " + i, confidence: i === 2 ? undefined : "high", index: i}));
+  const m = build(r); assert.deepStrictEqual(m.latest.map((c) => c.symbol), ["SAMPLE-E", "SAMPLE-D", "SAMPLE-C"]);
+  const two = build({...r, state: {ok: true, data: {...r.state.data, recommendations: [{...r.state.data.recommendations[1]}]}}}); assert.strictEqual(two.latest[0].confidence, null);
+  for (const c of m.latest) { assert.strictEqual(c.filters, null); assert.strictEqual(c.order, "No order linked"); }
+  const dis = live(); dis.state.data.recommendations = [{...dis.state.data.recommendations[0], dismissed: true}]; assert.strictEqual(build(dis).states.latest, "empty");
+});
+check("overview model: since the last visit counts only what is newer than the marker", () => {
+  assert.strictEqual(build(live(), null).sinceLastVisit, null);
+  const lv = {at: "2026-12-14T00:00:00+00:00", deals: ["e21d2be561c1342e"]};
+  const r = live(); r.state.data.stop_fills = [{at: "2026-12-14T10:00:00+00:00"}, {at: "2026-12-13T10:00:00+00:00"}, {at: "bad"}];
+  const m = build(r, lv); assert.deepStrictEqual(m.sinceLastVisit, {deals: 1, recommendations: 1, stops: 1, since: lv.at}); assert.strictEqual(m.states.since, "ready");
+  assert.strictEqual(m.marker.at, "2026-12-15T05:00:00+00:00"); assert.deepStrictEqual(m.marker.deals, ["e21d2be561c1342e", "05ce920f9d60e612"]);
+  const all = build(live(), {at: "2026-12-16T00:00:00+00:00", deals: ["e21d2be561c1342e", "05ce920f9d60e612"]}); assert.strictEqual(all.states.since, "hidden");
+  assert.strictEqual(build(live(), {at: "garbage", deals: []}).sinceLastVisit, null);
+  const many = live(); many.state.data.deals = Array.from({length: 600}, (_, i) => ({key: "k" + i})); assert.strictEqual(build(many).marker.deals.length, 500);
+  assert.strictEqual(build(many).marker.deals[499], "k599");
+  const fail = live(); fail.state = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(fail, lv).states.since, "error");
+});
+check("overview model: never says Paper trading only, never prints a missing value as NaN, undefined or null", () => {
+  for (const n of ["live", "saved", "unlinked"]) { const m = build(asResults(fx("overview-" + n)), {at: "2026-12-14T00:00:00+00:00", deals: []});
+    everyString(m, (s) => { assert.ok(!/Paper trading only/i.test(s), s); assert.ok(!/\b(NaN|undefined|null)\b/.test(s), s); }); }
+  const broken = {}; for (const k of ["state", "holdings", "equity", "regime", "freshness", "integration", "health", "approvals"]) broken[k] = {ok: true, data: {}};
+  const m = build(broken); everyString(m, (s) => assert.ok(!/\b(NaN|undefined|null)\b/.test(s), s));
+  const none = {}; for (const k of ["state", "holdings", "equity", "regime", "freshness", "integration", "health", "approvals"]) none[k] = {ok: false, status: 0, message: "Could not load this."};
+  const e = build(none); assert.ok(Object.values(e.states).every((v) => ["error", "hidden", "empty", "ready"].includes(v)), JSON.stringify(e.states)); everyString(e, (s) => assert.ok(!/\b(NaN|undefined|null)\b/.test(s), s));
+  const weird = build({}); assert.ok(weird.states.headline === "error"); assert.strictEqual(e.states.needs, "ready"); assert.ok(/^Could not check: /.test(e.needsNote)); assert.deepStrictEqual(e.needsYou, []);
+  const hostile = live(); hostile.state.data.recommendations[0].ticker = "<b>x</b>"; assert.strictEqual(build(hostile).latest[0].symbol, "<b>x</b>");   // the model keeps text as given; every render escapes
+});
+check("overview model: the fixtures are not changed by building", () => {
+  const raw = live(), before = JSON.stringify(raw); build(raw, {at: "2026-12-14T00:00:00+00:00", deals: []}); assert.strictEqual(JSON.stringify(raw), before);
+});
+
+// ---- the last-visit marker ------------------------------------------------------------------------------------------------------
+function memStore(init) { const m = new Map(Object.entries(init || {})); const s = {m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }}; return s; }
+check("last visit: the old dashboard's key and shape, read tolerantly", () => {
+  const good = {at: "2026-12-14T00:00:00+00:00", deals: ["a", "b"]};
+  assert.deepStrictEqual(LastVisit.create(memStore({liveSeen: JSON.stringify(good)})).read(), good);
+  const bad = [undefined, "", "not json", "null", "[]", "5", '"x"', "{}", '{"at": 5, "deals": []}', '{"at": "x", "deals": "a"}', '{"at": "", "deals": []}', '{"at":"x","deals":[1,2]}', "x".repeat(10 * 1024 * 1024)];
+  for (const v of bad) assert.strictEqual(LastVisit.create(memStore(v === undefined ? {} : {liveSeen: v})).read(), null, String(v).slice(0, 20));
+  assert.strictEqual(LastVisit.create({getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); }}).read(), null);
+  assert.strictEqual(LastVisit.create(null).read(), null); assert.strictEqual(LastVisit.read(), null);   // no localStorage under Node
+  assert.strictEqual(LastVisit.create(memStore({liveSeen: JSON.stringify({at: "x", deals: Array.from({length: 900}, (_, i) => "k" + i)})})).read().deals.length, 500);
+});
+check("last visit: mark writes only {at, deals} under liveSeen, and never throws", () => {
+  const st = memStore(), lv = LastVisit.create(st);
+  lv.mark({at: "2026-12-15T05:00:00+00:00", deals: ["a"], holdings: [{symbol: "SAMPLE-A"}], extra: 1});
+  assert.deepStrictEqual([...st.m.keys()], ["liveSeen"]); assert.deepStrictEqual(JSON.parse(st.m.get("liveSeen")), {at: "2026-12-15T05:00:00+00:00", deals: ["a"]});
+  for (const bad of [null, undefined, 5, "x", {}, {at: 5, deals: []}, {at: "x", deals: "a"}, {at: "x", deals: [1]}, {at: "", deals: []}]) { const s2 = memStore(); LastVisit.create(s2).mark(bad); assert.strictEqual(s2.m.size, 0, JSON.stringify(bad)); }
+  assert.doesNotThrow(() => LastVisit.create({getItem() { return null; }, setItem() { throw new Error("full"); }}).mark({at: "x", deals: []}));
+  lv.mark({at: "x", deals: Array.from({length: 700}, (_, i) => "k" + i)}); assert.strictEqual(JSON.parse(st.m.get("liveSeen")).deals.length, 500);
+  assert.strictEqual(JSON.parse(st.m.get("liveSeen")).deals[499], "k699");
 });
 
 (async () => {

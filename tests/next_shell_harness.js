@@ -529,7 +529,9 @@ check("source scan: the kill-switch route is named in app.js alone, and there is
   const hits = [];
   for (const [rel, t] of Object.entries(nextFiles())) {
     (t.match(/\/api\/kill-switch/g) || []).forEach(() => hits.push(rel));
-    if (rel.endsWith(".js")) assert.ok(!/localStorage|sessionStorage|document\.cookie|indexedDB/.test(t), "no browser storage in " + rel);
+    // the one place the shell keeps anything: the "last visit" marker (key liveSeen), in state/last-visit.js
+    if (rel.endsWith(".js") && rel !== "state/last-visit.js") assert.ok(!/localStorage|sessionStorage|document\.cookie|indexedDB/.test(t), "no browser storage in " + rel);
+    if (rel === "state/last-visit.js") { assert.ok(!/sessionStorage|document\.cookie|indexedDB/.test(t)); assert.deepStrictEqual(t.match(/"liveSeen"/g).length, 1, "one key"); }
   }
   assert.ok(hits.length > 0 && hits.every((rel) => rel === "app.js"), JSON.stringify(hits));
   const gallery = path.join(A_DIR, "pages", "gallery.js"), fs = require("fs");
