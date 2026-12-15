@@ -8,6 +8,9 @@ const DealsService = require(path.join(dir, "services", "deals-service.js"));
 const ApiClient = require(path.join(dir, "services", "api-client.js"));
 const Address = require(path.join(dir, "state", "address.js"));
 const App = require(path.join(dir, "app.js"));
+const ApprovalsModel = require(path.join(dir, "pages", "approvals-model.js"));
+const Dialog = require(path.join(dir, "components", "confirmation-dialog.js"));
+const fs = require("fs");
 
 const failures = []; let n = 0;
 const pending = [];
@@ -113,6 +116,379 @@ check("route: the part after a question mark is ignored for routing, nothing els
   assert.strictEqual(App.route("#gallery?x=1"), "gallery");
   for (const bad of ["#?x=1", "#?deals", "#deals/x?y", "#Deals?x=1", "#__proto__?x", "#constructor?x", "deals?x=1", "#nope?deals"]) assert.strictEqual(App.route(bad), "overview", bad);
   assert.strictEqual(App.route("#deals?x=#research"), "deals");
+});
+
+// ==== Task 2: the approvals model (pages/approvals-model.js) on the fixtures the engine built ======================================
+const FXD = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "deals-approvals.json"), "utf8"));
+const fxd = (k) => JSON.parse(JSON.stringify(FXD[k]));   // a fresh copy each time, so a check can edit it
+const res = (v) => (v !== null && typeof v === "object" && Object.prototype.hasOwnProperty.call(v, "__error")) ? {ok: false, status: v.__error.status, message: v.__error.message} : {ok: true, data: v};
+const NOW = Date.parse("2026-12-15T05:00:00Z");   // 10:30 IST, the fixtures' clock
+const EMPTY = () => ({reviews: {}, busy: {}, unknown: {}});
+const AP = (fxName, stateName) => ({approvals: res(fxd(fxName)), state: res(fxd(stateName || "state_live"))});
+const L = (reviews, extra) => Object.assign(EMPTY(), {reviews: reviews || {}}, extra || {});
+const rv = (id, ans, at) => ({[id]: {at: at === undefined ? NOW : at, answer: ans}});
+const mb = (raw, now, local) => ApprovalsModel.build(raw, now === undefined ? NOW : now, local || EMPTY());
+const OPEN0 = FXD.dry.open[0].id, EXP0 = Date.parse(FXD.dry.open[0].expires_at);
+const okPlace = (raw, now, local, i) => mb(raw, now, local).offers[i || 0].actions.place;
+const ready = (now) => ({raw: AP("dry"), local: L(rv(OPEN0, fxd("review_ok"), (now === undefined ? NOW : now) - 1000))});   // a fresh passing review
+
+check("model: the plan's first check: dry offer, Review on, Place only after a passing review, off after two minutes", () => {
+  const raw = AP("dry"), id = raw.approvals.data.open[0].id, ans = fxd("review_ok");
+  let v = mb(raw);
+  assert.strictEqual(v.state, "ready"); assert.ok(v.offers[0].actions.review.enabled); assert.strictEqual(v.offers[0].actions.place.enabled, false); assert.strictEqual(v.offers[0].modeWord, "Practice");
+  v = mb(raw, NOW, L(rv(id, ans)));
+  assert.ok(v.offers[0].actions.place.enabled); assert.strictEqual(v.offers[0].actions.place.label, "Place practice order");
+  v = mb(raw, NOW + 120001, L(rv(id, ans)));
+  assert.strictEqual(v.offers[0].actions.place.enabled, false); assert.match(v.offers[0].actions.place.reason, /Review again/);
+});
+check("model: stopped, AUTO_TRADE on, or state not loaded: Review and Place off with a reason, Reject on", () => {
+  const cases = [["halt object", AP("dry", "state_halted")], ["auto_trade", AP("auto")], ["state 500", {approvals: AP("dry").approvals, state: {ok: false, status: 500, message: "x"}}],
+    ["state 0", {approvals: AP("dry").approvals, state: {ok: false, status: 0, message: "x"}}], ["state 403", {approvals: AP("dry").approvals, state: {ok: false, status: 403, message: "x"}}], ["state missing", {approvals: AP("dry").approvals}]];
+  for (const [name, raw] of cases) {
+    const v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok"))));
+    assert.ok(typeof v.blocked === "string" && v.blocked.length > 10, name);
+    for (const o of v.offers) {
+      assert.strictEqual(o.actions.review.enabled, false, name); assert.strictEqual(o.actions.place.enabled, false, name); assert.ok(o.actions.reject.enabled, name);
+      assert.ok(o.actions.review.reason.length > 10 && o.actions.place.reason.length > 10, name);
+    }
+  }
+  assert.match(mb(AP("dry", "state_halted")).blocked, /^Trading is stopped/); assert.match(mb(AP("auto")).blocked, /^AUTO_TRADE is on\./);
+});
+check("model: the shell's confirmed-stop hold stops Review and Place even when the state says nothing is halted", () => {
+  const v = mb(AP("dry"), NOW, L(rv(OPEN0, fxd("review_ok")), {stopped: true}));
+  assert.match(v.blocked, /stopped/i);
+  for (const o of v.offers) { assert.strictEqual(o.actions.review.enabled, false); assert.strictEqual(o.actions.place.enabled, false); assert.ok(o.actions.reject.enabled); }
+  for (const off of [false, undefined, null, 0]) assert.strictEqual(mb(AP("dry"), NOW, L({}, {stopped: off})).blocked, null, String(off));   // not a hold
+  for (const on of [true, 1, "yes"]) assert.match(mb(AP("dry"), NOW, L({}, {stopped: on})).blocked, /stopped/i);                          // anything truthy is read the stricter way
+});
+check("model: a state that is not a clean answer is 'not known', so Review and Place stay off", () => {
+  const bad = [{}, {now: "x", page: "live"}, {page: "live", halt: null}, {page: "live", halt: null, settings: {}}, {page: "live", halt: null, settings: {auto_trade_persisted: false, real_orders_persisted: "no"}},
+    {page: "live", halt: [], settings: {auto_trade_persisted: false, real_orders_persisted: false}}, {page: "live", halt: undefined, settings: {auto_trade_persisted: false, real_orders_persisted: false}},
+    {page: "demo", halt: null, settings: {auto_trade_persisted: false, real_orders_persisted: false}}, {page: "live", halt: null, settings: {auto_trade_persisted: "false", real_orders_persisted: false}}, null, [], "x", 5];
+  for (const st of bad) {
+    const raw = {approvals: AP("dry").approvals, state: {ok: true, data: st}}, v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok"))));
+    assert.ok(v.blocked, JSON.stringify(st)); assert.strictEqual(v.offers[0].actions.place.enabled, false, JSON.stringify(st)); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+  }
+  const ok = AP("dry"); delete ok.state.data.halt;   // a state with no halt key at all is not "not halted"
+  assert.ok(mb(ok).blocked);
+});
+check("model: AUTO_TRADE is read strictly: a non-boolean, the saved flag, or the running flag in the state each switch Review and Place off", () => {
+  for (const edit of [(a) => { a.approvals.data.auto_trade = true; }, (a) => { a.approvals.data.auto_trade = "false"; }, (a) => { delete a.approvals.data.auto_trade; },
+    (a) => { a.approvals.data.auto_trade = null; }, (a) => { a.state.data.settings.auto_trade_persisted = true; }, (a) => { a.state.data.settings.auto_trade = true; }]) {
+    const raw = AP("dry"); edit(raw);
+    const v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok"))));
+    assert.ok(v.blocked && /AUTO_TRADE/.test(v.blocked), String(edit)); assert.strictEqual(v.offers[0].actions.place.enabled, false); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+  }
+});
+check("model: real mode needs the engine's two real-order flags; either one missing blocks Review and Place", () => {
+  assert.strictEqual(mb(AP("live")).blocked, null);
+  for (const edit of [(a) => { a.approvals.data.live_orders_flag = false; }, (a) => { a.approvals.data.live_enabled = false; }, (a) => { delete a.approvals.data.live_enabled; }, (a) => { a.approvals.data.live_orders_flag = "true"; }]) {
+    const raw = AP("live"); edit(raw); const v = mb(raw);
+    assert.ok(v.blocked, String(edit)); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.strictEqual(v.offers[0].actions.place.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+  }
+});
+check("model: a real offer's confirmation needs its own code typed and says REAL", () => {
+  const raw = AP("live"), o = raw.approvals.data.open[0], c = ApprovalsModel.confirmation(o, fxd("review_live_ok"), raw.approvals.data, NOW);
+  assert.strictEqual(c.typed, o.code); assert.match(c.title, /REAL/); assert.strictEqual(c.title, "Place a REAL order at Groww?"); assert.strictEqual(c.confirmLabel, "Place REAL order");
+  assert.strictEqual(c.body, "This sends a real DAY limit order to Groww. The engine checks every rule again first. This page cannot undo it.");
+  assert.ok(c.rows.some((r) => r.label === "Mode" && /REAL/.test(r.value)));
+  const m = Dialog.model(c);   // the dialog itself compares: exact, upper case, no trimming
+  assert.strictEqual(m.canConfirm(o.code), true);
+  for (const bad of [o.code.toLowerCase(), " " + o.code, o.code + " ", o.code.slice(0, 3), o.code + o.code, "", "REAL", o.id, o.id.slice(0, 4), undefined, null]) assert.strictEqual(m.canConfirm(bad), false, JSON.stringify(bad));
+});
+check("model: a practice offer's confirmation is one confirmation with no typed word, and says practice", () => {
+  const raw = AP("dry"), o = raw.approvals.data.open[0], c = ApprovalsModel.confirmation(o, fxd("review_ok"), raw.approvals.data, NOW);
+  assert.strictEqual(c.typed, null); assert.strictEqual(c.title, "Place a practice order?"); assert.strictEqual(c.confirmLabel, "Place practice order");
+  assert.strictEqual(c.body, "The order goes to the practice account for approvals, not to Groww. No real money moves.");
+  const mode = c.rows.find((r) => r.label === "Mode"); assert.ok(/practice/i.test(mode.value) && !/REAL/.test(mode.value));
+  assert.strictEqual(Dialog.model(c).canConfirm(""), true);
+});
+check("model: the confirmation's rows are the engine's facts, formatted, and nothing is computed", () => {
+  const raw = AP("dry"), o = raw.approvals.data.open[0], rv0 = fxd("review_ok"), c = ApprovalsModel.confirmation(o, {at: NOW - 5000, answer: rv0}, raw.approvals.data, NOW);
+  const row = (l) => (c.rows.find((r) => r.label === l) || {}).value;
+  assert.strictEqual(row("Order"), "BUY 12 × SAMPLE-A"); assert.strictEqual(row("Offer"), "#D2E8");
+  assert.strictEqual(row("Price in the offer"), "₹250"); assert.strictEqual(row("Value in the offer"), "about ₹3,000"); assert.strictEqual(row("Cash at review"), "₹1,00,000");
+  assert.strictEqual(row("Budget free"), "₹98,000"); assert.match(row("Price at review"), /^₹250 \(.*10:29 IST\)$/); assert.match(row("Checks"), /^All 10 passed at .*10:29 IST$/); assert.match(row("Valid until"), /10:56 IST/);
+  assert.ok(c.rows.length >= 10 && c.rows.length <= 12);
+  for (const r of c.rows) { assert.ok(typeof r.label === "string" && r.label && typeof r.value === "string" && r.value, JSON.stringify(r)); assert.ok(!/NaN|undefined|null/.test(r.value), r.value); }
+  const odd = Object.assign({}, o, {est_value: undefined, ref_price: "250"}), c2 = ApprovalsModel.confirmation(odd, rv0, raw.approvals.data, NOW);
+  assert.strictEqual(c2.rows.find((r) => r.label === "Value in the offer").value, "Not available"); assert.strictEqual(c2.rows.find((r) => r.label === "Price in the offer").value, "Not available");
+  assert.ok(!c2.rows.some((r) => /3,000|3000/.test(r.value) && r.label === "Value in the offer"));
+});
+check("model: a real confirmation whose code cannot be trusted can never be confirmed", () => {
+  const raw = AP("live"), o = raw.approvals.data.open[0];
+  for (const code of [undefined, null, "", 5, "A1", "A1B2C", "zzzz", "a1b2"]) {
+    const c = ApprovalsModel.confirmation(Object.assign({}, o, {code}), fxd("review_live_ok"), raw.approvals.data, NOW), m = Dialog.model(c);
+    assert.ok(typeof c.typed === "string", String(code)); for (const t of ["", String(code), o.code, "REAL"]) assert.strictEqual(m.canConfirm(t), false, String(code) + "/" + t);
+  }
+  const c = ApprovalsModel.confirmation(Object.assign({}, o, {mode: "LIVE"}), fxd("review_live_ok"), raw.approvals.data, NOW);   // any mode but "dry" is real
+  assert.match(c.title, /REAL/); assert.strictEqual(c.typed, o.code);
+  const mix = ApprovalsModel.confirmation(raw.approvals.data.open[0], fxd("review_ok"), Object.assign({}, raw.approvals.data, {mode: "dry"}), NOW);   // an offer that is real beside a practice approvals answer is still real
+  assert.match(mix.title, /REAL/);
+});
+check("model: the expiry time passes: Review and Place off, Reject on; one millisecond before, both on", () => {
+  const raw = AP("dry");
+  for (const [now, on] of [[EXP0 - 1, true], [EXP0, false], [EXP0 + 1, false], [EXP0 + 3600000, false]]) {
+    const v = mb(raw, now, L(rv(OPEN0, fxd("review_ok"), now - 1000))), o = v.offers[0];
+    assert.strictEqual(o.expired, !on, String(now)); assert.strictEqual(o.actions.review.enabled, on); assert.strictEqual(o.actions.place.enabled, on); assert.ok(o.actions.reject.enabled);
+    if (!on) { assert.match(o.actions.place.reason, /expired/i); assert.match(o.status.word, /^Expired: nothing placed/); }
+  }
+});
+check("model: expires_at that is missing, naive, impossible or not a string counts as expired (fails closed)", () => {
+  for (const bad of [undefined, null, "", "2026-12-15T10:56:00", "2026-12-15 10:56:00+05:30", "2026-13-45T10:56:00+05:30", "soon", 1797323760000, {}, []]) {
+    const raw = AP("dry"); raw.approvals.data.open[0].expires_at = bad;
+    const o = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")))).offers[0];
+    assert.strictEqual(o.expired, true, JSON.stringify(bad)); assert.strictEqual(o.actions.place.enabled, false); assert.strictEqual(o.actions.review.enabled, false); assert.ok(o.actions.reject.enabled);
+  }
+});
+check("model: the review age is judged against the page clock passed in: 119 999 ms on, 120 000 and more off, a review from the future off", () => {
+  const raw = AP("dry"), ans = fxd("review_ok");
+  for (const [age, on] of [[0, true], [60000, true], [119999, true], [120000, false], [120001, false], [3600000, false], [-1, false], [-60000, false]]) {
+    const p = okPlace(raw, NOW, L(rv(OPEN0, ans, NOW - age)));
+    assert.strictEqual(p.enabled, on, String(age));
+    if (!on) assert.ok(/Review again|not known/.test(p.reason), p.reason);
+  }
+  assert.strictEqual(ApprovalsModel.REVIEW_MAX_AGE_MS, 120000);
+  for (const at of [undefined, null, NaN, Infinity, "1797323400000", "2026-12-15T10:29:00+05:30", 0, 5, -1, {}, true]) assert.strictEqual(okPlace(raw, NOW, L({[OPEN0]: {at, answer: ans}})).enabled, false, String(at));
+  assert.strictEqual(okPlace(raw, NOW, L({[OPEN0]: {answer: ans}})).enabled, false);
+});
+check("model: the page clock must be a usable time, else everything but Reject is off", () => {
+  for (const now of [undefined, null, NaN, Infinity, "x", 0, -5]) {
+    const v = ApprovalsModel.build(AP("dry"), now, L(rv(OPEN0, fxd("review_ok"))));
+    assert.strictEqual(v.offers[0].actions.place.enabled, false, String(now)); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+  }
+});
+check("model: when the engine's own reviewed_at is supplied it is held to the same rule: zoned, not in the future, under two minutes, in any zone", () => {
+  const base = fxd("review_ok"), want = (reviewed, on, label) => {
+    const ans = JSON.parse(JSON.stringify(base)); if (reviewed !== "MISSING") ans.offer.reviewed_at = reviewed;
+    assert.strictEqual(okPlace(AP("dry"), NOW, L(rv(OPEN0, ans, NOW - 1000))).enabled, on, label);
+  };
+  want("MISSING", true, "no engine time: the page's own record counts");
+  want("2026-12-15T10:29:30+05:30", true, "30 s old, India time");
+  want("2026-12-15T04:59:30+00:00", true, "the same instant in UTC");
+  want("2026-12-14T23:59:30-05:00", true, "the same instant in New York time");
+  want("2026-12-15T04:59:30Z", true, "Z");
+  want("2026-12-15T10:28:01+05:30", true, "1 s under two minutes (on the minute boundary)");
+  want("2026-12-15T10:28:00+05:30", false, "exactly two minutes");
+  want("2026-12-15T10:27:59+05:30", false, "just over two minutes");
+  want("2026-12-15T10:29:30+00:00", false, "India time read as UTC is a future time: off");
+  want("2026-12-15T04:59:30+05:30", false, "UTC read as India time is five hours old: off");
+  want("2026-12-15T10:30:01+05:30", false, "one second in the future");
+  want("2026-12-15T10:29:30", false, "naive");
+  want("2026-12-15 10:29:30+05:30", false, "no T");
+  want("2026-12-15T10:29:30+25:00", false, "impossible zone");
+  want("not a time", false, "unparsable"); want("", false, "empty"); want(null, false, "null"); want(1797323370000, false, "a number is not a zoned time"); want({}, false, "object");
+});
+check("model: a dry review held when approvals turned real: Place off with the engine's own sentence", () => {
+  const raw = AP("live"); raw.approvals.data.open[0].id = OPEN0; raw.approvals.data.open[0].code = OPEN0.slice(0, 4).toUpperCase(); raw.approvals.data.open[0].mode = "dry";
+  const v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok"))));
+  assert.strictEqual(v.offers[0].actions.place.reason, "This offer was made in practice mode and approvals are now real. Wait for a new offer."); assert.strictEqual(v.offers[0].actions.place.enabled, false);
+  assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.strictEqual(v.offers[0].actions.review.reason, v.offers[0].actions.place.reason); assert.ok(v.offers[0].actions.reject.enabled);
+});
+check("model: every mode mismatch uses the engine's sentence, and a review answer from another mode is refused", () => {
+  const dry = AP("dry"); dry.approvals.data.open[0].mode = "live";
+  assert.strictEqual(mb(dry, NOW, L(rv(OPEN0, fxd("review_ok")))).offers[0].actions.place.reason, "This offer was made with real orders and approvals are now practice. Wait for a new offer.");
+  for (const bad of [undefined, null, "", "paper", "LIVE", 5]) {
+    const a = AP("dry"); a.approvals.data.open[0].mode = bad;
+    const p = mb(a, NOW, L(rv(OPEN0, fxd("review_ok")))).offers[0].actions; assert.strictEqual(p.place.enabled, false, String(bad)); assert.strictEqual(p.review.enabled, false);
+    assert.ok(/^This offer (was made|has no mode)/.test(p.place.reason), p.place.reason);
+  }
+  assert.strictEqual(mb(AP("dry"), NOW, L(rv(OPEN0, fxd("review_ok")))).offers[0].actions.place.enabled, true);
+  const ans = fxd("review_ok"); ans.offer.mode = "live";   // the review answer came from a real-mode engine, the offer list is practice
+  const p = okPlace(AP("dry"), NOW, L(rv(OPEN0, ans))); assert.strictEqual(p.enabled, false); assert.match(p.reason, /made with real orders/);
+});
+check("model: approvals that are not 'dry' read as real money, the stricter way", () => {
+  assert.deepStrictEqual(Object.keys(mb(AP("dry")).mode).sort(), ["line", "tone", "word"]);
+  assert.strictEqual(mb(AP("dry")).mode.word, "Practice run"); assert.strictEqual(mb(AP("dry")).mode.tone, "warning");
+  assert.strictEqual(mb(AP("live")).mode.word, "Real money"); assert.strictEqual(mb(AP("live")).mode.tone, "loss");
+  for (const m of ["LIVE", "Dry", undefined, null, 1, ""]) { const a = AP("live"); a.approvals.data.mode = m; assert.strictEqual(mb(a).mode.word, "Real money", String(m)); }
+  assert.strictEqual(mb(AP("live")).offers[0].modeWord, "REAL"); assert.strictEqual(mb(AP("live")).offers[0].modeTone, "loss"); assert.strictEqual(mb(AP("dry")).offers[0].modeTone, "warning");
+  assert.match(mb(AP("live")).offers[0].actions.place.label, /^Place REAL order$/);
+  assert.match(mb(AP("live")).offers[0].actions.review.helper, /Review reads the price and your cash from Groww now\./); assert.strictEqual(mb(AP("dry")).offers[0].actions.review.helper, "");
+});
+check("model: a practice offer beside real-money approvals is still REAL in word, label and confirmation", () => {
+  const raw = AP("live"); raw.approvals.data.open[0].mode = "dry";
+  const v = mb(raw), o = v.offers[0];
+  assert.strictEqual(o.modeWord, "REAL"); assert.strictEqual(o.actions.place.label, "Place REAL order"); assert.strictEqual(o.modeTone, "loss");
+  const c = ApprovalsModel.confirmation(raw.approvals.data.open[0], fxd("review_live_ok"), raw.approvals.data, NOW);
+  assert.match(c.title, /REAL/); assert.strictEqual(c.typed, raw.approvals.data.open[0].code);
+  assert.strictEqual(mb(AP("dry")).offers[0].modeWord, "Practice"); assert.strictEqual(mb(AP("dry")).offers[0].actions.place.label, "Place practice order");
+});
+check("model: an offer missing any field the page needs has Review and Place off, Reject on only if its id is usable", () => {
+  const edits = {id: [undefined, "", "D2E8", "D2E8C0A6B4F1", "d2e8c0a6b4f", "d2e8c0a6b4f1 ", 5], code: [undefined, "", "d2e8", "D2E", "D2E8X", 5, "D2E9"], side: [undefined, "", "hold", "BUY", 5],
+    symbol: [undefined, "", "  ", 5, null], qty: [undefined, null, 0, -1, 1.5, "12", NaN, Infinity], ref_price: [undefined, 0, -1, "250", NaN, null], est_value: [undefined, 0, -1, "3000", NaN, null], status: [undefined, "", "executing", "placed", "done", "expired"]};
+  for (const [field, vals] of Object.entries(edits)) for (const val of vals) {
+    const raw = AP("dry"), o = raw.approvals.data.open[0]; if (val === undefined) delete o[field]; else o[field] = val;
+    const v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")))), a = v.offers[0].actions;
+    assert.strictEqual(a.review.enabled, false, field + "=" + String(val)); assert.strictEqual(a.place.enabled, false, field + "=" + String(val)); assert.ok(a.place.reason && a.review.reason);
+    if (field === "id") assert.strictEqual(a.reject.enabled, false, "reject needs a usable id"); else if (field === "status") assert.strictEqual(a.reject.enabled, false, "reject: only a pending offer"); else assert.strictEqual(a.reject.enabled, true, field + "=" + String(val));
+  }
+});
+check("model: a fixture value turned into a string reads Not available", () => {
+  const raw = AP("dry"); raw.approvals.data.open[0].est_value = "3000"; raw.approvals.data.open[0].ref_price = "250";
+  const o = mb(raw).offers[0]; assert.strictEqual(o.value, "Not available"); assert.strictEqual(o.price, "Not available");
+  const ok = mb(AP("dry")).offers[0]; assert.strictEqual(ok.price, "₹250"); assert.strictEqual(ok.value, "about ₹3,000"); assert.strictEqual(ok.title, "BUY 12 × SAMPLE-A"); assert.strictEqual(ok.code, "D2E8");
+});
+check("model: a review that does not pass, or does not match the offer, never switches Place on", () => {
+  const raw = AP("dry"), wrong = (edit, why) => { const a = fxd("review_ok"); edit(a); const p = okPlace(raw, NOW, L(rv(OPEN0, a))); assert.strictEqual(p.enabled, false, why); assert.ok(p.reason.length > 10, why); return p; };
+  wrong((a) => { a.ok = false; }, "ok false"); wrong((a) => { a.ok = "true"; }, "ok a string"); wrong((a) => { delete a.ok; }, "ok missing");
+  wrong((a) => { a.checks[3].ok = false; a.checks[3].text = "the offer has expired"; }, "one check failed though ok says true"); wrong((a) => { a.checks = []; }, "no checks"); wrong((a) => { delete a.checks; }, "checks missing");
+  wrong((a) => { a.checks[2].ok = "yes"; }, "a check ok that is not true"); wrong((a) => { a.checks.push("x"); }, "a check that is not an object");
+  wrong((a) => { a.offer.id = "000000000000"; }, "another offer"); wrong((a) => { delete a.offer; }, "no offer"); wrong((a) => { a.offer.qty = 13; }, "the quantity changed"); wrong((a) => { a.offer.symbol = "SAMPLE-B"; }, "the stock changed");
+  wrong((a) => { a.offer.side = "sell"; }, "the side changed"); wrong((a) => { a.offer.ref_price = 251; }, "the price changed"); wrong((a) => { a.offer.expires_at = "2026-12-15T10:57:00+05:30"; }, "the expiry changed");
+  wrong((a) => { a.price = "250"; }, "price a string"); wrong((a) => { a.price = 0; }, "price zero"); wrong((a) => { a.price = null; }, "price null"); wrong((a) => { a.cash = "100000"; }, "cash a string"); wrong((a) => { a.cash = null; }, "cash null"); wrong((a) => { a.cash = NaN; }, "cash NaN");
+  const p = okPlace(raw, NOW, L(rv(OPEN0, fxd("review_blocked")))); assert.strictEqual(p.enabled, false); assert.match(p.reason, /^Blocked: the price moved 2\.0%/);
+  for (const bad of [null, undefined, "x", 5, [], true]) assert.strictEqual(okPlace(raw, NOW, L({[OPEN0]: bad})).enabled, false, String(bad));
+  for (const bad of [null, undefined, "x", 5, [], {}]) assert.strictEqual(okPlace(raw, NOW, L({[OPEN0]: {at: NOW, answer: bad}})).enabled, false, String(bad));
+});
+check("model: a review of the rejected offer, and the auto-trade review, are not a go", () => {
+  const raw = AP("dry"), gone = fxd("review_gone");
+  assert.strictEqual(okPlace(raw, NOW, L(rv(OPEN0, gone))).enabled, false);
+  const p = okPlace(raw, NOW, L(rv(OPEN0, fxd("review_auto")))); assert.strictEqual(p.enabled, false); assert.match(p.reason, /^Blocked: AUTO_TRADE is on/);
+});
+check("model: while an action is in flight the offer's buttons are off, its status reads Pending checks, and a second Place is off page-wide", () => {
+  const raw = AP("dry"), rev = L(rv(OPEN0, fxd("review_ok")), {busy: {[OPEN0]: "review"}}), v = mb(raw, NOW, rev), o = v.offers[0];
+  assert.strictEqual(o.status.word, "Pending checks"); for (const k of ["review", "place", "reject"]) assert.strictEqual(o.actions[k].enabled, false, k);
+  const other = FXD.dry.open[1].id, v2 = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {busy: {[other]: "approve"}}));
+  assert.strictEqual(v2.offers[0].actions.place.enabled, false); assert.match(v2.offers[0].actions.place.reason, /Another order/); assert.ok(v2.offers[0].actions.reject.enabled); assert.ok(v2.offers[0].actions.review.enabled);
+  const v3 = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {busy: {[OPEN0]: "approve"}})); for (const k of ["review", "place", "reject"]) assert.strictEqual(v3.offers[0].actions[k].enabled, false, k);
+  assert.strictEqual(v3.offers[0].status.word, "Submitted: placing");
+  const v4 = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {busy: {[OPEN0]: "reject"}})); for (const k of ["review", "place", "reject"]) assert.strictEqual(v4.offers[0].actions[k].enabled, false, k);
+  const v5 = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {busy: {[other]: "review"}})); assert.strictEqual(v5.offers[0].actions.place.enabled, true);   // a review elsewhere does not hold this Place
+});
+check("model: an order whose result is Unknown is never re-sendable: Review, Place and Reject all off, whatever else is true", () => {
+  const raw = AP("dry"), v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {unknown: {[OPEN0]: true}})), o = v.offers[0];
+  assert.strictEqual(o.status.word, "Unknown: checking"); for (const k of ["review", "place", "reject"]) assert.strictEqual(o.actions[k].enabled, false, k);
+  assert.match(o.actions.place.reason, /will not send it again/); assert.strictEqual(ApprovalsModel.stillAllowed(v, OPEN0).ok, false);
+  assert.strictEqual(mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {unknown: {[OPEN0]: false}})).offers[0].actions.place.enabled, true);   // only a strict true is unknown... false is not
+  assert.strictEqual(mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {unknown: {[OPEN0]: 1}})).offers[0].actions.place.enabled, false);        // ...but a truthy value is read the stricter way
+  assert.strictEqual(mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {unknown: {[OPEN0]: "yes"}})).offers[0].actions.place.enabled, false);
+  for (const k of ["dry", "live"]) { const v2 = mb(AP(k), NOW + 1, L({}, {unknown: {[AP(k).approvals.data.open[0].id]: true}})); assert.strictEqual(v2.offers[0].actions.reject.enabled, false); }
+});
+check("model: stillAllowed is Place's rule on a fresh view, and the offer must still be in the open list", () => {
+  const raw = AP("dry"), local = L(rv(OPEN0, fxd("review_ok")));
+  assert.deepStrictEqual(ApprovalsModel.stillAllowed(mb(raw, NOW, local), OPEN0), {ok: true, reason: ""});
+  const late = ApprovalsModel.stillAllowed(mb(raw, NOW + 120001, local), OPEN0); assert.strictEqual(late.ok, false); assert.match(late.reason, /Review again/);
+  const halted = ApprovalsModel.stillAllowed(mb(AP("dry", "state_halted"), NOW, local), OPEN0); assert.strictEqual(halted.ok, false); assert.match(halted.reason, /stopped/i);
+  const gone = AP("dry"); gone.approvals.data.open.shift(); const g = ApprovalsModel.stillAllowed(mb(gone, NOW, local), OPEN0); assert.strictEqual(g.ok, false); assert.match(g.reason, /no longer/);
+  const real = AP("live"); real.approvals.data.open[0].id = OPEN0; assert.strictEqual(ApprovalsModel.stillAllowed(mb(real, NOW, local), OPEN0).ok, false);
+  for (const bad of [undefined, null, "", "x", 5, {}, "0000000000ff"]) assert.strictEqual(ApprovalsModel.stillAllowed(mb(raw, NOW, local), bad).ok, false, String(bad));
+  for (const bad of [undefined, null, {}, [], "x", {state: "ready"}, {state: "ready", offers: "x"}, {state: "error", offers: []}]) assert.deepStrictEqual(Object.keys(ApprovalsModel.stillAllowed(bad, OPEN0)).sort(), ["ok", "reason"]);
+  for (const bad of [undefined, null, {}, [], "x", {state: "error", offers: [{id: OPEN0, actions: {place: {enabled: true, reason: ""}}}]}]) assert.strictEqual(ApprovalsModel.stillAllowed(bad, OPEN0).ok, false);
+  assert.strictEqual(ApprovalsModel.stillAllowed({state: "ready", offers: [{id: OPEN0, actions: {place: {enabled: true}}}], blocked: "x"}, OPEN0).ok, false);   // a view that says blocked is never allowed
+});
+check("model: the order words, one for every state the engine produces", () => {
+  const word = (o) => mb({approvals: res(Object.assign(fxd("dry"), {recent: [o]})), state: res(fxd("state_live"))}).recent[0].status;
+  const base = fxd("dry").recent[0];
+  const w = (edit) => word(Object.assign({}, base, edit));
+  assert.deepStrictEqual(w({status: "done", filled: 12, fill_price: 250, qty: 12, error: null}), {word: "Confirmed: filled 12 × ₹250", tone: "profit"});
+  assert.deepStrictEqual(w({status: "done", filled: 5, fill_price: 250, qty: 12}), {word: "Confirmed: filled 5 × ₹250 (part: 5 of 12)", tone: "profit"});
+  assert.deepStrictEqual(w({status: "done", filled: 0, fill_price: 250, qty: 12}), {word: "Submitted: placed but nothing filled", tone: "warning"});
+  assert.deepStrictEqual(w({status: "done", filled: null, fill_price: null, qty: 12}), {word: "Submitted: placed but nothing filled", tone: "warning"});
+  assert.deepStrictEqual(w({status: "placed", filled: null}), {word: "Submitted: placed, not filled yet", tone: "warning"});
+  assert.deepStrictEqual(w({status: "executing", filled: null}), {word: "Submitted: placing", tone: "warning"});
+  assert.deepStrictEqual(w({status: "failed", error: "RuntimeError: x"}), {word: "Rejected by the broker: NOT placed. RuntimeError: x", tone: "loss"});
+  assert.deepStrictEqual(w({status: "failed", error: null}), {word: "Rejected by the broker: NOT placed", tone: "loss"});
+  assert.deepStrictEqual(w({status: "rejected"}), {word: "Rejected: nothing placed", tone: "none"});
+  assert.deepStrictEqual(w({status: "expired"}), {word: "Expired: nothing placed", tone: "none"});
+  assert.deepStrictEqual(w({status: "weird"}), {word: "Unknown: weird", tone: "warning"});
+  assert.deepStrictEqual(w({status: undefined}), {word: "Unknown: Not available", tone: "warning"});
+  assert.deepStrictEqual(w({status: "done", filled: "12", fill_price: 250, qty: 12}), {word: "Submitted: placed but nothing filled", tone: "warning"});   // a figure that is not a number is not a fill
+  for (const r of mb(AP("dry")).recent.concat(mb(AP("live")).recent)) assert.ok(r.status.word && r.when && r.title && r.code && r.modeWord, JSON.stringify(r));
+  assert.deepStrictEqual(mb(AP("dry")).recent.map((r) => r.status.word), ["Rejected by the broker: NOT placed. RuntimeError: the practice account refused the order (invented)", "Rejected: nothing placed", "Confirmed: filled 20 × ₹100", "Expired: nothing placed"]);
+  assert.deepStrictEqual(mb(AP("live")).recent.map((r) => r.status.word), ["Submitted: placed, not filled yet"]);
+});
+check("model: review failed is 'Blocked: <the first failed check's text>', a pending offer reads Awaiting approval", () => {
+  const raw = AP("dry"), v = mb(raw, NOW, L(rv(OPEN0, fxd("review_blocked"))));
+  assert.strictEqual(v.offers[0].status.word, "Blocked: the price moved 2.0% (limit 1%): ask for a new offer"); assert.strictEqual(v.offers[0].status.tone, "loss");
+  assert.strictEqual(mb(raw).offers[0].status.word, "Awaiting approval");
+  const r = v.offers[0].review; assert.strictEqual(r.ok, false); assert.strictEqual(r.checks.length, 10); assert.ok(r.checks.every((c) => typeof c.name === "string" && typeof c.ok === "boolean" && typeof c.text === "string"));
+  assert.strictEqual(r.priceNow, "₹255"); assert.strictEqual(r.cash, "₹1,00,000"); assert.match(r.when, /10:30 IST/); assert.strictEqual(r.stale, false);
+  assert.strictEqual(mb(raw, NOW + 200000, L(rv(OPEN0, fxd("review_ok")))).offers[0].review.stale, true); assert.strictEqual(mb(raw).offers[0].review, null);
+});
+check("model: the page's states: off and the demo page are empty, a 403 on the live page and a 500 are errors, a loaded book is ready", () => {
+  const off = mb(AP("off", "state_live")); assert.strictEqual(off.state, "empty"); assert.match(off.message, /switched off/i);
+  const demoState = fxd("state_live"); demoState.page = "demo";
+  const demo = mb({approvals: res(fxd("demo")), state: res(demoState)}); assert.strictEqual(demo.state, "empty"); assert.strictEqual(demo.message, "Approvals are on the Live page only.");
+  const live403 = mb({approvals: res(fxd("demo")), state: res(fxd("state_live"))}); assert.strictEqual(live403.state, "error"); assert.strictEqual(live403.message, "Could not load this. Try again.");
+  assert.strictEqual(mb({approvals: res(fxd("demo")), state: {ok: false, status: 500, message: "x"}}).state, "error");   // a 403 with a state we cannot read is not "the demo page"
+  assert.strictEqual(mb({approvals: {ok: false, status: 500, message: "x"}, state: res(fxd("state_live"))}).state, "error");
+  assert.strictEqual(mb({approvals: {ok: false, status: 0, message: "x"}, state: res(fxd("state_live"))}).state, "error");
+  assert.strictEqual(mb({approvals: undefined, state: res(fxd("state_live"))}).state, "error");
+  for (const bad of [null, [], "x", 5, {}, {on: "true"}, {on: 1}]) assert.strictEqual(mb({approvals: {ok: true, data: bad}, state: res(fxd("state_live"))}).state, "error", JSON.stringify(bad));
+  assert.strictEqual(mb(AP("dry")).state, "ready"); assert.strictEqual(mb(AP("live")).state, "ready");
+  const quiet = AP("dry"); quiet.approvals.data.open = []; const q = mb(quiet); assert.strictEqual(q.state, "ready"); assert.deepStrictEqual(q.offers, []); assert.ok(q.noOffers);
+  for (const v of [off, demo, live403]) { assert.deepStrictEqual(v.offers, []); assert.ok(v.blocked !== undefined); }
+  const noOpen = AP("dry"); delete noOpen.approvals.data.open; assert.strictEqual(mb(noOpen).state, "error");
+});
+check("model: the budget lines, the pending raise, held shares and the read-only scorecard are the engine's figures", () => {
+  const v = mb(AP("dry"));
+  assert.deepStrictEqual(v.budget, [{label: "Budget", value: "₹1,00,000"}, {label: "At work", value: "₹2,000"}, {label: "Free", value: "₹98,000"}, {label: "One order at most", value: "₹20,000 (20% of the budget)"}, {label: "Approved today", value: "2"}]);
+  assert.strictEqual(v.budgetNote, "Change the budget and the per-order limit on the current dashboard.");
+  const r = mb(AP("dry_raise")).budget; assert.deepStrictEqual(r[r.length - 1], {label: "Raise waiting", value: "₹1,50,000 from 10:40 IST"});
+  assert.deepStrictEqual(v.held, [{symbol: "SAMPLE-B", qty: "20", cost: "₹2,000"}]);
+  assert.strictEqual(v.scorecard.word, "Not green yet"); assert.strictEqual(v.scorecard.rows.length, 4); assert.strictEqual(v.scorecard.note, "Switching real orders on stays on the current dashboard.");
+  assert.deepStrictEqual(v.scorecard.rows[3], {name: "friction", ok: true, text: "no forward test account to check (nothing to trip)"});
+  assert.strictEqual(mb(AP("live")).scorecard, null);
+  const green = AP("dry"); green.approvals.data.scorecard.green = true; green.approvals.data.scorecard.criteria.forEach((c) => { c.ok = true; }); assert.strictEqual(mb(green).scorecard.word, "Green");
+  const odd = AP("dry"); odd.approvals.data.budget = {budget: "100000", max_order: null, pending_raise: {amount: 5, effective_at: "soon"}}; odd.approvals.data.used = NaN; odd.approvals.data.positions = {"SAMPLE-X": {qty: "1", cost: null}};
+  const ov = mb(odd); assert.ok(ov.budget.every((b) => typeof b.label === "string" && typeof b.value === "string" && !/NaN|undefined|null/.test(b.value))); assert.strictEqual(ov.budget[0].value, "Not available");
+  assert.deepStrictEqual(ov.held, [{symbol: "SAMPLE-X", qty: "Not available", cost: "Not available"}]);
+});
+check("model: outcome of the four answers, and nothing unclear is ever 'refused'", () => {
+  const o = ApprovalsModel.outcome;
+  assert.deepStrictEqual(o({started: true}, null), {kind: "placing", text: "Placing the order. The result follows here and in Telegram.", tone: "warning"});
+  assert.deepStrictEqual(o(fxd("approve_started"), null).kind, "placing");
+  const d = o(fxd("approve_done"), null); assert.strictEqual(d.kind, "done"); assert.strictEqual(d.text, "Confirmed: filled 12 × ₹250"); assert.strictEqual(d.tone, "profit");
+  const e = FXD.approve_unreviewed.__error, r = o(null, {status: e.status, message: e.message}); assert.deepStrictEqual(r, {kind: "refused", text: e.message, tone: "loss"});
+  const h = FXD.approve_halted.__error; assert.deepStrictEqual(o(null, {status: 403, message: h.message}), {kind: "refused", text: h.message, tone: "loss"});
+  const U = {kind: "unknown", text: "No answer from the engine. This page is checking the offer and will not send it again.", tone: "warning"};
+  assert.deepStrictEqual(o(null, {status: 0, message: "The engine did not answer in time."}), U); assert.deepStrictEqual(o(null, null), U); assert.deepStrictEqual(o(undefined, undefined), U);
+  for (const err of [new Error("x"), "boom", 5, {}, {status: "400", message: "x"}, {status: NaN, message: "x"}, {status: 500, message: "boom"}, {status: 502, message: "bad gateway"}, {status: 504}, {status: 408, message: "slow"}, {status: 302, message: "moved"}]) assert.deepStrictEqual(o(null, err), U, JSON.stringify(err));   // the order may have gone: unknown, never refused
+  for (const bad of [{}, {started: "true"}, {started: 1}, {started: false}, {started: false, offer: null}, {started: false, offer: "x"}, [], "x", 5, true]) assert.deepStrictEqual(o(bad, null), U, JSON.stringify(bad));
+  assert.deepStrictEqual(o({started: true}, {status: 400, message: "no"}).kind, "refused");   // an error wins over an answer
+  assert.deepStrictEqual(o(null, {status: 400}), {kind: "refused", text: "The engine refused this. Nothing was placed.", tone: "loss"});
+  assert.deepStrictEqual(o(null, {status: 429, message: "slow down"}).kind, "refused");
+  const part = {started: false, offer: Object.assign(fxd("approve_done").offer, {filled: 5})}; assert.strictEqual(o(part, null).kind, "done"); assert.match(o(part, null).text, /part: 5 of 12/);
+  const failed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "failed", error: "X: y", filled: null})}; assert.strictEqual(o(failed, null).kind, "refused");
+  const placed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "placed", filled: null})}; assert.strictEqual(o(placed, null).kind, "placing");
+  const weird = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "weird"})}; assert.strictEqual(o(weird, null).kind, "unknown");
+});
+check("model: the mode sentences and wording rules: never 'Paper trading only', never Execute, REAL in words", () => {
+  const texts = [];
+  for (const k of ["dry", "live", "auto", "dry_raise", "off"]) for (const st of ["state_live", "state_halted"]) {
+    const v = mb(AP(k, st), NOW, L(rv(OPEN0, fxd("review_ok")))); texts.push(JSON.stringify(v));
+    for (const o of v.offers) texts.push(JSON.stringify(ApprovalsModel.confirmation(o, fxd("review_ok"), fxd(k), NOW)));
+  }
+  const all = texts.join("\n"); assert.ok(!/Paper trading only/i.test(all)); assert.ok(!/execute|one.click/i.test(all)); assert.ok(!/NaN|undefined/.test(all));
+  const src = fs.readFileSync(path.join(dir, "pages", "approvals-model.js"), "utf8");
+  assert.ok(!/Paper trading only/i.test(src)); assert.ok(!/execut|one.click/i.test(src.replace(/status === "executing"|"executing"/g, "")), "no Execute wording");
+  assert.ok(!/Date\.now|new Date\(\s*\)/.test(src), "the model never reads the clock"); assert.ok(!/localStorage|sessionStorage|fetch\(|XMLHttpRequest|\.post\(|innerHTML|Math\.random/.test(src));
+  assert.ok(!/(qty|\.est_value|ref_price|price|cash|remaining|budget|cost|filled)\s*[*/+]\s*[\w.]*(qty|price|est_value|filled)/.test(src), "no arithmetic on money");
+});
+check("model: nothing in a hostile or broken answer throws, and every view keeps its shape", () => {
+  const junk = [null, undefined, 0, 1, "x", [], {}, {on: true}, {on: true, mode: "dry", open: [null, 5, "x", [], {}, {id: {}}], recent: [null, 5, {status: {}}], positions: {a: 5, b: null, c: []}, budget: null, scorecard: "x"}, {on: true, mode: "dry", open: "x"},
+    {on: true, mode: "dry", auto_trade: false, open: [{id: "d2e8c0a6b4f1", code: "D2E8", side: "buy", symbol: "<img src=x onerror=alert(1)>", qty: 1, ref_price: 1, est_value: 1, status: "pending", mode: "dry", expires_at: "2026-12-15T10:56:00+05:30", headline: {toString() { throw new Error("no"); }}}], recent: [], positions: {}}];
+  for (const a of junk) for (const s of [res(fxd("state_live")), undefined, null, {ok: true, data: null}]) for (const lc of [undefined, null, 5, "x", {}, {reviews: null, busy: 5, unknown: "x"}, {reviews: {[OPEN0]: {at: NOW, answer: {get ok() { throw new Error("no"); }}}}}]) {
+    let v; assert.doesNotThrow(() => { v = mb({approvals: a === undefined ? undefined : {ok: true, data: a}, state: s}, NOW, lc); }, JSON.stringify(a));
+    assert.ok(["ready", "empty", "error"].includes(v.state)); assert.ok(Array.isArray(v.offers) && Array.isArray(v.recent) && Array.isArray(v.held) && Array.isArray(v.budget));
+    for (const o of v.offers) { for (const k of ["review", "place", "reject"]) assert.ok(typeof o.actions[k].enabled === "boolean" && typeof o.actions[k].reason === "string", k); assert.ok(typeof o.status.word === "string"); }
+  }
+  assert.doesNotThrow(() => mb(undefined, undefined, undefined)); assert.doesNotThrow(() => mb(null, NOW, null)); assert.strictEqual(mb(undefined, NOW, null).state, "error");
+  assert.doesNotThrow(() => ApprovalsModel.confirmation(null, null, null, NaN)); assert.doesNotThrow(() => ApprovalsModel.confirmation(undefined, undefined, undefined, undefined));
+  const c = ApprovalsModel.confirmation(null, null, null, NaN); assert.ok(typeof c.typed === "string" && Dialog.model(c).canConfirm("") === false && Dialog.model(c).canConfirm("x") === false);   // a broken input never opens an unguarded dialog
+});
+check("model: the model keeps nothing and changes nothing it is given", () => {
+  const raw = AP("dry"), local = L(rv(OPEN0, fxd("review_ok"))), a = JSON.stringify([raw, local]);
+  mb(raw, NOW, local); mb(raw, NOW + 1e6, local); ApprovalsModel.confirmation(raw.approvals.data.open[0], local.reviews[OPEN0], raw.approvals.data, NOW);
+  assert.strictEqual(JSON.stringify([raw, local]), a); assert.deepStrictEqual(Object.keys(ApprovalsModel).sort(), ["REVIEW_MAX_AGE_MS", "build", "confirmation", "outcome", "stillAllowed"]);
+  assert.strictEqual(JSON.stringify(mb(raw, NOW, local)), JSON.stringify(mb(raw, NOW, local)));
+});
+check("model: a review entry works for confirmation both as the page's {at, answer} and as the bare answer, and the time shown is the page's record", () => {
+  const raw = AP("dry"), o = raw.approvals.data.open[0], ans = fxd("review_ok");
+  const withAt = ApprovalsModel.confirmation(o, {at: NOW - 30000, answer: ans}, raw.approvals.data, NOW), bare = ApprovalsModel.confirmation(o, ans, raw.approvals.data, NOW);
+  assert.match(withAt.rows.find((r) => r.label === "Checks").value, /10:29 IST$/); assert.match(bare.rows.find((r) => r.label === "Checks").value, /time not known$/);
+  assert.strictEqual(bare.rows.find((r) => r.label === "Price at review").value, "₹250 (time not known)");
 });
 
 (async () => {

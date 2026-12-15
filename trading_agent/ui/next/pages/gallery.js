@@ -100,7 +100,8 @@
       Sect.html({id: "sample-long", title: LONG, state: "empty", message: LONG}) + "</div>";
     var buttons = '<div class="gallery-row">' +
       '<button type="button" id="g-open-typed">Open a typed-word confirmation</button><button type="button" id="g-open-plain">Open a plain confirmation</button>' +
-      '<button type="button" id="g-open-drawer">Open the detail drawer</button><button type="button" id="g-open-long">Open a dialog with a very long title</button></div>' +
+      '<button type="button" id="g-open-drawer">Open the detail drawer</button><button type="button" id="g-open-long">Open a dialog with a very long title</button>' +
+      '<button type="button" id="g-open-rows">Open a confirmation with its facts and a code to type</button></div>' +
       '<div class="gallery-row"><button type="button" data-toast="info">Info toast</button><button type="button" data-toast="profit">Profit toast</button>' +
       '<button type="button" data-toast="loss">Loss toast</button><button type="button" data-toast="long">Long text toast</button></div>';
     return '<div class="gallery">' +
@@ -151,6 +152,12 @@
     });
     $("g-open-long").addEventListener("click", function () {
       Dialog.open({title: LONG, body: LONG, confirmLabel: "Yes, continue"}).then(function (yes) { say(yes ? "Long sample confirmed. Nothing was changed." : "Long sample cancelled. Nothing was changed.", "info"); });
+    });
+    $("g-open-rows").addEventListener("click", function () {
+      Dialog.open({title: "Sample order confirmation", body: "This is only a sample. Typing the code and confirming shows a message and changes nothing.", typed: "A1B2", confirmLabel: "Confirm the sample",
+        rows: [{label: "Mode", value: "REAL money (sample)"}, {label: "Order", value: "BUY 12 × SAMPLE-A"}, {label: "Offer", value: "#A1B2"}, {label: "Price in the offer", value: "₹250"},
+          {label: "Valid until", value: "10:56 IST"}]})
+        .then(function (yes) { say(yes ? "Sample confirmed. Nothing was changed." : "Sample cancelled. Nothing was changed.", "info"); });
     });
     $("g-open-drawer").addEventListener("click", function () {
       Drawer.open({title: "Sample detail", html: Analysis.html({symbol: "SAMPLE-B", reason: "An invented reason shown in the drawer.", call: "Hold", confidence: "Low",

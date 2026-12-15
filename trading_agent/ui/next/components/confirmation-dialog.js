@@ -8,13 +8,26 @@
 
   function text(v, fallback) { return typeof v === "string" && v.trim() !== "" ? v : fallback; }
 
+  // rows: facts to show under the body as a list of label and value, each a non-empty string; anything else is skipped, at most 12 are kept.
+  var MAX_ROWS = 12;
+  function usable(v) { return typeof v === "string" && v.trim() !== ""; }
+  function cleanRows(rows) {
+    var out = [];
+    if (!Array.isArray(rows)) return out;
+    for (var i = 0; i < rows.length && out.length < MAX_ROWS; i++) {
+      var r = rows[i];
+      if (r !== null && typeof r === "object" && !Array.isArray(r) && usable(r.label) && usable(r.value)) out.push({label: r.label, value: r.value});
+    }
+    return out;
+  }
+
   // typed: not given -> confirm is always allowed. Given but not a non-empty string -> never allowed (a broken guard must not open).
   function model(o) {
     o = o && typeof o === "object" ? o : {};
     var gated = o.typed !== undefined && o.typed !== null;
     var word = gated && typeof o.typed === "string" && o.typed !== "" ? o.typed : null;
     return {
-      title: text(o.title, "Please confirm"), body: typeof o.body === "string" ? o.body : "", confirmLabel: text(o.confirmLabel, "Confirm"), typed: word,
+      title: text(o.title, "Please confirm"), body: typeof o.body === "string" ? o.body : "", confirmLabel: text(o.confirmLabel, "Confirm"), typed: word, rows: cleanRows(o.rows),
       canConfirm: function (input) {
         if (!gated) return true;
         return word !== null && typeof input === "string" && input === word;
@@ -42,6 +55,13 @@
       h.setAttribute("id", "_dlg" + n + "t"); p.setAttribute("id", "_dlg" + n + "b");
       dlg.setAttribute("aria-labelledby", h.getAttribute("id")); dlg.setAttribute("aria-describedby", p.getAttribute("id"));
       box.appendChild(h); box.appendChild(p);
+      if (m.rows.length) {   // the facts of what is about to happen, between the text and the word to type
+        var list = el(doc, "dl", "dialog-rows");
+        list.setAttribute("id", "_dlg" + n + "r");
+        m.rows.forEach(function (r) { list.appendChild(el(doc, "dt", "dialog-row-label", r.label)); list.appendChild(el(doc, "dd", "dialog-row-value", r.value)); });
+        box.appendChild(list);
+        dlg.setAttribute("aria-describedby", p.getAttribute("id") + " " + list.getAttribute("id"));
+      }
       if (m.typed !== null || (options && options.typed !== undefined && options.typed !== null)) {
         var label = el(doc, "label", "dialog-label", m.typed !== null ? "Type " + m.typed + " to confirm" : "Confirmation word missing");
         input = el(doc, "input", "dialog-input");

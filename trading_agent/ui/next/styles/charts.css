@@ -9,6 +9,9 @@
 .dialog-title { margin: 0; font-size: 18px; font-weight: 600; }
 .dialog-text { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .dialog-label { color: var(--muted); }
+.dialog-rows { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 10px 0; border-top: 1px solid var(--edge); border-bottom: 1px solid var(--edge); }
+.dialog-row-label { margin: 0; color: var(--muted); }
+.dialog-row-value { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .dialog-input { min-height: 44px; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 6px; }
 .dialog-actions button, .drawer-close, .toast-close, .chart-ranges button { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600;

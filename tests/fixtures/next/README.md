@@ -93,3 +93,27 @@ One answer per route, per state (`overviewAnswers` / `portfolioAnswers` in `tool
 `analysis-not-loaded`, `news-failing` and `doubted-stop`. Nothing is edited except: the Overview's `saved` state takes the holdings of `portfolio-saved.json`
 (the off-hours copy), `offhours-saved.json`'s freshness and value history, and its `error` state is `overview-live.json` with the holdings of `portfolio-error.json` (Groww linked, refused, nothing saved); its `cooldown` state is `overview-saved.json` as it is; the Portfolio's state answer gets the two saved-settings flags and its approvals
 answer from `overview-live.json` so the mode badge reads a real mode (a dry run); the saved states' analysis gets the holdings' own as-of (the engine builds it from the saved copy).
+
+## `deals-approvals.json` (the approvals the Deals and orders page reads, and the answers to its three actions)
+
+Built by `tests/next_deals_answers.py`: `live_offers.Approvals` over fake outside dependencies (a price table, a cash figure, a place function, a clock set by hand at
+15 Dec 2026 10:30 IST, offer ids fixed so a rebuild is identical) and read back through `live_approval`'s own `api_state`, `api_review`, `api_approve`, `api_reject` and
+`api_budget`. `tests/test_next_deals.py` rebuilds the file and compares it to the last digit, and checks the key sets against the engine. No broker named `groww` is ever
+built. An answer that failed is written `{"__error": {"status", "message"}}` as in the other files; `approve_halted`'s words are `killswitch.reason(state_dir, "use /api/approvals/approve")`.
+
+| key | what it is |
+|---|---|
+| `off`, `demo` | approvals off (`{"on": false}`); the Demo page's 403 "approvals are on the Live page only" (`App.approvals` on a demo app). |
+| `dry` | a practice book: open `SAMPLE-A` buy (pending, never reviewed) and `SAMPLE-B` sell (held through offers); recent: `SAMPLE-E` failed (the practice place raised), `SAMPLE-C` rejected, `SAMPLE-B` done (filled), `SAMPLE-D` expired. `scorecard` is `paper_gate.scorecard` with a fake equity (not green), set by hand because `api_state` leaves it null when `approvals=` is passed. |
+| `dry_raise` | the same book after a budget raise was asked for (`pending_raise`). |
+| `auto` | the `dry` book read with AUTO_TRADE on. |
+| `live` | a real-orders book (`live_orders=True`, the switch file written by `set_live_enabled`): open `SAMPLE-A` buy, recent `SAMPLE-B` placed and not filled yet. |
+| `review_ok`, `review_blocked`, `review_auto`, `review_gone`, `review_live_ok` | `api_review` of the first `dry` offer (price as offered; price moved 2 percent; AUTO_TRADE on: the `switches` check fails), of the rejected offer (one `status` check, `cash` null), and of the first `live` offer. |
+| `approve_done`, `approve_started` | `api_approve` answering `{started: false, offer}` and `{started: true}` (the practice place held on an event, `wait` short). |
+| `approve_unreviewed`, `reject_twice`, `approve_halted` | the engine's refusals: 400 "Review the offer first ...", 400 "This offer is already rejected.", 403 under the kill switch. |
+| `state_live`, `state_halted` | the subset of `GET /api/state` the model reads: `now`, `page`, `halt` (`App._halt()`'s shape), `settings` (`auto_trade`, `real_orders_persisted`, `auto_trade_persisted`), `connections`. |
+
+What the engine does not tell the page (so the model does not show or use it): the review time. `live_approval._public` leaves `reviewed_at` out of every offer, so a review answer
+carries no time; the model counts the page's own record of when the answer arrived, and holds an engine `reviewed_at` to the same two-minute rule if one is ever supplied.
+`est_value` is the engine's own quantity times price (rupees); no figure is computed in the browser. The older `overview-*.json` approvals answers use made-up ids (`sample-offer-1`) and codes
+(`A1`): they are only counted by the Overview, and the approvals model would (correctly) refuse to act on them.

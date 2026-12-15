@@ -708,6 +708,40 @@ acheck("dialog: without a typed word the confirm button is enabled and confirms"
   assert.strictEqual(d.confirm.disabled, false); assert.strictEqual(d.input, undefined);
   d.confirm.fire("click"); assert.strictEqual(await d.p, true);
 });
+acheck("dialog rows: drawn as a dl between the body and the typed box, every label and value as text", async () => {
+  const doc = domFake();
+  const rows = [{label: "Mode", value: "REAL money"}, {label: EVIL, value: EVIL}, {label: "Order", value: "BUY 12 × SAMPLE-A"}];
+  const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: "A1B2", rows});
+  const box = d.dlg.children[0], kinds = box.children.map(c => c.tag);
+  assert.deepStrictEqual(kinds, ["h2", "p", "dl", "label", "input", "div"]);   // title, body, rows, typed word, buttons
+  const dl = box.children[2]; assert.ok((dl.attrs.class || "").split(/\s+/).includes("dialog-rows"));
+  assert.deepStrictEqual(dl.children.map(c => c.tag), ["dt", "dd", "dt", "dd", "dt", "dd"]);
+  assert.deepStrictEqual(dl.children.map(c => c.textContent), ["Mode", "REAL money", EVIL, EVIL, "Order", "BUY 12 × SAMPLE-A"]);
+  for (const c of [d.dlg, ...d.dlg.all()]) assert.strictEqual(c.innerHTML, "", "no innerHTML on " + c.tag);
+  assert.ok(d.dlg.getAttribute("aria-describedby").includes(box.children[1].getAttribute("id")));
+  assert.strictEqual(d.confirm.disabled, true);                                  // rows change nothing about the typed word
+  d.input.value = "A1B2"; d.input.fire("input"); assert.strictEqual(d.confirm.disabled, false);
+  d.cancel.fire("click"); assert.strictEqual(await d.p, false);
+});
+acheck("dialog rows: a row that is not two non-empty strings is skipped, and no more than twelve are drawn", async () => {
+  const doc = domFake(), good = {label: "a", value: "b"};
+  const junk = [null, undefined, "x", 5, [], ["a", "b"], {}, {label: "a"}, {value: "b"}, {label: "", value: "b"}, {label: "a", value: ""}, {label: "  ", value: "b"}, {label: "a", value: "\n"}, {label: 5, value: "b"}, Object.assign(["x"], {label: "a", value: "b"}), {label: "a", value: 5}, {label: "a", value: null}, {label: {}, value: "b"}, good];
+  const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", rows: junk});
+  assert.deepStrictEqual(d.dlg.children[0].children[2].children.map(c => c.textContent), ["a", "b"]); d.cancel.fire("click"); await d.p;
+  const many = Array.from({length: 13}, (_, i) => ({label: "L" + i, value: "V" + i}));
+  const e = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", rows: many});
+  const dd = e.dlg.all().filter(c => c.tag === "dd"); assert.strictEqual(dd.length, 12); assert.strictEqual(dd[11].textContent, "V11"); e.cancel.fire("click"); await e.p;
+  const twelve = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", rows: many.slice(0, 12)}); assert.strictEqual(twelve.dlg.all().filter(c => c.tag === "dd").length, 12); twelve.cancel.fire("click"); await twelve.p;
+  assert.deepStrictEqual(Dlg.model({rows: [junk[1], good, ...many]}).rows.length, 12); assert.deepStrictEqual(Dlg.model({rows: [good]}).rows, [good]); assert.deepStrictEqual(Dlg.model({}).rows, []);
+});
+acheck("dialog rows: without usable rows nothing changes, the markup is the old markup", async () => {
+  const doc = domFake();
+  for (const opts of [{}, {rows: undefined}, {rows: []}, {rows: [null, {}]}, {rows: "x"}, {rows: {label: "a", value: "b"}}, {rows: {0: {label: "a", value: "b"}, length: 1}}, {rows: 5}, {rows: null}]) {
+    const d = openDialog(doc, Object.assign({title: "t", body: "b", confirmLabel: "Go"}, opts));
+    assert.deepStrictEqual(d.dlg.children[0].children.map(c => c.tag), ["h2", "p", "div"], JSON.stringify(opts)); assert.strictEqual(d.dlg.all().filter(c => c.tag === "dl").length, 0);
+    assert.strictEqual(d.dlg.getAttribute("aria-describedby"), d.dlg.children[0].children[1].getAttribute("id")); d.cancel.fire("click"); await d.p;
+  }
+});
 acheck("dialog: Enter in the typed box confirms only when the word is exact", async () => {
   const doc = domFake(), d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: "HALT"});
   for (const v of ["", "halt", "HAL"]) { d.input.value = v; const ev = d.input.fire("keydown", {key: "Enter"}); assert.ok(ev.defaultPrevented); }

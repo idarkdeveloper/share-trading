@@ -63,7 +63,7 @@ def _load(p):
 
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
-                                          "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json"}
+                                          "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
