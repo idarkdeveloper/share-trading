@@ -760,6 +760,74 @@ check("shell: the header says NSE open or closed only when the engine says so, w
   const p = A.makePainter(els); const view = {mode: {badge: "recommend", text: "x"}, asOf: null, offers: 0, halted: false}; p(view, false, "NSE open"); p(view, false, "NSE open"); p(view, false, ""); assert.deepStrictEqual(paints, ["NSE open", ""]);
 });
 
+// ---- the header's confirmed Stop and the shared state read (final review, round 2) ---------------------------------------------------------------
+const flushH = async (k) => { for (let i = 0; i < (k || 30); i++) await Promise.resolve(); };
+const deferH = () => { let res, rej; const p = new Promise((a, b) => { res = a; rej = b; }); return {p, res, rej}; };
+const stateOf = (halted) => ({now: "2026-12-15T05:00:00+00:00", page: "live", halt: halted ? {text: "stopped", at: "2026-12-15T10:30:00+05:30"} : null, settings: {auto_trade: false, real_orders_persisted: false, auto_trade_persisted: false}});
+// The header exactly as start() wires it (makeHeaderCore), over a fake engine whose answer is the snapshot taken when each read BEGINS.
+function headerRig() {
+  const r = {clock: 1e12, halted: false, loads: [], posts: [], held: null, shared: null, core: null, views: []};
+  r.shared = A.makeSharedState({load: () => { const snap = stateOf(r.halted), d = deferH(); r.loads.push({d, snap}); return d.p.then(() => { if (d.fail) throw {status: 0, message: "x"}; return snap; }); }, now: () => r.clock});
+  r.answer = (i, fail) => { const l = r.loads[i]; if (fail) l.d.fail = true; l.d.res(); };
+  r.core = A.makeHeaderCore({shared: r.shared, getJson: (p) => Promise.resolve(p === "/api/approvals" ? {on: true, mode: "dry", open: []} : {market_open: true}),
+    post: (p, b) => { r.posts.push(p); if (!r.postFail) r.halted = true; return r.postFail ? Promise.reject({status: 500, message: "no"}) : Promise.resolve({ok: true, summary: "stopped"}); },
+    confirm: () => Promise.resolve(true), toast() {}, clock: () => r.clock, changed: () => { r.views.push(r.core && r.core.view()); }});
+  r.settleAll = async () => { for (let i = 0; i < 6; i++) { await flushH(); r.loads.forEach((l) => { if (!l.done) { l.done = true; l.d.res(); } }); } await flushH(); };
+  return r;
+}
+acheck("header: the exact sequence (not halted cached, Stop confirmed, the read after it fails, 10 s later a focus refresh): the header stays STOPPED and the cached pre-stop answer is never served", async () => {
+  const r = headerRig(); r.core.refresher.refresh(); await flushH(); r.answer(0); await flushH(); assert.strictEqual(r.core.view().halted, false); assert.strictEqual(r.core.view().known, true);
+  const stopping = r.core.stop(); await flushH(); assert.deepStrictEqual(r.posts, ["/api/kill-switch"]);
+  await flushH(); assert.ok(r.loads.length >= 2, "the forced refresh after the stop reads again"); r.answer(r.loads.length - 1, true); await stopping; await flushH();   // the fresh read FAILS
+  assert.strictEqual(r.core.view().halted, true); assert.strictEqual(A.stopView(r.core.view(), r.core.busy()).disabled, true);
+  r.clock += 10000; const n = r.loads.length; r.core.refresher.refresh(); await flushH(); assert.strictEqual(r.loads.length, n + 1, "the cached pre-stop answer is not served: a new read begins"); r.answer(r.loads.length - 1); await flushH();
+  assert.strictEqual(r.core.view().halted, true, "the new read says halted"); assert.strictEqual(A.stopView(r.core.view(), r.core.busy()).disabled, true);
+  assert.ok(r.views.every((v, i) => i < 1 || v.known === false || v.halted === true || r.views.indexOf(v) < 1), "no view after the stop shows the engine as running");
+});
+acheck("header: the hold is ended only by an answer from a read that began AFTER the stop was confirmed; an older answer shows STOPPED (within 5 minutes) or 'Mode not known' (after), never running", async () => {
+  const r = headerRig(); r.core.refresher.refresh(); await flushH(); r.answer(0); await flushH();
+  r.clock += 30000; r.core.refresher.refresh(); await flushH();   // a read A is in flight (it began before the stop: the engine said running then)
+  const aIdx = r.loads.length - 1; const stopping = r.core.stop(); await flushH(); await flushH();   // the stop is confirmed and sent while A is in flight
+  r.answer(aIdx); await flushH(); assert.strictEqual(r.core.view().halted, true, "the in-flight pre-stop answer does not end the hold"); assert.strictEqual(r.core.view().known, true);
+  r.answer(r.loads.length - 1); await stopping; await flushH(); assert.strictEqual(r.core.view().halted, true);   // the forced read after the stop: halted
+  // an old answer after the 5-minute hold has run out is "not known", not "running"
+  const q = headerRig(); q.core.refresher.refresh(); await flushH(); q.answer(0); await flushH(); q.core.stop(); await flushH(); await flushH(); q.answer(q.loads.length - 1, true); await flushH(); assert.strictEqual(q.core.view().halted, true);
+  q.clock += A.STOP_HOLD_MS + 1000; const vs = A.makeViewState(() => q.clock); vs.markStopped(5); const run = {known: true, halted: false, mode: {badge: "dry", text: "d"}, asOf: null, offers: 0};
+  assert.strictEqual(vs.apply(run, 5).halted, true, "an answer from a read at or before the stop: held"); q.clock += A.STOP_HOLD_MS + 1000; const v2 = vs.apply(run, 5); assert.strictEqual(v2.known, false); assert.ok(!v2.halted, "after the hold: Mode not known");
+  assert.strictEqual(vs.apply(run, 6).known, true, "a read begun after the stop ends it, as in stage 1"); assert.strictEqual(vs.apply(run, 7).halted, false);
+});
+acheck("header: a Stop whose request fails changes nothing except that nothing from before it is served again", async () => {
+  const r = headerRig(); r.postFail = true; r.core.refresher.refresh(); await flushH(); r.answer(0); await flushH(); const n0 = r.loads.length;
+  const stopping = r.core.stop(); await flushH(); await flushH(); r.halted = false; r.answer(r.loads.length - 1); await stopping; await flushH();
+  assert.strictEqual(r.core.view().halted, false, "no hold after a failed stop"); assert.ok(r.loads.length > n0, "a read began after the request was sent"); r.clock += 1000; const n1 = r.loads.length; r.core.refresher.refresh(); await flushH(); assert.ok(r.loads.length >= n1);
+  const q = headerRig(); q.core.refresher.refresh(); await flushH(); q.answer(0); await flushH(); q.shared.forget(); const m = q.loads.length; q.core.refresher.refresh(); await flushH(); assert.strictEqual(q.loads.length, m + 1, "forget(): the cached answer is gone");
+});
+check("header: never takes an answer from a read that began before the one it showed last (monotonic by read sequence)", () => {
+  const vs = A.makeViewState(() => 1e12), a = {known: true, halted: false, mode: {badge: "dry", text: "a"}, asOf: null, offers: 0}, b = {known: true, halted: true, mode: {badge: "stopped", text: "b"}, asOf: null, offers: 0};
+  assert.strictEqual(vs.apply(a, 5).mode.text, "a"); assert.strictEqual(vs.apply(b, 6).mode.text, "b"); assert.strictEqual(vs.apply(a, 4).mode.text, "b", "an older read is ignored"); assert.strictEqual(vs.apply(a, 6).mode.text, "a", "the same read again is fine"); assert.strictEqual(vs.apply(b, 9).mode.text, "b");
+  const old = A.makeViewState(() => 1e12); assert.strictEqual(old.apply(a).mode.text, "a"); old.markStopped(); assert.strictEqual(old.apply(a).halted, false, "callers without a sequence keep stage 1's rule");
+});
+acheck("shared state: ordered by read sequence and never by the clock: a 10-minute backward jump, a forward jump and a clock that is not a number cannot wedge the cache", async () => {
+  let clock = 1e12, n = 0; const sh = A.makeSharedState({load: () => Promise.resolve({v: ++n}), now: () => clock});
+  assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 1); clock += 5000; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 1, "young: served");
+  clock -= 600000; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 2, "10 minutes back: the cache is expired, never young"); assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 2, "and the newer read replaced the one 'from the future'");
+  clock += 600000 + 21000; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 3, "forward: old");
+  clock = NaN; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 4, "NaN clock: expired"); assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 5, "and never served");
+  clock = Infinity; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 6); clock = 1e12; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 7, "back to a real clock: reads, then serves"); assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 7);
+  // order by sequence: a slow older read that ends after a newer one never replaces it, whatever the clock says
+  let gates = []; let t = 5e11; const s2 = A.makeSharedState({load: () => { const d = deferH(); gates.push(d); return d.p; }, now: () => t}); const slow = s2.read({fresh: true}); await flushH(); t = 4e11; const quick = s2.read({fresh: true}); await flushH();
+  gates[1].res({v: "newer"}); await quick; gates[0].res({v: "older"}); await slow; t = 4e11 + 1000; assert.strictEqual((await s2.read({maxAgeMs: 20000})).data.v, "newer");
+});
+acheck("shared state: `at` is when the read BEGAN, so a slow read does not look younger than it is; forget() drops what is held and what is in flight; every caller gets its own copy", async () => {
+  let clock = 1000; const gates = []; const sh = A.makeSharedState({load: () => { const d = deferH(); gates.push(d); return d.p; }, now: () => clock});
+  const p = sh.read({maxAgeMs: 20000}); await flushH(); clock = 16000; gates[0].res({v: 1}); assert.strictEqual((await p).at, 1000, "begun at 1000, answered at 16000"); clock = 21001; const q = sh.read({maxAgeMs: 20000}); await flushH(); assert.strictEqual(gates.length, 2, "21 s after it began: not young");
+  gates[1].res({v: 2}); await q;
+  const f = sh.read({maxAgeMs: 20000}); await flushH(); const n = gates.length; sh.forget(); const g = sh.read({maxAgeMs: 20000}); await flushH(); assert.strictEqual(gates.length, n + 1, "forget(): a plain caller no longer shares the read in flight"); gates[n].res({v: "after"}); gates[n - 1] && gates[n - 1].res({v: "before"}); await Promise.all([f, g]);
+  assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, "after", "what was in flight at forget() is not kept");
+  const a = await sh.read({maxAgeMs: 20000}), b = await sh.read({maxAgeMs: 20000}); a.data.v = "changed"; a.data.extra = [1]; assert.strictEqual(b.data.v, "after"); assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, "after", "a page changing its copy changes nobody's");
+  const deep = A.makeSharedState({load: () => Promise.resolve({a: {b: [{c: 1}]}}), now: () => 1}); const d1 = await deep.read({maxAgeMs: 5}), d2 = await deep.read({maxAgeMs: 5}); d1.data.a.b[0].c = 9; assert.strictEqual(d2.data.a.b[0].c, 1);
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

@@ -186,9 +186,9 @@ def _stopped(root: Path) -> tuple[Settings, dict[str, Any]]:
     return s, {**killswitch.status(root), "text": killswitch.reason(root)}
 
 
-def _state(root: Path, halted: bool) -> tuple[dict[str, Any], str | None]:
+def _state(root: Path, halted: bool, auto: bool = False) -> tuple[dict[str, Any], str | None]:
     """The subset of `GET /api/state` the model reads, taken from `App.snapshot()` itself (the practice broker, no deals, the clock fixed)."""
-    s = _settings(root)
+    s = _settings(root, auto_trade=auto)   # AUTO_TRADE on in the settings: the snapshot then says it is on in memory and in the saved file alike (no .env here)
     if halted:
         killswitch.engage(s, by="sample", now=NOW - timedelta(minutes=5))   # the live-order flag is off: nothing at Groww is touched
     app = App(s, broker=LocalPaperBroker(root / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0), dotenv=None)
@@ -331,6 +331,7 @@ def build(root: Path) -> dict[str, dict[str, Any]]:
     out["approve_halted"] = _halted_post(root / "halted_post")
     out["state_live"], _ = _state(root / "state_live", False)
     out["state_halted"], _ = _state(root / "state_halted", True)
+    out["state_auto"], _ = _state(root / "state_auto", False, auto=True)   # the state beside the "auto" approvals: AUTO_TRADE is on in both
     out["approve_refusals"] = _refusals(root / "refusals")
     out["approve_exception"], out["approve_exception_offer"] = _exception_after_the_order(root / "exception")
 

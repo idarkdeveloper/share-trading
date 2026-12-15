@@ -253,8 +253,8 @@
   }
 
   // One vocabulary with the header's badge (app.js modeFrom): the section's word and the start of its line are the header's own words.
-  var MODE_REAL = {word: "Real orders", tone: "loss", line: "Real orders: you approve each. An order you approve is sent to Groww; placing one needs the offer's own code typed."};
-  var MODE_DRY = {word: "Dry run", tone: "warning", line: "Dry run: approvals go to practice. Approved orders go to the practice account, not to Groww. No real money moves."};
+  var MODE_REAL = {word: "Real orders", tone: "loss", line: "Real orders: you approve each; an approved order goes to Groww. Placing one needs the offer's own code typed."};
+  var MODE_DRY = {word: "Dry run", tone: "warning", line: "Dry run: approvals go to practice; an approved order goes to the practice account, not to Groww. No real money moves."};
 
   function shell(state, message, mode) {
     return {state: state, message: message, mode: mode || MODE_REAL, blocked: message, budget: [], budgetNote: BUDGET_NOTE, offers: [], recent: [], held: [], scorecard: null, noOffers: null};

@@ -21,7 +21,7 @@
 
   var SLOT = "dl-approvals", TITLE = "Offers waiting for your approval";
   var SLOTS = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];   // the four after the first are drawn by deals-sections.js
-  var STATE_MAX_AGE_MS = 60000, STATE_POLL_MAX_AGE_MS = 20000, UNKNOWN_FAST_MS = 120000, TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
+  var UNKNOWN_GONE_MS = 300000, STATE_MAX_AGE_MS = 60000, STATE_POLL_MAX_AGE_MS = 20000, UNKNOWN_FAST_MS = 120000, TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
   var ID_RE = /^[0-9a-f]{12}$/;
   var SENT = "This page has already sent this order. It is not sent again unless the engine refused it and the offers read again still show it waiting.";
   var BUSY_FLOW = "Another order is being confirmed or sent. Wait for it.";
@@ -44,10 +44,10 @@
   // ---- the page's own record, one per service object ---------------------------------------------------------------------------
   // reviews {id: {at, answer}}; busy {id: "review"|"approve"|"reject"}; unknown {id: true}; sent {id: true} (an approve request was made, for good);
   // placing {id: true} (the engine said it started the order); pending {id: n} (an approve answer came and the offers have not been read since: n is
-// the answer's number, rec.n counts them); unknownAt {id: {n, at}} (the answer number and page-clock time of an Unknown); rejected {id: true} (a reject was SENT for the offer, for good); results {id: {text, tone, kind}}; flow = the id being confirmed or sent;
+// the answer's number, rec.n counts them); expiry {id: ms} (an offer's own expires_at, as last seen in the open list); unknownAt {id: {n, at}} (the answer number and page-clock time of an Unknown); rejected {id: true} (a reject was SENT for the offer, for good); results {id: {text, tone, kind}}; flow = the id being confirmed or sent;
   // dialog = a confirmation is open; subs = the draw functions of the pages that are shown.
   var RECS = typeof WeakMap === "function" ? new WeakMap() : null, ALONE = null;
-  function newRec() { return {reviews: {}, busy: {}, unknown: {}, sent: {}, placing: {}, results: {}, pending: {}, unknownAt: {}, rejected: {}, flowInfo: null, n: 0, flow: null, dialog: false, subs: []}; }
+  function newRec() { return {reviews: {}, busy: {}, unknown: {}, sent: {}, placing: {}, results: {}, pending: {}, unknownAt: {}, expiry: {}, rejected: {}, flowInfo: null, n: 0, flow: null, dialog: false, subs: []}; }
   function recFor(svc) {
     if (RECS && svc !== null && (typeof svc === "object" || typeof svc === "function")) { var r = RECS.get(svc); if (!r) { r = newRec(); RECS.set(svc, r); } return r; }
     return ALONE || (ALONE = newRec());
@@ -271,13 +271,9 @@
       var r = raw && raw.approvals, d = r && r.ok === true ? r.data : null;
       if (!isObj(d) || !Array.isArray(d.open) || !Array.isArray(d.recent)) return;
       var open = {}, status = {};
-      d.open.forEach(function (o) { if (isObj(o) && typeof o.id === "string") open[o.id] = true; });
+      d.open.forEach(function (o) { if (isObj(o) && typeof o.id === "string") { open[o.id] = true; var ms = F.toMs(o.expires_at); if (typeof ms === "number") rec.expiry[o.id] = ms; } });
       d.recent.forEach(function (o) { if (isObj(o) && typeof o.id === "string") status[o.id] = o.status; });
       Object.keys(rec.placing).forEach(function (id) { if (open[id] !== true) { delete rec.placing[id]; if (rec.busy[id] === "approve") delete rec.busy[id]; } });
-      Object.keys(rec.unknown).forEach(function (id) {
-        var s = status[id];
-        if (open[id] !== true && (s === "done" || s === "failed" || s === "rejected" || s === "expired")) { delete rec.unknown[id]; delete rec.unknownAt[id]; delete rec.results[id]; }   // never while executing or placed
-      });
       Object.keys(rec.results).forEach(function (id) { if (open[id] !== true && rec.unknown[id] !== true && rec.placing[id] !== true) delete rec.results[id]; });
     }
     // An approve answer keeps its offer "busy" (so Place is off on every offer) until the offers were read again AFTER the answer and read well.
@@ -285,12 +281,18 @@
       var reopened = [], r = raw && raw.approvals;
       if (!r || r.ok !== true || !isObj(r.data) || !Array.isArray(r.data.open) || !Array.isArray(r.data.recent)) return reopened;
       var d = r.data, executing = d.recent.some(function (o) { return isObj(o) && o.status === "executing"; });
-      // An Unknown ends too when a read that began after its answer lists the offer in neither list: it can no longer be placed. Until then the block stays.
-      var inLists = {};
-      d.open.concat(d.recent).forEach(function (o) { if (isObj(o) && typeof o.id === "string") inLists[o.id] = true; });
+      // An Unknown ends only on a read that began AFTER its answer (an earlier read ends nothing), and only when that read shows the offer with a final
+      // word in the recent list, or shows it in neither list once the page clock is 5 minutes past the offer's own expiry (an offer can leave both lists
+      // while still being placed: the lists are capped and filtered by mode, so absence alone proves nothing). With no usable expiry ever seen it never ends that way.
+      var inOpen = {}, inRecent = {}, t = now();
+      d.open.forEach(function (o) { if (isObj(o) && typeof o.id === "string") inOpen[o.id] = true; });
+      d.recent.forEach(function (o) { if (isObj(o) && typeof o.id === "string") inRecent[o.id] = o.status; });
       Object.keys(rec.unknown).forEach(function (id) {
         var u = rec.unknownAt[id];
-        if (u && u.n <= mark && inLists[id] !== true) { delete rec.unknown[id]; delete rec.unknownAt[id]; delete rec.results[id]; }
+        if (!u || !(u.n <= mark)) return;
+        var st = inRecent[id], final = inOpen[id] !== true && (st === "done" || st === "failed" || st === "rejected" || st === "expired");
+        var gone = inOpen[id] !== true && !Object.prototype.hasOwnProperty.call(inRecent, id) && typeof rec.expiry[id] === "number" && isFinite(t) && t > rec.expiry[id] + UNKNOWN_GONE_MS;
+        if (final || gone) { delete rec.unknown[id]; delete rec.unknownAt[id]; delete rec.results[id]; }
       });
       Object.keys(rec.pending).forEach(function (id) {
         if (rec.pending[id] > mark) return;

@@ -667,7 +667,7 @@ const S6FEEDS = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'deals-feed
 function dealsAnswers(name) {
   const fx = S6(), ov = FX('overview-live'), fd = S6FEEDS();
   const ap = { dry: fx.dry, real: fx.live, stopped: fx.dry, unknown: fx.dry, refused: fx.dry, keys: fx.live, autotrade: fx.auto, off: fx.off }[name] || fx.dry;
-  const base = name === 'stopped' ? fx.state_halted : fx.state_live;
+  const base = name === 'stopped' ? fx.state_halted : name === 'autotrade' ? fx.state_auto : fx.state_live;   // each state beside the approvals the engine built with it
   // the sections under the approvals read the same /api/state: its order history, trades and deals come from the engine-built feeds file, the mode and the stop from the approvals file
   const state = Object.assign({}, fd.state, base, { settings: Object.assign({}, fd.state.settings, base.settings) });
   const insider = name === 'failing' ? { __error: { status: 500, message: 'the insider book could not be read (fixture)' } } : fd.insider;
@@ -810,6 +810,8 @@ async function deals6Checks(page, st, width, fail) {
   }
   if (!['real', 'keys', 'unknown', 'refused'].includes(st.name) && places.some((d) => !d)) fail(`Place is on with no passed Review in the ${st.name} state`);
   if (st.name === 'autotrade') {
+    const head = (await page.textContent('#mode')).replace(/\s+/g, ' ');
+    if (/Dry run/.test(head) || !/Practice: the agent trades practice money/.test(head)) fail(`the header says "${head.trim()}" beside AUTO_TRADE being on`);
     if (!reviews.length || reviews.some((d) => !d)) fail('Review is on while AUTO_TRADE is on');
     if (rejects.some((d) => d)) fail('Reject is off while AUTO_TRADE is on');
     if (!(await page.evaluate(() => [...document.querySelectorAll('[data-slot="dl-approvals"] [data-reason], [data-slot="dl-approvals"] .dl-reasons')].length))) fail('Review and Place are off under AUTO_TRADE without a reason');

@@ -120,20 +120,30 @@
 
   // ---- one shared read of /api/state -------------------------------------------------------------------------------------------
   // Every page and the header's own poll ask this instead of reading /api/state themselves (each read can cost several broker calls at the engine).
-  // read({maxAgeMs}) -> the last good {ok: true, data, at} if it is younger than maxAgeMs, else a read that every such caller shares (one at a time);
-  // read({fresh: true}) -> always a read that begins after the call (only callers that asked in the same tick share it). `at` is when the read began.
-  // A failure is {ok: false, status, message, at}; it is shared by the callers waiting for it but never kept: the next caller reads again.
+  // read({maxAgeMs}) -> the last good {ok: true, data, at, seq} if it is younger than maxAgeMs, else a read that every such caller shares (one at a time);
+  // read({fresh: true}) -> always a read that begins after the call (only callers that asked in the same tick share it).
+  // `at` is the clock when the read BEGAN; `seq` is the order the reads began in. Reads are ordered by `seq`, never by the clock: a later-begun read always
+  // replaces an earlier one, and a clock that went backwards (or is not a number) can only make the cache look too old, never too young. A failure is
+  // {ok: false, status, message, at, seq}; the callers waiting for it share it, but it is never kept. Every caller gets its own copy of the data, so one page
+  // changing what it was handed cannot change what another sees. forget() drops everything held and everything in flight: nothing begun before it is served
+  // or kept afterwards (the stop flow calls it the moment the kill-switch request is sent).
   function makeSharedState(o) {
-    var cache = null, inflight = null, batch = null;
+    var cache = null, inflight = null, batch = null, seq = 0, epoch = 0;
     function failure(e) {
       var has = e !== null && typeof e === "object" && typeof e.status === "number" && isFinite(e.status);
       return {ok: false, status: has ? e.status : 0, message: has && typeof e.message === "string" && e.message.trim() !== "" ? e.message : "Could not load this."};
     }
+    function copy(v) {
+      if (Array.isArray(v)) return v.map(copy);
+      if (v !== null && typeof v === "object") { var r = {}; Object.keys(v).forEach(function (k) { r[k] = copy(v[k]); }); return r; }
+      return v;
+    }
+    function out(r) { return r.ok === true ? {ok: true, data: copy(r.data), at: r.at, seq: r.seq} : {ok: false, status: r.status, message: r.message, at: r.at, seq: r.seq}; }
     function start() {
-      var at = o.now(), p;
+      var at = o.now(), my = ++seq, ep = epoch, p;
       try { p = Promise.resolve(o.load()); } catch (e) { p = Promise.reject(e); }
-      var q = p.then(function (data) { var r = {ok: true, data: data, at: at}; if (cache === null || at >= cache.at) cache = r; return r; },
-        function (e) { var r = failure(e); r.at = at; return r; });
+      var q = p.then(function (data) { var r = {ok: true, data: copy(data), at: at, seq: my}; if (ep === epoch && (cache === null || my > cache.seq)) cache = r; return r; },
+        function (e) { var r = failure(e); r.at = at; r.seq = my; return r; });
       inflight = q;
       q.then(function () { if (inflight === q) inflight = null; });
       return q;
@@ -142,16 +152,18 @@
       var op = opts !== null && typeof opts === "object" ? opts : {};
       if (op.fresh === true) {
         if (batch === null) { batch = Promise.resolve().then(function () { batch = null; return start(); }); }
-        return batch;
+        return batch.then(out);
       }
       var max = typeof op.maxAgeMs === "number" && isFinite(op.maxAgeMs) && op.maxAgeMs > 0 ? op.maxAgeMs : 0;
-      if (cache !== null && max > 0 && o.now() - cache.at < max) return Promise.resolve(cache);
-      return inflight !== null ? inflight : start();
+      if (cache !== null && max > 0) { var age = o.now() - cache.at; if (isFinite(age) && age >= 0 && age < max) return Promise.resolve(out(cache)); }
+      return (inflight !== null ? inflight : start()).then(out);
     }
-    return {read: read};
+    function forget() { cache = null; inflight = null; epoch += 1; }
+    return {read: read, forget: forget, lastSeq: function () { return seq; }};
   }
   var shared = makeSharedState({load: function () { return Api.get("/api/state"); }, now: function () { return Date.now(); }});
   function readState(opts) { return shared.read(opts); }
+  function forgetState() { shared.forget(); }
   // the same read as a promise of the data that rejects with {status, message}: a drop-in for MarketService.state()
   function stateData(opts) { return shared.read(opts).then(function (r) { return r.ok === true ? r.data : Promise.reject({status: r.status, message: r.message}); }); }
 
@@ -192,18 +204,26 @@
   }
   function stoppedView(asOf) { return {known: true, halted: true, mode: {badge: "stopped", text: STOPPED_TEXT}, asOf: asOf, offers: 0}; }
 
-  // The page's current view. apply() takes each refresh's reading; markStopped() is called only after this page's own stop POST
-  // answered ok:true. Only markStopped starts a hold, and a refresh that loaded and is not halted ends it.
+  // The page's current view. apply() takes each refresh's reading; markStopped() is called only after this page's own stop request
+  // answered ok:true. Only markStopped starts a hold. The hold ends only with an answer from a read that BEGAN after the stop was confirmed
+  // (`seq` is the order reads began in, see makeSharedState): an older answer, whatever it says, can neither end the hold nor show the engine
+  // as running (it counts as "not known", which the hold turns into STOPPED for 5 minutes and into "Mode not known" after that). The header also
+  // never takes an answer from a read that began before the one it showed last. Without a `seq` (older callers) the first rule is the clock's alone.
   function makeViewState(clock) {
-    var view = LOADING, confirmedAt = null;
+    var view = LOADING, confirmedAt = null, confirmedSeq = null, lastSeq = null;
+    function num(v) { return typeof v === "number" && isFinite(v); }
     return {
       view: function () { return view; },
-      apply: function (next) {
-        if (next && next.known === true && next.halted !== true) confirmedAt = null;
+      apply: function (next, seq) {
+        if (num(seq)) { if (lastSeq !== null && seq < lastSeq) return view; lastSeq = seq; }
+        if (next && next.known === true && next.halted !== true) {
+          if (confirmedAt !== null && num(seq) && confirmedSeq !== null && seq <= confirmedSeq) next = unknownView("Mode not known: the answer is from before the stop");
+          else confirmedAt = null;
+        }
         view = reconcile(next, confirmedAt, clock());
         return view;
       },
-      markStopped: function () { confirmedAt = clock(); view = stoppedView(view.asOf); return view; }
+      markStopped: function (seqNow) { confirmedAt = clock(); confirmedSeq = num(seqNow) ? seqNow : null; view = stoppedView(view.asOf); return view; }
     };
   }
 
@@ -318,6 +338,7 @@
       return asked.then(function (yes) { return yes === true; }, function () { return false; }).then(function (yes) {
         if (!yes) return finish("cancelled");
         deps.setBusy(true);
+        if (typeof deps.forget === "function") { try { deps.forget(); } catch (e) { /* the request still goes ahead */ } }   // nothing read before this request is ever served again
         var sent;
         try { sent = Promise.resolve(deps.post("/api/kill-switch", {confirm: "HALT", cancel_gtt: false})); } catch (e) { sent = Promise.reject(e); }
         function failed(err) {
@@ -343,53 +364,63 @@
     };
   }
 
+  // The header's own state: the view, the refresher that feeds it from the shared read, and the stop flow, wired exactly as start() uses them (and as the tests do).
+  // o: {shared, getJson(path), post(path, body), confirm(opts), toast(text, tone), clock(), changed()}
+  function makeHeaderCore(o) {
+    var vs = makeViewState(o.clock), view = vs.view(), busy = false, market = "";
+    function settle(p) { return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; }); }
+    function stateSettled(opts) {
+      return o.shared.read(opts).then(function (r) { return r.ok === true ? {ok: true, value: r.data, seq: r.seq} : {ok: false, error: {status: r.status, message: r.message}, seq: r.seq}; });
+    }
+    var refresher = makeRefresher({
+      load: function (opt) { return Promise.all([stateSettled(opt && opt.force === true ? {fresh: true} : {maxAgeMs: 20000}), settle(o.getJson("/api/approvals")), settle(o.getJson("/api/freshness"))]); },
+      apply: function (r) { view = vs.apply(interpret(r[0], r[1]), r[0].seq); market = marketHtml(r[2], r[0]); o.changed(); }
+    });
+    var stop = makeStopFlow({
+      confirm: o.confirm,
+      post: function (path, body) { return path === "/api/kill-switch" ? o.post("/api/kill-switch", body) : Promise.reject({status: 0, message: "That address is not one the stop flow may call."}); },
+      toast: o.toast,
+      forget: function () { o.shared.forget(); },
+      markStopped: function () { view = vs.markStopped(o.shared.lastSeq()); o.changed(); },
+      isStopped: function () { return vs.view().halted === true; },
+      setBusy: function (b) { busy = b; o.changed(); },
+      refresh: function () { return refresher.refresh({force: true}); }
+    });
+    return {view: function () { return view; }, busy: function () { return busy; }, market: function () { return market; }, refresher: refresher, stop: stop, vs: vs};
+  }
+
   function start() {
     var nav = document.getElementById("navlist");
     var title = document.getElementById("title");
     var main = document.getElementById("page");
     var stopBtn = document.getElementById("stop");
     var painter = makePainter({mode: document.getElementById("mode"), market: document.getElementById("market"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
-    var vs = makeViewState(function () { return Date.now(); }), view = vs.view(), busy = false, market = "";
+    var core = null;
     var leave = makeLeaver({closeDrawer: function () { drawer().closeOpen(); }, cancelDialog: function () { dialog().cancelOpen(); }});
     var Toast = toast();
     Toast.prepare();   // the polite live region must exist before the first message
     // Stop is never blocked by a confirmation: while one is open the page behind it is inert, so the dialog carries a Stop button of its own. It cancels
     // the open confirmation (nothing is sent) and starts the stop flow.
-    dialog().setEmergency({available: function () { return view.halted !== true && !busy; }, run: function () { if (stopBtn && !stopBtn.disabled) { stopBtn.focus(); stop(); } }});
+    dialog().setEmergency({available: function () { return core.view().halted !== true && !core.busy(); }, run: function () { if (stopBtn && !stopBtn.disabled) { stopBtn.focus(); core.stop(); } }});
 
     var lastNav = null;
     setRepaint(function () { if (started) paint(); });
     function paintNav() {
       if (shown === null) return;
-      var html = navHtml(shown, navCounts({offers: effectiveOffers(view, pageOffers, shown === "deals")}));
+      var html = navHtml(shown, navCounts({offers: effectiveOffers(core.view(), pageOffers, shown === "deals")}));
       if (html !== lastNav) { lastNav = html; nav.innerHTML = html; }
     }
-    function paint() { latestView = view; painter(shown === "deals" ? Object.assign({}, view, {offers: effectiveOffers(view, pageOffers, true)}) : view, busy, market); paintNav(); shellListeners.slice().forEach(function (f) { try { f(view); } catch (e) { /* a page's own failure never stops the header */ } }); }
+    function paint() { var view = core.view(); latestView = view; painter(shown === "deals" ? Object.assign({}, view, {offers: effectiveOffers(view, pageOffers, true)}) : view, core.busy(), core.market()); paintNav(); shellListeners.slice().forEach(function (f) { try { f(view); } catch (e) { /* a page's own failure never stops the header */ } }); }
 
-    function settle(p) {
-      return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
-    }
-    var refresher = makeRefresher({
-      load: function (opt) { return Promise.all([settle(stateData(opt && opt.force === true ? {fresh: true} : {maxAgeMs: 20000})), settle(Api.get("/api/approvals")), settle(Api.get("/api/freshness"))]); },
-      apply: function (r) {
-        view = vs.apply(interpret(r[0], r[1])); market = marketHtml(r[2], r[0]); paint();
-      }
-    });
+    core = makeHeaderCore({shared: shared, getJson: function (p) { return Api.get(p); }, post: function (path, body) { return Api.post("/api/kill-switch", body); }, confirm: function (opts) { return dialog().open(Object.assign({}, opts, {emergency: false})); },   // the stop flow's own dialog has no Stop button inside it
+      toast: function (text, tone) { Toast.show(text, tone); }, clock: function () { return Date.now(); }, changed: function () { paint(); }});
+    var refresher = core.refresher, stop = core.stop;
     var poller = makePoller({every: 60000, tick: function () { refresher.refresh(); },
       setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }});
     var vis = makeVisibility({stop: poller.stop, start: poller.start, refresh: function () { refresher.refresh(); }, hidden: function () { return document.hidden === true; }});
     document.addEventListener("visibilitychange", vis.onVisibility);
     window.addEventListener("focus", vis.onFocus);
 
-    var stop = makeStopFlow({
-      confirm: function (opts) { return dialog().open(Object.assign({}, opts, {emergency: false})); },   // the stop flow's own dialog has no Stop button inside it
-      post: function (path, body) { return path === "/api/kill-switch" ? Api.post("/api/kill-switch", body) : Promise.reject({status: 0, message: "That address is not one the stop flow may call."}); },
-      toast: function (text, tone) { Toast.show(text, tone); },
-      markStopped: function () { view = vs.markStopped(); paint(); },
-      isStopped: function () { return vs.view().halted === true; },
-      setBusy: function (b) { busy = b; paint(); },
-      refresh: function () { return refresher.refresh({force: true}); }
-    });
     // "#page" is not a route (it would read as Overview), so the skip link moves focus itself instead of changing the address
     var skip = document.querySelector(".skip-link");
     if (skip) skip.addEventListener("click", function (e) { e.preventDefault(); main.focus(); });
@@ -423,7 +454,7 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
+    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, forgetState: forgetState, makeHeaderCore: makeHeaderCore, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

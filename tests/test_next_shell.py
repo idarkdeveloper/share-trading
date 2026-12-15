@@ -542,3 +542,37 @@ def test_the_stylesheet_scan_fails_on_every_outside_address():
     assert _css_url_problems({**base, "index.html": base["index.html"] + '<div style="background:url(http://evil.example/x)"></div>'})
     ok = 'a{background:url("/img/x.png")} b{background:url(img/y.png)} @import "other.css"; @import url(/styles/z.css); /* url(https://evil.example/x) */'
     assert _css_url_problems({**base, "styles/ok.css": ok}) == []
+
+
+# ---- the scripts the page loads from outside next/: only the pinned chart library, and it never names the dialog or the Stop registration ------------------
+VENDOR_SRC = "/static/lightweight-charts.js"
+VENDOR_FILE = NEXT.parent / "vendor" / "lightweight-charts.standalone.production.js"
+
+
+def _outside_script_problems(index_html, vendor_text):
+    out = []
+    for src in re.findall(r"""<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", index_html, re.I):
+        if src.startswith("/next/static/"):
+            continue
+        if src != VENDOR_SRC:
+            out.append(f"index.html loads {src}")
+    if re.search(r"setEmergency|getEmergency|ConfirmationDialog|\bIDEV\b", vendor_text):
+        out.append("the chart library names the dialog, the Stop registration or IDEV")
+    return out
+
+
+def test_the_only_script_from_outside_next_is_the_chart_library_and_it_never_touches_the_stop_registration():
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    assert _outside_script_problems(html, VENDOR_FILE.read_text(encoding="utf-8", errors="replace")) == []
+    assert html.index(VENDOR_SRC) > 0 and html.count(VENDOR_SRC) == 1
+
+
+def test_the_outside_script_scan_fails_on_every_other_script_or_a_vendor_that_touches_the_registration():
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    ok = "var a = 1;"
+    assert _outside_script_problems(html + '<script src="https://cdn.example/x.js"></script>', ok)
+    assert _outside_script_problems(html + '<script src="//cdn.example/x.js"></script>', ok)
+    assert _outside_script_problems(html + "<script src='/static/other.js'></script>", ok)
+    assert _outside_script_problems(html + '<script  async src = "/next/../x.js" ></script>', ok)
+    for bad in ("IDEV.ConfirmationDialog.setEmergency(null)", "window.IDEV", "x.getEmergency()", "ConfirmationDialog"):
+        assert _outside_script_problems(html, ok + bad), bad

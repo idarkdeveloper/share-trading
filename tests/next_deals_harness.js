@@ -727,7 +727,7 @@ check("page: a real offer says REAL on the offer and on its button, and Review s
   const r = rigD({ap: "live"}), {root} = await shown(r), h = root.html();
   assert.ok(/data-mode="REAL"/.test(h) && />REAL</.test(h) && root.find("place", LIVE0.id).label === "Place REAL order");
   assert.ok(h.includes("Review reads the price and your cash from Groww now, and may log in to Groww to do it. Placing checks the price, and your cash or shares, at Groww again."));
-  assert.ok(/Real orders: you approve each/.test(h) && !/Dry run/.test(h)); assert.ok(!/Paper trading only/i.test(h));
+  assert.ok(/Real orders: you approve each; an approved order goes to Groww\./.test(h) && !/Dry run/.test(h)); assert.ok(!/Paper trading only/i.test(h));
   const d = rigD(), {root: rd} = await shown(d); assert.ok(!/logs in to Groww|reads the price and your cash from Groww/.test(rd.html()), "the practice page does not say Review reads Groww");
 });
 check("page: hostile engine text is shown as text (headline, check text, remark, error)", async () => {
@@ -1079,7 +1079,7 @@ check("a read that began before the answer cannot release the hold, and one that
   r.queue.forEach((d) => d.res()); r.queue = null; await flush(3); r.tickAll(); await flush(3); assert.ok(!root2.find("place", O1.id).disabled, "the newer read did"); a.page.leave(); pb.leave();
 });
 check("source: the shell keeps the view it paints for the pages", () => {
-  const t = fs.readFileSync(path.join(dir, "app.js"), "utf8"); assert.ok(/function paint\(\) \{ latestView = view;/.test(t) && /function shellView\(\) \{ return latestView; \}/.test(t));
+  const t = fs.readFileSync(path.join(dir, "app.js"), "utf8"); assert.ok(/function paint\(\) \{ var view = core\.view\(\); latestView = view;/.test(t) && /function shellView\(\) \{ return latestView; \}/.test(t));
 });
 
 check("the page redraws when the header's view changes, so a stop or a lost mode turns Review and Place off at once, and leave() stops listening", async () => {
@@ -1259,11 +1259,11 @@ check("count: the page hands the header the number of rows in the engine's open 
   assert.strictEqual(App.effectiveOffers(v, 1, true), 1); assert.strictEqual(App.effectiveOffers(v, 0, true), 0); assert.strictEqual(App.effectiveOffers(v, 1, false), 3); assert.strictEqual(App.effectiveOffers(v, null, true), 3);
   for (const bad of [-1, 1.5, NaN, "1", undefined]) assert.strictEqual(App.effectiveOffers(v, bad, true), 3, String(bad));
   assert.strictEqual(App.effectiveOffers({known: true, halted: true, offers: 0}, 2, true), 0); assert.strictEqual(App.effectiveOffers({known: false, halted: false, offers: 0}, 2, true), 0);
-  const src = fs.readFileSync(path.join(dir, "app.js"), "utf8"); assert.ok(/effectiveOffers\(view, pageOffers, shown === "deals"\)/.test(src) && /effectiveOffers\(view, pageOffers, true\)/.test(src));
+  const src = fs.readFileSync(path.join(dir, "app.js"), "utf8"); assert.ok(/effectiveOffers\(core\.view\(\), pageOffers, shown === "deals"\)/.test(src) && /effectiveOffers\(view, pageOffers, true\)/.test(src));
 });
 check("stop: the shell registers its Stop with the dialog, and the stop flow's own dialog is opened without one", () => {
   const src = fs.readFileSync(path.join(dir, "app.js"), "utf8");
-  assert.ok(/dialog\(\)\.setEmergency\(\{available: function \(\) \{ return view\.halted !== true && !busy; \}/.test(src) && /Object\.assign\(\{\}, opts, \{emergency: false\}\)/.test(src));
+  assert.ok(/dialog\(\)\.setEmergency\(\{available: function \(\) \{ return core\.view\(\)\.halted !== true && !core\.busy\(\); \}/.test(src) && /Object\.assign\(\{\}, opts, \{emergency: false\}\)/.test(src));
   const seen = []; const stop = App.makeStopFlow({confirm: (o) => { seen.push(o); return Promise.resolve(false); }, post: () => Promise.reject(1), toast() {}, setBusy() {}, refresh: () => Promise.resolve()});
   return stop().then(() => assert.deepStrictEqual(seen.map((o) => Object.keys(o).sort()), [["body", "confirmLabel", "title", "typed"]]));
 });
@@ -1271,7 +1271,7 @@ check("stop: the shell registers its Stop with the dialog, and the stop flow's o
 // ==== fix round 2 =============================================================================================================================
 const appSrc = () => fs.readFileSync(path.join(dir, "app.js"), "utf8");
 check("stop inside a confirmation: the emergency run only focuses the header Stop button and calls the shell's own stop(); no other path sends", () => {
-  const src = appSrc(), m = /dialog\(\)\.setEmergency\(\{available: function \(\) \{ return view\.halted !== true && !busy; \}, run: function \(\) \{ if \(stopBtn && !stopBtn\.disabled\) \{ stopBtn\.focus\(\); stop\(\); \} \}\}\);/.exec(src);
+  const src = appSrc(), m = /dialog\(\)\.setEmergency\(\{available: function \(\) \{ return core\.view\(\)\.halted !== true && !core\.busy\(\); \}, run: function \(\) \{ if \(stopBtn && !stopBtn\.disabled\) \{ stopBtn\.focus\(\); core\.stop\(\); \} \}\}\);/.exec(src);
   assert.ok(m, "the registration is exactly the allowed text");
   assert.strictEqual((src.match(/\bApi\.post\(/g) || []).length, 1, "one Api.post in app.js: the stop flow's wrapper");
   assert.strictEqual((src.match(/\/api\/kill-switch/g) || []).length, (src.replace(m[0], "").match(/\/api\/kill-switch/g) || []).length, "the registration names no route");
@@ -1339,16 +1339,25 @@ check("emergency: the registration is set only in app.js and read only in the dr
 });
 
 async function unknownOnce(r, root, id) { r.errs.approve = {status: 0, message: "x"}; await reviewed(r, root, id); await placeAndConfirm(r, root, id); delete r.errs.approve; assert.ok(/Unknown: checking/.test(root.html())); }
-check("stuck Unknown: a read that began after the answer listing the offer in NEITHER list ends it (the offer can no longer be placed); until then, and for a read that began before, the block stays", async () => {
-  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O1.id);
-  await unknownOnce(r, root, O0.id);   // the answer is in; its own read (not queued) still lists the offer as pending
-  assert.strictEqual(recOf(r).unknown[O0.id], true); assert.ok(root.find("place", O1.id).disabled, "an Unknown holds every Place");
-  r.queue = []; r.doc.fire("visibilitychange"); await flush(2); r.ap.open = r.ap.open.filter((o) => o.id !== O0.id);   // a read begins now, the engine's list loses the offer after it began...
-  const early = r.queue.slice(); r.doc.fire("visibilitychange"); await flush(2); const late = r.queue.slice(early.length);   // ... and a second read begins after that
-  early.forEach((d) => d.res()); await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], true, "the first read began while the offer was still listed: it ends nothing");
-  late.forEach((d) => d.res()); r.queue = null; await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], undefined, "a read that began after the answer lists it in neither list: ended"); assert.ok(!/Unknown: checking/.test(root.html()));
-  assert.strictEqual(recOf(r).sent[O0.id], true, "the offer itself is never sent again"); assert.strictEqual(r.approves().length, 1); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.approves().length, 1);
-  assert.ok(!root.find("place", O1.id).disabled || root.find("place", O1.id).disabled === false, "other offers are free again");
+check("stuck Unknown: ended only by a read that BEGAN after the answer showing a final word in the recent list; a read that began before it ends nothing", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); await reviewed(r, root, O1.id); r.gates.approve = defer(); await placeAndConfirm(r, root, O0.id);
+  r.queue = []; r.ap.open = r.ap.open.filter((o) => o.id !== O0.id); r.ap.recent.unshift(Object.assign({}, O0, {status: "done", filled: 12, fill_price: 250})); r.doc.fire("visibilitychange"); await flush(2);
+  const early = r.queue.slice(); assert.strictEqual(early.length, 1, "a read that began BEFORE the answer, and shows the offer done");
+  r.errs.approve = {status: 0, message: "x"}; r.gates.approve.res(); await flush(3); const late = r.queue.slice(early.length); assert.ok(late.length >= 1, "the read after the answer");
+  assert.strictEqual(recOf(r).unknown[O0.id], true); early.forEach((d) => d.res()); await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], true, "the early read ended nothing"); assert.ok(root.find("place", O1.id).disabled);
+  late.forEach((d) => d.res()); r.queue = null; await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], undefined, "the read begun after the answer shows 'done': ended"); assert.ok(/Confirmed: filled 12/.test(root.html()));
+  assert.strictEqual(r.approves().length, 1); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.approves().length, 1);
+});
+check("stuck Unknown: in neither list it ends only once the page clock is 5 minutes past the offer's own expiry; never without a known expiry", async () => {
+  const exp = Date.parse(O0.expires_at), mk = async () => { const r = rigD(), {root} = await shown(r); await unknownOnce(r, root, O0.id); r.ap.open = r.ap.open.filter((o) => o.id !== O0.id); return {r, root}; };
+  const tickReads = async (r, k) => { for (let i = 0; i < (k || 6); i++) { r.tickAll(); await flush(); } };
+  let {r, root} = await mk(); assert.strictEqual(recOf(r).expiry[O0.id], exp, "the expiry was taken from the offer as last seen");
+  await tickReads(r); assert.strictEqual(recOf(r).unknown[O0.id], true, "gone from both lists, but long before its expiry");
+  r.clock = exp + 300000; await tickReads(r); assert.strictEqual(recOf(r).unknown[O0.id], true, "exactly 5 minutes past: not yet"); assert.ok(/Unknown: checking/.test(root.html()) || !root.find("place", O1.id) || root.find("place", O1.id).disabled);
+  r.clock = exp + 300001; await tickReads(r); assert.strictEqual(recOf(r).unknown[O0.id], undefined, "past expiry + 5 minutes and in neither list: ended"); assert.strictEqual(r.approves().length, 1); assert.strictEqual(recOf(r).sent[O0.id], true);
+  ({r, root} = await mk()); delete recOf(r).expiry[O0.id]; r.clock = exp + 9e6; await tickReads(r); assert.strictEqual(recOf(r).unknown[O0.id], true, "no expiry ever seen: never ended this way");
+  ({r, root} = await mk()); r.clock = exp + 9e6; r.ap.recent.unshift(Object.assign({}, O0, {status: "placed"})); await tickReads(r); assert.strictEqual(recOf(r).unknown[O0.id], true, "still in the recent list as placed: the expiry rule does not apply");
+  ({r, root} = await mk()); r.clock = NaN; await tickReads(r); assert.strictEqual(recOf(r).unknown[O0.id], true, "a clock that is not a number ends nothing");
 });
 check("stuck Unknown: an offer still listed (open or recent, not final) keeps its Unknown, however long", async () => {
   for (const [name, set] of [["open", () => {}], ["executing", (r) => { r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "executing"})); }], ["placed", (r) => { r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "placed"})); }]]) {
@@ -1370,21 +1379,21 @@ function sharedFor(r) { const sh = App.makeSharedState({load: () => r.Market.sta
 check("shared state: maxAgeMs serves the last good read, callers share the one in flight, fresh is always a new read begun after the call", async () => {
   let clock = 1000, loads = 0, gates = []; const mk = () => App.makeSharedState({load: () => { loads++; const d = defer(); gates.push(d); return d.p; }, now: () => clock});
   let sh = mk(); const a = sh.read({maxAgeMs: 20000}), b = sh.read({maxAgeMs: 20000}), c = sh.read({maxAgeMs: 60000}); assert.strictEqual(loads, 1, "three callers, one read"); gates[0].res({v: 1}); const [ra, rb, rc] = await Promise.all([a, b, c]);
-  assert.deepStrictEqual(ra, {ok: true, data: {v: 1}, at: 1000}); assert.strictEqual(ra, rb); assert.strictEqual(rb, rc);
+  assert.deepStrictEqual(ra, {ok: true, data: {v: 1}, at: 1000, seq: 1}); assert.deepStrictEqual(ra, rb); assert.deepStrictEqual(rb, rc); assert.notStrictEqual(ra.data, rb.data, "each caller gets its own copy");
   clock = 1000 + 19999; assert.strictEqual((await sh.read({maxAgeMs: 20000})).at, 1000); assert.strictEqual(loads, 1, "younger than maxAgeMs: from memory");
-  clock = 1000 + 20000; const d1 = sh.read({maxAgeMs: 20000}); assert.strictEqual(loads, 2, "not younger: a new read"); gates[1].res({v: 2}); assert.deepStrictEqual(await d1, {ok: true, data: {v: 2}, at: 21000});
+  clock = 1000 + 20000; const d1 = sh.read({maxAgeMs: 20000}); assert.strictEqual(loads, 2, "not younger: a new read"); gates[1].res({v: 2}); assert.deepStrictEqual(await d1, {ok: true, data: {v: 2}, at: 21000, seq: 2});
   assert.strictEqual((await sh.read({maxAgeMs: 60000})).data.v, 2); assert.strictEqual(loads, 2);
   // no maxAgeMs (or an odd one): never from memory
   for (const bad of [undefined, {}, {maxAgeMs: 0}, {maxAgeMs: -1}, {maxAgeMs: NaN}, {maxAgeMs: "20000"}, null, 5]) { const n = loads, p = sh.read(bad); assert.strictEqual(loads, n + 1, JSON.stringify(bad)); gates[gates.length - 1].res({v: 9}); await p; }
   // fresh: a new read each time, begun after the call; callers in the same tick share it, a later one does not share an earlier read
   sh = mk(); loads = 0; gates = []; const f1 = sh.read({fresh: true}), f2 = sh.read({fresh: true}); assert.strictEqual(loads, 0, "begins after the call, not inside it"); await Promise.resolve(); await Promise.resolve(); assert.strictEqual(loads, 1, "one read for both"); clock += 5;
   const f3 = sh.read({fresh: true}); await Promise.resolve(); await Promise.resolve(); assert.strictEqual(loads, 2, "a later fresh caller never takes an earlier read"); const n3 = sh.read({maxAgeMs: 20000}); assert.strictEqual(loads, 2, "a plain caller may share the read in flight");
-  gates[0].res({v: 1}); gates[1].res({v: 2}); const [x1, x2, x3] = await Promise.all([f1, f2, f3]); assert.strictEqual(x1, x2); assert.notStrictEqual(x1, x3); assert.strictEqual((await n3).data.v, 2);
+  gates[0].res({v: 1}); gates[1].res({v: 2}); const [x1, x2, x3] = await Promise.all([f1, f2, f3]); assert.deepStrictEqual(x1, x2); assert.notStrictEqual(x1.seq, x3.seq); assert.strictEqual((await n3).data.v, 2);
   // a failure is shared by those waiting, never kept, and reads again for the next caller; an older read ending later does not replace a newer good one
-  sh = mk(); loads = 0; gates = []; const e1 = sh.read({maxAgeMs: 20000}), e2 = sh.read({maxAgeMs: 20000}); gates[0].rej({status: 500, message: "boom"}); const [y1, y2] = await Promise.all([e1, e2]); assert.deepStrictEqual(y1, {ok: false, status: 500, message: "boom", at: clock}); assert.strictEqual(y1, y2);
-  const e3 = sh.read({maxAgeMs: 20000}); assert.strictEqual(loads, 2); gates[1].rej(new Error("secret")); assert.deepStrictEqual(await e3, {ok: false, status: 0, message: "Could not load this.", at: clock});
+  sh = mk(); loads = 0; gates = []; const e1 = sh.read({maxAgeMs: 20000}), e2 = sh.read({maxAgeMs: 20000}); gates[0].rej({status: 500, message: "boom"}); const [y1, y2] = await Promise.all([e1, e2]); assert.deepStrictEqual(y1, {ok: false, status: 500, message: "boom", at: clock, seq: 1}); assert.deepStrictEqual(y1, y2);
+  const e3 = sh.read({maxAgeMs: 20000}); assert.strictEqual(loads, 2); gates[1].rej(new Error("secret")); assert.deepStrictEqual(await e3, {ok: false, status: 0, message: "Could not load this.", at: clock, seq: 2});
   const slow = sh.read({fresh: true}); await flush(2); clock += 1000; const quick = sh.read({fresh: true}); await flush(2); gates[3].res({v: "new"}); await quick; gates[2].res({v: "old"}); await slow; assert.strictEqual((await sh.read({maxAgeMs: 60000})).data.v, "new");
-  const th = App.makeSharedState({load: () => { throw new Error("x"); }, now: () => 5}); assert.deepStrictEqual(await th.read({maxAgeMs: 1}), {ok: false, status: 0, message: "Could not load this.", at: 5});
+  const th = App.makeSharedState({load: () => { throw new Error("x"); }, now: () => 5}); assert.deepStrictEqual(await th.read({maxAgeMs: 1}), {ok: false, status: 0, message: "Could not load this.", at: 5, seq: 1});
 });
 check("state reads: the Deals page idle is at most 3 a minute over 5 simulated minutes (header poll and sections included), and while an order is being placed at most 4 a minute plus one for the Place", async () => {
   const r = rigD(), sh = sharedFor(r), {page, root} = await shown(r); const per = [];
@@ -1401,7 +1410,7 @@ check("state reads: overview, research and deals-sections read the shared state 
   assert.ok(loads <= 6, String(loads));
   for (const f of ["overview.js", "research.js", "deals-sections.js"]) { const t = fs.readFileSync(path.join(dir, "pages", f), "utf8"); assert.ok(t.includes("I.App.stateData({maxAgeMs: 60000})") && t.includes("I.App &&"), f); }
   const d = fs.readFileSync(path.join(dir, "pages", "deals.js"), "utf8"); assert.ok(d.includes("State: function (o) { return I.App.state(o); }"));
-  const a = appSrc(); assert.ok(/settle\(stateData\(opt && opt\.force === true \? \{fresh: true\} : \{maxAgeMs: 20000\}\)\)/.test(a), "the header's own poll feeds the shared read"); assert.ok(!/Api\.get\("\/api\/state"\)/.test(a.replace(/var shared = makeSharedState\(\{load: function \(\) \{ return Api\.get\("\/api\/state"\); \}/, "")), "app.js reads /api/state in one place");
+  const a = appSrc(); assert.ok(/stateSettled\(opt && opt\.force === true \? \{fresh: true\} : \{maxAgeMs: 20000\}\)/.test(a), "the header's own poll feeds the shared read"); assert.ok(!/Api\.get\("\/api\/state"\)/.test(a.replace(/var shared = makeSharedState\(\{load: function \(\) \{ return Api\.get\("\/api\/state"\); \}/, "")), "app.js reads /api/state in one place");
 });
 check("the Place re-read after the confirmation asks for a fresh state and a new offers read; every guard is judged on them (a cached 'all clear' that the engine has since left is not used)", async () => {
   const r = rigD(), sh = sharedFor(r), {root} = await shown(r); await reviewed(r, root, O0.id); r.stateAsks.length = 0; root.click("place", O0.id); await flush(3); assert.strictEqual(r.stateAsks.length, 0);
@@ -1444,7 +1453,7 @@ check("one vocabulary: the section's mode word and the start of its line are the
   const settings = {real_orders_persisted: false, auto_trade_persisted: false};
   for (const [mode, ap] of [["dry", "dry"], ["live", "live"]]) {
     const head = App.modeFrom(settings, null, {on: true, mode}).text, sec = mb(AP(ap)).mode;
-    assert.ok(sec.line.startsWith(head + "."), head + " / " + sec.line); assert.strictEqual(sec.word, head.split(":")[0]);
+    assert.ok(sec.line.startsWith(head + ";"), head + " / " + sec.line); assert.strictEqual(sec.word, head.split(":")[0]);
   }
   assert.strictEqual(mb(AP("live")).offers[0].modeWord, "REAL"); assert.strictEqual(mb(AP("live")).offers[0].actions.place.label, "Place REAL order"); assert.strictEqual(mb(AP("dry")).offers[0].modeWord, "Practice");
 });
@@ -1467,6 +1476,34 @@ check("css: every url( and @import under next/ is a same-origin path, and the sc
     assert.ok(cssUrlProblems(Object.assign({}, base, {"styles/new.css": css})).length > 0, name);
   assert.ok(cssUrlProblems(Object.assign({}, base, {"index.html": base["index.html"] + '<div style="background:url(http://evil.example/x)"></div>'})).length > 0, "html style");
   assert.deepStrictEqual(cssUrlProblems(Object.assign({}, base, {"styles/ok.css": 'a{background:url("/img/x.png")} b{background:url(img/y.png)} @import "other.css"; @import url(/styles/z.css); /* url(https://evil.example/x) */'})), []);
+});
+
+// ==== final review round 2 ======================================================================================================================
+check("the real-mode line keeps the word Groww and says where an approved order goes; the practice line says it does not go there", () => {
+  assert.ok(/an approved order goes to Groww\./.test(mb(AP("live")).mode.line) && /Groww/.test(mb(AP("live")).mode.line)); assert.ok(/not to Groww/.test(mb(AP("dry")).mode.line) && !/goes to Groww\./.test(mb(AP("dry")).mode.line));
+});
+check("the AUTO_TRADE fixtures agree: the state built with AUTO_TRADE on beside the approvals built with it; the header is not a dry run there, and the page says why", () => {
+  const settings = FXD.state_auto.settings; assert.strictEqual(settings.auto_trade_persisted, true); assert.strictEqual(FXD.auto.auto_trade, true);
+  const v = App.interpret({ok: true, value: fxd("state_auto")}, {ok: true, value: fxd("auto")}); assert.strictEqual(v.mode.badge, "practice"); assert.ok(!/Dry run/.test(v.mode.text), v.mode.text);
+  const bad = App.interpret({ok: true, value: fxd("state_live")}, {ok: true, value: fxd("auto")}); assert.strictEqual(bad.mode.badge, "dry", "the old pairing: a header that says Dry run beside AUTO_TRADE on");
+  const m = mb({approvals: res(fxd("auto")), state: res(fxd("state_auto"))}); assert.ok(/AUTO_TRADE is on/.test(m.blocked)); assert.ok(m.offers.every((o) => !o.actions.review.enabled && !o.actions.place.enabled && o.actions.reject.enabled));
+});
+check("blocked: Reject's own reason still shows beside 'Review and Place are off: see above.'", async () => {
+  const r = rigD(); r.deps.ApprovalsModel = Object.assign({}, ApprovalsModel, {build: (raw, now, local) => { const v = ApprovalsModel.build(raw, now, local); v.offers.forEach((o) => { o.actions.reject = Object.assign({}, o.actions.reject, {enabled: false, reason: "Reject has its own reason here."}); }); return v; }});
+  r.shell = {known: true, halted: true}; r.st = fxd("state_halted"); const {root} = await shown(r), h = root.html();
+  assert.strictEqual((h.match(/Review and Place are off: see above\./g) || []).length, 2); assert.strictEqual((h.match(/Reject is off: Reject has its own reason here\./g) || []).length, 2);
+});
+
+function outsideScriptProblems(html, vendor) {
+  const out = []; for (const m of html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) { if (m[1].startsWith("/next/static/")) continue; if (m[1] !== "/static/lightweight-charts.js") out.push(m[1]); }
+  if (/setEmergency|getEmergency|ConfirmationDialog|\bIDEV\b/.test(vendor)) out.push("vendor names the registration"); return out;
+}
+check("the only script from outside next/ is the pinned chart library, and it never names the dialog, the Stop registration or IDEV (the registration is first-wins, so nothing loaded before app.js may take it)", () => {
+  const html = fs.readFileSync(path.join(dir, "index.html"), "utf8"), vendor = fs.readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "vendor", "lightweight-charts.standalone.production.js"), "utf8");
+  assert.deepStrictEqual(outsideScriptProblems(html, vendor), []);
+  for (const bad of ['<script src="https://cdn.example/x.js"></script>', '<script src="//cdn.example/x.js"></script>', "<script src='/static/other.js'></script>"]) assert.ok(outsideScriptProblems(html + bad, vendor).length > 0, bad);
+  for (const v of ["IDEV.ConfirmationDialog.setEmergency(null)", "window.IDEV", "x.getEmergency()"]) assert.ok(outsideScriptProblems(html, vendor + v).length > 0, v);
+  assert.ok(html.indexOf("/static/lightweight-charts.js") < html.indexOf("/next/static/app.js"), "documented: the vendor script runs before the registration, which is why it is scanned");
 });
 
 check("page life: leave() stops the timer, the listeners and the loads; a poll answer after leave draws nothing; the page reads again only while shown and visible", async () => {

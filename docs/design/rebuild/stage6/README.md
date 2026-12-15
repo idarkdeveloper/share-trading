@@ -71,8 +71,9 @@ characters, contrast at least 4.5:1, focus outlines, 44 px touch targets, no dup
 - **News is read only on request**: `/api/news` may start a paid headline tagger at the engine, so the stock drawer waits for "Show news".
 - **Known and left as it is (fails safe):** an offer the engine refused is offered a new Review only when the read after the refusal shows it waiting and nothing
   is executing. If another offer was executing at that moment, the refused offer is not reopened until the page is reloaded; it never reopens by itself later.
-- **An Unknown ends** when a read that began after its answer lists the offer in neither the open nor the recent list (it can no longer be placed), or when the
-  engine's list shows it done, failed, rejected or expired. Until then every Place stays off. The 5-second reading stops after 2 minutes per Unknown; the
+- **An Unknown ends** only on a read that began after its answer: when the recent list shows the offer done, failed, rejected or expired, or when the offer is in
+  neither list and the page clock is 5 minutes past the offer's own expiry (the lists are capped and filtered by mode, so absence alone proves nothing; with no expiry
+  ever seen it never ends that way). A read that began before the answer ends nothing. Until then every Place stays off. The 5-second reading stops after 2 minutes per Unknown; the
   page then reads at the normal interval and still says "Unknown".
 
 ## Not built, no stage named yet
@@ -84,3 +85,5 @@ characters, contrast at least 4.5:1, focus outlines, 44 px touch targets, no dup
 - **Stock-page parts:** financials, shareholding, technicals, similar stocks, the NSE/BSE switch, and foreign look-ups (US, UK, Japan).
 
 The same list is in the roadmap under "Not yet assigned to a stage"; the owner decides where each goes before stage 10.
+- **The Stop registration is first-wins** and `app.js` makes it when the page starts, after the chart library has run. So the chart library is scanned (it must not name
+  `setEmergency`, `getEmergency`, `ConfirmationDialog` or `IDEV`) and `index.html` may load no other script from outside `/next/static/`.
