@@ -7,7 +7,7 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 0 | [Audit](2026-12-14-rebuild-0-audit.md) | Done: `docs/design/rebuild/audit/` | Nothing | Cloud session |
 | 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Built; look approved by the owner (2026-12-14) | Stage 0's route list for Task 6 | Cloud session |
 | 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Built; not switched on; checks on the server pending (runbook section 18) | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
-| 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
+| 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Built on `claude/android-look`; a real phone not yet paired | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
 | 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
 | 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
