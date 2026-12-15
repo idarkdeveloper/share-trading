@@ -123,19 +123,20 @@ The owner chose a desktop trading-workspace style (reference pictures, TAO.bot o
 teal-navy ground; panels that are flat and barely lighter than the ground, separated by hairline 1 px outlines; nearly square
 corners; no blur, no glow, no background lights; small upper-case letter-spaced labels in a monospace face; figures in
 tabular mono; one cool cyan-teal accent used sparingly; dense rows; charts with thin lines and faint grids. The feel is
-copied, not their brand, layout or features. Final values, as built and measured on 2026-12-15 (no value needed adjusting;
-`tests/test_next_tokens.py` pins them and measures every ink on the ground, the panel and the raised panel):
+copied, not their brand, layout or features. Final values, as built and measured on 2026-12-15 (the panel steps were raised
+once after review so panels read apart from the ground without turning grey; `tests/test_next_tokens.py` pins them and
+measures every ink on the ground, the panel and the raised panel):
 
 | Token | Value | Use |
 |---|---|---|
 | Ground | `#061016` (one flat colour, no lights) | Page background |
-| Panel | `#0A1920` | Cards, sections, sidebar, header (the kept names `--glass` and the class `.glass` point here) |
-| Panel 2 | `#0E222B` | Raised or nested: table header, inputs, dialog, drawer, toast (`--glass-dense`, `--solid`) |
-| Edge | `rgba(126,170,190,0.22)` | Hairline outline of every panel and row |
-| Edge strong | `rgba(126,170,190,0.40)` | Dialog, drawer, buttons, inputs |
-| Text | `#E6F0F4` | Primary text (15.5:1 on the panel) |
-| Muted | `#9DB4BF` | Labels and secondary text (7.6:1 on panel 2) |
-| Accent | `#7AD7EE` | Active item, links, focus ring (10:1 or more) |
+| Panel | `#0B1C24` (1.10:1 against the ground) | Cards, sections, sidebar, header (the kept names `--glass` and the class `.glass` point here) |
+| Panel 2 | `#112A34` (1.17:1 above the panel) | Raised or nested: table header, inputs, dialog, drawer, toast (`--glass-dense`, `--solid`) |
+| Edge | `rgba(126,170,190,0.28)` (1.7:1 against the panel) | Hairline outline of every panel and row |
+| Edge strong | `rgba(126,170,190,0.45)` | Dialog, drawer, buttons, inputs |
+| Text | `#E6F0F4` | Primary text (15.0:1 on the panel) |
+| Muted | `#9DB4BF` | Labels and secondary text (6.9:1 on panel 2) |
+| Accent | `#7AD7EE` | Active item, links, focus ring (9.1:1 or more) |
 | Action | `#2B6577`, hover `#357A8F`, with `#FFFFFF` text | Primary button (6.5:1, hover 4.8:1) |
 | Profit / Loss / Warning | `#5FE0AC` / `#FF9A9A` / `#F8C257` | Gains and passed checks / losses and the Stop control / mode badge, late data |
 | Radius | 6 px panels, 4 px pills, inputs and buttons | |
@@ -148,7 +149,8 @@ copied, not their brand, layout or features. Final values, as built and measured
 - **Shape as well as colour:** every gain or loss carries a sign or arrow; every status carries its word.
 - **Rules:** text at least 4.5 to 1 on every surface it sits on (measured by the test and by `tools/next_check.js` from the
   real computed colours); a visible focus ring on every control; no animation; a panel inside a panel keeps only its hairline;
-  only `tokens.css` sets panel fills. The Stop button is a loss-coloured hairline and text, filled on hover or focus.
+  panel fills use only the panel tokens (`tokens.css` defines them, and a test fails any hard-coded colour in a background
+  declaration elsewhere). The Stop button is a loss-coloured hairline and text, filled on hover or focus.
 
 ### Phone: frosted cards on a rose glow
 
@@ -161,13 +163,14 @@ its real backdrop (the glow, then the card over it) and report the final values.
 | Token | Value | Use |
 |---|---|---|
 | Ground | `#0B0A0D` | Screen background |
-| Glow | one static vertical gradient from the top: `rgba(214,128,140,0.55)` through `rgba(122,62,92,0.40)` to transparent at about 55% of the screen height; no animation | Behind the top of every screen |
+| Glow | one static vertical gradient from the top: `rgba(214,128,140,0.35)` through `rgba(122,62,92,0.40)` to transparent at about 55% of the screen height; no animation | Behind the top of every screen |
 | Card (frosted) | `rgba(38,30,38,0.62)`, blur 18, edge `rgba(255,225,232,0.18)` | Cards and panels |
 | Dense card | `rgba(20,16,20,0.86)`, same blur and edge | Money and safety panels (see below) |
 | Solid fallback | `#1B161B` | "Reduce effects" and reduced transparency |
 | Text | `#F6EEF0` | Primary text |
 | Muted | `#C9B8BF` | Labels and secondary text |
-| Accent | violet `#9B6CFF` with `#FFFFFF` on it | Buttons, the waiting-order banner, the active dock item (action = accent) |
+| Accent | violet `#7C4DFF` with `#FFFFFF` on it (4.81:1) | Buttons, the waiting-order banner, the active dock item (action = accent) |
+| Accent text | `#B9A2FF` | Accent-coloured TEXT on cards (links, active labels); the builder must measure it on the card over the glow |
 | Profit / Loss / Warning | `#5FE0AC` / `#FF9A9A` / `#F8C257` | As before |
 | Radius | 22 | Cards |
 
@@ -176,7 +179,10 @@ its real backdrop (the glow, then the card over it) and report the final values.
 - **Shape as well as colour:** every gain or loss carries a sign or arrow; every status carries its word. Pills and the dock are full pills.
 - **Frosted-card rules (to keep the look readable):**
   1. Text must reach 4.5 to 1 against the brightest part of the glow behind it, on a card and on the bare ground. The
-     plan's own test step checks this and the builder adjusts values until it holds.
+     plan's own test step checks this (including accent-coloured text and white on the accent button) and the builder
+     adjusts values until it holds. A review measured the first draft: white on `#9B6CFF` was 3.51:1, and accent text, muted,
+     profit, loss and warning failed on the bare glow top.
+  1a. No text sits directly on the bare glow except the large primary figure, in the `text` colour. Everything else sits on a card.
   2. The Approve screen, the kill-switch confirmation and any panel that states an amount of real money use the dense card.
   3. At most one blurred layer over another. No frosted card on table rows.
   4. A "Reduce effects" setting, and the phone's own reduce-transparency setting, swap the frosted cards for solid `#1B161B`

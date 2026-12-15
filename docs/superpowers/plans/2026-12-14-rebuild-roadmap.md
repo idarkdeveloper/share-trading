@@ -31,7 +31,10 @@ the owner decides about real orders.
 
 ## What changed in the design while planning
 
-- The glass is a little darker and bluer than the mockups (`rgba(40,62,104,0.45)`, blue light at 0.40, loss colour
+- Changed by the owner on 2026-12-15: the laptop is now flat dark teal (see the spec's "The look") and the phone has its own
+  look, rose glow on near-black with frosted cards and a violet accent. The two no longer share tokens. The note below
+  describes the stage 1 glass and is kept as history.
+- (History) The glass is a little darker and bluer than the mockups (`rgba(40,62,104,0.45)`, blue light at 0.40, loss colour
   `#FF9A9A`). Measured, the drawn values left muted and loss text below the 4.5 to 1 readability rule at the brightest
   spot.
 - The bridge does not move code out of `ui.py`. It builds the dashboard's own `App` object without the web server

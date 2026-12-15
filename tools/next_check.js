@@ -302,6 +302,40 @@ async function galleryInteractions(page, fail) {
   if ((await page.evaluate(() => window.__nav)) !== false) fail('a confirmation open while moving to another page was not cancelled (resolved false)');
 }
 
+// Fixture-free: six tiles each holding a 21-character figure and a long sub-line must neither spill out of their tile nor scroll the page
+// sideways, at every width from a wide desktop to a narrow window.
+const BIG_WIDTHS = [1920, 1600, 1440, 1280, 1024, 768, 480];
+async function checkBigFigures(browser, base, problems) {
+  for (const width of BIG_WIDTHS) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const fail = (msg) => problems.push(`big figures @${width}: ${msg}`);
+    await page.route('**/*', (route) => { const r = route.request(); if (r.method() !== 'GET' || new URL(r.url()).origin !== new URL(base).origin) route.abort(); else route.continue(); });
+    await page.goto(`${base}/next#overview`, { waitUntil: 'load', timeout: 30000 });
+    await page.waitForSelector('[data-slot="tiles"]', { timeout: 20000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => {
+      const M = window.IDEV.MetricCard, big = '\u25BC \u2212\u20B91,23,45,67,890.50';   // 21 characters
+      document.querySelector('[data-slot="tiles"]').innerHTML = ['Portfolio value', 'Profit or loss', 'Cash', 'Holdings', 'Deals to analyse', 'Practice account']
+        .map((l) => M.html({ label: l, value: big, sub: 'Shown on the practice page', tone: 'loss', icon: 'value' })).join('');
+    });
+    const r = await page.evaluate(() => {
+      const out = [], w = window.innerWidth;
+      document.querySelectorAll('.ov-tiles .metric').forEach((m, i) => {
+        const mb = m.getBoundingClientRect();
+        m.querySelectorAll('.metric-value, .metric-sub, .metric-label').forEach((e) => {
+          const eb = e.getBoundingClientRect();
+          if (e.scrollWidth > e.clientWidth + 1 || eb.right > mb.right + 0.5 || eb.left < mb.left - 0.5) out.push(`tile ${i + 1} ${e.className} spills (${Math.round(e.scrollWidth)} > ${Math.round(e.clientWidth)})`);
+        });
+      });
+      return { out, doc: document.documentElement.scrollWidth, w };
+    });
+    if (r.doc > r.w) fail(`the page scrolls sideways (${r.doc} > ${r.w})`);
+    r.out.slice(0, 4).forEach(fail);
+    await ctx.close();
+  }
+}
+
 async function main() {
   if (SHOTS) { fs.mkdirSync(OUT, { recursive: true }); for (const f of fs.readdirSync(OUT)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(OUT, f)); }
   const sample = ARG_BASE ? null : await startSample();
@@ -312,6 +346,7 @@ async function main() {
   try {
     browser = await chromium.launch();
     for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
+    await checkBigFigures(browser, base, problems);
   } finally {
     if (browser) await browser.close();
     if (sample) await sample.stop();

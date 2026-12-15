@@ -38,7 +38,7 @@
 .toast[data-tone="loss"] { border-left-color: var(--loss); }
 .toast[data-tone="warning"] { border-left-color: var(--warning); }
 .toast[data-tone="info"] { border-left-color: var(--accent); }
-.toast-mark { font-weight: 600; }
+.toast-mark { font-weight: 600; text-transform: none; }
 .toast[data-tone="profit"] .toast-mark { color: var(--profit); }
 .toast[data-tone="loss"] .toast-mark { color: var(--loss); }
 .toast[data-tone="warning"] .toast-mark { color: var(--warning); }

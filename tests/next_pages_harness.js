@@ -309,6 +309,10 @@ check("overview model: saved figures are fresh only when saved at or after the e
   const r = asResults(fx("overview-saved")); assert.ok(/prices: yahoo \(delayed\)/.test(build(r).headline.sentence)); r.holdings.data.prices = "groww"; assert.ok(/prices: groww/.test(build(r).headline.sentence) && !/yahoo/i.test(build(r).headline.sentence));
   delete r.holdings.data.prices; assert.ok(!/prices:/.test(build(r).headline.sentence) && !/yahoo/i.test(build(r).headline.sentence));
 });
+check("overview model: a stale tile carries the short freshness only, the full reason stays in the headline", () => {
+  const m = build(asResults(fx("overview-saved"))); assert.strictEqual(m.tiles[0].freshness.state, "stale"); assert.ok(!("why" in m.tiles[0].freshness) || !m.tiles[0].freshness.why, JSON.stringify(m.tiles[0].freshness));
+  assert.strictEqual(m.headline.freshness.why, "saved figures, 2 trading days old"); assert.ok(/2 trading days old/.test(m.headline.sentence));
+});
 check("overview model: the profit-or-loss tile shows the engine's pl alone, its percentage and 'on holdings' in the sub-line", () => {
   const t = (f) => { const r = live(); f(r); return build(r).tiles[1]; };
   assert.deepStrictEqual([t(() => {}).label, t(() => {}).value, t(() => {}).sub, t(() => {}).tone], ["Profit or loss", "▼ −₹200", "▼ −0.80% · on holdings", "loss"]);
@@ -547,7 +551,7 @@ check("overview page: first paint is loading everywhere, then every section sett
     assert.ok(r.root.html(k).includes('data-section="' + SECTIONS[k] + '"') && r.root.html(k).includes('data-state="' + state + '"'), k + ": " + r.root.html(k).slice(0, 160));
   }
   const tiles = r.root.html("tiles");
-  assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss") && tiles.includes("▼ −₹200") && tiles.includes("▼ −0.80%") && tiles.includes("on holdings") && !tiles.includes("▼ −₹200 (") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
+  assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss") && tiles.replace(/<[^>]*>/g, "").includes("▼ −₹200") && tiles.includes('<span class="nb">▼ −</span>₹200') && tiles.includes("▼ −0.80%") && tiles.includes("on holdings") && !tiles.includes("▼ −₹200 (") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
   assert.strictEqual((tiles.match(/<article class="metric/g) || []).length, 6); assert.strictEqual((tiles.match(/<svg class="icon"/g) || []).length, 6); assert.ok(tiles.includes("₹50,000") && tiles.includes("As of 10:25 IST"));
   assert.ok(r.root.html("investors").includes("Disclosed deals are inputs to research, not recommendations.") && r.root.html("investors").includes("SAMPLE-D") && r.root.html("investors").includes("500 sh (₹25000)") && r.root.html("investors").includes("$1,001 - $15,000 <span class=\"ov-tag\">congress</span>") && !r.root.html("investors").includes("₹100 <span") && r.root.html("investors").includes("<th scope=\"col\">Analysis</th>") && !/Quantity|Disclosed price/.test(r.root.html("investors")) && r.root.html("investors").includes('href="#deals">View all →') && r.root.html("investors").includes("Following: Sample Investor One"));
   assert.ok(r.root.html("latest").includes("analysis-compact") && r.root.html("latest").includes('href="#research">View all →') && !r.root.html("latest").includes("Claude's call"));
@@ -654,7 +658,7 @@ check("overview page: the regime Refresh asks once, is off while it runs, and a 
 });
 check("overview page: saved figures read as stale, an unlinked account as one plain empty state", async () => {
   const s = rig2("overview-saved"); await s.page.render(s.root);
-  assert.ok(s.root.html("tiles").includes('data-state="stale"') && /saved figures, 2 trading days old/.test(s.root.html("tiles")) && !/Fresh/.test(s.root.html("tiles")));
+  assert.ok(s.root.html("tiles").includes('data-state="stale"') && /Stale · from 11 Dec, 15:45 IST<\/span>/.test(s.root.html("tiles")) && !/trading days old/.test(s.root.html("tiles")) && !/Fresh/.test(s.root.html("tiles")));   // the tile is short, the full reason is in the line under the tiles
   assert.ok(/Holdings saved/.test(s.root.html("headline")) && /2 trading days old/.test(s.root.html("headline"))); s.page.leave();
   const u = rig2("overview-unlinked"); await u.page.render(u.root);
   assert.ok(u.root.html("headline").includes('data-state="empty"') && u.root.html("headline").includes("Groww is not linked") && !u.root.html("headline").includes("₹0")); assert.ok(!/waiting for your approval/.test(u.root.html("needs")));

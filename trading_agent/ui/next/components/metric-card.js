@@ -11,12 +11,15 @@
   function html(o) {
     o = o && typeof o === "object" ? o : {};
     var tone = TONES.indexOf(o.tone) >= 0 ? o.tone : "none";
-    // the sub-line may wrap between its " · " parts but never inside one (a figure such as "▼ −0.80%" stays whole)
-    var sub = o.sub === undefined || o.sub === null || o.sub === "" ? "" : '<div class="metric-sub">' + String(o.sub).split(" · ").map(function (t) { return '<span class="nb">' + F.esc(t) + "</span>"; }).join(" · ") + "</div>";
+    // A sign and arrow stay with the start of their figure ("▼ −" never ends a line). A sub-line with dot-separated parts may wrap only between
+    // them; a one-part sub-line is plain text and wraps normally.
+    var value = F.esc(F.shown(o.value)).replace(/^([▲▼] [+−])/, '<span class="nb">$1</span>');
+    var parts = o.sub === undefined || o.sub === null || o.sub === "" ? [] : String(o.sub).split(" · ");
+    var sub = !parts.length ? "" : '<div class="metric-sub">' + (parts.length > 1 ? parts.map(function (t) { return '<span class="nb">' + F.esc(t) + "</span>"; }).join(" · ") : F.esc(parts[0])) + "</div>";
     var fresh = o.freshness ? '<div class="metric-fresh">' + Fresh.html(o.freshness) + "</div>" : "";
     var icon = Icons.html(o.icon);   // an optional key into a fixed map; an unknown key draws nothing, and without an icon the markup is as it always was
     return '<article class="metric glass" data-tone="' + tone + '"><div class="metric-label">' + (icon ? icon + "<span>" + F.esc(o.label) + "</span>" : F.esc(o.label)) +
-      '</div><div class="metric-value">' + F.esc(F.shown(o.value)) + "</div>" + sub + fresh + "</article>";
+      '</div><div class="metric-value">' + value + "</div>" + sub + fresh + "</article>";
   }
 
   var api = {html: html};

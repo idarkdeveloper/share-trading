@@ -94,7 +94,7 @@
   function tiles(h, st, head, now) {
     var d = dataOf(h), ok = head.state === "ready", why = head.state === "empty" ? (d && d.linked === false ? "Groww is not linked" : "No holdings") : "Could not load this";
     var value = {label: "Portfolio value", icon: "value", value: ok ? head.value.text : NA, tone: "none"};
-    if (ok) value.freshness = head.freshness; else value.sub = why;
+    if (ok) value.freshness = head.freshness.state === "stale" ? {state: "stale", asOf: head.freshness.asOf} : head.freshness; else value.sub = why;   // a stale tile is short: the full reason is in the line under the tiles
     var change = {label: "Profit or loss", icon: "change", value: ok ? head.change.pl : NA, tone: ok ? head.change.tone : "none"};   // the engine's pl alone; its pl_pct is the sub-line
     change.sub = ok ? (head.change.pct === NA ? "" : head.change.pct + " · ") + "on holdings" : why;
     var cash = {label: "Cash", icon: "cash", value: NA, sub: why, tone: "none"};   // the engine's own cash; saved answers carry none

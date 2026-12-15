@@ -7,7 +7,7 @@
 [data-tone="flat"], [data-tone="none"] { --tone: var(--muted); }
 
 /* the small technical label: 11 px, upper case, letter-spaced, monospace */
-.metric-label, .badge, .filter-field label, .dialog-label, .analysis dt, .bar-caption, .toast-mark, .ov-status-label, .ov-reading-label {
+.metric-label, .badge, .filter-field label, .dialog-label, .analysis dt, .bar-caption, .ov-status-label, .ov-reading-label {
   font-family: var(--mono); font-size: 11px; line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; }
 
 .metric, .empty-state, .analysis, .risk-panel { border: 1px solid var(--edge); border-radius: var(--radius); padding: 12px 14px;
@@ -30,8 +30,9 @@
 
 .mode-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 14px; border-radius: var(--radius);
   border: 1px solid var(--tone); color: var(--text); font-size: 13px; background: var(--panel-2); }
-.mode-badge { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--tone); }
-.mode-banner[data-badge="stopped"] .mode-badge, .mode-banner[data-badge="unknown"] .mode-badge { font-size: 11px; letter-spacing: 0.08em; }
+/* the server's sentence is shown in sentence case; only the words STOPPED and MODE NOT KNOWN, which are written in capitals, are set as small upper-case labels */
+.mode-badge { font-size: 13px; font-weight: 600; text-transform: none; color: var(--tone); }
+.mode-banner[data-badge="stopped"] .mode-badge, .mode-banner[data-badge="unknown"] .mode-badge { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 
 .empty-state h2 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
 .empty-state p { margin: 0 0 12px; color: var(--muted); }

@@ -40,13 +40,13 @@ def _contrast(a, b):
 
 EXPECTED = {
     "--ground": "#061016",
-    "--panel": "#0A1920",
-    "--panel-2": "#0E222B",
+    "--panel": "#0B1C24",
+    "--panel-2": "#112A34",
     "--glass": "var(--panel)",          # kept names; the look is flat since 2026-12-15
     "--glass-dense": "var(--panel-2)",
     "--solid": "var(--panel-2)",
-    "--edge": "rgba(126,170,190,0.22)",
-    "--edge-strong": "rgba(126,170,190,0.40)",
+    "--edge": "rgba(126,170,190,0.28)",
+    "--edge-strong": "rgba(126,170,190,0.45)",
     "--blur": "0",
     "--text": "#E6F0F4",
     "--muted": "#9DB4BF",
@@ -166,11 +166,79 @@ def test_only_tokens_css_sets_glass_backgrounds_and_the_shell_panels_use_the_gla
     assert re.search(r'<nav id="nav" class="glass"', html) and re.search(r'<header class="glass"', html)
 
 
+def _hard_coded_fills(css: str) -> list[str]:
+    """Background declarations whose value holds a hard-coded colour (hex, rgb, hsl or a colour name other than transparent)."""
+    bad = []
+    for sels, body in _rules(css):
+        for m in re.finditer(r"(?:^|;)\s*(background[\w-]*)\s*:\s*([^;]+)", body):
+            value = m.group(2)
+            if re.search(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|\b(?:white|black|red|blue|green|gray|grey)\b", value):
+                bad.append(f"{sels[0]} {{ {m.group(1)}: {value.strip()} }}")
+    return bad
+
+
+def test_panel_fills_outside_tokens_css_use_only_the_panel_tokens():
+    seen = []
+    for f in sorted(STYLES.glob("*.css")):
+        if f.name == "tokens.css":
+            continue
+        seen.append(f.name)
+        assert _hard_coded_fills(f.read_text(encoding="utf-8")) == [], f.name
+    assert {"layout.css", "components.css", "tables.css", "charts.css", "pages.css"} <= set(seen)
+
+
+def test_a_hard_coded_fill_would_be_caught():
+    assert _hard_coded_fills(".metric { background: #0A1920; }")
+    assert _hard_coded_fills(".metric { border: 0; background-color: rgba(1,2,3,0.5) }")
+    assert _hard_coded_fills(".metric { background: linear-gradient(red, blue) }")
+    assert not _hard_coded_fills(".metric { background: var(--panel); } .x { background: transparent; } .y { background: none }")
+
+
+def _page_css(name: str) -> str:
+    return _strip_comments((STYLES / name).read_text(encoding="utf-8"))
+
+
+def test_a_tile_figure_may_wrap_and_never_forces_the_page_sideways():
+    pages = _page_css("pages.css")
+    for sels, body in _rules(pages):
+        if any(x.endswith(".metric-value") for x in sels):
+            assert "nowrap" not in body, sels   # nowrap lives only on the small sign-and-arrow span
+    value = " ".join(body for sels, body in _rules(pages) if ".ov-tiles .metric-value" in sels)
+    assert re.search(r"font-size:\s*clamp\(15px,\s*1\.25vw,\s*20px\)", value) and "overflow-wrap: anywhere" in value, value
+    assert re.search(r"\.ov-tiles \.metric-value \.nb\s*\{[^}]*white-space:\s*nowrap", pages)
+    assert "@media (min-width: 1600px)" in pages and "repeat(6," in pages.split("@media (min-width: 1600px)")[1].split("}")[0]
+    assert "min-width: 1440px" not in pages
+
+
+def test_the_sub_line_is_nowrap_only_on_its_dotted_parts():
+    css = _page_css("pages.css") + _page_css("components.css")
+    for sels, body in _rules(css):
+        if any(x.endswith(".metric-sub") for x in sels):
+            assert "nowrap" not in body, sels
+
+
+def test_mode_badge_keeps_the_server_sentence_in_sentence_case_and_toast_mark_is_not_upper_cased():
+    css = _page_css("components.css") + _page_css("charts.css")
+    rules = _rules(css)
+    plain = " ".join(b for sels, b in rules if ".mode-badge" in sels)
+    assert "text-transform: none" in plain and "uppercase" not in plain
+    only_words = [b for sels, b in rules if sels and all(x.startswith(".mode-banner[data-badge=") for x in sels)]
+    assert only_words and all("uppercase" in b for b in only_words)
+    assert "text-transform: none" in " ".join(b for sels, b in rules if ".toast-mark" in sels)
+    assert not any(".toast-mark" in x and "uppercase" in b for sels, b in rules for x in sels if len(sels) > 1)
+
+
+def test_the_company_cell_never_breaks_mid_symbol():
+    pages = _page_css("pages.css")
+    cell = " ".join(b for sels, b in _rules(pages) if ".ov-table td:nth-child(2)" in sels)
+    assert "white-space: nowrap" in cell and "overflow-wrap: normal" in cell, cell
+
+
 def test_the_tests_catch_tampering(monkeypatch):
     original = _read()
     mutations = {
         "second :root": original + "\n:root { --muted: #4A5A70; --loss: #803030; }\n",
-        "panel alpha": original.replace("--panel: #0A1920;", "--panel: rgba(10,25,32,0.5);"),
+        "panel alpha": original.replace("--panel: #0B1C24;", "--panel: rgba(11,28,36,0.5);"),
         "edge red": re.sub(r"--edge: [^;]+;", "--edge: red;", original),
         "a light came back": original.replace("--ground: #061016;", "--ground: #061016;\n  --light-blue: rgba(59,130,246,0.40);"),
         "dim muted": original.replace("--muted: #9DB4BF;", "--muted: #4A5A70;"),

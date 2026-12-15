@@ -13,14 +13,14 @@
 
 :root {
   --ground: #061016;
-  --panel: #0A1920;
-  --panel-2: #0E222B;
+  --panel: #0B1C24;
+  --panel-2: #112A34;
   /* kept names, the look is flat since 2026-12-15: the panel classes .glass and .glass-dense now fill with these flat colours */
   --glass: var(--panel);
   --glass-dense: var(--panel-2);
   --solid: var(--panel-2);
-  --edge: rgba(126,170,190,0.22);
-  --edge-strong: rgba(126,170,190,0.40);
+  --edge: rgba(126,170,190,0.28);
+  --edge-strong: rgba(126,170,190,0.45);
   --blur: 0;
   --text: #E6F0F4;
   --muted: #9DB4BF;

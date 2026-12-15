@@ -14,12 +14,14 @@
 @media (min-width: 1024px) { .ov-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* beside each other only when the content column is wide enough for both (the sidebar takes 240 px of the window) */
 @media (min-width: 1280px) { .ov-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
-@media (min-width: 1440px) { .ov-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* six across only when each tile is wide enough for a large figure: 3 + 3 below 1600 px (2 per row from 520 px, one below) */
+@media (min-width: 1600px) { .ov-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .ov-tiles .metric { padding: 10px 12px; }
 .ov-tiles .metric-label { display: flex; align-items: center; gap: 6px; }
 .ov-tiles .metric-label .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
-/* a figure never breaks across lines: "▼ −₹200" stays whole (the sub-line wraps only between its dot-separated parts) */
-.ov-tiles .metric-value { white-space: nowrap; margin-top: 6px; }
+/* a large figure shrinks a little and may wrap anywhere rather than spill out of its tile; only the sign and arrow are kept together */
+.ov-tiles .metric-value { font-size: clamp(15px, 1.25vw, 20px); white-space: normal; overflow-wrap: anywhere; margin-top: 6px; }
+.ov-tiles .metric-value .nb { white-space: nowrap; }
 .ov-tiles .metric-sub, .ov-tiles .metric-fresh { margin-top: 3px; }
 .ov-tiles .metric-sub .nb { white-space: nowrap; }   /* these sub-lines are short and fixed: they wrap only between their dot-separated parts */
 .ov-line { margin: 0; padding: 0 2px; font-size: 12px; color: var(--muted); line-height: 1.4; }
@@ -58,8 +60,9 @@
 
 /* investor activity: a plain table (no sticky header or inner scroll needed for 8 rows); the box scrolls sideways inside itself on a narrow window */
 .ov-table { max-height: none; margin-top: 6px; }
-.ov-table th, .ov-table td { height: 32px; min-height: 32px; padding: 0 10px; font-size: 13px; }
-.ov-table td:nth-child(2), .ov-table td:nth-child(4), .ov-table td:nth-child(5) { font-family: var(--mono); font-size: 12px; }
+.ov-table th, .ov-table td { height: 32px; min-height: 32px; padding: 0 7px; font-size: 13px; }
+.ov-table td:nth-child(4), .ov-table td:nth-child(5) { font-family: var(--mono); font-size: 13px; }   /* figures in mono at the body size, so their baseline matches the Inter cells */
+.ov-table td:nth-child(2) { white-space: nowrap; overflow-wrap: normal; font-weight: 500; }   /* a symbol never breaks mid-word; the box scrolls if it must */
 .ov-table caption { display: none; }
 
 /* Claude's latest: compact cards */
