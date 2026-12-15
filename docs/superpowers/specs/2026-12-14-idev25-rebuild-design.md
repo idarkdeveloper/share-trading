@@ -1,6 +1,8 @@
 # idev25 rebuild: new screens on the existing engine
 
-Status: DRAFT for the owner's approval. Nothing is built. Written 2026-12-14.
+Status: approved by the owner on 2026-12-14. Stage 0 (audit), stage 1 (the look and the laptop shell) and stage 2
+(the phone's way in) are built; stage 2 is not switched on. What is built and what is pending is in
+`docs/superpowers/plans/2026-12-14-rebuild-roadmap.md`. Written 2026-12-14.
 
 Mockups (sample figures only): the canvas "Phone app look options" in the owner's Claude artifacts, bottom two
 rows marked CHOSEN. Flat previews for the builder are in this repository:
