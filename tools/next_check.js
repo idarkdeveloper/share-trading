@@ -336,6 +336,61 @@ async function checkBigFigures(browser, base, problems) {
   }
 }
 
+// The five Portfolio tiles with a very large figure: nothing spills, and a figure never breaks mid-number (every wrapped line of it holds at least
+// three characters, so no lone digit is left on a line). Fed from the fixture; GET only.
+async function checkPortfolioBigFigures(browser, base, problems) {
+  const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'next', 'portfolio-live.json'), 'utf8'));
+  const origin = new URL(base).origin;
+  for (const width of BIG_WIDTHS) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const fail = (msg) => problems.push(`portfolio big figures @${width}: ${msg}`);
+    await page.route('**/*', (route) => {
+      const r = route.request(), u = new URL(r.url());
+      if (r.method() !== 'GET' || u.origin !== origin) { fail(`blocked ${r.method()} ${r.url()}`); route.abort(); return; }
+      const json = (v) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(v) });
+      if (u.pathname === '/api/my-portfolio') return json(fx.holdings);
+      if (u.pathname === '/api/state') return json(fx.state);
+      if (u.pathname === '/api/freshness') return json(fx.freshness);
+      if (u.pathname === '/api/equity-history') return json(fx.equity);
+      if (u.pathname === '/api/candles') return json(fx.candles[u.searchParams.get('ticker')] || { bars: [] });
+      route.continue();
+    });
+    await page.goto(`${base}/next#portfolio`, { waitUntil: 'load', timeout: 30000 });
+    try { await page.waitForSelector('.pf-table tbody tr', { timeout: 15000 }); } catch (e) { fail('the page did not draw'); await ctx.close(); continue; }
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => {
+      const M = window.IDEV.MetricCard, big = '▼ −₹1,23,45,67,890.50', box = document.querySelector('.pf-tiles');
+      box.innerHTML = ['Value of holdings', 'Invested', 'Profit or loss', 'Cash', 'Realised profit'].map((l) => M.html({ label: l, value: big, sub: 'Shown for the check', tone: 'loss', icon: 'value' })).join('');
+    });
+    const r = await page.evaluate(() => {
+      const out = [], w = window.innerWidth, tiles = [...document.querySelectorAll('.pf-tiles .metric')];
+      if (tiles.length !== 5) out.push(`expected five tiles, found ${tiles.length}`);
+      tiles.forEach((m, i) => {
+        const mb = m.getBoundingClientRect();
+        m.querySelectorAll('.metric-value, .metric-sub, .metric-label').forEach((e) => {
+          const eb = e.getBoundingClientRect();
+          if (e.scrollWidth > e.clientWidth + 1 || eb.right > mb.right + 0.5 || eb.left < mb.left - 0.5) out.push(`tile ${i + 1} ${e.className} spills (${Math.round(e.scrollWidth)} > ${Math.round(e.clientWidth)})`);
+        });
+        // the lines of the figure: group every character by the top of its box
+        const v = m.querySelector('.metric-value'), lines = new Map(), walker = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          for (let k = 0; k < n.data.length; k++) {
+            const rg = document.createRange(); rg.setStart(n, k); rg.setEnd(n, k + 1);
+            const rc = rg.getClientRects()[0]; if (!rc) continue;
+            const key = Math.round(rc.top); lines.set(key, (lines.get(key) || '') + n.data[k]);
+          }
+        }
+        [...lines.values()].forEach((t) => { if (t.trim().length < 3) out.push(`tile ${i + 1}: a line of the figure holds only "${t.trim()}"`); });
+      });
+      return { out, doc: document.documentElement.scrollWidth, w };
+    });
+    if (r.doc > r.w) fail(`the page scrolls sideways (${r.doc} > ${r.w})`);
+    r.out.slice(0, 4).forEach(fail);
+    await ctx.close();
+  }
+}
+
 // The Portfolio holdings table, fed from the fixture (the sample dashboard has no Groww holdings): the Stop at Groww column must be inside the
 // visible box without scrolling sideways at 1024 and 768 px, and the Symbol column must stay in view when the table is scrolled to its end.
 async function checkPortfolioStopColumn(browser, base, problems) {
@@ -389,6 +444,7 @@ async function main() {
     for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
     await checkBigFigures(browser, base, problems);
     await checkPortfolioStopColumn(browser, base, problems);
+    await checkPortfolioBigFigures(browser, base, problems);
   } finally {
     if (browser) await browser.close();
     if (sample) await sample.stop();

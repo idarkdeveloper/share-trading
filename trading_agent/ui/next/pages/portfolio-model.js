@@ -97,7 +97,7 @@
     raw = isObj(raw) ? raw : {};
     var hr = raw.holdings, d = dataOf(hr), stRaw = dataOf(raw.state), fr = dataOf(raw.freshness);
     var cool = cooldownOf(d, now);
-    var base = {rows: [], unpricedLine: null, line: "", cooldown: cool, canRefreshFromGroww: false, stopSetting: stopSetting(stRaw),
+    var base = {asOf: null, rows: [], unpricedLine: null, line: "", cooldown: cool, canRefreshFromGroww: false, stopSetting: stopSetting(stRaw),
       stopSummary: {known: false, protected: null, none: null, unknown: null, line: "Stop-loss status is not known."}};
     function fail(state, kind, message, fresh, why) {
       var o = Object.assign({}, base, {state: state, kind: kind, message: message, freshness: fresh, stats: tilesNone(why)});
@@ -136,7 +136,8 @@
       : {known: false, protected: null, none: null, unknown: null, line: saved ? "Stop-loss status is not known for saved figures." : "Stop-loss status is not known."};
 
     var reason = refreshReason("ok", stRaw, cool);
-    return Object.assign({}, base, {state: "ready", kind: "ok", message: "", freshness: fresh, line: HF.statement(d, fa, now), stats: [value, invested, change, cash],
+    // the engine's own chain for the time its figures are from (App.portfolio_analysis: prices_as_of, else at, else saved_at)
+    return Object.assign({}, base, {asOf: text(d.prices_as_of) || text(d.at) || text(d.saved_at), state: "ready", kind: "ok", message: "", freshness: fresh, line: HF.statement(d, fa, now), stats: [value, invested, change, cash],
       unpricedLine: unpriced > 0 ? (unpriced === 1 ? "1 holding has no price right now." : unpriced + " holdings have no price right now.") : null,
       rows: rows, stopSummary: summary, canRefreshFromGroww: reason === null, refreshReason: reason});
   }
@@ -200,7 +201,10 @@
     var d = dataOf(isObj(raw) ? raw.analysis : null);
     var base = {state: "error", message: ERROR_TEXT, basis: basis, asOf: null, summary: "", asset: null, cap: null, sector: null, notes: []};
     if (!d) return base;
-    if (d.available === false) return Object.assign(base, {state: "empty", message: text(d.message) || NA});
+    if (d.available === false) {
+      var why = text(d.message) || NA;
+      return Object.assign(base, {state: "empty", message: why, retry: /has not loaded yet/.test(why)});   // the engine answers this until the holdings have been read: asking again can help
+    }
     var asset = arr(d.asset), cap = arr(d.cap), sector = arr(d.sector);
     if (d.available !== true || !asset || !cap || !sector) return base;
     var named = sector.filter(function (r) { return r.name !== "Others"; }).length;
@@ -221,18 +225,32 @@
   // ---- news on the holdings: an input to research ---------------------------------------------------------------------------------------
   var SAFE_LINK = /^https?:\/\/[A-Za-z0-9][^\s\/?#@]*(?:[\/?#]\S*)?$/i;
   function safeLink(v) { return typeof v === "string" && SAFE_LINK.test(v) ? v : null; }
-  function news(raw, now) {
+  function news(raw, now, opts) {
     now = typeof now === "number" ? now : Date.now();
+    var hide = isObj(opts) && opts.hideChange === true;   // the day change compares the holdings price with the previous close: only meaningful on a fresh read
     var d = dataOf(isObj(raw) ? raw.news : null);
     if (!d || !Array.isArray(d.items)) return {state: "error", message: ERROR_TEXT, items: [], note: "", asOf: null};
     var items = d.items.filter(isObj).map(function (n) {
       var tag = n.tag === "positive" || n.tag === "negative" ? n.tag : "neutral", ch = F.signed(n.change_pct, "pct");
       return {symbol: text(n.symbol) || NA, name: text(n.name) || "", title: text(n.title) || NA, tag: tag, source: text(n.source) || "", time: F.ist(n.published, now), href: safeLink(n.link),
-        change: {text: ch.text, tone: ch.tone}};
+        change: hide ? null : {text: ch.text, tone: ch.tone}};
     });
     var note = text(d.note) || "";
     if (!items.length) return {state: "empty", message: note || "No recent news on your holdings.", items: [], note: note, asOf: text(d.as_of)};
-    return {state: "ready", message: "", items: items, note: note, asOf: text(d.as_of)};
+    return {state: "ready", message: "", items: items, note: note, asOf: text(d.as_of), changeHidden: hide};
+  }
+
+  // How fresh the allocation is, from the analysis's OWN as-of: fresh only when it is the holdings' as-of (so it was built from the figures
+  // shown above), stale when it is older than them or the holdings are a saved copy, otherwise not verified. A later holdings load never makes it fresh.
+  function allocationFreshness(asOf, hm) {
+    var a = F.toMs(asOf);
+    if (a === null || !isObj(hm) || hm.state !== "ready" || !isObj(hm.freshness)) return {state: "unverified", asOf: a === null ? null : asOf};
+    if (hm.freshness.state === "stale") return {state: "stale", asOf: asOf, why: hm.freshness.why || "saved figures"};
+    var h = F.toMs(hm.asOf);
+    if (h === null || hm.freshness.state !== "fresh") return {state: "unverified", asOf: asOf};
+    if (a === h) return {state: "fresh", asOf: asOf};
+    if (a < h) return {state: "stale", asOf: asOf, why: "older than the holdings shown"};
+    return {state: "unverified", asOf: asOf};
   }
 
   // ---- the imported reports ------------------------------------------------------------------------------------------------------------------
@@ -306,7 +324,7 @@
     return "Report imported.";
   }
 
-  var api = {holdings: holdings, plBars: plBars, chart: chart, pick: RP.pick, RANGES: RP.RANGES, analysis: analysis, news: news, reports: reports, importCheck: importCheck, importResult: importResult, MAX_IMPORT_BYTES: MAX_IMPORT_BYTES};
+  var api = {holdings: holdings, plBars: plBars, chart: chart, pick: RP.pick, RANGES: RP.RANGES, analysis: analysis, allocationFreshness: allocationFreshness, news: news, reports: reports, importCheck: importCheck, importResult: importResult, MAX_IMPORT_BYTES: MAX_IMPORT_BYTES};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.PortfolioModel = api; }
 })();

@@ -182,8 +182,8 @@
     "name": "Stocks",
     "count": 9,
     "current": 4500.0,
-    "invested": 4590.0,
-    "pl": -90.0,
+    "invested": 4500.0,
+    "pl": 0.0,
     "share_current": 1.0,
     "share_invested": 1.0
    }
@@ -202,8 +202,8 @@
     "name": "Mid cap",
     "count": 9,
     "current": 4500.0,
-    "invested": 4590.0,
-    "pl": -90.0,
+    "invested": 4500.0,
+    "pl": 0.0,
     "share_current": 1.0,
     "share_invested": 1.0
    },
@@ -222,44 +222,44 @@
     "name": "Sector One",
     "count": 1,
     "current": 900.0,
-    "invested": 900.0,
-    "pl": 0.0,
+    "invested": 100.0,
+    "pl": 800.0,
     "share_current": 0.2,
-    "share_invested": 0.19607843137254902
+    "share_invested": 0.022222222222222223
    },
    {
     "name": "Sector Two",
     "count": 1,
     "current": 800.0,
-    "invested": 810.0,
-    "pl": -10.0,
+    "invested": 200.0,
+    "pl": 600.0,
     "share_current": 0.17777777777777778,
-    "share_invested": 0.17647058823529413
+    "share_invested": 0.044444444444444446
    },
    {
     "name": "Sector Three",
     "count": 1,
     "current": 700.0,
-    "invested": 720.0,
-    "pl": -20.0,
+    "invested": 300.0,
+    "pl": 400.0,
     "share_current": 0.15555555555555556,
-    "share_invested": 0.1568627450980392
+    "share_invested": 0.06666666666666667
    },
    {
     "name": "Sector Four",
     "count": 1,
     "current": 600.0,
-    "invested": 600.0,
-    "pl": 0.0,
+    "invested": 400.0,
+    "pl": 200.0,
     "share_current": 0.13333333333333333,
-    "share_invested": 0.13071895424836602
+    "share_invested": 0.08888888888888889
    },
    {
     "name": "Sector Five",
     "count": 1,
     "current": 500.0,
-    "invested": 510.0,
-    "pl": -10.0,
+    "invested": 500.0,
+    "pl": 0.0,
     "share_current": 0.1111111111111111,
     "share_invested": 0.1111111111111111
    },
@@ -267,42 +267,42 @@
     "name": "Sector Six",
     "count": 1,
     "current": 400.0,
-    "invested": 420.0,
-    "pl": -20.0,
+    "invested": 600.0,
+    "pl": -200.0,
     "share_current": 0.08888888888888889,
-    "share_invested": 0.0915032679738562
+    "share_invested": 0.13333333333333333
    },
    {
     "name": "Sector Seven",
     "count": 1,
     "current": 300.0,
-    "invested": 300.0,
-    "pl": 0.0,
+    "invested": 700.0,
+    "pl": -400.0,
     "share_current": 0.06666666666666667,
-    "share_invested": 0.06535947712418301
+    "share_invested": 0.15555555555555556
    },
    {
     "name": "Sector Eight",
     "count": 1,
     "current": 200.0,
-    "invested": 210.0,
-    "pl": -10.0,
+    "invested": 800.0,
+    "pl": -600.0,
     "share_current": 0.044444444444444446,
-    "share_invested": 0.0457516339869281
+    "share_invested": 0.17777777777777778
    },
    {
     "name": "Sector Nine",
     "count": 1,
     "current": 100.0,
-    "invested": 120.0,
-    "pl": -20.0,
+    "invested": 900.0,
+    "pl": -800.0,
     "share_current": 0.022222222222222223,
-    "share_invested": 0.026143790849673203
+    "share_invested": 0.2
    }
   ],
   "totals": {
    "current": 4500.0,
-   "invested": 4590.0
+   "invested": 4500.0
   },
   "holdings": 9,
   "stocks": 9,
@@ -311,6 +311,10 @@
   "sectors_known": true,
   "available": true,
   "as_of": "2026-12-15T04:59:00+00:00"
+ },
+ "analysis_not_loaded": {
+  "available": false,
+  "message": "Your portfolio has not loaded yet."
  },
  "analysis_unavailable": {
   "available": false,

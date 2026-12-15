@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from trading_agent import report_analysis
+
 HERE = Path(__file__).parent
 
 
@@ -65,7 +67,7 @@ def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
-            if key in NAME_KEYS and value not in ("", None) and "benchmarks" not in path:   # a benchmark is a public index fund the engine names, not a holding
+            if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}):   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding
                 assert isinstance(value, str) and NAME_KEYS[key].match(value), f"{p.name}: {key}={value!r}"
             if key in ("investors", "who"):
                 assert all(INVESTOR.match(v) for v in value), f"{p.name}: {key}={value!r}"

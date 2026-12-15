@@ -97,10 +97,10 @@
     var items = m.items.map(function (n) {
       var title = n.href ? '<a class="pf-headline" href="' + esc(n.href) + '" target="_blank" rel="noopener noreferrer">' + esc(n.title) + "</a>" : '<span class="pf-headline">' + esc(n.title) + "</span>";
       var word = n.tag === "positive" ? "Positive" : n.tag === "negative" ? "Negative" : "Neutral";
-      return '<li class="pf-news-item"><div class="pf-news-top"><span class="pf-sym">' + esc(n.symbol) + '</span><span class="pf-change" data-tone="' + tone(n.change.tone) + '">Today ' + esc(n.change.text) + "</span>" +
+      return '<li class="pf-news-item"><div class="pf-news-top"><span class="pf-sym">' + esc(n.symbol) + '</span>' + (n.change ? '<span class="pf-change" data-tone="' + tone(n.change.tone) + '">Day change ' + esc(n.change.text) + "</span>" : "") +
         '<span class="pf-tag" data-tag="' + n.tag + '">' + word + "</span></div>" + title + '<div class="pf-news-meta">' + esc(n.source ? n.source + " · " + n.time : n.time) + "</div></li>";
     }).join("");
-    return '<p class="ov-note">News on your holdings is an input to your research, not a recommendation.</p>' + (m.note ? '<p class="ov-note">' + esc(m.note) + "</p>" : "") + '<ul class="pf-newslist">' + items + "</ul>";
+    return '<p class="ov-note">News on your holdings is an input to your research, not a recommendation.</p>' + (m.note ? '<p class="ov-note">' + esc(m.note) + "</p>" : "") + (m.changeHidden ? '<p class="ov-note">The day change is not shown: it needs a fresh read of your holdings.</p>' : "") + '<ul class="pf-newslist">' + items + "</ul>";
   }
 
   function big(t) { return '<div class="pf-big" data-tone="' + tone(t.tone) + '">' + esc(t.text) + "</div>"; }
@@ -111,7 +111,7 @@
       (r.skipped ? '<p class="ov-note">' + esc(r.skipped) + "</p>" : "") + '<p class="ov-note">' + esc(r.imported) + "</p>";
   }
   function dividendsBody(d) {
-    return '<div class="pf-big">' + esc(d.total) + '</div><p class="ov-note">' + esc(d.line) + "</p>" + Bars.html(d.quarters) +
+    return '<div class="pf-big">' + esc(d.total) + '</div><p class="ov-note pf-gap">' + esc(d.line) + "</p>" + Bars.html(d.quarters) +
       (d.top.length ? '<p class="ov-note">Most from: ' + d.top.map(function (t) { return esc(t.company) + " " + esc(t.amount); }).join(" · ") + "</p>" : "") + '<p class="ov-note">' + esc(d.imported) + "</p>";
   }
   function realisedBody(r) {
@@ -255,15 +255,13 @@
       if (!alive || !anRes) return;
       var a = Model.analysis(anRes, basis);
       if (a.state === "error") { failed("pf-allocation"); return; }
-      if (a.state === "empty") { draw("pf-allocation", {state: "empty", message: a.message}); return; }
-      var hf = model && model.state === "ready" ? model.freshness : null, when = a.asOf;
-      var fresh = hf && hf.state === "stale" ? hf : {state: hf && hf.state === "fresh" && F.isTime(when) ? "fresh" : "unverified", asOf: when};
-      draw("pf-allocation", {state: "ready", body: allocationBody(a, basis), freshness: fresh});
+      if (a.state === "empty") { draw("pf-allocation", a.retry ? {state: "error", message: a.message} : {state: "empty", message: a.message}); return; }
+      draw("pf-allocation", {state: "ready", body: allocationBody(a, basis), freshness: Model.allocationFreshness(a.asOf, model)});
     }
 
     function drawNews() {
       if (!alive || !newsRes) return;
-      var m = Model.news(newsRes, now());
+      var m = Model.news(newsRes, now(), {hideChange: !(model && model.state === "ready" && model.freshness.state === "fresh")});
       if (m.state === "error") { failed("pf-news"); return; }
       if (m.state === "empty") { draw("pf-news", {state: "empty", message: m.message}); return; }
       draw("pf-news", {state: "ready", body: newsBody(m), freshness: {state: F.isTime(m.asOf) ? "fresh" : "unverified", asOf: m.asOf}});
@@ -330,6 +328,11 @@
         state: function () { return deps.Market.state(); }, freshness: function () { return deps.Market.freshness(); }
       }).then(function (res) { if (res === null || !alive || s !== mainSeq) return null; paintMain(res); return res; });
     }
+    // the allocation and the news are built by the engine from the holdings it has already read, so they are asked only after the holdings settle
+    // (and again after every new holdings read): asked earlier, the engine can answer "Your portfolio has not loaded yet." or use older holdings
+    function loadAfterMain(opts) {
+      return loadMain(opts).then(function (res) { if (res === null || !alive) return null; return Promise.all([loadAnalysis(), loadNews()]); });
+    }
     function loadChart() {
       var s = ++chartSeq;
       return loaders.chart.load({equity: function () { return Portfolio.equityHistory(); }}).then(function (res) {
@@ -360,14 +363,14 @@
       if (MAIN.indexOf(id) < 0) return;
       focusId = id;
       MAIN.forEach(showLoading);
-      loadMain();
+      loadAfterMain();
     }
 
     function refresh() {
       if (!alive || busy !== null) return;
       busy = "refresh"; focusId = "pf-actions"; drawActions();
       var g = gen;
-      Promise.all([loadMain({refresh: true}), loadChart()]).then(function () {
+      Promise.all([loadAfterMain({refresh: true}), loadChart()]).then(function () {
         if (g !== gen) return;
         busy = null; drawActions(); if (focusId === "pf-actions") { focusHeading("pf-actions"); focusId = null; }
       });
@@ -386,6 +389,7 @@
         var prev = lastRaw || {};
         paintMain({holdings: {ok: true, data: answer}, state: prev.state, freshness: prev.freshness});
         focusHeading("pf-actions"); focusId = null;
+        loadAnalysis(); loadNews();   // built from the holdings just read
       }, function (err) {
         if (!alive || g !== gen) return;
         busy = null;
@@ -466,7 +470,7 @@
       if (deps.win) deps.win.addEventListener("resize", onScroll);
       ["pf-holdings", "pf-pl", "pf-chart", "pf-stops", "pf-allocation", "pf-news", "pf-returns", "pf-dividends", "pf-realised"].forEach(showLoading);
       drawImport();
-      return Promise.all([loadMain(), loadChart(), loadAnalysis(), loadNews(), loadReports()]);
+      return Promise.all([loadAfterMain(), loadChart(), loadReports()]);
     }
 
     return {render: render, leave: teardown};

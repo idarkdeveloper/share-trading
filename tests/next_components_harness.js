@@ -1348,10 +1348,10 @@ check("metric card: an optional icon key; the default markup is unchanged", () =
 });
 check("metric card: a sign and arrow stay with the start of their figure, and a one-part sub-line is plain text that wraps normally", () => {
   const h = Card.html({label: "L", value: "▼ −₹1,23,45,678.50", sub: "Shown on the practice page"});
-  assert.ok(h.includes('<div class="metric-value"><span class="nb">▼ −</span>₹1,23,45,678.50</div>'), h);
+  assert.ok(h.includes('<div class="metric-value"><span class="nb">▼ −</span>₹1,<wbr>23,<wbr>45,<wbr>678.50</div>'), h);   // breaks only after the sign and at group commas
   assert.ok(h.includes('<div class="metric-sub">Shown on the practice page</div>'), h);
   assert.ok(Card.html({label: "L", value: "▲ +0.68%"}).includes('<span class="nb">▲ +</span>0.68%'));
-  assert.ok(Card.html({label: "L", value: "₹12,48,300"}).includes('<div class="metric-value">₹12,48,300</div>'));
+  assert.ok(Card.html({label: "L", value: "₹12,48,300"}).includes('<div class="metric-value">₹12,<wbr>48,<wbr>300</div>'));
   assert.ok(Card.html({label: "L", value: "<b>"}).includes('<div class="metric-value">&lt;b&gt;</div>'));
 });
 check("metric card: the sub-line may wrap only between its dot-separated parts, and is escaped", () => {

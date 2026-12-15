@@ -525,7 +525,7 @@ function fakeRoot() {
     return slot;
   }
   root.querySelector = (sel) => { const m = /\[data-slot="([a-z]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
-  root.html = (n) => root.slots[n].innerHTML;
+  root.html = (n) => root.slots[n].innerHTML.replace(/<wbr>/g, "");   // optional break points in figures are tested on the Metric itself
   root.clickRetry = (id) => root.fire("click", {closest: (sel) => (sel.indexOf("data-retry") >= 0 ? {getAttribute: (a) => (a === "data-retry" ? id : null)} : null)});
   root.clickAction = (name) => root.fire("click", {closest: (sel) => (sel.indexOf("data-action") >= 0 ? {getAttribute: (a) => (a === "data-action" ? name : null)} : null)});
   return root;
@@ -569,7 +569,7 @@ check("overview page: first paint is loading everywhere, then every section sett
     if (state === "line") { assert.ok(r.root.html(k).includes("Read from Groww at 10:29 IST.") && !r.root.html(k).includes("data-section")); continue; }
     assert.ok(r.root.html(k).includes('data-section="' + SECTIONS[k] + '"') && r.root.html(k).includes('data-state="' + state + '"'), k + ": " + r.root.html(k).slice(0, 160));
   }
-  const tiles = r.root.html("tiles");
+  const tiles = r.root.html("tiles").replace(/<wbr>/g, "");   // the figure's optional break points are tested on the Metric itself
   assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss") && tiles.replace(/<[^>]*>/g, "").includes("▼ −₹200") && tiles.includes('<span class="nb">▼ −</span>₹200') && tiles.includes("▼ −0.80%") && tiles.includes("on holdings") && !tiles.includes("▼ −₹200 (") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
   assert.strictEqual((tiles.match(/<article class="metric/g) || []).length, 6); assert.strictEqual((tiles.match(/<svg class="icon"/g) || []).length, 6); assert.ok(tiles.includes("₹50,000") && tiles.includes("As of 10:25 IST"));
   assert.ok(r.root.html("investors").includes("Disclosed deals are inputs to research, not recommendations.") && r.root.html("investors").includes("SAMPLE-D") && r.root.html("investors").includes("500 sh (₹25000)") && r.root.html("investors").includes("$1,001 - $15,000 <span class=\"ov-tag\">congress</span>") && !r.root.html("investors").includes("₹100 <span") && r.root.html("investors").includes("<th scope=\"col\">Analysis</th>") && !/Quantity|Disclosed price/.test(r.root.html("investors")) && r.root.html("investors").includes('href="#deals">View all →') && r.root.html("investors").includes("Following: Sample Investor One"));
@@ -900,7 +900,7 @@ function pfRoot() {
     return slot;
   }
   root.querySelector = (sel) => { const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
-  root.html = (n) => root.slots[n].innerHTML;
+  root.html = (n) => root.slots[n].innerHTML.replace(/<wbr>/g, "");   // optional break points in figures are tested on the Metric itself
   const btn = (attr, val) => ({closest: (sel) => (sel.indexOf(attr) >= 0 ? {getAttribute: (a) => (a === attr ? val : null)} : null)});
   root.clickRetry = (id) => root.fire("click", btn("data-retry", id));
   root.clickAction = (name) => root.fire("click", btn("data-action", name));
@@ -1051,7 +1051,7 @@ check("portfolio page: a failing route marks only its own sections, with a retry
   assert.ok(r.root.html("pf-chart").includes('data-state="ready"')); assert.ok(r.root.html("pf-tiles").includes("Not available") && !r.root.html("pf-tiles").includes("₹0"));
   assert.ok(/data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions")) && /could not be loaded/.test(r.root.html("pf-actions")));
   r.deps.Portfolio.holdings = (o) => { r.calls.push(["holdings", o]); return Promise.resolve(fx("portfolio-live").holdings); }; r.calls.length = 0;
-  r.root.clickRetry("pf-holdings"); await settle(); assert.deepStrictEqual(r.calls.map((c) => c[0]).sort(), ["freshness", "holdings", "state"]); assert.strictEqual(r.counts.equity, 1);
+  r.root.clickRetry("pf-holdings"); await settle(); assert.deepStrictEqual(r.calls.map((c) => c[0]).sort(), ["analysis", "freshness", "holdings", "news", "state"]); assert.strictEqual(r.counts.equity, 1);   // the allocation and news follow a new holdings read
   assert.ok(r.root.html("pf-holdings").includes('data-state="ready"') && r.root.focused.includes("pf-holdings")); r.page.leave();
   const c = pfRig(null, {Portfolio: {equityHistory: () => Promise.reject({status: 429, message: "x"})}}); await c.page.render(c.root); await settle();
   assert.ok(c.root.html("pf-chart").includes('data-state="error"') && c.root.html("pf-holdings").includes('data-state="ready"')); c.page.leave();
@@ -1202,7 +1202,7 @@ check("news model: engine items with their change, the safe link kept, unsafe on
   const a = m.items[0]; assert.deepStrictEqual([a.symbol, a.tag, a.source, a.time, a.href, a.change.text, a.change.tone], ["SAMPLE-A", "positive", "Sample Wire", "14:20 IST", "https://example.invalid/news/a1", "▲ +10.00%", "profit"]);
   assert.strictEqual(m.items[1].href, null); assert.strictEqual(m.items[1].change.text, "▼ −2.22%"); assert.strictEqual(m.items[2].change.text, "Not available"); assert.strictEqual(m.items[2].href, "http://example.invalid/news/d1");
   const mk = (link) => { const d = JSON.parse(JSON.stringify(FA.news)); d.items[0].link = link; return PortfolioModel.news({news: res(d)}, NOW).items[0].href; };
-  for (const bad of ["javascript:alert(1)", "//evil.example/x", "data:text/html,x", "https://", " https://x.test/a", "ftp://x.test", "vbscript:x", "/relative", "https://a b.test", null, 5]) assert.strictEqual(mk(bad), null, String(bad));
+  for (const bad of ["javascript:alert(1)", "//evil.example/x", "data:text/html,x", "https://", " https://x.test/a", "ftp://x.test", "vbscript:x", "/relative", "https://a b.test", "https://good.example@evil.example/x", null, 5]) assert.strictEqual(mk(bad), null, String(bad));
   assert.strictEqual(mk("HTTPS://example.invalid/a?b=1#c"), "HTTPS://example.invalid/a?b=1#c");
   const e = PortfolioModel.news({news: res(FA.news_rate_limited)}, NOW); assert.strictEqual(e.state, "error"); assert.strictEqual(e.message, "Could not load this. Try again.");
   const z = PortfolioModel.news({news: res(FA.news_empty)}, NOW); assert.strictEqual(z.state, "empty"); assert.strictEqual(z.message, "No news items found.");
@@ -1247,6 +1247,7 @@ check("importResult: the toast is built from the engine's counts and total, neve
 });
 check("Format.pct: a fraction as a plain percentage, missing as Not available", () => {
   assert.strictEqual(Format.pct(0.5531), "55.31%"); assert.strictEqual(Format.pct(0), "0.00%"); assert.strictEqual(Format.pct(null), "Not available"); assert.strictEqual(Format.pct(NaN), "Not available"); assert.strictEqual(Format.pct("0.5"), "Not available");
+  assert.strictEqual(Format.pct(-0.5), "\u221250.00%"); assert.strictEqual(Format.pct(-0.00001), "0.00%"); assert.strictEqual(Format.pct(Infinity), "Not available"); assert.strictEqual(Format.pct(-Infinity), "Not available"); assert.strictEqual(Format.pct(undefined), "Not available");
 });
 
 // ---- the Portfolio page, second half ----------------------------------------------------------------------------------------------------------
@@ -1291,10 +1292,12 @@ check("portfolio page: a late answer after leaving, or an older one after a newe
   const r = pfRig(); r.gates.news = deferred(); r.gates.reports = deferred(); r.page.render(r.root); await settle();
   const w = r.root.writes["pf-news"], w2 = r.root.writes["pf-returns"]; r.page.leave(); r.gates.news.res(); r.gates.reports.res(); await settle(); await settle();
   assert.strictEqual(r.root.writes["pf-news"], w); assert.strictEqual(r.root.writes["pf-returns"], w2);
-  const q = pfRig(); await q.page.render(q.root); await settle(); await settle(); q.gates.news = deferred(); q.root.clickRetry("pf-news"); await settle();
-  const old = q.gates.news; q.gates.news = null; q.root.clickRetry("pf-news"); await settle(); await settle(); const html = q.root.html("pf-news"); assert.ok(html.includes("Sample Company A") || html.includes("SAMPLE-A"));
-  const stale = JSON.parse(JSON.stringify(FA.news)); stale.items[0].title = "STALE TITLE"; q.deps.Portfolio.news = () => Promise.resolve(stale);
-  old.res(); await settle(); await settle(); assert.ok(!/STALE TITLE/.test(q.root.html("pf-news"))); q.page.leave();
+  // an older answer that arrives after a newer load is resolved with DIFFERENT (stale) data, so drawing it would show
+  const stale = JSON.parse(JSON.stringify(FA.news)); stale.items[0].title = "STALE TITLE"; const gate = deferred(); let calls = 0;
+  const q = pfRig(null, {Portfolio: {news: () => (++calls === 2 ? gate.p : Promise.resolve(JSON.parse(JSON.stringify(FA.news))))}});
+  await q.page.render(q.root); await settle(); await settle(); q.root.clickRetry("pf-news"); await settle();   // call 2 is held open
+  q.root.clickRetry("pf-news"); await settle(); await settle(); assert.ok(/Sample Company A opens a new plant/.test(q.root.html("pf-news")));   // call 3 (newer) has drawn
+  gate.res(stale); await settle(); await settle(); assert.ok(!/STALE TITLE/.test(q.root.html("pf-news")), "an older answer overwrote a newer one"); q.page.leave();
 });
 check("portfolio page: news links open in a new tab safely, an unsafe link is plain text, and engine text is escaped", async () => {
   const d = JSON.parse(JSON.stringify(FA.news)); d.items[1].link = "javascript:alert(1)"; d.items[0].title = "<img src=x onerror=alert(1)>"; d.items[2].source = '"><script>'; d.note = "<b>note</b>";
@@ -1346,6 +1349,90 @@ check("portfolio page: leaving during an import draws and toasts nothing, and a 
 check("portfolio page: the second half adds no form, no settings call, no outside request and no storage", () => {
   const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8") + require("fs").readFileSync(path.join(dir, "pages", "portfolio-model.js"), "utf8");
   assert.ok(!/<form|XMLHttpRequest|\bfetch\b|sendBeacon|localStorage|sessionStorage|\/api\/settings|https?:\/\/[a-z]/i.test(src.replace(/\/\/.*$/gm, "").replace(/\^https\?:\\\/\\\/[^\n]*/g, "")));
+});
+
+
+// ---- fix round 1: load order, reloads, the allocation's own freshness, day change, tiles, small gaps ---------------------------------------------
+const ORDER = (calls) => calls.map((c) => c[0]).filter((n) => ["holdings", "analysis", "news", "groww"].indexOf(n) >= 0);
+check("portfolio page: analysis and news are asked only after the holdings answer has settled", async () => {
+  const r = pfRig(); r.gates.holdings = deferred(); const done = r.page.render(r.root); await settle(); await settle();
+  assert.deepStrictEqual(ORDER(r.calls), ["holdings"]); r.gates.holdings.res(); await done; await settle();
+  assert.deepStrictEqual(ORDER(r.calls), ["holdings", "analysis", "news"]); r.page.leave();
+  const e = pfRig(null, {Portfolio: {holdings: () => Promise.reject({status: 500, message: "x"})}}); await e.page.render(e.root); await settle(); assert.deepStrictEqual(ORDER(e.calls).slice(0, 1), ["analysis"]); e.page.leave();   // a failed holdings read still lets them try
+});
+check("portfolio page: the engine's 'not loaded yet' answer is shown with a retry button, and retry asks the analysis again alone", async () => {
+  const r = pfRig(null, {answers: {analysis: "analysis_not_loaded"}}); await r.page.render(r.root); await settle(); await settle();
+  const h = r.root.html("pf-allocation"); assert.ok(/Your portfolio has not loaded yet\./.test(h) && h.includes('data-retry="pf-allocation"'), h);
+  const c = {...r.counts}; r.root.clickRetry("pf-allocation"); await settle(); await settle(); assert.strictEqual(r.counts.analysis, c.analysis + 1); assert.strictEqual(r.counts.holdings, c.holdings); assert.strictEqual(r.counts.news, c.news); r.page.leave();
+});
+check("portfolio page: Refresh and a good Refresh from Groww reload the allocation and the news", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); await settle(); let c = {...r.counts};
+  r.root.clickAction("refresh"); await settle(); await settle(); await settle();
+  assert.strictEqual(r.counts.analysis, c.analysis + 1); assert.strictEqual(r.counts.news, c.news + 1);
+  const i = ORDER(r.calls).lastIndexOf("holdings"); assert.deepStrictEqual(ORDER(r.calls).slice(i), ["holdings", "analysis", "news"]);
+  c = {...r.counts}; r.root.clickAction("refresh-groww"); await settle(); await settle(); await settle();
+  assert.strictEqual(r.counts.groww, 1); assert.strictEqual(r.counts.analysis, c.analysis + 1); assert.strictEqual(r.counts.news, c.news + 1);
+  const e = pfRig(null, {Portfolio: {refreshFromGroww: () => Promise.reject({status: 409, message: "cool"})}}); await e.page.render(e.root); await settle(); await settle(); const k = {...e.counts};
+  e.root.clickAction("refresh-groww"); await settle(); await settle(); assert.strictEqual(e.counts.analysis, k.analysis); assert.strictEqual(e.counts.news, k.news);   // a failed read reloads nothing
+  r.page.leave(); e.page.leave();
+});
+check("allocationFreshness: fresh only when the analysis's own as-of is the holdings' as-of; otherwise stale or not verified", () => {
+  const hm = pfm(pfLive()), AF = PortfolioModel.allocationFreshness, A = fx("portfolio-analysis").analysis.as_of;
+  assert.strictEqual(hm.asOf, "2026-12-15T04:59:00+00:00"); assert.deepStrictEqual(AF(A, hm), {state: "fresh", asOf: A});
+  const newer = JSON.parse(JSON.stringify(pfLive().holdings.data)); newer.prices_as_of = "2026-12-15T05:00:00+00:00"; newer.at = "2026-12-15T05:00:00+00:00";
+  const hn = pfm({...pfLive(), holdings: {ok: true, data: newer}}); const old = AF(A, hn);
+  assert.strictEqual(old.state, "stale"); assert.strictEqual(old.asOf, A); assert.ok(/older than the holdings/.test(old.why));
+  assert.strictEqual(AF("2026-12-15T05:01:00+00:00", hm).state, "unverified");   // newer than the holdings it should match: not verified
+  assert.strictEqual(AF(null, hm).state, "unverified"); assert.strictEqual(AF("garbage", hm).state, "unverified"); assert.strictEqual(AF(A, null).state, "unverified");
+  const sv = pfm(pfSaved()); const s = AF(A, sv); assert.strictEqual(s.state, "stale"); assert.ok(/saved figures/.test(s.why));
+});
+check("portfolio page: after a refresh the holdings are fresh but the allocation is not 'Fresh' until its own reload lands", async () => {
+  let n = 0; const gate = deferred(), newer = (d) => { d.at = "2026-12-15T05:00:00+00:00"; d.prices_as_of = d.at; return d; };
+  const r = pfRig(null, {Portfolio: {holdings: () => { n++; const d = fx("portfolio-live").holdings; return Promise.resolve(n > 1 ? newer(d) : d); },
+    analysis: () => (n > 1 ? gate.p : Promise.resolve(fx("portfolio-analysis").analysis))}});
+  await r.page.render(r.root); await settle(); await settle(); assert.ok(/data-state="fresh"/.test(r.root.html("pf-allocation")), r.root.html("pf-allocation").slice(0, 300));
+  r.root.clickAction("refresh"); await settle(); await settle(); await settle();
+  assert.ok(/data-state="fresh"/.test(r.root.html("pf-line")));   // the holdings are fresh
+  const h = r.root.html("pf-allocation"); assert.ok(h.includes('data-state="ready"') && !/data-state="fresh"/.test(h) && /data-state="stale"/.test(h) && /older than the holdings/.test(h), h.slice(0, 400));
+  const a = fx("portfolio-analysis").analysis; a.as_of = "2026-12-15T05:00:00+00:00"; gate.res(a); await settle(); await settle();
+  assert.ok(/data-state="fresh"/.test(r.root.html("pf-allocation")) && /as of 10:30 IST/.test(r.root.html("pf-allocation"))); r.page.leave();
+});
+check("portfolio page: a late analysis from before a refresh never draws over the newer one", async () => {
+  let n = 0; const first = deferred(); const stale = fx("portfolio-analysis").analysis; stale.cap[0].name = "STALE CAP";
+  const r = pfRig(null, {Portfolio: {analysis: () => (++n === 1 ? first.p : Promise.resolve(fx("portfolio-analysis").analysis))}});
+  r.page.render(r.root); await settle(); await settle(); r.root.clickAction("refresh"); await settle(); await settle(); await settle();
+  assert.ok(/Large cap/.test(r.root.html("pf-allocation"))); first.res(stale); await settle(); await settle(); assert.ok(!/STALE CAP/.test(r.root.html("pf-allocation"))); r.page.leave();
+});
+check("portfolio page: the day change is labelled Day change and is hidden unless the holdings are a fresh live read", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); await settle(); const h = r.root.html("pf-news");
+  assert.ok(/Day change ▲ \+10\.00%/.test(h) && !/Today/.test(h)); r.page.leave();
+  const s = pfRig("portfolio-saved"); await s.page.render(s.root); await settle(); await settle(); const sh = s.root.html("pf-news");
+  assert.ok(!/Day change ▲|Day change ▼|Today/.test(sh) && /Sample Company A opens a new plant/.test(sh) && /not shown/i.test(sh), sh); s.page.leave();
+  const m = PortfolioModel.news({news: res(FA.news)}, NOW, {hideChange: true}); assert.ok(m.items.every((i) => i.change === null) && m.changeHidden === true);
+});
+check("portfolio page: with_dividends false says nothing about dividends included, and a missing import time says so", async () => {
+  const d = JSON.parse(JSON.stringify(FR.reports)); d.returns.with_dividends = false; d.pnl.imported_at = null; d.dividends.imported_at = "garbage";
+  const r = pfRig(null, {Portfolio: {reports: () => Promise.resolve(d)}}); await r.page.render(r.root); await settle(); await settle();
+  assert.ok(/before charges/.test(r.root.html("pf-returns")) && !/dividends included/.test(r.root.html("pf-returns")));
+  for (const id of ["pf-returns", "pf-dividends", "pf-realised-card"]) assert.ok(/Import time not known\./.test(r.root.html(id)), id);
+  const t = pfRig(); await t.page.render(t.root); await settle(); await settle(); assert.ok(/dividends included/.test(t.root.html("pf-returns")) && /Imported 12 Dec, 15:00 IST/.test(t.root.html("pf-returns"))); r.page.leave(); t.page.leave();
+});
+check("portfolio page: under the Invested basis the six largest sectors are picked again, by the invested shares", async () => {
+  const m = an("analysis_many_sectors", "invested"); assert.deepStrictEqual(m.sector.rows.map((r) => r.label.split(" · ")[0]), ["Sector Nine", "Sector Eight", "Sector Seven", "Sector Six", "Sector Five", "Sector Four"]);
+  assert.ok(m.notes.some((n) => /3 more are not listed/.test(n)));
+  const r = pfRig(null, {answers: {analysis: "analysis_many_sectors"}}); await r.page.render(r.root); await settle(); await settle();
+  assert.ok(/Sector One/.test(r.root.html("pf-allocation")) && !/Sector Nine/.test(r.root.html("pf-allocation")));
+  r.root.clickBasis("invested"); assert.ok(/Sector Nine/.test(r.root.html("pf-allocation")) && !/Sector One\b/.test(r.root.html("pf-allocation"))); r.page.leave();
+});
+check("analysis model: the engine's not-loaded answer asks for a retry; an unavailable one does not", () => {
+  assert.strictEqual(an("analysis_not_loaded").retry, true); assert.strictEqual(an("analysis_not_loaded").state, "empty"); assert.ok(!an("analysis_unavailable").retry);
+});
+check("metric tiles: a figure may break only after its sign and at its group commas, never mid-number", () => {
+  const Metric = require(path.join(dir, "components", "metric-card.js"));
+  const h = Metric.html({label: "Realised profit", value: "▼ −₹1,23,45,67,890.50", tone: "loss"});
+  assert.ok(h.includes('<span class="nb">▼ −</span>₹1,<wbr>23,<wbr>45,<wbr>67,<wbr>890.50'), h);
+  assert.ok(!/<wbr>[^<]*<wbr>[^<]{0,1}<\/div>/.test(h)); assert.ok(!Metric.html({label: "x", value: "<b>1,2</b>"}).includes("<b>"));
+  assert.ok(!Metric.html({label: "x", value: "Not available"}).includes("<wbr>"));
 });
 
 (async () => {

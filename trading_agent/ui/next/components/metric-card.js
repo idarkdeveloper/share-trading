@@ -13,7 +13,8 @@
     var tone = TONES.indexOf(o.tone) >= 0 ? o.tone : "none";
     // A sign and arrow stay with the start of their figure ("▼ −" never ends a line). A sub-line with dot-separated parts may wrap only between
     // them; a one-part sub-line is plain text and wraps normally.
-    var value = F.esc(F.shown(o.value)).replace(/^([▲▼] [+−])/, '<span class="nb">$1</span>');
+    // The figure may break only after its sign (which stays whole) and after a group comma (<wbr>), never in the middle of a number.
+    var value = F.esc(F.shown(o.value)).replace(/^([▲▼] [+−])?(.*)$/, function (m, sign, rest) { return (sign ? '<span class="nb">' + sign + "</span>" : "") + rest.replace(/,/g, ",<wbr>"); });
     var parts = o.sub === undefined || o.sub === null || o.sub === "" ? [] : String(o.sub).split(" · ");
     var sub = !parts.length ? "" : '<div class="metric-sub">' + (parts.length > 1 ? parts.map(function (t) { return '<span class="nb">' + F.esc(t) + "</span>"; }).join(" · ") : F.esc(parts[0])) + "</div>";
     var fresh = o.freshness ? '<div class="metric-fresh">' + Fresh.html(o.freshness) + "</div>" : "";

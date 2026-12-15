@@ -19,8 +19,8 @@
 .ov-tiles .metric, .pf-tiles .metric { padding: 10px 12px; }
 .ov-tiles .metric-label, .pf-tiles .metric-label { display: flex; align-items: center; gap: 6px; }
 .ov-tiles .metric-label .icon, .pf-tiles .metric-label .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
-/* a large figure shrinks a little and may wrap anywhere rather than spill out of its tile; only the sign and arrow are kept together */
-.ov-tiles .metric-value, .pf-tiles .metric-value { font-size: clamp(15px, 1.25vw, 20px); white-space: normal; overflow-wrap: anywhere; margin-top: 6px; }
+/* a large figure shrinks a little and wraps only after its sign and at its group commas (<wbr>, from the Metric component), never mid-number; break-word is the last resort for a single piece wider than the tile */
+.ov-tiles .metric-value, .pf-tiles .metric-value { font-size: clamp(15px, 1.25vw, 20px); white-space: normal; overflow-wrap: break-word; margin-top: 6px; }
 .ov-tiles .metric-value .nb, .pf-tiles .metric-value .nb { white-space: nowrap; }
 .ov-tiles .metric-sub, .ov-tiles .metric-fresh, .pf-tiles .metric-sub, .pf-tiles .metric-fresh { margin-top: 3px; }
 .ov-tiles .metric-sub .nb, .pf-tiles .metric-sub .nb { white-space: nowrap; }   /* these sub-lines are short and fixed: they wrap only between their dot-separated parts */
@@ -144,7 +144,10 @@
 /* ---- the Portfolio page, second half: allocation, news, the three report cards and the import ---- */
 .pf-alloc { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 24px; margin-top: 6px; }
 .pf-alloc .bar-caption { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
-.pf-trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; align-items: start; }
+.pf-trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; align-items: stretch; }
+.pf-trio > [data-slot] { display: flex; flex-direction: column; }
+.pf-trio .section { flex: 1 1 auto; }
+.pf-gap { margin-bottom: 12px; }
 .pf-trio > * { min-width: 0; }
 .pf-newslist, .pf-pairs { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
 .pf-news-item { padding: 8px 0; border-top: 1px solid var(--edge); min-width: 0; }

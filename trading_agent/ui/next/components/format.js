@@ -55,7 +55,8 @@
     return v > 0 ? {text: "▲ +" + body, tone: "profit"} : {text: "▼ " + MINUS + body, tone: "loss"};
   }
 
-  // A fraction the engine supplied (0.5531) as a plain percentage, "55.31%"; no sign or arrow, so only for shares, never for a gain or loss.
+  // A fraction the engine supplied (0.5531) as a plain percentage, "55.31%": no arrow and no "+", so only for shares, never for a gain or loss (a negative still
+  // shows its minus, "−5.00%"; a value that rounds to zero shows "0.00%").
   function pct(v) {
     if (!isNum(v)) return NA;
     var p = Math.abs(v) * 100;

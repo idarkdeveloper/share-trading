@@ -83,7 +83,7 @@ def _xlsx(rows: list[list[Any]]) -> bytes:
 
 
 def _app(state_dir: Path) -> App:
-    s = Settings(anthropic_api_key="test", claude_model="claude-opus-5-5", market="us", data_source="quiver", broker="local", quiver_api_key="qk",
+    s = Settings(anthropic_api_key="test", claude_model="m", market="us", data_source="quiver", broker="local", quiver_api_key="qk",
                  groww_access_token=None, groww_api_key=None, groww_api_secret=None, groww_totp_secret=None, groww_live_orders=False,
                  groww_exchange="NSE", alpaca_key_id=None, alpaca_secret=None, alpaca_base_url="https://paper-api.alpaca.markets",
                  watch_investor="Sample Investor One", watch_source="congress", paper_starting_cash=80_000, auto_trade=False, resend_api_key=None,
@@ -106,10 +106,16 @@ def _analysis(app: App, holdings: dict[str, Any], caps: dict[str, str], sectors:
         return app.portfolio_analysis()
 
 
+def _not_loaded(app: App) -> dict[str, Any]:
+    """The engine's answer before /api/my-portfolio has run: nothing is held in memory yet."""
+    app._my_portfolio = None
+    return app.portfolio_analysis()
+
+
 def _many() -> dict[str, Any]:
     """Nine invented stocks in nine invented sectors (the engine returns every sector; the page shows six and says so)."""
     letters = "ABCDEFGHI"
-    rows = [{"symbol": f"SAMPLE-{c}", "kind": "equity", "qty": 10, "price": 10.0 * (9 - i), "value": 100.0 * (9 - i), "invested": 100.0 * (9 - i) + 10.0 * (i % 3), "name": f"Sample Company {c}"}
+    rows = [{"symbol": f"SAMPLE-{c}", "kind": "equity", "qty": 10, "price": 10.0 * (9 - i), "value": 100.0 * (9 - i), "invested": 100.0 * (i + 1), "name": f"Sample Company {c}"}
             for i, c in enumerate(letters)]
     return {"linked": True, "at": "2026-12-15T04:59:00+00:00", "prices_as_of": "2026-12-15T04:59:00+00:00", "holdings": rows}
 
@@ -224,6 +230,7 @@ def build(root: Path) -> dict[str, dict[str, Any]]:
         "analysis": _analysis(app, live, CAPS, SECTORS),
         "analysis_debt_and_gaps": _analysis(app, with_bond, {}, {}),
         "analysis_many_sectors": _analysis(app, many, {f"SAMPLE-{c}": "mid" for c in "ABCDEFGHI"}, {f"SAMPLE-{c}": f"Sector {w}" for c, w in zip("ABCDEFGHI", ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"))}),
+        "analysis_not_loaded": _not_loaded(_app(root / "f")),
         "analysis_unavailable": _analysis(app, {"linked": True, "error": "Groww is not linked"}, {}, {}),
         "news": _news(app, live),
         "news_empty": _news_empty(_app(root / "b")),
