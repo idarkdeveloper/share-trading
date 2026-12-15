@@ -53,6 +53,9 @@
   }
 
   var started = false, current = "overview", redraw = null;
+  // The view the header shows now (kept for the pages: the Deals page asks whether trading is stopped or the mode is not known).
+  var latestView = null;
+  function shellView() { return latestView; }
 
   function shouldRenderOnRegister(isStarted, currentId, id) { return !!isStarted && currentId === id; }
 
@@ -87,6 +90,13 @@
     if (on) return {badge: "dry", text: "Dry run: approvals go to practice"};
     if (real) return {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"};
     return {badge: "recommend", text: "Recommendations only: no orders"};
+  }
+
+  // What the navigation shows beside "Deals and orders": the number of offers the engine's own open list holds (rows counted, nothing
+  // added up), only when it is a whole number of 1 or more. Nothing is shown at 0 or when the count is not known.
+  function navCounts(view) {
+    var n = isObj(view) ? view.offers : null;
+    return typeof n === "number" && isFinite(n) && Math.floor(n) === n && n >= 1 ? {deals: n} : {};
   }
 
   function unknownView(text) { return {known: false, halted: false, mode: {badge: "", text: text}, asOf: null, offers: 0}; }
@@ -288,7 +298,13 @@
     var Toast = toast();
     Toast.prepare();   // the polite live region must exist before the first message
 
-    function paint() { painter(view, busy, market); }
+    var lastNav = null;
+    function paintNav() {
+      if (shown === null) return;
+      var html = navHtml(shown, navCounts(view));
+      if (html !== lastNav) { lastNav = html; nav.innerHTML = html; }
+    }
+    function paint() { latestView = view; painter(view, busy, market); paintNav(); }
 
     function settle(p) {
       return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
@@ -325,7 +341,7 @@
       var id = route(window.location.hash);
       current = id; shown = id;
       var name = label(id);
-      nav.innerHTML = navHtml(id, {});
+      lastNav = null; paintNav();
       title.textContent = name;
       document.title = name + " · Trading";
       var page = pages[id];
@@ -347,7 +363,7 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
+    navCounts: navCounts, shellView: shellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};
