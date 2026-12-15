@@ -207,7 +207,7 @@ check("overview model: live read", () => {
   assert.strictEqual(m.headline.state, "ready"); assert.strictEqual(m.headline.freshness.state, "fresh");
   assert.strictEqual(m.headline.value.text, "₹24,800"); assert.strictEqual(m.headline.change.text, "▼ −₹200 (▼ −0.80%)"); assert.strictEqual(m.headline.change.tone, "loss");
   assert.deepStrictEqual(m.tiles.map((t) => t.label), ["Portfolio value", "Profit or loss", "Cash", "Holdings", "Deals to analyse", "Practice account"]);
-  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["₹24,800", "▼ −₹200", "₹50,000", "3", "2", "₹10,00,000"]); assert.strictEqual(m.tiles[1].sub, "▼ −0.80% · on holdings"); assert.strictEqual(m.tiles[2].sub, "As of 10:25 IST");
+  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["₹24,800", "▼ −₹200", "₹50,000", "3", "2", "₹10,00,000"]); assert.strictEqual(m.tiles[1].sub, "▼ −0.80% on holdings with a price"); assert.strictEqual(m.tiles[2].sub, "As of 10:25 IST");
   assert.deepStrictEqual(m.tiles.map((t) => t.icon), ["value", "change", "cash", "holdings", "deals", "practice"]); assert.strictEqual(m.tiles[4].sub, "Inputs to research"); assert.strictEqual(m.tiles[1].tone, "loss");
   assert.strictEqual(m.tiles[0].freshness.state, "fresh"); assert.ok(!JSON.stringify(m).includes("Today"));
   assert.deepStrictEqual(m.needsYou.map((n) => n.href), ["#research", "#portfolio", "#deals", "#health"]);
@@ -334,9 +334,9 @@ check("overview model: a stale tile carries the short freshness only, the full r
 });
 check("overview model: the profit-or-loss tile shows the engine's pl alone, its percentage and 'on holdings' in the sub-line", () => {
   const t = (f) => { const r = live(); f(r); return build(r).tiles[1]; };
-  assert.deepStrictEqual([t(() => {}).label, t(() => {}).value, t(() => {}).sub, t(() => {}).tone], ["Profit or loss", "▼ −₹200", "▼ −0.80% · on holdings", "loss"]);
-  const g = t((r) => { r.holdings.data.pl = 150; r.holdings.data.pl_pct = 0.012; }); assert.deepStrictEqual([g.value, g.sub, g.tone], ["▲ +₹150", "▲ +1.20% · on holdings", "profit"]);
-  const np = t((r) => { delete r.holdings.data.pl_pct; }); assert.strictEqual(np.value, "▼ −₹200"); assert.ok(!/NaN|undefined|null/.test(np.sub) && /on holdings$/.test(np.sub), np.sub);
+  assert.deepStrictEqual([t(() => {}).label, t(() => {}).value, t(() => {}).sub, t(() => {}).tone], ["Profit or loss", "▼ −₹200", "▼ −0.80% on holdings with a price", "loss"]);
+  const g = t((r) => { r.holdings.data.pl = 150; r.holdings.data.pl_pct = 0.012; }); assert.deepStrictEqual([g.value, g.sub, g.tone], ["▲ +₹150", "▲ +1.20% on holdings with a price", "profit"]);
+  const np = t((r) => { delete r.holdings.data.pl_pct; }); assert.strictEqual(np.value, "▼ −₹200"); assert.ok(!/NaN|undefined|null/.test(np.sub) && /^on holdings with a price$/.test(np.sub), np.sub);
   const nv = t((r) => { delete r.holdings.data.pl; }); assert.strictEqual(nv.value, "Not available"); assert.ok(!nv.value.includes("("));
   assert.ok(!/\n|\r/.test(t(() => {}).value + t(() => {}).sub));
 });
@@ -422,10 +422,39 @@ check("overview model: the tile counts deals the agent has not analysed yet, and
   const m = build(live()); assert.strictEqual(m.tiles[4].label, "Deals to analyse"); assert.strictEqual(m.tiles[4].value, "2"); assert.strictEqual(m.tiles[4].sub, "Inputs to research");
   assert.ok(!JSON.stringify(m.tiles).includes("New deals"));
 });
+check("overview model: linked but unreadable holdings never read 'No holdings' on a tile; each reason has its own words", () => {
+  const subs = (m) => m.tiles.slice(0, 4).map((t) => t.sub);
+  const err = live(); err.holdings.data = fx("portfolio-error").holdings;   // linked, Groww refused the login, no holdings list
+  const e = build(err); assert.strictEqual(e.headline.state, "empty");
+  assert.deepStrictEqual(subs(e), Array(4).fill("Could not read Groww"));
+  assert.ok(!JSON.stringify(e.tiles).includes("No holdings"), JSON.stringify(e.tiles));
+  const nl = live(); nl.holdings.data = {linked: false}; assert.deepStrictEqual(subs(build(nl)), Array(4).fill("Groww is not linked"));
+  const none = live(); none.holdings.data.holdings = []; none.holdings.data.unpriced = []; assert.deepStrictEqual(subs(build(none)).slice(0, 2), ["No holdings", "No holdings"]);
+  const down = live(); down.holdings = {ok: false, status: 500, message: "x"}; assert.deepStrictEqual(subs(build(down)), Array(4).fill("Could not load this"));
+  const odd = live(); odd.holdings.data = {linked: true}; assert.deepStrictEqual(subs(build(odd)), Array(4).fill("Could not load this"));   // no list and no engine words: a load failure
+});
+check("overview and portfolio tiles read the same for the same answer (one shared module)", () => {
+  const same = (mutate) => {
+    const o = live(), p = pfLive(); o.holdings = p.holdings; mutate(o.holdings.data);
+    const ov = build(o), pm = pfm({holdings: o.holdings, state: p.state, freshness: p.freshness});
+    return {ov, pm, change: [ov.tiles[1].sub, pm.stats[2].sub], cash: [[ov.tiles[2].value, ov.tiles[2].sub], [pm.stats[3].value, pm.stats[3].sub]], unpriced: [ov.tiles[3].sub, pm.stats[0].sub]};
+  };
+  let r = same(() => {});
+  assert.deepStrictEqual(r.change, ["▲ +2.67% on holdings with a price", "▲ +2.67% on holdings with a price"]); assert.deepStrictEqual(r.cash[0], r.cash[1]); assert.deepStrictEqual(r.unpriced, ["1 without a price", "1 without a price"]);
+  assert.ok(!/ · /.test(r.change[0]));
+  r = same((d) => { d.cash = null; d.cash_as_of = null; }); assert.deepStrictEqual(r.cash[0], r.cash[1]); assert.strictEqual(r.cash[0][1], "Not supplied");
+  r = same((d) => { d.cash_as_of = null; }); assert.deepStrictEqual(r.cash[0], r.cash[1]); assert.strictEqual(r.cash[0][1], "");
+  r = same((d) => { d.unpriced = []; }); assert.strictEqual(r.unpriced[0], r.unpriced[1]); assert.strictEqual(r.unpriced[0], "1 without a price");   // the row with no value still counts when the engine's list is empty
+  r = same((d) => { d.holdings[0].value = null; d.holdings[1].value = null; }); assert.deepStrictEqual(r.unpriced, ["3 without a price", "3 without a price"]);   // larger of the engine's list (1) and rows with no value (3)
+  r = same((d) => { delete d.pl_pct; }); assert.deepStrictEqual(r.change, ["on holdings with a price", "on holdings with a price"]);
+  r = same((d) => { d.holdings.forEach((h) => { h.value = null; h.price = null; }); d.unpriced = d.holdings.map((h) => h.symbol); }); assert.deepStrictEqual(r.change, ["", ""]);
+  const src = (f) => require("fs").readFileSync(path.join(dir, "pages", f), "utf8");
+  for (const f of ["overview-model.js", "portfolio-model.js"]) assert.ok(!/on holdings with a price|without a price|"As of /.test(src(f).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")), f + " still spells a shared tile line itself");
+});
 check("overview model: the status strip", () => {
   const m = build(live()); const by = Object.fromEntries(m.status.map((s) => [s.label, s]));
-  assert.deepStrictEqual(m.status.map((s) => s.label), ["Data", "Integration check", "Data sources"]);
-  assert.ok(/watch/i.test(by["Data"].text)); assert.strictEqual(by["Data"].tone, "profit");
+  assert.deepStrictEqual(m.status.map((s) => s.label), ["Market data", "Integration check", "Data sources"]);
+  assert.ok(/watch/i.test(by["Market data"].text)); assert.strictEqual(by["Market data"].tone, "profit");
   assert.strictEqual(by["Integration check"].text, "Integration: ok 08:35 · 2/2"); assert.strictEqual(by["Integration check"].tone, "profit");
   assert.strictEqual(by["Data sources"].text, "1 failing"); assert.strictEqual(by["Data sources"].tone, "loss");
   const r = live(); r.freshness.data.market_open = false; assert.ok(/close/i.test(build(r).status[0].text)); assert.strictEqual(build(r).status[0].tone, "none");
@@ -809,6 +838,22 @@ check("portfolio model: the stop-losses setting is read-only and says where to c
   for (const bad of [undefined, null, "true", 1]) { const x = line((s) => { s.settings.groww_gtt_stops = bad; }); assert.strictEqual(x.on, null, String(bad)); assert.ok(/could not be read/.test(x.line)); assert.ok(x.line.endsWith("Change this in Settings on the current dashboard.")); }
   const miss = pfLive(); miss.state = {ok: false, status: 500, message: "x"}; assert.strictEqual(pfm(miss).stopSetting.on, null); assert.ok(pfm(miss).stopSetting.line.endsWith("Change this in Settings on the current dashboard."));
 });
+check("portfolio model: the stop-losses card never says a stop is kept when holdings are not linked or could not be read", () => {
+  const SW = "Change this in Settings on the current dashboard.";
+  const kept = /is kept for each live holding/;
+  const nl = pfLive(); nl.holdings.data = {linked: false}; const a = pfm(nl).stopSetting;
+  assert.strictEqual(a.on, true); assert.strictEqual(a.line, "Stop-losses at Groww are switched on, but Groww is not linked, so none can be kept there. " + SW); assert.ok(!kept.test(a.line));
+  const er = pfErr(); er.state = pfLive().state; const b = pfm(er).stopSetting;
+  assert.strictEqual(b.line, "Stop-losses at Groww are switched on; whether they are in place could not be checked. " + SW); assert.ok(!kept.test(b.line));
+  const ld = pfLive(); ld.holdings = {ok: false, status: 500, message: "x"}; assert.strictEqual(pfm(ld).stopSetting.line, b.line);
+  const odd = pfLive(); odd.holdings.data = {linked: true}; assert.strictEqual(pfm(odd).stopSetting.line, b.line);
+  for (const mk of [() => { const r = pfLive(); r.holdings.data = {linked: false}; return r; }, () => { const r = pfErr(); r.state = pfLive().state; return r; }, () => { const r = pfLive(); r.holdings = {ok: false, status: 500, message: "x"}; return r; }]) {
+    const r = mk(); r.state.data.settings.groww_gtt_stops = false; assert.strictEqual(pfm(r).stopSetting.line, "Stop-losses at Groww are off. " + SW);   // off keeps today's wording
+    const m = mk(); m.state.data.connections.groww_gtt_active = false; assert.ok(!kept.test(pfm(m).stopSetting.line) && !/switched on but not active/.test(pfm(m).stopSetting.line));
+    const u = mk(); u.state = {ok: false, status: 500, message: "x"}; assert.ok(/could not be read/.test(pfm(u).stopSetting.line));
+  }
+  assert.ok(kept.test(pfm(pfLive()).stopSetting.line) && kept.test(pfm(pfSaved()).stopSetting.line));   // a real read, or a saved copy, still says it
+});
 check("portfolio model: a holding with a missing or odd field shows Not available in that cell and is never dropped", () => {
   const r = pfLive(); const row = r.holdings.data.holdings[0];
   row.price = null; row.value = null; row.pl = null; row.pl_pct = null; row.avg_price = "100"; row.qty = NaN; row.name = null;
@@ -855,6 +900,9 @@ check("portfolio model: the value chart takes the engine's saved days, and an in
   assert.deepStrictEqual(n.tabs.map((t) => t.id), ["value"]); assert.strictEqual(n.invested, null); assert.strictEqual(n.state, "ready");
   const one = pfLive().equity; one.data.days.forEach((d, i) => { if (i > 0) d.invested = null; }); assert.deepStrictEqual(PortfolioModel.chart(one, NOW).tabs.map((t) => t.id), ["value"]);   // one day is not a line
   const e = PortfolioModel.chart({ok: true, data: {days: []}}, NOW); assert.strictEqual(e.state, "empty"); assert.strictEqual(e.message, "No value history yet"); assert.deepStrictEqual(e.points, []);
+  const nl = PortfolioModel.chart({ok: true, data: {days: []}}, NOW, "unlinked"); assert.strictEqual(nl.state, "empty"); assert.strictEqual(nl.message, "Groww is not linked");   // the reason, not "no history yet"
+  for (const k of ["ok", "none", "groww", "load", undefined]) assert.strictEqual(PortfolioModel.chart({ok: true, data: {days: []}}, NOW, k).message, "No value history yet", String(k));
+  assert.strictEqual(PortfolioModel.chart(pfLive().equity, NOW, "unlinked").state, "ready");   // saved days are still drawn
   for (const bad of [{ok: false, status: 500, message: "x"}, undefined, null, {ok: true, data: {}}, {ok: true, data: {days: "x"}}]) { const x = PortfolioModel.chart(bad, NOW); assert.strictEqual(x.state, "error", JSON.stringify(bad)); assert.strictEqual(x.message, "Could not load this. Try again."); }
   const odd = pfLive().equity; odd.data.days.push({day: "2026-12-15", value: "9", invested: 5}, {day: 5, value: 1}, null, {day: "2026-12-16", value: NaN}); assert.strictEqual(PortfolioModel.chart(odd, NOW).points.length, 7);
   assert.ok(!/NaN|undefined/.test(JSON.stringify(c)));
@@ -1066,7 +1114,10 @@ check("portfolio page: Groww not linked, or an error, is one plain reason in eve
     assert.ok(/Groww asked us to wait until 12:30 IST\./.test(r.root.html("pf-actions")) && /data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions")));
     assert.strictEqual(r.cand.asked.length, 0); r.page.leave();
   }
-  const u = pfRig(null, {Portfolio: {holdings: () => Promise.resolve({linked: false})}}); await u.page.render(u.root); await settle();
+  const u = pfRig(null, {Portfolio: {holdings: () => Promise.resolve({linked: false}), equityHistory: () => Promise.resolve({days: []})}}); await u.page.render(u.root); await settle();
+  assert.ok(u.root.html("pf-chart").includes("Groww is not linked") && u.root.html("pf-chart").includes('data-state="empty"') && !u.root.html("pf-chart").includes("No value history yet"));
+  const late = pfRig(null, {Portfolio: {equityHistory: () => Promise.resolve({days: []}), holdings: () => later(30, {linked: false})}}); await late.page.render(late.root); await settle();   // the chart answered first
+  assert.ok(late.root.html("pf-chart").includes("Groww is not linked") && !late.root.html("pf-chart").includes("No value history yet")); late.page.leave();
   assert.ok(u.root.html("pf-holdings").includes("Groww is not linked") && !u.root.html("pf-holdings").includes("<table") && /Groww is not linked/.test(u.root.html("pf-actions"))); u.page.leave();
   const e = pfRig(null, {Portfolio: {holdings: () => Promise.resolve({...fx("portfolio-live").holdings, holdings: [], unpriced: []})}}); await e.page.render(e.root); await settle();
   assert.ok(e.root.html("pf-holdings").includes("No holdings") && !e.root.html("pf-tiles").includes("₹0")); e.page.leave();

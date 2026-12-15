@@ -195,7 +195,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
     const r = route.request(), u = new URL(r.url());
     if (r.method() !== 'GET' || u.origin !== origin) { fail(`blocked ${r.method()} ${r.url()}`); route.abort(); } else route.continue();
   });
-  if (st) await page.clock.setFixedTime(new Date(STAGE5_NOW));
+  if (st) await page.clock.setFixedTime(new Date(st.clock || STAGE5_NOW));
   await page.goto(`${base}/next#${id}`, { waitUntil: 'load', timeout: 30000 });
   await page.waitForFunction(() => { const m = document.getElementById('mode'); return m && m.textContent && !/Checking the engine/.test(m.textContent); }, null, { timeout: 20000 });
   if (id === 'gallery') await page.waitForSelector('#g-chart canvas', { timeout: 10000 }).catch(() => fail('the gallery chart did not draw (no canvas)'));
@@ -460,17 +460,24 @@ async function checkPortfolioStopColumn(browser, base, problems) {
 //   - a table wider than its box without the scroll cue, a tile figure with a line of fewer than 3 characters;
 //   - "Protected" on a stop the engine doubts (and on any holding while only a saved copy is shown); the allocation called "Fresh" while the
 //     holdings are a saved copy; the Portfolio's "Refresh from Groww" and "Choose a report" buttons reached by Tab with a visible outline
-//     (never pressed); anything in browser storage other than the "last visit" marker.
+//     (never pressed); anything in browser storage other than the "last visit" marker;
+//   - the Overview with Groww linked but unreadable (the `error` state): no tile reads "No holdings", and the page says Groww could not be read;
+//   - the Portfolio not linked: it never says a stop-loss "is kept for each live holding", and its empty value chart is a short box.
 // The shell's mode badge needs the two saved-settings flags and the approvals answer: they come from overview-live.json (engine-made), so
 // the badge reads a real mode (a dry run) instead of "Mode not known". The clock is fixed at 2026-12-15 10:30 IST, when the fixtures were made.
 const STAGE5_NOW = '2026-12-15T05:00:30Z';
+const STAGE5_OFFHOURS_NOW = '2026-12-15T03:00:30Z';   // 08:30 IST, before the open: the clock of the saved states (tests/fixtures/next/offhours-saved.json is the engine's freshness for 08:30:00)
 const FIXTURES = path.join(ROOT, 'tests', 'fixtures', 'next');
 const FX = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURES, name + '.json'), 'utf8'));   // a fresh copy each time, so a state may edit it
 
 function overviewAnswers(state) {
   let o;
   if (state === 'live') o = FX('overview-live');
-  else if (state === 'saved') { o = FX('overview-saved'); o.holdings = FX('portfolio-saved').holdings; }   // Groww closed for the day: the saved copy, no cool-down
+  else if (state === 'saved') {   // Groww closed for the day: the off-hours saved copy, no cool-down; the engine's freshness for a closed market and the value history it would hold
+    o = FX('overview-saved'); o.holdings = FX('portfolio-saved').holdings;
+    const off = FX('offhours-saved'); o.freshness = off.freshness; o.equity = off.equity; o.state.now = off.freshness.now;   // the header's "As of" is the engine's own now
+  }
+  else if (state === 'error') { o = FX('overview-live'); o.holdings = FX('portfolio-error').holdings; }   // Groww linked, but it refused the login and no copy is saved
   else if (state === 'cooldown') o = FX('overview-saved');   // Groww refused the login: the saved copy and the wait
   else o = FX('overview-unlinked');
   return { '/api/state': o.state, '/api/my-portfolio': o.holdings, '/api/equity-history': o.equity, '/api/regime': o.regime, '/api/freshness': o.freshness,
@@ -484,18 +491,20 @@ function portfolioAnswers(state) {
   let analysis = an.analysis, news = an.news, reports = rp.reports, equity = pf.equity;
   const st = pf.state;
   st.settings = Object.assign({}, st.settings, { real_orders_persisted: ov.state.settings.real_orders_persisted, auto_trade_persisted: ov.state.settings.auto_trade_persisted });
+  let freshness = pf.freshness;
+  if (state === 'saved') { const off = FX('offhours-saved'); freshness = off.freshness; equity = off.equity; st.now = off.freshness.now; }   // the off-hours saved copy: a closed market, and the value history ends at the copy's value
   if (state === 'notlinked') { holdings = { linked: false }; analysis = an.analysis_unavailable; news = an.news_empty; reports = rp.reports_empty; equity = { days: [] }; }
   if (state === 'saved' || state === 'cooldown') analysis = Object.assign({}, analysis, { as_of: holdings.prices_as_of || holdings.at || holdings.saved_at });   // the engine's chain: the analysis is built from the saved copy
   if (state === 'analysis-not-loaded') analysis = an.analysis_not_loaded;
   if (state === 'news-failing') news = an.news_rate_limited;
   if (state === 'doubted-stop') st.protection = FX('portfolio-doubted-stop').protection;
-  return { '/api/state': st, '/api/approvals': ov.approvals, '/api/freshness': pf.freshness, '/api/my-portfolio': holdings, '/api/equity-history': equity,
+  return { '/api/state': st, '/api/approvals': ov.approvals, '/api/freshness': freshness, '/api/my-portfolio': holdings, '/api/equity-history': equity,
     '/api/candles': (u) => pf.candles[u.searchParams.get('ticker')] || { bars: [] }, '/api/portfolio-analysis': analysis, '/api/portfolio-news': news, '/api/groww-reports': reports };
 }
 
 // [state, shot at every width (else only 1440), answers that are allowed to be HTTP errors]
 const STAGE5_STATES = {
-  overview: [['live', true], ['saved', true], ['notlinked', true, [{ path: '/api/approvals', status: 403 }]], ['cooldown', false]],
+  overview: [['live', true], ['saved', true], ['notlinked', true, [{ path: '/api/approvals', status: 403 }]], ['cooldown', false], ['error', false]],
   portfolio: [['live', true], ['saved', true], ['notlinked', true], ['cooldown', false], ['analysis-not-loaded', false], ['doubted-stop', false],
     ['news-failing', false, [{ path: '/api/portfolio-news', status: 429 }]]],
 };
@@ -562,6 +571,14 @@ async function stage5Checks(page, id, st, width, fail) {
   if (id === 'overview') {
     if (st.name === 'notlinked' && !/not linked/i.test(text)) fail('Groww is not linked but the page never says so');
     if ((st.name === 'saved' || st.name === 'cooldown') && !/saved/i.test(text)) fail('the figures are a saved copy but the page never says "saved"');
+    if (st.name === 'saved' && /NSE open/.test(text)) fail('the header says "NSE open" beside an off-hours saved copy');
+    if (st.name === 'saved' && !/NSE closed/.test(text)) fail('the header does not say the NSE is closed beside an off-hours saved copy');
+    if (st.name === 'error') {
+      const subs = await page.evaluate(() => [...document.querySelectorAll('#page .metric-sub')].map((e) => e.textContent.trim()));
+      if (subs.some((t) => /No holdings/.test(t))) fail(`a tile says "No holdings" although Groww is linked but could not be read: ${JSON.stringify(subs)}`);
+      if (!subs.some((t) => /Could not read Groww/.test(t))) fail('no tile says "Could not read Groww" for a linked account that could not be read');
+      if (/Groww is not linked/.test(text)) fail('the page says Groww is not linked although it is linked');
+    }
     return;
   }
   // ---- Portfolio ----
@@ -580,11 +597,16 @@ async function stage5Checks(page, id, st, width, fail) {
   if ((st.name === 'saved' || st.name === 'cooldown') && alloc && /\bFresh\b/.test(alloc.text)) fail('the allocation says "Fresh" while the holdings are a saved copy');
   if ((st.name === 'saved' || st.name === 'cooldown') && alloc && !/Stale/.test(alloc.text)) fail('the allocation of a saved copy does not say "Stale"');
   if ((st.name === 'saved' || st.name === 'cooldown') && !/saved/i.test(text)) fail('the figures are a saved copy but the page never says "saved"');
+  if (st.name === 'saved' && /NSE open/.test(text)) fail('the header says "NSE open" beside an off-hours saved copy');
   if (st.name === 'notlinked') {
     if (!/not linked/i.test(text)) fail('Groww is not linked but the page never says so');
     const tiles = await page.evaluate(() => [...document.querySelectorAll('.pf-tiles .metric-value')].map((e) => e.textContent.trim()));
     tiles.forEach((t) => { if (/^[^\d]*0([.,]0+)?$/.test(t)) fail(`a tile reads "${t}" for a portfolio that is not linked`); });
     if (rows.length) fail('holdings rows are drawn although Groww is not linked');
+    if (/is kept for each live holding/.test(text)) fail('the stop-losses card says a stop-loss "is kept for each live holding" although Groww is not linked');
+    const chartBox = await page.evaluate(() => { const e = document.querySelector('[data-section="pf-chart"]'); return e ? { text: e.innerText, h: e.getBoundingClientRect().height } : null; });
+    if (!chartBox || !/Groww is not linked/.test(chartBox.text)) fail('the empty value chart does not say "Groww is not linked"');
+    else if (width >= 1280 && chartBox.h > 160) fail(`the empty value chart is a large empty box (${Math.round(chartBox.h)} px tall)`);
   }
   if (st.name === 'analysis-not-loaded' && !(alloc && /has not loaded yet/.test(alloc.text))) fail('the allocation does not say the analysis has not loaded yet');
   if (st.name === 'news-failing') {
@@ -617,7 +639,7 @@ async function runStage5(browser, base, problems, shots) {
   for (const id of ['overview', 'portfolio']) {
     for (const [name, allWidths, allow] of STAGE5_STATES[id]) {
       const answers = id === 'overview' ? overviewAnswers(name) : portfolioAnswers(name);
-      const st = { name, answers, allow: allow || [], shoot: (w) => allWidths || w === 1440 };
+      const st = { name, answers, allow: allow || [], shoot: (w) => allWidths || w === 1440, clock: name === 'saved' ? STAGE5_OFFHOURS_NOW : null };
       for (const size of SIZES) await checkOne(browser, base, id, size, problems, shots, st);
     }
   }
@@ -647,7 +669,7 @@ async function main() {
   const total = shots.reduce((n, f) => n + fs.statSync(f).size, 0);
   console.log(`expected answers (GET /api/approvals is 403 on the sample this tool started, read as approvals off): ${expected.length}`);
   console.log(SHOTS ? `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : 'screenshots not written (run with --shots)');
-  const wantShots = STAGE5 ? 2 * 3 * SIZES.length + 5 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus five more states at 1440
+  const wantShots = STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
   if (SHOTS && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
   const limitMb = STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);

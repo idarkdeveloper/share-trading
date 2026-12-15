@@ -1,0 +1,59 @@
+{
+ "freshness": {
+  "now": "2026-12-15T03:00:00+00:00",
+  "market_open": false,
+  "live_orders": false,
+  "nse_degraded": false,
+  "watch": {
+   "seen": true,
+   "at": "2026-12-14T15:29:30+05:30",
+   "age_s": 61230,
+   "every": 60,
+   "last_error": null,
+   "tick_finished": "2026-12-14T15:29:31+05:30",
+   "level": "idle"
+  },
+  "prices": {
+   "last_close": "2026-12-14T15:30:00+05:30",
+   "bar_at": "2026-12-14"
+  },
+  "deals": {
+   "age_s": 60600,
+   "fetched_at": "2026-12-14T10:10:00+00:00"
+  }
+ },
+ "equity": {
+  "days": [
+   {
+    "day": "2026-11-20",
+    "value": 29000.0,
+    "invested": 35000.0
+   },
+   {
+    "day": "2026-11-27",
+    "value": 29500.0,
+    "invested": 35000.0
+   },
+   {
+    "day": "2026-12-04",
+    "value": 29200.0,
+    "invested": 35000.0
+   },
+   {
+    "day": "2026-12-09",
+    "value": 29900.0,
+    "invested": 35000.0
+   },
+   {
+    "day": "2026-12-10",
+    "value": 30800.0,
+    "invested": 35000.0
+   },
+   {
+    "day": "2026-12-14",
+    "value": 30800.0,
+    "invested": 35000.0
+   }
+  ]
+ }
+}

@@ -107,6 +107,7 @@
   .pf-mid > [data-slot], .pf-side > [data-slot] { display: flex; flex-direction: column; }
   .pf-side > [data-slot] { flex: 1 1 auto; }
   .pf-mid .section { flex: 1 1 auto; }
+  .pf-mid:has([data-slot="pf-chart"] [data-state="empty"]) { grid-template-columns: minmax(0, 1fr); }   /* no history to draw: a short full-width box above the cards, not an empty one stretched beside them */
 }
 .pf-page .chart-box { height: 280px; }
 .pf-page .chart-panel { padding: 0; border: 0; }

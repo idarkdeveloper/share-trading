@@ -34,6 +34,9 @@ linked, approvals refused with 403, as on the offline sample dashboard) have the
 - A day change for the whole portfolio. No GET route returns one; the old page adds up per-holding candle moves in the browser.
 - A buy-filter result for a recommendation. The filters run when the recommendation is sent and are not saved with it.
 - A link from a recommendation to an order or an offer. An offer carries `symbol`, `side` and `headline`, never the recommendation's `index`.
+- The sector donut of the old page (`GET /api/portfolio-sectors`): replaced by the sector list of the analysis route (`GET /api/portfolio-analysis`), drawn in the Allocation card.
+- The "Checked" / last-check stamp of the old status line: not carried over. The header's "As of" and the price source in the holdings line cover part of it.
+- The Investors-followed count of new disclosures and recommendations: covered by the "Deals to analyse" tile and by "Since your last visit".
 
 ## Which shapes are checked against engine functions, and which are not
 
@@ -75,9 +78,18 @@ except that `SAMPLE-A`'s GTT covers 50 of 100 shares (`covers 50 of 100 shares`,
 `warning: "GTT problem: refused the modify"`). `test_the_doubted_stop_fixture_is_the_engines_protection_map` rebuilds it with the engine and checks it. The browser check
 puts it in place of `state.protection` for its `doubted-stop` state and fails if either holding reads "Protected".
 
+## `offhours-saved.json` (the freshness and value history beside the off-hours saved copy)
+
+`{"freshness", "equity"}`, built by `tests/next_portfolio_answers.py` (`_offhours`) and checked again by
+`test_the_off_hours_saved_state_fixture_is_the_engines_freshness_and_value_history` and `test_allocation_news_and_report_fixtures_are_what_the_engine_builds`.
+`freshness` is `safety.freshness` for 15 Dec 2026 08:30 IST (before the open): `market_open` false, `last_close` 14 Dec 15:30 (the engine's own), watch
+level `idle`. `equity` is what `equity_history.record_day` would hold: earlier days read live, then the saved copy's own value (30,800 invested 35,000) under the
+last close's date, as `App.my_portfolio` writes it when the market is closed. The `saved` states of both pages serve these (and `state.now` set to the same
+08:30, the page clock too) so the header says "NSE closed" beside a saved copy and the Overview's value history ends at the copy's value.
+
 ## How `node tools/next_check.js --stage5` uses the fixtures
 
 One answer per route, per state (`overviewAnswers` / `portfolioAnswers` in `tools/next_check.js`): `live`, `saved`, `notlinked`, `cooldown`, and for the Portfolio
 `analysis-not-loaded`, `news-failing` and `doubted-stop`. Nothing is edited except: the Overview's `saved` state takes the holdings of `portfolio-saved.json`
-(the off-hours copy) and its `cooldown` state is `overview-saved.json` as it is; the Portfolio's state answer gets the two saved-settings flags and its approvals
+(the off-hours copy), `offhours-saved.json`'s freshness and value history, and its `error` state is `overview-live.json` with the holdings of `portfolio-error.json` (Groww linked, refused, nothing saved); its `cooldown` state is `overview-saved.json` as it is; the Portfolio's state answer gets the two saved-settings flags and its approvals
 answer from `overview-live.json` so the mode badge reads a real mode (a dry run); the saved states' analysis gets the holdings' own as-of (the engine builds it from the saved copy).

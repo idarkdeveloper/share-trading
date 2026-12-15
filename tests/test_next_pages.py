@@ -189,6 +189,31 @@ def test_portfolio_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert set(live["freshness"]) == {"prices"} and set(live["freshness"]["prices"]) == {"last_close", "bar_at"}
 
 
+def test_the_off_hours_saved_state_fixture_is_the_engines_freshness_and_value_history(tmp_path):
+    """offhours-saved.json: what the browser check serves beside the off-hours saved copy of portfolio-saved.json, so the header reads a closed
+    market (not "NSE open") and the value history ends at the saved copy's own value (ui.py writes it under the last close's date)."""
+    from datetime import datetime
+
+    from trading_agent import equity_history, safety
+    from trading_agent.timezones import IST
+
+    fx = _load(PF / "offhours-saved.json")
+    saved = _load(PF / "portfolio-saved.json")["holdings"]
+    fr = fx["freshness"]
+    now = datetime.fromisoformat(fr["now"]).astimezone(IST)
+    assert now.date().isoformat() == "2026-12-15" and safety.market_open(now) is False and fr["market_open"] is False
+    assert fr["prices"]["last_close"] == safety.last_close(now).isoformat() == "2026-12-14T15:30:00+05:30"
+    assert datetime.fromisoformat(saved["saved_at"]) < datetime.fromisoformat(fr["prices"]["last_close"]) and saved["market_closed"] is True
+    assert set(fr) == set(safety.freshness(tmp_path, now)) and set(fr["watch"]) == set(safety.watch_info(tmp_path, now, False)) and fr["watch"]["level"] == "idle"
+    days = fx["equity"]["days"]
+    for d in days:
+        equity_history.record_day(tmp_path, d["day"], d["value"], d["invested"])
+    assert equity_history.read_days(tmp_path) == days   # the engine's own file shape
+    assert days[-1] == {"day": "2026-12-14", "value": saved["value"], "invested": saved["invested"]}   # the saved copy's value, under the last close's date
+    assert {d["invested"] for d in days} == {saved["invested"]}
+    assert set(fx) == {"freshness", "equity"}
+
+
 def test_the_doubted_stop_fixture_is_the_engines_protection_map(tmp_path):
     """portfolio-doubted-stop.json: the same holdings as portfolio-live, but SAMPLE-A's GTT covers only half the shares and SAMPLE-E's carries a
     GTT problem, built by safety.protection_map from invented input. The browser check swaps it into the live state."""

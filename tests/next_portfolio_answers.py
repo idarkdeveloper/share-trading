@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from trading_agent import equity_history, safety
 from trading_agent import groww_reports as gr
 from trading_agent import ui as ui_mod
 from trading_agent.broker import LocalPaperBroker
@@ -219,8 +220,25 @@ def _imports(state_dir: Path) -> dict[str, Any]:
     return out
 
 
+OFFHOURS = datetime(2026, 12, 15, 8, 30, tzinfo=IST)   # before the open: the market is closed and the last close is 14 December 15:30
+HISTORY = [("2026-11-20", 29000.0), ("2026-11-27", 29500.0), ("2026-12-04", 29200.0), ("2026-12-09", 29900.0), ("2026-12-10", 30800.0)]
+
+
+def _offhours(root: Path) -> dict[str, Any]:
+    """What goes with the off-hours saved copy (portfolio-saved.json): the engine's freshness answer for a time the market is closed, and the
+    value history the engine would hold. App.my_portfolio writes the saved copy's value under the last close's date when the market is closed."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / safety.WATCH_FILE).write_text(json.dumps({"at": "2026-12-14T15:29:30+05:30", "every": 60, "last_error": None, "tick_finished": "2026-12-14T15:29:31+05:30"}), encoding="utf-8")
+    fresh = safety.freshness(root, OFFHOURS, bar_at="2026-12-14", deals_at=datetime(2026, 12, 14, 15, 40, tzinfo=IST).timestamp())
+    saved = _holdings(HERE / "fixtures" / "next" / "portfolio-saved.json")
+    for day, value in HISTORY:   # read live on earlier days, against the same invested amount
+        equity_history.record_day(root, day, value, saved["invested"])
+    equity_history.record_day(root, safety.last_close(OFFHOURS).date().isoformat(), saved["value"], saved["invested"])
+    return {"freshness": fresh, "equity": {"days": equity_history.read_days(root)}}
+
+
 def build(root: Path) -> dict[str, dict[str, Any]]:
-    """{"portfolio-analysis": ..., "portfolio-reports": ...}: the two fixture files' contents, built under the empty directory `root`."""
+    """{"portfolio-analysis": ..., "portfolio-reports": ..., "offhours-saved": ...}: the fixture files' contents, built under the empty directory `root`."""
     live = _holdings(HERE / "fixtures" / "next" / "portfolio-live.json")
     app = _app(root / "a")
     with_bond = {**live, "holdings": [*live["holdings"], {"symbol": "SAMPLE-F", "name": "Sample Company F", "kind": "bond", "qty": 1, "price": 10000.0,
@@ -237,4 +255,4 @@ def build(root: Path) -> dict[str, dict[str, Any]]:
         "news_rate_limited": _rate_limited(_app(root / "c")),
     }
     reports = {**_reports(root / "d"), **_imports(root / "e")}
-    return {"portfolio-analysis": analysis, "portfolio-reports": reports}
+    return {"portfolio-analysis": analysis, "portfolio-reports": reports, "offhours-saved": _offhours(root / "g")}

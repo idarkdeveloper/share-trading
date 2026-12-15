@@ -220,6 +220,7 @@
       }
       drawActions();
       drawAllocation();
+      if (chartRes && Model.chart(chartRes, now(), m.kind).state === "empty") paintChart(chartRes);   // its words depend on the holdings (not linked or no history yet)
       if (sparksNeeded) { startSparks(); cue(); } else { sparkGen++; queue = []; }
       if (focusId && MAIN.indexOf(focusId) >= 0) { focusHeading(focusId); focusId = null; }
     }
@@ -228,7 +229,7 @@
       if (!alive) return;
       chartRes = res;
       dropChart();
-      var c = Model.chart(res, now());
+      var c = Model.chart(res, now(), model ? model.kind : undefined);
       if (c.tabs.every(function (t) { return t.id !== tab; })) tab = "value";
       if (c.state === "error") put("pf-chart", section("pf-chart", {state: "error"}));
       else if (c.state === "empty") put("pf-chart", section("pf-chart", {state: "empty", message: c.message}));

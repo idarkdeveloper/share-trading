@@ -9,6 +9,7 @@
   var F = isNode ? require("../components/format.js") : window.IDEV.Format;
   function app() { return isNode ? require("../app.js") : window.IDEV.App; }
   var HF = isNode ? require("./holdings-freshness.js") : window.IDEV.HoldingsFreshness;
+  var HT = isNode ? require("./holdings-tiles.js") : window.IDEV.HoldingsTiles;
   var RP = isNode ? require("./range-pick.js") : window.IDEV.RangePick;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.", DAY_MS = 864e5;
@@ -39,7 +40,7 @@
     }
     var fa = HF.assess(d, fr, now), fresh = fa.fresh;   // the freshness rule is shared with the Portfolio page (holdings-freshness.js)
     if (!d.holdings.length) return empty("No holdings", fresh);
-    var unpriced = Array.isArray(d.unpriced) ? d.unpriced.length : 0;
+    var unpriced = HT.unpricedCount(d);
     var noneWorth = d.holdings.every(function (x) { return !isObj(x) || !isNum(x.value); }) || unpriced >= d.holdings.length;
     var pl = noneWorth ? {text: NA, tone: "none"} : F.signed(d.pl, "inr"), pct = noneWorth ? {text: NA} : F.signed(d.pl_pct, "pct");
     var changeText = pl.text === NA ? NA : pl.text + (pct.text === NA ? "" : " (" + pct.text + ")");
@@ -57,15 +58,14 @@
 
   // Compact tiles. Each figure is a field the engine supplied (see the header comment); the model only picks and counts.
   function tiles(h, st, head, now) {
-    var d = dataOf(h), ok = head.state === "ready", why = head.state === "empty" ? (d && d.linked === false ? "Groww is not linked" : "No holdings") : "Could not load this";
+    var d = dataOf(h), ok = head.state === "ready", why = head.state === "empty" ? (d && d.linked === false ? "Groww is not linked" : d && !Array.isArray(d.holdings) ? "Could not read Groww" : "No holdings") : "Could not load this";
     var value = {label: "Portfolio value", icon: "value", value: ok ? head.value.text : NA, tone: "none"};
     if (ok) value.freshness = head.freshness.state === "stale" ? {state: "stale", asOf: head.freshness.asOf} : head.freshness; else value.sub = why;   // a stale tile is short: the full reason is in the line under the tiles
     var change = {label: "Profit or loss", icon: "change", value: ok ? head.change.pl : NA, tone: ok ? head.change.tone : "none"};   // the engine's pl alone; its pl_pct is the sub-line
-    change.sub = ok ? (head.change.pct === NA ? "" : head.change.pct + " · ") + "on holdings" : why;
+    change.sub = ok ? HT.plSub(head.change.pl, head.change.pct) : why;
     var cash = {label: "Cash", icon: "cash", value: NA, sub: why, tone: "none"};   // the engine's own cash; saved answers carry none
     if (d && d.linked !== false && Array.isArray(d.holdings)) {
-      cash.value = F.inr(d.cash);
-      cash.sub = cash.value !== NA && F.isTime(d.cash_as_of) ? "As of " + F.ist(d.cash_as_of, now) : cash.value !== NA ? "" : "Not supplied";
+      var c = HT.cash(d, now); cash.value = c.value; cash.sub = c.sub;
     }
     var deals = {label: "Deals to analyse", icon: "deals", value: NA, sub: "Could not load this", tone: "none"};
     if (st && Array.isArray(st.deals)) {
@@ -74,9 +74,9 @@
     }
     var count = {label: "Holdings", icon: "holdings", value: NA, sub: why, tone: "none"};
     if (d && d.linked !== false && Array.isArray(d.holdings)) {
-      var un = Array.isArray(d.unpriced) ? d.unpriced.length : 0;
+      var un = HT.unpricedSub(HT.unpricedCount(d));
       count.value = F.number(d.holdings.length);
-      count.sub = un > 0 ? un + " without a price" : d.source === "saved" ? "From saved figures" : "";
+      count.sub = un || (d.source === "saved" ? "From saved figures" : "");
     }
     var practice = practiceTile(st); practice.icon = "practice"; practice.tone = "none";
     return [value, change, cash, count, deals, practice];
@@ -124,7 +124,7 @@
 
   function dataChip(r) {
     var f = dataOf(r);
-    if (!f) return {label: "Data", text: NA, tone: "none"};
+    if (!f) return {label: "Market data", text: NA, tone: "none"};
     var w = isObj(f.watch) ? f.watch : {}, p = isObj(f.prices) ? f.prices : {}, level, t;
     if (f.market_open !== true) { level = "idle"; t = F.isTime(p.last_close) ? "Market closed · prices from " + F.ist(p.last_close) + " close" : "Market closed"; }
     else if (w.seen !== true) { level = f.live_orders === true ? "warn" : "idle"; t = "Watch service: not seen"; }
@@ -134,7 +134,7 @@
     else { level = "idle"; t = "Watch state not known"; }
     if (f.market_open === true && w.seen === true && text(w.last_error)) t += " · last tick had an error";
     if (f.nse_degraded === true) { t += " · NSE degraded"; if (level === "ok" || level === "idle") level = "warn"; }
-    return {label: "Data", text: t, tone: LEVEL_TONE[level]};
+    return {label: "Market data", text: t, tone: LEVEL_TONE[level]};
   }
 
   function integrationChip(r) {

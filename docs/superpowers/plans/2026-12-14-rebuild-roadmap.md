@@ -9,7 +9,7 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Built; not switched on; checks on the server pending (runbook section 18) | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
 | 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
-| 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Written; being built | Stages 0 and 1 | Cloud session |
+| 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
 | 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Written | Stages 0 and 1 | Cloud session |
 | 7 | Laptop: Strategy lab | Not written | Stages 0 and 1 | Cloud session |
 | 8 | Laptop: Replay and Screener in the new shell | Not written | Stages 0 and 1 | Cloud session |

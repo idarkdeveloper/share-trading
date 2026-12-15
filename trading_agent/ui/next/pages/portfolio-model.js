@@ -9,6 +9,7 @@
   var isNode = typeof module !== "undefined" && module.exports;
   var F = isNode ? require("../components/format.js") : window.IDEV.Format;
   var HF = isNode ? require("./holdings-freshness.js") : window.IDEV.HoldingsFreshness;
+  var HT = isNode ? require("./holdings-tiles.js") : window.IDEV.HoldingsTiles;
   var RP = isNode ? require("./range-pick.js") : window.IDEV.RangePick;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
@@ -77,11 +78,23 @@
     return null;
   }
 
-  function stopSetting(st) {
+  // What the holdings answer is, in the words refreshReason also uses: "unlinked", "groww" (the engine's error text), "load" (the answer did not
+  // arrive or has no list and no words), "none" (no holdings) or "ok".
+  function kindOf(d) {
+    if (!d) return "load";
+    if (d.linked === false) return "unlinked";
+    if (!Array.isArray(d.holdings)) return text(d.error) ? "groww" : "load";
+    return d.holdings.length ? "ok" : "none";
+  }
+
+  function stopSetting(st, kind) {
     var s = st && isObj(st.settings) ? st.settings : null, c = st && isObj(st.connections) ? st.connections : null;
     var on = s && typeof s.groww_gtt_stops === "boolean" ? s.groww_gtt_stops : null;
     if (on === null) return {on: null, line: "The stop-loss setting could not be read." + CHANGE_AT};
     if (!on) return {on: false, line: "Stop-losses at Groww are off." + CHANGE_AT};
+    // switched on, but with no holdings to keep a stop for the card must not say one is kept
+    if (kind === "unlinked") return {on: true, line: "Stop-losses at Groww are switched on, but Groww is not linked, so none can be kept there." + CHANGE_AT};
+    if (kind === "groww" || kind === "load") return {on: true, line: "Stop-losses at Groww are switched on; whether they are in place could not be checked." + CHANGE_AT};
     if (c && c.groww_gtt_active === true) return {on: true, line: "Stop-losses at Groww are on: a GTT stop-loss is kept for each live holding." + CHANGE_AT};
     return {on: true, line: "Stop-losses at Groww are switched on but not active in the current mode." + CHANGE_AT};
   }
@@ -97,7 +110,7 @@
     raw = isObj(raw) ? raw : {};
     var hr = raw.holdings, d = dataOf(hr), stRaw = dataOf(raw.state), fr = dataOf(raw.freshness);
     var cool = cooldownOf(d, now);
-    var base = {asOf: null, rows: [], unpricedLine: null, line: "", cooldown: cool, canRefreshFromGroww: false, stopSetting: stopSetting(stRaw),
+    var base = {asOf: null, rows: [], unpricedLine: null, line: "", cooldown: cool, canRefreshFromGroww: false, stopSetting: stopSetting(stRaw, kindOf(d)),
       stopSummary: {known: false, protected: null, none: null, unknown: null, line: "Stop-loss status is not known."}};
     function fail(state, kind, message, fresh, why) {
       var o = Object.assign({}, base, {state: state, kind: kind, message: message, freshness: fresh, stats: tilesNone(why)});
@@ -117,17 +130,15 @@
     var saved = fa.saved;
     var prot = !saved && stRaw && stRaw.page === "live" && isObj(stRaw.protection) ? stRaw.protection : null;
     var rows = d.holdings.filter(isObj).map(function (h) { return rowOf(h, prot); });
-    var unpricedRows = rows.filter(function (r) { return r.valueNum === null; }).length;
-    var unpriced = Math.max(Array.isArray(d.unpriced) ? d.unpriced.length : 0, unpricedRows);
+    var unpriced = HT.unpricedCount(d);
     var noneWorth = unpriced >= rows.length;
     var pl = noneWorth ? {text: NA, tone: "none"} : F.signed(d.pl, "inr"), pct = noneWorth ? {text: NA} : F.signed(d.pl_pct, "pct");
 
-    var value = {label: "Value of holdings", icon: "value", value: noneWorth ? NA : F.inr(d.value), tone: "none", sub: unpriced > 0 ? unpriced + " without a price" : "",
+    var value = {label: "Value of holdings", icon: "value", value: noneWorth ? NA : F.inr(d.value), tone: "none", sub: HT.unpricedSub(unpriced),
       freshness: fresh.state === "stale" ? {state: "stale", asOf: fresh.asOf} : fresh};
     var invested = {label: "Invested", icon: "holdings", value: F.inr(d.invested), sub: "what you paid, all holdings", tone: "none"};
-    var change = {label: "Profit or loss", icon: "change", value: pl.text, tone: pl.tone, sub: pl.text === NA ? "" : (pct.text === NA ? "" : pct.text + " ") + "on holdings with a price"};   // no dot: a wrapped line never starts or ends with a lone separator
-    var cash = {label: "Cash", icon: "cash", value: F.inr(d.cash), sub: "", tone: "none"};
-    cash.sub = cash.value !== NA && F.isTime(d.cash_as_of) ? "As of " + F.ist(d.cash_as_of, now) : cash.value !== NA ? "" : "Not supplied";
+    var change = {label: "Profit or loss", icon: "change", value: pl.text, tone: pl.tone, sub: HT.plSub(pl.text, pct.text)};
+    var c = HT.cash(d, now), cash = {label: "Cash", icon: "cash", value: c.value, sub: c.sub, tone: "none"};
 
     var counts = {p: 0, n: 0, u: 0};
     rows.forEach(function (r) { if (r.stop.text === "Protected") counts.p++; else if (r.stop.text === "No stop-loss") counts.n++; else counts.u++; });
@@ -152,7 +163,8 @@
   }
 
   // The engine's saved days: one value (and the invested amount it also saved) per trading day.
-  function chart(eq, now) {
+  // `kind` is the holdings answer's kind (kindOf): with no history, a portfolio that is not linked says so instead of "no history yet".
+  function chart(eq, now, kind) {
     var d = dataOf(eq);
     if (!d || !Array.isArray(d.days)) return {state: "error", message: ERROR_TEXT, points: [], invested: null, tabs: [], investedNote: ""};
     var pts = [], inv = [];
@@ -161,7 +173,7 @@
       if (isNum(x.value)) pts.push({t: x.day, v: x.value});
       if (isNum(x.invested)) inv.push({t: x.day, v: x.invested});
     });
-    if (!pts.length) return {state: "empty", message: "No value history yet", points: [], invested: null, tabs: [], investedNote: ""};
+    if (!pts.length) return {state: "empty", message: kind === "unlinked" ? "Groww is not linked" : "No value history yet", points: [], invested: null, tabs: [], investedNote: ""};
     var tabs = [{id: "value", label: "Value"}];
     if (inv.length >= 2) tabs.push({id: "invested", label: "Invested vs value"});
     return {state: "ready", message: "", points: pts, invested: inv.length >= 2 ? inv : null, tabs: tabs,
