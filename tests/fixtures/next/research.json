@@ -1,0 +1,881 @@
+{
+ "state": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  },
+  "halt": null,
+  "deals": [
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-12",
+    "report_date": "2026-12-12",
+    "size": "1000 sh @ ₹100",
+    "exchange": "NSE",
+    "key": "46f52e84102ed537",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-E",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-12",
+    "report_date": "2026-12-13",
+    "size": "500 sh (₹25000)",
+    "exchange": "NSE",
+    "key": "cca3377643f4ec6d",
+    "status": "analysed",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-20",
+    "report_date": "2026-11-20",
+    "size": "400 sh @ ₹98",
+    "exchange": "NSE",
+    "key": "9a0c139a5665026e",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   }
+  ],
+  "recommendations": [
+   {
+    "at": "2026-12-14T04:00:00+00:00",
+    "action": "sell",
+    "ticker": "SAMPLE-C",
+    "headline": "Sample Investor Two sold more SAMPLE-C",
+    "rationale": "An invented reason. Made after the last price bar, so no trading day follows it yet.",
+    "confidence": "medium",
+    "suggested_notional_usd": 12000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "index": 8
+   },
+   {
+    "at": "2026-12-12T04:00:00+00:00",
+    "action": "watch",
+    "ticker": "PORTFOLIO",
+    "headline": "A general note on the whole portfolio",
+    "rationale": "An invented general note: the book is concentrated in two names.",
+    "confidence": "medium",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "",
+    "index": 7
+   },
+   {
+    "at": "2026-12-10T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-E",
+    "headline": "Sample Investor Two bought SAMPLE-E <b>today</b>",
+    "rationale": "<img src=x onerror=alert(1)> Sample reason with <b>markup</b> & a quote \" and an apostrophe '.",
+    "confidence": "medium",
+    "suggested_notional_usd": 30000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "index": 6
+   },
+   {
+    "at": "2026-11-10T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-B",
+    "headline": "Sample Investor One bought SAMPLE-B",
+    "rationale": "An invented reason. A small buy, kept small on purpose.",
+    "confidence": "medium",
+    "suggested_notional_usd": 20000.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 5
+   },
+   {
+    "at": "2026-09-10T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-F",
+    "headline": "Sample Investor One bought SAMPLE-F",
+    "rationale": "An invented reason. Its price history cannot be read, so it cannot be scored.",
+    "confidence": "low",
+    "suggested_notional_usd": 10000.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 4
+   },
+   {
+    "at": "2026-09-05T04:00:00+00:00",
+    "action": "hold",
+    "ticker": "SAMPLE-A",
+    "headline": "Keep SAMPLE-A",
+    "rationale": "An invented reason. The thesis has not changed.",
+    "confidence": "medium",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "",
+    "index": 3
+   },
+   {
+    "at": "2026-09-04T04:00:00+00:00",
+    "action": "watch",
+    "ticker": "SAMPLE-D",
+    "headline": "SAMPLE-D is worth watching",
+    "rationale": "An invented reason. Nothing to do yet.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "",
+    "dismissed": true,
+    "index": 2
+   },
+   {
+    "at": "2026-09-03T04:00:00+00:00",
+    "action": "sell",
+    "ticker": "SAMPLE-C",
+    "headline": "Sample Investor Two sold SAMPLE-C; you hold some",
+    "rationale": "An invented reason. The seller has cut the position twice this quarter.",
+    "confidence": "medium",
+    "suggested_notional_usd": 15000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "index": 1
+   },
+   {
+    "at": "2026-09-01T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-A",
+    "headline": "Sample Investor One bought SAMPLE-A; you hold none",
+    "rationale": "An invented reason. The deal is large against the usual size, the price is above its 200-day average and the sector is steady. The risk is a broad fall.",
+    "confidence": "high",
+    "suggested_notional_usd": 25000.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 0
+   }
+  ],
+  "runs": [
+   {
+    "at": "2026-12-15T04:30:00+00:00",
+    "new_trades": 1,
+    "recommendations": 1,
+    "orders": 0,
+    "model": "sample-model",
+    "refusal": false,
+    "fallback_used": false,
+    "stop": "max_tokens",
+    "usage": {
+     "requests": 3,
+     "input_tokens": 21000,
+     "output_tokens": 1800,
+     "cache_read_tokens": 9000,
+     "cache_write_tokens": 1200,
+     "cost_usd": 0.0123
+    }
+   },
+   {
+    "at": "2026-12-15T03:30:00+00:00",
+    "new_trades": 0,
+    "skipped": true
+   },
+   {
+    "at": "2026-12-15T02:30:00+00:00",
+    "new_trades": 1,
+    "recommendations": 1,
+    "orders": 0,
+    "model": "sample-model",
+    "refusal": false,
+    "fallback_used": false,
+    "stop": "step_limit",
+    "usage": {
+     "requests": 3,
+     "input_tokens": 21000,
+     "output_tokens": 1800,
+     "cache_read_tokens": 9000,
+     "cache_write_tokens": 1200,
+     "cost_usd": 0.0456
+    }
+   },
+   {
+    "at": "2026-12-14T11:30:00+00:00",
+    "new_trades": 1,
+    "recommendations": 0,
+    "orders": 0,
+    "model": "sample-model",
+    "refusal": true,
+    "fallback_used": true,
+    "stop": "refusal",
+    "usage": {
+     "requests": 3,
+     "input_tokens": 21000,
+     "output_tokens": 1800,
+     "cache_read_tokens": 9000,
+     "cache_write_tokens": 1200,
+     "cost_usd": null
+    }
+   },
+   {
+    "at": "2026-12-14T10:30:00+00:00",
+    "new_trades": 2,
+    "recommendations": 2,
+    "orders": 0,
+    "model": "sample-model",
+    "refusal": false,
+    "fallback_used": false,
+    "stop": "end_turn",
+    "usage": {
+     "requests": 3,
+     "input_tokens": 21000,
+     "output_tokens": 1800,
+     "cache_read_tokens": 9000,
+     "cache_write_tokens": 1200,
+     "cost_usd": 0.0123
+    }
+   },
+   {
+    "at": "2026-12-14T09:30:00+00:00",
+    "new_trades": 2,
+    "dry_run": true
+   },
+   {
+    "at": "2026-12-14T08:30:00+00:00",
+    "new_trades": 0,
+    "skipped": true
+   },
+   {
+    "at": "2026-12-14T07:30:00+00:00",
+    "new_trades": 0,
+    "skipped": true
+   },
+   {
+    "at": "2026-12-14T06:30:00+00:00",
+    "new_trades": 0,
+    "skipped": true
+   },
+   {
+    "at": "2026-12-14T05:30:00+00:00",
+    "new_trades": 0,
+    "skipped": true
+   },
+   {
+    "at": "2026-12-14T04:30:00+00:00",
+    "new_trades": 0,
+    "skipped": true
+   },
+   {
+    "at": "2026-12-14T03:30:00+00:00",
+    "new_trades": 3,
+    "baseline": true
+   }
+  ]
+ },
+ "state_empty": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  },
+  "halt": null,
+  "deals": [],
+  "recommendations": [],
+  "runs": []
+ },
+ "approvals": {
+  "on": false
+ },
+ "scorecard": {
+  "summary": {
+   "recommendations": 8,
+   "horizons": [
+    5,
+    20,
+    60
+   ],
+   "benchmark": "own index fund",
+   "per_universe": true,
+   "by_action": {
+    "buy": {
+     "5": {
+      "n": 2,
+      "mean_excess": 0.011894506438810404,
+      "median_excess": 0.011894506438810404,
+      "hit_rate": 0.5,
+      "n_r": 2,
+      "expectancy_r": 0.18295231946459112,
+      "avg_win_r": 1.3315986714241776,
+      "avg_loss_r": -0.9656940324949954
+     },
+     "20": {
+      "n": 2,
+      "mean_excess": 0.029436734415077437,
+      "median_excess": 0.029436734415077437,
+      "hit_rate": 0.5,
+      "n_r": 2,
+      "expectancy_r": 1.2071907379162317,
+      "avg_win_r": 2.572269962677649,
+      "avg_loss_r": -0.15788848684518575
+     },
+     "60": {
+      "n": 1,
+      "mean_excess": 0.1717298573960604,
+      "median_excess": 0.1717298573960604,
+      "hit_rate": 1.0,
+      "n_r": 1,
+      "expectancy_r": 9.41873636202301,
+      "avg_win_r": 9.41873636202301,
+      "avg_loss_r": null
+     }
+    },
+    "sell": {
+     "5": {
+      "n": 1,
+      "mean_excess": 0.009805970722059465,
+      "median_excess": 0.009805970722059465,
+      "hit_rate": 0.0,
+      "n_r": 1,
+      "expectancy_r": -0.5609904773308969,
+      "avg_win_r": null,
+      "avg_loss_r": -0.5609904773308969
+     },
+     "20": {
+      "n": 1,
+      "mean_excess": -0.012292168506941592,
+      "median_excess": -0.012292168506941592,
+      "hit_rate": 1.0,
+      "n_r": 1,
+      "expectancy_r": 0.7032235434507516,
+      "avg_win_r": 0.7032235434507516,
+      "avg_loss_r": null
+     },
+     "60": {
+      "n": 1,
+      "mean_excess": -0.03439829237743064,
+      "median_excess": -0.03439829237743064,
+      "hit_rate": 1.0,
+      "n_r": 1,
+      "expectancy_r": 1.9678943581558805,
+      "avg_win_r": 1.9678943581558805,
+      "avg_loss_r": null
+     }
+    },
+    "watch": {
+     "5": {
+      "n": 1,
+      "mean_excess": -0.0033545301104008773,
+      "median_excess": -0.0033545301104008773
+     },
+     "20": {
+      "n": 1,
+      "mean_excess": 0.008717368248903679,
+      "median_excess": 0.008717368248903679
+     },
+     "60": {
+      "n": 1,
+      "mean_excess": 0.02457585565515341,
+      "median_excess": 0.02457585565515341
+     }
+    },
+    "hold": {
+     "5": {
+      "n": 1,
+      "mean_excess": 0.012036933779663306,
+      "median_excess": 0.012036933779663306
+     },
+     "20": {
+      "n": 1,
+      "mean_excess": 0.05466784993849849,
+      "median_excess": 0.05466784993849849
+     },
+     "60": {
+      "n": 1,
+      "mean_excess": 0.17528492826893238,
+      "median_excess": 0.17528492826893238
+     }
+    }
+   },
+   "by_benchmark": {
+    "MID150BEES": {
+     "watch": {
+      "5": {
+       "n": 1,
+       "mean_excess": -0.0033545301104008773,
+       "median_excess": -0.0033545301104008773
+      },
+      "20": {
+       "n": 1,
+       "mean_excess": 0.008717368248903679,
+       "median_excess": 0.008717368248903679
+      },
+      "60": {
+       "n": 1,
+       "mean_excess": 0.02457585565515341,
+       "median_excess": 0.02457585565515341
+      }
+     }
+    },
+    "NIFTYBEES": {
+     "buy": {
+      "5": {
+       "n": 2,
+       "mean_excess": 0.011894506438810404,
+       "median_excess": 0.011894506438810404,
+       "hit_rate": 0.5,
+       "n_r": 2,
+       "expectancy_r": 0.18295231946459112,
+       "avg_win_r": 1.3315986714241776,
+       "avg_loss_r": -0.9656940324949954
+      },
+      "20": {
+       "n": 2,
+       "mean_excess": 0.029436734415077437,
+       "median_excess": 0.029436734415077437,
+       "hit_rate": 0.5,
+       "n_r": 2,
+       "expectancy_r": 1.2071907379162317,
+       "avg_win_r": 2.572269962677649,
+       "avg_loss_r": -0.15788848684518575
+      },
+      "60": {
+       "n": 1,
+       "mean_excess": 0.1717298573960604,
+       "median_excess": 0.1717298573960604,
+       "hit_rate": 1.0,
+       "n_r": 1,
+       "expectancy_r": 9.41873636202301,
+       "avg_win_r": 9.41873636202301,
+       "avg_loss_r": null
+      }
+     },
+     "sell": {
+      "5": {
+       "n": 1,
+       "mean_excess": 0.009805970722059465,
+       "median_excess": 0.009805970722059465,
+       "hit_rate": 0.0,
+       "n_r": 1,
+       "expectancy_r": -0.5609904773308969,
+       "avg_win_r": null,
+       "avg_loss_r": -0.5609904773308969
+      },
+      "20": {
+       "n": 1,
+       "mean_excess": -0.012292168506941592,
+       "median_excess": -0.012292168506941592,
+       "hit_rate": 1.0,
+       "n_r": 1,
+       "expectancy_r": 0.7032235434507516,
+       "avg_win_r": 0.7032235434507516,
+       "avg_loss_r": null
+      },
+      "60": {
+       "n": 1,
+       "mean_excess": -0.03439829237743064,
+       "median_excess": -0.03439829237743064,
+       "hit_rate": 1.0,
+       "n_r": 1,
+       "expectancy_r": 1.9678943581558805,
+       "avg_win_r": 1.9678943581558805,
+       "avg_loss_r": null
+      }
+     },
+     "hold": {
+      "5": {
+       "n": 1,
+       "mean_excess": 0.012036933779663306,
+       "median_excess": 0.012036933779663306
+      },
+      "20": {
+       "n": 1,
+       "mean_excess": 0.05466784993849849,
+       "median_excess": 0.05466784993849849
+      },
+      "60": {
+       "n": 1,
+       "mean_excess": 0.17528492826893238,
+       "median_excess": 0.17528492826893238
+      }
+     }
+    }
+   },
+   "pending": 3,
+   "membership_warnings": [],
+   "assumed_membership": 0,
+   "unknown_membership": 0
+  },
+  "rows": [
+   {
+    "index": 0,
+    "at": "2026-09-01T04:00:00+00:00",
+    "ticker": "SAMPLE-A",
+    "action": "buy",
+    "confidence": "high",
+    "headline": "Sample Investor One bought SAMPLE-A; you hold none",
+    "investor": "Sample Investor One",
+    "dismissed": false,
+    "returns": {
+     "5": 0.028204502221781613,
+     "20": 0.0604559547328154,
+     "60": 0.19502184286634394
+    },
+    "excess": {
+     "5": 0.03119449372035188,
+     "20": 0.052754432204026536,
+     "60": 0.1717298573960604
+    },
+    "excess_nifty": {
+     "5": 0.03119449372035188,
+     "20": 0.052754432204026536,
+     "60": 0.1717298573960604
+    },
+    "correct": {
+     "5": true,
+     "20": true,
+     "60": true
+    },
+    "r": {
+     "5": 1.3315986714241776,
+     "20": 2.572269962677649,
+     "60": 9.41873636202301
+    },
+    "risk": 0.017377639537296197,
+    "error": null,
+    "benchmark": "NIFTYBEES",
+    "entry_date": "2026-09-02",
+    "entry_price": 120.0163,
+    "cost": 0.008054452
+   },
+   {
+    "index": 1,
+    "at": "2026-09-03T04:00:00+00:00",
+    "ticker": "SAMPLE-C",
+    "action": "sell",
+    "confidence": "medium",
+    "headline": "Sample Investor Two sold SAMPLE-C; you hold some",
+    "investor": "Sample Investor Two",
+    "dismissed": false,
+    "returns": {
+     "5": 0.007467357719525669,
+     "20": -3.78750124588878e-05,
+     "60": 0.0014372570517293681
+    },
+    "excess": {
+     "5": 0.009805970722059465,
+     "20": -0.012292168506941592,
+     "60": -0.03439829237743064
+    },
+    "excess_nifty": {
+     "5": 0.009805970722059465,
+     "20": -0.012292168506941592,
+     "60": -0.03439829237743064
+    },
+    "correct": {
+     "5": false,
+     "20": true,
+     "60": true
+    },
+    "r": {
+     "5": -0.5609904773308969,
+     "20": 0.7032235434507516,
+     "60": 1.9678943581558805
+    },
+    "risk": 0.017479745411570456,
+    "error": null,
+    "benchmark": "NIFTYBEES",
+    "entry_date": "2026-09-04",
+    "entry_price": 100.33,
+    "cost": 0.009155785333333333
+   },
+   {
+    "index": 2,
+    "at": "2026-09-04T04:00:00+00:00",
+    "ticker": "SAMPLE-D",
+    "action": "watch",
+    "confidence": "low",
+    "headline": "SAMPLE-D is worth watching",
+    "investor": "",
+    "dismissed": true,
+    "returns": {
+     "5": -0.00029660488198202106,
+     "20": 0.014368538765010097,
+     "60": 0.042519125735512864
+    },
+    "excess": {
+     "5": -0.0033545301104008773,
+     "20": 0.008717368248903679,
+     "60": 0.02457585565515341
+    },
+    "excess_nifty": {
+     "5": 0.010003576784155976,
+     "20": 0.005959991805755349,
+     "60": 0.018270060499106622
+    },
+    "correct": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "r": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "risk": 0.016620432140834515,
+    "error": null,
+    "benchmark": "MID150BEES",
+    "entry_date": "2026-09-05",
+    "entry_price": 104.179,
+    "cost": 0.008054452
+   },
+   {
+    "index": 3,
+    "at": "2026-09-05T04:00:00+00:00",
+    "ticker": "SAMPLE-A",
+    "action": "hold",
+    "confidence": "medium",
+    "headline": "Keep SAMPLE-A",
+    "investor": "",
+    "dismissed": false,
+    "returns": {
+     "5": 0.027809205726529118,
+     "20": 0.06356378116925154,
+     "60": 0.20435632541678395
+    },
+    "excess": {
+     "5": 0.012036933779663306,
+     "20": 0.05466784993849849,
+     "60": 0.17528492826893238
+    },
+    "excess_nifty": {
+     "5": 0.012036933779663306,
+     "20": 0.05466784993849849,
+     "60": 0.17528492826893238
+    },
+    "correct": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "r": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "risk": 0.015791338496535547,
+    "error": null,
+    "benchmark": "NIFTYBEES",
+    "entry_date": "2026-09-06",
+    "entry_price": 121.4418,
+    "cost": 0.008054452
+   },
+   {
+    "index": 4,
+    "at": "2026-09-10T04:00:00+00:00",
+    "ticker": "SAMPLE-F",
+    "action": "buy",
+    "confidence": "low",
+    "headline": "Sample Investor One bought SAMPLE-F",
+    "investor": "Sample Investor One",
+    "dismissed": false,
+    "returns": {},
+    "excess": {},
+    "excess_nifty": {},
+    "correct": {},
+    "r": {},
+    "risk": null,
+    "error": "RuntimeError: no price history (invented)",
+    "benchmark": "NIFTYBEES"
+   },
+   {
+    "index": 5,
+    "at": "2026-11-10T04:00:00+00:00",
+    "ticker": "SAMPLE-B",
+    "action": "buy",
+    "confidence": "medium",
+    "headline": "Sample Investor One bought SAMPLE-B",
+    "investor": "Sample Investor One",
+    "dismissed": false,
+    "returns": {
+     "5": 0.005501324238747607,
+     "20": 0.014497270144704366,
+     "60": null
+    },
+    "excess": {
+     "5": -0.007405480842731071,
+     "20": 0.006119036626128338,
+     "60": null
+    },
+    "excess_nifty": {
+     "5": -0.007405480842731071,
+     "20": 0.006119036626128338,
+     "60": null
+    },
+    "correct": {
+     "5": false,
+     "20": false,
+     "60": null
+    },
+    "r": {
+     "5": -0.9656940324949954,
+     "20": -0.15788848684518575,
+     "60": null
+    },
+    "risk": 0.016742293416641633,
+    "error": null,
+    "benchmark": "NIFTYBEES",
+    "entry_date": "2026-11-11",
+    "entry_price": 108.1376,
+    "cost": 0.008762452
+   },
+   {
+    "index": 6,
+    "at": "2026-12-10T04:00:00+00:00",
+    "ticker": "SAMPLE-E",
+    "action": "buy",
+    "confidence": "medium",
+    "headline": "Sample Investor Two bought SAMPLE-E <b>today</b>",
+    "investor": "Sample Investor Two",
+    "dismissed": false,
+    "returns": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "excess": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "excess_nifty": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "correct": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "r": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "risk": 0.016318609974339402,
+    "error": null,
+    "benchmark": "NIFTYBEES",
+    "entry_date": "2026-12-11",
+    "entry_price": 111.9782,
+    "cost": 0.007582451999999999
+   },
+   {
+    "index": 8,
+    "at": "2026-12-14T04:00:00+00:00",
+    "ticker": "SAMPLE-C",
+    "action": "sell",
+    "confidence": "medium",
+    "headline": "Sample Investor Two sold more SAMPLE-C",
+    "investor": "Sample Investor Two",
+    "dismissed": false,
+    "returns": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "excess": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "excess_nifty": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "correct": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "r": {
+     "5": null,
+     "20": null,
+     "60": null
+    },
+    "risk": null,
+    "error": "no trading day after the recommendation yet",
+    "benchmark": "NIFTYBEES",
+    "entry_date": null,
+    "entry_price": null,
+    "cost": 0.009549118666666667
+   }
+  ]
+ },
+ "scorecard_empty": {
+  "summary": {
+   "recommendations": 0,
+   "horizons": [
+    5,
+    20,
+    60
+   ],
+   "benchmark": "^NSEI",
+   "per_universe": false,
+   "by_action": {},
+   "by_benchmark": {},
+   "pending": 0,
+   "membership_warnings": [],
+   "assumed_membership": 0,
+   "unknown_membership": 0
+  },
+  "rows": []
+ }
+}

@@ -31,7 +31,8 @@ FIXTURES = sorted((HERE / "fixtures" / "next").glob("*.json"))
 SYMBOL = re.compile(r"^SAMPLE-[A-Z]$")
 COMPANY = re.compile(r"^Sample Company [A-Z]$")
 INVESTOR = re.compile(r"^Sample Investor [A-Za-z]+$")
-NAME_KEYS = {"symbol": SYMBOL, "ticker": SYMBOL, "investor": INVESTOR, "watch_investor": INVESTOR}
+TICKER = re.compile(r"^(SAMPLE-[A-Z]|PORTFOLIO)$")   # PORTFOLIO is the engine's own word for a general note (agent.py send_recommendation), not a name
+NAME_KEYS = {"symbol": SYMBOL, "ticker": TICKER, "investor": INVESTOR, "watch_investor": INVESTOR}
 
 
 def _walk(node, path=()):

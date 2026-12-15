@@ -117,3 +117,16 @@ What the engine does not tell the page (so the model does not show or use it): t
 carries no time; the model counts the page's own record of when the answer arrived, and holds an engine `reviewed_at` to the same two-minute rule if one is ever supplied.
 `est_value` is the engine's own quantity times price (rupees); no figure is computed in the browser. The older `overview-*.json` approvals answers use made-up ids (`sample-offer-1`) and codes
 (`A1`): they are only counted by the Overview, and the approvals model would (correctly) refuse to act on them.
+
+## `research.json` (the AI research page: recommendations, track record, recent runs)
+
+Built by `tests/next_research_answers.py`, rebuilt and compared to the last digit by `tests/test_next_research.py`. `state` is `App.snapshot()` itself over a state file written by
+`State.record_recommendation`, `dismiss_recommendation`, `record_run` and `mark_seen` (record times passed in, `App.deals` supplying `DisclosedTrade` objects), reduced to
+`now, page, settings (a subset), connections, halt, deals, recommendations, runs`. `state_empty` is the same with nothing recorded. `approvals` is `App.approvals("state")` with
+approvals off (`{"on": false}`). `scorecard` is `scorecard.score_recommendations` over the same stored recommendations with the cost model and benchmark rule of `App.scorecard`, a fake
+price source of invented bars and fake index membership; `scorecard_empty` has no recommendations. States present: a buy right at 5, 20 and 60 days; a buy that beat its index but not its
+round-trip cost (so `correct` is false while `returns` and `excess` are positive); a sell that lagged its index (right); a watch and a hold (not scored); a too-recent buy; a call made after the
+last price bar (`error` "no trading day after the recommendation yet"); one whose history raised; a PORTFOLIO note (not scored); one dismissed; one with markup in its rationale. The five run shapes
+of `runner.run_once` (baseline, skipped, dry run, a full run with `usage` from `agent.Usage.to_dict`, with refusal, step limit and reply cut short). No broker named `groww` and no network is touched.
+
+What the engine does not supply, so the page shows "Not available" or leaves it out: the buy-filter result of a recommendation, a link from a recommendation to an offer, a confidence number.

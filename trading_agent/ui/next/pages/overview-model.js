@@ -7,10 +7,10 @@
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
   var F = isNode ? require("../components/format.js") : window.IDEV.Format;
-  function app() { return isNode ? require("../app.js") : window.IDEV.App; }
   var HF = isNode ? require("./holdings-freshness.js") : window.IDEV.HoldingsFreshness;
   var HT = isNode ? require("./holdings-tiles.js") : window.IDEV.HoldingsTiles;
   var RP = isNode ? require("./range-pick.js") : window.IDEV.RangePick;
+  var Perm = isNode ? require("./permission.js") : window.IDEV.Permission;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.", DAY_MS = 864e5;
   var KEYS = ["state", "holdings", "equity", "regime", "freshness", "integration", "health", "approvals"];
@@ -218,17 +218,7 @@
     return {rows: rows, total: list.length};
   }
 
-  var PERMISSION = {recommend: "No order is placed in this mode", "recommend-live": "No order is placed in this mode", practice: "Practice order only",
-    dry: "Needs your approval", approve: "Needs your approval", auto: "The agent may place it", stopped: "Trading is stopped"};
-
-  function permission(raw) {
-    function wrap(r) { return good(r) ? {ok: true, value: r.data} : {ok: false, error: {status: isObj(r) && isNum(r.status) ? r.status : 0, message: isObj(r) ? r.message : ""}}; }
-    try {
-      var v = app().interpret(wrap(raw.state), wrap(raw.approvals));
-      var badge = v && v.known === true && v.mode ? v.mode.badge : "";
-      return Object.prototype.hasOwnProperty.call(PERMISSION, badge) ? PERMISSION[badge] : "Not known";
-    } catch (e) { return "Not known"; }
-  }
+  function permission(raw) { return Perm.text(raw.state, raw.approvals); }   // the shared line (permission.js), the same one the AI research page shows
 
   function confidenceOf(c) { return isNum(c) ? c : text(c); }
   function cap(s) { var t = text(s); return t ? t.charAt(0).toUpperCase() + t.slice(1) : null; }

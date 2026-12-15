@@ -564,6 +564,7 @@ function shortFigureLines() {
 
 async function stage5Checks(page, id, st, width, fail) {
   if (id === 'deals') return deals6Checks(page, st, width, fail);
+  if (id === 'research') return research6Checks(page, st, width, fail);
   const text = await page.evaluate(() => document.body.innerText);
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
   if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
@@ -768,6 +769,76 @@ async function runStage6(browser, base, problems, shots) {
   }
 }
 
+// ===================== Stage 6, part 2: the AI research page (recommendations, track record, recent runs), fed from tests/fixtures/next/research.json ===
+// Read-only by construction: the fixture handler answers every GET (and fails the run on a GET without a fixture, on any POST and on any other host), and
+// nothing on this page can send anything. States: `live` (every section ready), `empty` (nothing recommended, nothing scored, no runs), `failing` (the
+// scorecard answers 500: only the track record fails, with its retry). Pictures (png) go to S6_SHOTS when it is set.
+function researchAnswers(name) {
+  const fx = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'research.json'), 'utf8')), ov = FX('overview-live');
+  const empty = name === 'empty';
+  const scorecard = name === 'failing' ? { __error: { status: 500, message: 'the scorecard could not be read (fixture)' } } : empty ? fx.scorecard_empty : fx.scorecard;
+  return { '/api/state': empty ? fx.state_empty : fx.state, '/api/approvals': fx.approvals, '/api/freshness': ov.freshness, '/api/scorecard': scorecard };
+}
+async function research6Checks(page, st, width, fail) {
+  const text = await page.evaluate(() => document.body.innerText);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/i, /\bExecute\b/, /Buy now/i, /Paper buy/i, /Place (REAL |practice )?order/i]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
+  const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (store.local.length || store.session.length || store.cookie) fail(`something is in browser storage: ${JSON.stringify(store)}`);
+  (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
+  const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
+  const want = { live: { 'rs-recs': 'ready', 'rs-track': 'ready', 'rs-runs': 'ready' }, empty: { 'rs-recs': 'empty', 'rs-track': 'empty', 'rs-runs': 'empty' },
+    failing: { 'rs-recs': 'ready', 'rs-track': 'error', 'rs-runs': 'ready' } }[st.name];
+  if (JSON.stringify(sections) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(sections)}, expected ${JSON.stringify(want)}`);
+  const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
+    .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('.rs-fold-btn, [data-retry]') || (e.matches('[data-action="refresh-track"]') && /^Refresh/.test(e.textContent.trim())))))
+    .map((e) => `${e.tagName.toLowerCase()}:${(e.textContent || '').trim().slice(0, 30)}`));
+  odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
+  const flat = await page.evaluate(() => document.querySelector('#page').textContent.replace(/\s+/g, ' '));   // all the text, including what a closed fold holds
+  if (await page.locator('#page a[href]').count()) fail('the research page holds a link');
+  if (st.name === 'live') {
+    for (const w of ['A recommendation is Claude\'s view, not an order.', 'Inputs to research, not recommendations.', 'Failed: wrong at 20 days', 'Passed: right at 60 days', 'Incomplete: too recent',
+      'Not evaluated: watch or hold', 'Dismiss and restore stay on the current dashboard for now.', 'baseline: recorded as seen, not analysed', 'Prompted by Sample Investor One\'s deal', 'No order linked']) {
+      if (!flat.includes(w)) fail(`the live page never says "${w}"`);
+    }
+    if (!/Buy filters ?Not available/.test(flat)) fail('a card does not say its buy filters are Not available');
+    if (await page.locator('#page img').count()) fail('markup in the engine\'s reasoning became a real element (an img)');
+    if (!flat.includes('<img src=x onerror=alert(1)>')) fail('the hostile reasoning is not shown as plain text');
+    const cards = await page.evaluate(() => [...document.querySelectorAll('.rs-card')].map((c) => ({ why: c.querySelector('.rs-why') ? c.querySelector('.rs-why').scrollHeight <= c.querySelector('.rs-why').clientHeight + 1 : false })));
+    if (!cards.length || cards.some((c) => !c.why)) fail('a recommendation\'s reasoning is clipped');
+    const profit = await page.evaluate(() => { const p = document.createElement('span'); p.style.color = 'var(--profit)'; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; });
+    const failed = await page.evaluate(() => [...document.querySelectorAll('[data-verdict="Failed"]')].map((e) => ({ color: getComputedStyle(e).color, text: e.innerText })));
+    if (!failed.length) fail('no Failed verdict is drawn');
+    failed.forEach((f) => { if (f.color === profit) fail(`a Failed verdict is drawn green: ${f.text}`); });
+    const groups = await page.evaluate(() => [...document.querySelectorAll('.rs-fold-btn')].map((b) => b.getAttribute('aria-expanded')));
+    if (groups.length !== 1 || groups[0] !== 'false') fail(`expected one folded group of quiet runs, got ${JSON.stringify(groups)}`);
+    if (width === 1440) {   // Refresh asks the scorecard once and comes back on; the fold opens in place
+      const [resp] = await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === '/api/scorecard', { timeout: 5000 }).catch(() => null), page.click('button[data-action="refresh-track"]')]);
+      if (!resp) fail('Refresh did not ask the scorecard');
+      await page.waitForFunction(() => { const b = document.querySelector('button[data-action="refresh-track"]'); return b && !b.disabled; }, null, { timeout: 5000 }).catch(() => fail('Refresh stayed off after the answer'));
+      await page.click('.rs-fold-btn');
+      if ((await page.getAttribute('.rs-fold-btn', 'aria-expanded')) !== 'true' || !(await page.isVisible('.rs-sub-runs'))) fail('the quiet-runs fold did not open in place');
+      await page.click('.rs-fold-btn');
+    }
+  }
+  if (st.name === 'empty') for (const w of ['No recommendations yet.', 'No recommendations to score yet.', 'No runs yet.']) if (!text.includes(w)) fail(`the empty page never says "${w}"`);
+  if (st.name === 'failing') {
+    if (!/Could not load this\. Try again\./.test(text) || !(await page.locator('button[data-retry="rs-track"]').count())) fail('the failing track record lacks its message or retry button');
+    if (/the scorecard could not be read/.test(text)) fail('the engine\'s error text reached the page');
+  }
+  const shot = { live: width === 1440 ? 'research-1440' : width === 1024 ? 'research-1024' : 'research-768', empty: width === 1440 ? 'research-empty-1440' : null, failing: width === 1440 ? 'research-failing-1440' : null }[st.name];
+  if (shot) await dealsShot(page, st, shot);
+}
+
+async function runResearch6(browser, base, problems, shots) {
+  for (const name of ['live', 'empty', 'failing']) {
+    for (const size of name === 'live' ? SIZES : [SIZES[0]]) {
+      const st = { name, answers: researchAnswers(name), allow: name === 'failing' ? [{ path: '/api/scorecard', status: 500 }] : [], shoot: () => false, clock: null, posts: [], shots };
+      await checkOne(browser, base, 'research', size, problems, shots, st);
+    }
+  }
+}
+
 async function main() {
   const dir = STAGE5 ? OUT5 : OUT;
   if (SHOTS && !STAGE6) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
@@ -779,7 +850,7 @@ async function main() {
   try {
     browser = await chromium.launch();
     if (STAGE5) await runStage5(browser, base, problems, shots);
-    else if (STAGE6) await runStage6(browser, base, problems, shots);
+    else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else {
       for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
       await checkBigFigures(browser, base, problems);
