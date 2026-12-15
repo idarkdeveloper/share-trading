@@ -742,6 +742,8 @@ async function dealsKeys(page, st, fail) {
   if (!stopDlg || stopDlg.stopInside || !stopDlg.typed || stopDlg.n !== 1 || !/HALT/.test(stopDlg.text)) fail(`keys: the Stop flow's own dialog is wrong: ${JSON.stringify(stopDlg)}`);
   await page.keyboard.press('Escape');   // cancelled: the stop is never confirmed here
   if (await page.locator('dialog[open]').count()) fail('keys: Escape did not close the Stop flow dialog');
+  const back = await page.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName));
+  if (back !== 'stop') fail(`keys: after the Stop flow was cancelled focus is on "${back}", expected the header Stop button`);
 }
 async function deals6Checks(page, st, width, fail) {
   const text = await page.evaluate(() => document.body.innerText);
@@ -759,7 +761,7 @@ async function deals6Checks(page, st, width, fail) {
     if (/logs in to Groww/.test(text)) fail('the practice state tells of a login to Groww');
   }
   if (st.name === 'real') {
-    if (!/REAL/.test(text) || !/Place REAL order/i.test(text) || !/Review reads the price and your cash from Groww now, and may log in to Groww to do it\. Placing checks the price and cash at Groww again\./.test(text)) fail('the real state does not say REAL on the offer and the Groww note near Review');
+    if (!/REAL/.test(text) || !/Place REAL order/i.test(text) || !/Review reads the price and your cash from Groww now, and may log in to Groww to do it\. Placing checks the price, and your cash or shares, at Groww again\./.test(text)) fail('the real state does not say REAL on the offer and the Groww note near Review');
     if (/Practice run/.test(text)) fail('the real state says Practice run');
     if (places.length !== 1 || places[0]) fail('Place is not on after the review of the real offer');
     if (process.env.S6_DEBUG) console.log(await page.evaluate(() => document.querySelector('#page').innerText.slice(0, 2500)));

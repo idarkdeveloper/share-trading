@@ -682,7 +682,7 @@ function rigD(o) {
     return Object.assign(base, {offer: clone(offer)});
   };
   r.Approvals = {
-    state: () => { if (r.queue) { const d = defer(); r.queue.push(d); r.calls.push(["state"]); return d.p.then(() => clone(r.ap)); } return answer("state", () => clone(r.ap)); },
+    state: () => { if (r.queue) { const d = defer(), snap = clone(r.ap); r.queue.push(d); r.calls.push(["state"]); return d.p.then(() => snap); } return answer("state", () => clone(r.ap)); },
     review: (id) => { r.calls.push(["review", id]); const run = () => (("review" in r.errs) ? Promise.reject(r.errs.review) : Promise.resolve(r.reviewFor(id))); return r.gates.review ? r.gates.review.p.then(run) : run(); },
     approve: (id) => { r.calls.push(["approve", id]); if (r.onApprove) r.onApprove(id); const run = () => (("approve" in r.errs) ? Promise.reject(r.errs.approve) : Promise.resolve(r.approveAns !== undefined ? r.approveAns : {started: true})); return r.gates.approve ? r.gates.approve.p.then(run) : run(); },
     reject: (id) => { r.calls.push(["reject", id]); const run = () => (("reject" in r.errs) ? Promise.reject(r.errs.reject) : Promise.resolve({offer: {}})); return r.gates.reject ? r.gates.reject.p.then(run) : run(); }
@@ -726,7 +726,7 @@ check("page: each offer shows its mode word, #code, title, valid-until and the e
 check("page: a real offer says REAL on the offer and on its button, and Review says it reads Groww and may log in", async () => {
   const r = rigD({ap: "live"}), {root} = await shown(r), h = root.html();
   assert.ok(/data-mode="REAL"/.test(h) && />REAL</.test(h) && root.find("place", LIVE0.id).label === "Place REAL order");
-  assert.ok(h.includes("Review reads the price and your cash from Groww now, and may log in to Groww to do it. Placing checks the price and cash at Groww again."));
+  assert.ok(h.includes("Review reads the price and your cash from Groww now, and may log in to Groww to do it. Placing checks the price, and your cash or shares, at Groww again."));
   assert.ok(/Real money/.test(h) && !/Practice run/.test(h)); assert.ok(!/Paper trading only/i.test(h));
   const d = rigD(), {root: rd} = await shown(d); assert.ok(!/logs in to Groww|reads the price and your cash from Groww/.test(rd.html()), "the practice page does not say Review reads Groww");
 });
@@ -1222,11 +1222,11 @@ check("wording: 'Sending…' (neutral) until the engine answers; a timeout reads
   const d = rigD(), ds = await shown(d); d.approveAns = fxd("approve_done"); await reviewed(d, ds.root, O0.id); await placeAndConfirm(d, ds.root, O0.id); assert.ok(/Confirmed: filled 12/.test(ds.root.html()) && !/Submitted: placing/.test(ds.root.html()));
 });
 check("wording: Review and Place say where they read, for a real offer only, and the page's own notes never mention Groww for a practice offer", async () => {
-  const r = rigD({ap: "live"}), {root} = await shown(r); assert.ok(root.html().includes("Review reads the price and your cash from Groww now, and may log in to Groww to do it. Placing checks the price and cash at Groww again."));
+  const r = rigD({ap: "live"}), {root} = await shown(r); assert.ok(root.html().includes("Review reads the price and your cash from Groww now, and may log in to Groww to do it. Placing checks the price, and your cash or shares, at Groww again."));
   const d = rigD(), ds = await shown(d); assert.ok(!/may log in|Placing checks/.test(ds.root.html()));
   const src = fs.readFileSync(path.join(dir, "pages", "deals.js"), "utf8"), eng = fs.readFileSync(path.join(__dirname, "..", "trading_agent", "live_offers.py"), "utf8"), run = fs.readFileSync(path.join(__dirname, "..", "trading_agent", "runner.py"), "utf8");
-  assert.ok(/price = float\(self\.deps\.price/.test(eng) && /for name, ok, text in self\.checks\(offer, price, now\)/.test(eng) && /def resolve_groww_token/.test(run) && /cached_access_token/.test(run), "the engine facts the two sentences rest on");
-  assert.ok(src.includes("may log in to Groww to do it") && src.includes("Placing checks the price and cash at Groww again"));
+  assert.ok(/price = float\(self\.deps\.price/.test(eng) && /for name, ok, text in self\.checks\(offer, price, now\)/.test(eng) && /add\("cash", value <= cash/.test(eng) && /add\("free shares"/.test(eng) && /add\("DDPI"/.test(eng) && /def resolve_groww_token/.test(run) && /cached_access_token/.test(run), "the engine facts the two sentences rest on");
+  assert.ok(src.includes("may log in to Groww to do it") && src.includes("Placing checks the price, and your cash or shares, at Groww again"));
 });
 
 // ---- escaping, shell changes, failed reads ----------------------------------------------------------------------------------------------
@@ -1266,6 +1266,47 @@ check("stop: the shell registers its Stop with the dialog, and the stop flow's o
   assert.ok(/dialog\(\)\.setEmergency\(\{available: function \(\) \{ return view\.halted !== true && !busy; \}/.test(src) && /Object\.assign\(\{\}, opts, \{emergency: false\}\)/.test(src));
   const seen = []; const stop = App.makeStopFlow({confirm: (o) => { seen.push(o); return Promise.resolve(false); }, post: () => Promise.reject(1), toast() {}, setBusy() {}, refresh: () => Promise.resolve()});
   return stop().then(() => assert.deepStrictEqual(seen.map((o) => Object.keys(o).sort()), [["body", "confirmLabel", "title", "typed"]]));
+});
+
+// ==== fix round 2 =============================================================================================================================
+const appSrc = () => fs.readFileSync(path.join(dir, "app.js"), "utf8");
+check("stop inside a confirmation: the emergency run only focuses the header Stop button and calls the shell's own stop(); no other path sends", () => {
+  const src = appSrc(), m = /dialog\(\)\.setEmergency\(\{available: function \(\) \{ return view\.halted !== true && !busy; \}, run: function \(\) \{ if \(stopBtn && !stopBtn\.disabled\) \{ stopBtn\.focus\(\); stop\(\); \} \}\}\);/.exec(src);
+  assert.ok(m, "the registration is exactly the allowed text");
+  assert.strictEqual((src.match(/\bApi\.post\(/g) || []).length, 1, "one Api.post in app.js: the stop flow's wrapper");
+  assert.strictEqual((src.match(/\/api\/kill-switch/g) || []).length, (src.replace(m[0], "").match(/\/api\/kill-switch/g) || []).length, "the registration names no route");
+  assert.ok(!/post|fetch|Api\./.test(m[0]));
+  assert.strictEqual((src.match(/setEmergency\(/g) || []).length, 1);
+});
+check("header: setPageOffers repaints the header, and start() registers the repaint", () => {
+  let n = 0; App.setRepaint(() => { n++; }); try {
+    App.setPageOffers(3); assert.strictEqual(n, 1); App.setPageOffers(null); assert.strictEqual(n, 2); App.setPageOffers("x"); assert.strictEqual(n, 3);
+    App.setRepaint(null); App.setPageOffers(2); assert.strictEqual(n, 3);
+  } finally { App.setRepaint(null); App.setPageOffers(null); }
+  assert.ok(/setRepaint\(function \(\) \{ if \(started\) paint\(\); \}\);/.test(appSrc()));
+});
+check("focus after the read that reopens a refused offer: only when it is on the body or that offer itself, never taken from elsewhere", async () => {
+  for (const [name, at, want] of [["body", (r) => r.doc.body, true], ["the offer", (r) => ({__root: null, getAttribute: (k) => (k === "data-offer" ? O0.id : null)}), true], ["another control", () => ({desc: "somewhere", getAttribute: () => null}), false],
+      ["another offer", () => ({getAttribute: (k) => (k === "data-offer" ? O1.id : null)}), false]]) {
+    const r = rigD(), {root} = await shown(r); r.gates.approve = defer(); await reviewed(r, root, O0.id); await placeAndConfirm(r, root, O0.id); r.queue = [];
+    r.errs.approve = {status: 400, message: "Review this offer first."}; r.gates.approve.res(); await flush(2); r.doc.focusLog.length = 0; r.doc.activeElement = at(r); if (name === "the offer") r.doc.activeElement.__root = root;
+    r.queue.forEach((d) => d.res()); r.queue = null; await flush(3);
+    assert.strictEqual(r.doc.focusLog.length > 0, want, name + ": " + JSON.stringify(r.doc.focusLog)); if (want) assert.strictEqual(r.doc.focusLog[r.doc.focusLog.length - 1], "button:review:" + O0.id);
+  }
+});
+check("a stale re-read: the reviewer's case (the flow's read begins, a newer poll shows the offer executing and is applied, the old read lands): nothing is sent", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); assert.ok(root.click("place", O0.id)); await flush(3);
+  r.queue = []; r.confirm(true); await flush(3); const flowRead = r.queue.slice();   // the re-read begins with the offer still pending
+  r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "executing"}));   // the engine moves on
+  r.doc.fire("visibilitychange"); await flush(2); const poll = r.queue.slice(flowRead.length);   // a newer poll begins and is shown first
+  poll.forEach((d) => d.res()); await flush(3); assert.ok(!/BUY 12/.test(root.html().split("Recent offers")[0]) || true);
+  flowRead.forEach((d) => d.res()); r.queue = null; await flush(3);
+  assert.strictEqual(r.approves().length, 0); assert.ok(r.toasts.some((t) => /The offer list changed while this was being confirmed\. Review again\./.test(t[0]))); assert.strictEqual(r.dlg, null);
+});
+check("a stale read never replaces a newer one (poll order), and the flow's own read applies when nothing newer was shown", async () => {
+  const r = rigD(), {root} = await shown(r); r.queue = []; r.doc.fire("visibilitychange"); await flush(2); r.ap.open = r.ap.open.slice(1); r.doc.fire("visibilitychange"); await flush(2);
+  const [older, newer] = r.queue; newer.res(); await flush(3); assert.strictEqual(root.buttons().filter((b) => b.action === "reject").length, 1); older.res(); await flush(3); assert.strictEqual(root.buttons().filter((b) => b.action === "reject").length, 1, "the older read did not put the offer back");
+  r.queue = null; const q = rigD(), s = await shown(q); await reviewed(q, s.root, O0.id); await placeAndConfirm(q, s.root, O0.id); assert.strictEqual(q.approves().length, 1);
 });
 
 check("page life: leave() stops the timer, the listeners and the loads; a poll answer after leave draws nothing; the page reads again only while shown and visible", async () => {

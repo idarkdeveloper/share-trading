@@ -57,6 +57,7 @@
   var latestView = null;
   function shellView() { return latestView; }
   var pageOffers = null, repaintHeader = null;
+  function setRepaint(f) { repaintHeader = typeof f === "function" ? f : null; }
   // The Deals page tells the header how many offers its own last read found (null: none known). The header and the navigation are redrawn at once.
   function setPageOffers(n) { pageOffers = typeof n === "number" ? n : null; if (typeof repaintHeader === "function") repaintHeader(); }
   // A page may ask to be told each time the header's view is painted (the Deals page redraws, so its buttons follow a stop or a lost mode at once).
@@ -317,10 +318,10 @@
     Toast.prepare();   // the polite live region must exist before the first message
     // Stop is never blocked by a confirmation: while one is open the page behind it is inert, so the dialog carries a Stop button of its own. It cancels
     // the open confirmation (nothing is sent) and starts the stop flow.
-    dialog().setEmergency({available: function () { return view.halted !== true && !busy; }, run: function () { if (stopBtn && !stopBtn.disabled) stop(); }});
+    dialog().setEmergency({available: function () { return view.halted !== true && !busy; }, run: function () { if (stopBtn && !stopBtn.disabled) { stopBtn.focus(); stop(); } }});
 
     var lastNav = null;
-    repaintHeader = function () { if (started) paint(); };
+    setRepaint(function () { if (started) paint(); });
     function paintNav() {
       if (shown === null) return;
       var html = navHtml(shown, navCounts({offers: effectiveOffers(view, pageOffers, shown === "deals")}));
@@ -385,7 +386,7 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    navCounts: navCounts, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
+    navCounts: navCounts, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

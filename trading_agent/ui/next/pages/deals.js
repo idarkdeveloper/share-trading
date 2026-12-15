@@ -27,10 +27,11 @@
   var BUSY_FLOW = "Another order is being confirmed or sent. Wait for it.";
   var BUSY_DIALOG = "A confirmation is open. Close it first.";
   var REVIEW_NOTE = "Review reads the price and your cash from Groww now, and may log in to Groww to do it.";   // runner.resolve_groww_token: a new login only when the saved token has expired
-  var PLACE_NOTE = "Placing checks the price and cash at Groww again.";   // live_offers.Approvals.approve runs every check again before it claims the offer
+  var PLACE_NOTE = "Placing checks the price, and your cash or shares, at Groww again.";   // live_offers.Approvals.approve runs every check again before it claims the offer: a buy checks cash, a sell free shares and DDPI
   var REJECT_FLOW = "This offer is being confirmed for placing. Close that first.";
   var SENT_REJECT = "An order for this offer was sent. It cannot be rejected from here until the engine's answer is known.";
   var REJECTED = "A reject was sent for this offer, so it is never placed from here.";
+  var CHANGED = "The offer list changed while this was being confirmed. Review again.";
   var NO_MATCH = "what was confirmed no longer matches this offer and its review.";
   var TONE_BADGE = {profit: "ok", warning: "warn", loss: "bad", none: "muted", flat: "muted"};
   var TONE_TOAST = {profit: "profit", warning: "warning", loss: "loss", none: "info", flat: "info"};
@@ -140,7 +141,7 @@
   function create(deps) {
     var Approvals = deps.Approvals, Market = deps.Market, Model = deps.ApprovalsModel, Dialog = deps.Dialog, Toast = deps.Toast, rec = recFor(Approvals);
     var alive = false, gen = 0, seq = 0, root = null, onClick = null, onVisible = null, timer = null, ticks = 0;
-    var raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null, unwatch = null;
+    var readSeq = 0, applied = 0, raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null, unwatch = null;
     var sections = null;   // the four sections under the approvals (deals-sections.js), drawn and loaded on their own
 
     function now() { return deps.now(); }
@@ -221,9 +222,11 @@
     }
     // Keyboard focus after something the page did: the offer's Place button if it is on, else its Review button, else the offer itself (a stable
     // target), so focus never falls to the page body. Only when focus is on the page, the body, or nowhere: never taken from another control.
-    function focusOffer(id) {
+    function focusOffer(id, strict) {
       if (!alive || !root || typeof root.querySelector !== "function" || typeof id !== "string" || !ID_RE.test(id)) return;
       var a = deps.doc && deps.doc.activeElement, body = deps.doc && deps.doc.body;
+      // strict (a change the person did not just cause): only when focus is on the body, nowhere, or on this offer itself
+      if (strict === true && a && a !== body && a !== (deps.doc && deps.doc.documentElement) && !(typeof a.getAttribute === "function" && a.getAttribute("data-offer") === id && !a.getAttribute("data-action"))) return;
       var onPage = !a || a === body || a === (deps.doc && deps.doc.documentElement) || (typeof root.contains === "function" && root.contains(a));
       if (!onPage) return;
       var el = null, order = ["place", "review"];
@@ -265,8 +268,8 @@
     }
     // An approve answer keeps its offer "busy" (so Place is off on every offer) until the offers were read again AFTER the answer and read well.
     function settleReads(mark) {
-      var r = raw && raw.approvals;
-      if (!r || r.ok !== true || !isObj(r.data) || !Array.isArray(r.data.open) || !Array.isArray(r.data.recent)) return;
+      var reopened = [], r = raw && raw.approvals;
+      if (!r || r.ok !== true || !isObj(r.data) || !Array.isArray(r.data.open) || !Array.isArray(r.data.recent)) return reopened;
       var d = r.data, executing = d.recent.some(function (o) { return isObj(o) && o.status === "executing"; });
       Object.keys(rec.pending).forEach(function (id) {
         if (rec.pending[id] > mark) return;
@@ -275,8 +278,9 @@
         // A DEFINITE refusal, then a read that began after it and still shows the offer waiting, with nothing executing and no Unknown: the engine did
         // not take the order, so a new Review and a new confirmation may follow. After an Unknown, placing, executing, placed or done it never does.
         var res = rec.results[id], waiting = d.open.some(function (o) { return isObj(o) && o.id === id && o.status === "pending"; });
-        if (res && res.kind === "refused" && waiting && rec.unknown[id] !== true && rec.placing[id] !== true && !executing) delete rec.sent[id];
+        if (res && res.kind === "refused" && waiting && rec.unknown[id] !== true && rec.placing[id] !== true && !executing) { delete rec.sent[id]; reopened.push(id); }
       });
+      return reopened;
     }
     // The count of offers in the engine's own open list, handed to the header so the navigation and the banner follow this page's reads (no extra request).
     function tellShell() {
@@ -287,10 +291,11 @@
     function fast() { return Object.keys(rec.placing).length > 0 || Object.keys(rec.unknown).length > 0 || Object.keys(rec.pending).length > 0; }
 
     function load() {
-      var g = gen, s = ++seq, mark = rec.n;
+      var g = gen, s = ++seq, mark = rec.n, rs = ++readSeq;
       return pollLoader.load({approvals: function () { return Approvals.state(); }, state: function () { return Market.state(); }}).then(function (res) {
-        if (!alive || g !== gen || res === null || s !== seq) return;
-        raw = res; readAt = now(); reconcile(); settleReads(mark); tellShell(); draw(); watchDialog();
+        if (!alive || g !== gen || res === null || s !== seq || rs < applied) return;   // a read that began before the one now shown never replaces it
+        applied = rs; raw = res; readAt = now(); reconcile(); var reopened = settleReads(mark); tellShell(); draw(); watchDialog();
+        reopened.forEach(function (id) { focusOffer(id, true); });
       });
     }
 
@@ -343,9 +348,11 @@
         if (yes !== true) { if (cancelWhy) toast("The confirmation was closed: " + cancelWhy + " Nothing was sent.", "warning"); cancelWhy = null; unlock(); return; }
         if (!alive || g !== gen) { unlock(); return; }   // the page was left while it was open: nothing is sent
         drawAll();   // the dialog is closed, the order is still held (rec.flow) until the re-read is done
+        var rs = ++readSeq;
         return flowLoader.load({approvals: function () { return Approvals.state(); }, state: function () { return Market.state(); }}).then(function (fresh) {
           if (!alive || g !== gen || fresh === null) { unlock(); return; }
-          raw = fresh; readAt = now(); reconcile();
+          if (applied > rs) { toast("Nothing was sent: " + CHANGED, "warning"); unlock(); return; }   // a newer read was shown since this one began: this one is stale
+          applied = rs; raw = fresh; readAt = now(); reconcile();
           var c1 = allowed(id);
           if (!c1.ok) { toast("Nothing was sent: " + c1.reason, "warning"); unlock(); return; }
           // the confirmation answered 'yes' to THIS review and THIS confirmation: the same record, the same typed word, the same kind
