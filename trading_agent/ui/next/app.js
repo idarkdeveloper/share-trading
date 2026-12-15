@@ -56,6 +56,9 @@
   // The view the header shows now (kept for the pages: the Deals page asks whether trading is stopped or the mode is not known).
   var latestView = null;
   function shellView() { return latestView; }
+  var pageOffers = null, repaintHeader = null;
+  // The Deals page tells the header how many offers its own last read found (null: none known). The header and the navigation are redrawn at once.
+  function setPageOffers(n) { pageOffers = typeof n === "number" ? n : null; if (typeof repaintHeader === "function") repaintHeader(); }
   // A page may ask to be told each time the header's view is painted (the Deals page redraws, so its buttons follow a stop or a lost mode at once).
   var shellListeners = [];
   function onShellView(f) {
@@ -104,6 +107,14 @@
   function navCounts(view) {
     var n = isObj(view) ? view.offers : null;
     return typeof n === "number" && isFinite(n) && Math.floor(n) === n && n >= 1 ? {deals: n} : {};
+  }
+
+  // The count the header shows: while the Deals page is open its own read of the engine's open list wins over the header's last read (both are
+  // the engine's rows; only the newer one is shown), but never over a stopped or unknown view.
+  function effectiveOffers(view, pageCount, onDeals) {
+    var v = isObj(view) ? view : {};
+    if (onDeals === true && v.known === true && v.halted !== true && typeof pageCount === "number" && isFinite(pageCount) && Math.floor(pageCount) === pageCount && pageCount >= 0) return pageCount;
+    return v.offers;
   }
 
   function unknownView(text) { return {known: false, halted: false, mode: {badge: "", text: text}, asOf: null, offers: 0}; }
@@ -304,14 +315,18 @@
     var leave = makeLeaver({closeDrawer: function () { drawer().closeOpen(); }, cancelDialog: function () { dialog().cancelOpen(); }});
     var Toast = toast();
     Toast.prepare();   // the polite live region must exist before the first message
+    // Stop is never blocked by a confirmation: while one is open the page behind it is inert, so the dialog carries a Stop button of its own. It cancels
+    // the open confirmation (nothing is sent) and starts the stop flow.
+    dialog().setEmergency({available: function () { return view.halted !== true && !busy; }, run: function () { if (stopBtn && !stopBtn.disabled) stop(); }});
 
     var lastNav = null;
+    repaintHeader = function () { if (started) paint(); };
     function paintNav() {
       if (shown === null) return;
-      var html = navHtml(shown, navCounts(view));
+      var html = navHtml(shown, navCounts({offers: effectiveOffers(view, pageOffers, shown === "deals")}));
       if (html !== lastNav) { lastNav = html; nav.innerHTML = html; }
     }
-    function paint() { latestView = view; painter(view, busy, market); paintNav(); shellListeners.slice().forEach(function (f) { try { f(view); } catch (e) { /* a page's own failure never stops the header */ } }); }
+    function paint() { latestView = view; painter(shown === "deals" ? Object.assign({}, view, {offers: effectiveOffers(view, pageOffers, true)}) : view, busy, market); paintNav(); shellListeners.slice().forEach(function (f) { try { f(view); } catch (e) { /* a page's own failure never stops the header */ } }); }
 
     function settle(p) {
       return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
@@ -329,7 +344,7 @@
     window.addEventListener("focus", vis.onFocus);
 
     var stop = makeStopFlow({
-      confirm: function (opts) { return dialog().open(opts); },
+      confirm: function (opts) { return dialog().open(Object.assign({}, opts, {emergency: false})); },   // the stop flow's own dialog has no Stop button inside it
       post: function (path, body) { return path === "/api/kill-switch" ? Api.post("/api/kill-switch", body) : Promise.reject({status: 0, message: "That address is not one the stop flow may call."}); },
       toast: function (text, tone) { Toast.show(text, tone); },
       markStopped: function () { view = vs.markStopped(); paint(); },
@@ -370,7 +385,7 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    navCounts: navCounts, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
+    navCounts: navCounts, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

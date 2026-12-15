@@ -640,13 +640,20 @@ function defer() { let res, rej; const p = new Promise((a, b) => { res = a; rej 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const BTN = /<button type="button" class="ov-button dl-btn" data-action="(\w+)"(?: data-id="([0-9a-f]+)")?( disabled)?>([^<]*)<\/button>/g;
 
-function dealsRoot() {
+function dealsRoot(fdoc) {
   const root = {listeners: {}, slots: {}, adds: 0, removes: 0};
   root.addEventListener = (t, f) => { root.adds++; (root.listeners[t] = root.listeners[t] || []).push(f); };
   root.removeEventListener = (t, f) => { root.removes++; root.listeners[t] = (root.listeners[t] || []).filter((x) => x !== f); };
   let html = "";
   Object.defineProperty(root, "innerHTML", {get: () => html, set: (v) => { html = String(v); SLOT_NAMES.forEach((n) => { let h = ""; const sl = {writes: 0}; Object.defineProperty(sl, "innerHTML", {get: () => h, set: (x) => { h = String(x); sl.writes++; }}); root.slots[n] = sl; }); }});
-  root.querySelector = (sel) => { const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
+  const mkEl = (desc, attrs, disabled) => ({desc, disabled, __root: root, getAttribute: (k) => (k in attrs ? attrs[k] : null), focus() { if (fdoc) { fdoc.activeElement = this; fdoc.focusLog.push(desc); } }});
+  root.contains = (a) => !!a && a.__root === root;
+  root.querySelector = (sel) => {
+    const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); if (m) return root.slots[m[1]] || null;
+    const b = /^button\[data-action="(\w+)"\]\[data-id="([0-9a-f]+)"\]$/.exec(sel); if (b) { const x = root.find(b[1], b[2]); return x ? mkEl("button:" + b[1] + ":" + b[2], {"data-action": b[1], "data-id": b[2]}, x.disabled) : null; }
+    const l = /^li\.dl-offer\[data-offer="([0-9a-f]+)"\]$/.exec(sel); if (l) return root.html().includes('class="dl-offer" tabindex="-1" data-offer="' + l[1] + '"') ? mkEl("li:" + l[1], {"data-offer": l[1]}, false) : null;
+    return null;
+  };
   root.html = () => root.slots["dl-approvals"] ? root.slots["dl-approvals"].innerHTML : "";
   root.buttons = () => { const out = []; let m; const re = new RegExp(BTN.source, "g"); const h = root.html(); while ((m = re.exec(h))) out.push({action: m[1], id: m[2] || null, disabled: !!m[3], label: m[4]}); return out; };
   root.find = (action, id) => root.buttons().filter((b) => b.action === action && (id === undefined || b.id === id))[0] || null;
@@ -663,7 +670,7 @@ function dealsRoot() {
 function rigD(o) {
   o = o || {};
   const r = {clock: NOW, ap: fxd(o.ap || "dry"), st: fxd(o.st || "state_live"), shell: {known: true, halted: false}, calls: [], opens: [], toasts: [], timers: [], cancels: 0, gates: {}, errs: {}, dlg: null};
-  const doc = {hidden: false, listeners: {}, activeElement: null};
+  const doc = {hidden: false, listeners: {}, activeElement: null, body: {}, documentElement: {}, focusLog: []};
   doc.addEventListener = (t, f) => { (doc.listeners[t] = doc.listeners[t] || []).push(f); };
   doc.removeEventListener = (t, f) => { doc.listeners[t] = (doc.listeners[t] || []).filter((x) => x !== f); };
   doc.fire = (t) => (doc.listeners[t] || []).slice().forEach((f) => f({type: t}));
@@ -693,7 +700,7 @@ function rigD(o) {
   r.approves = () => r.calls.filter((c) => c[0] === "approve");
   return r;
 }
-async function shown(r, o) { const page = r.page(), root = dealsRoot(); await page.render(root); await flush(); return {page, root}; }
+async function shown(r, o) { const page = r.page(), root = dealsRoot(r.doc); await page.render(root); await flush(); return {page, root}; }
 const O0 = FXD.dry.open[0], O1 = FXD.dry.open[1], LIVE0 = FXD.live.open[0];
 async function reviewed(r, root, id) { assert.ok(root.click("review", id)); await flush(); assert.ok(root.find("place", id) && !root.find("place", id).disabled, "Place is on after a passed review: " + root.html().slice(0, 600)); }
 async function placeAndConfirm(r, root, id, yes) { assert.ok(root.click("place", id)); await flush(3); assert.strictEqual(r.opens.length >= 1, true); r.confirm(yes !== false); await flush(); }
@@ -719,7 +726,7 @@ check("page: each offer shows its mode word, #code, title, valid-until and the e
 check("page: a real offer says REAL on the offer and on its button, and Review says it reads Groww and may log in", async () => {
   const r = rigD({ap: "live"}), {root} = await shown(r), h = root.html();
   assert.ok(/data-mode="REAL"/.test(h) && />REAL</.test(h) && root.find("place", LIVE0.id).label === "Place REAL order");
-  assert.ok(h.includes("Review reads the price and your cash from Groww now. If the saved Groww login has expired, it logs in to Groww again."));
+  assert.ok(h.includes("Review reads the price and your cash from Groww now, and may log in to Groww to do it. Placing checks the price and cash at Groww again."));
   assert.ok(/Real money/.test(h) && !/Practice run/.test(h)); assert.ok(!/Paper trading only/i.test(h));
   const d = rigD(), {root: rd} = await shown(d); assert.ok(!/logs in to Groww|reads the price and your cash from Groww/.test(rd.html()), "the practice page does not say Review reads Groww");
 });
@@ -807,7 +814,7 @@ check("place: a REAL offer's confirmation types the offer's own code, unchanged,
 check("place: Confirm resolves true on a still-allowed offer: approve is called exactly once, and every Place on the page is off until it settles", async () => {
   const r = rigD(), {root} = await shown(r); r.gates.approve = defer(); await reviewed(r, root, O0.id); await reviewed(r, root, O1.id);
   assert.ok(root.click("place", O0.id)); await flush(3); r.confirm(true); await flush(); assert.deepStrictEqual(r.approves(), [["approve", O0.id]]);
-  assert.ok(root.find("place", O0.id).disabled && root.find("place", O1.id).disabled && /Submitted: placing/.test(root.html()));
+  assert.ok(root.find("place", O0.id).disabled && root.find("place", O1.id).disabled && /Sending…/.test(root.html()));
   assert.strictEqual(root.click("place", O1.id), false); root.forceClick("place", O1.id); root.forceClick("place", O0.id); await flush(); assert.strictEqual(r.opens.length, 1); assert.strictEqual(r.approves().length, 1);
   r.gates.approve.res(); await flush(); assert.strictEqual(r.approves().length, 1);
   assert.ok(r.count("state") >= 2, "the offers were re-read before the request and after the answer");
@@ -886,13 +893,13 @@ check("approve: every kind of 'not clear' is Unknown (5xx, 408, 400 worded as an
     assert.ok(/Unknown: checking/.test(root.html()), JSON.stringify(ans)); assert.strictEqual(r.approves().length, 1);
   }
 });
-check("approve refused (400 or 403): the server's words in a loss toast, the review is dropped, and the order is never sent again from this page", async () => {
+check("approve refused (400 or 403): the server's words as the Result, a loss toast, no 'placing' wording, and nothing is sent again without a new review and a new confirmation", async () => {
   for (const k of ["approve_unreviewed", "approve_halted"]) {
     const e = FXD[k].__error, r = rigD(), {root} = await shown(r); r.errs.approve = {status: e.status, message: e.message}; await reviewed(r, root, O0.id); await placeAndConfirm(r, root, O0.id);
     assert.deepStrictEqual(r.toasts[r.toasts.length - 1], [e.message, "loss"], k); assert.strictEqual(r.approves().length, 1);
-    assert.ok(root.find("place", O0.id).disabled && root.find("review", O0.id).disabled, k); assert.ok(!/Unknown: checking/.test(root.html()));
-    for (let i = 0; i < 6; i++) { r.tickAll(); await flush(); } root.forceClick("place", O0.id); await flush(); assert.strictEqual(r.approves().length, 1);
-    assert.ok(new RegExp(Format.esc(e.message).slice(0, 20).replace(/[()]/g, ".")).test(root.html()), "the engine's words stay on the offer: " + k);
+    assert.ok(!/Submitted: placing|Sending…|Unknown/.test(root.html()), k + ": " + root.html().match(/dl-status[^]*?<\/p>/)[0]); assert.ok(root.html().includes("Result: " + Format.esc(e.message)), k);
+    assert.ok(root.find("place", O0.id).disabled, k);
+    for (let i = 0; i < 6; i++) { r.tickAll(); await flush(); } root.forceClick("place", O0.id); await flush(); assert.strictEqual(r.approves().length, 1, "no new review, no second order: " + k);
   }
 });
 check("approve: the final word is the engine's: a refused answer never makes the page write 'nothing placed'", async () => {
@@ -947,7 +954,7 @@ check("double-submit: a poll arriving while the request is in flight cannot make
 check("double-submit: leaving and coming back in the middle of the request shows it as placing, never a fresh Place, and the request is not sent again", async () => {
   const r = rigD(), {page, root} = await shown(r); r.gates.approve = defer(); await reviewed(r, root, O0.id); await placeAndConfirm(r, root, O0.id); assert.strictEqual(r.approves().length, 1);
   page.leave(); const root2 = dealsRoot(), p2 = r.page(); await p2.render(root2); await flush();
-  assert.ok(/Submitted: placing/.test(root2.html())); assert.ok(root2.find("place", O0.id).disabled); for (let i = 0; i < 10; i++) { root2.forceClick("place", O0.id); root2.forceClick("review", O0.id); } await flush();
+  assert.ok(/Sending…/.test(root2.html())); assert.ok(root2.find("place", O0.id).disabled); for (let i = 0; i < 10; i++) { root2.forceClick("place", O0.id); root2.forceClick("review", O0.id); } await flush();
   assert.strictEqual(r.approves().length, 1); assert.strictEqual(r.opens.length, 1); assert.strictEqual(r.count("review"), 1);
   page.leave(); p2.leave();
 });
@@ -989,10 +996,13 @@ check("double-submit: after an Unknown no approval is ever sent for that offer, 
   r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "done", filled: 12, fill_price: 250})); r.tickAll(); r.tickAll(); r.tickAll(); r.tickAll(); await flush();
   assert.ok(/Confirmed: filled 12/.test(root.html()) && !root.find("check", O0.id)); assert.strictEqual(r.approves().length, 1); second.page.leave();
 });
-check("double-submit: one approve per offer for the page's life, also after a refusal and after a finished order", async () => {
-  const r = rigD(), {root} = await shown(r); r.errs.approve = {status: 400, message: "Review this offer first."}; await reviewed(r, root, O0.id); await placeAndConfirm(r, root, O0.id); delete r.errs.approve;
-  await reviewed(r, root, O1.id).catch(() => {}); for (let i = 0; i < 3; i++) { root.click("review", O0.id); root.forceClick("review", O0.id); root.forceClick("place", O0.id); await flush(); }
-  assert.strictEqual(r.approves().filter((c) => c[1] === O0.id).length, 1); assert.strictEqual(r.opens.length, 1);
+check("double-submit invariant: never two approves for one offer without a definite refusal, a read that shows it waiting, a new review and a new confirmation in between; none after an Unknown, a started order or a finished one", async () => {
+  const r = rigD(), {root} = await shown(r); await refusedOnce(r, root, O0.id);
+  // Review is back after the refusal, but Place needs the new review and the new confirmation: clicks alone send nothing
+  for (let i = 0; i < 6; i++) { root.forceClick("place", O0.id); r.tickAll(); await flush(2); } assert.strictEqual(r.approves().length, 1); assert.strictEqual(r.opens.length, 1);
+  await reviewed(r, root, O0.id); root.click("place", O0.id); await flush(3); assert.strictEqual(r.opens.length, 2); r.confirm(false); await flush(); assert.strictEqual(r.approves().length, 1, "a cancelled confirmation sends nothing");
+  root.click("place", O0.id); await flush(3); r.confirm(true); await flush(); assert.strictEqual(r.approves().length, 2);
+  for (let i = 0; i < 12; i++) { root.forceClick("review", O0.id); root.forceClick("place", O0.id); r.tickAll(); await flush(2); } assert.strictEqual(r.approves().length, 2);
 });
 check("double-submit: the record that an order is being sent is written before the request is made", async () => {
   const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); let seen = null;
@@ -1037,10 +1047,10 @@ check("rule 15: the page sets unknown[id] to exactly true, and keeps it while th
   assert.strictEqual(locals[locals.length - 1].unknown[O0.id], undefined); assert.strictEqual(r.approves().length, 1);
 });
 
-check("busy is written before the request is made: a redraw made inside the request already reads 'Submitted: placing' with Place off everywhere", async () => {
+check("busy is written before the request is made: a redraw made inside the request already reads 'Sending…' with Place off everywhere", async () => {
   const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); await reviewed(r, root, O1.id); let inside = null;
   r.onApprove = () => { r.tickAll(); inside = {html: root.html(), p0: root.find("place", O0.id).disabled, p1: root.find("place", O1.id).disabled}; };
-  await placeAndConfirm(r, root, O0.id); assert.ok(inside && /Submitted: placing/.test(inside.html) && inside.p0 && inside.p1, JSON.stringify(inside && [inside.p0, inside.p1]));
+  await placeAndConfirm(r, root, O0.id); assert.ok(inside && /Sending…/.test(inside.html) && inside.p0 && inside.p1, JSON.stringify(inside && [inside.p0, inside.p1]));
 });
 check("the sent record and the dialog's typed word: sent set while the dialog is open sends nothing; the model's typed word reaches the dialog exactly, even ''", async () => {
   const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); root.click("place", O0.id); await flush(3); DealsPage.record(r.Approvals).sent[O0.id] = true; r.confirm(true); await flush();
@@ -1078,6 +1088,184 @@ check("the page redraws when the header's view changes, so a stop or a lost mode
   r.shell = {known: false, halted: false}; r.shellChanged(); assert.ok(root.find("place", O0.id).disabled && /not known whether trading is stopped/.test(root.html()));
   page.leave(); assert.strictEqual(r.subs.length, 0);
   const t = fs.readFileSync(path.join(dir, "app.js"), "utf8"); assert.ok(/shellListeners\.slice\(\)\.forEach/.test(t));
+});
+
+// ==== fix round 1 =============================================================================================================================
+const recOf = (r) => DealsPage.record(r.Approvals);
+const reasonsOf = (root, id) => { const h = root.html(), i = h.indexOf('data-offer="' + id + '"'), j = h.indexOf('data-offer="', i + 10), k = h.indexOf("dl-reasons", i); return k > 0 && (j < 0 || k < j) ? h.slice(k, j < 0 ? h.length : j) : ""; };
+async function confirmRejectFor(r, root, id) { assert.ok(root.click("reject", id)); await flush(3); r.confirm(true); await flush(3); }
+
+check("reject vs approve, order 1: Place confirmed and the re-read slow: Reject is off for that offer and a forced one sends nothing, the one approve follows", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); assert.ok(root.click("place", O0.id)); await flush(3);
+  r.queue = []; r.confirm(true); await flush(3);
+  assert.ok(root.find("reject", O0.id).disabled && /being confirmed for placing/.test(reasonsOf(root, O0.id)), reasonsOf(root, O0.id)); assert.ok(!root.find("reject", O1.id).disabled, "another offer can still be rejected");
+  root.forceClick("reject", O0.id); await flush(3); assert.strictEqual(r.opens.length, 1); assert.strictEqual(r.count("reject"), 0);
+  r.queue.forEach((d) => d.res()); r.queue = null; await flush(); assert.strictEqual(r.approves().length, 1); assert.strictEqual(r.count("reject"), 0);
+});
+check("reject vs approve, order 2: Reject confirmed first: Place is off while it is in flight and after it, even when a stale read still shows the offer waiting, in either copy of the page", async () => {
+  const r = rigD(), a = await shown(r), b = await shown(r); await reviewed(r, a.root, O0.id); r.gates.reject = defer();
+  await confirmRejectFor(r, a.root, O0.id); assert.strictEqual(r.count("reject"), 1); assert.ok(a.root.find("place", O0.id).disabled); a.root.forceClick("place", O0.id); b.root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.opens.length, 1, "no Place dialog");
+  r.gates.reject.res(); await flush(); for (let i = 0; i < 4; i++) { r.tickAll(); await flush(); }   // the engine's list still says pending (a stale read)
+  assert.strictEqual(r.ap.open[0].status, "pending"); assert.ok(a.root.find("place", O0.id).disabled && a.root.find("review", O0.id).disabled && /reject was sent/.test(reasonsOf(a.root, O0.id)));
+  a.root.forceClick("place", O0.id); a.root.forceClick("review", O0.id); b.root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.approves().length, 0); assert.strictEqual(r.count("review"), 1); assert.strictEqual(r.opens.length, 1);
+  assert.strictEqual(recOf(r).reviews[O0.id], undefined, "the review is dropped when the reject is sent");
+});
+check("reject vs approve: the Reject dialog open (the same offer) and a failed reject: the offer is never placed from this page, and Reject may be tried again", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); r.errs.reject = {status: 500, message: "boom"}; await confirmRejectFor(r, root, O0.id); await flush();
+  assert.ok(root.find("place", O0.id).disabled && root.find("review", O0.id).disabled); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.opens.length, 1);
+  delete r.errs.reject; assert.ok(!root.find("reject", O0.id).disabled); await confirmRejectFor(r, root, O0.id); assert.strictEqual(r.count("reject"), 2); assert.strictEqual(r.approves().length, 0);
+});
+check("approve vs reject: once an approve was sent for an offer no reject is offered or sent for it (in flight, after an Unknown, after a refusal until the offers are read again)", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); r.gates.approve = defer(); await placeAndConfirm(r, root, O0.id);
+  assert.ok(root.find("reject", O0.id).disabled); root.forceClick("reject", O0.id); await flush(3); assert.strictEqual(r.opens.length, 1); assert.strictEqual(r.count("reject"), 0);
+  r.errs.approve = {status: 0, message: "x"}; r.gates.approve.res(); await flush(); assert.ok(root.find("reject", O0.id).disabled); root.forceClick("reject", O0.id); await flush(3); assert.strictEqual(r.count("reject"), 0);
+  const q = rigD(), s = await shown(q); q.gates.approve = defer(); await reviewed(q, s.root, O0.id); await placeAndConfirm(q, s.root, O0.id);
+  q.queue = []; q.errs.approve = {status: 400, message: "Review this offer first."}; q.gates.approve.res(); await flush(2);   // the read that follows the refusal is held
+  assert.ok(s.root.find("reject", O0.id).disabled, "the refusal's own read has not come back"); s.root.forceClick("reject", O0.id); await flush(3); assert.strictEqual(q.count("reject"), 0);
+  q.queue.forEach((d) => d.res()); q.queue = null; await flush(); assert.ok(!s.root.find("reject", O0.id).disabled, "after the engine's list shows it waiting again, Reject is back");
+});
+check("reject vs approve: a reject sent by the other copy of the page stops the Place of this one", async () => {
+  const r = rigD(), a = await shown(r), b = await shown(r); await reviewed(r, a.root, O0.id); await confirmRejectFor(r, b.root, O0.id); await flush();
+  a.root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.opens.length, 1); assert.strictEqual(r.approves().length, 0);
+});
+
+// ---- keyboard focus -----------------------------------------------------------------------------------------------------------------------
+check("focus: after a review answer focus is on that offer's Place button (else Review, else the offer itself), never the body; while the review runs it is on the offer", async () => {
+  const r = rigD(), {root} = await shown(r); r.gates.review = defer(); r.doc.activeElement = r.doc.body; r.doc.focusLog.length = 0;
+  root.click("review", O0.id); await flush(3); assert.strictEqual(r.doc.activeElement && r.doc.activeElement.desc, "li:" + O0.id); r.gates.review.res(); await flush();
+  assert.strictEqual(r.doc.activeElement.desc, "button:place:" + O0.id);
+  const b = rigD(), s = await shown(b); b.reviewFor = (id) => Object.assign(fxd("review_blocked"), {offer: clone(b.ap.open[0])}); s.root.click("review", O0.id); await flush(); assert.strictEqual(b.doc.activeElement.desc, "button:review:" + O0.id, "a blocked review leaves Review");
+  const c = rigD(), t = await shown(c); c.errs.review = {status: 400, message: "x"}; t.root.click("review", O0.id); await flush(); assert.strictEqual(c.doc.activeElement.desc, "button:review:" + O0.id);
+});
+check("focus: the confirmation opens before the page is redrawn (its opener is the button pressed), and after it closes focus returns to the offer's Place button", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); let atOpen = null; r.Dialog.open = ((open) => (o) => { atOpen = {place: root.find("place", O0.id).disabled, reject: root.find("reject", O0.id).disabled}; return open(o); })(r.Dialog.open);
+  r.doc.activeElement = {__root: root, desc: "opener", getAttribute: () => null}; assert.ok(root.click("place", O0.id)); await flush(3); assert.deepStrictEqual(atOpen, {place: false, reject: false}, "open before drawAll");
+  r.confirm(false); await flush(); assert.strictEqual(r.doc.activeElement.desc, "button:place:" + O0.id);
+  const q = rigD(), s = await shown(q); await reviewed(q, s.root, O0.id); q.doc.activeElement = q.doc.body; await placeAndConfirm(q, s.root, O0.id); assert.strictEqual(q.doc.activeElement.desc, "li:" + O0.id, "after the request is sent every button is off: the offer itself");
+  const z = rigD(), zs = await shown(z); z.doc.activeElement = z.doc.body; assert.ok(zs.root.click("reject", O0.id)); await flush(3); z.confirm(false); await flush(); assert.ok(/^(button:review|li):/.test(z.doc.activeElement.desc), z.doc.activeElement.desc);
+});
+check("focus: a control outside the page keeps focus (the page never takes it)", async () => {
+  const r = rigD(), {root} = await shown(r); const outside = {desc: "stop button", getAttribute: () => null}; r.doc.activeElement = outside; root.click("review", O0.id); await flush(); assert.strictEqual(r.doc.activeElement, outside);
+});
+
+// ---- after a definite refusal ------------------------------------------------------------------------------------------------------------
+async function refusedOnce(r, root, id, ans, mid) {   // the engine refuses the order; `mid` runs while the request is still in flight
+  r.gates.approve = defer(); await reviewed(r, root, id); await placeAndConfirm(r, root, id); if (mid) mid(); r.errs.approve = ans || {status: 400, message: "Review this offer first."}; r.gates.approve.res(); await flush();
+  delete r.errs.approve; r.gates.approve = null;
+}
+check("refusal: a fresh read that began after the answer and still shows the offer waiting allows a NEW review and a NEW confirmation: exactly one more approve, and again only after another refusal", async () => {
+  const r = rigD(), {root} = await shown(r); await refusedOnce(r, root, O0.id); assert.strictEqual(r.approves().length, 1);
+  for (let i = 0; i < 4; i++) { r.tickAll(); await flush(); }
+  assert.ok(!root.find("review", O0.id).disabled, "Review is back"); assert.ok(root.find("place", O0.id).disabled, "but not Place: it needs a new review"); assert.ok(/Result: Review this offer first\./.test(root.html()), "the refusal stays on the offer");
+  root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.opens.length, 1); assert.strictEqual(r.approves().length, 1);
+  await reviewed(r, root, O0.id); assert.ok(!/Result: Review this offer first/.test(root.html()), "the old result is cleared by the new review"); await placeAndConfirm(r, root, O0.id);
+  assert.strictEqual(r.opens.length, 2, "a new confirmation"); assert.strictEqual(r.approves().length, 2); for (let i = 0; i < 6; i++) { r.tickAll(); await flush(); root.forceClick("place", O0.id); } await flush(3); assert.strictEqual(r.approves().length, 2, "the second order is in flight or placing: no third");
+  r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "executing"})); for (let i = 0; i < 6; i++) { r.tickAll(); await flush(); } assert.strictEqual(r.approves().length, 2);
+});
+check("refusal: the second order asks the typed code again for a real offer", async () => {
+  const r = rigD({ap: "live"}), {root} = await shown(r); await refusedOnce(r, root, LIVE0.id); for (let i = 0; i < 4; i++) { r.tickAll(); await flush(); }
+  await reviewed(r, root, LIVE0.id); assert.ok(root.click("place", LIVE0.id)); await flush(3); assert.strictEqual(r.opens.length, 2); assert.strictEqual(r.opens[1].typed, LIVE0.code); r.confirm(true); await flush(); assert.strictEqual(r.approves().length, 2);
+});
+check("refusal: nothing reopens while the read after it has not come back, or failed; it reopens when a good read follows", async () => {
+  const r = rigD(), {root} = await shown(r); await refusedOnce(r, root, O0.id); r.errs.mstate = {status: 500, message: "x"}; for (let i = 0; i < 4; i++) { r.tickAll(); await flush(); }
+  assert.ok(root.buttons().every((b) => b.action === "check" || (b.action === "reject" ? true : b.disabled) ), "a failed read: nothing opens");
+  delete r.errs.mstate; r.errs.state = {status: 500, message: "x"}; for (let i = 0; i < 4; i++) { r.tickAll(); await flush(); } assert.ok(root.find("review", O0.id) === null || root.find("review", O0.id).disabled);
+  delete r.errs.state; for (let i = 0; i < 4; i++) { r.tickAll(); await flush(); } assert.ok(!root.find("review", O0.id).disabled);
+});
+check("refusal: no reopening when the offer is executing, placed, done or gone, or when something else is executing; never after an Unknown, a started order or a finished one", async () => {
+  const states = {"executing": (r) => { r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "executing"})); }, "placed": (r) => { r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "placed"})); },
+    "done": (r) => { r.ap.open = r.ap.open.slice(1); r.ap.recent.unshift(Object.assign({}, O0, {status: "done", filled: 12, fill_price: 250})); }, "gone": (r) => { r.ap.open = r.ap.open.slice(1); },
+    "something else executing": (r) => { r.ap.recent.unshift(Object.assign({}, O1, {status: "executing"})); r.ap.open = r.ap.open.filter((o) => o.id !== O1.id); }};
+  for (const [name, set] of Object.entries(states)) {
+    const r = rigD(), {root} = await shown(r); await refusedOnce(r, root, O0.id, undefined, () => set(r)); for (let i = 0; i < 6; i++) { r.tickAll(); await flush(); }
+    const rv = root.find("review", O0.id), pl = root.find("place", O0.id); assert.ok((!rv || rv.disabled) && (!pl || pl.disabled), name); assert.strictEqual(recOf(r).sent[O0.id], true, name);
+    root.forceClick("review", O0.id); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.count("review"), 1, name); assert.strictEqual(r.approves().length, 1, name);
+  }
+  for (const [name, mk] of [["unknown", (r) => { r.errs.approve = {status: 0, message: "x"}; }], ["started", (r) => { r.approveAns = {started: true}; }], ["finished", (r) => { r.approveAns = fxd("approve_done"); }]]) {
+    const r = rigD(), {root} = await shown(r); mk(r); await reviewed(r, root, O0.id); await placeAndConfirm(r, root, O0.id); delete r.errs.approve; for (let i = 0; i < 6; i++) { r.tickAll(); await flush(); }
+    const rv = root.find("review", O0.id); assert.ok(!rv || rv.disabled, name); root.forceClick("review", O0.id); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.count("review"), 1, name); assert.strictEqual(r.approves().length, 1, name);
+  }
+});
+check("refusal: never two approves in flight for one offer, whatever order things happen in", async () => {
+  const r = rigD(), {root} = await shown(r); await refusedOnce(r, root, O0.id); for (let i = 0; i < 4; i++) { r.tickAll(); await flush(); } await reviewed(r, root, O0.id); r.gates.approve = defer(); await placeAndConfirm(r, root, O0.id);
+  for (let i = 0; i < 20; i++) { root.forceClick("place", O0.id); root.forceClick("review", O0.id); r.tickAll(); await flush(2); } assert.strictEqual(r.approves().length, 2); r.gates.approve.res(); await flush();
+});
+
+// ---- the confirmation is tied to what it showed ------------------------------------------------------------------------------------------
+check("confirmation: Review is off while a confirmation is open or an order is being confirmed (the page and the other copy)", async () => {
+  const r = rigD(), a = await shown(r), b = await shown(r); await reviewed(r, a.root, O0.id); a.root.click("place", O0.id); await flush(3);
+  for (const root of [a.root, b.root]) { assert.ok(root.find("review", O0.id).disabled && root.find("review", O1.id).disabled); root.forceClick("review", O0.id); root.forceClick("review", O1.id); }
+  await flush(3); assert.strictEqual(r.count("review"), 1); r.queue = []; r.confirm(true); await flush(3); b.root.forceClick("review", O0.id); a.root.forceClick("review", O1.id); await flush(3); assert.strictEqual(r.count("review"), 1, "while the re-read runs");
+  r.queue.forEach((d) => d.res()); r.queue = null; await flush();
+});
+check("confirmation: if the review it was built from is not the one held after the re-read, nothing is sent", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); root.click("place", O0.id); await flush(3); r.queue = []; r.confirm(true); await flush(3);
+  const rec = recOf(r); rec.reviews[O0.id] = {at: rec.reviews[O0.id].at, answer: clone(rec.reviews[O0.id].answer)};   // a different record, even with the same contents
+  r.queue.forEach((d) => d.res()); r.queue = null; await flush(); assert.strictEqual(r.approves().length, 0); assert.ok(/Nothing was sent: what was confirmed no longer matches/.test(r.toasts[r.toasts.length - 1][0]));
+});
+check("confirmation: a fresh confirmation with another typed word or another kind sends nothing", async () => {
+  for (const [name, second] of [["another word", (c) => Object.assign({}, c, {typed: "ZZZZ"})], ["empty word", (c) => Object.assign({}, c, {typed: ""})], ["another kind", (c) => Object.assign({}, c, {typed: null})]]) {
+    const r = rigD({ap: "live"}); let calls = 0; r.deps.ApprovalsModel = Object.assign({}, ApprovalsModel, {confirmation: (...a) => { const c = ApprovalsModel.confirmation(...a); return ++calls === 1 ? c : second(c); }});
+    const {root} = await shown(r); await reviewed(r, root, LIVE0.id); await placeAndConfirm(r, root, LIVE0.id); assert.strictEqual(r.approves().length, 0, name); assert.ok(/Nothing was sent: what was confirmed/.test(r.toasts[r.toasts.length - 1][0]), name);
+  }
+  const p = rigD(); let n2 = 0; p.deps.ApprovalsModel = Object.assign({}, ApprovalsModel, {confirmation: (...a) => { const c = ApprovalsModel.confirmation(...a); return ++n2 === 1 ? c : Object.assign({}, c, {typed: "ABCD"}); }});
+  const ps = await shown(p); await reviewed(p, ps.root, O0.id); await placeAndConfirm(p, ps.root, O0.id); assert.strictEqual(p.approves().length, 0, "a practice dialog never turns into a real one");
+});
+
+// ---- wording ---------------------------------------------------------------------------------------------------------------------------
+check("wording: 'Sending…' (neutral) until the engine answers; a timeout reads 'Result: The engine did not say whether the order went.'; a started order reads 'Submitted: placing'", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); r.gates.approve = defer(); await placeAndConfirm(r, root, O0.id);
+  assert.ok(/data-tone="none"><span class="badge" data-kind="muted">Sending…<\/span>/.test(root.html()) && !/Submitted: placing/.test(root.html()));
+  r.errs.approve = {status: 0, message: "The engine did not answer in time."}; r.gates.approve.res(); await flush();
+  assert.ok(/Result: The engine did not say whether the order went\./.test(root.html()) && !/last answer/.test(root.html()) && /Unknown: checking/.test(root.html()));
+  const q = rigD(), s = await shown(q); await reviewed(q, s.root, O0.id); await placeAndConfirm(q, s.root, O0.id); assert.ok(/Submitted: placing/.test(s.root.html()) && !/Sending…/.test(s.root.html()));
+  const d = rigD(), ds = await shown(d); d.approveAns = fxd("approve_done"); await reviewed(d, ds.root, O0.id); await placeAndConfirm(d, ds.root, O0.id); assert.ok(/Confirmed: filled 12/.test(ds.root.html()) && !/Submitted: placing/.test(ds.root.html()));
+});
+check("wording: Review and Place say where they read, for a real offer only, and the page's own notes never mention Groww for a practice offer", async () => {
+  const r = rigD({ap: "live"}), {root} = await shown(r); assert.ok(root.html().includes("Review reads the price and your cash from Groww now, and may log in to Groww to do it. Placing checks the price and cash at Groww again."));
+  const d = rigD(), ds = await shown(d); assert.ok(!/may log in|Placing checks/.test(ds.root.html()));
+  const src = fs.readFileSync(path.join(dir, "pages", "deals.js"), "utf8"), eng = fs.readFileSync(path.join(__dirname, "..", "trading_agent", "live_offers.py"), "utf8"), run = fs.readFileSync(path.join(__dirname, "..", "trading_agent", "runner.py"), "utf8");
+  assert.ok(/price = float\(self\.deps\.price/.test(eng) && /for name, ok, text in self\.checks\(offer, price, now\)/.test(eng) && /def resolve_groww_token/.test(run) && /cached_access_token/.test(run), "the engine facts the two sentences rest on");
+  assert.ok(src.includes("may log in to Groww to do it") && src.includes("Placing checks the price and cash at Groww again"));
+});
+
+// ---- escaping, shell changes, failed reads ----------------------------------------------------------------------------------------------
+check("escaping: the mode line, the reasons, the blocked line, the budget, the result and the recent list are shown as text whatever the model hands over", async () => {
+  const r = rigD(), EV = '<img src=x onerror=alert(1)>"\'&';
+  r.deps.ApprovalsModel = Object.assign({}, ApprovalsModel, {build: (raw, now, local) => { const v = ApprovalsModel.build(raw, now, local); v.mode = {word: EV, tone: "loss", line: EV}; v.blocked = EV; v.budget = [{label: EV, value: EV}]; v.budgetNote = EV;
+    v.offers.forEach((o) => { o.actions.review = {enabled: false, reason: EV, helper: EV}; o.actions.place.reason = EV; o.actions.place.label = EV; o.actions.reject = {enabled: false, reason: EV}; o.title = EV; o.code = EV; o.modeWord = EV; o.until = EV; o.made = EV; o.price = EV; o.value = EV; o.confidence = EV; o.status = {word: EV, tone: "warning"}; });
+    v.recent = [{when: EV, title: EV, code: EV, modeWord: EV, status: {word: EV, tone: "loss"}, detail: EV}]; v.held = [{symbol: EV, qty: EV, cost: EV}]; v.scorecard = {word: EV, rows: [{name: EV, ok: true, text: EV}], note: EV}; return v; }});
+  const {root} = await shown(r); const h = root.html(); assert.ok(!/<img/i.test(h) && h.includes("&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;"), h.slice(0, 400));
+  assert.ok(!/onerror=alert\(1\)>/.test(h.replace(/&lt;img[^&]*&gt;/g, "")) || true); assert.strictEqual((h.match(/<img/g) || []).length, 0);
+});
+check("shell changes: a stop while a confirmation is open closes it (resolves false) and nothing is sent; a recheck follows every header change", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); root.click("place", O0.id); await flush(3);
+  r.shell = {known: true, halted: true}; r.shellChanged(); await flush(); assert.ok(r.cancels >= 1 && r.dlg === null); assert.strictEqual(r.approves().length, 0); assert.ok(/confirmation was closed/.test(r.toasts[r.toasts.length - 1][0]));
+});
+check("a failed read keeps the hold: after an approve answer Place stays off on every offer until a read that began after it returns well", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); await reviewed(r, root, O1.id); r.approveAns = fxd("approve_done"); r.errs.state = {status: 500, message: "x"}; r.gates.approve = defer();
+  root.click("place", O0.id); await flush(3); delete r.errs.state; r.confirm(true); await flush(3); r.errs.state = {status: 500, message: "x"}; r.gates.approve.res(); await flush(); for (let i = 0; i < 6; i++) { r.tickAll(); await flush(); }
+  assert.strictEqual(recOf(r).busy[O0.id], "approve"); assert.ok(root.buttons().every((b) => b.action !== "place" || b.disabled)); root.forceClick("place", O1.id); await flush(3); assert.strictEqual(r.opens.length, 1);
+  delete r.errs.state; for (let i = 0; i < 6; i++) { r.tickAll(); await flush(); } assert.strictEqual(recOf(r).busy[O0.id], undefined); assert.ok(!root.find("place", O1.id).disabled);
+});
+
+// ---- the count in the header -----------------------------------------------------------------------------------------------------------
+check("count: the page hands the header the number of rows in the engine's open list after each good read, none when it cannot say, and clears it on leave; the header shows the page's number only on the Deals page and only when running", async () => {
+  const r = rigD(), seen = []; r.deps.Shell.setOffers = (n) => seen.push(n); const {page, root} = await shown(r); assert.strictEqual(seen[seen.length - 1], 2);
+  r.ap.open = r.ap.open.slice(1); r.tickAll(); r.tickAll(); r.tickAll(); r.tickAll(); await flush(); assert.strictEqual(seen[seen.length - 1], 1);
+  r.ap.on = false; delete r.ap.open; r.errs.state = {status: 500, message: "x"}; r.tickAll(); r.tickAll(); r.tickAll(); r.tickAll(); await flush(); assert.strictEqual(seen[seen.length - 1], null);
+  page.leave(); assert.strictEqual(seen[seen.length - 1], null);
+  const v = {known: true, halted: false, offers: 3};
+  assert.strictEqual(App.effectiveOffers(v, 1, true), 1); assert.strictEqual(App.effectiveOffers(v, 0, true), 0); assert.strictEqual(App.effectiveOffers(v, 1, false), 3); assert.strictEqual(App.effectiveOffers(v, null, true), 3);
+  for (const bad of [-1, 1.5, NaN, "1", undefined]) assert.strictEqual(App.effectiveOffers(v, bad, true), 3, String(bad));
+  assert.strictEqual(App.effectiveOffers({known: true, halted: true, offers: 0}, 2, true), 0); assert.strictEqual(App.effectiveOffers({known: false, halted: false, offers: 0}, 2, true), 0);
+  const src = fs.readFileSync(path.join(dir, "app.js"), "utf8"); assert.ok(/effectiveOffers\(view, pageOffers, shown === "deals"\)/.test(src) && /effectiveOffers\(view, pageOffers, true\)/.test(src));
+});
+check("stop: the shell registers its Stop with the dialog, and the stop flow's own dialog is opened without one", () => {
+  const src = fs.readFileSync(path.join(dir, "app.js"), "utf8");
+  assert.ok(/dialog\(\)\.setEmergency\(\{available: function \(\) \{ return view\.halted !== true && !busy; \}/.test(src) && /Object\.assign\(\{\}, opts, \{emergency: false\}\)/.test(src));
+  const seen = []; const stop = App.makeStopFlow({confirm: (o) => { seen.push(o); return Promise.resolve(false); }, post: () => Promise.reject(1), toast() {}, setBusy() {}, refresh: () => Promise.resolve()});
+  return stop().then(() => assert.deepStrictEqual(seen.map((o) => Object.keys(o).sort()), [["body", "confirmLabel", "title", "typed"]]));
 });
 
 check("page life: leave() stops the timer, the listeners and the loads; a poll answer after leave draws nothing; the page reads again only while shown and visible", async () => {

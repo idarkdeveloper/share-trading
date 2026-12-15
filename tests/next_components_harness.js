@@ -1414,6 +1414,23 @@ check("analysis card: compact keeps the five things apart, shows the call as a b
   assert.ok(Ana.html({...o, symbol: "<img>", reason: "<img>", compact: true}).indexOf("<img") < 0);
 });
 
+acheck("dialog: with a Stop button registered, every dialog carries one that closes it (false, never true) and runs the stop flow; a dialog opened with emergency false, or while it is not available, has none", async () => {
+  const doc = domFake(); let ran = 0, avail = true; Dlg.setEmergency({available: () => avail, run: () => { ran++; }});
+  try {
+    let d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK", typed: "ABCD"}); const stop = find(d.dlg, "dialog-stop");
+    assert.ok(stop && stop.textContent === "Stop all trading" && stop.getAttribute("type") === "button" && !stop.disabled);
+    assert.deepStrictEqual(find(d.dlg, "dialog-actions").children.map((c) => c.className), ["dialog-stop", "dialog-cancel", "dialog-confirm"]);
+    assert.strictEqual(ran, 0); stop.fire("click"); assert.strictEqual(await d.p, false); await tick(); assert.strictEqual(ran, 1); assert.strictEqual(doc.body.children.filter((c) => c.tag === "dialog").length, 0);
+    d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK", emergency: false}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p;
+    avail = false; d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p;
+    Dlg.setEmergency({available: () => { throw new Error("x"); }, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.ok(d.dlg && !find(d.dlg, "dialog-stop")); d.cancel.fire("click"); await d.p;
+    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5]) { Dlg.setEmergency(bad); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p; }
+    Dlg.setEmergency({available: () => true, run: () => { throw new Error("boom"); }}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false); await tick();
+    // Stop never confirms the dialog it closes, even one with no typed word
+    Dlg.setEmergency({available: () => true, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false);
+  } finally { Dlg.setEmergency(null); }
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(t.name, Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

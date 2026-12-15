@@ -4,7 +4,8 @@
 //    view or an old time is never reused;
 //  - Review, Place and Reject act on one offer id through the Approvals service, one request each. Place is Review, then a confirmation
 //    (a REAL order needs the offer's own code typed exactly), then a fresh re-read of the offers and the state, then ApprovalsModel.stillAllowed,
-//    and only then the one request. Approve is sent at most once per offer for the life of the page, and never after an Unknown answer;
+//    and only then the one request. Approve is never sent twice for one offer unless the engine definitely refused the first, a read made after the
+//    refusal shows the offer waiting, and a new Review and a new confirmation follow; it is never sent after an Unknown, a started or a finished order;
 //  - the page's own record (reviews, busy, unknown, sent) lives in memory, in one record per service object, so it survives leaving and
 //    coming back and is shared by two copies of the page. Nothing is written to browser storage; a reload loses it (Place is then off until a
 //    new Review, and the engine's own rules still hold);
@@ -22,10 +23,15 @@
   var SLOTS = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];   // the four after the first are drawn by the next task
   var TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
   var ID_RE = /^[0-9a-f]{12}$/;
-  var SENT = "This page has already sent this order once and will not send it again. Reload the page to start over.";
+  var SENT = "This page has already sent this order. It is not sent again unless the engine refused it and the offers read again still show it waiting.";
   var BUSY_FLOW = "Another order is being confirmed or sent. Wait for it.";
   var BUSY_DIALOG = "A confirmation is open. Close it first.";
-  var LOGIN_NOTE = "If the saved Groww login has expired, it logs in to Groww again.";
+  var REVIEW_NOTE = "Review reads the price and your cash from Groww now, and may log in to Groww to do it.";   // runner.resolve_groww_token: a new login only when the saved token has expired
+  var PLACE_NOTE = "Placing checks the price and cash at Groww again.";   // live_offers.Approvals.approve runs every check again before it claims the offer
+  var REJECT_FLOW = "This offer is being confirmed for placing. Close that first.";
+  var SENT_REJECT = "An order for this offer was sent. It cannot be rejected from here until the engine's answer is known.";
+  var REJECTED = "A reject was sent for this offer, so it is never placed from here.";
+  var NO_MATCH = "what was confirmed no longer matches this offer and its review.";
   var TONE_BADGE = {profit: "ok", warning: "warn", loss: "bad", none: "muted", flat: "muted"};
   var TONE_TOAST = {profit: "profit", warning: "warning", loss: "loss", none: "info", flat: "info"};
 
@@ -37,10 +43,10 @@
   // ---- the page's own record, one per service object ---------------------------------------------------------------------------
   // reviews {id: {at, answer}}; busy {id: "review"|"approve"|"reject"}; unknown {id: true}; sent {id: true} (an approve request was made, for good);
   // placing {id: true} (the engine said it started the order); pending {id: n} (an approve answer came and the offers have not been read since: n is
-// the answer's number, rec.n counts them); results {id: {text, tone, kind}}; flow = the id being confirmed or sent;
+// the answer's number, rec.n counts them); rejected {id: true} (a reject was SENT for the offer, for good); results {id: {text, tone, kind}}; flow = the id being confirmed or sent;
   // dialog = a confirmation is open; subs = the draw functions of the pages that are shown.
   var RECS = typeof WeakMap === "function" ? new WeakMap() : null, ALONE = null;
-  function newRec() { return {reviews: {}, busy: {}, unknown: {}, sent: {}, placing: {}, results: {}, pending: {}, n: 0, flow: null, dialog: false, subs: []}; }
+  function newRec() { return {reviews: {}, busy: {}, unknown: {}, sent: {}, placing: {}, results: {}, pending: {}, rejected: {}, flowInfo: null, n: 0, flow: null, dialog: false, subs: []}; }
   function recFor(svc) {
     if (RECS && svc !== null && (typeof svc === "object" || typeof svc === "function")) { var r = RECS.get(svc); if (!r) { r = newRec(); RECS.set(svc, r); } return r; }
     return ALONE || (ALONE = newRec());
@@ -72,19 +78,19 @@
 
   function offerHtml(o, ctx) {
     var a = o.actions, id = typeof o.id === "string" && ID_RE.test(o.id) ? o.id : null, unknown = id !== null && ctx.rec.unknown[id] === true;
-    var result = id !== null && ctx.rec.results[id] && (ctx.rec.results[id].kind === "unknown" || ctx.rec.results[id].kind === "refused") ? ctx.rec.results[id] : null;
+    var result = id !== null && ctx.rec.results[id] && ctx.rec.results[id].kind === "unknown" ? ctx.rec.results[id] : null;
     var reasons = [["Review", a.review], ["Place", a.place], ["Reject", a.reject]].filter(function (p) { return p[1].enabled !== true && p[1].reason; })
       .map(function (p) { return "<li>" + esc(p[0] + " is off: " + p[1].reason) + "</li>"; }).join("");
-    return '<li class="dl-offer" data-offer="' + F.esc(id || "") + '" data-mode="' + F.esc(o.modeWord) + '">' +
+    return '<li class="dl-offer" tabindex="-1" data-offer="' + F.esc(id || "") + '" data-mode="' + F.esc(o.modeWord) + '">' +
       '<div class="dl-offer-top">' + Badge.html(TONE_BADGE[tone(o.modeTone)], o.modeWord) + '<strong class="dl-title">' + esc(o.title) + '</strong><span class="dl-code">#' + esc(o.code) + "</span></div>" +
       '<p class="dl-headline">' + esc(o.headline) + "</p>" +
       '<dl class="dl-facts">' + dlRow("Price in the offer", o.price) + dlRow("Value", o.value) + dlRow("Valid until", o.until) + dlRow("Offered", o.made) + dlRow("Confidence", o.confidence) + "</dl>" +
       '<p class="dl-status" data-tone="' + tone(o.status.tone) + '">' + Badge.html(TONE_BADGE[tone(o.status.tone)], o.status.word) + "</p>" +
-      (result ? '<p class="dl-result" data-tone="' + tone(result.tone) + '">The engine\'s last answer: ' + esc(result.text) + "</p>" : "") +
+      (result ? '<p class="dl-result" data-tone="' + tone(result.tone) + '">Result: ' + esc(result.text) + "</p>" : "") +
       reviewHtml(o.review) +
       '<div class="dl-actions">' + buttonHtml("review", id, "Review", a.review.enabled === true) + buttonHtml("place", id, a.place.label, a.place.enabled === true) +
       buttonHtml("reject", id, "Reject", a.reject.enabled === true) + (unknown ? buttonHtml("check", id, "Check status", true) : "") + "</div>" +
-      (a.review.helper ? '<p class="dl-helper">' + esc(a.review.helper + " " + LOGIN_NOTE) + "</p>" : "") +
+      (a.review.helper ? '<p class="dl-helper">' + esc(REVIEW_NOTE + " " + PLACE_NOTE) + "</p>" : "") +
       (reasons ? '<ul class="dl-reasons">' + reasons + "</ul>" : "") + "</li>";
   }
 
@@ -166,10 +172,19 @@
         var id = o.id;
         if (typeof id !== "string") return;
         function off(k, why) { o.actions[k] = Object.assign({}, o.actions[k], {enabled: false, reason: why}); }
+        if (rec.rejected[id] === true) { off("review", REJECTED); off("place", REJECTED); }
         if (rec.sent[id] === true && rec.unknown[id] !== true) { off("review", SENT); off("place", SENT); }
+        if (rec.sent[id] === true) off("reject", SENT_REJECT);
+        if (rec.flow === id) off("reject", REJECT_FLOW);
+        if (rec.flow !== null || rec.dialog) off("review", rec.dialog ? BUSY_DIALOG : BUSY_FLOW);
         if (rec.flow !== null && o.actions.place.enabled === true) off("place", BUSY_FLOW);
         if (rec.dialog && o.actions.place.enabled === true) off("place", BUSY_DIALOG);
         if (rec.dialog && o.actions.reject.enabled === true) off("reject", BUSY_DIALOG);
+        // what the offer says about its last order: nothing before the engine answered, the engine's own words after
+        var r = rec.results[id];
+        if (rec.busy[id] === "approve" && !r) o.status = {word: "Sending…", tone: "none"};
+        else if (r && r.kind === "refused") o.status = {word: "Result: " + r.text, tone: r.tone};
+        else if (r && r.kind === "done") o.status = {word: r.text, tone: r.tone};
       });
       return v;
     }
@@ -185,6 +200,7 @@
       if (m === null) return {ok: false, reason: "Could not load this. Try again."};
       var c = Model.stillAllowed(m, id);
       if (!c.ok) return c;
+      if (rec.rejected[id] === true) return {ok: false, reason: REJECTED};
       if (rec.sent[id] === true || rec.unknown[id] === true) return {ok: false, reason: SENT};
       return c;
     }
@@ -193,13 +209,29 @@
     function focusKey() {
       var a = deps.doc && deps.doc.activeElement;
       if (!a || typeof a.getAttribute !== "function" || !root || typeof root.contains !== "function" || !root.contains(a)) return null;
+      if (typeof a.getAttribute("data-offer") === "string" && ID_RE.test(a.getAttribute("data-offer")) && !a.getAttribute("data-action")) return {act: "offer", id: a.getAttribute("data-offer")};
       var act = a.getAttribute("data-action"), id = a.getAttribute("data-id");
       return act && /^[a-z]+$/.test(act) && (id === null || ID_RE.test(id)) ? {act: act, id: id} : null;
     }
     function refocus(k) {
       if (!k || !root) return;
-      var el = root.querySelector('button[data-action="' + k.act + '"]' + (k.id ? '[data-id="' + k.id + '"]' : ""));
+      var el = k.act === "offer" ? root.querySelector('li.dl-offer[data-offer="' + k.id + '"]') : root.querySelector('button[data-action="' + k.act + '"]' + (k.id ? '[data-id="' + k.id + '"]' : ""));
       if (el && el.disabled !== true && typeof el.focus === "function") el.focus();
+    }
+    // Keyboard focus after something the page did: the offer's Place button if it is on, else its Review button, else the offer itself (a stable
+    // target), so focus never falls to the page body. Only when focus is on the page, the body, or nowhere: never taken from another control.
+    function focusOffer(id) {
+      if (!alive || !root || typeof root.querySelector !== "function" || typeof id !== "string" || !ID_RE.test(id)) return;
+      var a = deps.doc && deps.doc.activeElement, body = deps.doc && deps.doc.body;
+      var onPage = !a || a === body || a === (deps.doc && deps.doc.documentElement) || (typeof root.contains === "function" && root.contains(a));
+      if (!onPage) return;
+      var el = null, order = ["place", "review"];
+      for (var i = 0; i < order.length && !el; i++) {
+        var b = root.querySelector('button[data-action="' + order[i] + '"][data-id="' + id + '"]');
+        if (b && b.disabled !== true) el = b;
+      }
+      if (!el) el = root.querySelector('li.dl-offer[data-offer="' + id + '"]');
+      if (el && typeof el.focus === "function") el.focus();
     }
     function draw() {
       if (!alive || !root) return;
@@ -233,12 +265,23 @@
     // An approve answer keeps its offer "busy" (so Place is off on every offer) until the offers were read again AFTER the answer and read well.
     function settleReads(mark) {
       var r = raw && raw.approvals;
-      if (!r || r.ok !== true || !isObj(r.data) || !Array.isArray(r.data.open)) return;
+      if (!r || r.ok !== true || !isObj(r.data) || !Array.isArray(r.data.open) || !Array.isArray(r.data.recent)) return;
+      var d = r.data, executing = d.recent.some(function (o) { return isObj(o) && o.status === "executing"; });
       Object.keys(rec.pending).forEach(function (id) {
         if (rec.pending[id] > mark) return;
         delete rec.pending[id];
         if (rec.placing[id] !== true && rec.busy[id] === "approve") delete rec.busy[id];
+        // A DEFINITE refusal, then a read that began after it and still shows the offer waiting, with nothing executing and no Unknown: the engine did
+        // not take the order, so a new Review and a new confirmation may follow. After an Unknown, placing, executing, placed or done it never does.
+        var res = rec.results[id], waiting = d.open.some(function (o) { return isObj(o) && o.id === id && o.status === "pending"; });
+        if (res && res.kind === "refused" && waiting && rec.unknown[id] !== true && rec.placing[id] !== true && !executing) delete rec.sent[id];
       });
+    }
+    // The count of offers in the engine's own open list, handed to the header so the navigation and the banner follow this page's reads (no extra request).
+    function tellShell() {
+      var r = raw && raw.approvals, n = null;
+      if (r && r.ok === true && isObj(r.data) && r.data.on === true && Array.isArray(r.data.open)) n = r.data.open.length;
+      try { if (deps.Shell && typeof deps.Shell.setOffers === "function") deps.Shell.setOffers(n); } catch (e) { /* the header keeps its own count */ }
     }
     function fast() { return Object.keys(rec.placing).length > 0 || Object.keys(rec.unknown).length > 0 || Object.keys(rec.pending).length > 0; }
 
@@ -246,7 +289,7 @@
       var g = gen, s = ++seq, mark = rec.n;
       return pollLoader.load({approvals: function () { return Approvals.state(); }, state: function () { return Market.state(); }}).then(function (res) {
         if (!alive || g !== gen || res === null || s !== seq) return;
-        raw = res; readAt = now(); reconcile(); settleReads(mark); draw(); watchDialog();
+        raw = res; readAt = now(); reconcile(); settleReads(mark); tellShell(); draw(); watchDialog();
       });
     }
 
@@ -263,7 +306,7 @@
       var o = find(view(), id);
       if (o === null || o.actions.review.enabled !== true || rec.busy[id]) { if (o !== null && o.actions.review.reason) toast("Nothing was sent: " + o.actions.review.reason, "warning"); return; }
       var g = gen, sentAt = now();
-      rec.busy[id] = "review"; delete rec.reviews[id]; drawAll();
+      rec.busy[id] = "review"; delete rec.reviews[id]; delete rec.results[id]; drawAll(); focusOffer(id);
       var p;
       try { p = Approvals.review(id); } catch (e) { p = Promise.reject(e); }
       Promise.resolve(p).then(function (ans) {
@@ -271,16 +314,16 @@
         if (!alive || g !== gen) { drawAll(); return; }   // left the page: the answer is not kept
         if (isObj(ans) && isObj(ans.offer) && ans.offer.id === id) rec.reviews[id] = {at: sentAt, answer: ans};
         else toast("The review could not be read. Review again.", "loss");
-        drawAll();
+        drawAll(); focusOffer(id);
       }, function (err) {
         if (rec.busy[id] === "review") delete rec.busy[id];
         if (alive && g === gen) toast(errText(err), "loss");
-        drawAll();
+        drawAll(); focusOffer(id);
       });
     }
 
     // ---- Place ----
-    function unlock() { rec.flow = null; rec.dialog = false; myDialog = false; drawAll(); }
+    function unlock() { var id = rec.flow; rec.flow = null; rec.dialog = false; myDialog = false; rec.flowInfo = null; drawAll(); if (id !== null) focusOffer(id); }
 
     function doPlace(id) {
       if (!alive || rec.flow !== null || rec.dialog) return;
@@ -288,11 +331,12 @@
       if (!c0.ok) { toast("Nothing was sent: " + c0.reason, "warning"); return; }
       var ap = raw.approvals.data, offer = null;
       for (var i = 0; i < ap.open.length; i++) if (isObj(ap.open[i]) && ap.open[i].id === id) offer = ap.open[i];
-      var conf = Model.confirmation(offer, rec.reviews[id], ap, now());
+      var entry = rec.reviews[id], conf = Model.confirmation(offer, entry, ap, now());
       var g = gen;
-      rec.flow = id; rec.dialog = true; myDialog = true; cancelWhy = null; drawAll();
+      rec.flow = id; rec.dialog = true; myDialog = true; cancelWhy = null; rec.flowInfo = {entry: entry, typed: conf.typed, kind: conf.typed === null ? "practice" : "real"};
       var asked;
-      try { asked = Promise.resolve(Dialog.open(conf)); } catch (e) { asked = Promise.resolve(false); }
+      try { asked = Promise.resolve(Dialog.open(conf)); } catch (e) { asked = Promise.resolve(false); }   // opened first, so the dialog's opener is the button that was pressed
+      drawAll();
       asked.then(function (yes) { return yes === true; }, function () { return false; }).then(function (yes) {
         rec.dialog = false; myDialog = false;
         if (yes !== true) { if (cancelWhy) toast("The confirmation was closed: " + cancelWhy + " Nothing was sent.", "warning"); cancelWhy = null; unlock(); return; }
@@ -303,6 +347,13 @@
           raw = fresh; readAt = now(); reconcile();
           var c1 = allowed(id);
           if (!c1.ok) { toast("Nothing was sent: " + c1.reason, "warning"); unlock(); return; }
+          // the confirmation answered 'yes' to THIS review and THIS confirmation: the same record, the same typed word, the same kind
+          var info = rec.flowInfo, ap2 = raw.approvals.data, offer2 = null;
+          for (var j = 0; j < ap2.open.length; j++) if (isObj(ap2.open[j]) && ap2.open[j].id === id) offer2 = ap2.open[j];
+          var conf2 = offer2 === null || !info ? null : Model.confirmation(offer2, rec.reviews[id], ap2, now());
+          if (!conf2 || rec.reviews[id] !== info.entry || info.entry === undefined || conf2.typed !== info.typed || (conf2.typed === null ? "practice" : "real") !== info.kind) {
+            toast("Nothing was sent: " + NO_MATCH, "warning"); unlock(); return;
+          }
           send(id);
         });
       }).catch(function () { toast("Nothing was sent: the confirmation could not be completed.", "warning"); unlock(); });
@@ -316,12 +367,12 @@
       return undefined;
     }
     function send(id) {
-      if (rec.sent[id] === true || rec.unknown[id] === true) { unlock(); return; }
-      rec.sent[id] = true; rec.busy[id] = "approve";
+      if (rec.sent[id] === true || rec.unknown[id] === true || rec.rejected[id] === true) { unlock(); return; }
+      rec.sent[id] = true; rec.busy[id] = "approve"; delete rec.results[id];
       var g = gen, p, mode = offerMode(id);
       try { p = Approvals.approve(id); } catch (e) { p = Promise.reject(e); }
-      rec.flow = null;
-      drawAll();
+      rec.flow = null; rec.flowInfo = null;
+      drawAll(); focusOffer(id);
       Promise.resolve(p).then(function (ans) { settled(id, ans, null, g, mode); }, function (err) { settled(id, null, err, g, mode); });
     }
 
@@ -347,18 +398,19 @@
       var o = find(view(), id);
       if (o === null || o.actions.reject.enabled !== true) { if (o !== null && o.actions.reject.reason) toast("Nothing was sent: " + o.actions.reject.reason, "warning"); return; }
       var g = gen;
-      rec.dialog = true; myDialog = true; drawAll();
+      rec.dialog = true; myDialog = true;
       var asked;
       try {
         asked = Promise.resolve(Dialog.open({title: "Reject this offer?", body: "Nothing is placed.", confirmLabel: "Reject",
           rows: [{label: "Mode", value: o.modeWord}, {label: "Order", value: o.title}, {label: "Offer", value: "#" + o.code}]}));
       } catch (e) { asked = Promise.resolve(false); }
+      drawAll();
       asked.then(function (yes) { return yes === true; }, function () { return false; }).then(function (yes) {
         rec.dialog = false; myDialog = false;
-        if (yes !== true || !alive || g !== gen) { drawAll(); return; }
+        if (yes !== true || !alive || g !== gen) { drawAll(); focusOffer(id); return; }
         var o2 = find(view(), id);
-        if (o2 === null || o2.actions.reject.enabled !== true) { toast("Nothing was sent: " + (o2 ? o2.actions.reject.reason : "this offer is no longer waiting."), "warning"); drawAll(); return; }
-        rec.busy[id] = "reject"; drawAll();
+        if (o2 === null || o2.actions.reject.enabled !== true) { toast("Nothing was sent: " + (o2 ? o2.actions.reject.reason : "this offer is no longer waiting."), "warning"); drawAll(); focusOffer(id); return; }
+        rec.busy[id] = "reject"; rec.rejected[id] = true; delete rec.reviews[id]; drawAll(); focusOffer(id);
         var p;
         try { p = Approvals.reject(id); } catch (e) { p = Promise.reject(e); }
         return Promise.resolve(p).then(function () {
@@ -393,6 +445,7 @@
       stopTimer();
       var at = rec.subs.indexOf(draw); if (at >= 0) rec.subs.splice(at, 1);
       if (unwatch) { unwatch(); unwatch = null; }
+      try { if (deps.Shell && typeof deps.Shell.setOffers === "function") deps.Shell.setOffers(null); } catch (e) { /* nothing to undo */ }
       if (root && onClick) root.removeEventListener("click", onClick);
       if (onVisible && deps.doc) deps.doc.removeEventListener("visibilitychange", onVisible);
       root = onClick = onVisible = null;
@@ -437,7 +490,7 @@
     var I = window.IDEV;
     if (I.App && I.ApprovalsService && I.MarketService && I.Loader && I.ApprovalsModel && I.ConfirmationDialog && I.Toast) {
       I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, Dialog: I.ConfirmationDialog, Toast: I.Toast,
-        Shell: {view: function () { return I.App.shellView(); }, subscribe: function (f) { return I.App.onShellView(f); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); },
+        Shell: {view: function () { return I.App.shellView(); }, subscribe: function (f) { return I.App.onShellView(f); }, setOffers: function (n) { I.App.setPageOffers(n); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }
   }

@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
-  var current = null, count = 0;   // `current` is the dialog that is open now; a second open() while one is open is refused
+  var current = null, count = 0, emergency = null;   // `current` is the dialog that is open now; a second open() while one is open is refused
 
   function text(v, fallback) { return typeof v === "string" && v.trim() !== "" ? v : fallback; }
 
@@ -73,9 +73,14 @@
           hint.setAttribute("id", "_dlg" + n + "h"); input.setAttribute("aria-describedby", hint.getAttribute("id")); box.appendChild(hint);
         }
       }
+      // An emergency button the shell registered (Stop): a modal dialog makes the rest of the page inert, so it is offered inside the dialog. It closes this
+      // dialog (never confirms it) and then runs the shell's stop flow. A dialog opened with `emergency: false` (the stop flow's own) has none.
+      var stopBtn = null;
+      try { if (emergency && !(options && options.emergency === false) && emergency.available() === true) stopBtn = el(doc, "button", "dialog-stop", "Stop all trading"); } catch (e) { stopBtn = null; }
       var actions = el(doc, "div", "dialog-actions"), cancel = el(doc, "button", "dialog-cancel", "Cancel"), confirm = el(doc, "button", "dialog-confirm", m.confirmLabel);
       cancel.setAttribute("type", "button"); confirm.setAttribute("type", "button");
       confirm.disabled = !m.canConfirm(input ? input.value || "" : "");
+      if (stopBtn) { stopBtn.setAttribute("type", "button"); actions.appendChild(stopBtn); }
       actions.appendChild(cancel); actions.appendChild(confirm); box.appendChild(actions); dlg.appendChild(box);
 
       function finish(value) {
@@ -91,6 +96,7 @@
       function tryConfirm() { if (confirm.disabled || !m.canConfirm(value())) return; finish(true); }   // never trusts the attribute alone
 
       cancel.addEventListener("click", function () { finish(false); });
+      if (stopBtn) stopBtn.addEventListener("click", function () { var run = emergency && emergency.run; finish(false); if (typeof run === "function") Promise.resolve().then(function () { try { run(); } catch (e) { /* the stop flow reports its own failures */ } }); });
       confirm.addEventListener("click", tryConfirm);
       dlg.addEventListener("click", function (e) { if (e && e.target === dlg) finish(false); });   // the box fills the dialog, so only the backdrop hits it
       dlg.addEventListener("cancel", function (e) { if (e && typeof e.preventDefault === "function") e.preventDefault(); finish(false); });   // Escape
@@ -118,7 +124,10 @@
   // Cancels the open dialog, if any (it resolves false, never true). The page calls this when the person navigates away.
   function cancelOpen() { if (current) current(false); }
 
-  var api = {model: model, open: open, cancelOpen: cancelOpen};
+  // The shell registers {available(): boolean, run()} once; nothing else may.
+  function setEmergency(e) { emergency = e && typeof e.available === "function" && typeof e.run === "function" ? e : null; }
+
+  var api = {model: model, open: open, cancelOpen: cancelOpen, setEmergency: setEmergency};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ConfirmationDialog = api; }
 })();
