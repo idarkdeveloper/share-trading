@@ -372,3 +372,16 @@ The page-wide laptop lock (fact 32, 280-281) is **not** extended to `unknown`: t
 - Whether Groww refuses a second `order/create` with the same `order_reference_id`, and with which status.
 - Whether the reference is visible in the Groww app; S1 also names the side, quantity and stock so you can match by those.
 - Which commit fixed the earlier "three emails" problem.
+
+## Owner's decisions (2026-12-16)
+
+The owner approved building this plan as written, with these answers to "Needs owner decision":
+
+1. The engine never marks "not placed" by itself. Only the owner does, from the command line. (As planned.)
+2. **Add** a command to record "it was placed" for when look-ups never work: `offer-outcome <code> --placed <qty> <price>`. It belongs to Task 3,
+   is refused while the kill switch is on, takes a whole positive quantity no larger than the offer's and a positive price, records the fill
+   through the same code a looked-up placement uses, and sends nothing to Groww.
+3. The AUTO_TRADE path gets the same honesty as a **follow-up** after this change, not in it.
+7. Look-up limits stay at one a minute and 30 in all.
+
+Items 4, 5 and 6 (offers stuck in `executing`, wiring `reconcile`, the "at work" and "remaining" figures) are left as they are today.

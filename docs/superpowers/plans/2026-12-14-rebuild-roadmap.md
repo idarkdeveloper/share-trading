@@ -106,6 +106,5 @@ Stage 6 left these out. They are built in stage 9b, before the old dashboard is 
 ## Engine changes the owner asked for outside the stages
 
 - **2026-12-15: a Groww timeout while placing is recorded as "check Groww", not "NOT placed".** Today the engine marks any error from the place
-  call as failed and says the order was not placed, although a request that timed out may have reached Groww. Planned as its own small,
-  separately reviewed change (plan to be written). The owner has not asked for the other engine change raised with it (a two-minute limit on
+  call as failed and says the order was not placed, although a request that timed out may have reached Groww. Plan: [2026-12-16-engine-place-outcome-unknown.md](2026-12-16-engine-place-outcome-unknown.md), approved by the owner on 2026-12-16; being built. The owner has not asked for the other engine change raised with it (a two-minute limit on
   the age of a review, enforced by the engine).
