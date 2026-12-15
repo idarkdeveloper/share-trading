@@ -29,7 +29,7 @@
 
   function savedToday(iso, now) { return F.isTime(iso) && /^\d\d:\d\d IST$/.test(F.ist(iso, now)); }
 
-  function headline(h, now) {
+  function headline(h, fr, now) {
     var d = dataOf(h);
     var empty = function (message, fresh) {
       return {state: "empty", message: message, value: {text: NA}, change: {text: NA, tone: "none", label: "Profit or loss on holdings"}, sentence: "", freshness: fresh};
@@ -42,15 +42,24 @@
       return errorPart({value: {text: NA}, change: {text: NA, tone: "none", label: "Profit or loss on holdings"}, sentence: "", freshness: {state: "unavailable", asOf: null, why: "could not be read"}});
     }
     var saved = d.source === "saved";
-    // A saved answer is never a live read. When the market is closed and the engine says the saved copy covers the latest completed
-    // session (market_closed true, age 0 trading days), it IS the last close: nothing newer exists, so it is not stale; it says
-    // "from today's close" or, when saved on an earlier day (a weekend or holiday), "from the last close". Any other saved answer
-    // (Groww could not be read) is stale, with its age.
-    var closedCopy = saved && d.market_closed === true && d.age_trading_days === 0;
+    // A saved answer is never a live read. It is the CLOSE only when the market is closed and the copy was saved at or after the engine's own
+    // last close: the rule of groww_hours.snapshot_covers (saved >= last_close), with last_close from /api/freshness. (The engine also covers
+    // a "close" snapshot whose session date is the latest one; the answer does not carry that field, so that case reads as stale, never fresh.)
+    // The engine also sets market_closed on a fallback copy that does NOT cover the last session, so market_closed alone proves nothing.
+    // Anything we cannot compare (no freshness answer, an unreadable last_close or saved_at) is stale.
+    var lastClose = fr && isObj(fr.prices) ? F.toMs(fr.prices.last_close) : null, savedMs = saved ? F.toMs(d.saved_at) : null;
+    var closedCopy = saved && d.market_closed === true && lastClose !== null && savedMs !== null && savedMs >= lastClose;
+    var age = d.age_trading_days, ageOk = typeof age === "number" && isFinite(age) && age >= 0 && Math.floor(age) === age;
     var fresh;
-    if (closedCopy) fresh = {state: "fresh", asOf: d.saved_at, why: savedToday(d.saved_at, now) ? "from today's close" : "from the last close (market closed)"};
-    else if (saved) fresh = {state: "stale", asOf: d.saved_at, why: "saved figures, " + ageWords(d)};
-    else fresh = {state: F.isTime(d.at) ? "fresh" : "unverified", asOf: d.at};
+    if (closedCopy) fresh = {state: "fresh", asOf: d.saved_at, why: savedToday(d.saved_at, now) ? "from today's close" : "from the last close"};
+    else if (saved) {
+      var when = F.isTime(d.saved_at) ? "holdings saved " + F.ist(d.saved_at, now) : null, why;
+      if (!ageOk) why = "saved figures, age not known";
+      else if (age >= 1) why = "saved figures, " + ageWords(d);
+      else if (when && d.market_closed === true && lastClose !== null && savedMs !== null) why = when + ", before the last close";
+      else why = when || "saved figures, time not known";
+      fresh = {state: "stale", asOf: d.saved_at, why: why};
+    } else fresh = {state: F.isTime(d.at) ? "fresh" : "unverified", asOf: d.at};
     if (!d.holdings.length) return empty("No holdings", fresh);
     var unpriced = Array.isArray(d.unpriced) ? d.unpriced.length : 0;
     var noneWorth = d.holdings.every(function (x) { return !isObj(x) || !isNum(x.value); }) || unpriced >= d.holdings.length;
@@ -74,14 +83,14 @@
     return {label: "Practice account", value: NA, sub: "Shown on the practice page"};
   }
 
-  // Five compact tiles. Each figure is a field the engine supplied (see the header comment); the model only picks and counts.
+  // Compact tiles. Each figure is a field the engine supplied (see the header comment); the model only picks and counts.
   function tiles(h, st, head) {
     var d = dataOf(h), ok = head.state === "ready", why = head.state === "empty" ? (d && d.linked === false ? "Groww is not linked" : "No holdings") : "Could not load this";
     var value = {label: "Portfolio value", icon: "value", value: ok ? head.value.text : NA, tone: "none"};
     if (ok) value.freshness = head.freshness; else value.sub = why;
     var change = {label: "Profit or loss on holdings", icon: "change", value: ok ? head.change.text : NA, tone: ok ? head.change.tone : "none"};
     if (!ok) change.sub = why;
-    var deals = {label: "New deals", icon: "deals", value: NA, sub: "Could not load this", tone: "none"};
+    var deals = {label: "Deals to analyse", icon: "deals", value: NA, sub: "Could not load this", tone: "none"};
     if (st && Array.isArray(st.deals)) {
       deals.value = F.number(st.deals.filter(function (x) { return isObj(x) && x.status === "new"; }).length);   // the engine's own status field
       deals.sub = "Inputs to research";
@@ -215,13 +224,8 @@
     return {deals: deals, recommendations: recs, stops: stops, since: lv.at};
   }
 
-  // The deal's size is the engine's text ("1000 sh @ 100"); the quantity and price are read out of it the way the current page does.
-  function sizeParts(v) {
-    var m = /^\s*([\d,]+(?:\.\d+)?)\s*(?:sh)?\s*@\s*[^\d]*([\d,]+(?:\.\d+)?)\s*$/.exec(typeof v === "string" ? v : "");
-    if (!m) return null;
-    var q = Number(m[1].replace(/,/g, "")), p = Number(m[2].replace(/,/g, ""));
-    return isFinite(q) && isFinite(p) ? {qty: q, price: p} : null;
-  }
+  // The engine's own words for the agent's analysis of a deal (ui.py: "new" until the agent has analysed it, then "analysed").
+  var ANALYSIS = {"new": "Not analysed yet", analysed: "Analysed"};
   function dealRows(st) {
     var list = (Array.isArray(st.deals) ? st.deals : []).filter(isObj).map(function (d, i) { return {d: d, i: i, day: day(d.transaction_date)}; });
     list.sort(function (a, b) {
@@ -229,9 +233,10 @@
       return a.day.key === b.day.key ? a.i - b.i : a.day.key < b.day.key ? 1 : -1;   // newest first
     });
     var rows = list.slice(0, 8).map(function (x) {
-      var d = x.d, z = sizeParts(d.size), sell = d.transaction === "Sale", buy = d.transaction === "Purchase";
+      var d = x.d, sell = d.transaction === "Sale", buy = d.transaction === "Purchase";
       return {investor: text(d.investor) || NA, symbol: text(d.ticker) || NA, action: {word: buy ? "Buy" : sell ? "Sell" : (text(d.transaction) || NA), kind: buy ? "ok" : sell ? "bad" : "muted"},
-        quantity: z ? F.number(z.qty) : NA, price: z ? F.inr(z.price) : NA, date: x.day ? x.day.text : NA, status: d.status === "new" ? "New" : "—"};
+        size: text(d.size) || NA, date: x.day ? x.day.text : NA,   // the size is the engine's text, never read into numbers
+        analysis: Object.prototype.hasOwnProperty.call(ANALYSIS, d.status) ? ANALYSIS[d.status] : (text(d.status) || NA)};
     });
     return {rows: rows, total: list.length};
   }
@@ -272,7 +277,7 @@
     KEYS.forEach(function (k) { r[k] = isObj(raw[k]) ? raw[k] : {ok: false, status: 0, message: "Could not load this."}; });
     var st = dataOf(r.state), states = {};
 
-    var head = headline(r.holdings, now);
+    var head = headline(r.holdings, dataOf(r.freshness), now);
     states.headline = head.state;
 
     var pts = [];

@@ -128,3 +128,13 @@ def test_integration_and_approvals_top_levels_are_what_the_engine_returns(settin
     assert set(live["integration"]) == set(app.integration())
     settings.live_approval = True
     assert set(live["approvals"]) == set(live_approval.api_state(settings))
+
+
+def test_deal_sizes_in_the_fixtures_are_forms_the_engine_writes():
+    # The size text comes from the sources' own normalisers (nse._norm_deal / _norm_insider, bse, quiver, deal_events); the fixtures' deals were
+    # built by calling those. There is no pure function to run backwards, so this pins the forms they write: "N sh", "N sh @ ₹P", "N sh (₹V)",
+    # "N sh @ P" (US, no rupee sign), a dollar range, merged "a + b" parts, or empty.
+    form = re.compile(r"^(\d[\d,]* sh( @ ₹[\d.,]+| @ [\d.]+| \(₹[\d.,]+\))?|\$[\d,]+ - \$[\d,]+|)$")
+    for p in FIXTURES:
+        for deal in _load(p)["state"]["deals"]:
+            assert all(form.match(part) for part in deal["size"].split(" + ")), f"{p.name}: {deal['size']!r}"

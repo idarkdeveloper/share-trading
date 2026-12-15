@@ -168,6 +168,7 @@ function asResults(fixture) {
   return out;
 }
 const NOW = Date.parse("2026-12-15T05:00:00Z");   // the fixtures' "now"
+const K = fx("overview-live").state.deals.map((d) => d.key);   // the fixtures' deal keys
 
 check("fixtures: asResults makes Loader results, and a failed route becomes {ok: false, status, message}", () => {
   const r = asResults(fx("overview-unlinked"));
@@ -186,7 +187,7 @@ check("overview model: live read", () => {
   const m = build(live());
   assert.strictEqual(m.headline.state, "ready"); assert.strictEqual(m.headline.freshness.state, "fresh");
   assert.strictEqual(m.headline.value.text, "₹24,800"); assert.strictEqual(m.headline.change.text, "▼ −₹200 (▼ −0.80%)"); assert.strictEqual(m.headline.change.tone, "loss");
-  assert.deepStrictEqual(m.tiles.map((t) => t.label), ["Portfolio value", "Profit or loss on holdings", "New deals", "Holdings", "Practice account"]);
+  assert.deepStrictEqual(m.tiles.map((t) => t.label), ["Portfolio value", "Profit or loss on holdings", "Deals to analyse", "Holdings", "Practice account"]);
   assert.deepStrictEqual(m.tiles.map((t) => t.value), ["₹24,800", "▼ −₹200 (▼ −0.80%)", "2", "3", "₹10,00,000"]);
   assert.deepStrictEqual(m.tiles.map((t) => t.icon), ["value", "change", "deals", "holdings", "practice"]); assert.strictEqual(m.tiles[2].sub, "Inputs to research"); assert.strictEqual(m.tiles[1].tone, "loss");
   assert.strictEqual(m.tiles[0].freshness.state, "fresh"); assert.ok(!JSON.stringify(m).includes("Today"));
@@ -285,13 +286,26 @@ check("overview model: the regime readings say which day they are from", () => {
   for (const bad of ["2026-02-30", "garbage", 5, ""]) { const b = live(); b.regime.data.markets.nikkei.as_of = bad; assert.strictEqual(build(b).regime.asOfLine, "Previous close · date not known", String(bad)); }
   const n = live(); n.regime.data.markets = {}; assert.strictEqual(build(n).regime.asOfLine, "Previous close · date not known");
 });
-check("overview model: saved figures on a closed market are from the close, not a failure", () => {
-  const mk = (age, closed, at) => { const r = asResults(fx("overview-saved")); Object.assign(r.holdings.data, {age_trading_days: age, market_closed: closed, saved_at: at}); return build(r).headline; };
-  let h = mk(0, true, "2026-12-15T09:00:00+05:30"); assert.strictEqual(h.freshness.state, "fresh"); assert.strictEqual(h.freshness.why, "from today's close"); assert.ok(/saved/i.test(h.sentence));
-  h = mk(0, true, "2026-12-12T15:45:00+05:30"); assert.strictEqual(h.freshness.state, "fresh"); assert.strictEqual(h.freshness.why, "from the last close (market closed)");
-  h = mk(1, true, "2026-12-14T15:45:00+05:30"); assert.strictEqual(h.freshness.state, "stale"); assert.ok(/1 trading day old/.test(h.freshness.why));
-  h = mk(0, false, "2026-12-15T09:00:00+05:30"); assert.strictEqual(h.freshness.state, "stale");   // saved because Groww could not be read, not because the market is closed
-  h = mk(0, true, "2026-12-15T09:00:00"); assert.strictEqual(h.freshness.state, "fresh");   // Format decides: a time with no zone is shown as "Time not verified"
+check("overview model: saved figures are fresh only when saved at or after the engine's own last close", () => {
+  // freshness.prices.last_close in the fixture is 2026-12-14T15:30 IST. The engine's rule (groww_hours.snapshot_covers): saved >= last_close.
+  const mk = (o, fresh) => { const r = asResults(fx("overview-saved")); Object.assign(r.holdings.data, o); if (fresh !== undefined) r.freshness = fresh; return build(r).headline; };
+  let h = mk({age_trading_days: 0, market_closed: true, saved_at: "2026-12-15T09:00:00+05:30"}); assert.strictEqual(h.freshness.state, "fresh"); assert.strictEqual(h.freshness.why, "from today's close"); assert.ok(/saved/i.test(h.sentence));
+  h = mk({age_trading_days: 1, market_closed: true, saved_at: "2026-12-14T15:30:00+05:30"}); assert.strictEqual(h.freshness.state, "fresh"); assert.strictEqual(h.freshness.why, "from the last close");   // exactly at the close counts (>=)
+  h = mk({age_trading_days: 0, market_closed: true, saved_at: "2026-12-14T15:29:59+05:30"}); assert.strictEqual(h.freshness.state, "stale"); assert.strictEqual(h.freshness.why, "holdings saved 14 Dec, 15:29 IST, before the last close");
+  h = mk({age_trading_days: 2, market_closed: true, saved_at: "2026-12-11T15:45:00+05:30"}); assert.strictEqual(h.freshness.state, "stale"); assert.strictEqual(h.freshness.why, "saved figures, 2 trading days old");
+  h = mk({age_trading_days: 0, market_closed: false, saved_at: "2026-12-15T09:00:00+05:30"}); assert.strictEqual(h.freshness.state, "stale"); assert.ok(/^holdings saved /.test(h.freshness.why));   // Groww unreadable while the market is open
+  // viewed 17:30 IST the same day after a 10:00 save: last close is today 15:30, the copy predates it
+  const today = {ok: true, data: {...fx("overview-saved").freshness, prices: {last_close: "2026-12-15T15:30:00+05:30", bar_at: "2026-12-15"}}};
+  h = mk({age_trading_days: 0, market_closed: true, saved_at: "2026-12-15T10:00:00+05:30"}, today); assert.strictEqual(h.freshness.state, "stale"); assert.ok(/before the last close/.test(h.freshness.why));
+  // Friday 11:00 copy viewed on Sunday: last close is Friday 15:30
+  const fri = {ok: true, data: {...fx("overview-saved").freshness, prices: {last_close: "2026-12-11T15:30:00+05:30", bar_at: "2026-12-11"}}};
+  h = mk({age_trading_days: 0, market_closed: true, saved_at: "2026-12-11T11:00:00+05:30"}, fri); assert.strictEqual(h.freshness.state, "stale");
+  h = mk({age_trading_days: 0, market_closed: true, saved_at: "2026-12-11T15:45:00+05:30"}, fri); assert.strictEqual(h.freshness.state, "fresh");
+  for (const bad of [{ok: false, status: 500, message: "x"}, undefined, {ok: true, data: {}}, {ok: true, data: {prices: {last_close: null}}}, {ok: true, data: {prices: {last_close: "garbage"}}}, {ok: true, data: {prices: {last_close: "2026-12-14T15:30:00"}}}]) {
+    const r = asResults(fx("overview-saved")); Object.assign(r.holdings.data, {age_trading_days: 0, market_closed: true, saved_at: "2026-12-15T09:00:00+05:30"}); if (bad === undefined) delete r.freshness; else r.freshness = bad;
+    const x = build(r).headline.freshness; assert.strictEqual(x.state, "stale", JSON.stringify(bad)); assert.strictEqual(x.why, "holdings saved 09:00 IST");
+  }
+  const m = asResults(fx("overview-saved")); Object.assign(m.holdings.data, {age_trading_days: 0, market_closed: true, saved_at: "garbage"}); assert.strictEqual(build(m).headline.freshness.state, "stale");
   const r = asResults(fx("overview-saved")); assert.ok(/prices: yahoo \(delayed\)/.test(build(r).headline.sentence)); r.holdings.data.prices = "groww"; assert.ok(/prices: groww/.test(build(r).headline.sentence) && !/yahoo/i.test(build(r).headline.sentence));
   delete r.holdings.data.prices; assert.ok(!/prices:/.test(build(r).headline.sentence) && !/yahoo/i.test(build(r).headline.sentence));
 });
@@ -303,17 +317,21 @@ check("overview model: a friction gate that could not be read is named in the co
 check("overview model: the sentence under the tiles is short and quotes no market summary", () => {
   const m = build(live()); assert.strictEqual(m.headline.sentence, "Read from Groww at 10:29 IST."); assert.ok(!/Market:|risk-on/i.test(JSON.stringify(m.headline)));
 });
-check("overview model: investor activity rows come from the deals, newest first, at most 8", () => {
+check("overview model: investor activity rows come from the deals, newest first, at most 8, with the engine's size text untouched", () => {
   const m = build(live()), rows = m.investors.rows;
   assert.deepStrictEqual(rows.map((r) => r.symbol), ["SAMPLE-A", "SAMPLE-D", "SAMPLE-B", "SAMPLE-C", "SAMPLE-E"]);
-  assert.deepStrictEqual(rows[0], {investor: "Sample Investor One", symbol: "SAMPLE-A", action: {word: "Buy", kind: "ok"}, quantity: "1,000", price: "₹100", date: "12 Dec 2026", status: "New"});
-  assert.deepStrictEqual(rows[1].action, {word: "Sell", kind: "bad"}); assert.strictEqual(rows[1].status, "—"); assert.strictEqual(rows[2].price, "₹1,250.50");
-  assert.deepStrictEqual(rows[4].action, {word: "Acquisition", kind: "muted"}); assert.strictEqual(rows[4].quantity, "Not available"); assert.strictEqual(rows[4].price, "Not available");
+  assert.deepStrictEqual(rows[0], {investor: "Sample Investor One", symbol: "SAMPLE-A", action: {word: "Buy", kind: "ok"}, size: "1000 sh @ ₹100", date: "12 Dec 2026", analysis: "Not analysed yet"});
+  assert.deepStrictEqual(rows.map((r) => r.size), ["1000 sh @ ₹100", "500 sh (₹25000)", "$1,001 - $15,000", "100 sh @ 12.5", "Not available"]);
+  assert.deepStrictEqual(rows[1].action, {word: "Sell", kind: "bad"}); assert.strictEqual(rows[1].analysis, "Analysed");
+  for (const r of rows) assert.ok(!("quantity" in r) && !("price" in r));   // no number is read out of the size text
   assert.strictEqual(m.investors.line, "Following: Sample Investor One, Sample Investor Two"); assert.strictEqual(m.states.investors, "ready"); assert.strictEqual(m.investors.total, 5);
-  const many = live(); many.state.data.deals = Array.from({length: 12}, (_, i) => ({ticker: "SAMPLE-A", investor: "Sample Investor One", transaction: "Purchase", transaction_date: "2026-12-" + String(i + 1).padStart(2, "0"), size: "1 sh @ 1", status: "analysed", key: "k" + i}));
+  const merged = live(); merged.state.data.deals[0].size = "500 sh + 200 sh (₹10000)"; assert.strictEqual(build(merged).investors.rows[0].size, "500 sh + 200 sh (₹10000)");
+  for (const [v, want] of [["", "Not available"], ["   ", "Not available"], [null, "Not available"], [undefined, "Not available"], [5, "Not available"], ["100 sh @ None", "100 sh @ None"], ["100 sh @ ₹0", "100 sh @ ₹0"]]) { const x = live(); x.state.data.deals[0].size = v; assert.strictEqual(build(x).investors.rows[0].size, want, String(v)); }
+  const st = live(); st.state.data.deals[0].status = "queued"; assert.strictEqual(build(st).investors.rows[0].analysis, "queued"); delete st.state.data.deals[0].status; assert.strictEqual(build(st).investors.rows[0].analysis, "Not available");
+  const many = live(); many.state.data.deals = Array.from({length: 12}, (_, i) => ({ticker: "SAMPLE-A", investor: "Sample Investor One", transaction: "Purchase", transaction_date: "2026-12-" + String(i + 1).padStart(2, "0"), size: "1 sh", status: "analysed", key: "k" + i}));
   assert.strictEqual(build(many).investors.rows.length, 8); assert.strictEqual(build(many).investors.rows[0].date, "12 Dec 2026"); assert.strictEqual(build(many).investors.total, 12);
   const odd = live(); odd.state.data.deals = [{ticker: "SAMPLE-A", transaction: "Purchase", transaction_date: "2026-02-30", size: "5 sh @ x", status: "weird"}, {transaction_date: "2026-12-01"}];
-  const o = build(odd).investors.rows; assert.strictEqual(o[0].date, "1 Dec 2026"); assert.strictEqual(o[0].symbol, "Not available"); assert.strictEqual(o[1].date, "Not available"); assert.strictEqual(o[1].quantity, "Not available"); assert.strictEqual(o[1].status, "—");
+  const o = build(odd).investors.rows; assert.strictEqual(o[0].date, "1 Dec 2026"); assert.strictEqual(o[0].symbol, "Not available"); assert.strictEqual(o[1].date, "Not available"); assert.strictEqual(o[1].size, "5 sh @ x"); assert.strictEqual(o[1].analysis, "weird");
   const none = live(); none.state.data.deals = []; assert.strictEqual(build(none).states.investors, "empty"); assert.strictEqual(build(none).investors.message, "No disclosed deals yet.");
   const dup = live(); dup.state.data.settings.investors = ["Sample Investor One", "Sample Investor One"]; assert.strictEqual(build(dup).investors.line, "Following: Sample Investor One");
   const d = live(); d.state = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(d).tiles[2].value, "Not available"); assert.strictEqual(build(d).states.investors, "error");
@@ -323,9 +341,18 @@ check("overview model: a range only picks saved days by date", () => {
   const days = (r) => OverviewModel.pick(pts, r, NOW).map((p) => p.t);
   assert.deepStrictEqual(days("1W"), ["2026-12-09", "2026-12-14"]); assert.deepStrictEqual(days("1M"), ["2026-12-01", "2026-12-09", "2026-12-14"]);
   assert.deepStrictEqual(days("1Y"), ["2026-11-10", "2026-12-01", "2026-12-09", "2026-12-14"]); assert.strictEqual(days("All").length, 5); assert.strictEqual(days("nonsense").length, 5);
+  // the rule: a range keeps the days from (today in IST minus 7, 30 or 365 days) onward; the boundary day itself is INCLUDED
+  const edge = [{t: "2026-12-07", v: 1}, {t: "2026-12-08", v: 2}, {t: "2026-12-09", v: 3}];
+  assert.deepStrictEqual(OverviewModel.pick(edge, "1W", NOW).map((p) => p.t), ["2026-12-08", "2026-12-09"]);
+  assert.deepStrictEqual(OverviewModel.pick([{t: "2026-11-14", v: 1}, {t: "2026-11-15", v: 2}, {t: "2026-12-14", v: 3}], "1M", NOW).map((p) => p.t), ["2026-11-15", "2026-12-14"]);
+  assert.deepStrictEqual(OverviewModel.pick([{t: "2025-12-14", v: 1}, {t: "2025-12-15", v: 2}, {t: "2026-12-14", v: 3}], "1Y", NOW).map((p) => p.t), ["2025-12-15", "2026-12-14"]);
   assert.deepStrictEqual(OverviewModel.pick([{t: "2026-12-14", v: 1}], "1M", NOW), []); assert.deepStrictEqual(OverviewModel.pick([{t: "2026-12-14", v: 1}], "All", NOW), []);
   assert.deepStrictEqual(OverviewModel.pick(null, "1M", NOW), []); assert.deepStrictEqual(OverviewModel.RANGES, ["1W", "1M", "1Y", "All"]);
   for (const p of OverviewModel.pick(pts, "1W", NOW)) assert.ok(pts.includes(p));   // the same points, never new values
+});
+check("overview model: the tile counts deals the agent has not analysed yet, and says what it counts", () => {
+  const m = build(live()); assert.strictEqual(m.tiles[2].label, "Deals to analyse"); assert.strictEqual(m.tiles[2].value, "2"); assert.strictEqual(m.tiles[2].sub, "Inputs to research");
+  assert.ok(!JSON.stringify(m.tiles).includes("New deals"));
 });
 check("overview model: the status strip", () => {
   const m = build(live()); const by = Object.fromEntries(m.status.map((s) => [s.label, s]));
@@ -362,11 +389,11 @@ check("overview model: the latest cards keep the five things apart", () => {
 });
 check("overview model: since the last visit counts only what is newer than the marker", () => {
   assert.strictEqual(build(live(), null).sinceLastVisit, null);
-  const lv = {at: "2026-12-14T00:00:00+00:00", deals: ["e21d2be561c1342e"]};
+  const lv = {at: "2026-12-14T00:00:00+00:00", deals: [K[0]]};
   const r = live(); r.state.data.stop_fills = [{at: "2026-12-14T10:00:00+00:00"}, {at: "2026-12-13T10:00:00+00:00"}, {at: "bad"}];
   const m = build(r, lv); assert.deepStrictEqual(m.sinceLastVisit, {deals: 4, recommendations: 1, stops: 1, since: lv.at}); assert.strictEqual(m.states.since, "ready");
-  assert.strictEqual(m.marker.at, "2026-12-15T05:00:00+00:00"); assert.deepStrictEqual(m.marker.deals, ["e21d2be561c1342e", "05ce920f9d60e612", "32c0768f37103e0f", "aa9953b2c01deaf3", "43d357875cd49b87"]);
-  const all = build(live(), {at: "2026-12-16T00:00:00+00:00", deals: ["e21d2be561c1342e", "05ce920f9d60e612", "32c0768f37103e0f", "aa9953b2c01deaf3", "43d357875cd49b87"]}); assert.strictEqual(all.states.since, "hidden");
+  assert.strictEqual(m.marker.at, "2026-12-15T05:00:00+00:00"); assert.deepStrictEqual(m.marker.deals, [K[0], K[1], K[2], K[3], K[4]]);
+  const all = build(live(), {at: "2026-12-16T00:00:00+00:00", deals: [K[0], K[1], K[2], K[3], K[4]]}); assert.strictEqual(all.states.since, "hidden");
   assert.strictEqual(build(live(), {at: "garbage", deals: []}).sinceLastVisit, null);
   const many = live(); many.state.data.deals = Array.from({length: 600}, (_, i) => ({key: "k" + i})); assert.strictEqual(build(many).marker.deals.length, 500);
   assert.strictEqual(build(many).marker.deals[499], "k599");
@@ -475,9 +502,9 @@ check("overview page: first paint is loading everywhere, then every section sett
     assert.ok(r.root.html(k).includes('data-section="' + SECTIONS[k] + '"') && r.root.html(k).includes('data-state="' + state + '"'), k + ": " + r.root.html(k).slice(0, 160));
   }
   const tiles = r.root.html("tiles");
-  assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss on holdings") && tiles.includes("▼ −₹200") && /Fresh/.test(tiles) && tiles.includes("New deals") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
+  assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss on holdings") && tiles.includes("▼ −₹200") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
   assert.strictEqual((tiles.match(/<article class="metric/g) || []).length, 5); assert.strictEqual((tiles.match(/<svg class="icon"/g) || []).length, 5);
-  assert.ok(r.root.html("investors").includes("Disclosed deals are inputs to research, not recommendations.") && r.root.html("investors").includes("SAMPLE-D") && r.root.html("investors").includes('href="#deals">View all →') && r.root.html("investors").includes("Following: Sample Investor One"));
+  assert.ok(r.root.html("investors").includes("Disclosed deals are inputs to research, not recommendations.") && r.root.html("investors").includes("SAMPLE-D") && r.root.html("investors").includes("500 sh (₹25000)") && r.root.html("investors").includes("<th scope=\"col\">Analysis</th>") && !/Quantity|Disclosed price/.test(r.root.html("investors")) && r.root.html("investors").includes('href="#deals">View all →') && r.root.html("investors").includes("Following: Sample Investor One"));
   assert.ok(r.root.html("latest").includes("analysis-compact") && r.root.html("latest").includes('href="#research">View all →') && !r.root.html("latest").includes("Claude's call"));
   assert.ok(r.root.html("needs").includes('href="#research"') && r.root.html("needs").includes("1 holding is down 10% or more"));
   assert.ok(r.root.html("regime").includes("Risk on") && r.root.html("regime").includes('data-action="regime-refresh"'));
@@ -554,9 +581,9 @@ check("overview page: after a retry, the regime Refresh or Mark all seen, focus 
   assert.ok(/<h2 tabindex="-1" id="section-ov-regime-title"/.test(r.root.html("regime"))); r.page.leave();
 });
 check("overview page: Mark all seen stores the model's marker and hides the section", async () => {
-  const lv = {at: "2026-12-14T00:00:00+00:00", deals: ["e21d2be561c1342e"]}; const r = rig2(null, {lastVisit: lv}); await r.page.render(r.root);
+  const lv = {at: "2026-12-14T00:00:00+00:00", deals: [K[0]]}; const r = rig2(null, {lastVisit: lv}); await r.page.render(r.root);
   assert.ok(r.root.html("since").includes('data-state="ready"') && r.root.html("since").includes("4 new disclosed deals") && /Input to research/.test(r.root.html("since")) && r.root.html("since").includes('data-action="mark-seen"'));
-  r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); assert.deepStrictEqual(r.marks[0], {at: "2026-12-15T05:00:00+00:00", deals: ["e21d2be561c1342e", "05ce920f9d60e612", "32c0768f37103e0f", "aa9953b2c01deaf3", "43d357875cd49b87"]}); assert.strictEqual(r.root.html("since"), "");
+  r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); assert.deepStrictEqual(r.marks[0], {at: "2026-12-15T05:00:00+00:00", deals: [K[0], K[1], K[2], K[3], K[4]]}); assert.strictEqual(r.root.html("since"), "");
   r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); r.page.leave();
 });
 check("overview page: a browser with no marker gets one when the tab is hidden or the page is left, once", async () => {

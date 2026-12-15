@@ -15,7 +15,7 @@
     status: "Status", investors: "Investor activity", latest: "Claude's latest"};
   var NAMES = Object.keys(SECTIONS);
   // the routes each section reads (every input the model uses for it)
-  var KEYS = {headline: ["holdings", "state"], needs: ["state", "holdings", "approvals", "health"], since: ["state"], chart: ["equity"], regime: ["regime"],
+  var KEYS = {headline: ["holdings", "state", "freshness"], needs: ["state", "holdings", "approvals", "health"], since: ["state"], chart: ["equity"], regime: ["regime"],
     status: ["freshness", "integration", "health"], investors: ["state"], latest: ["state", "approvals"]};
   var LINKS = ["#research", "#portfolio", "#deals", "#health", "#strategy"];
   var TONES = ["profit", "loss", "warning", "flat", "none"];
@@ -59,14 +59,14 @@
     }).join("") + "</ul>";
   }
 
-  var COLUMNS = [["Investor", "investor"], ["Company", "symbol"], ["Action", "action"], ["Quantity", "quantity"], ["Disclosed price", "price"], ["Date", "date"], ["Status", "status"]];
+  var COLUMNS = [["Investor", "investor"], ["Company", "symbol"], ["Action", "action"], ["Size", "size"], ["Date", "date"], ["Analysis", "analysis"]];
   // The table is drawn here, not with DataTable, because the Action cell holds a StatusBadge (DataTable escapes every cell to plain text).
   function investorsBody(i) {
-    var head = "<tr>" + COLUMNS.map(function (c) { return '<th scope="col"' + (c[1] === "quantity" || c[1] === "price" ? ' data-align="right"' : "") + ">" + esc(c[0]) + "</th>"; }).join("") + "</tr>";
+    var head = "<tr>" + COLUMNS.map(function (c) { return '<th scope="col">' + esc(c[0]) + "</th>"; }).join("") + "</tr>";
     var rows = i.rows.map(function (r) {
       return "<tr>" + COLUMNS.map(function (c) {
-        var v = r[c[1]], num = c[1] === "quantity" || c[1] === "price";
-        return "<td" + (num ? ' data-align="right"' : "") + ">" + (c[1] === "action" ? Badge.html(v.kind, v.word) : esc(v)) + "</td>";
+        var v = r[c[1]];
+        return "<td>" + (c[1] === "action" ? Badge.html(v.kind, v.word) : esc(v)) + "</td>";
       }).join("") + "</tr>";
     }).join("");
     return '<p class="ov-note">Disclosed deals are inputs to research, not recommendations.</p><div class="table-box ov-table" tabindex="0" role="region" aria-label="Investor activity"><table><caption class="ov-sr">Investor activity, newest first</caption><thead>' + head +
