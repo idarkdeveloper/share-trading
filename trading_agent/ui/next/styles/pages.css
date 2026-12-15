@@ -16,14 +16,14 @@
 @media (min-width: 1280px) { .ov-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
 /* six across only when each tile is wide enough for a large figure: 3 + 3 below 1600 px (2 per row from 520 px, one below) */
 @media (min-width: 1600px) { .ov-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-.ov-tiles .metric { padding: 10px 12px; }
-.ov-tiles .metric-label { display: flex; align-items: center; gap: 6px; }
-.ov-tiles .metric-label .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.ov-tiles .metric, .pf-tiles .metric { padding: 10px 12px; }
+.ov-tiles .metric-label, .pf-tiles .metric-label { display: flex; align-items: center; gap: 6px; }
+.ov-tiles .metric-label .icon, .pf-tiles .metric-label .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
 /* a large figure shrinks a little and may wrap anywhere rather than spill out of its tile; only the sign and arrow are kept together */
-.ov-tiles .metric-value { font-size: clamp(15px, 1.25vw, 20px); white-space: normal; overflow-wrap: anywhere; margin-top: 6px; }
-.ov-tiles .metric-value .nb { white-space: nowrap; }
-.ov-tiles .metric-sub, .ov-tiles .metric-fresh { margin-top: 3px; }
-.ov-tiles .metric-sub .nb { white-space: nowrap; }   /* these sub-lines are short and fixed: they wrap only between their dot-separated parts */
+.ov-tiles .metric-value, .pf-tiles .metric-value { font-size: clamp(15px, 1.25vw, 20px); white-space: normal; overflow-wrap: anywhere; margin-top: 6px; }
+.ov-tiles .metric-value .nb, .pf-tiles .metric-value .nb { white-space: nowrap; }
+.ov-tiles .metric-sub, .ov-tiles .metric-fresh, .pf-tiles .metric-sub, .pf-tiles .metric-fresh { margin-top: 3px; }
+.ov-tiles .metric-sub .nb, .pf-tiles .metric-sub .nb { white-space: nowrap; }   /* these sub-lines are short and fixed: they wrap only between their dot-separated parts */
 .ov-line { margin: 0; padding: 0 2px; font-size: 12px; color: var(--muted); line-height: 1.4; }
 
 .ov-note, .ov-status-label, .ov-reading-label { color: var(--muted); }
@@ -90,3 +90,41 @@
 /* a status sentence is long: keep it readable in sentence case rather than as a shouting upper-case tag */
 .ov-status-list .badge { text-transform: none; letter-spacing: 0.02em; font-size: 12px; }
 .ov-table .badge, .ov-regime-head .badge, .ov-tag { white-space: nowrap; }
+
+/* ---- the Portfolio page: a tile band, the value chart beside a narrow card column, the wide holdings table, the profit-or-loss bars.
+   One column below 1280 px; nothing scrolls sideways (the table scrolls inside its own box); every cell can shrink. ---- */
+.pf-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pf-page > *, .pf-mid > *, .pf-side > * { min-width: 0; }
+.pf-lineblock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.pf-lineblock .ov-line { padding: 0; }
+.pf-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.pf-tiles > [data-slot]:not(:empty) { display: contents; }
+.pf-mid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.pf-side { display: flex; flex-direction: column; gap: 10px; }
+@media (min-width: 1280px) { .pf-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
+.pf-page .chart-box { height: 280px; }
+.pf-page .chart-panel { padding: 0; border: 0; }
+.pf-page .chart-box[data-empty] { height: auto; }
+.pf-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.pf-tabs button, .pf-actions button { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.pf-tabs button:hover { background: var(--panel-2); }
+.pf-tabs button[aria-pressed="true"] { color: var(--accent); background: var(--panel-2); border-color: var(--accent); }
+.pf-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pf-actions .ov-button { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.pf-stopline { margin: 0; font-weight: 600; }
+.pf-table { max-height: min(70vh, 640px); margin-top: 6px; }
+.pf-table th, .pf-table td { padding: 0 10px; }
+.pf-table td { height: 40px; }
+.pf-table .pf-sym { font-weight: 600; white-space: nowrap; }
+.pf-table td.pf-name { white-space: normal; overflow-wrap: anywhere; min-width: 120px; max-width: 220px; }
+.pf-table td.pf-spark { color: var(--accent); min-width: 108px; }
+.pf-table .spark-none, .pf-table .spark-wait { color: var(--muted); font-size: 11px; }
+.pf-table td[data-tone] { color: var(--tone); }
+.pf-table .pf-pl, .pf-table .pf-pct { font-family: var(--mono); line-height: 1.25; }
+.pf-table .pf-pct { font-size: 11px; }
+.pf-stop { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--tone, var(--muted)); }
+.pf-stop::before { content: "● "; }
+.pf-stop[data-tone="none"]::before { content: "○ "; }
+.pf-stop[data-tone="warning"]::before { content: "▲ "; }

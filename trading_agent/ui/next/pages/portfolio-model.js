@@ -138,7 +138,7 @@
     var list = (Array.isArray(rows) ? rows : []).map(function (r, i) { return {r: r, i: i}; });
     var known = list.filter(function (x) { return x.r.plValue !== null; }).sort(function (a, b) { return a.r.plValue - b.r.plValue || a.i - b.i; });
     var unknown = list.filter(function (x) { return x.r.plValue === null; });
-    return {caption: "Profit or loss by holding", diverging: true, empty: "No holdings to show",
+    return {caption: "Largest loss first", diverging: true, empty: "No holdings to show",
       rows: known.concat(unknown).map(function (x) { return {label: x.r.symbol, value: x.r.plValue, text: x.r.pl.text}; })};
   }
 

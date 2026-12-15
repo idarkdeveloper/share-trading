@@ -10,6 +10,7 @@ const OverviewModel = require(path.join(dir, "pages", "overview-model.js"));
 const LastVisit = require(path.join(dir, "state", "last-visit.js"));
 const OverviewPage = require(path.join(dir, "pages", "overview.js"));
 const Format = require(path.join(dir, "components", "format.js"));
+const PortfolioPage = require(path.join(dir, "pages", "portfolio.js"));
 const PortfolioModel = require(path.join(dir, "pages", "portfolio-model.js"));
 const HoldingsFreshness = require(path.join(dir, "pages", "holdings-freshness.js"));
 const RangePick = require(path.join(dir, "pages", "range-pick.js"));
@@ -867,6 +868,224 @@ check("portfolio model: a saved copy is fresh only by the Overview's rule (the o
 check("portfolio model: nothing prints NaN, undefined or null, and engine text is passed on as plain text", () => {
   for (const raw of [pfLive(), pfSaved(), pfErr()]) { const m = pfm(raw); everyString(m, (t) => assert.ok(!/NaN|undefined|^null$/.test(t), t)); }
   const evil = pfLive(); evil.holdings.data.holdings[0].name = "<img src=x onerror=alert(1)>"; evil.holdings.data.holdings[0].symbol = "<b>"; assert.strictEqual(pfm(evil).rows.find((r) => r.symbol === "<b>").name, "<img src=x onerror=alert(1)>");
+});
+
+// ---- the Portfolio page, driven with a fake element, fake services, fake timers --------------------------------------------------
+const PF_SLOTS = ["pf-line", "pf-tiles", "pf-realised", "pf-chart", "pf-stops", "pf-actions", "pf-holdings", "pf-pl"];
+function pfRoot() {
+  const root = {listeners: {}, adds: 0, removes: 0, slots: {}, writes: {}, focused: [], sparkSets: []};
+  root.addEventListener = (t, f) => { root.adds++; (root.listeners[t] = root.listeners[t] || []).push(f); };
+  root.removeEventListener = (t, f) => { root.removes++; root.listeners[t] = (root.listeners[t] || []).filter((x) => x !== f); };
+  root.fire = (t, target) => (root.listeners[t] || []).slice().forEach((f) => f({type: t, target}));
+  let html = "";
+  Object.defineProperty(root, "innerHTML", {get: () => html, set: (v) => { html = String(v); PF_SLOTS.forEach((n) => { root.slots[n] = mkSlot(n); }); }});
+  function mkSlot(n) {
+    let h = ""; const slot = {mount: {innerHTML: ""}};
+    root.writes[n] = 0;
+    Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; }});
+    slot.querySelector = (sel) => {
+      if (/data-chart-mount/.test(sel)) return /data-chart-mount/.test(h) ? slot.mount : null;
+      if (sel === "h2") return /<h2[^>]*tabindex="-1"/.test(h) ? {focus: () => { root.focused.push(n); }} : null;
+      const sp = /data-spark="(\d+)"/.exec(sel); if (sp) return new RegExp('data-spark="' + sp[1] + '"').test(h) ? {set innerHTML(v) { root.sparkSets.push([+sp[1], v]); }} : null;
+      return null;
+    };
+    return slot;
+  }
+  root.querySelector = (sel) => { const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
+  root.html = (n) => root.slots[n].innerHTML;
+  const btn = (attr, val) => ({closest: (sel) => (sel.indexOf(attr) >= 0 ? {getAttribute: (a) => (a === attr ? val : null)} : null)});
+  root.clickRetry = (id) => root.fire("click", btn("data-retry", id));
+  root.clickAction = (name) => root.fire("click", btn("data-action", name));
+  root.clickSort = (key) => root.fire("click", btn("data-sort-key", key));
+  root.clickTab = (id) => root.fire("click", btn("data-tab", id));
+  return root;
+}
+function pfRig(fixtureName, over) {
+  const fxd = fx(fixtureName || "portfolio-live"), calls = [], gates = {}, counts = {};
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const route = (key, name, extra) => (arg) => {
+    calls.push(extra ? [name, arg] : [name]); counts[name] = (counts[name] || 0) + 1;
+    const run = () => { const v = fxd[key]; return v && v.__error ? Promise.reject({status: v.__error.status, message: v.__error.message}) : Promise.resolve(clone(v)); };
+    return gates[name] ? gates[name].p.then(run) : run();
+  };
+  const cand = {inflight: 0, max: 0, asked: [], gate: null};
+  const Portfolio = {holdings: route("holdings", "holdings", true), equityHistory: route("equity", "equity"),
+    candles: (sym) => { cand.asked.push(sym); cand.inflight++; cand.max = Math.max(cand.max, cand.inflight);
+      const fin = (f) => (v) => { cand.inflight--; return f(v); };
+      const run = () => (fxd.candles && fxd.candles[sym] ? Promise.resolve(clone(fxd.candles[sym])) : Promise.reject({status: 500, message: "x"}));
+      return (cand.gate ? cand.gate.p.then(run) : run()).then(fin((v) => v), (e) => { cand.inflight--; throw e; }); },
+    refreshFromGroww: () => { calls.push(["groww"]); counts.groww = (counts.groww || 0) + 1; return gates.groww ? gates.groww.p : Promise.resolve(clone(fxd.holdings)); }};
+  const Market = {state: route("state", "state"), freshness: route("freshness", "freshness")};
+  Object.assign(Market, over && over.Market); Object.assign(Portfolio, over && over.Portfolio);
+  const win = fakeTarget(), chart = {mounts: 0, updates: [], destroys: 0, last: null}, toasts = [];
+  const deps = {Market, Portfolio, Loader, Model: PortfolioModel, win, now: () => NOW,
+    ChartPanel: {mount: (el, o) => { chart.mounts++; chart.last = o; return {update: (p, c) => { chart.updates.push([p, c]); }, destroy: () => { chart.destroys++; }}; }},
+    Toast: {show: (t, tone) => { toasts.push([t, tone]); }}};
+  return {deps, calls, gates, counts, win, chart, toasts, cand, root: pfRoot(), page: PortfolioPage.create(deps)};
+}
+const symOrder = (html) => [...html.matchAll(/class="pf-sym">([^<]*)</g)].map((m) => m[1]);
+
+check("portfolio page: first paint is loading, then every section settles with the holdings table, chart, stops card and refresh card", async () => {
+  const r = pfRig(); const done = r.page.render(r.root);
+  for (const id of ["pf-holdings", "pf-pl", "pf-chart", "pf-stops"]) assert.ok(r.root.html(id).includes('data-state="loading"'), id);
+  await done; await settle();
+  for (const id of ["pf-holdings", "pf-pl", "pf-chart", "pf-stops", "pf-actions"]) assert.ok(r.root.html(id).includes('data-state="ready"') && r.root.html(id).includes('data-section="' + id + '"'), id);
+  assert.ok(r.root.innerHTML.includes('data-slot="pf-realised"') && r.root.html("pf-realised") === "");   // Task 5's slot, empty
+  const t = r.root.html("pf-holdings");
+  assert.deepStrictEqual([...t.matchAll(/<th scope="col"[^>]*>(?:<button[^>]*>)?([^<]*)/g)].map((m) => m[1].trim()), ["Symbol", "Name", "30 days", "Shares", "Buy price", "Price", "Value", "Profit or loss", "Stop at Groww"]);
+  assert.deepStrictEqual(symOrder(t), ["SAMPLE-A", "SAMPLE-B", "SAMPLE-D", "SAMPLE-E", "SAMPLE-C"]);   // value, largest first; the unpriced one last
+  assert.ok(t.includes('aria-sort="descending"') && /1 holding has no price right now/.test(r.root.html("pf-line")) && /Fresh/.test(r.root.html("pf-line")));
+  assert.ok(/Value of holdings/.test(r.root.html("pf-tiles")) && /₹30,800/.test(r.root.html("pf-tiles")) && /Cash/.test(r.root.html("pf-tiles")));
+  assert.ok(r.root.html("pf-pl").includes("bar-list") && r.root.html("pf-pl").includes('data-diverging="true"'));
+  assert.ok(/Protected/.test(t) && /No stop-loss/.test(t)); assert.ok(!/Today/.test(t) && !/Share of portfolio/.test(t));
+  assert.strictEqual(r.chart.mounts, 1); assert.deepStrictEqual(r.chart.last.ranges, ["1W", "1M", "1Y", "All"]); assert.strictEqual(r.chart.last.range, "1M");
+  r.page.leave();
+});
+check("portfolio page: the stop-losses card counts the engine's own field, reads the setting and offers no control to change it", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); const h = r.root.html("pf-stops");
+  assert.ok(h.includes("3 protected · 2 without a stop-loss") && h.includes("Change this in Settings on the current dashboard.") && !/<button|<input|<select|<form/.test(h), h);
+  r.page.leave();
+  const s = pfRig("portfolio-saved"); await s.page.render(s.root); await settle(); const sh = s.root.html("pf-stops");
+  assert.ok(!/\d+ protected/.test(sh) && /not known for saved figures/.test(sh)); assert.ok(!/Protected/.test(s.root.html("pf-holdings")) && !/₹0\b/.test(s.root.html("pf-tiles")));
+  assert.ok(/Stale/.test(s.root.html("pf-line")) && /3 trading days old, not a live read/.test(s.root.html("pf-line"))); s.page.leave();
+});
+check("portfolio page: sparklines are asked at most four at a time, each failure reads No chart, and nothing is asked after leaving", async () => {
+  const r = pfRig(); r.cand.gate = deferred(); await r.page.render(r.root); await settle();
+  assert.strictEqual(r.cand.asked.length, 4); assert.strictEqual(r.cand.max, 4); assert.deepStrictEqual(r.cand.asked, ["SAMPLE-A", "SAMPLE-B", "SAMPLE-D", "SAMPLE-C"]);
+  r.cand.gate.res(); await settle(); await settle();
+  assert.strictEqual(r.cand.asked.length, 5); assert.ok(r.cand.max <= 4);
+  const sets = r.root.sparkSets; assert.strictEqual(sets.length, 5);
+  const byIdx = Object.fromEntries(sets); const rows = PortfolioModel.holdings(asResults(fx("portfolio-live")), NOW).rows;
+  const idx = (sym) => rows.findIndex((x) => x.symbol === sym);
+  assert.ok(byIdx[idx("SAMPLE-A")].includes("<svg") && byIdx[idx("SAMPLE-A")].includes("polyline")); assert.ok(byIdx[idx("SAMPLE-C")].includes("No chart"));   // the engine's own "price history unavailable"
+  r.root.clickSort("symbol"); assert.strictEqual(r.cand.asked.length, 5);   // sorting asks for nothing again
+  assert.ok(r.root.html("pf-holdings").includes("<svg"));   // and the drawn lines stay
+  r.page.leave();
+  const q = pfRig(); q.cand.gate = deferred(); await q.page.render(q.root); await settle(); const n = q.cand.asked.length; q.page.leave(); q.cand.gate.res(); await settle(); await settle();
+  assert.strictEqual(q.cand.asked.length, n); assert.strictEqual(q.root.sparkSets.length, 0);
+  const f = pfRig(null, {Portfolio: {candles: () => Promise.reject({status: 429, message: "slow"})}}); await f.page.render(f.root); await settle();
+  assert.ok(f.root.sparkSets.length === 5 && f.root.sparkSets.every((x) => x[1].includes("No chart"))); f.page.leave();
+});
+check("portfolio page: a symbol the service refuses reads No chart and sends no request", async () => {
+  const gets = []; const S = PortfolioService.create({get: (p) => (gets.push(p), Promise.resolve({bars: []})), post: () => Promise.reject(new Error("no"))});
+  const r = pfRig(null, {Portfolio: {candles: S.candles, holdings: () => { const d = fx("portfolio-live").holdings; d.holdings[0].symbol = "A B"; d.holdings[1].symbol = "../x"; return Promise.resolve(d); }}});
+  await r.page.render(r.root); await settle();
+  assert.ok(!gets.some((g) => /A%20B|\.\./.test(g)), JSON.stringify(gets)); assert.strictEqual(gets.length, 3);
+  assert.ok(r.root.sparkSets.filter((x) => x[1].includes("No chart")).length === 5); r.page.leave();
+});
+check("portfolio page: numeric columns sort numerically (largest first on the first press), missing values stay last in both directions", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle();
+  r.root.clickSort("plValue"); assert.deepStrictEqual(symOrder(r.root.html("pf-holdings")), ["SAMPLE-A", "SAMPLE-D", "SAMPLE-E", "SAMPLE-B", "SAMPLE-C"]);   // 1000, 1000, 0, -1200, missing
+  r.root.clickSort("plValue"); assert.deepStrictEqual(symOrder(r.root.html("pf-holdings")), ["SAMPLE-B", "SAMPLE-E", "SAMPLE-A", "SAMPLE-D", "SAMPLE-C"]); assert.ok(r.root.html("pf-holdings").includes('aria-sort="ascending"'));
+  r.root.clickSort("priceNum"); assert.strictEqual(symOrder(r.root.html("pf-holdings")).at(-1), "SAMPLE-C"); r.root.clickSort("priceNum"); assert.strictEqual(symOrder(r.root.html("pf-holdings")).at(-1), "SAMPLE-C");
+  r.root.clickSort("sharesNum"); assert.deepStrictEqual(symOrder(r.root.html("pf-holdings")).slice(0, 2), ["SAMPLE-A", "SAMPLE-B"]);   // 100, 50 (not "100" < "50" as text)
+  r.root.clickSort("symbol"); assert.deepStrictEqual(symOrder(r.root.html("pf-holdings")), ["SAMPLE-A", "SAMPLE-B", "SAMPLE-C", "SAMPLE-D", "SAMPLE-E"]);
+  r.root.clickSort("nonsense"); r.root.clickSort(null); assert.ok(r.root.html("pf-holdings").includes("SAMPLE-A")); r.page.leave();
+});
+check("portfolio page: Refresh asks for a fresh read once, is off while it runs, and Refresh from Groww is never part of it", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); r.calls.length = 0; r.gates.holdings = deferred();
+  r.root.clickAction("refresh"); r.root.clickAction("refresh"); r.root.clickAction("refresh-groww"); await settle();
+  assert.deepStrictEqual(r.calls.filter((c) => c[0] === "holdings"), [["holdings", {refresh: true}]]); assert.strictEqual(r.counts.groww, undefined);
+  assert.ok(/data-action="refresh"[^>]*disabled/.test(r.root.html("pf-actions")) && /data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions")) && /Refreshing/.test(r.root.html("pf-actions")));
+  r.gates.holdings.res(); await settle(); await settle();
+  assert.ok(!/data-action="refresh"[^>]*disabled/.test(r.root.html("pf-actions"))); assert.ok(r.root.focused.includes("pf-actions")); r.page.leave();
+});
+check("portfolio page: Refresh from Groww is a button that is off, with its reason, when the engine is halted, cooling down or on a practice page", async () => {
+  const cases = [["Trading is stopped.", (d) => { d.state.halt = {at: "x", by: "y"}; }], ["Groww asked us to wait until 12:30 IST.", (d) => { d.holdings.cooldown_until = "2026-12-15T12:30:00+05:30"; }], ["Only on the Live page.", (d) => { d.state.page = "demo"; }]];
+  for (const [why, mut] of cases) {
+    const r = pfRig(null, {Portfolio: {holdings: () => { const d = fx("portfolio-live"); mut(d); return Promise.resolve(d.holdings); }}, Market: {state: () => { const d = fx("portfolio-live"); mut(d); return Promise.resolve(d.state); }}});
+    await r.page.render(r.root); await settle(); const h = r.root.html("pf-actions");
+    assert.ok(/<button[^>]*data-action="refresh-groww"[^>]*disabled/.test(h), h); assert.ok(h.includes(why), why + " :: " + h);
+    r.root.clickAction("refresh-groww"); await settle(); assert.strictEqual(r.counts.groww, undefined); r.page.leave();
+  }
+});
+check("portfolio page: Refresh from Groww sends one request per press, is off while it runs, and redraws from the answer", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); assert.ok(!/data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions")));
+  r.gates.groww = deferred(); r.root.clickAction("refresh-groww"); r.root.clickAction("refresh-groww"); r.root.clickAction("refresh"); await settle();
+  assert.strictEqual(r.counts.groww, 1); assert.ok(/data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions")) && /Reading Groww/.test(r.root.html("pf-actions")));
+  const ans = fx("portfolio-live").holdings; ans.value = 77777; ans.at = "2026-12-15T05:00:00+00:00"; r.gates.groww.res(ans); await settle();
+  assert.ok(r.root.html("pf-tiles").includes("₹77,777")); assert.ok(!/disabled/.test(r.root.html("pf-actions").replace(/data-action="refresh-groww"/, ""))); assert.strictEqual(r.counts.groww, 1); assert.deepStrictEqual(r.toasts, []);
+  assert.ok(r.root.focused.includes("pf-actions")); r.page.leave();
+});
+check("portfolio page: a refused Refresh from Groww shows the server's own message in a loss toast and the button comes back", async () => {
+  for (const [status, message] of [[409, "Groww is cooling down after a refused login; try again after 12:30 IST."], [403, "That works on the Live page only."], [0, "Could not reach the engine."]]) {
+    const r = pfRig(); await r.page.render(r.root); await settle(); const before = r.root.html("pf-tiles");
+    r.gates.groww = deferred(); r.root.clickAction("refresh-groww"); r.gates.groww.rej({status, message}); await settle();
+    assert.deepStrictEqual(r.toasts, [[message, "loss"]]); assert.ok(!/data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions"))); assert.strictEqual(r.root.html("pf-tiles"), before); assert.strictEqual(r.counts.groww, 1);
+    r.root.clickAction("refresh-groww"); assert.strictEqual(r.counts.groww, 2, "pressed again by the owner, not retried by the page"); r.page.leave();
+  }
+  const odd = pfRig(); await odd.page.render(odd.root); await settle(); odd.gates.groww = deferred(); odd.root.clickAction("refresh-groww"); odd.gates.groww.rej(new Error("secret")); await settle();
+  assert.deepStrictEqual(odd.toasts, [["secret", "loss"]]); odd.page.leave();
+});
+check("portfolio page: a late answer, including the Groww refresh's, never draws after leaving or over a newer load", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); r.gates.groww = deferred(); r.root.clickAction("refresh-groww"); const w = JSON.stringify(r.root.writes); r.page.leave(); r.gates.groww.res(fx("portfolio-live").holdings); await settle();
+  assert.strictEqual(JSON.stringify(r.root.writes), w); assert.deepStrictEqual(r.toasts, []);
+  const f = pfRig(); await f.page.render(f.root); await settle(); f.gates.groww = deferred(); f.root.clickAction("refresh-groww"); f.page.leave(); f.gates.groww.rej({status: 409, message: "late"}); await settle(); assert.deepStrictEqual(f.toasts, []);
+  const g = pfRig(); g.gates.holdings = deferred(); g.gates.chart = undefined; const d = g.page.render(g.root); await settle(); const w2 = JSON.stringify(g.root.writes); g.page.leave(); g.gates.holdings.res(); await d; await settle();
+  assert.strictEqual(JSON.stringify(g.root.writes), w2);
+  const n = pfRig(); await n.page.render(n.root); await settle(); n.gates.groww = deferred(); n.root.clickAction("refresh-groww"); n.root.clickRetry("pf-holdings"); await settle();   // a newer load drew while the request was out
+  const newer = n.root.html("pf-tiles"); const ans = fx("portfolio-live").holdings; ans.value = 1234; n.gates.groww.res(ans); await settle(); assert.strictEqual(n.root.html("pf-tiles"), newer); assert.ok(!/data-action="refresh-groww"[^>]*disabled/.test(n.root.html("pf-actions"))); n.page.leave();
+});
+check("portfolio page: a failing route marks only its own sections, with a retry that reloads only them", async () => {
+  const r = pfRig(null, {Portfolio: {holdings: () => Promise.reject({status: 500, message: "x"})}}); await r.page.render(r.root); await settle();
+  for (const id of ["pf-holdings", "pf-pl", "pf-stops"]) assert.ok(r.root.html(id).includes('data-state="error"') && r.root.html(id).includes("Could not load this. Try again.") && r.root.html(id).includes('data-retry="' + id + '"'), id);
+  assert.ok(r.root.html("pf-chart").includes('data-state="ready"')); assert.ok(r.root.html("pf-tiles").includes("Not available") && !r.root.html("pf-tiles").includes("₹0"));
+  assert.ok(/data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions")) && /could not be loaded/.test(r.root.html("pf-actions")));
+  r.deps.Portfolio.holdings = (o) => { r.calls.push(["holdings", o]); return Promise.resolve(fx("portfolio-live").holdings); }; r.calls.length = 0;
+  r.root.clickRetry("pf-holdings"); await settle(); assert.deepStrictEqual(r.calls.map((c) => c[0]).sort(), ["freshness", "holdings", "state"]); assert.strictEqual(r.counts.equity, 1);
+  assert.ok(r.root.html("pf-holdings").includes('data-state="ready"') && r.root.focused.includes("pf-holdings")); r.page.leave();
+  const c = pfRig(null, {Portfolio: {equityHistory: () => Promise.reject({status: 429, message: "x"})}}); await c.page.render(c.root); await settle();
+  assert.ok(c.root.html("pf-chart").includes('data-state="error"') && c.root.html("pf-holdings").includes('data-state="ready"')); c.page.leave();
+  const s = pfRig(null, {Market: {state: () => Promise.reject({status: 500, message: "x"})}}); await s.page.render(s.root); await settle();
+  assert.ok(s.root.html("pf-holdings").includes('data-state="ready"') && !/Protected/.test(s.root.html("pf-holdings")) && /Not known/.test(s.root.html("pf-holdings"))); s.page.leave();
+});
+check("portfolio page: Groww not linked, or an error, is one plain reason in every section, with no table and no zero", async () => {
+  for (const [name, text] of [["portfolio-error", "Groww refused a new login token"]]) {
+    const r = pfRig(name); await r.page.render(r.root); await settle();
+    for (const id of ["pf-holdings", "pf-pl"]) assert.ok(r.root.html(id).includes('data-state="empty"') && r.root.html(id).includes(text), id);
+    assert.ok(!r.root.html("pf-holdings").includes("<table") && !r.root.html("pf-tiles").includes("₹0") && !/Protected/.test(r.root.html("pf-holdings")));
+    assert.ok(/Groww asked us to wait until 12:30 IST\./.test(r.root.html("pf-actions")) && /data-action="refresh-groww"[^>]*disabled/.test(r.root.html("pf-actions")));
+    assert.strictEqual(r.cand.asked.length, 0); r.page.leave();
+  }
+  const u = pfRig(null, {Portfolio: {holdings: () => Promise.resolve({linked: false})}}); await u.page.render(u.root); await settle();
+  assert.ok(u.root.html("pf-holdings").includes("Groww is not linked") && !u.root.html("pf-holdings").includes("<table") && /Groww is not linked/.test(u.root.html("pf-actions"))); u.page.leave();
+  const e = pfRig(null, {Portfolio: {holdings: () => Promise.resolve({...fx("portfolio-live").holdings, holdings: [], unpriced: []})}}); await e.page.render(e.root); await settle();
+  assert.ok(e.root.html("pf-holdings").includes("No holdings") && !e.root.html("pf-tiles").includes("₹0")); e.page.leave();
+});
+check("portfolio page: an unpriced holding shows Not available in its cells, the line counts them, and everything unpriced never reads rupees zero", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); const row = r.root.html("pf-holdings").split("<tr>").find((x) => x.includes("SAMPLE-C"));
+  assert.strictEqual((row.match(/Not available/g) || []).length >= 4, true, row); assert.ok(!/₹0\b/.test(row)); r.page.leave();
+  const all = pfRig(null, {Portfolio: {holdings: () => { const d = fx("portfolio-live").holdings; d.holdings.forEach((h) => { h.price = null; h.value = null; h.pl = null; h.pl_pct = null; }); d.value = 0; d.pl = 0; d.pl_pct = null; d.unpriced = d.holdings.map((h) => h.symbol); return Promise.resolve(d); }}});
+  await all.page.render(all.root); await settle(); assert.ok(/5 holdings have no price right now/.test(all.root.html("pf-line"))); assert.ok(!/₹0\b/.test(all.root.html("pf-tiles") + all.root.html("pf-pl"))); assert.ok(/Value of holdings<\/span><\/div><div class="metric-value">Not available/.test(all.root.html("pf-tiles"))); all.page.leave();
+});
+check("portfolio page: the chart tabs are Value and Invested vs value, the second only with the engine's invested, and a tab only changes what is drawn", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle();
+  assert.ok(/data-tab="value"[^>]*aria-pressed="true"/.test(r.root.html("pf-chart")) && /data-tab="invested"[^>]*aria-pressed="false"/.test(r.root.html("pf-chart")) && /Invested vs value/.test(r.root.html("pf-chart")));
+  assert.strictEqual(r.chart.last.compare, null); assert.strictEqual(r.chart.last.points.length, 7);   // 1M reaches back to 15 Nov, so all seven saved days
+  r.root.clickTab("invested"); await settle(); assert.strictEqual(r.chart.mounts, 2); assert.strictEqual(r.chart.destroys, 1); assert.ok(r.chart.last.compare && r.chart.last.compare.length === r.chart.last.points.length);
+  assert.ok(/aria-pressed="true"[^>]*>Invested vs value/.test(r.root.html("pf-chart")) && /every holding/.test(r.root.html("pf-chart")));
+  r.chart.last.onRange("1W"); assert.deepStrictEqual(r.chart.updates.at(-1)[0].map((p) => p.t), ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14"]); assert.strictEqual(r.chart.updates.at(-1)[1].length, 4);
+  r.root.clickTab("value"); await settle(); assert.strictEqual(r.chart.last.compare, null); r.root.clickTab("nonsense"); r.root.clickTab(null); r.page.leave();
+  const n = pfRig(null, {Portfolio: {equityHistory: () => Promise.resolve({days: fx("portfolio-live").equity.days.map((d) => ({...d, invested: null}))})}}); await n.page.render(n.root); await settle();
+  assert.ok(!/data-tab/.test(n.root.html("pf-chart"))); n.page.leave();
+  const e = pfRig(null, {Portfolio: {equityHistory: () => Promise.resolve({days: []})}}); await e.page.render(e.root); await settle(); assert.ok(e.root.html("pf-chart").includes("No value history yet") && e.chart.mounts === 0); e.page.leave();
+});
+check("portfolio page: leaving removes every listener and the chart, and nothing survives 50 renders", async () => {
+  const r = pfRig(); await r.page.render(r.root); await settle(); assert.strictEqual(r.root.listeners.click.length, 1); r.page.leave();
+  assert.strictEqual(r.root.listeners.click.length, 0); assert.strictEqual(r.root.listeners.scroll.length, 0); assert.strictEqual(r.win.live(), 0); assert.strictEqual(r.chart.destroys, 1); assert.doesNotThrow(() => { r.page.leave(); r.page.leave(); });
+  for (let i = 0; i < 50; i++) { r.root = pfRoot(); await r.page.render(r.root); assert.strictEqual(r.root.listeners.click.length, 1); r.page.leave(); assert.strictEqual(r.root.listeners.click.length, 0); }
+  assert.strictEqual(r.win.live(), 0); assert.strictEqual(r.win.adds, r.win.removes); assert.strictEqual(r.chart.mounts, r.chart.destroys);
+  const a = pfRoot(), b = pfRoot(); await r.page.render(a); await r.page.render(b); assert.strictEqual(a.listeners.click.length, 0); assert.strictEqual(b.listeners.click.length, 1); r.page.leave();
+});
+check("portfolio page: engine text is escaped, nothing prints NaN, undefined or null, and the page has no settings control", async () => {
+  const EVIL = "<img src=x onerror=alert(1)>";
+  const r = pfRig(null, {Portfolio: {holdings: () => { const d = fx("portfolio-live").holdings; d.holdings[0].name = EVIL; d.holdings[1].symbol = EVIL; d.reason = EVIL; return Promise.resolve(d); }},
+    Market: {state: () => { const d = fx("portfolio-live").state; d.protection.by_symbol["SAMPLE-A"].text = EVIL; return Promise.resolve(d); }}});
+  await r.page.render(r.root); await settle();
+  for (const k of PF_SLOTS.filter((x) => x !== "pf-realised")) { assert.ok(!r.root.html(k).includes("<img"), k); assert.ok(!/NaN|undefined|\bnull\b/.test(r.root.html(k)), k); }
+  assert.ok(r.root.html("pf-holdings").includes("&lt;img")); r.page.leave();
+  const src = require("fs").readFileSync(path.join(dir, "pages", "portfolio.js"), "utf8"); assert.ok(!/\/api\/settings|localStorage|sessionStorage|<form|<input|<select/.test(src));
+  assert.ok(!/Execute|Place order|Buy now|Sell now/i.test(src));
 });
 
 (async () => {

@@ -205,7 +205,8 @@ def test_a_tile_figure_may_wrap_and_never_forces_the_page_sideways():
             assert "nowrap" not in body, sels   # nowrap lives only on the small sign-and-arrow span
     value = " ".join(body for sels, body in _rules(pages) if ".ov-tiles .metric-value" in sels)
     assert re.search(r"font-size:\s*clamp\(15px,\s*1\.25vw,\s*20px\)", value) and "overflow-wrap: anywhere" in value, value
-    assert re.search(r"\.ov-tiles \.metric-value \.nb\s*\{[^}]*white-space:\s*nowrap", pages)
+    assert re.search(r"\.ov-tiles \.metric-value \.nb[^{}]*\{[^}]*white-space:\s*nowrap", pages)
+    assert ".pf-tiles .metric-value" in value or any(".pf-tiles .metric-value" in sels for sels, _ in _rules(pages))   # the Portfolio tiles share the rule
     assert "@media (min-width: 1600px)" in pages and "repeat(6," in pages.split("@media (min-width: 1600px)")[1].split("}")[0]
     assert "min-width: 1440px" not in pages
 

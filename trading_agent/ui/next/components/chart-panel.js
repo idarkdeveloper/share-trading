@@ -96,7 +96,7 @@
     var none = {update: function () {}, destroy: function () {}};
     if (!el) return none;
     if (mounted && mounted.has(el)) mounted.get(el)();
-    var ranges = names(o.ranges), range = ranges.indexOf(o.range) >= 0 ? o.range : null, points = o.points, chart = null, dead = false;
+    var ranges = names(o.ranges), range = ranges.indexOf(o.range) >= 0 ? o.range : null, points = o.points, compare = Array.isArray(o.compare) ? o.compare : null, chart = null, dead = false;   // `compare`: an optional second, dashed line (e.g. what was paid)
     var title = F.shown(o.title) === F.NA ? "" : o.title;
 
     var buttons = ranges.map(function (r) {
@@ -138,11 +138,16 @@
           s = chart.addSeries(LW.AreaSeries, {lineColor: line, topColor: top, bottomColor: bottom, lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
         else s = chart.addSeries(LW.LineSeries, {color: line, lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
         s.setData(data);
+        var other = compare ? series(compare) : [];
+        if (other.length && LW.LineSeries) {   // the second line is drawn as given, in the muted token, dashed
+          var c2 = chart.addSeries(LW.LineSeries, {color: token("--muted"), lineWidth: 1, lineStyle: LW.LineStyle ? LW.LineStyle.Dashed : 2, priceLineVisible: false, lastValueVisible: false});
+          c2.setData(other);
+        }
         chart.timeScale().fitContent();
         // the attribution (the licence asks for it) stays visible; its link to an outside site is not a Tab stop
         try { Array.prototype.forEach.call(typeof box.querySelectorAll === "function" ? box.querySelectorAll("a") : [], function (a) { a.setAttribute("tabindex", "-1"); }); } catch (e) { /* the link stays as the library made it */ }
         box.setAttribute("role", "img");
-        box.setAttribute("aria-label", (title ? title + ". " : "") + sentence);
+        box.setAttribute("aria-label", (title ? title + ". " : "") + sentence + (other.length ? " A dashed line shows the second series: " + describe(compare) : ""));
       } catch (e) { unchart(); fallback(box, "Chart not available", sentence); }
     }
     function mark() {
@@ -157,7 +162,7 @@
       range = r; mark();
       if (typeof o.onRange === "function") o.onRange(r);
     }
-    function update(next) { if (!dead) { points = next; draw(); } }
+    function update(next, second) { if (!dead) { points = next; compare = Array.isArray(second) ? second : null; draw(); } }
     function destroy() {
       if (dead) return;
       dead = true; unchart();

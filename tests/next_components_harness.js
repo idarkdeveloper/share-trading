@@ -1047,6 +1047,19 @@ check("chart mount: a soft area under the line when the library has area series,
     assert.strictEqual(c.opts.rightPriceScale.borderVisible, false); assert.ok(c.opts.rightPriceScale.scaleMargins.top >= 0.1, "room so the top price label is not clipped");
   });
 });
+check("chart mount: an optional second line is drawn dashed in the muted colour, only when given, and update drops it unless it is passed again", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Dashed: 2};
+  withWindow({LightweightCharts: lw}, () => {
+    const second = [{t: "2026-12-10", v: 5}, {t: "2026-12-11", v: 5}, {t: "2026-12-12", v: 5}];
+    const m = C.mount(el, {title: "t", points: pts3, compare: second, ranges: [], range: null});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 2); assert.deepStrictEqual(c.series[1].data, C.series(second));
+    assert.strictEqual(c.series[1].o.lineStyle, 2); assert.strictEqual(c.series[1].o.color, "#9DB4BF"); assert.ok(/dashed line/.test(el.box.attrs["aria-label"]));
+    m.update(pts3); assert.strictEqual(lw.charts[1].series.length, 1);
+    m.update(pts3, second); assert.strictEqual(lw.charts[2].series.length, 2);
+    m.update(pts3, "junk"); assert.strictEqual(lw.charts[3].series.length, 1);
+    m.update(pts3, [{t: "x", v: 1}]); assert.strictEqual(lw.charts[4].series.length, 1);   // nothing usable in it: no second line
+  });
+});
 check("chart mount: an empty chart is a compact message (data-empty), a drawn one is not", () => {
   const lw = fakeLW(), el = chartShell();
   withWindow({LightweightCharts: lw}, () => {
