@@ -7,6 +7,7 @@ const F = require(path.join(dir, "format.js")), Fresh = require(path.join(dir, "
 const Card = require(path.join(dir, "metric-card.js")), Mode = require(path.join(dir, "mode-banner.js"));
 const Ana = require(path.join(dir, "analysis-card.js")), Risk = require(path.join(dir, "risk-panel.js"));
 const Badge = require(path.join(dir, "status-badge.js")), Empty = require(path.join(dir, "empty-state.js"));
+const Bar = require(path.join(dir, "bar-list.js")), Spark = require(path.join(dir, "sparkline.js")), Sect = require(path.join(dir, "section.js"));
 const EVIL = `<img src=x onerror=1>&"'`;
 const NA = "Not available";
 
@@ -1110,6 +1111,147 @@ check("chart mount: a second mount on one element replaces the first and its des
     const m1 = C.mount(el, o); C.mount(el, o); assert.ok(lw.charts[0].removed); assert.strictEqual(count(), 1);
     m1.destroy(); assert.strictEqual(count(), 1); assert.ok(el.innerHTML.includes("chart-panel"));
   });
+});
+
+// ---- bar list, sparkline and section (stage 5, task 2) ----
+const widths = (h) => [...h.matchAll(/style="width:([^"]*)"/g)].map(m => m[1]);
+const rowsOf = (h) => h.split("<li").slice(1);
+check("bar list: every text field is escaped, and an attribute cannot be broken out of", () => {
+  const h = Bar.html({caption: EVIL, rows: [{label: EVIL, text: EVIL, value: 5, tone: EVIL}], empty: EVIL});
+  assert.ok(!h.includes("<img") && h.includes("&lt;img"), h);
+  assert.ok(!Bar.html({caption: EVIL, rows: [], empty: EVIL}).includes("<img"));
+  assert.ok(Bar.html({caption: EVIL, rows: []}).includes("&lt;img"));
+  assert.ok(Bar.html({caption: "c", rows: [], empty: EVIL}).includes("&lt;img"));
+  for (const field of ["caption", "label", "text"]) {
+    const o = {caption: "c", rows: [{label: "l", text: "t", value: 1}]};
+    if (field === "caption") o.caption = EVIL; else o.rows[0][field] = EVIL;
+    const out = Bar.html(o); assert.ok(!out.includes("<img") && out.includes("&lt;img"), field);
+  }
+  const E = `"><script>x</script>`;
+  assert.ok(!Bar.html({caption: E, rows: [{label: E, text: E, value: 1, tone: E}]}).includes("<script"));
+  assert.ok(Bar.html({caption: "c", rows: [{label: "l", text: "t", value: 1, tone: "evil"}]}).includes('data-tone="none"'));
+});
+check("bar list: widths are |value| / max|value|, rounded to two decimals, clamped, and a zero maximum draws nothing", () => {
+  const h = Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 50}, {label: "b", text: "B", value: 100}, {label: "c", text: "C", value: 1}, {label: "d", text: "D", value: 0}]});
+  assert.deepStrictEqual(widths(h), ["50.00%", "100.00%", "1.00%", "0.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 1}, {label: "b", text: "B", value: 3}]})), ["33.33%", "100.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 0}, {label: "b", text: "B", value: -0}]})), ["0.00%", "0.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 1e308}, {label: "b", text: "B", value: -1e308}]})), ["100.00%", "100.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: 5e-324}, {label: "b", text: "B", value: 1e300}]})), ["0.00%", "100.00%"]);
+  assert.deepStrictEqual(widths(Bar.html({caption: "c", rows: [{label: "a", text: "A", value: -50}, {label: "b", text: "B", value: 100}]})), ["50.00%", "100.00%"]);
+});
+check("bar list: a missing or non-finite value shows Not available whatever text was passed, with a zero-width bar", () => {
+  for (const v of [undefined, null, NaN, Infinity, -Infinity, "12", true, {}, [], [3]]) {
+    const h = Bar.html({caption: "c", rows: [{label: "a", text: "SHOULD-NOT-SHOW", value: v}, {label: "b", text: "B", value: 10}]});
+    assert.ok(!h.includes("SHOULD-NOT-SHOW") && h.includes(NA), String(v));
+    assert.deepStrictEqual(widths(h), ["0.00%", "100.00%"], String(v));
+  }
+  const noValue = Bar.html({caption: "c", rows: [{label: "a", text: "T"}]});
+  assert.ok(noValue.includes(NA) && !noValue.includes(">T<") && widths(noValue)[0] === "0.00%");
+  // a good value with no usable text still reads Not available, not an empty cell
+  for (const t of [undefined, null, "", NaN]) assert.ok(Bar.html({caption: "c", rows: [{label: "a", text: t, value: 1}]}).includes(NA), String(t));
+  const all = Bar.html({caption: "c", rows: [{label: "a", text: "x", value: null}, {label: "b", text: "y", value: NaN}]});
+  assert.deepStrictEqual(widths(all), ["0.00%", "0.00%"]);
+  assert.ok(Bar.html({caption: "c", rows: [{label: "a", text: "12.5%", value: 12.5}]}).includes("12.5%"));
+});
+check("bar list: diverging takes side and tone from the sign, and ignores the row tone", () => {
+  const h = Bar.html({caption: "c", diverging: true, rows: [{label: "a", text: "▼ −5", value: -5, tone: "profit"}, {label: "b", text: "▲ +10", value: 10, tone: "loss"}, {label: "z", text: "0", value: 0, tone: "profit"}, {label: "m", text: "x", value: null}]});
+  const r = rowsOf(h);
+  assert.ok(/data-side="left"/.test(r[0]) && /data-tone="loss"/.test(r[0]) && !/data-tone="profit"/.test(r[0]), r[0]);
+  assert.ok(/data-side="right"/.test(r[1]) && /data-tone="profit"/.test(r[1]) && !/data-tone="loss"/.test(r[1]), r[1]);
+  assert.ok(!/data-side="(left|right)"/.test(r[2]) && /data-tone="none"/.test(r[2]), r[2]);
+  assert.ok(!/data-side="(left|right)"/.test(r[3]) && /data-tone="none"/.test(r[3]) && r[3].includes(NA), r[3]);
+  assert.deepStrictEqual(widths(h), ["50.00%", "100.00%"]);   // a zero or missing row draws no bar at all
+  assert.ok(!/class="bar-fill"/.test(r[2]) && !/class="bar-fill"/.test(r[3]));
+  const plain = rowsOf(Bar.html({caption: "c", rows: [{label: "a", text: "x", value: -5, tone: "profit"}]}))[0];
+  assert.ok(!/data-side=/.test(plain) && /data-tone="profit"/.test(plain));
+});
+check("bar list: a list with a caption, aria-hidden bars, and a plain empty message for no rows or bad input", () => {
+  const h = Bar.html({caption: "Sector weights", rows: [{label: "A", text: "1", value: 1}]});
+  assert.ok(/<ul[^>]*aria-label="Sector weights"/.test(h));
+  assert.ok((h.match(/aria-hidden="true"/g) || []).length >= 1);
+  assert.ok(/class="bar-track"[^>]*aria-hidden="true"/.test(h));
+  assert.ok(Bar.html({caption: "c", rows: [], empty: "No sectors"}).includes("No sectors"));
+  for (const v of [undefined, null, "x", 5, {}, {caption: "c"}, {caption: "c", rows: "x"}, {caption: "c", rows: [null, 5, "x", undefined]}]) {
+    assert.doesNotThrow(() => Bar.html(v)); assert.ok(typeof Bar.html(v) === "string");
+  }
+  assert.ok(!/NaN|Infinity|undefined|null/.test(Bar.html({caption: undefined, rows: [{}, {label: null, text: undefined, value: undefined}]})));
+  assert.ok(!/NaN|Infinity/.test(Bar.html({caption: "c", rows: [{label: "a", text: "a", value: 1e308}, {label: "b", text: "b", value: -1e308}], diverging: true})));
+});
+const pts = (h) => { const m = /points="([^"]*)"/.exec(h); return m ? m[1] : null; };
+check("sparkline: gaps are skipped, a single point is No chart, and no coordinate is NaN", () => {
+  const h = Spark.html({values: [1, null, 3], label: "Trend"});
+  assert.ok(/<svg[^>]*role="img"[^>]*aria-label="Trend"/.test(h) && /width="96"/.test(h) && /height="28"/.test(h), h);
+  assert.strictEqual(pts(h).split(" ").length, 2);
+  assert.ok(/stroke="currentColor"/.test(h));
+  for (const v of [[5], [], [null, null], [NaN, Infinity], [null, 4, NaN], null, undefined, "12", {}, 5]) {
+    const o = Spark.html({values: v, label: "x"});
+    assert.ok(o.includes('<span class="spark-none">No chart</span>') && !o.includes("<svg"), JSON.stringify(v));
+  }
+  const flat = Spark.html({values: [7, 7, 7], label: "flat"});
+  assert.deepStrictEqual([...new Set(pts(flat).split(" ").map(p => p.split(",")[1]))], ["14"]);
+  const up = pts(Spark.html({values: [1, 2, 3], label: "up"})).split(" ").map(p => Number(p.split(",")[1]));
+  assert.ok(up[0] > up[1] && up[1] > up[2] && up.every(y => y >= 0 && y <= 28));
+});
+check("sparkline: the label is escaped and junk values never put NaN, Infinity or undefined in the output", () => {
+  const h = Spark.html({values: [1, 2], label: EVIL}); assert.ok(!h.includes("<img") && h.includes("&lt;img"));
+  assert.ok(Spark.html({values: [1, 2], label: undefined}).includes('aria-label="Trend"'));
+  const junk = [1, null, undefined, NaN, Infinity, -Infinity, "3", true, {}, [], 2.5, -4, 1e308, -1e308, 5e-324, 0, -0];
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < 300; i++) {
+    const len = Math.floor(rnd() * 12), vals = []; for (let j = 0; j < len; j++) vals.push(junk[Math.floor(rnd() * junk.length)]);
+    const o = Spark.html({values: vals, label: "f"});
+    assert.ok(!/NaN|Infinity|undefined|null/.test(o), JSON.stringify(vals) + " -> " + o);
+    if (o.includes("<svg")) assert.ok(/^[-0-9.]+,[-0-9.]+( [-0-9.]+,[-0-9.]+)+$/.test(pts(o)), pts(o));
+  }
+  const huge = pts(Spark.html({values: [1e308, -1e308], label: "h"})); assert.ok(!/NaN|Infinity/.test(huge) && huge.split(" ").length === 2);
+  assert.ok(/\d\.\d{3}/.test(pts(Spark.html({values: [0.123456, 0.9, 0.5], label: "r"}))) === false);   // at most two decimals
+});
+check("sparkline: more than 400 values are thinned evenly to 400", () => {
+  const many = []; for (let i = 0; i < 1000; i++) many.push(i % 17);
+  assert.strictEqual(pts(Spark.html({values: many, label: "m"})).split(" ").length, 400);
+  const few = []; for (let i = 0; i < 400; i++) few.push(i);
+  assert.strictEqual(pts(Spark.html({values: few, label: "m"})).split(" ").length, 400);
+  const xs = pts(Spark.html({values: many, label: "m"})).split(" ").map(p => Number(p.split(",")[0]));
+  assert.ok(xs.every((x, i) => i === 0 || x > xs[i - 1]) && xs[0] >= 0 && xs[399] <= 96);
+});
+check("section: the four states, an unknown state, escaping and the trusted body", () => {
+  const body = "<p>BODY-OK</p>";
+  const ready = Sect.html({id: "holdings", title: "Holdings", state: "ready", body});
+  assert.ok(/<h2[^>]*>Holdings<\/h2>/.test(ready) && ready.includes(body) && /class="[^"]*glass/.test(ready) && !ready.includes("aria-busy=\"true\""), ready);
+  const loading = Sect.html({id: "holdings", title: "Holdings", state: "loading", body});
+  assert.ok(loading.includes("Loading…") && loading.includes('aria-busy="true"') && !loading.includes("BODY-OK"), loading);
+  const empty = Sect.html({id: "holdings", title: "Holdings", state: "empty", message: "No holdings yet", body});
+  assert.ok(empty.includes("empty-state") && empty.includes("No holdings yet") && !empty.includes("BODY-OK"), empty);
+  const error = Sect.html({id: "holdings", title: "Holdings", state: "error", body});
+  assert.ok(error.includes("Could not load this. Try again.") && !error.includes("BODY-OK") && !error.includes("<button"), error);
+  assert.ok(Sect.html({id: "holdings", title: "Holdings", state: "error", message: "Groww said no"}).includes("Groww said no"));
+  for (const st of ["bogus", undefined, null, 5, "__proto__", "constructor", "READY"]) {
+    const o = Sect.html({id: "x", title: "T", state: st, body}); assert.ok(o.includes("Could not load this. Try again.") && !o.includes("BODY-OK"), String(st));
+  }
+  const E = Sect.html({id: "x", title: EVIL, state: "empty", message: EVIL}); assert.ok(!E.includes("<img") && E.includes("&lt;img"));
+  const E2 = Sect.html({id: "x", title: "T", state: "error", message: EVIL, retry: true}); assert.ok(!E2.includes("<img") && E2.includes("&lt;img"));
+  const E3 = Sect.html({id: "x", title: EVIL, state: "loading"}); assert.ok(!E3.includes("<img"));
+});
+check("section: a hostile id becomes section, a good id reaches the retry button, and the button is a real button", () => {
+  for (const bad of [`"><img src=x onerror=1>`, "UPPER", "has space", "", "a".repeat(41), "x_y", null, undefined, 5, "a\n", "<b>", "ü"]) {
+    const o = Sect.html({id: bad, title: "T", state: "error", retry: true});
+    assert.ok(o.includes('data-retry="section"') && !o.includes("<img") && !o.includes("onerror="), String(bad));
+  }
+  const good = Sect.html({id: "a".repeat(40), title: "T", state: "error", retry: true}); assert.ok(good.includes('data-retry="' + "a".repeat(40) + '"'));
+  const o = Sect.html({id: "news-feed", title: "News", state: "error", retry: true});
+  assert.ok(/<button type="button"[^>]*data-retry="news-feed"[^>]*>Try again<\/button>|<button[^>]*data-retry="news-feed"[^>]*type="button"[^>]*>Try again<\/button>/.test(o), o);
+  assert.strictEqual((o.match(/<button/g) || []).length, 1);
+  for (const r of [false, undefined, "yes", 1]) assert.ok(!Sect.html({id: "x", title: "T", state: "error", retry: r}).includes("<button"), String(r));
+  assert.ok(!Sect.html({id: "x", title: "T", state: "ready", body: "", retry: true}).includes("<button"));
+});
+check("section: freshness appears when given and bad arguments do not throw", () => {
+  const h = Sect.html({id: "x", title: "T", state: "ready", body: "", freshness: {state: "stale", asOf: "2026-12-14T09:00:00+05:30", why: "saved copy"}});
+  assert.ok(h.includes("Stale · from") && h.includes("saved copy"));
+  assert.ok(!Sect.html({id: "x", title: "T", state: "ready", body: ""}).includes("freshness"));
+  assert.ok(Sect.html({id: "x", title: "T", state: "loading", freshness: {state: "fresh"}}).includes("Time not verified"));
+  for (const v of [undefined, null, "x", 5, {}]) { assert.doesNotThrow(() => Sect.html(v)); assert.ok(!/NaN|undefined|null/.test(Sect.html(v)), String(v)); }
+  assert.ok(Sect.html({id: "x", title: "T", state: "ready", body: 5}).length > 0 && !/>5</.test(Sect.html({id: "x", title: "T", state: "ready", body: 5})));
 });
 
 // Every async check has a time limit, so one that never settles is reported by name instead of Node exiting silently.
