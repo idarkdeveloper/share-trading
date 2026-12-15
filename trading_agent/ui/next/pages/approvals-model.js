@@ -340,7 +340,8 @@
 
   // What the answer to Approve means. A refusal (a 4xx that is not a timeout) means nothing was placed; anything else that is not a clear
   // answer is Unknown: the order may have gone, so it is checked and never sent again.
-  function outcome(answer, error) {
+  function outcome(answer, error, mode) {
+    var went = mode === "dry" ? "It may have been placed." : "It may have gone to Groww.";   // any mode but exactly "dry" reads as real: the stricter way
     var UNKNOWN_OUT = {kind: "unknown", text: "The engine did not say whether the order went. This page is checking the offer and will not send it again.", tone: "warning"};
     try {
       if (error !== null && error !== undefined) {
@@ -350,7 +351,13 @@
           // The engine turns an exception raised after the order was claimed into a 400 worded "<ExceptionName>: message" (live_approval.api_approve);
           // none of its own refusal sentences starts that way, so such a 400 may be an order that went: Unknown. An all-capitals first word
           // (a stock symbol, GROWW_DDPI_CONFIRMED) or one with a space or hyphen before the colon is not an exception name.
-          if (EXCEPTION_WORDS.test(msg)) return {kind: "unknown", text: "The engine hit an error while handling this order: " + msg + ". It may have gone to Groww. This page is checking the offer and will not send it again.", tone: "warning"};
+          if (EXCEPTION_WORDS.test(msg)) {
+            var shownMsg = msg.replace(/[:\s]+$/, "");   // an exception with no message ends "Name: ": drop the dangling colon
+            return {kind: "unknown", text: "The engine hit an error while handling this order: " + shownMsg + ". " + went + " This page is checking the offer and will not send it again.", tone: "warning"};
+          }
+          // A message that starts with a quote is a Python repr (a KeyError body after the order was claimed); the client's own stand-in for an
+          // empty or HTML answer says nothing about what the engine did. Neither is a refusal.
+          if (/^['"]/.test(msg) || /^The engine answered with an error \(\d{3}\)\.$/.test(msg)) return UNKNOWN_OUT;
           return {kind: "refused", text: msg, tone: "loss"};
         }
         return UNKNOWN_OUT;
