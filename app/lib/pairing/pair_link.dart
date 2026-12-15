@@ -5,6 +5,8 @@ import '../data/net_rules.dart';
 typedef PairLink = ({Uri server, Uri api, String name, String secret});
 
 final _secretRe = RegExp(r'^[A-Za-z0-9_-]{20,128}$');
+// Letters, digits, dot, dash, underscore only: the name is shown inside a command the owner types on the server.
+final _nameRe = RegExp(r'^[A-Za-z0-9._-]{1,40}$');
 
 /// `idev25://pair?name=…&secret=…&server=…&api=…` where `server` is the actions service and `api` the read service.
 /// Null unless every part is present exactly once and both addresses are plain http to a tailnet address with a port.
@@ -17,10 +19,11 @@ PairLink? parsePairLink(String text) {
   }
 
   final name = one('name'), secret = one('secret');
-  if (name == null || name.isEmpty || name.runes.length > 40 || name.runes.any((r) => r < 0x20 || r == 0x7f)) return null;
+  if (name == null || !_nameRe.hasMatch(name)) return null;
   if (secret == null || !_secretRe.hasMatch(secret)) return null;
   final server = _tailnetBase(one('server')), api = _tailnetBase(one('api'));
-  if (server == null || api == null) return null;
+  // the secret goes to both addresses, and the screen names one host: they must be the same machine
+  if (server == null || api == null || server.host != api.host) return null;
   return (server: server, api: api, name: name, secret: secret);
 }
 

@@ -16,6 +16,12 @@ void main() {
     expect(p.api.port, 8788);
   });
 
+  test('parsePairLink accepts the names the server can type back', () {
+    for (final n in ['pixel', 'my-phone_2', 'a.b', 'P']) {
+      expect(parsePairLink('idev25://pair?name=$n&secret=$_s&$_ok')?.name, n);
+    }
+  });
+
   test('parsePairLink accepts an IPv6 tailnet address and a name of 40 characters', () {
     final p = parsePairLink('idev25://pair?name=${'n' * 40}&secret=$_s&server=http://[fd7a:115c:a1e0::1]:8789&api=http://[fd7a:115c:a1e0::1]:8788')!;
     expect(p.api.host, 'fd7a:115c:a1e0::1');
@@ -52,6 +58,16 @@ void main() {
       'idev25://pair?name=p&secret=${'a' * 129}&$plain',
       'idev25://pair?name=p&secret=${'a' * 42}!&$plain',
       'http://pair?name=p&secret=$_s&$plain',
+      // the two addresses must be the same machine, so the host the screen names is the host the secret goes to
+      'idev25://pair?name=p&secret=$_s&server=http://100.101.102.104:8789&api=http://100.101.102.103:8788',
+      // a name is shown inside a command: no spaces, quotes, semicolons or substitutions
+      'idev25://pair?name=a%20b&secret=$_s&$plain',
+      'idev25://pair?name=x%3Brm&secret=$_s&$plain',
+      'idev25://pair?name=%24(id)&secret=$_s&$plain',
+      'idev25://pair?name=a%27b&secret=$_s&$plain',
+      'idev25://pair?name=a%60b&secret=$_s&$plain',
+      'idev25://pair?name=a%7Cb&secret=$_s&$plain',
+      'idev25://pair?name=a%0Ab&secret=$_s&$plain',
     ];
     for (final b in bad) {
       expect(parsePairLink(b), isNull, reason: b);
