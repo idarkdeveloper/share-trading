@@ -37,25 +37,13 @@
       if (why) return empty("Could not read your holdings: " + why, {state: "unavailable", asOf: null, why: "Groww could not be read"});
       return errorPart({value: {text: NA}, change: {text: NA, tone: "none", label: "Profit or loss on holdings"}, sentence: "", freshness: {state: "unavailable", asOf: null, why: "could not be read"}});
     }
-    var fa = HF.assess(d, fr, now), saved = fa.saved, lastClose = fa.lastClose, savedMs = fa.savedMs, future = fa.future, closedCopy = fa.closedCopy;
-    var age = fa.age, ageOk = fa.ageOk, fresh = fa.fresh;   // the freshness rule is shared with the Portfolio page (holdings-freshness.js)
+    var fa = HF.assess(d, fr, now), fresh = fa.fresh;   // the freshness rule is shared with the Portfolio page (holdings-freshness.js)
     if (!d.holdings.length) return empty("No holdings", fresh);
     var unpriced = Array.isArray(d.unpriced) ? d.unpriced.length : 0;
     var noneWorth = d.holdings.every(function (x) { return !isObj(x) || !isNum(x.value); }) || unpriced >= d.holdings.length;
     var pl = noneWorth ? {text: NA, tone: "none"} : F.signed(d.pl, "inr"), pct = noneWorth ? {text: NA} : F.signed(d.pl_pct, "pct");
     var changeText = pl.text === NA ? NA : pl.text + (pct.text === NA ? "" : " (" + pct.text + ")");
-    var bits = [];
-    if (saved) {
-      var reason = text(d.reason), prices = text(d.prices);   // the engine's own words for where the prices came from
-      if (closedCopy || (!future && !(ageOk && age === 0))) {
-        bits.push("Holdings saved " + F.ist(d.saved_at, now) + (prices ? ", prices: " + prices : "") + "." + (closedCopy ? "" : " " + ageWords(d) + ", not a live read") + (reason ? " (" + reason + ")" : "") + (closedCopy ? "" : "."));
-      } else {   // saved after "now", or saved today with nothing newer known: never "0 trading days old"
-        var before = !future && d.market_closed === true && lastClose !== null && savedMs !== null;
-        bits.push("Holdings saved " + F.ist(d.saved_at, now) + (before ? ", before the last close" : "") + ". Not a live read." + (prices ? " Prices: " + prices + "." : "") + (reason ? " (" + reason + ")" : ""));
-      }
-    } else {
-      bits.push("Read from Groww at " + F.ist(d.at) + ".");
-    }
+    var bits = [HF.statement(d, fa, now)];
     if (unpriced > 0) bits.push((unpriced === 1 ? "1 holding has no price" : unpriced + " holdings have no price") + (noneWorth ? "." : unpriced === 1 ? "; the total leaves it out." : "; the total leaves them out."));
     return {state: "ready", value: {text: noneWorth ? NA : F.inr(d.value)}, change: {text: changeText, tone: pl.tone, label: "Profit or loss on holdings", pl: pl.text, pct: pct.text},
       sentence: bits.join(" "), freshness: fresh};

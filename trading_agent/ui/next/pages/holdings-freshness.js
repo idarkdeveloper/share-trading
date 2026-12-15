@@ -43,7 +43,20 @@
     return {saved: saved, lastClose: lastClose, savedMs: savedMs, future: future, closedCopy: closedCopy, age: age, ageOk: ageOk, fresh: fresh};
   }
 
-  var api = {assess: assess, ageWords: ageWords, savedToday: savedToday};
+  function text(v) { return typeof v === "string" && F.shown(v) !== F.NA ? v : null; }
+
+  // The sentence that says where the holdings came from and how old they are (a saved copy is never described as a live read).
+  function statement(d, fa, now) {
+    if (!fa.saved) return "Read from Groww at " + F.ist(d.at, now) + ".";
+    var reason = text(d.reason), prices = text(d.prices);   // the engine's own words for why, and where the prices came from
+    if (fa.closedCopy || (!fa.future && !(fa.ageOk && fa.age === 0)))
+      return "Holdings saved " + F.ist(d.saved_at, now) + (prices ? ", prices: " + prices : "") + "." + (fa.closedCopy ? "" : " " + ageWords(d) + ", not a live read") + (reason ? " (" + reason + ")" : "") + (fa.closedCopy ? "" : ".");
+    // saved after "now", or saved today with nothing newer known: never "0 trading days old"
+    var before = !fa.future && d.market_closed === true && fa.lastClose !== null && fa.savedMs !== null;
+    return "Holdings saved " + F.ist(d.saved_at, now) + (before ? ", before the last close" : "") + ". Not a live read." + (prices ? " Prices: " + prices + "." : "") + (reason ? " (" + reason + ")" : "");
+  }
+
+  var api = {assess: assess, statement: statement, ageWords: ageWords, savedToday: savedToday};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.HoldingsFreshness = api; }
 })();
