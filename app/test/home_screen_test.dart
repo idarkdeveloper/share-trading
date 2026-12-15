@@ -92,7 +92,8 @@ void main() {
     await t.tap(find.text('View all 6'));
     await t.pumpAndSettle();
     expect(find.text('Holdings (6)'), findsOneWidget);
-    expect(find.text('SAMPLE5', skipOffstage: false), findsOneWidget);
+    await t.scrollUntilVisible(find.text('SAMPLE5'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('SAMPLE5'), findsOneWidget);
   });
 
   testWidgets('pull to refresh reloads every store on the screen', (t) async {
