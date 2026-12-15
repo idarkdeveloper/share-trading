@@ -296,6 +296,10 @@ def test_may_have_reached_groww_table():
     assert may_have_reached_groww(GrowwAPIError("x", 503, http_status=503)) is True
     assert may_have_reached_groww(GrowwAPIError("x", 500, http_status=500)) is True
     assert may_have_reached_groww(GrowwAPIError("x", 499, http_status=499)) is False
+    assert may_have_reached_groww(GrowwAPIError("x", 408, http_status=408)) is True    # whatever the body says
+    assert may_have_reached_groww(GrowwAPIError("x", 409, http_status=409)) is True
+    assert may_have_reached_groww(GrowwAPIError("x", 407, http_status=407)) is False
+    assert may_have_reached_groww(GrowwAPIError("x", 410, http_status=410)) is False
     assert may_have_reached_groww(GrowwAPIError("x", 400, http_status=400)) is False
     assert may_have_reached_groww(GrowwAPIError("x", None, http_status=200)) is False
     assert may_have_reached_groww(GrowwAPIError("x", 500)) is False   # Groww's own number, no HTTP status known
@@ -350,3 +354,91 @@ def test_the_unknown_error_is_not_inspected_for_authorisation_words():
     sess = session((503, {}))
     with pytest.raises(OrderOutcomeUnknown):
         broker(sess).submit_order("RELIANCE", "sell", qty=1, reference_id="TPIN-12345678", confirm=False)
+
+
+@pytest.mark.parametrize("status", [408, 409])
+def test_a_408_or_409_failure_body_on_create_is_outcome_unknown(status):
+    dup = {"status": "FAILURE", "error": {"code": "GA001", "message": "duplicate order reference"}}
+    sess = session((status, dup))
+    with pytest.raises(OrderOutcomeUnknown) as ei:
+        place(sess)
+    assert ei.value.cause_type == "GrowwAPIError" and len(sess.posts()) == 1 and sess.lookups() == []
+
+
+DDPI = {"status": "FAILURE", "error": {"code": "GA999", "message": "DDPI authorisation required"}}
+
+
+def _alerting(sess):
+    alerts = []
+    b = GrowwBroker("tok", session=sess, live_orders=True, sleep=lambda s: None,
+                    ddpi_confirmed=True, alert_fn=lambda k, s, body: alerts.append((k, s, body)))
+    return b, alerts
+
+
+@pytest.mark.parametrize("create", [(503, DDPI), Seq(requests.Timeout("t"), DDPI)])
+def test_a_sell_with_ddpi_text_and_an_unknown_outcome_still_raises_the_ddpi_alert(create):
+    sess = session(create)
+    b, alerts = _alerting(sess)
+    with pytest.raises(OrderOutcomeUnknown) as ei:
+        b.submit_order("RELIANCE", "sell", qty=1, reference_id=REF, confirm=False)
+    assert not isinstance(ei.value, GrowwAuthorisationError)
+    assert [a[0] for a in alerts] == ["auth-RELIANCE"] and "DDPI" in alerts[0][1]
+    assert len(sess.posts()) == (1 if isinstance(create, tuple) else 2)
+
+
+def test_a_plain_ddpi_refusal_and_the_unknown_one_raise_the_same_alert():
+    sess = session((400, DDPI))
+    b, plain = _alerting(sess)
+    with pytest.raises(GrowwAuthorisationError):
+        b.submit_order("RELIANCE", "sell", qty=1, reference_id=REF, confirm=False)
+    sess = session((503, DDPI))
+    b, unknown = _alerting(sess)
+    with pytest.raises(OrderOutcomeUnknown):
+        b.submit_order("RELIANCE", "sell", qty=1, reference_id=REF, confirm=False)
+    assert plain == unknown
+
+
+def test_no_ddpi_alert_for_a_buy_or_for_an_unknown_outcome_without_ddpi_text():
+    for side, create in (("buy", (503, DDPI)), ("sell", (503, {})), ("sell", NotJSON(502))):
+        b, alerts = _alerting(session(create))
+        with pytest.raises(OrderOutcomeUnknown):
+            b.submit_order("RELIANCE", side, qty=1, reference_id=REF, confirm=False)
+        assert alerts == [], (side, create)
+
+
+def test_a_failed_alert_does_not_hide_the_unknown_outcome():
+    sess = session((503, DDPI))
+
+    def boom(k, s, body):
+        raise OSError("mail down")
+    b = GrowwBroker("tok", session=sess, live_orders=True, sleep=lambda s: None, ddpi_confirmed=True,
+                    alert_fn=boom)
+    with pytest.raises(OrderOutcomeUnknown):
+        b.submit_order("RELIANCE", "sell", qty=1, reference_id=REF, confirm=False)
+
+
+def test_the_groww_order_id_is_attached_when_groww_had_answered_with_one(monkeypatch):
+    sess = session(ok({"groww_order_id": "GMK7", "order_status": "NEW"}))
+    b = broker(sess)
+    monkeypatch.setattr(b, "confirm_order", lambda *a, **k: 1 / 0)
+    with pytest.raises(OrderOutcomeUnknown) as ei:
+        b.submit_order("RELIANCE", "buy", qty=1, reference_id=REF)
+    assert ei.value.groww_order_id == "GMK7"
+    # found by the look-up after a timeout, then the same failure afterwards
+    sess = session(requests.Timeout("t"), lookup=ok({"groww_order_id": "GMK8", "order_status": "OPEN"}))
+    b = broker(sess)
+    monkeypatch.setattr(b, "confirm_order", lambda *a, **k: 1 / 0)
+    with pytest.raises(OrderOutcomeUnknown) as ei:
+        b.submit_order("RELIANCE", "buy", qty=1, reference_id=REF)
+    assert ei.value.groww_order_id == "GMK8"
+
+
+def test_no_groww_order_id_when_groww_never_answered_with_one():
+    with pytest.raises(OrderOutcomeUnknown) as ei:
+        place(session(requests.Timeout("t")))
+    assert ei.value.groww_order_id is None
+    with pytest.raises(OrderOutcomeUnknown) as ei:
+        place(session(ok([])))                 # an answer that is not an order: no id to attach
+    assert ei.value.groww_order_id is None
+    assert OrderOutcomeUnknown(REF).groww_order_id is None
+    assert OrderOutcomeUnknown(REF, None, groww_order_id="G1").groww_order_id == "G1"

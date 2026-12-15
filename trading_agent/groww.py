@@ -65,8 +65,8 @@ def may_have_reached_groww(e: BaseException) -> bool:
     may exist (the outcome is not known). False only for a clear refusal. When in doubt: True."""
     if isinstance(e, GrowwAuthorisationError):
         return False                       # a refusal of a sell (DDPI / e-DIS)
-    if isinstance(e, GrowwAPIError):       # Groww answered FAILURE: a refusal, unless it is a server error
-        return e.http_status is not None and e.http_status >= 500
+    if isinstance(e, GrowwAPIError):       # Groww answered FAILURE: a refusal, unless a server error, a timeout or a conflict
+        return e.http_status is not None and (e.http_status >= 500 or e.http_status in (408, 409))
     if isinstance(e, requests.HTTPError):
         code = getattr(getattr(e, "response", None), "status_code", None)
         if isinstance(code, int) and 400 <= code <= 499 and code not in (408, 409):
@@ -1058,8 +1058,13 @@ class GrowwBroker:
             self.warn_sell_without_ddpi(symbol)
         try:
             payload = self._place(body)
-        except OrderOutcomeUnknown:
-            raise                  # never turned into a refusal below: the order may exist
+        except OrderOutcomeUnknown as unknown:
+            # never turned into a refusal below: the order may exist. A sell whose cause is the DDPI / e-DIS text still
+            # raises the same alert a plain refusal raises (an alert never raises or sends anything to Groww).
+            cause = unknown.__cause__
+            if side == "sell" and cause is not None and self._as_authorisation(cause) is not None:
+                self.alert_authorisation(symbol, str(cause))
+            raise
         except (RuntimeError, requests.HTTPError) as e:
             auth = self._as_authorisation(e) if side == "sell" else None  # a buy never becomes an authorisation error
             if auth is None:
@@ -1092,7 +1097,8 @@ class GrowwBroker:
                 self.alert_authorisation(symbol, str(payload.get("remark") or ""))
             return order
         except Exception as e:  # noqa: BLE001 - the order exists; do not let this look like a failure to place
-            raise OrderOutcomeUnknown(ref, e) from e
+            raise OrderOutcomeUnknown(ref, e, groww_order_id=payload.get("groww_order_id")
+                                      if isinstance(payload, dict) else None) from e
 
     def _cancel_if_unfilled(self, groww_order_id: str, qty: int, deadline: float) -> dict[str, Any]:
         """Wait for a buy to fill until ``deadline`` (clock seconds); still open then: cancel it. Returns the fields to
