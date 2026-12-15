@@ -5,23 +5,23 @@ import 'package:app/theme/tokens.dart';
 
 void main() {
   test('token values match the design', () {
-    expect(Tokens.ground, const Color(0xFF0C1322));
-    expect(Tokens.action, const Color(0xFF2563EB));
+    expect(Tokens.ground, const Color(0xFF0B0A0D));
+    expect(Tokens.action, const Color(0xFF845CD9));
     expect(Tokens.loss, const Color(0xFFFF9A9A));
     expect(Tokens.profit, const Color(0xFF5FE0AC));
     expect(Tokens.warning, const Color(0xFFF8C257));
-    expect(Tokens.text, const Color(0xFFEDF3FB));
-    expect(Tokens.muted, const Color(0xFFB4C2D6));
-    expect(Tokens.solid, const Color(0xFF182438));
-    expect(Tokens.glass, const Color.fromRGBO(40, 62, 104, 0.45));
-    expect(Tokens.glassDense, const Color.fromRGBO(13, 21, 38, 0.80));
-    expect(Tokens.edge, const Color.fromRGBO(190, 212, 245, 0.26));
+    expect(Tokens.text, const Color(0xFFF6EEF0));
+    expect(Tokens.muted, const Color(0xFFC9B8BF));
+    expect(Tokens.solid, const Color(0xFF1B161B));
+    expect(Tokens.glass, const Color.fromRGBO(38, 30, 38, 0.62));
+    expect(Tokens.glassDense, const Color.fromRGBO(20, 16, 20, 0.86));
+    expect(Tokens.edge, const Color.fromRGBO(255, 225, 232, 0.18));
     expect(Tokens.blur, 18);
-    expect(Tokens.radius, 20);
+    expect(Tokens.radius, 22);
   });
 
-  test('text is readable on glass over each light', () {
-    const lights = [Tokens.lightBlue, Tokens.lightTeal, Tokens.lightIndigo];
+  test('text is readable on the cards over the brightest part of the glow', () {
+    const lights = [Tokens.glowTop, Tokens.glowMid];
     for (final light in lights) {
       final bare = Color.alphaBlend(light, Tokens.ground);
       for (final surface in [

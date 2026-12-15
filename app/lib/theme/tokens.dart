@@ -5,23 +5,25 @@ import 'package:material_ui/material_ui.dart';
 /// The look, as named values. Same numbers as trading_agent/ui/next/styles/tokens.css.
 class Tokens {
   Tokens._();
-  static const Color ground = Color(0xFF0C1322);
-  static const Color lightBlue = Color.fromRGBO(59, 130, 246, 0.40);
-  static const Color lightTeal = Color.fromRGBO(73, 214, 160, 0.26);
-  static const Color lightIndigo = Color.fromRGBO(99, 102, 241, 0.34);
-  static const Color glass = Color.fromRGBO(40, 62, 104, 0.45);
-  static const Color glassDense = Color.fromRGBO(13, 21, 38, 0.80);
-  static const Color edge = Color.fromRGBO(190, 212, 245, 0.26);
-  static const Color solid = Color(0xFF182438);
-  static const Color text = Color(0xFFEDF3FB);
-  static const Color muted = Color(0xFFB4C2D6);
-  static const Color action = Color(0xFF2563EB);
+  // The phone's look (owner's choice, 2026-12-15): near-black ground, a static rose glow from the top, frosted cards,
+  // a violet accent. Two starting values were adjusted so every text colour reaches 4.5:1 on its real backdrop:
+  // glowTop alpha 0.55 -> 0.42, accent #9B6CFF -> #845CD9. theme_test.dart keeps this true.
+  static const Color ground = Color(0xFF0B0A0D);
+  static const Color glowTop = Color.fromRGBO(214, 128, 140, 0.42);
+  static const Color glowMid = Color.fromRGBO(122, 62, 92, 0.40);
+  static const Color glass = Color.fromRGBO(38, 30, 38, 0.62);
+  static const Color glassDense = Color.fromRGBO(20, 16, 20, 0.86);
+  static const Color edge = Color.fromRGBO(255, 225, 232, 0.18);
+  static const Color solid = Color(0xFF1B161B);
+  static const Color text = Color(0xFFF6EEF0);
+  static const Color muted = Color(0xFFC9B8BF);
+  static const Color action = Color(0xFF845CD9);
   static const Color onAction = Color(0xFFFFFFFF);
   static const Color profit = Color(0xFF5FE0AC);
   static const Color loss = Color(0xFFFF9A9A);
   static const Color warning = Color(0xFFF8C257);
   static const double blur = 18;
-  static const double radius = 20;
+  static const double radius = 22;
   static const double minTouch = 44;
 }
 

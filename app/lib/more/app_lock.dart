@@ -35,7 +35,9 @@ class PrefsLeftAtStore implements LeftAtStore {
   @override
   Future<DateTime?> read() async {
     final v = (await SharedPreferences.getInstance()).getString(_k);
-    return v == null ? null : DateTime.tryParse(v);
+    if (v == null) return null;
+    return DateTime.tryParse(v) ??
+        DateTime.utc(1970); // unreadable: treat as long ago, so it locks
   }
 
   @override
@@ -79,6 +81,8 @@ class AppLockGate extends StatefulWidget {
 
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _locked = false;
+  bool _checking = true; // covered until the first check has decided
+  bool _covered = false; // covered while the app is in the background
   late final LeftAtStore _store = widget.store ?? PrefsLeftAtStore();
 
   DateTime _now() => (widget.now ?? DateTime.now)();
@@ -98,20 +102,45 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.paused) _store.write(_now());
-    if (s == AppLifecycleState.resumed) _checkAway();
+    if (s == AppLifecycleState.inactive || s == AppLifecycleState.paused) {
+      setState(
+        () => _covered = true,
+      ); // the app-switcher picture shows the cover, not the figures
+    }
+    if (s == AppLifecycleState.paused && !_locked && !_checking) {
+      _store.write(_now()); // never moved forward while locked: the time away only grows until a good unlock
+    }
+    if (s == AppLifecycleState.resumed) {
+      setState(() => _checking = true);
+      _checkAway();
+    }
   }
 
   Future<void> _checkAway() async {
-    final left = await _store.read();
-    if (left == null) return;
-    if (_now().difference(left) >= Duration(minutes: widget.lockMinutes)) {
+    DateTime? left;
+    try {
+      left = await _store.read();
+    } on Object {
+      await _lock(); // cannot tell how long: lock
+      return;
+    }
+    final away = left == null ? null : _now().difference(left);
+    // a time in the future (the clock went back) counts as away too
+    if (away != null &&
+        (away.isNegative || away >= Duration(minutes: widget.lockMinutes))) {
       await _lock();
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _checking = false;
+        _covered = false;
+      });
     }
   }
 
   Future<void> _lock() async {
-    if (_locked || !mounted) return;
+    if (!mounted) return;
     setState(
       () => _locked = true,
     ); // closed first; opened only by a good answer
@@ -122,7 +151,14 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       canAsk = true; // could not tell: stay locked
     }
     if (!canAsk) {
-      if (mounted) setState(() => _locked = false);
+      await _store.write(null);
+      if (mounted) {
+        setState(() {
+          _locked = false;
+          _checking = false;
+          _covered = false;
+        });
+      }
       return;
     }
     await _ask();
@@ -137,41 +173,54 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     }
     if (ok) {
       await _store.write(null);
-      if (mounted) setState(() => _locked = false);
+      if (mounted) {
+        setState(() {
+          _locked = false;
+          _checking = false;
+          _covered = false;
+        });
+      }
     }
   }
+
+  bool get _hidden => _locked || _checking || _covered;
 
   @override
   Widget build(BuildContext context) => Stack(
     children: [
-      // kept alive (so nothing is lost) but not drawn, not tappable and not readable while locked
+      // kept alive (so nothing is lost) but not drawn, not tappable and not readable while hidden
       Offstage(
-        offstage: _locked,
-        child: ExcludeSemantics(excluding: _locked, child: widget.child),
+        offstage: _hidden,
+        child: ExcludeSemantics(excluding: _hidden, child: widget.child),
       ),
-      if (_locked)
+      if (_hidden)
         Positioned.fill(
           child: BlockSemantics(
             child: Material(
               color: Tokens.ground,
               child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.lock_outline_rounded,
-                      size: 40,
-                      color: Tokens.muted,
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Locked',
-                      style: TextStyle(fontSize: 16, color: Tokens.text),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(onPressed: _ask, child: const Text('Unlock')),
-                  ],
-                ),
+                child: !_locked
+                    ? const SizedBox.shrink()
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.lock_outline_rounded,
+                            size: 40,
+                            color: Tokens.muted,
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Locked',
+                            style: TextStyle(fontSize: 16, color: Tokens.text),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: _ask,
+                            child: const Text('Unlock'),
+                          ),
+                        ],
+                      ),
               ),
             ),
           ),

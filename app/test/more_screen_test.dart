@@ -169,7 +169,7 @@ void main() {
     Widget gate(
       Authenticator a,
       DateTime Function() now,
-      MemoryLeftAtStore s, {
+      LeftAtStore s, {
       int minutes = 5,
     }) => wrap(
       AppLockGate(
@@ -252,6 +252,64 @@ void main() {
       final store = MemoryLeftAtStore()..value = DateTime.utc(2026, 12, 14, 8);
       await t.pumpWidget(
         gate(FakeAuthenticator(result: false), () => now, store),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Locked'), findsOneWidget);
+    });
+
+    testWidgets(
+      'the app is covered while in the background and while the first check runs',
+      (t) async {
+        final now = DateTime.utc(2026, 12, 14, 8);
+        await t.pumpWidget(
+          gate(FakeAuthenticator(), () => now, MemoryLeftAtStore()),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('inside'), findsOneWidget);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await t.pump();
+        expect(
+          find.text('inside'),
+          findsNothing,
+        ); // the app-switcher picture would show the cover
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+        expect(find.text('inside'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'time away is not reset while locked, so a restart is still locked',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final store = MemoryLeftAtStore();
+        await t.pumpWidget(
+          gate(FakeAuthenticator(result: false), () => now, store),
+        );
+        await away(t, (d) => now = now.add(d), const Duration(minutes: 6));
+        expect(find.text('Locked'), findsOneWidget);
+        final first = store.value;
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await t.pump();
+        now = now.add(const Duration(minutes: 1));
+        expect(store.value, first); // not moved forward by a pause while locked
+      },
+    );
+
+    testWidgets('a clock that went backwards locks', (t) async {
+      final now = DateTime.utc(2026, 12, 14, 8);
+      final store = MemoryLeftAtStore()..value = DateTime.utc(2026, 12, 14, 9);
+      await t.pumpWidget(
+        gate(FakeAuthenticator(result: false), () => now, store),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Locked'), findsOneWidget);
+    });
+
+    testWidgets('a store that cannot be read locks', (t) async {
+      final now = DateTime.utc(2026, 12, 14, 8);
+      await t.pumpWidget(
+        gate(FakeAuthenticator(result: false), () => now, ThrowingStore()),
       );
       await t.pumpAndSettle();
       expect(find.text('Locked'), findsOneWidget);

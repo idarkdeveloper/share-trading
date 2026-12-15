@@ -55,31 +55,33 @@ class Glass extends StatelessWidget {
   }
 }
 
-/// The page ground: one still picture, three soft lights. It does not animate.
+/// The page ground: near-black with one static rose glow rising from the top. It does not animate.
 class AppGround extends StatelessWidget {
   const AppGround({super.key, required this.child});
   final Widget child;
-
-  static Widget _light(Alignment at, Color c, double radius) => Positioned.fill(
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: at,
-          radius: radius,
-          colors: [c, c.withAlpha(0)],
-        ),
-      ),
-    ),
-  );
 
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: Tokens.ground,
     child: Stack(
       children: [
-        _light(const Alignment(-0.9, -0.95), Tokens.lightBlue, 1.0),
-        _light(const Alignment(1.1, -0.1), Tokens.lightTeal, 0.9),
-        _light(const Alignment(-1.0, 1.0), Tokens.lightIndigo, 1.0),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0, -1.1),
+                radius:
+                    1.25, // of the screen width: about the top 55% of a phone
+                colors: [
+                  Tokens.glowTop,
+                  Tokens.glowMid,
+                  Tokens.glowMid.withAlpha(0),
+                ],
+                stops: const [0, 0.45, 1],
+              ),
+            ),
+          ),
+        ),
         Positioned.fill(child: child),
       ],
     ),

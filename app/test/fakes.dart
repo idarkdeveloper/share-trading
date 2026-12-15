@@ -416,3 +416,10 @@ class ThrowingAuthenticator implements Authenticator {
   @override
   Future<bool> authenticate() async => throw StateError('no');
 }
+
+class ThrowingStore implements LeftAtStore {
+  @override
+  Future<DateTime?> read() async => throw StateError('unreadable');
+  @override
+  Future<void> write(DateTime? t) async {}
+}
