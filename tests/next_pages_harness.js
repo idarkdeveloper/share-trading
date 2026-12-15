@@ -1034,7 +1034,7 @@ check("portfolio page: a refused Refresh from Groww shows the server's own messa
     r.root.clickAction("refresh-groww"); assert.strictEqual(r.counts.groww, 2, "pressed again by the owner, not retried by the page"); r.page.leave();
   }
   const odd = pfRig(); await odd.page.render(odd.root); await settle(); odd.gates.groww = deferred(); odd.root.clickAction("refresh-groww"); odd.gates.groww.rej(new Error("secret path /srv/x")); await settle();
-  assert.deepStrictEqual(odd.toasts, [["Could not load this.", "loss"]]);   // an exception object is not the server\'s answer: no text of it is shown odd.page.leave();
+  assert.deepStrictEqual(odd.toasts, [["Could not load this.", "loss"]]); odd.page.leave();   // an exception object is not the server's answer: no text of it is shown
 });
 check("portfolio page: a late answer, including the Groww refresh's, never draws after leaving or over a newer load", async () => {
   const r = pfRig(); await r.page.render(r.root); await settle(); r.gates.groww = deferred(); r.root.clickAction("refresh-groww"); const w = JSON.stringify(r.root.writes); r.page.leave(); r.gates.groww.res(fx("portfolio-live").holdings); await settle();
@@ -1117,14 +1117,14 @@ const ENGINE_STOPS = {   // safety.protection's own outputs (tests/test_next_pag
 const withStop = (p, sym) => { const r = pfLive(); r.state.data.protection.by_symbol[sym || "SAMPLE-A"] = p; return r; };
 check("portfolio model: a GTT the engine doubts is never Protected, is kept out of the count, and its words are in the row", () => {
   let m = pfm(withStop(ENGINE_STOPS.solid_warning)); let a = m.rows.find((r) => r.symbol === "SAMPLE-A");
-  assert.deepStrictEqual([a.stop.text, a.stop.tone, a.stop.detail], ["Not known", "none", "GTT problem: refused the modify"]); assert.strictEqual(m.stopSummary.line, "2 protected · 2 without a stop-loss · 1 not known");
-  a = pfm(withStop(ENGINE_STOPS.unconfirmed)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.detail], ["Not known", "status WEIRD is unconfirmed"]);
-  a = pfm(withStop(ENGINE_STOPS.partial)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.detail], ["Not known", "covers 5 of 10 shares"]);
-  a = pfm(withStop(ENGINE_STOPS.dead_warning)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.tone, a.stop.detail], ["No stop-loss", "warning", "GTT problem: cancel failed"]);
-  a = pfm(withStop(ENGINE_STOPS.server_unseen)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.detail], ["No stop-loss", ""]);
+  assert.deepStrictEqual([a.stop.text, a.stop.tone, a.stop.details], ["Not known", "none", ["GTT problem: refused the modify"]]); assert.strictEqual(m.stopSummary.line, "2 protected · 2 without a stop-loss · 1 not known");
+  a = pfm(withStop(ENGINE_STOPS.unconfirmed)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.details], ["Not known", ["status WEIRD is unconfirmed"]]);
+  a = pfm(withStop(ENGINE_STOPS.partial)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.details], ["Not known", ["covers 5 of 10 shares"]]);
+  a = pfm(withStop(ENGINE_STOPS.dead_warning)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.tone, a.stop.details], ["No stop-loss", "warning", ["GTT problem: cancel failed"]]);
+  a = pfm(withStop(ENGINE_STOPS.server_unseen)).rows.find((r) => r.symbol === "SAMPLE-A"); assert.deepStrictEqual([a.stop.text, a.stop.details], ["No stop-loss", []]);
   const both = {kind: "gtt", tone: "warn", text: "GTT at Groww ₹95.00 (#s1) · status X is unconfirmed · covers 5 of 10 shares · updated 2026-12-15 03:00 UTC", warning: "GTT problem: y"};
-  assert.strictEqual(pfm(withStop(both)).rows.find((r) => r.symbol === "SAMPLE-A").stop.detail, "status X is unconfirmed · covers 5 of 10 shares · GTT problem: y");
-  assert.strictEqual(pfm(pfLive()).rows.find((r) => r.symbol === "SAMPLE-A").stop.detail, "");   // a clean GTT has nothing to add
+  assert.deepStrictEqual(pfm(withStop(both)).rows.find((r) => r.symbol === "SAMPLE-A").stop.details, ["status X is unconfirmed", "covers 5 of 10 shares", "GTT problem: y"]);
+  assert.deepStrictEqual(pfm(pfLive()).rows.find((r) => r.symbol === "SAMPLE-A").stop.details, []);   // a clean GTT has nothing to add
   for (const w of ["", "  ", null, 5]) assert.strictEqual(pfm(withStop({...ENGINE_STOPS.solid_warning, warning: w})).rows.find((r) => r.symbol === "SAMPLE-A").stop.text, "Protected", String(w));   // a blank warning is not a doubt
 });
 check("portfolio page: the engine's doubt about a stop is a visible line in the cell, not only a tooltip", async () => {
