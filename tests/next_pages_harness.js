@@ -149,6 +149,30 @@ check("loader: a part name like __proto__ is an ordinary key", async () => {
   assert.deepStrictEqual(Object.keys(r), ["__proto__"]); assert.strictEqual(Object.getPrototypeOf(r), Object.prototype);
 });
 
+
+// ---- fixtures: one JSON file holds every route's answer; {"__error": {status, message}} is a route that failed -------------------------
+const fs = require("fs");
+const FIXTURE_DIR = path.join(__dirname, "fixtures", "next");
+const fx = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, name + ".json"), "utf8"));
+function asResults(fixture) {
+  const out = {};
+  for (const k of Object.keys(fixture)) {
+    const v = fixture[k];
+    out[k] = v !== null && typeof v === "object" && Object.prototype.hasOwnProperty.call(v, "__error")
+      ? {ok: false, status: v.__error.status, message: v.__error.message} : {ok: true, data: v};
+  }
+  return out;
+}
+const NOW = Date.parse("2026-12-15T05:00:00Z");   // the fixtures' "now"
+
+check("fixtures: asResults makes Loader results, and a failed route becomes {ok: false, status, message}", () => {
+  const r = asResults(fx("overview-unlinked"));
+  assert.strictEqual(r.approvals.ok, false); assert.strictEqual(r.approvals.status, 403); assert.ok(/Live page/.test(r.approvals.message));
+  assert.deepStrictEqual(r.holdings, {ok: true, data: {linked: false}});
+  assert.deepStrictEqual(Object.keys(r).sort(), ["approvals", "equity", "freshness", "health", "holdings", "integration", "regime", "state"]);
+  for (const n of ["live", "saved", "unlinked"]) for (const [k, v] of Object.entries(asResults(fx("overview-" + n)))) assert.ok(v.ok === true || v.ok === false, n + "." + k);
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
