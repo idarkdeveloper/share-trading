@@ -1,0 +1,23 @@
+# Stage 5 screenshots: Overview and Portfolio
+
+Made by `node tools/next_check.js --stage5 --shots`. The tool starts the offline sample dashboard only to serve the page files; every
+`/api/` answer the two pages (and the shell) ask for is served from the invented fixtures in `tests/fixtures/next/` through `page.route`,
+and the clock is fixed at 15 Dec 2026, 10:30 IST (when the fixtures were made). The run fails on a request that has no fixture, on any
+request that is not a same-origin GET, and on the other conditions listed at the top of the "Stage 5" block in `tools/next_check.js`.
+Every figure, symbol and name in the pictures is invented (`SAMPLE-A`, `Sample Company A`, round numbers). Running the tool again overwrites them.
+`node tools/next_check.js --stage5` (no `--shots`) checks and writes nothing.
+
+`<page>-<state>-<width>.jpg`, JPEG quality 70, full page.
+
+| state | what it shows | widths |
+|---|---|---|
+| `live` | Groww read just now; dry-run mode badge; one offer waiting | 1440, 1024, 768 |
+| `saved` | Groww closed for the day: the saved copy, 3 trading days old; stop-loss status and day change not shown; allocation marked Stale | 1440, 1024, 768 |
+| `notlinked` | Groww not linked: one plain reason per section, no figure of 0 | 1440, 1024, 768 |
+| `cooldown` | Groww refused the login: the saved copy and the wait | 1440 |
+| `analysis-not-loaded` (Portfolio) | the engine's "Your portfolio has not loaded yet." in the Allocation | 1440 |
+| `news-failing` (Portfolio) | the news route answers 429: only that section shows "Could not load this" with a retry | 1440 |
+| `doubted-stop` (Portfolio) | one GTT covers half the shares, another has a GTT problem: both read "Not known", never "Protected" | 1440 |
+
+That is 23 files: 18 for live, saved and not linked at three widths on two pages, and 5 more at 1440. The two to look at first are
+`overview-live-1440.jpg` and `portfolio-live-1440.jpg`.

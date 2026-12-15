@@ -9,3 +9,5 @@ itself in a throwaway folder. Nine pages at three widths: `<page>-<width>.jpg`, 
 
 That is 27 files. The two to look at for the stage 1 decision: `gallery-1440.jpg` and `overview-1440.jpg`.
 Running the tool again overwrites them.
+
+The Overview and Portfolio pages as built in stage 5 (with invented data in several states) are in `../stage5/`.

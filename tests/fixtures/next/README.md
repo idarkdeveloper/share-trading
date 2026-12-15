@@ -67,3 +67,17 @@ Same rules: invented names, answers shaped by the engine's own functions, key se
 - A day change per holding or for the whole (no GET route returns one), so there is no "Today" column.
 - A drawdown, risk or return series. `equity_stats` in `/api/state` is computed from the agent's own account curve (`state.equity_history` for the broker in use), not from the Groww holdings.
 - A realised profit: that comes from the imported Groww reports (a later task).
+
+## `portfolio-doubted-stop.json` (the stop the engine doubts)
+
+`{"protection": ...}`: the protection map (`safety.protection_map`) for the same four positions and invented GTT records as `portfolio-live.json`,
+except that `SAMPLE-A`'s GTT covers 50 of 100 shares (`covers 50 of 100 shares`, tone `warn`) and `SAMPLE-E`'s carries a `last_error` (tone `solid`, with
+`warning: "GTT problem: refused the modify"`). `test_the_doubted_stop_fixture_is_the_engines_protection_map` rebuilds it with the engine and checks it. The browser check
+puts it in place of `state.protection` for its `doubted-stop` state and fails if either holding reads "Protected".
+
+## How `node tools/next_check.js --stage5` uses the fixtures
+
+One answer per route, per state (`overviewAnswers` / `portfolioAnswers` in `tools/next_check.js`): `live`, `saved`, `notlinked`, `cooldown`, and for the Portfolio
+`analysis-not-loaded`, `news-failing` and `doubted-stop`. Nothing is edited except: the Overview's `saved` state takes the holdings of `portfolio-saved.json`
+(the off-hours copy) and its `cooldown` state is `overview-saved.json` as it is; the Portfolio's state answer gets the two saved-settings flags and its approvals
+answer from `overview-live.json` so the mode badge reads a real mode (a dry run); the saved states' analysis gets the holdings' own as-of (the engine builds it from the saved copy).

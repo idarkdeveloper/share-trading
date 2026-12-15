@@ -189,6 +189,28 @@ def test_portfolio_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert set(live["freshness"]) == {"prices"} and set(live["freshness"]["prices"]) == {"last_close", "bar_at"}
 
 
+def test_the_doubted_stop_fixture_is_the_engines_protection_map(tmp_path):
+    """portfolio-doubted-stop.json: the same holdings as portfolio-live, but SAMPLE-A's GTT covers only half the shares and SAMPLE-E's carries a
+    GTT problem, built by safety.protection_map from invented input. The browser check swaps it into the live state."""
+    from datetime import datetime
+
+    from trading_agent import safety
+    from trading_agent.timezones import IST
+
+    now = datetime(2026, 12, 15, 10, 30, tzinfo=IST)
+    live, doubted = _load(PF / "portfolio-live.json"), _load(PF / "portfolio-doubted-stop.json")
+    gtt = _pf_gtt(now)
+    gtt["SAMPLE-A"] = {**gtt["SAMPLE-A"], "qty": 50}
+    gtt["SAMPLE-E"] = {**gtt["SAMPLE-E"], "last_error": "refused the modify"}
+    (tmp_path / safety.WATCH_FILE).write_text(json.dumps({"at": "2026-12-15T10:29:30+05:30", "every": 60, "last_error": None,
+                                                           "tick_finished": "2026-12-15T10:29:31+05:30"}), encoding="utf-8")
+    assert doubted == {"protection": safety.protection_map(PF_POSITIONS, gtt, live_orders=True, watch=safety.watch_info(tmp_path, now, True))}
+    by, was = doubted["protection"]["by_symbol"], live["state"]["protection"]["by_symbol"]
+    assert by["SAMPLE-A"]["text"].endswith("covers 50 of 100 shares \u00b7 updated 2026-12-15 03:00 UTC") and by["SAMPLE-A"]["tone"] == "warn"
+    assert by["SAMPLE-E"]["tone"] == "solid" and by["SAMPLE-E"]["warning"] == "GTT problem: refused the modify"
+    assert {k: v for k, v in by.items() if k not in ("SAMPLE-A", "SAMPLE-E")} == {k: v for k, v in was.items() if k not in ("SAMPLE-A", "SAMPLE-E")}
+
+
 def test_the_stop_doubts_the_page_shows_are_the_engines_own_words():
     from trading_agent import safety
 

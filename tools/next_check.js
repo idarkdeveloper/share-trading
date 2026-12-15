@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
+//   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
+//   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
 //   With no argument it starts the offline sample dashboard itself (python -m trading_agent ui --demo --no-open) on a free
 //   port, in a throwaway folder: its own working directory (so no .env is read), its own STATE_DIR, and an environment
 //   with no credentials in it. It stops that server by its process id and deletes the folder when it ends.
@@ -21,8 +23,10 @@ const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
 const SHOTS = process.argv.includes('--shots');
+const STAGE5 = process.argv.includes('--stage5');
 const ARG_BASE = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const OUT = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage1');
+const OUT5 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage5');
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const QUALITY = 70;
@@ -160,31 +164,38 @@ function focusState() {
   return { skip: a.classList.contains('skip-link'), i: a.getAttribute('data-chk'), before: (window.__shadow || {})[a.getAttribute('data-chk')], tag: a.tagName.toLowerCase() + (a.id ? '#' + a.id : ''), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), alpha, shadow: cs.boxShadow };
 }
 
-async function checkOne(browser, base, id, [width, height], problems, shots) {
-  const label = `${id} @${width}`;
+async function checkOne(browser, base, id, [width, height], problems, shots, st = null) {
+  const label = st ? `${id}/${st.name} @${width}` : `${id} @${width}`;
   const origin = new URL(base).origin;
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const fail = (msg) => problems.push(`${label}: ${msg}`);
   let approvals403 = 0;
+  const allowed = st ? st.allow : [];
+  const allowedHit = (url, status) => { try { return allowed.some((a) => a.path === new URL(url).pathname && (status === undefined || a.status === status)); } catch (e) { return false; } };
+  const allowedSeen = new Set();
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const url = m.location().url || '';
+    if (st && allowedHit(url) && /\b(4\d\d)\b/.test(m.text())) return;
     if (isFavicon(url) || (ownSample && isApprovals403(url, 403) && /\b403\b/.test(m.text()))) return;
     fail(`console error: ${m.text()} (${url})`);
   });
   page.on('pageerror', (e) => fail(`page error: ${e.message}`));
   page.on('response', (r) => {
     if (r.status() < 400 || new URL(r.url()).origin !== origin || isFavicon(r.url())) return;
+    if (st && allowedHit(r.url(), r.status())) { allowedSeen.add(new URL(r.url()).pathname); return; }
     if (ownSample && isApprovals403(r.url(), r.status())) { expected.push(label); approvals403 += 1; return; }
     fail(`HTTP ${r.status()} ${r.url()}`);
   });
   page.on('requestfailed', (r) => { if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
   // read-only guard: nothing but a same-origin GET leaves the page
-  await page.route('**/*', (route) => {
+  if (st) await page.route('**/*', fixtureHandler(st.answers, origin, fail));
+  else await page.route('**/*', (route) => {
     const r = route.request(), u = new URL(r.url());
     if (r.method() !== 'GET' || u.origin !== origin) { fail(`blocked ${r.method()} ${r.url()}`); route.abort(); } else route.continue();
   });
+  if (st) await page.clock.setFixedTime(new Date(STAGE5_NOW));
   await page.goto(`${base}/next#${id}`, { waitUntil: 'load', timeout: 30000 });
   await page.waitForFunction(() => { const m = document.getElementById('mode'); return m && m.textContent && !/Checking the engine/.test(m.textContent); }, null, { timeout: 20000 });
   if (id === 'gallery') await page.waitForSelector('#g-chart canvas', { timeout: 10000 }).catch(() => fail('the gallery chart did not draw (no canvas)'));
@@ -195,11 +206,15 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
   const title = await page.textContent('#title');
   const mode = (await page.textContent('#mode')).replace(/\s+/g, ' ').trim();
   if (/Mode not known/i.test(mode)) fail(`the header says "${mode}" although the sample dashboard answered`);
+  if (st) {
+    if (!/Recommendations only|Dry run|Practice|Real orders|All trading is stopped/.test(mode)) fail(`the header does not name a real mode: "${mode}"`);
+    await stage5Settle(page, fail);
+  }
   if (await page.isDisabled('#stop')) fail('the Stop button is disabled on a dashboard that is not halted');
   if (!(await page.textContent('#page')).trim()) fail('the page area is empty');
 
-  const file = path.join(OUT, `${id}-${width}.jpg`);
-  if (SHOTS) {
+  const file = st ? path.join(OUT5, `${id}-${st.name}-${width}.jpg`) : path.join(OUT, `${id}-${width}.jpg`);
+  if (SHOTS && (!st || st.shoot(width))) {
     await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: QUALITY });
     shots.push(file);
   }
@@ -247,7 +262,12 @@ async function checkOne(browser, base, id, [width, height], problems, shots) {
     if (after.id !== 'page') fail(`the skip link did not move focus to the page area (focus is on "${after.id}")`);
     if (after.title !== title) fail(`the skip link changed the page ("${title}" to "${after.title}")`);
   }
-  console.log(`${label}: "${title}" | ${mode} | ${controls.length} controls, ${reached.size} reached | ${low.length} low-contrast | ${SHOTS ? path.basename(file) + ' ' + (fs.statSync(file).size / 1024).toFixed(0) + ' KB' : 'no screenshot'}`);
+  const shotNote = SHOTS && (!st || st.shoot(width)) ? path.basename(file) + ' ' + (fs.statSync(file).size / 1024).toFixed(0) + ' KB' : 'no screenshot';
+  if (st) {
+    await stage5Checks(page, id, st, width, fail);
+    for (const a of allowed) if (!allowedSeen.has(a.path)) fail(`the expected ${a.status} answer for ${a.path} never arrived (the state did not exercise it)`);
+  }
+  console.log(`${label}: "${title}" | ${mode} | ${controls.length} controls, ${reached.size} reached | ${low.length} low-contrast | ${shotNote}`);
 
   if (id === 'gallery' && width === 1440) await galleryInteractions(page, fail);
   await ctx.close();
@@ -381,7 +401,7 @@ async function checkPortfolioBigFigures(browser, base, problems) {
             const key = Math.round(rc.top); lines.set(key, (lines.get(key) || '') + n.data[k]);
           }
         }
-        [...lines.values()].forEach((t) => { if (t.trim().length < 3) out.push(`tile ${i + 1}: a line of the figure holds only "${t.trim()}"`); });
+        if (lines.size > 1) [...lines.values()].forEach((t) => { if (t.trim().length < 3) out.push(`tile ${i + 1}: a wrapped line of the figure holds only "${t.trim()}"`); });
       });
       return { out, doc: document.documentElement.scrollWidth, w };
     });
@@ -432,8 +452,180 @@ async function checkPortfolioStopColumn(browser, base, problems) {
   }
 }
 
+// ===================== Stage 5: the Overview and Portfolio pages fed from the invented fixtures =====================================
+// `--stage5` serves tests/fixtures/next/*.json to the page through page.route for every GET route the two pages (and the shell) call, so the
+// pages are full of invented figures. Each page is checked at 1440, 1024 and 768 px in the states below with every check checkOne makes, plus:
+//   - a request to an /api/ route that has no fixture, a request that is not a GET, or a request to another host fails the run;
+//   - a section left in "Loading…" after 5 seconds; "NaN", "undefined", "null" or "Paper trading only" anywhere in the page text;
+//   - a table wider than its box without the scroll cue, a tile figure with a line of fewer than 3 characters;
+//   - "Protected" on a stop the engine doubts (and on any holding while only a saved copy is shown); the allocation called "Fresh" while the
+//     holdings are a saved copy; the Portfolio's "Refresh from Groww" and "Choose a report" buttons reached by Tab with a visible outline
+//     (never pressed); anything in browser storage other than the "last visit" marker.
+// The shell's mode badge needs the two saved-settings flags and the approvals answer: they come from overview-live.json (engine-made), so
+// the badge reads a real mode (a dry run) instead of "Mode not known". The clock is fixed at 2026-12-15 10:30 IST, when the fixtures were made.
+const STAGE5_NOW = '2026-12-15T05:00:30Z';
+const FIXTURES = path.join(ROOT, 'tests', 'fixtures', 'next');
+const FX = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURES, name + '.json'), 'utf8'));   // a fresh copy each time, so a state may edit it
+
+function overviewAnswers(state) {
+  let o;
+  if (state === 'live') o = FX('overview-live');
+  else if (state === 'saved') { o = FX('overview-saved'); o.holdings = FX('portfolio-saved').holdings; }   // Groww closed for the day: the saved copy, no cool-down
+  else if (state === 'cooldown') o = FX('overview-saved');   // Groww refused the login: the saved copy and the wait
+  else o = FX('overview-unlinked');
+  return { '/api/state': o.state, '/api/my-portfolio': o.holdings, '/api/equity-history': o.equity, '/api/regime': o.regime, '/api/freshness': o.freshness,
+    '/api/integration': o.integration, '/api/health': o.health, '/api/approvals': o.approvals };
+}
+
+function portfolioAnswers(state) {
+  const pf = FX('portfolio-live'), an = FX('portfolio-analysis'), rp = FX('portfolio-reports'), ov = FX('overview-live');
+  const hold = { live: 'live', saved: 'saved', cooldown: 'cooldown' }[state];
+  let holdings = hold ? FX('portfolio-' + hold).holdings : pf.holdings;
+  let analysis = an.analysis, news = an.news, reports = rp.reports, equity = pf.equity;
+  const st = pf.state;
+  st.settings = Object.assign({}, st.settings, { real_orders_persisted: ov.state.settings.real_orders_persisted, auto_trade_persisted: ov.state.settings.auto_trade_persisted });
+  if (state === 'notlinked') { holdings = { linked: false }; analysis = an.analysis_unavailable; news = an.news_empty; reports = rp.reports_empty; equity = { days: [] }; }
+  if (state === 'saved' || state === 'cooldown') analysis = Object.assign({}, analysis, { as_of: holdings.prices_as_of || holdings.at || holdings.saved_at });   // the engine's chain: the analysis is built from the saved copy
+  if (state === 'analysis-not-loaded') analysis = an.analysis_not_loaded;
+  if (state === 'news-failing') news = an.news_rate_limited;
+  if (state === 'doubted-stop') st.protection = FX('portfolio-doubted-stop').protection;
+  return { '/api/state': st, '/api/approvals': ov.approvals, '/api/freshness': pf.freshness, '/api/my-portfolio': holdings, '/api/equity-history': equity,
+    '/api/candles': (u) => pf.candles[u.searchParams.get('ticker')] || { bars: [] }, '/api/portfolio-analysis': analysis, '/api/portfolio-news': news, '/api/groww-reports': reports };
+}
+
+// [state, shot at every width (else only 1440), answers that are allowed to be HTTP errors]
+const STAGE5_STATES = {
+  overview: [['live', true], ['saved', true], ['notlinked', true, [{ path: '/api/approvals', status: 403 }]], ['cooldown', false]],
+  portfolio: [['live', true], ['saved', true], ['notlinked', true], ['cooldown', false], ['analysis-not-loaded', false], ['doubted-stop', false],
+    ['news-failing', false, [{ path: '/api/portfolio-news', status: 429 }]]],
+};
+
+// Every request of a fixture page: only same-origin GETs, and an /api/ GET only when there is a fixture for it.
+function fixtureHandler(answers, origin, fail) {
+  return (route) => {
+    const r = route.request(), u = new URL(r.url());
+    if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
+    if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${u.pathname}`); return route.abort(); }
+    if (!u.pathname.startsWith('/api/')) return route.continue();
+    const a = answers[u.pathname];
+    if (a === undefined) { fail(`no fixture for GET ${u.pathname}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
+    const v = typeof a === 'function' ? a(u) : a;
+    if (v && v.__error) return route.fulfill({ status: v.__error.status, contentType: 'application/json', body: JSON.stringify({ error: v.__error.message }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
+  };
+}
+
+// Waits for the sections to leave "Loading…" (5 seconds at most) and for the sparklines to arrive; a section still loading is a failure.
+async function stage5Settle(page, fail) {
+  try { await page.waitForFunction(() => !document.querySelector('#page [data-state="loading"]'), null, { timeout: 5000 }); }
+  catch (e) {
+    const names = await page.evaluate(() => [...document.querySelectorAll('#page [data-state="loading"]')].map((s) => s.getAttribute('data-section')));
+    fail(`still "Loading…" after 5 seconds: ${names.join(', ')}`);
+  }
+  await page.waitForFunction(() => !document.querySelector('#page .spark-wait'), null, { timeout: 5000 }).catch(() => fail('a 30-day line is still waiting after 5 seconds'));
+  await page.waitForTimeout(200);
+}
+
+// Runs inside the page: the tables whose box is narrower than the table but that do not say so (data-more="right" is the cue).
+function tablesWithoutCue() {
+  return [...document.querySelectorAll('#page .table-box')].filter((b) => b.scrollWidth > b.clientWidth + 1 && b.scrollLeft === 0 && b.getAttribute('data-more') !== 'right')
+    .map((b) => (b.getAttribute('aria-label') || 'table') + ` (${b.scrollWidth} > ${b.clientWidth})`);
+}
+
+// Runs inside the page: the lines of every tile figure; a line shorter than 3 characters leaves a lone digit or sign on its own line.
+function shortFigureLines() {
+  const out = [];
+  document.querySelectorAll('#page .metric').forEach((m, i) => {
+    const v = m.querySelector('.metric-value'); if (!v) return;
+    const lines = new Map(), walker = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      for (let k = 0; k < n.data.length; k++) {
+        const rg = document.createRange(); rg.setStart(n, k); rg.setEnd(n, k + 1);
+        const rc = rg.getClientRects()[0]; if (!rc) continue;
+        const key = Math.round(rc.top); lines.set(key, (lines.get(key) || '') + n.data[k]);
+      }
+    }
+    if (lines.size > 1) [...lines.values()].forEach((t) => { if (t.trim().length < 3) out.push(`tile ${i + 1} (${(m.querySelector('.metric-label') || {}).textContent}): a wrapped line of the figure holds only "${t.trim()}"`); });
+  });
+  return out;
+}
+
+async function stage5Checks(page, id, st, width, fail) {
+  const text = await page.evaluate(() => document.body.innerText);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
+  (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
+  (await page.evaluate(shortFigureLines)).forEach((t) => fail(t));
+  const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (store.local.some((k) => k !== 'liveSeen') || store.session.length || store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(store)}`);
+  const sec = (name) => page.evaluate((n) => { const e = document.querySelector(`[data-section="${n}"]`); return e ? { state: e.getAttribute('data-state'), text: e.innerText } : null; }, name);
+  if (id === 'overview') {
+    if (st.name === 'notlinked' && !/not linked/i.test(text)) fail('Groww is not linked but the page never says so');
+    if ((st.name === 'saved' || st.name === 'cooldown') && !/saved/i.test(text)) fail('the figures are a saved copy but the page never says "saved"');
+    return;
+  }
+  // ---- Portfolio ----
+  const sections = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')]));
+  if (st.name === 'live' && sections.some(([, s]) => s !== 'ready')) fail(`a section is not ready in the live state: ${JSON.stringify(sections.filter(([, s]) => s !== 'ready'))}`);
+  const rows = await page.evaluate(() => [...document.querySelectorAll('.pf-table tbody tr')].map((tr) => ({ sym: tr.querySelector('.pf-sym').textContent, stop: tr.querySelector('.pf-stopcell').innerText })));
+  const doubted = st.name === 'doubted-stop' ? ['SAMPLE-A', 'SAMPLE-E'] : [];
+  rows.forEach((r) => {
+    if (/Protected/.test(r.stop) && doubted.includes(r.sym)) fail(`${r.sym} is shown "Protected" although the engine doubts its stop ("${r.stop.replace(/\s+/g, ' ')}")`);
+    if (/Protected/.test(r.stop) && (st.name === 'saved' || st.name === 'cooldown')) fail(`${r.sym} is shown "Protected" from a saved copy`);
+  });
+  for (const sym of doubted) { const r = rows.find((x) => x.sym === sym); if (!r || !/Not known/.test(r.stop)) fail(`${sym}: a doubted stop should read "Not known" with the engine's words, got "${r && r.stop}"`); }
+  if (st.name === 'live' && !rows.some((r) => /Protected/.test(r.stop))) fail('no holding reads "Protected" in the live state, so the doubt check proves nothing');
+  if (st.name === 'doubted-stop' && !rows.some((r) => /Protected/.test(r.stop))) fail('the doubted state has no clean GTT left to compare with');
+  const alloc = await sec('pf-allocation');
+  if ((st.name === 'saved' || st.name === 'cooldown') && alloc && /\bFresh\b/.test(alloc.text)) fail('the allocation says "Fresh" while the holdings are a saved copy');
+  if ((st.name === 'saved' || st.name === 'cooldown') && alloc && !/Stale/.test(alloc.text)) fail('the allocation of a saved copy does not say "Stale"');
+  if ((st.name === 'saved' || st.name === 'cooldown') && !/saved/i.test(text)) fail('the figures are a saved copy but the page never says "saved"');
+  if (st.name === 'notlinked') {
+    if (!/not linked/i.test(text)) fail('Groww is not linked but the page never says so');
+    const tiles = await page.evaluate(() => [...document.querySelectorAll('.pf-tiles .metric-value')].map((e) => e.textContent.trim()));
+    tiles.forEach((t) => { if (/^[^\d]*0([.,]0+)?$/.test(t)) fail(`a tile reads "${t}" for a portfolio that is not linked`); });
+    if (rows.length) fail('holdings rows are drawn although Groww is not linked');
+  }
+  if (st.name === 'analysis-not-loaded' && !(alloc && /has not loaded yet/.test(alloc.text))) fail('the allocation does not say the analysis has not loaded yet');
+  if (st.name === 'news-failing') {
+    const n = await sec('pf-news');
+    if (!n || n.state !== 'error' || !/Could not load this/.test(n.text) || !(await page.locator('button[data-retry="pf-news"]').count())) fail('the failing news section does not show "Could not load this" with a retry button');
+    const others = sections.filter(([name, s]) => name !== 'pf-news' && s !== 'ready');
+    if (others.length) fail(`one failing section took others with it: ${JSON.stringify(others)}`);
+  }
+  // Tab to "Refresh from Groww" and to the report import button: both reachable (when enabled) with a visible outline; nothing is pressed
+  for (const [label, sel] of [['Refresh from Groww', 'button[data-action="refresh-groww"]'], ['Choose a report', 'button[data-action="choose-report"]']]) {
+    const b = page.locator(sel);
+    if (await b.count() !== 1) { fail(`the "${label}" button is missing`); continue; }
+    if (await b.isDisabled()) {
+      if (sel.includes('refresh-groww') && !(await page.locator('[data-reason]').count())) fail('"Refresh from Groww" is off without saying why');
+      if (!sel.includes('refresh-groww')) fail('"Choose a report" is disabled');
+      continue;
+    }
+    await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); window.scrollTo(0, 0); });
+    let hit = null;
+    for (let k = 0; k < 160 && !hit; k++) {
+      await page.keyboard.press('Tab');
+      hit = await page.evaluate((s) => { const a = document.activeElement; if (!a || !a.matches(s)) return null; const cs = getComputedStyle(a); return { w: parseFloat(cs.outlineWidth), style: cs.outlineStyle, shadow: cs.boxShadow }; }, sel);
+    }
+    if (!hit) fail(`Tab never reached "${label}"`);
+    else if (hit.style === 'none' || !(hit.w > 0)) fail(`"${label}" has no visible outline when focused`);
+  }
+}
+
+async function runStage5(browser, base, problems, shots) {
+  for (const id of ['overview', 'portfolio']) {
+    for (const [name, allWidths, allow] of STAGE5_STATES[id]) {
+      const answers = id === 'overview' ? overviewAnswers(name) : portfolioAnswers(name);
+      const st = { name, answers, allow: allow || [], shoot: (w) => allWidths || w === 1440 };
+      for (const size of SIZES) await checkOne(browser, base, id, size, problems, shots, st);
+    }
+  }
+}
+
 async function main() {
-  if (SHOTS) { fs.mkdirSync(OUT, { recursive: true }); for (const f of fs.readdirSync(OUT)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(OUT, f)); }
+  const dir = STAGE5 ? OUT5 : OUT;
+  if (SHOTS) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
   const base = (ARG_BASE || sample.base).replace(/\/$/, '');
@@ -441,19 +633,24 @@ async function main() {
   let browser;
   try {
     browser = await chromium.launch();
-    for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
-    await checkBigFigures(browser, base, problems);
-    await checkPortfolioStopColumn(browser, base, problems);
-    await checkPortfolioBigFigures(browser, base, problems);
+    if (STAGE5) await runStage5(browser, base, problems, shots);
+    else {
+      for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
+      await checkBigFigures(browser, base, problems);
+      await checkPortfolioStopColumn(browser, base, problems);
+      await checkPortfolioBigFigures(browser, base, problems);
+    }
   } finally {
     if (browser) await browser.close();
     if (sample) await sample.stop();
   }
   const total = shots.reduce((n, f) => n + fs.statSync(f).size, 0);
   console.log(`expected answers (GET /api/approvals is 403 on the sample this tool started, read as approvals off): ${expected.length}`);
-  console.log(SHOTS ? `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${OUT}` : 'screenshots not written (run with --shots)');
-  if (SHOTS && shots.length !== PAGES.length * SIZES.length) problems.push(`expected ${PAGES.length * SIZES.length} screenshots, wrote ${shots.length}`);
-  if (SHOTS && total > 4 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 4 MB limit`);
+  console.log(SHOTS ? `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : 'screenshots not written (run with --shots)');
+  const wantShots = STAGE5 ? 2 * 3 * SIZES.length + 5 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus five more states at 1440
+  if (SHOTS && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   if (problems.length) {
     console.error(`FAILED: ${problems.length} problem(s)\n` + problems.join('\n'));
     process.exit(1);
