@@ -675,7 +675,7 @@ function rigD(o) {
     return Object.assign(base, {offer: clone(offer)});
   };
   r.Approvals = {
-    state: () => answer("state", () => clone(r.ap)),
+    state: () => { if (r.queue) { const d = defer(); r.queue.push(d); r.calls.push(["state"]); return d.p.then(() => clone(r.ap)); } return answer("state", () => clone(r.ap)); },
     review: (id) => { r.calls.push(["review", id]); const run = () => (("review" in r.errs) ? Promise.reject(r.errs.review) : Promise.resolve(r.reviewFor(id))); return r.gates.review ? r.gates.review.p.then(run) : run(); },
     approve: (id) => { r.calls.push(["approve", id]); if (r.onApprove) r.onApprove(id); const run = () => (("approve" in r.errs) ? Promise.reject(r.errs.approve) : Promise.resolve(r.approveAns !== undefined ? r.approveAns : {started: true})); return r.gates.approve ? r.gates.approve.p.then(run) : run(); },
     reject: (id) => { r.calls.push(["reject", id]); const run = () => (("reject" in r.errs) ? Promise.reject(r.errs.reject) : Promise.resolve({offer: {}})); return r.gates.reject ? r.gates.reject.p.then(run) : run(); }
@@ -686,6 +686,7 @@ function rigD(o) {
   r.Toast = {show: (text, tone) => { r.toasts.push([text, tone]); }};
   r.deps = {Approvals: r.Approvals, Market: r.Market, Loader, ApprovalsModel, Dialog: r.Dialog, Toast: r.Toast, Shell: {view: () => r.shell}, doc, win: {}, history: null, now: () => r.clock,
     setInterval: (f, ms) => { r.timers.push({f, ms, on: true}); return r.timers.length; }, clearInterval: (id) => { if (r.timers[id - 1]) r.timers[id - 1].on = false; }};
+  r.subs = []; r.deps.Shell.subscribe = (f) => { r.subs.push(f); return () => { r.subs = r.subs.filter((x) => x !== f); }; }; r.shellChanged = () => r.subs.slice().forEach((f) => f());
   r.page = () => DealsPage.create(r.deps);
   r.tickAll = () => r.timers.filter((t) => t.on).forEach((t) => t.f());
   r.count = (name) => r.calls.filter((c) => c[0] === name).length;
@@ -724,10 +725,9 @@ check("page: a real offer says REAL on the offer and on its button, and Review s
 });
 check("page: hostile engine text is shown as text (headline, check text, remark, error)", async () => {
   const r = rigD(); r.ap.open[0].headline = '<img src=x onerror=alert(1)>'; r.ap.recent[0].error = '<script>x</script>'; r.ap.recent[1].remark = '"><b>';
-  const {root} = await shown(r); await reviewed(r, root, O0.id); let h = root.html();
-  r.reviewFor = (id) => { const a = clone(FXD.review_ok); a.checks[0].text = "<i onmouseover=1>"; return a; };
-  assert.ok(!/<img|<script|<b>|<i /i.test(h) && h.includes("&lt;img"), h.slice(0, 300));
-  assert.ok(root.click("review", O1.id) || true); await flush(); h = root.html(); assert.ok(!/<i onmouseover/.test(h));
+  r.reviewFor = (id) => { const a = fxd("review_ok"); a.checks[0].text = "<i onmouseover=1>"; a.checks[1].name = "<u>"; return a; };
+  const {root} = await shown(r); await reviewed(r, root, O0.id); const h = root.html();
+  assert.ok(!/<img|<script|<b>|<i |<u>/i.test(h) && h.includes("&lt;img") && h.includes("&lt;i onmouseover=1&gt;") && h.includes("&lt;script&gt;") && h.includes("&lt;u&gt;"), h.slice(0, 300));
 });
 check("page: 'Read at <time>' is the page's own clock when the answer arrived", async () => {
   const r = rigD(); r.clock = NOW + 90000; const {root} = await shown(r); assert.ok(root.html().includes("Read at 10:31 IST."), root.html().slice(0, 500));
@@ -1035,6 +1035,49 @@ check("rule 15: the page sets unknown[id] to exactly true, and keeps it while th
   }
   r.ap.recent = [Object.assign({}, O0, {status: "done", filled: 12, fill_price: 250})]; for (let i = 0; i < 4; i++) { r.tickAll(); await flush(); }
   assert.strictEqual(locals[locals.length - 1].unknown[O0.id], undefined); assert.strictEqual(r.approves().length, 1);
+});
+
+check("busy is written before the request is made: a redraw made inside the request already reads 'Submitted: placing' with Place off everywhere", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); await reviewed(r, root, O1.id); let inside = null;
+  r.onApprove = () => { r.tickAll(); inside = {html: root.html(), p0: root.find("place", O0.id).disabled, p1: root.find("place", O1.id).disabled}; };
+  await placeAndConfirm(r, root, O0.id); assert.ok(inside && /Submitted: placing/.test(inside.html) && inside.p0 && inside.p1, JSON.stringify(inside && [inside.p0, inside.p1]));
+});
+check("the sent record and the dialog's typed word: sent set while the dialog is open sends nothing; the model's typed word reaches the dialog exactly, even ''", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); root.click("place", O0.id); await flush(3); DealsPage.record(r.Approvals).sent[O0.id] = true; r.confirm(true); await flush();
+  assert.strictEqual(r.approves().length, 0, "an order this page already sent is not sent again"); assert.ok(/Nothing was sent/.test(r.toasts[r.toasts.length - 1][0]));
+  const q = rigD({ap: "live"}); q.deps.ApprovalsModel = Object.assign({}, ApprovalsModel, {confirmation: (...a) => Object.assign(ApprovalsModel.confirmation(...a), {typed: ""})});
+  const s = await shown(q); await reviewed(q, s.root, LIVE0.id); s.root.click("place", LIVE0.id); await flush(3); assert.strictEqual(q.opens[0].typed, ""); assert.strictEqual(Dialog.model(q.opens[0]).canConfirm(""), false);
+  const z = rigD(); const zs = await shown(z); await reviewed(z, zs.root, O0.id); const rec = DealsPage.record(z.Approvals); rec.sent[O0.id] = true; zs.root.forceClick("place", O0.id); await flush(3); assert.strictEqual(z.opens.length, 0);
+});
+check("the page's clock is read fresh on every draw: the 'Read at' time follows the clock", async () => {
+  const r = rigD(), {root} = await shown(r); assert.ok(/Read at 10:30 IST/.test(root.html())); r.clock = NOW + 24 * 3600 * 1000; r.tickAll(); await flush(); assert.ok(/Read at 15 Dec, 10:30 IST/.test(root.html()), root.html().match(/Read at[^<]*/)[0]);
+});
+check("leave() cancels both loaders", async () => {
+  const r = rigD(), cancels = []; r.deps.Loader = {create: () => { const l = Loader.create(), c = l.cancel; l.cancel = () => { cancels.push(1); c(); }; return l; }};
+  const {page} = await shown(r); page.leave(); assert.strictEqual(cancels.length, 2);
+});
+check("while the offers are re-read before sending, Place is already off on the page", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); await reviewed(r, root, O1.id); root.click("place", O0.id); await flush(3); r.queue = []; r.confirm(true); await flush(3);
+  assert.ok(root.find("place", O0.id).disabled && root.find("place", O1.id).disabled, "off during the re-read"); r.queue.forEach((d) => d.res()); r.queue = null; await flush();
+});
+check("a read that began before the answer cannot release the hold, and one that began after does", async () => {
+  const r = rigD(), a = await shown(r); await reviewed(r, a.root, O0.id); await reviewed(r, a.root, O1.id); r.approveAns = fxd("approve_done"); r.gates.approve = defer();
+  r.queue = []; const root2 = dealsRoot(), pb = r.page(); pb.render(root2); await flush(2); const old = r.queue.slice(); r.queue = null;   // a read of the second copy, begun before the answer
+  assert.ok(a.root.click("place", O0.id)); await flush(3); r.confirm(true); await flush(3); assert.strictEqual(r.approves().length, 1);
+  r.queue = []; r.gates.approve.res(); await flush(3);   // the answer is in; the read that follows it is held
+  old.forEach((d) => d.res()); await flush(3); assert.ok(root2.find("place", O1.id).disabled, "the older read released nothing"); assert.ok(!/Pending checks/.test(root2.html()));
+  r.queue.forEach((d) => d.res()); r.queue = null; await flush(3); r.tickAll(); await flush(3); assert.ok(!root2.find("place", O1.id).disabled, "the newer read did"); a.page.leave(); pb.leave();
+});
+check("source: the shell keeps the view it paints for the pages", () => {
+  const t = fs.readFileSync(path.join(dir, "app.js"), "utf8"); assert.ok(/function paint\(\) \{ latestView = view;/.test(t) && /function shellView\(\) \{ return latestView; \}/.test(t));
+});
+
+check("the page redraws when the header's view changes, so a stop or a lost mode turns Review and Place off at once, and leave() stops listening", async () => {
+  const r = rigD(), {page, root} = await shown(r); await reviewed(r, root, O0.id); assert.ok(!root.find("place", O0.id).disabled);
+  r.shell = {known: true, halted: true}; r.shellChanged(); assert.ok(root.find("place", O0.id).disabled && root.find("review", O0.id).disabled && /Trading is stopped/.test(root.html()));
+  r.shell = {known: false, halted: false}; r.shellChanged(); assert.ok(root.find("place", O0.id).disabled && /not known whether trading is stopped/.test(root.html()));
+  page.leave(); assert.strictEqual(r.subs.length, 0);
+  const t = fs.readFileSync(path.join(dir, "app.js"), "utf8"); assert.ok(/shellListeners\.slice\(\)\.forEach/.test(t));
 });
 
 check("page life: leave() stops the timer, the listeners and the loads; a poll answer after leave draws nothing; the page reads again only while shown and visible", async () => {

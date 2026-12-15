@@ -134,7 +134,7 @@
   function create(deps) {
     var Approvals = deps.Approvals, Market = deps.Market, Model = deps.ApprovalsModel, Dialog = deps.Dialog, Toast = deps.Toast, rec = recFor(Approvals);
     var alive = false, gen = 0, seq = 0, root = null, onClick = null, onVisible = null, timer = null, ticks = 0;
-    var raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null;
+    var raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null, unwatch = null;
 
     function now() { return deps.now(); }
     function slot() { return root ? root.querySelector('[data-slot="' + SLOT + '"]') : null; }
@@ -297,6 +297,7 @@
         rec.dialog = false; myDialog = false;
         if (yes !== true) { if (cancelWhy) toast("The confirmation was closed: " + cancelWhy + " Nothing was sent.", "warning"); cancelWhy = null; unlock(); return; }
         if (!alive || g !== gen) { unlock(); return; }   // the page was left while it was open: nothing is sent
+        drawAll();   // the dialog is closed, the order is still held (rec.flow) until the re-read is done
         return flowLoader.load({approvals: function () { return Approvals.state(); }, state: function () { return Market.state(); }}).then(function (fresh) {
           if (!alive || g !== gen || fresh === null) { unlock(); return; }
           raw = fresh; readAt = now(); reconcile();
@@ -391,6 +392,7 @@
       if (flowLoader) flowLoader.cancel();
       stopTimer();
       var at = rec.subs.indexOf(draw); if (at >= 0) rec.subs.splice(at, 1);
+      if (unwatch) { unwatch(); unwatch = null; }
       if (root && onClick) root.removeEventListener("click", onClick);
       if (onVisible && deps.doc) deps.doc.removeEventListener("visibilitychange", onVisible);
       root = onClick = onVisible = null;
@@ -418,6 +420,7 @@
       el.addEventListener("click", onClick);
       if (deps.doc) deps.doc.addEventListener("visibilitychange", onVisible);
       rec.subs.push(draw);
+      if (deps.Shell && typeof deps.Shell.subscribe === "function") unwatch = deps.Shell.subscribe(function () { draw(); watchDialog(); });
       draw();
       if (!deps.doc || deps.doc.hidden !== true) startTimer();
       return load();
@@ -426,7 +429,7 @@
     return {render: render, leave: teardown};
   }
 
-  var api = {create: create, SLOTS: SLOTS};
+  var api = {create: create, SLOTS: SLOTS, record: recFor};   // record: the page's in-memory record for a service, for tests
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};
@@ -434,7 +437,7 @@
     var I = window.IDEV;
     if (I.App && I.ApprovalsService && I.MarketService && I.Loader && I.ApprovalsModel && I.ConfirmationDialog && I.Toast) {
       I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, Dialog: I.ConfirmationDialog, Toast: I.Toast,
-        Shell: {view: function () { return I.App.shellView(); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); },
+        Shell: {view: function () { return I.App.shellView(); }, subscribe: function (f) { return I.App.onShellView(f); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }
   }

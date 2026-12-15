@@ -56,6 +56,13 @@
   // The view the header shows now (kept for the pages: the Deals page asks whether trading is stopped or the mode is not known).
   var latestView = null;
   function shellView() { return latestView; }
+  // A page may ask to be told each time the header's view is painted (the Deals page redraws, so its buttons follow a stop or a lost mode at once).
+  var shellListeners = [];
+  function onShellView(f) {
+    if (typeof f !== "function") return function () {};
+    shellListeners.push(f);
+    return function () { var i = shellListeners.indexOf(f); if (i >= 0) shellListeners.splice(i, 1); };
+  }
 
   function shouldRenderOnRegister(isStarted, currentId, id) { return !!isStarted && currentId === id; }
 
@@ -304,7 +311,7 @@
       var html = navHtml(shown, navCounts(view));
       if (html !== lastNav) { lastNav = html; nav.innerHTML = html; }
     }
-    function paint() { latestView = view; painter(view, busy, market); paintNav(); }
+    function paint() { latestView = view; painter(view, busy, market); paintNav(); shellListeners.slice().forEach(function (f) { try { f(view); } catch (e) { /* a page's own failure never stops the header */ } }); }
 
     function settle(p) {
       return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
@@ -363,7 +370,7 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    navCounts: navCounts, shellView: shellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
+    navCounts: navCounts, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

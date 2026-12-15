@@ -24,6 +24,8 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..');
 const SHOTS = process.argv.includes('--shots');
 const STAGE5 = process.argv.includes('--stage5');
+const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
+const S6_SHOTS = process.env.S6_SHOTS || null;       // a folder for the stage 6 pictures (png); none are written when it is not set
 const ARG_BASE = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const OUT = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage1');
 const OUT5 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage5');
@@ -148,7 +150,7 @@ function markControls() {
   const sel = 'a[href], button, input, select, textarea, [tabindex]';
   const els = Array.from(document.querySelectorAll(sel)).filter((e) => {
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
-    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !e.disabled && e.getAttribute('tabindex') !== '-1' && !e.closest('[hidden]');
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !e.disabled && e.getAttribute('tabindex') !== '-1' && !e.closest('[hidden]') && !(e.closest('details:not([open])') && !e.closest('summary'));
   });
   window.__shadow = {};
   els.forEach((e, i) => { e.setAttribute('data-chk', String(i)); window.__shadow[i] = getComputedStyle(e).boxShadow; });
@@ -177,7 +179,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const url = m.location().url || '';
-    if (st && allowedHit(url) && /\b(4\d\d)\b/.test(m.text())) return;
+    if (st && allowedHit(url) && /\b([45]\d\d)\b/.test(m.text())) return;
     if (isFavicon(url) || (ownSample && isApprovals403(url, 403) && /\b403\b/.test(m.text()))) return;
     fail(`console error: ${m.text()} (${url})`);
   });
@@ -190,7 +192,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   });
   page.on('requestfailed', (r) => { if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
   // read-only guard: nothing but a same-origin GET leaves the page
-  if (st) await page.route('**/*', fixtureHandler(st.answers, origin, fail));
+  if (st) await page.route('**/*', fixtureHandler(st.answers, origin, fail, st.post));
   else await page.route('**/*', (route) => {
     const r = route.request(), u = new URL(r.url());
     if (r.method() !== 'GET' || u.origin !== origin) { fail(`blocked ${r.method()} ${r.url()}`); route.abort(); } else route.continue();
@@ -209,8 +211,9 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   if (st) {
     if (!/Recommendations only|Dry run|Practice|Real orders|All trading is stopped/.test(mode)) fail(`the header does not name a real mode: "${mode}"`);
     await stage5Settle(page, fail);
+    if (st.prepare) await st.prepare(page, fail);
   }
-  if (await page.isDisabled('#stop')) fail('the Stop button is disabled on a dashboard that is not halted');
+  if (await page.isDisabled('#stop') && !(st && st.stopped)) fail('the Stop button is disabled on a dashboard that is not halted');
   if (!(await page.textContent('#page')).trim()) fail('the page area is empty');
 
   const file = st ? path.join(OUT5, `${id}-${st.name}-${width}.jpg`) : path.join(OUT, `${id}-${width}.jpg`);
@@ -510,11 +513,11 @@ const STAGE5_STATES = {
 };
 
 // Every request of a fixture page: only same-origin GETs, and an /api/ GET only when there is a fixture for it.
-function fixtureHandler(answers, origin, fail) {
+function fixtureHandler(answers, origin, fail, post) {
   return (route) => {
     const r = route.request(), u = new URL(r.url());
     if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
-    if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${u.pathname}`); return route.abort(); }
+    if (r.method() !== 'GET') { if (post) return post(route, u, r); fail(`blocked ${r.method()} ${u.pathname}`); return route.abort(); }
     if (!u.pathname.startsWith('/api/')) return route.continue();
     const a = answers[u.pathname];
     if (a === undefined) { fail(`no fixture for GET ${u.pathname}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
@@ -560,6 +563,7 @@ function shortFigureLines() {
 }
 
 async function stage5Checks(page, id, st, width, fail) {
+  if (id === 'deals') return deals6Checks(page, st, width, fail);
   const text = await page.evaluate(() => document.body.innerText);
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
   if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
@@ -645,9 +649,128 @@ async function runStage5(browser, base, problems, shots) {
   }
 }
 
+// ===================== Stage 6: the Deals and orders approvals section, fed from the engine-built fixtures ==========================
+// `--stage6` serves tests/fixtures/next/deals-approvals.json to the page through page.route. Nothing here can reach an engine: every GET without
+// a fixture fails the run, and every POST is answered by this tool itself (route.fulfill), never continued and never sent anywhere. Only the
+// Review POST is answered with a fixture review; the Approve POST is answered (with an error, to draw the Unknown state) in the one state that
+// presses Place, exactly once; a Reject POST, or any other POST, fails the run. The typed-code dialog is opened and cancelled, never confirmed.
+// With S6_SHOTS=<folder> it also writes the pictures (png) there.
+const S6 = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'deals-approvals.json'), 'utf8'));
+function dealsAnswers(name) {
+  const fx = S6(), ov = FX('overview-live');
+  const ap = { dry: fx.dry, real: fx.live, stopped: fx.dry, unknown: fx.dry }[name];
+  const state = name === 'stopped' ? fx.state_halted : fx.state_live;
+  return { '/api/state': state, '/api/approvals': ap, '/api/freshness': ov.freshness };
+}
+function dealsPost(st) {
+  const fx = S6();
+  return (route, u, r) => {
+    const rec = { path: u.pathname, fulfilled: true };
+    st.posts.push(rec);
+    let body = null; try { body = JSON.parse(r.postData() || '{}'); } catch (e) { /* none */ }
+    const open = (st.answers['/api/approvals'].open || []).filter((o) => body && o.id === body.id)[0];
+    if (u.pathname === '/api/approvals/review' && open) {
+      const base = open.mode === 'live' ? fx.review_live_ok : fx.review_ok;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.assign({}, base, { offer: open })) });
+    }
+    if (u.pathname === '/api/approvals/approve' && st.name === 'unknown') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'the engine could not be reached (fixture)' }) });
+    rec.fulfilled = false;
+    st.fail(`blocked POST ${u.pathname} in the ${st.name} state`);
+    return route.abort();
+  };
+}
+async function dealsShot(page, st, name) {
+  if (!S6_SHOTS) return;
+  fs.mkdirSync(S6_SHOTS, { recursive: true });
+  const file = path.join(S6_SHOTS, name + '.png');
+  await page.screenshot({ path: file, fullPage: true, type: 'png' });
+  st.shots.push(file);
+}
+async function dealsPrepare(page, st, fail) {
+  const press = async (sel) => { const b = page.locator(sel).first(); if (await b.count() === 0 || await b.isDisabled()) { fail(`the button ${sel} is missing or off in the ${st.name} state`); return false; } await b.click(); return true; };
+  if (st.name === 'real' || st.name === 'unknown') {
+    if (!(await press('button[data-action="review"]'))) return;
+    await page.waitForFunction(() => { const b = document.querySelector('button[data-action="place"]'); return b && !b.disabled; }, null, { timeout: 5000 }).catch(async () => fail(`Place did not turn on after a passed Review in the ${st.name} state: ${await page.evaluate(() => [...document.querySelectorAll('.dl-reasons, .dl-blocked, .dl-status')].map((e) => e.innerText).join(' | '))}`));
+  }
+  if (st.name === 'unknown') {
+    if (!(await press('button[data-action="place"]'))) return;
+    await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('the practice confirmation did not open'));
+    if (await page.locator('dialog[open] .dialog-input').count()) fail('a practice order asked for a typed word');
+    if (await page.locator('dialog[open] .dialog-confirm').count()) await page.click('dialog[open] .dialog-confirm');
+    await page.waitForFunction(() => /Unknown: checking/i.test(document.body.innerText), null, { timeout: 8000 }).catch(async () => fail('the page did not read "Unknown: checking" after the approve answer failed: ' + await page.evaluate(() => document.querySelector('#page').innerText.slice(300, 900).replace(/\s+/g, ' '))));
+  }
+}
+async function deals6Checks(page, st, width, fail) {
+  const text = await page.evaluate(() => document.body.innerText);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/i, /\bExecute\b/, /\bEnable\b/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
+  const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (store.local.length || store.session.length || store.cookie) fail(`something is in browser storage: ${JSON.stringify(store)}`);
+  const sec = await page.evaluate(() => { const e = document.querySelector('[data-section="dl-approvals"]'); return e ? { state: e.getAttribute('data-state'), first: [...document.querySelectorAll('#page [data-slot]')][0].contains(e) } : null; });
+  if (!sec || sec.state !== 'ready' || !sec.first) fail(`the approvals section is not the first ready section: ${JSON.stringify(sec)}`);
+  const btn = async (a) => page.evaluate((x) => [...document.querySelectorAll(`button[data-action="${x}"]`)].map((b) => b.disabled), a);
+  const places = await btn('place'), reviews = await btn('review'), rejects = await btn('reject');
+  if (st.name === 'dry') {
+    if (!/Practice/.test(text) || /REAL/.test(text)) fail('the practice state does not say Practice, or says REAL');
+    if (!places.length || places.some((d) => !d)) fail('Place is on before any Review');
+    if (/logs in to Groww/.test(text)) fail('the practice state tells of a login to Groww');
+  }
+  if (st.name === 'real') {
+    if (!/REAL/.test(text) || !/Place REAL order/i.test(text) || !/Review reads the price and your cash from Groww now\. If the saved Groww login has expired, it logs in to Groww again\./.test(text)) fail('the real state does not say REAL on the offer and the Groww note near Review');
+    if (/Practice run/.test(text)) fail('the real state says Practice run');
+    if (places.length !== 1 || places[0]) fail('Place is not on after the review of the real offer');
+    if (process.env.S6_DEBUG) console.log(await page.evaluate(() => document.querySelector('#page').innerText.slice(0, 2500)));
+    await dealsShot(page, st, 'deals-approvals-real-1440');
+    await page.click('button[data-action="place"]');
+    await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('the REAL confirmation did not open'));
+    const code = S6().live.open[0].code;
+    if (process.env.S6_DEBUG) console.log(await page.evaluate(() => document.querySelector('#page').innerText.slice(0, 2500)));
+    const dlg = await page.evaluate(() => { const d = document.querySelector('dialog[open]'); return d ? { text: d.innerText, hasInput: !!d.querySelector('.dialog-input'), off: d.querySelector('.dialog-confirm').disabled } : null; });
+    if (!dlg || !dlg.hasInput || !dlg.off || !/REAL/.test(dlg.text) || !new RegExp('Type ' + code, 'i').test(dlg.text)) fail('the REAL confirmation is not a typed-code dialog with Confirm off');
+    for (const bad of ['', code.toLowerCase(), ' ' + code, code.slice(1), code + ' ']) { await page.fill('dialog[open] .dialog-input', bad); if (!(await page.isDisabled('dialog[open] .dialog-confirm'))) fail(`Confirm turned on for ${JSON.stringify(bad)}`); }
+    await page.fill('dialog[open] .dialog-input', code.slice(0, 3));
+    await dealsShot(page, st, 'deals-confirm-real-1440');
+    await page.fill('dialog[open] .dialog-input', code);
+    if (await page.isDisabled('dialog[open] .dialog-confirm')) fail('Confirm stayed off for the exact code');
+    await page.keyboard.press('Escape');   // cancelled: the order is never confirmed here
+    if (await page.locator('dialog[open]').count()) fail('Escape did not close the REAL confirmation');
+  }
+  if (st.name === 'stopped') {
+    if (!/Trading is stopped/.test(text)) fail('the stopped state does not say trading is stopped');
+    if (places.some((d) => !d) || reviews.some((d) => !d)) fail('Review or Place is on while trading is stopped');
+    if (rejects.some((d) => d)) fail('Reject is off while trading is stopped');
+  }
+  if (st.name === 'unknown') {
+    if (!/Unknown: checking/i.test(text) || !/Check status/i.test(text)) fail('the unknown state lacks "Unknown: checking" or "Check status"');
+    if (places.some((d) => !d)) fail('Place is on after an Unknown');
+    if (/nothing (was )?placed/i.test(text.replace('Nothing was sent', ''))) fail('the page says nothing was placed after an Unknown');
+  }
+  if (st.name === 'dry') await dealsShot(page, st, `deals-approvals-dry-${width}`);
+  else if (st.name === 'stopped') { if (width === 1440) await dealsShot(page, st, 'deals-stopped-1440'); }
+  else if (st.name === 'unknown') { if (width === 1440) await dealsShot(page, st, 'deals-unknown-1440'); }
+  const approves = st.posts.filter((p) => p.path === '/api/approvals/approve').length, rejectsSent = st.posts.filter((p) => p.path === '/api/approvals/reject').length;
+  if (rejectsSent) fail(`a reject was sent in the ${st.name} state`);
+  if (approves !== (st.name === 'unknown' ? 1 : 0)) fail(`${approves} approve request(s) in the ${st.name} state, expected ${st.name === 'unknown' ? 1 : 0}`);
+  if (st.posts.some((p) => !p.fulfilled)) fail('a POST was not answered by the fixture');
+  if (st.posts.some((p) => p.path !== '/api/approvals/review' && p.path !== '/api/approvals/approve')) fail('a POST to a path other than review and approve');
+}
+
+async function runStage6(browser, base, problems, shots) {
+  for (const name of ['dry', 'real', 'stopped', 'unknown']) {
+    const sizes = name === 'dry' ? SIZES : [SIZES[0]];
+    for (const size of sizes) {
+      const st = { name, answers: dealsAnswers(name), allow: [], shoot: () => false, clock: null, posts: [], shots, stopped: name === 'stopped', fail: (m) => problems.push(`deals/${name} @${size[0]}: ${m}`) };
+      st.post = dealsPost(st);
+      st.allow = name === 'unknown' ? [{ path: '/api/approvals/approve', status: 500 }] : [];
+      st.prepare = async (page, fail) => { await dealsPrepare(page, st, fail); if (name !== 'dry') await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };
+      await checkOne(browser, base, 'deals', size, problems, shots, st);
+    }
+  }
+}
+
 async function main() {
   const dir = STAGE5 ? OUT5 : OUT;
-  if (SHOTS) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
+  if (SHOTS && !STAGE6) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
   const base = (ARG_BASE || sample.base).replace(/\/$/, '');
@@ -656,6 +779,7 @@ async function main() {
   try {
     browser = await chromium.launch();
     if (STAGE5) await runStage5(browser, base, problems, shots);
+    else if (STAGE6) await runStage6(browser, base, problems, shots);
     else {
       for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
       await checkBigFigures(browser, base, problems);
