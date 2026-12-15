@@ -519,9 +519,18 @@ const POST_ALLOW = {"app.js": ["/api/kill-switch"], "services/portfolio-service.
 // Spelled in any quote (or none): these are plain substrings, and "/api/order" counts whatever follows it unless that is a letter, digit,
 // "_" or "-" (so "/api/orders" and "/api/order-x" are other names).
 const BANNED = ["/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
-  "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api"];
+  "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api",
+  "/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run"];
 const BANNED_ORDER = /\/api\/order(?![A-Za-z0-9_\-])/;
-const bannedIn = (text) => BANNED.filter((b) => text.includes(b)).concat(BANNED_ORDER.test(text) ? ["/api/order"] : []);
+// Stage 7 (the Strategy lab is read-only): the four research POSTs, the jobs list and the integration run (the last five in BANNED) are named nowhere either. "/api/screen" counts
+// whatever follows it unless that is a letter, digit, "_" or "-" (so "/api/screener" and "/api/screen-x" are other names). The paper accounts read
+// ("/api/paper-accounts") is allowed in strategy-service.js and is the only new route.
+const BANNED_SCREEN = /\/api\/screen(?![A-Za-z0-9_\-])/;
+// a route built from pieces ("/api/" + "backtest", "/api" + "/jobs", "/api/${x}") cannot be read as a name, so "/api/" or "/api" ending a literal is refused
+// on every line that is not a comment (the Api client's own comment explains its rule in words)
+const BANNED_JOIN = /\/api\/?(?=["'`]|\$\{)/;
+const bannedIn = (text) => BANNED.filter((b) => text.includes(b)).concat(BANNED_ORDER.test(text) ? ["/api/order"] : [], BANNED_SCREEN.test(text) ? ["/api/screen"] : [],
+  text.split("\n").some((l) => !l.trim().startsWith("//") && BANNED_JOIN.test(l)) ? ["a route built from pieces"] : []);
 // The one place the six POST paths may be written in services/api-client.js: a single frozen list, each path once, nothing else in it.
 // Everywhere else in that file the paths (and "/api/approvals/") must not appear; this is the only allowed location for them.
 const API_CLIENT = "services/api-client.js";
@@ -695,6 +704,20 @@ check("source scan, by mutation: every way round the allow-list or the network r
     "a list path written again outside the list": copy(add(API_CLIENT, 'var again = "/api/kill-switch";')),
     "an approvals path in a comment of the Api client": copy(add(API_CLIENT, "// POST /api/approvals/approve")),
     "an expression in the list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/" + "x"\n')}),
+    "the factor backtest post in a page file": copy({"pages/overview.js": 'IDEV.Api.post("/api/factor-backtest", {});'}),
+    "the signal lab in the strategy service": copy(add("services/strategy-service.js", 'var u = "/api/signal-lab";')),
+    "the backtest in single quotes": copy({"pages/overview.js": "var u = '/api/backtest';"}),
+    "the screen in backticks": copy({"pages/overview.js": "var u = `/api/screen`;"}),
+    "the screen with a query": copy({"pages/overview.js": 'var u = "/api/screen?x=1";'}),
+    "the screen in a comment": copy({"pages/overview.js": "// POST /api/screen later"}),
+    "the jobs list named in a comment": copy({"pages/overview.js": "// the jobs live at /api/jobs"}),
+    "the jobs list in the strategy service": copy(add("services/strategy-service.js", 'Api.get("/api/jobs");')),
+    "the integration run": copy({"pages/overview.js": 'var u = "/api/integration/run";'}),
+    "the backtest route built from two literals": copy(add("services/strategy-service.js", 'var u = "/api/" + "backtest";')),
+    "a route built from a slash-less start": copy(add("services/strategy-service.js", 'var u = "/api" + "/jobs";')),
+    "a route built in a template": copy(add("services/strategy-service.js", "var u = `/api/${x}`;")),
+    "the backtest added to the Api client's list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/backtest"\n')}),
+    "the signal lab added to the Api client's list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/signal-lab"\n')}),
     "the order route in single quotes": copy({"pages/overview.js": "var u = '/api/order';"}),
     "the order route in backticks": copy({"pages/overview.js": "var u = `/api/order`;"}),
     "the order route in a comment": copy({"pages/overview.js": "// POST /api/order here"}),
@@ -730,11 +753,20 @@ check("source scan, by mutation: every way round the allow-list or the network r
     "html: a second html file with a script": copy({"extra.html": '<!DOCTYPE html><script>fetch("/x")</script>'}),
     "an approve call in app.js": copy(add("app.js", 'var x = ApprovalsService.approve(id); post("/api/approvals/approve", {});')),
   };
+  // every stage 7 name, spelled as a plain literal and as a comment (no `post` word, so only the name rule can catch it)
+  for (const banned of ["/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run", "/api/screen"]) {
+    bads[banned + " as a plain literal"] = copy({"pages/overview.js": 'var u = "' + banned + '";'});
+    bads[banned + " in a comment"] = copy({"pages/overview.js": "// " + banned});
+    bads[banned + " in the strategy service"] = copy(add("services/strategy-service.js", 'var u = "' + banned + '";'));
+  }
   for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
   // a comment line that starts with // is skipped; the words postpone and compost are not the word post
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;'})), []);
   // the orders list and the plain approvals read are not the banned routes
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";'})), []);
+  // the screener route of stage 8, the paper accounts read and a comment explaining the pieces rule are not banned
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// the screener lives at /api/screener\nvar a = "/api/screener", b = "/api/screen-x", c = "/api/paper-accounts";'})), []);
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// a path such as "/api/" + name is refused\nvar a = 1;'})), []);
   // the page's own scripts with src, and words that only contain "on", are fine in html
   assert.deepStrictEqual(postProblems(copy({"index.html": base["index.html"] + '\n<script src="/x.js"></script><p data-on="1">a on= b</p>\n'})), []);
 });

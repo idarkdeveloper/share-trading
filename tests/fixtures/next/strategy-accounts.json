@@ -1,0 +1,1535 @@
+{
+ "state_empty": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "paper_starting_cash": 80000,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "halt": null,
+  "forward": null,
+  "backtest": null,
+  "screen": null,
+  "factor_backtest": null,
+  "signal_lab": null,
+  "running_jobs": [],
+  "jobs": [],
+  "costs": {
+   "model": "india_delivery",
+   "examples": {
+    "10000": 99.4,
+    "25000": 80.5,
+    "100000": 59.3
+   },
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "state_forward_new": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "paper_starting_cash": 80000,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "halt": null,
+  "forward": {
+   "universe": "NIFTYMIDCAP150",
+   "top": 10,
+   "benchmark": "MID150BEES",
+   "capital": 500000.0,
+   "started": "2026-10-19T16:00:00+05:30",
+   "band_filter_since": null,
+   "indian_filters_since": null,
+   "rules": {
+    "buffer": 35,
+    "tax_aware_floor": 50,
+    "floor": 0.25,
+    "since": "2026-10-19"
+   },
+   "floor_sales": [],
+   "days": 1,
+   "strategy_return": -0.0016548000000000673,
+   "benchmark_return": -0.0012334200000000406,
+   "gap": -0.00042138000000002673,
+   "strategy_max_drawdown": 0.0,
+   "benchmark_max_drawdown": 0.0,
+   "charges_paid": 827.4,
+   "last_rebalance": "2026-10",
+   "rebalances": 1,
+   "last_picks": [
+    "SAMPLE-A",
+    "SAMPLE-B",
+    "SAMPLE-C",
+    "SAMPLE-D",
+    "SAMPLE-E",
+    "SAMPLE-F",
+    "SAMPLE-G",
+    "SAMPLE-H",
+    "SAMPLE-I",
+    "SAMPLE-J"
+   ],
+   "holdings": [
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 998.0,
+     "avg": 50.0,
+     "price": 50.0,
+     "value": 49900.0,
+     "weight": 0.09996542278161903,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "qty": 705.0,
+     "avg": 70.7638,
+     "price": 70.7638,
+     "value": 49888.48,
+     "weight": 0.09994234258851548,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-G",
+     "qty": 455.0,
+     "avg": 109.6312,
+     "price": 109.6312,
+     "value": 49882.2,
+     "weight": 0.09992975575983139,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 823.0,
+     "avg": 60.6059,
+     "price": 60.6059,
+     "value": 49878.66,
+     "weight": 0.09992266342343309,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-I",
+     "qty": 379.0,
+     "avg": 131.5434,
+     "price": 131.5434,
+     "value": 49854.95,
+     "weight": 0.09987517063236243,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-E",
+     "qty": 559.0,
+     "avg": 89.1827,
+     "price": 89.1827,
+     "value": 49853.13,
+     "weight": 0.09987152600122684,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "qty": 622.0,
+     "avg": 80.1355,
+     "price": 80.1355,
+     "value": 49844.28,
+     "weight": 0.09985380006835311,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-H",
+     "qty": 412.0,
+     "avg": 120.9461,
+     "price": 120.9461,
+     "value": 49829.79,
+     "weight": 0.099824776440053,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-F",
+     "qty": 504.0,
+     "avg": 98.8493,
+     "price": 98.8493,
+     "value": 49820.05,
+     "weight": 0.09980525213122676,
+     "pl": 0.0
+    },
+    {
+     "symbol": "SAMPLE-J",
+     "qty": 354.0,
+     "avg": 140.6924,
+     "price": 140.6924,
+     "value": 49805.11,
+     "weight": 0.09977532741180105,
+     "pl": 0.0
+    }
+   ],
+   "history": [
+    {
+     "date": "2026-10-19",
+     "equity": 499172.6,
+     "cash": 615.96,
+     "bench": 499383.29,
+     "positions": 10
+    }
+   ],
+   "telemetry": {
+    "rebalances_after_start": 0,
+    "turnover_year": null,
+    "per_rebalance": [
+     {
+      "date": "2026-10-19",
+      "build": true,
+      "turnover": 0.4986,
+      "charges": 827.4,
+      "active_share": null
+     }
+    ],
+    "active_share": null,
+    "slippage": {
+     "bps": null,
+     "orders": 0,
+     "model_bps": 15.0,
+     "basis": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+    },
+    "charge_share": 1.3416,
+    "gross_excess": 616.71,
+    "charges_paid": 827.4,
+    "checks": [
+     {
+      "name": "Turnover a year",
+      "value": null,
+      "target": "under 250%",
+      "status": "n/a",
+      "text": "after the first monthly rebalance"
+     },
+     {
+      "name": "Active share (approx.)",
+      "value": null,
+      "target": "75-90%",
+      "status": "n/a",
+      "text": "measured at the next rebalance"
+     },
+     {
+      "name": "Slippage a side",
+      "value": null,
+      "target": "15 bps or less",
+      "status": "n/a",
+      "text": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+     },
+     {
+      "name": "Charges / return above the fund",
+      "value": 1.3416,
+      "target": "under 15%",
+      "status": "warn",
+      "text": "₹827 of ₹617 above the fund before charges"
+     }
+    ],
+    "gate": {
+     "armed": false,
+     "tripped": false,
+     "threshold": 0.2,
+     "text": "Friction gate arms after 2 monthly rebalances (0 so far)."
+    }
+   }
+  },
+  "backtest": null,
+  "screen": null,
+  "factor_backtest": null,
+  "signal_lab": null,
+  "running_jobs": [],
+  "jobs": [],
+  "costs": {
+   "model": "india_delivery",
+   "examples": {
+    "10000": 99.4,
+    "25000": 80.5,
+    "100000": 59.3
+   },
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "state_forward_clear": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "paper_starting_cash": 80000,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "halt": null,
+  "forward": {
+   "universe": "NIFTYMIDCAP150",
+   "top": 10,
+   "benchmark": "MID150BEES",
+   "capital": 500000.0,
+   "started": "2026-10-19T16:00:00+05:30",
+   "band_filter_since": null,
+   "indian_filters_since": null,
+   "rules": {
+    "buffer": 35,
+    "tax_aware_floor": 50,
+    "floor": 0.25,
+    "since": "2026-10-19"
+   },
+   "floor_sales": [],
+   "days": 9,
+   "strategy_return": 0.09384473999999998,
+   "benchmark_return": 0.02623763999999995,
+   "gap": 0.06760710000000003,
+   "strategy_max_drawdown": 0.0,
+   "benchmark_max_drawdown": -0.0004842966057869713,
+   "charges_paid": 827.4,
+   "last_rebalance": "2026-12",
+   "rebalances": 3,
+   "last_picks": [
+    "SAMPLE-C",
+    "SAMPLE-D",
+    "SAMPLE-E",
+    "SAMPLE-F",
+    "SAMPLE-G",
+    "SAMPLE-H",
+    "SAMPLE-I",
+    "SAMPLE-J",
+    "SAMPLE-K",
+    "SAMPLE-L"
+   ],
+   "holdings": [
+    {
+     "symbol": "SAMPLE-E",
+     "qty": 559.0,
+     "avg": 89.1827,
+     "price": 100.7942,
+     "value": 56343.96,
+     "weight": 0.1030200278697688,
+     "pl": 6490.828500000003
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "qty": 622.0,
+     "avg": 80.1355,
+     "price": 89.0735,
+     "value": 55403.72,
+     "weight": 0.10130087931857679,
+     "pl": 5559.4360000000015
+    },
+    {
+     "symbol": "SAMPLE-F",
+     "qty": 504.0,
+     "avg": 98.8493,
+     "price": 109.7169,
+     "value": 55297.32,
+     "weight": 0.10110633726684098,
+     "pl": 5477.270399999998
+    },
+    {
+     "symbol": "SAMPLE-J",
+     "qty": 354.0,
+     "avg": 140.6924,
+     "price": 155.9678,
+     "value": 55212.6,
+     "weight": 0.1009514406953221,
+     "pl": 5407.491600000007
+    },
+    {
+     "symbol": "SAMPLE-G",
+     "qty": 455.0,
+     "avg": 109.6312,
+     "price": 119.7085,
+     "value": 54467.37,
+     "weight": 0.09958884567109588,
+     "pl": 4585.171499999998
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "qty": 705.0,
+     "avg": 70.7638,
+     "price": 76.8561,
+     "value": 54183.55,
+     "weight": 0.09906991096378083,
+     "pl": 4295.071499999996
+    },
+    {
+     "symbol": "SAMPLE-I",
+     "qty": 379.0,
+     "avg": 131.5434,
+     "price": 142.7216,
+     "value": 54091.49,
+     "weight": 0.09890157976167624,
+     "pl": 4236.537800000002
+    },
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 998.0,
+     "avg": 50.0,
+     "price": 54.1166,
+     "value": 54008.37,
+     "weight": 0.0987496028001195,
+     "pl": 4108.366799999998
+    },
+    {
+     "symbol": "SAMPLE-H",
+     "qty": 412.0,
+     "avg": 120.9461,
+     "price": 130.4431,
+     "value": 53742.56,
+     "weight": 0.09826359305800565,
+     "pl": 3912.763999999994
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 823.0,
+     "avg": 60.6059,
+     "price": 65.0735,
+     "value": 53555.49,
+     "weight": 0.09792155786204174,
+     "pl": 3676.834799999998
+    }
+   ],
+   "history": [
+    {
+     "date": "2026-10-19",
+     "equity": 499172.6,
+     "cash": 615.96,
+     "bench": 499383.29,
+     "positions": 10
+    },
+    {
+     "date": "2026-10-26",
+     "equity": 504558.37,
+     "cash": 615.96,
+     "bench": 502450.75,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-02",
+     "equity": 509178.83,
+     "cash": 615.96,
+     "bench": 504341.16,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-09",
+     "equity": 515124.59,
+     "cash": 615.96,
+     "bench": 504752.66,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-16",
+     "equity": 522675.22,
+     "cash": 615.96,
+     "bench": 504508.21,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-23",
+     "equity": 529841.26,
+     "cash": 615.96,
+     "bench": 504936.93,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-30",
+     "equity": 535267.44,
+     "cash": 615.96,
+     "bench": 506868.29,
+     "positions": 10
+    },
+    {
+     "date": "2026-12-07",
+     "equity": 540263.23,
+     "cash": 615.96,
+     "bench": 509999.43,
+     "positions": 10
+    },
+    {
+     "date": "2026-12-14",
+     "equity": 546922.37,
+     "cash": 615.96,
+     "bench": 513118.82,
+     "positions": 10
+    }
+   ],
+   "telemetry": {
+    "rebalances_after_start": 2,
+    "turnover_year": 0.0,
+    "per_rebalance": [
+     {
+      "date": "2026-10-19",
+      "build": true,
+      "turnover": 0.4986,
+      "charges": 827.4,
+      "active_share": 0.5
+     },
+     {
+      "date": "2026-11-02",
+      "build": false,
+      "turnover": 0.0,
+      "charges": 0.0,
+      "active_share": 0.5
+     },
+     {
+      "date": "2026-12-07",
+      "build": false,
+      "turnover": 0.0,
+      "charges": 0.0,
+      "active_share": 0.5
+     }
+    ],
+    "active_share": {
+     "value": 0.5,
+     "basis": "equal weights (too few market caps)"
+    },
+    "slippage": {
+     "bps": null,
+     "orders": 0,
+     "model_bps": 15.0,
+     "basis": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+    },
+    "charge_share": 0.0239,
+    "gross_excess": 34630.95,
+    "charges_paid": 827.4,
+    "checks": [
+     {
+      "name": "Turnover a year",
+      "value": 0.0,
+      "target": "under 250%",
+      "status": "ok",
+      "text": "0% a year from 2 monthly rebalances"
+     },
+     {
+      "name": "Active share (approx.)",
+      "value": 0.5,
+      "target": "75-90%",
+      "status": "warn",
+      "text": "50% vs MID150BEES, equal weights (too few market caps)"
+     },
+     {
+      "name": "Slippage a side",
+      "value": null,
+      "target": "15 bps or less",
+      "status": "n/a",
+      "text": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+     },
+     {
+      "name": "Charges / return above the fund",
+      "value": 0.0239,
+      "target": "under 15%",
+      "status": "ok",
+      "text": "₹827 of ₹34,631 above the fund before charges"
+     }
+    ],
+    "gate": {
+     "armed": true,
+     "tripped": false,
+     "threshold": 0.2,
+     "text": "Friction gate clear: charges are within 20% of the return above the fund."
+    }
+   }
+  },
+  "backtest": null,
+  "screen": null,
+  "factor_backtest": null,
+  "signal_lab": null,
+  "running_jobs": [],
+  "jobs": [],
+  "costs": {
+   "model": "india_delivery",
+   "examples": {
+    "10000": 99.4,
+    "25000": 80.5,
+    "100000": 59.3
+   },
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "state_forward_tripped": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "paper_starting_cash": 80000,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "halt": null,
+  "forward": {
+   "universe": "NIFTYMIDCAP150",
+   "top": 10,
+   "benchmark": "MID150BEES",
+   "capital": 500000.0,
+   "started": "2026-10-19T16:00:00+05:30",
+   "band_filter_since": null,
+   "indian_filters_since": null,
+   "rules": {
+    "buffer": 35,
+    "tax_aware_floor": 50,
+    "floor": 0.25,
+    "since": "2026-10-19"
+   },
+   "floor_sales": [],
+   "days": 9,
+   "strategy_return": -0.005600759999999982,
+   "benchmark_return": 0.08495463999999986,
+   "gap": -0.09055539999999984,
+   "strategy_max_drawdown": -0.004341049064521485,
+   "benchmark_max_drawdown": 0.0,
+   "charges_paid": 827.4,
+   "last_rebalance": "2026-12",
+   "rebalances": 3,
+   "last_picks": [
+    "SAMPLE-A",
+    "SAMPLE-B",
+    "SAMPLE-C",
+    "SAMPLE-D",
+    "SAMPLE-E",
+    "SAMPLE-F",
+    "SAMPLE-G",
+    "SAMPLE-H",
+    "SAMPLE-I",
+    "SAMPLE-J"
+   ],
+   "holdings": [
+    {
+     "symbol": "SAMPLE-E",
+     "qty": 559.0,
+     "avg": 89.1827,
+     "price": 91.6272,
+     "value": 51219.6,
+     "weight": 0.10301617849185002,
+     "pl": 1366.4755000000027
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "qty": 622.0,
+     "avg": 80.1355,
+     "price": 80.9694,
+     "value": 50362.97,
+     "weight": 0.10129325279854397,
+     "pl": 518.6858
+    },
+    {
+     "symbol": "SAMPLE-F",
+     "qty": 504.0,
+     "avg": 98.8493,
+     "price": 99.7232,
+     "value": 50260.49,
+     "weight": 0.10108715046885998,
+     "pl": 440.4456000000031
+    },
+    {
+     "symbol": "SAMPLE-J",
+     "qty": 354.0,
+     "avg": 140.6924,
+     "price": 141.7829,
+     "value": 50191.15,
+     "weight": 0.1009476769109357,
+     "pl": 386.0370000000071
+    },
+    {
+     "symbol": "SAMPLE-G",
+     "qty": 455.0,
+     "avg": 109.6312,
+     "price": 108.8089,
+     "value": 49508.05,
+     "weight": 0.099573787888253,
+     "pl": -374.14650000000574
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "qty": 705.0,
+     "avg": 70.7638,
+     "price": 69.8609,
+     "value": 49251.93,
+     "weight": 0.09905867285256574,
+     "pl": -636.5445000000018
+    },
+    {
+     "symbol": "SAMPLE-I",
+     "qty": 379.0,
+     "avg": 131.5434,
+     "price": 129.7365,
+     "value": 49170.13,
+     "weight": 0.09889414939617211,
+     "pl": -684.8150999999941
+    },
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 998.0,
+     "avg": 50.0,
+     "price": 49.1874,
+     "value": 49089.03,
+     "weight": 0.09873101914277407,
+     "pl": -810.9748000000034
+    },
+    {
+     "symbol": "SAMPLE-H",
+     "qty": 412.0,
+     "avg": 120.9461,
+     "price": 118.5706,
+     "value": 48851.09,
+     "weight": 0.09825246286390968,
+     "pl": -978.706000000001
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 823.0,
+     "avg": 60.6059,
+     "price": 59.1485,
+     "value": 48679.22,
+     "weight": 0.09790678339617395,
+     "pl": -1199.4401999999998
+    }
+   ],
+   "history": [
+    {
+     "date": "2026-10-19",
+     "equity": 499172.6,
+     "cash": 615.96,
+     "bench": 499383.29,
+     "positions": 10
+    },
+    {
+     "date": "2026-10-26",
+     "equity": 498582.78,
+     "cash": 615.96,
+     "bench": 505957.42,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-02",
+     "equity": 497189.47,
+     "cash": 615.96,
+     "bench": 511405.19,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-09",
+     "equity": 497038.03,
+     "cash": 615.96,
+     "bench": 515394.76,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-16",
+     "equity": 498350.42,
+     "cash": 615.96,
+     "bench": 518740.38,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-23",
+     "equity": 499199.61,
+     "cash": 615.96,
+     "bench": 522804.61,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-30",
+     "equity": 498338.89,
+     "cash": 615.96,
+     "bench": 528466.87,
+     "positions": 10
+    },
+    {
+     "date": "2026-12-07",
+     "equity": 497032.56,
+     "cash": 615.96,
+     "bench": 535442.51,
+     "positions": 10
+    },
+    {
+     "date": "2026-12-14",
+     "equity": 497199.62,
+     "cash": 615.96,
+     "bench": 542477.32,
+     "positions": 10
+    }
+   ],
+   "telemetry": {
+    "rebalances_after_start": 2,
+    "turnover_year": 0.0,
+    "per_rebalance": [
+     {
+      "date": "2026-10-19",
+      "build": true,
+      "turnover": 0.4986,
+      "charges": 827.4,
+      "active_share": null
+     },
+     {
+      "date": "2026-11-02",
+      "build": false,
+      "turnover": 0.0,
+      "charges": 0.0,
+      "active_share": null
+     },
+     {
+      "date": "2026-12-07",
+      "build": false,
+      "turnover": 0.0,
+      "charges": 0.0,
+      "active_share": null
+     }
+    ],
+    "active_share": null,
+    "slippage": {
+     "bps": null,
+     "orders": 0,
+     "model_bps": 15.0,
+     "basis": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+    },
+    "charge_share": null,
+    "gross_excess": -44450.3,
+    "charges_paid": 827.4,
+    "checks": [
+     {
+      "name": "Turnover a year",
+      "value": 0.0,
+      "target": "under 250%",
+      "status": "ok",
+      "text": "0% a year from 2 monthly rebalances"
+     },
+     {
+      "name": "Active share (approx.)",
+      "value": null,
+      "target": "75-90%",
+      "status": "n/a",
+      "text": "measured at the next rebalance"
+     },
+     {
+      "name": "Slippage a side",
+      "value": null,
+      "target": "15 bps or less",
+      "status": "n/a",
+      "text": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+     },
+     {
+      "name": "Charges / return above the fund",
+      "value": null,
+      "target": "under 15%",
+      "status": "warn",
+      "text": "no return above the fund before charges (₹-44,450) to pay ₹827 of charges"
+     }
+    ],
+    "gate": {
+     "armed": true,
+     "tripped": true,
+     "threshold": 0.2,
+     "text": "Friction gate: there is no return above MID150BEES to pay the charges after 2 monthly rebalances. The live test needs --confirm-friction-override. Nothing was changed."
+    }
+   }
+  },
+  "backtest": null,
+  "screen": null,
+  "factor_backtest": null,
+  "signal_lab": null,
+  "running_jobs": [],
+  "jobs": [],
+  "costs": {
+   "model": "india_delivery",
+   "examples": {
+    "10000": 99.4,
+    "25000": 80.5,
+    "100000": 59.3
+   },
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "state_forward_unreadable": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "paper_starting_cash": 80000,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "halt": null,
+  "forward": {
+   "error": "Expecting property name enclosed in double quotes: line 1 column 3 (char 2)"
+  },
+  "backtest": null,
+  "screen": null,
+  "factor_backtest": null,
+  "signal_lab": null,
+  "running_jobs": [],
+  "jobs": [],
+  "costs": {
+   "model": "india_delivery",
+   "examples": {
+    "10000": 99.4,
+    "25000": 80.5,
+    "100000": 59.3
+   },
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "state_forward_hostile": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "paper_starting_cash": 80000,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "halt": null,
+  "forward": {
+   "error": "could not convert string to float: '<img src=x onerror=alert(1)>'"
+  },
+  "backtest": null,
+  "screen": null,
+  "factor_backtest": null,
+  "signal_lab": null,
+  "running_jobs": [],
+  "jobs": [],
+  "costs": {
+   "model": "india_delivery",
+   "examples": {
+    "10000": 99.4,
+    "25000": 80.5,
+    "100000": 59.3
+   },
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "paper": {
+  "universe": "NIFTYMIDCAP150",
+  "accounts": [
+   {
+    "key": "forward",
+    "title": "Forward test",
+    "about": "The adopted momentum rules: top 20, monthly, no stop, tax-aware buffer, 25% floor.",
+    "started": true,
+    "since": "2026-10-19",
+    "benchmark": "MID150BEES",
+    "capital": 500000.0,
+    "days": 9,
+    "top": 10,
+    "value": 546922.37,
+    "strategy_return": 0.09384473999999998,
+    "benchmark_return": 0.02623763999999995,
+    "gap": 0.06760710000000003,
+    "strategy_max_drawdown": 0.0,
+    "benchmark_max_drawdown": -0.0004842966057869713,
+    "charges_paid": 827.4,
+    "rebalances": 3,
+    "last_rebalance": "2026-12",
+    "holdings": [
+     {
+      "symbol": "SAMPLE-E",
+      "qty": 559.0,
+      "avg": 89.1827,
+      "price": 100.7942,
+      "value": 56343.96,
+      "weight": 0.1030200278697688,
+      "pl": 6490.828500000003
+     },
+     {
+      "symbol": "SAMPLE-D",
+      "qty": 622.0,
+      "avg": 80.1355,
+      "price": 89.0735,
+      "value": 55403.72,
+      "weight": 0.10130087931857679,
+      "pl": 5559.4360000000015
+     },
+     {
+      "symbol": "SAMPLE-F",
+      "qty": 504.0,
+      "avg": 98.8493,
+      "price": 109.7169,
+      "value": 55297.32,
+      "weight": 0.10110633726684098,
+      "pl": 5477.270399999998
+     },
+     {
+      "symbol": "SAMPLE-J",
+      "qty": 354.0,
+      "avg": 140.6924,
+      "price": 155.9678,
+      "value": 55212.6,
+      "weight": 0.1009514406953221,
+      "pl": 5407.491600000007
+     },
+     {
+      "symbol": "SAMPLE-G",
+      "qty": 455.0,
+      "avg": 109.6312,
+      "price": 119.7085,
+      "value": 54467.37,
+      "weight": 0.09958884567109588,
+      "pl": 4585.171499999998
+     },
+     {
+      "symbol": "SAMPLE-C",
+      "qty": 705.0,
+      "avg": 70.7638,
+      "price": 76.8561,
+      "value": 54183.55,
+      "weight": 0.09906991096378083,
+      "pl": 4295.071499999996
+     },
+     {
+      "symbol": "SAMPLE-I",
+      "qty": 379.0,
+      "avg": 131.5434,
+      "price": 142.7216,
+      "value": 54091.49,
+      "weight": 0.09890157976167624,
+      "pl": 4236.537800000002
+     },
+     {
+      "symbol": "SAMPLE-A",
+      "qty": 998.0,
+      "avg": 50.0,
+      "price": 54.1166,
+      "value": 54008.37,
+      "weight": 0.0987496028001195,
+      "pl": 4108.366799999998
+     },
+     {
+      "symbol": "SAMPLE-H",
+      "qty": 412.0,
+      "avg": 120.9461,
+      "price": 130.4431,
+      "value": 53742.56,
+      "weight": 0.09826359305800565,
+      "pl": 3912.763999999994
+     },
+     {
+      "symbol": "SAMPLE-B",
+      "qty": 823.0,
+      "avg": 60.6059,
+      "price": 65.0735,
+      "value": 53555.49,
+      "weight": 0.09792155786204174,
+      "pl": 3676.834799999998
+     }
+    ],
+    "history": [
+     {
+      "date": "2026-10-19",
+      "equity": 499172.6,
+      "bench": 499383.29
+     },
+     {
+      "date": "2026-10-26",
+      "equity": 504558.37,
+      "bench": 502450.75
+     },
+     {
+      "date": "2026-11-02",
+      "equity": 509178.83,
+      "bench": 504341.16
+     },
+     {
+      "date": "2026-11-09",
+      "equity": 515124.59,
+      "bench": 504752.66
+     },
+     {
+      "date": "2026-11-16",
+      "equity": 522675.22,
+      "bench": 504508.21
+     },
+     {
+      "date": "2026-11-23",
+      "equity": 529841.26,
+      "bench": 504936.93
+     },
+     {
+      "date": "2026-11-30",
+      "equity": 535267.44,
+      "bench": 506868.29
+     },
+     {
+      "date": "2026-12-07",
+      "equity": 540263.23,
+      "bench": 509999.43
+     },
+     {
+      "date": "2026-12-14",
+      "equity": 546922.37,
+      "bench": 513118.82
+     }
+    ],
+    "refs": [
+     {
+      "key": "nifty50",
+      "label": "Nifty 50 (NIFTYBEES)",
+      "note": "dividends reinvested, before charges",
+      "return": 0.032451999999999925,
+      "gap": 0.06139274000000006,
+      "max_drawdown": 0.0
+     },
+     {
+      "key": "cash",
+      "label": "Cash",
+      "note": "6% a year assumed (CASH_RATE_PCT)",
+      "return": 0.008979967414329826,
+      "gap": 0.08486477258567016,
+      "max_drawdown": 0.0
+     }
+    ]
+   },
+   {
+    "key": "model",
+    "title": "Prediction model",
+    "about": "The same top 20, each sized by the frozen AI prediction model (its probability is the weight; the rest is cash).",
+    "started": true,
+    "since": "2026-10-19",
+    "benchmark": "MID150BEES",
+    "capital": 500000.0,
+    "days": 9,
+    "top": 10,
+    "value": 519826.25,
+    "strategy_return": 0.03965250000000009,
+    "benchmark_return": 0.02623763999999995,
+    "gap": 0.01341486000000014,
+    "strategy_max_drawdown": 0.0,
+    "benchmark_max_drawdown": -0.0004842966057869713,
+    "charges_paid": 1561.56,
+    "rebalances": 3,
+    "last_rebalance": "2026-12",
+    "holdings": [
+     {
+      "symbol": "SAMPLE-E",
+      "qty": 559.0,
+      "avg": 89.1827,
+      "price": 96.1151,
+      "value": 53728.34,
+      "weight": 0.1033582680751501,
+      "pl": 3875.2116000000005
+     },
+     {
+      "symbol": "SAMPLE-F",
+      "qty": 504.0,
+      "avg": 98.8493,
+      "price": 104.6157,
+      "value": 52726.31,
+      "weight": 0.10143064687479711,
+      "pl": 2906.2656000000025
+     },
+     {
+      "symbol": "SAMPLE-J",
+      "qty": 354.0,
+      "avg": 140.6924,
+      "price": 148.7275,
+      "value": 52649.53,
+      "weight": 0.10128294790807504,
+      "pl": 2844.4254
+     },
+     {
+      "symbol": "SAMPLE-K",
+      "qty": 331.0,
+      "avg": 151.6252,
+      "price": 158.2306,
+      "value": 52374.33,
+      "weight": 0.10075352793361243,
+      "pl": 2186.387400000001
+     },
+     {
+      "symbol": "SAMPLE-G",
+      "qty": 455.0,
+      "avg": 109.6312,
+      "price": 114.1449,
+      "value": 51935.93,
+      "weight": 0.09991017094654224,
+      "pl": 2053.7335
+     },
+     {
+      "symbol": "SAMPLE-L",
+      "qty": 307.0,
+      "avg": 163.4651,
+      "price": 168.429,
+      "value": 51707.7,
+      "weight": 0.09947112713142132,
+      "pl": 1523.9172999999985
+     },
+     {
+      "symbol": "SAMPLE-I",
+      "qty": 379.0,
+      "avg": 131.5434,
+      "price": 136.0936,
+      "value": 51579.47,
+      "weight": 0.09922445124693108,
+      "pl": 1724.5258000000067
+     },
+     {
+      "symbol": "SAMPLE-M",
+      "qty": 289.0,
+      "avg": 178.9244,
+      "price": 177.4827,
+      "value": 51292.5,
+      "weight": 0.09867239351610274,
+      "pl": -416.6512999999992
+     },
+     {
+      "symbol": "SAMPLE-H",
+      "qty": 412.0,
+      "avg": 120.9461,
+      "price": 124.3829,
+      "value": 51245.75,
+      "weight": 0.09858246827665976,
+      "pl": 1415.9616000000021
+     },
+     {
+      "symbol": "SAMPLE-N",
+      "qty": 270.0,
+      "avg": 187.9751,
+      "price": 187.1817,
+      "value": 50539.06,
+      "weight": 0.09722298364116856,
+      "pl": -214.21799999999763
+     }
+    ],
+    "history": [
+     {
+      "date": "2026-10-19",
+      "equity": 499172.6,
+      "bench": 499383.29
+     },
+     {
+      "date": "2026-10-26",
+      "equity": 501570.56,
+      "bench": 502450.75
+     },
+     {
+      "date": "2026-11-02",
+      "equity": 502801.7,
+      "bench": 504341.16
+     },
+     {
+      "date": "2026-11-09",
+      "equity": 507206.12,
+      "bench": 504752.66
+     },
+     {
+      "date": "2026-11-16",
+      "equity": 510149.76,
+      "bench": 504508.21
+     },
+     {
+      "date": "2026-11-23",
+      "equity": 511748.68,
+      "bench": 504936.93
+     },
+     {
+      "date": "2026-11-30",
+      "equity": 514127.92,
+      "bench": 506868.29
+     },
+     {
+      "date": "2026-12-07",
+      "equity": 517949.23,
+      "bench": 509999.43
+     },
+     {
+      "date": "2026-12-14",
+      "equity": 519826.25,
+      "bench": 513118.82
+     }
+    ],
+    "refs": [
+     {
+      "key": "nifty50",
+      "label": "Nifty 50 (NIFTYBEES)",
+      "note": "dividends reinvested, before charges",
+      "return": 0.032451999999999925,
+      "gap": 0.007200500000000165,
+      "max_drawdown": 0.0
+     },
+     {
+      "key": "cash",
+      "label": "Cash",
+      "note": "6% a year assumed (CASH_RATE_PCT)",
+      "return": 0.008979967414329826,
+      "gap": 0.030672532585670265,
+      "max_drawdown": 0.0
+     }
+    ]
+   },
+   {
+    "key": "resmom",
+    "title": "Residual momentum (E)",
+    "about": "Momentum after taking out the market's own move: the stocks that rose on their own.",
+    "started": false,
+    "error": "JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 3 (char 2)"
+   },
+   {
+    "key": "top10",
+    "title": "Top 10 (B)",
+    "about": "The adopted rules with only the 10 best-ranked stocks.",
+    "started": false
+   },
+   {
+    "key": "brake",
+    "title": "Drawdown brake",
+    "about": "The adopted rules, but all in cash while MID150BEES is below its 100-day average; buys again at the next monthly rebalance.",
+    "started": false
+   },
+   {
+    "key": "cluster",
+    "title": "Cluster buying",
+    "about": "Stocks where 3 or more insiders bought in the open market on 2 or more days within 30 days, held 6 months; against the Smallcap 250 fund.",
+    "started": false
+   }
+  ]
+ },
+ "paper_hostile": {
+  "universe": "NIFTYMIDCAP150",
+  "accounts": [
+   {
+    "key": "forward",
+    "title": "Forward test",
+    "about": "The adopted momentum rules: top 20, monthly, no stop, tax-aware buffer, 25% floor.",
+    "started": true,
+    "since": "2026-10-19",
+    "benchmark": "MID150BEES",
+    "capital": 500000.0,
+    "days": 3,
+    "top": 10,
+    "value": 509178.83,
+    "strategy_return": 0.018357659999999942,
+    "benchmark_return": 0.00868231999999991,
+    "gap": 0.009675340000000032,
+    "strategy_max_drawdown": 0.0,
+    "benchmark_max_drawdown": 0.0,
+    "charges_paid": 827.4,
+    "rebalances": 2,
+    "last_rebalance": "2026-11",
+    "holdings": [
+     {
+      "symbol": "SAMPLE-F",
+      "qty": 504.0,
+      "avg": 98.8493,
+      "price": 103.4402,
+      "value": 52133.86,
+      "weight": 0.1023881153896363,
+      "pl": 2313.813600000002
+     },
+     {
+      "symbol": "SAMPLE-E",
+      "qty": 559.0,
+      "avg": 89.1827,
+      "price": 92.6639,
+      "value": 51799.12,
+      "weight": 0.10173070255100747,
+      "pl": 1945.9908000000007
+     },
+     {
+      "symbol": "SAMPLE-G",
+      "qty": 455.0,
+      "avg": 109.6312,
+      "price": 113.5588,
+      "value": 51669.25,
+      "weight": 0.10147565247361129,
+      "pl": 1787.057999999999
+     },
+     {
+      "symbol": "SAMPLE-A",
+      "qty": 998.0,
+      "avg": 50.0,
+      "price": 51.4425,
+      "value": 51339.62,
+      "weight": 0.10082825910103137,
+      "pl": 1439.6150000000025
+     },
+     {
+      "symbol": "SAMPLE-D",
+      "qty": 622.0,
+      "avg": 80.1355,
+      "price": 81.3752,
+      "value": 50615.37,
+      "weight": 0.09940588928255324,
+      "pl": 771.0934000000083
+     },
+     {
+      "symbol": "SAMPLE-H",
+      "qty": 412.0,
+      "avg": 120.9461,
+      "price": 122.6402,
+      "value": 50527.76,
+      "weight": 0.09923382399853505,
+      "pl": 697.9691999999966
+     },
+     {
+      "symbol": "SAMPLE-J",
+      "qty": 354.0,
+      "avg": 140.6924,
+      "price": 142.189,
+      "value": 50334.91,
+      "weight": 0.09885506433957593,
+      "pl": 529.7964000000003
+     },
+     {
+      "symbol": "SAMPLE-B",
+      "qty": 823.0,
+      "avg": 60.6059,
+      "price": 61.074,
+      "value": 50263.9,
+      "weight": 0.09871561627964776,
+      "pl": 385.2462999999998
+     },
+     {
+      "symbol": "SAMPLE-I",
+      "qty": 379.0,
+      "avg": 131.5434,
+      "price": 131.7685,
+      "value": 49940.26,
+      "weight": 0.09808000364037128,
+      "pl": 85.3128999999991
+     },
+     {
+      "symbol": "SAMPLE-C",
+      "qty": 705.0,
+      "avg": 70.7638,
+      "price": 70.8352,
+      "value": 49938.82,
+      "weight": 0.09807716475565176,
+      "pl": 50.3369999999979
+     }
+    ],
+    "history": [
+     {
+      "date": "2026-10-19",
+      "equity": 499172.6,
+      "bench": 499383.29
+     },
+     {
+      "date": "2026-10-26",
+      "equity": 504558.37,
+      "bench": 502450.75
+     },
+     {
+      "date": "2026-11-02",
+      "equity": 509178.83,
+      "bench": 504341.16
+     }
+    ],
+    "refs": [
+     {
+      "key": "cash",
+      "label": "Cash",
+      "note": "6% a year assumed (CASH_RATE_PCT)",
+      "return": 0.00223747122965956,
+      "gap": 0.016120188770340382,
+      "max_drawdown": 0.0
+     }
+    ]
+   },
+   {
+    "key": "model",
+    "title": "Prediction model",
+    "about": "The same top 20, each sized by the frozen AI prediction model (its probability is the weight; the rest is cash).",
+    "started": false
+   },
+   {
+    "key": "resmom",
+    "title": "Residual momentum (E)",
+    "about": "Momentum after taking out the market's own move: the stocks that rose on their own.",
+    "started": false,
+    "error": "ValueError: could not convert string to float: '<img src=x onerror=alert(1)>'"
+   },
+   {
+    "key": "top10",
+    "title": "Top 10 (B)",
+    "about": "The adopted rules with only the 10 best-ranked stocks.",
+    "started": false
+   },
+   {
+    "key": "brake",
+    "title": "Drawdown brake",
+    "about": "The adopted rules, but all in cash while MID150BEES is below its 100-day average; buys again at the next monthly rebalance.",
+    "started": false
+   },
+   {
+    "key": "cluster",
+    "title": "Cluster buying",
+    "about": "Stocks where 3 or more insiders bought in the open market on 2 or more days within 30 days, held 6 months; against the Smallcap 250 fund.",
+    "started": false
+   }
+  ]
+ },
+ "paper_none": {
+  "universe": "NIFTYMIDCAP150",
+  "accounts": [
+   {
+    "key": "forward",
+    "title": "Forward test",
+    "about": "The adopted momentum rules: top 20, monthly, no stop, tax-aware buffer, 25% floor.",
+    "started": false
+   },
+   {
+    "key": "model",
+    "title": "Prediction model",
+    "about": "The same top 20, each sized by the frozen AI prediction model (its probability is the weight; the rest is cash).",
+    "started": false
+   },
+   {
+    "key": "resmom",
+    "title": "Residual momentum (E)",
+    "about": "Momentum after taking out the market's own move: the stocks that rose on their own.",
+    "started": false
+   },
+   {
+    "key": "top10",
+    "title": "Top 10 (B)",
+    "about": "The adopted rules with only the 10 best-ranked stocks.",
+    "started": false
+   },
+   {
+    "key": "brake",
+    "title": "Drawdown brake",
+    "about": "The adopted rules, but all in cash while MID150BEES is below its 100-day average; buys again at the next monthly rebalance.",
+    "started": false
+   },
+   {
+    "key": "cluster",
+    "title": "Cluster buying",
+    "about": "Stocks where 3 or more insiders bought in the open market on 2 or more days within 30 days, held 6 months; against the Smallcap 250 fund.",
+    "started": false
+   }
+  ]
+ },
+ "paper_failed": {
+  "__error": {
+   "status": 500,
+   "message": "OSError: the forward folder could not be read (fixture)"
+  }
+ }
+}

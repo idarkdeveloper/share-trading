@@ -161,7 +161,7 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js",
+             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js",
              "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
@@ -178,12 +178,23 @@ POST_ALLOW = {"app.js": {"/api/kill-switch"}, "services/portfolio-service.js": {
 # spelled in any quote (or none): plain substrings, and "/api/order" counts whatever follows it unless that is a letter, digit, "_" or "-"
 # (so "/api/orders" and "/api/order-x" are other names)
 BANNED = ("/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
-          "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api")
+          "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api",
+          "/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run")
 BANNED_ORDER = re.compile(r"/api/order(?![A-Za-z0-9_\-])")
+# Stage 7 (the Strategy lab is read-only): the four research POSTs, the jobs list and the integration run (last five in BANNED) are named nowhere either. "/api/screen" counts whatever
+# follows it unless that is a letter, digit, "_" or "-" (so "/api/screener" and "/api/screen-x" are other names). The paper accounts read
+# ("/api/paper-accounts") is allowed in strategy-service.js and is the only new route.
+BANNED_SCREEN = re.compile(r"/api/screen(?![A-Za-z0-9_\-])")
+# a route built from pieces ("/api/" + "backtest", "/api" + "/jobs", "/api/${x}") cannot be read as a name, so "/api/" or "/api" ending a literal is refused
+# on every line that is not a comment (the Api client's own comment explains its rule in words)
+BANNED_JOIN = re.compile(r"/api/?(?=[\"'`]|\$\{)")
 
 
 def _banned_in(text):
-    return [b for b in BANNED if b in text] + (["/api/order"] if BANNED_ORDER.search(text) else [])
+    out = [b for b in BANNED if b in text] + (["/api/order"] if BANNED_ORDER.search(text) else []) + (["/api/screen"] if BANNED_SCREEN.search(text) else [])
+    if any(BANNED_JOIN.search(line) for line in text.split("\n") if not line.strip().startswith("//")):
+        out.append("a route built from pieces")
+    return out
 
 
 # The one place the six POST paths may be written in services/api-client.js: a single frozen list, each path once, nothing else in it.
@@ -366,6 +377,20 @@ def test_the_post_scan_fails_on_every_way_round_the_allow_list():
         "a list path written again outside the list": add(API_CLIENT, 'var again = "/api/kill-switch";'),
         "an approvals path in a comment of the Api client": add(API_CLIENT, "// POST /api/approvals/approve"),
         "an expression in the list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/" + "x"\n')),
+        "the factor backtest post in a page file": put("pages/overview.js", 'IDEV.Api.post("/api/factor-backtest", {});'),
+        "the signal lab in the strategy service": put("services/strategy-service.js", base["services/strategy-service.js"] + '\nvar u = "/api/signal-lab";\n'),
+        "the backtest in single quotes": put("pages/overview.js", "var u = '/api/backtest';"),
+        "the screen in backticks": put("pages/overview.js", "var u = `/api/screen`;"),
+        "the screen with a query": put("pages/overview.js", 'var u = "/api/screen?x=1";'),
+        "the screen in a comment": put("pages/overview.js", "// POST /api/screen later"),
+        "the jobs list named in a comment": put("pages/overview.js", "// the jobs live at /api/jobs"),
+        "the jobs list in the strategy service": add("services/strategy-service.js", 'Api.get("/api/jobs");'),
+        "the integration run": put("pages/overview.js", 'var u = "/api/integration/run";'),
+        "the backtest route built from two literals": put("services/strategy-service.js", base["services/strategy-service.js"] + '\nvar u = "/api/" + "backtest";\n'),
+        "a route built from a slash-less start": put("services/strategy-service.js", base["services/strategy-service.js"] + '\nvar u = "/api" + "/jobs";\n'),
+        "a route built in a template": put("services/strategy-service.js", base["services/strategy-service.js"] + "\nvar u = `/api/${x}`;\n"),
+        "the backtest added to the Api client's list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/backtest"\n')),
+        "the signal lab added to the Api client's list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/signal-lab"\n')),
         "the order route in single quotes": put("pages/overview.js", "var u = '/api/order';"),
         "the order route in backticks": put("pages/overview.js", "var u = `/api/order`;"),
         "the order route in a comment": put("pages/overview.js", "// POST /api/order here"),
@@ -401,12 +426,20 @@ def test_the_post_scan_fails_on_every_way_round_the_allow_list():
         "html: a second html file with a script": put("extra.html", '<!DOCTYPE html><script>fetch("/x")</script>'),
         "approve call in app.js": put("app.js", base["app.js"] + '\nvar x = ApprovalsService.approve(id); post("/api/approvals/approve", {});\n'),
     }
+    # every stage 7 name, spelled as a plain literal and as a comment (no `post` word, so only the name rule can catch it)
+    for banned in ("/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run", "/api/screen"):
+        bads[f"{banned} as a plain literal"] = put("pages/overview.js", f'var u = "{banned}";')
+        bads[f"{banned} in a comment"] = put("pages/overview.js", f"// {banned}")
+        bads[f"{banned} in the strategy service"] = add("services/strategy-service.js", f'var u = "{banned}";')
     for name, files in bads.items():
         assert _post_problems(files) != [], name
     # a comment line that starts with // is skipped; the words postpone and compost are not the word post
     assert _post_problems(put("pages/overview.js", '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;')) == []
     # the orders list and the plain approvals read are not the banned routes
     assert _post_problems(put("pages/overview.js", 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";')) == []
+    # the screener route of stage 8, the paper accounts read and a comment explaining the pieces rule are not banned
+    assert _post_problems(put("pages/overview.js", '// the screener lives at /api/screener\nvar a = "/api/screener", b = "/api/screen-x", c = "/api/paper-accounts";')) == []
+    assert _post_problems(put("pages/overview.js", '// a path such as "/api/" + name is refused\nvar a = 1;')) == []
     # the page's own scripts with src, and words that only contain "on", are fine in html
     assert _post_problems(put("index.html", base["index.html"] + '\n<script src="/x.js"></script><p data-on="1">a on= b</p>\n')) == []
 

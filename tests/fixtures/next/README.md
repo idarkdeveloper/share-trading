@@ -175,3 +175,27 @@ What the engine does not supply, so the card does not show it: a checklist score
 ## How `node tools/next_check.js --stage6` uses the fixtures
 
 Nothing is edited except the mode and the stop. Deals and orders (`dealsAnswers`): `/api/approvals` is `deals-approvals.json`'s `dry` (states `dry`, `stopped`, `unknown`, `refused`, `full`, `filtered`, `failing`), `live` (`real`, `keys`), `auto` (`autotrade`: the dry book read with AUTO_TRADE on) or `off` (`{"on": false}`); `/api/state` is `deals-feeds.json`'s `state` with `state_live` (or `state_halted` for `stopped`) laid over its mode, settings and halt; `/api/insider`, `/api/big-money` and `/api/trade-worst` are `deals-feeds.json`'s `insider` (500 in `failing`), `funds` and `worst`; `/api/freshness` is `overview-live.json`'s. The only POST answered is Review, with `review_ok` or `review_live_ok` plus the offer it was asked about, and, in `unknown` and `refused` only, one Approve answered with a made-up 500 or 400 body; every other POST, a second Approve and a Reject fail the run. AI research (`researchAnswers`): `research.json` (`state`, `state_empty`, `scorecard`, `scorecard_empty`, `approvals`) and `research-stock.json` (search, look-up, stock, candles, news, announcements, insider, funds); `/api/lookup` and `/api/news` are counted, and the run fails when either is asked outside an explicit press. `failing`, `refreshfailed` and `partfailing` answer 500 for the scorecard or the news by design.
+
+## `strategy-accounts.json` (the Strategy lab: the friction gate and the six paper accounts)
+
+Built by `tests/next_strategy_answers.py` (`build_accounts`), rebuilt and compared to the last digit by `tests/test_next_strategy.py`, which also rebuilds it on another date to prove no time in it
+comes from the real clock (every time is the `NOW` of 15 Dec 2026 10:30 IST or a day the builder passes to `ForwardTest`). Invented names only (`SAMPLE-A` to `SAMPLE-T`; the fund is the engine's own
+`MID150BEES`). The forward account's files are written by `ForwardTest(...).run(screen_fn)` with a fixed clock and invented prices (19 Oct to 14 Dec 2026, one run a Monday, the first of each month
+rebalances; 10 holdings of 20 names, cost model `cost_model_for("in")`); the state keys are `App.snapshot()` on a practice-broker App with `ui._now` patched, cut to
+`now, page, settings (nine keys), halt, forward, backtest, screen, factor_backtest, signal_lab, running_jobs, jobs, costs`. An answer that failed is `{"__error": {"status", "message"}}` as in the other files.
+
+| key | what it is |
+|---|---|
+| `state_empty` | no forward file and nothing run: `forward`, `backtest`, `screen`, `factor_backtest`, `signal_lab` null, `running_jobs` and `jobs` empty. |
+| `state_forward_new` | one run (the build): the friction gate is not armed ("arms after 2 monthly rebalances (0 so far)"). |
+| `state_forward_clear` | three monthly rebalances, the stocks rising more than the fund: armed and clear (`tripped` false). The active-share check warns (equal weights over 20 members), the others are ok or n/a. |
+| `state_forward_tripped` | three monthly rebalances, the fund rising and the stocks flat: armed and tripped ("there is no return above MID150BEES to pay the charges"). `charge_share` is null, `gross_excess` negative. |
+| `state_forward_unreadable` | the forward file holds invalid JSON: `forward` is `{"error": str(e)}`. |
+| `state_forward_hostile` | the forward file is valid JSON whose `capital` is text; the engine's error quotes it, so `forward.error` holds `<img src=x onerror=alert(1)>`. |
+| `paper` | `App.paper_accounts()`: `forward` and `model` started (each with `refs`: Nifty 50 from `state/paper_references.json`'s invented NIFTYBEES closes, and cash), `resmom` unreadable (`error` only: invalid JSON), `top10`, `brake`, `cluster` not started. |
+| `paper_hostile` | as `paper` with `resmom` valid JSON whose `capital` is the markup text, so the row's `error` quotes it. |
+| `paper_none` | nothing started: six rows of `key, title, about, started: false`. |
+| `paper_failed` | `{"__error": {"status": 500, "message": "OSError: the forward folder could not be read (fixture)"}}` (the shape of a 500 `{"error": ...}`). |
+
+What the engine does not supply, so nothing is invented: a holding has no company name (`ForwardTest.summary` gives `symbol, qty, avg, price, value, weight, pl`), so no holding carries markup;
+the markup is in the one place the engine passes file text through, the error text of an unreadable account.

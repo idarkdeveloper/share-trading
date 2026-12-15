@@ -1,0 +1,161 @@
+"""The Strategy lab (stage 7), task 1: its one service, the accounts fixtures and the scans, through a Node harness (fakes for the network, no browser).
+`tests/fixtures/next/strategy-accounts.json` is rebuilt here from the engine's own code and compared to the last digit."""
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).parent
+FIXTURE = HERE / "fixtures" / "next" / "strategy-accounts.json"
+NEXT = HERE.parent / "trading_agent" / "ui" / "next"
+
+
+@pytest.mark.parametrize("tz", ["America/New_York", "Asia/Kolkata"])
+def test_strategy_services_and_page_in_node_harness(tz):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    r = subprocess.run([node, str(HERE / "next_strategy_harness.js")], capture_output=True, text=True, encoding="utf-8",
+                       env={**os.environ, "TZ": tz})
+    assert r.returncode == 0, r.stderr + r.stdout
+    out = json.loads(r.stdout)
+    assert out["failures"] == [], out["failures"]
+    assert out["n"] >= 9
+
+
+def _fx():
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+def test_strategy_accounts_fixture_is_what_the_engine_builds(tmp_path):
+    """The saved file is rebuilt from App.snapshot and App.paper_accounts over files ForwardTest wrote, with a fixed clock and invented prices, to the last digit."""
+    from tests import next_strategy_answers as built
+    want = built.build_accounts(tmp_path)
+    assert _fx() == json.loads(json.dumps(want))
+    assert set(want) == {"state_empty", "state_forward_new", "state_forward_clear", "state_forward_tripped", "state_forward_unreadable", "state_forward_hostile",
+                         "paper", "paper_hostile", "paper_none", "paper_failed"}
+
+
+def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_path, monkeypatch):
+    """Every time in the fixtures comes from the clock the builder passes in, so a rebuild is the same on any day. Proof: rebuild it on another date (the engine's
+    modules see 3 March 2031 as today, `time.time` too) and compare with the saved file; the forward test's own default clock is made to fail as well."""
+    import datetime as dt
+    import sys
+    import time
+
+    class Later(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2031, 3, 3, 3, 3, 3, tzinfo=tz) if tz else cls(2031, 3, 3, 3, 3, 3)
+
+        @classmethod
+        def today(cls):
+            return cls(2031, 3, 3)
+
+    patched = 0
+    for name, mod in list(sys.modules.items()):
+        if name.startswith("trading_agent") and getattr(mod, "datetime", None) is dt.datetime:
+            monkeypatch.setattr(mod, "datetime", Later)
+            patched += 1
+    assert patched >= 10   # the engine's modules really were walked
+    monkeypatch.setattr(time, "time", lambda: 1_930_000_000.0)
+    from trading_agent import forward
+    from tests import next_strategy_answers as built
+
+    def no_clock(*a, **k):
+        raise AssertionError("the accounts builder read the forward test's default clock")
+    monkeypatch.setattr(forward, "_now", no_clock)
+    assert built.NOW.isoformat() == "2026-12-15T10:30:00+05:30"
+    got = built.build_accounts(tmp_path)
+    assert json.loads(json.dumps(got)) == _fx()
+    assert max(p["date"] for p in got["state_forward_clear"]["forward"]["history"]) == "2026-12-14" and "2031" not in json.dumps(got)
+
+
+def test_the_strategy_builder_never_builds_a_groww_broker_or_reads_the_network(tmp_path, monkeypatch):
+    """A guard on the builder itself: any attempt to open a socket or to make a Groww broker fails the build."""
+    import socket
+
+    def refuse(*a, **k):
+        raise AssertionError("the strategy builder reached for the network")
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    from trading_agent import runner
+    monkeypatch.setattr(runner, "make_broker", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the strategy builder made a broker")))
+    from tests import next_strategy_answers as built
+    assert built.build_accounts(tmp_path / "again")["paper_failed"]["__error"]["status"] == 500
+    src = (HERE / "next_strategy_answers.py").read_text(encoding="utf-8")
+    assert not re.search(r"""broker\s*=\s*["']groww|make_broker|build_deps""", src)
+
+
+def test_strategy_accounts_shapes_are_the_engines_shapes(tmp_path):
+    from trading_agent import forward_telemetry, paper_refs
+    from trading_agent.forward import ForwardTest
+    from trading_agent.ui import App
+    from tests import next_strategy_answers as built
+    fx = _fx()
+    # a started account row: exactly what App.paper_accounts writes (ui.py), whose values come from ForwardTest.summary over the same file
+    probe_dir = tmp_path / "probe"
+    built.run_account(probe_dir, name=None, stock_step=0.01, fund_step=0.002, weeks=3)
+    summary = ForwardTest(probe_dir, universe="NIFTYMIDCAP150", price_fn=None).summary()
+    started_keys = {"key", "title", "about", "started", "since", "benchmark", "capital", "days", "top", "value", "strategy_return", "benchmark_return", "gap",
+                    "strategy_max_drawdown", "benchmark_max_drawdown", "charges_paid", "rebalances", "last_rebalance", "holdings", "history", "refs"}
+    waiting_keys, error_keys = {"key", "title", "about", "started"}, {"key", "title", "about", "started", "error"}
+    assert started_keys - {"key", "title", "about", "started", "since", "value", "holdings", "history", "refs"} <= set(summary)
+    by = {a["key"]: a for a in fx["paper"]["accounts"]}
+    assert [a["key"] for a in fx["paper"]["accounts"]] == [k for k, *_ in App.PAPER_ACCOUNTS] == ["forward", "model", "resmom", "top10", "brake", "cluster"]
+    assert set(by["forward"]) == set(by["model"]) == started_keys
+    assert set(by["resmom"]) == error_keys and by["resmom"]["started"] is False and by["resmom"]["error"].startswith("JSONDecodeError: ")
+    assert all(set(by[k]) == waiting_keys for k in ("top10", "brake", "cluster"))
+    assert [(a["title"], a["about"]) for a in fx["paper"]["accounts"]] == [(t, w) for _, _, t, w in App.PAPER_ACCOUNTS]
+    assert fx["paper"]["universe"] == "NIFTYMIDCAP150" and set(fx["paper"]) == {"universe", "accounts"}
+    assert all(set(a) == waiting_keys for a in fx["paper_none"]["accounts"]) and [a["key"] for a in fx["paper_none"]["accounts"]] == list(by)
+    f = by["forward"]
+    assert set(f["holdings"][0]) == {"symbol", "qty", "avg", "price", "value", "weight", "pl"} == set(summary["holdings"][0]) and len(f["holdings"]) <= 25
+    assert all(set(p) == {"date", "equity", "bench"} for p in f["history"]) and f["value"] == f["history"][-1]["equity"] and f["since"] == f["history"][0]["date"]
+    probe_line = paper_refs.lines_for({"2026-10-19": 100.0}, 6.0, start="2026-10-19", end="2026-10-20", strategy_return=0.01)[0]
+    assert [r["key"] for r in f["refs"]] == ["nifty50", "cash"] and all(set(r) == set(probe_line) for r in f["refs"])
+    assert "refs" in by["model"] and "6% a year assumed" in f["refs"][1]["note"]
+    assert {a["symbol"] for a in f["holdings"]} <= {f"SAMPLE-{c}" for c in "ABCDEFGHIJKLMNOPQRST"}
+    # the three unreadable forms: an account row with only an error, a failed read, a hostile error text the engine quotes from the file
+    assert fx["paper_failed"] == {"__error": {"status": 500, "message": "OSError: the forward folder could not be read (fixture)"}}
+    assert "<img src=x onerror=alert(1)>" in {a["key"]: a for a in fx["paper_hostile"]["accounts"]}["resmom"]["error"]
+    assert "<img src=x onerror=alert(1)>" in fx["state_forward_hostile"]["forward"]["error"]
+    assert set(fx["state_forward_unreadable"]["forward"]) == {"error"} and "JSONDecodeError" not in fx["state_forward_unreadable"]["forward"]["error"]   # the forward summary keeps str(e), without the class name
+    # the states of the state read: the keys the page needs, and the forward block's own keys
+    keep = {"now", "page", "settings", "halt", "forward", "backtest", "screen", "factor_backtest", "signal_lab", "running_jobs", "jobs", "costs"}
+    settings_keep = {"market", "currency", "paper_starting_cash", "price_band_filter", "asm_gsm_filter", "results_blackout_filter", "pledge_filter", "real_orders_persisted", "auto_trade_persisted"}
+    for k, st in fx.items():
+        if k.startswith("state_"):
+            assert set(st) == keep and set(st["settings"]) == settings_keep and st["page"] == "live" and st["halt"] is None, k
+            assert st["costs"]["model"] == "india_delivery" and set(st["costs"]["examples"]) == {"10000", "25000", "100000"}, k
+            assert all(st[r] is None for r in ("backtest", "screen", "factor_backtest", "signal_lab")) and st["running_jobs"] == [] and st["jobs"] == [], k
+    assert fx["state_empty"]["forward"] is None
+    for k in ("state_forward_new", "state_forward_clear", "state_forward_tripped"):
+        fw = fx[k]["forward"]
+        assert set(summary) <= set(fw) and set(fw["telemetry"]) == set(forward_telemetry.telemetry({}, 0.0)) and fw["universe"] == "NIFTYMIDCAP150" and fw["benchmark"] == "MID150BEES"
+        assert fw["rules"]["floor"] == 0.25 and fw["rules"]["buffer"] == 35 and re.fullmatch(r"\d{4}-\d{2}", fw["last_rebalance"])
+        tel = fw["telemetry"]
+        assert [c["name"] for c in tel["checks"]] == [c["name"] for c in forward_telemetry.telemetry({}, 0.0)["checks"]]
+        assert all(set(c) == {"name", "value", "target", "status", "text"} and c["status"] in {"ok", "warn", "n/a"} for c in tel["checks"]), k
+        assert all(set(p) == {"date", "build", "turnover", "charges", "active_share"} for p in tel["per_rebalance"]) and set(tel["gate"]) == {"armed", "tripped", "threshold", "text"}
+    assert fx["state_forward_new"]["forward"]["telemetry"]["gate"]["armed"] is False and fx["state_forward_new"]["forward"]["telemetry"]["gate"]["tripped"] is False
+    clear, tripped = fx["state_forward_clear"]["forward"]["telemetry"], fx["state_forward_tripped"]["forward"]["telemetry"]
+    assert clear["gate"] == {"armed": True, "tripped": False, "threshold": 0.2, "text": clear["gate"]["text"]} and clear["gate"]["text"].startswith("Friction gate clear")
+    assert tripped["gate"]["tripped"] is True and tripped["gate"]["armed"] is True and tripped["charge_share"] is None and tripped["gross_excess"] < 0
+    assert fx["state_forward_clear"]["forward"]["strategy_return"] > fx["state_forward_clear"]["forward"]["benchmark_return"]   # the stocks rose more than the fund
+    assert fx["state_forward_tripped"]["forward"]["benchmark_return"] > fx["state_forward_tripped"]["forward"]["strategy_return"]   # the fund rose, the stocks did not
+    assert any(c["status"] == "warn" for c in tripped["checks"]) and any(c["status"] == "ok" for c in clear["checks"])
+    assert [r["build"] for r in clear["per_rebalance"]] == [True, False, False] and len(fx["state_forward_new"]["forward"]["telemetry"]["per_rebalance"]) == 1
+
+
+def test_the_paper_accounts_read_is_named_in_the_strategy_service_alone():
+    """The page's one new read: `/api/paper-accounts` appears once under next/, in the strategy service, and nowhere is it posted."""
+    hits = {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8").count("/api/paper-accounts") for f in NEXT.rglob("*") if f.suffix in (".js", ".html", ".css")}
+    assert {k: v for k, v in hits.items() if v} == {"services/strategy-service.js": 1}
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    assert html.index("services/research-service.js") < html.index("services/strategy-service.js") < html.index("state/loader.js")
+    src = (NEXT / "services" / "strategy-service.js").read_text(encoding="utf-8")
+    assert re.findall(r'Api\.(get|post)\("([^"]+)"', src) == [("get", "/api/paper-accounts")]
