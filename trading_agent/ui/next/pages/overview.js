@@ -48,8 +48,9 @@
     var read = g.readings.length ? '<ul class="ov-readings">' + g.readings.map(function (r) {
       return '<li data-tone="' + tone(r.tone) + '"><span class="ov-reading-label">' + esc(r.label) + '</span><span class="ov-reading-text">' + esc(r.text) + "</span></li>";
     }).join("") + "</ul>" : "";
+    var asOf = g.asOfLine ? '<p class="ov-note">' + esc(g.asOfLine) + "</p>" : "";
     return '<div class="ov-regime-head" data-tone="' + tone(g.tone) + '">' + Badge.html(BADGE[tone(g.tone)], g.label) + '<span class="ov-score">Score ' + esc(g.score) + "</span></div>" +
-      reasons + (g.guidance ? '<p class="ov-guidance">' + esc(g.guidance) + "</p>" : "") + read +
+      reasons + (g.guidance ? '<p class="ov-guidance">' + esc(g.guidance) + "</p>" : "") + asOf + read +
       '<button type="button" class="ov-button" data-action="regime-refresh"' + (busy ? " disabled" : "") + ">" + (busy ? "Refreshing…" : "Refresh") + "</button>";
   }
 
@@ -72,7 +73,8 @@
       (h.sentence ? '<p class="ov-sentence">' + esc(h.sentence) + "</p>" : "");
   }
 
-  function section(name, o) { return Sec.html(Object.assign({id: SECTIONS[name], title: TITLES[name], retry: true}, o)); }
+  // the heading takes focus after an action redraws its section (tabindex -1: focusable by script, not a Tab stop)
+  function section(name, o) { return Sec.html(Object.assign({id: SECTIONS[name], title: TITLES[name], retry: true}, o)).replace("<h2 id=", '<h2 tabindex="-1" id='); }
 
   // The section's html for a model, or "" when it is hidden. The chart section is drawn by the page (it needs a mounted chart).
   function draw(name, m, extra) {
@@ -92,15 +94,20 @@
   // ---- the page ----------------------------------------------------------------------------------------------------------------
   function create(deps) {
     var Market = deps.Market, Portfolio = deps.Portfolio, Model = deps.Model, LV = deps.LastVisit, Chart = deps.ChartPanel;
-    var FETCH = {state: function () { return Market.state(); }, holdings: function () { return Portfolio.holdings(); }, equity: function () { return Portfolio.equityHistory(); },
+    var LOAD = {state: function () { return Market.state(); }, holdings: function () { return Portfolio.holdings(); }, equity: function () { return Portfolio.equityHistory(); },
       regime: function () { return Market.regime(); }, freshness: function () { return Market.freshness(); }, integration: function () { return Market.integration(); },
       health: function () { return Market.health(); }, approvals: function () { return Market.approvals(); }};
 
     var alive = false, root = null, onClick = null, onVisible = null, onHide = null, timer = null;
     var loaders = {}, stamp = {}, seq = 0, lastHtml = {}, lastRaw = {}, chart = null;
-    var cycleOpen = 0, refreshing = 0, lastMarker = null, sinceShown = false, shared = null;
+    var gen = 0, cycleOpen = 0, refreshing = 0, lastMarker = null, sinceShown = false, shared = null;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
+    var focusName = null;
+    function focusHeading(name) {
+      var el = slot(name), h = el ? el.querySelector("h2") : null;
+      if (h && typeof h.focus === "function") h.focus();
+    }
     function put(name, html) { var el = slot(name); if (!el || lastHtml[name] === html) return; lastHtml[name] = html; el.innerHTML = html; }
     function dropChart() { if (chart) { var c = chart; chart = null; try { c.destroy(); } catch (e) { /* already gone */ } } }
     function now() { return deps.now(); }
@@ -117,11 +124,13 @@
           put("chart", draw("chart", m));
           var mount = slot("chart") ? slot("chart").querySelector("[data-chart-mount]") : null;
           if (mount) chart = Chart.mount(mount, {title: "Value of holdings", points: m.chart.points, ranges: []});
+          if (focusName === "chart") { focusHeading("chart"); focusName = null; }
           return;
         }
         dropChart();
       }
       put(name, draw(name, m, name === "regime" && refreshing !== 0));
+      if (focusName === name) { focusHeading(name); if (name !== "regime" || refreshing === 0) focusName = null; }
     }
 
     function showLoading(name) {
@@ -130,14 +139,15 @@
       put(name, section(name, {state: "loading"}));
     }
 
-    // One section's load. `fetchers` is the route table to use (a fresh shared one per cycle, so a route is asked once per cycle).
-    function load(name, fetchers) {
+    // One section's load. `routes` is the route table to use (a fresh shared one per cycle, so a route is asked once per cycle).
+    function load(name, routes) {
       var s = ++seq; stamp[name] = s;
       var parts = {};
-      KEYS[name].forEach(function (k) { parts[k] = fetchers[k]; });
+      KEYS[name].forEach(function (k) { parts[k] = routes[k]; });
       cycleOpen++;
+      var g = gen;   // a load that finishes after a leave or a new render must not touch the new render's count
       return loaders[name].load(parts).then(function (res) {
-        cycleOpen--;
+        if (g === gen) cycleOpen--;
         if (!alive || res === null || stamp[name] !== s) return;
         paint(name, res);
       });
@@ -145,15 +155,16 @@
 
     function cycle(first) {
       shared = {};
-      var fetchers = {};
-      Object.keys(FETCH).forEach(function (k) { fetchers[k] = function () { return shared[k] || (shared[k] = Promise.resolve().then(FETCH[k])); }; });
+      var routes = {};
+      Object.keys(LOAD).forEach(function (k) { routes[k] = function () { return shared[k] || (shared[k] = Promise.resolve().then(LOAD[k])); }; });
       // asked in a fixed order, one call per route
-      return Promise.all(NAMES.map(function (n) { if (first) showLoading(n); return load(n, fetchers); }));
+      return Promise.all(NAMES.map(function (n) { if (first) showLoading(n); return load(n, routes); }));
     }
 
     function refreshAll() { if (!alive || cycleOpen > 0) return Promise.resolve(); return cycle(false); }
 
-    function seed() { if (lastMarker && !LV.read()) LV.mark(lastMarker); }
+    // only when nothing at all is stored: a value the old page could still use is never replaced here
+    function seed() { if (lastMarker && !LV.read() && !(typeof LV.exists === "function" ? LV.exists() : false)) LV.mark(lastMarker); }
 
     function startTimer() { if (timer === null) timer = deps.setInterval(function () { if (alive && deps.doc.hidden !== true) refreshAll(); }, EVERY_MS); }
     function stopTimer() { if (timer !== null) { deps.clearInterval(timer); timer = null; } }
@@ -161,10 +172,11 @@
     function retry(id) {
       var name = NAMES.filter(function (n) { return SECTIONS[n] === id; })[0];
       if (!name) return;
+      focusName = name;
       showLoading(name);
-      var fetchers = {};
-      Object.keys(FETCH).forEach(function (k) { fetchers[k] = FETCH[k]; });
-      load(name, fetchers);
+      var routes = {};
+      Object.keys(LOAD).forEach(function (k) { routes[k] = LOAD[k]; });
+      load(name, routes);
     }
 
     function markSeen() {
@@ -172,16 +184,17 @@
       LV.mark(lastMarker);
       sinceShown = false;
       if (lastRaw.since) paint("since", lastRaw.since);
+      focusHeading("chart");   // the section that was pressed is gone: land on the next heading, not on the page body
     }
 
     function refreshRegime() {
       if (refreshing !== 0) return;
-      var s = ++seq; stamp.regime = s; refreshing = s;
+      var s = ++seq; stamp.regime = s; refreshing = s; focusName = "regime";
       if (lastRaw.regime) paint("regime", lastRaw.regime);
       cycleOpen++;
+      var g = gen;
       loaders.regime.load({regime: function () { return Market.regime({refresh: true}); }}).then(function (res) {
-        cycleOpen--;
-        if (refreshing === s) refreshing = 0;
+        if (g === gen) { cycleOpen--; if (refreshing === s) refreshing = 0; }
         if (!alive || res === null || stamp.regime !== s) return;
         paint("regime", res);
         if (lastRaw.headline && res.regime && res.regime.ok === true) paint("headline", Object.assign({}, lastRaw.headline, {regime: res.regime}));   // its market sentence follows
@@ -189,7 +202,7 @@
     }
 
     function teardown() {
-      alive = false;
+      alive = false; gen++;
       NAMES.forEach(function (n) { if (loaders[n]) loaders[n].cancel(); });
       stopTimer(); dropChart();
       if (root && onClick) root.removeEventListener("click", onClick);

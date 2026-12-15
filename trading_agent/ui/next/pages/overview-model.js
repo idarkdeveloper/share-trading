@@ -27,7 +27,9 @@
     return n + (n === 1 ? " trading day old" : " trading days old");
   }
 
-  function headline(h, regime) {
+  function savedToday(iso, now) { return F.isTime(iso) && /^\d\d:\d\d IST$/.test(F.ist(iso, now)); }
+
+  function headline(h, regime, now) {
     var d = dataOf(h);
     var empty = function (message, fresh) {
       return {state: "empty", message: message, value: {text: NA}, change: {text: NA, tone: "none", label: "Profit or loss on holdings"}, sentence: "", freshness: fresh};
@@ -40,8 +42,15 @@
       return errorPart({value: {text: NA}, change: {text: NA, tone: "none", label: "Profit or loss on holdings"}, sentence: "", freshness: {state: "unavailable", asOf: null, why: "could not be read"}});
     }
     var saved = d.source === "saved";
-    var fresh = saved ? {state: "stale", asOf: d.saved_at, why: "saved figures, " + ageWords(d)}
-      : {state: F.isTime(d.at) ? "fresh" : "unverified", asOf: d.at};
+    // A saved answer is never a live read. When the market is closed and the engine says the saved copy covers the latest completed
+    // session (market_closed true, age 0 trading days), it IS the last close: nothing newer exists, so it is not stale; it says
+    // "from today's close" or, when saved on an earlier day (a weekend or holiday), "from the last close". Any other saved answer
+    // (Groww could not be read) is stale, with its age.
+    var closedCopy = saved && d.market_closed === true && d.age_trading_days === 0;
+    var fresh;
+    if (closedCopy) fresh = {state: "fresh", asOf: d.saved_at, why: savedToday(d.saved_at, now) ? "from today's close" : "from the last close (market closed)"};
+    else if (saved) fresh = {state: "stale", asOf: d.saved_at, why: "saved figures, " + ageWords(d)};
+    else fresh = {state: F.isTime(d.at) ? "fresh" : "unverified", asOf: d.at};
     if (!d.holdings.length) return empty("No holdings", fresh);
     var unpriced = Array.isArray(d.unpriced) ? d.unpriced.length : 0;
     var noneWorth = d.holdings.every(function (x) { return !isObj(x) || !isNum(x.value); }) || unpriced >= d.holdings.length;
@@ -49,8 +58,8 @@
     var changeText = pl.text === NA ? NA : pl.text + (pct.text === NA ? "" : " (" + pct.text + ")");
     var bits = [];
     if (saved) {
-      var reason = text(d.reason);
-      bits.push("These are saved figures from " + F.ist(d.saved_at) + ", " + ageWords(d) + ", not a live read" + (reason ? " (" + reason + ")" : "") + ".");
+      var reason = text(d.reason), prices = text(d.prices);   // the engine's own words for where the prices came from
+      bits.push("Holdings saved " + F.ist(d.saved_at, now) + (prices ? ", prices: " + prices : "") + "." + (closedCopy ? "" : " " + ageWords(d) + ", not a live read") + (reason ? " (" + reason + ")" : "") + (closedCopy ? "" : "."));
     } else {
       bits.push("Read from Groww at " + F.ist(d.at) + ".");
     }
@@ -87,20 +96,36 @@
   var MARKETS = ["nifty50", "sp500", "nasdaq_fut", "nikkei", "india_vix", "usdinr", "brent"];
   var REGIMES = {risk_on: ["Risk on", "profit"], risk_off: ["Risk off", "loss"], neutral: ["Neutral", "none"]};
 
+  var MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // "2026-12-14" -> {key: "2026-12-14", text: "14 Dec 2026"} for a real calendar day, else null. The regime's as_of is a DATE: the previous close.
+  function day(v) {
+    var m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], d = +m[3], c = new Date(Date.UTC(y, mo - 1, d));
+    if (c.getUTCFullYear() !== y || c.getUTCMonth() !== mo - 1 || c.getUTCDate() !== d) return null;
+    return {key: v, text: d + " " + MONTH[mo - 1] + " " + y};
+  }
+  function asOfLine(days) {
+    if (!days.length || days.some(function (x) { return x === null; })) return "Previous close · date not known";
+    var oldest = days.reduce(function (a, b) { return b.key < a.key ? b : a; }), same = days.every(function (x) { return x.key === oldest.key; });
+    return "Previous close · " + (same ? "" : "oldest from ") + oldest.text;
+  }
+
   function regimePart(r) {
     var d = dataOf(r);
-    if (!d || (typeof d.regime !== "string" && !isObj(d.markets))) return errorPart({label: "Not known", tone: "none", score: NA, reasons: [], guidance: "", readings: []});
+    if (!d || (typeof d.regime !== "string" && !isObj(d.markets))) return errorPart({label: "Not known", tone: "none", score: NA, reasons: [], guidance: "", readings: [], asOfLine: ""});
     var known = typeof d.regime === "string" && Object.prototype.hasOwnProperty.call(REGIMES, d.regime) ? REGIMES[d.regime] : ["Not known", "none"];
-    var readings = [];
+    var readings = [], days = [];
     MARKETS.forEach(function (k) {
       var m = isObj(d.markets) ? d.markets[k] : null;
       if (!isObj(m)) return;
       var move = F.signed(m.ret_1d, "pct");
-      readings.push({label: text(m.label) || k, text: F.number(m.last) + " · " + move.text, tone: move.tone});
+      readings.push({label: text(m.label) || k, text: F.number(m.last) + " · " + move.text + (move.text === NA ? "" : " 1 day"), tone: move.tone});
+      days.push(day(m.as_of));
     });
     var s = d.score;
     return {state: "ready", label: known[0], tone: known[1], score: isNum(s) ? (s > 0 ? "+" : s < 0 ? "−" : "") + F.number(Math.abs(s)) : NA,
-      reasons: Array.isArray(d.signals) ? d.signals.filter(function (x) { return text(x); }) : [], guidance: text(d.guidance) || "", readings: readings};
+      reasons: Array.isArray(d.signals) ? d.signals.filter(function (x) { return text(x); }) : [], guidance: text(d.guidance) || "", readings: readings, asOfLine: asOfLine(days)};
   }
 
   // ---- the status strip --------------------------------------------------------------------------------------------------------
@@ -162,6 +187,7 @@
     if (hl && isObj(hl.counts) && isNum(hl.counts.failing)) {
       if (hl.counts.failing > 0) chips.push({text: hl.counts.failing === 1 ? "1 data source is failing" : hl.counts.failing + " data sources are failing", href: "#health"});
     } else missed.push("data sources");
+    if (st && isObj(st.forward) && Object.prototype.hasOwnProperty.call(st.forward, "error")) missed.push("friction gate");
     var gate = st && isObj(st.forward) && isObj(st.forward.telemetry) && isObj(st.forward.telemetry.gate) ? st.forward.telemetry.gate : null;
     if (gate && gate.tripped === true) chips.push({text: "The friction gate has tripped", href: "#strategy"});
     return {chips: chips, note: missed.length ? "Could not check: " + missed.join(", ") : null};
@@ -221,7 +247,7 @@
     KEYS.forEach(function (k) { r[k] = isObj(raw[k]) ? raw[k] : {ok: false, status: 0, message: "Could not load this."}; });
     var st = dataOf(r.state), states = {};
 
-    var head = headline(r.holdings, dataOf(r.regime));
+    var head = headline(r.holdings, dataOf(r.regime), now);
     states.headline = head.state;
 
     var pts = [];

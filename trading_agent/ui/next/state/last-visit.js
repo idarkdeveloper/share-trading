@@ -22,6 +22,11 @@
           return clean(JSON.parse(raw));
         } catch (e) { return null; }
       },
+      // true when anything is stored under the key, usable or not (or when storage cannot be asked): a caller that writes on its own,
+      // as the automatic seed does, leaves such a value alone; only an explicit "Mark all seen" replaces it
+      exists: function () {
+        try { return storage.getItem(KEY) !== null && storage.getItem(KEY) !== undefined; } catch (e) { return true; }
+      },
       mark: function (marker) {
         try {
           var m = clean(marker);
@@ -35,6 +40,7 @@
   var api = {
     create: create,
     read: function () { return create(browserStore()).read(); },
+    exists: function () { return create(browserStore()).exists(); },
     mark: function (marker) { create(browserStore()).mark(marker); }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

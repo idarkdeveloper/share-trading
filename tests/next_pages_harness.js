@@ -266,7 +266,7 @@ check("overview model: the regime panel", () => {
   const m = build(live());
   assert.strictEqual(m.regime.state, "ready"); assert.strictEqual(m.regime.label, "Risk on"); assert.strictEqual(m.regime.tone, "profit"); assert.strictEqual(m.regime.score, "+3");
   assert.deepStrictEqual(m.regime.reasons, ["Nifty above 200-day MA", "S&P 500 +0.2% over 5 days", "India VIX 14.0 (calm)"]); assert.ok(/Normal sizing/.test(m.regime.guidance));
-  assert.deepStrictEqual(m.regime.readings[0], {label: "Nifty 50", text: "24,180 · ▲ +0.08%", tone: "profit"});
+  assert.deepStrictEqual(m.regime.readings[0], {label: "Nifty 50", text: "24,180 · ▲ +0.08% 1 day", tone: "profit"});
   assert.strictEqual(m.regime.readings.length, 7);
   for (const [v, label, tone] of [["risk_off", "Risk off", "loss"], ["neutral", "Neutral", "none"], ["weird", "Not known", "none"], [undefined, "Not known", "none"], [5, "Not known", "none"]]) {
     const r = live(); r.regime.data.regime = v; const x = build(r).regime; assert.strictEqual(x.label, label); assert.strictEqual(x.tone, tone);
@@ -275,6 +275,28 @@ check("overview model: the regime panel", () => {
   const bad = live(); bad.regime.data = {error: "boom"}; assert.strictEqual(build(bad).regime.state, "error");
   const part = live(); delete part.regime.data.markets.brent; part.regime.data.markets.nikkei.ret_1d = null; const rd = build(part).regime.readings;
   assert.strictEqual(rd.length, 6); assert.strictEqual(rd.find((x) => x.label === "Nikkei").text, "38,290 · Not available");
+  assert.strictEqual(m.regime.asOfLine, "Previous close · 14 Dec 2026");
+});
+check("overview model: the regime readings say which day they are from", () => {
+  const r = live(); r.regime.data.markets.sp500.as_of = "2026-12-11"; assert.strictEqual(build(r).regime.asOfLine, "Previous close · oldest from 11 Dec 2026");
+  const a = live(); a.regime.data.markets.nikkei.as_of = null; assert.strictEqual(build(a).regime.asOfLine, "Previous close · date not known");
+  for (const bad of ["2026-02-30", "garbage", 5, ""]) { const b = live(); b.regime.data.markets.nikkei.as_of = bad; assert.strictEqual(build(b).regime.asOfLine, "Previous close · date not known", String(bad)); }
+  const n = live(); n.regime.data.markets = {}; assert.strictEqual(build(n).regime.asOfLine, "Previous close · date not known");
+});
+check("overview model: saved figures on a closed market are from the close, not a failure", () => {
+  const mk = (age, closed, at) => { const r = asResults(fx("overview-saved")); Object.assign(r.holdings.data, {age_trading_days: age, market_closed: closed, saved_at: at}); return build(r).headline; };
+  let h = mk(0, true, "2026-12-15T09:00:00+05:30"); assert.strictEqual(h.freshness.state, "fresh"); assert.strictEqual(h.freshness.why, "from today's close"); assert.ok(/saved/i.test(h.sentence));
+  h = mk(0, true, "2026-12-12T15:45:00+05:30"); assert.strictEqual(h.freshness.state, "fresh"); assert.strictEqual(h.freshness.why, "from the last close (market closed)");
+  h = mk(1, true, "2026-12-14T15:45:00+05:30"); assert.strictEqual(h.freshness.state, "stale"); assert.ok(/1 trading day old/.test(h.freshness.why));
+  h = mk(0, false, "2026-12-15T09:00:00+05:30"); assert.strictEqual(h.freshness.state, "stale");   // saved because Groww could not be read, not because the market is closed
+  h = mk(0, true, "2026-12-15T09:00:00"); assert.strictEqual(h.freshness.state, "fresh");   // Format decides: a time with no zone is shown as "Time not verified"
+  const r = asResults(fx("overview-saved")); assert.ok(/prices: yahoo \(delayed\)/.test(build(r).headline.sentence)); r.holdings.data.prices = "groww"; assert.ok(/prices: groww/.test(build(r).headline.sentence) && !/yahoo/i.test(build(r).headline.sentence));
+  delete r.holdings.data.prices; assert.ok(!/prices:/.test(build(r).headline.sentence) && !/yahoo/i.test(build(r).headline.sentence));
+});
+check("overview model: a friction gate that could not be read is named in the could-not-check line", () => {
+  const r = live(); r.state.data.forward = {error: "forward file unreadable"}; assert.ok(/Could not check: friction gate$/.test(build(r).needsNote), build(r).needsNote);
+  const n = live(); n.state.data.forward = null; assert.strictEqual(build(n).needsNote, null);
+  const x = live(); x.approvals = {ok: false, status: 500, message: "x"}; x.state.data.forward = {error: "e"}; assert.strictEqual(build(x).needsNote, "Could not check: approvals, friction gate");
 });
 check("overview model: the status strip", () => {
   const m = build(live()); const by = Object.fromEntries(m.status.map((s) => [s.label, s]));
@@ -346,6 +368,11 @@ check("last visit: the old dashboard's key and shape, read tolerantly", () => {
   assert.strictEqual(LastVisit.create(null).read(), null); assert.strictEqual(LastVisit.read(), null);   // no localStorage under Node
   assert.strictEqual(LastVisit.create(memStore({liveSeen: JSON.stringify({at: "x", deals: Array.from({length: 900}, (_, i) => "k" + i)})})).read().deals.length, 500);
 });
+check("last visit: exists() tells a value that is there but not usable from nothing at all", () => {
+  assert.strictEqual(LastVisit.create(memStore()).exists(), false); assert.strictEqual(LastVisit.create(memStore({liveSeen: "x".repeat(300000)})).exists(), true);
+  assert.strictEqual(LastVisit.create(memStore({liveSeen: "not json"})).exists(), true); assert.strictEqual(LastVisit.create({getItem() { throw new Error("no"); }}).exists(), true);   // unknown: do not overwrite
+  assert.strictEqual(LastVisit.create(null).exists(), true);
+});
 check("last visit: mark writes only {at, deals} under liveSeen, and never throws", () => {
   const st = memStore(), lv = LastVisit.create(st);
   lv.mark({at: "2026-12-15T05:00:00+00:00", deals: ["a"], holdings: [{symbol: "SAMPLE-A"}], extra: 1});
@@ -359,7 +386,7 @@ check("last visit: mark writes only {at, deals} under liveSeen, and never throws
 // ---- the Overview page, driven with a fake element, fake services, fake timers ---------------------------------------------------
 const SECTIONS = {headline: "ov-headline", needs: "ov-needs", since: "ov-since", chart: "ov-chart", regime: "ov-regime", status: "ov-status", investors: "ov-investors", latest: "ov-latest"};
 function fakeRoot() {
-  const root = {listeners: {}, adds: 0, removes: 0, slots: {}, writes: {}};
+  const root = {listeners: {}, adds: 0, removes: 0, slots: {}, writes: {}, focused: []};
   const names = [...Object.keys(SECTIONS), "tiles"];
   root.addEventListener = (t, f) => { root.adds++; (root.listeners[t] = root.listeners[t] || []).push(f); };
   root.removeEventListener = (t, f) => { root.removes++; root.listeners[t] = (root.listeners[t] || []).filter((x) => x !== f); };
@@ -370,7 +397,7 @@ function fakeRoot() {
     let h = ""; const slot = {mount: {innerHTML: ""}};
     root.writes[n] = 0;
     Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; }});
-    slot.querySelector = (sel) => (/data-chart-mount/.test(sel) && /data-chart-mount/.test(h) ? slot.mount : null);
+    slot.querySelector = (sel) => (/data-chart-mount/.test(sel) && /data-chart-mount/.test(h) ? slot.mount : sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h) ? {focus: () => { root.focused.push(n); }} : null);
     return slot;
   }
   root.querySelector = (sel) => { const m = /\[data-slot="([a-z]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
@@ -401,7 +428,7 @@ function rig2(fixtureName, over) {
   const timers = {fns: [], cleared: 0}, doc = fakeTarget(), win = fakeTarget(), marks = [], chart = {mounts: 0, updates: 0, destroys: 0, last: null};
   let stored = over && over.lastVisit !== undefined ? over.lastVisit : null;
   const deps = {Market, Portfolio, Loader, Model: OverviewModel, Format, doc, win, now: () => NOW,
-    LastVisit: {read: () => stored, mark: (m) => { marks.push(m); stored = m; }},
+    LastVisit: {read: () => stored, exists: () => (over && over.hasValue === true) || stored !== null, mark: (m) => { marks.push(m); stored = m; }},
     ChartPanel: {mount: (el, o) => { chart.mounts++; chart.last = o; return {update: () => { chart.updates++; }, destroy: () => { chart.destroys++; }}; }},
     setInterval: (f, ms) => { timers.fns.push({f, ms, on: true}); return timers.fns.length; }, clearInterval: (id) => { if (timers.fns[id - 1] && timers.fns[id - 1].on) { timers.fns[id - 1].on = false; timers.cleared++; } }};
   return {deps, calls, gates, counts, timers, doc, win, marks, chart, root: fakeRoot(), page: OverviewPage.create(deps), setStored: (v) => { stored = v; }};
@@ -467,16 +494,31 @@ check("overview page: refreshes every 60 s while shown and visible, never overla
   const r = rig2(); await r.page.render(r.root); const t = r.timers.fns[0]; assert.strictEqual(t.ms, 60000); assert.strictEqual(r.timers.fns.length, 1);
   const n = r.counts.state; t.f(); await settle(); assert.strictEqual(r.counts.state, n + 1);
   assert.ok(!r.root.html("headline").includes('data-state="loading"'), "a refresh keeps the figures on screen");
-  r.gates.state = deferred(); t.f(); const m = r.counts.state; t.f(); t.f(); assert.strictEqual(r.counts.state, m); r.gates.state.res(); await settle();
+  r.gates.state = deferred(); t.f(); await settle(); const m = r.counts.state; assert.strictEqual(m, n + 2); t.f(); t.f(); await settle(); assert.strictEqual(r.counts.state, m); r.gates.state.res(); await settle();
   r.doc.hidden = true; const k = r.counts.state; t.f(); await settle(); assert.strictEqual(r.counts.state, k);
   r.doc.fire("visibilitychange"); assert.strictEqual(t.on, false); r.doc.hidden = false; r.doc.fire("visibilitychange"); await settle(); assert.ok(r.counts.state > k); assert.strictEqual(r.timers.fns.filter((x) => x.on).length, 1);
   r.page.leave();
+});
+check("overview page: a leave in the middle of a load does not let later refreshes overlap", async () => {
+  const r = rig2(); const g1 = deferred(); r.gates.state = g1; const first = r.page.render(r.root); await settle();
+  r.page.leave(); r.gates.state = null; const root2 = fakeRoot(); await r.page.render(root2);   // the second render settles on its own
+  g1.res(); await first; await settle();   // the cancelled loads of the first render answer now
+  const t = r.timers.fns.filter((x) => x.on)[0]; assert.ok(t); r.gates.state = deferred(); const n = r.counts.state;
+  t.f(); await settle(); t.f(); t.f(); await settle(); assert.strictEqual(r.counts.state, n + 1, "a refresh is still open: no second one may start");
+  r.gates.state.res(); await settle(); t.f(); await settle(); assert.strictEqual(r.counts.state, n + 2); r.page.leave();
 });
 check("overview page: an older answer never overwrites a newer one", async () => {
   const r = rig2(); r.gates.equity = deferred(); const done = r.page.render(r.root); await settle();
   const old = r.gates.equity; r.gates.equity = null; r.root.clickRetry("ov-chart"); await settle(); assert.ok(r.root.html("chart").includes('data-state="ready"'));
   const w = r.root.writes.chart; old.res(); await done; await settle();   // the first load's equity answer would arrive after the retry's; it must not draw or remount
   assert.strictEqual(r.root.writes.chart, w); assert.strictEqual(r.chart.mounts, 1); r.page.leave();
+});
+check("overview page: after a retry, the regime Refresh or Mark all seen, focus lands on a section heading, not on the page body", async () => {
+  const r = rig2(null, {lastVisit: {at: "2026-12-14T00:00:00+00:00", deals: []}}); await r.page.render(r.root); assert.deepStrictEqual(r.root.focused, []);
+  r.root.clickRetry("ov-chart"); await settle(); assert.ok(r.root.focused.includes("chart"), JSON.stringify(r.root.focused));
+  r.root.focused.length = 0; r.root.clickAction("regime-refresh"); await settle(); assert.ok(r.root.focused.length >= 1 && r.root.focused.every((n) => n === "regime"), JSON.stringify(r.root.focused));
+  r.root.focused.length = 0; r.root.clickAction("mark-seen"); assert.strictEqual(r.root.focused.length, 1); assert.ok(r.root.focused[0] !== "since");
+  assert.ok(/<h2 tabindex="-1" id="section-ov-regime-title"/.test(r.root.html("regime"))); r.page.leave();
 });
 check("overview page: Mark all seen stores the model's marker and hides the section", async () => {
   const lv = {at: "2026-12-14T00:00:00+00:00", deals: ["e21d2be561c1342e"]}; const r = rig2(null, {lastVisit: lv}); await r.page.render(r.root);
@@ -488,6 +530,12 @@ check("overview page: a browser with no marker gets one when the tab is hidden o
   const r = rig2(); await r.page.render(r.root); assert.strictEqual(r.marks.length, 0); assert.strictEqual(r.root.html("since"), "");
   r.doc.hidden = true; r.doc.fire("visibilitychange"); assert.strictEqual(r.marks.length, 1); r.win.fire("pagehide"); assert.strictEqual(r.marks.length, 1);
   const r2 = rig2(null, {lastVisit: {at: "2026-12-14T00:00:00+00:00", deals: []}}); await r2.page.render(r2.root); r2.win.fire("pagehide"); assert.strictEqual(r2.marks.length, 0); r2.page.leave(); r.page.leave();
+});
+check("overview page: a marker that exists but cannot be read is never overwritten by the automatic seed", async () => {
+  const r = rig2(null, {hasValue: true}); await r.page.render(r.root); r.doc.hidden = true; r.doc.fire("visibilitychange"); r.win.fire("pagehide"); assert.strictEqual(r.marks.length, 0); r.page.leave();
+});
+check("overview page: the regime panel says which day its readings are from", async () => {
+  const r = rig2(); await r.page.render(r.root); assert.ok(r.root.html("regime").includes("Previous close · 14 Dec 2026")); r.page.leave();
 });
 check("overview page: the regime Refresh asks once, is off while it runs, and a failure shows the error sentence", async () => {
   const r = rig2(); await r.page.render(r.root); r.gates.regime = deferred(); const n = r.calls.filter((c) => c[0] === "regime").length;

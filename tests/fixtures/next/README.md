@@ -34,3 +34,16 @@ linked, approvals refused with 403, as on the offline sample dashboard) have the
 - A day change for the whole portfolio. No GET route returns one; the old page adds up per-holding candle moves in the browser.
 - A buy-filter result for a recommendation. The filters run when the recommendation is sent and are not saved with it.
 - A link from a recommendation to an order or an offer. An offer carries `symbol`, `side` and `headline`, never the recommendation's `index`.
+
+## Which shapes are checked against engine functions, and which are not
+
+Checked by calling the engine (see `tests/test_next_pages.py`): holdings rows and totals (`runner._assemble`), the saved answer
+(`runner.trading_days_old`), regime (`regime.compute_regime`), freshness (`safety.freshness`, `safety.watch_info`), the integration line
+(`integration.status_line`) and the integration top level (`App.integration`), health rows (`health._row`), the friction gate
+(`forward_telemetry.telemetry`), approvals top level (`live_approval.api_state`) and offer fields (`live_approval.PUBLIC_FIELDS`),
+account (`Account.to_dict`), deals (`DisclosedTrade.to_dict`).
+
+Not checked against a function, because the engine has none to call: a recommendation's keys. The record is built inline inside the
+`record_recommendation` tool in `trading_agent/agent.py` (action, ticker, headline, rationale, confidence, suggested_notional_usd,
+currency, investor) with `at` added by `State.record_recommendation`; `index` and `dismissed` are added by the dashboard. That key list is
+frozen in the test and must be updated by hand if the tool changes.

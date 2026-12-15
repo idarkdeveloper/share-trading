@@ -100,7 +100,6 @@ def test_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert set(live["equity"]) == {"days"} and all(set(d) == {"day", "value", "invested"} for d in live["equity"]["days"])
     (tmp_path / safety.WATCH_FILE).write_text("{}", encoding="utf-8")
     assert set(live["freshness"]) == set(safety.freshness(tmp_path, now)) and set(live["freshness"]["watch"]) == set(safety.watch_info(tmp_path, now, True))
-    assert set(live["integration"]) == {"enabled", "running", "canary", "line", "last"}
     assert set(live["integration"]["line"]) == set(integration.status_line(tmp_path, now))
     row = health._row("x", "X", [], now=now)
     assert all(set(s) == set(row) for s in live["health"]["sources"]) and set(live["health"]["counts"]) == set(health.STATUS_ORDER)
@@ -112,7 +111,20 @@ def test_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert set(st["account"]) == set(Account(0.0, 0.0).to_dict())
     assert set(st["deals"][0]) == (set(DisclosedTrade("a", "b", "c", "d", "e", "f", "g", {}).to_dict()) - {"raw"}) | {"status", "client_type", "who"}
     assert set(st["recommendations"][0]) == {"at", "action", "ticker", "headline", "rationale", "confidence", "suggested_notional_usd", "currency", "investor", "index"}
-    assert set(st["forward"]["telemetry"]["gate"]) == {"armed", "tripped", "threshold", "text"}
+    from trading_agent import forward_telemetry
+    assert set(st["forward"]["telemetry"]["gate"]) == set(forward_telemetry.telemetry({}, 0.0)["gate"])
     assert set(live["approvals"]["open"][0]) == set(PUBLIC_FIELDS) | {"remark"}
     assert unlinked["approvals"]["__error"]["status"] == 403 and unlinked["state"]["page"] == "demo"
     assert saved["approvals"] == {"on": False}
+
+
+def test_integration_and_approvals_top_levels_are_what_the_engine_returns(settings):
+    from trading_agent import live_approval
+    from trading_agent.broker import LocalPaperBroker
+    from trading_agent.ui import App
+    live = json.loads((HERE / "fixtures" / "next" / "overview-live.json").read_text(encoding="utf-8"))
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    app = App(settings, broker=LocalPaperBroker(settings.state_dir / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0), dotenv=None)
+    assert set(live["integration"]) == set(app.integration())
+    settings.live_approval = True
+    assert set(live["approvals"]) == set(live_approval.api_state(settings))
