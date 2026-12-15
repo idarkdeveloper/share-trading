@@ -836,6 +836,48 @@
  "approve_started": {
   "started": true
  },
+ "executing": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": null,
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 100000.0,
+   "max_order_pct": 20.0,
+   "max_order": 20000.0,
+   "pending_raise": null
+  },
+  "used": 0,
+  "remaining": 100000.0,
+  "approved_today": 1,
+  "open": [],
+  "recent": [
+   {
+    "id": "6a7b8c9d0e1f",
+    "code": "6A7B",
+    "side": "buy",
+    "symbol": "SAMPLE-A",
+    "qty": 12,
+    "ref_price": 250.0,
+    "est_value": 3000.0,
+    "status": "executing",
+    "mode": "dry",
+    "created_at": "2026-12-15T10:20:00+05:30",
+    "expires_at": "2026-12-15T10:50:00+05:30",
+    "headline": "Sample Investor One bought SAMPLE-A",
+    "confidence": "medium",
+    "filled": null,
+    "fill_price": null,
+    "error": null,
+    "approved_via": "app",
+    "approved_at": "2026-12-15T10:30:00+05:30",
+    "remark": null
+   }
+  ],
+  "positions": {}
+ },
  "approve_unreviewed": {
   "__error": {
    "status": 400,
@@ -852,6 +894,25 @@
   "__error": {
    "status": 403,
    "message": "HALT is set since 15 Dec 10:25 IST (kill switch, by sample): refusing to use /api/approvals/approve. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "state_live": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "halt": null,
+  "settings": {
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
   }
  },
  "state_halted": {
@@ -878,24 +939,136 @@
    "prices": "yahoo"
   }
  },
- "state_live": {
-  "now": "2026-12-15T05:00:00+00:00",
-  "page": "live",
-  "halt": null,
-  "settings": {
-   "auto_trade": false,
-   "real_orders_persisted": false,
-   "auto_trade_persisted": false
+ "approve_refusals": {
+  "no_such_offer": {
+   "__error": {
+    "status": 400,
+    "message": "No such offer."
+   }
   },
-  "connections": {
-   "claude": true,
-   "groww": false,
-   "groww_credentials": false,
-   "groww_live_orders": false,
-   "groww_gtt_active": false,
-   "data": "nse",
-   "prices": "yahoo"
+  "not_reviewed": {
+   "__error": {
+    "status": 400,
+    "message": "Review the offer first (the final price, cash and every check), then approve it."
+   }
+  },
+  "already_rejected": {
+   "__error": {
+    "status": 400,
+    "message": "This offer is already rejected."
+   }
+  },
+  "already_done": {
+   "__error": {
+    "status": 400,
+    "message": "This offer is already done."
+   }
+  },
+  "expired": {
+   "__error": {
+    "status": 400,
+    "message": "This offer is already expired."
+   }
+  },
+  "made_in_practice_now_real": {
+   "__error": {
+    "status": 400,
+    "message": "This offer was made in practice mode and approvals are now real. Wait for a new offer."
+   }
+  },
+  "made_real_now_practice": {
+   "__error": {
+    "status": 400,
+    "message": "This offer was made with real orders and approvals are now practice. Wait for a new offer."
+   }
+  },
+  "price_moved": {
+   "__error": {
+    "status": 400,
+    "message": "the price moved 2.0% (limit 1%): ask for a new offer"
+   }
+  },
+  "auto_trade": {
+   "__error": {
+    "status": 400,
+    "message": "AUTO_TRADE is on: approvals only work with AUTO_TRADE=false (one way to place orders, not two)."
+   }
+  },
+  "real_orders_off": {
+   "__error": {
+    "status": 400,
+    "message": "GROWW_LIVE_ORDERS is off: real orders are disabled."
+   }
+  },
+  "market_closed": {
+   "__error": {
+    "status": 400,
+    "message": "The market is closed: offers are valid only while it is open."
+   }
+  },
+  "halted": {
+   "__error": {
+    "status": 400,
+    "message": "HALT is set since 15 Dec 10:25 IST (kill switch, by sample): refusing to place an approved order. Release with: python -m trading_agent kill-switch --release"
+   }
+  },
+  "cash": {
+   "__error": {
+    "status": 400,
+    "message": "₹100 free for ₹3,000"
+   }
+  },
+  "buy_filter": {
+   "__error": {
+    "status": 400,
+    "message": "SAMPLE-A: circuit limit reached (invented)"
+   }
+  },
+  "day_brake": {
+   "__error": {
+    "status": 400,
+    "message": "day brake: the live account is down 3.0% from the previous close (invented)"
+   }
+  },
+  "per_order_limit": {
+   "__error": {
+    "status": 400,
+    "message": "₹3,000 of at most ₹400 per order (20% of the budget)"
+   }
+  },
+  "no_price": {
+   "__error": {
+    "status": 400,
+    "message": "No price for SAMPLE-A right now: nothing placed."
+   }
   }
+ },
+ "approve_exception": {
+  "__error": {
+   "status": 400,
+   "message": "PermissionError: the offer file is locked (invented)"
+  }
+ },
+ "approve_exception_offer": {
+  "id": "6a7b8c9d0e1f",
+  "code": "6A7B",
+  "side": "buy",
+  "symbol": "SAMPLE-A",
+  "qty": 12,
+  "ref_price": 250.0,
+  "est_value": 3000.0,
+  "status": "done",
+  "mode": "dry",
+  "created_at": "2026-12-15T10:20:00+05:30",
+  "expires_at": "2026-12-15T10:50:00+05:30",
+  "headline": "Sample Investor One bought SAMPLE-A",
+  "confidence": "medium",
+  "filled": 12.0,
+  "fill_price": 250.0,
+  "error": null,
+  "approved_via": "app",
+  "approved_at": "2026-12-15T10:30:00+05:30",
+  "remark": null
  },
  "dry_raise": {
   "on": true,

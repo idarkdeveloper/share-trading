@@ -21,6 +21,7 @@
   var REVIEW_MAX_AGE_MS = 120000;
   var has = Object.prototype.hasOwnProperty;
   var ID_RE = /^[0-9a-f]{12}$/, CODE_RE = /^[0-9A-F]{4}$/;
+  var EXCEPTION_WORDS = /^(?=[^:\s]*[a-z])[A-Za-z_][\w.]*: /;
   var BUDGET_NOTE = "Change the budget and the per-order limit on the current dashboard.";
   var SCORECARD_NOTE = "Switching real orders on stays on the current dashboard.";
 
@@ -36,18 +37,20 @@
   var NO_TIME = "Review again: the time of the last review is not known.";
   var UNMATCHED = "The review does not match this offer. Review again.";
   var UNREADABLE = "The review could not be read. Review again.";
+  var BAD_LOCAL = "This page's own record of actions could not be read.";
   var GROWW_HELPER = "Review reads the price and your cash from Groww now.";
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function isNum(v) { return typeof v === "number" && isFinite(v); }
   function text(v) { return typeof v === "string" && F.shown(v) !== NA ? v : null; }
+  function plain(v) { if (v === null || typeof v !== "object" || Object.prototype.toString.call(v) !== "[object Object]") return false; var p = Object.getPrototypeOf(v); return p === Object.prototype || p === null; }
   function own(o, k) { return isObj(o) && has.call(o, k) ? o[k] : undefined; }
   function clockOk(now) { return typeof now === "number" && F.isTime(now); }
   function zonedMs(v) { return typeof v === "string" ? F.toMs(v) : null; }
 
   // The engine's own sentences for an offer made in another mode (live_offers.Approvals._mode_problem).
   function modeProblem(made, current) {
-    if (made === current) return null;
+    if (made === current && (made === "dry" || made === "live")) return null;   // two missing or unknown modes are not "the same mode"
     if (made === "dry") return "This offer was made in practice mode and approvals are now real. Wait for a new offer.";
     if (made === "live") return "This offer was made with real orders and approvals are now practice. Wait for a new offer.";
     return "This offer has no mode. Wait for a new offer.";
@@ -67,7 +70,7 @@
       }
       return {word: "Submitted: placed but nothing filled", tone: "warning"};
     }
-    if (st === "failed") return {word: "Rejected by the broker: NOT placed" + (text(o.error) ? ". " + o.error : ""), tone: "loss"};
+    if (st === "failed") return {word: (o.mode === "dry" ? "Not placed in the practice account" : "Rejected by the broker: NOT placed") + (text(o.error) ? ". " + o.error : ""), tone: "loss"};   // failed: the order was not placed (live_offers._place)
     if (st === "rejected") return {word: "Rejected: nothing placed", tone: "none"};
     if (st === "expired") return {word: "Expired: nothing placed", tone: "none"};
     return {word: "Unknown: " + (text(st) || NA), tone: "warning"};
@@ -193,6 +196,10 @@
     else if (busy) rejectWhy = BUSY;
     var reject = {enabled: rejectWhy === null, reason: rejectWhy || ""};
 
+    if (ctx.badLocal) {
+      review = {enabled: false, reason: BAD_LOCAL, helper: review.helper}; place = {enabled: false, reason: BAD_LOCAL, label: place.label}; reject = {enabled: false, reason: BAD_LOCAL};
+    }
+
     var status;
     if (busy === "review") status = {word: "Pending checks", tone: "warning"};
     else if (busy === "approve") status = {word: "Submitted: placing", tone: "warning"};
@@ -223,14 +230,14 @@
       status: orderStatus(o), detail: parts.join(" · ")};
   }
 
-  function budgetRows(ap) {
+  function budgetRows(ap, now) {
     var b = isObj(ap.budget) ? ap.budget : {}, rows = [];
     rows.push({label: "Budget", value: F.inr(b.budget)});
     rows.push({label: "At work", value: F.inr(ap.used)});
     rows.push({label: "Free", value: F.inr(ap.remaining)});
     rows.push({label: "One order at most", value: F.inr(b.max_order) + (isNum(b.max_order_pct) && isNum(b.max_order) ? " (" + F.number(b.max_order_pct) + "% of the budget)" : "")});
     rows.push({label: "Approved today", value: F.number(ap.approved_today)});
-    if (isObj(b.pending_raise)) rows.push({label: "Raise waiting", value: F.inr(b.pending_raise.amount) + " from " + F.ist(b.pending_raise.effective_at)});
+    if (isObj(b.pending_raise)) rows.push({label: "Raise waiting", value: F.inr(b.pending_raise.amount) + " from " + F.ist(b.pending_raise.effective_at, now)});
     return rows;
   }
 
@@ -254,7 +261,9 @@
 
   function buildView(raw, now, local) {
     raw = isObj(raw) ? raw : {};
-    local = isObj(local) ? local : {};
+    var badLocal = local !== undefined && !plain(local);
+    local = plain(local) ? local : {};
+    for (var lk = 0; lk < 3; lk++) { var f = ["busy", "unknown", "reviews"][lk]; if (has.call(local, f) && !plain(local[f])) badLocal = true; }
     var ar = raw.approvals, sr = raw.state;
     if (!isObj(ar)) return shell("error", ERROR_TEXT);
     if (ar.ok !== true) {
@@ -266,11 +275,13 @@
     if (ap.on === false) return shell("empty", "Approvals are switched off. Nothing waits for your yes.");
     if (ap.on !== true || !Array.isArray(ap.open) || !Array.isArray(ap.recent) || !ap.open.every(isObj) || !ap.recent.every(isObj)) return shell("error", ERROR_TEXT);
 
-    var busy = isObj(local.busy) ? local.busy : {}, approving = Object.keys(busy).some(function (k) { return busy[k] === "approve"; });
-    var ctx = {now: now, clock: clockOk(now), mode: ap.mode, blocked: blockedReason(sr, ap, local), approving: approving, busy: busy,
-      unknown: isObj(local.unknown) ? local.unknown : {}, reviews: isObj(local.reviews) ? local.reviews : {}};
+    var busy = plain(local.busy) ? local.busy : {}, unknownMap = plain(local.unknown) ? local.unknown : {};
+    var approving = Object.keys(busy).some(function (k) { return busy[k] === "approve"; }) || Object.keys(unknownMap).some(function (k) { return unknownMap[k]; }) ||
+      ap.recent.some(function (r) { return r.status === "executing"; });   // an order is being placed or its result is not known: no second one
+    var ctx = {now: now, clock: clockOk(now), mode: ap.mode, blocked: badLocal ? BAD_LOCAL : blockedReason(sr, ap, local), badLocal: badLocal, approving: approving, busy: busy,
+      unknown: unknownMap, reviews: plain(local.reviews) ? local.reviews : {}};
     var offers = ap.open.map(function (o) { try { return offerView(o, ctx); } catch (e) { return closedOffer(o); } });
-    return {state: "ready", mode: ap.mode === "dry" ? MODE_DRY : MODE_REAL, blocked: ctx.blocked, budget: budgetRows(ap), budgetNote: BUDGET_NOTE, offers: offers,
+    return {state: "ready", mode: ap.mode === "dry" ? MODE_DRY : MODE_REAL, blocked: ctx.blocked, budget: budgetRows(ap, now), budgetNote: BUDGET_NOTE, offers: offers,
       noOffers: offers.length === 0 ? "No offer is waiting for your approval." : null,
       recent: ap.recent.map(function (o) { try { return recentRow(o, now); } catch (e) { return {when: "time not known", title: NA, code: NA, modeWord: "REAL", status: {word: "Unknown: " + NA, tone: "warning"}, detail: ""}; } }),
       held: heldRows(ap.positions), scorecard: scorecardView(ap.scorecard)};
@@ -330,15 +341,21 @@
   // What the answer to Approve means. A refusal (a 4xx that is not a timeout) means nothing was placed; anything else that is not a clear
   // answer is Unknown: the order may have gone, so it is checked and never sent again.
   function outcome(answer, error) {
-    var UNKNOWN_OUT = {kind: "unknown", text: "No answer from the engine. This page is checking the offer and will not send it again.", tone: "warning"};
+    var UNKNOWN_OUT = {kind: "unknown", text: "The engine did not say whether the order went. This page is checking the offer and will not send it again.", tone: "warning"};
     try {
       if (error !== null && error !== undefined) {
         var s = isObj(error) ? error.status : undefined;
-        if (typeof s === "number" && s >= 400 && s <= 499 && s !== 408)
-          return {kind: "refused", text: isObj(error) && text(error.message) ? error.message : "The engine refused this. Nothing was placed.", tone: "loss"};
+        var msg = isObj(error) ? text(error.message) : null;
+        if (typeof s === "number" && s >= 400 && s <= 499 && s !== 408 && msg !== null) {
+          // The engine turns an exception raised after the order was claimed into a 400 worded "<ExceptionName>: message" (live_approval.api_approve);
+          // none of its own refusal sentences starts that way, so such a 400 may be an order that went: Unknown. An all-capitals first word
+          // (a stock symbol, GROWW_DDPI_CONFIRMED) or one with a space or hyphen before the colon is not an exception name.
+          if (EXCEPTION_WORDS.test(msg)) return {kind: "unknown", text: "The engine hit an error while handling this order: " + msg + ". It may have gone to Groww. This page is checking the offer and will not send it again.", tone: "warning"};
+          return {kind: "refused", text: msg, tone: "loss"};
+        }
         return UNKNOWN_OUT;
       }
-      if (isObj(answer) && answer.started === true) return {kind: "placing", text: "Placing the order. The result follows here and in Telegram.", tone: "warning"};
+      if (isObj(answer) && answer.started === true) return {kind: "placing", text: "Placing the order. The result follows here and in your messages.", tone: "warning"};
       if (isObj(answer) && answer.started === false && isObj(answer.offer)) {
         var o = answer.offer, st = orderStatus(o), kind;
         if (o.status === "done") kind = "done";

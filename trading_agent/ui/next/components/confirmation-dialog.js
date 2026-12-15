@@ -68,6 +68,10 @@
         input.setAttribute("type", "text"); input.setAttribute("id", "_dlg" + n + "i"); input.setAttribute("autocomplete", "off"); input.setAttribute("autocapitalize", "off");
         input.setAttribute("spellcheck", "false"); label.setAttribute("for", "_dlg" + n + "i");
         box.appendChild(label); box.appendChild(input);
+        if (m.typed !== null) {   // how to type it: the same wording for every typed word, its length and case taken from the word itself
+          var hint = el(doc, "p", "dialog-hint", "Type the " + m.typed.length + " characters exactly as shown" + (m.typed === m.typed.toUpperCase() ? ", in capitals" : "") + ".");
+          hint.setAttribute("id", "_dlg" + n + "h"); input.setAttribute("aria-describedby", hint.getAttribute("id")); box.appendChild(hint);
+        }
       }
       var actions = el(doc, "div", "dialog-actions"), cancel = el(doc, "button", "dialog-cancel", "Cancel"), confirm = el(doc, "button", "dialog-confirm", m.confirmLabel);
       cancel.setAttribute("type", "button"); confirm.setAttribute("type", "button");

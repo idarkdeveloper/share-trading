@@ -408,15 +408,17 @@ check("model: the order words, one for every state the engine produces", () => {
   assert.deepStrictEqual(w({status: "done", filled: null, fill_price: null, qty: 12}), {word: "Submitted: placed but nothing filled", tone: "warning"});
   assert.deepStrictEqual(w({status: "placed", filled: null}), {word: "Submitted: placed, not filled yet", tone: "warning"});
   assert.deepStrictEqual(w({status: "executing", filled: null}), {word: "Submitted: placing", tone: "warning"});
-  assert.deepStrictEqual(w({status: "failed", error: "RuntimeError: x"}), {word: "Rejected by the broker: NOT placed. RuntimeError: x", tone: "loss"});
-  assert.deepStrictEqual(w({status: "failed", error: null}), {word: "Rejected by the broker: NOT placed", tone: "loss"});
+  assert.deepStrictEqual(w({status: "failed", error: "RuntimeError: x"}), {word: "Not placed in the practice account. RuntimeError: x", tone: "loss"});
+  assert.deepStrictEqual(w({status: "failed", error: null}), {word: "Not placed in the practice account", tone: "loss"});
+  assert.deepStrictEqual(w({mode: "live", status: "failed", error: "X: y"}), {word: "Rejected by the broker: NOT placed. X: y", tone: "loss"});
+  assert.deepStrictEqual(w({mode: undefined, status: "failed", error: null}), {word: "Rejected by the broker: NOT placed", tone: "loss"});   // not known to be practice: the stricter word
   assert.deepStrictEqual(w({status: "rejected"}), {word: "Rejected: nothing placed", tone: "none"});
   assert.deepStrictEqual(w({status: "expired"}), {word: "Expired: nothing placed", tone: "none"});
   assert.deepStrictEqual(w({status: "weird"}), {word: "Unknown: weird", tone: "warning"});
   assert.deepStrictEqual(w({status: undefined}), {word: "Unknown: Not available", tone: "warning"});
   assert.deepStrictEqual(w({status: "done", filled: "12", fill_price: 250, qty: 12}), {word: "Submitted: placed but nothing filled", tone: "warning"});   // a figure that is not a number is not a fill
   for (const r of mb(AP("dry")).recent.concat(mb(AP("live")).recent)) assert.ok(r.status.word && r.when && r.title && r.code && r.modeWord, JSON.stringify(r));
-  assert.deepStrictEqual(mb(AP("dry")).recent.map((r) => r.status.word), ["Rejected by the broker: NOT placed. RuntimeError: the practice account refused the order (invented)", "Rejected: nothing placed", "Confirmed: filled 20 × ₹100", "Expired: nothing placed"]);
+  assert.deepStrictEqual(mb(AP("dry")).recent.map((r) => r.status.word), ["Not placed in the practice account. RuntimeError: the practice account refused the order (invented)", "Rejected: nothing placed", "Confirmed: filled 20 × ₹100", "Expired: nothing placed"]);
   assert.deepStrictEqual(mb(AP("live")).recent.map((r) => r.status.word), ["Submitted: placed, not filled yet"]);
 });
 check("model: review failed is 'Blocked: <the first failed check's text>', a pending offer reads Awaiting approval", () => {
@@ -458,17 +460,17 @@ check("model: the budget lines, the pending raise, held shares and the read-only
 });
 check("model: outcome of the four answers, and nothing unclear is ever 'refused'", () => {
   const o = ApprovalsModel.outcome;
-  assert.deepStrictEqual(o({started: true}, null), {kind: "placing", text: "Placing the order. The result follows here and in Telegram.", tone: "warning"});
+  assert.deepStrictEqual(o({started: true}, null), {kind: "placing", text: "Placing the order. The result follows here and in your messages.", tone: "warning"});
   assert.deepStrictEqual(o(fxd("approve_started"), null).kind, "placing");
   const d = o(fxd("approve_done"), null); assert.strictEqual(d.kind, "done"); assert.strictEqual(d.text, "Confirmed: filled 12 × ₹250"); assert.strictEqual(d.tone, "profit");
   const e = FXD.approve_unreviewed.__error, r = o(null, {status: e.status, message: e.message}); assert.deepStrictEqual(r, {kind: "refused", text: e.message, tone: "loss"});
   const h = FXD.approve_halted.__error; assert.deepStrictEqual(o(null, {status: 403, message: h.message}), {kind: "refused", text: h.message, tone: "loss"});
-  const U = {kind: "unknown", text: "No answer from the engine. This page is checking the offer and will not send it again.", tone: "warning"};
+  const U = {kind: "unknown", text: "The engine did not say whether the order went. This page is checking the offer and will not send it again.", tone: "warning"};
   assert.deepStrictEqual(o(null, {status: 0, message: "The engine did not answer in time."}), U); assert.deepStrictEqual(o(null, null), U); assert.deepStrictEqual(o(undefined, undefined), U);
   for (const err of [new Error("x"), "boom", 5, {}, {status: "400", message: "x"}, {status: NaN, message: "x"}, {status: 500, message: "boom"}, {status: 502, message: "bad gateway"}, {status: 504}, {status: 408, message: "slow"}, {status: 302, message: "moved"}]) assert.deepStrictEqual(o(null, err), U, JSON.stringify(err));   // the order may have gone: unknown, never refused
   for (const bad of [{}, {started: "true"}, {started: 1}, {started: false}, {started: false, offer: null}, {started: false, offer: "x"}, [], "x", 5, true]) assert.deepStrictEqual(o(bad, null), U, JSON.stringify(bad));
   assert.deepStrictEqual(o({started: true}, {status: 400, message: "no"}).kind, "refused");   // an error wins over an answer
-  assert.deepStrictEqual(o(null, {status: 400}), {kind: "refused", text: "The engine refused this. Nothing was placed.", tone: "loss"});
+  for (const m of [undefined, null, "", "  ", 5, {}]) assert.deepStrictEqual(o(null, {status: 400, message: m}), U, String(m));   // a refusal with no words is not a clear refusal
   assert.deepStrictEqual(o(null, {status: 429, message: "slow down"}).kind, "refused");
   const part = {started: false, offer: Object.assign(fxd("approve_done").offer, {filled: 5})}; assert.strictEqual(o(part, null).kind, "done"); assert.match(o(part, null).text, /part: 5 of 12/);
   const failed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "failed", error: "X: y", filled: null})}; assert.strictEqual(o(failed, null).kind, "refused");
@@ -510,6 +512,87 @@ check("model: a review entry works for confirmation both as the page's {at, answ
   const withAt = ApprovalsModel.confirmation(o, {at: NOW - 30000, answer: ans}, raw.approvals.data, NOW), bare = ApprovalsModel.confirmation(o, ans, raw.approvals.data, NOW);
   assert.match(withAt.rows.find((r) => r.label === "Checks").value, /10:29 IST$/); assert.match(bare.rows.find((r) => r.label === "Checks").value, /time not known$/);
   assert.strictEqual(bare.rows.find((r) => r.label === "Price at review").value, "₹250 (time not known)");
+});
+
+// ---- fix round 1 -------------------------------------------------------------------------------------------------------------------
+const U1 = {kind: "unknown", text: "The engine did not say whether the order went. This page is checking the offer and will not send it again.", tone: "warning"};
+check("outcome: every refusal the engine can give Approve (built by the engine) is a true refusal, with its own words", () => {
+  const all = FXD.approve_refusals, names = Object.keys(all);
+  assert.ok(names.length >= 17, names.join());
+  for (const name of names) { const e = all[name].__error; assert.strictEqual(e.status, 400, name); assert.deepStrictEqual(ApprovalsModel.outcome(null, {status: e.status, message: e.message}), {kind: "refused", text: e.message, tone: "loss"}, name + ": " + e.message); }
+  for (const k of ["approve_unreviewed", "approve_halted"]) assert.strictEqual(ApprovalsModel.outcome(null, FXD[k].__error).kind, "refused", k);
+  assert.ok(names.includes("buy_filter") && names.includes("day_brake") && names.includes("halted") && names.includes("cash"));
+});
+check("outcome: an exception after the order was claimed (the engine's 400 'PermissionError: ...') is Unknown, never refused", () => {
+  const e = FXD.approve_exception.__error;
+  assert.strictEqual(e.status, 400); assert.strictEqual(FXD.approve_exception_offer.status, "done"); assert.ok(FXD.approve_exception_offer.filled > 0);   // the engine really did fill it
+  const r = ApprovalsModel.outcome(null, e);
+  assert.deepStrictEqual(r, {kind: "unknown", text: "The engine hit an error while handling this order: " + e.message + ". It may have gone to Groww. This page is checking the offer and will not send it again.", tone: "warning"});
+  for (const m of ["ValueError: x", "OSError: ", "KeyError: 'x'", "Halted: HALT is set since x", "json.decoder.JSONDecodeError: Expecting value", "_Odd_error: x", "TimeoutError: slow", "RuntimeError: practice account"])
+    assert.strictEqual(ApprovalsModel.outcome(null, {status: 400, message: m}).kind, "unknown", m);
+  for (const m of ["SAMPLE-A: circuit limit (invented)", "NIFTY: halted", "M&M: x", "GROWW_DDPI_CONFIRMED is not set: confirm DDPI in the Groww app first", "pre-market check failed: x", "day brake: the live account is down", "HALT is set since 15 Dec: refusing", "No such offer.", "AUTO_TRADE is on: approvals only work", "The market is closed: offers are valid only while it is open.", "₹100 free for ₹3,000", "the price moved 2.0%: ask"])
+    assert.strictEqual(ApprovalsModel.outcome(null, {status: 400, message: m}).kind, "refused", m);
+});
+check("outcome: the page's record that is not a plain object fails closed: all three actions off with one reason", () => {
+  const REASON = "This page's own record of actions could not be read.";
+  const bad = [new Map(), new Set(), [], "x", 5, true, null, new (class Foo {})(), Object.create({inherited: 1})];
+  for (const field of ["busy", "unknown", "reviews"]) for (const b of bad) {
+    const local = L(rv(OPEN0, fxd("review_ok"))); local[field] = b;
+    for (const o of mb(AP("dry"), NOW, local).offers) for (const k of ["review", "place", "reject"]) { assert.strictEqual(o.actions[k].enabled, false, field + String(b) + k); assert.strictEqual(o.actions[k].reason, REASON); }
+  }
+  assert.ok(mb(AP("dry"), NOW, L(rv(OPEN0, fxd("review_ok")), {busy: Object.create(null)})).offers[0].actions.place.enabled);   // a prototype-less plain object is fine
+  assert.ok(mb(AP("dry"), NOW, {reviews: rv(OPEN0, fxd("review_ok"))}).offers[0].actions.place.enabled === true);                  // fields that are absent are just empty
+  for (const nonlocal of [5, "x", [], new Map()]) for (const o of mb(AP("dry"), NOW, nonlocal).offers) for (const k of ["review", "place", "reject"]) assert.strictEqual(o.actions[k].enabled, false);
+  assert.strictEqual(ApprovalsModel.stillAllowed(mb(AP("dry"), NOW, L({}, {busy: 5})), OPEN0).ok, false);
+});
+check("place: an Unknown entry anywhere, or an order that is executing in the engine's list, switches every other Place off", () => {
+  const raw = AP("dry"), other = FXD.dry.open[1].id, local = L(rv(OPEN0, fxd("review_ok")), {unknown: {[other]: true}});
+  const o = mb(raw, NOW, local).offers[0].actions; assert.strictEqual(o.place.enabled, false); assert.strictEqual(o.place.reason, "Another order is being placed. Wait for its answer."); assert.ok(o.review.enabled && o.reject.enabled);
+  assert.strictEqual(mb(raw, NOW, L(rv(OPEN0, fxd("review_ok")), {unknown: {[other]: false}})).offers[0].actions.place.enabled, true);
+  const ex = fxd("executing"); assert.deepStrictEqual(ex.recent.map((r) => r.status), ["executing"]);   // read from the engine while its order was inside place()
+  const raw2 = {approvals: res(Object.assign(fxd("dry"), {recent: ex.recent})), state: res(fxd("state_live"))};
+  const p = mb(raw2, NOW, L(rv(OPEN0, fxd("review_ok")))).offers[0].actions.place; assert.strictEqual(p.enabled, false); assert.strictEqual(p.reason, "Another order is being placed. Wait for its answer.");
+  assert.strictEqual(mb(raw2, NOW, L(rv(OPEN0, fxd("review_ok")))).offers[0].actions.review.enabled, true);
+  assert.strictEqual(mb(raw2, NOW, L(rv(OPEN0, fxd("review_ok")))).recent[0].status.word, "Submitted: placing");
+});
+check("model: both modes missing or unknown is never 'the same mode'", () => {
+  for (const m of [undefined, null, "", "x", 5]) {
+    const raw = AP("dry"); raw.approvals.data.mode = m; raw.approvals.data.open[0].mode = m;
+    const v = mb(raw, NOW, L(rv(OPEN0, Object.assign(fxd("review_ok"), {})))), a = v.offers[0].actions;
+    assert.strictEqual(a.place.enabled, false, String(m)); assert.strictEqual(a.review.enabled, false); assert.ok(v.blocked); assert.ok(a.reject.enabled);
+    const ans = fxd("review_ok"); ans.offer.mode = m; raw.approvals.data.mode = "dry"; raw.approvals.data.open[0].mode = "dry";
+    assert.strictEqual(okPlace(raw, NOW, L(rv(OPEN0, ans))).enabled, false, "review answer mode " + String(m));
+  }
+});
+check("model: an unusable page clock gives the plain NO_CLOCK reason on Review and Place", () => {
+  const v = ApprovalsModel.build(AP("dry"), NaN, L(rv(OPEN0, fxd("review_ok")))), a = v.offers[0].actions;
+  assert.strictEqual(a.review.reason, "This page's clock is not known, so nothing can be reviewed or placed."); assert.strictEqual(a.place.reason, a.review.reason);
+});
+check("model: stillAllowed needs enabled to be exactly true", () => {
+  for (const en of [1, "true", "yes", {}, [], null, undefined, 0, false]) assert.strictEqual(ApprovalsModel.stillAllowed({state: "ready", blocked: null, offers: [{id: OPEN0, actions: {place: {enabled: en, reason: "r"}}}]}, OPEN0).ok, false, String(en));
+  assert.strictEqual(ApprovalsModel.stillAllowed({state: "ready", blocked: null, offers: [{id: OPEN0, actions: {place: {enabled: true, reason: ""}}}]}, OPEN0).ok, true);
+});
+check("model: the pending raise's time is formatted with the page's clock, not the real one, and the file never reads the clock", () => {
+  const v = ApprovalsModel.build(AP("dry_raise"), NOW + 24 * 3600 * 1000, EMPTY()), last = v.budget[v.budget.length - 1];
+  assert.match(last.value, /from 15 Dec, 10:40 IST$/);   // a day later than the raise: the date is shown (with the real clock it would differ)
+  const src = fs.readFileSync(path.join(dir, "pages", "approvals-model.js"), "utf8").replace(/\/\/[^\n]*/g, "");
+  assert.ok(!/Date\.now|new Date\(\s*\)/.test(src));
+  let at = 0, calls = 0;
+  while ((at = src.indexOf("F.ist(", at)) >= 0) {   // every F.ist call has a second argument
+    let depth = 0, comma = false, i = at + 5; calls++;
+    for (; i < src.length; i++) { const c = src[i]; if (c === "(") depth++; else if (c === ")") { depth--; if (depth === 0) break; } else if (c === "," && depth === 1) comma = true; }
+    assert.ok(comma, "F.ist without now: " + src.slice(at, i + 1)); at = i;
+  }
+  assert.ok(calls >= 8, String(calls));
+});
+check("model: the engine's status words are all handled (the engine has no single list, so they are read from live_offers.py)", () => {
+  const eng = fs.readFileSync(path.join(__dirname, "..", "trading_agent", "live_offers.py"), "utf8");
+  const found = new Set(); let m;
+  const re = /(?:status\s*=\s*|"status":\s*)"(\w+)"/g, re2 = /else "(\w+)"\s*$/gm;
+  while ((m = re.exec(eng))) found.add(m[1]);
+  while ((m = re2.exec(eng))) if (/"done" if/.test(eng.slice(Math.max(0, m.index - 200), m.index))) found.add(m[1]);
+  assert.deepStrictEqual([...found].sort(), ["done", "executing", "expired", "failed", "pending", "placed", "rejected"]);
+  for (const st of found) { const w = ApprovalsModel.build({approvals: res(Object.assign(fxd("dry"), {recent: [Object.assign({}, FXD.dry.recent[0], {status: st})]})), state: res(fxd("state_live"))}, NOW, EMPTY()).recent[0].status.word; assert.ok(!/^Unknown/.test(w), st + ": " + w); }
 });
 
 (async () => {

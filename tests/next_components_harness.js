@@ -713,7 +713,7 @@ acheck("dialog rows: drawn as a dl between the body and the typed box, every lab
   const rows = [{label: "Mode", value: "REAL money"}, {label: EVIL, value: EVIL}, {label: "Order", value: "BUY 12 × SAMPLE-A"}];
   const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: "A1B2", rows});
   const box = d.dlg.children[0], kinds = box.children.map(c => c.tag);
-  assert.deepStrictEqual(kinds, ["h2", "p", "dl", "label", "input", "div"]);   // title, body, rows, typed word, buttons
+  assert.deepStrictEqual(kinds, ["h2", "p", "dl", "label", "input", "p", "div"]);   // title, body, rows, typed word, how to type it, buttons
   const dl = box.children[2]; assert.ok((dl.attrs.class || "").split(/\s+/).includes("dialog-rows"));
   assert.deepStrictEqual(dl.children.map(c => c.tag), ["dt", "dd", "dt", "dd", "dt", "dd"]);
   assert.deepStrictEqual(dl.children.map(c => c.textContent), ["Mode", "REAL money", EVIL, EVIL, "Order", "BUY 12 × SAMPLE-A"]);
@@ -722,6 +722,18 @@ acheck("dialog rows: drawn as a dl between the body and the typed box, every lab
   assert.strictEqual(d.confirm.disabled, true);                                  // rows change nothing about the typed word
   d.input.value = "A1B2"; d.input.fire("input"); assert.strictEqual(d.confirm.disabled, false);
   d.cancel.fire("click"); assert.strictEqual(await d.p, false);
+});
+acheck("dialog: a typed word shows how to type it, worded for the word's own length and case", async () => {
+  const doc = domFake();
+  for (const [word, want] of [["A1B2", "Type the 4 characters exactly as shown, in capitals."], ["HALT", "Type the 4 characters exactly as shown, in capitals."], ["REAL", "Type the 4 characters exactly as shown, in capitals."], ["ENABLE", "Type the 6 characters exactly as shown, in capitals."], ["Sample", "Type the 6 characters exactly as shown."]]) {
+    const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: word});
+    const hint = d.dlg.all().find(c => c.tag === "p" && (c.attrs.class || "").includes("dialog-hint"));
+    assert.ok(hint, word); assert.strictEqual(hint.textContent, want); assert.ok(d.input.getAttribute("aria-describedby").split(" ").includes(hint.getAttribute("id")));
+    assert.strictEqual(d.dlg.all().find(c => c.tag === "label").textContent, "Type " + word + " to confirm");   // the label is as it was
+    d.cancel.fire("click"); await d.p;
+  }
+  const none = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go"}); assert.ok(!none.dlg.all().some(c => (c.attrs.class || "").includes("dialog-hint"))); none.cancel.fire("click"); await none.p;
+  const broken = openDialog(doc, {title: "t", body: "b", confirmLabel: "Go", typed: ""}); assert.ok(!broken.dlg.all().some(c => (c.attrs.class || "").includes("dialog-hint"))); assert.strictEqual(broken.confirm.disabled, true); broken.cancel.fire("click"); await broken.p;
 });
 acheck("dialog rows: a row that is not two non-empty strings is skipped, and no more than twelve are drawn", async () => {
   const doc = domFake(), good = {label: "a", value: "b"};

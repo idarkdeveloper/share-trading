@@ -19,6 +19,7 @@ from typing import Any, Iterator
 from unittest import mock
 
 from trading_agent import killswitch, paper_gate
+from trading_agent import ui as ui_mod
 from trading_agent import live_approval as la
 from trading_agent import live_offers as lo
 from trading_agent.broker import LocalPaperBroker
@@ -43,6 +44,9 @@ class World:
         self.mode = mode
         self.prices = dict(PRICES)
         self.cash = 100_000.0
+        self.market = True
+        self.block: dict[str, str] = {}      # symbol -> the buy filter's refusal text
+        self.halt: str | None = None         # the kill switch's refusal text
         self.fail: set[str] = set()          # symbols whose place raises
         self.open_orders = False             # place answers an order that is not filled yet
         self.gate = threading.Event()        # lets a check hold the order inside place()
@@ -60,7 +64,7 @@ class World:
             return {"status": "filled", "groww_order_id": f"GSAMPLE{ref[:4]}", "order_reference_id": f"AP-{ref.upper()}",
                     "filled_quantity": qty, "average_fill_price": px, "qty": qty}
         return Deps(now=lambda: self.now, price=lambda s: self.prices.get(s, 0.0), cash=lambda: self.cash, sellable=lambda s: 10 ** 9,
-                    buy_block=lambda s: None, halted=lambda: None, market_open=lambda n: True, place=place,
+                    buy_block=lambda s: self.block.get(s), halted=lambda: self.halt, market_open=lambda n: self.market, place=place,
                     record=lambda o, order: None, send=lambda html: None, status=None)
 
 
@@ -182,12 +186,95 @@ def _stopped(root: Path) -> tuple[Settings, dict[str, Any]]:
     return s, {**killswitch.status(root), "text": killswitch.reason(root)}
 
 
-def _state(halt: dict[str, Any] | None, connections: dict[str, Any]) -> dict[str, Any]:
-    return {"now": NOW.astimezone(timezone.utc).isoformat(timespec="seconds"), "page": "live", "halt": halt,
-            "settings": {"auto_trade": False, "real_orders_persisted": False, "auto_trade_persisted": False}, "connections": connections}
+def _state(root: Path, halted: bool) -> tuple[dict[str, Any], str | None]:
+    """The subset of `GET /api/state` the model reads, taken from `App.snapshot()` itself (the practice broker, no deals, the clock fixed)."""
+    s = _settings(root)
+    if halted:
+        killswitch.engage(s, by="sample", now=NOW - timedelta(minutes=5))   # the live-order flag is off: nothing at Groww is touched
+    app = App(s, broker=LocalPaperBroker(root / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0), dotenv=None)
+    app.demo_trades = None   # the Live page
+    with mock.patch.object(App, "deals", lambda self: []), mock.patch.object(ui_mod, "_now", lambda: NOW.astimezone(timezone.utc).isoformat(timespec="seconds")):
+        snap = app.snapshot()
+    keys = ("auto_trade", "real_orders_persisted", "auto_trade_persisted")
+    return ({"now": snap["now"], "page": snap["page"], "halt": snap["halt"], "settings": {k: snap["settings"][k] for k in keys}, "connections": snap["connections"]},
+            killswitch.reason(root, "use /api/approvals/approve") if halted else None)
 
 
-CONNECTIONS = {"claude": True, "groww": False, "groww_credentials": False, "groww_live_orders": False, "groww_gtt_active": False, "data": "nse", "prices": "yahoo"}
+def _halted_post(root: Path) -> dict[str, Any]:
+    """What the dashboard's POST handler answers for Approve while stopped: `App.halted(f"use {path}")` raises, the handler makes it a 403."""
+    s, _ = _stopped(root)
+    app = App(s, broker=LocalPaperBroker(root / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0), dotenv=None)
+    try:
+        app.halted("use /api/approvals/approve")
+    except PermissionError as e:
+        return {"__error": {"status": 403, "message": str(e)}}
+    raise AssertionError("a stopped dashboard let Approve through")
+
+
+_COUNTER = [0x100000000000]
+
+
+@contextmanager
+def _counting_ids() -> Iterator[None]:
+    def nxt(n: int = 6) -> str:
+        _COUNTER[0] += 0x1F3A5C7E9
+        return f"{_COUNTER[0]:012x}"[-12:]
+    _COUNTER[0] = 0x100000000000
+    with mock.patch.object(lo.secrets, "token_hex", nxt):
+        yield
+
+
+def _refusals(root: Path) -> dict[str, Any]:
+    """Every refusal the engine can give Approve for an offer, each made by the engine (a 400 with its own sentence)."""
+    out: dict[str, Any] = {}
+    halt_dir = root / "halt"
+    _stopped(halt_dir)
+
+    def case(name: str, *, mode: str = "dry", review: bool = True, prep: Any = None, approver: Any = None, offer_id: str | None = None) -> None:
+        d = root / name
+        w = World(mode=mode)
+        s = _settings(d, groww_live_orders=(mode == "live"))
+        ap = _ap(d, w, live_orders=(mode == "live"))
+        _at(w, 10, 20)
+        o = ap.make_offer(_rec("buy", "SAMPLE-A", 3000, "Sample Investor One bought SAMPLE-A"))
+        if review:
+            la.api_review(s, o["id"], ap)
+        _at(w, 10, 30)
+        if prep:
+            prep(w, s, ap, o)
+        who = approver(d, w) if approver else ap
+        out[name] = _refused(lambda: la.api_approve(s, offer_id or o["id"], who, wait=2.0))
+    with _counting_ids():
+        case("no_such_offer", review=False, offer_id="ffffffffffff")
+        case("not_reviewed", review=False)
+        case("already_rejected", prep=lambda w, s, ap, o: la.api_reject(s, o["id"], ap))
+        case("already_done", prep=lambda w, s, ap, o: la.api_approve(s, o["id"], ap))
+        case("expired", prep=lambda w, s, ap, o: _at(w, 10, 51))
+        case("made_in_practice_now_real", approver=lambda d, w: Approvals(d, w.deps(), mode="live", live_orders=True))
+        case("made_real_now_practice", mode="live", approver=lambda d, w: Approvals(d, w.deps(), mode="dry", live_orders=False))
+        case("price_moved", prep=lambda w, s, ap, o: w.prices.update({"SAMPLE-A": 255.0}))
+        case("auto_trade", approver=lambda d, w: Approvals(d, w.deps(), mode="dry", auto_trade=True))
+        case("real_orders_off", mode="live", approver=lambda d, w: Approvals(d, w.deps(), mode="live", live_orders=False))
+        case("market_closed", prep=lambda w, s, ap, o: setattr(w, "market", False))
+        case("halted", prep=lambda w, s, ap, o: setattr(w, "halt", killswitch.reason(halt_dir, "place an approved order")))
+        case("cash", prep=lambda w, s, ap, o: setattr(w, "cash", 100.0))
+        case("buy_filter", prep=lambda w, s, ap, o: w.block.update({"SAMPLE-A": "SAMPLE-A: circuit limit reached (invented)"}))
+        case("day_brake", prep=lambda w, s, ap, o: w.block.update({"SAMPLE-A": "day brake: the live account is down 3.0% from the previous close (invented)"}))
+        case("per_order_limit", prep=lambda w, s, ap, o: la.api_budget(dataclasses.replace(s, live_approval=True), 2000, None, NOW))
+        case("no_price", prep=lambda w, s, ap, o: w.prices.update({"SAMPLE-A": 0.0}))
+    return out
+
+
+def _exception_after_the_order(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The order was claimed and placed, then writing the ledger raised: the engine answers 400 with the exception's own name and words,
+    though the offer is `done` with its shares filled (live_approval.py: any exception after the claim becomes a ValueError)."""
+    w, ap, s, o = _one_offer(root, "slow", "SAMPLE-A")
+    la.api_review(s, o["id"], ap)
+    with mock.patch.object(lo.OfferBook, "apply_fill", side_effect=PermissionError("the offer file is locked (invented)")):
+        err = _refused(lambda: la.api_approve(s, o["id"], ap, wait=2.0))
+    after = la._public(ap.book.get(o["id"]))
+    assert after["status"] == "done" and after["filled"] == after["qty"], after
+    return err, after
 
 
 def build(root: Path) -> dict[str, dict[str, Any]]:
@@ -227,6 +314,7 @@ def build(root: Path) -> dict[str, dict[str, Any]]:
     la.api_review(s3, o3["id"], ap3)
     w3.gate.clear()                                          # the practice place is held, so the answer is "started"
     out["approve_started"] = la.api_approve(s3, o3["id"], ap3, wait=0.05)
+    out["executing"] = la.api_state(s3, ap3)                 # read while the order is still inside place(): the offer is `executing`
     w3.gate.set()
     for _ in range(200):                                     # let the held order finish before the directory is read again
         if ap3.book.get(o3["id"])["status"] != "executing":
@@ -240,10 +328,11 @@ def build(root: Path) -> dict[str, dict[str, Any]]:
     la.api_reject(s5, o5["id"], ap5)
     out["reject_twice"] = _refused(lambda: la.api_reject(s5, o5["id"], ap5))
 
-    s6, halt = _stopped(root / "halt")
-    out["approve_halted"] = {"__error": {"status": 403, "message": killswitch.reason(root / "halt", "use /api/approvals/approve")}}
-    out["state_halted"] = _state(halt, CONNECTIONS)
-    out["state_live"] = _state(None, CONNECTIONS)
+    out["approve_halted"] = _halted_post(root / "halted_post")
+    out["state_live"], _ = _state(root / "state_live", False)
+    out["state_halted"], _ = _state(root / "state_halted", True)
+    out["approve_refusals"] = _refusals(root / "refusals")
+    out["approve_exception"], out["approve_exception_offer"] = _exception_after_the_order(root / "exception")
 
     s_raise = dataclasses.replace(s, live_approval=True)     # the owner asked on the current dashboard for a bigger budget: it takes effect in 10 minutes
     la.api_budget(s_raise, 150_000, "RAISE", NOW)

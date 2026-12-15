@@ -119,11 +119,29 @@ def test_the_order_words_are_the_specs_and_the_engines_statuses_are_all_covered(
     import re
     src = MODEL.read_text(encoding="utf-8")
     for word in ("Awaiting approval", "Pending checks", "Blocked: ", "Submitted: placing", "Submitted: placed, not filled yet", "Confirmed: filled ", "Submitted: placed but nothing filled",
-                 "Rejected by the broker: NOT placed", "Rejected: nothing placed", "Expired: nothing placed", "Unknown: ", "Unknown: checking"):
+                 "Rejected by the broker: NOT placed", "Not placed in the practice account", "Rejected: nothing placed", "Expired: nothing placed", "Unknown: ", "Unknown: checking",
+                 "The engine did not say whether the order went.", "and in your messages"):
         assert word in src, word
-    for status in ("pending", "executing", "placed", "done", "failed", "rejected", "expired"):   # live_offers.py: every status an offer takes
+    assert "Telegram" not in src and "No answer from the engine" not in src
+    # the engine has no single list of statuses: they are the words assigned to an offer's `status` in live_offers.py
+    eng = (HERE.parent / "trading_agent" / "live_offers.py").read_text(encoding="utf-8")
+    found = set(re.findall(r'(?:status\s*=\s*|"status":\s*)"(\w+)"', eng)) | set(re.findall(r'"done" if .* else "(\w+)"', eng))
+    assert found == {"pending", "executing", "placed", "done", "failed", "rejected", "expired"}, found
+    for status in found:
         assert re.search(rf'"{status}"', src), status
     assert "Paper trading only" not in src
+
+
+def test_every_engine_refusal_of_approve_is_in_the_fixture_and_the_exception_case_is_the_engines(tmp_path):
+    fx = _fx()
+    refusals = fx["approve_refusals"]
+    assert len(refusals) >= 17 and all(v["__error"]["status"] == 400 for v in refusals.values())
+    assert len({v["__error"]["message"] for v in refusals.values()}) == len(refusals)
+    err = fx["approve_exception"]["__error"]
+    assert err["status"] == 400 and err["message"].startswith("PermissionError: ") and fx["approve_exception_offer"]["status"] == "done"
+    assert fx["approve_exception_offer"]["filled"] == fx["approve_exception_offer"]["qty"]   # the order went, the engine said 400
+    assert [o["status"] for o in fx["executing"]["recent"]] == ["executing"]
+    assert fx["approve_halted"]["__error"]["status"] == 403 and fx["approve_halted"]["__error"]["message"].startswith("HALT is set since ")
 
 
 def test_no_page_wording_could_pass_for_one_click_or_for_practice_when_real():
