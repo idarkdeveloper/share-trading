@@ -32,14 +32,32 @@ String formatInr(num? v) {
 /// A change with a sign and an arrow, never colour alone. [percent] takes a fraction (0.0068 = 0.68%).
 ({String text, Tone tone}) formatSigned(num? v, {bool percent = false}) {
   if (!_ok(v)) return (text: notAvailable, tone: Tone.none);
-  final body = percent ? '${(v!.abs() * 100).toStringAsFixed(2)}%' : formatInr(v!.abs());
+  final body = percent
+      ? '${(v!.abs() * 100).toStringAsFixed(2)}%'
+      : formatInr(v!.abs());
   if (v == 0) return (text: body, tone: Tone.flat);
-  return v > 0 ? (text: '▲ +$body', tone: Tone.profit) : (text: '▼ −$body', tone: Tone.loss);
+  return v > 0
+      ? (text: '▲ +$body', tone: Tone.profit)
+      : (text: '▼ −$body', tone: Tone.loss);
 }
 
-const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
-DateTime _ist(DateTime t) => t.toUtc().add(const Duration(hours: 5, minutes: 30));
+DateTime _ist(DateTime t) =>
+    t.toUtc().add(const Duration(hours: 5, minutes: 30));
 String _two(int n) => n.toString().padLeft(2, '0');
 
 /// "13:42 IST" for today, "12 Dec, 15:35 IST" for another day, "time not known" for null.

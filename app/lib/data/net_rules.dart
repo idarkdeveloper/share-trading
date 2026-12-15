@@ -5,7 +5,9 @@ bool isTailnetAddress(String host) {
   final a = InternetAddress.tryParse(host);
   if (a == null) return false;
   final b = a.rawAddress;
-  if (a.type == InternetAddressType.IPv4) return b[0] == 100 && b[1] >= 64 && b[1] <= 127;
+  if (a.type == InternetAddressType.IPv4) {
+    return b[0] == 100 && b[1] >= 64 && b[1] <= 127;
+  }
   const prefix = [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0];
   for (var i = 0; i < prefix.length; i++) {
     if (b[i] != prefix[i]) return false;

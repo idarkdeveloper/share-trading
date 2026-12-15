@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../data/json_read.dart';
 import '../data/services.dart';
 import '../shell/app_shell.dart';
@@ -40,10 +41,25 @@ class PracticeScreen extends StatelessWidget {
               else ...[
                 _Portfolio(d: d, onOpenStock: onOpenStock),
                 const SizedBox(height: 16),
-                const Text('Paper accounts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Tokens.text)),
+                const Text(
+                  'Paper accounts',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Tokens.text,
+                  ),
+                ),
                 const SizedBox(height: 8),
-                if (accounts.isEmpty) const Text('No paper accounts yet.', style: TextStyle(fontSize: 14, color: Tokens.muted)),
-                for (final a in accounts) Padding(padding: const EdgeInsets.only(bottom: 12), child: _Account(a)),
+                if (accounts.isEmpty)
+                  const Text(
+                    'No paper accounts yet.',
+                    style: TextStyle(fontSize: 14, color: Tokens.muted),
+                  ),
+                for (final a in accounts)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _Account(a),
+                  ),
               ],
               const SizedBox(height: dockClearance),
             ],
@@ -67,30 +83,84 @@ class _Portfolio extends StatelessWidget {
     final plPct = formatSigned(numAt(d, 'pl_pct'), percent: true);
     final positions = rowsAt(d, 'positions');
     return Glass(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [const Expanded(child: Text('Practice portfolio', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Tokens.text))), _tag()]),
-        const SizedBox(height: 8),
-        if (d['started'] != true)
-          const Text('Not started yet. Practice trades appear here once the first one is made.', style: TextStyle(fontSize: 14, color: Tokens.muted))
-        else ...[
-          FigureText(numAt(d, 'value') == null ? null : formatInr(numAt(d, 'value')), size: 28, bold: true),
-          FigureText('${pl.text}  (${plPct.text})', size: 14, color: toneColor(pl.tone)),
-          const SizedBox(height: 6),
-          Text('Cash ${formatInr(numAt(d, 'cash'))}  ·  started with ${formatInr(numAt(d, 'starting_cash'))}', style: const TextStyle(fontSize: 12, color: Tokens.muted)),
-          if (positions.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('No practice positions.', style: TextStyle(fontSize: 14, color: Tokens.muted))),
-          for (final p in positions)
-            InkWell(
-              onTap: strAt(p, 'symbol') == null ? null : () => onOpenStock(strAt(p, 'symbol')!),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: Tokens.minTouch),
-                child: Row(children: [
-                  Expanded(child: Text('${strAt(p, 'symbol') ?? 'Unknown'}  ×${numAt(p, 'qty') ?? '?'}', style: const TextStyle(fontSize: 14, color: Tokens.text))),
-                  FigureText(formatSigned(numAt(p, 'pl')).text, size: 14, color: toneColor(formatSigned(numAt(p, 'pl')).tone)),
-                ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Practice portfolio',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Tokens.text,
+                  ),
+                ),
               ),
+              _tag(),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (d['started'] != true)
+            const Text(
+              'Not started yet. Practice trades appear here once the first one is made.',
+              style: TextStyle(fontSize: 14, color: Tokens.muted),
+            )
+          else ...[
+            FigureText(
+              numAt(d, 'value') == null ? null : formatInr(numAt(d, 'value')),
+              size: 28,
+              bold: true,
             ),
+            FigureText(
+              '${pl.text}  (${plPct.text})',
+              size: 14,
+              color: toneColor(pl.tone),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Cash ${formatInr(numAt(d, 'cash'))}  ·  started with ${formatInr(numAt(d, 'starting_cash'))}',
+              style: const TextStyle(fontSize: 12, color: Tokens.muted),
+            ),
+            if (positions.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'No practice positions.',
+                  style: TextStyle(fontSize: 14, color: Tokens.muted),
+                ),
+              ),
+            for (final p in positions)
+              InkWell(
+                onTap: strAt(p, 'symbol') == null
+                    ? null
+                    : () => onOpenStock(strAt(p, 'symbol')!),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: Tokens.minTouch),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${strAt(p, 'symbol') ?? 'Unknown'}  ×${numAt(p, 'qty') ?? '?'}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Tokens.text,
+                          ),
+                        ),
+                      ),
+                      FigureText(
+                        formatSigned(numAt(p, 'pl')).text,
+                        size: 14,
+                        color: toneColor(formatSigned(numAt(p, 'pl')).tone),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 }
@@ -106,20 +176,63 @@ class _Account extends StatelessWidget {
     final bench = formatSigned(numAt(a, 'benchmark_return'), percent: true);
     final gap = formatSigned(numAt(a, 'gap'), percent: true);
     return Glass(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Expanded(child: Text(strAt(a, 'title') ?? strAt(a, 'key') ?? 'Paper account', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Tokens.text))), _tag()]),
-        if (strAt(a, 'about') != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(strAt(a, 'about')!, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Tokens.muted))),
-        const SizedBox(height: 8),
-        if (!started)
-          const Text('Not started yet', style: TextStyle(fontSize: 14, color: Tokens.muted))
-        else ...[
-          Text('Value ${formatInr(numAt(a, 'value'))}  ·  since ${strAt(a, 'since') ?? 'date not known'}', style: const TextStyle(fontSize: 14, color: Tokens.text)),
-          const SizedBox(height: 4),
-          FigureText('Strategy ${ret.text}   ${strAt(a, 'benchmark') ?? 'Benchmark'} ${bench.text}', size: 14, color: Tokens.text),
-          FigureText('Gap ${gap.text}', size: 12, color: toneColor(gap.tone)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  strAt(a, 'title') ?? strAt(a, 'key') ?? 'Paper account',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Tokens.text,
+                  ),
+                ),
+              ),
+              _tag(),
+            ],
+          ),
+          if (strAt(a, 'about') != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                strAt(a, 'about')!,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Tokens.muted),
+              ),
+            ),
+          const SizedBox(height: 8),
+          if (!started)
+            const Text(
+              'Not started yet',
+              style: TextStyle(fontSize: 14, color: Tokens.muted),
+            )
+          else ...[
+            Text(
+              'Value ${formatInr(numAt(a, 'value'))}  ·  since ${strAt(a, 'since') ?? 'date not known'}',
+              style: const TextStyle(fontSize: 14, color: Tokens.text),
+            ),
+            const SizedBox(height: 4),
+            FigureText(
+              'Strategy ${ret.text}   ${strAt(a, 'benchmark') ?? 'Benchmark'} ${bench.text}',
+              size: 14,
+              color: Tokens.text,
+            ),
+            FigureText('Gap ${gap.text}', size: 12, color: toneColor(gap.tone)),
+          ],
+          if (strAt(a, 'error') != null)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'This account could not be read.',
+                style: TextStyle(fontSize: 12, color: Tokens.warning),
+              ),
+            ),
         ],
-        if (strAt(a, 'error') != null) const Padding(padding: EdgeInsets.only(top: 4), child: Text('This account could not be read.', style: TextStyle(fontSize: 12, color: Tokens.warning))),
-      ]),
+      ),
     );
   }
 }

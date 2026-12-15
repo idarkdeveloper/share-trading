@@ -1,5 +1,7 @@
 import 'dart:typed_data';
+
 import 'package:crypto/crypto.dart';
+
 import '../data/net_rules.dart';
 
 typedef PairLink = ({Uri server, Uri api, String name, String secret});
@@ -30,7 +32,14 @@ PairLink? parsePairLink(String text) {
 Uri? _tailnetBase(String? s) {
   if (s == null) return null;
   final u = Uri.tryParse(s);
-  if (u == null || u.scheme != 'http' || !u.hasPort || u.userInfo.isNotEmpty || u.hasQuery || u.hasFragment) return null;
+  if (u == null ||
+      u.scheme != 'http' ||
+      !u.hasPort ||
+      u.userInfo.isNotEmpty ||
+      u.hasQuery ||
+      u.hasFragment) {
+    return null;
+  }
   if (u.path.isNotEmpty && u.path != '/') return null;
   if (!isTailnetAddress(u.host)) return null;
   return Uri(scheme: 'http', host: u.host, port: u.port);
@@ -39,10 +48,15 @@ Uri? _tailnetBase(String? s) {
 /// The first 16 hex characters of SHA-256 over the DER SubjectPublicKeyInfo bytes, in groups of four.
 /// The same rule as the server's `app_keys.fingerprint`, computed here from the phone's own key.
 String fingerprintOf(List<int> derSpki) {
-  final h = sha256.convert(Uint8List.fromList(derSpki)).toString().substring(0, 16);
+  final h = sha256
+      .convert(Uint8List.fromList(derSpki))
+      .toString()
+      .substring(0, 16);
   return [for (var i = 0; i < 16; i += 4) h.substring(i, i + 4)].join(' ');
 }
 
 /// Compare two fingerprints ignoring spaces and case.
 bool sameFingerprint(String a, String b) =>
-    a.replaceAll(' ', '').toLowerCase() == b.replaceAll(' ', '').toLowerCase() && a.trim().isNotEmpty;
+    a.replaceAll(' ', '').toLowerCase() ==
+        b.replaceAll(' ', '').toLowerCase() &&
+    a.trim().isNotEmpty;

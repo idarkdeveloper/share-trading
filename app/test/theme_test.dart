@@ -24,9 +24,23 @@ void main() {
     const lights = [Tokens.lightBlue, Tokens.lightTeal, Tokens.lightIndigo];
     for (final light in lights) {
       final bare = Color.alphaBlend(light, Tokens.ground);
-      for (final surface in [bare, Color.alphaBlend(Tokens.glass, bare), Color.alphaBlend(Tokens.glassDense, bare)]) {
-        for (final ink in [Tokens.text, Tokens.muted, Tokens.profit, Tokens.loss, Tokens.warning]) {
-          expect(contrast(ink, surface), greaterThanOrEqualTo(4.5), reason: '$ink on $surface');
+      for (final surface in [
+        bare,
+        Color.alphaBlend(Tokens.glass, bare),
+        Color.alphaBlend(Tokens.glassDense, bare),
+      ]) {
+        for (final ink in [
+          Tokens.text,
+          Tokens.muted,
+          Tokens.profit,
+          Tokens.loss,
+          Tokens.warning,
+        ]) {
+          expect(
+            contrast(ink, surface),
+            greaterThanOrEqualTo(4.5),
+            reason: '$ink on $surface',
+          );
         }
       }
     }
@@ -34,7 +48,13 @@ void main() {
 
   test('action and the solid fallback are readable', () {
     expect(contrast(Tokens.onAction, Tokens.action), greaterThanOrEqualTo(4.5));
-    for (final ink in [Tokens.text, Tokens.muted, Tokens.profit, Tokens.loss, Tokens.warning]) {
+    for (final ink in [
+      Tokens.text,
+      Tokens.muted,
+      Tokens.profit,
+      Tokens.loss,
+      Tokens.warning,
+    ]) {
       expect(contrast(ink, Tokens.solid), greaterThanOrEqualTo(4.5));
     }
   });
@@ -46,7 +66,12 @@ void main() {
     expect(formatInr(0), '₹0');
     expect(formatInr(999), '₹999');
     expect(formatInr(-1150), '−₹1,150');
-    for (final v in [null, double.nan, double.infinity, double.negativeInfinity]) {
+    for (final v in [
+      null,
+      double.nan,
+      double.infinity,
+      double.negativeInfinity,
+    ]) {
       expect(formatInr(v), 'Not available');
     }
   });
@@ -64,7 +89,10 @@ void main() {
   test('formatIst', () {
     final now = DateTime.utc(2026, 12, 14, 8, 30); // 14:00 IST
     expect(formatIst(DateTime.utc(2026, 12, 14, 8, 12), now), '13:42 IST');
-    expect(formatIst(DateTime.utc(2026, 12, 12, 10, 5), now), '12 Dec, 15:35 IST');
+    expect(
+      formatIst(DateTime.utc(2026, 12, 12, 10, 5), now),
+      '12 Dec, 15:35 IST',
+    );
     expect(formatIst(null, now), 'time not known');
     // 19:00 UTC on the 13th is 00:30 IST on the 14th: same IST day as now
     expect(formatIst(DateTime.utc(2026, 12, 13, 19, 0), now), '00:30 IST');

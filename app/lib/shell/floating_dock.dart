@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 
@@ -17,19 +18,25 @@ const dockItems = [
 
 /// The floating bar: Home, Ideas, Practice, More. The active item shows its name; the others are labelled icons.
 class FloatingDock extends StatelessWidget {
-  const FloatingDock({super.key, required this.index, required this.onSelect, this.ideasCount = 0});
+  const FloatingDock({
+    super.key,
+    required this.index,
+    required this.onSelect,
+    this.ideasCount = 0,
+  });
   final int index;
   final ValueChanged<int> onSelect;
   final int ideasCount;
 
   @override
   Widget build(BuildContext context) => Glass(
-        radius: 999,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          for (var i = 0; i < dockItems.length; i++) _button(i),
-        ]),
-      );
+    radius: 999,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [for (var i = 0; i < dockItems.length; i++) _button(i)],
+    ),
+  );
 
   Widget _button(int i) {
     final item = dockItems[i], active = i == index;
@@ -44,20 +51,43 @@ class FloatingDock extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
           onTap: () => onSelect(i),
           child: Container(
-            constraints: const BoxConstraints(minWidth: Tokens.minTouch, minHeight: Tokens.minTouch),
+            constraints: const BoxConstraints(
+              minWidth: Tokens.minTouch,
+              minHeight: Tokens.minTouch,
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: active ? BoxDecoration(color: Tokens.action, borderRadius: BorderRadius.circular(999)) : null,
-            child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-              Badge(
-                isLabelVisible: count > 0,
-                label: Text('$count'),
-                child: Icon(item.icon, size: 22, color: active ? Tokens.onAction : Tokens.muted),
-              ),
-              if (active) ...[
-                const SizedBox(width: 6),
-                Text(item.label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Tokens.onAction)),
+            decoration: active
+                ? BoxDecoration(
+                    color: Tokens.action,
+                    borderRadius: BorderRadius.circular(999),
+                  )
+                : null,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Badge(
+                  isLabelVisible: count > 0,
+                  label: Text('$count'),
+                  child: Icon(
+                    item.icon,
+                    size: 22,
+                    color: active ? Tokens.onAction : Tokens.muted,
+                  ),
+                ),
+                if (active) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    item.label,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Tokens.onAction,
+                    ),
+                  ),
+                ],
               ],
-            ]),
+            ),
           ),
         ),
       ),

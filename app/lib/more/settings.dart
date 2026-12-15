@@ -10,7 +10,9 @@ class AppSettings extends ChangeNotifier {
   int lockMinutes = 5;
   String ideasFilter = 'All';
 
-  static const _kEffects = 'set:reduceEffects', _kLock = 'set:lockMinutes', _kFilter = 'set:ideasFilter';
+  static const _kEffects = 'set:reduceEffects',
+      _kLock = 'set:lockMinutes',
+      _kFilter = 'set:ideasFilter';
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();

@@ -4,25 +4,49 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/data/services.dart';
 import 'package:app/ideas/ideas_screen.dart';
 import 'package:app/more/settings.dart';
+
 import 'fakes.dart';
 import 'helpers.dart';
 
 Future<AppServices> _open(WidgetTester t, Map<String, dynamic> ideas) async {
   final sv = FakeServer(standardRoutes(ideas: ideas)).services();
   setScreen(t, const Size(390, 1200));
-  await t.pumpWidget(wrap(ServicesScope(services: sv, child: IdeasScreen(onOpenStock: (_) {})), overlay: true, size: const Size(390, 1200)));
+  await t.pumpWidget(
+    wrap(
+      ServicesScope(
+        services: sv,
+        child: IdeasScreen(onOpenStock: (_) {}),
+      ),
+      overlay: true,
+      size: const Size(390, 1200),
+    ),
+  );
   await sv.loadAll();
   await t.pumpAndSettle();
   return sv;
 }
 
-Map<String, dynamic> _ideas({List<Map<String, dynamic>>? recs}) =>
-    {...sampleIdeas(recs: recs ?? [sampleRec()]), 'deals': [sampleDeal()], 'insider': [sampleDeal(ticker: 'SAMPLEB', type: 'insider', source: 'insider')], 'funds': [sampleDeal(ticker: 'SAMPLEC')]};
+Map<String, dynamic> _ideas({List<Map<String, dynamic>>? recs}) => {
+  ...sampleIdeas(recs: recs ?? [sampleRec()]),
+  'deals': [sampleDeal()],
+  'insider': [
+    sampleDeal(ticker: 'SAMPLEB', type: 'insider', source: 'insider'),
+  ],
+  'funds': [sampleDeal(ticker: 'SAMPLEC')],
+};
 
 void main() {
-  testWidgets('recommendation card keeps the five ideas apart and in order', (t) async {
+  testWidgets('recommendation card keeps the five ideas apart and in order', (
+    t,
+  ) async {
     await _open(t, _ideas());
-    final labels = ["Claude's call", 'Confidence', 'Buy filters', 'Permission', 'Order'];
+    final labels = [
+      "Claude's call",
+      'Confidence',
+      'Buy filters',
+      'Permission',
+      'Order',
+    ];
     final ys = [for (final l in labels) t.getTopLeft(find.text(l)).dy];
     for (var i = 1; i < ys.length; i++) {
       expect(ys[i], greaterThan(ys[i - 1]), reason: labels[i]);
@@ -31,7 +55,9 @@ void main() {
     expect(find.text('No order made'), findsOneWidget);
   });
 
-  testWidgets('confidence is Not supplied unless the server sends one', (t) async {
+  testWidgets('confidence is Not supplied unless the server sends one', (
+    t,
+  ) async {
     await _open(t, _ideas());
     expect(find.text('Not supplied'), findsWidgets);
     await t.pumpWidget(const SizedBox());
@@ -40,14 +66,30 @@ void main() {
   });
 
   testWidgets('a failed filter is named and the card says Blocked', (t) async {
-    await _open(t, _ideas(recs: [sampleRec(checks: [{'name': 'Liquidity', 'ok': false, 'text': 'Too thin to trade'}])]));
+    await _open(
+      t,
+      _ideas(
+        recs: [
+          sampleRec(
+            checks: [
+              {'name': 'Liquidity', 'ok': false, 'text': 'Too thin to trade'},
+            ],
+          ),
+        ],
+      ),
+    );
     expect(find.text('Too thin to trade'), findsOneWidget);
     expect(find.text('Blocked'), findsOneWidget);
   });
 
-  testWidgets('a deal is labelled as an input, not a recommendation', (t) async {
+  testWidgets('a deal is labelled as an input, not a recommendation', (
+    t,
+  ) async {
     await _open(t, _ideas());
-    expect(find.text('Disclosed deal: an input, not a recommendation'), findsWidgets);
+    expect(
+      find.text('Disclosed deal: an input, not a recommendation'),
+      findsWidgets,
+    );
     expect(find.textContaining('Sample Fund One'), findsWidgets);
   });
 
@@ -57,7 +99,10 @@ void main() {
     await t.tap(find.text('Deals'));
     await t.pumpAndSettle();
     expect(find.text("Claude's call"), findsNothing);
-    expect(find.text('Disclosed deal: an input, not a recommendation'), findsOneWidget);
+    expect(
+      find.text('Disclosed deal: an input, not a recommendation'),
+      findsOneWidget,
+    );
     await t.ensureVisible(find.text('Funds'));
     await t.pumpAndSettle();
     await t.tap(find.text('Funds'));
@@ -78,7 +123,12 @@ void main() {
   });
 
   testWidgets('an empty feed says so', (t) async {
-    await _open(t, {...sampleIdeas(recs: []), 'deals': [], 'insider': [], 'funds': []});
+    await _open(t, {
+      ...sampleIdeas(recs: []),
+      'deals': [],
+      'insider': [],
+      'funds': [],
+    });
     expect(find.text('Nothing here yet.'), findsOneWidget);
   });
 

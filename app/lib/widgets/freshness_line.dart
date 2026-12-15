@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../theme/format.dart';
 import '../theme/tokens.dart';
 
@@ -6,7 +7,13 @@ enum Freshness { fresh, stale, unavailable, unknown }
 
 /// One of four states, in words. Colour is never the only signal.
 class FreshnessLine extends StatelessWidget {
-  const FreshnessLine({super.key, required this.state, this.asOf, this.why, this.now});
+  const FreshnessLine({
+    super.key,
+    required this.state,
+    this.asOf,
+    this.why,
+    this.now,
+  });
   final Freshness state;
   final DateTime? asOf;
   final String? why;

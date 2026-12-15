@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../data/json_read.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
@@ -21,7 +22,8 @@ class HoldingCard extends StatelessWidget {
     final name = strAt(h, 'name');
     return Semantics(
       button: onTap != null,
-      label: '$symbol, ${name ?? ''}, value ${formatInr(value)}, today ${day.text}',
+      label:
+          '$symbol, ${name ?? ''}, value ${formatInr(value)}, today ${day.text}',
       child: ExcludeSemantics(
         child: InkWell(
           borderRadius: BorderRadius.circular(Tokens.radius),
@@ -30,15 +32,43 @@ class HoldingCard extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: Tokens.minTouch),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(symbol, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Tokens.text)),
-                if (name != null) Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Tokens.muted)),
-                const SizedBox(height: 8),
-                FigureText(price == null && value == null ? null : formatInr(value), size: 16, bold: true),
-                FigureText(day.text, size: 12, color: toneColor(day.tone)),
-                const SizedBox(height: 6),
-                Sparkline(numsAt(h, 'trend'), color: toneColor(day.tone == Tone.none ? Tone.flat : day.tone)),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    symbol,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Tokens.text,
+                    ),
+                  ),
+                  if (name != null)
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: Tokens.muted),
+                    ),
+                  const SizedBox(height: 8),
+                  FigureText(
+                    price == null && value == null ? null : formatInr(value),
+                    size: 16,
+                    bold: true,
+                  ),
+                  FigureText(day.text, size: 12, color: toneColor(day.tone)),
+                  const SizedBox(height: 6),
+                  Sparkline(
+                    numsAt(h, 'trend'),
+                    color: toneColor(
+                      day.tone == Tone.none ? Tone.flat : day.tone,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

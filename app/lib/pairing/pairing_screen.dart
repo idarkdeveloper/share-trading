@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../data/api_client.dart';
 import '../data/secret_store.dart';
 import '../theme/glass.dart';
@@ -21,7 +22,7 @@ class PairingScreen extends StatefulWidget {
   final SecretStore secrets;
   final DeviceKey key_;
   final ApiClient Function(PairLink link) apiFor;
-  final VoidCallback onPaired;
+  final void Function(PairLink link) onPaired;
   final Future<String?> Function(BuildContext)? scan;
 
   @override
@@ -43,29 +44,47 @@ class _PairingScreenState extends State<PairingScreen> {
   void _use(String text) {
     final link = parsePairLink(text);
     if (link == null) {
-      setState(() => _error = 'That is not a valid pairing link. Run app-device add on the server (the name may use letters, digits, dot, dash and underscore) and scan its code.');
+      setState(
+        () => _error = 'That is not a valid pairing link. Run app-device add on the server (the name may use letters, digits, dot, dash and underscore) and scan its code.',
+      );
       return;
     }
     _paste.clear(); // the pasted text holds the secret
     setState(() {
       _error = null;
-      _c = PairingController(link: link, secrets: widget.secrets, key: widget.key_, api: widget.apiFor(link))
-        ..addListener(() => setState(() {}));
+      _c = PairingController(
+        link: link,
+        secrets: widget.secrets,
+        key: widget.key_,
+        api: widget.apiFor(link),
+      )..addListener(() => setState(() {}));
     });
   }
 
   Future<void> _scan() async {
-    final text = await (widget.scan ?? (c) => Navigator.of(c).push<String>(MaterialPageRoute(builder: (_) => const QrScanPage())))(context);
+    final text =
+        await (widget.scan ??
+            (c) => Navigator.of(c).push<String>(
+              MaterialPageRoute(builder: (_) => const QrScanPage()),
+            ))(context);
     if (text != null) _use(text);
   }
 
-  Widget _title(String s) => Text(s, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Tokens.text));
-  Widget _body(String s, {Color color = Tokens.muted}) => Text(s, style: TextStyle(fontSize: 14, color: color, height: 1.4));
+  Widget _title(String s) => Text(
+    s,
+    style: const TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w600,
+      color: Tokens.text,
+    ),
+  );
+  Widget _body(String s, {Color color = Tokens.muted}) =>
+      Text(s, style: TextStyle(fontSize: 14, color: color, height: 1.4));
   Widget _button(String label, VoidCallback onTap) => SizedBox(
-        width: double.infinity,
-        height: Tokens.minTouch + 4,
-        child: FilledButton(onPressed: onTap, child: Text(label)),
-      );
+    width: double.infinity,
+    height: Tokens.minTouch + 4,
+    child: FilledButton(onPressed: onTap, child: Text(label)),
+  );
 
   List<Widget> _content() {
     final c = _c;
@@ -73,7 +92,9 @@ class _PairingScreenState extends State<PairingScreen> {
       return [
         _title('Pair this phone'),
         const SizedBox(height: 8),
-        _body('On the server run: app-device add <a name> --server http://<server address>:8789. It prints a code. Scan it here.'),
+        _body(
+          'On the server run: app-device add <a name> --server http://<server address>:8789. It prints a code. Scan it here.',
+        ),
         const SizedBox(height: 16),
         _button('Scan the code', _scan),
         const SizedBox(height: 16),
@@ -81,12 +102,22 @@ class _PairingScreenState extends State<PairingScreen> {
           controller: _paste,
           obscureText: true, // never show the secret
           style: const TextStyle(color: Tokens.text),
-          decoration: const InputDecoration(labelText: 'Or paste the link', labelStyle: TextStyle(color: Tokens.muted)),
+          decoration: const InputDecoration(
+            labelText: 'Or paste the link',
+            labelStyle: TextStyle(color: Tokens.muted),
+          ),
           onSubmitted: _use,
         ),
         const SizedBox(height: 8),
-        OutlinedButton(onPressed: () => _use(_paste.text), child: const Text('Use this link')),
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: _body(_error!, color: Tokens.loss)),
+        OutlinedButton(
+          onPressed: () => _use(_paste.text),
+          child: const Text('Use this link'),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: _body(_error!, color: Tokens.loss),
+          ),
       ];
     }
     switch (c.phase) {
@@ -96,12 +127,22 @@ class _PairingScreenState extends State<PairingScreen> {
           const SizedBox(height: 8),
           _body('Server: ${c.link.api.host}\nDevice name: ${c.link.name}'),
           const SizedBox(height: 8),
-          _body('This phone will be able to look, and to stop trading. It cannot approve an order until you confirm it on the server.'),
+          _body(
+            'This phone will be able to look, and to stop trading. It cannot approve an order until you confirm it on the server.',
+          ),
           const SizedBox(height: 16),
           _button('Pair this phone', c.pair),
         ];
       case PairPhase.working:
-        return [_title('Pairing'), const SizedBox(height: 12), const LinearProgressIndicator(), const SizedBox(height: 8), _body('Making the key and asking the server. This takes a few seconds.')];
+        return [
+          _title('Pairing'),
+          const SizedBox(height: 12),
+          const LinearProgressIndicator(),
+          const SizedBox(height: 8),
+          _body(
+            'Making the key and asking the server. This takes a few seconds.',
+          ),
+        ];
       case PairPhase.showCode:
         return [
           _title('Type this code on the server'),
@@ -109,28 +150,58 @@ class _PairingScreenState extends State<PairingScreen> {
           Semantics(
             label: 'Code ${c.fingerprint}',
             child: ExcludeSemantics(
-              child: Text(c.fingerprint!, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Tokens.text, letterSpacing: 1.5)),
+              child: Text(
+                c.fingerprint!,
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w700,
+                  color: Tokens.text,
+                  letterSpacing: 1.5,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 12),
-          SelectableText(c.confirmCommand, style: const TextStyle(fontSize: 14, color: Tokens.text)),
+          SelectableText(
+            c.confirmCommand,
+            style: const TextStyle(fontSize: 14, color: Tokens.text),
+          ),
           const SizedBox(height: 12),
-          _body('Type the code shown HERE, never one copied from the server. Until you do, this phone can look and stop but cannot approve.'),
+          _body(
+            'Type the code shown HERE, never one copied from the server. Until you do, this phone can look and stop but cannot approve.',
+          ),
           const SizedBox(height: 16),
-          _button('Continue', widget.onPaired),
+          _button('Continue', () => widget.onPaired(c.link)),
         ];
       case PairPhase.mismatch:
         return [
           Container(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: const Color(0xFF3A1620), border: Border.all(color: Tokens.loss, width: 2), borderRadius: BorderRadius.circular(12)),
-            child: const Text(mismatchWarning, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Tokens.loss)),
+            decoration: BoxDecoration(
+              color: const Color(0xFF3A1620),
+              border: Border.all(color: Tokens.loss, width: 2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Text(
+              mismatchWarning,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Tokens.loss,
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           _button('Back', () => setState(() => _c = null)),
         ];
       case PairPhase.lookOnly:
-        return [_title('Paired for looking'), const SizedBox(height: 8), _body(noFingerprintNote), const SizedBox(height: 16), _button('Continue', widget.onPaired)];
+        return [
+          _title('Paired for looking'),
+          const SizedBox(height: 8),
+          _body(noFingerprintNote),
+          const SizedBox(height: 16),
+          _button('Continue', () => widget.onPaired(c.link)),
+        ];
       case PairPhase.failed:
         return [
           _title('Pairing did not work'),
@@ -144,9 +215,15 @@ class _PairingScreenState extends State<PairingScreen> {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Glass(dense: true, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _content())),
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Glass(
+        dense: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: _content(),
         ),
-      );
+      ),
+    ),
+  );
 }

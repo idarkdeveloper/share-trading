@@ -29,10 +29,20 @@ Json? mapAt(Object? m, String k) {
 
 List<Json> rowsAt(Object? m, String k) {
   final v = m is Map ? m[k] : null;
-  return v is List ? [for (final e in v) if (e is Map<String, dynamic>) e] : const [];
+  return v is List
+      ? [
+          for (final e in v)
+            if (e is Map<String, dynamic>) e,
+        ]
+      : const [];
 }
 
 List<double> numsAt(Object? m, String k) {
   final v = m is Map ? m[k] : null;
-  return v is List ? [for (final e in v) if (e is num && e.isFinite) e.toDouble()] : const [];
+  return v is List
+      ? [
+          for (final e in v)
+            if (e is num && e.isFinite) e.toDouble(),
+        ]
+      : const [];
 }

@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
+
 import 'net_rules.dart';
 
 sealed class ApiResult<T> {
@@ -61,19 +63,40 @@ class ApiClient {
   final http.Client _c;
 
   static bool _safePath(String p) =>
-      p.startsWith('/v1/') && !p.contains('..') && !p.contains('\\') && !p.contains('://') && !p.contains('?') && !p.contains('#') && !p.contains('//');
+      p.startsWith('/v1/') &&
+      !p.contains('..') &&
+      !p.contains('\\') &&
+      !p.contains('://') &&
+      !p.contains('?') &&
+      !p.contains('#') &&
+      !p.contains('//');
 
-  Future<ApiResult<Map<String, dynamic>>> get(String path, {Map<String, String>? query}) async {
+  Future<ApiResult<Map<String, dynamic>>> get(
+    String path, {
+    Map<String, String>? query,
+  }) async {
     if (!_safePath(path)) return const Unreachable('Refused: not a /v1 path');
-    final uri = api.replace(path: path, queryParameters: (query == null || query.isEmpty) ? null : query);
+    final uri = api.replace(
+      path: path,
+      queryParameters: (query == null || query.isEmpty) ? null : query,
+    );
     return _send('GET', uri, null);
   }
 
-  Future<ApiResult<Map<String, dynamic>>> pair(String pubkeyB64) =>
-      _send('POST', actions.replace(path: '/v1/pair'), jsonEncode({'pubkey': pubkeyB64}));
+  Future<ApiResult<Map<String, dynamic>>> pair(String pubkeyB64) => _send(
+    'POST',
+    actions.replace(path: '/v1/pair'),
+    jsonEncode({'pubkey': pubkeyB64}),
+  );
 
-  Future<ApiResult<Map<String, dynamic>>> _send(String method, Uri uri, String? body) async {
-    if (!requestAllowed(uri)) return const Unreachable('Refused: address is not on the tailnet');
+  Future<ApiResult<Map<String, dynamic>>> _send(
+    String method,
+    Uri uri,
+    String? body,
+  ) async {
+    if (!requestAllowed(uri)) {
+      return const Unreachable('Refused: address is not on the tailnet');
+    }
     final token = await secret();
     if (token == null || token.isEmpty) return const Unpaired();
     final req = http.Request(method, uri)
@@ -85,7 +108,9 @@ class ApiClient {
       req.body = body;
     }
     try {
-      final res = await http.Response.fromStream(await _c.send(req).timeout(timeout)).timeout(timeout);
+      final res = await http.Response.fromStream(
+        await _c.send(req).timeout(timeout),
+      ).timeout(timeout);
       return _map(res);
     } on Exception {
       return const Unreachable(cannotReach);
@@ -101,7 +126,9 @@ class ApiClient {
     if (code == 404 && json?['lookup'] == true) return const NotStored();
     if (code == 404 && json?['error'] == 'not ready') return const NotReady();
     if ((code == 200 || code == 202) && json != null) return Ok(json);
-    if (code >= 300 && code < 400) return const Unreachable('The server redirected; refused');
+    if (code >= 300 && code < 400) {
+      return const Unreachable('The server redirected; refused');
+    }
     return Unreachable('The server answered $code');
   }
 

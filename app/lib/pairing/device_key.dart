@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:biometric_signature/biometric_signature.dart';
 
 class DeviceKeyException implements Exception {
@@ -23,13 +24,16 @@ abstract class DeviceKey {
 }
 
 class BiometricDeviceKey implements DeviceKey {
-  BiometricDeviceKey([BiometricSignature? plugin]) : _p = plugin ?? BiometricSignature();
+  BiometricDeviceKey([BiometricSignature? plugin])
+    : _p = plugin ?? BiometricSignature();
   final BiometricSignature _p;
   static const alias = 'idev25-device-key';
 
   @override
   Future<bool> canUseFingerprint() async {
-    final a = await _p.biometricAuthAvailable(biometricStrength: BiometricStrength.strong);
+    final a = await _p.biometricAuthAvailable(
+      biometricStrength: BiometricStrength.strong,
+    );
     return a.canAuthenticate == true && a.hasEnrolledBiometrics == true;
   }
 
@@ -51,13 +55,16 @@ class BiometricDeviceKey implements DeviceKey {
     );
     final pub = r.publicKey;
     if (pub == null || pub.isEmpty || r.keyType != KeyType.ecdsaP256) {
-      throw DeviceKeyException(r.error ?? 'The key could not be created on this phone.');
+      throw DeviceKeyException(
+        r.error ?? 'The key could not be created on this phone.',
+      );
     }
     return pub;
   }
 
   @override
-  Future<bool> exists() => _p.biometricKeyExists(keyAlias: alias, checkValidity: true);
+  Future<bool> exists() =>
+      _p.biometricKeyExists(keyAlias: alias, checkValidity: true);
 
   @override
   Future<String> sign(List<int> message) async {
@@ -69,7 +76,9 @@ class BiometricDeviceKey implements DeviceKey {
       config: CreateSignatureConfig(allowDeviceCredentials: false),
     );
     final s = r.signature;
-    if (s == null || s.isEmpty) throw DeviceKeyException(r.error ?? 'The fingerprint was not accepted.');
+    if (s == null || s.isEmpty) {
+      throw DeviceKeyException(r.error ?? 'The fingerprint was not accepted.');
+    }
     return s;
   }
 

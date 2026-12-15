@@ -16,18 +16,26 @@ class AppShell extends StatefulWidget {
     required this.pages,
     required this.onPairAgain,
     this.onSearch,
+    this.initialIndex = 0,
   });
   final List<Widget> pages; // Home, Ideas, Practice, More
   final VoidCallback onPairAgain;
   final VoidCallback? onSearch;
+  final int initialIndex;
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> {
-  int _i = 0;
+  late int _i = widget.initialIndex;
   bool _started = false;
+
+  @override
+  void didUpdateWidget(AppShell old) {
+    super.didUpdateWidget(old);
+    if (old.initialIndex != widget.initialIndex) _i = widget.initialIndex;
+  }
 
   @override
   void didChangeDependencies() {

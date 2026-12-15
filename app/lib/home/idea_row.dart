@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../data/json_read.dart';
 import '../theme/tokens.dart';
 import '../widgets/sparkline.dart';
@@ -22,20 +23,48 @@ class IdeaRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: Tokens.minTouch),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Flexible(child: Text(symbol, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Tokens.text))),
-                  const SizedBox(width: 8),
-                  StatusPill(action),
-                ]),
-                const SizedBox(height: 4),
-                Text(summary ?? 'No summary', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Tokens.muted)),
-              ]),
-            ),
-            if (trend.length >= 2) SizedBox(width: 64, child: Sparkline(trend, color: Tokens.muted)),
-          ]),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            symbol,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Tokens.text,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        StatusPill(action),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      summary ?? 'No summary',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: Tokens.muted),
+                    ),
+                  ],
+                ),
+              ),
+              if (trend.length >= 2)
+                SizedBox(
+                  width: 64,
+                  child: Sparkline(trend, color: Tokens.muted),
+                ),
+            ],
+          ),
         ),
       ),
     );

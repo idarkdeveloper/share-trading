@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// The look, as named values. Same numbers as trading_agent/ui/next/styles/tokens.css.
@@ -47,10 +48,27 @@ ThemeData buildTheme() {
     scaffoldBackgroundColor: Colors.transparent,
     fontFamily: 'Inter',
     textTheme: const TextTheme(
-      bodyMedium: TextStyle(fontSize: 14, color: Tokens.text, fontFeatures: tabular),
-      bodySmall: TextStyle(fontSize: 12, color: Tokens.muted, fontFeatures: tabular),
-      titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Tokens.text),
-      displaySmall: TextStyle(fontSize: 38, fontWeight: FontWeight.w700, color: Tokens.text, fontFeatures: tabular),
+      bodyMedium: TextStyle(
+        fontSize: 14,
+        color: Tokens.text,
+        fontFeatures: tabular,
+      ),
+      bodySmall: TextStyle(
+        fontSize: 12,
+        color: Tokens.muted,
+        fontFeatures: tabular,
+      ),
+      titleMedium: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: Tokens.text,
+      ),
+      displaySmall: TextStyle(
+        fontSize: 38,
+        fontWeight: FontWeight.w700,
+        color: Tokens.text,
+        fontFeatures: tabular,
+      ),
     ),
   );
 }

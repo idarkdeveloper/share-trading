@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../theme/tokens.dart';
 import 'status_pill.dart';
 
@@ -10,17 +11,29 @@ class ModeBadge extends StatelessWidget {
   final String text;
 
   bool get stopped => badge == 'stopped';
-  Color get color => (badge == 'auto' || stopped) ? Tokens.loss : Tokens.warning;
+  Color get color =>
+      (badge == 'auto' || stopped) ? Tokens.loss : Tokens.warning;
 
   @override
   Widget build(BuildContext context) => Semantics(
-        container: true,
-        label: stopped ? 'STOPPED. $text' : text,
-        child: ExcludeSemantics(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            StatusPill(stopped ? 'STOPPED' : text, color: color),
-            if (stopped) Padding(padding: const EdgeInsets.only(top: 4), child: Text(text, style: const TextStyle(fontSize: 12, color: Tokens.loss))),
-          ]),
-        ),
-      );
+    container: true,
+    label: stopped ? 'STOPPED. $text' : text,
+    child: ExcludeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          StatusPill(stopped ? 'STOPPED' : text, color: color),
+          if (stopped)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                text,
+                style: const TextStyle(fontSize: 12, color: Tokens.loss),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }

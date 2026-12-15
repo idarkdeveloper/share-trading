@@ -8,7 +8,8 @@ abstract class SecretStore {
 }
 
 class AndroidSecretStore implements SecretStore {
-  AndroidSecretStore([FlutterSecureStorage? s]) : _s = s ?? const FlutterSecureStorage();
+  AndroidSecretStore([FlutterSecureStorage? s])
+    : _s = s ?? const FlutterSecureStorage();
   final FlutterSecureStorage _s;
   static const _key = 'device_secret';
   @override

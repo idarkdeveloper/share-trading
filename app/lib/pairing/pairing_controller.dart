@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+
 import '../data/api_client.dart';
 import '../data/secret_store.dart';
 import 'device_key.dart';
@@ -7,8 +9,10 @@ import 'pair_link.dart';
 
 enum PairPhase { ask, working, showCode, mismatch, lookOnly, failed }
 
-const noFingerprintNote = 'This phone can look and stop, but cannot approve orders until a fingerprint is set up.';
-const mismatchWarning = 'This server registered a different key. Do not confirm. Revoke this phone on the server.';
+const noFingerprintNote =
+    'This phone can look and stop, but cannot approve orders until a fingerprint is set up.';
+const mismatchWarning =
+    'This server registered a different key. Do not confirm. Revoke this phone on the server.';
 
 /// Pairing, step by step. The fingerprint shown is always the one computed here from the phone's own key.
 class PairingController extends ChangeNotifier {
@@ -68,7 +72,11 @@ class PairingController extends ChangeNotifier {
       pub = await key.createAndExportPublicKey();
       fingerprint = fingerprintOf(base64Decode(pub));
     } on Object catch (e) {
-      await _undo(e is DeviceKeyException ? e.message : 'The key could not be created on this phone.');
+      await _undo(
+        e is DeviceKeyException
+            ? e.message
+            : 'The key could not be created on this phone.',
+      );
       return;
     }
 
@@ -77,10 +85,16 @@ class PairingController extends ChangeNotifier {
     switch (sent) {
       case Ok(:final value):
         final r = value['request'];
-        if (r is! String || !RegExp(r'^[0-9a-f]{32}$').hasMatch(r)) return _undo('The server gave an answer this app does not understand.');
+        if (r is! String || !RegExp(r'^[0-9a-f]{32}$').hasMatch(r)) {
+          return _undo(
+            'The server gave an answer this app does not understand.',
+          );
+        }
         id = r;
       case Unpaired():
-        return _undo('The server did not accept this pairing link. It may have expired or been used already. Run app-device add again on the server.');
+        return _undo(
+          'The server did not accept this pairing link. It may have expired or been used already. Run app-device add again on the server.',
+        );
       case Busy():
         return _undo('The server is busy. Try again in a moment.');
       case Unreachable(:final why):
@@ -96,7 +110,11 @@ class PairingController extends ChangeNotifier {
         case Ok(:final value):
           if (value['ok'] != true) {
             final why = value['refused'];
-            return _undo(why is String && why.isNotEmpty ? why : 'The server refused this pairing.');
+            return _undo(
+              why is String && why.isNotEmpty
+                  ? why
+                  : 'The server refused this pairing.',
+            );
           }
           final theirs = value['fingerprint'];
           if (theirs is! String || !sameFingerprint(fingerprint!, theirs)) {
@@ -120,6 +138,8 @@ class PairingController extends ChangeNotifier {
           return _undo('The server could not pair this phone.');
       }
     }
-    await _undo('The server did not answer in time. Run app-device add again and retry.');
+    await _undo(
+      'The server did not answer in time. Run app-device add again and retry.',
+    );
   }
 }

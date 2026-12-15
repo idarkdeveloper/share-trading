@@ -1,9 +1,11 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app/pairing/pair_link.dart';
 
 final _s = 'a' * 43;
-const _ok = 'server=http%3A%2F%2F100.101.102.103%3A8789&api=http%3A%2F%2F100.101.102.103%3A8788';
+const _ok =
+    'server=http%3A%2F%2F100.101.102.103%3A8789&api=http%3A%2F%2F100.101.102.103%3A8788';
 
 void main() {
   test('parsePairLink accepts the server command output', () {
@@ -23,13 +25,16 @@ void main() {
   });
 
   test('parsePairLink accepts an IPv6 tailnet address and a name of 40 characters', () {
-    final p = parsePairLink('idev25://pair?name=${'n' * 40}&secret=$_s&server=http://[fd7a:115c:a1e0::1]:8789&api=http://[fd7a:115c:a1e0::1]:8788')!;
+    final p = parsePairLink(
+      'idev25://pair?name=${'n' * 40}&secret=$_s&server=http://[fd7a:115c:a1e0::1]:8789&api=http://[fd7a:115c:a1e0::1]:8788',
+    )!;
     expect(p.api.host, 'fd7a:115c:a1e0::1');
     expect(p.name.length, 40);
   });
 
   test('parsePairLink refuses anything else', () {
-    const plain = 'server=http://100.101.102.103:8789&api=http://100.101.102.103:8788';
+    const plain =
+        'server=http://100.101.102.103:8789&api=http://100.101.102.103:8788';
     final bad = <String>[
       '',
       'https://evil.example',
@@ -81,9 +86,18 @@ void main() {
     expect(fingerprintOf(base64Decode(der)), 'af59 77fa c67a f50a');
   });
 
-  test('sameFingerprint ignores spaces and case, and never matches nothing', () {
-    expect(sameFingerprint('af59 77fa c67a f50a', 'AF5977FAC67AF50A'), isTrue);
-    expect(sameFingerprint('af59 77fa c67a f50a', 'af59 77fa c67a f50b'), isFalse);
-    expect(sameFingerprint('', ''), isFalse);
-  });
+  test(
+    'sameFingerprint ignores spaces and case, and never matches nothing',
+    () {
+      expect(
+        sameFingerprint('af59 77fa c67a f50a', 'AF5977FAC67AF50A'),
+        isTrue,
+      );
+      expect(
+        sameFingerprint('af59 77fa c67a f50a', 'af59 77fa c67a f50b'),
+        isFalse,
+      );
+      expect(sameFingerprint('', ''), isFalse);
+    },
+  );
 }

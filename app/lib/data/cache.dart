@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The last answer of each view, kept on the phone so the app opens on something real.
@@ -12,7 +13,10 @@ class PrefsCache implements Cache {
   static const _p = 'view:';
   @override
   Future<void> put(String key, Map<String, dynamic> json) async =>
-      (await SharedPreferences.getInstance()).setString('$_p$key', jsonEncode(json));
+      (await SharedPreferences.getInstance()).setString(
+        '$_p$key',
+        jsonEncode(json),
+      );
 
   @override
   Future<Map<String, dynamic>?> get(String key) async {
@@ -38,7 +42,8 @@ class PrefsCache implements Cache {
 class MemoryCache implements Cache {
   final Map<String, Map<String, dynamic>> data = {};
   @override
-  Future<void> put(String key, Map<String, dynamic> json) async => data[key] = json;
+  Future<void> put(String key, Map<String, dynamic> json) async =>
+      data[key] = json;
   @override
   Future<Map<String, dynamic>?> get(String key) async => data[key];
   @override
