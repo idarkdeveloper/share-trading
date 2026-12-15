@@ -383,3 +383,14 @@ def test_the_runbook_and_the_cli_use_the_tailnet_address_form_for_the_server():
     assert "ts.net" not in SECTION.split("### Steps")[1]
     assert SECTION.count("--server http://100.101.102.103:8789") >= 2
     assert "<ADDRESS>" in SECTION
+
+
+# -- final fix wave: the comments say how the phone reaches the services ---------------------------------------------------------
+def test_the_phone_units_and_env_example_say_the_default_is_loopback_and_how_to_change_it():
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    for text in (ACTIONS.read_text(encoding="utf-8"), API.read_text(encoding="utf-8"), example):
+        assert "127.0.0.1" in text and "runbook section 18 step 4" in text and "never `tailscale serve`" in text
+        assert "Tailscale address" in text
+    assert "# APP_API_HOST=127.0.0.1" in example and "# APP_ACTIONS_HOST=127.0.0.1" in example
+    assert "put Tailscale in front" not in example
+    assert "put Tailscale in front" not in ACTIONS.read_text(encoding="utf-8")

@@ -9,7 +9,9 @@ Wants=network-online.target
 User=agent
 WorkingDirectory=/opt/trading-agent
 Environment=TZ=Asia/Kolkata
-# Keep this on the loopback address and put Tailscale in front (runbook section 18). Never a public address.
+# This unit defaults to 127.0.0.1 (only this machine). To use it from the phone, set the server's Tailscale address in an
+# override file, as runbook section 18 step 4 shows (never edit this line, an update would undo it). Never a public address,
+# and never `tailscale serve` for this port or the read service's.
 Environment=APP_ACTIONS_HOST=127.0.0.1
 Environment=PYTHONDONTWRITEBYTECODE=1
 # the module's own entry point: it never imports the cli, config, runner, Groww, killswitch or approval code, and reads no

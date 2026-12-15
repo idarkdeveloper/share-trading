@@ -68,6 +68,7 @@ log = logging.getLogger(__name__)
 
 CODE_TTL_S = 120                 # a review code is good for this long, for one offer, one device, one use
 SIG_SKEW_S = 300                 # the phone's own time inside the signed message must be this close to ours
+CANNOT_APPROVE_NOW = "This order cannot be approved right now."
 LOG_FILE = "app_requests.jsonl"  # in state/, not state/app/: the phone-facing processes cannot see it
 LOG_ROTATE_BYTES = 2_621_440     # at this size the log is renamed to <name>.1: the two files together stay under 5 MB
 HANDLED_KEEP_S = 600             # a request id is remembered this long, so it is accepted once
@@ -162,8 +163,9 @@ def _sign_fields(offer: Any) -> dict[str, Any] | None:
     return fields
 
 
-def _phone_stamp(text: Any) -> datetime | None:
-    """The server's own stamp on a request (``...+00:00``, whole seconds), or None."""
+def _server_stamp(text: Any) -> datetime | None:
+    """Parses the SERVER's own stamp on a request (``...+00:00``, whole seconds; the actions process wrote it, not the phone), or None.
+    The phone's own time inside a signed approval is read by ``_phone_time``."""
     try:
         dt = datetime.fromisoformat(text) if isinstance(text, str) else None
         return dt if dt is not None and dt.tzinfo is not None else None
@@ -401,7 +403,7 @@ class Bridge:
                 return self._enqueue_engine(req, device, args, deliver)
             return self._engine_call(kind, device, args, now)
         if kind == "pair":
-            return self._pair(device, args, now, _phone_stamp(req.get("at")))
+            return self._pair(device, args, now, _server_stamp(req.get("at")))
         if kind == "lookup":
             return self._lookup(req, device, args, now, deliver)
         return _refuse(UNKNOWN)
@@ -663,7 +665,11 @@ class Bridge:
         sign = _sign_fields(r.get("offer"))
         if sign is not None:
             body["sign"] = sign   # exactly what the phone signs, from the offer book as it is now
-        if can and isinstance(key, str) and isinstance(mode, str) and sign is not None:
+        shown = body["offer"]
+        approvable = bool(r.get("ok")) and isinstance(shown, dict) and shown.get("status") == "pending"
+        if not approvable:
+            body["cannot_approve"] = CANNOT_APPROVE_NOW   # a failed check, or an offer that is no longer open: no code is issued
+        elif can and isinstance(key, str) and isinstance(mode, str) and sign is not None:
             body["code"] = self._new_code(offer, device, mode, key, sign)
             body["code_expires_in"] = CODE_TTL_S
         elif key is None and app_auth.pubkey_of(self.state_dir, device) is not None:

@@ -360,3 +360,67 @@ def test_the_actions_servers_send_path_swallows_a_vanished_client_without_an_unh
     finally:
         s.server.RequestHandlerClass._send = real_send
     assert handlers and "unhandled" not in caplog.text and "unexpected" not in caplog.text
+
+
+# -- final fix wave: a refused connection gives back the per-address count it took -------------------------------------------
+class _Sock:
+    """What the server hands ``shutdown_request``: only closing is asked of it."""
+
+    def __init__(self):
+        self.closed = 0
+
+    def shutdown(self, how):
+        pass
+
+    def close(self):
+        self.closed += 1
+
+
+def test_a_connection_refused_for_the_global_cap_gives_back_its_address_count(tmp_path):
+    import socketserver
+
+    from trading_agent.app_http import LimitedServer
+
+    served = threading.Event()
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            served.set()
+
+    srv = LimitedServer(("127.0.0.1", 0), Handler, max_connections=2, max_per_address=8)
+    try:
+        assert srv._slots.acquire(blocking=False) and srv._slots.acquire(blocking=False)   # the global cap is full
+        refused = [_Sock() for _ in range(1000)]
+        for sock in refused:
+            srv.process_request(sock, ("10.9.8.7", 5000))
+        assert all(s.closed == 1 for s in refused)          # every one was closed at once
+        assert srv._per_address == {}                       # ... and none of them still counts against that address
+        srv._slots.release()                                # the cap frees up
+        a, b = socket.socketpair()
+        try:
+            srv.process_request(a, ("10.9.8.7", 5001))      # the same address can connect once
+            assert served.wait(5)
+        finally:
+            a.close()
+            b.close()
+        deadline = time.monotonic() + 5
+        while srv._per_address and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert srv._per_address == {}                       # and its count and its slot come back when it ends
+        assert srv._slots.acquire(blocking=False)           # (one slot was free: the served connection gave it back)
+    finally:
+        srv.server_close()
+
+
+def test_a_connection_refused_for_the_address_cap_does_not_take_a_global_slot(tmp_path):
+    from trading_agent.app_http import LimitedServer
+
+    srv = LimitedServer(("127.0.0.1", 0), lambda *a, **k: None, max_connections=2, max_per_address=1)
+    try:
+        assert srv._take_address("10.1.1.1")      # one connection from this address is already in
+        s = _Sock()
+        srv.process_request(s, ("10.1.1.1", 1))
+        assert s.closed == 1 and srv._per_address == {"10.1.1.1": 1}
+        assert srv._slots.acquire(blocking=False) and srv._slots.acquire(blocking=False)   # both global slots are still free
+    finally:
+        srv.server_close()

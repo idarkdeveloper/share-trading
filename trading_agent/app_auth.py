@@ -1,10 +1,14 @@
-"""Device secrets for the read-only phone app API.
+"""Device secrets and keys for BOTH phone services (the read service, ``app_api``, and the actions service, ``app_actions``).
 
 A device secret is shown once by ``app-device add`` and stored only as a SHA-256 hash in ``state/app/app_devices.json``
-(owner-only). ``Authenticator.check`` answers 200, 401 (no detail) or 429 (locked out / rate limited). The secret is
-never logged or put in a message. Each device also has a ten-minute pairing window (``pair_until``) in which its phone
-stores one public key (``pubkey``); a key is not a secret, the device secret is. A stored key may approve nothing until the
-owner confirms its fingerprint on the server (``confirm_key``). In-memory counters only: a restart forgets lockouts."""
+(owner-only). ``Authenticator.check`` answers 200, 401 (no detail) or 429 (locked out / rate limited); both services use
+it, and the actions service gives Stop its own rate bucket. The secret is never logged or put in a message. Each device
+also has a ten-minute pairing window (``pair_until``) in which its phone stores one public key (``pubkey``) through the
+bridge; a key is not a secret, the device secret is. A stored key may approve nothing until the owner confirms its
+fingerprint on the server, typing the code from the phone's own screen (``confirm_key``). ``reopen_pairing`` (``app-device
+pair-again``) forgets the key and gives the device a NEW secret. A device name is 1 to 40 ordinary characters
+(``check_device_name``); a row stored under an older, looser rule keeps working for reads. In-memory counters only: a
+restart forgets lockouts."""
 
 from __future__ import annotations
 
@@ -38,7 +42,18 @@ FAIL_LIMIT, FAIL_WINDOW_S, LOCK_S = 5, 600, 900
 RATE_LIMIT, RATE_WINDOW_S = 60, 60
 STOP_RATE_LIMIT = 10   # Stop has its own bucket per device: nothing else a phone does can use it up
 MAX_TRACKED = 10_000   # clients remembered for lockout; beyond this expired entries go, then the oldest
+MAX_DEVICE_NAME_CHARS = 40   # app_requests allows up to 64 in a request file; every name accepted here passes that rule
+NAME_RULE = "A device name is 1 to 40 ordinary characters with no space at the start or end."
 _HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def check_device_name(name: Any) -> None:
+    """Raise ValueError (with the owner's sentence) unless ``name`` is 1 to 40 printable characters with no control
+    character and no space or other white space at either end. The request-file rule in ``app_requests`` is the same
+    rule with 64 as the limit, so a name accepted here can always be written into a request."""
+    if (not isinstance(name, str) or not 1 <= len(name) <= MAX_DEVICE_NAME_CHARS or not name.isprintable()
+            or name != name.strip()):
+        raise ValueError(NAME_RULE)
 
 
 def _hash(secret: str) -> str:
@@ -166,13 +181,15 @@ def _window_open(pair_until: str | None, now: datetime) -> bool:
 
 
 def add_device(state_dir: Path, name: str, now: datetime | None = None) -> str:
-    """New device; its ten-minute pairing window opens at ``now`` (default: the real time)."""
+    """New device; its ten-minute pairing window opens at ``now`` (default: the real time). The name must follow
+    ``check_device_name``."""
+    check_device_name(name)
     now = datetime.now(timezone.utc) if now is None else now
     window = _window_end(now)
     with _locked(state_dir):
         rows = _load(state_dir, strict=True)
-        if not name.strip() or any(r["name"] == name for r in rows):
-            raise ValueError(f"device name {name!r} is empty or already used")
+        if any(r["name"] == name for r in rows):
+            raise ValueError(f"a device named {name!r} already exists")
         secret = secrets.token_urlsafe(32)
         rows.append({"name": name, "hash": _hash(secret), "created": date.today().isoformat(),
                      "pair_until": window, "pubkey": None, "confirmed": False})

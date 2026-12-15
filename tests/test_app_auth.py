@@ -509,8 +509,9 @@ def test_cli_add_with_server_prints_a_warning_then_a_qr_of_a_percent_encoded_lin
     parts = urlsplit(link)
     assert (parts.scheme, parts.netloc, parts.path) == ("idev25", "pair", "")
     q = parse_qs(parts.query, strict_parsing=True)
-    assert q == {"name": ["my phone&1"], "secret": [secret], "server": ["https://box.example.ts.net:8789/x"]}
-    assert "&server=https%3A%2F%2Fbox.example.ts.net%3A8789%2Fx" in link and "name=my+phone%261" in link
+    assert q == {"name": ["my phone&1"], "secret": [secret], "server": ["https://box.example.ts.net:8789/x"],
+                 "api": ["https://box.example.ts.net:8788/x"]}
+    assert "&server=https%3A%2F%2Fbox.example.ts.net%3A8789%2Fx&api=https%3A%2F%2Fbox.example.ts.net%3A8788%2Fx" in link and "name=my+phone%261" in link
     assert "idev25://" not in out   # the link is drawn, not printed, while the QR works
     warn = "Anyone who can see this code can pair as this device. Show it only to your own phone."
     assert warn in out and "Pair within 10 minutes." in out
@@ -957,3 +958,147 @@ def test_a_basic_credential_string_without_the_word_authorization_is_hidden():
     out = clean_text("sent Basic dXNlcjpwYXNzd29yZA== to the broker")
     assert "dXNlcjpwYXNz" not in out and "Basic" not in out
     assert clean_text("a basic rule applies") == "a basic rule applies"
+
+
+# -- final fix wave: one device-name rule everywhere; the pairing link carries both addresses ----------------------------------
+NAME_SENTENCE = "A device name is 1 to 40 ordinary characters with no space at the start or end."
+BAD_NAMES = ["", " ", " padded", "padded ", "\tx", "x\n", "x" * 41, "bell\x07", "tab\tinside", "new\nline", "nul\x00", " x", "x y",
+             "del\x7f"]
+
+
+@pytest.mark.parametrize("name", BAD_NAMES)
+def test_add_device_refuses_a_name_that_breaks_the_rule_and_stores_nothing(tmp_path, name):
+    with pytest.raises(ValueError, match="1 to 40 ordinary characters"):
+        add_device(tmp_path, name)
+    assert list_devices(tmp_path) == []
+
+
+@pytest.mark.parametrize("name", ["a", "x" * 40, "my phone&1", "Priya's Pixel 7", "pixel-7_pro", "péra", "电话"])
+def test_add_device_accepts_a_plain_name_up_to_forty_characters(tmp_path, name):
+    from trading_agent import app_requests
+    secret = add_device(tmp_path, name)
+    assert Authenticator(tmp_path).check(secret, "c") == (name, 200)
+    app_requests._check_kind_device("stop", name)   # the request files accept every name this module accepts
+
+
+def test_every_name_add_device_accepts_passes_the_request_file_rule(tmp_path):
+    """The two rules are one family: the request rule may allow more (64), never less."""
+    from trading_agent import app_requests
+    accepted = 0
+    for code in list(range(0, 0x3000)) + [0xA0, 0x2028, 0x2029, 0xFEFF, 0x200B, 0x1F600]:
+        for name in (f"a{chr(code)}b", f"{chr(code)}a", f"a{chr(code)}", chr(code)):
+            try:
+                app_auth.check_device_name(name)
+            except ValueError:
+                continue
+            accepted += 1
+            app_requests._check_kind_device("review", name)
+    assert accepted > 1000
+    assert app_requests.MAX_DEVICE_CHARS >= app_auth.MAX_DEVICE_NAME_CHARS == 40
+
+
+def test_the_duplicate_name_message_is_its_own(tmp_path):
+    add_device(tmp_path, "phone")
+    with pytest.raises(ValueError, match="already"):
+        add_device(tmp_path, "phone")
+
+
+@pytest.mark.parametrize("name", [" padded", "x" * 41, "bell\x07", "tab\tx", ""])
+def test_cli_add_refuses_a_bad_name_with_one_plain_sentence(tmp_path, capsys, name):
+    assert _cli(tmp_path, "add", name) == 1
+    cap = capsys.readouterr()
+    assert cap.err.strip() == NAME_SENTENCE and cap.out.strip() == "" and list_devices(tmp_path) == []
+
+
+def test_cli_add_with_a_bad_name_and_a_server_prints_no_link(tmp_path, capsys):
+    assert _cli(tmp_path, "add", "x" * 41, "--server", "http://100.101.102.103:8789") == 1
+    cap = capsys.readouterr()
+    assert cap.err.strip() == NAME_SENTENCE and "idev25://" not in cap.out and cap.out.strip() == ""
+
+
+def test_a_name_stored_before_the_rule_still_reads_but_pairing_again_keeps_it(tmp_path):
+    """Existing rows are never judged: they still authenticate (the read side); the runbook says to revoke and re-add."""
+    odd = ["x" * 65, "padded ", "tab\tname"]
+    secrets_ = {}
+    for i, name in enumerate(odd):
+        secrets_[name] = add_device(tmp_path, f"tmp{i}")
+    path = app_feed.app_dir(tmp_path) / app_auth.DEVICES_FILE
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    for row, name in zip(rows, odd):
+        row["name"] = name
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    for name, secret in secrets_.items():
+        assert Authenticator(tmp_path).check(secret, "c") == (name, 200)
+    assert app_auth.reopen_pairing(tmp_path, "padded ", T0) is not None
+
+
+def _links(tmp_path, monkeypatch, *argv):
+    import segno
+    made = []
+    real = segno.make
+    monkeypatch.setattr(segno, "make", lambda data, *a, **k: made.append(data) or real(data, *a, **k))
+    code = _cli(tmp_path, *argv)
+    return code, made
+
+
+def _query(link):
+    from urllib.parse import parse_qs, urlsplit
+    return parse_qs(urlsplit(link).query, strict_parsing=True)
+
+
+def test_the_link_derives_the_read_address_from_the_actions_address(tmp_path, capsys, monkeypatch):
+    code, made = _links(tmp_path, monkeypatch, "add", "pixel", "--server", "http://100.101.102.103:8789")
+    assert code == 0 and len(made) == 1
+    q = _query(made[0])
+    secret = q["secret"][0]
+    assert q == {"name": ["pixel"], "secret": [secret], "server": ["http://100.101.102.103:8789"], "api": ["http://100.101.102.103:8788"]}
+    assert made[0].startswith("idev25://pair?name=pixel&secret=") and "&server=http%3A%2F%2F100.101.102.103%3A8789&api=http%3A%2F%2F100.101.102.103%3A8788" in made[0]
+
+
+@pytest.mark.parametrize("server,api", [
+    ("http://100.101.102.103", "http://100.101.102.103:8788"),
+    ("http://100.101.102.103:9999", "http://100.101.102.103:8788"),
+    ("http://[fd7a:115c:a1e0::1]:8789", "http://[fd7a:115c:a1e0::1]:8788"),
+    ("HTTPS://Box.Example.TS.net:8789/x", "https://box.example.ts.net:8788/x"),
+])
+def test_the_derived_read_address_keeps_scheme_and_host_and_changes_only_the_port(tmp_path, capsys, monkeypatch, server, api):
+    code, made = _links(tmp_path, monkeypatch, "add", "pixel", "--server", server)
+    assert code == 0 and _query(made[0])["api"] == [api]
+
+
+def test_an_explicit_api_address_is_used_as_given(tmp_path, capsys, monkeypatch):
+    code, made = _links(tmp_path, monkeypatch, "add", "pixel", "--server", "http://100.101.102.103:8789", "--api", "http://100.101.102.104:9000")
+    assert code == 0 and _query(made[0])["api"] == ["http://100.101.102.104:9000"]
+
+
+@pytest.mark.parametrize("api", ["ftp://h/", "h.example", "http://", "https://u:p@h/", "https://h/?a=1", "https://h/#f", "http://h:99999/",
+                                 "https://ex ample/", "", "javascript:alert(1)", "http://100.101.102.103/" + "x" * 200])
+def test_a_bad_api_address_is_refused_and_adds_nothing(tmp_path, capsys, api):
+    assert _cli(tmp_path, "add", "pixel", "--server", "http://100.101.102.103:8789", "--api", api) == 1
+    cap = capsys.readouterr()
+    assert list_devices(tmp_path) == [] and cap.out.strip() == "" and "Traceback" not in cap.err
+    assert len(cap.err.strip().splitlines()) == 1 and "--api" in cap.err
+
+
+def test_api_without_server_is_refused_and_adds_nothing(tmp_path, capsys):
+    assert _cli(tmp_path, "add", "pixel", "--api", "http://100.101.102.103:8788") == 1
+    cap = capsys.readouterr()
+    assert list_devices(tmp_path) == [] and "--api needs --server" in cap.err and cap.out.strip() == ""
+
+
+def test_a_non_tailnet_api_address_gets_the_same_one_line_warning(tmp_path, capsys):
+    assert _cli(tmp_path, "add", "pixel", "--server", "http://100.101.102.103:8789", "--api", "https://box.example.ts.net:8788") == 0
+    assert capsys.readouterr().err.strip().splitlines() == [TAILNET_WARNING]
+    assert _cli(tmp_path, "add", "tablet", "--server", "https://box.example.ts.net:8789") == 0
+    assert capsys.readouterr().err.strip().splitlines() == [TAILNET_WARNING]   # derived from a bad address: still one warning
+
+
+def test_pair_again_link_carries_both_addresses_too(tmp_path, capsys, monkeypatch):
+    add_device(tmp_path, "pixel", now=T0)
+    code, made = _links(tmp_path, monkeypatch, "pair-again", "pixel", "--server", "http://100.101.102.103:8789")
+    q = _query(made[0])
+    assert code == 0 and q["server"] == ["http://100.101.102.103:8789"] and q["api"] == ["http://100.101.102.103:8788"]
+    code, made = _links(tmp_path, monkeypatch, "pair-again", "pixel", "--server", "http://100.101.102.103:8789", "--api", "http://100.101.102.103:7000")
+    assert code == 0 and _query(made[0])["api"] == ["http://100.101.102.103:7000"]
+    assert _cli(tmp_path, "pair-again", "pixel", "--server", "http://100.101.102.103:8789", "--api", "ftp://x") == 1
+    assert _cli(tmp_path, "pair-again", "pixel", "--api", "http://100.101.102.103:8788") == 1

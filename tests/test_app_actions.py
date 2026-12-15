@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from trading_agent import app_actions
+from trading_agent import app_actions, app_feed
 from trading_agent import app_requests as rq
 from trading_agent.app_auth import Authenticator, add_device
 
@@ -314,7 +314,11 @@ def test_a_write_that_raises_value_error_is_also_503(act, monkeypatch):
 @pytest.mark.parametrize("name", ["x" * 65, "pixel ", " pixel", "tab\tname", "bell\x07"])
 def test_a_device_name_the_request_rules_refuse_is_503_not_500(tmp_path, name):
     add_device(tmp_path, "pixel")
-    secret = add_device(tmp_path, name)
+    secret = add_device(tmp_path, "temporary")
+    path = app_feed.app_dir(tmp_path) / "app_devices.json"   # a name stored before the 40-character rule existed
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    rows[-1]["name"] = name
+    path.write_text(json.dumps(rows), encoding="utf-8")
     a = Act(tmp_path)
     try:
         status, body, _ = a.post("/v1/stop", {"cancel_gtt": False}, secret)

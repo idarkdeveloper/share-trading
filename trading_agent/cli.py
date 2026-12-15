@@ -686,9 +686,45 @@ def _tailnet_url(url: str) -> bool:
     return parts.scheme == "http" and any(ip.version == n.version and ip in n for n in nets)
 
 
-def _print_pairing_code(name: str, secret: str, server: str) -> None:
+API_PORT = 8788       # the read service
+ACTIONS_PORT = 8789   # the actions service (what ``--server`` names)
+_ADDRESS_HELP = ("must be an http or https address with a host and nothing else, 200 characters at most "
+                 "(for example http://100.101.102.103:%d)")
+
+
+def _derived_api_url(server: str) -> str:
+    """The read service's address taken from the actions address: the same scheme, host and path, with port 8788."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(server)
+    host = parts.hostname or ""
+    return parts._replace(netloc=f"[{host}]:{API_PORT}" if ":" in host else f"{host}:{API_PORT}").geturl()
+
+
+def _pairing_addresses(args: argparse.Namespace) -> tuple[tuple[str, str] | None, int]:
+    """(``(server, api)`` or None when no link is wanted, exit code). Prints its own one-line refusals. ``--server`` is the
+    actions service; ``--api`` is the read service and, left out, is taken from ``--server`` (port 8788). Both are checked
+    alike, and a pair of addresses that is not Tailscale-shaped gets one warning line."""
+    if args.server is None:
+        if args.api is not None:
+            print("--api needs --server (the pairing link carries both addresses)", file=sys.stderr)
+            return None, 1
+        return None, 0
+    server = _server_url(args.server)
+    if server is None:
+        print("--server " + _ADDRESS_HELP % ACTIONS_PORT, file=sys.stderr)
+        return None, 1
+    api = _derived_api_url(server) if args.api is None else _server_url(args.api)
+    if api is None:
+        print("--api " + _ADDRESS_HELP % API_PORT, file=sys.stderr)
+        return None, 1
+    if not (_tailnet_url(server) and _tailnet_url(api)):
+        print(TAILNET_WARNING, file=sys.stderr)
+    return (server, api), 0
+
+
+def _print_pairing_code(name: str, secret: str, server: str, api: str) -> None:
     from urllib.parse import urlencode
-    link = "idev25://pair?" + urlencode({"name": name, "secret": secret, "server": server})
+    link = "idev25://pair?" + urlencode({"name": name, "secret": secret, "server": server, "api": api})
     print(_PAIR_WARNING)
     try:
         import segno
@@ -705,15 +741,9 @@ def cmd_app_device(args: argparse.Namespace) -> int:
     from . import app_auth
     state_dir = Path(args.state_dir)
     if args.action == "add":
-        server = None
-        if args.server is not None:
-            server = _server_url(args.server)
-            if server is None:
-                print("--server must be an http or https address with a host and nothing else, 200 characters at most "
-                      "(for example http://100.101.102.103:8789)", file=sys.stderr)
-                return 1
-            if not _tailnet_url(server):
-                print(TAILNET_WARNING, file=sys.stderr)
+        addresses, code = _pairing_addresses(args)
+        if code:
+            return code
         try:
             secret = app_auth.add_device(state_dir, args.name)
         except (ValueError, RuntimeError, OSError) as e:
@@ -721,9 +751,9 @@ def cmd_app_device(args: argparse.Namespace) -> int:
             return 1
         print(f"Device {args.name!r} added. Its secret (enter it in the app):\n\n  {secret}\n\n"
               "Copy it now; it is not shown again.")
-        if server is not None:
+        if addresses is not None:
             print()
-            _print_pairing_code(args.name, secret, server)
+            _print_pairing_code(args.name, secret, *addresses)
         else:
             print(_PAIR_MINUTES)
         return 0
@@ -744,15 +774,9 @@ def cmd_app_device(args: argparse.Namespace) -> int:
         print(f"Device {args.name!r}: key confirmed. This phone can now approve orders (when approvals are on).")
         return 0
     if args.action == "pair-again":
-        server = None
-        if args.server is not None:
-            server = _server_url(args.server)
-            if server is None:
-                print("--server must be an http or https address with a host and nothing else, 200 characters at most "
-                      "(for example http://100.101.102.103:8789)", file=sys.stderr)
-                return 1
-            if not _tailnet_url(server):
-                print(TAILNET_WARNING, file=sys.stderr)
+        addresses, code = _pairing_addresses(args)
+        if code:
+            return code
         try:
             new_secret = app_auth.reopen_pairing(state_dir, args.name, datetime.now(timezone.utc))
         except (RuntimeError, OSError) as e:
@@ -763,9 +787,9 @@ def cmd_app_device(args: argparse.Namespace) -> int:
             return 1
         print(f"Device {args.name!r}: its key is cleared and pairing is open again. It has a NEW secret (enter it in the "
               f"app); the old one has stopped working at once:\n\n  {new_secret}\n\nCopy it now; it is not shown again.")
-        if server is not None:
+        if addresses is not None:
             print()
-            _print_pairing_code(args.name, new_secret, server)
+            _print_pairing_code(args.name, new_secret, *addresses)
         else:
             print(_PAIR_MINUTES)
         return 0
@@ -2718,14 +2742,16 @@ def build_parser() -> argparse.ArgumentParser:
     asub = sp.add_subparsers(dest="action", required=True)
     ap = asub.add_parser("add", help="make a new device secret (shown once); with --server also a pairing code to scan")
     ap.add_argument("name")
-    ap.add_argument("--server", help="the address the phone will use, e.g. http://100.101.102.103:8789 (your server's Tailscale address, `tailscale ip -4`)")
+    ap.add_argument("--server", help="the actions address the phone will use, e.g. http://100.101.102.103:8789 (your server's Tailscale address, `tailscale ip -4`, port 8789)")
+    ap.add_argument("--api", help="the read address the phone will use (default: the --server address on port 8788)")
     asub.add_parser("list", help="device names, dates and key fingerprints (never secrets)")
     cp = asub.add_parser("confirm", help="confirm a phone's key by typing the 16-character code its screen shows (it cannot approve before)")
     cp.add_argument("name")
     cp.add_argument("fingerprint", nargs="+", help="the code the phone's own screen shows after pairing, e.g. 3f9a 77c1 0b2e 55d0 (spaces and case do not matter)")
     pp = asub.add_parser("pair-again", help="forget a device's key, give it a NEW secret and open pairing for 10 minutes")
     pp.add_argument("name")
-    pp.add_argument("--server", help="the address the phone will use, e.g. http://100.101.102.103:8789 (your server's Tailscale address, `tailscale ip -4`) (also prints the code to scan)")
+    pp.add_argument("--server", help="the actions address the phone will use, e.g. http://100.101.102.103:8789 (your server's Tailscale address, `tailscale ip -4`, port 8789) (also prints the code to scan)")
+    pp.add_argument("--api", help="the read address the phone will use (default: the --server address on port 8788)")
     rp = asub.add_parser("revoke", help="stop a device (or --all) from logging in")
     rp.add_argument("name", nargs="?")
     rp.add_argument("--all", action="store_true")

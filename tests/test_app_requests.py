@@ -804,3 +804,86 @@ def test_a_stop_in_the_ordinary_requests_folder_is_still_read(tmp_path):
     stop = rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW)
     _plain_request(d, stop)
     assert [g["id"] for g in rq.read_pending(tmp_path, NOW)] == [stop["id"]]
+
+
+# -- final fix wave: a Stop that cannot be opened is never deleted; the writer's temporary file in stop/ has its own grace ----
+def _stop_dir(tmp_path):
+    d = app_dir(tmp_path) / rq.REQUESTS_DIR / rq.STOP_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _fail_open_for(monkeypatch, path, error, times):
+    """os.open raises ``error`` for ``path`` the first ``times`` times it is asked for that file (None: every time)."""
+    real, seen = os.open, {"n": 0}
+
+    def fake(p, *a, **k):
+        if str(p) == str(path) and (times is None or seen["n"] < times):
+            seen["n"] += 1
+            raise error
+        return real(p, *a, **k)
+    monkeypatch.setattr(os, "open", fake)
+    return seen
+
+
+@pytest.mark.parametrize("error,times", [(OSError(24, "Too many open files"), 1), (PermissionError(13, "denied"), 1),
+                                         (PermissionError(13, "denied"), None), (OSError(5, "Input/output error"), 1)])
+def test_a_stop_that_cannot_be_opened_is_not_deleted_and_is_returned_on_a_later_pass(tmp_path, monkeypatch, error, times):
+    r = rq.new_request("stop", "pixel", {"cancel_gtt": False}, NOW)
+    path = rq.write_request(tmp_path, r)
+    _age(path, 60)   # old enough that any age-based removal would take it
+    seen = _fail_open_for(monkeypatch, path, error, times)
+    stats: dict = {}
+    assert rq.read_pending(tmp_path, NOW, stats) == []
+    assert seen["n"] >= 1 and path.exists() and stats["removed"] == 0
+    if times is None:
+        for _ in range(3):   # still there however many passes find it unreadable
+            assert rq.read_pending(tmp_path, NOW + timedelta(seconds=10)) == [] and path.exists()
+        monkeypatch.undo()
+    got = rq.read_pending(tmp_path, NOW + timedelta(seconds=1))   # a later pass, once it can be opened
+    assert [g["id"] for g in got] == [r["id"]] and got[0]["kind"] == "stop" and not path.exists()
+
+
+@pytest.mark.parametrize("content", [b"{not json", b"", b"[]", b"\xff\xfe", b"x" * (rq.MAX_FILE_BYTES + 5)])
+def test_only_a_stop_file_with_bad_content_is_deleted_at_once(tmp_path, content):
+    d = _stop_dir(tmp_path)
+    path = d / (("c" * 32) + ".json")
+    path.write_bytes(content)
+    stats: dict = {}
+    assert rq.read_pending(tmp_path, NOW, stats) == [] and not path.exists() and stats["removed"] == 1
+
+
+def test_a_stop_file_of_the_wrong_kind_or_for_another_id_is_deleted_at_once(tmp_path):
+    d = _stop_dir(tmp_path)
+    reject = rq.new_request("reject", "pixel", {"offer": "a1b2c3d4e5f6"}, NOW)
+    wrong_name = rq.new_request("stop", "pixel", {}, NOW)
+    (d / f"{reject['id']}.json").write_text(json.dumps(reject))
+    (d / ("d" * 32 + ".json")).write_text(json.dumps(wrong_name))
+    stats: dict = {}
+    assert rq.read_pending(tmp_path, NOW, stats) == [] and list(d.iterdir()) == [] and stats["removed"] == 2
+
+
+def _tmp_name():
+    return ("e" * 32) + ".json." + ("f" * 16) + ".tmp"
+
+
+@pytest.mark.parametrize("age,kept", [(0, True), (30, True), (59, True), (rq.TMP_AGE_S - 0.5, True), (61, False), (3600, False)])
+def test_the_writers_temporary_file_in_stop_is_kept_for_sixty_seconds_then_removed(tmp_path, age, kept):
+    d = _stop_dir(tmp_path)
+    tmp = d / _tmp_name()
+    tmp.write_bytes(b'{"half written')
+    _age(tmp, age)
+    stats: dict = {}
+    assert rq.read_pending(tmp_path, NOW, stats) == []   # the clock is injected: NOW is the pass's own time
+    assert tmp.exists() is kept and stats["removed"] == (0 if kept else 1)
+    assert rq.TMP_AGE_S == 60
+
+
+def test_a_stop_file_with_some_other_name_gets_five_seconds_in_stop(tmp_path):
+    d = _stop_dir(tmp_path)
+    odd = d / "notes.txt"
+    odd.write_text("x")
+    _age(odd, 4)
+    assert rq.read_pending(tmp_path, NOW) == [] and odd.exists()
+    _age(odd, 6)
+    assert rq.read_pending(tmp_path, NOW) == [] and not odd.exists()

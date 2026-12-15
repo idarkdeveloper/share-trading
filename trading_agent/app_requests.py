@@ -2,8 +2,12 @@
 
 The actions process writes one small file per request into ``state/app/requests/``; the bridge reads them about once a
 second, carries them out, and writes ``state/app/results/<id>.json`` for the phone to fetch. Files are written under a
-temporary name and renamed, so a reader normally never sees half a file; if it does, the file is left for the next pass
-(a file that stays unreadable for 5 seconds is deleted). No request or result content is ever logged.
+temporary name and renamed, so a reader normally never sees half a file; if it does, the file is left for the next pass.
+Stop requests go into ``requests/stop/``, which holds Stops and nothing else: there a file with the final name that is not a
+well-formed Stop (bad JSON, another kind, another id, too big) is deleted AT ONCE, while a file that merely cannot be opened right
+now (permission, too many open files) is never deleted. Elsewhere in ``requests/`` a final-name file that does not parse is given
+5 seconds and then deleted. The writer's own temporary file is removed after 60 seconds, in either folder. No request or result
+content is ever logged.
 
 This module imports only the standard library and ``app_feed``: the phone-facing process uses it and must not reach the
 engine."""
@@ -34,7 +38,7 @@ KEEP_RESULTS_S = 3600
 MAX_ARGS = 8
 MAX_VALUE_CHARS = 512
 MAX_KEY_CHARS = 32
-MAX_DEVICE_CHARS = 64
+MAX_DEVICE_CHARS = 64   # app_auth.add_device allows 40 (the same rule, narrower): every name it accepts passes this one
 MAX_INT = 2 ** 53   # numbers must be below this in size, so the phone and the bridge read the same value
 MAX_FILE_BYTES = 64 * 1024   # the most that is ever read from, or written to, one request or result file
 MAX_PENDING = 200    # more than this waiting in requests/: the actions process takes nothing but a Stop

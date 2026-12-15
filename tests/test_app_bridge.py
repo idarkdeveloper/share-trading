@@ -1485,6 +1485,8 @@ def test_the_real_wiring_never_reaches_the_groww_login_for_stop_review_reject_pa
     assert live.use_groww and live.has_groww_credentials
     hits, hosts = _watched(monkeypatch)
     monkeypatch.setattr(runner, "free_prices", lambda s: (lambda sym: 10.4))      # a price, so a review has something to read
+    from trading_agent import live_offers
+    monkeypatch.setattr(live_offers.Approvals, "_window", lambda self, now, side: None)   # the market is open (a review with a failed check gets no code)
     live.state_dir.mkdir(parents=True)
     OfferBook(live.state_dir).add({"id": OFFER, "code": "A1B2", "side": "buy", "symbol": "SAMPLEB", "qty": 1, "ref_price": 10.4,
                                    "est_value": 10.4, "mode": "dry", "created_at": AS_OF, "expires_at": "2031-01-01T00:00:00+05:30",
@@ -1515,7 +1517,8 @@ def test_the_real_wiring_never_reaches_the_groww_login_for_stop_review_reject_pa
     assert stopped["ok"] is True and killswitch.status(live.state_dir)["by"] == "phone:pixel"
     assert pair["ok"] is True and lookup["ok"] is True and (app_feed.app_dir(live.state_dir) / "stocks" / "ITC.json").exists()
     if approvals:
-        assert "code" in review and review["can_approve"] is True and review["offer"]["id"] == OFFER   # (ok depends on the real clock: market hours)
+        assert "code" in review and review["can_approve"] is True and review["offer"]["id"] == OFFER
+        assert review["ok"] is True
         assert [c["ok"] for c in review["checks"] if c["name"] in ("halt", "price", "cash")] == [True, True, True]
         assert refused(reject, "No such offer.")
     else:
@@ -2908,3 +2911,43 @@ def test_twenty_thousand_non_stop_files_in_the_stop_folder_and_the_owners_stop_w
     assert b.tick() == 1 and len(b.engaged) == 1
     assert app_requests.load_result(b.state_dir, stop)["ok"] is True
     assert list(sd.iterdir()) == [] and b.approvals.rejected == []
+
+
+# -- final fix wave: a review of an order that cannot be approved issues no code -----------------------------------------------
+CANNOT_APPROVE_NOW = "This order cannot be approved right now."
+
+
+def test_a_review_with_a_failed_check_gives_no_code_and_says_so_plainly(b, key):
+    b.approvals.review_checks = [("price", True, "10.50 now against 10.40 in the offer (0.96% moved)"),
+                                 ("market", False, "The market is closed: offers are valid only while it is open.")]
+    r = b.handle(req("review", {"offer": OFFER}))
+    assert r["ok"] is False and "code" not in r and "code_expires_in" not in r
+    assert r["cannot_approve"] == CANNOT_APPROVE_NOW
+    assert r["offer"]["id"] == OFFER and [c["ok"] for c in r["checks"]] == [True, False]
+    assert r["checks"][1]["text"] == "The market is closed: offers are valid only while it is open."
+    # nothing was remembered: no signature, however good, approves from this review
+    at = iso(b.now())
+    assert refused(b.handle(req("approve", {"offer": OFFER, "code": "x" * 32, "at": at, "sig": _sign(key, OFFER, "x" * 32, at)})), REVIEW_AGAIN)
+    assert b.approvals.approved == []
+
+
+@pytest.mark.parametrize("status", ["done", "expired", "rejected", "executing", "placed", "failed"])
+def test_a_review_of_an_offer_that_is_not_pending_gives_no_code(b, status):
+    b.approvals.offers[OFFER]["status"] = status
+    r = b.handle(req("review", {"offer": OFFER}))   # (the fake engine says ok: the bridge looks at the offer too)
+    assert "code" not in r and r["cannot_approve"] == CANNOT_APPROVE_NOW and r["offer"]["status"] == status
+    assert r["offer"]["id"] == OFFER and r["checks"]
+
+
+def test_a_passing_review_of_a_pending_offer_still_gets_a_code_and_no_cannot_approve_text(b, key):
+    r = b.handle(req("review", {"offer": OFFER}))
+    assert r["ok"] is True and "code" in r and "cannot_approve" not in r
+    assert b.handle(approve_req(b, key, r["code"]))["ok"] is True
+
+
+def test_a_failed_review_does_not_replace_an_earlier_good_code(b, key):
+    code = review_code(b)
+    b.approvals.review_checks = [("price", False, "the price moved 3.2% (limit 2%): ask for a new offer")]
+    assert "code" not in b.handle(req("review", {"offer": OFFER}))
+    b.approvals.review_checks = [("price", True, "ok")]
+    assert b.handle(approve_req(b, key, code))["ok"] is True   # the earlier code is untouched; the approve re-checks everything

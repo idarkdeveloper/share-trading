@@ -592,6 +592,8 @@ MUST_SURVIVE = [
     "day brake: today's fall cannot be measured (previous closes missing for 30% of the holdings' value): no new buys until it can",
     "opening collar: no buys before 09:17 IST (it is 09:05)", "opening collar: no practice buys from 09:00 to 09:17 IST (it is 09:05)",
     "pre-market check failed: Server clock, Groww login", "pre-market check has not passed today",
+    # final fix wave: ordinary words that the credential rules used to catch
+    "Check the basic settings", "Groww token: valid until 15:30",
 ]
 
 
@@ -620,3 +622,34 @@ def test_an_ordinary_word_prefix_still_has_its_paths_hosts_and_secrets_scrubbed(
     out = clean_text(text)
     for bad in ("example.test", "abc123def456", "zzzzzzzzzz", "abcdefabcdef", "FAKESECRET", "/opt/trading-agent", "/home/agent", "10.1.2.3", "tail1234"):
         assert bad not in out, (bad, out)
+
+
+# -- final fix wave: the "basic" and "name: value" rules fire only for something that looks like a credential ------------------
+@pytest.mark.parametrize("text,gone", [
+    ("sent Basic dXNlcjpwYXNzd29yZA== to the broker", "dXNlcjpwYXNz"),
+    ("header was basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "QWxhZGRpbjpv"),
+    ("Basic dXNlcjpwYXNzd29yZDEyMzQ1Njc4 failed", "dXNlcjpwYXNz"),
+    ("auth: BASIC YWRtaW46c2VjcmV0cGFzc3dvcmQ", "YWRtaW46"),
+    ("Groww token: abc123def456ghi789 rejected", "abc123def456"),
+    ("token: AbCdEfGhIjKlMnOp rejected", "AbCdEfGhIjKl"),
+    ("secret: 1a2b3c4d5e6f7g8h", "1a2b3c4d5e6f"),
+    ("api key: Zx9Qw8Er7Ty6", "Zx9Qw8Er7Ty6"),
+    ("password=hunter2hunter2", "hunter2hunter2"),
+    ("token=zzzzzzzzzz", "zzzzzzzzzz"),
+    ("password: letmein", "letmein"),
+    ("secret: swordfish", "swordfish"),
+    ("authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"),
+])
+def test_a_credential_looking_value_is_still_hidden(text, gone):
+    from trading_agent.app_feed import clean_text
+    assert gone not in clean_text(text, limit=400)
+
+
+@pytest.mark.parametrize("sentence", [
+    "Check the basic settings", "basic settings are fine", "Basic rules apply", "the basic internationalization setup",
+    "Basic information is missing", "a basic characteristics table", "Groww token: valid until 15:30", "Groww token: expired",
+    "token: refreshed at 09:15", "API key: missing", "key: not set",
+])
+def test_ordinary_words_after_basic_or_a_credential_name_survive(sentence):
+    from trading_agent.app_feed import clean_text
+    assert clean_text(sentence, limit=400) == sentence

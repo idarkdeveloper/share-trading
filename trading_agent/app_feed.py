@@ -53,11 +53,13 @@ _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 _PATH = re.compile(r"(?<![\w/.:-])/[\w.~@+-]+(?:/[\w.~@+-]*)*|[A-Za-z]:\\\S*")
 _HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
 _EXCHANGE_SYMBOL = re.compile(r"[A-Z0-9_-]+\.(?:NS|BO)")   # a share code such as SAMPLEA.BO is not a host name
-_BEARER = re.compile(r"(?i)\b(?:bearer\s+\S+|basic\s+[A-Za-z0-9+/=]{8,})")
+_BEARER = re.compile(r"(?i)\bbearer\s+\S+")
+_AUTH_BASIC = re.compile(r"(?i)\bauthorization\s*[:=]\s*basic\s+\S+")   # the header itself: whatever follows "Basic" is the credential
+_BASIC = re.compile(r"(?i)\bbasic\s+([A-Za-z0-9+/=]{16,})(?![A-Za-z0-9+/=])")   # "Basic " and a base64-looking string
 _EMAIL = re.compile(r"\S*@\S+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f:]*::[0-9A-Fa-f:]*|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?![\w:])")
-_NAMED = re.compile(r"(?i)\b[\w-]*(?:key|token|secret|password|authorization)[\w-]*\s*[:=]\s*\S+")   # name, separator, value
+_NAMED = re.compile(r"(?i)\b([\w-]*(?:key|token|secret|password|authorization)[\w-]*)\s*([:=])\s*(\S+)")   # name, separator, value
 _NAME_SPACE = re.compile(r"(?i)\b(?:[\w-]*(?:key|secret|password)|token)\s+(\S+)")                      # name, space, value
 _UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*\S*(?: \S+)?")   # GROWW_API_KEY zzz, FAKEKEY-abc
 _OPAQUE = re.compile(r"[A-Za-z0-9_+/=.-]{24,}")
@@ -69,6 +71,34 @@ _TYPED = re.compile(r"((?:[A-Za-z_]\w*\.)*(?:[A-Za-z_]\w*(?:Error|Exception|Warn
 
 def _opaque(word: str) -> bool:
     return any(c.isdigit() for c in word) or (word != word.lower() and word != word.upper() and "-" not in word)
+
+
+def _credential_like(value: str) -> bool:
+    """A value that looks like a secret: 12 or more characters with a digit or both letter cases (it has no spaces), or
+    a shorter one that has a digit and is six or more characters (``hunter2``). A word such as ``valid`` is not one."""
+    mixed = any(c.islower() for c in value) and any(c.isupper() for c in value)
+    digit = any(c.isdigit() for c in value)
+    return (len(value) >= 12 and (digit or mixed)) or (len(value) >= 6 and digit) or len(value) >= 20
+
+
+_ALWAYS_HIDDEN_NAMES = ("secret", "password", "passwd", "authorization")   # whatever follows them is never ordinary words
+
+
+def _named_value(m: "re.Match[str]") -> str:
+    """``name=value`` is always an assignment, so it is hidden, and so is anything after a ``secret``, ``password`` or
+    ``authorization`` name. After a ``token`` or ``key`` name with a colon the value is hidden only when it looks like a
+    secret (``Groww token: valid until 15:30`` is a sentence)."""
+    name, sep, value = m.group(1).lower(), m.group(2), m.group(3)
+    return "[hidden]" if sep == "=" or any(w in name for w in _ALWAYS_HIDDEN_NAMES) or _credential_like(value) else m.group(0)
+
+
+def _basic_credentials(m: "re.Match[str]") -> str:
+    """``Basic <base64>`` is hidden when the string has a digit, a ``+ / =``, or two capitals among lower-case letters (an
+    ordinary long word such as ``Internationalization`` is not hidden)."""
+    value = m.group(1)
+    looks = (any(c.isdigit() for c in value) or any(c in "+/=" for c in value)
+             or (sum(c.isupper() for c in value) >= 2 and any(c.islower() for c in value)))
+    return "[hidden]" if looks else m.group(0)
 
 
 def _value_follows(m: "re.Match[str]") -> str:
@@ -95,7 +125,9 @@ def clean_text(text: str, limit: int = MAX_TEXT) -> str:
             t = pattern.sub(replacement, t)
     t = _URL.sub("[url]", t)
     t = _BEARER.sub("[hidden]", t)
-    t = _NAMED.sub("[hidden]", t)
+    t = _AUTH_BASIC.sub("[hidden]", t)
+    t = _BASIC.sub(_basic_credentials, t)
+    t = _NAMED.sub(_named_value, t)
     t = _UPPER_NAME.sub("[hidden]", t)
     t = _NAME_SPACE.sub(_value_follows, t)
     t = _EMAIL.sub("[hidden]", t)
