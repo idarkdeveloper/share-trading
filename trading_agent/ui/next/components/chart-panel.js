@@ -132,6 +132,8 @@
         else s = chart.addSeries(LW.LineSeries, {color: line, lineWidth: 2, priceLineVisible: false, lastValueVisible: false});
         s.setData(data);
         chart.timeScale().fitContent();
+        // the attribution (the licence asks for it) stays visible; its link to an outside site is not a Tab stop
+        try { Array.prototype.forEach.call(typeof box.querySelectorAll === "function" ? box.querySelectorAll("a") : [], function (a) { a.setAttribute("tabindex", "-1"); }); } catch (e) { /* the link stays as the library made it */ }
         box.setAttribute("role", "img");
         box.setAttribute("aria-label", (title ? title + ". " : "") + sentence);
       } catch (e) { unchart(); fallback(box, "Chart not available", sentence); }

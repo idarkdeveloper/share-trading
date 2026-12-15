@@ -12,7 +12,10 @@ h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 600; }
 .head-left { flex: 1 1 auto; }
 .head-right { margin-left: auto; }
 .chip { font-size: 12px; color: var(--muted); }
-.brand { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px 16px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 8px 12px 16px; }
+.brand-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* the mark of the current dashboard in a small rounded square: the action colour with a white mark */
+.logo { display: flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--action); color: var(--on-action); }
 .brand strong { font-size: 18px; font-weight: 600; color: var(--text); }
 .brand span { font-size: 12px; color: var(--muted); }
 #nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

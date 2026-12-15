@@ -187,9 +187,9 @@ check("overview model: live read", () => {
   const m = build(live());
   assert.strictEqual(m.headline.state, "ready"); assert.strictEqual(m.headline.freshness.state, "fresh");
   assert.strictEqual(m.headline.value.text, "₹24,800"); assert.strictEqual(m.headline.change.text, "▼ −₹200 (▼ −0.80%)"); assert.strictEqual(m.headline.change.tone, "loss");
-  assert.deepStrictEqual(m.tiles.map((t) => t.label), ["Portfolio value", "Profit or loss on holdings", "Deals to analyse", "Holdings", "Practice account"]);
-  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["₹24,800", "▼ −₹200 (▼ −0.80%)", "2", "3", "₹10,00,000"]);
-  assert.deepStrictEqual(m.tiles.map((t) => t.icon), ["value", "change", "deals", "holdings", "practice"]); assert.strictEqual(m.tiles[2].sub, "Inputs to research"); assert.strictEqual(m.tiles[1].tone, "loss");
+  assert.deepStrictEqual(m.tiles.map((t) => t.label), ["Portfolio value", "Profit or loss on holdings", "Cash", "Holdings", "Deals to analyse", "Practice account"]);
+  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["₹24,800", "▼ −₹200 (▼ −0.80%)", "₹50,000", "3", "2", "₹10,00,000"]); assert.strictEqual(m.tiles[2].sub, "As of 10:25 IST");
+  assert.deepStrictEqual(m.tiles.map((t) => t.icon), ["value", "change", "cash", "holdings", "deals", "practice"]); assert.strictEqual(m.tiles[4].sub, "Inputs to research"); assert.strictEqual(m.tiles[1].tone, "loss");
   assert.strictEqual(m.tiles[0].freshness.state, "fresh"); assert.ok(!JSON.stringify(m).includes("Today"));
   assert.deepStrictEqual(m.needsYou.map((n) => n.href), ["#research", "#portfolio", "#deals", "#health"]);
   assert.deepStrictEqual(m.needsYou.map((n) => n.text), ["1 recommendation to look at", "1 holding is down 10% or more", "1 order is waiting for your approval", "1 data source is failing"]);
@@ -218,7 +218,7 @@ check("overview model: not linked, and approvals refused", () => {
   const m = build(asResults(fx("overview-unlinked")));
   assert.strictEqual(m.headline.state, "empty"); assert.ok(!JSON.stringify(m).includes("₹0")); assert.ok(m.needsYou.every((n) => n.href !== "#deals"));
   assert.strictEqual(m.needsNote, null); assert.ok(m.needsYou.some((n) => n.href === "#health"));   // a 403 on the demo page is "off", not a failure
-  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["Not available", "Not available", "2", "Not available", "₹10,00,000"]); assert.strictEqual(m.tiles[0].sub, "Groww is not linked");
+  assert.deepStrictEqual(m.tiles.map((t) => t.value), ["Not available", "Not available", "Not available", "Not available", "2", "₹10,00,000"]); assert.strictEqual(m.tiles[0].sub, "Groww is not linked");
   const nd = asResults(fx("overview-unlinked")); nd.state.data.page = "live";
   assert.ok(/Could not check: approvals/.test(build(nd).needsNote));   // anywhere else a 403 is a failure
 });
@@ -237,7 +237,7 @@ check("overview model: no figure is invented", () => {
   const m = build(raw); assert.strictEqual(m.headline.value.text, "Not available"); assert.strictEqual(m.tiles[0].value, "Not available"); assert.strictEqual(m.headline.change.text, "Not available"); assert.strictEqual(m.tiles[1].value, "Not available");
   for (const bad of [null, "5", NaN, Infinity, {}, [], true]) { const r = live(); r.holdings.data.value = bad; r.holdings.data.pl_pct = bad; const x = build(r);
     assert.strictEqual(x.headline.value.text, "Not available"); assert.strictEqual(x.tiles[0].value, "Not available"); assert.ok(!/NaN|undefined|null|₹0\b/.test(JSON.stringify(x.headline)), JSON.stringify(x.headline)); }
-  const r2 = live(); r2.state.data.account.equity = "9"; assert.strictEqual(build(r2).tiles[4].value, "Not available");
+  const r2 = live(); r2.state.data.account.equity = "9"; assert.strictEqual(build(r2).tiles[5].value, "Not available");
 });
 check("overview model: everything unpriced, and no holdings at all, are never rupees zero", () => {
   const r = live(); r.holdings.data.holdings.forEach((h) => { h.price = null; h.value = null; h.pl = null; h.pl_pct = null; }); r.holdings.data.value = 0; r.holdings.data.pl = 0; r.holdings.data.pl_pct = null; r.holdings.data.unpriced = ["SAMPLE-A", "SAMPLE-B", "SAMPLE-C"];
@@ -314,6 +314,16 @@ check("overview model: a friction gate that could not be read is named in the co
   const n = live(); n.state.data.forward = null; assert.strictEqual(build(n).needsNote, null);
   const x = live(); x.approvals = {ok: false, status: 500, message: "x"}; x.state.data.forward = {error: "e"}; assert.strictEqual(build(x).needsNote, "Could not check: approvals, friction gate");
 });
+check("overview model: the Cash tile is the engine's cash, with its time, and never invented", () => {
+  const cash = (f) => { const r = live(); f(r); return build(r).tiles[2]; };
+  assert.deepStrictEqual([cash(() => {}).value, cash(() => {}).sub], ["₹50,000", "As of 10:25 IST"]);
+  assert.deepStrictEqual([cash((r) => { delete r.holdings.data.cash; }).value, cash((r) => { delete r.holdings.data.cash; }).sub], ["Not available", "Not supplied"]);
+  for (const bad of [null, "50000", NaN, {}, true]) assert.strictEqual(cash((r) => { r.holdings.data.cash = bad; }).value, "Not available", String(bad));
+  assert.strictEqual(cash((r) => { r.holdings.data.cash_as_of = null; }).sub, ""); assert.strictEqual(cash((r) => { r.holdings.data.cash_as_of = "garbage"; }).sub, "");
+  const saved = build(asResults(fx("overview-saved"))).tiles[2]; assert.deepStrictEqual([saved.value, saved.sub], ["Not available", "Not in saved figures"]);
+  assert.strictEqual(build(asResults(fx("overview-unlinked"))).tiles[2].sub, "Groww is not linked");
+  assert.strictEqual(cash((r) => { r.holdings = {ok: false, status: 500, message: "x"}; }).value, "Not available");
+});
 check("overview model: the sentence under the tiles is short and quotes no market summary", () => {
   const m = build(live()); assert.strictEqual(m.headline.sentence, "Read from Groww at 10:29 IST."); assert.ok(!/Market:|risk-on/i.test(JSON.stringify(m.headline)));
 });
@@ -334,7 +344,7 @@ check("overview model: investor activity rows come from the deals, newest first,
   const o = build(odd).investors.rows; assert.strictEqual(o[0].date, "1 Dec 2026"); assert.strictEqual(o[0].symbol, "Not available"); assert.strictEqual(o[1].date, "Not available"); assert.strictEqual(o[1].size, "5 sh @ x"); assert.strictEqual(o[1].analysis, "weird");
   const none = live(); none.state.data.deals = []; assert.strictEqual(build(none).states.investors, "empty"); assert.strictEqual(build(none).investors.message, "No disclosed deals yet.");
   const dup = live(); dup.state.data.settings.investors = ["Sample Investor One", "Sample Investor One"]; assert.strictEqual(build(dup).investors.line, "Following: Sample Investor One");
-  const d = live(); d.state = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(d).tiles[2].value, "Not available"); assert.strictEqual(build(d).states.investors, "error");
+  const d = live(); d.state = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(d).tiles[4].value, "Not available"); assert.strictEqual(build(d).states.investors, "error");
 });
 check("overview model: a range only picks saved days by date", () => {
   const pts = [["2025-11-01", 1], ["2026-11-10", 2], ["2026-12-01", 3], ["2026-12-09", 4], ["2026-12-14", 5]].map(([t, v]) => ({t, v}));
@@ -351,7 +361,7 @@ check("overview model: a range only picks saved days by date", () => {
   for (const p of OverviewModel.pick(pts, "1W", NOW)) assert.ok(pts.includes(p));   // the same points, never new values
 });
 check("overview model: the tile counts deals the agent has not analysed yet, and says what it counts", () => {
-  const m = build(live()); assert.strictEqual(m.tiles[2].label, "Deals to analyse"); assert.strictEqual(m.tiles[2].value, "2"); assert.strictEqual(m.tiles[2].sub, "Inputs to research");
+  const m = build(live()); assert.strictEqual(m.tiles[4].label, "Deals to analyse"); assert.strictEqual(m.tiles[4].value, "2"); assert.strictEqual(m.tiles[4].sub, "Inputs to research");
   assert.ok(!JSON.stringify(m.tiles).includes("New deals"));
 });
 check("overview model: the status strip", () => {
@@ -367,7 +377,7 @@ check("overview model: the status strip", () => {
 });
 check("overview model: practice account only when it is the practice account", () => {
   for (const [acc, val] of [[{paper: false, currency: "INR", equity: 5, cash: 1}, "Not available"], [{paper: true, currency: "USD", equity: 5, cash: 1}, "Not available"], [{paper: "true", currency: "INR", equity: 5}, "Not available"], [undefined, "Not available"]]) {
-    const r = live(); r.state.data.account = acc; const t = build(r).tiles[4]; assert.strictEqual(t.value, val); assert.strictEqual(t.sub, "Shown on the practice page");
+    const r = live(); r.state.data.account = acc; const t = build(r).tiles[5]; assert.strictEqual(t.value, val); assert.strictEqual(t.sub, "Shown on the practice page");
   }
 });
 check("overview model: the permission line comes from the engine's mode and is never guessed", () => {
@@ -503,7 +513,7 @@ check("overview page: first paint is loading everywhere, then every section sett
   }
   const tiles = r.root.html("tiles");
   assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss on holdings") && tiles.includes("▼ −₹200") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
-  assert.strictEqual((tiles.match(/<article class="metric/g) || []).length, 5); assert.strictEqual((tiles.match(/<svg class="icon"/g) || []).length, 5);
+  assert.strictEqual((tiles.match(/<article class="metric/g) || []).length, 6); assert.strictEqual((tiles.match(/<svg class="icon"/g) || []).length, 6); assert.ok(tiles.includes("₹50,000") && tiles.includes("As of 10:25 IST"));
   assert.ok(r.root.html("investors").includes("Disclosed deals are inputs to research, not recommendations.") && r.root.html("investors").includes("SAMPLE-D") && r.root.html("investors").includes("500 sh (₹25000)") && r.root.html("investors").includes("<th scope=\"col\">Analysis</th>") && !/Quantity|Disclosed price/.test(r.root.html("investors")) && r.root.html("investors").includes('href="#deals">View all →') && r.root.html("investors").includes("Following: Sample Investor One"));
   assert.ok(r.root.html("latest").includes("analysis-compact") && r.root.html("latest").includes('href="#research">View all →') && !r.root.html("latest").includes("Claude's call"));
   assert.ok(r.root.html("needs").includes('href="#research"') && r.root.html("needs").includes("1 holding is down 10% or more"));

@@ -84,12 +84,17 @@
   }
 
   // Compact tiles. Each figure is a field the engine supplied (see the header comment); the model only picks and counts.
-  function tiles(h, st, head) {
+  function tiles(h, st, head, now) {
     var d = dataOf(h), ok = head.state === "ready", why = head.state === "empty" ? (d && d.linked === false ? "Groww is not linked" : "No holdings") : "Could not load this";
     var value = {label: "Portfolio value", icon: "value", value: ok ? head.value.text : NA, tone: "none"};
     if (ok) value.freshness = head.freshness; else value.sub = why;
     var change = {label: "Profit or loss on holdings", icon: "change", value: ok ? head.change.text : NA, tone: ok ? head.change.tone : "none"};
     if (!ok) change.sub = why;
+    var cash = {label: "Cash", icon: "cash", value: NA, sub: why, tone: "none"};   // the engine's own cash; saved answers carry none
+    if (d && d.linked !== false && Array.isArray(d.holdings)) {
+      cash.value = F.inr(d.cash);
+      cash.sub = cash.value !== NA && F.isTime(d.cash_as_of) ? "As of " + F.ist(d.cash_as_of, now) : cash.value !== NA ? "" : d.source === "saved" ? "Not in saved figures" : "Not supplied";
+    }
     var deals = {label: "Deals to analyse", icon: "deals", value: NA, sub: "Could not load this", tone: "none"};
     if (st && Array.isArray(st.deals)) {
       deals.value = F.number(st.deals.filter(function (x) { return isObj(x) && x.status === "new"; }).length);   // the engine's own status field
@@ -102,7 +107,7 @@
       count.sub = un > 0 ? un + " without a price" : d.source === "saved" ? "From saved figures" : "";
     }
     var practice = practiceTile(st); practice.icon = "practice"; practice.tone = "none";
-    return [value, change, deals, count, practice];
+    return [value, change, cash, count, deals, practice];
   }
 
   // ---- the regime panel --------------------------------------------------------------------------------------------------------
@@ -314,7 +319,7 @@
     var cards = st ? latest(st, permission(r)) : [];
     states.latest = !st ? "error" : cards.length ? "ready" : "empty";
 
-    return {headline: head, tiles: tiles(r.holdings, st, head), chart: chart, regime: reg, status: status, needsYou: nd.chips, needsNote: nd.note,
+    return {headline: head, tiles: tiles(r.holdings, st, head, now), chart: chart, regime: reg, status: status, needsYou: nd.chips, needsNote: nd.note,
       sinceLastVisit: sl, marker: marker(st, now), investors: investors, latest: cards, states: states};
   }
 

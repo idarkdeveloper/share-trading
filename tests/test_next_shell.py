@@ -298,3 +298,12 @@ def test_old_pages_on_the_live_groww_fake_setup(two_pages):  # noqa: F811
     for p in ("/", "/demo", "/screener", "/replay"):
         status, page = _json_get(base + p)
         assert status == 200 and 'data-shell="idev25"' not in page, p
+
+
+def test_the_shell_links_the_app_icons_the_server_already_serves(shell_server):
+    body = _get(shell_server, "/next")[2]
+    assert '<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">' in body
+    assert '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">' in body and "manifest" not in body.lower()
+    for path in ("/icons/icon-192.png", "/icons/apple-touch-icon.png"):
+        status, resp, _ = _get(shell_server, path)
+        assert status == 200 and resp.getheader("Content-Type") == "image/png", path

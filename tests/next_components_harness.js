@@ -1316,9 +1316,16 @@ function withLimit(name, p) {
   const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + LIMIT_MS + " ms")), LIMIT_MS); });
   return Promise.race([p, limit]).finally(() => clearTimeout(timer));
 }
+check("chart panel: the attribution stays, its link is taken out of the Tab order", () => {
+  const el = chartShell(), anchors = [{attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }}, {attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }}];
+  el.box.querySelectorAll = (sel) => (sel === "a" ? anchors : []);
+  global.window = {LightweightCharts: {createChart: () => ({addSeries: () => ({setData() {}}), timeScale: () => ({fitContent() {}}), remove() {}}), LineSeries: {}, AreaSeries: {}, ColorType: {Solid: "s"}}};
+  try { C.mount(el, {points: [{t: "2026-12-01", v: 1}, {t: "2026-12-02", v: 2}]}); } finally { delete global.window; }
+  assert.ok(anchors.every((a) => a.attrs.tabindex === "-1")); assert.ok(/attributionLogo: true/.test(require("fs").readFileSync(path.join(dir, "chart-panel.js"), "utf8")));
+});
 check("icons: a fixed map, aria-hidden, currentColor, and an unknown key draws nothing", () => {
   const I = require(path.join(dir, "icons.js"));
-  for (const k of ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health", "value", "change", "holdings", "practice"]) { const h = I.html(k); assert.ok(/^<svg[^>]*aria-hidden="true"/.test(h) && h.includes("currentColor") && !/<script|href|http|<image|<use/.test(h), k); }
+  for (const k of ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health", "value", "change", "cash", "holdings", "practice"]) { const h = I.html(k); assert.ok(/^<svg[^>]*aria-hidden="true"/.test(h) && h.includes("currentColor") && !/<script|href|http|<image|<use/.test(h), k); }
   for (const bad of ["zzz", "", null, undefined, 5, {}, "__proto__", "constructor", "<svg>"]) assert.strictEqual(I.html(bad), "", String(bad));
 });
 check("metric card: an optional icon key; the default markup is unchanged", () => {

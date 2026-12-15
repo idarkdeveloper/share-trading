@@ -6,18 +6,20 @@
 [data-slot]:empty { display: none; }
 /* five compact tiles: 5 across from 1280 px, 3 + 2 from 1024 px, 2 across from 600 px, one column below */
 .ov-tiles { display: grid; grid-template-columns: 1fr; gap: 12px; }
-.ov-mid, .ov-bottom { display: grid; grid-template-columns: 1fr; gap: 12px; }
-@media (min-width: 600px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ov-mid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+/* the last row: Status and Since your last visit share it; when one is hidden the other takes the whole row */
+.ov-bottom { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.ov-bottom > * { flex: 1 1 320px; }
+@media (min-width: 520px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1024px) {
   .ov-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ov-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
-  .ov-bottom { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-}
-@media (min-width: 1280px) { .ov-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  }
+@media (min-width: 1440px) { .ov-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .ov-tiles .metric { padding: 12px 14px; }
 .ov-tiles .metric-label { display: flex; align-items: center; gap: 8px; }
 .ov-tiles .metric-label .icon { flex: none; width: 18px; height: 18px; color: var(--text); }
-.ov-tiles .metric-value { font-size: 20px; margin-top: 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ov-tiles .metric-value { font-size: 18px; overflow-wrap: break-word; margin-top: 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .ov-tiles .metric-sub, .ov-tiles .metric-fresh { margin-top: 2px; font-size: 12px; }
 .ov-page .section { padding: 12px 14px; }
 .ov-page .section > h2 { margin-bottom: 6px; }
@@ -69,10 +71,11 @@
 .analysis-compact dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .analysis-compact .analysis-asof { margin: 6px 0 0; font-size: 11px; }
 .ov-page .chart-box[data-empty] { height: auto; }
-.ov-tiles .metric:nth-child(2) .metric-value { font-size: 17px; }
 .ov-reasons { display: block; padding-left: 16px; list-style: disc; }   /* one reason per line, each with a bullet */
 .ov-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
 .ov-readings li { flex-direction: column; flex-wrap: nowrap; gap: 0; }
 .ov-readings .ov-reading-text { font-size: 12px; }
 @media (min-width: 1280px) { .ov-readings .ov-reading-text { white-space: nowrap; } }
 .ov-regime-head .ov-button { flex: none; }
+.ov-table td { white-space: normal; overflow-wrap: anywhere; }
+.ov-table td:nth-child(5) { white-space: nowrap; }

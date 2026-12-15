@@ -580,7 +580,8 @@ check("source scan, by mutation: every way round the allow-list or the network r
 
 check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {
   const html = require("fs").readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "next", "index.html"), "utf8");
-  assert.ok(html.includes('<div class="brand"><strong>Trading</strong><span>Workstation</span></div>')); assert.ok(html.includes("<title>Overview · Trading</title>")); assert.ok(html.includes('data-shell="idev25"'));
+  assert.ok(html.includes('<div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg></span><div class="brand-text"><strong>Trading</strong><span>Workstation</span></div></div>'));
+  assert.ok(html.includes('<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">') && html.includes('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">') && !/manifest/i.test(html)); assert.ok(html.includes("<title>Overview · Trading</title>")); assert.ok(html.includes('data-shell="idev25"'));
   assert.ok(require("fs").readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "next", "app.js"), "utf8").includes('document.title = name + " · Trading"'));
 });
 check("shell: every destination has an inline icon that is hidden from assistive tech, and the label and current page stay", () => {
