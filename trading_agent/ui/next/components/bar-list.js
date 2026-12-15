@@ -19,11 +19,16 @@
     return p.toFixed(2) + "%";
   }
 
+  // Text that is not a real non-empty string (NaN, a number, an object, null) is never printed as such: it falls back.
+  function plain(v, fallback) { return typeof v === "string" && F.shown(v) !== F.NA ? v : fallback; }
+
   function fill(width) { return '<span class="bar-fill" style="width:' + width + '"></span>'; }
 
   function row(r, max, diverging) {
     r = r && typeof r === "object" ? r : {};
-    var ok = isNum(r.value), abs = ok ? Math.abs(r.value) : 0, w = ok ? pct(abs, max) : "0.00%";
+    var ok = isNum(r.value), abs = ok ? Math.abs(r.value) : 0;
+    var text = ok ? F.shown(r.text) : F.NA;
+    var w = ok && text !== F.NA ? pct(abs, max) : "0.00%";   // never a bar size without its figure
     var t = "none", side = "", track;
     if (diverging) {
       if (ok && r.value < 0) { t = "loss"; side = "left"; }
@@ -33,9 +38,8 @@
       t = ok ? tone(r.tone) : "none";
       track = fill(w);
     }
-    var text = ok ? F.shown(r.text) : F.NA;
     var sideAttr = side ? ' data-side="' + side + '"' : "";
-    return '<li class="bar-row" data-tone="' + t + '"' + sideAttr + '><span class="bar-label">' + F.esc(r.label) + '</span><span class="bar-text">' + F.esc(text) +
+    return '<li class="bar-row" data-tone="' + t + '"' + sideAttr + '><span class="bar-label">' + F.esc(F.shown(r.label)) + '</span><span class="bar-text">' + F.esc(text) +
       '</span><span class="bar-track" aria-hidden="true">' + track + "</span></li>";
   }
 
@@ -43,8 +47,8 @@
     o = o && typeof o === "object" ? o : {};
     var rows = Array.isArray(o.rows) ? o.rows : [];
     var diverging = o.diverging === true;
-    var caption = F.esc(o.caption);
-    if (!rows.length) return '<div class="bar-list"><div class="bar-caption">' + caption + '</div><p class="bar-empty">' + F.esc(typeof o.empty === "string" && o.empty ? o.empty : "Nothing to show") + "</p></div>";
+    var caption = F.esc(plain(o.caption, "List"));   // an empty caption never leaves aria-label=""
+    if (!rows.length) return '<div class="bar-list"><div class="bar-caption">' + caption + '</div><p class="bar-empty">' + F.esc(plain(o.empty, "Nothing to show")) + "</p></div>";
     var max = 0;
     rows.forEach(function (r) { if (r && typeof r === "object" && isNum(r.value) && Math.abs(r.value) > max) max = Math.abs(r.value); });
     return '<div class="bar-list"' + (diverging ? ' data-diverging="true"' : "") + '><div class="bar-caption" aria-hidden="true">' + caption + '</div><ul aria-label="' + caption + '">' +

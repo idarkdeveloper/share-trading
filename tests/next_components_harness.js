@@ -1195,7 +1195,7 @@ check("sparkline: gaps are skipped, a single point is No chart, and no coordinat
 });
 check("sparkline: the label is escaped and junk values never put NaN, Infinity or undefined in the output", () => {
   const h = Spark.html({values: [1, 2], label: EVIL}); assert.ok(!h.includes("<img") && h.includes("&lt;img"));
-  assert.ok(Spark.html({values: [1, 2], label: undefined}).includes('aria-label="Trend"'));
+  assert.ok(Spark.html({values: [1, 2], label: undefined}).includes('aria-label="Chart"'));
   const junk = [1, null, undefined, NaN, Infinity, -Infinity, "3", true, {}, [], 2.5, -4, 1e308, -1e308, 5e-324, 0, -0];
   let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   for (let i = 0; i < 300; i++) {
@@ -1222,7 +1222,9 @@ check("section: the four states, an unknown state, escaping and the trusted body
   const loading = Sect.html({id: "holdings", title: "Holdings", state: "loading", body});
   assert.ok(loading.includes("Loading…") && loading.includes('aria-busy="true"') && !loading.includes("BODY-OK"), loading);
   const empty = Sect.html({id: "holdings", title: "Holdings", state: "empty", message: "No holdings yet", body});
-  assert.ok(empty.includes("empty-state") && empty.includes("No holdings yet") && !empty.includes("BODY-OK"), empty);
+  assert.ok(empty.includes('<div class="section-empty"><p>No holdings yet</p></div>') && !empty.includes("empty-state") && !empty.includes("BODY-OK"), empty);
+  assert.strictEqual((empty.match(/<h2/g) || []).length, 1, "no nested heading");
+  assert.ok(Sect.html({id: "x", title: "T", state: "empty"}).includes("<p>Nothing to show yet.</p>"));
   const error = Sect.html({id: "holdings", title: "Holdings", state: "error", body});
   assert.ok(error.includes("Could not load this. Try again.") && !error.includes("BODY-OK") && !error.includes("<button"), error);
   assert.ok(Sect.html({id: "holdings", title: "Holdings", state: "error", message: "Groww said no"}).includes("Groww said no"));
@@ -1252,6 +1254,57 @@ check("section: freshness appears when given and bad arguments do not throw", ()
   assert.ok(Sect.html({id: "x", title: "T", state: "loading", freshness: {state: "fresh"}}).includes("Time not verified"));
   for (const v of [undefined, null, "x", 5, {}]) { assert.doesNotThrow(() => Sect.html(v)); assert.ok(!/NaN|undefined|null/.test(Sect.html(v)), String(v)); }
   assert.ok(Sect.html({id: "x", title: "T", state: "ready", body: 5}).length > 0 && !/>5</.test(Sect.html({id: "x", title: "T", state: "ready", body: 5})));
+});
+
+// ---- review round 1 ----
+check("sparkline: thinning keeps the finite points (nulls are dropped first, then the list is thinned)", () => {
+  const a = new Array(1000).fill(null); a[1] = 5; a[3] = 6; a[998] = 7;
+  assert.strictEqual(pts(Spark.html({values: a, label: "x"})).split(" ").length, 3);
+  const b = new Array(1000).fill(null); b[1] = 5; b[2] = 9;
+  assert.strictEqual(pts(Spark.html({values: b, label: "x"})).split(" ").length, 2);
+  const c = []; for (let i = 0; i < 1000; i++) c.push(i % 7 === 0 ? null : i % 13);
+  const out = pts(Spark.html({values: c, label: "x"})).split(" "); assert.strictEqual(out.length, 400);
+  const xs = out.map(p => Number(p.split(",")[0])); assert.ok(xs.every((x, i) => i === 0 || x > xs[i - 1]));
+  assert.ok(xs[0] < 5 && xs[399] > 91);   // first and last finite points kept, x from the original index
+  const d = new Array(1000).fill(null); d[10] = 1; d[990] = 2;
+  const dx = pts(Spark.html({values: d, label: "x"})).split(" ").map(p => Number(p.split(",")[0])); assert.ok(dx[1] - dx[0] > 80);
+});
+check("section: an unknown state shows the default sentence even with a message, body only in ready, a non-string message never reads [object Object]", () => {
+  const o = Sect.html({id: "x", title: "T", state: "bogus", message: "MY-MESSAGE", retry: true});
+  assert.ok(o.includes("Could not load this. Try again.") && !o.includes("MY-MESSAGE"), o);
+  for (const st of ["loading", "empty", "error"]) assert.ok(!Sect.html({id: "x", title: "T", state: st, message: "<p>MSG-AS-BODY</p>", body: "<p>BODY-X</p>"}).includes("<p>BODY-X</p>"), st);
+  assert.ok(!Sect.html({id: "x", title: "T", state: "ready", message: "MSG-ONLY"}).includes("MSG-ONLY"));
+  for (const m of [{}, [], 5, NaN, true, null]) {
+    for (const st of ["empty", "error"]) { const h = Sect.html({id: "x", title: "T", state: st, message: m}); assert.ok(!/\[object|NaN|undefined|null/.test(h), st + String(m)); }
+  }
+  for (const t of [NaN, {}, null, undefined]) assert.ok(!/\[object|NaN|undefined|null/.test(Sect.html({id: "x", title: t, state: "ready", body: ""})), String(t));
+  assert.ok(Sect.html({id: "x", title: NaN, state: "ready", body: ""}).includes(NA));
+});
+check("section: two sections with bad ids never share a DOM id; a good id keeps its stable heading id", () => {
+  const ids = (h) => [...h.matchAll(/ id="([^"]*)"/g)].map(m => m[1]);
+  const a = ids(Sect.html({id: "BAD", title: "A", state: "ready", body: ""})), b = ids(Sect.html({id: "BAD", title: "B", state: "ready", body: ""}));
+  assert.notStrictEqual(a[0], b[0]);
+  const h = Sect.html({id: "BAD", title: "A", state: "ready", body: ""}); assert.ok(h.includes('aria-labelledby="' + ids(h)[0] + '"'));
+  assert.strictEqual(ids(Sect.html({id: "news", title: "A", state: "ready", body: ""}))[0], ids(Sect.html({id: "news", title: "B", state: "ready", body: ""}))[0]);
+  assert.ok(Sect.html({id: "BAD", title: "A", state: "ready", body: ""}).includes('data-section="section"'));
+});
+check("bar list: bad captions and labels never print NaN or [object Object], and an empty caption leaves no empty aria-label", () => {
+  for (const v of [NaN, {}, [], 5, null, undefined, "", true]) {
+    const h = Bar.html({caption: v, rows: [{label: v, text: "t", value: 1}], empty: v});
+    assert.ok(!/\[object|NaN|undefined|null|aria-label=""/.test(h), String(v) + h);
+    assert.ok(!/NaN|\[object|aria-label=""/.test(Bar.html({caption: v, rows: [], empty: v})), String(v));
+  }
+  assert.ok(/aria-label="List"/.test(Bar.html({caption: "", rows: [{label: "a", text: "t", value: 1}]})));
+  assert.ok(Bar.html({caption: "", rows: [{label: NaN, text: "t", value: 1}]}).includes(">" + NA + "<"));
+});
+check("bar list: no figure, no bar size; tone on a missing row is none; diverging only when strictly true", () => {
+  for (const t of [undefined, null, "", NaN]) {
+    const h = Bar.html({caption: "c", rows: [{label: "a", text: t, value: 50, tone: "profit"}, {label: "b", text: "B", value: 100}]});
+    assert.deepStrictEqual(widths(h), ["0.00%", "100.00%"], String(t));
+  }
+  const m = rowsOf(Bar.html({caption: "c", rows: [{label: "a", text: "x", value: NaN, tone: "profit"}]}))[0]; assert.ok(/data-tone="none"/.test(m) && !/data-tone="profit"/.test(m));
+  for (const d of ["true", 1, "yes", {}, [], undefined]) { const h = Bar.html({caption: "c", diverging: d, rows: [{label: "a", text: "x", value: -5}]}); assert.ok(!/data-side=|data-diverging/.test(h), String(d)); }
+  assert.ok(/data-side="left"/.test(Bar.html({caption: "c", diverging: true, rows: [{label: "a", text: "x", value: -5}]})));
 });
 
 // Every async check has a time limit, so one that never settles is reported by name instead of Node exiting silently.

@@ -8,20 +8,22 @@
   function isNum(v) { return typeof v === "number" && isFinite(v); }
   function r2(n) { return String(Math.round(n * 100) / 100); }
 
-  // Evenly thin a long series to MAX_POINTS, keeping the first and last.
-  function thin(values) {
-    var n = values.length;
-    if (n <= MAX_POINTS) return values.map(function (v, i) { return {i: i, v: v}; });
+  // Keep only the finite points (with their original index), then thin THAT list evenly to MAX_POINTS, keeping the first and last.
+  function finitePoints(values) {
     var out = [];
-    for (var k = 0; k < MAX_POINTS; k++) { var i = Math.round(k * (n - 1) / (MAX_POINTS - 1)); out.push({i: i, v: values[i]}); }
-    return out;
+    values.forEach(function (v, i) { if (isNum(v)) out.push({i: i, v: v}); });
+    var n = out.length;
+    if (n <= MAX_POINTS) return out;
+    var thinned = [];
+    for (var k = 0; k < MAX_POINTS; k++) thinned.push(out[Math.round(k * (n - 1) / (MAX_POINTS - 1))]);
+    return thinned;
   }
 
   function html(o) {
     o = o && typeof o === "object" ? o : {};
     var none = '<span class="spark-none">No chart</span>';
     if (!Array.isArray(o.values)) return none;
-    var items = thin(o.values).filter(function (p) { return isNum(p.v); });
+    var items = finitePoints(o.values);
     if (items.length < 2) return none;
     var lo = Infinity, hi = -Infinity;
     items.forEach(function (p) { var h = p.v / 2; if (h < lo) lo = h; if (h > hi) hi = h; });   // halves: the span of two huge numbers stays finite
@@ -32,7 +34,7 @@
       if (isFinite(x) && isFinite(y)) pts.push(r2(x) + "," + r2(y));
     });
     if (pts.length < 2) return none;
-    var label = typeof o.label === "string" && o.label ? o.label : "Trend";
+    var label = typeof o.label === "string" && F.shown(o.label) !== F.NA ? o.label : "Chart";
     return '<svg class="sparkline" role="img" aria-label="' + F.esc(label) + '" width="96" height="28" viewBox="0 0 96 28" focusable="false">' +
       '<polyline points="' + pts.join(" ") + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg>';
   }

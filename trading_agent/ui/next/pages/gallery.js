@@ -89,6 +89,10 @@
       "<span>Hostile label " + Spark.html({values: [1, 3, 2], label: EVIL}) + "</span></div>";
     var sections = '<div class="gallery-grid">' +
       Sect.html({id: "sample-ready", title: "Sample ready section", state: "ready", body: Bars.html({caption: "Sample split (invented)", rows: [{label: "Sample part A", text: "60%", value: 60}, {label: "Sample part B", text: "40%", value: 40}]}), freshness: {state: "fresh", asOf: ASOF}}) +
+      Sect.html({id: "sample-nested", title: "Sample section holding glass cards", state: "ready", freshness: {state: "stale", asOf: ASOF, why: "sample copy"}, body:
+        '<div class="gallery-stack">' + Metric.html({label: "Sample figure", value: F.signed(8420, "inr").text, tone: F.signed(8420, "inr").tone, freshness: {state: "fresh", asOf: ASOF}}) +
+        Analysis.html({symbol: "SAMPLE-A", reason: "An invented reason inside a section.", call: "Hold", confidence: "Low", filters: {ok: false, text: "One sample check failed"}, permission: "Not needed", order: "None"}) +
+        Bars.html({caption: "Sample split inside a section (invented)", rows: [{label: "Sample part A", text: "70%", value: 70}, {label: "Sample part B", text: "30%", value: 30}]}) + "</div>"}) +
       Sect.html({id: "sample-loading", title: "Sample loading section", state: "loading"}) +
       Sect.html({id: "sample-empty", title: "Sample empty section", state: "empty", message: "No sample rows to show."}) +
       Sect.html({id: "sample-error", title: "Sample error section", state: "error", retry: true, freshness: {state: "unavailable", why: "sample feed down"}}) +

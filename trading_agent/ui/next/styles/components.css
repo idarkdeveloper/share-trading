@@ -73,6 +73,7 @@
 .section > h2 { font-size: 16px; margin: 0 0 8px; font-weight: 600; }
 .section-fresh { margin-bottom: 12px; }
 .section-loading { margin: 0; color: var(--muted); }
+.section-empty p { margin: 0; color: var(--muted); }
 .section-error { margin: 0 0 12px; color: var(--text); }
 .section-retry { min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600;
   background: var(--action); color: var(--on-action); border: 1px solid var(--edge); cursor: pointer; }

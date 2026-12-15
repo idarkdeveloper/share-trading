@@ -174,7 +174,7 @@ def test_text_is_readable_over_the_real_backdrop():
 
 
 STYLES = CSS.parent
-NESTED = (".detail-drawer .glass", ".detail-drawer .glass-dense", "dialog .glass", "dialog .glass-dense")
+NESTED = (".detail-drawer .glass", ".detail-drawer .glass-dense", "dialog .glass", "dialog .glass-dense", ".section .glass", ".section .glass-dense")
 
 
 def _rules(css: str) -> list[tuple[list[str], str]]:
