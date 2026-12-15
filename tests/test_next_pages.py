@@ -63,7 +63,7 @@ def _load(p):
 
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
-                                          "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json"}
+                                          "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json", "deals-feeds.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
@@ -71,7 +71,7 @@ def test_every_fixture_holds_only_invented_names_and_no_outside_address():
                 continue   # the engine's own word for a general note (agent.py send_recommendation), allowed in a stored recommendation record only
             if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}):   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding
                 assert isinstance(value, str) and NAME_KEYS[key].match(value), f"{p.name}: {key}={value!r}"
-            if key in ("investors", "who"):
+            if key == "investors" or (key == "who" and isinstance(value, list)):   # a deal's `who` is a list of followed names; an insider row's `who` is the engine's role word ("Director")
                 assert all(INVESTOR.match(v) for v in value), f"{p.name}: {key}={value!r}"
             if key == "name" and "holdings" in path:
                 assert COMPANY.match(value), f"{p.name}: holding name {value!r}"

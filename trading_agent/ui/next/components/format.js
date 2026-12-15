@@ -43,6 +43,9 @@
       var p = Math.abs(v) * 100;
       if (!isFinite(p) || p > Number.MAX_SAFE_INTEGER) return none;
       body = p.toFixed(2) + "%";
+    } else if (kind === "percent") {   // the engine already supplied a percentage (3.2 is 3.2 percent), as a trade's pct and a worst dip's pct are
+      if (Math.abs(v) > Number.MAX_SAFE_INTEGER) return none;
+      body = Math.abs(v).toFixed(2) + "%";
     } else if (kind === "inr") {
       var r = rupeeBody(Math.abs(v));
       if (r === null) return none;
@@ -50,7 +53,7 @@
     } else {
       return none;
     }
-    var zero = kind === "pct" ? body === "0.00%" : body === "₹0";
+    var zero = kind === "pct" || kind === "percent" ? body === "0.00%" : body === "₹0";
     if (zero) return {text: body, tone: "flat"};
     return v > 0 ? {text: "▲ +" + body, tone: "profit"} : {text: "▼ " + MINUS + body, tone: "loss"};
   }

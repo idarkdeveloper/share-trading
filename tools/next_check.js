@@ -198,7 +198,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
     if (r.method() !== 'GET' || u.origin !== origin) { fail(`blocked ${r.method()} ${r.url()}`); route.abort(); } else route.continue();
   });
   if (st) await page.clock.setFixedTime(new Date(st.clock || STAGE5_NOW));
-  await page.goto(`${base}/next#${id}`, { waitUntil: 'load', timeout: 30000 });
+  await page.goto(`${base}/next#${st && st.hash ? st.hash : id}`, { waitUntil: 'load', timeout: 30000 });   // a state may open on a page address with its filters (stage 6)
   await page.waitForFunction(() => { const m = document.getElementById('mode'); return m && m.textContent && !/Checking the engine/.test(m.textContent); }, null, { timeout: 20000 });
   if (id === 'gallery') await page.waitForSelector('#g-chart canvas', { timeout: 10000 }).catch(() => fail('the gallery chart did not draw (no canvas)'));
   await page.evaluate(() => document.fonts.ready);
@@ -657,11 +657,15 @@ async function runStage5(browser, base, problems, shots) {
 // presses Place, exactly once; a Reject POST, or any other POST, fails the run. The typed-code dialog is opened and cancelled, never confirmed.
 // With S6_SHOTS=<folder> it also writes the pictures (png) there.
 const S6 = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'deals-approvals.json'), 'utf8'));
+const S6FEEDS = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'deals-feeds.json'), 'utf8'));
 function dealsAnswers(name) {
-  const fx = S6(), ov = FX('overview-live');
-  const ap = { dry: fx.dry, real: fx.live, stopped: fx.dry, unknown: fx.dry, refused: fx.dry, keys: fx.live }[name];
-  const state = name === 'stopped' ? fx.state_halted : fx.state_live;
-  return { '/api/state': state, '/api/approvals': ap, '/api/freshness': ov.freshness };
+  const fx = S6(), ov = FX('overview-live'), fd = S6FEEDS();
+  const ap = { dry: fx.dry, real: fx.live, stopped: fx.dry, unknown: fx.dry, refused: fx.dry, keys: fx.live }[name] || fx.dry;
+  const base = name === 'stopped' ? fx.state_halted : fx.state_live;
+  // the sections under the approvals read the same /api/state: its order history, trades and deals come from the engine-built feeds file, the mode and the stop from the approvals file
+  const state = Object.assign({}, fd.state, base, { settings: Object.assign({}, fd.state.settings, base.settings) });
+  const insider = name === 'failing' ? { __error: { status: 500, message: 'the insider book could not be read (fixture)' } } : fd.insider;
+  return { '/api/state': state, '/api/approvals': ap, '/api/freshness': ov.freshness, '/api/insider': insider, '/api/big-money': fd.funds, '/api/trade-worst': fd.worst };
 }
 function dealsPost(st) {
   const fx = S6();
@@ -750,7 +754,7 @@ async function deals6Checks(page, st, width, fail) {
   const btn = async (a) => page.evaluate((x) => [...document.querySelectorAll(`button[data-action="${x}"]`)].map((b) => b.disabled), a);
   const places = await btn('place'), reviews = await btn('review'), rejects = await btn('reject');
   if (st.name === 'dry') {
-    if (!/Practice/.test(text) || /REAL/.test(text)) fail('the practice state does not say Practice, or says REAL');
+    if (!/Practice/.test(text) || /\bREAL\b/.test(text)) fail('the practice state does not say Practice, or says REAL');   // the word, not the start of "Realised" (the order history's tile, upper-cased by the page's own labels)
     if (!places.length || places.some((d) => !d)) fail('Place is on before any Review');
     if (/logs in to Groww/.test(text)) fail('the practice state tells of a login to Groww');
   }
@@ -800,15 +804,100 @@ async function deals6Checks(page, st, width, fail) {
   if (approves !== wantApproves) fail(`${approves} approve request(s) in the ${st.name} state, expected ${wantApproves}`);
   if (st.posts.some((p) => !p.fulfilled)) fail('a POST was not answered by the fixture');
   if (st.posts.some((p) => p.path !== '/api/approvals/review' && p.path !== '/api/approvals/approve')) fail('a POST to a path other than review and approve');
+  await feeds6Checks(page, st, width, fail);
+}
+
+// ===================== Stage 6, part 2: order history, disclosed deals, promoter and fund buying, fed from tests/fixtures/next/deals-feeds.json ===========
+// Every deals state draws the four sections under the approvals; these checks run in all of them. `full` is the page with every section ready (three widths), `filtered`
+// opens on "#deals?side=Sell&view=all&date=Last 7 days" (the filters come back from the address), `failing` has the insider book answer 500 (only that section fails).
+// In each: the sections are in the state named; every table has its key column fully visible with no sideways scrolling and its first column stays put when the
+// table is scrolled; no link but the research page; no order control; a toggle or a filter writes the address without a new history entry and asks for nothing.
+async function feeds6Checks(page, st, width, fail) {
+  const secs = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
+  const want = { 'dl-approvals': 'ready', 'dl-orders': 'ready', 'dl-deals': 'ready', 'dl-insider': st.name === 'failing' ? 'error' : 'ready', 'dl-funds': 'ready' };
+  if (JSON.stringify(secs) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(secs)}, expected ${JSON.stringify(want)}`);
+  const flat = await page.evaluate(() => document.querySelector('#page').textContent.replace(/\s+/g, ' '));
+  for (const w of ['Inputs to research, not recommendations.', 'Real orders at Groww · IST', 'Not reported by Groww']) if (!flat.includes(w)) fail(`the page never says "${w}"`);
+  if (/Paper buy|Copy trade|Buy now|Sell now/i.test(flat)) fail('an order word on the deals page');
+  const links = await page.evaluate(() => [...document.querySelectorAll('#page .dx-table a, #page [data-slot="dl-orders"] a, #page [data-slot="dl-deals"] a, #page [data-slot="dl-insider"] a, #page [data-slot="dl-funds"] a')].map((a) => a.getAttribute('href')));
+  links.forEach((h) => { if (!/^#research\?stock=SAMPLE-[A-F]$/.test(h)) fail(`a link that is not the research page: ${h}`); });
+  if (!links.length) fail('no stock links are drawn');
+  const buttons = await page.evaluate(() => [...document.querySelectorAll('#page button')].filter((b) => !b.closest('[data-slot="dl-approvals"]') && !b.closest('.filter-bar')).map((b) => b.getAttribute('data-dx-id') || (b.hasAttribute('data-retry') ? 'retry:' + b.getAttribute('data-retry') : 'other:' + b.textContent.trim())));
+  buttons.filter((b) => b.startsWith('other:')).forEach((b) => fail(`an unexpected button in the sections: ${b}`));
+  (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
+  if (await page.evaluate(() => /<img|<b>|<i>/.test(document.querySelector('#page').innerHTML.replace(/&lt;[^&]*&gt;/g, '')) || !!document.querySelector('#page img'))) fail('markup in the engine\'s text became a real element');
+  const tables = await page.evaluate(() => [...document.querySelectorAll('#page .dx-table')].map((box) => {
+    box.scrollLeft = 0;
+    const b = box.getBoundingClientRect(), keys = [...box.querySelectorAll('[data-key]')];
+    const bad = keys.filter((c) => { const r = c.getBoundingClientRect(); return r.left < b.left - 1 || r.right > b.right + 1 || r.width < 20; }).length;
+    const first = box.querySelector('tbody tr:not(.dx-day) td:first-child');
+    let stuck = null;
+    if (box.scrollWidth > box.clientWidth + 1 && first) { box.scrollLeft = box.scrollWidth; const fr = first.getBoundingClientRect(); stuck = Math.abs(fr.left - b.left) <= 2; box.scrollLeft = 0; }
+    return { label: box.getAttribute('aria-label'), keys: keys.length, bad, stuck, section: box.closest('[data-section]').getAttribute('data-section') };
+  }));
+  const needed = st.name === 'failing' ? ['dl-orders', 'dl-deals', 'dl-funds'] : ['dl-orders', 'dl-deals', 'dl-insider', 'dl-funds'];
+  for (const sec of needed) if (!tables.some((t) => t.section === sec)) fail(`no table in ${sec}`);
+  tables.forEach((t) => {
+    if (!t.keys) fail(`the ${t.label} table has no key column`);
+    if (t.bad) fail(`the key column of the ${t.label} table is not fully visible without sideways scrolling at ${width} px`);
+    if (t.stuck === false) fail(`the first column of the ${t.label} table does not stay put when it is scrolled sideways`);
+  });
+  if (st.name === 'failing') {
+    const f = await page.evaluate(() => { const e = document.querySelector('[data-section="dl-insider"]'); return e ? { text: e.innerText, retry: !!e.querySelector('button[data-retry="dl-insider"]') } : null; });
+    if (!f || !/Could not load this\. Try again\./.test(f.text) || !f.retry) fail('the failing insider section lacks its message or retry button');
+    if (f && /the insider book could not be read/.test(f.text)) fail('the engine\'s error text reached the page');
+  }
+  const shot = { full: `deals-full-${width}`, filtered: width === 1440 ? 'deals-filtered-1440' : null, failing: width === 1440 ? 'deals-section-failing-1440' : null }[st.name];
+  if (shot) await dealsShot(page, st, shot);
+  if (st.name === 'filtered') {
+    const h = await page.evaluate(() => ({ hash: location.hash, view: document.querySelector('button[data-dx-view="all"]').getAttribute('aria-pressed'), side: document.querySelector('[data-section="dl-deals"] select[data-filter-key="side"]').value,
+      date: document.querySelector('[data-section="dl-deals"] select[data-filter-key="date"]').value, label: document.querySelector('[data-section="dl-orders"] .dx-table').getAttribute('aria-label'),
+      sides: [...document.querySelectorAll('[data-section="dl-deals"] tbody tr:not(.dx-day) td.dx-c-side')].map((c) => c.textContent.trim()) }));
+    if (h.view !== 'true' || h.label !== 'All orders') fail(`view=all in the address did not open the all-orders view: ${JSON.stringify(h)}`);
+    if (h.side !== 'Sell' || h.date !== 'Last 7 days' || !h.sides.length || h.sides.some((t) => !/Sell/.test(t))) fail(`the deal filters did not come back from the address: ${JSON.stringify(h)}`);
+    const sellLast7 = S6FEEDS().state.deals.filter((d) => d.transaction === 'Sale' && d.transaction_date >= '2026-12-08').length;
+    if (h.sides.length !== sellLast7) fail(`the filtered deals number ${h.sides.length}, expected ${sellLast7}`);
+  }
+  if (st.name === 'full' && width === 1440) await feeds6Interactions(page, fail);
+}
+// Toggle the order view, change a filter, reload: the address follows each, the history grows by nothing, and nothing is asked of the engine until the reload.
+async function feeds6Interactions(page, fail) {
+  let reads = 0;
+  page.on('request', (r) => { if (/\/api\//.test(new URL(r.url()).pathname)) reads += 1; });
+  const hist = await page.evaluate(() => history.length);
+  await page.click('button[data-dx-view="all"]');
+  let now = await page.evaluate(() => ({ hash: location.hash, h: history.length, label: document.querySelector('[data-section="dl-orders"] .dx-table').getAttribute('aria-label'), focus: document.activeElement.getAttribute('data-dx-id') }));
+  if (now.hash !== '#deals?view=all' || now.h !== hist || now.label !== 'All orders') fail(`the order toggle did not write view=all in place: ${JSON.stringify(now)}`);
+  if (now.focus !== 'dx-view-all') fail(`focus did not stay on the order toggle (${now.focus})`);
+  await page.selectOption('[data-section="dl-deals"] select[data-filter-key="side"]', 'Sell');
+  now = await page.evaluate(() => ({ hash: location.hash, h: history.length, shown: document.querySelector('[data-section="dl-deals"] .dx-count').textContent }));
+  if (now.hash !== '#deals?side=Sell&view=all' || now.h !== hist) fail(`the side filter did not write the address in place: ${JSON.stringify(now)}`);
+  const total = S6FEEDS().state.deals.filter((d) => d.transaction === 'Sale').length;
+  if (!new RegExp(`of ${total} deals`).test(now.shown)) fail(`the Sell filter shows "${now.shown}", expected ${total} deals`);
+  await page.type('[data-section="dl-deals"] input[data-filter-key="stock"]', 'SAMPLE-A');
+  now = await page.evaluate(() => ({ hash: location.hash, active: document.activeElement.getAttribute('data-filter-key'), value: document.activeElement.value }));
+  if (now.hash !== '#deals?side=Sell&stock=SAMPLE-A&view=all') fail(`typing a stock did not write it to the address: ${now.hash}`);
+  if (now.active !== 'stock' || now.value !== 'SAMPLE-A') fail(`typing in the Stock box lost the keyboard or the text: ${JSON.stringify(now)}`);
+  if (reads !== 0) fail(`${reads} request(s) to the engine for a toggle and two filter changes: they must redraw from what is held`);
+  await page.click('[data-section="dl-deals"] .dx-more', { timeout: 500 }).catch(() => { /* fewer than twenty rows: no Show more button */ });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('[data-section="dl-deals"][data-state="ready"]', { timeout: 8000 }).catch(() => fail('the page did not come back after a reload'));
+  now = await page.evaluate(() => ({ hash: location.hash, side: document.querySelector('[data-section="dl-deals"] select[data-filter-key="side"]').value, stock: document.querySelector('[data-section="dl-deals"] input[data-filter-key="stock"]').value,
+    view: document.querySelector('button[data-dx-view="all"]').getAttribute('aria-pressed') }));
+  if (now.side !== 'Sell' || now.stock !== 'SAMPLE-A' || now.view !== 'true') fail(`the choices did not come back after a reload: ${JSON.stringify(now)}`);
+  const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage) }));
+  if (stored.local.length || stored.session.length) fail(`a choice was kept in browser storage: ${JSON.stringify(stored)}`);
+  await page.evaluate(() => { location.hash = '#deals'; });
 }
 
 async function runStage6(browser, base, problems, shots) {
-  for (const name of ['dry', 'real', 'stopped', 'unknown', 'refused', 'keys']) {
-    const sizes = name === 'dry' ? SIZES : [SIZES[0]];
+  for (const name of ['dry', 'real', 'stopped', 'unknown', 'refused', 'keys', 'full', 'filtered', 'failing']) {
+    const sizes = name === 'dry' || name === 'full' ? SIZES : [SIZES[0]];
     for (const size of sizes) {
       const st = { name, answers: dealsAnswers(name), allow: [], shoot: () => false, clock: null, posts: [], shots, stopped: name === 'stopped', fail: (m) => problems.push(`deals/${name} @${size[0]}: ${m}`) };
+      if (name === 'filtered') st.hash = 'deals?side=Sell&view=all&date=Last%207%20days';
       st.post = dealsPost(st);
-      st.allow = name === 'unknown' ? [{ path: '/api/approvals/approve', status: 500 }] : name === 'refused' ? [{ path: '/api/approvals/approve', status: 400 }] : [];
+      st.allow = name === 'unknown' ? [{ path: '/api/approvals/approve', status: 500 }] : name === 'refused' ? [{ path: '/api/approvals/approve', status: 400 }] : name === 'failing' ? [{ path: '/api/insider', status: 500 }] : [];
       st.prepare = async (page, fail) => { await dealsPrepare(page, st, fail); if (name !== 'dry') await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };
       await checkOne(browser, base, 'deals', size, problems, shots, st);
     }

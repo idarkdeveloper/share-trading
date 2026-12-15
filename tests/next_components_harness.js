@@ -54,6 +54,15 @@ check("signed edge cases", () => {
     for (const k of ["inr", "pct"]) assert.deepStrictEqual(F.signed(v, k), {text: NA, tone: "none"}, String(v));
   assert.deepStrictEqual(F.signed(5, "bogus"), {text: NA, tone: "none"});
 });
+check("signed percent: the engine's own percentage (a trade's pct), never scaled", () => {
+  assert.deepStrictEqual(F.signed(3.2, "percent"), {text: "▲ +3.20%", tone: "profit"});
+  assert.deepStrictEqual(F.signed(-0.5, "percent"), {text: "▼ −0.50%", tone: "loss"});
+  assert.deepStrictEqual(F.signed(0, "percent"), {text: "0.00%", tone: "flat"});
+  assert.deepStrictEqual(F.signed(-0, "percent"), {text: "0.00%", tone: "flat"});
+  assert.deepStrictEqual(F.signed(0.004, "percent"), {text: "0.00%", tone: "flat"});   // rounds to zero: no arrow
+  assert.deepStrictEqual(F.signed(100, "percent"), {text: "▲ +100.00%", tone: "profit"});
+  for (const v of [undefined, null, NaN, Infinity, -Infinity, "3.2", 1e20, [], {}]) assert.deepStrictEqual(F.signed(v, "percent"), {text: NA, tone: "none"}, String(v));
+});
 check("esc", () => {
   assert.strictEqual(F.esc(`<>&"'`), "&lt;&gt;&amp;&quot;&#39;");
   assert.strictEqual(F.esc(null), ""); assert.strictEqual(F.esc(undefined), "");

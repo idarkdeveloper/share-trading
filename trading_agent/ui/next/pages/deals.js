@@ -20,7 +20,7 @@
   var Sec = lib("Section", "../components/section.js"), Badge = lib("StatusBadge", "../components/status-badge.js"), F = lib("Format", "../components/format.js");
 
   var SLOT = "dl-approvals", TITLE = "Offers waiting for your approval";
-  var SLOTS = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];   // the four after the first are drawn by the next task
+  var SLOTS = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];   // the four after the first are drawn by deals-sections.js
   var TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
   var ID_RE = /^[0-9a-f]{12}$/;
   var SENT = "This page has already sent this order. It is not sent again unless the engine refused it and the offers read again still show it waiting.";
@@ -141,6 +141,7 @@
     var Approvals = deps.Approvals, Market = deps.Market, Model = deps.ApprovalsModel, Dialog = deps.Dialog, Toast = deps.Toast, rec = recFor(Approvals);
     var alive = false, gen = 0, seq = 0, root = null, onClick = null, onVisible = null, timer = null, ticks = 0;
     var raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null, unwatch = null;
+    var sections = null;   // the four sections under the approvals (deals-sections.js), drawn and loaded on their own
 
     function now() { return deps.now(); }
     function slot() { return root ? root.querySelector('[data-slot="' + SLOT + '"]') : null; }
@@ -439,6 +440,7 @@
 
     function teardown() {
       var wasOpen = myDialog;
+      if (sections) { try { sections.leave(); } catch (e) { /* nothing to undo */ } sections = null; }
       alive = false; gen++;
       if (pollLoader) pollLoader.cancel();
       if (flowLoader) flowLoader.cancel();
@@ -457,6 +459,7 @@
       alive = true; root = el; raw = null; readAt = null; lastHtml = null; ticks = 0; cancelWhy = null; seq++;
       pollLoader = deps.Loader.create(); flowLoader = deps.Loader.create();
       el.innerHTML = '<div class="dl-page">' + SLOTS.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + "</div>";
+      if (deps.Sections && typeof deps.Sections.mount === "function") { try { sections = deps.Sections.mount(el, {win: deps.win, doc: deps.doc, history: deps.history, now: deps.now, setInterval: deps.setInterval, clearInterval: deps.clearInterval}); } catch (e) { sections = null; } }
       onClick = function (e) {
         var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
         if (!t) return;
@@ -489,7 +492,7 @@
     window.IDEV.DealsPage = api;
     var I = window.IDEV;
     if (I.App && I.ApprovalsService && I.MarketService && I.Loader && I.ApprovalsModel && I.ConfirmationDialog && I.Toast) {
-      I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, Dialog: I.ConfirmationDialog, Toast: I.Toast,
+      I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, Dialog: I.ConfirmationDialog, Toast: I.Toast, Sections: I.DealsSections,
         Shell: {view: function () { return I.App.shellView(); }, subscribe: function (f) { return I.App.onShellView(f); }, setOffers: function (n) { I.App.setPageOffers(n); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }
