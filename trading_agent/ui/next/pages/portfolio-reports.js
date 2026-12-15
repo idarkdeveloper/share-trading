@@ -86,7 +86,7 @@
       var a = Model.analysis(anRes, basis);
       if (a.state === "error") { ctx.failed("pf-allocation"); return; }
       if (a.state === "empty") { ctx.draw("pf-allocation", a.retry ? {state: "error", message: a.message} : {state: "empty", message: a.message}); return; }
-      ctx.draw("pf-allocation", {state: "ready", body: allocationBody(a, basis), freshness: Model.allocationFreshness(a.asOf, ctx.model())});
+      ctx.draw("pf-allocation", {state: "ready", body: allocationBody(a, basis), freshness: Object.assign({}, Model.allocationFreshness(a.asOf, ctx.model()), {now: ctx.now()})});
     }
 
     function drawNews() {

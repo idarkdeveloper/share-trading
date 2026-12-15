@@ -14,6 +14,14 @@ const NA = "Not available";
 const failures = []; let n = 0;
 function check(name, fn) { n++; try { fn(); } catch (e) { failures.push(name + ": " + (e && e.message || e)); } }
 
+check("freshness: the day beside a time comes from the clock the caller passes (o.now), so a label never changes with the real date", () => {
+  const Fr = Fresh, asOf = "2026-12-15T05:00:00+00:00";
+  const same = Date.parse("2026-12-15T09:00:00+00:00"), next = Date.parse("2026-12-16T09:00:00+00:00");
+  assert.ok(/as of 10:30 IST</.test(Fr.html({state: "fresh", asOf, now: same})), Fr.html({state: "fresh", asOf, now: same}));
+  assert.ok(/as of 15 Dec, 10:30 IST</.test(Fr.html({state: "fresh", asOf, now: next})), Fr.html({state: "fresh", asOf, now: next}));
+  assert.ok(/from 15 Dec, 10:30 IST/.test(Fr.html({state: "stale", asOf, now: next})));
+  assert.ok(/data-state="fresh"/.test(Fr.html({state: "fresh", asOf, now: NaN})), "a bad clock falls back, it does not break the label");
+});
 check("inr", () => {
   assert.strictEqual(F.inr(1248300), "₹12,48,300");
   assert.strictEqual(F.inr(421.1), "₹421.10");
