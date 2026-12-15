@@ -756,7 +756,8 @@ async function deals6Checks(page, st, width, fail) {
   const btn = async (a) => page.evaluate((x) => [...document.querySelectorAll(`button[data-action="${x}"]`)].map((b) => b.disabled), a);
   const places = await btn('place'), reviews = await btn('review'), rejects = await btn('reject');
   if (st.name === 'dry') {
-    if (!/Practice/.test(text) || /\bREAL\b/.test(text)) fail('the practice state does not say Practice, or says REAL');   // the word, not the start of "Realised" (the order history's tile, upper-cased by the page's own labels)
+    const apText = await page.evaluate(() => document.querySelector('[data-slot="dl-approvals"]').innerText);
+    if (!/Practice/.test(text) || /REAL/.test(apText) || /\bREAL\b/.test(text)) fail('the practice state does not say Practice, or says REAL');   // the approvals: the strict word anywhere in them; the rest of the page: the word REAL, not the start of "Realised" (a tile label the page upper-cases)
     if (!places.length || places.some((d) => !d)) fail('Place is on before any Review');
     if (/logs in to Groww/.test(text)) fail('the practice state tells of a login to Groww');
   }
@@ -828,6 +829,11 @@ async function feeds6Checks(page, st, width, fail) {
   buttons.filter((b) => b.startsWith('other:')).forEach((b) => fail(`an unexpected button in the sections: ${b}`));
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
   if (await page.evaluate(() => /<img|<b>|<i>/.test(document.querySelector('#page').innerHTML.replace(/&lt;[^&]*&gt;/g, '')) || !!document.querySelector('#page img'))) fail('markup in the engine\'s text became a real element');
+  const folds = await page.evaluate(() => [...document.querySelectorAll('#page details.dx-fold')].map((d) => ({ key: d.getAttribute('data-dx-fold'), open: d.open, summary: d.querySelector('summary').textContent })));
+  if (st.name !== 'failing' && (folds.length !== 2 || folds.some((f) => f.open || !/ rows?$/.test(f.summary) || !/updated/.test(f.summary)))) fail(`the promoter and fund books are not two closed folds with their line and row count: ${JSON.stringify(folds)}`);
+  const shotName = { full: `deals-v2-full-${width}`, filtered: width === 1440 ? 'deals-filtered-1440' : null, failing: width === 1440 ? 'deals-section-failing-1440' : null }[st.name];
+  if (shotName) await dealsShot(page, st, shotName);   // the page as it opens: the two books closed
+  await page.evaluate(() => document.querySelectorAll('#page details.dx-fold').forEach((d) => { d.open = true; }));   // opened to measure their tables
   const tables = await page.evaluate(() => [...document.querySelectorAll('#page .dx-table')].map((box) => {
     box.scrollLeft = 0;
     const b = box.getBoundingClientRect(), keys = [...box.querySelectorAll('[data-key]')];
@@ -835,7 +841,8 @@ async function feeds6Checks(page, st, width, fail) {
     const first = box.querySelector('tbody tr:not(.dx-day) td:first-child');
     let stuck = null;
     if (box.scrollWidth > box.clientWidth + 1 && first) { box.scrollLeft = box.scrollWidth; const fr = first.getBoundingClientRect(); stuck = Math.abs(fr.left - b.left) <= 2; box.scrollLeft = 0; }
-    return { label: box.getAttribute('aria-label'), keys: keys.length, bad, stuck, section: box.closest('[data-section]').getAttribute('data-section') };
+    return { label: box.getAttribute('aria-label'), keys: keys.length, bad, stuck, section: box.closest('[data-section]').getAttribute('data-section'), wide: box.scrollWidth > box.clientWidth + 1,
+      notes: [...box.querySelectorAll('tr.dx-notes td')].filter((td) => td.getBoundingClientRect().width < b.width - 40).length };
   }));
   const needed = st.name === 'failing' ? ['dl-orders', 'dl-deals', 'dl-funds'] : ['dl-orders', 'dl-deals', 'dl-insider', 'dl-funds'];
   for (const sec of needed) if (!tables.some((t) => t.section === sec)) fail(`no table in ${sec}`);
@@ -843,14 +850,13 @@ async function feeds6Checks(page, st, width, fail) {
     if (!t.keys) fail(`the ${t.label} table has no key column`);
     if (t.bad) fail(`the key column of the ${t.label} table is not fully visible without sideways scrolling at ${width} px`);
     if (t.stuck === false) fail(`the first column of the ${t.label} table does not stay put when it is scrolled sideways`);
+    if (t.label === 'Trades' && (t.wide || t.notes)) fail(`the Trades table scrolls sideways or its notes are not on a full-width line at ${width} px: ${JSON.stringify(t)}`);
   });
   if (st.name === 'failing') {
     const f = await page.evaluate(() => { const e = document.querySelector('[data-section="dl-insider"]'); return e ? { text: e.innerText, retry: !!e.querySelector('button[data-retry="dl-insider"]') } : null; });
     if (!f || !/Could not load this\. Try again\./.test(f.text) || !f.retry) fail('the failing insider section lacks its message or retry button');
     if (f && /the insider book could not be read/.test(f.text)) fail('the engine\'s error text reached the page');
   }
-  const shot = { full: `deals-full-${width}`, filtered: width === 1440 ? 'deals-filtered-1440' : null, failing: width === 1440 ? 'deals-section-failing-1440' : null }[st.name];
-  if (shot) await dealsShot(page, st, shot);
   if (st.name === 'filtered') {
     const h = await page.evaluate(() => ({ hash: location.hash, view: document.querySelector('button[data-dx-view="all"]').getAttribute('aria-pressed'), side: document.querySelector('[data-section="dl-deals"] select[data-filter-key="side"]').value,
       date: document.querySelector('[data-section="dl-deals"] select[data-filter-key="date"]').value, label: document.querySelector('[data-section="dl-orders"] .dx-table').getAttribute('aria-label'),
@@ -860,6 +866,7 @@ async function feeds6Checks(page, st, width, fail) {
     const sellLast7 = S6FEEDS().state.deals.filter((d) => d.transaction === 'Sale' && d.transaction_date >= '2026-12-08').length;
     if (h.sides.length !== sellLast7) fail(`the filtered deals number ${h.sides.length}, expected ${sellLast7}`);
   }
+  await page.evaluate(() => document.querySelectorAll('#page details.dx-fold').forEach((d) => { d.open = false; }));
   if (st.name === 'full' && width === 1440) await feeds6Interactions(page, fail);
 }
 // Toggle the order view, change a filter, reload: the address follows each, the history grows by nothing, and nothing is asked of the engine until the reload.
@@ -1015,19 +1022,12 @@ async function research6Checks(page, st, width, fail) {
     failing: { 'rs-lookup': 'ready', 'rs-recs': 'ready', 'rs-track': 'error', 'rs-runs': 'ready' }, refreshfailed: allReady }[st.name];
   if (JSON.stringify(sections) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(sections)}, expected ${JSON.stringify(want)}`);
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
+    .filter((e) => !(e.id === 'rs-q' || e.matches('[role="option"]') || (e.tagName === 'BUTTON' && e.matches('[data-action="lookup"], [data-action="open-stock"]'))))
     .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('.rs-fold-btn, [data-retry]') || (e.matches('[data-action="refresh-track"]') && /^Refresh/.test(e.textContent.trim())))))
     .map((e) => `${e.tagName.toLowerCase()}:${(e.textContent || '').trim().slice(0, 30)}`));
   odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
   const flat = await page.evaluate(() => document.querySelector('#page').textContent.replace(/\s+/g, ' '));   // all the text, including what a closed fold holds
   if (await page.locator('#page a[href]').count()) fail('the research page holds a link');
-  if (st.name === 'live') {
-    for (const w of ['A recommendation is Claude\'s view, not an order.', 'Inputs to research, not recommendations.', 'Failed: wrong at 20 days', 'Passed: right at 60 days', 'Incomplete: too recent',
-    .filter((e) => !(e.id === 'rs-q' || e.matches('[role="option"]') || (e.tagName === 'BUTTON' && e.matches('[data-action="lookup"], [data-action="open-stock"]'))))
-      'Not evaluated: watch or hold', 'Dismiss and restore stay on the current dashboard for now.', 'baseline: recorded as seen, not analysed', 'Prompted by Sample Investor One\'s deal', 'Later disclosed deals on this share', 'Not evaluated: price history could not be read', 'cost not known', 'Read at 10:30 IST']) {
-      if (!flat.includes(w)) fail(`the live page never says "${w}"`);
-    }
-    if (!/Buy filters ?Not recorded with the call/.test(flat) || !/Buy filters ?Not a buy/.test(flat)) fail('a card does not say in words why its buy filters have no result');
-    if (!/No order: not a buy or sell/.test(flat) || !/Not linked by the engine: see Deals and orders/.test(flat)) fail('a card does not say in words that no order is linked');
   if (st.name === 'drawer' || st.name === 'partfailing' || st.name === 'lookup') {
     const card = await page.evaluate(() => { const c = document.querySelector('.rs-stock-card'); return c ? c.textContent.replace(/\s+/g, ' ') : null; });
     if (!card) fail('no look-up card is drawn');
@@ -1040,6 +1040,13 @@ async function research6Checks(page, st, width, fail) {
     if (/data-section="rs-lookup"/.test('') ) fail('');
     if (st.name === 'drawer' || st.name === 'partfailing') { if (width === 1440) await researchDrawerChecks(page, st, width, fail); }
   }
+  if (st.name === 'live') {
+    for (const w of ['A recommendation is Claude\'s view, not an order.', 'Inputs to research, not recommendations.', 'Failed: wrong at 20 days', 'Passed: right at 60 days', 'Incomplete: too recent',
+      'Not evaluated: watch or hold', 'Dismiss and restore stay on the current dashboard for now.', 'baseline: recorded as seen, not analysed', 'Prompted by Sample Investor One\'s deal', 'Later disclosed deals on this share', 'Not evaluated: price history could not be read', 'cost not known', 'Read at 10:30 IST']) {
+      if (!flat.includes(w)) fail(`the live page never says "${w}"`);
+    }
+    if (!/Buy filters ?Not recorded with the call/.test(flat) || !/Buy filters ?Not a buy/.test(flat)) fail('a card does not say in words why its buy filters have no result');
+    if (!/No order: not a buy or sell/.test(flat) || !/Not linked by the engine: see Deals and orders/.test(flat)) fail('a card does not say in words that no order is linked');
     // the Verdict of every call is fully inside the visible part of its table box, with no sideways scrolling
     const out = await page.evaluate(() => [...document.querySelectorAll('td.rs-verdict')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect(); return { left: r.left - b.left, right: b.right - r.right, text: c.innerText.slice(0, 40) }; }).filter((x) => x.left < -1 || x.right < -1));
     if (!(await page.locator('td.rs-verdict').count())) fail('no Verdict cell is drawn'); else out.forEach((x) => fail(`the Verdict cell "${x.text}" is not fully inside the visible table box (${JSON.stringify(x)})`));

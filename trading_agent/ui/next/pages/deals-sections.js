@@ -2,7 +2,9 @@
 // (the approvals section is deals.js and is not touched from here). deals.js calls mount(root, ctx) once its slots exist and leave() when the page
 // is left. Every section loads on its own: one Loader and one generation number each, so a late or older answer never draws, and a failure marks
 // only that section ("Could not load this. Try again." with button[data-retry]). A refresh that fails keeps the figures of the earlier read on
-// screen, marked with the time of that read; a section that never loaded shows the plain failure. GET only: the order history and the deals come
+// screen, marked with the time of that read; a section that never loaded shows the plain failure. Order history and Disclosed deals share ONE read of
+// GET /api/state per tick (each read can cost the engine several Groww calls), so a failure marks both. A tick never rebuilds a section whose figures did
+// not change: the "Read at" time is rewritten in place, and the deal filters are never mounted again, so an open select keeps its focus and value. GET only: the order history and the deals come
 // from GET /api/state, the worst dips from GET /api/trade-worst (asked once, after the trades table first drew), the books from GET /api/insider
 // and GET /api/big-money. No control here orders anything. The view, the funds' side and the deal filters live in the address (state/address.js,
 // replaced in place, never in browser storage). Engine text is escaped by every draw function here.
@@ -29,18 +31,14 @@
   function cellHtml(c, col) {
     c = isObj(c) ? c : {text: F.NA};
     var main;
-    if (c.muted) main = Badge.html("muted", (c.lead || "") + c.text);
+    if (c.badge) main = Badge.html(c.badge, (c.lead || "") + c.text);
     else {
       var body = esc(c.text);
       if (typeof c.href === "string" && RESEARCH_LINK.test(c.href)) body = '<a href="' + esc(c.href) + '">' + body + "</a>";
-      main = esc(c.lead) + body + esc(c.tail);
+      main = esc(c.lead) + body + esc(c.tail) + (c.inline ? ' <span class="dx-sub dx-inline">' + esc(c.inline) + "</span>" : "");
     }
-    var lines = Array.isArray(c.lines) ? c.lines.map(function (l) {
-      return '<div class="dx-line"' + (l.title ? ' title="' + esc(l.title) + '"' : "") + '><span class="dx-label">' + esc(l.label) + "</span> " + esc(l.text) +
-        (l.title ? ' <span class="dx-why">(' + esc(l.title) + ")</span>" : "") + "</div>";
-    }).join("") : "";
     return '<td class="dx-c-' + esc(col.key) + '"' + (col.align ? ' data-align="' + col.align + '"' : "") + (col.important ? ' data-key="true"' : "") + (c.tone && tone(c.tone) !== "none" ? ' data-tone="' + tone(c.tone) + '"' : "") + ">" +
-      (lines ? lines : '<div class="dx-main">' + main + "</div>") + (c.sub ? '<div class="dx-sub">' + esc(c.sub) + "</div>" : "") + (c.note ? '<div class="dx-subnote">' + esc(c.note) + "</div>" : "") + "</td>";
+      ('<div class="dx-main">' + main + "</div>") + (c.sub ? '<div class="dx-sub">' + esc(c.sub) + "</div>" : "") + (c.note ? '<div class="dx-subnote">' + esc(c.note) + "</div>" : "") + "</td>";
   }
 
   function headHtml(columns) {
@@ -53,7 +51,12 @@
   }
 
   function rowsHtml(columns, rows) {
-    return rows.map(function (r) { return "<tr>" + columns.map(function (c) { return cellHtml(r.cells[c.key], c); }).join("") + "</tr>"; }).join("");
+    return rows.map(function (r) {
+      var notes = Array.isArray(r.notes) && r.notes.length ? '<tr class="dx-notes"><td colspan="' + columns.length + '">' + r.notes.map(function (l) {
+        return '<span class="dx-line"' + (l.title ? ' title="' + esc(l.title) + '"' : "") + '><span class="dx-label">' + esc(l.label) + "</span> " + esc(l.text) + (l.title ? ' <span class="dx-why">(' + esc(l.title) + ")</span>" : "") + "</span>";
+      }).join("") + "</td></tr>" : "";
+      return "<tr>" + columns.map(function (c) { return cellHtml(r.cells[c.key], c); }).join("") + "</tr>" + notes;
+    }).join("");
   }
 
   function tabsHtml(label, attr, items, current) {
@@ -71,22 +74,34 @@
 
     function mount(root, ctx) {
       ctx = isObj(ctx) ? ctx : {};
-      var alive = true, gen = 0, ticks = 0, timer = null;
-      var loaders = {orders: deps.Loader.create(), deals: deps.Loader.create(), insider: deps.Loader.create(), funds: deps.Loader.create(), worst: deps.Loader.create()};
-      var seq = {orders: 0, deals: 0, insider: 0, funds: 0, worst: 0};
+      var alive = true, ticks = 0, timer = null, listening = false;
+      var loaders = {state: deps.Loader.create(), insider: deps.Loader.create(), funds: deps.Loader.create(), worst: deps.Loader.create()};
+      var seq = {state: 0, insider: 0, funds: 0, worst: 0};
       var held = {orders: null, deals: null, insider: null, funds: null, worst: null};      // the last good answer of each read (a Loader result), kept until a newer good one
       var readAt = {orders: null, deals: null, insider: null, funds: null};                // the page's clock when each good answer arrived
       var failedRefresh = {orders: false, deals: false, insider: false, funds: false};      // the last refresh failed: the held figures are older than the screen says
       var firstFail = {orders: null, deals: null, insider: null, funds: null};              // a read that never succeeded
-      var lastHtml = {}, worstAskedAt = null, filterMount = null;
+      var lastHtml = {}, worstAskedAt = null, filterMount = null, dealsShell = null, pendingFilters = null;
+      var folds = {insider: false, funds: false};                                           // which of the two books is open, in memory only
       var from = Model.fromAddress(ctx.win && ctx.win.location ? Addr.parse(String(ctx.win.location.hash)).params : {});
-      var view = from.view, fundsSide = from.funds, filters = from.filters, limit = Model.PAGE, allInsider = false, allFunds = false;
+      var view = from.view, fundsSide = from.funds, filters = from.filters, limit = Model.PAGE, ordersLimit = Model.PAGE, allInsider = false, allFunds = false;
 
       function now() { return typeof ctx.now === "function" ? ctx.now() : Date.now(); }
       function slot(name) { return root && typeof root.querySelector === "function" ? root.querySelector('[data-slot="' + name + '"]') : null; }
       function toast(t, tn) { try { Toast.show(t, tn); } catch (e) { /* a toast never stops the page */ } }
       function section(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)); }
       function writeAddress() { try { Addr.replace("deals", Model.toAddress(view, fundsSide, filters), ctx.history); } catch (e) { /* the address stays as it was */ } }
+
+      // The "Read at" time is written into the page in place (a token in the html until then), so a tick that finds the same figures changes nothing else.
+      function readText(key) { return readAt[key] === null ? "" : "Read at " + F.ist(readAt[key], now()) + "."; }
+      function readLine(key) { return readAt[key] === null ? "" : '<p class="dx-note" data-dx-read="' + key + '">\u0001' + key + "\u0001</p>"; }
+      function resolve(html) { return html.replace(/\u0001(orders|deals)\u0001/g, function (m, k) { return esc(readText(k)); }); }
+      function updateReads() {
+        [["orders", ORD], ["deals", DEA]].forEach(function (p) {
+          var el = slot(p[1]), node = el && typeof el.querySelector === "function" ? el.querySelector('[data-dx-read="' + p[0] + '"]') : null;
+          if (node && readAt[p[0]] !== null) node.textContent = readText(p[0]);
+        });
+      }
 
       // ---- putting html in a slot, keeping the keyboard, the sideways scroll and the scroll cue where they were ----
       function cue(el) {
@@ -97,19 +112,26 @@
           if (Table.moreToRight(b)) b.setAttribute("data-more", "right"); else if (typeof b.removeAttribute === "function") b.removeAttribute("data-more");
         }
       }
+      function lefts(el) {
+        var out = [], old = el && typeof el.querySelectorAll === "function" ? el.querySelectorAll(".table-box") : [];
+        for (var i = 0; i < old.length; i++) out.push(old[i].scrollLeft || 0);
+        return out;
+      }
+      function restore(el, l) {
+        var boxes = typeof el.querySelectorAll === "function" ? el.querySelectorAll(".table-box") : [];
+        for (var j = 0; j < boxes.length && j < l.length; j++) if (l[j]) boxes[j].scrollLeft = l[j];
+      }
       function put(name, html) {
         var el = slot(name);
-        if (!el || lastHtml[name] === html) return false;
+        if (!el) return false;
+        if (lastHtml[name] === html) { updateReads(); return false; }
         var doc = ctx.doc, active = doc && doc.activeElement && typeof el.contains === "function" && el.contains(doc.activeElement) ? doc.activeElement : null;
         var focusId = active && typeof active.getAttribute === "function" ? active.getAttribute("data-dx-id") || (active.id ? "#" + active.id : null) : null;
         var caret = active && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
-        var lefts = [];
-        var old = typeof el.querySelectorAll === "function" ? el.querySelectorAll(".table-box") : [];
-        for (var i = 0; i < old.length; i++) lefts.push(old[i].scrollLeft || 0);
+        var l = lefts(el);
         lastHtml[name] = html;
-        el.innerHTML = html;
-        var boxes = typeof el.querySelectorAll === "function" ? el.querySelectorAll(".table-box") : [];
-        for (var j = 0; j < boxes.length && j < lefts.length; j++) if (lefts[j]) boxes[j].scrollLeft = lefts[j];
+        el.innerHTML = resolve(html);
+        restore(el, l);
         if (name === DEA) mountFilters(el);
         cue(el);
         if (focusId && typeof el.querySelector === "function") {
@@ -129,10 +151,10 @@
         if (!failedRefresh[key] || readAt[key] === null) return "";
         return '<p class="dx-stale" data-tone="warning">From the read at ' + esc(F.ist(readAt[key], now())) + "; the refresh failed. " + retryButton(id) + "</p>";
       }
-      function readLine(key) { return readAt[key] === null ? "" : noteLine("dx-note", "Read at " + F.ist(readAt[key], now()) + "."); }
+      function moreButton(kind, left) { return left > 0 ? '<button type="button" class="ov-button dx-more" data-dx-id="more-' + kind + '" data-dx-more="' + kind + '">Show ' + Math.min(Model.PAGE, left) + " more</button>" : ""; }
 
       // ---- order history ----
-      function ordersModel() { return held.orders === null ? null : Model.orders({state: held.orders, worst: held.worst}, view, now()); }
+      function ordersModel() { return held.orders === null ? null : Model.orders({state: held.orders, worst: held.worst}, view, now(), ordersLimit); }
       function drawOrders() {
         if (held.orders === null) { put(ORD, firstFail.orders ? failureHtml(ORD) : section(ORD, {state: "loading"})); return; }
         var m = ordersModel();
@@ -140,7 +162,8 @@
         var body;
         if (m.state === "ready") {
           var tiles = m.summary.length ? '<div class="dx-tiles">' + m.summary.map(function (t) { return Metric.html({label: t.label, value: t.value, sub: t.sub, tone: t.tone}); }).join("") + "</div>" : "";
-          var main = m.rows.length ? tableHtml(view === "all" ? "All orders" : "Trades", m.columns, rowsHtml(m.columns, m.rows)) : noteLine("dx-empty", m.emptyMessage);
+          var main = m.rows.length ? tableHtml(view === "all" ? "All orders" : "Trades", m.columns, rowsHtml(m.columns, m.rows)) +
+            (m.total > m.shown ? noteLine("dx-count", "Showing " + m.shown + " of " + m.total + (view === "all" ? " orders" : " trades") + ".") : "") + moreButton("orders", m.total - m.shown) : noteLine("dx-empty", m.emptyMessage);
           body = tabs + noteLine("dx-note", m.note) + staleBlock(ORD, "orders") + tiles + main + readLine("orders");
         } else body = tabs + noteLine("dx-note", m.note) + staleBlock(ORD, "orders");
         put(ORD, stateHtml(ORD, m, body));
@@ -153,7 +176,6 @@
           {key: "exchange", label: "Exchange", kind: "select", options: m.options.exchange}, {key: "stock", label: "Stock", kind: "text"},
           {key: "date", label: "Date", kind: "select", options: m.options.date}, {key: "analysis", label: "Analysis", kind: "select", options: m.options.analysis}];
       }
-      var pendingFilters = null;
       function mountFilters(el) {
         if (filterMount) { try { filterMount.destroy(); } catch (e) { /* gone */ } filterMount = null; }
         if (!pendingFilters || typeof el.querySelector !== "function") return;
@@ -168,30 +190,40 @@
           drawDeals();
         });
       }
-      function dealsBody(m) {
+      function dealsResults(m) {
         var groups = m.groups.map(function (g) {
-          return '<tr class="dx-day"><th scope="colgroup" colspan="' + m.columns.length + '">' + esc(g.label) + " · " + g.rows.length + (g.rows.length === 1 ? " deal" : " deals") + "</th></tr>" + rowsHtml(m.columns, g.rows);
+          return '<tr class="dx-day"><th scope="colgroup" colspan="' + m.columns.length + '">' + esc(g.label) + " · " + g.count + (g.count === 1 ? " deal" : " deals") + (g.more ? " (more below)" : "") + "</th></tr>" + rowsHtml(m.columns, g.rows);
         }).join("");
-        var more = m.total > m.shown ? '<button type="button" class="ov-button dx-more" data-dx-id="more-deals" data-dx-more="deals">Show ' + Math.min(Model.PAGE, m.total - m.shown) + " more</button>" : "";
-        return noteLine("dx-lead", m.note) + noteLine("dx-stale-line", m.staleNote, "warning") + staleBlock(DEA, "deals") + '<div class="dx-filters"></div>' +
-          (m.total ? '<p class="dx-count">Showing ' + m.shown + " of " + m.total + (m.total === 1 ? " deal" : " deals") + (m.total < m.all ? " (" + m.all + " in all)" : "") + ".</p>" + tableHtml("Disclosed deals", m.columns, groups) + more
+        return noteLine("dx-lead", m.note) + noteLine("dx-stale-line", m.staleNote, "warning") + staleBlock(DEA, "deals") +
+          (m.total ? '<p class="dx-count">Showing ' + m.shown + " of " + m.total + (m.total === 1 ? " deal" : " deals") + (m.total < m.all ? " (" + m.all + " in all)" : "") + ".</p>" + tableHtml("Disclosed deals", m.columns, groups) + moreButton("deals", m.total - m.shown)
             : noteLine("dx-empty", m.emptyMessage)) + readLine("deals");
       }
       function drawDeals() {
-        if (held.deals === null) { put(DEA, firstFail.deals ? failureHtml(DEA) : section(DEA, {state: "loading"})); return; }
+        if (held.deals === null) { dealsShell = null; pendingFilters = null; put(DEA, firstFail.deals ? failureHtml(DEA) : section(DEA, {state: "loading"})); return; }
         var m = dealsModel();
-        if (m.state === "ready") pendingFilters = {fields: fieldsOf(m), values: Object.assign({}, m.filters, {stock: typeof filters.stock === "string" ? filters.stock : m.filters.stock})};   // what was typed stays in the box
-        else pendingFilters = null;
-        if (m.state === "empty") put(DEA, section(DEA, {state: "empty", message: m.message}).replace("</section>", noteLine("dx-lead", m.note) + "</section>"));
-        else put(DEA, stateHtml(DEA, m, m.state === "ready" ? dealsBody(m) : ""));
+        if (m.state === "empty") { dealsShell = null; pendingFilters = null; put(DEA, section(DEA, {state: "empty", message: m.message}).replace("</section>", noteLine("dx-lead", m.note) + "</section>")); return; }
+        if (m.state !== "ready") { dealsShell = null; pendingFilters = null; put(DEA, failureHtml(DEA)); return; }
+        var fields = fieldsOf(m), shell = JSON.stringify(fields);
+        pendingFilters = {fields: fields, values: Object.assign({}, m.filters, {stock: typeof filters.stock === "string" ? filters.stock : m.filters.stock})};   // what was typed stays in the box
+        var results = dealsResults(m), full = section(DEA, {state: "ready", body: '<div class="dx-filters"></div><div class="dx-results">' + results + "</div>"});
+        var el = slot(DEA), box = el && typeof el.querySelector === "function" && dealsShell === shell ? el.querySelector(".dx-results") : null;
+        if (box) {   // the filter bar stays as it is: only what is under it is replaced
+          if (lastHtml[DEA] !== full) { var l = lefts(el); lastHtml[DEA] = full; box.innerHTML = resolve(results); restore(el, l); cue(el); }
+          updateReads();
+          return;
+        }
+        put(DEA, full);
+        dealsShell = shell;
       }
 
-      // ---- the books ----
+      // ---- the books: closed by default, the title's line and the row count on the summary ----
       function bookBody(id, key, m, extra) {
         var table = m.rows.length ? tableHtml(TITLES[id], m.columns, rowsHtml(m.columns, m.rows)) : noteLine("dx-empty", m.emptyMessage);
         var more = m.more && m.more.total > Model.TOP ? '<button type="button" class="ov-button dx-more" data-dx-id="all-' + key + '" data-dx-all="' + key + '">' +
           (m.all ? "Show the top " + Model.TOP : "Show all " + m.more.total) + "</button>" : "";
-        return noteLine("dx-lead", m.note) + (extra || "") + noteLine("ov-note", m.line) + noteLine("dx-stale-line", m.stale, "warning") + noteLine("dx-stale-line", m.late, "warning") + staleBlock(id, key) + table + more;
+        var count = m.more ? m.more.total + (m.more.total === 1 ? " row" : " rows") : "";
+        return '<details class="dx-fold" data-dx-fold="' + key + '"' + (folds[key] ? " open" : "") + '><summary data-dx-id="fold-' + key + '">' + esc(m.line + " · " + count) + "</summary>" +
+          noteLine("dx-lead", m.note) + (extra || "") + noteLine("dx-stale-line", m.stale, "warning") + staleBlock(id, key) + table + more + "</details>";
       }
       function insiderModel() { return held.insider === null ? null : Model.insider({insider: held.insider}, allInsider, now()); }
       function fundsModel() { return held.funds === null ? null : Model.funds({funds: held.funds}, fundsSide, allFunds, now()); }
@@ -208,43 +240,33 @@
         else put(FUN, stateHtml(FUN, m, m.state === "ready" ? bookBody(FUN, "funds", m, tabsHtml("Show", "dx-funds", [["all", "All"], ["buy", "Buys"], ["sell", "Sales"]], fundsSide)) : ""));
       }
 
-      // ---- loading: one read per section, a generation number so an older answer never draws ----
-      function settle(key, id, r, opts, draw) {
+      // ---- loading: one read per section (the state read is shared), a generation number so an older answer never draws ----
+      function settleKey(key, r) {
         if (r && r.ok === true) { held[key] = r; readAt[key] = now(); failedRefresh[key] = false; firstFail[key] = null; }
         else if (held[key] !== null) failedRefresh[key] = true;   // the earlier figures stay, marked as from the earlier read
         else firstFail[key] = r || {ok: false};
-        if (r && r.ok !== true && opts && opts.retry) toast(errText(r), "loss");   // the server's own words only for a {status, message} failure
-        draw();
       }
-      function loadOrders(opts) {
-        var s = ++seq.orders;
-        return loaders.orders.load({state: function () { return Market.state(); }}).then(function (res) {
-          if (res === null || !alive || s !== seq.orders) return;
-          settle("orders", ORD, res.state, opts, drawOrders);
+      function loadState(opts) {
+        var s = ++seq.state;
+        return loaders.state.load({state: function () { return Market.state(); }}).then(function (res) {
+          if (res === null || !alive || s !== seq.state) return;
+          settleKey("orders", res.state); settleKey("deals", res.state);
+          if (res.state && res.state.ok !== true && opts && opts.retry) toast(errText(res.state), "loss");   // the server's own words only for a {status, message} failure
+          drawOrders(); drawDeals(); updateReads();
           maybeWorst();
         });
       }
-      function loadDeals(opts) {
-        var s = ++seq.deals;
-        return loaders.deals.load({state: function () { return Market.state(); }}).then(function (res) {
-          if (res === null || !alive || s !== seq.deals) return;
-          settle("deals", DEA, res.state, opts, drawDeals);
+      function loadBook(key, id, call, draw, opts) {
+        var s = ++seq[key];
+        return loaders[key].load({book: call}).then(function (res) {
+          if (res === null || !alive || s !== seq[key]) return;
+          settleKey(key, res.book);
+          if (res.book && res.book.ok !== true && opts && opts.retry) toast(errText(res.book), "loss");
+          draw();
         });
       }
-      function loadInsider(opts) {
-        var s = ++seq.insider;
-        return loaders.insider.load({insider: function () { return Svc.insider(); }}).then(function (res) {
-          if (res === null || !alive || s !== seq.insider) return;
-          settle("insider", INS, res.insider, opts, drawInsider);
-        });
-      }
-      function loadFunds(opts) {
-        var s = ++seq.funds;
-        return loaders.funds.load({funds: function () { return Svc.funds(); }}).then(function (res) {
-          if (res === null || !alive || s !== seq.funds) return;
-          settle("funds", FUN, res.funds, opts, drawFunds);
-        });
-      }
+      function loadInsider(opts) { return loadBook("insider", INS, function () { return Svc.insider(); }, drawInsider, opts); }
+      function loadFunds(opts) { return loadBook("funds", FUN, function () { return Svc.funds(); }, drawFunds, opts); }
 
       // The worst dips are asked once, after the trades table first drew (the first paint never waits for them); a failure only leaves their notes out.
       // Later, a read of the orders that shows a trade the answer does not hold asks again, but never more than once in five minutes (the engine keeps its answer that long).
@@ -269,17 +291,18 @@
       }
 
       function retry(id) {
-        if (id === ORD) { if (held.orders === null) { firstFail.orders = null; drawOrders(); } loadOrders({retry: true}); }
-        else if (id === DEA) { if (held.deals === null) { firstFail.deals = null; drawDeals(); } loadDeals({retry: true}); }
-        else if (id === INS) { if (held.insider === null) { firstFail.insider = null; drawInsider(); } loadInsider({retry: true}); }
+        if (id === ORD || id === DEA) {
+          ["orders", "deals"].forEach(function (k) { if (held[k] !== null) return; firstFail[k] = null; });
+          drawOrders(); drawDeals(); loadState({retry: true});
+        } else if (id === INS) { if (held.insider === null) { firstFail.insider = null; drawInsider(); } loadInsider({retry: true}); }
         else if (id === FUN) { if (held.funds === null) { firstFail.funds = null; drawFunds(); } loadFunds({retry: true}); }
       }
 
-      function loadAll() { loadOrders(); loadDeals(); loadInsider(); loadFunds(); }
+      function loadAll() { loadState(); loadInsider(); loadFunds(); }
       function tick() {
         if (!alive || (ctx.doc && ctx.doc.hidden === true)) return;
         ticks += 1;
-        loadOrders(); loadDeals();
+        loadState();
         if (ticks % BOOK_EVERY === 0) { loadInsider(); loadFunds(); }
       }
       function startTimer() { if (timer === null && typeof ctx.setInterval === "function") timer = ctx.setInterval(tick, TICK_MS); }
@@ -296,7 +319,7 @@
         if (b) {
           var v = b.getAttribute("data-dx-view");
           if (v !== "trades" && v !== "all") return;
-          view = v; writeAddress(); drawOrders(); maybeWorst();
+          view = v; ordersLimit = Model.PAGE; writeAddress(); drawOrders(); maybeWorst();
           return;
         }
         b = t.closest("button[data-dx-funds]");
@@ -306,32 +329,47 @@
           return;
         }
         b = t.closest("button[data-dx-more]");
-        if (b) { limit += Model.PAGE; drawDeals(); return; }
+        if (b) {
+          if (b.getAttribute("data-dx-more") === "orders") { ordersLimit += Model.PAGE; drawOrders(); } else { limit += Model.PAGE; drawDeals(); }
+          return;
+        }
         b = t.closest("button[data-dx-all]");
         if (b) {
           var k = b.getAttribute("data-dx-all");
           if (k === "insider") { allInsider = !allInsider; drawInsider(); } else if (k === "funds") { allFunds = !allFunds; drawFunds(); }
         }
       }
+      // a book opened or closed is remembered (in memory only) so a redraw does not close it; "toggle" does not bubble, so it is heard on the way down
+      function onToggle(e) {
+        var d = e && e.target && typeof e.target.getAttribute === "function" ? e.target : null, k = d ? d.getAttribute("data-dx-fold") : null;
+        if (k === "insider" || k === "funds") folds[k] = d.open === true;
+      }
       function onScroll() { [ORD, DEA, INS, FUN].forEach(function (n) { cue(slot(n)); }); }
 
       function leave() {
         if (!alive) return;
-        alive = false; gen++;
-        Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
+        alive = false;
+        Object.keys(loaders).forEach(function (k) { try { loaders[k].cancel(); } catch (e) { /* gone */ } });
         stopTimer();
         if (filterMount) { try { filterMount.destroy(); } catch (e) { /* gone */ } filterMount = null; }
-        if (root && typeof root.removeEventListener === "function") { root.removeEventListener("click", onClick); root.removeEventListener("scroll", onScroll, true); }
+        if (root && typeof root.removeEventListener === "function") { root.removeEventListener("click", onClick); root.removeEventListener("toggle", onToggle, true); root.removeEventListener("scroll", onScroll, true); }
         if (ctx.win && typeof ctx.win.removeEventListener === "function") ctx.win.removeEventListener("resize", onScroll);
         if (ctx.doc && typeof ctx.doc.removeEventListener === "function") ctx.doc.removeEventListener("visibilitychange", onVisible);
       }
 
-      if (root && typeof root.addEventListener === "function") { root.addEventListener("click", onClick); root.addEventListener("scroll", onScroll, true); }
-      if (ctx.win && typeof ctx.win.addEventListener === "function") ctx.win.addEventListener("resize", onScroll);
-      if (ctx.doc && typeof ctx.doc.addEventListener === "function") ctx.doc.addEventListener("visibilitychange", onVisible);
-      drawOrders(); drawDeals(); drawInsider(); drawFunds();
-      if (!ctx.doc || ctx.doc.hidden !== true) startTimer();
-      loadAll();
+      // Everything that outlives this call (the reads, the listeners, the timer) starts last; if anything throws before the end, all of it is undone and the error goes up.
+      try {
+        drawOrders(); drawDeals(); drawInsider(); drawFunds();
+        loadAll();
+        if (root && typeof root.addEventListener === "function") { root.addEventListener("click", onClick); root.addEventListener("toggle", onToggle, true); root.addEventListener("scroll", onScroll, true); }
+        if (ctx.win && typeof ctx.win.addEventListener === "function") ctx.win.addEventListener("resize", onScroll);
+        if (ctx.doc && typeof ctx.doc.addEventListener === "function") ctx.doc.addEventListener("visibilitychange", onVisible);
+        if (!ctx.doc || ctx.doc.hidden !== true) startTimer();
+      } catch (e) {
+        leave();
+        [ORD, DEA, INS, FUN].forEach(function (n) { try { var el = slot(n); if (el) el.innerHTML = ""; } catch (x) { /* nothing drawn to undo */ } });   // never leave a section loading for ever
+        throw e;
+      }
       return {leave: leave};
     }
 

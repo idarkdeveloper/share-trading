@@ -192,3 +192,16 @@ def test_the_hook_in_deals_js_is_a_few_lines_and_changes_no_approvals_function()
     assert page.count("deps.Sections") == 3 and page.count("sections.leave()") == 1 and page.count("Sections: I.DealsSections") == 1
     assert page.index("deps.Sections.mount") > page.index("el.innerHTML = '<div class=\"dl-page\">'")
     assert "/api/" not in page and ".post(" not in page.replace("Approvals.post", "")
+
+
+def test_an_insider_rows_who_is_one_of_the_engines_role_words():
+    from trading_agent import insider_watch
+    words = {insider_watch.who({"category": c}) for c in ("Promoter", "Promoter Group", "Director", "Key Managerial Personnel", "")}
+    assert words == {"Promoter", "Director", "Key manager", "Insider"}
+    assert {r["who"] for r in _fx()["insider"]["notable"]} <= words
+
+
+def test_the_sections_have_no_staleness_rule_of_their_own():
+    """The engine defines none and the watch sleeps at night (it only refreshes the books in its own hours): only the book's own `error` says it is stale."""
+    src = (NEXT / "pages" / "deals-model.js").read_text(encoding="utf-8")
+    assert "LATE_AFTER" not in src and "WATCH_EVERY" not in src and "older than the watch" not in src

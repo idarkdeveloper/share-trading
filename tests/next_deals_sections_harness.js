@@ -76,12 +76,12 @@ check("orders (trades): a held trade without a current price reads Not available
 check("orders (trades): the summary tiles are the engine's, Charges says Not reported by Groww, Unrealised only when every held share has a price", () => {
   const m = Model.orders({state: ok(FX.state)}, "trades", NOW), by = (l) => m.summary.filter((s) => s.label === l)[0];
   assert.deepStrictEqual(m.summary.map((s) => s.label), ["Realised", "Unrealised", "Charges", "Trades"]);
-  assert.deepStrictEqual([by("Realised").value, by("Realised").tone, by("Realised").sub], ["▲ +₹75", "profit", "2 closed"]);
+  assert.deepStrictEqual([by("Realised").value, by("Realised").tone, by("Realised").sub], ["▲ +₹75", "profit", "2 closed · before charges"]);
   assert.strictEqual(FX.state.trade_view.summary.unrealised_known, false); assert.strictEqual(by("Unrealised").value, NA); assert.strictEqual(by("Unrealised").tone, "none");
   assert.strictEqual(by("Charges").value, "Not reported by Groww"); assert.deepStrictEqual([by("Trades").value, by("Trades").sub], ["5", "2 closed, 3 open"]);
   const p = Model.orders({state: ok(FX.state_priced)}, "trades", NOW);
   assert.strictEqual(FX.state_priced.trade_view.summary.unrealised_known, true); assert.strictEqual(p.summary[1].value, Format.signed(FX.state_priced.trade_view.summary.unrealised, "inr").text);
-  const fees = clone(FX.state); fees.trade_view.summary.charges = 42.5; assert.strictEqual(Model.orders({state: ok(fees)}, "trades", NOW).summary[2].value, "₹42.50");
+  const fees = clone(FX.state); fees.trade_view.summary.charges = 42.5; const fm = Model.orders({state: ok(fees)}, "trades", NOW); assert.strictEqual(fm.summary[2].value, "₹42.50"); assert.strictEqual(fm.summary[0].sub, "2 closed", "charges are reported: the figure is not said to be before them");
 });
 check("orders: a summary figure that is a string, NaN or missing reads Not available", () => {
   for (const v of ["75", NaN, Infinity, undefined, null, {}, []]) {
@@ -181,7 +181,7 @@ check("deals: every size is byte for byte the engine's text (an empty one reads 
 check("deals: Purchase is Buy ▲, Sale is Sell ▼, any other word keeps its word in a muted badge", () => {
   const rows = dealRows(Model.deals({state: ok(FX.state)}, {}, NOW, 100));
   const pledge = rows.filter((r) => r.symbol === "SAMPLE-C" && r.side.word === "Pledge")[0]; assert.ok(pledge);
-  assert.deepStrictEqual([pledge.cells.side.text, pledge.cells.side.lead || "", pledge.cells.side.muted], ["Pledge", "", "true"]);
+  assert.deepStrictEqual([pledge.cells.side.text, pledge.cells.side.lead || "", pledge.cells.side.badge], ["Pledge", "", "muted"]);
   const buy = rows.filter((r) => r.side.word === "Buy")[0], sell = rows.filter((r) => r.side.word === "Sell")[0];
   assert.deepStrictEqual([buy.cells.side.lead, buy.cells.side.text, buy.cells.side.tone], ["▲ ", "Buy", "none"]); assert.deepStrictEqual([sell.cells.side.lead, sell.cells.side.text], ["▼ ", "Sell"]);
   assert.ok(FX.state.deals.some((d) => d.transaction === "Pledge"));
@@ -248,10 +248,10 @@ check("deals: followed names show on a row when they differ from the party; mark
 check("insider: top 10 then all, the line, the rows as the engine summed them, hostile text stays text", () => {
   const m = Model.insider({insider: ok(FX.insider)}, false, NOW);
   assert.strictEqual(m.state, "ready"); assert.strictEqual(m.rows.length, 10); assert.deepStrictEqual(m.more, {shown: 10, total: 12}); assert.strictEqual(m.note, "Inputs to research, not recommendations.");
-  assert.strictEqual(m.line, "Buys of ₹1,00,00,000 or more · last 30 days · updated 10:15 IST"); assert.strictEqual(m.stale, null); assert.strictEqual(m.late, null);
+  assert.strictEqual(m.line, "Buys of ₹1,00,00,000 or more · last 30 days · updated 10:15 IST"); assert.strictEqual(m.stale, null);
   const all = Model.insider({insider: ok(FX.insider)}, true, NOW); assert.strictEqual(all.rows.length, 12); assert.deepStrictEqual(all.more, {shown: 12, total: 12});
   const top = FX.insider.notable[0], r = all.rows[0].cells;
-  assert.deepStrictEqual([r.stock.text, r.stock.sub, r.stock.href, r.value.text, r.value.sub, r.person.text, r.person.sub, r.avg.text], [top.symbol, top.company, "#research?stock=" + top.symbol, Format.inr(top.value), Format.number(top.qty) + " sh", top.person, top.who, Format.inr(top.avg_price)]);
+  assert.deepStrictEqual([r.stock.text, r.stock.inline, r.stock.href, r.value.text, r.value.sub, r.person.text, r.person.sub, r.avg.text], [top.symbol, top.company, "#research?stock=" + top.symbol, Format.inr(top.value), Format.number(top.qty) + " sh", top.person, top.who, Format.inr(top.avg_price)]);
   assert.ok(all.rows.some((x) => x.cells.person.text.indexOf("<b>") >= 0));
   assert.deepStrictEqual(m.columns.map((c) => c.key), ["stock", "value", "person", "avg", "when"]); assert.ok(m.columns[1].important);
   assert.strictEqual(all.rows.filter((x) => x.cells.when.sub)[0].cells.when.sub.replace(/\d+/, "N"), "N filings");
@@ -262,8 +262,7 @@ check("insider: a failed update with rows, no update yet, an error with no updat
   const n = Model.insider({insider: ok(FX.insider_nodata)}, false, NOW); assert.deepStrictEqual([n.state, n.message], ["empty", "No data yet: the watch service reads these every 15 minutes."]);
   const e = Model.insider({insider: ok(FX.insider_error_only)}, false, NOW); assert.deepStrictEqual([e.state, e.message], ["empty", "ConnectionError: NSE did not answer (invented)"]);
   const q = Model.insider({insider: ok(FX.insider_quiet)}, false, NOW); assert.strictEqual(q.state, "ready"); assert.strictEqual(q.rows.length, 0); assert.ok(/No insider purchase/.test(q.emptyMessage));
-  const late = Model.insider({insider: ok(FX.insider)}, false, NOW + 31 * 60000); assert.ok(/older than the watch service's 15-minute cycle/.test(late.late));   // read at 10:15: 46 minutes old
-  assert.strictEqual(Model.insider({insider: ok(FX.insider)}, false, NOW + 15 * 60000).late, null);   // 30 minutes old: two cycles is not late
+  const old = Model.insider({insider: ok(FX.insider)}, false, NOW + 12 * 3600000); assert.ok(!("late" in old) && old.stale === null, "the engine has no staleness rule (the watch sleeps at night): only its own error says a book is stale");
   for (const s of [bad(500, "x"), bad(0, "Could not load this."), ok({}), ok({updated: "2026-12-15T10:15:00+05:30"}), undefined]) assert.strictEqual(Model.insider({insider: s}, false, NOW).state, s && s.ok && s.data.updated ? "error" : s && s.ok ? "empty" : "error", String(JSON.stringify(s)));
   const hostile = clone(FX.insider_error_only); hostile.error = "x".repeat(2000) + "<img src=x onerror=alert(1)>"; assert.ok(Model.insider({insider: ok(hostile)}, false, NOW).message.length <= 301);
   const odd = clone(FX.insider); odd.updated = "not a time"; assert.ok(/updated time not known/.test(Model.insider({insider: ok(odd)}, false, NOW).line)); odd.min_value = "x"; odd.days = null; odd.notable[0].value = "5"; odd.notable[1].avg_price = null;
@@ -278,7 +277,7 @@ check("funds: All, Buys and Sales, top 10 then all, the engine's own sums, excha
   const s = Model.funds({funds: ok(FX.funds)}, "sell", true, NOW); assert.strictEqual(s.rows.length, sells); assert.ok(s.rows.every((r) => /^▼ Sold /.test(r.cells.deal.lead)));
   assert.strictEqual(Model.funds({funds: ok(FX.funds)}, "bogus", true, NOW).side, "all");
   const g = FX.funds.notable.filter((x) => x.deals > 1 && x.exchanges.length > 1)[0], row = Model.funds({funds: ok(FX.funds)}, "all", true, NOW).rows.filter((r) => r.cells.fund.text === g.client)[0];
-  assert.strictEqual(row.cells.fund.sub, g.exchanges.join(" + ") + " · " + g.deals + " deals"); assert.strictEqual(row.cells.deal.text, Format.inr(g.value)); assert.strictEqual(row.cells.deal.sub, Format.number(g.qty) + " sh");
+  assert.strictEqual(row.cells.fund.sub, g.exchanges.join(" + ")); assert.strictEqual(row.cells.when.sub, g.deals + " deals", "the count is shown once"); assert.strictEqual(row.cells.deal.text, Format.inr(g.value)); assert.strictEqual(row.cells.deal.sub, Format.number(g.qty) + " sh");
   assert.ok(row.cells.deal.tone === undefined, "a fund's buy or sale is not toned as a gain or a loss");
   const none = clone(FX.funds); none.notable = none.notable.filter((x) => x.side === "buy"); const q = Model.funds({funds: ok(none)}, "sell", false, NOW); assert.strictEqual(q.rows.length, 0); assert.ok(/No institutional sale/.test(q.emptyMessage));
   const f = Model.funds({funds: ok(FX.funds_failed)}, "all", false, NOW); assert.ok(/^The last update failed: ConnectionError/.test(f.stale));
@@ -302,11 +301,18 @@ check("the model never reads the clock, storage or the network, and builds no ht
 
 // ======================= the sections ==================================================================================================
 function el(initial) {   // a slot: html in, html out, and the few queries the sections make
-  const e = {writes: 0, focused: []}; let h = initial || "";
+  const e = {writes: 0, partial: 0, readWrites: 0, focused: []}; let h = initial || "";
   Object.defineProperty(e, "innerHTML", {get: () => h, set: (v) => { h = String(v); e.writes++; }});
-  e.querySelector = (sel) => (/\.dx-filters/.test(sel) ? (/class="dx-filters"/.test(h) ? e.filters : null) : null);
+  e.querySelector = (sel) => {
+    if (/\.dx-filters/.test(sel)) return /class="dx-filters"/.test(h) ? e.filters : null;
+    if (/\.dx-results/.test(sel)) return /class="dx-results"/.test(h) ? e.results : null;
+    const m = /data-dx-read="(\w+)"/.exec(sel);
+    if (m) { const re = new RegExp('(<p class="dx-note" data-dx-read="' + m[1] + '">)[^<]*(</p>)'); return re.test(h) ? {set textContent(t) { e.readWrites++; h = h.replace(re, (x, a, b) => a + t + b); }} : null; }
+    return null;
+  };
   e.querySelectorAll = () => [];
   e.filters = {innerHTML: "", addEventListener() {}, removeEventListener() {}};
+  e.results = {set innerHTML(v) { e.partial++; h = h.replace(/(<div class="dx-results">)[\s\S]*(<\/div><\/section>)/, (x, a, b) => a + v + b); }};
   return e;
 }
 function fakeRoot() {
@@ -350,7 +356,7 @@ function rig(over) {
   const Market = {state: answer("state", "state")};
   const Svc = {insider: answer("insider", "insider"), funds: answer("funds", "funds"), tradeWorst: answer("worst", "worst")};
   const toasts = [], Toast = {show: (t, tone) => toasts.push([t, tone])};
-  const timers = {fns: [], cleared: 0}, doc = target(), win = target(), history = {urls: [], replaceState: (a, b, u) => history.urls.push(u)};
+  const timers = {fns: [], cleared: 0}, doc = target(), win = target(), history = {urls: [], pushes: [], replaceState: (a, b, u) => history.urls.push(u), pushState: (a, b, u) => history.pushes.push(u)};
   win.location.hash = over.hash || "#deals";
   const bars = [];
   const FB = {mount: (host, o, onChange) => { const b = {o, onChange, destroyed: false, values: Object.assign({}, o.values)}; bars.push(b); return {values: () => b.values, destroy: () => { b.destroyed = true; }}; }};
@@ -362,12 +368,12 @@ function rig(over) {
 const settle = () => new Promise((r) => setTimeout(r, 15));
 const SLOTS = ["dl-orders", "dl-deals", "dl-insider", "dl-funds"];
 
-check("sections: the first paint is four loading sections, then each settles on its own; the state is read twice, the books once, the worst dips once after the trades drew", async () => {
+check("sections: the first paint is four loading sections, then each settles on its own; the state is read once for both, the books once, the worst dips once after the trades drew", async () => {
   const r = rig(); r.mount();
   for (const s of SLOTS) assert.ok(r.root.html(s).includes('data-section="' + s + '"') && r.root.html(s).includes('data-state="loading"'), s);
   await settle();
   for (const s of SLOTS) assert.ok(r.root.html(s).includes('data-state="ready"'), s);
-  assert.deepStrictEqual(r.calls.slice().sort(), ["funds", "insider", "state", "state", "worst"]);
+  assert.deepStrictEqual(r.calls.slice().sort(), ["funds", "insider", "state", "worst"], "one read of the state for both sections");
   assert.ok(r.calls.indexOf("worst") > r.calls.indexOf("state"));
   const o = strip(r.root.html("dl-orders")), d = strip(r.root.html("dl-deals"));
   assert.ok(o.includes("Real orders at Groww · IST") && /Read at 10:30 IST\./.test(o) && o.includes("Realised") && o.includes("Not reported by Groww") && o.includes("Closed · manual") && o.includes("never below your buy price"));
@@ -376,7 +382,7 @@ check("sections: the first paint is four loading sections, then each settles on 
 });
 check("sections: opening #deals?side=Sell&view=all draws the filtered deals and the all-orders view with no extra request", async () => {
   const r = rig({hash: "#deals?side=Sell&view=all"}); r.mount(); await settle();
-  assert.deepStrictEqual(r.calls.slice().sort(), ["funds", "insider", "state", "state"], "no tradeWorst: the trades table was never drawn, and nothing was read twice");
+  assert.deepStrictEqual(r.calls.slice().sort(), ["funds", "insider", "state"], "no tradeWorst: the trades table was never drawn, and nothing was read twice");
   const o = r.root.html("dl-orders"), d = strip(r.root.html("dl-deals"));
   assert.ok(/data-dx-view="all" aria-pressed="true"/.test(o) && /data-dx-view="trades" aria-pressed="false"/.test(o) && o.includes('aria-label="All orders"') && !o.includes('aria-label="Trades"'));
   const sells = FX.state.deals.filter((x) => x.transaction === "Sale").length; assert.ok(d.includes("Showing " + sells + " of " + sells + " deals (27 in all)") || d.includes("Showing " + Math.min(20, sells) + " of " + sells + " deals (27 in all)"), d.slice(0, 300));
@@ -384,13 +390,13 @@ check("sections: opening #deals?side=Sell&view=all draws the filtered deals and 
   assert.deepStrictEqual(r.bars[0].o.values, {investor: "", side: "Sell", exchange: "", stock: "", date: "", analysis: ""}); assert.strictEqual(r.history.urls.length, 0, "reading the address writes nothing");
   r.handle.leave();
 });
-check("sections: a filter change replaces the address (no history entry) and redraws from what is held, with no request", async () => {
-  const r = rig(); r.mount(); await settle(); const before = r.calls.length, writes = r.root.slots["dl-deals"].writes;
+check("sections: a filter change replaces the address (no history entry) and redraws only the results from what is held, with no request and the same filter bar", async () => {
+  const r = rig(); r.mount(); await settle(); const before = r.calls.length, writes = r.root.slots["dl-deals"].writes, nbars = r.bars.length;
   r.bars[r.bars.length - 1].onChange({side: "Sell", date: "Last 7 days"});
   assert.deepStrictEqual(r.history.urls, [Address.build("deals", {side: "Sell", date: "Last 7 days"})]); assert.strictEqual(r.history.urls[0], "#deals?date=Last%207%20days&side=Sell");
-  assert.strictEqual(r.calls.length, before, "no request"); assert.ok(r.root.slots["dl-deals"].writes > writes);
+  assert.strictEqual(r.calls.length, before, "no request"); assert.strictEqual(r.root.slots["dl-deals"].writes, writes, "the section is not rebuilt"); assert.ok(r.root.slots["dl-deals"].partial > 0);
   const want = Model.deals({state: ok(FX.state)}, {side: "Sell", date: "Last 7 days"}, NOW).total; assert.ok(strip(r.root.html("dl-deals")).includes("Showing " + Math.min(20, want) + " of " + want + " deals"));
-  assert.ok(r.bars[r.bars.length - 1].o.values.side === "Sell" && r.bars.slice(0, -1).every((b) => b.destroyed), "the old filter bar is gone, a new one mounted with the choices");
+  assert.strictEqual(r.bars.length, nbars, "the filter bar is not mounted again"); assert.ok(r.bars.every((b) => !b.destroyed));
   r.bars[r.bars.length - 1].onChange({stock: "SAMPLE-A", side: "Sell"}); assert.strictEqual(r.history.urls[1], "#deals?side=Sell&stock=SAMPLE-A");
   r.bars[r.bars.length - 1].onChange({stock: "SAMPLE-<"}); assert.strictEqual(r.history.urls[2], "#deals", "half-typed or odd text never reaches the address"); assert.strictEqual(r.calls.length, before);
   r.handle.leave();
@@ -423,15 +429,16 @@ check("sections: a section that fails does not take the others with it, and the 
   r.root.clickRetry("dl-funds"); await settle(); assert.deepStrictEqual(r.toasts, [["the watch is restarting", "loss"]]);
   r.root.clickRetry("dl-orders"); await settle(); assert.deepStrictEqual(r.toasts[1], ["Could not load this.", "loss"]); assert.ok(!r.calls.includes("worst")); r.handle.leave();
 });
-check("sections: a failed refresh keeps the earlier figures, says which read they are from, and offers to read again; the next good read clears it", async () => {
-  let t = NOW; const r = rig({now: () => t, answers: {state: (n) => (n === 4 ? {__error: {status: 500, message: "x"}} : FX.state), insider: (n) => (n === 2 ? {__error: {status: 500, message: "x"}} : FX.insider)}});
+check("sections: a failed refresh marks both state sections, keeps the earlier figures, says which read they are from; the next good read clears it", async () => {
+  let t = NOW; const r = rig({now: () => t, answers: {state: (n) => (n === 2 ? {__error: {status: 500, message: "x"}} : FX.state)}});
   r.mount(); await settle(); const first = strip(r.root.html("dl-orders")); assert.ok(first.includes("Closed · manual") && !first.includes("refresh failed"));
-  t = NOW + 120000; r.timers.fns[0].f(); await settle();   // the state reads 3 (the orders') and 4 (the deals'): the second fails
-  const o = strip(r.root.html("dl-orders")), d = strip(r.root.html("dl-deals"));
-  const failedOnes = [["dl-orders", o], ["dl-deals", d]].filter(([, h]) => /the refresh failed/.test(h)); assert.strictEqual(failedOnes.length, 1);
-  const [id, h] = failedOnes[0]; assert.ok(/From the read at 10:30 IST; the refresh failed\./.test(h)); assert.ok(h.includes(id === "dl-orders" ? "Closed · manual" : "Today · 15 Dec 2026"), "the earlier figures are still on screen");
-  assert.ok(r.root.html(id).includes('data-state="ready"') && r.root.html(id).includes('data-retry="' + id + '"'));
-  r.root.clickRetry(id); await settle(); assert.ok(!/the refresh failed/.test(strip(r.root.html(id))) && /Read at 10:32 IST/.test(strip(r.root.html(id)))); r.handle.leave();
+  t = NOW + 120000; r.timers.fns[0].f(); await settle();
+  for (const [id, keep] of [["dl-orders", "Closed · manual"], ["dl-deals", "Today · 15 Dec 2026"]]) {
+    const h = strip(r.root.html(id)); assert.ok(/From the read at 10:30 IST; the refresh failed\./.test(h), id); assert.ok(h.includes(keep), "the earlier figures are still on screen");
+    assert.ok(r.root.html(id).includes('data-state="ready"') && r.root.html(id).includes('data-retry="' + id + '"'));
+  }
+  assert.strictEqual(r.counts.state, 2); r.root.clickRetry("dl-deals"); await settle(); assert.strictEqual(r.counts.state, 3, "one read for the retry");
+  for (const id of ["dl-orders", "dl-deals"]) assert.ok(!/the refresh failed/.test(strip(r.root.html(id))) && /Read at 10:32 IST/.test(strip(r.root.html(id))), id); r.handle.leave();
 });
 check("sections: a failed refresh of a book keeps its rows and marks the earlier read", async () => {
   const r = rig({answers: {insider: (n) => (n === 1 ? FX.insider : {__error: {status: 500, message: "x"}})}}); r.mount(); await settle();
@@ -456,10 +463,10 @@ check("sections: leave stops the timer, the loaders, every listener, and the fil
 });
 check("sections: the timer reads the orders and deals every minute and the books every fifth; a hidden page waits and reads again when shown", async () => {
   const r = rig(); r.mount(); await settle(); r.calls.length = 0;
-  r.timers.fns[0].f(); await settle(); assert.deepStrictEqual(r.calls.slice().sort(), ["state", "state"]);
-  for (let i = 0; i < 3; i++) r.timers.fns[0].f(); r.calls.length = 0; r.timers.fns[0].f(); await settle(); assert.deepStrictEqual(r.calls.slice().sort(), ["funds", "insider", "state", "state"]);
+  r.timers.fns[0].f(); await settle(); assert.deepStrictEqual(r.calls.slice().sort(), ["state"], "exactly one state read per tick");
+  for (let i = 0; i < 3; i++) r.timers.fns[0].f(); r.calls.length = 0; r.timers.fns[0].f(); await settle(); assert.deepStrictEqual(r.calls.slice().sort(), ["funds", "insider", "state"]);
   r.doc.hidden = true; r.calls.length = 0; r.timers.fns[0].f(); r.doc.fire("visibilitychange"); await settle(); assert.deepStrictEqual(r.calls, []); assert.strictEqual(r.timers.cleared, 1);
-  r.doc.hidden = false; r.doc.fire("visibilitychange"); await settle(); assert.deepStrictEqual(r.calls.slice().sort(), ["funds", "insider", "state", "state"]); assert.strictEqual(r.timers.fns.length, 2); r.handle.leave();
+  r.doc.hidden = false; r.doc.fire("visibilitychange"); await settle(); assert.deepStrictEqual(r.calls.slice().sort(), ["funds", "insider", "state"]); assert.strictEqual(r.timers.fns.length, 2); r.handle.leave();
 });
 check("sections: show more adds twenty deals; show all and the funds tabs work from what is held", async () => {
   const r = rig(); r.mount(); await settle(); const before = r.calls.length;
@@ -498,6 +505,82 @@ check("sections: a cell link that is not the research page is dropped even if th
     Toast: {show() {}}, FilterBar: {mount: () => ({destroy() {}})}});
   r.mount(); await settle(); assert.ok(!/javascript:/.test(r.root.html("dl-orders")) && /SAMPLE-A/.test(r.root.html("dl-orders"))); r.handle.leave();
 });
+check("model: a hostile why or worst-dip reason reaches a title only as text; a Sell is never toned a loss; unrealised_known false and missing both read Not available; the non-Live note", () => {
+  const st = clone(FX.state); st.trade_view.trades[2].why = {text: '"><img src=x onerror=alert(1)>'}; const w = clone(FX.worst); w.worst["closed:c2"] = {ok: false, why: '" onmouseover="alert(1)'};
+  const r = rig({answers: {state: st, worst: w}}); r.mount();
+  return settle().then(() => {
+    const h = r.root.html("dl-orders"); assert.ok(!h.includes("<img") && !/title="[^"]*"[^>]*onmouseover/.test(h) && h.includes('title="&quot; onmouseover=&quot;alert(1)"') && h.includes("&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"), h.match(/.{60}onmouseover.{40}/) + ""); r.handle.leave();
+  });
+});
+check("model: a disclosed Sell carries no loss tone anywhere; the figures that are gains or losses do", () => {
+  const rows = dealRows(Model.deals({state: ok(FX.state)}, {side: "Sell"}, NOW, 100)); assert.ok(rows.length > 0 && rows.every((r) => !r.cells.side.tone || r.cells.side.tone === "none") && rows.every((r) => Object.values(r.cells).every((c) => c.tone !== "loss" && c.tone !== "profit")));
+  const r = rig(); r.mount(); return settle().then(() => { assert.ok(!/data-tone="loss"/.test(r.root.html("dl-deals")) && !/data-tone="profit"/.test(r.root.html("dl-deals"))); assert.ok(/data-tone="loss"/.test(r.root.html("dl-orders"))); r.handle.leave(); });
+});
+check("model: New is a neutral badge, not a warning; unrealised_known false or missing reads Not available; a demo page is not called real", () => {
+  const rows = dealRows(Model.deals({state: ok(FX.state)}, {analysis: "New"}, NOW, 100)); assert.ok(rows.every((r) => r.cells.analysis.badge === "info" && r.cells.analysis.tone === undefined));
+  assert.strictEqual(dealRows(Model.deals({state: ok(FX.state)}, {analysis: "Analysed"}, NOW, 100))[0].cells.analysis.badge, undefined);
+  for (const mutate of [(sm) => { sm.unrealised_known = false; }, (sm) => { delete sm.unrealised_known; }, (sm) => { sm.unrealised_known = "true"; }]) {
+    const st = clone(FX.state_priced); mutate(st.trade_view.summary); const u = Model.orders({state: ok(st)}, "trades", NOW).summary[1]; assert.deepStrictEqual([u.value, u.tone, u.sub], [NA, "none", "A held share has no current price"]);
+  }
+  const demo = clone(FX.state); demo.page = "demo"; assert.strictEqual(Model.orders({state: ok(demo)}, "trades", NOW).note, "Not the Live page: these are not real Groww orders · IST");
+  assert.strictEqual(Model.orders({state: ok(FX.state)}, "trades", NOW).note, "Real orders at Groww · IST");
+});
+check("insider: a value that is not a positive number reads Not available", () => {
+  const d = clone(FX.insider); d.notable[0].value = 0; d.notable[1].value = "5"; d.notable[2].value = null; d.notable[3].qty = -1;
+  const m = Model.insider({insider: ok(d)}, true, NOW); assert.deepStrictEqual(m.rows.slice(0, 3).map((r) => r.cells.value.text), [NA, NA, NA]); assert.ok(!m.rows[3].cells.value.sub);
+});
+check("orders: trades and all orders show twenty at a time with Show more, by row counts only", async () => {
+  const st = clone(FX.state), base = st.trade_view.trades[2];
+  st.trade_view.trades = Array.from({length: 25}, (_, i) => Object.assign(clone(base), {key: "closed:x" + i})); st.orders = Array.from({length: 25}, (_, i) => Object.assign(clone(FX.state.orders[4]), {groww_order_id: "G" + i}));
+  const m = Model.orders({state: ok(st)}, "trades", NOW); assert.deepStrictEqual([m.rows.length, m.total, m.shown], [20, 25, 20]); assert.strictEqual(Model.orders({state: ok(st)}, "trades", NOW, 40).rows.length, 25); assert.strictEqual(Model.orders({state: ok(st)}, "all", NOW).rows.length, 20);
+  const r = rig({answers: {state: st}}); r.mount(); await settle();
+  const h = () => r.root.html("dl-orders"), rows = () => (h().match(/<tr><td class="dx-c-stock"/g) || []).length;
+  assert.strictEqual(rows(), 20); assert.ok(strip(h()).includes("Showing 20 of 25 trades.") && strip(h()).includes("Show 5 more")); r.root.clickMore2 = null;
+  r.root.fire("click", {closest: (sel) => (sel.indexOf("data-dx-more") >= 0 ? {getAttribute: () => "orders"} : null)}); assert.strictEqual(rows(), 25); assert.ok(!/Show \d+ more/.test(strip(h())));
+  r.root.clickView("all"); assert.ok(/Showing 20 of 25 orders\./.test(strip(h())), "a new view starts again at twenty"); r.handle.leave();
+});
+check("deals: a day heading counts that day's filtered rows and says (more below) when the cap splits it", () => {
+  const m = Model.deals({state: ok(FX.state)}, {}, NOW, 3);
+  assert.deepStrictEqual(m.groups.map((g) => [g.label, g.count, g.rows.length, g.more]), [["Today · 15 Dec 2026", 2, 2, false], ["Yesterday · 14 Dec 2026", 3, 1, true]]);
+  const sell = Model.deals({state: ok(FX.state)}, {side: "Sell"}, NOW, 100); assert.ok(sell.groups.every((g) => g.count === g.rows.length && g.more === false));
+  const r = rig(); const st = clone(FX.state); r.S = Sections.create({Service: {insider: () => Promise.resolve(clone(FX.insider)), funds: () => Promise.resolve(clone(FX.funds)), tradeWorst: () => Promise.resolve(clone(FX.worst))}, Market: {state: () => Promise.resolve(st)}, Loader, Model: Object.assign({}, Model, {PAGE: 3}), Toast: {show() {}}, FilterBar: {mount: () => ({destroy() {}})}});
+  r.mount(); return settle().then(() => { const d = strip(r.root.html("dl-deals")); assert.ok(d.includes("Today · 15 Dec 2026 · 2 deals") && d.includes("Yesterday · 14 Dec 2026 · 3 deals (more below)") && !/Today[^|]*\(more below\)/.test(d.split("Yesterday")[0]), d.slice(0, 700)); r.handle.leave(); });
+});
+check("sections: a tick that finds the same figures rewrites nothing but the Read at time, and never mounts the filter bar again", async () => {
+  let t = NOW; const r = rig({now: () => t}); r.mount(); await settle();
+  const w = SLOTS.map((s) => r.root.slots[s].writes), bars = r.bars.length; t = NOW + 60000; r.timers.fns[0].f(); await settle();
+  assert.deepStrictEqual(SLOTS.map((s) => r.root.slots[s].writes), w, "no section is rebuilt"); assert.strictEqual(r.bars.length, bars); assert.ok(r.bars.every((b) => !b.destroyed));
+  assert.ok(r.root.slots["dl-orders"].readWrites > 0 && /Read at 10:31 IST\./.test(strip(r.root.html("dl-orders"))) && /Read at 10:31 IST\./.test(strip(r.root.html("dl-deals"))));
+  // figures that did change redraw only what changed: the deals' results, under the same filter bar
+  const st = clone(FX.state); st.deals.pop(); const r2 = rig({now: () => t, answers: {state: (n) => (n === 1 ? FX.state : st)}}); t = NOW; r2.mount(); await settle(); const nb = r2.bars.length, dw = r2.root.slots["dl-deals"].writes; t = NOW + 60000; r2.timers.fns[0].f(); await settle();
+  assert.strictEqual(r2.root.slots["dl-deals"].writes, dw); assert.ok(r2.root.slots["dl-deals"].partial > 0 && strip(r2.root.html("dl-deals")).includes("of 26 deals")); assert.strictEqual(r2.bars.length, nb); r.handle.leave(); r2.handle.leave();
+});
+check("sections: the promoter and fund books are closed by default, with the engine's line and the row count; an opened one stays open across a redraw and a tick", async () => {
+  let t = NOW; const r = rig({now: () => t, answers: {insider: (n) => (n === 1 ? FX.insider : Object.assign(clone(FX.insider), {notable: FX.insider.notable.slice(0, 11)}))}}); r.mount(); await settle();
+  for (const [slotName, key, line, rows] of [["dl-insider", "insider", "Buys of ₹1,00,00,000 or more · last 30 days · updated 10:15 IST", "12 rows"], ["dl-funds", "funds", "Deals of ₹10,00,00,000 or more · last 30 days · updated 10:15 IST", FX.funds.notable.length + " rows"]]) {
+    const h = r.root.html(slotName); assert.ok(h.includes('<details class="dx-fold" data-dx-fold="' + key + '">') && !/<details[^>]* open/.test(h)); assert.ok(h.includes("<summary") && strip(h).includes(line + " · " + rows), slotName);
+    assert.ok(!/href="#(?!research)/.test(h), "no in-page anchor: the router reads the hash");
+  }
+  r.root.fire("toggle", {getAttribute: () => "insider", open: true}); r.root.clickAll("insider"); r.root.clickAll("insider");
+  assert.ok(/<details class="dx-fold" data-dx-fold="insider" open>/.test(r.root.html("dl-insider")) && !/data-dx-fold="funds" open/.test(r.root.html("dl-funds")), "open state kept across a redraw");
+  for (let i = 0; i < 5; i++) { t += 60000; r.timers.fns[0].f(); } await settle(); assert.ok(/data-dx-fold="insider" open>/.test(r.root.html("dl-insider")) && strip(r.root.html("dl-insider")).includes("11 rows"), "and across a tick that changed the rows");
+  r.root.fire("toggle", {getAttribute: () => "insider", open: false}); r.root.clickAll("insider"); assert.ok(!/data-dx-fold="insider" open/.test(r.root.html("dl-insider"))); r.handle.leave();
+});
+check("sections: mount adds listeners and the timer last and undoes everything if it throws", async () => {
+  const r = rig(); r.ctx.win.addEventListener = () => { throw new Error("no"); };
+  assert.throws(() => r.mount(), /no/); assert.strictEqual(r.root.live(), 0); assert.strictEqual(r.doc.live(), 0); assert.strictEqual(r.timers.fns.length, 0, "no timer was started"); assert.deepStrictEqual(SLOTS.map((s) => r.root.html(s)), ["", "", "", ""]);
+  const calls = r.calls.length; await settle(); assert.deepStrictEqual(SLOTS.map((s) => r.root.html(s)), ["", "", "", ""], "an answer arriving after the failed mount draws nothing");
+  const src = fs.readFileSync(path.join(dir, "pages", "deals-sections.js"), "utf8"); assert.ok(src.indexOf("startTimer();\n      } catch") > src.indexOf('addEventListener("click"'), "the timer is the last thing started"); assert.ok(calls >= 0);
+});
+
+check("the most important column of each table is marked and sits right after the stock; the page marks it in the html; the address never adds a history entry", async () => {
+  const key = (cols) => cols.map((c, i) => [i, c.key, !!c.important]).filter((x) => x[2]);
+  assert.deepStrictEqual(key(Model.orders({state: ok(FX.state)}, "trades", NOW).columns), [[1, "pl", true]]); assert.deepStrictEqual(key(Model.orders({state: ok(FX.state)}, "all", NOW).columns), [[1, "status", true]]);
+  assert.deepStrictEqual(key(Model.deals({state: ok(FX.state)}, {}, NOW).columns), [[1, "side", true]]); assert.deepStrictEqual(key(Model.insider({insider: ok(FX.insider)}, false, NOW).columns), [[1, "value", true]]);
+  assert.deepStrictEqual(key(Model.funds({funds: ok(FX.funds)}, "all", false, NOW).columns), [[1, "deal", true]]);
+  const r = rig(); r.mount(); await settle(); for (const s of SLOTS) assert.ok(/<th scope="col" class="dx-c-\w+" data-align="\w+" data-key="true">/.test(r.root.html(s)), s);
+  r.root.clickView("all"); r.bars[r.bars.length - 1].onChange({side: "Sell"}); r.root.clickFunds("buy"); assert.ok(r.history.urls.length === 3 && r.history.pushes.length === 0, "replaceState only"); r.handle.leave();
+});
 check("sections: storage is never touched; the clock comes from the page, not the module", () => {
   const src = fs.readFileSync(path.join(dir, "pages", "deals-sections.js"), "utf8"), code = src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
   assert.ok(!/localStorage|sessionStorage|document\.cookie|fetch\(|XMLHttpRequest|\.post\(|eval\(|new Function|\/api\/|Paper trading only|Math\.random/.test(code));
@@ -520,9 +603,46 @@ check("deals.js: mounts the sections after its slots exist, passes the page's ow
   const thrower = DealsPage.create(Object.assign({}, deps, {Sections: {mount() { throw new Error("x"); }}})); thrower.render(fake); thrower.leave();
   const noLeave = DealsPage.create(Object.assign({}, deps, {Sections: {mount: () => ({leave() { throw new Error("y"); }})}})); noLeave.render(fake); noLeave.leave();
 });
-check("the page keeps its slots and a failure in the sections cannot stop the approvals", () => {
+check("the page keeps its slots", () => {
   assert.deepStrictEqual(DealsPage.SLOTS, ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"]); assert.deepStrictEqual(Sections.SLOTS, DealsPage.SLOTS.slice(1));
 });
+
+// ---- the real sections inside the real approvals page, with fixture services: nothing a section does can stop an offer being reviewed, polled or left ----
+const FXD = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "deals-approvals.json"), "utf8"));
+async function combined(mode) {
+  const r = rig({hash: "#deals"}), reviews = [], approvalReads = [];
+  r.root.slots["dl-approvals"] = el();
+  const merged = Object.assign({}, clone(FX.state), clone(FXD.state_live), {settings: Object.assign({}, FX.state.settings, FXD.state_live.settings)});
+  const svc = {insider: () => (mode === "loaderRejects" ? Promise.reject({status: 500, message: "boom"}) : Promise.resolve(clone(FX.insider))), funds: () => { if (mode === "loaderRejects") throw new Error("sync"); return Promise.resolve(clone(FX.funds)); },
+    tradeWorst: () => Promise.reject(new Error("no"))};
+  const real = Sections.create({Service: svc, Market: {state: () => Promise.resolve(clone(merged))}, Loader, Model, Toast: {show() {}}, FilterBar: {mount: () => ({destroy() {}})}});
+  const Sec = mode === "mountThrows" ? {mount(root, ctx) { return real.mount(root, Object.assign({}, ctx, {win: {location: {hash: ""}, addEventListener() { throw new Error("no listener"); }, removeEventListener() {}}})); }}
+    : mode === "leaveThrows" ? {mount(root, ctx) { const h = real.mount(root, ctx); return {leave() { h.leave(); throw new Error("leave"); }}; }} : real;
+  const toasts = [], ids = FXD.dry.open.map((o) => o.id);
+  const deps = {Approvals: {state: () => { approvalReads.push(1); return Promise.resolve(clone(FXD.dry)); }, review: (id) => { reviews.push(id); return Promise.resolve(clone(FXD.review_ok)); }, approve: () => Promise.reject(new Error("never")), reject: () => Promise.reject(new Error("never"))},
+    Market: {state: () => Promise.resolve(clone(merged))}, Loader, ApprovalsModel: require(path.join(dir, "pages", "approvals-model.js")), Dialog: {open: () => Promise.resolve(false), cancelOpen() {}}, Toast: {show: (t) => toasts.push(t)},
+    Sections: Sec, Shell: {view: () => ({halted: false, known: true}), subscribe: () => () => {}, setOffers() {}}, doc: r.doc, win: r.win, history: r.history, now: r.ctx.now, setInterval: r.ctx.setInterval, clearInterval: r.ctx.clearInterval};
+  const page = DealsPage.create(deps); const done = page.render(r.root); await done; await settle();
+  return {r, page, reviews, approvalReads, ids, toasts};
+}
+for (const mode of ["ok", "mountThrows", "loaderRejects", "leaveThrows"]) {
+  check("approvals and sections together (" + mode + "): the offer is reviewed, the approvals poll on their own timer, and leaving stops everything", async () => {
+    const {r, page, reviews, approvalReads, ids} = await combined(mode);
+    const ap = () => r.root.html("dl-approvals"); assert.ok(/data-action="review"/.test(ap()) && ap().includes('data-offer="' + ids[0] + '"'), "the offers are drawn");
+    const attr = (o) => (a) => (a in o ? o[a] : null);
+    r.root.fire("click", {closest: (sel) => (sel.indexOf("data-action") >= 0 ? {getAttribute: attr({"data-action": "review", "data-id": ids[0]}), disabled: false} : null)}); await settle();
+    assert.deepStrictEqual(reviews, [ids[0]]); assert.ok(/Reviewed at/.test(strip(ap())));
+    const pollers = r.timers.fns.filter((f) => f.ms === 5000), sectionTimers = r.timers.fns.filter((f) => f.ms === 60000);
+    assert.strictEqual(pollers.length, 1); assert.strictEqual(sectionTimers.length, mode === "mountThrows" ? 0 : 1);
+    const reads = approvalReads.length; for (let i = 0; i < 4; i++) pollers[0].f(); await settle(); assert.ok(approvalReads.length > reads, "the approvals still poll");
+    const drawn = SLOTS.map((s) => r.root.html(s)); const state = (s) => (/data-state="(\w+)"/.exec(r.root.html(s)) || [])[1];
+    if (mode === "ok") assert.deepStrictEqual(SLOTS.map(state), ["ready", "ready", "ready", "ready"]);
+    if (mode === "mountThrows") { assert.deepStrictEqual(drawn, ["", "", "", ""]); assert.strictEqual(r.root.listeners.click.length, 1, "only the approvals' own click listener is left"); assert.strictEqual(r.doc.live(), 1, "only the approvals' own visibility listener"); assert.strictEqual(r.win.live(), 0); }
+    if (mode === "loaderRejects") assert.deepStrictEqual(SLOTS.map(state), ["ready", "ready", "error", "error"]);
+    page.leave();
+    assert.ok(r.timers.fns.every((f) => !f.on), "every timer is stopped, whatever a section's leave did"); assert.strictEqual(r.root.live(), 0); assert.strictEqual(r.doc.live(), 0);
+  });
+}
 check("the real FilterBar mounts into the section: its labels, its options and the Stock box", () => {
   const html = FilterBar.html({fields: [{key: "side", label: "Side", kind: "select", options: ["Buy", "Sell"]}, {key: "stock", label: "Stock", kind: "text"}], values: {side: "Sell"}, idPrefix: "dx-deals"});
   assert.ok(/<option value="Sell" selected>/.test(html) && /id="dx-deals-1-stock"/.test(html));

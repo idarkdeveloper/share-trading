@@ -1,12 +1,13 @@
 /* The Deals and orders page, part 2: order history, disclosed deals, promoter and director buying, funds. Flat panels, fills from the tokens only,
    11px upper-case mono labels, mono tabular figures, dense. Every control is at least 44 px and shows a focus ring. A table scrolls inside its own box;
-   its first column (the stock) stays put, and the column that matters most sits right after it so it is in view at every width. */
+   its first column (the stock) stays put, and the column that matters most sits right after it so it is in view at every width. A trade's notes (why,
+   worst dip, exit) are one full-width line under the trade, so they never push the table sideways. */
 .dx-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
 .dx-tab { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
 .dx-tab:hover { background: var(--panel-2); }
 .dx-tab[aria-pressed="true"] { color: var(--accent); background: var(--panel-2); border-color: var(--accent); }
-.dx-tab:focus-visible, .dx-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dx-tab:focus-visible, .dx-more:focus-visible, .dx-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dx-note, .dx-count { margin: 4px 0 0; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
 .dx-lead { margin: 0 0 6px; font-size: 12px; line-height: 1.4; color: var(--text); }
 .dx-empty { margin: 8px 0 0; color: var(--muted); }
@@ -18,33 +19,36 @@
 .dx-tiles .metric-value .nb { white-space: nowrap; }
 .dx-filters { margin: 8px 0; }
 .dx-more { margin-top: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+/* a closed-by-default book: the summary is the engine's line and the row count */
+.dx-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
+.dx-fold[open] > summary { margin-bottom: 6px; }
 
 .dx-table { max-height: none; margin-top: 6px; }
-.dx-table th, .dx-table td { height: auto; padding: 4px 10px; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.dx-table table { min-width: 640px; }
+.dx-table th, .dx-table td { height: auto; padding: 4px 10px; vertical-align: top; white-space: normal; overflow-wrap: break-word; }
 .dx-table td { min-height: 44px; }
 .dx-table th[data-align="right"], .dx-table td[data-align="right"] { white-space: nowrap; text-align: right; }
 .dx-table td[data-tone] { color: var(--tone); }
 .dx-table .dx-main { font-family: var(--mono); font-size: 13px; }
 .dx-table .dx-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .dx-table td[data-tone] .dx-sub { color: var(--tone); }
+.dx-table .dx-inline { margin-left: 6px; }
 .dx-table .dx-subnote { font-size: 11px; color: var(--muted); }
-.dx-table td[data-tone] .dx-subnote { color: var(--muted); }
 .dx-table a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 600; }
-.dx-table .dx-c-notes { min-width: 260px; max-width: 380px; }
 .dx-table .dx-c-investor, .dx-table .dx-c-person, .dx-table .dx-c-fund { min-width: 150px; max-width: 240px; }
 .dx-table .dx-c-size { min-width: 130px; max-width: 240px; }
 .dx-table .dx-c-status { min-width: 120px; max-width: 260px; }
-.dx-line { padding: 1px 0; font-size: 12px; line-height: 1.4; color: var(--text); }
+.dx-line { display: inline-block; margin-right: 18px; padding: 1px 0; font-size: 12px; line-height: 1.4; color: var(--text); }
 .dx-label { display: inline-block; min-width: 64px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .dx-why { color: var(--muted); }
+.dx-table tr.dx-notes td { padding-top: 0; padding-bottom: 8px; min-height: 0; border-top: 0; }
 /* the first column stays visible while the table scrolls sideways; a right edge keeps scrolled text from being cut abruptly */
 .dx-table th:first-child, .dx-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); box-shadow: 1px 0 0 var(--edge); min-width: 112px; }
 .dx-table thead th:first-child { z-index: 3; background: var(--panel-2); }
 .dx-table tbody tr:hover td:first-child { background: var(--panel-2); }
-/* a day heading is one wide cell: no sticky column, no box edge */
+/* a day heading and a trade's notes are one wide cell: no sticky column, no box edge */
+.dx-table tr.dx-notes td:first-child { position: static; box-shadow: none; min-width: 0; }
 .dx-table tr.dx-day th { position: static; background: var(--panel-2); box-shadow: none; color: var(--muted); font-family: var(--mono); font-size: 11px; font-weight: 500;
   letter-spacing: 0.08em; text-transform: uppercase; text-align: left; height: 32px; vertical-align: middle; border-top: 1px solid var(--edge); }
-/* a narrow window scrolls the table inside its box instead of squeezing every column to a sliver */
-.dx-table table { min-width: 760px; }
-.dx-table th, .dx-table td { overflow-wrap: break-word; }
-.dx-table .dx-c-notes { width: 340px; min-width: 340px; max-width: 420px; }
+.dx-table td[data-align="right"] .dx-subnote { display: block; max-width: 150px; margin-left: auto; white-space: normal; }
+.dx-table .dx-c-side, .dx-table .dx-c-analysis { white-space: nowrap; }

@@ -4,7 +4,7 @@
 // avg_price, the books' min_value) passed through Format, so a missing, null, non-finite or numeric-string value reads Not available.
 // Units (engine facts 19, 20, 22, 23): a trade's pct and a worst dip's pct are ALREADY percentages (Format.signed(x, "percent")); a deal's size is
 // text and is shown exactly as the engine wrote it, never read as rupees. The model returns text and facts, never HTML: every draw escapes.
-//   orders(raw {state, worst}, view, now)            -> {state, message?, note, view, summary, columns, rows, emptyMessage?}
+//   orders(raw {state, worst}, view, now, limit?)    -> {state, message?, note, view, summary, columns, rows, total, shown, emptyMessage?}
 //   deals(raw {state}, filters, now, limit?)         -> {state, message?, note, options, filters, groups, total, shown, all, staleNote?, emptyMessage?}
 //   insider(raw {insider}, all, now)                 -> {state, message?, note, line, stale, late, columns, rows, more, emptyMessage?}
 //   funds(raw {funds}, side, all, now)               -> the same, filtered by side ("all", "buy", "sell")
@@ -21,7 +21,6 @@
   var DEALS_NOTE = "Inputs to research, not recommendations.";
   var ORDERS_NOTE = "Real orders at Groww · IST";
   var NO_DATA = "No data yet: the watch service reads these every 15 minutes.";
-  var WATCH_EVERY_MS = 15 * 60000, LATE_AFTER_MS = 3 * WATCH_EVERY_MS;   // the watch service refreshes the books every 15 minutes (insider_watch.EVERY_S)
   var PAGE = 20, TOP = 10, MAX_ENGINE_TEXT = 300;
   var DATES = ["Last 2 days", "Last 7 days", "Older than 7 days"], ANALYSIS = ["New", "Analysed"];
   var MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -51,11 +50,11 @@
 
   // ---- cells --------------------------------------------------------------------------------------------------------------------
   function cell(t, o) { var c = {text: t}; if (o) Object.keys(o).forEach(function (k) { if (o[k] !== undefined && o[k] !== null && o[k] !== "") c[k] = o[k]; }); return c; }
-  function symCell(sym, sub) {
+  function symCell(sym, inline) {
     var t = text(sym);
-    if (!t) return cell(NA, {sub: sub});
+    if (!t) return cell(NA, {inline: inline});
     var up = t.trim().toUpperCase();
-    return cell(t, {href: SYMBOL.test(up) ? Addr.build("research", {stock: up}) : null, sub: sub});
+    return cell(t, {href: SYMBOL.test(up) ? Addr.build("research", {stock: up}) : null, inline: inline});   // inline: a short line beside the link, not under it
   }
   function plain(v) { return cell(F.shown(v)); }
   function timeText(v, now) { return F.ist(v, now); }
@@ -64,7 +63,7 @@
   var TRADE_COLUMNS = [
     {key: "stock", label: "Stock", align: "left", sticky: true}, {key: "pl", label: "Profit or loss", align: "right", important: true},
     {key: "status", label: "Status", align: "left"}, {key: "qty", label: "Qty", align: "right"}, {key: "buy", label: "Buy price", align: "right"},
-    {key: "sold", label: "Sold or now", align: "right"}, {key: "date", label: "Date", align: "left"}, {key: "notes", label: "Notes", align: "left"}];
+    {key: "sold", label: "Sold or now", align: "right"}, {key: "date", label: "Date", align: "left"}];   // Why, Worst dip and Exit are a full-width line under each trade (row.notes)
   var ORDER_COLUMNS = [
     {key: "order", label: "Order", align: "left", sticky: true}, {key: "status", label: "Status", align: "left", important: true},
     {key: "price", label: "Price", align: "right"}, {key: "value", label: "Value", align: "right"}, {key: "charges", label: "Charges", align: "right"},
@@ -77,7 +76,7 @@
     var charges = s.charges === null || s.charges === undefined ? "Not reported by Groww" : F.inr(s.charges);
     var counts = isNum(s.closed) && isNum(s.open) && s.closed >= 0 && s.open >= 0;
     return [
-      {label: "Realised", value: realised.text, tone: realised.tone, sub: isNum(s.closed) ? s.closed + " closed" : null},
+      {label: "Realised", value: realised.text, tone: realised.tone, sub: [isNum(s.closed) ? s.closed + " closed" : null, s.charges === null || s.charges === undefined ? "before charges" : null].filter(Boolean).join(" · ") || null},
       {label: "Unrealised", value: unreal.text, tone: unreal.tone, sub: known ? "Open trades, price move only" : "A held share has no current price"},
       {label: "Charges", value: charges, tone: "none", sub: null},
       {label: "Trades", value: counts ? String(s.closed + s.open) : NA, tone: "none", sub: counts ? s.closed + " closed, " + s.open + " open" : null}];
@@ -116,7 +115,7 @@
       buy: cell(F.inr(t.buy_px)),
       sold: cell(price, {sub: price === NA ? null : closed ? "sold" : "now"}),
       date: cell(timeText(t.at, now), {sub: closed ? (F.isTime(t.buy_at) ? "Bought " + timeText(t.buy_at, now) : "Buy time not known") : null}),
-      notes: {text: "", lines: notes}}};
+      notes: {text: "", lines: notes}}, notes: notes};
   }
 
   var STATUS_TONE = {filled: "profit", partial: "warning", open: "warning", failed: "loss"};
@@ -145,7 +144,7 @@
       time: cell(timeText(o.at, now))}};
   }
 
-  function orders(raw, view, now) {
+  function orders(raw, view, now, limit) {
     var v = view === "all" ? "all" : "trades";
     var st = dataOf(isObj(raw) ? raw.state : null);
     if (!st) return failed({view: v});
@@ -160,7 +159,8 @@
       : tv.trades.filter(isObj).map(function (t) { return tradeRow(t, isObj(raw) ? raw.worst : null, now); });
     var otherEmpty = v === "all" ? !tv || tv.trades.length === 0 : !list || list.length === 0;
     base.columns = v === "all" ? ORDER_COLUMNS : TRADE_COLUMNS;
-    base.rows = rows;
+    var cap = isNum(limit) && limit > 0 ? Math.floor(limit) : PAGE;
+    base.total = rows.length; base.rows = rows.slice(0, cap); base.shown = base.rows.length;   // twenty at a time, whichever view
     if (rows.length === 0) {
       var msg = v === "all" ? "No orders yet." : "No trades yet.";
       if (otherEmpty) return Object.assign(base, {state: "empty", message: v === "all" ? "No orders yet." : "No orders or trades yet."});
@@ -204,12 +204,12 @@
       exchange: text(d.exchange), dayKey: dp ? d.transaction_date : null, age: dp && today !== null ? today - dp.n : null, analysis: status || NA, analysed: d.status === "analysed",
       cells: {
         stock: symCell(d.ticker),
-        side: cell(side.word, {lead: side.arrow ? side.arrow + " " : null, tone: side.tone, muted: side.known ? null : "true"}),
+        side: cell(side.word, {lead: side.arrow ? side.arrow + " " : null, tone: side.tone, badge: side.known ? null : "muted"}),
         size: cell(text(d.size) ? d.size : NA),
         investor: cell(inv || NA, {sub: who.length && (who.length > 1 || who[0] !== inv) ? "Followed: " + who.join(", ") : null}),
         exchange: cell(text(d.exchange) || NA, {sub: text(d.source)}),
         date: cell(dp ? dayText(d.transaction_date) : "date not known", {sub: reported && d.report_date !== d.transaction_date ? "reported " + reported : null}),
-        analysis: cell(status || NA, {tone: d.status === "new" ? "warning" : "none"})}};
+        analysis: cell(status || NA, {badge: d.status === "new" ? "info" : null})}};
   }
 
   function distinct(values) {
@@ -264,16 +264,18 @@
       if (y === null) return -1;
       return x > y ? -1 : 1;
     }).map(function (x) { return x.r; });
-    var cap = isNum(limit) && limit > 0 ? Math.floor(limit) : PAGE, shown = sorted.slice(0, cap), groups = [];
+    var cap = isNum(limit) && limit > 0 ? Math.floor(limit) : PAGE, shown = sorted.slice(0, cap), groups = [], perDay = {};
+    sorted.forEach(function (r) { var k = r.dayKey === null ? "none" : r.dayKey; perDay[k] = (perDay[k] || 0) + 1; });   // the day's rows after the filters, not only the ones shown
     shown.forEach(function (r) {
       var g = groups.length ? groups[groups.length - 1] : null;
       if (!g || g.day !== r.dayKey) {
         var label = r.dayKey === null ? "Date not known" : (r.age === 0 ? "Today · " : r.age === 1 ? "Yesterday · " : "") + dayText(r.dayKey);
-        g = {day: r.dayKey, label: label, rows: []};
+        g = {day: r.dayKey, label: label, rows: [], count: perDay[r.dayKey === null ? "none" : r.dayKey]};
         groups.push(g);
       }
       g.rows.push(r);
     });
+    groups.forEach(function (g) { g.more = g.rows.length < g.count; });   // the cap cuts this day: more of it below the button
     var out = {state: "ready", note: DEALS_NOTE, options: options, filters: eff, columns: DEAL_COLUMNS, groups: groups, total: sorted.length, shown: shown.length, all: rows.length};
     if (err) out.staleNote = "The last deal read failed: " + err + ". These deals are from an earlier read.";
     if (sorted.length === 0) out.emptyMessage = "No deal matches these filters. Change or remove a filter to see more.";
@@ -307,7 +309,7 @@
   function fundRow(g) {
     var buy = g.side === "buy", sell = g.side === "sell";
     var ex = Array.isArray(g.exchanges) ? g.exchanges.filter(function (e) { return text(e); }).join(" + ") : "";
-    var sub = [ex, isNum(g.deals) && g.deals > 1 ? g.deals + " deals" : ""].filter(Boolean).join(" · ");
+    var sub = ex;
     return {key: [text(g.symbol), text(g.client), text(g.side), text(g.first)].join("|"), side: buy ? "buy" : sell ? "sell" : "other", cells: {
       stock: symCell(g.symbol, text(g.company)),
       deal: cell(pos(g.value) ? F.inr(g.value) : NA, {lead: buy ? "▲ Bought " : sell ? "▼ Sold " : null, sub: qtyText(g.qty)}),
@@ -324,10 +326,9 @@
     if (!Array.isArray(d.notable)) return failed({note: DEALS_NOTE});
     var when = timeText(d.updated, now);
     var line = [pos(d.min_value) ? o.minLead + F.inr(d.min_value) + " or more" : o.minNone, pos(d.days) ? "last " + F.number(d.days) + " days" : "period not available", "updated " + when].join(" · ");
-    var ms = F.toMs(d.updated), late = ms !== null && isNum(now) && now - ms > LATE_AFTER_MS;
     var rows = d.notable.filter(isObj).map(o.row);
     return {state: "ready", note: DEALS_NOTE, line: o.prefix ? o.prefix + line : line, stale: errText ? "The last update failed: " + errText + ". These rows are from " + when + "." : null,
-      late: late ? "This is older than the watch service's 15-minute cycle should leave it." : null, columns: o.columns, rows: rows, all: all === true, books: d};
+      columns: o.columns, rows: rows, all: all === true, books: d};
   }
 
   function insider(raw, all, now) {
@@ -357,7 +358,7 @@
   }
 
   var api = {orders: orders, deals: deals, insider: insider, funds: funds, fromAddress: fromAddress, toAddress: toAddress, DATES: DATES, ANALYSIS: ANALYSIS, PAGE: PAGE, TOP: TOP,
-    DEALS_NOTE: DEALS_NOTE, ORDERS_NOTE: ORDERS_NOTE, NO_DATA: NO_DATA, ERROR_TEXT: ERROR_TEXT, WATCH_EVERY_MS: WATCH_EVERY_MS};
+    DEALS_NOTE: DEALS_NOTE, ORDERS_NOTE: ORDERS_NOTE, NO_DATA: NO_DATA, ERROR_TEXT: ERROR_TEXT};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.DealsModel = api; }
 })();
