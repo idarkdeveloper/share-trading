@@ -79,9 +79,13 @@
 
   function offerHtml(o, ctx) {
     var a = o.actions, id = typeof o.id === "string" && ID_RE.test(o.id) ? o.id : null, unknown = id !== null && ctx.rec.unknown[id] === true;
-    var result = id !== null && ctx.rec.results[id] && ctx.rec.results[id].kind === "unknown" ? ctx.rec.results[id] : null;
-    var reasons = [["Review", a.review], ["Place", a.place], ["Reject", a.reject]].filter(function (p) { return p[1].enabled !== true && p[1].reason; })
-      .map(function (p) { return "<li>" + esc(p[0] + " is off: " + p[1].reason) + "</li>"; }).join("");
+    var result = id !== null && ctx.rec.results[id] && (ctx.rec.results[id].kind === "unknown" || ctx.rec.results[id].kind === "refused") ? ctx.rec.results[id] : null;
+    // When the whole page is blocked (stopped, AUTO_TRADE, mode not known) the reason is said once at the top; under the offer Review and Place just point to it.
+    var same = ctx.blocked && a.review.enabled !== true && a.place.enabled !== true && a.review.reason === ctx.blocked && a.place.reason === ctx.blocked;
+    var reasons = [["Review", a.review], ["Place", a.place], ["Reject", a.reject]].filter(function (p) { return p[1].enabled !== true && p[1].reason && !(same && p[1] !== a.reject); })
+      .map(function (p) { return "<li>" + esc(p[0] + " is off: " + p[1].reason) + "</li>"; });
+    if (same) reasons.unshift("<li>Review and Place are off: see above.</li>");
+    reasons = reasons.join("");
     return '<li class="dl-offer" tabindex="-1" data-offer="' + F.esc(id || "") + '" data-mode="' + F.esc(o.modeWord) + '">' +
       '<div class="dl-offer-top">' + Badge.html(TONE_BADGE[tone(o.modeTone)], o.modeWord) + '<strong class="dl-title">' + esc(o.title) + '</strong><span class="dl-code">#' + esc(o.code) + "</span></div>" +
       '<p class="dl-headline">' + esc(o.headline) + "</p>" +
@@ -125,7 +129,7 @@
       '<p class="dl-note">Read at ' + esc(ctx.readAt === null ? "time not known" : F.ist(ctx.readAt, ctx.now)) + ".</p>" +
       (v.blocked ? '<p class="dl-blocked" role="status">' + esc(v.blocked) + "</p>" : "") +
       '<dl class="dl-facts dl-budget">' + v.budget.map(function (r) { return dlRow(r.label, r.value); }).join("") + '</dl><p class="dl-note">' + esc(v.budgetNote) + "</p>" +
-      (v.noOffers ? '<p class="dl-none">' + esc(v.noOffers) + "</p>" : '<ul class="dl-offers">' + v.offers.map(function (o) { return offerHtml(o, ctx); }).join("") + "</ul>") +
+      (v.noOffers ? '<p class="dl-none">' + esc(v.noOffers) + "</p>" : '<ul class="dl-offers">' + v.offers.map(function (o) { return offerHtml(o, Object.assign({}, ctx, {blocked: v.blocked})); }).join("") + "</ul>") +
       recentHtml(v.recent) + heldHtml(v.held) + scorecardHtml(v.scorecard);
   }
 
@@ -195,7 +199,7 @@
         // what the offer says about its last order: nothing before the engine answered, the engine's own words after
         var r = rec.results[id];
         if (rec.busy[id] === "approve" && !r) o.status = {word: "Sending…", tone: "none"};
-        else if (r && r.kind === "refused") o.status = {word: "Result: " + r.text, tone: r.tone};
+        else if (r && r.kind === "refused" && rec.busy[id] === "approve") o.status = {word: "Checking the offer…", tone: "none"};   // not "placing": the engine refused; the Result line below says why
         else if (r && r.kind === "done") o.status = {word: r.text, tone: r.tone};
       });
       return v;

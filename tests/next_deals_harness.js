@@ -320,9 +320,9 @@ check("model: every mode mismatch uses the engine's sentence, and a review answe
 });
 check("model: approvals that are not 'dry' read as real money, the stricter way", () => {
   assert.deepStrictEqual(Object.keys(mb(AP("dry")).mode).sort(), ["line", "tone", "word"]);
-  assert.strictEqual(mb(AP("dry")).mode.word, "Practice run"); assert.strictEqual(mb(AP("dry")).mode.tone, "warning");
-  assert.strictEqual(mb(AP("live")).mode.word, "Real money"); assert.strictEqual(mb(AP("live")).mode.tone, "loss");
-  for (const m of ["LIVE", "Dry", undefined, null, 1, ""]) { const a = AP("live"); a.approvals.data.mode = m; assert.strictEqual(mb(a).mode.word, "Real money", String(m)); }
+  assert.strictEqual(mb(AP("dry")).mode.word, "Dry run"); assert.strictEqual(mb(AP("dry")).mode.tone, "warning");
+  assert.strictEqual(mb(AP("live")).mode.word, "Real orders"); assert.strictEqual(mb(AP("live")).mode.tone, "loss");
+  for (const m of ["LIVE", "Dry", undefined, null, 1, ""]) { const a = AP("live"); a.approvals.data.mode = m; assert.strictEqual(mb(a).mode.word, "Real orders", String(m)); }
   assert.strictEqual(mb(AP("live")).offers[0].modeWord, "REAL"); assert.strictEqual(mb(AP("live")).offers[0].modeTone, "loss"); assert.strictEqual(mb(AP("dry")).offers[0].modeTone, "warning");
   assert.match(mb(AP("live")).offers[0].actions.place.label, /^Place REAL order$/);
   assert.match(mb(AP("live")).offers[0].actions.review.helper, /Review reads the price and your cash from Groww now\./); assert.strictEqual(mb(AP("dry")).offers[0].actions.review.helper, "");
@@ -727,7 +727,7 @@ check("page: a real offer says REAL on the offer and on its button, and Review s
   const r = rigD({ap: "live"}), {root} = await shown(r), h = root.html();
   assert.ok(/data-mode="REAL"/.test(h) && />REAL</.test(h) && root.find("place", LIVE0.id).label === "Place REAL order");
   assert.ok(h.includes("Review reads the price and your cash from Groww now, and may log in to Groww to do it. Placing checks the price, and your cash or shares, at Groww again."));
-  assert.ok(/Real money/.test(h) && !/Practice run/.test(h)); assert.ok(!/Paper trading only/i.test(h));
+  assert.ok(/Real orders: you approve each/.test(h) && !/Dry run/.test(h)); assert.ok(!/Paper trading only/i.test(h));
   const d = rigD(), {root: rd} = await shown(d); assert.ok(!/logs in to Groww|reads the price and your cash from Groww/.test(rd.html()), "the practice page does not say Review reads Groww");
 });
 check("page: hostile engine text is shown as text (headline, check text, remark, error)", async () => {
@@ -1320,7 +1320,7 @@ function emergencyProblems(files) {   // {relative path: text}: the Stop registr
   }
   return out;
 }
-function nextFiles() { const out = {}; (function walk(d, pre) { for (const f of fs.readdirSync(d, {withFileTypes: true})) { if (f.isDirectory()) walk(path.join(d, f.name), pre + f.name + "/"); else if (/\.(js|html)$/.test(f.name)) out[pre + f.name] = fs.readFileSync(path.join(d, f.name), "utf8"); } })(dir, ""); return out; }
+function nextFiles() { const out = {}; (function walk(d, pre) { for (const f of fs.readdirSync(d, {withFileTypes: true})) { if (f.isDirectory()) walk(path.join(d, f.name), pre + f.name + "/"); else if (/\.(js|html|css)$/.test(f.name)) out[pre + f.name] = fs.readFileSync(path.join(d, f.name), "utf8"); } })(dir, ""); return out; }
 check("emergency: the registration is set only in app.js and read only in the drawer, and the scan catches every other way", () => {
   const base = nextFiles(); assert.ok(Object.keys(base).length >= 20); assert.deepStrictEqual(emergencyProblems(base), []);
   assert.strictEqual((base["app.js"].match(/setEmergency\(/g) || []).length, 1); assert.ok(/getEmergency\(/.test(base["components/detail-drawer.js"]));
@@ -1420,6 +1420,55 @@ check("a state older than a minute (or from the future) is read as no state: Rev
   at = r.clock; r.doc.fire("visibilitychange"); await flush(3); r.clock += 61000; r.tickAll(); await flush(); assert.ok(root.find("review", O0.id).disabled, "the view ages by itself between reads"); r.deps.State = () => Promise.resolve({ok: false, status: 500, message: "x"}); r.doc.fire("visibilitychange"); await flush(3); assert.ok(root.find("review", O0.id).disabled, "a failed read");
 });
 
+// ==== final review, commit C ==================================================================================================================
+check("a refusal is drawn like an Unknown: a plain Result line in the loss tone, not a badge, and 'Checking the offer…' (never placing) until the read after it", async () => {
+  const r = rigD(), {root} = await shown(r); r.gates.approve = defer(); await reviewed(r, root, O0.id); await placeAndConfirm(r, root, O0.id); r.queue = [];
+  r.errs.approve = {status: 400, message: "The price moved too far from the offer."}; r.gates.approve.res(); await flush(2);
+  let h = root.html(); assert.ok(/Checking the offer…/.test(h) && !/Submitted: placing|Sending…/.test(h), "before the read: " + h.match(/dl-status[^]*?<\/p>/)[0]);
+  assert.ok(/<p class="dl-result" data-tone="loss">Result: The price moved too far from the offer\.<\/p>/.test(h), "a plain line"); assert.ok(!/<span class="badge"[^>]*>Result:/.test(h));
+  r.queue.forEach((d) => d.res()); r.queue = null; await flush(3); h = root.html(); assert.ok(/<p class="dl-result" data-tone="loss">Result: The price moved too far from the offer\.<\/p>/.test(h) && /Awaiting approval/.test(h) && !/Checking the offer/.test(h));
+  const u = rigD(), us = await shown(u); u.errs.approve = {status: 0, message: "x"}; await reviewed(u, us.root, O0.id); await placeAndConfirm(u, us.root, O0.id); assert.ok(/<p class="dl-result" data-tone="warning">Result: The engine did not say/.test(us.root.html()), "the Unknown line is the same kind of line");
+});
+check("blocked: the reason is said once at the top, each offer says 'Review and Place are off: see above.' and Reject's own state is still shown", async () => {
+  for (const [name, set] of [["stopped", (r) => { r.shell = {known: true, halted: true}; r.st = fxd("state_halted"); }], ["AUTO_TRADE", (r) => { r.ap = fxd("auto"); }], ["mode not known", (r) => { r.shell = {known: false, halted: false}; }]]) {
+    const r = rigD(); set(r); const {root} = await shown(r), h = root.html(); const reason = (h.match(/<p class="dl-blocked"[^>]*>([^<]*)</) || [])[1];
+    assert.ok(reason, name); assert.strictEqual(h.split(reason).length - 1, 1, name + ": the reason appears once"); assert.strictEqual((h.match(/Review and Place are off: see above\./g) || []).length, 2, name);
+    assert.ok(!/Review is off:|Place is off:/.test(h), name); assert.ok(root.find("reject", O0.id) && !root.find("reject", O0.id).disabled);
+  }
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O0.id); root.click("place", O0.id); await flush(3); assert.ok(/Review is off: A confirmation is open|Place is off: A confirmation is open|Place is off: Another order/.test(root.html()), "page-made reasons are still listed one by one"); r.confirm(false); await flush();
+  const q = rigD(), qs = await shown(q); assert.ok(!/see above/.test(qs.root.html()), "an unblocked page points nowhere"); assert.ok(/Place is off: Review first/.test(qs.root.html()));
+  const hostile = rigD(); hostile.deps.ApprovalsModel = Object.assign({}, ApprovalsModel, {build: (raw, now, local) => { const v = ApprovalsModel.build(raw, now, local); v.blocked = "<b>x</b>"; v.offers.forEach((o) => { o.actions.review.reason = "<b>x</b>"; o.actions.place.reason = "<b>x</b>"; }); return v; }});
+  const hs = await shown(hostile); assert.ok(!/<b>/.test(hs.root.html()) && /&lt;b&gt;x&lt;\/b&gt;/.test(hs.root.html()));
+});
+check("one vocabulary: the section's mode word and the start of its line are the header's own words, for a real and a practice run; the offer's REAL wording is untouched", () => {
+  const settings = {real_orders_persisted: false, auto_trade_persisted: false};
+  for (const [mode, ap] of [["dry", "dry"], ["live", "live"]]) {
+    const head = App.modeFrom(settings, null, {on: true, mode}).text, sec = mb(AP(ap)).mode;
+    assert.ok(sec.line.startsWith(head + "."), head + " / " + sec.line); assert.strictEqual(sec.word, head.split(":")[0]);
+  }
+  assert.strictEqual(mb(AP("live")).offers[0].modeWord, "REAL"); assert.strictEqual(mb(AP("live")).offers[0].actions.place.label, "Place REAL order"); assert.strictEqual(mb(AP("dry")).offers[0].modeWord, "Practice");
+});
+
+function cssUrlProblems(files) {   // every url(...) and @import in a stylesheet (or a style attribute or block in html) names a same-origin path: relative, or starting with one "/"
+  const out = [];
+  for (const [rel, text] of Object.entries(files)) {
+    if (!/\.(css|html)$/.test(rel)) continue;
+    const code = text.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of code.matchAll(/url\(\s*(["']?)([^)"']*)\1\s*\)/gi)) { const u = m[2].trim(); if (u === "" || /^(?:[a-z][a-z0-9+.\-]*:|\/\/|\\)/i.test(u) || /\.\.\/\.\.|%2f%2f/i.test(u) || /[\s<>"]/.test(u)) out.push(rel + ": url(" + u + ")"); }
+    for (const m of code.matchAll(/@import\s+([^;]*);?/gi)) { const rest = m[1].trim(), u = (/^url\(\s*["']?([^)"']*)/i.exec(rest) || /^["']([^"']*)/.exec(rest) || [])[1]; if (typeof u !== "string" || u === "" || /^(?:[a-z][a-z0-9+.\-]*:|\/\/|\\)/i.test(u)) out.push(rel + ": @import " + rest); }
+  }
+  return out;
+}
+check("css: every url( and @import under next/ is a same-origin path, and the scan catches the others", () => {
+  const base = nextFiles(); assert.deepStrictEqual(cssUrlProblems(base), []); assert.ok(/url\("\/fonts\/inter-latin\.woff2"\)/.test(base["styles/tokens.css"]));
+  for (const [name, css] of Object.entries({"https": "a{background:url(https://evil.example/x.png)}", "http quoted": "a{background:url('http://evil.example/x')}", "protocol-relative": 'a{background:url("//evil.example/x")}', "data": "a{background:url(data:image/png;base64,AAAA)}",
+    "javascript": "a{background:url(javascript:alert(1))}", "import url": '@import url("https://evil.example/a.css");', "import string": "@import 'https://evil.example/a.css';", "import protocol-relative": '@import "//evil.example/a.css";', "import no target": "@import foo;",
+    "uppercase": "a{background:URL( HTTPS://evil.example/x )}", "empty": "a{background:url()}", "backslash": "a{background:url(\\\\evil.example\\x)}", "font src": "@font-face{src:url(https://evil.example/f.woff2)}"}))
+    assert.ok(cssUrlProblems(Object.assign({}, base, {"styles/new.css": css})).length > 0, name);
+  assert.ok(cssUrlProblems(Object.assign({}, base, {"index.html": base["index.html"] + '<div style="background:url(http://evil.example/x)"></div>'})).length > 0, "html style");
+  assert.deepStrictEqual(cssUrlProblems(Object.assign({}, base, {"styles/ok.css": 'a{background:url("/img/x.png")} b{background:url(img/y.png)} @import "other.css"; @import url(/styles/z.css); /* url(https://evil.example/x) */'})), []);
+});
+
 check("page life: leave() stops the timer, the listeners and the loads; a poll answer after leave draws nothing; the page reads again only while shown and visible", async () => {
   const r = rigD(), {page, root} = await shown(r); assert.strictEqual(r.timers.filter((t) => t.on).length, 1); assert.strictEqual(r.timers[0].ms, 5000); const a = root.adds;
   r.doc.hidden = true; r.doc.fire("visibilitychange"); assert.strictEqual(r.timers.filter((t) => t.on).length, 0); const c0 = r.count("state"); r.tickAll(); await flush(); assert.strictEqual(r.count("state"), c0);
@@ -1436,7 +1485,7 @@ check("page life: drawing never touches browser storage, and the page keeps noth
 });
 check("page: the wording of REAL and practice comes from the model, never from the page's own logic", () => {
   const src = fs.readFileSync(path.join(dir, "pages", "deals.js"), "utf8").replace(/\/\/[^\n]*/g, "");
-  assert.ok(!/["']REAL["']|Place REAL|Place practice|Real money|Practice run|["']Practice["']/.test(src), "the page names neither mode in its own words");
+  assert.ok(!/["']REAL["']|Place REAL|Place practice|Real orders|Dry run|["']Practice["']/.test(src), "the page names neither mode in its own words");
 });
 check("shell: the count of offers is the engine's rows, shown only from 1, and the stop hold is visible to the page", () => {
   assert.deepStrictEqual(App.navCounts({offers: 1}), {deals: 1}); assert.deepStrictEqual(App.navCounts({offers: 3}), {deals: 3});

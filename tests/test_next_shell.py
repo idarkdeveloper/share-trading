@@ -497,3 +497,48 @@ def test_the_stop_registration_scan_fails_on_every_other_way_to_touch_it():
     }
     for name, files in bads.items():
         assert _emergency_problems(files), name
+
+
+# ---- stylesheets name only same-origin paths ----------------------------------------------------------------------------------------------
+CSS_URL = re.compile(r"""url\(\s*(["']?)([^)"']*)\1\s*\)""", re.I)
+CSS_IMPORT = re.compile(r"@import\s+([^;]*);?", re.I)
+OUTSIDE_URL = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:|//|\\)", re.I)
+
+
+def _css_url_problems(files):
+    out = []
+    for rel, text in sorted(files.items()):
+        if not rel.endswith((".css", ".html")):
+            continue
+        code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+        for m in CSS_URL.finditer(code):
+            u = m.group(2).strip()
+            if not u or OUTSIDE_URL.match(u) or re.search(r"[\s<>\"]", u):
+                out.append(f"{rel}: url({u})")
+        for m in CSS_IMPORT.finditer(code):
+            rest = m.group(1).strip()
+            t = re.match(r"""url\(\s*["']?([^)"']*)""", rest, re.I) or re.match(r"""["']([^"']*)""", rest)
+            if not t or not t.group(1) or OUTSIDE_URL.match(t.group(1)):
+                out.append(f"{rel}: @import {rest}")
+    return out
+
+
+def test_every_url_and_import_in_the_stylesheets_is_a_same_origin_path():
+    texts = _next_texts()
+    assert _css_url_problems(texts) == []
+    assert 'url("/fonts/inter-latin.woff2")' in texts["styles/tokens.css"]
+
+
+def test_the_stylesheet_scan_fails_on_every_outside_address():
+    base = _next_texts()
+    bads = {
+        "https": "a{background:url(https://evil.example/x.png)}", "quoted http": "a{background:url('http://evil.example/x')}", "protocol-relative": 'a{background:url("//evil.example/x")}',
+        "data": "a{background:url(data:image/png;base64,AAAA)}", "javascript": "a{background:url(javascript:alert(1))}", "import url": '@import url("https://evil.example/a.css");',
+        "import string": "@import 'https://evil.example/a.css';", "import protocol-relative": '@import "//evil.example/a.css";', "import without a target": "@import foo;",
+        "uppercase": "a{background:URL( HTTPS://evil.example/x )}", "empty": "a{background:url()}", "font": "@font-face{src:url(https://evil.example/f.woff2)}",
+    }
+    for name, css in bads.items():
+        assert _css_url_problems({**base, "styles/new.css": css}), name
+    assert _css_url_problems({**base, "index.html": base["index.html"] + '<div style="background:url(http://evil.example/x)"></div>'})
+    ok = 'a{background:url("/img/x.png")} b{background:url(img/y.png)} @import "other.css"; @import url(/styles/z.css); /* url(https://evil.example/x) */'
+    assert _css_url_problems({**base, "styles/ok.css": ok}) == []

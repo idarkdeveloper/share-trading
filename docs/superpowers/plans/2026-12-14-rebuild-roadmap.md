@@ -91,3 +91,13 @@ code. They are not the owner's decisions above, and the owner can change any of 
    `app_views.STOPPED_TEXT`). The phone shows the word STOPPED as the badge label and the server's sentence beneath it.
 4. **The owner confirms a new phone key on the server** by typing the code shown on the PHONE's own screen
    (`app-device confirm`); until then the phone can look, reject and stop, and cannot approve.
+
+## Not yet assigned to a stage (owner to decide before stage 10)
+
+Stage 6 left these out and no later stage names them yet (2026-12-15):
+
+- **Practice side:** the Demo banner and its resets, the practice portfolio, the paper order, waiting orders, and "sold by stop-loss".
+- **Ask bar and voice.**
+- **Dismiss and Restore** of a recommendation.
+- **Paper buy and look-up hand-offs** (from a look-up or a card to a practice order).
+- **Stock-page parts:** financials, shareholding, technicals, similar stocks, the NSE/BSE switch, and foreign look-ups (US, UK, Japan).
