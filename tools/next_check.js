@@ -32,6 +32,9 @@ const OUT6 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage6');
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const QUALITY = 70;
+const QUALITY6 = 55;   // stage 6 pictures: long full pages, kept under 6.5 MB in all
+// Toasts hide part of a picture and are not part of the page: dismiss them (the button is the page's own) before a shot.
+const dismissToasts = (page) => page.evaluate(() => document.querySelectorAll('.toast-region .toast-close').forEach((b) => b.click())).then(() => page.waitForTimeout(80)).catch(() => {});
 const MIN_CONTRAST = 4.5;
 const isFavicon = (url) => { try { return /^\/favicon[^/]*$/i.test(new URL(url).pathname); } catch (e) { return false; } };
 // GET /api/approvals answers 403 on the offline sample (the approvals feature is for the Live page only; the shell reads that as
@@ -184,6 +187,8 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
     fail(`console error: ${m.text()} (${url})`);
   });
   page.on('pageerror', (e) => fail(`page error: ${e.message}`));
+  let stateReads = 0;
+  page.on('request', (r) => { try { if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/state') stateReads += 1; } catch (e) { /* not a url */ } });
   page.on('response', (r) => {
     if (r.status() < 400 || new URL(r.url()).origin !== origin || isFavicon(r.url())) return;
     if (st && allowedHit(r.url(), r.status())) { allowedSeen.add(new URL(r.url()).pathname); return; }
@@ -211,6 +216,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   if (st) {
     if (!/Recommendations only|Dry run|Practice|Real orders|All trading is stopped/.test(mode)) fail(`the header does not name a real mode: "${mode}"`);
     await stage5Settle(page, fail);
+    if (stateReads > 2) fail(`${stateReads} GET /api/state requests while the page loaded: the header and the page must share one read (at most 2)`);
     if (st.prepare) await st.prepare(page, fail);
   }
   if (await page.isDisabled('#stop') && !(st && st.stopped)) fail('the Stop button is disabled on a dashboard that is not halted');
@@ -661,7 +667,7 @@ const S6FEEDS = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'deals-feed
 function dealsAnswers(name) {
   const fx = S6(), ov = FX('overview-live'), fd = S6FEEDS();
   const ap = { dry: fx.dry, real: fx.live, stopped: fx.dry, unknown: fx.dry, refused: fx.dry, keys: fx.live, autotrade: fx.auto, off: fx.off }[name] || fx.dry;
-  const base = name === 'stopped' ? fx.state_halted : fx.state_live;
+  const base = name === 'stopped' ? fx.state_halted : name === 'autotrade' ? fx.state_auto : fx.state_live;   // each state beside the approvals the engine built with it
   // the sections under the approvals read the same /api/state: its order history, trades and deals come from the engine-built feeds file, the mode and the stop from the approvals file
   const state = Object.assign({}, fd.state, base, { settings: Object.assign({}, fd.state.settings, base.settings) });
   const insider = name === 'failing' ? { __error: { status: 500, message: 'the insider book could not be read (fixture)' } } : fd.insider;
@@ -689,11 +695,20 @@ async function dealsShot(page, st, name, view) {   // `view`: the window only (a
   if (!SHOTS) return;
   fs.mkdirSync(OUT6, { recursive: true });
   const file = path.join(OUT6, name + '.jpg');
-  await page.screenshot({ path: file, fullPage: !view, type: 'jpeg', quality: QUALITY });
+  await dismissToasts(page);
+  await page.screenshot({ path: file, fullPage: !view, type: 'jpeg', quality: QUALITY6 });
   st.shots.push(file);
 }
+// A click that fails with a plain sentence (not a Playwright timeout) when the control is covered, off the page or not pressable.
+async function tryClick(page, sel, what, fail) {
+  try { await page.click(sel, { timeout: 3000 }); return true; }
+  catch (e) {
+    const why = await page.evaluate((q) => { const el = document.querySelector(q); if (!el) return 'is not on the page'; const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit && (hit === el || el.contains(hit)) ? 'could not be pressed' : 'is covered by another element'; }, sel).catch(() => 'could not be pressed');
+    fail(`${what} ${why}`); return false;
+  }
+}
 async function dealsPrepare(page, st, fail) {
-  const press = async (sel) => { const b = page.locator(sel).first(); if (await b.count() === 0 || await b.isDisabled()) { fail(`the button ${sel} is missing or off in the ${st.name} state`); return false; } await b.click(); return true; };
+  const press = async (sel) => { const b = page.locator(sel).first(); if (await b.count() === 0 || await b.isDisabled()) { fail(`the button ${sel} is missing or off in the ${st.name} state`); return false; } return tryClick(page, sel, `the button ${sel}`, fail); };
   if (st.name === 'real' || st.name === 'unknown' || st.name === 'refused') {
     if (!(await press('button[data-action="review"]'))) return;
     await page.waitForFunction(() => { const b = document.querySelector('button[data-action="place"]'); return b && !b.disabled; }, null, { timeout: 5000 }).catch(async () => fail(`Place did not turn on after a passed Review in the ${st.name} state: ${await page.evaluate(() => [...document.querySelectorAll('.dl-reasons, .dl-blocked, .dl-status')].map((e) => e.innerText).join(' | '))}`));
@@ -702,7 +717,7 @@ async function dealsPrepare(page, st, fail) {
     if (!(await press('button[data-action="place"]'))) return;
     await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('the practice confirmation did not open'));
     if (await page.locator('dialog[open] .dialog-input').count()) fail('a practice order asked for a typed word');
-    if (await page.locator('dialog[open] .dialog-confirm').count()) await page.click('dialog[open] .dialog-confirm');
+    if (await page.locator('dialog[open] .dialog-confirm').count()) await tryClick(page, 'dialog[open] .dialog-confirm', 'the practice confirmation\'s Confirm button', fail);
     if (st.name === 'refused') await page.waitForFunction(() => /Result: The price moved/i.test(document.body.innerText) && !!document.querySelector('button[data-action="review"]:not([disabled])'), null, { timeout: 8000 }).catch(() => fail('the page did not show the refusal as the Result and offer a new Review'));
     else await page.waitForFunction(() => /Unknown: checking/i.test(document.body.innerText), null, { timeout: 8000 }).catch(async () => fail('the page did not read "Unknown: checking" after the approve answer failed: ' + await page.evaluate(() => document.querySelector('#page').innerText.slice(300, 900).replace(/\s+/g, ' '))));
   }
@@ -795,6 +810,8 @@ async function deals6Checks(page, st, width, fail) {
   }
   if (!['real', 'keys', 'unknown', 'refused'].includes(st.name) && places.some((d) => !d)) fail(`Place is on with no passed Review in the ${st.name} state`);
   if (st.name === 'autotrade') {
+    const head = (await page.textContent('#mode')).replace(/\s+/g, ' ');
+    if (/Dry run/.test(head) || !/Practice: the agent trades practice money/.test(head)) fail(`the header says "${head.trim()}" beside AUTO_TRADE being on`);
     if (!reviews.length || reviews.some((d) => !d)) fail('Review is on while AUTO_TRADE is on');
     if (rejects.some((d) => d)) fail('Reject is off while AUTO_TRADE is on');
     if (!(await page.evaluate(() => [...document.querySelectorAll('[data-slot="dl-approvals"] [data-reason], [data-slot="dl-approvals"] .dl-reasons')].length))) fail('Review and Place are off under AUTO_TRADE without a reason');
@@ -804,20 +821,18 @@ async function deals6Checks(page, st, width, fail) {
   (await page.evaluate(shortFigureLines)).forEach((t) => fail(t));
   if (st.name === 'dry') {
     const apText = await page.evaluate(() => document.querySelector('[data-slot="dl-approvals"]').innerText);
-    if (!/Practice/.test(text) || /REAL/.test(apText) || /\bREAL\b/.test(text)) fail('the practice state does not say Practice, or says REAL');   // the approvals: the strict word anywhere in them; the rest of the page: the word REAL, not the start of "Realised" (a tile label the page upper-cases)
+    if (!/Dry run/.test(text) || !/practice/i.test(text) || /REAL/.test(apText) || /\bREAL\b/.test(text)) fail('the practice state does not say Practice, or says REAL');   // the approvals: the strict word anywhere in them; the rest of the page: the word REAL, not the start of "Realised" (a tile label the page upper-cases)
     if (!places.length || places.some((d) => !d)) fail('Place is on before any Review');
     if (/logs in to Groww/.test(text)) fail('the practice state tells of a login to Groww');
   }
   if (st.name === 'real') {
     if (!/REAL/.test(text) || !/Place REAL order/i.test(text) || !/Review reads the price and your cash from Groww now, and may log in to Groww to do it\. Placing checks the price, and your cash or shares, at Groww again\./.test(text)) fail('the real state does not say REAL on the offer and the Groww note near Review');
-    if (/Practice run/.test(text)) fail('the real state says Practice run');
+    if (/Dry run/.test(text)) fail('the real state says Dry run');
     if (places.length !== 1 || places[0]) fail('Place is not on after the review of the real offer');
-    if (process.env.S6_DEBUG) console.log(await page.evaluate(() => document.querySelector('#page').innerText.slice(0, 2500)));
     await pageShot(page, st, 'deals', width);
-    await page.click('button[data-action="place"]');
+    await tryClick(page, 'button[data-action="place"]', 'the Place REAL order button', fail);
     await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('the REAL confirmation did not open'));
     const code = S6().live.open[0].code;
-    if (process.env.S6_DEBUG) console.log(await page.evaluate(() => document.querySelector('#page').innerText.slice(0, 2500)));
     const dlg = await page.evaluate(() => { const d = document.querySelector('dialog[open]'); return d ? { text: d.innerText, hasInput: !!d.querySelector('.dialog-input'), off: d.querySelector('.dialog-confirm').disabled } : null; });
     if (!(await page.evaluate(() => /REAL/.test((document.querySelector('dialog[open] .dialog-title') || {}).textContent || '')))) fail('the REAL confirmation title does not say REAL');
     await dialogStopCheck(page, 'REAL confirmation', fail);
@@ -851,9 +866,9 @@ async function deals6Checks(page, st, width, fail) {
     const bs = await page.evaluate(() => ({ r: !!document.querySelector('button[data-action="review"]:not([disabled])') }));
     if (!bs.r) fail('dry: no Review button is on');
     else {
-      await page.click('button[data-action="review"]:not([disabled])');
+      await tryClick(page, 'button[data-action="review"]:not([disabled])', 'dry: the Review button', fail);
       await page.waitForFunction(() => { const b = document.querySelector('button[data-action="place"]'); return b && !b.disabled; }, null, { timeout: 5000 }).catch(() => fail('dry: Place did not turn on after a passed Review'));
-      await page.click('button[data-action="place"]:not([disabled])').catch(() => fail('dry: Place could not be pressed'));
+      await tryClick(page, 'button[data-action="place"]:not([disabled])', 'dry: the Place button', fail);
       await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => fail('dry: the practice confirmation did not open'));
       const d = await page.evaluate(() => { const e = document.querySelector('dialog[open]'); return e ? { text: e.innerText, title: (e.querySelector('.dialog-title') || {}).textContent || '', input: !!e.querySelector('.dialog-input') } : null; });
       if (!d || !/Practice/i.test(d.title + d.text) || /REAL/.test(d.text) || d.input) fail('dry: the practice confirmation does not say Practice, or says REAL, or asks for a typed word');
@@ -1283,7 +1298,7 @@ async function main() {
   console.log(SHOTS ? `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : 'screenshots not written (run with --shots)');
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
   if (SHOTS && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE6 ? 8 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  const limitMb = STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   if (problems.length) {
     console.error(`FAILED: ${problems.length} problem(s)\n` + problems.join('\n'));

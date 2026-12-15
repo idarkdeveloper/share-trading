@@ -124,10 +124,14 @@
   // Cancels the open dialog, if any (it resolves false, never true). The page calls this when the person navigates away.
   function cancelOpen() { if (current) current(false); }
 
-  // The shell registers {available(): boolean, run()} once; nothing else may.
-  function setEmergency(e) { emergency = e && typeof e.available === "function" && typeof e.run === "function" ? e : null; }
+  // The shell registers {available(): boolean, run()} once; nothing else may. Only the FIRST valid registration is kept (later calls, valid or not, change nothing),
+  // and what is kept is a frozen copy, so no other file can remove Stop from the dialogs and the drawer, or swap what it runs.
+  function setEmergency(e) {
+    if (emergency !== null) return;
+    if (e && typeof e.available === "function" && typeof e.run === "function") emergency = Object.freeze({available: e.available, run: e.run});
+  }
 
-  // The registered emergency control, for another modal that wants to carry it too (the detail drawer): {available, run} or null. Read-only here; only the shell sets it.
+  // The registered emergency control, for another modal that wants to carry it too (the detail drawer): {available, run} or null. The object is frozen; only the shell registers it, once.
   function getEmergency() { return emergency; }
 
   var api = {model: model, open: open, cancelOpen: cancelOpen, setEmergency: setEmergency, getEmergency: getEmergency};

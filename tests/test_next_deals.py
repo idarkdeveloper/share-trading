@@ -76,6 +76,7 @@ def test_the_approvals_fixtures_hold_every_state_the_engine_produces(tmp_path):
     assert [c["name"] for c in fx["review_blocked"]["checks"] if not c["ok"]] == ["price"] and [c["name"] for c in fx["review_auto"]["checks"] if not c["ok"]] == ["switches"]
     assert fx["review_ok"]["offer"]["id"] == fx["dry"]["open"][0]["id"] and fx["review_live_ok"]["offer"]["id"] == fx["live"]["open"][0]["id"]
     assert fx["state_halted"]["halt"]["text"].startswith("HALT is set") and fx["state_live"]["halt"] is None
+    assert fx["state_auto"]["settings"]["auto_trade_persisted"] is True and fx["state_auto"]["settings"]["auto_trade"] is True and fx["state_live"]["settings"]["auto_trade_persisted"] is False   # the state beside the "auto" approvals, built by the engine with AUTO_TRADE on
     assert fx["dry_raise"]["budget"]["pending_raise"] == {"amount": 150000.0, "effective_at": "2026-12-15T10:40:00+05:30"}
     for o in fx["dry"]["open"] + fx["live"]["open"]:
         assert len(o["id"]) == 12 and o["code"] == o["id"][:4].upper() and o["code"].isalnum()

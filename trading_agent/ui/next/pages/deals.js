@@ -21,7 +21,7 @@
 
   var SLOT = "dl-approvals", TITLE = "Offers waiting for your approval";
   var SLOTS = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];   // the four after the first are drawn by deals-sections.js
-  var TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
+  var UNKNOWN_GONE_MS = 300000, STATE_MAX_AGE_MS = 60000, STATE_POLL_MAX_AGE_MS = 20000, UNKNOWN_FAST_MS = 120000, TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
   var ID_RE = /^[0-9a-f]{12}$/;
   var SENT = "This page has already sent this order. It is not sent again unless the engine refused it and the offers read again still show it waiting.";
   var BUSY_FLOW = "Another order is being confirmed or sent. Wait for it.";
@@ -44,10 +44,10 @@
   // ---- the page's own record, one per service object ---------------------------------------------------------------------------
   // reviews {id: {at, answer}}; busy {id: "review"|"approve"|"reject"}; unknown {id: true}; sent {id: true} (an approve request was made, for good);
   // placing {id: true} (the engine said it started the order); pending {id: n} (an approve answer came and the offers have not been read since: n is
-// the answer's number, rec.n counts them); rejected {id: true} (a reject was SENT for the offer, for good); results {id: {text, tone, kind}}; flow = the id being confirmed or sent;
+// the answer's number, rec.n counts them); expiry {id: ms} (an offer's own expires_at, as last seen in the open list); unknownAt {id: {n, at}} (the answer number and page-clock time of an Unknown); rejected {id: true} (a reject was SENT for the offer, for good); results {id: {text, tone, kind}}; flow = the id being confirmed or sent;
   // dialog = a confirmation is open; subs = the draw functions of the pages that are shown.
   var RECS = typeof WeakMap === "function" ? new WeakMap() : null, ALONE = null;
-  function newRec() { return {reviews: {}, busy: {}, unknown: {}, sent: {}, placing: {}, results: {}, pending: {}, rejected: {}, flowInfo: null, n: 0, flow: null, dialog: false, subs: []}; }
+  function newRec() { return {reviews: {}, busy: {}, unknown: {}, sent: {}, placing: {}, results: {}, pending: {}, unknownAt: {}, expiry: {}, rejected: {}, flowInfo: null, n: 0, flow: null, dialog: false, subs: []}; }
   function recFor(svc) {
     if (RECS && svc !== null && (typeof svc === "object" || typeof svc === "function")) { var r = RECS.get(svc); if (!r) { r = newRec(); RECS.set(svc, r); } return r; }
     return ALONE || (ALONE = newRec());
@@ -79,9 +79,13 @@
 
   function offerHtml(o, ctx) {
     var a = o.actions, id = typeof o.id === "string" && ID_RE.test(o.id) ? o.id : null, unknown = id !== null && ctx.rec.unknown[id] === true;
-    var result = id !== null && ctx.rec.results[id] && ctx.rec.results[id].kind === "unknown" ? ctx.rec.results[id] : null;
-    var reasons = [["Review", a.review], ["Place", a.place], ["Reject", a.reject]].filter(function (p) { return p[1].enabled !== true && p[1].reason; })
-      .map(function (p) { return "<li>" + esc(p[0] + " is off: " + p[1].reason) + "</li>"; }).join("");
+    var result = id !== null && ctx.rec.results[id] && (ctx.rec.results[id].kind === "unknown" || ctx.rec.results[id].kind === "refused") ? ctx.rec.results[id] : null;
+    // When the whole page is blocked (stopped, AUTO_TRADE, mode not known) the reason is said once at the top; under the offer Review and Place just point to it.
+    var same = ctx.blocked && a.review.enabled !== true && a.place.enabled !== true && a.review.reason === ctx.blocked && a.place.reason === ctx.blocked;
+    var reasons = [["Review", a.review], ["Place", a.place], ["Reject", a.reject]].filter(function (p) { return p[1].enabled !== true && p[1].reason && !(same && p[1] !== a.reject); })
+      .map(function (p) { return "<li>" + esc(p[0] + " is off: " + p[1].reason) + "</li>"; });
+    if (same) reasons.unshift("<li>Review and Place are off: see above.</li>");
+    reasons = reasons.join("");
     return '<li class="dl-offer" tabindex="-1" data-offer="' + F.esc(id || "") + '" data-mode="' + F.esc(o.modeWord) + '">' +
       '<div class="dl-offer-top">' + Badge.html(TONE_BADGE[tone(o.modeTone)], o.modeWord) + '<strong class="dl-title">' + esc(o.title) + '</strong><span class="dl-code">#' + esc(o.code) + "</span></div>" +
       '<p class="dl-headline">' + esc(o.headline) + "</p>" +
@@ -125,7 +129,7 @@
       '<p class="dl-note">Read at ' + esc(ctx.readAt === null ? "time not known" : F.ist(ctx.readAt, ctx.now)) + ".</p>" +
       (v.blocked ? '<p class="dl-blocked" role="status">' + esc(v.blocked) + "</p>" : "") +
       '<dl class="dl-facts dl-budget">' + v.budget.map(function (r) { return dlRow(r.label, r.value); }).join("") + '</dl><p class="dl-note">' + esc(v.budgetNote) + "</p>" +
-      (v.noOffers ? '<p class="dl-none">' + esc(v.noOffers) + "</p>" : '<ul class="dl-offers">' + v.offers.map(function (o) { return offerHtml(o, ctx); }).join("") + "</ul>") +
+      (v.noOffers ? '<p class="dl-none">' + esc(v.noOffers) + "</p>" : '<ul class="dl-offers">' + v.offers.map(function (o) { return offerHtml(o, Object.assign({}, ctx, {blocked: v.blocked})); }).join("") + "</ul>") +
       recentHtml(v.recent) + heldHtml(v.held) + scorecardHtml(v.scorecard);
   }
 
@@ -141,10 +145,18 @@
   function create(deps) {
     var Approvals = deps.Approvals, Market = deps.Market, Model = deps.ApprovalsModel, Dialog = deps.Dialog, Toast = deps.Toast, rec = recFor(Approvals);
     var alive = false, gen = 0, seq = 0, root = null, onClick = null, onVisible = null, timer = null, ticks = 0;
-    var readSeq = 0, applied = 0, raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null, unwatch = null;
+    var readSeq = 0, applied = 0, stateAt = null, raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null, unwatch = null;
     var sections = null;   // the four sections under the approvals (deals-sections.js), drawn and loaded on their own
 
     function now() { return deps.now(); }
+    // The state comes from the one shared read (deps.State: {maxAgeMs} or {fresh: true}); `at` is when that read began. Without it (a test rig) it is a plain read made now.
+    function readState(opts, meta) {
+      if (typeof deps.State === "function") {
+        return Promise.resolve(deps.State(opts)).then(function (r) { if (r && r.ok === true) { meta.at = r.at; return r.data; } return Promise.reject({status: r && typeof r.status === "number" ? r.status : 0, message: r && r.message}); });
+      }
+      return Promise.resolve(Market.state()).then(function (d) { meta.at = now(); return d; });
+    }
+    function parts(opts, meta) { return {approvals: function () { return Approvals.state(); }, state: function () { return readState(opts, meta); }}; }
     function slot() { return root ? root.querySelector('[data-slot="' + SLOT + '"]') : null; }
     function toast(text, t) { try { Toast.show(text, t); } catch (e) { /* a toast never stops the page */ } }
 
@@ -163,6 +175,8 @@
       if (raw === null) return null;
       var s = shell();
       if (s.halted !== true && s.known !== true) return {approvals: raw.approvals, state: {ok: false, status: 0, message: "Mode not known"}};
+      // a state read older than a minute is no state at all: Review and Place are off until a newer one has come
+      if (raw.state && raw.state.ok === true && (stateAt === null || now() - stateAt > STATE_MAX_AGE_MS || stateAt > now())) return {approvals: raw.approvals, state: {ok: false, status: 0, message: "The engine's state is too old"}};
       return raw;
     }
     function model() { var r = rawNow(); return r === null ? null : Model.build(r, now(), local()); }
@@ -185,7 +199,7 @@
         // what the offer says about its last order: nothing before the engine answered, the engine's own words after
         var r = rec.results[id];
         if (rec.busy[id] === "approve" && !r) o.status = {word: "Sending…", tone: "none"};
-        else if (r && r.kind === "refused") o.status = {word: "Result: " + r.text, tone: r.tone};
+        else if (r && r.kind === "refused" && rec.busy[id] === "approve") o.status = {word: "Checking the offer…", tone: "none"};   // not "placing": the engine refused; the Result line below says why
         else if (r && r.kind === "done") o.status = {word: r.text, tone: r.tone};
       });
       return v;
@@ -257,13 +271,9 @@
       var r = raw && raw.approvals, d = r && r.ok === true ? r.data : null;
       if (!isObj(d) || !Array.isArray(d.open) || !Array.isArray(d.recent)) return;
       var open = {}, status = {};
-      d.open.forEach(function (o) { if (isObj(o) && typeof o.id === "string") open[o.id] = true; });
+      d.open.forEach(function (o) { if (isObj(o) && typeof o.id === "string") { open[o.id] = true; var ms = F.toMs(o.expires_at); if (typeof ms === "number") rec.expiry[o.id] = ms; } });
       d.recent.forEach(function (o) { if (isObj(o) && typeof o.id === "string") status[o.id] = o.status; });
       Object.keys(rec.placing).forEach(function (id) { if (open[id] !== true) { delete rec.placing[id]; if (rec.busy[id] === "approve") delete rec.busy[id]; } });
-      Object.keys(rec.unknown).forEach(function (id) {
-        var s = status[id];
-        if (open[id] !== true && (s === "done" || s === "failed" || s === "rejected" || s === "expired")) { delete rec.unknown[id]; delete rec.results[id]; }   // never while executing or placed
-      });
       Object.keys(rec.results).forEach(function (id) { if (open[id] !== true && rec.unknown[id] !== true && rec.placing[id] !== true) delete rec.results[id]; });
     }
     // An approve answer keeps its offer "busy" (so Place is off on every offer) until the offers were read again AFTER the answer and read well.
@@ -271,6 +281,19 @@
       var reopened = [], r = raw && raw.approvals;
       if (!r || r.ok !== true || !isObj(r.data) || !Array.isArray(r.data.open) || !Array.isArray(r.data.recent)) return reopened;
       var d = r.data, executing = d.recent.some(function (o) { return isObj(o) && o.status === "executing"; });
+      // An Unknown ends only on a read that began AFTER its answer (an earlier read ends nothing), and only when that read shows the offer with a final
+      // word in the recent list, or shows it in neither list once the page clock is 5 minutes past the offer's own expiry (an offer can leave both lists
+      // while still being placed: the lists are capped and filtered by mode, so absence alone proves nothing). With no usable expiry ever seen it never ends that way.
+      var inOpen = {}, inRecent = {}, t = now();
+      d.open.forEach(function (o) { if (isObj(o) && typeof o.id === "string") inOpen[o.id] = true; });
+      d.recent.forEach(function (o) { if (isObj(o) && typeof o.id === "string") inRecent[o.id] = o.status; });
+      Object.keys(rec.unknown).forEach(function (id) {
+        var u = rec.unknownAt[id];
+        if (!u || !(u.n <= mark)) return;
+        var st = inRecent[id], final = inOpen[id] !== true && (st === "done" || st === "failed" || st === "rejected" || st === "expired");
+        var gone = inOpen[id] !== true && !Object.prototype.hasOwnProperty.call(inRecent, id) && typeof rec.expiry[id] === "number" && isFinite(t) && t > rec.expiry[id] + UNKNOWN_GONE_MS;
+        if (final || gone) { delete rec.unknown[id]; delete rec.unknownAt[id]; delete rec.results[id]; }
+      });
       Object.keys(rec.pending).forEach(function (id) {
         if (rec.pending[id] > mark) return;
         delete rec.pending[id];
@@ -288,13 +311,17 @@
       if (r && r.ok === true && isObj(r.data) && r.data.on === true && Array.isArray(r.data.open)) n = r.data.open.length;
       try { if (deps.Shell && typeof deps.Shell.setOffers === "function") deps.Shell.setOffers(n); } catch (e) { /* the header keeps its own count */ }
     }
-    function fast() { return Object.keys(rec.placing).length > 0 || Object.keys(rec.unknown).length > 0 || Object.keys(rec.pending).length > 0; }
+    // Fast (5 s) reading while an order is being placed, an answer awaits its read, or an Unknown is under 2 minutes old; after that the normal interval, still saying Unknown.
+    function fast() {
+      var t = now();
+      return Object.keys(rec.placing).length > 0 || Object.keys(rec.pending).length > 0 || Object.keys(rec.unknown).some(function (id) { var u = rec.unknownAt[id]; return !u || !(t - u.at >= UNKNOWN_FAST_MS); });
+    }
 
     function load() {
-      var g = gen, s = ++seq, mark = rec.n, rs = ++readSeq;
-      return pollLoader.load({approvals: function () { return Approvals.state(); }, state: function () { return Market.state(); }}).then(function (res) {
+      var g = gen, s = ++seq, mark = rec.n, rs = ++readSeq, meta = {at: null};
+      return pollLoader.load(parts({maxAgeMs: STATE_POLL_MAX_AGE_MS}, meta)).then(function (res) {
         if (!alive || g !== gen || res === null || s !== seq || rs < applied) return;   // a read that began before the one now shown never replaces it
-        applied = rs; raw = res; readAt = now(); reconcile(); var reopened = settleReads(mark); tellShell(); draw(); watchDialog();
+        applied = rs; raw = res; readAt = now(); stateAt = meta.at; reconcile(); var reopened = settleReads(mark); tellShell(); draw(); watchDialog();
         reopened.forEach(function (id) { focusOffer(id, true); });
       });
     }
@@ -348,11 +375,11 @@
         if (yes !== true) { if (cancelWhy) toast("The confirmation was closed: " + cancelWhy + " Nothing was sent.", "warning"); cancelWhy = null; unlock(); return; }
         if (!alive || g !== gen) { unlock(); return; }   // the page was left while it was open: nothing is sent
         drawAll();   // the dialog is closed, the order is still held (rec.flow) until the re-read is done
-        var rs = ++readSeq;
-        return flowLoader.load({approvals: function () { return Approvals.state(); }, state: function () { return Market.state(); }}).then(function (fresh) {
+        var rs = ++readSeq, meta = {at: null};   // after the confirmation both reads are new ones: the offers and the state, begun after the answer 'yes'
+        return flowLoader.load(parts({fresh: true}, meta)).then(function (fresh) {
           if (!alive || g !== gen || fresh === null) { unlock(); return; }
           if (applied > rs) { toast("Nothing was sent: " + CHANGED, "warning"); unlock(); return; }   // a newer read was shown since this one began: this one is stale
-          applied = rs; raw = fresh; readAt = now(); reconcile();
+          applied = rs; raw = fresh; readAt = now(); stateAt = meta.at; reconcile();
           var c1 = allowed(id);
           if (!c1.ok) { toast("Nothing was sent: " + c1.reason, "warning"); unlock(); return; }
           // the confirmation answered 'yes' to THIS review and THIS confirmation: the same record, the same typed word, the same kind
@@ -391,7 +418,7 @@
       delete rec.reviews[id];
       rec.busy[id] = "approve"; rec.pending[id] = ++rec.n;   // stays until the offers are read again (settleReads)
       if (o.kind === "placing") rec.placing[id] = true;
-      else if (o.kind === "unknown") rec.unknown[id] = true;
+      else if (o.kind === "unknown") { rec.unknown[id] = true; rec.unknownAt[id] = {n: rec.n, at: now()}; }
       rec.results[id] = {text: o.text, tone: o.tone, kind: o.kind};
       if (alive && g === gen) {
         toast(o.text, TONE_TOAST[tone(o.tone)] || "info");
@@ -499,7 +526,7 @@
     window.IDEV.DealsPage = api;
     var I = window.IDEV;
     if (I.App && I.ApprovalsService && I.MarketService && I.Loader && I.ApprovalsModel && I.ConfirmationDialog && I.Toast) {
-      I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, Dialog: I.ConfirmationDialog, Toast: I.Toast, Sections: I.DealsSections,
+      I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, State: function (o) { return I.App.state(o); }, Dialog: I.ConfirmationDialog, Toast: I.Toast, Sections: I.DealsSections,
         Shell: {view: function () { return I.App.shellView(); }, subscribe: function (f) { return I.App.onShellView(f); }, setOffers: function (n) { I.App.setPageOffers(n); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }

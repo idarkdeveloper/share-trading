@@ -78,7 +78,7 @@ The engine does not change. Every trading rule, safety check, research method an
 - A true Android app plus a redesigned laptop dashboard (not one web app for both).
 - The phone may look, stop and approve from day one.
 - Card style: glass. Navigation on the phone: floating dock, no tab bar. Palette: midnight blue.
-  (Changed by the owner on 2026-12-15, see "The look": the laptop is flat dark teal, the phone is rose glow on near-black with violet.)
+  (Changed by the owner on 2026-12-15, see "The look": the laptop is flat dark teal, the phone is rose glow on near-black with a rose accent.)
 - The pasted "idev25 product design and frontend architecture blueprint" is a reference for the laptop: its eight
   destinations, component list, freshness states, five separate concepts and safety rules are adopted here.
 - This session produces the design and the build plans only. No product code.
@@ -154,23 +154,25 @@ measures every ink on the ground, the panel and the raised panel):
 
 ### Phone: frosted cards on a rose glow
 
+> **Owner's decision, 2026-12-15 (phone build):** the owner chose a stronger rose glow (0.60 at the top) and a rose accent (`#C0436A`, accent text `#F4A6BC`) in place of the violet first written here (`#7C4DFF`, `#B9A2FF`, glow 0.35). Values above are copied from `app/lib/theme/tokens.dart` on `claude/android-look`. Measured on the bare glow top over the ground: main text 5.56:1 (passes); muted 3.35, accent text 3.33, profit 3.85, loss 3.12, warning 3.88 (all fail), which is why rule 1a stands: only the large primary figure, in the main text colour, sits directly on the glow.
+
 Changed by the owner on 2026-12-15 (was: midnight-blue glass matching the laptop). The laptop is now flat dark teal; the two
 no longer share tokens. The owner chose a second reference (Vaulta AI on Behance): a near-black ground with a warm
-rose-to-mauve glow rising from the top of the screen, soft frosted cards on top of it, large light figures, a violet accent
+rose-to-mauve glow rising from the top of the screen, soft frosted cards on top of it, large light figures, a rose accent
 and a floating dock. These values are the starting point: the builder must adjust them until text is at least 4.5 to 1 on
 its real backdrop (the glow, then the card over it) and report the final values.
 
 | Token | Value | Use |
 |---|---|---|
 | Ground | `#0B0A0D` | Screen background |
-| Glow | one static vertical gradient from the top: `rgba(214,128,140,0.35)` through `rgba(122,62,92,0.40)` to transparent at about 55% of the screen height; no animation | Behind the top of every screen |
+| Glow | one static vertical gradient from the top: `rgba(214,128,140,0.60)` through `rgba(122,62,92,0.40)` to transparent at about 55% of the screen height; no animation | Behind the top of every screen |
 | Card (frosted) | `rgba(38,30,38,0.62)`, blur 18, edge `rgba(255,225,232,0.18)` | Cards and panels |
 | Dense card | `rgba(20,16,20,0.86)`, same blur and edge | Money and safety panels (see below) |
 | Solid fallback | `#1B161B` | "Reduce effects" and reduced transparency |
 | Text | `#F6EEF0` | Primary text |
 | Muted | `#C9B8BF` | Labels and secondary text |
-| Accent | violet `#7C4DFF` with `#FFFFFF` on it (4.81:1) | Buttons, the waiting-order banner, the active dock item (action = accent) |
-| Accent text | `#B9A2FF` | Accent-coloured TEXT on cards (links, active labels); the builder must measure it on the card over the glow |
+| Accent | rose `#C0436A` with `#FFFFFF` on it (4.94:1) | Buttons, the waiting-order banner, the active dock item (action = accent) |
+| Accent text | `#F4A6BC` | Accent-coloured TEXT on cards (links, active labels); the builder must measure it on the card over the glow |
 | Profit / Loss / Warning | `#5FE0AC` / `#FF9A9A` / `#F8C257` | As before |
 | Radius | 22 | Cards |
 
@@ -533,7 +535,7 @@ browser. The two tracks do not depend on each other after stage 2, so either can
 7. **Plain JavaScript on the laptop**, no framework.
 8. **Dense cards on money and safety panels, and a "Reduce effects" switch** on the phone, so the owner's frosted-card
    choice never costs readability.
-9. **Action colour:** the laptop's muted steel-teal `#2B6577` and the phone's violet accent, each chosen so that white text
+9. **Action colour:** the laptop's muted steel-teal `#2B6577` and the phone's rose accent, each chosen so that white text
    passes the contrast rule (was `#2563EB`, in place of the blueprint's `#3B82F6`, until 2026-12-15).
 10. **Approve is not in the dock.** A waiting order is shown on Home, on the Ideas icon and in the Telegram link.
 11. **Eight laptop destinations**, with Settings inside System health, and the tools (position size, trade cost)

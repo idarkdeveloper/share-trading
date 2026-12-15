@@ -448,3 +448,131 @@ def test_the_shell_links_the_app_icons_the_server_already_serves(shell_server):
     for path in ("/icons/icon-192.png", "/icons/apple-touch-icon.png"):
         status, resp, _ = _get(shell_server, path)
         assert status == 200 and resp.getheader("Content-Type") == "image/png", path
+
+
+# ---- the Stop registration (final review): set once, only by app.js; read only by the drawer ------------------------------------------------
+EMERGENCY_SET_OK = {"app.js", "components/confirmation-dialog.js"}
+EMERGENCY_GET_OK = {"components/detail-drawer.js", "components/confirmation-dialog.js"}
+
+
+def _emergency_problems(files):
+    out = []
+    for rel, text in sorted(files.items()):
+        if not rel.endswith((".js", ".html")):
+            continue
+        code = "\n".join(line for line in text.split("\n") if not line.strip().startswith("//"))
+        if "setEmergency" in code and rel not in EMERGENCY_SET_OK:
+            out.append(f"{rel}: names setEmergency")
+        if "getEmergency" in code and rel not in EMERGENCY_GET_OK:
+            out.append(f"{rel}: names getEmergency")
+        if re.search(r"\bemergency\s*=[^=]", code) and rel not in EMERGENCY_GET_OK:
+            out.append(f"{rel}: assigns emergency")
+    return out
+
+
+def test_the_stop_registration_is_set_only_by_the_shell_and_read_only_by_the_drawer():
+    texts = _next_texts()
+    assert _emergency_problems(texts) == []
+    assert texts["app.js"].count("setEmergency(") == 1 and "getEmergency(" in texts["components/detail-drawer.js"]
+    dialog = texts["components/confirmation-dialog.js"]
+    assert "if (emergency !== null) return;" in dialog and "Object.freeze({available: e.available, run: e.run})" in dialog   # first valid one only, frozen
+
+
+def test_the_stop_registration_scan_fails_on_every_other_way_to_touch_it():
+    base = _next_texts()
+
+    def add(rel, line):
+        return {**base, rel: base.get(rel, "") + "\n" + line + "\n"}
+
+    bads = {
+        "null from a page": add("pages/deals.js", "IDEV.ConfirmationDialog.setEmergency(null);"),
+        "from the drawer": add("components/detail-drawer.js", "Dlg.setEmergency(null);"),
+        "bracket": add("pages/research.js", 'D["setEmergency"](null);'),
+        "kept in a variable": add("pages/research.js", "var f = D.setEmergency; f(null);"),
+        "get in a page": add("pages/deals.js", "var e = D.getEmergency(); e.run = function () {};"),
+        "get in app.js": add("app.js", "var e = dialog().getEmergency();"),
+        "reassigned": add("pages/overview.js", "emergency = null;"),
+        "new file": {**base, "pages/new.js": "D.setEmergency(null);"},
+        "html comment": add("index.html", "<!-- setEmergency(null) -->"),
+    }
+    for name, files in bads.items():
+        assert _emergency_problems(files), name
+
+
+# ---- stylesheets name only same-origin paths ----------------------------------------------------------------------------------------------
+CSS_URL = re.compile(r"""url\(\s*(["']?)([^)"']*)\1\s*\)""", re.I)
+CSS_IMPORT = re.compile(r"@import\s+([^;]*);?", re.I)
+OUTSIDE_URL = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:|//|\\)", re.I)
+
+
+def _css_url_problems(files):
+    out = []
+    for rel, text in sorted(files.items()):
+        if not rel.endswith((".css", ".html")):
+            continue
+        code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+        for m in CSS_URL.finditer(code):
+            u = m.group(2).strip()
+            if not u or OUTSIDE_URL.match(u) or re.search(r"[\s<>\"]", u):
+                out.append(f"{rel}: url({u})")
+        for m in CSS_IMPORT.finditer(code):
+            rest = m.group(1).strip()
+            t = re.match(r"""url\(\s*["']?([^)"']*)""", rest, re.I) or re.match(r"""["']([^"']*)""", rest)
+            if not t or not t.group(1) or OUTSIDE_URL.match(t.group(1)):
+                out.append(f"{rel}: @import {rest}")
+    return out
+
+
+def test_every_url_and_import_in_the_stylesheets_is_a_same_origin_path():
+    texts = _next_texts()
+    assert _css_url_problems(texts) == []
+    assert 'url("/fonts/inter-latin.woff2")' in texts["styles/tokens.css"]
+
+
+def test_the_stylesheet_scan_fails_on_every_outside_address():
+    base = _next_texts()
+    bads = {
+        "https": "a{background:url(https://evil.example/x.png)}", "quoted http": "a{background:url('http://evil.example/x')}", "protocol-relative": 'a{background:url("//evil.example/x")}',
+        "data": "a{background:url(data:image/png;base64,AAAA)}", "javascript": "a{background:url(javascript:alert(1))}", "import url": '@import url("https://evil.example/a.css");',
+        "import string": "@import 'https://evil.example/a.css';", "import protocol-relative": '@import "//evil.example/a.css";', "import without a target": "@import foo;",
+        "uppercase": "a{background:URL( HTTPS://evil.example/x )}", "empty": "a{background:url()}", "font": "@font-face{src:url(https://evil.example/f.woff2)}",
+    }
+    for name, css in bads.items():
+        assert _css_url_problems({**base, "styles/new.css": css}), name
+    assert _css_url_problems({**base, "index.html": base["index.html"] + '<div style="background:url(http://evil.example/x)"></div>'})
+    ok = 'a{background:url("/img/x.png")} b{background:url(img/y.png)} @import "other.css"; @import url(/styles/z.css); /* url(https://evil.example/x) */'
+    assert _css_url_problems({**base, "styles/ok.css": ok}) == []
+
+
+# ---- the scripts the page loads from outside next/: only the pinned chart library, and it never names the dialog or the Stop registration ------------------
+VENDOR_SRC = "/static/lightweight-charts.js"
+VENDOR_FILE = NEXT.parent / "vendor" / "lightweight-charts.standalone.production.js"
+
+
+def _outside_script_problems(index_html, vendor_text):
+    out = []
+    for src in re.findall(r"""<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", index_html, re.I):
+        if src.startswith("/next/static/"):
+            continue
+        if src != VENDOR_SRC:
+            out.append(f"index.html loads {src}")
+    if re.search(r"setEmergency|getEmergency|ConfirmationDialog|\bIDEV\b", vendor_text):
+        out.append("the chart library names the dialog, the Stop registration or IDEV")
+    return out
+
+
+def test_the_only_script_from_outside_next_is_the_chart_library_and_it_never_touches_the_stop_registration():
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    assert _outside_script_problems(html, VENDOR_FILE.read_text(encoding="utf-8", errors="replace")) == []
+    assert html.index(VENDOR_SRC) > 0 and html.count(VENDOR_SRC) == 1
+
+
+def test_the_outside_script_scan_fails_on_every_other_script_or_a_vendor_that_touches_the_registration():
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    ok = "var a = 1;"
+    assert _outside_script_problems(html + '<script src="https://cdn.example/x.js"></script>', ok)
+    assert _outside_script_problems(html + '<script src="//cdn.example/x.js"></script>', ok)
+    assert _outside_script_problems(html + "<script src='/static/other.js'></script>", ok)
+    assert _outside_script_problems(html + '<script  async src = "/next/../x.js" ></script>', ok)
+    for bad in ("IDEV.ConfirmationDialog.setEmergency(null)", "window.IDEV", "x.getEmergency()", "ConfirmationDialog"):
+        assert _outside_script_problems(html, ok + bad), bad

@@ -939,6 +939,25 @@
    "prices": "yahoo"
   }
  },
+ "state_auto": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "halt": null,
+  "settings": {
+   "auto_trade": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": true
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
  "approve_refusals": {
   "no_such_offer": {
    "__error": {

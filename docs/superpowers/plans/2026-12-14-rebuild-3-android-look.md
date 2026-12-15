@@ -4,7 +4,8 @@
 
 **Goal:** An Android app the owner installs on their phone that pairs with the server and shows Home, Ideas, Practice, More, a Stock page and Search, in the chosen look, changing nothing.
 
-> Changed by the owner on 2026-12-15 (was: midnight-blue glass matching the laptop). The laptop is now flat dark teal; the two no longer share tokens. The phone's look is the one in the spec's "The look" (phone table): near-black ground with a static rose glow, frosted cards, violet accent. The values below are starting points: the builder adjusts them until text is at least 4.5 to 1 on its real backdrop and reports the final values.
+> Changed by the owner on 2026-12-15 (was: midnight-blue glass matching the laptop). The laptop is now flat dark teal; the two no longer share tokens. The phone's look is the one in the spec's "The look" (phone table): near-black ground with a static rose glow, frosted cards, rose accent. The values below are starting points: the builder adjusts them until text is at least 4.5 to 1 on its real backdrop and reports the final values.
+> Changed again by the owner on 2026-12-15 during the build: glow 0.60 at the top, rose accent `#C0436A`, accent text `#F4A6BC` (was violet `#7C4DFF` / `#B9A2FF`, glow 0.35). Built on branch `claude/android-look`.
 
 **Architecture:** A Flutter app in a new top-level `app/` folder. One `ApiClient` talks to the read routes of stage 2; one `Store` per screen holds the last answer, saves it to disk and exposes a freshness state; screens are plain widgets built from a small set of shared glass widgets. No screen in this stage sends a POST except pairing.
 
@@ -18,7 +19,7 @@
 - This stage sends GET requests only, plus one `POST /v1/pair`. There is no stop, approve or reject in this stage, and no code path that could send one.
 - The phone never holds Groww keys or tokens and never calls Groww or any address but the two on the pairing link: the owner's server on its Tailscale address, the read service (`api=`, port 8788) and the actions service (`server=`, port 8789), over plain `http` inside the tailnet. There is no `*.ts.net` name and no `tailscale serve` for these two services.
 - The device secret is kept only in Android's encrypted storage. It is never logged, never shown after pairing, never put in a crash report.
-- Token values are those in the spec's "The look" phone table, as starting points to be adjusted by the contrast test (ground `#0B0A0D`; glow top `rgba(214,128,140,0.35)` fading through `rgba(122,62,92,0.40)` to transparent by about 55% of the screen height, one static gradient, no animation; card `rgba(38,30,38,0.62)`, blur 18, edge `rgba(255,225,232,0.18)`; dense card `rgba(20,16,20,0.86)`; solid fallback `#1B161B`; text `#F6EEF0`; muted `#C9B8BF`; accent violet `#7C4DFF` with on-accent `#FFFFFF` (4.81:1), action = accent; accent-text `#B9A2FF` for accent-coloured TEXT on cards (the builder must measure it on a card over the glow); profit `#5FE0AC`; loss `#FF9A9A`; warning `#F8C257`; card radius 22). The rule: no text sits directly on the bare glow except the large primary figure in the `text` colour; everything else sits on a card. Kept: the four-item dock (Home, Ideas, Practice, More), every safety and honesty rule, the mode badge sentences from the server, and "Reduce effects" switching the frosted cards to the solid fallback. Sizes: total 38, headings 16, body 14, labels 12. Inter, tabular figures.
+- Token values are those in the spec's "The look" phone table, as starting points to be adjusted by the contrast test (ground `#0B0A0D`; glow top `rgba(214,128,140,0.60)` fading through `rgba(122,62,92,0.40)` to transparent by about 55% of the screen height, one static gradient, no animation; card `rgba(38,30,38,0.62)`, blur 18, edge `rgba(255,225,232,0.18)`; dense card `rgba(20,16,20,0.86)`; solid fallback `#1B161B`; text `#F6EEF0`; muted `#C9B8BF`; accent rose `#C0436A` with on-accent `#FFFFFF` (4.81:1), action = accent; accent-text `#F4A6BC` for accent-coloured TEXT on cards (the builder must measure it on a card over the glow); profit `#5FE0AC`; loss `#FF9A9A`; warning `#F8C257`; card radius 22). The rule: no text sits directly on the bare glow except the large primary figure in the `text` colour; everything else sits on a card. Kept: the four-item dock (Home, Ideas, Practice, More), every safety and honesty rule, the mode badge sentences from the server, and "Reduce effects" switching the frosted cards to the solid fallback. Sizes: total 38, headings 16, body 14, labels 12. Inter, tabular figures.
 - Touch targets at least 44 logical pixels. Every icon-only control has a spoken label.
 - Every figure block shows one of the four freshness states in words. A missing value shows "Not available", never 0.
 - The mode badge is drawn from `/v1/mode`: its text is the server's `text`, shown unchanged. When the badge is `stopped` the server sends the word `stopped` and its own sentence (the same one the laptop shows, `app_views.STOPPED_TEXT`); the phone shows the word STOPPED as the badge label and the server's sentence beneath it.
@@ -61,14 +62,14 @@ Expected: an `app/` folder; `flutter doctor` shows Flutter and the Android toolc
 test('token values match the design', () {
   // the starting values; if the contrast test below needs different ones, change both and report the final values
   expect(Tokens.ground, const Color(0xFF0B0A0D));
-  expect(Tokens.action, const Color(0xFF7C4DFF));
-  expect(Tokens.accentText, const Color(0xFFB9A2FF));
+  expect(Tokens.action, const Color(0xFFC0436A));
+  expect(Tokens.accentText, const Color(0xFFF4A6BC));
   expect(Tokens.loss, const Color(0xFFFF9A9A));
   expect(Tokens.glass, const Color.fromRGBO(38, 30, 38, 0.62));
   expect(Tokens.glassDense, const Color.fromRGBO(20, 16, 20, 0.86));
   expect(Tokens.solid, const Color(0xFF1B161B));
 });
-test('text is readable on the cards over the brightest part of the glow, and on the white-on-violet action', () {
+test('text is readable on the cards over the brightest part of the glow, and on the white-on-rose action', () {
   // composite the brightest glow colour over the ground, the card over that, contrast >= 4.5 (the builder adjusts the values until this holds)
   for (final light in [Tokens.glowTop, Tokens.glowMid]) {
     final bare = Color.alphaBlend(light, Tokens.ground);
@@ -274,7 +275,7 @@ testWidgets('there is no Stop control in this stage', (t) async { expect(find.te
 
 - [ ] **Step 4: Owner: run the tests, then look at Home on the phone beside the new reference (the old `docs/design/rebuild/phone-chosen-look.jpg` shows the superseded midnight-blue look and stays as history).**
 
-Expected: the same structure as the owner's second reference (Vaulta AI, rose glow, frosted cards, violet accent; `phone-chosen-look.jpg` is the superseded midnight-blue look, kept as history); scrolling is smooth with the blur on. If it stutters, turn on "Reduce effects" in More (Task 6) and say so in the report.
+Expected: the same structure as the owner's second reference (Vaulta AI, rose glow, frosted cards, rose accent; `phone-chosen-look.jpg` is the superseded midnight-blue look, kept as history); scrolling is smooth with the blur on. If it stutters, turn on "Reduce effects" in More (Task 6) and say so in the report.
 
 - [ ] **Step 5: Commit**
 

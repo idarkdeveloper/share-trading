@@ -5,8 +5,8 @@ every `/api/` answer is served from the invented fixtures in `tests/fixtures/nex
 that folder's README), and the clock is fixed at 15 Dec 2026, 10:30 IST. Every name and figure is invented (`SAMPLE-A`, "Sample Investor One").
 `node tools/next_check.js --stage6` (no `--shots`) checks and writes nothing. Running the tool with `--shots` replaces every `.jpg` here.
 
-`<page>-<state>-<width>.jpg`, JPEG quality 70. Full-page pictures, except the three dialog and drawer pictures, which show the window.
-26 files, about 7.6 MB. The three to look at first: `deals-dry-1440.jpg`, `deals-confirm-real-1440.jpg`, `research-live-1440.jpg`.
+`<page>-<state>-<width>.jpg`, JPEG quality 55. Full-page pictures, except the three dialog and drawer pictures, which show the window.
+26 files, under 6.5 MB (JPEG quality 55). The three to look at first: `deals-dry-1440.jpg`, `deals-confirm-real-1440.jpg`, `research-live-1440.jpg`.
 
 ## Deals and orders
 
@@ -53,13 +53,13 @@ characters, contrast at least 4.5:1, focus outlines, 44 px touch targets, no dup
 - `/api/lookup` is never asked on load, while typing or from an address (only on a press, Enter or a chosen suggestion); `/api/news` is not asked until "Show news" is pressed.
 - The Buy/Sell cell and the badges (Pledge) never break onto two lines; the key column of every table and the Verdict column are fully visible at 1440, 1024 and 768; the Trades table does not scroll sideways at 768 or wider.
 - Nothing is in browser storage; Back from the drawer goes to the page before it; an outside link is http(s) with `target` and `rel`, a `javascript:` or `//host` link is dropped; engine markup shows as text.
-- The run fails if the picture count is not 26 or they total more than 8 MB.
+- The run fails if the picture count is not 26 or they total more than 6.5 MB.
 
 ## Not built in this stage, and why
 
 - **The practice side** (the Live and Practice switch, the `/demo` pages): the shell's `IDEV.Api` takes `/api/` paths only, and the switch is a Shell item.
 - **Dismiss and restore** of a recommendation: the POSTs are not on this stage's allow-list; the page says they stay on the current dashboard.
-- **Ask** (the question box on a recommendation): it sends a question to a paid model; not part of this stage's reading pages.
+- **Ask** (the question box): it does not send to a paid model (`ask.py` tries its rules first, then a local model, and refuses anything about orders); it is a separate feature with its own box and voice input, not part of these reading pages.
 - **Budget and per-order limit changes, Enable, Order mode (typed REAL), "Back to the practice run"**: each leads towards real orders or changes a limit; they stay on the current dashboard with their guards, and `/api/settings` stays forbidden here. Stage 9 (Settings) is where they come, pending the owner's confirmation (roadmap note of 2026-12-15).
 - **Foreign look-ups (US, UK, Japan)**: the search reads the stored NSE list only.
 - **A checklist score or buy verdict in the look-up**: the engine supplies none; the old page works one out in the browser, which the frontend rules forbid.
@@ -69,3 +69,33 @@ characters, contrast at least 4.5:1, focus outlines, 44 px touch targets, no dup
 - A **real order needs the offer's own 4-character code typed** (stricter than today's one click), after a Review that passed; a practice order is confirmed without a typed word and is always labelled practice.
 - After a **definite refusal** the page shows the engine's words and offers a try-again (a new Review); after **no answer** it says "Unknown: checking", never sends the approval again, and reads the offer back.
 - **News is read only on request**: `/api/news` may start a paid headline tagger at the engine, so the stock drawer waits for "Show news".
+- **Known and left as it is (fails safe):** an offer the engine refused is offered a new Review only when the read after the refusal shows it waiting and nothing
+  is executing. If another offer was executing at that moment, the refused offer is not reopened until the page is reloaded; it never reopens by itself later.
+- **An Unknown ends** only on a read that began after its answer: when the recent list shows the offer done, failed, rejected or expired, or when the offer is in
+  neither list and the page clock is 5 minutes past the offer's own expiry (the lists are capped and filtered by mode, so absence alone proves nothing; with no expiry
+  ever seen it never ends that way). A read that began before the answer ends nothing. Until then every Place stays off. The 5-second reading stops after 2 minutes per Unknown; the
+  page then reads at the normal interval and still says "Unknown".
+
+## Not built, no stage named yet
+
+- **Practice side:** the Demo banner and its resets, the practice portfolio, the paper order, waiting orders, and "sold by stop-loss".
+- **Ask bar and voice.**
+- **Dismiss and Restore** of a recommendation.
+- **Paper buy and look-up hand-offs** (from a look-up or a card to a practice order).
+- **Stock-page parts:** financials, shareholding, technicals, similar stocks, the NSE/BSE switch, and foreign look-ups (US, UK, Japan).
+
+The same list is in the roadmap under "Not yet assigned to a stage"; the owner decides where each goes before stage 10.
+- **The Stop registration is first-wins** and `app.js` makes it when the page starts, after the chart library has run. So the chart library is scanned (it must not name
+  `setEmergency`, `getEmergency`, `ConfirmationDialog` or `IDEV`) and `index.html` may load no other script from outside `/next/static/`.
+
+## Known limits after the last review (2026-12-15)
+
+- **An "Unknown" result can clear while the engine is still working on the order, in rare cases.** The page ends an Unknown when the engine no
+  longer lists the offer and the page's own clock is more than five minutes past the offer's expiry. The engine's approvals answer carries no
+  clock of its own, so a computer clock that is ahead, or a very slow Groww (minutes of timeouts before the engine claims the order), can end
+  it early. Nothing can be sent twice because of this: Place on that offer never comes back, and the engine claims an offer once, under a lock,
+  re-checking the budget. What is lost is the warning. Closing it fully needs the engine to send its own time with the approvals answer.
+- **After a stop request that fails or is not confirmed**, the header says "Not known whether the stop went through: checking the engine" and
+  the Stop button stays off until the read that follows has settled. Nothing read before the attempt is shown as "running" again.
+- **A confirmed stop** can be ended on screen only by an answer whose read began after the stop was confirmed. An answer that carries no read
+  number never ends it.

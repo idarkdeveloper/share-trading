@@ -382,8 +382,8 @@
     window.IDEV = window.IDEV || {};
     window.IDEV.DealsSectionsFactory = api;
     var I = window.IDEV;
-    if (I.DealsService && I.MarketService && I.Loader && I.DealsModel && I.Toast && I.FilterBar) {
-      I.DealsSections = create({Service: I.DealsService, Market: I.MarketService, Loader: I.Loader, Model: I.DealsModel, Toast: I.Toast, FilterBar: I.FilterBar});
+    if (I.App && I.DealsService && I.MarketService && I.Loader && I.DealsModel && I.Toast && I.FilterBar) {
+      I.DealsSections = create({Service: I.DealsService, Market: Object.assign({}, I.MarketService, {state: function () { return I.App.stateData({maxAgeMs: 60000}); }}), Loader: I.Loader, Model: I.DealsModel, Toast: I.Toast, FilterBar: I.FilterBar});
     }
   }
 })();

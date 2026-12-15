@@ -7,13 +7,14 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 0 | [Audit](2026-12-14-rebuild-0-audit.md) | Done: `docs/design/rebuild/audit/` | Nothing | Cloud session |
 | 1 | [The look and the laptop shell](2026-12-14-rebuild-1-look-and-shell.md) | Built; look approved by the owner (2026-12-14) | Stage 0's route list for Task 6 | Cloud session |
 | 2 | [The phone's way in](2026-12-14-rebuild-2-way-in.md) | Built; not switched on; checks on the server pending (runbook section 18) | Stage 0's route list for Task 4 | Cloud session; the owner runs the server steps |
-| 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Written | Stage 2 | The owner's Windows PC and phone |
+| 3 | [Android app, look only](2026-12-14-rebuild-3-android-look.md) | Built on `claude/android-look`; a real phone not yet paired | Stage 2 | The owner's Windows PC and phone |
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
-| 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
-| 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Built; awaiting the owner's look | Stages 0 and 1 | Cloud session |
-| 7 | Laptop: Strategy lab | Not written | Stages 0 and 1 | Cloud session |
+| 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Built; the owner approved the pages (2026-12-15) | Stages 0 and 1 | Cloud session |
+| 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Built; the owner approved the pages (2026-12-15) | Stages 0 and 1 | Cloud session |
+| 7 | [Laptop: Strategy lab](2026-12-16-rebuild-7-strategy-lab.md) | Written | Stages 0 and 1 | Cloud session |
 | 8 | Laptop: Replay and Screener in the new shell | Not written | Stages 0 and 1 | Cloud session |
 | 9 | Laptop: System health and Settings | Not written | Stages 0 and 1 | Cloud session |
+| 9b | Laptop: the practice side, the Ask bar, dismiss and restore, the rest of the stock page | Not written | Stages 6 and 9 | Cloud session |
 | 10 | Swap, then remove the old dashboard | Not written | Stages 5 to 9 | Cloud session; the owner runs the server steps |
 
 ## Why stages 5 to 10 have no plan yet
@@ -91,3 +92,20 @@ code. They are not the owner's decisions above, and the owner can change any of 
    `app_views.STOPPED_TEXT`). The phone shows the word STOPPED as the badge label and the server's sentence beneath it.
 4. **The owner confirms a new phone key on the server** by typing the code shown on the PHONE's own screen
    (`app-device confirm`); until then the phone can look, reject and stop, and cannot approve.
+
+## Assigned to stage 9b (owner's decision, 2026-12-15: they need a home before stage 10)
+
+Stage 6 left these out. They are built in stage 9b, before the old dashboard is removed:
+
+- **Practice side:** the Demo banner and its resets, the practice portfolio, the paper order, waiting orders, and "sold by stop-loss".
+- **Ask bar and voice.**
+- **Dismiss and Restore** of a recommendation.
+- **Paper buy and look-up hand-offs** (from a look-up or a card to a practice order).
+- **Stock-page parts:** financials, shareholding, technicals, similar stocks, the NSE/BSE switch, and foreign look-ups (US, UK, Japan).
+
+## Engine changes the owner asked for outside the stages
+
+- **2026-12-15: a Groww timeout while placing is recorded as "check Groww", not "NOT placed".** Today the engine marks any error from the place
+  call as failed and says the order was not placed, although a request that timed out may have reached Groww. Planned as its own small,
+  separately reviewed change (plan to be written). The owner has not asked for the other engine change raised with it (a two-minute limit on
+  the age of a review, enforced by the engine).

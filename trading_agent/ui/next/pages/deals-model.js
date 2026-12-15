@@ -6,7 +6,7 @@
 // text and is shown exactly as the engine wrote it, never read as rupees. The model returns text and facts, never HTML: every draw escapes.
 //   orders(raw {state, worst}, view, now, limit?)    -> {state, message?, note, view, summary, columns, rows, total, shown, emptyMessage?}
 //   deals(raw {state}, filters, now, limit?)         -> {state, message?, note, options, filters, groups, total, shown, all, staleNote?, emptyMessage?}
-//   insider(raw {insider}, all, now)                 -> {state, message?, note, line, stale, late, columns, rows, more, emptyMessage?}
+//   insider(raw {insider}, all, now)                 -> {state, message?, note, line, stale, columns, rows, more, emptyMessage?}
 //   funds(raw {funds}, side, all, now)               -> the same, filtered by side ("all", "buy", "sell")
 //   fromAddress(params) / toAddress(view, funds, filters): the page's choices as they are kept in the address (state/address.js)
 // raw holds one Loader result per route ({ok, data} or {ok: false, status, message}). `now` is the page's clock in ms, the one Format.ist is given.

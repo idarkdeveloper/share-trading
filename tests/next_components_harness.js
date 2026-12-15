@@ -14,6 +14,14 @@ const NA = "Not available";
 const failures = []; let n = 0;
 function check(name, fn) { n++; try { fn(); } catch (e) { failures.push(name + ": " + (e && e.message || e)); } }
 
+check("freshness: the day beside a time comes from the clock the caller passes (o.now), so a label never changes with the real date", () => {
+  const Fr = Fresh, asOf = "2026-12-15T05:00:00+00:00";
+  const same = Date.parse("2026-12-15T09:00:00+00:00"), next = Date.parse("2026-12-16T09:00:00+00:00");
+  assert.ok(/as of 10:30 IST</.test(Fr.html({state: "fresh", asOf, now: same})), Fr.html({state: "fresh", asOf, now: same}));
+  assert.ok(/as of 15 Dec, 10:30 IST</.test(Fr.html({state: "fresh", asOf, now: next})), Fr.html({state: "fresh", asOf, now: next}));
+  assert.ok(/from 15 Dec, 10:30 IST/.test(Fr.html({state: "stale", asOf, now: next})));
+  assert.ok(/data-state="fresh"/.test(Fr.html({state: "fresh", asOf, now: NaN})), "a bad clock falls back, it does not break the label");
+});
 check("inr", () => {
   assert.strictEqual(F.inr(1248300), "₹12,48,300");
   assert.strictEqual(F.inr(421.1), "₹421.10");
@@ -567,7 +575,9 @@ check("task 5 carry-over: automatically generated FilterBar ids start with _bar"
 
 
 // ---- Task 5: dialog, drawer, toast and chart panel -------------------------------------------------------------------
-const Dlg = require(path.join(dir, "confirmation-dialog.js")), Drawer = require(path.join(dir, "detail-drawer.js"));
+let Dlg = require(path.join(dir, "confirmation-dialog.js")), Drawer = require(path.join(dir, "detail-drawer.js"));
+// The shipped dialog keeps only the first Stop registration, so every rig that registers one works on a fresh module instance (the browser build has no reset).
+function fresh() { for (const f of ["confirmation-dialog.js", "detail-drawer.js"]) delete require.cache[require.resolve(path.join(dir, f))]; Dlg = require(path.join(dir, "confirmation-dialog.js")); Drawer = require(path.join(dir, "detail-drawer.js")); }
 const Toast = require(path.join(dir, "toast.js")), C = require(path.join(dir, "chart-panel.js"));
 
 // A small DOM fake: elements with children, attributes, events that bubble to the document, focus, <dialog>.
@@ -1436,7 +1446,7 @@ check("analysis card: compact keeps the five things apart, shows the call as a b
 });
 
 acheck("dialog: with a Stop button registered, every dialog carries one that closes it (false, never true) and runs the stop flow; a dialog opened with emergency false, or while it is not available, has none", async () => {
-  const doc = domFake(); let ran = 0, avail = true; Dlg.setEmergency({available: () => avail, run: () => { ran++; }});
+  const doc = domFake(); let ran = 0, avail = true; (fresh(), Dlg).setEmergency({available: () => avail, run: () => { ran++; }});
   try {
     let d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK", typed: "ABCD"}); const stop = find(d.dlg, "dialog-stop");
     assert.ok(stop && stop.textContent === "Stop all trading" && stop.getAttribute("type") === "button" && !stop.disabled);
@@ -1444,17 +1454,17 @@ acheck("dialog: with a Stop button registered, every dialog carries one that clo
     assert.strictEqual(ran, 0); stop.fire("click"); assert.strictEqual(await d.p, false); await tick(); assert.strictEqual(ran, 1); assert.strictEqual(doc.body.children.filter((c) => c.tag === "dialog").length, 0);
     d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK", emergency: false}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p;
     avail = false; d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p;
-    Dlg.setEmergency({available: () => { throw new Error("x"); }, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.ok(d.dlg && !find(d.dlg, "dialog-stop")); d.cancel.fire("click"); await d.p;
-    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5]) { Dlg.setEmergency(bad); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p; }
-    Dlg.setEmergency({available: () => true, run: () => { throw new Error("boom"); }}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false); await tick();
+    (fresh(), Dlg).setEmergency({available: () => { throw new Error("x"); }, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.ok(d.dlg && !find(d.dlg, "dialog-stop")); d.cancel.fire("click"); await d.p;
+    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5]) { (fresh(), Dlg).setEmergency(bad); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); assert.strictEqual(find(d.dlg, "dialog-stop"), undefined); d.cancel.fire("click"); await d.p; }
+    (fresh(), Dlg).setEmergency({available: () => true, run: () => { throw new Error("boom"); }}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false); await tick();
     // Stop never confirms the dialog it closes, even one with no typed word
-    Dlg.setEmergency({available: () => true, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false);
-  } finally { Dlg.setEmergency(null); }
+    (fresh(), Dlg).setEmergency({available: () => true, run: () => {}}); d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); assert.strictEqual(await d.p, false);
+  } finally { fresh(); }
 });
 
 acheck("drawer: with the shell's Stop registered the drawer carries it in its header; it closes the drawer first and then runs the shell's own run(); none when unavailable, unregistered or emergency false", async () => {
   const doc = domFake(); doc.body.style = {overflow: "auto"}; let ran = 0, avail = true; const order = [];
-  Dlg.setEmergency({available: () => avail, run: () => { ran++; order.push(doc.body.children.some((c) => c.attrs.class && /drawer-root/.test(c.attrs.class)) ? "open" : "closed"); }});
+  (fresh(), Dlg).setEmergency({available: () => avail, run: () => { ran++; order.push(doc.body.children.some((c) => c.attrs.class && /drawer-root/.test(c.attrs.class)) ? "open" : "closed"); }});
   try {
     assert.strictEqual(typeof Dlg.getEmergency().run, "function"); const opener = doc.createElement("button"); doc.body.appendChild(opener); opener.focus();
     let d = Drawer.open({title: "t", html: ""}); const stop = find(doc.body, "drawer-stop");
@@ -1463,14 +1473,25 @@ acheck("drawer: with the shell's Stop registered the drawer carries it in its he
     stop.fire("click"); assert.ok(!find(doc.body, "detail-drawer"), "closed at once"); assert.strictEqual(ran, 0, "run() comes after the drawer is gone"); await tick(); assert.strictEqual(ran, 1); assert.deepStrictEqual(order, ["closed"]); assert.strictEqual(doc.body.style.overflow, "auto", "the page scrolls again");
     d = Drawer.open({title: "t", html: "", emergency: false}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close();
     avail = false; d = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close();
-    Dlg.setEmergency({available: () => { throw new Error("x"); }, run: () => {}}); d = Drawer.open({title: "t", html: ""}); assert.ok(find(doc.body, "detail-drawer") && !find(doc.body, "drawer-stop")); d.close();
-    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5]) { Dlg.setEmergency(bad); assert.strictEqual(Dlg.getEmergency(), null); d = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close(); }
-    Dlg.setEmergency({available: () => true, run: () => { throw new Error("boom"); }}); d = Drawer.open({title: "t", html: ""}); find(doc.body, "drawer-stop").fire("click"); await tick();   // the stop flow reports its own failures
-    Dlg.setEmergency({available: () => true, run: () => {}}); d = Drawer.open({title: "t", html: ""}); const f = [find(doc.body, "drawer-stop"), find(doc.body, "drawer-close")]; assert.ok(f.every(Boolean), "Stop is among the controls the keyboard trap cycles through"); d.close();
+    (fresh(), Dlg).setEmergency({available: () => { throw new Error("x"); }, run: () => {}}); d = Drawer.open({title: "t", html: ""}); assert.ok(find(doc.body, "detail-drawer") && !find(doc.body, "drawer-stop")); d.close();
+    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5]) { (fresh(), Dlg).setEmergency(bad); assert.strictEqual(Dlg.getEmergency(), null); d = Drawer.open({title: "t", html: ""}); assert.strictEqual(find(doc.body, "drawer-stop"), undefined); d.close(); }
+    (fresh(), Dlg).setEmergency({available: () => true, run: () => { throw new Error("boom"); }}); d = Drawer.open({title: "t", html: ""}); find(doc.body, "drawer-stop").fire("click"); await tick();   // the stop flow reports its own failures
+    (fresh(), Dlg).setEmergency({available: () => true, run: () => {}}); d = Drawer.open({title: "t", html: ""}); const f = [find(doc.body, "drawer-stop"), find(doc.body, "drawer-close")]; assert.ok(f.every(Boolean), "Stop is among the controls the keyboard trap cycles through"); d.close();
     const fs = require("fs"), src = fs.readFileSync(path.join(dir, "detail-drawer.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
     assert.ok(!/\.post\(|fetch\(|\/api\/|localStorage|XMLHttpRequest/.test(src), "the drawer sends nothing itself"); assert.strictEqual((src.match(/emergency\.run/g) || []).length, 1, "it only ever calls the registered run()"); assert.strictEqual((src.match(/setEmergency/g) || []).length, 0, "it never registers one");
     const dsrc = fs.readFileSync(path.join(dir, "confirmation-dialog.js"), "utf8"); assert.strictEqual((dsrc.match(/function getEmergency\(\) \{ return emergency; \}/g) || []).length, 1);
-  } finally { Dlg.setEmergency(null); }
+  } finally { fresh(); }
+});
+acheck("emergency: only the first valid registration is kept, later calls (valid, invalid or null) change nothing, and the kept object is frozen", async () => {
+  fresh(); try {
+    assert.strictEqual(Dlg.getEmergency(), null);
+    for (const bad of [null, undefined, {}, {available: 1, run: 2}, 5, "x"]) { Dlg.setEmergency(bad); assert.strictEqual(Dlg.getEmergency(), null, "a bad first call does not use the registration up"); }
+    let ran = 0; const first = {available: () => true, run: () => { ran++; }}; Dlg.setEmergency(first); const got = Dlg.getEmergency();
+    assert.ok(got && Object.isFrozen(got) && got.run === first.run && got.available === first.available && got !== first);
+    let other = 0; Dlg.setEmergency({available: () => true, run: () => { other++; }}); Dlg.setEmergency(null); Dlg.setEmergency({}); assert.strictEqual(Dlg.getEmergency(), got, "later calls change nothing");
+    try { got.run = () => { other++; }; } catch (e) { /* strict mode throws, sloppy mode ignores */ } try { delete got.available; } catch (e) { /* same */ } assert.strictEqual(got.run, first.run); assert.strictEqual(typeof got.available, "function");
+    first.run = () => { other++; }; const doc = domFake(); const d = openDialog(doc, {title: "t", body: "b", confirmLabel: "OK"}); find(d.dlg, "dialog-stop").fire("click"); await d.p; await tick(); assert.strictEqual(ran, 1); assert.strictEqual(other, 0, "editing the object that was registered changes nothing");
+  } finally { fresh(); }
 });
 acheck("drawer: scroll lock is put back to what it was, however the drawer closed, and a second drawer does not lose it", async () => {
   for (const before of ["", "auto", "scroll"]) {
