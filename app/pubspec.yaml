@@ -7,6 +7,7 @@ environment:
   sdk: ^3.14.3
 
 dependencies:
+  biometric_signature: ^14.0.0
   flutter:
     sdk: flutter
   flutter_secure_storage: ^11.2.0

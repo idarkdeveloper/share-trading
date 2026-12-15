@@ -13,8 +13,6 @@ bool isTailnetAddress(String host) {
   return true;
 }
 
-/// Plain http is allowed only inside the tailnet; https is not restricted here (the app never pairs to it).
-bool requestAllowed(Uri u) {
-  if (u.scheme == 'https') return u.host.isNotEmpty;
-  return u.scheme == 'http' && isTailnetAddress(u.host);
-}
+/// The only address form the app ever sends to: plain http to a Tailscale address. Everything else, https included,
+/// is refused, so the device secret cannot be sent anywhere else even if a base address were wrong.
+bool requestAllowed(Uri u) => u.scheme == 'http' && isTailnetAddress(u.host);

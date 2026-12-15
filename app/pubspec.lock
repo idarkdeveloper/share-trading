@@ -17,6 +17,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.13.1"
+  biometric_signature:
+    dependency: "direct main"
+    description:
+      name: biometric_signature
+      sha256: "0112b6b7bc2c77643a202159309990a4918f12cd59555221ceab18c4498a3e92"
+      url: "https://pub.dev"
+    source: hosted
+    version: "14.0.0"
   boolean_selector:
     dependency: transitive
     description:

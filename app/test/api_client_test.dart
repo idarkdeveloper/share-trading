@@ -80,6 +80,11 @@ void main() {
     );
     expect(await c.get('/v1/x'), isA<Unreachable>());
     expect(await c.pair('KEY'), isA<Unreachable>());
+    final https = ApiClient(
+      api: Uri.parse('https://example.com'), actions: Uri.parse('https://example.com'),
+      secret: () async => _secret, client: MockClient((r) async { calls++; return _json(200, {}); }),
+    );
+    expect(await https.get('/v1/x'), isA<Unreachable>());
     expect(calls, 0);
   });
 
@@ -106,5 +111,7 @@ void main() {
     expect(requestAllowed(Uri.parse('http://[fd7a:115c:a1e0::1]:8788/v1/x')), isTrue);
     expect(requestAllowed(Uri.parse('http://8.8.8.8:8788/v1/x')), isFalse);
     expect(requestAllowed(Uri.parse('ftp://100.101.102.103/x')), isFalse);
+    expect(requestAllowed(Uri.parse('https://example.com/v1/x')), isFalse);
+    expect(requestAllowed(Uri.parse('https://100.101.102.103/v1/x')), isFalse);
   });
 }
