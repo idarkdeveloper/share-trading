@@ -10,6 +10,8 @@ const OverviewModel = require(path.join(dir, "pages", "overview-model.js"));
 const LastVisit = require(path.join(dir, "state", "last-visit.js"));
 const OverviewPage = require(path.join(dir, "pages", "overview.js"));
 const Format = require(path.join(dir, "components", "format.js"));
+const HoldingsFreshness = require(path.join(dir, "pages", "holdings-freshness.js"));
+const RangePick = require(path.join(dir, "pages", "range-pick.js"));
 
 const failures = []; let n = 0;
 const pending = [];
@@ -176,6 +178,21 @@ check("fixtures: asResults makes Loader results, and a failed route becomes {ok:
   assert.deepStrictEqual(r.holdings, {ok: true, data: {linked: false}});
   assert.deepStrictEqual(Object.keys(r).sort(), ["approvals", "equity", "freshness", "health", "holdings", "integration", "regime", "state"]);
   for (const n of ["live", "saved", "unlinked"]) for (const [k, v] of Object.entries(asResults(fx("overview-" + n)))) assert.ok(v.ok === true || v.ok === false, n + "." + k);
+});
+
+check("fixtures: the Portfolio fixtures hold the routes the Portfolio model reads", () => {
+  for (const n of ["live", "saved", "error"]) {
+    const r = asResults(fx("portfolio-" + n));
+    assert.deepStrictEqual(Object.keys(r).sort(), ["candles", "equity", "freshness", "holdings", "state"]); assert.ok(Object.values(r).every((v) => v.ok === true));
+  }
+  assert.strictEqual(fx("portfolio-live").holdings.holdings.length, 5); assert.strictEqual(fx("portfolio-error").holdings.holdings, undefined);
+});
+check("shared modules: the Overview uses the one freshness rule and the one range pick, nothing is copied", () => {
+  assert.strictEqual(OverviewModel.pick, RangePick.pick); assert.strictEqual(OverviewModel.RANGES, RangePick.RANGES);
+  const d = fx("overview-saved").holdings, fr = fx("overview-saved").freshness;
+  const a = HoldingsFreshness.assess(d, fr, NOW); assert.strictEqual(a.fresh.state, "stale"); assert.strictEqual(a.fresh.why, "saved figures, 2 trading days old");
+  assert.strictEqual(a.saved, true); assert.strictEqual(a.closedCopy, false);
+  assert.strictEqual(HoldingsFreshness.assess(fx("overview-live").holdings, fx("overview-live").freshness, NOW).fresh.state, "fresh");
 });
 
 // ---- the Overview model ------------------------------------------------------------------------------------------------------

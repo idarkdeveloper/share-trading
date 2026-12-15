@@ -8,6 +8,8 @@
   var isNode = typeof module !== "undefined" && module.exports;
   var F = isNode ? require("../components/format.js") : window.IDEV.Format;
   function app() { return isNode ? require("../app.js") : window.IDEV.App; }
+  var HF = isNode ? require("./holdings-freshness.js") : window.IDEV.HoldingsFreshness;
+  var RP = isNode ? require("./range-pick.js") : window.IDEV.RangePick;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.", DAY_MS = 864e5;
   var KEYS = ["state", "holdings", "equity", "regime", "freshness", "integration", "health", "approvals"];
@@ -21,13 +23,7 @@
   function errorPart(extra) { var o = {state: "error", message: ERROR_TEXT}; for (var k in extra) o[k] = extra[k]; return o; }
 
   // ---- headline and tiles ------------------------------------------------------------------------------------------------------
-  function ageWords(h) {
-    var n = h.age_trading_days;
-    if (typeof n !== "number" || !isFinite(n) || n < 0 || Math.floor(n) !== n) return "age not known";
-    return n + (n === 1 ? " trading day old" : " trading days old");
-  }
-
-  function savedToday(iso, now) { return F.isTime(iso) && /^\d\d:\d\d IST$/.test(F.ist(iso, now)); }
+  var ageWords = HF.ageWords;
 
   function headline(h, fr, now) {
     var d = dataOf(h);
@@ -41,27 +37,8 @@
       if (why) return empty("Could not read your holdings: " + why, {state: "unavailable", asOf: null, why: "Groww could not be read"});
       return errorPart({value: {text: NA}, change: {text: NA, tone: "none", label: "Profit or loss on holdings"}, sentence: "", freshness: {state: "unavailable", asOf: null, why: "could not be read"}});
     }
-    var saved = d.source === "saved";
-    // A saved answer is never a live read. It is the CLOSE only when the market is closed and the copy was saved at or after the engine's own
-    // last close: the rule of groww_hours.snapshot_covers (saved >= last_close), with last_close from /api/freshness. (The engine also covers
-    // a "close" snapshot whose session date is the latest one; the answer does not carry that field, so that case reads as stale, never fresh.)
-    // The engine also sets market_closed on a fallback copy that does NOT cover the last session, so market_closed alone proves nothing.
-    // Anything we cannot compare (no freshness answer, an unreadable last_close or saved_at) is stale.
-    var lastClose = fr && isObj(fr.prices) ? F.toMs(fr.prices.last_close) : null, savedMs = saved ? F.toMs(d.saved_at) : null;
-    var future = savedMs !== null && savedMs > now;   // a copy saved "later than now" cannot be believed: never fresh, never "before the last close"
-    var closedCopy = saved && !future && d.market_closed === true && lastClose !== null && savedMs !== null && savedMs >= lastClose;
-    var age = d.age_trading_days, ageOk = typeof age === "number" && isFinite(age) && age >= 0 && Math.floor(age) === age;
-    var fresh;
-    if (closedCopy) fresh = {state: "fresh", asOf: d.saved_at, why: savedToday(d.saved_at, now) ? "from today's close" : "from the last close"};
-    else if (saved) {
-      var when = F.isTime(d.saved_at) ? "holdings saved " + F.ist(d.saved_at, now) : null, why;
-      if (future) why = when || "saved figures, time not known";
-      else if (!ageOk) why = "saved figures, age not known";
-      else if (age >= 1) why = "saved figures, " + ageWords(d);
-      else if (when && d.market_closed === true && lastClose !== null && savedMs !== null) why = when + ", before the last close";
-      else why = when || "saved figures, time not known";
-      fresh = {state: "stale", asOf: d.saved_at, why: why};
-    } else fresh = {state: F.isTime(d.at) ? "fresh" : "unverified", asOf: d.at};
+    var fa = HF.assess(d, fr, now), saved = fa.saved, lastClose = fa.lastClose, savedMs = fa.savedMs, future = fa.future, closedCopy = fa.closedCopy;
+    var age = fa.age, ageOk = fa.ageOk, fresh = fa.fresh;   // the freshness rule is shared with the Portfolio page (holdings-freshness.js)
     if (!d.holdings.length) return empty("No holdings", fresh);
     var unpriced = Array.isArray(d.unpriced) ? d.unpriced.length : 0;
     var noneWorth = d.holdings.every(function (x) { return !isObj(x) || !isNum(x.value); }) || unpriced >= d.holdings.length;
@@ -330,17 +307,7 @@
       sinceLastVisit: sl, marker: marker(st, now), investors: investors, latest: cards, states: states};
   }
 
-  // Which saved days a range shows (a pick by date, no arithmetic on the values). The engine saves one value per trading day, so there is no 1D.
-  var RANGE_DAYS = {"1W": 7, "1M": 30, "1Y": 365};
-  function pick(points, range, now) {
-    var list = Array.isArray(points) ? points : [];
-    if (range === "All" || !Object.prototype.hasOwnProperty.call(RANGE_DAYS, range)) return list.length < 2 ? [] : list.slice();
-    var ist = new Date(now + 19800000), from = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - RANGE_DAYS[range])).toISOString().slice(0, 10);
-    var out = list.filter(function (p) { return typeof p.t === "string" && p.t >= from; });
-    return out.length < 2 ? [] : out;   // fewer than two days: the chart's own "No data" state
-  }
-
-  var api = {build: build, pick: pick, RANGES: ["1W", "1M", "1Y", "All"]};
+  var api = {build: build, pick: RP.pick, RANGES: RP.RANGES};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.OverviewModel = api; }
 })();

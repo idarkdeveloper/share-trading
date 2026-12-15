@@ -60,7 +60,8 @@ def _load(p):
 
 
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
-    assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json"}
+    assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
+                                          "portfolio-error.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
@@ -118,6 +119,65 @@ def test_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert saved["approvals"] == {"on": False}
 
 
+PF = HERE / "fixtures" / "next"
+PF_POSITIONS = [{"symbol": "SAMPLE-A", "qty": 100, "stop": 95.0}, {"symbol": "SAMPLE-B", "qty": 50, "stop": 180.0},
+                {"symbol": "SAMPLE-C", "qty": 10, "stop": 450.0}, {"symbol": "SAMPLE-E", "qty": 5, "stop": 900.0}]
+
+
+def _pf_gtt(now):
+    from datetime import timedelta, timezone
+    at = (now - timedelta(hours=2)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    return {s: {"smart_order_id": f"sample-gtt-{i}", "trigger": t, "limit": t - 1, "qty": q, "status": "ACTIVE", "last_error": None, "updated_at": at}
+            for i, (s, t, q) in enumerate((("SAMPLE-A", 95.0, 100), ("SAMPLE-C", 450.0, 10), ("SAMPLE-E", 900.0, 5)), 1)}
+
+
+def test_portfolio_fixture_shapes_are_the_engines_shapes(tmp_path):
+    from datetime import datetime
+
+    from trading_agent import equity_history, runner, safety
+    from trading_agent.candles import build_candles
+    from trading_agent.groww import _block_message
+    from trading_agent.timezones import IST
+
+    now = datetime(2026, 12, 15, 10, 30, tzinfo=IST)
+    live, saved, error = (_load(PF / f"portfolio-{n}.json") for n in ("live", "saved", "error"))
+    assert set(live) == set(saved) == set(error) == {"holdings", "state", "freshness", "equity", "candles"}
+    for fx in (live, saved):   # the rows and totals are runner._assemble's own, to the last digit
+        rows = [{k: h[k] for k in ("symbol", "name", "exchange", "kind", "maturity")} | {"qty": h["qty"], "sellable_qty": h["sellable_qty"], "avg_price": h["avg_price"],
+                "price": h["price"]} for h in fx["holdings"]["holdings"]]
+        want = runner._assemble(rows, fx["holdings"]["at"])
+        for k in want:
+            assert fx["holdings"][k] == want[k] or k == "holdings", k
+        assert [{k: v for k, v in h.items() if k != "price_src"} for h in fx["holdings"]["holdings"]] == want["holdings"]
+    h = live["holdings"]
+    assert len(h["holdings"]) == 5 and h["unpriced"] == ["SAMPLE-C"] and [x for x in h["holdings"] if x["price"] is None][0]["value"] is None
+    assert {"cash", "cash_as_of", "prices_as_of", "bands", "filter_flags", "corp_actions", "corp_actions_note"} <= set(h)
+    s = saved["holdings"]
+    assert s["source"] == "saved" and s["market_closed"] is True and s["age_trading_days"] == runner.trading_days_old(s["saved_at"], now) == 3
+    assert s["prices"] == "yahoo (delayed)" and s["cash"] is None
+    e = error["holdings"]
+    assert set(e) == {"linked", "error", "blocked_until", "cooldown_until"} and e["linked"] is True and "holdings" not in e
+    until = datetime.fromisoformat(e["blocked_until"])
+    assert e["error"] == _block_message(429, until, now, None)
+    # the stop column's source: the protection map the dashboard sends, rebuilt by the engine from the same invented inputs
+    (tmp_path / safety.WATCH_FILE).write_text(json.dumps({"at": "2026-12-15T10:29:30+05:30", "every": 60, "last_error": None,
+                                                           "tick_finished": "2026-12-15T10:29:31+05:30"}), encoding="utf-8")
+    want_prot = safety.protection_map(PF_POSITIONS, _pf_gtt(now), live_orders=True, watch=safety.watch_info(tmp_path, now, True))
+    assert live["state"]["protection"] == want_prot and set(want_prot) == {"live_orders", "default", "by_symbol"}
+    assert {p["kind"] for p in want_prot["by_symbol"].values()} == {"gtt", "server"} and want_prot["default"]["kind"] == "none"
+    assert set(live["state"]) == {"now", "page", "settings", "connections", "protection", "live_orders", "halt"} and live["state"]["page"] == "live"
+    # the value history: equity_history.read_days writes exactly {day, value, invested}
+    for day, value, invested in ((d["day"], d["value"], d["invested"]) for d in live["equity"]["days"]):
+        equity_history.record_day(tmp_path, day, value, invested)
+    assert equity_history.read_days(tmp_path) == live["equity"]["days"] and set(live["equity"]) == {"days"}
+    # the candles: the engine's own answer for the symbol, 1M range
+    for sym, ans in live["candles"].items():
+        bars = [{"date": b["time"], "open": b["open"], "high": b["high"], "low": b["low"], "close": b["close"], "volume": b["volume"]} for b in ans["bars"]]
+        assert ans == build_candles(sym, "1M", bars, None), sym
+    assert live["candles"]["SAMPLE-C"]["bars"] == [] and live["candles"]["SAMPLE-C"]["error"] == "price history unavailable"
+    assert set(live["freshness"]) == {"prices"} and set(live["freshness"]["prices"]) == {"last_close", "bar_at"}
+
+
 def test_integration_and_approvals_top_levels_are_what_the_engine_returns(settings):
     from trading_agent import live_approval
     from trading_agent.broker import LocalPaperBroker
@@ -135,7 +195,7 @@ def test_deal_sizes_in_the_fixtures_are_forms_the_engine_writes():
     # built by calling those. There is no pure function to run backwards, so this pins the forms they write: "N sh", "N sh @ ₹P", "N sh (₹V)",
     # "N sh @ P" (US, no rupee sign), a dollar range, merged "a + b" parts, or empty.
     form = re.compile(r"^(\d[\d,]* sh( @ ₹[\d.,]+| @ [\d.]+| \(₹[\d.,]+\))?|\$[\d,]+ - \$[\d,]+|)$")
-    for p in FIXTURES:
+    for p in [f for f in FIXTURES if f.name.startswith("overview-")]:
         for deal in _load(p)["state"]["deals"]:
             assert all(form.match(part) for part in deal["size"].split(" + ")), f"{p.name}: {deal['size']!r}"
 

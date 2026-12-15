@@ -47,3 +47,23 @@ Not checked against a function, because the engine has none to call: a recommend
 `record_recommendation` tool in `trading_agent/agent.py` (action, ticker, headline, rationale, confidence, suggested_notional_usd,
 currency, investor) with `at` added by `State.record_recommendation`; `index` and `dismissed` are added by the dashboard. That key list is
 frozen in the test and must be updated by hand if the tool changes.
+
+## The Portfolio fixtures (`portfolio-live.json`, `portfolio-saved.json`, `portfolio-error.json`)
+
+Same rules: invented names, answers shaped by the engine's own functions, key sets and values checked again by
+`test_portfolio_fixture_shapes_are_the_engines_shapes`. Each file holds the answer of the routes the Portfolio model reads, under the key the model uses.
+
+| key | route | engine function it mirrors |
+|---|---|---|
+| `holdings` | `GET /api/my-portfolio` | live: `runner._assemble` over five invented holdings (`SAMPLE-C` has no price, so it is in `unpriced`) plus `bands`, `filter_flags`, `corp_actions`, `corp_actions_note`, `cash`, `cash_as_of`, `prices_as_of`, `prices_src`. Saved: `runner._from_snapshot`'s keys (`source`, `saved_at`, `reason`, `prices`, `age_trading_days`, `market_closed`) plus `blocked_until`, `cooldown_until`, three trading days old. Error: `{linked, error, blocked_until, cooldown_until}` with the text `groww._block_message` writes. |
+| `state` | `GET /api/state` | A subset of `App.snapshot`: `now`, `page`, `settings` (`groww_gtt_stops`), `connections` (`groww_gtt_active`), `protection` (`safety.protection_map`: `SAMPLE-A`, `SAMPLE-C`, `SAMPLE-E` have a GTT at Groww, `SAMPLE-B` only a server stop that alerts, `SAMPLE-D` nothing), `live_orders`, `halt`. |
+| `freshness` | `GET /api/freshness` | Only `prices.last_close` and `prices.bar_at` (what the saved-copy rule compares against). |
+| `equity` | `GET /api/equity-history` | `equity_history.read_days`: `{days: [{day, value, invested}]}`. |
+| `candles` | `GET /api/candles?ticker=...&range=1M`, one answer per symbol | `candles.build_candles`; `SAMPLE-C` is the engine's own "price history unavailable" answer. |
+
+### What the engine does not supply for the real portfolio
+
+- A share of the portfolio per holding (the old page divides in the browser; the engine sends no weight), so the new page has no such column.
+- A day change per holding or for the whole (no GET route returns one), so there is no "Today" column.
+- A drawdown, risk or return series. `equity_stats` in `/api/state` is computed from the agent's own account curve (`state.equity_history` for the broker in use), not from the Groww holdings.
+- A realised profit: that comes from the imported Groww reports (a later task).
