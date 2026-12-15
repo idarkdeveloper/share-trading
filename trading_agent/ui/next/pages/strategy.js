@@ -1,0 +1,297 @@
+// The Strategy lab page: the friction gate, the settings in force (read-only), the six paper accounts, and the slots the research results fill
+// (strategy-results.js, through IDEV.StrategyResults.sections). This page only reads. It starts no backtest, screen or signal lab, changes no setting and places
+// no order; every request here is a GET and a result is research, not a recommendation. The model (strategy-model.js) decides every word and figure; this file
+// draws them with the stage 1 and 5 components, escapes engine text everywhere (title attributes included) and wires: a retry per section, Refresh on the paper
+// accounts and the account tabs.
+//  - the state comes from the shell's shared read (deps.State({maxAgeMs: 60000})), on render and every 60 seconds while the page is shown and the tab visible;
+//    the page never reads /api/state itself. The paper accounts are read on render, on Refresh and on their retry only (one in flight);
+//  - one Loader per section and a sequence number per load, so a late or older answer never draws and one failing section never marks another;
+//  - a failed refresh keeps the earlier figures on screen, marked with the time of the read they came from, with one retry; the plain error section only when
+//    nothing was ever read;
+//  - every time shown is made from deps.now(), the page's clock, so nothing depends on the real date;
+//  - the chosen paper account lives in the address (acct) through IDEV.Address, never in browser storage.
+// A results section is {id, title, draw(stateResult, params, now) -> {state, message?, body}, onClick?(target, ctx) -> boolean}; ctx is {params(), setParams(o),
+// repaint()}. create(deps) is for tests; the browser registers one instance as "strategy".
+(function () {
+  "use strict";
+  var isNode = typeof module !== "undefined" && module.exports;
+  function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
+  var Sec = lib("Section", "../components/section.js"), F = lib("Format", "../components/format.js"), Table = lib("DataTable", "../components/data-table.js");
+  var Metric = lib("MetricCard", "../components/metric-card.js");
+
+  var EVERY_MS = 60000;
+  var LEAD = "Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order.";
+  var TITLES = {"sg-friction": "Friction gate", "sg-params": "Settings in force", "sg-paper": "Paper accounts", "sg-factor": "Portfolio backtest", "sg-validation": "Is it skill or luck?",
+    "sg-signals": "Signal lab", "sg-screen": "Factor screen", "sg-deals": "Investor deals backtest"};
+  var RESULT_SLOTS = ["sg-factor", "sg-validation", "sg-signals", "sg-screen", "sg-deals"];
+  var STATE_SLOTS = ["sg-friction", "sg-params"];
+  var NAMES = ["sg-friction", "sg-params", "sg-paper"].concat(RESULT_SLOTS);
+  var TONES = ["profit", "loss", "warning", "flat", "none"];
+  var MARK = {Passed: "✓", Failed: "✕", Incomplete: "…", "Not evaluated": "–"};   // a mark as well as a colour
+  var GROUPS = [["settings", "From the Settings card"], ["server", "From the server's settings file"], ["code", "Fixed in the engine"]];
+
+  function tone(t) { return TONES.indexOf(t) >= 0 ? t : "none"; }
+  function esc(v) { return F.esc(F.shown(v)); }
+  function section(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)).replace("<h2 id=", '<h2 tabindex="-1" id='); }
+
+  // ---- drawing -----------------------------------------------------------------------------------------------------------------
+  function box(label, head, body) {
+    return '<div class="table-box sg-table" tabindex="0" role="region" aria-label="' + F.esc(label) + '"><table><caption class="ov-sr">' + esc(label) + "</caption><thead><tr>" +
+      head.map(function (h) { return '<th scope="col"' + (h[1] ? ' data-align="' + h[1] + '"' : "") + ">" + esc(h[0]) + "</th>"; }).join("") + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+  }
+  function verdictCell(v, extra) {
+    return '<td class="sg-verdict" data-tone="' + tone(v.tone) + '" data-verdict="' + F.esc(v.word) + '"' + (extra || "") + '><span aria-hidden="true">' + (MARK[v.word] || "") + "</span> " + esc(v.text) + "</td>";
+  }
+  function toned(t, text, align) { return "<td" + (align ? ' data-align="' + align + '"' : "") + ' data-tone="' + tone(t) + '">' + esc(text) + "</td>"; }
+
+  function frictionBody(m) {
+    var g = m.gate, v = g.verdict;
+    var head = '<div class="sg-gate" data-tone="' + tone(v.tone) + '" data-verdict="' + F.esc(v.word) + '"><span class="sg-gate-word"><span aria-hidden="true">' + (MARK[v.word] || "") + "</span> " + esc(v.text) +
+      '</span><p class="sg-gate-text">' + esc(g.text) + "</p></div>" + '<p class="sg-note">The gate only reports. It changes no setting.</p>';
+    if (!m.figures.length && !m.checks.length) return head;
+    var tiles = '<div class="sg-tiles">' + m.figures.map(function (f) { return Metric.html({label: f.label, value: f.value, tone: f.tone}); }).join("") + "</div>";
+    var checks = m.checks.length ? box("Friction checks", [["Check"], ["Verdict"], ["Target"], ["What the engine measured"]], m.checks.map(function (c) {
+      return "<tr><td>" + esc(c.name) + "</td>" + verdictCell(c.verdict) + "<td>" + esc(c.target) + '</td><td class="sg-wrap">' + esc(c.text) + "</td></tr>";
+    }).join("")) : "";
+    var rebs = m.rebalances.length ? box("Monthly rebalances", [["Date"], ["Kind"], ["Turnover", "right"], ["Charges", "right"], ["Active share", "right"]], m.rebalances.map(function (r) {
+      return "<tr><td>" + esc(r.date) + "</td><td>" + esc(r.kind) + '</td><td data-align="right">' + esc(r.turnover) + '</td><td data-align="right">' + esc(r.charges) + '</td><td data-align="right">' + esc(r.activeShare) + "</td></tr>";
+    }).join("")) : '<p class="sg-note">No rebalance is recorded yet.</p>';
+    var line = '<p class="sg-note">' + (m.since ? "Started " + esc(m.since) + " · " : "") + "last rebalance " + esc(m.lastRebalance) + ".</p>";
+    return head + tiles + line + checks + rebs;
+  }
+
+  function paramsBody(m) {
+    var out = '<p class="sg-note">Read-only. Nothing here can be changed from this page.</p>';
+    GROUPS.forEach(function (g) {
+      var rows = m.rows.filter(function (r) { return r.where === g[0]; });
+      if (!rows.length) return;
+      out += '<div class="sg-group" data-where="' + g[0] + '"><h3 class="sg-sub">' + esc(g[1]) + '</h3><p class="sg-note">' + esc(m.notes[g[0]]) + "</p><dl class=\"sg-dl\">" +
+        rows.map(function (r) { return '<div data-where="' + r.where + '"><dt>' + esc(r.label) + "</dt><dd>" + esc(r.value) + "</dd></div>"; }).join("") + "</dl></div>";
+    });
+    return out;
+  }
+
+  function accountsBody(m, ctx) {
+    var started = m.rows.filter(function (r) { return r.status === "Started"; });
+    var tabs = started.length ? '<div class="sg-tabs" role="tablist" aria-label="Paper account">' + started.map(function (r) {
+      return '<button type="button" role="tab" class="sg-tab" data-acct="' + F.esc(r.key) + '" aria-selected="' + (r.key === m.chosen ? "true" : "false") + '">' + esc(r.title) + "</button>";
+    }).join("") + "</div>" : "";
+    var rows = m.rows.map(function (r) {
+      var name = '<td class="sg-name"><b>' + esc(r.title) + "</b></td>", status = '<td class="sg-status" data-status="' + F.esc(r.status) + '">' + esc(r.status) + "</td>";
+      if (r.status !== "Started") {
+        var why = r.status === "Unreadable" ? "Could not be read: " + F.shown(r.error) : r.about;
+        return "<tr data-key=\"" + F.esc(r.key) + '">' + name + status + '<td colspan="9" class="sg-wrap" title="' + F.esc(why) + '">' + esc(why) + "</td></tr>";
+      }
+      return '<tr data-key="' + F.esc(r.key) + '">' + name + status + '<td data-align="right">' + esc(r.value) + "</td>" + toned(r.retTone, r.ret, "right") + toned(r.gapTone, r.gap, "right") +
+        '<td data-align="right">' + esc(r.worst) + '</td><td data-align="right">' + esc(r.nifty) + '</td><td data-align="right">' + esc(r.cash) + '</td><td data-align="right">' + esc(r.charges) +
+        '</td><td data-align="right">' + esc(r.rebalances) + '</td><td class="sg-nowrap">' + esc(r.since) + "</td></tr>";
+    }).join("");
+    var table = box("The six paper accounts", [["Account"], ["Status"], ["Value", "right"], ["Return", "right"], ["Gap to its fund", "right"], ["Worst fall", "right"], ["Gap to Nifty 50", "right"],
+      ["Gap to cash", "right"], ["Charges", "right"], ["Rebalances", "right"], ["Since"]], rows);
+    var hold = m.holdings.length ? '<h3 class="sg-sub">Holdings of the chosen account</h3>' + box("Holdings", [["Stock"], ["Shares", "right"], ["Value", "right"], ["Weight", "right"]], m.holdings.map(function (h) {
+      return "<tr><td>" + esc(h.symbol) + '</td><td data-align="right">' + esc(h.qty) + '</td><td data-align="right">' + esc(h.value) + '</td><td data-align="right">' + esc(h.weight) + "</td></tr>";
+    }).join("")) : "";
+    var chart = m.chart ? '<div data-chart-mount></div><p class="sg-note">' + esc(m.chart.title) + ", as the engine stores it. The dashed line is " + esc(m.chart.compareLabel) + ".</p>" : (started.length ? '<p class="sg-note">No value history is recorded for this account yet.</p>' : "");
+    return '<p class="sg-note">' + esc(m.note) + "</p>" + (m.message ? '<p class="sg-note">' + esc(m.message) + "</p>" : "") + ctx.bar + tabs + table + chart + hold;
+  }
+
+  // ---- the page ----------------------------------------------------------------------------------------------------------------
+  function create(deps) {
+    var Model = deps.Model, Strategy = deps.Strategy, Address = deps.Address;
+    var alive = false, root = null, onClick = null, onVisible = null, onScroll = null, timer = null, seq = 0, focusId = null;
+    var loaders = {}, stamp = {}, lastHtml = {};
+    var stateGood = null, stateAt = null, stateStale = false, stateRes = null, paperRes = null, paperGood = null, paperAt = null, paperBusy = false, paperStale = false, chosen = null, chart = null;
+
+    function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
+    function put(name, html) { var el = slot(name); if (!el || lastHtml[name] === html) return; lastHtml[name] = html; el.innerHTML = html; }
+    function now() { return deps.now(); }
+    function results() { var r = deps.Results || (typeof window !== "undefined" && window.IDEV ? window.IDEV.StrategyResults : null); return r && Array.isArray(r.sections) ? r.sections : []; }
+    function addr() { var h = deps.win && deps.win.location ? deps.win.location.hash : ""; return Address.parse(typeof h === "string" ? h : "").params; }
+    function setParams(o) {
+      var cur = addr(), next = {}, k;
+      for (k in cur) if (Object.prototype.hasOwnProperty.call(cur, k)) next[k] = cur[k];
+      for (k in o) if (Object.prototype.hasOwnProperty.call(o, k)) { if (o[k] === null) delete next[k]; else next[k] = o[k]; }
+      try { Address.replace("strategy", next, deps.history); } catch (e) { /* a document that may not rewrite its address still shows the chosen account */ }
+    }
+    function focusHeading(id) { var el = slot(id), h = el ? el.querySelector("h2") : null; if (h && typeof h.focus === "function") h.focus(); }
+
+    function cue() {
+      var boxes = root && typeof root.querySelectorAll === "function" ? root.querySelectorAll(".table-box") : [];
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i];
+        if (typeof b.setAttribute !== "function") continue;
+        if (Table.moreToRight(b)) b.setAttribute("data-more", "right"); else if (typeof b.removeAttribute === "function") b.removeAttribute("data-more");
+      }
+    }
+
+    function fresh(at, stale) { return {state: stale ? "stale" : "fresh", asOf: at, now: now()}; }
+    function staleLine(id, at) {
+      return '<div class="sg-stale" data-stale="true"><p class="sg-note" data-tone="warning">From the read at ' + esc(at === null ? "a time not known" : F.ist(at, now())) +
+        '; the refresh failed.</p><button type="button" class="section-retry" data-retry="' + id + '">Try again</button></div>';
+    }
+
+    // ---- the state-fed sections ------------------------------------------------------------------------------------------------
+    function stateSection(id, build) {
+      if (!stateGood) return section(id, {state: "error", message: Model.ERROR_TEXT});
+      var m = build(stateGood);
+      var pre = stateStale ? staleLine(id, stateAt) : "";
+      if (m.state === "error") return section(id, {state: "error", message: m.message});
+      if (m.state === "empty") return section(id, {state: "empty", message: m.message});
+      return section(id, {state: "ready", body: pre + m.body, freshness: fresh(stateAt, stateStale)});
+    }
+    function drawFriction() { return stateSection("sg-friction", function (g) { var m = Model.friction(g, now()); return m.state === "ready" ? {state: "ready", body: frictionBody(m)} : m; }); }
+    function drawParams() { return stateSection("sg-params", function (g) { return {state: "ready", body: paramsBody(Model.params(g, paperGood || paperRes))}; }); }
+    function drawResult(def) {
+      if (!stateGood) return section(def.id, {state: "error", message: Model.ERROR_TEXT});
+      var r;
+      try { r = def.draw(stateGood, addr(), now()); } catch (e) { r = {state: "error", message: Model.ERROR_TEXT}; }
+      if (!r || typeof r !== "object") r = {state: "error", message: Model.ERROR_TEXT};
+      if (r.state === "ready") return Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: "ready", body: (stateStale ? staleLine(def.id, stateAt) : "") + (typeof r.body === "string" ? r.body : "")}).replace("<h2 id=", '<h2 tabindex="-1" id=');
+      return Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: r.state === "empty" ? "empty" : "error", message: r.message}).replace("<h2 id=", '<h2 tabindex="-1" id=');
+    }
+    function resultDefs() { var out = {}; results().forEach(function (d) { if (d && typeof d.id === "string" && RESULT_SLOTS.indexOf(d.id) >= 0 && typeof d.draw === "function") out[d.id] = d; }); return out; }
+
+    function paintState(only) {
+      if (!alive) return;
+      var defs = resultDefs();
+      STATE_SLOTS.forEach(function (id) { if (only && only !== id) return; put(id, id === "sg-friction" ? drawFriction() : drawParams()); });
+      RESULT_SLOTS.forEach(function (id) {
+        if (only && only !== id) return;
+        put(id, defs[id] ? drawResult(defs[id]) : section(id, {state: "loading"}));
+      });
+      cue();
+      if (focusId && (only === focusId || !only)) { focusHeading(focusId); focusId = null; }
+    }
+
+    function stateLoaded(res) {
+      stateRes = res;
+      if (res.state && res.state.ok === true) { stateGood = res.state; stateAt = now(); stateStale = false; }
+      else if (stateGood) stateStale = true;
+      else stateGood = null;
+      paintState();
+    }
+    function showStateLoading() { STATE_SLOTS.concat(RESULT_SLOTS).forEach(function (id) { if (!stateGood) put(id, section(id, {state: "loading"})); }); }
+    function loadState(first) {
+      var s = ++seq; stamp.state = s;
+      if (first) showStateLoading();
+      return loaders.state.load({state: function () { return deps.State({maxAgeMs: 60000}); }}).then(function (res) { if (!alive || res === null || stamp.state !== s) return; stateLoaded(res); });
+    }
+
+    // ---- the paper accounts -----------------------------------------------------------------------------------------------------
+    function paperBar() {
+      if (paperStale) return "";   // the stale line carries the one retry
+      return '<div class="sg-actions"><button type="button" class="ov-button" data-action="refresh-paper"' + (paperBusy ? " disabled" : "") + ">" + (paperBusy ? "Refreshing…" : "Refresh") + '</button><span class="sg-note">' +
+        (paperBusy ? "Reading the stored files…" : paperAt === null ? "" : "Read at " + esc(F.ist(paperAt, now())) + ".") + "</span></div>";
+    }
+    function drawPaper() {
+      var good = paperGood ? Model.accounts(paperGood, chosen) : null;
+      var bar = paperBar();
+      if (good && good.state === "ready") {
+        chosen = good.chosen; chart = good;
+        return section("sg-paper", {state: "ready", body: (paperStale ? staleLine("sg-paper", paperAt) : "") + accountsBody(good, {bar: bar}), freshness: fresh(paperAt, paperStale)});
+      }
+      if (good && good.state === "empty") return section("sg-paper", {state: "empty", message: good.message}).replace(/<\/section>$/, bar + "</section>");
+      chart = null;
+      return section("sg-paper", {state: "error", message: Model.ERROR_TEXT});
+    }
+    function mountChart() {
+      var el = slot("sg-paper"), mount = el && typeof el.querySelector === "function" ? el.querySelector("[data-chart-mount]") : null;
+      if (!mount || !chart || !chart.chart || !deps.Chart) return;
+      try { deps.Chart.mount(mount, {title: chart.chart.title, points: chart.chart.points, compare: chart.chart.compare}); } catch (e) { /* the chart is a picture of a table already shown */ }
+    }
+    function paintPaper() {
+      if (!alive) return;
+      lastHtml["sg-paper"] = null;
+      var html = drawPaper();
+      put("sg-paper", html);
+      cue(); mountChart();
+      paintState("sg-params");   // the universe comes from this read
+      if (focusId === "sg-paper") { focusHeading("sg-paper"); focusId = null; }
+    }
+    function paperLoaded(res) {
+      paperBusy = false; paperRes = res.paper;
+      if (res.paper && res.paper.ok === true) { paperGood = res.paper; paperAt = now(); paperStale = false; }
+      else if (paperGood) paperStale = true;
+      paintPaper();
+    }
+    function loadPaper() {
+      var s = ++seq; stamp.paper = s; paperBusy = true;
+      if (paperGood) paintPaper(); else put("sg-paper", section("sg-paper", {state: "loading"}));
+      return loaders.paper.load({paper: function () { return Strategy.paperAccounts(); }}).then(function (res) { if (!alive || res === null || stamp.paper !== s) return; paperLoaded(res); });
+    }
+
+    function startTimer() { if (timer === null) timer = deps.setInterval(function () { if (alive && deps.doc.hidden !== true) loadState(false); }, EVERY_MS); }
+    function stopTimer() { if (timer !== null) { deps.clearInterval(timer); timer = null; } }
+
+    function retry(id) {
+      if (id === "sg-paper") { if (paperBusy) return; focusId = id; loadPaper(); return; }
+      if (NAMES.indexOf(id) < 0) return;
+      focusId = id; if (!stateGood) put(id, section(id, {state: "loading"}));
+      loadState(false);
+    }
+    function chooseAccount(key) {
+      if (typeof key !== "string" || !paperGood) return;
+      var m = Model.accounts(paperGood, key);
+      if (m.state !== "ready" || m.chosen !== key) return;
+      chosen = key; setParams({acct: key});
+      paintPaper();
+    }
+
+    function ctx() { return {params: addr, setParams: setParams, repaint: function () { paintState(); }}; }
+
+    function teardown() {
+      alive = false;
+      Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
+      stopTimer();
+      if (root && onClick) root.removeEventListener("click", onClick);
+      if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
+      if (onScroll && deps.win) deps.win.removeEventListener("resize", onScroll);
+      if (onVisible && deps.doc) deps.doc.removeEventListener("visibilitychange", onVisible);
+      root = onClick = onVisible = onScroll = null; paperBusy = false; focusId = null;
+    }
+
+    function render(el) {
+      teardown();
+      alive = true; root = el; lastHtml = {}; stamp = {}; stateGood = null; stateAt = null; stateStale = false; stateRes = null; paperRes = null; paperGood = null; paperAt = null; paperBusy = false; paperStale = false; focusId = null; chart = null;
+      var want = addr().acct; chosen = typeof want === "string" ? want : null;
+      ["state", "paper"].forEach(function (k) { loaders[k] = deps.Loader.create(); });
+      el.innerHTML = '<div class="sg-page"><p class="sg-lead">' + F.esc(LEAD) + '</p><div class="sg-top"><div data-slot="sg-friction"></div><div data-slot="sg-params"></div></div><div data-slot="sg-paper"></div>' +
+        RESULT_SLOTS.map(function (id) { return '<div data-slot="' + id + '"></div>'; }).join("") + "</div>";
+      onClick = function (e) {
+        var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
+        if (!t) return;
+        var r = t.closest("button[data-retry]");
+        if (r) { retry(r.getAttribute("data-retry")); return; }
+        var tab = t.closest('button[role="tab"][data-acct]');
+        if (tab) { chooseAccount(tab.getAttribute("data-acct")); return; }
+        var a = t.closest("button[data-action]");
+        if (a && a.disabled !== true && a.getAttribute("data-action") === "refresh-paper") { if (!paperBusy) loadPaper(); return; }
+        var defs = resultDefs();
+        for (var k in defs) if (typeof defs[k].onClick === "function" && defs[k].onClick(t, ctx()) === true) return;
+      };
+      onVisible = function () { if (deps.doc.hidden === true) stopTimer(); else { startTimer(); loadState(false); } };
+      onScroll = function () { cue(); };
+      el.addEventListener("click", onClick);
+      el.addEventListener("scroll", onScroll, true);
+      if (deps.win && deps.win.addEventListener) deps.win.addEventListener("resize", onScroll);
+      deps.doc.addEventListener("visibilitychange", onVisible);
+      if (deps.doc.hidden !== true) startTimer();
+      return Promise.all([loadState(true), loadPaper()]);
+    }
+
+    return {render: render, leave: teardown};
+  }
+
+  var api = {create: create, SECTIONS: NAMES, LEAD: LEAD};
+  if (isNode) module.exports = api;
+  if (typeof window !== "undefined") {
+    window.IDEV = window.IDEV || {};
+    window.IDEV.StrategyPage = api;
+    var I = window.IDEV;
+    if (I.App && I.StrategyService && I.Loader && I.StrategyModel && I.ChartPanel && I.Address) {
+      I.App.register("strategy", create({State: function (o) { return I.App.stateData(o); }, Strategy: I.StrategyService, Loader: I.Loader, Model: I.StrategyModel, Address: I.Address, Chart: I.ChartPanel,
+        history: window.history, doc: document, win: window, now: function () { return Date.now(); },
+        setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
+    }
+  }
+})();

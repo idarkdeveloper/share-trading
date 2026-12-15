@@ -24,7 +24,7 @@ def test_strategy_services_and_page_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 9
+    assert out["n"] >= 36
 
 
 def _fx():
@@ -159,3 +159,19 @@ def test_the_paper_accounts_read_is_named_in_the_strategy_service_alone():
     assert html.index("services/research-service.js") < html.index("services/strategy-service.js") < html.index("state/loader.js")
     src = (NEXT / "services" / "strategy-service.js").read_text(encoding="utf-8")
     assert re.findall(r'Api\.(get|post)\("([^"]+)"', src) == [("get", "/api/paper-accounts")]
+
+
+def test_the_strategy_page_reads_only_and_stays_within_its_files():
+    page = (NEXT / "pages" / "strategy.js").read_text(encoding="utf-8")
+    model = (NEXT / "pages" / "strategy-model.js").read_text(encoding="utf-8")
+    css = (NEXT / "styles" / "strategy.css").read_text(encoding="utf-8")
+    for name, text in (("strategy.js", page), ("strategy-model.js", model)):
+        code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("//"))
+        for banned in (".post(", "fetch(", "XMLHttpRequest", "localStorage", "sessionStorage", "document.cookie", "eval(", "new Function", "/api/", "Paper trading only", "liveSeen"):
+            assert banned not in code, f"{name} holds {banned!r}"
+        assert not re.search(r">\s*(Run|Start|Execute|Enable|Apply)\b", code), name   # no button text that starts a tool
+    assert "Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order." in page
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    order = ["pages/research.js", "pages/strategy-model.js", "pages/strategy.js", "pages/gallery.js"]
+    assert [html.index(o) for o in order] == sorted(html.index(o) for o in order) and "styles/strategy.css" in html
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(|@import", css), "fills come from the tokens, nothing is fetched"

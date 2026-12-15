@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
 //   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
@@ -24,6 +24,7 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..');
 const SHOTS = process.argv.includes('--shots');
 const STAGE5 = process.argv.includes('--stage5');
+const STAGE7 = process.argv.includes('--stage7');   // the Strategy lab, fixture-fed (see "Stage 7" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
 const ARG_BASE = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const OUT = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage1');
@@ -215,7 +216,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   if (/Mode not known/i.test(mode)) fail(`the header says "${mode}" although the sample dashboard answered`);
   if (st) {
     if (!/Recommendations only|Dry run|Practice|Real orders|All trading is stopped/.test(mode)) fail(`the header does not name a real mode: "${mode}"`);
-    await stage5Settle(page, fail);
+    await stage5Settle(page, fail, st.loadingOk || []);
     if (stateReads > 2) fail(`${stateReads} GET /api/state requests while the page loaded: the header and the page must share one read (at most 2)`);
     if (st.prepare) await st.prepare(page, fail);
   }
@@ -534,10 +535,11 @@ function fixtureHandler(answers, origin, fail, post) {
 }
 
 // Waits for the sections to leave "Loading…" (5 seconds at most) and for the sparklines to arrive; a section still loading is a failure.
-async function stage5Settle(page, fail) {
-  try { await page.waitForFunction(() => !document.querySelector('#page [data-state="loading"]'), null, { timeout: 5000 }); }
+async function stage5Settle(page, fail, loadingOk = []) {   // loadingOk: sections that are meant to stay on "Loading…" (the Strategy lab's slots that a later task fills)
+  const still = (ok) => [...document.querySelectorAll('#page [data-state="loading"]')].map((s) => s.getAttribute('data-section')).filter((n) => !ok.includes(n));
+  try { await page.waitForFunction((ok) => [...document.querySelectorAll('#page [data-state="loading"]')].every((s) => ok.includes(s.getAttribute('data-section'))), loadingOk, { timeout: 5000 }); }
   catch (e) {
-    const names = await page.evaluate(() => [...document.querySelectorAll('#page [data-state="loading"]')].map((s) => s.getAttribute('data-section')));
+    const names = await page.evaluate(still, loadingOk);
     fail(`still "Loading…" after 5 seconds: ${names.join(', ')}`);
   }
   await page.waitForFunction(() => !document.querySelector('#page .spark-wait'), null, { timeout: 5000 }).catch(() => fail('a 30-day line is still waiting after 5 seconds'));
@@ -571,6 +573,7 @@ function shortFigureLines() {
 async function stage5Checks(page, id, st, width, fail) {
   if (id === 'deals') return deals6Checks(page, st, width, fail);
   if (id === 'research') return research6Checks(page, st, width, fail);
+  if (id === 'strategy') return strategy7Checks(page, st, width, fail);
   const text = await page.evaluate(() => document.body.innerText);
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
   if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
@@ -1270,9 +1273,119 @@ async function runResearch6(browser, base, problems, shots) {
   }
 }
 
+
+// ===================== Stage 7: the Strategy lab (friction gate, settings in force, paper accounts), fed from tests/fixtures/next/strategy-accounts.json =====
+// Read-only by construction: the fixture handler answers every GET (and fails the run on a GET without a fixture, on any POST and on any other host), and nothing on this
+// page can send anything. /api/backtest, /api/screen, /api/factor-backtest, /api/signal-lab and /api/jobs have no fixture on purpose: asking for one fails the run.
+// The five result slots are filled by a later task, so they stay on "Loading…" here (st.loadingOk). With --shots the pictures go to $STAGE7_SHOTS (default docs/design/rebuild/stage7).
+const STAGE7_STATES = [   // [name, state fixture, paper fixture, every width?, allowed HTTP errors]
+  ['live', 'state_forward_clear', 'paper', true, []],
+  ['tripped', 'state_forward_tripped', 'paper', true, []],
+  ['new', 'state_forward_new', 'paper', false, []],
+  ['unreadable', 'state_forward_unreadable', 'paper', false, []],
+  ['hostile', 'state_forward_hostile', 'paper_hostile', false, []],
+  ['empty', 'state_empty', 'paper_none', true, []],
+  ['failing', 'state_forward_clear', 'paper_failed', false, [{ path: '/api/paper-accounts', status: 500 }]],
+  ['refreshfailed', 'state_forward_clear', 'paper', false, [{ path: '/api/paper-accounts', status: 500 }]],
+];
+const STRATEGY_SLOTS = ['sg-factor', 'sg-validation', 'sg-signals', 'sg-screen', 'sg-deals'];
+function strategyAnswers(name, stateKey, paperKey) {
+  const fx = FX('strategy-accounts'), ov = FX('overview-live'), hits = { paper: 0 };
+  let reads = 0;
+  return { '/api/state': fx[stateKey], '/api/approvals': { on: false }, '/api/freshness': ov.freshness, __hits: hits,
+    '/api/paper-accounts': name === 'refreshfailed' ? () => (hits.paper++, ++reads === 1 ? fx.paper : fx.paper_failed) : () => (hits.paper++, fx[paperKey]) };
+}
+async function strategy7Checks(page, st, width, fail) {
+  const text = await page.evaluate(() => document.body.innerText);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/i, /\bExecute\b/, /Buy now/i, /Paper buy/i, /Place (REAL |practice )?order/i]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (store.local.length || store.session.length || store.cookie) fail(`something is in browser storage: ${JSON.stringify(store)}`);
+  (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
+  (await page.evaluate(shortFigureLines)).forEach((t) => fail(t));
+  const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
+  const loading = Object.fromEntries(STRATEGY_SLOTS.map((n) => [n, 'loading']));
+  const want = { live: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' }, tripped: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' }, 'new': { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' },
+    unreadable: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' }, hostile: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' },
+    empty: { 'sg-friction': 'empty', 'sg-params': 'ready', 'sg-paper': 'ready' }, failing: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'error' }, refreshfailed: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' } }[st.name];
+  if (JSON.stringify(sections) !== JSON.stringify({ ...want, ...loading })) fail(`the sections read ${JSON.stringify(sections)}, expected ${JSON.stringify({ ...want, ...loading })}`);
+  const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
+    .filter((e) => e.id !== 'tv-attr-logo')   // the attribution link the chart library's licence requires
+    .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('[data-retry], button[role="tab"][data-acct]') || (e.matches('[data-action="refresh-paper"]') && /^Refresh/.test(e.textContent.trim())))))
+    .map((e) => `${e.tagName.toLowerCase()}:${(e.textContent || '').trim().slice(0, 30)}`));
+  odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
+  const flat = await page.evaluate(() => document.querySelector('#page').textContent.replace(/\s+/g, ' '));
+  if (await page.locator('#page a[href]:not(#tv-attr-logo)').count()) fail('the Strategy lab holds a link');
+  if (!flat.includes('Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order.')) fail('the lead line is missing');
+  if (await page.locator('#page button').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button starts or applies something');
+  for (const w of ['Change this in Settings on the current dashboard.', "Set in the server's settings file, not on the dashboard.", "Fixed in the engine's code."]) if (!flat.includes(w)) fail(`the settings never say "${w}"`);
+  // the Verdict / Status column is fully inside the visible part of its table box (no sideways scrolling to reach it) at every width
+  const cells = await page.evaluate(() => [...document.querySelectorAll('td.sg-verdict, td.sg-status')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect();
+    return { left: r.left - b.left, right: b.right - r.right, text: c.innerText.trim().slice(0, 40) }; }));
+  cells.forEach((x) => { if (x.left < 0 || x.right < 0) fail(`the cell "${x.text}" is not fully inside the visible table box (${JSON.stringify(x)})`); });
+  const gate = await page.evaluate(() => { const g = document.querySelector('.sg-gate'); return g ? { verdict: g.getAttribute('data-verdict'), color: getComputedStyle(g.querySelector('.sg-gate-word')).color, text: g.innerText.replace(/\s+/g, ' ') } : null; });
+  const colors = await page.evaluate(() => Object.fromEntries(['profit', 'loss', 'warning', 'muted'].map((v) => { const p = document.createElement('span'); p.style.color = `var(--${v})`; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return [v, c]; })));
+  if (['live', 'tripped', 'new', 'unreadable', 'hostile'].includes(st.name)) {
+    const wantGate = { live: 'Passed', tripped: 'Failed', 'new': 'Incomplete', unreadable: 'Not evaluated', hostile: 'Not evaluated' }[st.name];
+    if (!gate || gate.verdict !== wantGate) fail(`the gate reads ${gate && gate.verdict}, expected ${wantGate}`);
+    else if (gate.verdict === 'Failed' && gate.color === colors.profit) fail('a tripped gate is drawn in the profit colour');
+    else if (gate.verdict === 'Failed' && gate.color !== colors.loss) fail('a tripped gate is not drawn in the loss colour');
+    if (gate && gate.verdict === 'Passed' && gate.color !== colors.profit) fail('a clear gate is not drawn in the profit colour');
+    const bad = await page.evaluate(() => [...document.querySelectorAll('td.sg-verdict[data-verdict="Failed"]')].map((e) => getComputedStyle(e).color));
+    bad.forEach((c) => { if (c === colors.profit) fail('a Failed check is drawn green'); });
+    if (st.name === 'tripped' && !bad.length) fail('the tripped state draws no Failed check');
+  }
+  if (st.name === 'empty' && !/The forward test has not started/.test(flat)) fail('the empty state does not say the forward test has not started');
+  if (st.name === 'live') {
+    if (!/Friction gate clear/.test(flat) || !/Prediction model/.test(flat) || !/Could not be read: JSONDecodeError/.test(flat)) fail('the live state misses the gate sentence, the model account or the unreadable account');
+    if (await page.locator('.chart-box canvas').count() < 1) fail('the paper account chart did not draw');
+    if (width === 1440) {   // choosing the model account changes the chart and the address, sends nothing, and Refresh reads the paper accounts once
+      const hits = st.answers.__hits, before = hits.paper;
+      await page.click('button[role="tab"][data-acct="model"]');
+      if ((await page.evaluate(() => location.hash)) !== '#strategy?acct=model') fail(`choosing an account left the address at ${await page.evaluate(() => location.hash)}`);
+      if (!/Prediction model: value in rupees/.test(await page.evaluate(() => document.querySelector('[data-section="sg-paper"]').innerText + document.querySelector('.chart-box').getAttribute('aria-label')))) fail('the chart did not change to the model account');
+      if (hits.paper !== before) fail('choosing an account sent a request');
+      const [resp] = await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === '/api/paper-accounts', { timeout: 5000 }).catch(() => null), page.click('button[data-action="refresh-paper"]')]);
+      if (!resp || hits.paper !== before + 1) fail('Refresh did not read the paper accounts exactly once');
+      await page.waitForFunction(() => { const b = document.querySelector('button[data-action="refresh-paper"]'); return b && !b.disabled; }, null, { timeout: 5000 }).catch(() => fail('Refresh stayed off after the answer'));
+    }
+  }
+  if (st.name === 'hostile') {
+    if (await page.locator('#page img').count()) fail("markup in the engine's error text became a real element (an img)");
+    if (!flat.includes('<img src=x onerror=alert(1)>')) fail('the hostile error text is not shown as plain text');
+  }
+  if (st.name === 'failing') {
+    if (!/Could not load this\. Try again\./.test(text) || !(await page.locator('button[data-retry="sg-paper"]').count())) fail('the failing paper section lacks its message or retry button');
+    if (/the forward folder could not be read/.test(text)) fail("the engine's error text reached the page");
+  }
+  if (st.name === 'refreshfailed') {
+    await page.click('button[data-action="refresh-paper"]');
+    await page.waitForSelector('[data-section="sg-paper"] [data-stale="true"]', { timeout: 5000 }).catch(() => fail('the failed refresh never drew the stale accounts'));
+    const t = await page.evaluate(() => document.querySelector('[data-section="sg-paper"]').innerText.replace(/\s+/g, ' '));
+    if (!/From the read at [^.]*IST; the refresh failed\./.test(t) || !/Forward test/.test(t) || !/Prediction model/.test(t)) fail('the failed refresh does not keep the earlier figures with their time');
+    const b = await page.evaluate(() => [...document.querySelectorAll('[data-section="sg-paper"] [data-retry]')].map((e) => e.textContent.trim())); if (b.length !== 1) fail(`expected one retry button, got ${JSON.stringify(b)}`);
+    await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); });
+  }
+  if (SHOTS && (st.wide || width === 1440)) {
+    const dir = process.env.STAGE7_SHOTS || path.join(ROOT, 'docs', 'design', 'rebuild', 'stage7'); fs.mkdirSync(dir, { recursive: true });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(dir, `strategy-${st.name}-${width}.png`), fullPage: true, type: 'png' });
+  }
+}
+
+async function runStage7(browser, base, problems, shots) {
+  for (const [name, stateKey, paperKey, wide, allow] of STAGE7_STATES) {
+    for (const size of wide ? SIZES : [SIZES[0]]) {
+      const st = { name, answers: strategyAnswers(name, stateKey, paperKey), allow, shoot: () => false, clock: null, wide, loadingOk: STRATEGY_SLOTS };
+      await checkOne(browser, base, 'strategy', size, problems, shots, st);
+    }
+  }
+}
+
 async function main() {
   const dir = STAGE5 ? OUT5 : STAGE6 ? OUT6 : OUT;
-  if (SHOTS && STAGE6) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
+  if (SHOTS && STAGE7) fs.mkdirSync(process.env.STAGE7_SHOTS || path.join(ROOT, 'docs', 'design', 'rebuild', 'stage7'), { recursive: true });
+  if (SHOTS && STAGE7) { /* the pictures are written by the checks themselves */ }
+  else if (SHOTS && STAGE6) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
   else if (SHOTS) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -1282,6 +1395,7 @@ async function main() {
   try {
     browser = await chromium.launch();
     if (STAGE5) await runStage5(browser, base, problems, shots);
+    else if (STAGE7) await runStage7(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else {
       for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
@@ -1295,9 +1409,9 @@ async function main() {
   }
   const total = shots.reduce((n, f) => n + fs.statSync(f).size, 0);
   console.log(`expected answers (GET /api/approvals is 403 on the sample this tool started, read as approvals off): ${expected.length}`);
-  console.log(SHOTS ? `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : 'screenshots not written (run with --shots)');
+  console.log(SHOTS && !STAGE7 ? `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : 'screenshots not written (run with --shots)');
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  if (SHOTS && !STAGE7 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
   const limitMb = STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   if (problems.length) {
