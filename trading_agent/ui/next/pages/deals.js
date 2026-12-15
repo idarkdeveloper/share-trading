@@ -21,7 +21,7 @@
 
   var SLOT = "dl-approvals", TITLE = "Offers waiting for your approval";
   var SLOTS = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];   // the four after the first are drawn by deals-sections.js
-  var UNKNOWN_FAST_MS = 120000, TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
+  var STATE_MAX_AGE_MS = 60000, STATE_POLL_MAX_AGE_MS = 20000, UNKNOWN_FAST_MS = 120000, TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
   var ID_RE = /^[0-9a-f]{12}$/;
   var SENT = "This page has already sent this order. It is not sent again unless the engine refused it and the offers read again still show it waiting.";
   var BUSY_FLOW = "Another order is being confirmed or sent. Wait for it.";
@@ -141,10 +141,18 @@
   function create(deps) {
     var Approvals = deps.Approvals, Market = deps.Market, Model = deps.ApprovalsModel, Dialog = deps.Dialog, Toast = deps.Toast, rec = recFor(Approvals);
     var alive = false, gen = 0, seq = 0, root = null, onClick = null, onVisible = null, timer = null, ticks = 0;
-    var readSeq = 0, applied = 0, raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null, unwatch = null;
+    var readSeq = 0, applied = 0, stateAt = null, raw = null, readAt = null, lastHtml = null, pollLoader = null, flowLoader = null, myDialog = false, cancelWhy = null, unwatch = null;
     var sections = null;   // the four sections under the approvals (deals-sections.js), drawn and loaded on their own
 
     function now() { return deps.now(); }
+    // The state comes from the one shared read (deps.State: {maxAgeMs} or {fresh: true}); `at` is when that read began. Without it (a test rig) it is a plain read made now.
+    function readState(opts, meta) {
+      if (typeof deps.State === "function") {
+        return Promise.resolve(deps.State(opts)).then(function (r) { if (r && r.ok === true) { meta.at = r.at; return r.data; } return Promise.reject({status: r && typeof r.status === "number" ? r.status : 0, message: r && r.message}); });
+      }
+      return Promise.resolve(Market.state()).then(function (d) { meta.at = now(); return d; });
+    }
+    function parts(opts, meta) { return {approvals: function () { return Approvals.state(); }, state: function () { return readState(opts, meta); }}; }
     function slot() { return root ? root.querySelector('[data-slot="' + SLOT + '"]') : null; }
     function toast(text, t) { try { Toast.show(text, t); } catch (e) { /* a toast never stops the page */ } }
 
@@ -163,6 +171,8 @@
       if (raw === null) return null;
       var s = shell();
       if (s.halted !== true && s.known !== true) return {approvals: raw.approvals, state: {ok: false, status: 0, message: "Mode not known"}};
+      // a state read older than a minute is no state at all: Review and Place are off until a newer one has come
+      if (raw.state && raw.state.ok === true && (stateAt === null || now() - stateAt > STATE_MAX_AGE_MS || stateAt > now())) return {approvals: raw.approvals, state: {ok: false, status: 0, message: "The engine's state is too old"}};
       return raw;
     }
     function model() { var r = rawNow(); return r === null ? null : Model.build(r, now(), local()); }
@@ -302,10 +312,10 @@
     }
 
     function load() {
-      var g = gen, s = ++seq, mark = rec.n, rs = ++readSeq;
-      return pollLoader.load({approvals: function () { return Approvals.state(); }, state: function () { return Market.state(); }}).then(function (res) {
+      var g = gen, s = ++seq, mark = rec.n, rs = ++readSeq, meta = {at: null};
+      return pollLoader.load(parts({maxAgeMs: STATE_POLL_MAX_AGE_MS}, meta)).then(function (res) {
         if (!alive || g !== gen || res === null || s !== seq || rs < applied) return;   // a read that began before the one now shown never replaces it
-        applied = rs; raw = res; readAt = now(); reconcile(); var reopened = settleReads(mark); tellShell(); draw(); watchDialog();
+        applied = rs; raw = res; readAt = now(); stateAt = meta.at; reconcile(); var reopened = settleReads(mark); tellShell(); draw(); watchDialog();
         reopened.forEach(function (id) { focusOffer(id, true); });
       });
     }
@@ -359,11 +369,11 @@
         if (yes !== true) { if (cancelWhy) toast("The confirmation was closed: " + cancelWhy + " Nothing was sent.", "warning"); cancelWhy = null; unlock(); return; }
         if (!alive || g !== gen) { unlock(); return; }   // the page was left while it was open: nothing is sent
         drawAll();   // the dialog is closed, the order is still held (rec.flow) until the re-read is done
-        var rs = ++readSeq;
-        return flowLoader.load({approvals: function () { return Approvals.state(); }, state: function () { return Market.state(); }}).then(function (fresh) {
+        var rs = ++readSeq, meta = {at: null};   // after the confirmation both reads are new ones: the offers and the state, begun after the answer 'yes'
+        return flowLoader.load(parts({fresh: true}, meta)).then(function (fresh) {
           if (!alive || g !== gen || fresh === null) { unlock(); return; }
           if (applied > rs) { toast("Nothing was sent: " + CHANGED, "warning"); unlock(); return; }   // a newer read was shown since this one began: this one is stale
-          applied = rs; raw = fresh; readAt = now(); reconcile();
+          applied = rs; raw = fresh; readAt = now(); stateAt = meta.at; reconcile();
           var c1 = allowed(id);
           if (!c1.ok) { toast("Nothing was sent: " + c1.reason, "warning"); unlock(); return; }
           // the confirmation answered 'yes' to THIS review and THIS confirmation: the same record, the same typed word, the same kind
@@ -510,7 +520,7 @@
     window.IDEV.DealsPage = api;
     var I = window.IDEV;
     if (I.App && I.ApprovalsService && I.MarketService && I.Loader && I.ApprovalsModel && I.ConfirmationDialog && I.Toast) {
-      I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, Dialog: I.ConfirmationDialog, Toast: I.Toast, Sections: I.DealsSections,
+      I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, State: function (o) { return I.App.state(o); }, Dialog: I.ConfirmationDialog, Toast: I.Toast, Sections: I.DealsSections,
         Shell: {view: function () { return I.App.shellView(); }, subscribe: function (f) { return I.App.onShellView(f); }, setOffers: function (n) { I.App.setPageOffers(n); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }

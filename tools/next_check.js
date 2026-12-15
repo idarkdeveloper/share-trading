@@ -184,6 +184,8 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
     fail(`console error: ${m.text()} (${url})`);
   });
   page.on('pageerror', (e) => fail(`page error: ${e.message}`));
+  let stateReads = 0;
+  page.on('request', (r) => { try { if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/state') stateReads += 1; } catch (e) { /* not a url */ } });
   page.on('response', (r) => {
     if (r.status() < 400 || new URL(r.url()).origin !== origin || isFavicon(r.url())) return;
     if (st && allowedHit(r.url(), r.status())) { allowedSeen.add(new URL(r.url()).pathname); return; }
@@ -211,6 +213,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   if (st) {
     if (!/Recommendations only|Dry run|Practice|Real orders|All trading is stopped/.test(mode)) fail(`the header does not name a real mode: "${mode}"`);
     await stage5Settle(page, fail);
+    if (stateReads > 2) fail(`${stateReads} GET /api/state requests while the page loaded: the header and the page must share one read (at most 2)`);
     if (st.prepare) await st.prepare(page, fail);
   }
   if (await page.isDisabled('#stop') && !(st && st.stopped)) fail('the Stop button is disabled on a dashboard that is not halted');

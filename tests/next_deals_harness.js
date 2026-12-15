@@ -776,7 +776,7 @@ check("review: one request, 'Pending checks' and every button of the offer off w
 });
 check("review: the review's time is when the request was SENT, so a slow answer does not add to its life", async () => {
   const r = rigD(); r.gates.review = defer(); const {root} = await shown(r); root.click("review", O0.id); await flush(3);
-  r.clock = NOW + 100000; r.gates.review.res(); await flush(); assert.ok(!root.find("place", O0.id).disabled);   // 100 s after it was sent
+  r.clock = NOW + 100000; r.gates.review.res(); await flush(); r.doc.fire("visibilitychange"); await flush(); assert.ok(!root.find("place", O0.id).disabled);   // (a new read first: a state older than a minute would turn Place off by itself)   // 100 s after it was sent
   r.clock = NOW + 119999; r.doc.fire("visibilitychange"); await flush(); assert.ok(!root.find("place", O0.id).disabled);
   r.clock = NOW + 120000; r.doc.fire("visibilitychange"); await flush(); assert.ok(root.find("place", O0.id).disabled && /more than 2 minutes old/.test(root.html()));
   const r2 = rigD(); r2.gates.review = defer(); const s2 = await shown(r2); s2.root.click("review", O0.id); await flush(3); r2.clock = NOW + 121000; r2.gates.review.res(); await flush();
@@ -1363,6 +1363,61 @@ check("stuck Unknown: the 5-second reading stops after 2 minutes per Unknown and
   r.clock += 2000; c = r.count("state"); const ticks = []; for (let i = 0; i < 8; i++) { const b = r.count("state"); r.tickAll(); await flush(); ticks.push(r.count("state") - b); }
   assert.strictEqual(ticks.reduce((a, b) => a + b, 0), 2, "after 2 minutes: one read in four ticks: " + JSON.stringify(ticks)); assert.ok(/Unknown: checking/.test(root.html()) && recOf(r).unknown[O0.id] === true);
   const q = rigD(), s = await shown(q); await unknownOnce(q, s.root, O0.id); q.clock += 130000; await reviewed(q, s.root, O1.id).catch(() => {});   // a second Unknown starts its own 2 minutes
+});
+
+// ==== final review, commit B: one shared /api/state read ===================================================================================
+function sharedFor(r) { const sh = App.makeSharedState({load: () => r.Market.state(), now: () => r.clock}); r.stateAsks = []; r.deps.State = (o) => { r.stateAsks.push(o); return sh.read(o); }; r.shared = sh; return sh; }
+check("shared state: maxAgeMs serves the last good read, callers share the one in flight, fresh is always a new read begun after the call", async () => {
+  let clock = 1000, loads = 0, gates = []; const mk = () => App.makeSharedState({load: () => { loads++; const d = defer(); gates.push(d); return d.p; }, now: () => clock});
+  let sh = mk(); const a = sh.read({maxAgeMs: 20000}), b = sh.read({maxAgeMs: 20000}), c = sh.read({maxAgeMs: 60000}); assert.strictEqual(loads, 1, "three callers, one read"); gates[0].res({v: 1}); const [ra, rb, rc] = await Promise.all([a, b, c]);
+  assert.deepStrictEqual(ra, {ok: true, data: {v: 1}, at: 1000}); assert.strictEqual(ra, rb); assert.strictEqual(rb, rc);
+  clock = 1000 + 19999; assert.strictEqual((await sh.read({maxAgeMs: 20000})).at, 1000); assert.strictEqual(loads, 1, "younger than maxAgeMs: from memory");
+  clock = 1000 + 20000; const d1 = sh.read({maxAgeMs: 20000}); assert.strictEqual(loads, 2, "not younger: a new read"); gates[1].res({v: 2}); assert.deepStrictEqual(await d1, {ok: true, data: {v: 2}, at: 21000});
+  assert.strictEqual((await sh.read({maxAgeMs: 60000})).data.v, 2); assert.strictEqual(loads, 2);
+  // no maxAgeMs (or an odd one): never from memory
+  for (const bad of [undefined, {}, {maxAgeMs: 0}, {maxAgeMs: -1}, {maxAgeMs: NaN}, {maxAgeMs: "20000"}, null, 5]) { const n = loads, p = sh.read(bad); assert.strictEqual(loads, n + 1, JSON.stringify(bad)); gates[gates.length - 1].res({v: 9}); await p; }
+  // fresh: a new read each time, begun after the call; callers in the same tick share it, a later one does not share an earlier read
+  sh = mk(); loads = 0; gates = []; const f1 = sh.read({fresh: true}), f2 = sh.read({fresh: true}); assert.strictEqual(loads, 0, "begins after the call, not inside it"); await Promise.resolve(); await Promise.resolve(); assert.strictEqual(loads, 1, "one read for both"); clock += 5;
+  const f3 = sh.read({fresh: true}); await Promise.resolve(); await Promise.resolve(); assert.strictEqual(loads, 2, "a later fresh caller never takes an earlier read"); const n3 = sh.read({maxAgeMs: 20000}); assert.strictEqual(loads, 2, "a plain caller may share the read in flight");
+  gates[0].res({v: 1}); gates[1].res({v: 2}); const [x1, x2, x3] = await Promise.all([f1, f2, f3]); assert.strictEqual(x1, x2); assert.notStrictEqual(x1, x3); assert.strictEqual((await n3).data.v, 2);
+  // a failure is shared by those waiting, never kept, and reads again for the next caller; an older read ending later does not replace a newer good one
+  sh = mk(); loads = 0; gates = []; const e1 = sh.read({maxAgeMs: 20000}), e2 = sh.read({maxAgeMs: 20000}); gates[0].rej({status: 500, message: "boom"}); const [y1, y2] = await Promise.all([e1, e2]); assert.deepStrictEqual(y1, {ok: false, status: 500, message: "boom", at: clock}); assert.strictEqual(y1, y2);
+  const e3 = sh.read({maxAgeMs: 20000}); assert.strictEqual(loads, 2); gates[1].rej(new Error("secret")); assert.deepStrictEqual(await e3, {ok: false, status: 0, message: "Could not load this.", at: clock});
+  const slow = sh.read({fresh: true}); await flush(2); clock += 1000; const quick = sh.read({fresh: true}); await flush(2); gates[3].res({v: "new"}); await quick; gates[2].res({v: "old"}); await slow; assert.strictEqual((await sh.read({maxAgeMs: 60000})).data.v, "new");
+  const th = App.makeSharedState({load: () => { throw new Error("x"); }, now: () => 5}); assert.deepStrictEqual(await th.read({maxAgeMs: 1}), {ok: false, status: 0, message: "Could not load this.", at: 5});
+});
+check("state reads: the Deals page idle is at most 3 a minute over 5 simulated minutes (header poll and sections included), and while an order is being placed at most 4 a minute plus one for the Place", async () => {
+  const r = rigD(), sh = sharedFor(r), {page, root} = await shown(r); const per = [];
+  for (let m = 0; m < 5; m++) { const before = r.count("mstate"); for (let i = 0; i < 12; i++) { r.clock += 5000; r.tickAll(); await flush(2); if (i % 12 === 11) { await sh.read({maxAgeMs: 20000}); await sh.read({maxAgeMs: 60000}); } } per.push(r.count("mstate") - before); }
+  assert.ok(per.every((n) => n <= 3) && per.reduce((a, b) => a + b, 0) <= 15, "idle reads a minute: " + JSON.stringify(per));
+  const unshared = rigD(), us = await shown(unshared); let u0 = unshared.count("mstate"); for (let i = 0; i < 12; i++) { unshared.clock += 5000; unshared.tickAll(); await flush(2); } assert.ok(unshared.count("mstate") - u0 >= 3, "without the shared read the page reads about as often as before: " + (unshared.count("mstate") - u0));
+  await reviewed(r, root, O0.id); const base = r.count("mstate"); await placeAndConfirm(r, root, O0.id); assert.strictEqual(r.approves().length, 1); const afterPlace = r.count("mstate") - base; assert.ok(afterPlace <= 2, "the Place's own read plus its follow-up: " + afterPlace);
+  const m0 = r.count("mstate"); for (let i = 0; i < 12; i++) { r.clock += 5000; r.tickAll(); await flush(2); } assert.ok(r.count("mstate") - m0 <= 4, "placing: " + (r.count("mstate") - m0));
+  page.leave(); us.page.leave();
+});
+check("state reads: overview, research and deals-sections read the shared state at their own pace (60 s), and the header every 60 s: together at most 1 read a minute, 6 in 5 minutes", async () => {
+  let clock = 0, loads = 0; const sh = App.makeSharedState({load: () => { loads++; return Promise.resolve({ok: 1}); }, now: () => clock});
+  for (let t = 0; t <= 300000; t += 60000) { clock = t; await sh.read({maxAgeMs: 20000}); await sh.read({maxAgeMs: 60000}); await sh.read({maxAgeMs: 60000}); await sh.read({maxAgeMs: 60000}); }
+  assert.ok(loads <= 6, String(loads));
+  for (const f of ["overview.js", "research.js", "deals-sections.js"]) { const t = fs.readFileSync(path.join(dir, "pages", f), "utf8"); assert.ok(t.includes("I.App.stateData({maxAgeMs: 60000})") && t.includes("I.App &&"), f); }
+  const d = fs.readFileSync(path.join(dir, "pages", "deals.js"), "utf8"); assert.ok(d.includes("State: function (o) { return I.App.state(o); }"));
+  const a = appSrc(); assert.ok(/settle\(stateData\(opt && opt\.force === true \? \{fresh: true\} : \{maxAgeMs: 20000\}\)\)/.test(a), "the header's own poll feeds the shared read"); assert.ok(!/Api\.get\("\/api\/state"\)/.test(a.replace(/var shared = makeSharedState\(\{load: function \(\) \{ return Api\.get\("\/api\/state"\); \}/, "")), "app.js reads /api/state in one place");
+});
+check("the Place re-read after the confirmation asks for a fresh state and a new offers read; every guard is judged on them (a cached 'all clear' that the engine has since left is not used)", async () => {
+  const r = rigD(), sh = sharedFor(r), {root} = await shown(r); await reviewed(r, root, O0.id); r.stateAsks.length = 0; root.click("place", O0.id); await flush(3); assert.strictEqual(r.stateAsks.length, 0);
+  r.st = fxd("state_halted"); const s0 = r.count("state"), m0 = r.count("mstate"); r.confirm(true); await flush(5);
+  assert.deepStrictEqual(r.stateAsks, [{fresh: true}]); assert.strictEqual(r.count("state"), s0 + 1); assert.strictEqual(r.count("mstate"), m0 + 1);
+  assert.strictEqual(r.approves().length, 0, "the engine says halted now: nothing is sent although the cache said all clear"); assert.ok(/Nothing was sent: .*stopped/i.test(r.toasts[r.toasts.length - 1][0]) || /Nothing was sent/.test(r.toasts[r.toasts.length - 1][0]));
+  const q = rigD(), qs = sharedFor(q), s = await shown(q); await reviewed(q, s.root, O0.id); q.stateAsks.length = 0; q.doc.fire("visibilitychange"); await flush(3); assert.deepStrictEqual(q.stateAsks, [{maxAgeMs: 20000}], "the poll takes the shared read no older than 20 s");
+  q.ap.auto_trade = true; await placeAndConfirm(q, s.root, O0.id).catch(() => {}); assert.strictEqual(q.approves().length, 0, "AUTO_TRADE seen in the new offers read: nothing is sent");
+});
+check("a state older than a minute (or from the future) is read as no state: Review and Place are off with the model's reason until a newer one has come", async () => {
+  const r = rigD(), {root} = await shown(r); let at = r.clock; r.deps.State = () => Promise.resolve({ok: true, data: clone(r.st), at});
+  r.doc.fire("visibilitychange"); await flush(3); assert.ok(!root.find("review", O0.id).disabled);
+  at = r.clock - 60001; r.doc.fire("visibilitychange"); await flush(3); assert.ok(root.find("review", O0.id).disabled && root.find("place", O0.id).disabled && /state could not be read/.test(root.html()), "older than a minute"); assert.ok(!root.find("reject", O0.id).disabled);
+  at = r.clock - 60000; r.doc.fire("visibilitychange"); await flush(3); assert.ok(!root.find("review", O0.id).disabled, "exactly a minute is still readable");
+  at = r.clock + 1; r.doc.fire("visibilitychange"); await flush(3); assert.ok(root.find("review", O0.id).disabled, "from the future");
+  at = r.clock; r.doc.fire("visibilitychange"); await flush(3); r.clock += 61000; r.tickAll(); await flush(); assert.ok(root.find("review", O0.id).disabled, "the view ages by itself between reads"); r.deps.State = () => Promise.resolve({ok: false, status: 500, message: "x"}); r.doc.fire("visibilitychange"); await flush(3); assert.ok(root.find("review", O0.id).disabled, "a failed read");
 });
 
 check("page life: leave() stops the timer, the listeners and the loads; a poll answer after leave draws nothing; the page reads again only while shown and visible", async () => {

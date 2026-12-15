@@ -285,7 +285,7 @@
     window.IDEV.ResearchPage = api;
     var I = window.IDEV;
     if (I.App && I.MarketService && I.ResearchService && I.DealsService && I.Loader && I.ResearchModel && I.LastVisit && I.DetailDrawer && I.ChartPanel && I.Address && I.StockModel) {
-      I.App.register("research", create({Market: I.MarketService, Research: I.ResearchService, Deals: I.DealsService, Loader: I.Loader, Model: I.ResearchModel, LastVisit: I.LastVisit,
+      I.App.register("research", create({Market: Object.assign({}, I.MarketService, {state: function () { return I.App.stateData({maxAgeMs: 60000}); }}), Research: I.ResearchService, Deals: I.DealsService, Loader: I.Loader, Model: I.ResearchModel, LastVisit: I.LastVisit,
         Drawer: I.DetailDrawer, Chart: I.ChartPanel, Address: I.Address, history: window.history,
         doc: document, win: window, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); },

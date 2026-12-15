@@ -260,7 +260,7 @@
     window.IDEV.OverviewPage = api;
     var I = window.IDEV;
     if (I.App && I.MarketService && I.PortfolioService && I.Loader && I.OverviewModel && I.LastVisit && I.ChartPanel) {
-      I.App.register("overview", create({Market: I.MarketService, Portfolio: I.PortfolioService, Loader: I.Loader, Model: I.OverviewModel, LastVisit: I.LastVisit, ChartPanel: I.ChartPanel,
+      I.App.register("overview", create({Market: Object.assign({}, I.MarketService, {state: function () { return I.App.stateData({maxAgeMs: 60000}); }}), Portfolio: I.PortfolioService, Loader: I.Loader, Model: I.OverviewModel, LastVisit: I.LastVisit, ChartPanel: I.ChartPanel,
         doc: document, win: window, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }

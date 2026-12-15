@@ -118,6 +118,43 @@
     return v.offers;
   }
 
+  // ---- one shared read of /api/state -------------------------------------------------------------------------------------------
+  // Every page and the header's own poll ask this instead of reading /api/state themselves (each read can cost several broker calls at the engine).
+  // read({maxAgeMs}) -> the last good {ok: true, data, at} if it is younger than maxAgeMs, else a read that every such caller shares (one at a time);
+  // read({fresh: true}) -> always a read that begins after the call (only callers that asked in the same tick share it). `at` is when the read began.
+  // A failure is {ok: false, status, message, at}; it is shared by the callers waiting for it but never kept: the next caller reads again.
+  function makeSharedState(o) {
+    var cache = null, inflight = null, batch = null;
+    function failure(e) {
+      var has = e !== null && typeof e === "object" && typeof e.status === "number" && isFinite(e.status);
+      return {ok: false, status: has ? e.status : 0, message: has && typeof e.message === "string" && e.message.trim() !== "" ? e.message : "Could not load this."};
+    }
+    function start() {
+      var at = o.now(), p;
+      try { p = Promise.resolve(o.load()); } catch (e) { p = Promise.reject(e); }
+      var q = p.then(function (data) { var r = {ok: true, data: data, at: at}; if (cache === null || at >= cache.at) cache = r; return r; },
+        function (e) { var r = failure(e); r.at = at; return r; });
+      inflight = q;
+      q.then(function () { if (inflight === q) inflight = null; });
+      return q;
+    }
+    function read(opts) {
+      var op = opts !== null && typeof opts === "object" ? opts : {};
+      if (op.fresh === true) {
+        if (batch === null) { batch = Promise.resolve().then(function () { batch = null; return start(); }); }
+        return batch;
+      }
+      var max = typeof op.maxAgeMs === "number" && isFinite(op.maxAgeMs) && op.maxAgeMs > 0 ? op.maxAgeMs : 0;
+      if (cache !== null && max > 0 && o.now() - cache.at < max) return Promise.resolve(cache);
+      return inflight !== null ? inflight : start();
+    }
+    return {read: read};
+  }
+  var shared = makeSharedState({load: function () { return Api.get("/api/state"); }, now: function () { return Date.now(); }});
+  function readState(opts) { return shared.read(opts); }
+  // the same read as a promise of the data that rejects with {status, message}: a drop-in for MarketService.state()
+  function stateData(opts) { return shared.read(opts).then(function (r) { return r.ok === true ? r.data : Promise.reject({status: r.status, message: r.message}); }); }
+
   function unknownView(text) { return {known: false, halted: false, mode: {badge: "", text: text}, asOf: null, offers: 0}; }
   var LOADING = unknownView("Checking the engine");
 
@@ -239,7 +276,7 @@
     function refresh(opt) {
       if (inflight && !(opt && opt.force === true)) return inflight;
       var mine = ++seq, pr;
-      try { pr = Promise.resolve(o.load()); } catch (e) { pr = Promise.reject(e); }
+      try { pr = Promise.resolve(o.load(opt)); } catch (e) { pr = Promise.reject(e); }
       var p = pr.then(function (v) { try { if (mine === seq) o.apply(v); } finally { if (inflight === p) inflight = null; } },
         function () { if (inflight === p) inflight = null; });
       inflight = p;
@@ -333,7 +370,7 @@
       return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; });
     }
     var refresher = makeRefresher({
-      load: function () { return Promise.all([settle(Api.get("/api/state")), settle(Api.get("/api/approvals")), settle(Api.get("/api/freshness"))]); },
+      load: function (opt) { return Promise.all([settle(stateData(opt && opt.force === true ? {fresh: true} : {maxAgeMs: 20000})), settle(Api.get("/api/approvals")), settle(Api.get("/api/freshness"))]); },
       apply: function (r) {
         view = vs.apply(interpret(r[0], r[1])); market = marketHtml(r[2], r[0]); paint();
       }
@@ -386,7 +423,7 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    navCounts: navCounts, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
+    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};
