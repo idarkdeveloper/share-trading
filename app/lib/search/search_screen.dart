@@ -8,6 +8,7 @@ import '../data/services.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../stop/stop_sheet.dart';
 import '../widgets/watch_star.dart';
 import 'commands.dart';
 import 'dictation.dart';
@@ -158,6 +159,7 @@ class _SearchScreenState extends State<SearchScreen> {
         onSubmitted: _submit,
       ),
       actions: [
+        const StopButton(),
         if (widget.dictation != null)
           IconButton(
             tooltip: 'Speak',

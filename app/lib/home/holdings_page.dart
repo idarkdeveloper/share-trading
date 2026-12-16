@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
+import '../stop/stop_sheet.dart';
 import '../theme/tokens.dart';
 import 'holding_card.dart';
 
@@ -19,6 +20,7 @@ class HoldingsPage extends StatelessWidget {
     appBar: AppBar(
       backgroundColor: Tokens.solid,
       title: Text('Holdings (${holdings.length})'),
+      actions: const [StopButton()],
     ),
     body: ListView(
       padding: const EdgeInsets.all(16),

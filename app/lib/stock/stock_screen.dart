@@ -9,6 +9,7 @@ import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/freshness_line.dart';
+import '../stop/stop_sheet.dart';
 import '../widgets/watch_star.dart';
 import 'price_chart.dart';
 
@@ -70,7 +71,7 @@ class _StockScreenState extends State<StockScreen> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        actions: [WatchStar(widget.symbol)],
+        actions: [WatchStar(widget.symbol), const StopButton()],
       ),
       body: RefreshIndicator(
         onRefresh: store.refresh,

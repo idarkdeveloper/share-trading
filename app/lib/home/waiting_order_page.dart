@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/json_read.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
+import '../stop/stop_sheet.dart';
 import '../theme/tokens.dart';
 
 /// Stage 3 only looks. The order itself is approved from Telegram until the next update.
@@ -16,6 +17,7 @@ class WaitingOrderPage extends StatelessWidget {
     appBar: AppBar(
       backgroundColor: Tokens.solid,
       title: const Text('Waiting order'),
+      actions: const [StopButton()],
     ),
     body: ListView(
       padding: const EdgeInsets.all(16),

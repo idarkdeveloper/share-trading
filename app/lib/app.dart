@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'data/action_client.dart' show ActionClient;
 import 'data/api_client.dart';
 import 'data/cache.dart';
 import 'data/connection_store.dart';
@@ -119,12 +120,25 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
       actions: Uri.parse('http://100.64.0.1:8789'),
       name: 'sample data',
     );
+    final demo = demoClient();
     _sv = AppServices(
       api: ApiClient(
         api: _conn!.api,
         actions: _conn!.actions,
         secret: () async => 'demo',
-        client: demoClient(),
+        client: demo,
+      ),
+      actions: ActionClient(
+        actionsServer: _conn!.actions,
+        api: ApiClient(
+          api: _conn!.api,
+          actions: _conn!.actions,
+          secret: () async => 'demo',
+          client: demo,
+        ),
+        secret: () async => 'demo',
+        client: demo,
+        pollEvery: const Duration(milliseconds: 50),
       ),
       cache: MemoryCache(),
       secrets: MemorySecretStore('demo'),

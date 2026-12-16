@@ -5,6 +5,7 @@ import '../data/json_read.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
+import '../stop/stop_sheet.dart';
 import 'floating_dock.dart';
 import 'top_bar.dart';
 
@@ -76,6 +77,7 @@ class _AppShellState extends State<AppShell> {
                         badge: strAt(m, 'badge') ?? 'unknown',
                         modeText: strAt(m, 'text') ?? 'Mode not known',
                         onSearch: widget.onSearch,
+                        onStop: () => showStopSheet(context),
                       ),
                       Expanded(
                         child: KeyedSubtree(

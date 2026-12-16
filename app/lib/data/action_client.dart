@@ -1,0 +1,155 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'api_client.dart';
+import 'net_rules.dart';
+
+sealed class ActionResult {
+  const ActionResult();
+}
+
+/// The bridge answered and it worked.
+class Done extends ActionResult {
+  const Done(this.body);
+  final Map<String, dynamic> body;
+}
+
+/// The bridge answered and said no. The sentence is the server's, unchanged.
+class RefusedByServer extends ActionResult {
+  const RefusedByServer(this.sentence);
+  final String sentence;
+}
+
+/// The request may have been sent but no answer came in time. Never shown as failed or as done.
+class NoAnswer extends ActionResult {
+  const NoAnswer(this.requestId);
+  final String requestId;
+}
+
+class Unpaired extends ActionResult {
+  const Unpaired();
+}
+
+class ServerBusy extends ActionResult {
+  const ServerBusy();
+}
+
+/// Nothing was sent (or the server said it cannot take requests): safe to say so and to try again.
+class CannotReach extends ActionResult {
+  const CannotReach(this.why);
+  final String why;
+}
+
+const actionKinds = {'stop', 'review', 'approve', 'reject', 'pair', 'lookup'};
+final _idRe = RegExp(r'^[0-9a-f]{32}$');
+
+/// Sends one of the six kinds with ONE POST, then waits for its result. It never sends a request twice: a lost
+/// response is reported as [NoAnswer], and the caller looks at the server's state instead of sending again.
+class ActionClient {
+  ActionClient({
+    required this.actionsServer,
+    required this.api,
+    required this.secret,
+    http.Client? client,
+    this.pollEvery = const Duration(milliseconds: 500),
+    this.giveUpAfter = const Duration(seconds: 15),
+  }) : _c = client ?? http.Client();
+
+  final Uri actionsServer;
+  final ApiClient api;
+  final Future<String?> Function() secret;
+  final Duration pollEvery;
+  final Duration giveUpAfter;
+  final http.Client _c;
+
+  Future<ActionResult> send(String kind, Map<String, Object?> body) async {
+    if (!actionKinds.contains(kind)) {
+      throw ArgumentError.value(kind, 'kind', 'not an action');
+    }
+    final uri = actionsServer.replace(path: '/v1/$kind');
+    if (!requestAllowed(uri)) {
+      return const CannotReach('Refused: address is not on the tailnet');
+    }
+    final token = await secret();
+    if (token == null || token.isEmpty) return const Unpaired();
+
+    final req = http.Request('POST', uri)
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer $token'
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode(body);
+    final http.Response res;
+    try {
+      res = await http.Response.fromStream(
+        await _c.send(req).timeout(const Duration(seconds: 10)),
+      );
+    } on SocketException {
+      return const CannotReach('Cannot reach the server');
+    } on Exception {
+      return const NoAnswer(''); // sent, or maybe sent: the answer was lost
+    }
+
+    final json = _object(res.body);
+    final sentence = json?['error'] is String ? json!['error'] as String : null;
+    switch (res.statusCode) {
+      case 202:
+        final id = json?['request'];
+        if (id is! String || !_idRe.hasMatch(id)) return const NoAnswer('');
+        return _wait(id);
+      case 401:
+        return const Unpaired();
+      case 429:
+        return const ServerBusy();
+      case 400:
+        return RefusedByServer(
+          sentence ?? 'The server did not accept that request.',
+        );
+      case 503:
+        return CannotReach(
+          sentence ?? 'The server cannot take requests right now.',
+        );
+      default:
+        return CannotReach('The server answered ${res.statusCode}');
+    }
+  }
+
+  Future<ActionResult> _wait(String id) async {
+    var waited = Duration.zero;
+    while (waited <= giveUpAfter) {
+      final r = await api.get('/v1/requests/$id');
+      switch (r) {
+        case Ok(:final value):
+          if (value['ok'] == false) {
+            final why = value['refused'];
+            return RefusedByServer(
+              why is String && why.isNotEmpty
+                  ? why
+                  : 'The server refused that.',
+            );
+          }
+          return Done(value);
+        case Unpaired():
+          return const Unpaired();
+        case Busy():
+          break;
+        default:
+          break; // not ready yet, or a blip: keep waiting until the time is up
+      }
+      await Future<void>.delayed(pollEvery);
+      waited += pollEvery;
+    }
+    return NoAnswer(id);
+  }
+
+  Map<String, dynamic>? _object(String s) {
+    try {
+      final v = jsonDecode(s);
+      return v is Map<String, dynamic> ? v : null;
+    } on FormatException {
+      return null;
+    }
+  }
+}

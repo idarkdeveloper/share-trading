@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:app/data/action_client.dart' show ActionClient;
 import 'package:app/data/api_client.dart';
 import 'package:app/data/cache.dart';
 import 'package:app/data/secret_store.dart';
@@ -60,7 +61,37 @@ class FakeServer {
   final Map<String, (int, Object)> routes;
   final Map<String, int> hits = {};
 
+  /// every POST: path and decoded body
+  final List<(String, Map<String, dynamic>)> posts = [];
+
+  /// what a POST to a path answers (default 202 with a request id); and what the request id then resolves to
+  final Map<String, (int, Object)> postRoutes = {};
+  Map<String, dynamic>? result;
+  int notReady = 0;
+  bool neverAnswer = false;
+  Object? postThrows;
+  Duration stopCheckFor = const Duration(milliseconds: 60);
+
   MockClient get client => MockClient((r) async {
+    if (r.method == 'POST') {
+      if (postThrows != null) throw postThrows!;
+      posts.add((r.url.path, jsonDecode(r.body) as Map<String, dynamic>));
+      final hit = postRoutes[r.url.path];
+      return hit != null
+          ? http.Response(jsonEncode(hit.$2), hit.$1)
+          : http.Response(jsonEncode({'request': 'ab' * 16}), 202);
+    }
+    if (r.url.path == '/v1/requests/${'ab' * 16}') {
+      if (neverAnswer || notReady-- > 0) {
+        return http.Response(jsonEncode({'error': 'not ready'}), 404);
+      }
+      return http.Response(
+        jsonEncode(
+          result ?? {'ok': true, 'kind': 'stop', 'summary': 'Stopped.'},
+        ),
+        200,
+      );
+    }
     final key = r.url.query.isEmpty
         ? r.url.path
         : '${r.url.path}?${r.url.query}';
@@ -83,6 +114,16 @@ class FakeServer {
     );
     return AppServices(
       api: api,
+      actions: ActionClient(
+        actionsServer: Uri.parse('http://100.101.102.103:8789'),
+        api: api,
+        secret: () async => 'sample-secret-sample-secret-sample-secret',
+        client: client,
+        pollEvery: const Duration(milliseconds: 5),
+        giveUpAfter: const Duration(milliseconds: 60),
+      ),
+      stopCheckEvery: const Duration(milliseconds: 10),
+      stopCheckFor: stopCheckFor,
       cache: MemoryCache(),
       secrets: MemorySecretStore('x'),
       key: FakeDeviceKey(),

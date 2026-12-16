@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../pairing/device_key.dart';
 import 'api_client.dart';
 import '../more/settings.dart';
+import '../stop/stop_controller.dart';
+import 'action_client.dart';
 import '../more/watchlist.dart';
 import 'cache.dart';
 import 'secret_store.dart';
@@ -17,9 +19,19 @@ class AppServices {
     required this.key,
     AppSettings? settings,
     Watchlist? watchlist,
+    ActionClient? actions,
+    Duration stopCheckEvery = const Duration(seconds: 5),
+    Duration stopCheckFor = const Duration(seconds: 60),
     DateTime Function()? now,
   }) : settings = settings ?? AppSettings(),
        watchlist = watchlist ?? Watchlist(),
+       actions =
+           actions ??
+           ActionClient(
+             actionsServer: api.actions,
+             api: api,
+             secret: api.secret,
+           ),
        _now = now ?? DateTime.now {
     mode = _store('/v1/mode');
     // the portfolio's own `stale` flag and market_closed decide; a long window leaves age out of it
@@ -28,6 +40,12 @@ class AppServices {
     ideas = _store('/v1/ideas');
     practice = _store('/v1/practice');
     system = _store('/v1/system');
+    stop = StopController(
+      client: this.actions,
+      mode: mode,
+      checkEvery: stopCheckEvery,
+      checkFor: stopCheckFor,
+    );
   }
 
   final ApiClient api;
@@ -36,7 +54,9 @@ class AppServices {
   final DeviceKey key;
   final AppSettings settings;
   final Watchlist watchlist;
+  final ActionClient actions;
   final DateTime Function() _now;
+  late final StopController stop;
   late final ViewStore mode, portfolio, offers, ideas, practice, system;
   final Map<String, ViewStore> _stocks = {};
 

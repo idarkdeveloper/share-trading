@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
+import '../stop/stop_sheet.dart';
 import '../widgets/mode_badge.dart';
 
 /// The mode badge and, when wired, Search. The Stop control arrives in stage 4: with no [onStop] none is drawn.
@@ -39,14 +40,7 @@ class TopBar extends StatelessWidget {
             onPressed: onSearch,
             icon: const Icon(Icons.search_rounded, color: Tokens.text),
           ),
-        if (onStop != null)
-          TextButton(
-            onPressed: onStop,
-            child: const Text(
-              'Stop',
-              style: TextStyle(color: Tokens.loss, fontWeight: FontWeight.w700),
-            ),
-          ),
+        if (onStop != null) StopChip(onTap: onStop!),
       ],
     ),
   );

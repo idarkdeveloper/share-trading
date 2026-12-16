@@ -1,0 +1,119 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/tokens.dart';
+
+/// Fills while held. Letting go early cancels. Fires once per press, however long it is held.
+class HoldButton extends StatefulWidget {
+  const HoldButton({
+    super.key,
+    required this.hold,
+    required this.onHeld,
+    required this.label,
+    this.enabled = true,
+  });
+  final Duration hold;
+  final VoidCallback onHeld;
+  final String label;
+  final bool enabled;
+
+  @override
+  State<HoldButton> createState() => _HoldButtonState();
+}
+
+class _HoldButtonState extends State<HoldButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: widget.hold)
+        ..addStatusListener((s) {
+          if (s == AnimationStatus.completed && !_fired) {
+            _fired = true;
+            widget.onHeld();
+          }
+        });
+  bool _fired = false;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _down() {
+    if (!widget.enabled) return;
+    _fired = false;
+    _c.forward(from: 0);
+  }
+
+  void _up() {
+    if (!_fired) _c.reset();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    enabled: widget.enabled,
+    label: widget.label,
+    // a screen-reader user cannot hold a finger down: a long press on the control does the same thing
+    onLongPress: widget.enabled
+        ? () {
+            if (!_fired) {
+              _fired = true;
+              widget.onHeld();
+            }
+          }
+        : null,
+    child: ExcludeSemantics(
+      // raw pointer events: no gesture recogniser may take the touch over halfway through the hold
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) => _down(),
+        onPointerUp: (_) => _up(),
+        onPointerCancel: (_) => _up(),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          decoration: BoxDecoration(
+            color: Tokens.glassDense,
+            border: Border.all(
+              color: widget.enabled ? Tokens.loss : Tokens.edge,
+              width: 2,
+            ),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _c,
+                  builder: (_, _) => Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: _c.value,
+                      child: Container(color: Tokens.loss.withAlpha(90)),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Text(
+                  widget.label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: widget.enabled ? Tokens.loss : Tokens.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
