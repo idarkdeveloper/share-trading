@@ -1429,10 +1429,11 @@ async function strategy7Checks(page, st, width, fail) {
     const fit = await page.evaluate(() => {
       const over = (sel) => { const b = document.querySelector(sel); return b ? b.scrollWidth - b.clientWidth : null; };
       const scr = document.querySelector('[data-section="sg-screen"] .table-box'), keys = scr ? [...scr.querySelectorAll('thead th')].slice(0, 6).map((h) => { const r = h.getBoundingClientRect(), b = scr.getBoundingClientRect(); return { text: h.innerText.trim(), cut: Math.round(r.right - b.right) }; }) : null;
-      return { signals: over('[data-section="sg-signals"] .table-box'), accounts: over('[data-section="sg-paper"] .table-box'), keys };
+      return { signals: over('[data-section="sg-signals"] .table-box'), accounts: over('[data-section="sg-paper"] .table-box'), screen: over('[data-section="sg-screen"] .table-box'), keys };
     });
     if (fit.signals !== null && fit.signals > 1) fail(`the signal table is cut by ${fit.signals} px at 1440`);
     if (fit.accounts !== null && fit.accounts > 1) fail(`the accounts table is cut by ${fit.accounts} px at 1440`);
+    if (fit.screen !== null && fit.screen > 1) fail(`the screen table is cut by ${fit.screen} px at 1440`);
     if (fit.keys && fit.keys.some((k) => k.cut > 0)) fail(`a key column of the screen table is out of view at 1440: ${JSON.stringify(fit.keys)}`);
   }
   const gate = await page.evaluate(() => { const g = document.querySelector('.sg-gate'); return g ? { verdict: g.getAttribute('data-verdict'), color: getComputedStyle(g.querySelector('.sg-gate-word')).color, text: g.innerText.replace(/\s+/g, ' ') } : null; });

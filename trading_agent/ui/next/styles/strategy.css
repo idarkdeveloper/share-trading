@@ -77,3 +77,6 @@ tr[data-row]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* the factor screen: the Stock cell keeps a width of its own and its company line is cut short (the full text is in its title) so the key columns stay in view */
 [data-section="sg-screen"] td.sg-name { min-width: 190px; max-width: 240px; }
 [data-section="sg-screen"] td.sg-name .sg-sub-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-section="sg-screen"] .sg-table th, [data-section="sg-screen"] .sg-table td { padding-left: 6px; padding-right: 6px; }
+[data-section="sg-screen"] .sg-table th[data-align="right"] { min-width: 56px; }
+[data-list="chosen-gaps"] { max-width: 460px; }

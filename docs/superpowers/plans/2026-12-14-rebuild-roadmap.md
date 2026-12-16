@@ -11,7 +11,7 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
 | 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Built; the owner approved the pages (2026-12-15) | Stages 0 and 1 | Cloud session |
 | 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Built; the owner approved the pages (2026-12-15) | Stages 0 and 1 | Cloud session |
-| 7 | [Laptop: Strategy lab](2026-12-16-rebuild-7-strategy-lab.md) | Written | Stages 0 and 1 | Cloud session |
+| 7 | [Laptop: Strategy lab](2026-12-16-rebuild-7-strategy-lab.md) | Built; awaiting the owner's look. Read-only: the Run buttons for the four research tools are a separate step to build before stage 10 (the owner's decision, 2026-12-16) | Stages 0 and 1 | Cloud session |
 | 8 | Laptop: Replay and Screener in the new shell | Not written | Stages 0 and 1 | Cloud session |
 | 9 | Laptop: System health and Settings | Not written | Stages 0 and 1 | Cloud session |
 | 9b | Laptop: the practice side, the Ask bar, dismiss and restore, the rest of the stock page | Not written | Stages 6 and 9 | Cloud session |
