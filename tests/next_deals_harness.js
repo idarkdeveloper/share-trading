@@ -1375,6 +1375,14 @@ check("outcome: the engine's unknown offer and its second-press refusal are Outc
   const late = ApprovalsModel.build({approvals: res(Object.assign(fxd("dry"), {recent: [Object.assign({}, FXD.dry.recent[0], {status: "done", filled: 5, fill_price: 10, qty: 5, error: "Found at Groww after it was marked not placed. Check Groww now."})]})), state: res(fxd("state_live"))}, NOW, EMPTY()).recent[0].status;
   assert.ok(/Found at Groww after it was marked not placed/.test(late.word) && late.tone === "warning");
 });
+check("model: a damaged money file (the engine's approvals_error) is the page-wide reason Review and Place are off, in the engine's own words", () => {
+  const msg = "The approvals file could not be read; approvals are off until it is repaired: /state/live_offers.json";
+  const v = ApprovalsModel.build({approvals: res(Object.assign(fxd("live"), {approvals_error: msg})), state: res(fxd("state_live"))}, NOW, EMPTY());
+  assert.strictEqual(v.blocked, msg);
+  for (const o of v.offers) { assert.strictEqual(o.actions.review.enabled, false); assert.strictEqual(o.actions.place.enabled, false); assert.strictEqual(o.actions.place.reason, msg); }
+  const ok = ApprovalsModel.build({approvals: res(fxd("live")), state: res(fxd("state_live"))}, NOW, EMPTY());
+  assert.notStrictEqual(ok.blocked, msg);
+});
 check("stuck Unknown: in neither list it ends only once the page clock is 5 minutes past the offer's own expiry; never without a known expiry", async () => {
   const exp = Date.parse(O0.expires_at), mk = async () => { const r = rigD(), {root} = await shown(r); await unknownOnce(r, root, O0.id); r.ap.open = r.ap.open.filter((o) => o.id !== O0.id); return {r, root}; };
   const tickReads = async (r, k) => { for (let i = 0; i < (k || 6); i++) { r.tickAll(); await flush(); } };

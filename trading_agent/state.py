@@ -68,6 +68,10 @@ def touch_gtt_lock(state_dir: Path) -> None:
         os.utime(_gtt_lock_path(state_dir), None)
 
 
+DURABLE_FILES = ("live_offers.json",)
+BACKED_UP_FILES = ("state.json", "live_offers.json")   # the last good copy is kept beside them as <name>.bak; never restored automatically
+
+
 def _keep_backup(path: Path) -> None:
     """Before state.json is replaced, keep the current file as state.json.bak (copied beside it, then swapped in)."""
     if not path.exists():
@@ -87,7 +91,10 @@ def atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(text, encoding="utf-8")
-    if path.name == "state.json":
+    if path.name in DURABLE_FILES:   # the approvals file: on disk before it replaces the old one (a power cut never leaves it half written)
+        with open(tmp, "rb") as fh:
+            os.fsync(fh.fileno())
+    if path.name in BACKED_UP_FILES:
         _keep_backup(path)
     attempts = 20  # Windows: a reader (or antivirus) can hold the file open briefly; ~2 s in total, then give up
     for attempt in range(attempts):

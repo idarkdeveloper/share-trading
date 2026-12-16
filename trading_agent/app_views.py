@@ -273,6 +273,8 @@ class Views:
             "remaining": _num(offers.get("remaining")) if on else None,
             "open": [_public_offer(o) for o in offers.get("open") or []] if on else [],
             "recent": [_public_offer(o) for o in offers.get("recent") or []] if on else []}
+        if isinstance(offers.get("approvals_error"), str) and offers["approvals_error"]:   # only when a money file is damaged
+            doc["approvals_error"] = _text(offers["approvals_error"])
         self._put(app_feed.OFFERS_FILE, doc)
         return doc
 

@@ -237,6 +237,53 @@ def offer_message(settings: Any, offer: dict[str, Any], approved_today: int | No
     return subject, plain, html, offer_buttons(offer)
 
 
+def damaged_files(settings: Any) -> list[dict[str, str]]:
+    """The money files that exist but cannot be read, each with the owner's sentence and a key that changes when the file does
+    (path, size, time): the approvals file, the budget file and the day-brake file. Reads only."""
+    from . import day_brake
+    from .live_offers import BUDGET_FILE, OFFERS_FILE, BudgetUnreadable, OffersUnreadable, OfferBook, read_budget
+    state_dir = Path(settings.state_dir)
+    found: list[dict[str, str]] = []
+
+    def add(kind: str, name: str, sentence: str) -> None:
+        p = state_dir / name
+        try:
+            st = p.stat()
+            stamp = f"{st.st_mtime_ns}:{st.st_size}"
+        except OSError:
+            stamp = "?"
+        found.append({"kind": kind, "path": str(p), "sentence": sentence, "key": f"damaged:{kind}:{p}:{stamp}"})
+    try:
+        OfferBook(state_dir).load()
+    except OffersUnreadable as e:
+        add("approvals", OFFERS_FILE, str(e))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        read_budget(state_dir, datetime.now(IST), float(getattr(settings, "live_approval_budget", 100_000.0) or 100_000.0))
+    except BudgetUnreadable as e:
+        add("budget", BUDGET_FILE, str(e))
+    except Exception:  # noqa: BLE001
+        pass
+    broken = day_brake.damaged(state_dir)
+    if broken:
+        add("day brake", day_brake.FILE, broken)
+    return found
+
+
+def alert_damaged_files(settings: Any, notifier: Any) -> list[dict[str, str]]:
+    """Tell the owner ONCE per damaged money file (until the file changes), in the normal notification channel. Never raises."""
+    try:
+        found = damaged_files(settings)
+        for f in found:
+            note_once(settings, notifier, f["key"], f"[APPROVALS] the {f['kind']} file could not be read",
+                      f["sentence"] + "\nNothing was overwritten. Repair it or restore the last good copy (docs/runbook.md, section 8).")
+        return found
+    except Exception as e:  # noqa: BLE001
+        log.warning("could not check the money files (%s)", type(e).__name__)
+        return []
+
+
 NOTES_FILE = "approvals_notes.json"
 STALE_PLACED_S = 180.0
 
@@ -270,6 +317,8 @@ def offer_for_recommendation(settings: Any, rec: dict[str, Any], notifier: Any) 
         try:
             offer = approvals.make_offer(rec)
         except Refused as r:
+            if "could not be read" in str(r):
+                alert_damaged_files(settings, notifier)
             log.info("no offer for %s %s: %s", rec.get("action"), rec.get("ticker"), r)
             if "is already open (#" in str(r):   # the guard: an earlier order for this stock and side is still open. Say so, once a day.
                 today = datetime.now(IST).date().isoformat()

@@ -195,12 +195,41 @@ def _parse(s: Any) -> datetime | None:
 
 
 # ----------------------------------------------------------------------------------------------- budget
+class BudgetUnreadable(ValueError):
+    """``live_budget.json`` exists but cannot be read or holds impossible values. It is never replaced by the default budget (that
+    would hand back the limit you lowered) and never overwritten: buys are off until it is repaired. A MISSING file is a fresh
+    install and uses the starting budget (LIVE_APPROVAL_BUDGET, ₹1,00,000 by default)."""
+
+    def __init__(self, path: Path):
+        super().__init__(f"The budget file could not be read; buys are off until it is repaired: {path}")
+        self.path = path
+
+
+def _valid_budget_file(d: dict[str, Any]) -> bool:
+    for key, top in (("budget", None), ("max_order_pct", HARD_MAX_ORDER_PCT)):
+        if key in d:
+            v = _num(d[key])
+            if v is None or v <= 0 or (top is not None and v > top):
+                return False
+    pr = d.get("pending_raise")
+    if pr is not None:
+        if not isinstance(pr, dict) or _num(pr.get("amount")) in (None, 0) or (_num(pr.get("amount")) or 0) < 0 or _parse(pr.get("effective_at")) is None:
+            return False
+    return True
+
+
 def read_budget(state_dir: Path, now: datetime, default: float = DEFAULT_BUDGET) -> dict[str, Any]:
     """{"budget", "max_order_pct", "max_order", "pending_raise": {"amount", "effective_at"} | None}. A raise whose time has
-    come is applied (and saved) here."""
+    come is applied (and saved) here. A missing file gives the starting budget; one that cannot be read, or holds impossible
+    values, raises ``BudgetUnreadable`` (and is left alone)."""
     path = Path(state_dir) / BUDGET_FILE
     with _locked(path):
-        d = _read(path)
+        try:
+            d = _read(path, strict=True)
+        except OffersUnreadable:
+            raise BudgetUnreadable(path) from None
+        if not _valid_budget_file(d):
+            raise BudgetUnreadable(path)
         d.setdefault("budget", float(default))
         d.setdefault("max_order_pct", HARD_MAX_ORDER_PCT)
         pr = d.get("pending_raise")
@@ -542,7 +571,12 @@ class Approvals:
             raise Refused(str(e)) from None
 
     def budget(self) -> dict[str, Any]:
-        return read_budget(self.dir, self.deps.now(), self.default_budget)
+        """The budget and limits; when the budget file cannot be read, a zero budget with ``unreadable`` set (buys are off, sells and the
+        kill switch are not affected)."""
+        try:
+            return read_budget(self.dir, self.deps.now(), self.default_budget)
+        except BudgetUnreadable as e:
+            return {"budget": 0.0, "max_order_pct": 0.0, "max_order": 0.0, "pending_raise": None, "unreadable": str(e)}
 
     def _gate(self) -> None:
         if self.auto_trade:
@@ -597,6 +631,8 @@ class Approvals:
         b = self.budget()
         want = float(rec.get("suggested_notional_usd") or 0)
         if side == "buy":
+            if b.get("unreadable"):
+                raise Refused(b["unreadable"])
             blocked = self.deps.buy_block(symbol)
             if blocked:
                 raise Refused(blocked)
@@ -672,16 +708,23 @@ class Approvals:
             if move <= PRICE_MOVE_PCT else f"the price moved {move:.1f}% (limit {PRICE_MOVE_PCT:g}%): ask for a new offer")
         value = qty * price
         b = self.budget()
-        add("per-order limit", value <= b["max_order"] * 1.0001,
-            f"{_inr(value)} of at most {_inr(b['max_order'])} per order ({b['max_order_pct']:g}% of the budget)")
+        if b.get("unreadable"):   # buys are off; a sell is never blocked by it
+            add("per-order limit", side == "sell", b["unreadable"] if side == "buy" else "not checked: the budget file could not be read (a sell is never blocked by it)")
+        else:
+            add("per-order limit", value <= b["max_order"] * 1.0001,
+                f"{_inr(value)} of at most {_inr(b['max_order'])} per order ({b['max_order_pct']:g}% of the budget)")
         if side == "buy":
             blocked = self.deps.buy_block(symbol)
             add("market filters", not blocked, blocked or "no filter or brake blocks this buy")
             used, busy = self.book.money(self.mode)   # buys being placed, placed and not filled, or not known: not in the ledger yet
-            add("budget", used + busy + value <= b["budget"] * 1.0001,
-                f"{_inr(used)} at work + {_inr(value)} against a budget of {_inr(b['budget'])}" if not busy else
-                f"{_inr(used)} at work + {_inr(busy)} being placed, unfilled or not known + {_inr(value)} "
-                f"against a budget of {_inr(b['budget'])}")
+            if b.get("unreadable"):
+                budget_text = b["unreadable"]
+            elif busy:
+                budget_text = (f"{_inr(used)} at work + {_inr(busy)} being placed, unfilled or not known + {_inr(value)} "
+                               f"against a budget of {_inr(b['budget'])}")
+            else:
+                budget_text = f"{_inr(used)} at work + {_inr(value)} against a budget of {_inr(b['budget'])}"
+            add("budget", used + busy + value <= b["budget"] * 1.0001 and not b.get("unreadable"), budget_text)
             cash = float(self.deps.cash())
             add("cash", value <= cash, f"{_inr(cash)} free for {_inr(value)}")
         else:
@@ -1182,13 +1225,14 @@ class Approvals:
         today = now.astimezone(IST).date().isoformat()
         mine = [o for o in d["offers"].values() if o["mode"] == self.mode]
         b = self.budget()
+        broken = b.get("unreadable")
         used = round(sum(float(r.get("cost") or 0) for r in d["ledger"].get(self.mode, {}).values()), 2)
         return {"mode": self.mode, "budget": b, "used": used, "remaining": round(b["budget"] - used, 2),
                 "approved_today": sum(1 for o in mine if o.get("approved_at", "")[:10] == today),
                 "open": sorted((o for o in mine if o["status"] == "pending" and (_parse(o["expires_at"]) or now) > now),
                                key=lambda o: o["created_at"]),
                 "recent": self._recent(mine),
-                "positions": d["ledger"].get(self.mode, {})}
+                "positions": d["ledger"].get(self.mode, {}), **({"unreadable": broken} if broken else {})}
 
 
 # ----------------------------------------------------------------------------------------------- messages

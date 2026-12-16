@@ -112,6 +112,7 @@
     var s = st.settings;
     if (!(isObj(s) && typeof s.real_orders_persisted === "boolean" && typeof s.auto_trade_persisted === "boolean" && has.call(st, "halt") && st.halt === null)) return NO_STATE;
     if (st.page !== "live") return "Approvals are on the Live page only. Review and Place are off.";
+    if (typeof ap.approvals_error === "string" && ap.approvals_error) return ap.approvals_error;   // a money file cannot be read: the engine's own sentence
     var auto = "AUTO_TRADE is on. Approvals do not work while the agent places orders itself; Review and Place are off.";
     if (ap.auto_trade === true) return auto;
     if (ap.auto_trade !== false) return "It is not known whether AUTO_TRADE is on, so Review and Place are off.";

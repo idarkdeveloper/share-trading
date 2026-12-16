@@ -828,6 +828,13 @@ class Watcher:
         info["negative_news"] = self.poll_news()
         self._mark("trailing stops")
         info["stop_hits"] = self.check_trailing_stops()
+        self._mark("money files")
+        try:   # a damaged approvals, budget or day-brake file: said once, not every tick
+            from . import live_approval
+            if getattr(self.settings, "live_approval", False):
+                live_approval.alert_damaged_files(self.settings, self._notifier)
+        except Exception:  # noqa: BLE001 - never stops the watch
+            log.exception("money file check failed")
         self._mark("live sync")
         live = self.sync_live()
         self._mark("idle")
