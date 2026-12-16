@@ -533,7 +533,8 @@ def test_the_switch_cancels_an_unknown_order_found_open_by_its_reference(live):
 @pytest.mark.parametrize("answer", [
     {"status": "FAILURE", "error": {"code": "GA004", "message": "no such order"}},
     __import__("requests").Timeout("t"), __import__("requests").ConnectionError("c"), ok({}), ok([]), ok(None),
-    _by_reference("EXECUTED"), _by_reference("REJECTED"), _by_reference("CANCELLED"),
+    _by_reference("EXECUTED"), _by_reference("EXECUTED", filled_quantity=4, average_fill_price=1.0),
+    _by_reference("COMPLETED", filled_quantity=4, average_fill_price=1.0), _by_reference("REJECTED"), _by_reference("CANCELLED"),
     _by_reference(None), _by_reference(""),
     _by_reference("OPEN", ref="AP-ZZZZZZZZZZZZ"), _by_reference("OPEN", symbol="TCS"), _by_reference("OPEN", side="SELL"),
     ok({"groww_order_id": "GREF1", "order_status": "OPEN"}),                                     # no reference, symbol or side: not identified
