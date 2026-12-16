@@ -26,7 +26,7 @@ def test_strategy_services_and_page_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 66
+    assert out["n"] >= 85
 
 
 def _fx():
@@ -223,6 +223,60 @@ def test_strategy_backtest_shapes_are_the_engines_shapes():
     assert run["screen"] is not None
 
 
+FIXTURE_TOOLS = HERE / "fixtures" / "next" / "strategy-tools.json"
+
+
+def _fxt():
+    return json.loads(FIXTURE_TOOLS.read_text(encoding="utf-8"))
+
+
+def test_strategy_tools_fixture_is_what_the_engine_builds(tmp_path):
+    """Rebuilt from App.start_signal_lab, App.start_screen, App.start_backtest (and signal_lab._summarise for the verdict words) over invented prices, deals and fundamentals."""
+    from tests import next_strategy_answers as built
+    assert_same(_fxt(), json.loads(json.dumps(built.build_tools(tmp_path))))
+
+
+def test_strategy_tools_shapes_are_the_engines_shapes():
+    from trading_agent import signal_lab
+    from trading_agent.screen import run_screen
+    from tests import next_strategy_answers as built
+    fx = _fxt()
+    assert set(fx) == {"signal_verdicts", "state_signals", "state_signals_pit", "state_screen", "state_screen_quality", "state_deals_one", "state_deals_all", "state_deals_unpriced", "state_tools_failed", "state_tools_running"}
+    assert set(fx["signal_verdicts"]) == {"predictive", "could be luck", "too small to trade", "reversed", "no edge", "not enough data"} and all(w == v["verdict"] for w, v in fx["signal_verdicts"].items())
+    assert set(fx["signal_verdicts"]["not enough data"]) == {"periods", "verdict"} and {"periods", "ic", "t_stat", "top_minus_bottom", "top_beats_index_share", "verdict"} <= set(fx["signal_verdicts"]["predictive"])
+    cost = fx["state_signals"]["signal_lab"]["round_trip_cost"]
+    assert fx["signal_verdicts"]["too small to trade"]["top_minus_bottom"] > 0 and fx["signal_verdicts"]["too small to trade"]["top_minus_bottom"] <= cost   # a positive spread that does not beat the charges
+    sl = fx["state_signals"]["signal_lab"]
+    keys = {"trials", "universe_size", "with_history", "start", "end", "horizons", "benchmark_symbol", "round_trip_cost", "point_in_time", "signals", "results", "model_weights", "index_timing", "summary", "membership_source", "membership_warnings"}
+    assert set(sl) == keys | {"at", "universe", "years"} and sl["horizons"] == [5, 20, 60] and set(sl["results"]) == {"5", "20", "60"} and set(sl["signals"]) == set(signal_lab.SIGNALS) | {signal_lab.MODEL}
+    assert set(sl["index_timing"]["20"]) == {"above", "below", "difference", "t_stat"} and sl["point_in_time"] is False and fx["state_signals_pit"]["signal_lab"]["point_in_time"] is True
+    assert fx["state_signals_pit"]["signal_lab"]["membership_warnings"] and "<b>" in fx["state_signals_pit"]["signal_lab"]["membership_warnings"][0]
+    words = {r["verdict"] for res in sl["results"].values() for r in res.values()}
+    assert {"predictive", "reversed", "no edge", "not enough data"} <= words and any(set(r) == {"periods", "verdict"} for res in sl["results"].values() for r in res.values())   # a thin summary is among the engine's own
+    sc = fx["state_screen"]["screen"]
+    probe = run_screen(built.SCREEN_MEMBERS, built._Research(), top=5)
+    assert set(sc) == (set(probe) - {"all"}) | {"at", "universe"} and all(r["eligible"] for r in sc["top"]) and sc["bands_applied"] is True and sc["filters_applied"] is True
+    q = fx["state_screen_quality"]["screen"]
+    assert q["fundamentals"]["excluded"] >= 1 and set(q["fundamentals"]) == {"quality", "value", "source", "missing", "excluded"} and {"roe", "debt_to_equity", "pe", "financial", "no_fundamentals"} <= set(q["top"][0])
+    assert any(r["symbol"] == "SAMPLE-D" and r["financial"] is True for r in q["top"]) and any("<b>" in r["name"] for r in q["top"]) and not any("excluded" in r for r in q["top"])
+    for k in ("state_deals_one", "state_deals_all", "state_deals_unpriced"):
+        bt = fx[k]["backtest"]
+        assert set(bt) == {"at", "days", "summary", "outcomes"} and set(bt["summary"]) >= {"investor", "benchmark", "cost_bps", "deals", "priced", "by_side", "by_client_type"} and bt["days"] == 365 and bt["summary"]["cost_bps"] == 55.0, k
+    one, allf, un = (fx[k]["backtest"] for k in ("state_deals_one", "state_deals_all", "state_deals_unpriced"))
+    assert one["summary"]["investor"] == "Sample Investor One" and "investors" not in one["summary"] and allf["summary"]["investor"] == "All followed" and set(allf["summary"]["investors"]) == set(built.INVESTORS)
+    assert un["summary"]["priced"] == 0 and all(o["error"] for o in un["outcomes"]) and any("<i>" in o["size"] for o in allf["outcomes"]) and len(allf["outcomes"]) == 26
+    o = allf["outcomes"][0]
+    assert set(o) == {"source", "investor", "ticker", "transaction", "transaction_date", "report_date", "size", "exchange", "key", "client_type", "entry_date", "entry_price", "returns", "excess", "error"} and set(o["excess"]) == {"5", "20", "60"}
+    failed, running = fx["state_tools_failed"], fx["state_tools_running"]
+    assert [(j["kind"], j["ok"]) for j in failed["jobs"]] == [("screen", True), ("signal_lab", True), ("backtest", True), ("signal_lab", False), ("backtest", False)] and failed["jobs"][3]["message"].startswith("ValueError: ")
+    assert failed["signal_lab"] is not None and failed["backtest"] is not None and failed["screen"] is not None   # the earlier results are still there beside the failures
+    assert [(j["kind"], j["message"]) for j in running["running_jobs"]] == [("signal_lab", "")] and running["signal_lab"] is not None and running["jobs"][-1]["ok"] is None
+    # every tools state is the clear world (forward and model started): it pairs with the accounts fixture's `paper`
+    clear, paper = _fx()["state_forward_clear"]["forward"], _fx()["paper"]["accounts"][0]
+    for k in ("state_signals", "state_screen", "state_deals_all", "state_tools_failed", "state_tools_running"):
+        assert fx[k]["forward"]["strategy_return"] == clear["strategy_return"] == paper["strategy_return"], k
+
+
 def test_every_state_answer_is_paired_with_the_paper_answer_of_the_same_world():
     """One engine world, read twice: the forward test is started in both the state's `forward` and the paper accounts' `forward` row, or in neither, with the same figures."""
     from tests import next_strategy_answers as built
@@ -259,13 +313,14 @@ def test_the_strategy_page_reads_only_and_stays_within_its_files():
     page = (NEXT / "pages" / "strategy.js").read_text(encoding="utf-8")
     model = (NEXT / "pages" / "strategy-model.js").read_text(encoding="utf-8")
     css = (NEXT / "styles" / "strategy.css").read_text(encoding="utf-8")
-    for name, text in (("strategy.js", page), ("strategy-model.js", model)):
+    more = {f: (NEXT / "pages" / f).read_text(encoding="utf-8") for f in ("strategy-backtest-model.js", "strategy-tools-model.js", "strategy-results.js")}
+    for name, text in (("strategy.js", page), ("strategy-model.js", model), *more.items()):
         code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("//"))
         for banned in (".post(", "fetch(", "XMLHttpRequest", "localStorage", "sessionStorage", "document.cookie", "eval(", "new Function", "/api/", "Paper trading only", "liveSeen"):
             assert banned not in code, f"{name} holds {banned!r}"
         assert not re.search(r">\s*(Run|Start|Execute|Enable|Apply)\b", code), name   # no button text that starts a tool
     assert "Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order." in page
     html = (NEXT / "index.html").read_text(encoding="utf-8")
-    order = ["pages/research.js", "pages/strategy-model.js", "pages/strategy.js", "pages/gallery.js"]
+    order = ["pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/gallery.js"]
     assert [html.index(o) for o in order] == sorted(html.index(o) for o in order) and "styles/strategy.css" in html
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(|@import", css), "fills come from the tokens, nothing is fetched"

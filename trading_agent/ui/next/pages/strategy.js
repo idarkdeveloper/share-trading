@@ -105,6 +105,7 @@
     var Model = deps.Model, Strategy = deps.Strategy, Address = deps.Address;
     var alive = false, root = null, onClick = null, onKey = null, onToggle = null, onVisible = null, onScroll = null, timer = null, seq = 0, focusId = null;
     var loaders = {}, stamp = {}, lastHtml = {}, charts = {}, pending = {}, paperChart = null;
+    var mem = {};   // what a results section keeps between draws (rows shown so far), reset when the page is rendered
     var folds = {};   // what the person opened (data-fold key -> true), kept in memory across repaints and visits
     function isOpen(key) { return folds[key] === true; }
     var stateGood = null, stateAt = null, stateStale = false, stateRes = null, paperRes = null, paperGood = null, paperAt = null, paperBusy = false, paperStale = false, chosen = null, chart = null;
@@ -151,7 +152,7 @@
     function drawResult(def) {
       if (!stateGood) return section(def.id, {state: "error", message: Model.ERROR_TEXT});
       var r;
-      try { r = def.draw(stateGood, addr(), now(), {fold: function (key, summary, inner) { return foldHtml(isOpen(key), key, summary, inner); }}); } catch (e) { r = {state: "error", message: Model.ERROR_TEXT}; }
+      try { r = def.draw(stateGood, addr(), now(), {mem: mem, fold: function (key, summary, inner) { return foldHtml(isOpen(key), key, summary, inner); }}); } catch (e) { r = {state: "error", message: Model.ERROR_TEXT}; }
       if (!r || typeof r !== "object") r = {state: "error", message: Model.ERROR_TEXT};
       pending[def.id] = r.state === "ready" && r.chart ? r.chart : null;
       if (r.state === "ready") return Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: "ready", body: (stateStale ? staleLine(def.id, stateAt) : "") + (typeof r.body === "string" ? r.body : "")}).replace("<h2 id=", '<h2 tabindex="-1" id=');
@@ -273,7 +274,8 @@
     // Left and Right move to the next or previous account (wrapping), Home and End to the first and last; the chosen account follows the focus
     function tabKey(e) {
       var t = e && e.target && typeof e.target.closest === "function" ? e.target.closest('button[role="tab"][data-acct]') : null;
-      if (!t || !paperGood) return;
+      if (!t) { var defsK = resultDefs(); for (var kk in defsK) if (typeof defsK[kk].onKey === "function" && defsK[kk].onKey(e, ctx()) === true) return; return; }
+      if (!paperGood) return;
       var m = Model.accounts(paperGood, chosen), keys = m.rows.filter(function (r) { return r.status === "Started"; }).map(function (r) { return r.key; });
       var i = keys.indexOf(t.getAttribute("data-acct")), to = null, k = e.key;
       if (i < 0) return;
@@ -283,7 +285,8 @@
       chooseAccount(to);
     }
 
-    function ctx() { return {params: addr, setParams: setParams, repaint: function () { paintState(); }}; }
+    function focusIn(id, sel) { var el = slot(id), n = el && typeof el.querySelector === "function" ? el.querySelector(sel) : null; if (n && typeof n.focus === "function") n.focus(); }
+    function ctx() { return {params: addr, setParams: setParams, mem: mem, repaint: function (id) { paintState(typeof id === "string" ? id : undefined); }, focusIn: focusIn, state: function () { return stateGood && stateGood.data; }}; }
 
     function teardown() {
       alive = false;
@@ -303,7 +306,7 @@
 
     function render(el) {
       teardown();
-      alive = true; root = el; lastHtml = {}; charts = {}; pending = {}; paperChart = null; stamp = {}; stateGood = null; stateAt = null; stateStale = false; stateRes = null; paperRes = null; paperGood = null; paperAt = null; paperBusy = false; paperStale = false; focusId = null; chart = null;
+      alive = true; root = el; mem = {}; lastHtml = {}; charts = {}; pending = {}; paperChart = null; stamp = {}; stateGood = null; stateAt = null; stateStale = false; stateRes = null; paperRes = null; paperGood = null; paperAt = null; paperBusy = false; paperStale = false; focusId = null; chart = null;
       var want = addr().acct; chosen = typeof want === "string" ? want : null;
       ["state", "paper"].forEach(function (k) { loaders[k] = deps.Loader.create(); });
       el.innerHTML = '<div class="sg-page"><p class="sg-lead">' + F.esc(LEAD) + '</p><div class="sg-top"><div data-slot="sg-friction"></div><div data-slot="sg-params"></div></div><div data-slot="sg-paper"></div>' +

@@ -226,3 +226,21 @@ Each state answer of `strategy-accounts.json` is paired with the paper-accounts 
 same figures: `state_empty` / `paper_none`, `state_forward_new` / `paper_new`, `state_forward_clear` / `paper`, `state_forward_tripped` / `paper_tripped`, `state_forward_falling` / `paper_falling`, `state_forward_unreadable` / `paper_unreadable`,
 `state_forward_hostile` / `paper_hostile` (`WORLDS` in `tests/next_strategy_answers.py`). `paper_failed` is a failed read of the route beside a fine state answer. In `strategy-backtest.json` each `state_factor*`, `state_running` has its `paper_factor*`,
 `paper_running` (the clear world, then the portfolio backtest run on the same server). `tests/test_next_strategy.py`, the harness and `--stage7` check the pairs.
+
+## `strategy-tools.json` (the Strategy lab: the signal lab, the factor screen and the investor deals backtest)
+
+Built by `build_tools` in `tests/next_strategy_answers.py` (rebuilt and compared with a float tolerance by `tests/test_next_strategy.py`, also from the build clock alone). Every state is the `clear` world of `strategy-accounts.json` (forward and model accounts
+started), so the paper-accounts answer that goes with each is the accounts fixture's `paper`; the tool runs are made on the same server through `App`: an invented price source with a drift, two swings and a seeded day-to-day noise per symbol
+(`_Research(noise=0.03)`), `load_universe` patched to 20 invented members (SAMPLE-D is "Sample Bank", SAMPLE-E's company name carries markup), the bands and filters books of `tests/next_research_answers.py` and, for the quality screen, a fake
+fundamentals provider whose results go through the engine's own `parse_summary`. Invented names only; deals are two followed investors, `Sample Investor One` and `Sample Investor Two`, and the engine's own label `All followed`.
+
+| key | what it is |
+|---|---|
+| `signal_verdicts` | `signal_lab._summarise` itself over invented IC and spread lists, one summary per verdict word: predictive, could be luck, too small to trade (a positive spread that does not beat the charges), reversed, no edge, and not enough data (only `{periods, verdict}`). |
+| `state_signals` | `App.start_signal_lab("NIFTY50", 2, [5, 20, 60])` finished: 13 signals plus the walk-forward model at three horizons (the model has no 60-day result: too few periods), `index_timing`, today's members only. `state_signals_pit` has an invented `Membership` whose warning carries markup. |
+| `state_screen` | `App.start_screen("NIFTYMIDCAP150", 10)`: the price-band and Indian filters books are active (one stock skipped for a price band, the pledge list missing). `state_screen_quality` is `start_screen(..., 20, quality=True)`: the overlay excluded three stocks (a loss-maker among them: the engine drops excluded rows from `top`, so only the count reaches the page), a bank whose debt is not counted. |
+| `state_deals_one`, `state_deals_all`, `state_deals_unpriced` | `App.start_backtest("Sample Investor One", 365, (5, 20, 60), 55.0)` over invented NSE deals (13 deals, one with markup in its `size`); the same for `"All followed"` (26 deals, `summary.investors` has both investors); deals dated after the last price (none priced, `error` on each). |
+| `state_tools_failed` | a good screen, signal lab and deals backtest, then the signal lab (markup in its message) and the deals backtest failed: `jobs` oldest first, the earlier results still in the state. |
+| `state_tools_running` | the same three results, then a signal lab held part-way: the dashboard gives it no progress function, so its `running_jobs` message is empty. |
+
+What the engine does not supply, so the page shows "Not available" or leaves it out: a reason for an excluded screen row (`excluded` is on rows the screen drops), a deals histogram (today's page subtracts the cost in the browser; the engine's own post-charges means, medians and hit rates are shown instead), a share of resamples past a loss limit.

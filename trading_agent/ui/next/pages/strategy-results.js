@@ -8,12 +8,13 @@
   var isNode = typeof module !== "undefined" && module.exports;
   function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
   var F = lib("Format", "../components/format.js"), Metric = lib("MetricCard", "../components/metric-card.js"), Model = lib("StrategyBacktest", "./strategy-backtest-model.js");
-  var Address = lib("Address", "../state/address.js");
+  var Address = lib("Address", "../state/address.js"), Tools = lib("StrategyTools", "./strategy-tools-model.js"), Bars = lib("BarList", "../components/bar-list.js");
+  var Research = lib("ResearchService", "../services/research-service.js");
+  var PAGE = 20;   // rows shown at first, and added by each "Show 20 more"
 
   var AGAIN = "To run it again, use the Research tab on the current dashboard.";
   var MARK = {Passed: "✓", Failed: "✕", Incomplete: "…", "Not evaluated": "–"};
   var TONES = ["profit", "loss", "warning", "flat", "none"];
-  var SYMBOL = /^[A-Z0-9&.^=-]{1,25}$/;
 
   function tone(t) { return TONES.indexOf(t) >= 0 ? t : "none"; }
   function esc(v) { return F.esc(F.shown(v)); }
@@ -25,8 +26,13 @@
   function pairs(rows, name) {
     return '<dl class="sg-dl" data-list="' + F.esc(name) + '">' + rows.map(function (r) { return "<div><dt>" + esc(r.label) + "</dt><dd>" + esc(r.value) + "</dd></div>"; }).join("") + "</dl>";
   }
+  // a symbol links to the research page's stock drawer only when the research service would send it (its own check, and written as the engine writes tickers)
   function link(sym) {
-    return SYMBOL.test(sym) ? '<a class="sg-sym" href="' + F.esc(Address.build("research", {stock: sym})) + '">' + esc(sym) + "</a>" : esc(sym);
+    return typeof sym === "string" && sym === sym.toUpperCase() && Research.validSymbol(sym) ? '<a class="sg-sym" href="' + F.esc(Address.build("research", {stock: sym})) + '">' + esc(sym) + "</a>" : esc(sym);
+  }
+  function jobHtml(job) { return job ? '<p class="sg-job" data-kind="' + F.esc(job.kind) + '" data-tone="' + (job.kind === "running" ? "warning" : "loss") + '">' + esc(job.text) + "</p>" : ""; }
+  function more(key, shown, total) {
+    return total > shown ? '<div class="sg-actions"><button type="button" class="ov-button" data-more="' + F.esc(key) + '">Show ' + PAGE + " more</button><span class=\"sg-note\">Showing " + shown + " of " + total + ".</span></div>" : "";
   }
 
   function factorDraw(st, params, now) {
@@ -58,7 +64,7 @@
     var walk = "";
     if (m.walk) {
       walk = '<h3 class="sg-sub">' + esc(m.walk.candidates) + "</h3>" + box("Walk-forward by year", [["Year"], ["Stocks held", "right"], ["Return", "right"], ["Comparison", "right"], ["Note"]],
-        m.walk.rows.map(function (r) { return "<tr><td>" + esc(r.year) + '</td><td data-align="right">' + esc(r.held) + "</td>" + toned(r.retTone, r.ret, "right") + '<td data-align="right">' + esc(r.fund) + "</td><td>" + esc(r.flag) + "</td></tr>"; }).join("") +
+        m.walk.rows.map(function (r) { return "<tr><td>" + esc(r.year) + '</td><td data-align="right">' + esc(r.held) + "</td>" + toned(r.retTone, r.ret, "right") + '<td data-align="right">' + esc(r.fund) + "</td><td>" + F.esc(r.flag) + "</td></tr>"; }).join("") +
         '<tr class="sg-total"><td>All years used</td><td data-align="right"></td>' + toned(m.walk.total.retTone, m.walk.total.ret, "right") + '<td data-align="right">' + esc(m.walk.total.fund) + "</td><td>" + esc(m.walk.total.beat) + "</td></tr>");
     }
     var odds = '<p class="sg-odds">' + esc(m.odds) + "</p>";
@@ -70,7 +76,106 @@
     return {state: "ready", body: body};
   }
 
-  var sections = [{id: "sg-factor", title: "Portfolio backtest", draw: factorDraw}, {id: "sg-validation", title: "Is it skill or luck?", draw: luckDraw}];
+  // ---- the signal lab -----------------------------------------------------------------------------------------------------------
+  function signalsDraw(st, params, now) {
+    var sl = st && st.ok === true && st.data && typeof st.data === "object" ? st.data.signal_lab : null;
+    var m = Tools.signals(st, Tools.horizon(sl, params && params.h), now);
+    if (m.state !== "ready") return {state: m.state, message: m.message};
+    var tabs = '<div class="sg-tabs" role="tablist" aria-label="Horizon">' + m.tabs.map(function (t) {
+      return '<button type="button" role="tab" class="sg-tab" id="sg-h-' + F.esc(t.h) + '" data-h="' + F.esc(t.h) + '" aria-selected="' + (t.current ? "true" : "false") + '" aria-controls="sg-h-panel" tabindex="' + (t.current ? "0" : "-1") + '">' + esc(t.label) + "</button>";
+    }).join("") + "</div>";
+    var table = m.rows.length ? box("Signals at this horizon, best t-statistic first", [["Signal"], ["Verdict"], ["t-statistic", "right"], ["Rank correlation", "right"], ["Top minus bottom fifth, before charges", "right"], ["Top fifth beat the index", "right"], ["Odds after all tries", "right"]],
+      m.rows.map(function (r) {
+        return '<tr data-key="' + F.esc(r.key) + '"><td class="sg-name">' + esc(r.label) + '<div class="sg-sub-line">' + esc(r.family) + "</div></td>" +
+          '<td class="sg-verdict" data-tone="' + tone(r.verdict.tone) + '" data-verdict="' + F.esc(r.verdict.word) + '"><span aria-hidden="true">' + (MARK[r.verdict.word] || "") + " </span>" + esc(r.verdict.text) + "</td>" +
+          '<td data-align="right">' + esc(r.t) + '</td><td data-align="right">' + esc(r.ic) + '</td><td data-align="right">' + esc(r.spread) + '</td><td data-align="right">' + esc(r.beatIndex) + '</td><td data-align="right">' + esc(r.odds) + "</td></tr>";
+      }).join("")) : '<p class="sg-note">' + esc(m.note) + "</p>";
+    var bars = m.bars.length ? Bars.html({caption: "t-statistic of each signal (the sign is in the figure; a bar is coloured by its verdict)", rows: m.bars}) : "";
+    var panel = '<div role="tabpanel" id="sg-h-panel" aria-labelledby="sg-h-' + F.esc(m.horizon) + '" tabindex="-1">' + table + bars + (m.timing ? '<p class="sg-note">' + esc(m.timing) + "</p>" : "") + "</div>";
+    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + '<p class="sg-odds">' + esc(m.summary) + "</p>" + (m.bias ? '<p class="sg-note">' + esc(m.bias) + "</p>" : "") + tabs + panel +
+      '<p class="sg-note">' + esc(m.cost) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
+    return {state: "ready", body: body};
+  }
+  // Left and Right move between the horizon tabs (wrapping), Home and End to the first and last, as the account tabs do; the choice is kept in the address as `h`
+  function signalsKey(e, ctx) {
+    var t = e && e.target && typeof e.target.closest === "function" ? e.target.closest('button[role="tab"][data-h]') : null;
+    if (!t) return false;
+    var raw = ctx.state(), sl = raw && raw.signal_lab, hs = sl && Array.isArray(sl.horizons) ? sl.horizons.map(String) : [], i = hs.indexOf(t.getAttribute("data-h")), k = e.key, to = null;
+    if (i < 0) return false;
+    if (k === "ArrowRight") to = hs[(i + 1) % hs.length]; else if (k === "ArrowLeft") to = hs[(i + hs.length - 1) % hs.length]; else if (k === "Home") to = hs[0]; else if (k === "End") to = hs[hs.length - 1];
+    if (to === null) return false;
+    if (typeof e.preventDefault === "function") e.preventDefault();
+    chooseHorizon(to, ctx);
+    return true;
+  }
+  function chooseHorizon(h, ctx) {
+    var raw = ctx.state(), sl = raw && raw.signal_lab;
+    if (Tools.horizon(sl, h) !== h) return;   // a value the engine did not run is ignored
+    if (Tools.horizon(sl, ctx.params().h) !== h || ctx.params().h !== h) ctx.setParams({h: h});
+    ctx.repaint("sg-signals");
+    ctx.focusIn("sg-signals", 'button[role="tab"][aria-selected="true"]');
+  }
+  function signalsClick(t, ctx) {
+    var b = t && typeof t.closest === "function" ? t.closest('button[role="tab"][data-h]') : null;
+    if (!b) return false;
+    chooseHorizon(b.getAttribute("data-h"), ctx);
+    return true;
+  }
+
+  // ---- the factor screen -----------------------------------------------------------------------------------------------------------
+  function screenDraw(st, params, now, ui) {
+    var m = Tools.screen(st, now);
+    if (m.state !== "ready") return {state: m.state, message: m.message};
+    var shown = Math.min(m.rows.length, (ui && ui.mem && ui.mem.screen) || PAGE);
+    var head = [["#", "right"], ["Stock"], ["Score (the engine's ranking)", "right"], ["12-1 month return", "right"], ["6 month return", "right"], ["1 month return", "right"], ["Volatility a year", "right"], ["From 52-week high", "right"], ["Price band"], ["Buy filters"]];
+    if (m.fundamentals) head = head.concat([["Return on equity", "right"], ["Debt to equity", "right"], ["P/E", "right"]]);
+    var table = m.rows.length ? box("The factor screen's best eligible stocks", head, m.rows.slice(0, shown).map(function (r, i) {
+      return '<tr data-row="' + i + '" tabindex="-1"><td data-align="right">' + esc(r.rank) + '</td><td class="sg-name">' + link(r.symbol) + '<div class="sg-sub-line">' + esc(r.name) + " · " + esc(r.industry) + "</div></td>" +
+        '<td data-align="right">' + esc(r.score) + '</td><td data-align="right">' + esc(r.r12_1) + '</td><td data-align="right">' + esc(r.r6m) + '</td><td data-align="right">' + esc(r.r1m) + '</td><td data-align="right">' + esc(r.vol) +
+        '</td><td data-align="right">' + esc(r.from52w) + "</td><td>" + esc(r.band) + "</td><td>" + esc(r.flags) + "</td>" +
+        (m.fundamentals ? '<td data-align="right">' + esc(r.roe) + '</td><td data-align="right">' + esc(r.de) + '</td><td data-align="right">' + esc(r.pe) + "</td>" : "") + "</tr>";
+    }).join("")) : '<p class="sg-note">No stock is eligible.</p>';
+    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + m.notes.map(function (n) { return '<p class="sg-note">' + esc(n) + "</p>"; }).join("") + table + more("screen", shown, m.rows.length) +
+      '<p class="sg-note">' + esc(AGAIN) + "</p>";
+    return {state: "ready", body: body};
+  }
+
+  // ---- the investor deals backtest ---------------------------------------------------------------------------------------------------
+  function dealsDraw(st, params, now, ui) {
+    var m = Tools.deals(st, now);
+    if (m.state !== "ready") return {state: m.state, message: m.message};
+    var sides = m.sides.length ? box("Excess return of the stock over the index after each deal", [["What"], ["Days"], ["Deals", "right"], ["Mean", "right"], ["Median", "right"], ["Right"]], m.sides.map(function (r) {
+      return "<tr><td>" + esc(r.side) + "</td><td>" + esc(r.h) + '</td><td data-align="right">' + esc(r.n) + "</td>" + toned(r.mean.tone, r.mean.text, "right") + toned(r.median.tone, r.median.text, "right") + '<td data-align="right">' + esc(r.hit) + "</td></tr>";
+    }).join("")) : "";
+    var people = m.people.length ? '<h3 class="sg-sub">Each followed investor, at ' + esc(m.peopleHorizon) + " days</h3>" + box("Each followed investor", [["Investor"], ["Deals priced", "right"], ["Buys", "right"], ["Buys: mean after charges", "right"], ["Buys right", "right"], ["Sells", "right"], ["Sells right", "right"]],
+      m.people.map(function (r) { return "<tr><td>" + esc(r.name) + '</td><td data-align="right">' + esc(r.priced) + '</td><td data-align="right">' + esc(r.buys) + "</td>" + toned(r.buysMean.tone, r.buysMean.text, "right") + '<td data-align="right">' + esc(r.buysHit) + '</td><td data-align="right">' + esc(r.sells) + '</td><td data-align="right">' + esc(r.sellsHit) + "</td></tr>"; }).join("")) : "";
+    var who = m.byWho.length ? '<h3 class="sg-sub">Buys by who traded, at ' + esc(m.byWhoHorizon) + " days, after charges</h3>" + box("Buys by who traded", [["Who"], ["Deals", "right"], ["Mean", "right"]],
+      m.byWho.map(function (r) { return "<tr><td>" + esc(r.who) + '</td><td data-align="right">' + esc(r.n) + "</td>" + toned(r.mean.tone, r.mean.text, "right") + "</tr>"; }).join("")) : "";
+    var shown = Math.min(m.outcomes.length, (ui && ui.mem && ui.mem.deals) || PAGE);
+    var days = m.outcomes.length ? m.outcomes[0].excess.map(function (x) { return x.h; }) : [];
+    var outs = m.outcomes.length ? '<h3 class="sg-sub">Each deal, excess return before charges</h3>' + box("Each deal", [["Stock"], ["Investor"], ["Deal"], ["Date"], ["Entry"], ["Entry price", "right"]].concat(days.map(function (h) { return [h + " days", "right"]; })).concat([["Note"]]),
+      m.outcomes.slice(0, shown).map(function (o, i) {
+        return '<tr data-row="' + i + '" tabindex="-1"><td class="sg-name">' + link(o.symbol) + "</td><td>" + esc(o.investor) + '</td><td title="' + F.esc(o.size) + '">' + esc(o.side) + " " + esc(o.size) + "</td><td>" + esc(o.date) + "</td><td>" + esc(o.entry) + '</td><td data-align="right">' + esc(o.price) + "</td>" +
+          o.excess.map(function (x) { return '<td data-align="right">' + esc(x.text) + "</td>"; }).join("") + "<td>" + F.esc(o.error || "") + "</td></tr>";
+      }).join("")) + more("deals", shown, m.outcomes.length) : "";
+    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + sides + people + who + outs + '<p class="sg-note">' + esc(AGAIN) + "</p>";
+    return {state: "ready", body: body};
+  }
+  function moreClick(t, ctx) {   // "Show 20 more": more rows, and the focus on the first new one
+    var b = t && typeof t.closest === "function" ? t.closest("button[data-more]") : null;
+    if (!b) return false;
+    var key = b.getAttribute("data-more");
+    if (key !== "screen" && key !== "deals") return false;
+    var before = ctx.mem[key] || PAGE;
+    ctx.mem[key] = before + PAGE;
+    ctx.repaint("sg-" + key);
+    ctx.focusIn("sg-" + key, 'tr[data-row="' + before + '"]');
+    return true;
+  }
+
+  var sections = [{id: "sg-factor", title: "Portfolio backtest", draw: factorDraw}, {id: "sg-validation", title: "Is it skill or luck?", draw: luckDraw},
+    {id: "sg-signals", title: "Signal lab", draw: signalsDraw, onClick: signalsClick, onKey: signalsKey}, {id: "sg-screen", title: "Factor screen", draw: screenDraw, onClick: moreClick},
+    {id: "sg-deals", title: "Investor deals backtest", draw: dealsDraw, onClick: moreClick}];
   var api = {sections: sections, AGAIN: AGAIN};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.StrategyResults = api; }

@@ -57,8 +57,12 @@
 .sg-picks { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; padding: 0; list-style: none; }
 /* the page's top: the gate across the page, the settings in force under it in columns (no short card beside a tall one) */
 .sg-top { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
-[data-slot="sg-params"] .sg-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 24px; align-items: start; }
+[data-slot="sg-params"] .sg-groups { column-width: 340px; column-gap: 24px; }   /* the groups flow down the columns, so a tall group does not leave an empty area beside it */
+[data-slot="sg-params"] .sg-group { break-inside: avoid; margin-bottom: 8px; }
 .sg-fold { margin: 8px 0 0; border-top: 1px solid var(--edge); }
 .sg-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); overflow-wrap: anywhere; }
 .sg-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sg-fold[open] > summary { margin-bottom: 6px; color: var(--text); }
+tr[data-row]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sg-table td.sg-name { min-width: 170px; }
+.sg-sub-line { margin-top: 2px; font-size: 11px; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }

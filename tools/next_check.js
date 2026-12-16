@@ -1289,7 +1289,17 @@ const STAGE7_STATES = [   // [name, state answer, paper answer of the SAME engin
   ['backtest-novalidation', 'state_factor_novalidation', 'paper_factor_novalidation', false, [], 'bt'],
   ['backtest-running', 'state_running', 'paper_running', false, [], 'bt'],
   ['backtest-failed-luck', 'state_factor', 'paper_factor', false, [], 'bt'],   // the run's own luck check: the engine says no edge, though the strategy beat its comparison
-  ['backtest-empty', 'state_forward_clear', 'paper', false, [], 'bt0'],   // no result since the dashboard started
+  ['signal', 'state_signals', 'paper', true, [], 'tools'],   // the signal lab, the factor screen and the deals backtest, from strategy-tools.json (the clear world, so `paper` is its paper answer)
+  ['signal-pit', 'state_signals_pit', 'paper', false, [], 'tools'],
+  ['screen', 'state_screen', 'paper', false, [], 'tools'],
+  ['screen-quality', 'state_screen_quality', 'paper', false, [], 'tools'],
+  ['deals-backtest', 'state_deals_all', 'paper', true, [], 'tools'],
+  ['deals-one', 'state_deals_one', 'paper', false, [], 'tools'],
+  ['deals-unpriced', 'state_deals_unpriced', 'paper', false, [], 'tools'],
+  ['tools-failed', 'state_tools_failed', 'paper', false, [], 'tools'],
+  ['tools-running', 'state_tools_running', 'paper', false, [], 'tools'],
+  ['full', 'state_factor', 'paper_factor', true, [], 'full'],   // every section filled: the portfolio backtest with the tools' results of the same server
+  ['all-empty', 'state_forward_clear', 'paper', true, [], 'bt0'],   // no result of any tool since the dashboard started
   ['empty', 'state_empty', 'paper_none', true, []],
   ['failing', 'state_forward_clear', 'paper_failed', false, [{ path: '/api/paper-accounts', status: 500 }]],   // the state read is fine, the paper route fails
   ['refreshfailed', 'state_forward_clear', 'paper', false, [{ path: '/api/paper-accounts', status: 500 }]],
@@ -1300,7 +1310,9 @@ function strategyAnswers(name, stateKey, paperKey, src) {
   let reads = 0, state = fx[stateKey];
   let paperAns = fx[paperKey];
   if (src === 'bt') { const bt = FX('strategy-backtest'); state = bt[stateKey]; paperAns = bt[paperKey]; if (name === 'backtest') state.factor_backtest.validation = bt.validation_luck; }   // the main picture shows an Incomplete luck check; the other states keep the engine's own result of the run (no edge)
-  if (src === 'bt0') { state = fx[stateKey]; state.factor_backtest = null; }
+  if (src === 'bt0') { state = fx[stateKey]; state.factor_backtest = null; }   // the accounts world holds no tool result at all
+  if (src === 'tools') { state = FX('strategy-tools')[stateKey]; }
+  if (src === 'full') { const bt = FX('strategy-backtest'), tl = FX('strategy-tools'); state = bt[stateKey]; paperAns = bt[paperKey]; state.signal_lab = tl.state_signals.signal_lab; state.screen = tl.state_screen_quality.screen; state.backtest = tl.state_deals_all.backtest; state.jobs = tl.state_tools_failed.jobs.slice(0, 3); }
   return { '/api/state': state, '/api/approvals': { on: false }, '/api/freshness': ov.freshness, __hits: hits,
     '/api/paper-accounts': name === 'refreshfailed' ? () => (hits.paper++, ++reads === 1 ? fx.paper : fx.paper_failed) : () => (hits.paper++, paperAns) };
 }
@@ -1312,8 +1324,10 @@ async function strategy7Checks(page, st, width, fail) {
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
   (await page.evaluate(shortFigureLines)).forEach((t) => fail(t));
   const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
-  const hasResult = st.name.startsWith('backtest') && st.name !== 'backtest-empty';
-  const nothing = { 'sg-signals': 'empty', 'sg-screen': 'empty', 'sg-deals': 'empty', 'sg-factor': hasResult ? 'ready' : 'empty', 'sg-validation': hasResult ? 'ready' : 'empty' };   // a slot nobody fills yet is an empty state, never a Loading… that never ends
+  const READY = { full: ['sg-factor', 'sg-validation', 'sg-signals', 'sg-screen', 'sg-deals'], backtest: ['sg-factor', 'sg-validation'], 'backtest-pit': ['sg-factor', 'sg-validation'], 'backtest-novalidation': ['sg-factor', 'sg-validation'],
+    'backtest-running': ['sg-factor', 'sg-validation', 'sg-screen'], 'backtest-failed-luck': ['sg-factor', 'sg-validation'], signal: ['sg-signals'], 'signal-pit': ['sg-signals'], screen: ['sg-screen'], 'screen-quality': ['sg-screen'],
+    'deals-backtest': ['sg-deals'], 'deals-one': ['sg-deals'], 'tools-failed': ['sg-signals', 'sg-screen', 'sg-deals'], 'tools-running': ['sg-signals', 'sg-screen', 'sg-deals'] };   // deals-unpriced: the deals section is an empty state ("No priced deals ...")
+  const nothing = Object.fromEntries(['sg-factor', 'sg-validation', 'sg-signals', 'sg-screen', 'sg-deals'].map((n) => [n, (READY[st.name] || []).includes(n) ? 'ready' : 'empty']));   // a section with no result is an empty state, never a Loading… that never ends
   const friction = st.name === 'empty' ? 'empty' : 'ready';
   const want = { 'sg-friction': friction, 'sg-params': 'ready', 'sg-paper': st.name === 'failing' ? 'error' : 'ready', ...nothing };
   const keys = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
@@ -1345,7 +1359,7 @@ async function strategy7Checks(page, st, width, fail) {
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => e.id !== 'tv-attr-logo')   // the attribution link the chart library's licence requires
     .filter((e) => !(e.tagName === 'A' && e.matches('a.sg-sym') && /^#research\?stock=[A-Z0-9&.^=-]+$/.test(e.getAttribute('href') || '')))   // a pick links to the research page's stock drawer, nowhere else
-    .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('[data-retry], button[role="tab"][data-acct]') || (e.matches('[data-action="refresh-paper"]') && /^Refresh/.test(e.textContent.trim())))))
+    .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('[data-retry], button[role="tab"][data-acct], button[role="tab"][data-h], button[data-more]') || (e.matches('[data-action="refresh-paper"]') && /^Refresh/.test(e.textContent.trim())))))
     .map((e) => `${e.tagName.toLowerCase()}:${(e.textContent || '').trim().slice(0, 30)}`));
   odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
   const flat = await page.evaluate(() => document.querySelector('#page').textContent.replace(/\s+/g, ' '));
@@ -1354,7 +1368,7 @@ async function strategy7Checks(page, st, width, fail) {
   if (await page.locator('#page button').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button starts or applies something');
   for (const w of ['Change this in Settings on the current dashboard.', "Set in the server's settings file, not on the dashboard.", "Fixed in the engine's code."]) if (!flat.includes(w)) fail(`the settings never say "${w}"`);
   // the Verdict / Status column is fully inside the visible part of its table box (no sideways scrolling to reach it) at every width
-  const cells = await page.evaluate(() => [...document.querySelectorAll('td.sg-level, td.sg-status, [data-section="sg-factor"] tbody td:nth-child(2), [data-section="sg-validation"] tbody td:nth-child(3)')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect();
+  const cells = await page.evaluate(() => [...document.querySelectorAll('td.sg-level, td.sg-status, [data-section="sg-factor"] tbody td:nth-child(2), [data-section="sg-validation"] tbody td:nth-child(3), [data-section="sg-signals"] tbody td:nth-child(2), [data-section="sg-screen"] tbody td:nth-child(2), [data-section="sg-deals"] .table-box:first-of-type tbody td:nth-child(4)')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect();
     return { left: r.left - b.left, right: b.right - r.right, text: c.innerText.trim().slice(0, 40) }; }));
   cells.forEach((x) => { if (x.left < 0 || x.right < 0) fail(`the cell "${x.text}" is not fully inside the visible table box (${JSON.stringify(x)})`); });
   const gate = await page.evaluate(() => { const g = document.querySelector('.sg-gate'); return g ? { verdict: g.getAttribute('data-verdict'), color: getComputedStyle(g.querySelector('.sg-gate-word')).color, text: g.innerText.replace(/\s+/g, ' ') } : null; });
@@ -1380,11 +1394,13 @@ async function strategy7Checks(page, st, width, fail) {
     if (!rets.length) fail('no coloured return cell is drawn for the falling accounts');
     rets.forEach((r) => { if (!/^▼ −/.test(r.text)) fail(`a falling return reads "${r.text}"`); if (r.color === colors.profit) fail(`a falling return "${r.text}" is drawn green`); if (r.color !== colors.loss) fail(`a falling return "${r.text}" is not in the loss colour`); });
   }
-  if (st.name.startsWith('backtest')) {   // the portfolio backtest and its luck checks
+  if (st.name.startsWith('backtest') || st.name === 'full' || st.name === 'all-empty') {   // the portfolio backtest and its luck checks
     const again = 'To run it again, use the Research tab on the current dashboard.';
-    if (st.name === 'backtest-empty') {
+    if (st.name === 'all-empty') {
       if (!flat.includes('No portfolio backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.')) fail('the empty portfolio backtest does not say what is true');
       if (!/so there are no luck checks to show/.test(flat)) fail('the empty luck checks do not say why');
+      for (const w of ['No signal lab has been run since the dashboard last started. Run one from the Research tab on the current dashboard.', 'No factor screen has been run since the dashboard last started. Run one from the Research tab on the current dashboard.', 'No investor deals backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.']) if (!flat.includes(w)) fail(`the empty page never says "${w}"`);
+      if (!/Switching the market clears it\. The market is India now\./.test(flat)) fail('the empty screen does not say that switching the market clears it');
     } else {
       if (!flat.includes(again)) fail('the portfolio backtest does not say where to run it again');
       if (!/Factor portfolio, after charges/.test(flat) || !/NIFTY 50 with dividends \(NIFTYBEES\)/.test(flat) || !/Starting money/.test(flat) || !/Stocks with price history/.test(flat)) fail('the portfolio backtest table or facts are missing');
@@ -1409,11 +1425,73 @@ async function strategy7Checks(page, st, width, fail) {
     if (st.name === 'backtest-running') {
       const job = await page.evaluate(() => { const j = document.querySelector('[data-section="sg-factor"] .sg-job'); return j ? { kind: j.getAttribute('data-kind'), text: j.innerText } : null; });
       if (!job || job.kind !== 'running' || !/Running now, started 09:05 IST: Reading history 5 of 22 stocks/.test(job.text)) fail(`the run in progress is not a line under the kept result: ${JSON.stringify(job)}`);
-      if (/member list could not be read/.test(flat)) fail("a failed screen's message reached the portfolio backtest");
+      if (/member list could not be read/.test(await page.evaluate(() => document.querySelector('[data-section="sg-factor"]').innerText + document.querySelector('[data-section="sg-validation"]').innerText))) fail("a failed screen's message reached the portfolio backtest");
     }
     if (st.name === 'backtest-pit') {
       if (await page.locator('#page img').count()) fail("markup in the engine's caveat or reason became a real element (an img)");
       if (!flat.includes('<img src=x onerror=alert(1)>') || !flat.includes('<b>(invented)</b>')) fail('the hostile caveat or reason is not shown as plain text');
+    }
+  }
+  const toolStates = ['signal', 'signal-pit', 'screen', 'screen-quality', 'deals-backtest', 'deals-one', 'deals-unpriced', 'tools-failed', 'tools-running', 'full'];
+  if (toolStates.includes(st.name)) {   // the signal lab, the factor screen and the investor deals backtest
+    const again = 'To run it again, use the Research tab on the current dashboard.', sec = (n) => page.evaluate((x) => { const e = document.querySelector(`[data-section="${x}"]`); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }, n);
+    if (['signal', 'signal-pit', 'tools-failed', 'tools-running', 'full'].includes(st.name)) {
+      const t = await sec('sg-signals');
+      if (!t.includes(again) || !/Top minus bottom fifth, before charges/i.test(t) || !/charges [\d.]+% a round trip/.test(t) || !/When NIFTYBEES was above its 200-day average/.test(t)) fail('the signal lab misses its caveats');
+      const tabs = () => page.evaluate(() => ({ sel: [...document.querySelectorAll('[data-section="sg-signals"] button[role="tab"]')].filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.getAttribute('data-h')), stops: [...document.querySelectorAll('[data-section="sg-signals"] button[role="tab"]')].filter((b) => b.tabIndex === 0).map((b) => b.getAttribute('data-h')),
+        focus: document.activeElement && document.activeElement.getAttribute('data-h'), hash: location.hash, panel: document.querySelectorAll('[data-section="sg-signals"] [role="tabpanel"]').length, controls: [...document.querySelectorAll('[data-section="sg-signals"] button[role="tab"]')].every((b) => !!document.getElementById(b.getAttribute('aria-controls'))) }));
+      let a = await tabs();
+      if (JSON.stringify(a.sel) !== '["20"]' || JSON.stringify(a.stops) !== '["20"]' || a.panel !== 1 || !a.controls) fail(`the horizon tabs are not ARIA tabs with 20 chosen: ${JSON.stringify(a)}`);
+      if (width === 1440) {
+        const before = await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/api\//.test(r.name)).length), hist = await page.evaluate(() => history.length);
+        await page.focus('[data-section="sg-signals"] button[role="tab"][data-h="20"]'); await page.keyboard.press('ArrowRight'); a = await tabs();
+        if (a.sel[0] !== '60' || a.focus !== '60' || a.hash !== '#strategy?h=60') fail(`ArrowRight did not choose 60 days in the address: ${JSON.stringify(a)}`);
+        await page.keyboard.press('Home'); a = await tabs(); if (a.sel[0] !== '5' || a.hash !== '#strategy?h=5') fail(`Home did not choose 5 days: ${JSON.stringify(a)}`);
+        await page.keyboard.press('End'); a = await tabs(); if (a.sel[0] !== '60') fail('End did not choose the last horizon');
+        await page.click('[data-section="sg-signals"] button[role="tab"][data-h="20"]'); a = await tabs(); if (a.sel[0] !== '20' || a.hash !== '#strategy?h=20') fail(`a click did not choose 20 days: ${JSON.stringify(a)}`);
+        if ((await page.evaluate(() => history.length)) !== hist) fail('choosing a horizon added to the history');
+        if ((await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/api\//.test(r.name)).length)) !== before) fail('choosing a horizon sent a request');
+        const rows60 = await page.evaluate(() => [...document.querySelectorAll('[data-section="sg-signals"] tbody tr')].length);
+        if (rows60 < 5) fail('the signal table has too few rows');
+      }
+      const verdicts = await page.evaluate(() => [...document.querySelectorAll('[data-section="sg-signals"] td.sg-verdict')].map((e) => ({ word: e.getAttribute('data-verdict'), color: getComputedStyle(e).color, text: e.innerText.trim() })));
+      if (!verdicts.length) fail('no signal verdict is drawn');
+      verdicts.forEach((v) => { if (v.word === 'Failed' && (v.color === colors.profit || v.color !== colors.loss)) fail(`a Failed signal is not in the loss colour: ${JSON.stringify(v)}`); if (v.word === 'Passed' && v.color !== colors.profit) fail('a Passed signal is not in the profit colour'); });
+      if (!verdicts.some((v) => v.word === 'Failed') || !verdicts.some((v) => v.word === 'Passed')) fail('the signal fixture does not show both a Passed and a Failed signal');
+    }
+    if (['screen', 'screen-quality', 'tools-failed', 'tools-running', 'full'].includes(st.name)) {
+      const t = await sec('sg-screen');
+      if (!t.includes(again) || !/eligible of \d+ scored/.test(t) || !/Score \(the engine's ranking\)/i.test(t)) fail('the factor screen misses its line or its caveats');
+      if (['screen-quality', 'full'].includes(st.name) && (!/bank or finance/.test(t) || !/Quality and value use today's figures/.test(t) || !/Return on equity/i.test(t))) fail('the quality screen misses its overlay words');
+      const links = await page.evaluate(() => [...document.querySelectorAll('[data-section="sg-screen"] a.sg-sym')].map((a) => a.getAttribute('href')));
+      if (!links.length || links.some((h) => !/^#research\?stock=SAMPLE-[A-T]$/.test(h))) fail(`the screen's symbols do not link to the research stock drawer only: ${JSON.stringify(links)}`);
+      if (await page.evaluate(() => !!document.querySelector('[data-section="sg-screen"] img'))) fail("markup in a company name became a real element");
+    }
+    if (['deals-backtest', 'deals-one', 'tools-failed', 'tools-running', 'full'].includes(st.name)) {
+      const t = await sec('sg-deals');
+      if (!t.includes(again) || !/Buys, after charges/i.test(t) || !/Sells: the stock against the index afterwards \(right when it lagged\)/i.test(t) || !/charges 55 bps a round trip/.test(t) || /histogram/i.test(t)) fail('the deals backtest misses its labels');
+      const rows = () => page.evaluate(() => [...document.querySelectorAll('[data-section="sg-deals"] tr[data-row]')].length);
+      if (['deals-backtest', 'full'].includes(st.name)) {
+        if ((await rows()) !== 20 || !/Show 20 more/i.test(t)) fail(`the deals backtest does not start with twenty deals and "Show 20 more" (${await rows()})`);
+        if (width === 1440) {
+          await page.click('[data-section="sg-deals"] button[data-more="deals"]');
+          if ((await rows()) !== 26) fail('"Show 20 more" did not show the rest of the deals');
+          const f = await page.evaluate(() => { const a = document.activeElement; const tr = a && a.closest ? a.closest('tr[data-row]') : null; return tr ? tr.getAttribute('data-row') : null; });
+          if (f !== '20') fail(`"Show 20 more" did not move focus to the first new row (row ${f})`);
+          if (await page.locator('[data-section="sg-deals"] button[data-more]').count()) fail('"Show 20 more" stays after every deal is shown');
+        }
+      }
+      if (await page.evaluate(() => !!document.querySelector('[data-section="sg-deals"] i'))) fail('markup in a deal text became a real element');
+    }
+    if (st.name === 'deals-unpriced' && !/No priced deals for Sample Investor One in that window\./.test(await sec('sg-deals'))) fail('the unpriced deals backtest does not say so');
+    if (st.name === 'tools-failed') {
+      const jobs = await page.evaluate(() => [...document.querySelectorAll('.sg-job[data-kind="failed"]')].map((e) => e.innerText));
+      if (jobs.length !== 2 || !jobs.some((j) => /ValueError: not enough benchmark history/.test(j)) || !jobs.some((j) => /RuntimeError: the deal source did not answer/.test(j))) fail(`the failed runs are not lines under their kept results: ${JSON.stringify(jobs)}`);
+      if (await page.evaluate(() => !!document.querySelector('.sg-job b'))) fail('markup in a failed run became a real element');
+    }
+    if (st.name === 'tools-running') {
+      const j = await page.evaluate(() => { const e = document.querySelector('[data-section="sg-signals"] .sg-job'); return e ? { kind: e.getAttribute('data-kind'), text: e.innerText } : null; });
+      if (!j || j.kind !== 'running' || !/Running now, started 09:05 IST: no progress line yet/.test(j.text)) fail(`the signal lab in progress is not a line under the kept result: ${JSON.stringify(j)}`);
     }
   }
   if (st.name === 'empty' && !/The forward test has not started/.test(flat)) fail('the empty state does not say the forward test has not started');

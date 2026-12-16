@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ from trading_agent.costs import cost_model_for
 from trading_agent.forward import ForwardTest
 from trading_agent.timezones import IST
 from trading_agent.ui import App
-from tests.next_research_answers import _settings
+from tests.next_research_answers import _book_files, _settings
 
 NOW = datetime(2026, 12, 15, 10, 30, tzinfo=IST)   # 15 Dec 2026, 10:30 IST: the clock of every state; fixtures never read the real date
 KEEP = ("now", "page", "settings", "halt", "forward", "backtest", "screen", "factor_backtest", "signal_lab", "running_jobs", "jobs", "costs")
@@ -215,10 +216,18 @@ class _Research:
     DAYS = 1110
     DRIFT = {"NIFTYBEES": 0.0004, "MID150BEES": 0.0005, "^NSEI": 0.0003}
 
-    def __init__(self) -> None:
-        self.calls, self.hold_after, self.release, self.lock = 0, None, _threading.Event(), _threading.Lock()
+    def __init__(self, noise: float = 0.0) -> None:
+        self.calls, self.hold_after, self.release, self.lock, self.noise = 0, None, _threading.Event(), _threading.Lock(), noise
 
     def history(self, sym: str, rng: str) -> list[dict[str, Any]]:
+        bars = self._bars(sym, rng)
+        if self.noise:   # a day-to-day noise of its own per symbol (seeded by the name, so identical on every run): the signals then predict only a little
+            gen = random.Random(sym)
+            for b in bars:
+                b["close"] = b["adj_close"] = b["open"] = b["high"] = b["low"] = round(b["close"] * (1 + gen.gauss(0, self.noise)), 4)
+        return bars
+
+    def _bars(self, sym: str, rng: str) -> list[dict[str, Any]]:
         with self.lock:
             self.calls += 1
             n = self.calls
@@ -235,9 +244,9 @@ class _Research:
 MEMBERS = [{"symbol": s, "name": f"Sample Company {s[-1]}", "industry": "Sample Industry"} for s in SYMBOLS]
 
 
-def _app(root: Path) -> App:
+def _app(root: Path, data: Any | None = None) -> App:
     root.mkdir(parents=True, exist_ok=True)
-    app = App(_settings(root), broker=LocalPaperBroker(root / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0), dotenv=None)
+    app = App(_settings(root), broker=LocalPaperBroker(root / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0), data=data, dotenv=None)
     app.demo_trades = None
     return app
 
@@ -363,4 +372,154 @@ def build_backtest(root: Path) -> dict[str, Any]:
                                            ("state_factor_novalidation", "paper_factor_novalidation", "novalidation", {"pit": False, "validation": False}),
                                            ("state_running", "paper_running", "running", {"pit": True, "hold": True})):
         out[state_key], out[paper_key] = _run_factor(root / name, **kw)
+    return out
+
+
+# =============== the signal lab, the factor screen and the investor deals backtest (strategy-tools.json) =====================================
+import contextlib as _contextlib
+
+from trading_agent import fundamentals as _fund_mod, signal_lab as _sl
+from trading_agent.fundamentals import parse_summary
+from trading_agent.quiver import DisclosedTrade
+
+SCREEN_MEMBERS = [{"symbol": s, "name": f"Sample Company {s[-1]}", "industry": "Sample Bank" if s == "SAMPLE-D" else "Sample Industry"} for s in SYMBOLS]
+SCREEN_MEMBERS[4] = {**SCREEN_MEMBERS[4], "name": "Sample Company E <b>Holdings</b>"}   # a company name with markup: the engine passes the universe's names through to the screen's rows
+INVESTORS = ["Sample Investor One", "Sample Investor Two"]
+
+
+class _FakeFundamentals:
+    """The provider the quality screen reads (YahooFundamentals.get): invented quoteSummary results through the engine's own `parse_summary`.
+    SAMPLE-H loses money (EPS below zero, so ROE is negative and the engine excludes it); SAMPLE-D is a bank (its debt is not counted); SAMPLE-K has no data."""
+
+    def __init__(self, *a: Any, **k: Any) -> None:
+        pass
+
+    def get(self, symbol: str) -> dict[str, Any]:
+        i = SYMBOLS.index(symbol) if symbol in SYMBOLS else 0
+        if symbol == "SAMPLE-K":
+            return {"error": "RuntimeError: no data (invented)"}
+        raw = lambda v: {"raw": v}   # noqa: E731
+        result = {"financialData": {"debtToEquity": raw(40.0 + 9 * i), "earningsGrowth": raw(0.04 + 0.01 * (i % 6))},
+                  "defaultKeyStatistics": {"trailingEps": raw(-2.0 if symbol == "SAMPLE-H" else 3.0 + 0.4 * (i % 5)), "bookValue": raw(20.0 + i), "priceToBook": raw(2.0 + 0.1 * i)},
+                  "summaryDetail": {"trailingPE": raw(14.0 + i)}, "quoteType": {"quoteType": "EQUITY"}}
+        return parse_summary(result)
+
+
+def _deal(inv: str, ticker: str, side: str, day: str, size: str, source: str = "bulk") -> DisclosedTrade:
+    return DisclosedTrade(source, inv, ticker, side, day, day, size, {}, "NSE")
+
+
+def _deals(late: bool = False) -> list[DisclosedTrade]:
+    """Invented NSE deals of two followed investors: buys and sells in 2025 and 2026 (the later ones have no 60-day outcome yet); `late` puts every deal after the last price bar."""
+    if late:
+        return [_deal(INVESTORS[0], "SAMPLE-A", "Purchase", "2026-12-20", "1000 sh @ ₹100"), _deal(INVESTORS[1], "SAMPLE-C", "Sale", "2026-12-21", "500 sh @ ₹210")]
+    rows = []
+    syms = SYMBOLS[:18]
+    for k, sym in enumerate(syms):
+        day = (date(2025, 3, 3) + timedelta(days=37 * k)).isoformat()
+        rows.append(_deal(INVESTORS[k % 2], sym, "Purchase", day, f"{1000 + 100 * k} sh @ ₹{100 + 10 * k}" + (" <i>big</i>" if k == 3 else "")))
+    for k, sym in enumerate(SYMBOLS[12:18]):
+        day = (date(2025, 6, 2) + timedelta(days=45 * k)).isoformat()
+        rows.append(_deal(INVESTORS[(k + 1) % 2], sym, "Sale", day, f"{400 + 50 * k} sh @ ₹{200 + 10 * k}"))
+    rows += [_deal(INVESTORS[0], "SAMPLE-B", "Purchase", "2026-11-20", "800 sh @ ₹120"), _deal(INVESTORS[1], "SAMPLE-A", "Purchase", "2026-12-08", "900 sh @ ₹115")]   # too recent for the longer horizons
+    return rows
+
+
+class _FakeData:
+    def __init__(self, deals: list[DisclosedTrade]) -> None:
+        self.deals = deals
+
+    def trades_for_investors(self, names: list[str], source: str, **kw: Any) -> list[DisclosedTrade]:
+        return [d for d in self.deals if d.investor in names]
+
+
+@_contextlib.contextmanager
+def _tools_server(root: Path, deals: list[DisclosedTrade] | None = None, *, pit: bool = False, validation: bool = True):
+    """An App over the clear world (forward and model accounts started) with the invented price source, universe, books and clock patched in."""
+    c = root
+    run_account(c, name=None, stock_step=0.012, fund_step=0.003, weeks=9, with_members=True, shift_each_month=1, applied=True)
+    run_account(c, name="model_niftymidcap150", stock_step=0.006, fund_step=0.003, weeks=9, shift_each_month=2)
+    _paper_refs_file(c)
+    _bad_file(c, "resmom_niftymidcap150", "{ not json either")
+    _book_files(c)
+    app = _app(root, _FakeData(deals) if deals is not None else None)
+    research = _Research(noise=0.03)
+    clock = _TickClock(TICK0)
+    members = lambda u, *a, **k: [dict(m) for m in SCREEN_MEMBERS]   # noqa: E731
+    patches = [mock.patch.object(ui_mod, "_now", clock), mock.patch.object(App, "research_prices", property(lambda self: research)),
+               mock.patch.object(_screen_mod, "load_universe", members), mock.patch.object(_ih, "point_in_time", lambda *a, **k: _membership() if pit else None),
+               mock.patch.object(_bands_mod, "book_for", lambda s: _bands_mod.BandBook(Path(s.state_dir), now_fn=lambda: NOW)),
+               mock.patch.object(_filters_mod, "filters_for", lambda s, **k: _filters_mod.FilterBook(Path(s.state_dir), now_fn=lambda: NOW)),
+               mock.patch.object(_fund_mod, "YahooFundamentals", _FakeFundamentals)]
+    for p in patches:
+        p.start()
+    try:
+        yield app, research, clock
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+
+def _verdict_cases() -> dict[str, Any]:
+    """`signal_lab._summarise` itself over invented lists, one per verdict word (cost 0.0055 a round trip, 12.6 periods a year)."""
+    wobble = [0.03, -0.02, 0.025, -0.015, 0.02, -0.01, 0.03, -0.02, 0.01, 0.02, -0.01, 0.015]
+    cost = 0.0055
+
+    def make(shift: float, spread_mean: float) -> dict[str, Any]:
+        ics = [shift + w for w in wobble]
+        spreads = [spread_mean + w / 4 for w in wobble]
+        return _sl._summarise(ics, spreads, [0.55 + w for w in wobble], [0.55] * 12, [0.5] * 12, cost, 12.6)
+
+    return {"predictive": make(0.06, 0.02), "could be luck": make(0.007, 0.02), "too small to trade": make(0.05, 0.001), "reversed": make(-0.06, -0.01),
+            "no edge": make(0.0, 0.0), "not enough data": _sl._summarise([0.1, 0.2], [0.01, 0.02], [0.5, 0.5], [0.5, 0.5], [0.5, 0.5], cost, 12.6)}
+
+
+def build_tools(root: Path) -> dict[str, Any]:
+    root = Path(root)
+    out: dict[str, Any] = {"signal_verdicts": _verdict_cases()}
+    with _tools_server(root / "signals", None) as (app, research, clock):
+        job = _stamp(app.start_signal_lab("NIFTY50", 2, [5, 20, 60]), 0)
+        _wait(job)
+        assert job.ok is True, job.message
+        out["state_signals"] = _cut(app)
+    with _tools_server(root / "signals_pit", None, pit=True) as (app, research, clock):
+        _wait(_stamp(app.start_signal_lab("NIFTY50", 2, [5, 20, 60]), 0))
+        out["state_signals_pit"] = _cut(app)
+    with _tools_server(root / "screen", None) as (app, research, clock):
+        _wait(_stamp(app.start_screen("NIFTYMIDCAP150", 10), 0))
+        out["state_screen"] = _cut(app)
+    with _tools_server(root / "screen_quality", None) as (app, research, clock):
+        _wait(_stamp(app.start_screen("NIFTYMIDCAP150", 20, quality=True), 0))
+        out["state_screen_quality"] = _cut(app)
+    with _tools_server(root / "deals_one", _deals()) as (app, research, clock):
+        _wait(_stamp(app.start_backtest("Sample Investor One", 365, (5, 20, 60), 55.0), 0))
+        out["state_deals_one"] = _cut(app)
+    with _tools_server(root / "deals_all", _deals()) as (app, research, clock):
+        _wait(_stamp(app.start_backtest("All followed", 365, (5, 20, 60), 55.0), 0))
+        out["state_deals_all"] = _cut(app)
+    with _tools_server(root / "deals_unpriced", _deals(late=True)) as (app, research, clock):
+        _wait(_stamp(app.start_backtest("Sample Investor One", 365, (5, 20, 60), 55.0), 0))
+        out["state_deals_unpriced"] = _cut(app)
+    with _tools_server(root / "failed", _deals()) as (app, research, clock):   # three good results, then the signal lab and the deals backtest fail
+        _wait(_stamp(app.start_screen("NIFTYMIDCAP150", 10), 0))
+        _wait(_stamp(app.start_signal_lab("NIFTY50", 2, [5, 20, 60]), 10))
+        _wait(_stamp(app.start_backtest("Sample Investor One", 365, (5, 20, 60), 55.0), 20))
+        with mock.patch.object(_sl, "run_signal_lab", lambda *a, **k: (_ for _ in ()).throw(ValueError("not enough benchmark history for the signal lab <b>(invented)</b>"))):
+            _wait(_stamp(app.start_signal_lab("NIFTY50", 2, [5, 20, 60]), 30))
+        with mock.patch.object(ui_mod, "fetch_followed", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("the deal source did not answer (invented)"))):
+            _wait(_stamp(app.start_backtest("Sample Investor One", 365, (5, 20, 60), 55.0), 40))
+        out["state_tools_failed"] = _cut(app)
+    with _tools_server(root / "running", _deals()) as (app, research, clock):   # three good results, then a signal lab held part-way (the dashboard gives it no progress function)
+        _wait(_stamp(app.start_screen("NIFTYMIDCAP150", 10), 0))
+        _wait(_stamp(app.start_signal_lab("NIFTY50", 2, [5, 20, 60]), 10))
+        _wait(_stamp(app.start_backtest("Sample Investor One", 365, (5, 20, 60), 55.0), 20))
+        research.calls, research.hold_after = 0, 3
+        held = _stamp(app.start_signal_lab("NIFTY50", 2, [5, 20, 60]), 300)
+        for _ in range(3000):
+            if research.calls > 3:
+                break
+            _time.sleep(0.01)
+        out["state_tools_running"] = _cut(app)
+        research.release.set()
+        _wait(held)
     return out
