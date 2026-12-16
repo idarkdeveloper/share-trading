@@ -728,6 +728,15 @@ class Bridge:
             except Refused as e:
                 self._request_refresh()
                 return _refusal(e)
+            except _FAILURES as e:
+                # Anything else raised after the offer was claimed may have come after the order was sent: it is not a refusal.
+                # Only an offer still pending (never claimed) is a plain failure; one that cannot be read is not known either.
+                log.warning("approve: the engine raised (%s)", type(e).__name__)
+                cur = self._book_offer(ap, offer)
+                if isinstance(cur, dict) and cur.get("status") == "pending":
+                    raise
+                self._request_refresh()
+                return {"ok": False, "unknown": ORDER_UNKNOWN, "offer": _public_offer(cur if isinstance(cur, dict) else {"id": offer})}
         self._request_refresh()
         public = _public_offer(placed)
         if public.get("status") == "failed":

@@ -3026,3 +3026,47 @@ def test_a_hostile_reason_in_the_stop_report_never_reaches_the_phone(b):
     r = b.handle(req("stop", {"cancel_gtt": False}))
     assert "NOT CONFIRMED: BUY 4 SAMPLEA: outcome not known; looked up at Groww and not found open" in r["summary"]
     assert SECRET_TEXT not in json.dumps(r) and "/home/idev" not in json.dumps(r)
+
+
+def test_an_exception_after_the_order_was_claimed_is_the_unknown_answer_never_a_plain_refusal(b, key):
+    for status in ("executing", "unknown", "placed", "done"):
+        code = review_code(b)
+        real = b.approvals.approve
+
+        def sent_then_boom(oid, via, _real=real, _status=status):
+            _real(oid, via)
+            b.approvals.offers[oid]["status"] = _status
+            raise RuntimeError(f"{SECRET_TEXT} the result could not be written")
+        b.approvals.approve = sent_then_boom              # type: ignore[method-assign]
+        out = b.handle(approve_req(b, key, code))
+        assert out["ok"] is False and out["unknown"] == app_bridge.ORDER_UNKNOWN and "refused" not in out, (status, out)
+        assert out["offer"]["status"] == status and SECRET_TEXT not in json.dumps(out)
+        b.approvals.approve = real                        # type: ignore[method-assign]
+        b.approvals.offers[OFFER]["status"] = "pending"
+
+
+def test_an_exception_before_the_claim_is_still_a_plain_refusal(b, key):
+    code = review_code(b)
+    b.approvals.approve_error = RuntimeError("boom")
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is False and out["refused"] == COULD_NOT and "unknown" not in out
+
+
+def test_an_exception_when_the_offer_cannot_be_read_afterwards_is_unknown_not_refused(b, key):
+    code = review_code(b)
+
+    real_get = b.approvals.book.get
+    state = {"after": False}
+
+    def boom(oid, via):
+        state["after"] = True
+        raise RuntimeError("boom")
+
+    def unreadable(oid):
+        if state["after"]:
+            raise OSError("unreadable")
+        return real_get(oid)
+    b.approvals.approve = boom                            # type: ignore[method-assign]
+    b.approvals.book.get = unreadable                     # type: ignore[method-assign]
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is False and out["unknown"] == app_bridge.ORDER_UNKNOWN and "refused" not in out
