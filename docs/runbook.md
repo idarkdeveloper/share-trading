@@ -1160,7 +1160,7 @@ run** on the card switches it off again at any time. `GROWW_GTT_STOPS` is a sepa
 approved order to Groww and did not get a clear answer: the request may have reached Groww. The engine never says "placed" and never says
 "NOT placed" for it, and it never sends that order again. Open the Groww app now and look for that stock, side and quantity
 (the message gives the reference, `AP-` and the offer's id in capitals). The offer keeps counting against the budget and blocks a new
-offer for the same stock and side until it is resolved; other stocks are not affected.
+offer for the same stock and side until it is resolved; other stocks are not affected. Pressing Place again shows: "This offer's order may have reached Groww and its outcome is not known. Check Groww." (and sends nothing).
 
 - The watch looks the order up at Groww by its reference, read-only, at most once a minute and 30 times (about 30 minutes). Each
   failed look-up (an outage, a token cool-down) also uses up one of the 30. When it is found, you get one message and the offer becomes
@@ -1188,6 +1188,40 @@ offer for the same stock and side until it is resolved; other stocks are not aff
   read; approvals are off until it is repaired: <path>"; the file is never overwritten. Restore it from a backup or repair it by hand.
 - An offer stuck in `executing` (the server stopped, or its record could not be written, after the order was sent): it keeps counting as
   money at work. There is no command for it yet (pending the owner's decision): check Groww for the order, and tell the engineer.
+
+**Orders that stay open, and what blocks a stock.** A buy or sell that Groww accepted and did not finish (a LIMIT order that waits, or a
+buy whose timeout-cancel failed) is `placed and not fully filled yet`. While it is, a new offer for the same stock and side is not made,
+and an approve for one is refused, with the sentence "An offer to buy ITC is already open (#3F9A): placed and not fully filled yet."; a
+recommendation that could not become an offer for that reason is also told to you once a day for that stock. The watch reconciles such an
+order by itself: about once a minute it reads one placed order at Groww (read-only; by order id, else by reference), and when Groww shows it
+filled it records the fill (once), when Groww shows it rejected, cancelled or expired with nothing filled it marks the offer failed
+("Groww shows this order as REJECTED, with nothing filled."). A read that failed or does not match the offer changes nothing. Look now, or
+resolve it yourself, with the same command: `python -m trading_agent offer-outcome 3F9A` (it also takes an offer whose state is
+`placed`; `--not-placed` is refused while Groww shows the order or any of it is filled; `--placed QTY PRICE` records the final fill).
+`python -m trading_agent offer-outcome --list` lists every live offer that is unknown, placed or executing, and says whether the approvals
+file can be read: that is the check before rolling back.
+
+**When a money file cannot be read** (damaged, truncated, wrong permissions): the engine never treats it as empty and never overwrites it.
+- The approvals file: "The approvals file could not be read; approvals are off until it is repaired: <path>". No offers, approvals or
+  rejections work until it is repaired; the pages show the sentence; you are told once (until the file changes).
+- The budget file `state/live_budget.json`: "The budget file could not be read; buys are off until it is repaired: <path>". Buys are off
+  (the default budget is NOT used); sells and the kill switch work. A MISSING budget file is a fresh install and uses
+  LIVE_APPROVAL_BUDGET (₹1,00,000 by default).
+- The day-brake file: "day brake: its file could not be read, so the brake counts as ON: no new buys until it is repaired: <path>".
+- The last good copy of the approvals file is kept beside it as `state/live_offers.json.bak` (the copy from before the latest save; the
+  other files have none). It is never restored by itself. To restore: stop the watch, dashboard and app-bridge services; look at both files
+  (`python -m json.tool state/live_offers.json.bak > /dev/null` says whether the copy reads); keep the damaged file
+  (`cp state/live_offers.json state/live_offers.json.damaged`); `cp state/live_offers.json.bak state/live_offers.json`; start the services; run
+  `python -m trading_agent offer-outcome --list`. Anything decided since that copy (an offer made, a fill recorded) is not in it: check Groww
+  for orders from that time and resolve them with `offer-outcome`.
+- Offers files written by this version carry `"schema": 2`. An older version of the code ignores that marker and does not know the `unknown`
+  and `placed`-with-a-fill handling, which is why the rollback rule above matters.
+
+**Reading the commands correctly.** `offer-outcome` only READS Groww, but it writes locally: it counts a look-up and records a result it
+finds in `state/live_offers.json`. The Groww app may not show the reference (`AP-` and the offer id): match the order on stock, side,
+quantity and time. Marking an order NOT placed when it was in fact placed leaves the ledger without it; for a SELL that means the shares
+still look held and a second sell can be offered, so check the app's holdings before `--not-placed` on a sell. If a later look-up finds the
+order, the engine counts it again and tells you loudly.
 
 **Before relying on this: place one tiny real order and record Groww's real answers.** The engine was written from Groww's documented
 answers and fakes. Place ONE small real order (the cheapest share, through an approved offer), then, on the server in the project folder with the

@@ -2973,7 +2973,7 @@ def test_a_failed_review_does_not_replace_an_earlier_good_code(b, key):
 def test_a_stop_with_an_unconfirmed_order_is_not_clean_and_says_so(b):
     rep = Engage.clean_report("phone:pixel")
     rep["orders_unknown"] = ["BUY 4 SAMPLEA (ref AP-A1B2C3D4E5F6)"]
-    rep["orders_unknown_how"] = ["not_found_open", "evil text"][:1]
+    rep["orders_unknown_how"] = ["not_found_open"]
     b.engage_fake.report = rep
     r = b.handle(req("stop", {"cancel_gtt": False}))
     assert r["ok"] is True

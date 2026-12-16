@@ -46,6 +46,7 @@ BUY_FROM = dtime(9, 17)          # no buys before this (IST), as the broker's ow
 PRICE_MOVE_PCT = 1.0             # approval is refused when the price moved more than this since the offer
 DEFAULT_SIZE_PCT = 10.0          # of the budget, when the recommendation names no amount
 KEEP_OFFERS = 300
+SCHEMA = 2                       # offers files written since the unknown/placed handling carry "schema": 2
 MAX_LOOKUPS = 30                 # look-ups of an order whose outcome is not known, in all
 LOOKUP_GAP_S = 60.0              # and at least this long between two of them
 # An order that is being placed (executing), placed and not filled yet, or may have reached Groww with no known outcome
@@ -300,6 +301,7 @@ class OfferBook:
                          key=lambda o: o["created_at"])
             for o in old[:len(offers) - KEEP_OFFERS]:
                 offers.pop(o["id"], None)
+        d["schema"] = SCHEMA   # a marker the engine of this change writes; an older engine ignores it (see the runbook before a rollback)
         atomic_write(self.path, json.dumps(d))
 
     def add(self, offer: dict[str, Any], *, guard: bool = False) -> None:
