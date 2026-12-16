@@ -8,7 +8,7 @@ import pytest
 from trading_agent import live_offers as lo
 from trading_agent.live_offers import Refused
 
-from .test_live_offers import MON_10, make, rec
+from .test_live_offers import make, rec
 from .test_live_offers_unknown import unknown_offer
 
 SENTENCE = "The approvals file could not be read; approvals are off until it is repaired:"
@@ -212,7 +212,7 @@ def test_two_offers_made_at_the_same_moment_for_one_stock_and_side_make_one(tmp_
 
 
 # ---------------------------------------------------------------- P3: one look at the ledger and the in-flight money
-def test_the_review_and_the_sizing_read_the_ledger_and_the_in_flight_money_in_one_load(tmp_path):
+def test_the_review_and_the_sizing_read_the_ledger_and_the_in_flight_money_in_one_load(tmp_path, monkeypatch):
     w, a, done = unknown_offer(tmp_path)
     loads = []
     real = lo.OfferBook.load
@@ -220,18 +220,17 @@ def test_the_review_and_the_sizing_read_the_ledger_and_the_in_flight_money_in_on
     def load(self):
         loads.append(1)
         return real(self)
-    lo.OfferBook.load = load                          # type: ignore[method-assign]
-    try:
-        used, busy = a.book.money("live")
-        assert len(loads) == 1 and used == 0 and busy == done["est_value"]
-        loads.clear()
-        w.prices["TCS"] = 2500.0
-        o = a.make_offer(rec(ticker="TCS", notional=5_000))
-        n_sizing = len(loads)
-        loads.clear()
-        a.checks(o, 2500.0, w.now)
-        budget_row_loads = len(loads)
-    finally:
-        lo.OfferBook.load = real                      # type: ignore[method-assign]
-    assert budget_row_loads == 1 and n_sizing >= 1
-    assert MON_10 is not None
+    monkeypatch.setattr(lo.OfferBook, "load", load)
+    used, busy = a.book.money("live")
+    assert len(loads) == 1 and used == 0 and busy == done["est_value"]
+    w.prices["TCS"] = 2500.0
+    calls = []
+    real_money = lo.OfferBook.money
+    monkeypatch.setattr(lo.OfferBook, "money", lambda self, *args, **kw: calls.append(args) or real_money(self, *args, **kw))
+    monkeypatch.setattr(lo.OfferBook, "used", lambda self, mode: pytest.fail("the ledger was read on its own"))
+    monkeypatch.setattr(lo.OfferBook, "in_flight", lambda self, *a, **k: pytest.fail("the in-flight money was read on its own"))
+    o = a.make_offer(rec(ticker="TCS", notional=5_000))                       # sizing
+    assert len(calls) == 1
+    loads.clear()
+    a.checks(o, 2500.0, w.now)                                                # the review's budget row
+    assert len(calls) == 2 and len(loads) == 1

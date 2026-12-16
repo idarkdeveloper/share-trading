@@ -2,6 +2,7 @@
 guards the review found untested."""
 
 import pytest
+import requests
 
 from trading_agent import live_approval as la
 from trading_agent.live_offers import Deps
@@ -129,3 +130,9 @@ def test_a_result_that_cannot_be_written_because_the_offer_moved_on_alerts_and_f
     assert a.book.get(o["id"])["status"] == "unknown" and a.book.ledger("live") == {}          # no second, non-atomic fill
     assert len(w.sent) == 1 and "could not be recorded" in w.sent[0] and "Check Groww now" in w.sent[0]
     assert a.book.in_flight("live") == a.book.get(o["id"])["est_value"]                         # still counted
+
+
+@pytest.mark.parametrize("answer", [(500, {}), (429, {}), (403, {}), (503, {})])
+def test_other_http_errors_are_errors_not_a_not_found(settings, answer):
+    with pytest.raises(requests.HTTPError):
+        la.build_deps(settings, "live", groww=broker(lookup_session(answer))).lookup(OID)

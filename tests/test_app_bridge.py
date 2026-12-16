@@ -3002,3 +3002,27 @@ def test_a_clean_stop_with_no_unconfirmed_order_is_still_remembered(b):
     b.clock_fake.advance(0.5)
     b.handle(req("stop", {"cancel_gtt": False}))
     assert len(b.engaged) == 1
+
+
+def test_an_order_found_after_it_was_marked_not_placed_carries_its_note_through_the_phones_answer(b, key):
+    code = review_code(b)
+    real = b.approvals.approve
+
+    def late(oid, via):
+        o = real(oid, via)
+        o.update(status="done", filled=5, fill_price=10.0, error="Found at Groww after it was marked not placed. Check Groww now.")
+        return o
+    b.approvals.approve = late                       # type: ignore[method-assign]
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is True and out["offer"]["status"] == "done"
+    assert out["offer"]["error"] == "Found at Groww after it was marked not placed. Check Groww now."
+
+
+def test_a_hostile_reason_in_the_stop_report_never_reaches_the_phone(b):
+    rep = Engage.clean_report("phone:pixel")
+    rep["orders_unknown"] = ["BUY 4 SAMPLEA (ref AP-A1B2C3D4E5F6)"]
+    rep["orders_unknown_how"] = [f"{SECRET_TEXT} /home/idev/x"]
+    b.engage_fake.report = rep
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert "NOT CONFIRMED: BUY 4 SAMPLEA: outcome not known; looked up at Groww and not found open" in r["summary"]
+    assert SECRET_TEXT not in json.dumps(r) and "/home/idev" not in json.dumps(r)

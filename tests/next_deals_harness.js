@@ -478,7 +478,7 @@ check("model: outcome of the four answers, and nothing unclear is ever 'refused'
   const failed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "failed", error: "X: y", filled: null})}; assert.strictEqual(o(failed, null).kind, "refused");
   const placed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "placed", filled: null})}; assert.strictEqual(o(placed, null).kind, "placing");
   const weird = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "weird"})}; assert.strictEqual(o(weird, null).kind, "unknown");
-  const unk = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "unknown"})}; assert.deepStrictEqual(o(unk, null), U);   // the engine's own "outcome not known": never placed, never refused
+  const unk = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "unknown"})}; const ou = o(unk, null); assert.strictEqual(ou.kind, "unknown"); assert.ok(ou.text.indexOf("Outcome not known: check Groww") === 0 && ou.tone === "warning");   // the engine's own "outcome not known": its words, never placed, never refused
 });
 check("model: the mode sentences and wording rules: never 'Paper trading only', never Execute, REAL in words", () => {
   const texts = [];
@@ -1351,6 +1351,25 @@ check("stuck Unknown: ended only by a read that BEGAN after the answer showing a
   assert.strictEqual(recOf(r).unknown[O0.id], true); early.forEach((d) => d.res()); await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], true, "the early read ended nothing"); assert.ok(root.find("place", O1.id).disabled);
   late.forEach((d) => d.res()); r.queue = null; await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], undefined, "the read begun after the answer shows 'done': ended"); assert.ok(/Confirmed: filled 12/.test(root.html()));
   assert.strictEqual(r.approves().length, 1); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.approves().length, 1);
+});
+check("stuck Unknown: a read after the answer that shows the engine's own `unknown` ends the page's Unknown (the engine now holds it), and another offer's Place is on again", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O1.id); await unknownOnce(r, root, O0.id);
+  assert.ok(root.find("place", O1.id).disabled, "while the page's own Unknown stands, every Place is off");
+  r.ap.open = r.ap.open.filter((o) => o.id !== O0.id); r.ap.recent.unshift(Object.assign({}, O0, {status: "unknown", error: "The order may have reached Groww (ReadTimeout). Reference AP-X."}));
+  r.doc.fire("visibilitychange"); await flush(3);
+  assert.strictEqual(recOf(r).unknown[O0.id], undefined, "ended: the engine's list shows the offer as unknown");
+  assert.ok(/Outcome not known: check Groww\. The order may have reached Groww/.test(root.html()) && !/Unknown: checking/.test(root.html()));
+  assert.ok(!root.find("place", O1.id).disabled, "another offer's Place is not locked by an offer the engine holds as unknown");
+  assert.strictEqual(r.approves().length, 1); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.approves().length, 1);
+});
+check("outcome: the engine's unknown offer and its second-press refusal are Outcome not known, never placed and never refused", () => {
+  const o = Object.assign(fxd("approve_done").offer, {status: "unknown", error: "E1 text"});
+  const r = ApprovalsModel.outcome({started: false, offer: o}, null);
+  assert.strictEqual(r.kind, "unknown"); assert.ok(r.text.indexOf("Outcome not known: check Groww") === 0 && r.tone === "warning" && /E1 text/.test(r.text));
+  const again = ApprovalsModel.outcome(null, {status: 400, message: "This offer's order may have reached Groww and its outcome is not known. Check Groww."});
+  assert.strictEqual(again.kind, "unknown"); assert.ok(/^Outcome not known: check Groww/.test(again.text));
+  const late = ApprovalsModel.build({approvals: res(Object.assign(fxd("dry"), {recent: [Object.assign({}, FXD.dry.recent[0], {status: "done", filled: 5, fill_price: 10, qty: 5, error: "Found at Groww after it was marked not placed. Check Groww now."})]})), state: res(fxd("state_live"))}, NOW, EMPTY()).recent[0].status;
+  assert.ok(/Found at Groww after it was marked not placed/.test(late.word) && late.tone === "warning");
 });
 check("stuck Unknown: in neither list it ends only once the page clock is 5 minutes past the offer's own expiry; never without a known expiry", async () => {
   const exp = Date.parse(O0.expires_at), mk = async () => { const r = rigD(), {root} = await shown(r); await unknownOnce(r, root, O0.id); r.ap.open = r.ap.open.filter((o) => o.id !== O0.id); return {r, root}; };

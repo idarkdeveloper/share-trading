@@ -950,10 +950,28 @@ class CommandBot:
                     self.reply(e(r) if str(r) == UNKNOWN_SENTENCE else f"Not placed: {e(r)}")
                 except Exception as ex:  # noqa: BLE001
                     log.exception("approved order failed")
-                    self.reply(f"Not placed: {e(type(ex).__name__)}: {e(str(ex)[:200])}")
+                    self.reply(self._after_exception(ap, oid, ex))
             self.spawn(run)
             return
         self._answer(cid, "Unknown button.")
+
+    @staticmethod
+    def _after_exception(ap: Any, oid: str, ex: Exception) -> str:
+        """What to say when ``approve`` raised something that is not a refusal. Only an offer still ``pending`` was never claimed, so only
+        then is "Not placed" true. Once it was claimed the order may have reached Groww: say that, never "Not placed"."""
+        name = e(type(ex).__name__)
+        try:
+            offer = ap.book.get(oid)
+        except Exception:  # noqa: BLE001 - not even readable: not known either
+            offer = {"status": "unknown", "code": oid[:4].upper()}
+        if offer is None or offer.get("status") == "pending":
+            return f"Not placed: {name}: {e(str(ex)[:200])}"
+        code = e(offer.get("code") or oid[:4].upper())
+        if offer.get("status") == "executing":   # the order was sent and the engine then could not write the result
+            ref = e(offer.get("reference") or "AP-" + str(oid).upper())
+            return (f"Offer #{code} ({name}): the order was sent to Groww but the engine could not record it. It is still counted. "
+                    f"Check Groww now (reference {ref}).")
+        return f"Outcome not known for offer #{code} ({name}). The order may have reached Groww. Check Groww now."
 
     @staticmethod
     def _review_text(r: dict[str, Any]) -> str:

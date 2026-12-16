@@ -229,3 +229,46 @@ def test_an_ordinary_refusal_that_mentions_groww_is_still_not_placed_in_telegram
     assert last.startswith("Not placed: ") and "Groww is not reachable" in last
     from trading_agent.live_offers import UNKNOWN_SENTENCE
     assert last != UNKNOWN_SENTENCE and bot.w.placed == []
+
+
+def _raising_after(bot, status):
+    o = bot.a.make_offer(rec(notional=7_600))
+
+    def approve(oid, via):
+        if status is not None:
+            bot.a.book.update(oid, ("pending",), status=status, reference="AP-" + oid.upper())
+        raise TimeoutError("the offers file is locked")
+    bot.a.approve = approve                           # type: ignore[method-assign]
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    return o
+
+
+@pytest.mark.parametrize("status", ["executing", "unknown", "placed", "done"])
+def test_an_exception_after_the_claim_is_not_worded_not_placed(bot, status):
+    o = _raising_after(bot, status)
+    last = bot.api.texts()[-1]
+    assert "Not placed" not in last and "Check Groww now" in last, last
+    if status == "executing":   # the order was sent and the engine could not write the result: counted, with its reference
+        assert "could not record it" in last and "still counted" in last and "AP-" + o["id"].upper() in last
+    else:
+        assert f"Outcome not known for offer #{o['code']} (TimeoutError). The order may have reached Groww." in last
+
+
+def test_an_exception_before_the_claim_keeps_not_placed(bot):
+    _raising_after(bot, None)
+    last = bot.api.texts()[-1]
+    assert last.startswith("Not placed: TimeoutError: ") and "locked" in last
+
+
+def test_an_exception_when_the_offer_cannot_even_be_read_is_not_worded_not_placed(bot):
+    o = bot.a.make_offer(rec())
+
+    def approve(oid, via):
+        raise TimeoutError("x")
+
+    def get(oid):
+        raise OSError("unreadable")
+    bot.a.approve = approve                           # type: ignore[method-assign]
+    bot.a.book.get = get                              # type: ignore[method-assign]
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    assert "Not placed" not in bot.api.texts()[-1] and "Check Groww now" in bot.api.texts()[-1]

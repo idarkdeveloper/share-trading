@@ -794,7 +794,7 @@ class Approvals:
         def write(allowed: tuple[str, ...], **more: Any) -> dict[str, Any] | None:
             # the status and the ledger fill are ONE write: see OfferBook.settle
             return self.book.settle(oid, allowed, (self.mode, symbol, side, filled, fill_price), status=status, order=result,
-                                    filled=filled, fill_price=fill_price, **extra, **more,
+                                    filled=filled, fill_price=fill_price, **{**extra, **more},
                                     event={"at": _iso(self.deps.now()), "what": f"order {order.get('status')}, filled {filled:g}"})
         done = write(expect)
         if done is None and "executing" not in expect:
@@ -802,7 +802,7 @@ class Approvals:
             if (found_later and status != "failed" and cur is not None and cur["status"] == "failed" and cur.get("resolved_by")):
                 # The owner marked it "not placed" a moment before this look-up found it at Groww. The order exists:
                 # count it again (placed or done, so its money is at work) and tell the owner loudly.
-                done = write(("failed",), late_found=True)
+                done = write(("failed",), late_found=True, error="Found at Groww after it was marked not placed. Check Groww now.")
             if done is None and found_later and cur is not None and cur["status"] == "done" and cur.get("recorded_by_owner"):
                 # The owner recorded it as placed; Groww now says something else. Nothing is changed: the owner is told, once.
                 theirs = float(cur.get("filled") or 0)

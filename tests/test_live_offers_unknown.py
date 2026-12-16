@@ -689,7 +689,7 @@ def test_found_at_groww_after_it_was_marked_not_placed_is_alerted_and_counted_ag
     release.set()
     t.join(10)
     o = a.book.get(done["id"])
-    assert o["status"] == "done" and o["late_found"] is True and o["error"] is None      # counted again
+    assert o["status"] == "done" and o["late_found"] is True and o["error"] == "Found at Groww after it was marked not placed. Check Groww now."      # counted again
     assert a.book.ledger("live")["ITC"]["qty"] == 47                                       # filled exactly once
     assert len(w.sent) == 2 and "NOT placed" in w.sent[0]
     assert "found at Groww AFTER it was marked not placed" in w.sent[1] and "Check Groww now" in w.sent[1] and REF in w.sent[1]

@@ -21,6 +21,8 @@
   var REVIEW_MAX_AGE_MS = 120000;
   var has = Object.prototype.hasOwnProperty;
   var ID_RE = /^[0-9a-f]{12}$/, CODE_RE = /^[0-9A-F]{4}$/;
+  var LATE_FOUND = "Found at Groww after it was marked not placed. Check Groww now.";   // live_offers._finish: the order was found after the owner marked it not placed
+  var OUTCOME_NOT_KNOWN = "This offer's order may have reached Groww and its outcome is not known. Check Groww.";   // live_offers.UNKNOWN_SENTENCE
   var EXCEPTION_WORDS = /^(?=[^:\s]*[a-z])[A-Za-z_][\w.]*: /;
   var BUDGET_NOTE = "Change the budget and the per-order limit on the current dashboard.";
   var SCORECARD_NOTE = "Switching real orders on stays on the current dashboard.";
@@ -59,16 +61,17 @@
   // ---- what the engine's order states read as ----------------------------------------------------------------------------------
   function orderStatus(o) {
     var st = o.status;
+    var late = (st === "placed" || st === "done") && o.error === LATE_FOUND ? ". " + o.error : "";   // the engine's note on an order found at Groww after it was marked not placed
     if (st === "pending") return {word: "Awaiting approval", tone: "warning"};
     if (st === "executing") return {word: "Submitted: placing", tone: "warning"};
-    if (st === "placed") return {word: "Submitted: placed, not filled yet", tone: "warning"};
+    if (st === "placed") return {word: "Submitted: placed, not filled yet" + late, tone: "warning"};
     if (st === "done") {
       if (isNum(o.filled) && o.filled > 0) {
         var w = "Confirmed: filled " + F.number(o.filled) + " × " + F.inr(o.fill_price);
         if (isNum(o.qty) && o.filled < o.qty) w += " (part: " + F.number(o.filled) + " of " + F.number(o.qty) + ")";
-        return {word: w, tone: "profit"};
+        return {word: w + late, tone: late ? "warning" : "profit"};
       }
-      return {word: "Submitted: placed but nothing filled", tone: "warning"};
+      return {word: "Submitted: placed but nothing filled" + late, tone: "warning"};
     }
     if (st === "failed") return {word: (o.mode === "dry" ? "Not placed in the practice account" : "Rejected by the broker: NOT placed") + (text(o.error) ? ". " + o.error : ""), tone: "loss"};   // failed: the order was not placed (live_offers._place)
     if (st === "unknown") return {word: "Outcome not known: check Groww" + (text(o.error) ? ". " + o.error : ""), tone: "warning"};   // the order may have reached Groww (live_offers._place): never worded as placed or as not placed
@@ -353,7 +356,8 @@
           // The engine turns an exception raised after the order was claimed into a 400 worded "<ExceptionName>: message" (live_approval.api_approve);
           // none of its own refusal sentences starts that way, so such a 400 may be an order that went: Unknown. An all-capitals first word
           // (a stock symbol, GROWW_DDPI_CONFIRMED) or one with a space or hyphen before the colon is not an exception name.
-          if (EXCEPTION_WORDS.test(msg)) {
+          if (msg === OUTCOME_NOT_KNOWN) return {kind: "unknown", text: "Outcome not known: check Groww. " + msg, tone: "warning"};   // a second Place on an offer the engine holds as unknown
+                    if (EXCEPTION_WORDS.test(msg)) {
             var shownMsg = msg.replace(/[:\s]+$/, "");   // an exception with no message ends "Name: ": drop the dangling colon
             return {kind: "unknown", text: "The engine hit an error while handling this order: " + shownMsg + ". " + went + " This page is checking the offer and will not send it again.", tone: "warning"};
           }
@@ -370,6 +374,7 @@
         if (o.status === "done") kind = "done";
         else if (o.status === "placed" || o.status === "executing") kind = "placing";
         else if (o.status === "failed" || o.status === "rejected" || o.status === "expired") kind = "refused";
+        else if (o.status === "unknown") kind = "unknown";   // the engine's own "outcome not known": its words, never "placed" and never "refused"
         else return UNKNOWN_OUT;
         return {kind: kind, text: st.word, tone: st.tone};
       }

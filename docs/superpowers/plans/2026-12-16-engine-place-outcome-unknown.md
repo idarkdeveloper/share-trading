@@ -369,6 +369,12 @@ The page-wide laptop lock (fact 32, 280-281) is **not** extended to `unknown`: t
 
 ## Follow-ups outside this plan
 
+- AUTO_TRADE path honesty: the AUTO_TRADE path (`agent.py:529-534`) still records any error as "did not go through" (owner's decision 3: a follow-up).
+- Groww's behaviour for a second `order/create` with the same `order_reference_id` is unverified; the existing single retry relies on it.
+- The GTT stop-loss create has the same timeout-then-retry shape: a timeout can double a stop-loss.
+- `Approvals.reconcile` is not wired: a `placed` order is never updated automatically.
+- A way out for an offer stuck in `executing` after a crash or a failed write (no command yet; pending the owner's decision).
+- The stale-lock breaking rule of the offers file (60 s) is unchanged and was not reviewed here.
 - Android app (branch `claude/android-look`): `orderWords` should map `'unknown'` to "Not known: check Groww". The stage 4 plan must treat an approve answer with `unknown` (no `refused`) as its `unknown` state, never "Not placed", and its `checkStatus` must not take `unknown` as a final status.
 
 ## What could not be determined

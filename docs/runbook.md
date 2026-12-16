@@ -1155,3 +1155,47 @@ run** on the card switches it off again at any time. `GROWW_GTT_STOPS` is a sepa
 **Where state lives:** `state/live_offers.json` (offers and what the feature holds), `state/live_budget.json`,
 `state/live_approval.json` (the Enable switch), and the real orders also appear in the order history (source `approval`).
 
+
+**If an order's outcome is not known** (a message "outcome NOT KNOWN", or "Outcome not known: check Groww" on a page). The engine sent an
+approved order to Groww and did not get a clear answer: the request may have reached Groww. The engine never says "placed" and never says
+"NOT placed" for it, and it never sends that order again. Open the Groww app now and look for that stock, side and quantity
+(the message gives the reference, `AP-` and the offer's id in capitals). The offer keeps counting against the budget and blocks a new
+offer for the same stock and side until it is resolved; other stocks are not affected.
+
+- The watch looks the order up at Groww by its reference, read-only, at most once a minute and 30 times (about 30 minutes). Each
+  failed look-up (an outage, a token cool-down) also uses up one of the 30. When it is found, you get one message and the offer becomes
+  placed, done or (if Groww itself says it was rejected with nothing filled) failed. After the 30th look-up you get one message and nothing
+  more happens by itself.
+- Look again now, on the server: `python -m trading_agent offer-outcome 3F9A` (the offer's 4-character code or 12-character id). It only
+  reads. If Groww answers with something it cannot read or use, it says so; marking then needs `--without-lookup`.
+- Groww has no such order (you checked the app): `python -m trading_agent offer-outcome 3F9A --not-placed`. The budget and the stock are free
+  again. If the look-up failed, or its answer could not be used, add `--without-lookup` once you have checked the Groww app yourself.
+- It was placed and filled, and the look-up cannot show it: `python -m trading_agent offer-outcome 3F9A --placed 47 419.50` (quantity, then
+  average price). The quantity is a whole number from 1 to the offer's; a price more than 20% from the offer's needs `--price-checked`.
+  This records a fill; it cannot record an order that is still open at Groww. Nothing is sent to Groww.
+- These commands only work on the server's command line (not from the dashboards, the phone or Telegram) and are refused while the kill
+  switch is on. Each one prints what it did and adds a line (no amounts) to `state/offer_outcome.log`.
+- If you mark an order not placed and a look-up then finds it at Groww, the engine counts it again and tells you loudly ("found at Groww
+  AFTER it was marked not placed"): check Groww at once.
+- An order found open (not filled yet) stays `placed`: nothing updates it automatically, check the fill in Groww.
+- The kill switch looks each such order up once and cancels it only if Groww's answer is clearly this offer's open order; otherwise it
+  prints "NOT CONFIRMED ... CHECK THE GROWW APP". If Groww does not give the symbol and side in that answer, it never cancels by reference
+  (it reports NOT CONFIRMED instead). A Stop that reports one is not final: Stop again, and check the app.
+- The command may make one Groww login if the cached token has expired (it is a separate process).
+- Before rolling the server back to an older version, resolve every offer whose outcome is not known: the old code does not know the
+  status and would stop counting it.
+- If the approvals file cannot be read (damaged, wrong permissions), approvals switch off with the message "The approvals file could not be
+  read; approvals are off until it is repaired: <path>"; the file is never overwritten. Restore it from a backup or repair it by hand.
+- An offer stuck in `executing` (the server stopped, or its record could not be written, after the order was sent): it keeps counting as
+  money at work. There is no command for it yet (pending the owner's decision): check Groww for the order, and tell the engineer.
+
+**Before relying on this: place one tiny real order and record Groww's real answers.** The engine was written from Groww's documented
+answers and fakes. Place ONE small real order (the cheapest share, through an approved offer), then, on the server in the project folder with the
+token cached (`python -m trading_agent groww-token` if needed), run these read-only checks and keep the output (hide nothing but the account):
+
+1. While the order is open, then again after it has filled: `python -c "from trading_agent.config import load_settings; from trading_agent.runner import make_groww, free_prices; s=load_settings(); g=make_groww(s, free_prices(s)); print(g.order_status_by_reference('AP-<OFFER ID IN CAPITALS>'))"`
+2. A reference Groww does not know: the same command with `AP-NOSUCHORDER1`. Note the HTTP status and body: the engine treats HTTP 404 or an empty answer as "no such order"; anything else needs `--without-lookup`.
+3. Whether the answer carries `trading_symbol`, `transaction_type`, `order_reference_id`, `filled_quantity` and `average_fill_price`. If it omits the symbol or side, the kill switch will report NOT CONFIRMED rather than cancel by reference; if it omits `average_fill_price` the fill cannot be recorded from the look-up (use `--placed`).
+4. The next day, repeat step 1 for yesterday's reference: does Groww still find an order from an earlier day?
+
+If any answer differs from these assumptions, tell the engineer before real approvals are switched on.

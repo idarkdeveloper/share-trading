@@ -290,7 +290,7 @@
       Object.keys(rec.unknown).forEach(function (id) {
         var u = rec.unknownAt[id];
         if (!u || !(u.n <= mark)) return;
-        var st = inRecent[id], final = inOpen[id] !== true && (st === "done" || st === "failed" || st === "rejected" || st === "expired");
+        var st = inRecent[id], final = inOpen[id] !== true && (st === "done" || st === "failed" || st === "rejected" || st === "expired" || st === "unknown");
         var gone = inOpen[id] !== true && !Object.prototype.hasOwnProperty.call(inRecent, id) && typeof rec.expiry[id] === "number" && isFinite(t) && t > rec.expiry[id] + UNKNOWN_GONE_MS;
         if (final || gone) { delete rec.unknown[id]; delete rec.unknownAt[id]; delete rec.results[id]; }
       });
