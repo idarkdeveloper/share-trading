@@ -61,6 +61,7 @@ from typing import Any, Callable
 
 from . import app_auth, app_feed, app_keys, app_requests, app_views, killswitch, live_approval
 from .app_views import _clean_text, _plain, _public_offer
+from .killswitch import UNKNOWN_HOW
 from .live_offers import Refused
 from .timezones import IST
 
@@ -216,6 +217,9 @@ def _safe_report(rep: Any) -> dict[str, Any]:
     for key in ("orders_cancelled", "orders_other", "orders_unknown", "gtts", "gtts_cancelled", "gtts_other"):
         out[key] = many(key, _line)
     out["unknown_error"] = UNKNOWN_FILE if rep.get("unknown_error") else None
+    hows = rep.get("orders_unknown_how")
+    out["orders_unknown_how"] = [h if isinstance(h, str) and h in UNKNOWN_HOW else "not_found_open"
+                                 for h in (hows if isinstance(hows, list) else [])][:MAX_ROWS]
     for key in ("orders_failed", "gtts_failed"):
         out[key] = many(key, _failed_line)
     return out

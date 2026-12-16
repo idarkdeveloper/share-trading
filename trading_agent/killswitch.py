@@ -36,6 +36,18 @@ AGENT_PREFIXES = ("TA-", "VT-", "SL-", "AP-")   # the agent's order references (
 ORDER_PAGES, ORDER_PAGE_SIZE = 5, 100
 UNKNOWN_LOOKUP_MAX = 10          # orders of unknown outcome the switch looks up by reference (one look-up each); the rest are only listed
 UNKNOWN_LOOKUP_BUDGET_S = 20.0   # and it stops starting look-ups after this long: the switch must never be slowed into failing
+UNKNOWN_LOOKUP_TIMEOUT_S = 5.0   # one request of these look-ups waits this long at most (the client's own 30 s is for everything else)
+# Why an order of unknown outcome is reported as not confirmed, and the words for it (S9 variants; each ends CHECK THE GROWW APP):
+UNKNOWN_HOW = {
+    "off": "live orders are off, so it was not looked up",
+    "no_client": "no Groww client was given, so it was not looked up",
+    "no_token": "Groww could not be reached, so it was not looked up",
+    "limit": "over the look-up limit, so it was not looked up",
+    "time": "out of time, so it was not looked up",
+    "pending": "it is looked up next; a second message follows",
+    "not_found_open": "looked up at Groww and not found open",
+    "not_identified": "Groww returned an order that could not be identified as this offer's",
+}
 _monotonic = time.monotonic
 RELEASE_HINT = "python -m trading_agent kill-switch --release"
 
@@ -119,9 +131,13 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     _log(state_dir, {"event": "engage", "at": at.isoformat(timespec="seconds"), "by": by, "cancel_gtt": bool(cancel_gtt)})
 
     report["watch"] = _stop_watch(stop_watch)                           # 2
-    report.update(_cancel_at_groww(settings, broker_fn, cancel_gtt))    # 3
+    late: dict[str, Any] = {}
+    report.update(_cancel_at_groww(settings, broker_fn, cancel_gtt, late))   # 3
     report["token"] = _delete_token(settings)                           # 4
     report["alerted"] = _alert(notifier, "[HALT] kill switch engaged", summary(report))   # 5
+    if late.get("pending"):                                             # 6: last, so a slow Groww delays nothing above
+        _settle_unknown(late["broker"], late["pending"], report)
+        _alert(notifier, "[HALT] orders of unknown outcome looked up", summary(report))
     return report
 
 
@@ -172,26 +188,27 @@ def _unknown_offers(settings: Any) -> list[dict[str, Any]]:
         return [{"unreadable": True}]
 
 
-def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_gtt: bool) -> dict[str, Any]:
+def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_gtt: bool,
+                     late: dict[str, Any] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {"orders_cancelled": [], "orders_failed": [], "orders_other": [], "gtts": [],
-                           "gtts_cancelled": [], "gtts_failed": [], "gtts_other": [], "orders_unknown": []}
+                           "gtts_cancelled": [], "gtts_failed": [], "gtts_other": [], "orders_unknown": [], "orders_unknown_how": []}
     unknown = _unknown_offers(settings)
     if any(u.get("unreadable") for u in unknown):
         out["unknown_error"] = "the approvals file could not be read: orders of unknown outcome cannot be listed: CHECK THE GROWW APP"
         unknown = [u for u in unknown if not u.get("unreadable")]
     if not (getattr(settings, "use_groww", False) and getattr(settings, "groww_live_orders", False)):
         out["groww"] = "live orders are off: no agent order can be open at Groww, nothing to cancel"
-        out["orders_unknown"] = [u["line"] for u in unknown]
+        _report_unknown(out, unknown, "off")
         return out
     if broker_fn is None:
         out["groww"] = "no Groww client given: check the Groww app for open orders"
-        out["orders_unknown"] = [u["line"] for u in unknown]
+        _report_unknown(out, unknown, "no_client")
         return out
     try:
         broker = broker_fn()
     except Exception as e:  # noqa: BLE001 - no token, cool-down, network: say so and carry on
         out["groww"] = f"could not reach Groww ({type(e).__name__}: {e}): CHECK THE GROWW APP FOR OPEN ORDERS"
-        out["orders_unknown"] = [u["line"] for u in unknown]
+        _report_unknown(out, unknown, "no_token")
         return out
     rows: list[dict[str, Any]] = []
     try:
@@ -217,7 +234,11 @@ def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_
             out["orders_cancelled"].append(line)
         except Exception as e:  # noqa: BLE001 - one failure never stops the others
             out["orders_failed"].append(f"{line}: {type(e).__name__}: {e}")
-    _settle_unknown(broker, unknown, {str(r.get("order_reference_id") or "") for r in rows}, out)
+    listed = {str(r.get("order_reference_id") or "") for r in rows}
+    pending = [u for u in unknown if u["reference"] not in listed]   # today's list already showed (and handled) the others
+    if pending and late is not None:
+        _report_unknown(out, pending, "pending")     # looked up after the GTT step, the token and the alert (step 6 of engage)
+        late["broker"], late["pending"] = broker, pending
     try:
         gtts = [g for g in broker.gtt_list() if str(g.get("status") or "ACTIVE").upper() == "ACTIVE"]
     except Exception as e:  # noqa: BLE001
@@ -249,37 +270,65 @@ def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_
     return out
 
 
-def _settle_unknown(broker: Any, unknown: list[dict[str, Any]], listed: set[str], out: dict[str, Any]) -> None:
-    """Orders of unknown outcome that today's list did not show: one look-up by reference each (read-only). It cancels ONLY an
-    order the answer positively identifies as that offer's own and open: this order id, the exact reference, the same symbol
-    and side, a real status that reads open. Everything else (not found, an error, a mismatch, a status that did not
-    come, not open, out of time) is reported as NOT CONFIRMED. Never raises; never places anything."""
+def _report_unknown(out: dict[str, Any], items: list[dict[str, Any]], how: str) -> None:
+    for u in items:
+        out["orders_unknown"].append(u["line"])
+        out["orders_unknown_how"].append(how)
+
+
+def _settle_unknown(broker: Any, pending: list[dict[str, Any]], out: dict[str, Any]) -> None:
+    """Orders of unknown outcome that today's list did not show: one look-up by reference each (read-only), bounded in count,
+    in total time and per request. It cancels ONLY an order the answer positively identifies as that offer's own and open:
+    this order id, the exact reference, the same symbol and side, a real status that reads open. Everything else is
+    reported as NOT CONFIRMED, with what was and was not done. Never raises; never places anything. Updates ``out``."""
     from .groww import classify_status
     from .live_offers import check_found
+    mine = {u["line"] for u in pending}
+    keep = [(line, how) for line, how in zip(out["orders_unknown"], out["orders_unknown_how"]) if line not in mine]
+    out["orders_unknown"], out["orders_unknown_how"] = [k[0] for k in keep], [k[1] for k in keep]
+    old_timeout = getattr(broker, "timeout", None)
+    try:
+        if old_timeout is not None:
+            broker.timeout = min(float(old_timeout), UNKNOWN_LOOKUP_TIMEOUT_S)
+    except (TypeError, ValueError, AttributeError):
+        old_timeout = None
     started = _monotonic()
     looked = 0
-    for u in unknown:
-        if u["reference"] in listed:
-            continue                                   # today's list already showed it: it was handled with the other rows
-        if looked >= UNKNOWN_LOOKUP_MAX or _monotonic() - started > UNKNOWN_LOOKUP_BUDGET_S:
-            out["orders_unknown"].append(u["line"])
-            continue
-        looked += 1
-        try:
-            found = broker.order_status_by_reference(u["reference"])
-            if (isinstance(found, dict) and found.get("groww_order_id")
-                    and check_found({**u["offer"], "reference": u["reference"]}, found, strict=True) is None
-                    and classify_status(found.get("order_status")) == "open"):
-                line = f"{u['line'].rsplit(' (ref', 1)[0]} (id {found['groww_order_id']}, ref {u['reference']})"
-                try:
-                    broker.cancel_order(found["groww_order_id"])
-                    out["orders_cancelled"].append(line)
-                except Exception as e:  # noqa: BLE001 - one failure never stops the others
-                    out["orders_failed"].append(f"{line}: {type(e).__name__}: {e}")
+    try:
+        for u in pending:
+            if looked >= UNKNOWN_LOOKUP_MAX:
+                _report_unknown(out, [u], "limit")
                 continue
-        except Exception as e:  # noqa: BLE001 - an answer that did not come is never "not open"
-            log.warning("kill switch: look-up of an order of unknown outcome failed (%s)", type(e).__name__)
-        out["orders_unknown"].append(u["line"])
+            if _monotonic() - started > UNKNOWN_LOOKUP_BUDGET_S:
+                _report_unknown(out, [u], "time")
+                continue
+            looked += 1
+            how = "not_found_open"
+            try:
+                found = broker.order_status_by_reference(u["reference"])
+                if isinstance(found, dict) and found.get("groww_order_id"):
+                    offer = {**u["offer"], "reference": u["reference"]}
+                    if check_found(offer, found, strict=True, need_price=False) is not None:
+                        how = "not_identified"
+                    elif classify_status(found.get("order_status")) == "open":
+                        line = f"{u['line'].rsplit(' (ref', 1)[0]} (id {found['groww_order_id']}, ref {u['reference']})"
+                        try:
+                            broker.cancel_order(found["groww_order_id"])
+                            out["orders_cancelled"].append(line)
+                        except Exception as e:  # noqa: BLE001 - one failure never stops the others
+                            out["orders_failed"].append(f"{line}: {type(e).__name__}: {e}")
+                        continue
+                elif isinstance(found, (dict, list)) and found:
+                    how = "not_identified"                 # an answer, but nothing that says which order it is
+            except Exception as e:  # noqa: BLE001 - an answer that did not come is never "not open"
+                log.warning("kill switch: look-up of an order of unknown outcome failed (%s)", type(e).__name__)
+            _report_unknown(out, [u], how)
+    finally:
+        if old_timeout is not None:
+            try:
+                broker.timeout = old_timeout
+            except AttributeError:
+                pass
 
 
 def _approved_bare_id(settings: Any, ref: str) -> bool:
@@ -345,8 +394,10 @@ def summary(report: dict[str, Any]) -> str:
     for key, label in (("orders_cancelled", "Cancelled order"), ("orders_failed", "NOT cancelled"),
                        ("gtts_cancelled", "Cancelled GTT"), ("gtts_failed", "GTT NOT cancelled")):
         lines += [f"{label}: {x}" for x in report.get(key) or []]
-    lines += [f"NOT CONFIRMED: {x}: outcome not known and not found open at Groww: CHECK THE GROWW APP"
-              for x in report.get("orders_unknown") or []]
+    hows = report.get("orders_unknown_how") or []
+    for n, x in enumerate(report.get("orders_unknown") or []):
+        why = UNKNOWN_HOW.get(hows[n] if n < len(hows) else "", UNKNOWN_HOW["not_found_open"])
+        lines.append(f"NOT CONFIRMED: {x}: outcome not known; {why}: CHECK THE GROWW APP")
     if report.get("unknown_error"):
         lines.append(f"NOT CONFIRMED: {report['unknown_error']}")
     if report.get("orders_other"):

@@ -2973,10 +2973,11 @@ def test_a_failed_review_does_not_replace_an_earlier_good_code(b, key):
 def test_a_stop_with_an_unconfirmed_order_is_not_clean_and_says_so(b):
     rep = Engage.clean_report("phone:pixel")
     rep["orders_unknown"] = ["BUY 4 SAMPLEA (ref AP-A1B2C3D4E5F6)"]
+    rep["orders_unknown_how"] = ["not_found_open", "evil text"][:1]
     b.engage_fake.report = rep
     r = b.handle(req("stop", {"cancel_gtt": False}))
     assert r["ok"] is True
-    assert ("NOT CONFIRMED: BUY 4 SAMPLEA: outcome not known and not found open at Groww: CHECK THE GROWW APP") in r["summary"]
+    assert ("NOT CONFIRMED: BUY 4 SAMPLEA: outcome not known; looked up at Groww and not found open: CHECK THE GROWW APP") in r["summary"]
     assert "AP-A1B2C3D4E5F6" not in r["summary"]                   # the phone never shows a reference or an id (its cleaning rule)
     assert "Orders not confirmed (outcome not known): 1." in r["summary"] and "No open orders at Groww." not in r["summary"]
     b.clock_fake.advance(0.5)

@@ -62,11 +62,13 @@ def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
-def check_found(offer: dict[str, Any], order: dict[str, Any], *, strict: bool = False) -> tuple[str, str] | None:
+def check_found(offer: dict[str, Any], order: dict[str, Any], *, strict: bool = False,
+                need_price: bool = True) -> tuple[str, str] | None:
     """Is ``order`` (what Groww answered for the offer's reference) a complete answer that is THIS offer's order? None when it
     is. ("incomplete", why): a field a decision needs is missing (a failed read); ("mismatch", why): it is another order or a
     field is malformed. ``strict`` (the kill switch, before it cancels) also requires the reference, symbol and side to be
-    present. Never lets a missing field stand for open, rejected or zero."""
+    present. ``need_price=False`` skips the fill-price checks (a cancel needs none). Never lets a missing field stand for
+    open, rejected or zero."""
     from .groww import classify_status
     ref = str(offer.get("reference") or "AP-" + str(offer["id"]).upper())
     if not order.get("groww_order_id"):
@@ -96,7 +98,7 @@ def check_found(offer: dict[str, Any], order: dict[str, Any], *, strict: bool = 
         filled = n
     if kind == "filled" and filled <= 0:
         return "mismatch", "executed with nothing filled"
-    if filled > 0:
+    if filled > 0 and need_price:   # (a cancel does not need the price: the kill switch passes need_price=False)
         price = order.get("average_fill_price")
         if price is None:
             return "incomplete", "no fill price"
