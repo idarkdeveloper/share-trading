@@ -1090,6 +1090,12 @@ function fakeLW() {
 }
 const withWindow = (w, fn) => { const saved = global.window; global.window = w; try { return fn(); } finally { if (saved === undefined) delete global.window; else global.window = saved; } };
 const pts3 = [{t: "2026-12-10", v: 1}, {t: "2026-12-11", v: 2}, {t: "2026-12-12", v: 3}];
+check("chart mount: the attribution logo is on unless the page says another chart already shows it (attribution: false)", () => {
+  for (const [opt, want] of [[{}, true], [{attribution: true}, true], [{attribution: false}, false]]) {
+    const lw = fakeLW(), el = chartShell();
+    withWindow({LightweightCharts: lw}, () => { C.mount(el, Object.assign({points: pts3}, opt)); assert.strictEqual(lw.charts[0].opts.layout.attributionLogo, want, JSON.stringify(opt)); });
+  }
+});
 check("chart mount: draws a line in the profit colour for a rise and the loss colour for a fall, with role img and a label", () => {
   const lw = fakeLW(), el = chartShell();
   withWindow({LightweightCharts: lw}, () => {
@@ -1411,7 +1417,7 @@ check("chart panel: the attribution stays, its link is taken out of the Tab orde
   el.box.querySelectorAll = (sel) => (sel === "a" ? anchors : []);
   global.window = {LightweightCharts: {createChart: () => ({addSeries: () => ({setData() {}}), timeScale: () => ({fitContent() {}}), remove() {}}), LineSeries: {}, AreaSeries: {}, ColorType: {Solid: "s"}}};
   try { C.mount(el, {points: [{t: "2026-12-01", v: 1}, {t: "2026-12-02", v: 2}]}); } finally { delete global.window; }
-  assert.ok(anchors.every((a) => a.attrs.tabindex === "-1" && a.attrs.rel === "noopener noreferrer"), "an outside link carries rel noopener noreferrer"); assert.ok(/attributionLogo: true/.test(require("fs").readFileSync(path.join(dir, "chart-panel.js"), "utf8")));
+  assert.ok(anchors.every((a) => a.attrs.tabindex === "-1" && a.attrs.rel === "noopener noreferrer"), "an outside link carries rel noopener noreferrer"); assert.ok(/attributionLogo: o\.attribution !== false/.test(require("fs").readFileSync(path.join(dir, "chart-panel.js"), "utf8")));
 });
 check("icons: a fixed map, aria-hidden, currentColor, and an unknown key draws nothing", () => {
   const I = require(path.join(dir, "icons.js"));
