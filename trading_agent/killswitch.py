@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import threading
 import time
 from datetime import datetime
@@ -149,7 +150,8 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     at = (now or datetime.now(IST)).astimezone(IST)
     prev = status(state_dir)
     rec = {"at": (prev or {}).get("at") or at.isoformat(timespec="seconds"), "by": (prev or {}).get("by") or by,
-           "cancel_gtt": bool(cancel_gtt)}
+           "cancel_gtt": bool(cancel_gtt),
+           "token": (prev or {}).get("token") or secrets.token_hex(8)}   # this stop's identity: a new stop, even in the same second, has another
     atomic_write(path(state_dir), json.dumps(rec))                      # 1
     report: dict[str, Any] = {"halted_at": rec["at"], "by": rec["by"], "already": prev is not None}
     _log(state_dir, {"event": "engage", "at": at.isoformat(timespec="seconds"), "by": by, "cancel_gtt": bool(cancel_gtt)})
@@ -161,7 +163,8 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     report["alerted"] = _alert(notifier, "[HALT] kill switch engaged", summary(report))   # 5
     if late.get("pending"):                                             # 6: last, so a slow Groww delays nothing above
         if defer_lookups:   # the answer goes out now (HALT is written and every step above is done); the look-ups follow
-            t = threading.Thread(target=_finish_lookups, args=(state_dir, late, report, notifier), daemon=True, name="kill-lookups")
+            t = threading.Thread(target=_finish_lookups, args=(state_dir, late, report, notifier, rec["token"]), daemon=True,
+                                 name="kill-lookups")
             _LATE.append(t)
             t.start()
         else:
@@ -170,15 +173,13 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     return report
 
 
-def _finish_lookups(state_dir: Path, late: dict[str, Any], report: dict[str, Any], notifier: Any | None) -> None:
+def _finish_lookups(state_dir: Path, late: dict[str, Any], report: dict[str, Any], notifier: Any | None, stop: str | None = None) -> None:
     """Step 6 after the answer: the look-ups, on a copy of the report; the result goes out in the second alert and is kept for the
     next state read (``lookup_result``). It acts only while the SAME stop is still on: after a release it cancels nothing and
     writes no result. If the look-ups themselves fail, the owner is told so. Never raises."""
-    stop = (status(state_dir) or {}).get("at")
-
-    def alive() -> bool:
+    def alive() -> bool:   # the SAME stop, by the token fixed when it was engaged (not when this thread started)
         rec = status(state_dir)
-        return rec is not None and rec.get("at") == stop
+        return rec is not None and stop is not None and rec.get("token") == stop
 
     try:
         snap = {k: (list(v) if isinstance(v, list) else v) for k, v in report.items()}
@@ -196,8 +197,10 @@ def _finish_lookups(state_dir: Path, late: dict[str, Any], report: dict[str, Any
                 log.warning("could not write the look-up result: %s", e)
             _alert(notifier, "[HALT] orders of unknown outcome looked up", text)
         else:
+            done = snap.get("orders_cancelled") or []
             _alert(notifier, "[HALT] orders of unknown outcome were not looked up",
-                   "Trading was released before the look-ups finished, so nothing more was asked of Groww and nothing was cancelled. "
+                   "Trading was released before the look-ups finished, so nothing more was asked of Groww after that and nothing more was "
+                   f"cancelled. Cancelled before the release: {'; '.join(done) if done else 'none'}. "
                    "Check the Groww app for orders of unknown outcome (python -m trading_agent offer-outcome --list).")
     except Exception as e:  # noqa: BLE001 - never raises
         log.warning("kill switch: the look-up thread failed (%s)", type(e).__name__)

@@ -1197,7 +1197,7 @@ order by itself: about once a minute it reads one placed order at Groww (read-on
 filled it records the fill (once), when Groww shows it rejected, cancelled or expired with nothing filled it marks the offer failed
 ("Groww shows this order as REJECTED, with nothing filled."). A read that failed or does not match the offer changes nothing. Look now, or
 resolve it yourself, with the same command: `python -m trading_agent offer-outcome 3F9A` (it also takes an offer whose state is
-`placed`; `--not-placed` is refused while Groww shows the order or any of it is filled; `--placed QTY PRICE` records the final fill, and is refused while Groww shows the order as still open: "Groww shows this order as OPEN: it is still open at Groww, so a final fill cannot be recorded (the rest can still fill). Cancel it in the Groww app, or wait until it has finished.").
+`placed`; `--not-placed` is refused while Groww shows the order or any of it is filled; `--placed QTY PRICE` records the final fill (if the engine already holds a larger fill, it says "The engine already holds a larger fill of N for this order; nothing was changed."), and is refused while Groww shows the order as still open: "Groww shows this order as OPEN: it is still open at Groww, so a final fill cannot be recorded (the rest can still fill). Cancel it in the Groww app, or wait until it has finished.").
 `python -m trading_agent offer-outcome --list` lists every live offer that is unknown, placed or executing, and says whether the approvals
 file can be read: that is the check before rolling back.
 
@@ -1221,7 +1221,11 @@ file can be read: that is the check before rolling back.
 - Offers files written by this version carry `"schema": 2`. An older version of the code ignores that marker and does not know the `unknown`
   and `placed`-with-a-fill handling, which is why the rollback rule above matters.
 
-**Reading the commands correctly.** `offer-outcome` only READS Groww, but it writes locally: it counts a look-up and records a result it
+**Reading the commands correctly.** Exactly what each flag does: `--not-placed` marks the order not placed (refused whenever Groww showed it open, or any of it is filled,
+in this command or before: no flag overrides an answer Groww gave). `--without-lookup` only means "the look-up failed or could not be used,
+and I checked the Groww app myself"; it lets `--not-placed` or `--placed` go ahead after a failed, unreadable or mismatching look-up, and
+the command then prints "Nothing was checked at Groww for this order: you said you checked the Groww app yourself (--without-lookup)."
+`--price-checked` only confirms a `--placed` price more than 20% from the offer's. `offer-outcome` only READS Groww, but it writes locally: it counts a look-up and records a result it
 finds in `state/live_offers.json`. The Groww app may not show the reference (`AP-` and the offer id): match the order on stock, side,
 quantity and time. Marking an order NOT placed when it was in fact placed leaves the ledger without it; for a SELL that means the shares
 still look held and a second sell can be offered, so check the app's holdings before `--not-placed` on a sell. If a later look-up finds the

@@ -985,8 +985,18 @@ class Approvals:
                 self.results[oid] = {"kind": "incomplete", "detail": "the status read did not answer"}
                 return None
             order = {**found, **{k: v for k, v in st.items() if v is not None}}
+            status_gave_no_figure = bool(st.get("filled_quantity_missing")) or st.get("filled_quantity") is None
             if (_num(st.get("filled_quantity")) == 0 or st.get("filled_quantity_missing")) and (_num(found.get("filled_quantity")) or 0) > 0:
                 order["filled_quantity"] = found["filled_quantity"]   # a zero from a read that gave no figure is not a real figure
+        else:
+            status_gave_no_figure = False
+        from .groww import classify_status
+        word = order.get("order_status")
+        kind = order.get("status") if order.get("status") in ("filled", "failed", "open") else (classify_status(word) if isinstance(word, str) else "open")
+        if kind == "failed" and (status_gave_no_figure or order.get("filled_quantity") is None):
+            # rejected/cancelled/expired with no filled figure: it may have part filled; only an explicit 0 says nothing did
+            self.results[oid] = {"kind": "incomplete", "detail": "the read gave no filled figure"}
+            return None
         bad = check_found(taken, order)
         if bad is not None:
             kind, why = bad
@@ -1065,6 +1075,8 @@ class Approvals:
                                                  error=None, event={"at": _iso(self.deps.now()), "what": f"recorded as placed via {via}"})
             if settled is None:
                 cur2 = self.book.get(offer_id)
+                if cur2 is not None and cur2["status"] == "placed" and float(cur2.get("filled") or 0) > qty:
+                    raise Refused(f"The engine already holds a larger fill of {float(cur2['filled']):g} for this order; nothing was changed.")
                 raise Refused(_already(cur2["status"]) if cur2 else "No such offer.")
             try:
                 kind_word = "filled" if qty >= int(cur["qty"]) else "partial"   # (kept out of the dict: the status-set tests read this file)
@@ -1197,36 +1209,6 @@ class Approvals:
             self.deps.record(offer, order)
         except Exception as e:  # noqa: BLE001
             log.warning("could not add the reconciled order to the order history: %s", type(e).__name__)
-
-    def reconcile(self) -> int:
-        """Orders still open at the broker: read their status; fill the ledger when they filled. Returns how many changed."""
-        if self.deps.status is None:
-            return 0
-        n = 0
-        for o in list(self.book.load()["offers"].values()):
-            if o["mode"] != self.mode or o["status"] != "placed":
-                continue
-            oid = (o.get("order") or {}).get("groww_order_id")
-            if not oid:
-                continue
-            try:
-                st = self.deps.status(oid)
-            except Exception as e:  # noqa: BLE001
-                log.warning("status of approved order %s unavailable: %s", oid, e)
-                continue
-            if st.get("status") == "open":
-                continue
-            filled = _filled(st)
-            already = float(o.get("filled") or 0)
-            new = max(filled - already, 0.0)
-            px = _fill_price(st, float(o.get("fill_price") or o["ref_price"]))
-            done = self.book.settle(o["id"], ("placed",), (self.mode, o["symbol"], o["side"], new, px), status="done", filled=filled,
-                                    fill_price=px, order={**(o.get("order") or {}), "status": st.get("status"), "filled_quantity": filled},
-                                    event={"at": _iso(self.deps.now()), "what": f"order {st.get('status')}, filled {filled:g}"})
-            if done:
-                self._tell(done)
-                n += 1
-        return n
 
     def _tell(self, offer: dict[str, Any]) -> None:
         try:

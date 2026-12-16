@@ -111,9 +111,9 @@ def test_reconcile_of_a_part_filled_placed_offer_adds_only_what_is_new(tmp_path)
     assert a.book.ledger("live")["ITC"]["qty"] == 7
     w.statuses["GFOUND1"] = {"status": "filled", "order_status": "EXECUTED", "filled_quantity": 47, "average_fill_price": 419.0}
     a.book.update(done["id"], ("placed",), order={"groww_order_id": "GFOUND1"})
-    assert a.reconcile() == 1
+    assert a.reconcile_placed(force=True) == 1
     led = a.book.ledger("live")["ITC"]
-    assert led["qty"] == 47 and led["cost"] == pytest.approx(7 * 420.0 + 40 * 419.0, abs=1.0)
+    assert led["qty"] == 47 and led["cost"] == pytest.approx(47 * 419.0, abs=0.02)   # the total is the cumulative quantity times the cumulative average
 
 
 # ---------------------------------------------------------------- M6: no second, non-atomic fill; a loud alert instead

@@ -325,10 +325,10 @@ def test_an_order_still_open_is_reconciled_later(tmp_path):
     w.order_status = "open"
     o = a.make_offer(rec(notional=7_600))
     assert a.approve(o["id"], "app")["status"] == "placed" and a.book.ledger("live") == {}
-    w.statuses["G1"] = {"status": "filled", "filled_quantity": 18, "average_fill_price": 419.5}
-    assert a.reconcile() == 1
+    w.statuses["G1"] = {"status": "filled", "order_status": "EXECUTED", "filled_quantity": 18, "average_fill_price": 419.5}
+    assert a.reconcile_placed(force=True) == 1
     assert a.book.get(o["id"])["status"] == "done" and a.book.ledger("live")["ITC"]["qty"] == 18
-    assert a.reconcile() == 0
+    assert a.reconcile_placed(force=True) == 0
 
 
 def test_reject_and_expire(tmp_path):

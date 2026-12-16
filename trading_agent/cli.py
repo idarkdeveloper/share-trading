@@ -327,7 +327,7 @@ def cmd_offer_outcome(args: argparse.Namespace) -> int:
     elif kind == "open":
         print(f"Offer #{code}: Groww shows the order as {res['detail']}: it is still open. It stays counted. Cancel it in the "
               "Groww app if you do not want it.")
-        if args.not_placed and not args.without_lookup:
+        if args.not_placed:   # an answer Groww gave is never overridden, with or without --without-lookup
             print("Nothing was changed: Groww has this order, so it cannot be marked not placed.")
             _audit_offer_outcome(settings.state_dir, f"offer {code} refused: groww shows it open")
             return 1
@@ -347,6 +347,8 @@ def cmd_offer_outcome(args: argparse.Namespace) -> int:
             print("Nothing was changed. If you have checked the Groww app yourself, run the command again with --without-lookup.")
             _audit_offer_outcome(settings.state_dir, f"offer {code} refused: no usable look-up")
             return 1
+    if (args.not_placed or placed_args) and args.without_lookup and kind in ("error", "mismatch", "incomplete", "none"):
+        print("Nothing was checked at Groww for this order: you said you checked the Groww app yourself (--without-lookup).")
     try:
         if args.not_placed:
             done = ap.mark_not_placed(oid, "cli")
