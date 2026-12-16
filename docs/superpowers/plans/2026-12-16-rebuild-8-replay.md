@@ -463,3 +463,31 @@ Built only if the owner agrees to D3. Without it, the page is complete and read-
 - **The Scorecard's year figure** shows only when the replay spans at least 365 days, as today.
 - **The investor filter lives in the address** (`inv`), the open replay in `r`.
 - **Steps and the two tools get no confirmation** (as today): they change only the replay's practice files or a memory-only result, and a step is the page's main action. Place, Sell all, End, turning auto-sell on and Ask each get one.
+
+## The owner's decisions (2026-12-16)
+
+The owner answered "Yes" to the three recommendations after today's Replay page was run with fakes:
+
+- **D1:** exactly the seven replay sending addresses are allowed, in their own frozen list. Nothing else.
+- **D3:** Ask Claude is kept, behind a confirmation that says "paid call", "may use hindsight" and names the exact share
+  that will be sent (or says that none is sent). One call per confirmed press, never resent.
+- **D4:** Replay keeps working while trading is stopped; the Stop button and the real mode badge stay visible, and a line
+  says Replay is practice only.
+
+## Added from the run of today's page (binding on every task)
+
+The run (trip-wires on Groww, real orders, approvals, settings and Stop; none fired) found these in today's page. The new
+page must not repeat them:
+
+1. A practice order, Sell all, turning auto-sell ON and End each need the shell's confirmation box. Enter in the amount
+   box never places an order.
+2. When the replay day changes, the look-up, position size, trade cost results and the price under the order box are
+   cleared. Every one of them shows the replay day it was computed for. "Use on order" is not offered from a result of
+   another day.
+3. A refused job is never followed. Two refusals and the next real job can share one id, and the job route returns jobs
+   of any kind: check `ok: false` and `finished_at` on the answer first, and check `kind` on every poll. A 409 ("a step
+   is running") is shown in the server's words and never retried by the page.
+4. The deals summary of an ended replay is requested once per ended replay, not on every redraw.
+5. The tools are off on an ended replay (the server would accept them; the page does not send them).
+6. The Ask confirmation shows exactly the ticker in the request body. While an Ask is in flight the page's other replay
+   controls are off (the server holds the replay's lock for as long as the AI takes).
