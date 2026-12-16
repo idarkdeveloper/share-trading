@@ -122,13 +122,10 @@ class ActionClient {
       final r = await api.get('/v1/requests/$id');
       switch (r) {
         case Ok(:final value):
-          if (value['ok'] == false) {
-            final why = value['refused'];
-            return RefusedByServer(
-              why is String && why.isNotEmpty
-                  ? why
-                  : 'The server refused that.',
-            );
+          // a refusal carries its sentence; a review with "ok": false and its checks is an answer, not a refusal
+          final why = value['refused'];
+          if (value['ok'] == false && why is String && why.isNotEmpty) {
+            return RefusedByServer(why);
           }
           return Done(value);
         case Unpaired():

@@ -18,6 +18,7 @@ class FakeDeviceKey implements DeviceKey {
   FakeDeviceKey({this.fingerprintEnrolled = true, this.failCreate = false});
   bool fingerprintEnrolled;
   bool failCreate;
+  bool failSign = false;
   bool has = false;
   int creates = 0;
   final List<List<int>> signed = [];
@@ -43,6 +44,7 @@ class FakeDeviceKey implements DeviceKey {
   Future<bool> exists() async => has;
   @override
   Future<String> sign(List<int> message) async {
+    if (failSign) throw DeviceKeyException('cancelled');
     signed.add(message);
     return base64Encode(Uint8List.fromList([1, 2, 3]));
   }
@@ -70,6 +72,25 @@ class FakeServer {
   int notReady = 0;
   bool neverAnswer = false;
   Object? postThrows;
+
+  /// per kind: what its request id resolves to, and which kinds never get an answer
+  final Map<String, Map<String, dynamic>> results = {};
+  final Set<String> silentKinds = {};
+  static const _ids = {
+    'stop': 'ab',
+    'review': 'cd',
+    'approve': 'ef',
+    'reject': '12',
+    'lookup': '34',
+    'pair': '56',
+  };
+  static String _idFor(String kind) => (_ids[kind] ?? 'ab') * 16;
+  static String _kindOf(String id) => _ids.entries
+      .firstWhere(
+        (e) => e.value * 16 == id,
+        orElse: () => const MapEntry('stop', 'ab'),
+      )
+      .key;
   Duration stopCheckFor = const Duration(milliseconds: 60);
 
   MockClient get client => MockClient((r) async {
@@ -79,18 +100,21 @@ class FakeServer {
       final hit = postRoutes[r.url.path];
       return hit != null
           ? http.Response(jsonEncode(hit.$2), hit.$1)
-          : http.Response(jsonEncode({'request': 'ab' * 16}), 202);
+          : http.Response(
+              jsonEncode({'request': _idFor(r.url.path.split('/').last)}),
+              202,
+            );
     }
-    if (r.url.path == '/v1/requests/${'ab' * 16}') {
-      if (neverAnswer || notReady-- > 0) {
+    if (r.url.path.startsWith('/v1/requests/')) {
+      final kind = _kindOf(r.url.path.split('/').last);
+      if (neverAnswer || silentKinds.contains(kind) || notReady-- > 0) {
         return http.Response(jsonEncode({'error': 'not ready'}), 404);
       }
-      return http.Response(
-        jsonEncode(
-          result ?? {'ok': true, 'kind': 'stop', 'summary': 'Stopped.'},
-        ),
-        200,
-      );
+      final body =
+          results[kind] ??
+          (kind == 'stop' ? result : null) ??
+          {'ok': true, 'kind': kind, 'summary': 'Stopped.'};
+      return http.Response(jsonEncode(body), 200);
     }
     final key = r.url.query.isEmpty
         ? r.url.path
