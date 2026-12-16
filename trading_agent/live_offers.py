@@ -340,25 +340,48 @@ class OfferBook:
     def in_flight(self, mode: str, statuses: tuple[str, ...] = IN_FLIGHT) -> float:
         return self.placing(self.load(), mode, None, statuses)
 
+    @staticmethod
+    def _fill_ledger(d: dict[str, Any], mode: str, symbol: str, side: str, qty: float, price: float) -> None:
+        """Change the ledger inside ``d`` (already loaded under the lock): quantity and what was paid for it."""
+        led = d["ledger"].setdefault(mode, {})
+        row = led.setdefault(symbol, {"qty": 0, "cost": 0.0})
+        if side == "buy":
+            row["qty"] += qty
+            row["cost"] = round(row["cost"] + qty * price, 2)
+        else:
+            have = row["qty"]
+            keep = max(have - qty, 0)
+            row["cost"] = round(row["cost"] * (keep / have), 2) if have else 0.0
+            row["qty"] = keep
+            if keep <= 0:
+                led.pop(symbol, None)
+
     def apply_fill(self, mode: str, symbol: str, side: str, qty: float, price: float) -> None:
         """Keep the ledger of what this feature holds: quantity and what was paid for it."""
         if not qty or qty <= 0:
             return
         with _locked(self.path):
             d = self.load()
-            led = d["ledger"].setdefault(mode, {})
-            row = led.setdefault(symbol, {"qty": 0, "cost": 0.0})
-            if side == "buy":
-                row["qty"] += qty
-                row["cost"] = round(row["cost"] + qty * price, 2)
-            else:
-                have = row["qty"]
-                keep = max(have - qty, 0)
-                row["cost"] = round(row["cost"] * (keep / have), 2) if have else 0.0
-                row["qty"] = keep
-                if keep <= 0:
-                    led.pop(symbol, None)
+            self._fill_ledger(d, mode, symbol, side, qty, price)
             self._save(d)
+
+    def settle(self, offer_id: str, expect: tuple[str, ...], fill: tuple[str, str, str, float, float] | None, **fields: Any) -> dict[str, Any] | None:
+        """``update`` and the ledger fill ``(mode, symbol, side, qty, price)`` in ONE write, under one lock: at no instant is the
+        money in neither the in-flight count nor the ledger, so two approvals cannot both take the last of the budget. Nothing is
+        written (and None is returned) when the offer's status is not one of ``expect``."""
+        with _locked(self.path):
+            d = self.load()
+            o = d["offers"].get(str(offer_id))
+            if o is None or o["status"] not in expect:
+                return None
+            hist = fields.pop("event", None)
+            o.update(fields)
+            if hist:
+                o.setdefault("history", []).append(hist)
+            if fill is not None and fill[3] and fill[3] > 0:
+                self._fill_ledger(d, *fill)
+            self._save(d)
+            return o
 
     def ledger(self, mode: str) -> dict[str, dict[str, Any]]:
         return self.load()["ledger"].get(mode, {})
@@ -697,7 +720,9 @@ class Approvals:
                                         if status == "failed" else None)}
 
         def write(allowed: tuple[str, ...], **more: Any) -> dict[str, Any] | None:
-            return self.book.update(oid, allowed, status=status, order=result, filled=filled, fill_price=fill_price, **extra, **more,
+            # the status and the ledger fill are ONE write: see OfferBook.settle
+            return self.book.settle(oid, allowed, (self.mode, symbol, side, filled, fill_price), status=status, order=result,
+                                    filled=filled, fill_price=fill_price, **extra, **more,
                                     event={"at": _iso(self.deps.now()), "what": f"order {order.get('status')}, filled {filled:g}"})
         done = write(expect)
         if done is None and "executing" not in expect:
@@ -719,7 +744,7 @@ class Approvals:
                             log.warning("could not send the contradiction alert: %s", type(e).__name__)
             if done is None:
                 return offer   # another process wrote this result first (it applied the fill and told the user): once only
-        if filled > 0:
+        if done is None and filled > 0:   # the offer was moved on by someone else while its order was placed: the money that went is still filled in
             self.book.apply_fill(self.mode, symbol, side, filled, fill_price)
         try:
             self.deps.record(offer, order)
@@ -870,12 +895,10 @@ class Approvals:
             filled = _filled(st)
             already = float(o.get("filled") or 0)
             new = max(filled - already, 0.0)
-            done = self.book.update(o["id"], ("placed",), status="done", filled=filled,
-                                    fill_price=_fill_price(st, float(o.get("fill_price") or o["ref_price"])),
-                                    order={**(o.get("order") or {}), "status": st.get("status"), "filled_quantity": filled},
+            px = _fill_price(st, float(o.get("fill_price") or o["ref_price"]))
+            done = self.book.settle(o["id"], ("placed",), (self.mode, o["symbol"], o["side"], new, px), status="done", filled=filled,
+                                    fill_price=px, order={**(o.get("order") or {}), "status": st.get("status"), "filled_quantity": filled},
                                     event={"at": _iso(self.deps.now()), "what": f"order {st.get('status')}, filled {filled:g}"})
-            if done and new > 0:
-                self.book.apply_fill(self.mode, o["symbol"], o["side"], new, done["fill_price"])
             if done:
                 self._tell(done)
                 n += 1
