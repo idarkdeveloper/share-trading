@@ -4,8 +4,6 @@
 .sg-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .sg-page .section { padding: 12px; min-width: 0; }
 .sg-lead { margin: 0; padding: 8px 12px; font-size: 12px; line-height: 1.4; color: var(--text); border: 1px solid var(--edge-strong); border-radius: var(--radius); background: var(--panel-2); }
-.sg-top { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-@media (max-width: 1100px) { .sg-top { grid-template-columns: minmax(0, 1fr); } }
 .sg-note { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .sg-note[data-tone="warning"] { color: var(--warning); }
 .sg-sub { margin: 10px 0 0; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
@@ -57,3 +55,10 @@
 .sg-sym:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sg-table td[data-tone="warning"], .sg-table td[data-tone="loss"], .sg-table td[data-tone="profit"] { font-family: var(--mono); }
 .sg-picks { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; padding: 0; list-style: none; }
+/* the page's top: the gate across the page, the settings in force under it in columns (no short card beside a tall one) */
+.sg-top { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+[data-slot="sg-params"] .sg-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 24px; align-items: start; }
+.sg-fold { margin: 8px 0 0; border-top: 1px solid var(--edge); }
+.sg-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); overflow-wrap: anywhere; }
+.sg-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sg-fold[open] > summary { margin-bottom: 6px; color: var(--text); }

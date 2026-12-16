@@ -47,7 +47,8 @@
     return {state: "ready", body: body, chart: m.chart ? {title: m.chart.title, points: m.chart.points, compare: m.chart.compare} : null};
   }
 
-  function luckDraw(st, params, now) {
+  function luckDraw(st, params, now, ui) {
+    var fold = ui && typeof ui.fold === "function" ? ui.fold : function (key, summary, inner) { return '<h3 class="sg-sub">' + esc(summary) + "</h3>" + inner; };
     var sl = st && st.ok === true && st.data && typeof st.data === "object" ? st.data.signal_lab : null;
     var m = Model.validation(st, sl);
     if (m.state !== "ready") return {state: m.state, message: m.message};
@@ -61,9 +62,11 @@
         '<tr class="sg-total"><td>All years used</td><td data-align="right"></td>' + toned(m.walk.total.retTone, m.walk.total.ret, "right") + '<td data-align="right">' + esc(m.walk.total.fund) + "</td><td>" + esc(m.walk.total.beat) + "</td></tr>");
     }
     var odds = '<p class="sg-odds">' + esc(m.odds) + "</p>";
-    var resample = '<h3 class="sg-sub">Resampled ranges</h3>' + (m.resample ? pairs(m.resample, "resample") : '<p class="sg-note">' + esc(m.resampleNote) + "</p>");
-    var body = head + walk + odds + resample + '<h3 class="sg-sub">What could flatter the result</h3>' + pairs(m.bias, "bias") + '<h3 class="sg-sub">Tries counted</h3>' + pairs(m.trials, "trials") +
-      '<p class="sg-note">' + esc(m.notServed) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
+    var resample = fold("luck-resample", "Resampled ranges: " + (m.resample ? m.resample[2].label.toLowerCase() + " " + m.resample[2].value : "too few monthly returns to resample"),
+      m.resample ? pairs(m.resample, "resample") : '<p class="sg-note">' + esc(m.resampleNote) + "</p>");
+    var flatter = fold("luck-bias", "What could flatter the result: " + m.bias[0].value, pairs(m.bias, "bias"));
+    var tried = fold("luck-trials", "Tries counted: portfolio sizes tried " + m.trials[0].value, pairs(m.trials, "trials"));
+    var body = head + walk + odds + resample + flatter + tried + '<p class="sg-note">' + esc(m.notServed) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
     return {state: "ready", body: body};
   }
 

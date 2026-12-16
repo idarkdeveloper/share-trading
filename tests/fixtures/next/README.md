@@ -187,6 +187,7 @@ rebalances; 10 holdings of 20 names, cost model `cost_model_for("in")`, money pe
 | key | what it is |
 |---|---|
 | `state_empty` | no forward file and nothing run: `forward`, `backtest`, `screen`, `factor_backtest`, `signal_lab` null, `running_jobs` and `jobs` empty. |
+| `paper_new`, `paper_tripped`, `paper_unreadable` | the paper-accounts answers of the `new`, `tripped` and `unreadable` worlds (see below). |
 | `state_forward_new` | one run (the build): the friction gate is not armed ("arms after 2 monthly rebalances (0 so far)"). |
 | `state_forward_clear` | three monthly rebalances, the stocks rising more than the fund: armed and clear (`tripped` false); the screen reported the price-band and Indian filters as applied, so `band_filter_since` and `indian_filters_since` are 19 Oct 2026 (in the other states they are null: not applied yet). The active-share check warns (equal weights over 20 members), the others are ok or n/a. |
 | `state_forward_tripped` | three monthly rebalances, the fund rising and the stocks flat: armed and tripped ("there is no return above MID150BEES to pay the charges"). `charge_share` is null, `gross_excess` negative. |
@@ -218,3 +219,10 @@ the funds are the engine's own `MID150BEES`, `NIFTYBEES` and `^NSEI`. The price 
 | `validation_short` | the same over six months: five monthly returns, so `monte_carlo` is null. |
 
 What the engine does not supply, so the page shows "Not available" or says so: a signal-lab trial count when the lab has not run, a verdict for a result whose luck checks raised, and the leakage test, sealed holdout and overfitting check (command line only).
+
+## One engine world per answer pair
+
+Each state answer of `strategy-accounts.json` is paired with the paper-accounts answer of the SAME world (one state directory read twice, `App.snapshot` and `App.paper_accounts`), so the forward test is started in both or in neither with the
+same figures: `state_empty` / `paper_none`, `state_forward_new` / `paper_new`, `state_forward_clear` / `paper`, `state_forward_tripped` / `paper_tripped`, `state_forward_falling` / `paper_falling`, `state_forward_unreadable` / `paper_unreadable`,
+`state_forward_hostile` / `paper_hostile` (`WORLDS` in `tests/next_strategy_answers.py`). `paper_failed` is a failed read of the route beside a fine state answer. In `strategy-backtest.json` each `state_factor*`, `state_running` has its `paper_factor*`,
+`paper_running` (the clear world, then the portfolio backtest run on the same server). `tests/test_next_strategy.py`, the harness and `--stage7` check the pairs.

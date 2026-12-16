@@ -40,6 +40,10 @@
     return '<div class="table-box sg-table" tabindex="0" role="region" aria-label="' + F.esc(label) + '"><table><caption class="ov-sr">' + esc(label) + "</caption><thead><tr>" +
       head.map(function (h) { return '<th scope="col"' + (h[1] ? ' data-align="' + h[1] + '"' : "") + ">" + esc(h[0]) + "</th>"; }).join("") + "</tr></thead><tbody>" + body + "</tbody></table></div>";
   }
+  // a closed-by-default block with a one-line summary (native <details>: keyboard reachable, nothing to script); `open` comes from the page's own memory of what the person opened
+  function foldHtml(isOpen, key, summary, inner) {
+    return '<details class="sg-fold" data-fold="' + F.esc(key) + '"' + (isOpen ? " open" : "") + '><summary>' + esc(summary) + "</summary>" + inner + "</details>";
+  }
   function toned(t, text, align) { return "<td" + (align ? ' data-align="' + align + '"' : "") + ' data-tone="' + tone(t) + '">' + esc(text) + "</td>"; }
 
   function frictionBody(m) {
@@ -59,17 +63,17 @@
   }
 
   function paramsBody(m) {
-    var out = '<p class="sg-note">Read-only. Nothing here can be changed from this page.</p>';
+    var out = '<p class="sg-note">Read-only. Nothing here can be changed from this page.</p><div class="sg-groups">';
     GROUPS.forEach(function (g) {
       var rows = m.rows.filter(function (r) { return r.where === g[0]; });
       if (!rows.length) return;
       out += '<div class="sg-group" data-where="' + g[0] + '"><h3 class="sg-sub">' + esc(g[1]) + '</h3><p class="sg-note">' + esc(m.notes[g[0]]) + "</p><dl class=\"sg-dl\">" +
         rows.map(function (r) { return '<div data-where="' + r.where + '"><dt>' + esc(r.label) + "</dt><dd>" + esc(r.value) + "</dd></div>"; }).join("") + "</dl></div>";
     });
-    return out;
+    return out + "</div>";
   }
 
-  function accountsBody(m, ctx) {
+  function accountsBody(m, ctx, isOpen) {
     var started = m.rows.filter(function (r) { return r.status === "Started"; });
     var tabs = started.length ? '<div class="sg-tabs" role="tablist" aria-label="Paper account">' + started.map(function (r) {
       var on = r.key === m.chosen;
@@ -87,9 +91,10 @@
     }).join("");
     var table = box("The six paper accounts", [["Account"], ["Status"], ["Value", "right"], ["Return", "right"], ["Gap to its fund", "right"], ["Worst fall", "right"], ["Gap to Nifty 50", "right"],
       ["Gap to cash", "right"], ["Charges", "right"], ["Rebalances (incl. the build)", "right"], ["Since"]], rows);
-    var hold = m.holdings.length ? '<h3 class="sg-sub">Holdings of the chosen account</h3>' + box("Holdings", [["Stock"], ["Shares", "right"], ["Value", "right"], ["Weight", "right"]], m.holdings.map(function (h) {
-      return "<tr><td>" + esc(h.symbol) + '</td><td data-align="right">' + esc(h.qty) + '</td><td data-align="right">' + esc(h.value) + '</td><td data-align="right">' + esc(h.weight) + "</td></tr>";
-    }).join("")) : "";
+    var hold = m.holdings.length ? foldHtml(isOpen("holdings"), "holdings", "Holdings of the chosen account (" + m.holdings.length + (m.holdings.length === 1 ? " stock)" : " stocks)"),
+      box("Holdings", [["Stock"], ["Shares", "right"], ["Value", "right"], ["Weight", "right"]], m.holdings.map(function (h) {
+        return "<tr><td>" + esc(h.symbol) + '</td><td data-align="right">' + esc(h.qty) + '</td><td data-align="right">' + esc(h.value) + '</td><td data-align="right">' + esc(h.weight) + "</td></tr>";
+      }).join(""))) : "";
     var chart = m.chart ? '<div data-chart-mount></div><p class="sg-note">' + esc(m.chart.title) + ", as the engine stores it. The dashed line is " + esc(m.chart.compareLabel) + ".</p>" : (started.length ? '<p class="sg-note">No value history is recorded for this account yet.</p>' : "");
     var panel = started.length ? '<div role="tabpanel" id="sg-acct-panel" aria-labelledby="sg-tab-' + F.esc(m.chosen) + '" tabindex="-1">' + chart + hold + "</div>" : chart + hold;
     return '<p class="sg-note">' + esc(m.note) + "</p>" + (m.message ? '<p class="sg-note">' + esc(m.message) + "</p>" : "") + ctx.bar + tabs + table + panel;
@@ -98,8 +103,10 @@
   // ---- the page ----------------------------------------------------------------------------------------------------------------
   function create(deps) {
     var Model = deps.Model, Strategy = deps.Strategy, Address = deps.Address;
-    var alive = false, root = null, onClick = null, onKey = null, onVisible = null, onScroll = null, timer = null, seq = 0, focusId = null;
+    var alive = false, root = null, onClick = null, onKey = null, onToggle = null, onVisible = null, onScroll = null, timer = null, seq = 0, focusId = null;
     var loaders = {}, stamp = {}, lastHtml = {}, charts = {}, pending = {}, paperChart = null;
+    var folds = {};   // what the person opened (data-fold key -> true), kept in memory across repaints and visits
+    function isOpen(key) { return folds[key] === true; }
     var stateGood = null, stateAt = null, stateStale = false, stateRes = null, paperRes = null, paperGood = null, paperAt = null, paperBusy = false, paperStale = false, chosen = null, chart = null;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
@@ -144,7 +151,7 @@
     function drawResult(def) {
       if (!stateGood) return section(def.id, {state: "error", message: Model.ERROR_TEXT});
       var r;
-      try { r = def.draw(stateGood, addr(), now()); } catch (e) { r = {state: "error", message: Model.ERROR_TEXT}; }
+      try { r = def.draw(stateGood, addr(), now(), {fold: function (key, summary, inner) { return foldHtml(isOpen(key), key, summary, inner); }}); } catch (e) { r = {state: "error", message: Model.ERROR_TEXT}; }
       if (!r || typeof r !== "object") r = {state: "error", message: Model.ERROR_TEXT};
       pending[def.id] = r.state === "ready" && r.chart ? r.chart : null;
       if (r.state === "ready") return Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: "ready", body: (stateStale ? staleLine(def.id, stateAt) : "") + (typeof r.body === "string" ? r.body : "")}).replace("<h2 id=", '<h2 tabindex="-1" id=');
@@ -209,7 +216,7 @@
       var bar = paperBar();
       if (good && good.state === "ready") {
         chosen = good.chosen; chart = good;
-        return section("sg-paper", {state: "ready", body: (paperStale ? staleLine("sg-paper", paperAt) : "") + accountsBody(good, {bar: bar}), freshness: fresh(paperAt, paperStale)});
+        return section("sg-paper", {state: "ready", body: (paperStale ? staleLine("sg-paper", paperAt) : "") + accountsBody(good, {bar: bar}, isOpen), freshness: fresh(paperAt, paperStale)});
       }
       if (good && good.state === "empty") return section("sg-paper", {state: "empty", message: good.message}).replace(/<\/section>$/, bar + "</section>");
       chart = null;
@@ -287,10 +294,11 @@
       paperChart = null;
       if (root && onClick) root.removeEventListener("click", onClick);
       if (root && onKey) root.removeEventListener("keydown", onKey);
+      if (root && onToggle) root.removeEventListener("toggle", onToggle, true);
       if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
       if (onScroll && deps.win) deps.win.removeEventListener("resize", onScroll);
       if (onVisible && deps.doc) deps.doc.removeEventListener("visibilitychange", onVisible);
-      root = onClick = onKey = onVisible = onScroll = null; paperBusy = false; focusId = null;
+      root = onClick = onKey = onToggle = onVisible = onScroll = null; paperBusy = false; focusId = null;
     }
 
     function render(el) {
@@ -313,10 +321,15 @@
         for (var k in defs) if (typeof defs[k].onClick === "function" && defs[k].onClick(t, ctx()) === true) return;
       };
       onKey = tabKey;
+      onToggle = function (e) {   // `toggle` does not bubble: the capture phase sees every <details> of the page open or close
+        var t = e && e.target && typeof e.target.getAttribute === "function" ? e.target : null, k = t ? t.getAttribute("data-fold") : null;
+        if (typeof k === "string" && /^[a-z0-9-]{1,40}$/.test(k)) folds[k] = t.open === true;
+      };
       onVisible = function () { if (deps.doc.hidden === true) stopTimer(); else { startTimer(); loadState(false); } };
       onScroll = function () { cue(); };
       el.addEventListener("click", onClick);
       el.addEventListener("keydown", onKey);
+      el.addEventListener("toggle", onToggle, true);
       el.addEventListener("scroll", onScroll, true);
       if (deps.win && deps.win.addEventListener) deps.win.addEventListener("resize", onScroll);
       deps.doc.addEventListener("visibilitychange", onVisible);

@@ -1277,31 +1277,32 @@ async function runResearch6(browser, base, problems, shots) {
 // Read-only by construction: the fixture handler answers every GET (and fails the run on a GET without a fixture, on any POST and on any other host), and nothing on this
 // page can send anything. /api/backtest, /api/screen, /api/factor-backtest, /api/signal-lab and /api/jobs have no fixture on purpose: asking for one fails the run.
 // The five result slots that no code fills yet say plainly "Not on this page yet" (an empty state); a slot is taken out of STRATEGY_SLOTS as its task fills it. With --shots the pictures go to $STAGE7_SHOTS (default docs/design/rebuild/stage7).
-const STAGE7_STATES = [   // [name, state fixture, paper fixture, every width?, allowed HTTP errors]
+const STAGE7_STATES = [   // [name, state answer, paper answer of the SAME engine world, every width?, allowed HTTP errors, source of the state answer ('bt': strategy-backtest.json, 'bt0': accounts without a result)]
   ['live', 'state_forward_clear', 'paper', true, []],
-  ['tripped', 'state_forward_tripped', 'paper', true, []],
-  ['new', 'state_forward_new', 'paper', false, []],
-  ['unreadable', 'state_forward_unreadable', 'paper', false, []],
+  ['tripped', 'state_forward_tripped', 'paper_tripped', true, []],
+  ['new', 'state_forward_new', 'paper_new', false, []],
+  ['unreadable', 'state_forward_unreadable', 'paper_unreadable', false, []],
   ['hostile', 'state_forward_hostile', 'paper_hostile', false, []],
   ['falling', 'state_forward_falling', 'paper_falling', false, []],
-  ['empty', 'state_empty', 'paper_none', true, []],
-  ['backtest', 'state_factor', 'paper', true, [], 'bt'],   // the portfolio backtest and its luck checks, from strategy-backtest.json
-  ['backtest-pit', 'state_factor_pit', 'paper', false, [], 'bt'],
-  ['backtest-novalidation', 'state_factor_novalidation', 'paper', false, [], 'bt'],
-  ['backtest-running', 'state_running', 'paper', false, [], 'bt'],
-  ['backtest-failed-luck', 'state_factor', 'paper', false, [], 'bt'],   // the run's own luck check: the engine says no edge, though the strategy beat its comparison
+  ['backtest', 'state_factor', 'paper_factor', true, [], 'bt'],   // the portfolio backtest and its luck checks, from strategy-backtest.json (its forward test is started, as in its paper answer)
+  ['backtest-pit', 'state_factor_pit', 'paper_factor_pit', false, [], 'bt'],
+  ['backtest-novalidation', 'state_factor_novalidation', 'paper_factor_novalidation', false, [], 'bt'],
+  ['backtest-running', 'state_running', 'paper_running', false, [], 'bt'],
+  ['backtest-failed-luck', 'state_factor', 'paper_factor', false, [], 'bt'],   // the run's own luck check: the engine says no edge, though the strategy beat its comparison
   ['backtest-empty', 'state_forward_clear', 'paper', false, [], 'bt0'],   // no result since the dashboard started
-  ['failing', 'state_forward_clear', 'paper_failed', false, [{ path: '/api/paper-accounts', status: 500 }]],
+  ['empty', 'state_empty', 'paper_none', true, []],
+  ['failing', 'state_forward_clear', 'paper_failed', false, [{ path: '/api/paper-accounts', status: 500 }]],   // the state read is fine, the paper route fails
   ['refreshfailed', 'state_forward_clear', 'paper', false, [{ path: '/api/paper-accounts', status: 500 }]],
 ];
 const STRATEGY_SLOTS = ['sg-signals', 'sg-screen', 'sg-deals'];   // the slots no code fills yet: each is an empty state
 function strategyAnswers(name, stateKey, paperKey, src) {
   const fx = FX('strategy-accounts'), ov = FX('overview-live'), hits = { paper: 0 };
   let reads = 0, state = fx[stateKey];
-  if (src === 'bt') { const bt = FX('strategy-backtest'); state = bt[stateKey]; if (name === 'backtest') state.factor_backtest.validation = bt.validation_luck; }   // the main picture shows an Incomplete luck check; the other states keep the engine's own result of the run (no edge)
+  let paperAns = fx[paperKey];
+  if (src === 'bt') { const bt = FX('strategy-backtest'); state = bt[stateKey]; paperAns = bt[paperKey]; if (name === 'backtest') state.factor_backtest.validation = bt.validation_luck; }   // the main picture shows an Incomplete luck check; the other states keep the engine's own result of the run (no edge)
   if (src === 'bt0') { state = fx[stateKey]; state.factor_backtest = null; }
   return { '/api/state': state, '/api/approvals': { on: false }, '/api/freshness': ov.freshness, __hits: hits,
-    '/api/paper-accounts': name === 'refreshfailed' ? () => (hits.paper++, ++reads === 1 ? fx.paper : fx.paper_failed) : () => (hits.paper++, fx[paperKey]) };
+    '/api/paper-accounts': name === 'refreshfailed' ? () => (hits.paper++, ++reads === 1 ? fx.paper : fx.paper_failed) : () => (hits.paper++, paperAns) };
 }
 async function strategy7Checks(page, st, width, fail) {
   const text = await page.evaluate(() => document.body.innerText);
@@ -1313,10 +1314,34 @@ async function strategy7Checks(page, st, width, fail) {
   const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
   const hasResult = st.name.startsWith('backtest') && st.name !== 'backtest-empty';
   const nothing = { 'sg-signals': 'empty', 'sg-screen': 'empty', 'sg-deals': 'empty', 'sg-factor': hasResult ? 'ready' : 'empty', 'sg-validation': hasResult ? 'ready' : 'empty' };   // a slot nobody fills yet is an empty state, never a Loading… that never ends
-  const friction = ['empty', 'backtest', 'backtest-pit', 'backtest-novalidation', 'backtest-running', 'backtest-failed-luck'].includes(st.name) ? 'empty' : 'ready';   // the backtest fixtures hold no forward account
+  const friction = st.name === 'empty' ? 'empty' : 'ready';
   const want = { 'sg-friction': friction, 'sg-params': 'ready', 'sg-paper': st.name === 'failing' ? 'error' : 'ready', ...nothing };
   const keys = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
   if (keys(sections) !== keys(want)) fail(`the sections read ${JSON.stringify(sections)}, expected ${JSON.stringify(want)}`);
+  // one engine world: the gate and the accounts table never disagree about whether the forward test has started
+  const pair = await page.evaluate(() => { const g = document.querySelector('[data-section="sg-friction"]'), row = document.querySelector('[data-section="sg-paper"] tr[data-key="forward"] td.sg-status');
+    return { gate: g ? g.innerText.replace(/\s+/g, ' ') : '', verdict: g && g.querySelector('.sg-gate') ? g.querySelector('.sg-gate').getAttribute('data-verdict') : null, status: row ? row.getAttribute('data-status') : null }; });
+  if (st.name !== 'failing') {
+    if (/has not started/.test(pair.gate) && pair.status !== 'Not started') fail(`the gate says the forward test has not started but the accounts table shows it "${pair.status}"`);
+    if (pair.verdict && !/could not be read/.test(pair.gate) && pair.status !== 'Started') fail(`the gate has a verdict (${pair.verdict}) but the accounts table shows the forward test "${pair.status}"`);
+    if (/could not be read/.test(pair.gate) && pair.status !== 'Unreadable') fail(`the gate says the forward account could not be read but the accounts table shows it "${pair.status}"`);
+  }
+  // no large empty box: the gate and the settings in force are stacked across the page, one under the other
+  const lay = await page.evaluate(() => { const a = document.querySelector('[data-slot="sg-friction"]').getBoundingClientRect(), b = document.querySelector('[data-slot="sg-params"]').getBoundingClientRect(), m = document.querySelector('#page').getBoundingClientRect();
+    return { gap: b.top - a.bottom, wa: a.width / m.width, wb: b.width / m.width, left: Math.abs(a.left - b.left) }; });
+  if (lay.gap < -1 || lay.gap > 24 || lay.wa < 0.85 || lay.wb < 0.85 || lay.left > 1) fail(`the gate and the settings in force are not stacked at full width: ${JSON.stringify(lay)}`);
+  // the long detail blocks are native <details>, closed by default, with a summary a person can reach and press from the keyboard
+  const folds = await page.evaluate(() => [...document.querySelectorAll('details.sg-fold')].map((d) => ({ k: d.getAttribute('data-fold'), open: d.open, h: Math.round(d.querySelector('summary').getBoundingClientRect().height) })));
+  folds.forEach((f) => { if (f.open) fail(`the detail block ${f.k} is open by default`); if (f.h < 44) fail(`the summary of ${f.k} is ${f.h} px tall`); });
+  if (['live', 'backtest'].includes(st.name) && !folds.some((f) => f.k === 'holdings')) fail('the holdings are not in a detail block');
+  if (st.name === 'backtest' && !['luck-resample', 'luck-bias', 'luck-trials'].every((k) => folds.some((f) => f.k === k))) fail('the luck check details are not in detail blocks');
+  if (st.name === 'backtest' || st.name === 'live') {
+    const summaries = page.locator('details.sg-fold > summary');
+    await summaries.first().focus(); await page.keyboard.press('Enter');
+    if (!(await page.evaluate(() => document.querySelector('details.sg-fold').open))) fail('Enter on a summary did not open its detail block');
+    await page.keyboard.press('Enter');
+    if (await page.evaluate(() => document.querySelector('details.sg-fold').open)) fail('Enter on an open summary did not close it');
+  }
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => e.id !== 'tv-attr-logo')   // the attribution link the chart library's licence requires
     .filter((e) => !(e.tagName === 'A' && e.matches('a.sg-sym') && /^#research\?stock=[A-Z0-9&.^=-]+$/.test(e.getAttribute('href') || '')))   // a pick links to the research page's stock drawer, nowhere else
@@ -1414,9 +1439,11 @@ async function strategy7Checks(page, st, width, fail) {
       if ((await page.evaluate(() => location.hash)) !== '#strategy?acct=model') fail(`choosing an account left the address at ${await page.evaluate(() => location.hash)}`);
       if (!/Prediction model: value in rupees/.test(await page.evaluate(() => document.querySelector('[data-section="sg-paper"]').innerText + document.querySelector('.chart-box').getAttribute('aria-label')))) fail('the chart did not change to the model account');
       if (hits.paper !== before) fail('choosing an account sent a request');
+      await page.locator('details[data-fold="holdings"] > summary').first().focus(); await page.keyboard.press('Enter');   // opened: it must stay open across the repaint that Refresh causes
       const [resp] = await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === '/api/paper-accounts', { timeout: 5000 }).catch(() => null), page.click('button[data-action="refresh-paper"]')]);
       if (!resp || hits.paper !== before + 1) fail('Refresh did not read the paper accounts exactly once');
       await page.waitForFunction(() => { const b = document.querySelector('button[data-action="refresh-paper"]'); return b && !b.disabled; }, null, { timeout: 5000 }).catch(() => fail('Refresh stayed off after the answer'));
+      if (!(await page.evaluate(() => { const d = document.querySelector('details[data-fold="holdings"]'); return !!d && d.open; }))) fail('the holdings block closed itself when the accounts were read again');
     }
   }
   if (st.name === 'hostile') {

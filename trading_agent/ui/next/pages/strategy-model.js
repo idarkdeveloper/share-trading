@@ -131,16 +131,20 @@
     var ex = isObj(costs.examples) ? costs.examples : {};
     var rows = [];
     function row(label, value, where) { rows.push({label: label, value: value, where: where}); }
+    // The page can only read these from the forward account's own file (no route states the engine's rules without it): before the account exists they are not "Not available" but
+    // shown once it has started. Money per paper account is the exception: the engine holds the value regardless (every account starts with Practice starting cash).
+    var early = has(s, "forward") && s.forward === null, ONCE = "Shown once the forward test has started";
+    function fw(v) { return early ? ONCE : v; }
     row("Forward test universe", plain(p.universe), "server");
-    row("Stocks held", count(f.top), "code");
-    row("Rank buffer and tax-aware floor", rules && isNum(rules.buffer) && isNum(rules.tax_aware_floor) ? F.number(rules.buffer) + " and " + F.number(rules.tax_aware_floor) : NA, "code");
-    row("Disaster floor", rules ? F.pct(rules.floor) : NA, "code");
-    row("Rules since", rules ? dayOr(rules.since) : NA, "code");
-    row("Compared with", plain(f.benchmark), "code");
+    row("Stocks held", fw(count(f.top)), "code");
+    row("Rank buffer and tax-aware floor", fw(rules && isNum(rules.buffer) && isNum(rules.tax_aware_floor) ? F.number(rules.buffer) + " and " + F.number(rules.tax_aware_floor) : NA), "code");
+    row("Disaster floor", fw(rules ? F.pct(rules.floor) : NA), "code");
+    row("Rules since", fw(rules ? dayOr(rules.since) : NA), "code");
+    row("Compared with", fw(plain(f.benchmark)), "code");
     // forward.run records the day the screen first reported each filter as applied at a rebalance of this account (forward.py ~273 to 280); until then the field is empty
     var read = isObj(s.forward) && !has(s.forward, "error");
-    function since(v) { return read && (v === null || v === undefined) ? "Not applied yet" : dayOr(v); }
-    row("Money per paper account", F.inr(f.capital), "account");
+    function since(v) { return early ? ONCE : read && (v === null || v === undefined) ? "Not applied yet" : dayOr(v); }
+    row("Money per paper account", early ? (isNum(set.paper_starting_cash) ? F.inr(set.paper_starting_cash) + " when it starts" : NA) : F.inr(f.capital), "account");
     row("Price-band filter since", since(f.band_filter_since), "code");
     row("Indian filters since", since(f.indian_filters_since), "code");
     row("Practice starting cash, and the portfolio backtest's starting money", F.inr(set.paper_starting_cash), "settings");

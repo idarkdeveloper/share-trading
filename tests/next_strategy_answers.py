@@ -128,45 +128,53 @@ def _hostile_file(root: Path, name: str) -> None:
     _bad_file(root, name, json.dumps({"universe": "NIFTYMIDCAP150", "top": 10, "capital": MARKUP, "history": [], "rebalances": []}))
 
 
+# Every state answer is paired with the paper-accounts answer of the SAME engine world: one state directory, read twice (App.snapshot and App.paper_accounts), so the
+# forward test is started in both or in neither. The page tests and `--stage7` use this table; a test checks each pair.
+WORLDS = {"empty": ("state_empty", "paper_none"), "new": ("state_forward_new", "paper_new"), "clear": ("state_forward_clear", "paper"),
+          "tripped": ("state_forward_tripped", "paper_tripped"), "falling": ("state_forward_falling", "paper_falling"),
+          "unreadable": ("state_forward_unreadable", "paper_unreadable"), "hostile": ("state_forward_hostile", "paper_hostile")}
+
+
 def build_accounts(root: Path) -> dict[str, Any]:
     root = Path(root)
     out: dict[str, Any] = {}
-    out["state_empty"] = _snapshot(root / "empty")
-    # a forward account that has run once: the first rebalance builds the portfolio, so the gate is not armed
-    run_account(root / "new", name=None, stock_step=0.012, fund_step=0.003, weeks=1)
-    out["state_forward_new"] = _snapshot(root / "new")
-    # three months, the stocks rising more than the fund: armed and clear
-    run_account(root / "clear", name=None, stock_step=0.012, fund_step=0.003, weeks=9, with_members=True, shift_each_month=1, applied=True)
-    out["state_forward_clear"] = _snapshot(root / "clear")
-    # three months, the fund rising and the stocks flat: armed, and tripped because there is no return above the fund to pay the charges
-    run_account(root / "tripped", name=None, stock_step=0.0, fund_step=0.01, weeks=9)
-    out["state_forward_tripped"] = _snapshot(root / "tripped")
-    # three months, everything falling (the stocks faster than the fund): a negative return, a negative worst fall, a negative gap, and the gate tripped
-    run_account(root / "falling", name=None, stock_step=-0.02, fund_step=-0.004, weeks=9)
-    out["state_forward_falling"] = _snapshot(root / "falling")
-    _bad_file(root / "unreadable", "niftymidcap150", "{ this is not json")
-    out["state_forward_unreadable"] = _snapshot(root / "unreadable")
-    _hostile_file(root / "hostile", "niftymidcap150")
-    out["state_forward_hostile"] = _snapshot(root / "hostile")
 
-    # the six paper accounts: forward and model started over the three months, one file unreadable, three not started
-    p = root / "paper"
-    run_account(p, name=None, stock_step=0.012, fund_step=0.003, weeks=9, with_members=True, shift_each_month=1)
-    run_account(p, name="model_niftymidcap150", stock_step=0.006, fund_step=0.003, weeks=9, shift_each_month=2)
-    _paper_refs_file(p)
-    _bad_file(p, "resmom_niftymidcap150", "{ not json either")
-    out["paper"] = _paper(p)
-    ph = root / "paper_hostile"
-    run_account(ph, name=None, stock_step=0.012, fund_step=0.003, weeks=3)
-    _hostile_file(ph, "resmom_niftymidcap150")
-    out["paper_hostile"] = _paper(ph)
-    pf = root / "paper_falling"   # the same two accounts started, both falling, against a Nifty 50 that also fell
-    run_account(pf, name=None, stock_step=-0.02, fund_step=-0.004, weeks=9)
-    run_account(pf, name="model_niftymidcap150", stock_step=-0.008, fund_step=-0.004, weeks=9, shift_each_month=2)
-    _paper_refs_file(pf, step=-0.003)
-    out["paper_falling"] = _paper(pf)
-    out["paper_none"] = _paper(root / "paper_none")
-    out["paper_failed"] = {"__error": {"status": 500, "message": "OSError: the forward folder could not be read (fixture)"}}
+    def world(name: str) -> Path:
+        return root / name
+
+    def keep(name: str) -> None:
+        state_key, paper_key = WORLDS[name]
+        out[state_key], out[paper_key] = _snapshot(world(name)), _paper(world(name))
+
+    keep("empty")   # no forward file and nothing run
+    # a forward account that has run once: the first rebalance builds the portfolio, so the gate is not armed
+    run_account(world("new"), name=None, stock_step=0.012, fund_step=0.003, weeks=1)
+    _paper_refs_file(world("new"))
+    keep("new")
+    # three months, the stocks rising more than the fund: armed and clear; the model account started too, one account file unreadable, three not started; the screen reported
+    # the price-band and Indian buy filters as applied at the first rebalance
+    c = world("clear")
+    run_account(c, name=None, stock_step=0.012, fund_step=0.003, weeks=9, with_members=True, shift_each_month=1, applied=True)
+    run_account(c, name="model_niftymidcap150", stock_step=0.006, fund_step=0.003, weeks=9, shift_each_month=2)
+    _paper_refs_file(c)
+    _bad_file(c, "resmom_niftymidcap150", "{ not json either")
+    keep("clear")
+    # three months, the fund rising and the stocks flat: armed, and tripped because there is no return above the fund to pay the charges
+    run_account(world("tripped"), name=None, stock_step=0.0, fund_step=0.01, weeks=9)
+    _paper_refs_file(world("tripped"))
+    keep("tripped")
+    # three months, everything falling (the stocks faster than the fund) against a Nifty 50 that also fell: a negative return, worst fall and gap, and the gate tripped
+    f = world("falling")
+    run_account(f, name=None, stock_step=-0.02, fund_step=-0.004, weeks=9)
+    run_account(f, name="model_niftymidcap150", stock_step=-0.008, fund_step=-0.004, weeks=9, shift_each_month=2)
+    _paper_refs_file(f, step=-0.003)
+    keep("falling")
+    _bad_file(world("unreadable"), "niftymidcap150", "{ this is not json")
+    keep("unreadable")
+    _hostile_file(world("hostile"), "niftymidcap150")
+    _hostile_file(world("hostile"), "resmom_niftymidcap150")
+    keep("hostile")
+    out["paper_failed"] = {"__error": {"status": 500, "message": "OSError: the forward folder could not be read (fixture)"}}   # a failed read of the route, the state read being fine
     return out
 
 
@@ -272,7 +280,13 @@ def _membership() -> Membership:
                       warnings=["2 inconsistencies remain in the rebuilt history <b>(invented)</b>, the latest at 2026-03-31."])
 
 
-def _run_factor(root: Path, *, pit: bool, validation: bool = True, hold: bool = False, previous: bool = False) -> dict[str, Any]:
+def _run_factor(root: Path, *, pit: bool, validation: bool = True, hold: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The state answer and the paper-accounts answer of one engine world: the forward and model accounts started over three months (the `clear` world of build_accounts), then
+    the portfolio backtest run on the same server."""
+    c = root
+    run_account(c, name=None, stock_step=0.012, fund_step=0.003, weeks=9, with_members=True, shift_each_month=1, applied=True)
+    run_account(c, name="model_niftymidcap150", stock_step=0.006, fund_step=0.003, weeks=9, shift_each_month=2)
+    _paper_refs_file(c)
     app = _app(root)
     research = _Research()
     clock = _TickClock(TICK0)
@@ -298,14 +312,15 @@ def _run_factor(root: Path, *, pit: bool, validation: bool = True, hold: bool = 
             _wait_message(held, "Reading history 5 of 22 stocks")
             _stamp(held, 300)
             snap = _cut(app)
+            paper = app.paper_accounts()
             research.release.set()
             _wait(held)
-            return snap
+            return snap, json.loads(json.dumps(paper))
         job = _stamp(app.start_factor_backtest("NIFTYMIDCAP150", 5, 2), 0)
         _wait(job)
         snap = _cut(app)
         assert job.ok is True or not validation, job.message
-        return snap
+        return snap, app.paper_accounts()
     finally:
         for p in reversed(patches):
             p.stop()
@@ -344,8 +359,8 @@ def build_backtest(root: Path) -> dict[str, Any]:
     out["validation_luck"] = _validation(0.002, 0.02)        # could be luck
     out["validation_noedge"] = _validation(-0.004, 0.02)     # no edge
     out["validation_short"] = _validation(0.002, 0.02, 6)    # five monthly returns: too few to resample, the engine answers monte_carlo None
-    out["state_factor"] = _run_factor(root / "factor", pit=False)
-    out["state_factor_pit"] = _run_factor(root / "pit", pit=True)
-    out["state_factor_novalidation"] = _run_factor(root / "novalidation", pit=False, validation=False)
-    out["state_running"] = _run_factor(root / "running", pit=True, hold=True)
+    for state_key, paper_key, name, kw in (("state_factor", "paper_factor", "factor", {"pit": False}), ("state_factor_pit", "paper_factor_pit", "pit", {"pit": True}),
+                                           ("state_factor_novalidation", "paper_factor_novalidation", "novalidation", {"pit": False, "validation": False}),
+                                           ("state_running", "paper_running", "running", {"pit": True, "hold": True})):
+        out[state_key], out[paper_key] = _run_factor(root / name, **kw)
     return out

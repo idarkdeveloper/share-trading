@@ -24,7 +24,7 @@ def test_strategy_services_and_page_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 61
+    assert out["n"] >= 66
 
 
 def _fx():
@@ -36,8 +36,9 @@ def test_strategy_accounts_fixture_is_what_the_engine_builds(tmp_path):
     from tests import next_strategy_answers as built
     want = built.build_accounts(tmp_path)
     assert _fx() == json.loads(json.dumps(want))
+    assert {k for pair in built.WORLDS.values() for k in pair} | {"paper_failed"} == set(want)   # every answer belongs to a world; one answer is a failed read of the route
     assert set(want) == {"state_empty", "state_forward_new", "state_forward_clear", "state_forward_tripped", "state_forward_unreadable", "state_forward_hostile", "state_forward_falling",
-                         "paper", "paper_hostile", "paper_falling", "paper_none", "paper_failed"}
+                         "paper", "paper_hostile", "paper_falling", "paper_none", "paper_failed", "paper_new", "paper_tripped", "paper_unreadable"}
 
 
 def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_path, monkeypatch):
@@ -180,6 +181,8 @@ def test_strategy_backtest_fixture_is_what_the_engine_builds(tmp_path):
     over invented monthly curves, to the last digit."""
     from tests import next_strategy_answers as built
     assert _fxb() == json.loads(json.dumps(built.build_backtest(tmp_path)))
+    from trading_agent.ui import App
+    assert [a["key"] for a in _fxb()["paper_factor"]["accounts"]] == [k for k, *_ in App.PAPER_ACCOUNTS]
 
 
 def test_strategy_backtest_shapes_are_the_engines_shapes():
@@ -187,7 +190,8 @@ def test_strategy_backtest_shapes_are_the_engines_shapes():
     from trading_agent.validation import monte_carlo
     from tests import next_strategy_answers as built
     fx = _fxb()
-    assert set(fx) == {"validation_skill", "validation_luck", "validation_noedge", "validation_short", "state_factor", "state_factor_pit", "state_factor_novalidation", "state_running"}
+    assert set(fx) == {"validation_skill", "validation_luck", "validation_noedge", "validation_short", "state_factor", "state_factor_pit", "state_factor_novalidation", "state_running",
+                       "paper_factor", "paper_factor_pit", "paper_factor_novalidation", "paper_running"}
     probe = run_factor_backtest(built.MEMBERS, built._Research(), top=5, years=2, capital=80_000.0, index_fund="MID150BEES")
     for k in ("state_factor", "state_factor_pit", "state_factor_novalidation", "state_running"):
         st = fx[k]
@@ -215,6 +219,28 @@ def test_strategy_backtest_shapes_are_the_engines_shapes():
     assert [(j["kind"], j["message"]) for j in run["running_jobs"]] == [("factor_backtest", "Reading history 5 of 22 stocks")] and set(run["running_jobs"][0]) == {"id", "kind", "label", "started_at", "message"}
     assert run["factor_backtest"] is not None and run["factor_backtest"]["at"] < run["running_jobs"][0]["started_at"]   # the kept result is older than the run in progress
     assert run["screen"] is not None
+
+
+def test_every_state_answer_is_paired_with_the_paper_answer_of_the_same_world():
+    """One engine world, read twice: the forward test is started in both the state's `forward` and the paper accounts' `forward` row, or in neither, with the same figures."""
+    from tests import next_strategy_answers as built
+    fx, bt = _fx(), _fxb()
+    for state_key, paper_key in built.WORLDS.values():
+        st, row = fx[state_key]["forward"], fx[paper_key]["accounts"][0]
+        assert row["key"] == "forward"
+        if st is None:
+            assert row["started"] is False and "error" not in row, state_key
+        elif "error" in st:
+            assert row["started"] is False and "error" in row, state_key
+        else:
+            assert row["started"] is True and row["strategy_return"] == st["strategy_return"] and row["capital"] == st["capital"] and row["charges_paid"] == st["charges_paid"], state_key
+    for name in ("factor", "factor_pit", "factor_novalidation", "running"):
+        st, row = bt["state_" + name]["forward"], bt["paper_" + name]["accounts"][0]
+        assert row["started"] is True and row["strategy_return"] == st["strategy_return"], name
+    # the pairs the harness and the browser check use are the same list
+    harness = (HERE / "next_strategy_harness.js").read_text(encoding="utf-8")
+    listed = re.search(r"const WORLDS = (\[\[.*?\]\]);", harness).group(1)
+    assert json.loads(listed) == [list(v) for v in built.WORLDS.values()]
 
 
 def test_the_paper_accounts_read_is_named_in_the_strategy_service_alone():

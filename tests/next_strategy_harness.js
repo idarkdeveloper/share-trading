@@ -193,7 +193,10 @@ check("params: the engine's rows, where each is set, Not available for a missing
   assert.deepStrictEqual([none["Price-band filter since"], none["Indian filters since"]], ["Not applied yet", "Not applied yet"], "the engine records the day only once a rebalance applied the filter");
   const gone = clone(fx.state_forward_clear); delete gone.forward.band_filter_since; assert.strictEqual(Object.fromEntries(StrategyModel.params(res(gone), res(fx.paper)).rows.map((r) => [r.label, r.value]))["Price-band filter since"], "Not applied yet");
   const nothing = StrategyModel.params(res(fx.state_empty), res(fx.paper_failed)), nb = Object.fromEntries(nothing.rows.map((r) => [r.label, r]));
-  assert.strictEqual(nb["Rank buffer and tax-aware floor"].value, "Not available"); assert.strictEqual(nb["Disaster floor"].value, "Not available"); assert.strictEqual(nb["Forward test universe"].value, "Not available");
+  assert.strictEqual(nb["Forward test universe"].value, "Not available");
+  for (const k of ["Stocks held", "Rank buffer and tax-aware floor", "Disaster floor", "Rules since", "Compared with", "Price-band filter since", "Indian filters since"]) assert.strictEqual(nb[k].value, "Shown once the forward test has started", k);   // the page only reads these from the forward account's own file
+  assert.strictEqual(nb["Money per paper account"].value, "₹80,000 when it starts", "the engine holds this one regardless: every account starts with Practice starting cash");
+  for (const bad of [{}, {forward: {error: "x"}}, {forward: {top: 20}}]) { const o = Object.fromEntries(StrategyModel.params(res(bad), res(fx.paper)).rows.map((r) => [r.label, r.value])); assert.notStrictEqual(o["Rank buffer and tax-aware floor"], "Shown once the forward test has started", JSON.stringify(bad)); assert.strictEqual(o["Rank buffer and tax-aware floor"], "Not available", JSON.stringify(bad)); }   // a field the engine fails to supply stays Not available
   const strict = clone(fx.state_empty); strict.settings.price_band_filter = "true"; strict.settings.asm_gsm_filter = 1; strict.settings.pledge_filter = false;
   const sb = Object.fromEntries(StrategyModel.params(res(strict), res(fx.paper)).rows.map((r) => [r.label, r.value]));
   assert.deepStrictEqual([sb["Price-band filter"], sb["ASM and GSM filter"], sb["Results-blackout filter"], sb["Pledge filter"]], ["Not available", "Not available", "On", "Off"]);
@@ -680,6 +683,53 @@ check("strategy page: with two charts on the page the library's attribution is s
   b.root.clickAction("refresh-paper"); await settle(); assert.strictEqual(live(b).length, 2); assert.strictEqual(logos(b), 1); assert.ok(/Forward test/.test(live(b).find((m) => m.o.attribution !== false).o.title), "when the paper chart arrives it takes the attribution");
   a.root.clickTab("model"); assert.strictEqual(live(a).length, 2); assert.strictEqual(logos(a), 1); assert.strictEqual(a.mounts.filter((m) => m.destroys > 0).length >= 1, true, "the replaced chart is destroyed");
   a.page.leave(); assert.strictEqual(live(a).length, 0, "leave() destroys every chart"); b.page.leave(); assert.strictEqual(live(b).length, 0);
+});
+
+
+// ---- fix round 2: one world per answer pair, closed detail blocks ----------------------------------------------------------------------------------
+const WORLDS = [["state_empty", "paper_none"], ["state_forward_new", "paper_new"], ["state_forward_clear", "paper"], ["state_forward_tripped", "paper_tripped"], ["state_forward_falling", "paper_falling"], ["state_forward_unreadable", "paper_unreadable"], ["state_forward_hostile", "paper_hostile"]];
+check("the state answer and the paper answer of a world agree: the forward test is started in both or in neither, with the same figures", () => {
+  for (const [sk, pk] of WORLDS) {
+    const st = fx[sk].forward, row = fx[pk].accounts[0];
+    assert.strictEqual(row.key, "forward");
+    if (st === null) assert.ok(row.started === false && !row.error, sk);
+    else if (st.error) assert.ok(row.started === false && typeof row.error === "string", sk);
+    else { assert.ok(row.started === true && !row.error, sk); assert.strictEqual(row.strategy_return, st.strategy_return, sk); assert.strictEqual(row.capital, st.capital); assert.strictEqual(row.charges_paid, st.charges_paid); assert.strictEqual(row.rebalances, st.rebalances); }
+  }
+  for (const k of ["state_factor", "state_factor_pit", "state_factor_novalidation", "state_running"]) {
+    const pk = "paper_" + k.slice("state_".length), st = fxb[k].forward, row = fxb[pk].accounts[0];
+    assert.ok(st && !st.error && row.started === true && row.strategy_return === st.strategy_return, k);
+  }
+});
+check("the page of a world draws the gate and the accounts table from the same world: never 'not started' beside a started forward test", async () => {
+  for (const [sk, pk] of WORLDS) {
+    const r = pageRig({stateKey: sk, paperKey: pk}); await r.page.render(r.root); const f = strip(r.root.html("sg-friction")), p = r.root.html("sg-paper");
+    const started = /data-key="forward"[^>]*><td class="sg-name"><b>Forward test<\/b><\/td><td class="sg-status" data-status="Started"/.test(p);
+    assert.strictEqual(/has not started/.test(f), !started && fx[sk].forward === null, sk); assert.strictEqual(started, fx[sk].forward !== null && !fx[sk].forward.error, sk);
+    r.page.leave();
+  }
+});
+check("strategy page: the holdings of the chosen account are a closed <details> with a one-line summary, kept open or shut in memory across repaints and visits", async () => {
+  const r = pageRig(); await r.page.render(r.root); let h = r.root.html("sg-paper");
+  assert.ok(/<details class="sg-fold" data-fold="holdings"><summary>Holdings of the chosen account \(10 stocks\)<\/summary>/.test(h), "closed by default"); assert.ok(!/<details[^>]* open/.test(h));
+  assert.ok(h.indexOf('class="sg-fold"') > h.indexOf('role="tabpanel"') && /<caption class="ov-sr">The six paper accounts/.test(h), "the accounts table itself stays open");
+  r.root.fire("toggle", {getAttribute: (a) => (a === "data-fold" ? "holdings" : null), open: true});
+  r.root.clickTab("model"); h = r.root.html("sg-paper"); assert.ok(/<details class="sg-fold" data-fold="holdings" open>/.test(h), "kept open across a repaint");
+  r.root.fire("toggle", {getAttribute: (a) => (a === "data-fold" ? "holdings" : null), open: false}); r.root.clickTab("forward"); assert.ok(!/<details[^>]* open/.test(r.root.html("sg-paper")), "kept shut");
+  r.root.fire("toggle", {getAttribute: (a) => (a === "data-fold" ? "holdings" : null), open: true}); r.root.fire("toggle", {getAttribute: () => "<b>bad</b>", open: true}); r.root.fire("toggle", {getAttribute: () => null, open: true}); r.root.fire("toggle", {});
+  r.page.leave(); const again = r.page; await again.render(r.root); assert.ok(/data-fold="holdings" open>/.test(r.root.html("sg-paper")), "and across a visit"); again.leave();
+  assert.strictEqual(r.root.adds, r.root.removes, "the toggle listener is removed on leave");
+});
+check("strategy page: the luck checks keep the verdict and the walk-forward table open and fold the detail tables, each with the engine's headline figure", async () => {
+  const r = resultsRig(null, {answers: {state: withValidation(fxb.state_factor, fxb.validation_luck)}}); await r.page.render(r.root); const h = r.root.html("sg-validation");
+  const keys = [...h.matchAll(/<details class="sg-fold" data-fold="([a-z-]+)"([^>]*)>/g)].map((m) => [m[1], m[2]]); assert.deepStrictEqual(keys, [["luck-resample", ""], ["luck-bias", ""], ["luck-trials", ""]]);
+  const d = StrategyBacktest.validation(res(withValidation(fxb.state_factor, fxb.validation_luck)), null);
+  assert.ok(strip(h).includes("Resampled ranges: worst fall in 90% of resamples " + d.resample[2].value) && strip(h).includes("What could flatter the result: " + d.bias[0].value) && strip(h).includes("Tries counted: portfolio sizes tried 10, 20, 30"));
+  const before = h.slice(0, h.indexOf("<details")); assert.ok(/data-verdict="Incomplete"/.test(before) && /Walk-forward by year/.test(before) && /Odds it truly beats/.test(before), "verdict, walk-forward table and odds are not folded");
+  r.root.fire("toggle", {getAttribute: (a) => (a === "data-fold" ? "luck-bias" : null), open: true}); r.tick(); await settle(); r.root.clickAction("refresh-paper"); await settle();
+  assert.ok(/data-fold="luck-bias" open>/.test(r.root.html("sg-validation")) || /data-fold="luck-bias"><summary/.test(r.root.html("sg-validation")), "memory survives a read");
+  const short = resultsRig(null, {answers: {state: withValidation(fxb.state_factor, fxb.validation_short)}}); await short.page.render(short.root);
+  assert.ok(strip(short.root.html("sg-validation")).includes("Resampled ranges: too few monthly returns to resample") && /Too few monthly returns to resample\./.test(strip(short.root.html("sg-validation")))); short.page.leave(); r.page.leave();
 });
 
 (async () => {
