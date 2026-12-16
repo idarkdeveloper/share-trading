@@ -183,18 +183,18 @@ def test_the_day_brake_check_never_overwrites_a_damaged_file_and_the_brake_stays
     settings = SimpleNamespace(state_dir=tmp_path, day_brake_pct=3.5)
 
     class B:
-        def positions(self):
-            return []
+        def positions(self):      # holdings with no previous close: the check would write an "unknown" record
+            return [SimpleNamespace(symbol="X", qty=10, current_price=100.0)]
 
         def available_cash(self):
             return 100.0
     now = lo.datetime(2026, 12, 14, 10, 0, tzinfo=lo.IST)
     for _ in range(2):
         assert day_brake.evaluate(settings, B(), lambda s: None, now) is None
-    assert p.read_text() == "{broken" and day_brake.reason(tmp_path, now) and "could not be read" in day_brake.reason(tmp_path, now)
+    assert p.read_text() == "{broken" and "could not be read" in (day_brake.reason(tmp_path, now) or "")
     p.unlink()                                                  # repaired by the owner (moved away): the check works again
-    day_brake.evaluate(settings, B(), lambda s: None, now)
-    assert day_brake.reason(tmp_path, now) is None
+    assert day_brake.evaluate(settings, B(), lambda s: None, now)["unknown"] is True
+    assert "cannot be measured" in (day_brake.reason(tmp_path, now) or "")
 
 
 # ---------------------------------------------------------------- M2: --placed is refused while Groww shows the order open
@@ -292,6 +292,7 @@ def test_after_a_release_the_background_look_ups_cancel_nothing_and_write_no_res
     gate.set()
     killswitch.wait_lookups()
     assert not [c for c in sess.calls if c[0] == "POST" and c[1].endswith("/order/cancel") and "GREF1" in json.dumps(c[2])]
+    assert not [c for c in sess.calls if "/order/status/reference/" in c[1]]            # not even asked: trading had been released
     assert killswitch.lookup_result(tmp_path) is None
     assert any("not looked up" in n[1] or "released" in n[1] for n in notes.sent[2:])
 
@@ -312,3 +313,43 @@ def test_if_the_look_ups_themselves_fail_the_owner_is_told_and_a_result_is_kept(
     assert notes.sent[-1][0] == "[HALT] orders of unknown outcome looked up"
     assert "look-ups failed" in notes.sent[-1][1] and "Check the Groww app" in notes.sent[-1][1]
     assert "look-ups failed" in killswitch.lookup_result(tmp_path)["summary"]
+
+
+def test_a_release_between_the_look_up_and_the_cancel_stops_the_cancel(tmp_path):
+    from trading_agent.groww import GrowwBroker
+    from .test_killswitch import AT, Notes, _by_reference, _Session, _unknown_offer, groww_routes, ok
+    s = _live_settings(tmp_path)
+    _unknown_offer(s)
+    released = []
+
+    class ReleaseInside(_Session):
+        def request(self, method, url, **kw):
+            out = super().request(method, url, **kw)
+            if "/order/status/reference/" in url and not released:
+                released.append(killswitch.release(s, by="x", now=AT))        # the owner releases while the answer is on its way
+            return out
+    routes = groww_routes()
+    routes[("GET", "/order/list")] = ok({"order_list": []})
+    routes[("GET", "/order/status/reference/")] = _by_reference("OPEN")
+    sess = ReleaseInside(routes, tmp_path)
+    notes = Notes()
+    killswitch.engage(s, by="x", broker_fn=lambda: GrowwBroker("tok", session=sess, live_orders=True), notifier=notes, now=AT, defer_lookups=True)
+    killswitch.wait_lookups()
+    assert released == [True]
+    assert not [c for c in sess.calls if c[0] == "POST" and c[1].endswith("/order/cancel") and "GREF1" in json.dumps(c[2])]
+    assert killswitch.lookup_result(tmp_path) is None
+
+
+def test_an_executed_read_with_no_filled_figure_is_incomplete_and_silent_not_a_mismatch_alert(tmp_path):
+    w, a, done = _placed(tmp_path)
+    w.now += timedelta(seconds=61)
+    w.statuses[GID(done)] = {"status": "filled", "order_status": "EXECUTED", "filled_quantity": 0.0, "filled_quantity_missing": True,
+                             "average_fill_price": 420.0}
+    a.reconcile_placed()
+    assert a.results[done["id"]]["kind"] == "incomplete" and w.sent == [] and a.book.get(done["id"])["status"] == "placed"
+
+
+def test_the_buys_off_banner_has_the_same_loss_class_as_the_approvals_banner():
+    html = (la.Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
+    assert '<div class="sub pl-loss" role="alert">${esc(APR.buys_off)}</div>' in html
+    assert '<div class="sub pl-loss" role="alert">${esc(APR.approvals_error)}</div>' in html
