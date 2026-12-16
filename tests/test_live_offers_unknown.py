@@ -330,7 +330,7 @@ def test_an_order_found_while_another_process_marked_the_offer_unknown_does_not_
     a.book.update(o["id"], ("executing",), status="unknown", reference=REF)
     a._finish(claimed, {"status": "filled", "filled_quantity": 18, "average_fill_price": 420.0}, 420.0, ("executing",))
     assert a.book.get(o["id"])["status"] == "unknown"                  # the status is not rewritten by a stale caller
-    assert a.book.ledger("live")["ITC"]["qty"] == 18                   # but money that really went is never left out of the ledger
+    assert a.book.ledger("live") == {} and a.book.in_flight("live") > 0   # no second, separate ledger write: the offer stays counted, and an alert is sent
 
 
 def test_the_recent_list_has_each_offer_once(tmp_path):
@@ -351,7 +351,7 @@ def test_approve_never_rewrites_an_offer_that_became_unknown_while_its_order_was
         return real(offer, qty, ref)
     a.deps = Deps(**{**a.deps.__dict__, "place": place})
     a.approve(o["id"], "app")
-    assert a.book.get(o["id"])["status"] == "unknown" and a.book.ledger("live")["ITC"]["qty"] == 18
+    assert a.book.get(o["id"])["status"] == "unknown" and a.book.ledger("live") == {} and len(w.sent) == 1
 
 
 def test_a_buy_being_placed_or_placed_and_unfilled_reduces_the_next_offers_size(tmp_path):

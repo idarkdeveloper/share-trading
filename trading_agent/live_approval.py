@@ -141,16 +141,26 @@ def build_deps(settings: Any, mode: str, groww: Any | None = None) -> Deps:
 
     def lookup(offer_id: str) -> dict[str, Any]:
         """Groww's order for the offer's reference, with its ``status``, or {} when Groww has none. READ-ONLY: one GET."""
-        from .groww import classify_status
-        from .groww import GrowwAPIError
+        import requests
+
+        from .groww import GrowwAPIError, classify_status
         try:
             found = broker().order_status_by_reference(approved_reference(offer_id))
         except GrowwAPIError as e:
             if e.http_status == 404:   # Groww says there is no such order: an answer, not an error
                 return {}
             raise
-        if not isinstance(found, dict) or not found.get("groww_order_id"):
+        except requests.HTTPError as e:
+            if getattr(getattr(e, "response", None), "status_code", None) == 404:
+                return {}
+            raise
+        if found is None or found == {} or found == []:   # an empty payload: nothing there
             return {}
+        if not isinstance(found, dict):                    # something else (a list of rows, text): never read as "no order"
+            return {"unreadable": type(found).__name__}
+        gid = found.get("groww_order_id")
+        if isinstance(gid, bool) or not isinstance(gid, (str, int)) or not str(gid).strip() or gid == 0:
+            return {**found, "unreadable": "no order id"}
         return {**found, "status": classify_status(found.get("order_status"))}
 
     return Deps(now=now, price=price, cash=cash, sellable=sellable, buy_block=buy_block,

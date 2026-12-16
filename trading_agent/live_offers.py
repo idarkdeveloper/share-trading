@@ -744,8 +744,14 @@ class Approvals:
                             log.warning("could not send the contradiction alert: %s", type(e).__name__)
             if done is None:
                 return offer   # another process wrote this result first (it applied the fill and told the user): once only
-        if done is None and filled > 0:   # the offer was moved on by someone else while its order was placed: the money that went is still filled in
-            self.book.apply_fill(self.mode, symbol, side, filled, fill_price)
+        if done is None:   # the offer was moved on by someone else while its order was placed: no second, separate ledger write
+            log.warning("the result of approved order %s could not be written: the offer is no longer executing", offer.get("code"))
+            try:
+                self.deps.send(f"<b>{_e(_head(offer))}: the order's result could not be recorded.</b> Check Groww now (reference "
+                               f"{_e(offer.get('reference') or 'AP-' + str(offer['id']).upper())}). The offer is still counted as money at work.")
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not send the alert: %s", type(e).__name__)
+            return offer
         try:
             self.deps.record(offer, order)
         except Exception as e:  # noqa: BLE001 - the order is placed; its record here is the source of truth
@@ -792,7 +798,10 @@ class Approvals:
             log.warning("look-up of offer %s failed: %s", o.get("code"), type(e).__name__)
             self.results[oid] = {"kind": "error", "detail": type(e).__name__}
             return None
-        if not (isinstance(found, dict) and found.get("groww_order_id")):
+        if not isinstance(found, dict) or (found and (found.get("unreadable") or not found.get("groww_order_id"))):
+            self.results[oid] = {"kind": "incomplete", "detail": "the answer could not be read"}
+            return None
+        if not found:   # an empty answer, or Groww saying there is no such order
             self.results[oid] = {"kind": "not_found", "detail": ""}
             return None
         order = dict(found)
@@ -806,6 +815,8 @@ class Approvals:
                 self.results[oid] = {"kind": "incomplete", "detail": "the status read did not answer"}
                 return None
             order = {**found, **{k: v for k, v in st.items() if v is not None}}
+            if _num(st.get("filled_quantity")) == 0 and (_num(found.get("filled_quantity")) or 0) > 0:
+                order["filled_quantity"] = found["filled_quantity"]   # a zero from a read that gave no figure is not a real figure
         bad = check_found(taken, order)
         if bad is not None:
             kind, why = bad
