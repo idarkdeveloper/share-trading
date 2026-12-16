@@ -289,9 +289,21 @@ def cmd_offer_outcome(args: argparse.Namespace) -> int:
     if args.list:
         out = [o for o in every if o["mode"] == "live" and o["status"] in ("unknown", "placed", "executing")]
         print("The approvals file reads fine.")
+        from datetime import datetime as _dt
+        from .live_offers import STUCK_AFTER_S, _parse
+        now = _dt.now(ap.deps.now().tzinfo)
         for o in sorted(out, key=lambda x: x["created_at"]):
+            age = ""
+            if o["status"] == "executing":
+                at = _parse(o.get("approved_at"))
+                if at is None or at.tzinfo is None:
+                    age = ", being placed (no usable claim time: --stuck will refuse)"
+                else:
+                    secs = (ap.deps.now() - at).total_seconds()
+                    age = (f", being placed for {int(secs // 60)} minutes: " + ("old enough for --stuck" if secs > STUCK_AFTER_S else "younger than 15 minutes"))
             print(f"#{o['code']} ({o['id']}) {o['status']}: {str(o['side']).upper()} {o['qty']} {o['symbol']} (ref "
-                  f"{o.get('reference') or 'AP-' + str(o['id']).upper()}), filled {float(o.get('filled') or 0):g}")
+                  f"{o.get('reference') or 'AP-' + str(o['id']).upper()}), filled {float(o.get('filled') or 0):g}{age}")
+        del now
         print(f"{len(out)} live offer(s) unknown, placed or executing." + ("" if out else " Nothing needs resolving before a rollback."))
         return 0
     if not args.offer:
@@ -299,6 +311,22 @@ def cmd_offer_outcome(args: argparse.Namespace) -> int:
         return 1
     key = str(args.offer).strip()
     low = key.lower()
+    if args.stuck:
+        pick = [o for o in every if o["mode"] == "live" and (o["id"] == low or str(o["code"]).lower() == low)]
+        if len(pick) != 1:
+            print(f"{'No offer' if not pick else str(len(pick)) + ' offers'} with code or id {key} (nothing was done)." if len(pick) != 1 else "")
+            return 1
+        try:
+            done = ap.mark_stuck(pick[0]["id"], "cli")
+        except Refused as e:
+            print(f"Offer #{pick[0]['code']}: {e}")
+            _audit_offer_outcome(settings.state_dir, f"offer {pick[0]['code']} stuck: refused")
+            return 1
+        print(f"Offer #{done['code']} moved from 'being placed' to 'outcome not known'. It keeps counting against the budget and blocking its "
+              "stock and side. The engine now looks it up at Groww by its reference (the watch does it about once a minute); check the "
+              "Groww app too, then see `offer-outcome <code>`, `--not-placed` and `--placed`. Nothing was sent to Groww.")
+        _audit_offer_outcome(settings.state_dir, f"offer {done['code']} marked outcome not known (stuck)")
+        return 0
     hits = [o for o in every
             if o["mode"] == "live" and o["status"] in ("unknown", "placed") and (o["id"] == low or str(o["code"]).lower() == low)]
     if not hits:
@@ -2670,6 +2698,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("offer", nargs="?", help="the offer's 4-character code or 12-character id")
     sp.add_argument("--list", action="store_true", help="list the live offers that are unknown, placed or executing (read-only)")
     g = sp.add_mutually_exclusive_group()
+    g.add_argument("--stuck", action="store_true",
+                   help="an offer 'being placed' for more than 15 minutes: mark its outcome not known (never talks to Groww)")
     g.add_argument("--not-placed", action="store_true", help="Groww has no such order: free its budget (only if the look-up finds nothing)")
     g.add_argument("--placed", nargs=2, type=float, metavar=("QTY", "PRICE"),
                    help="it was placed and filled QTY at PRICE: record it (sends nothing to Groww)")

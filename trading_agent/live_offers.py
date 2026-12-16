@@ -46,6 +46,7 @@ BUY_FROM = dtime(9, 17)          # no buys before this (IST), as the broker's ow
 PRICE_MOVE_PCT = 1.0             # approval is refused when the price moved more than this since the offer
 DEFAULT_SIZE_PCT = 10.0          # of the budget, when the recommendation names no amount
 KEEP_OFFERS = 300
+STUCK_AFTER_S = 900.0            # an offer 'being placed' this long (from its claim) may be moved to 'outcome not known' by the owner
 SCHEMA = 2                       # offers files written since the unknown/placed handling carry "schema": 2
 MAX_LOOKUPS = 30                 # look-ups of an order whose outcome is not known, in all
 LOOKUP_GAP_S = 60.0              # and at least this long between two of them
@@ -399,6 +400,31 @@ class OfferBook:
             o["last_check_at"] = _iso(now)
             self._save(d)
             return o
+
+    def mark_stuck(self, offer_id: str, now: datetime, min_age_s: float = STUCK_AFTER_S) -> tuple[str, Any]:
+        """executing -> unknown, under the lock, only for an offer claimed more than ``min_age_s`` ago. Returns ("ok", offer),
+        ("status", current status), ("no_time", None) or ("young", age in seconds). The status is read INSIDE the lock, so the
+        approve path finishing first wins (this changes nothing) and, if this wins, its later write finds ``unknown`` and changes
+        nothing."""
+        with _locked(self.path):
+            d = self.load()
+            o = d["offers"].get(str(offer_id))
+            if o is None:
+                return "status", "missing"
+            if o["status"] != "executing":
+                return "status", o["status"]
+            at = _parse(o.get("approved_at")) if isinstance(o.get("approved_at"), str) else None
+            if at is None or at.tzinfo is None:
+                return "no_time", None
+            age = (now - at).total_seconds()
+            if age <= min_age_s:
+                return "young", age
+            ref = o.get("reference") or "AP-" + str(o["id"]).upper()
+            o.update(status="unknown", reference=ref, lookups=0, stuck_marked_at=_iso(now),
+                     error=f"The order may have reached Groww (it was stuck being placed). Reference {ref}.")
+            o.setdefault("history", []).append({"at": _iso(now), "what": "marked outcome not known by the owner (stuck being placed)"})
+            self._save(d)
+            return "ok", o
 
     def give_up(self, offer_id: str, now: datetime) -> dict[str, Any] | None:
         """Stamp ``gave_up_at`` once (the automatic look-ups are over); None when it was already stamped or the offer moved on."""
@@ -1029,6 +1055,26 @@ class Approvals:
         if cur["status"] not in allowed:
             raise Refused(_already(cur["status"]))
         return cur
+
+    def mark_stuck(self, offer_id: str, via: str) -> dict[str, Any]:
+        """The owner's command for an offer that has been 'being placed' for more than 15 minutes: it becomes 'outcome not known' and
+        the look-up machinery takes over. Never talks to Groww; works while halted; the offer keeps counting and blocking."""
+        self._book_ok()
+        cur = self.book.get(offer_id)
+        if cur is None or cur["mode"] != self.mode:
+            raise Refused("No such offer.")
+        state, info = self.book.mark_stuck(offer_id, self.deps.now())
+        if state == "status":
+            raise Refused(f"This offer is now {info}, not being placed. Nothing was changed.")
+        if state == "no_time":
+            raise Refused("This offer has no usable claim time, so it cannot be told how long it has been being placed. Nothing was changed.")
+        if state == "young":
+            have = int(info // 60)
+            more = max(1, math.ceil((STUCK_AFTER_S - info) / 60))
+            raise Refused(f"This offer has been being placed for {have} minutes. --stuck is only for one that has been being placed for "
+                          f"more than 15 minutes ({more} more minutes). Nothing was changed.")
+        self._tell(info)
+        return info
 
     def mark_not_placed(self, offer_id: str, via: str) -> dict[str, Any]:
         """The owner has checked Groww and says the order is not there: ``unknown`` -> ``failed``, its budget free again."""

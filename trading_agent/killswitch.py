@@ -144,6 +144,7 @@ def _stop_token(state_dir: Path, *, new: bool) -> str:
         atomic_write(Path(state_dir) / TOKEN_FILE, tok)
     except OSError as e:
         log.warning("could not write the stop's identity: %s", e)
+        return "at:" + str((status(state_dir) or {}).get("at"))   # the HALT record's own time, so the look-ups still run
     return tok
 
 
@@ -204,7 +205,11 @@ def _finish_lookups(state_dir: Path, late: dict[str, Any], report: dict[str, Any
     writes no result. If the look-ups themselves fail, the owner is told so. Never raises."""
     def alive() -> bool:   # the SAME stop, by the token fixed when it was engaged (not when this thread started)
         rec = status(state_dir)
-        return rec is not None and stop is not None and stop_token(state_dir) == stop
+        if rec is None or stop is None:
+            return False
+        if stop.startswith("at:"):
+            return rec.get("at") == stop[3:] and stop_token(state_dir) is None
+        return stop_token(state_dir) == stop
 
     try:
         snap = {k: (list(v) if isinstance(v, list) else v) for k, v in report.items()}
@@ -223,10 +228,16 @@ def _finish_lookups(state_dir: Path, late: dict[str, Any], report: dict[str, Any
             _alert(notifier, "[HALT] orders of unknown outcome looked up", text)
         else:
             done = snap.get("orders_cancelled") or []
-            _alert(notifier, "[HALT] orders of unknown outcome were not looked up",
-                   "Trading was released before the look-ups finished, so nothing more was asked of Groww after that and nothing more was "
-                   f"cancelled. Cancelled before the release: {'; '.join(done) if done else 'none'}. "
-                   "Check the Groww app for orders of unknown outcome (python -m trading_agent offer-outcome --list).")
+            cancelled = f"Cancelled before this stopped: {'; '.join(done) if done else 'none'}. "
+            if status(state_dir) is None:   # only a real release says so
+                _alert(notifier, "[HALT] orders of unknown outcome were not looked up",
+                       "Trading was released before the look-ups finished, so nothing more was asked of Groww after that and nothing more was "
+                       f"cancelled. Cancelled before the release: {'; '.join(done) if done else 'none'}. "
+                       "Check the Groww app for orders of unknown outcome (python -m trading_agent offer-outcome --list).")
+            else:   # HALT is still on: another stop replaced this one, or this stop's identity could not be read
+                _alert(notifier, "[HALT] orders of unknown outcome were not looked up by this run",
+                       "Trading is still stopped, but the look-ups of orders of uncertain outcome were not done by this run (they may be done by "
+                       f"the other stop). {cancelled}Check the Groww app for those orders (python -m trading_agent offer-outcome --list).")
     except Exception as e:  # noqa: BLE001 - never raises
         log.warning("kill switch: the look-up thread failed (%s)", type(e).__name__)
 

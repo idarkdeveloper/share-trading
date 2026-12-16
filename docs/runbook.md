@@ -1186,8 +1186,13 @@ offer for the same stock and side until it is resolved; other stocks are not aff
   status and would stop counting it.
 - If the approvals file cannot be read (damaged, wrong permissions), approvals switch off with the message "The approvals file could not be
   read; approvals are off until it is repaired: <path>"; the file is never overwritten. Restore it from a backup or repair it by hand.
-- An offer stuck in `executing` (the server stopped, or its record could not be written, after the order was sent): it keeps counting as
-  money at work. There is no command for it yet (pending the owner's decision): check Groww for the order, and tell the engineer.
+- An offer stuck "being placed" (`executing`): the server stopped, or the result could not be written, after the order was sent. It keeps
+  counting as money at work and blocking its stock and side. Wait until it has been being placed for more than 15 minutes (`offer-outcome
+  --list` shows how long, and says "old enough for --stuck"), check the Groww app for that stock, side and quantity, then run
+  `python -m trading_agent offer-outcome 3F9A --stuck`. It moves the offer to "outcome not known" (it never talks to Groww and works while the
+  kill switch is on; a younger offer is refused with the time left). From then on the usual handling applies: the watch looks the order up by
+  its reference about once a minute, and `offer-outcome 3F9A`, `--not-placed` and `--placed` work as above. If the original approval was
+  still running and finishes afterwards, it changes nothing and tells you to check Groww.
 
 **Orders that stay open, and what blocks a stock.** A buy or sell that Groww accepted and did not finish (a LIMIT order that waits, or a
 buy whose timeout-cancel failed) is `placed and not fully filled yet`. While it is, a new offer for the same stock and side is not made,
