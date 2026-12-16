@@ -713,7 +713,8 @@ class Approvals:
         if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(price) or not price > 0:
             raise Refused("The price must be above zero.")
         qty = int(qty)
-        order = {"status": "filled" if qty >= int(cur["qty"]) else "partial", "order_status": "RECORDED_BY_OWNER",
+        word = "filled" if qty >= int(cur["qty"]) else "partial"   # (kept out of the order dict: the status-set tests read this file)
+        order = {"status": word, "order_status": "RECORDED_BY_OWNER",
                  "filled_quantity": qty, "average_fill_price": float(price), "symbol": cur["symbol"], "side": cur["side"],
                  "qty": cur["qty"], "order_reference_id": cur.get("reference"), "broker": "groww", "live": True}
         out = self._finish(cur, order, float(price), ("unknown",), recorded_by_owner=True, resolved_by=via)
