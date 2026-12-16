@@ -259,6 +259,66 @@ def cmd_orders(args: argparse.Namespace) -> int:
     return 0
 
 
+def _audit_offer_outcome(state_dir: Path, line: str) -> None:
+    """One line per owner action on an order of unknown outcome. No keys, no amounts."""
+    from datetime import datetime, timezone
+    try:
+        with open(Path(state_dir) / "offer_outcome.log", "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} {line}\n")
+    except OSError:
+        print("(the audit line could not be written)", file=sys.stderr)
+
+
+def cmd_offer_outcome(args: argparse.Namespace) -> int:
+    """The owner's command for a real approved order whose outcome is not known: look it up now (read-only), and, if Groww
+    does not have it and you have checked the Groww app, mark it not placed; or, if it was placed and no look-up can show it,
+    record that it was. Server command line only: no dashboard, phone or Telegram route reaches it."""
+    from .live_approval import approvals_for
+    from .live_offers import Refused
+    settings = _settings(args)
+    ap = approvals_for(settings, mode="live")
+    if ap is None:
+        print("Live approvals are not available.")
+        return 1
+    key = str(args.offer).strip()
+    low = key.lower()
+    hits = [o for o in ap.book.load()["offers"].values()
+            if o["mode"] == "live" and o["status"] == "unknown" and (o["id"] == low or str(o["code"]).lower() == low)]
+    if not hits:
+        print(f"No offer with code or id {key} has an unknown outcome (nothing was done).")
+        return 1
+    if len(hits) > 1:
+        print(f"{len(hits)} offers have code {key}: use the 12-character id (nothing was done).")
+        return 1
+    o = hits[0]
+    oid, code = o["id"], o["code"]
+    placed_args = args.placed
+    ap.resolve_unknown(force=True, only=oid)            # always look first: Groww's own answer beats ours
+    cur = ap.book.get(oid) or o
+    if cur["status"] != "unknown":
+        print(f"Offer #{code}: {cur['status']} (found at Groww by this look-up). {cur.get('error') or ''}".rstrip())
+        _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: now {cur['status']}")
+        return 0
+    print(f"Offer #{code}: Groww has no order with reference {cur.get('reference') or '?'} yet "
+          f"(look-ups so far: {cur.get('lookups', 0)}). Still outcome not known.")
+    try:
+        if args.not_placed:
+            done = ap.mark_not_placed(oid, "cli")
+            print(f"Offer #{code} marked NOT placed. Its budget is free again. (status {done['status']})")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} marked not placed")
+        elif placed_args:
+            done = ap.mark_placed(oid, placed_args[0], placed_args[1], "cli")
+            print(f"Offer #{code} recorded as placed by you (status {done['status']}). Nothing was sent to Groww.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} recorded as placed")
+        else:
+            _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: still unknown")
+    except Refused as e:
+        print(f"Nothing was changed: {e}")
+        _audit_offer_outcome(settings.state_dir, f"offer {code} refused")
+        return 1
+    return 0
+
+
 def cmd_fundamentals_history(args: argparse.Namespace) -> int:
     """Download and cache NSE quarterly results (XBRL) for every stock in a universe."""
     from datetime import date, timedelta
@@ -2557,6 +2617,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--refresh", action="store_true")
     sp.add_argument("--limit", type=int, default=30)
     sp.set_defaults(func=cmd_orders)
+    sp = sub.add_parser("offer-outcome", help="a real approved order whose outcome is not known: look it up now (read-only); "
+                                               "--not-placed or --placed QTY PRICE once you have checked the Groww app")
+    sp.add_argument("offer", help="the offer's 4-character code or 12-character id")
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--not-placed", action="store_true", help="Groww has no such order: free its budget (only if the look-up finds nothing)")
+    g.add_argument("--placed", nargs=2, type=float, metavar=("QTY", "PRICE"),
+                   help="it was placed and filled QTY at PRICE: record it (sends nothing to Groww)")
+    sp.set_defaults(func=cmd_offer_outcome)
     sp = sub.add_parser("funds", help="mutual funds, foreign funds and insurers in every stock's bulk/block deals (read-only)")
     sp.add_argument("--refresh", action="store_true", help="read the deal files now (else show what is stored)")
     sp.add_argument("--symbol", help="list one stock's institutional deals instead")

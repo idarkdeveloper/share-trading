@@ -29,6 +29,9 @@ class World:
         self.order_status = "filled"
         self.fail_with = None
         self.statuses = {}
+        self.lookups = {}         # offer id -> what Groww answers for its reference (a dict with status), else {}
+        self.lookup_calls = []
+        self.lookup_error = None
         self.gate = threading.Event()   # lets a test hold the order inside place()
         self.gate.set()
 
@@ -45,7 +48,13 @@ class World:
                     sellable=lambda s: self.sellable.get(s, 0.0), buy_block=lambda s: self.block.get(s),
                     halted=lambda: self.halt, market_open=lambda n: self.market, place=place,
                     record=lambda o, order: self.recorded.append((o["code"], order.get("status"))),
-                    send=self.sent.append, status=lambda oid: self.statuses[oid])
+                    send=self.sent.append, status=lambda oid: self.statuses[oid], lookup=self._lookup)
+
+    def _lookup(self, offer_id):
+        self.lookup_calls.append(offer_id)
+        if self.lookup_error:
+            raise self.lookup_error
+        return self.lookups.get(offer_id, {})
 
 
 def make(tmp_path, world=None, mode="live", **kw):

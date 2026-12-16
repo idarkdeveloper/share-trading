@@ -388,3 +388,363 @@ def test_a_lock_timeout_while_recording_an_unknown_outcome_still_tells_once_and_
     assert len(w.sent) == 1 and "outcome NOT KNOWN" in w.sent[0] and REF in w.sent[0] and "NOT placed" not in w.sent[0]
     assert a.book.get(o["id"])["status"] == "executing" and a.book.in_flight("live") > 0      # still counted
     assert w.placed == [] and w.recorded == []
+
+
+# =================================================================== finding out (read-only) and the owner's way out
+def found(oid_status="filled", gid="GFOUND1", filled=47, price=419.5, order_status=None):
+    names = {"filled": "EXECUTED", "open": "OPEN", "failed": "REJECTED"}
+    return {"groww_order_id": gid, "order_status": order_status or names[oid_status], "status": oid_status,
+            "filled_quantity": filled if oid_status == "filled" else 0, "average_fill_price": price if oid_status == "filled" else None}
+
+
+def unknown_offer(tmp_path, **kw):
+    w, a, done = make_unknown(tmp_path, **kw)
+    w.sent.clear()
+    return w, a, done
+
+
+def test_found_open_becomes_placed_records_it_and_tells_once(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    w.lookups[done["id"]] = found("open")
+    assert a.resolve_unknown() == 0
+    o = a.book.get(done["id"])
+    assert o["status"] == "placed" and o["found_later"] is True and o["error"] is None
+    assert len(w.sent) == 1 and "found at Groww: placed" in w.sent[0] and "Check Groww for the fill." in w.sent[0]
+    assert "NOT placed" not in w.sent[0] and w.recorded == [(done["code"], "open")] and w.placed == []
+    assert a.book.in_flight("live") == done["est_value"]                    # still counted: placed, not filled
+
+
+def test_found_filled_becomes_done_and_fills_the_ledger_once(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    w.lookups[done["id"]] = found("filled", filled=47, price=419.5)
+    a.resolve_unknown()
+    o = a.book.get(done["id"])
+    assert o["status"] == "done" and o["filled"] == 47 and o["found_later"] is True
+    assert a.book.ledger("live")["ITC"] == {"qty": 47, "cost": round(47 * 419.5, 2)} and a.book.in_flight("live") == 0
+    assert len(w.sent) == 1 and "found at Groww: filled" in w.sent[0]
+    n = len(w.lookup_calls)
+    a.resolve_unknown(force=True)                                             # nothing is unknown any more
+    assert a.book.ledger("live")["ITC"]["qty"] == 47 and len(w.sent) == 1 and len(w.recorded) == 1 and len(w.lookup_calls) == n
+
+
+def test_the_fill_comes_from_the_status_read_when_there_is_one(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    w.lookups[done["id"]] = found("open", gid="G9")
+    w.statuses["G9"] = {"status": "filled", "order_status": "EXECUTED", "filled_quantity": 47, "average_fill_price": 420.0}
+    a.resolve_unknown()
+    assert a.book.get(done["id"])["status"] == "done" and a.book.ledger("live")["ITC"]["qty"] == 47
+
+
+def test_found_rejected_is_failed_with_the_found_at_groww_words_and_frees_the_money(tmp_path):
+    """Groww itself says it rejected the order and nothing filled: that is a definite 'not placed', worded as found at Groww."""
+    w, a, done = unknown_offer(tmp_path)
+    w.lookups[done["id"]] = found("failed")
+    a.resolve_unknown()
+    o = a.book.get(done["id"])
+    assert o["status"] == "failed" and "REJECTED" in o["error"] and a.book.ledger("live") == {} and a.book.in_flight("live") == 0
+    assert len(w.sent) == 1 and "found at Groww: NOT placed" in w.sent[0] and "REJECTED" in w.sent[0]
+    assert a.make_offer(rec(ticker="ITC", notional=5_000))["symbol"] == "ITC"      # the stock and side are free again
+
+
+def test_not_found_or_an_error_stays_unknown_and_counts(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    assert a.resolve_unknown() == 1
+    w.now += timedelta(seconds=61)
+    w.lookup_error = requests.ConnectionError("down")
+    assert a.resolve_unknown() == 1
+    o = a.book.get(done["id"])
+    assert o["status"] == "unknown" and o["lookups"] == 2 and w.sent == [] and a.book.in_flight("live") == done["est_value"]
+    assert a.book.ledger("live") == {} and w.placed == []
+
+
+def test_lookups_are_spaced_and_stop_after_30_with_one_message(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    a.resolve_unknown()
+    a.resolve_unknown()                                                        # the same minute: no second look-up
+    assert len(w.lookup_calls) == 1
+    w.now += timedelta(seconds=59)
+    a.resolve_unknown()
+    assert len(w.lookup_calls) == 1
+    for i in range(29):
+        w.now += timedelta(seconds=60)
+        a.resolve_unknown()
+        assert len(w.sent) == (1 if i == 28 else 0), i
+    assert len(w.lookup_calls) == 30 and a.book.get(done["id"])["lookups"] == 30
+    assert "still NOT KNOWN" in w.sent[0] and "30 look-ups" in w.sent[0] and "offer-outcome" in w.sent[0]
+    assert a.book.get(done["id"])["gave_up_at"]
+    w.now += timedelta(seconds=600)
+    a.resolve_unknown()
+    assert len(w.lookup_calls) == 30 and len(w.sent) == 1                      # the 31st minute: nothing
+    a.resolve_unknown(force=True)                                              # the owner's command still looks
+    assert len(w.lookup_calls) == 31 and len(w.sent) == 1 and a.book.get(done["id"])["status"] == "unknown"
+    assert a.book.in_flight("live") == done["est_value"]                       # still holding the money, still blocking
+
+
+def test_the_gap_is_exactly_sixty_seconds(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    a.resolve_unknown()
+    w.now += timedelta(seconds=lo.LOOKUP_GAP_S - 0.5)
+    a.resolve_unknown()
+    assert len(w.lookup_calls) == 1
+    w.now += timedelta(seconds=0.5)
+    a.resolve_unknown()
+    assert len(w.lookup_calls) == 2
+
+
+def test_restart_continues_the_count_and_never_repeats_a_message(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    for _ in range(20):
+        a.resolve_unknown()
+        w.now += timedelta(seconds=61)
+    b = Approvals(tmp_path, w.deps(), mode="live", live_orders=True, require_review=False)       # a restart
+    for _ in range(20):
+        b.resolve_unknown()
+        w.now += timedelta(seconds=61)
+    assert len(w.lookup_calls) == 30 and len(w.sent) == 1
+    c = Approvals(tmp_path, w.deps(), mode="live", live_orders=True, require_review=False)
+    c.resolve_unknown()
+    assert len(w.lookup_calls) == 30 and len(w.sent) == 1
+
+
+def test_two_resolvers_tell_once(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    b = Approvals(tmp_path, w.deps(), mode="live", live_orders=True, require_review=False)
+    w.lookups[done["id"]] = found("filled")
+    barrier = threading.Barrier(2, timeout=5)
+    real = w._lookup
+
+    def lookup(oid):
+        out = real(oid)
+        barrier.wait()                         # both have found it before either writes
+        return out
+    for x in (a, b):
+        x.deps = Deps(**{**x.deps.__dict__, "lookup": lookup})
+    ts = [threading.Thread(target=x.resolve_unknown, kwargs={"force": True}) for x in (a, b)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert a.book.get(done["id"])["status"] == "done" and a.book.ledger("live")["ITC"]["qty"] == 47
+    assert len(w.sent) == 1 and len(w.recorded) == 1
+
+
+def test_without_force_two_processes_cannot_both_take_the_same_look_up(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    b = Approvals(tmp_path, w.deps(), mode="live", live_orders=True, require_review=False)
+    barrier = threading.Barrier(2, timeout=5)
+    ts = [threading.Thread(target=lambda x=x: (barrier.wait(), x.resolve_unknown())) for x in (a, b)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert len(w.lookup_calls) == 1 and a.book.get(done["id"])["lookups"] == 1
+
+
+def test_one_unknown_offer_does_not_stop_other_trading(tmp_path):
+    w, a, done = unknown_offer(tmp_path, ticker="ITC")
+    o = a.make_offer(rec(ticker="TCS", notional=5_000))
+    assert a.review(o["id"])["ok"] is True
+    assert a.approve(o["id"], "app")["status"] == "done"
+
+
+def test_mark_not_placed_frees_the_budget_and_tells_once(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    out = a.mark_not_placed(done["id"], "cli")
+    assert out["status"] == "failed" and out["resolved_by"] == "cli"
+    assert out["error"] == "You checked Groww and marked it not placed (offer-outcome). Its budget is free again."
+    assert len(w.sent) == 1 and "NOT placed" in w.sent[0] and a.book.in_flight("live") == 0
+    with pytest.raises(Refused, match="already failed"):
+        a.mark_not_placed(done["id"], "cli")
+    assert len(w.sent) == 1
+    pending = a.make_offer(rec(ticker="TCS", notional=5_000))
+    with pytest.raises(Refused, match="already pending"):
+        a.mark_not_placed(pending["id"], "cli")
+    with pytest.raises(Refused, match="No such offer"):
+        a.mark_not_placed("nosuchoffer1", "cli")
+    assert a.make_offer(rec(ticker="ITC", notional=5_000))["symbol"] == "ITC"      # the stock and side are free again
+
+
+def test_mark_placed_records_the_fill_through_the_same_code_and_sends_nothing_to_groww(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    out = a.mark_placed(done["id"], done["qty"], 421.25, "cli")
+    assert out["status"] == "done" and out["filled"] == done["qty"] and out["resolved_by"] == "cli" and out["error"] is None
+    assert a.book.ledger("live")["ITC"] == {"qty": done["qty"], "cost": round(done["qty"] * 421.25, 2)}
+    assert len(w.sent) == 1 and "recorded by you" in w.sent[0] and "NOT placed" not in w.sent[0]
+    assert len(w.recorded) == 1 and w.placed == [] and w.lookup_calls == []
+    with pytest.raises(Refused, match="already done"):
+        a.mark_placed(done["id"], 1, 421.25, "cli")
+    assert a.book.ledger("live")["ITC"]["qty"] == done["qty"] and len(w.sent) == 1
+
+
+def test_mark_placed_part_of_it(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    a.mark_placed(done["id"], 10, 400.0, "cli")
+    o = a.book.get(done["id"])
+    assert o["status"] == "done" and o["filled"] == 10 and a.book.ledger("live")["ITC"]["qty"] == 10
+    assert "part: 10 of" in w.sent[0]
+
+
+@pytest.mark.parametrize("qty, price", [(0, 400.0), (-1, 400.0), (1.5, 400.0), (10_000, 400.0), (float("nan"), 400.0), (True, 400.0),
+                                        ("5", 400.0), (5, 0), (5, -3.0), (5, float("nan")), (5, float("inf")), (5, True), (5, "x")])
+def test_mark_placed_refuses_a_bad_quantity_or_price(tmp_path, qty, price):
+    w, a, done = unknown_offer(tmp_path)
+    with pytest.raises(Refused):
+        a.mark_placed(done["id"], qty, price, "cli")
+    assert a.book.get(done["id"])["status"] == "unknown" and a.book.ledger("live") == {} and w.sent == []
+
+
+def test_mark_placed_accepts_the_whole_quantity_and_one_share(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    a.mark_placed(done["id"], 1, 0.01, "cli")
+    assert a.book.get(done["id"])["filled"] == 1
+
+
+def test_the_owners_commands_and_the_look_up_are_refused_while_halted(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    w.halt = "HALT is set (kill switch)"
+    w.lookups[done["id"]] = found("filled")
+    assert a.resolve_unknown(force=True) == 0 and w.lookup_calls == []
+    with pytest.raises(Refused, match="HALT"):
+        a.mark_not_placed(done["id"], "cli")
+    with pytest.raises(Refused, match="HALT"):
+        a.mark_placed(done["id"], 1, 400.0, "cli")
+    assert a.book.get(done["id"])["status"] == "unknown" and w.sent == []
+
+
+def test_practice_offers_are_never_looked_up(tmp_path):
+    w = World()
+    d = Approvals(tmp_path, Deps(**{**w.deps().__dict__, "lookup": None}), mode="dry", live_orders=True, require_review=False)
+    o = d.make_offer(rec())
+    w.fail_with = RuntimeError("x")
+    d.approve(o["id"], "app")
+    d.book.update(o["id"], None, status="unknown")
+    assert d.resolve_unknown(force=True) == 0 and w.lookup_calls == []
+
+
+def test_a_live_look_up_never_touches_a_practice_offer(tmp_path):
+    w = World()
+    a = Approvals(tmp_path, w.deps(), mode="live", live_orders=True, require_review=False)
+    d = Approvals(tmp_path, w.deps(), mode="dry", live_orders=True, require_review=False)
+    o = d.make_offer(rec())
+    d.book.update(o["id"], None, status="unknown")
+    assert a.resolve_unknown(force=True) == 0 and w.lookup_calls == []
+
+
+def test_resolution_and_the_owners_commands_never_place_anything(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    def forbidden(*args, **kw):
+        raise AssertionError("an order was sent")
+    a.deps = Deps(**{**a.deps.__dict__, "place": forbidden})
+    for result in (found("open"), {}, found("filled"), found("failed")):
+        w.lookups[done["id"]] = result
+        a.resolve_unknown(force=True)
+        a.book.update(done["id"], None, status="unknown")
+    w.lookup_error = RuntimeError("x")
+    a.resolve_unknown(force=True)
+    w.lookup_error = None
+    a.mark_not_placed(done["id"], "cli")
+    assert w.placed == []
+
+
+def test_resolve_ignores_offers_that_are_not_unknown_and_never_moves_executing(tmp_path):
+    w, a = make(tmp_path)
+    o = a.make_offer(rec())
+    claimed, _ = a.book.claim(o["id"], "app", "2026-12-14T10:00:00+05:30")
+    w.lookups[o["id"]] = found("filled")
+    assert a.resolve_unknown(force=True) == 0 and w.lookup_calls == []
+    assert a.book.get(o["id"])["status"] == "executing"
+    with pytest.raises(Refused, match="already executing"):
+        a.mark_not_placed(o["id"], "cli")
+    with pytest.raises(Refused, match="already executing"):
+        a.mark_placed(o["id"], 1, 400.0, "cli")
+    assert a.book.take_lookup(o["id"], w.now, force=True) is None
+    assert a.book.give_up(o["id"], w.now) is None
+
+
+def test_no_lookup_dependency_means_nothing_to_do(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    a.deps = Deps(**{**a.deps.__dict__, "lookup": None})
+    assert a.resolve_unknown(force=True) == 0 and a.book.get(done["id"])["lookups"] == 0
+
+
+# ---- the race the review found: the owner marks it not placed while a look-up has just found it ------------------------
+def test_found_at_groww_after_it_was_marked_not_placed_is_alerted_and_counted_again(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    w.lookups[done["id"]] = found("filled")
+    entered, release = threading.Event(), threading.Event()
+    real = w._lookup
+
+    def lookup(oid):
+        out = real(oid)
+        entered.set()
+        assert release.wait(5)                 # the resolver holds its answer while the owner acts
+        return out
+    r = Approvals(tmp_path, Deps(**{**w.deps().__dict__, "lookup": lookup}), mode="live", live_orders=True, require_review=False)
+    t = threading.Thread(target=r.resolve_unknown, kwargs={"force": True})
+    t.start()
+    assert entered.wait(5)
+    a.mark_not_placed(done["id"], "cli")       # wins the compare-and-set first
+    assert a.book.get(done["id"])["status"] == "failed" and a.book.in_flight("live") == 0
+    release.set()
+    t.join(10)
+    o = a.book.get(done["id"])
+    assert o["status"] == "done" and o["late_found"] is True and o["error"] is None      # counted again
+    assert a.book.ledger("live")["ITC"]["qty"] == 47                                       # filled exactly once
+    assert len(w.sent) == 2 and "NOT placed" in w.sent[0]
+    assert "found at Groww AFTER it was marked not placed" in w.sent[1] and "Check Groww now" in w.sent[1] and REF in w.sent[1]
+    assert len(w.recorded) == 1
+    r.resolve_unknown(force=True)
+    assert len(w.sent) == 2 and a.book.ledger("live")["ITC"]["qty"] == 47                  # idempotent
+
+
+def test_found_open_after_it_was_marked_not_placed_counts_the_money_again(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    w.lookups[done["id"]] = found("open")
+    a.mark_not_placed(done["id"], "cli")
+    w.sent.clear()
+    o = a.book.get(done["id"])
+    a._finish(o, {**found("open"), "symbol": "ITC", "side": "buy", "qty": done["qty"]}, 420.0, ("unknown",), found_later=True)
+    now = a.book.get(done["id"])
+    assert now["status"] == "placed" and a.book.in_flight("live") == done["est_value"]
+    assert len(w.sent) == 1 and "AFTER it was marked not placed" in w.sent[0]
+
+
+def test_a_failed_offer_is_never_reopened_by_a_look_up_that_finds_nothing_or_a_rejection(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    a.mark_not_placed(done["id"], "cli")
+    w.sent.clear()
+    o = a.book.get(done["id"])
+    a._finish(o, {**found("failed"), "symbol": "ITC", "side": "buy", "qty": done["qty"]}, 420.0, ("unknown",), found_later=True)
+    assert a.book.get(done["id"])["status"] == "failed" and w.sent == [] and a.book.in_flight("live") == 0
+
+
+def test_a_failed_offer_that_failed_for_another_reason_is_never_reopened(tmp_path):
+    w, a = make(tmp_path)
+    o = a.make_offer(rec())
+    w.fail_with = RuntimeError("Groww said no")
+    failed = a.approve(o["id"], "app")
+    w.sent.clear()
+    a._finish(failed, {**found("filled"), "symbol": "ITC", "side": "buy", "qty": 1}, 420.0, ("unknown",), found_later=True)
+    assert a.book.get(o["id"])["status"] == "failed" and w.sent == [] and a.book.ledger("live") == {}
+
+
+def test_owner_marking_after_the_look_up_found_it_is_refused(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    w.lookups[done["id"]] = found("filled")
+    a.resolve_unknown(force=True)
+    with pytest.raises(Refused, match="already done"):
+        a.mark_not_placed(done["id"], "cli")
+    with pytest.raises(Refused, match="already done"):
+        a.mark_placed(done["id"], 1, 400.0, "cli")
+    assert a.book.ledger("live")["ITC"]["qty"] == 47
+
+
+def test_mark_placed_that_loses_the_race_says_so_and_changes_nothing(tmp_path):
+    w, a, done = unknown_offer(tmp_path)
+    stale = a.book.get(done["id"])
+    a.mark_not_placed(done["id"], "cli")                      # another process got there first
+    w.sent.clear()
+    a._owner_may_act = lambda oid: stale                      # type: ignore[method-assign]
+    with pytest.raises(Refused, match="already failed"):
+        a.mark_placed(done["id"], 5, 400.0, "cli")
+    assert a.book.get(done["id"])["status"] == "failed" and a.book.ledger("live") == {} and w.sent == [] and w.recorded == []

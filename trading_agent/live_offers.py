@@ -46,6 +46,8 @@ BUY_FROM = dtime(9, 17)          # no buys before this (IST), as the broker's ow
 PRICE_MOVE_PCT = 1.0             # approval is refused when the price moved more than this since the offer
 DEFAULT_SIZE_PCT = 10.0          # of the budget, when the recommendation names no amount
 KEEP_OFFERS = 300
+MAX_LOOKUPS = 30                 # look-ups of an order whose outcome is not known, in all
+LOOKUP_GAP_S = 60.0              # and at least this long between two of them
 # An order that is being placed (executing), placed and not filled yet, or may have reached Groww with no known outcome
 # (unknown): the money of a buy in one of these is at work even though the ledger does not hold it yet.
 IN_FLIGHT = ("executing", "placed", "unknown")
@@ -223,6 +225,36 @@ class OfferBook:
             self._save(d)
             return o, None
 
+    def take_lookup(self, offer_id: str, now: datetime, *, force: bool = False) -> dict[str, Any] | None:
+        """Count one look-up of an ``unknown`` offer, under the lock, if one is allowed now: at most MAX_LOOKUPS, at least
+        LOOKUP_GAP_S apart (``force``, the owner's command, skips both). Returns the offer, or None. Atomic, so two processes
+        cannot both take the same minute's look-up."""
+        with _locked(self.path):
+            d = self.load()
+            o = d["offers"].get(str(offer_id))
+            if o is None or o["status"] != "unknown":
+                return None
+            n = int(o.get("lookups") or 0)
+            if not force:
+                last = _parse(o.get("last_lookup_at"))
+                if n >= MAX_LOOKUPS or (last is not None and (now - last).total_seconds() < LOOKUP_GAP_S):
+                    return None
+            o["lookups"] = n + 1
+            o["last_lookup_at"] = _iso(now)
+            self._save(d)
+            return o
+
+    def give_up(self, offer_id: str, now: datetime) -> dict[str, Any] | None:
+        """Stamp ``gave_up_at`` once (the automatic look-ups are over); None when it was already stamped or the offer moved on."""
+        with _locked(self.path):
+            d = self.load()
+            o = d["offers"].get(str(offer_id))
+            if o is None or o["status"] != "unknown" or o.get("gave_up_at"):
+                return None
+            o["gave_up_at"] = _iso(now)
+            self._save(d)
+            return o
+
     @staticmethod
     def placing(d: dict[str, Any], mode: str, exclude: str | None = None, statuses: tuple[str, ...] = IN_FLIGHT) -> float:
         """The money of buys of ``mode`` that are being placed, placed and not filled, or whose outcome is not known
@@ -277,6 +309,7 @@ class Deps:
     record: Callable[[dict[str, Any], dict[str, Any]], None]      # (offer, order): order history
     send: Callable[[str], None]                  # a result message (HTML) to the user
     status: Callable[[str], dict[str, Any]] | None = None         # order id -> its current status (open orders)
+    lookup: Callable[[str], dict[str, Any]] | None = None         # offer id -> Groww's order for its reference (+ status), {} if none; READ-ONLY
 
 
 def _filled(order: dict[str, Any]) -> float:
@@ -583,10 +616,23 @@ class Approvals:
             status = "failed"
         result = {k: order.get(k) for k in ("groww_order_id", "order_reference_id", "order_status", "status", "limit_price",
                                             "filled_quantity", "average_fill_price", "remark", "fees") if order.get(k) is not None}
-        done = self.book.update(oid, expect, status=status, order=result, filled=filled, fill_price=fill_price, **extra,
-                                event={"at": _iso(self.deps.now()), "what": f"order {order.get('status')}, filled {filled:g}"})
+        found_later = bool(extra.get("found_later"))
+        if found_later or extra.get("recorded_by_owner"):   # the old "may have reached Groww" error no longer applies
+            extra = {**extra, "error": (f"Groww shows this order as {order.get('order_status') or 'failed'}, with nothing filled."
+                                        if status == "failed" else None)}
+
+        def write(allowed: tuple[str, ...], **more: Any) -> dict[str, Any] | None:
+            return self.book.update(oid, allowed, status=status, order=result, filled=filled, fill_price=fill_price, **extra, **more,
+                                    event={"at": _iso(self.deps.now()), "what": f"order {order.get('status')}, filled {filled:g}"})
+        done = write(expect)
         if done is None and "executing" not in expect:
-            return offer   # another process wrote this result first (it applied the fill and told the user): once only
+            cur = self.book.get(oid)
+            if (found_later and status != "failed" and cur is not None and cur["status"] == "failed" and cur.get("resolved_by")):
+                # The owner marked it "not placed" a moment before this look-up found it at Groww. The order exists:
+                # count it again (placed or done, so its money is at work) and tell the owner loudly.
+                done = write(("failed",), late_found=True)
+            if done is None:
+                return offer   # another process wrote this result first (it applied the fill and told the user): once only
         if filled > 0:
             self.book.apply_fill(self.mode, symbol, side, filled, fill_price)
         try:
@@ -595,6 +641,86 @@ class Approvals:
             log.warning("could not add the approved order to the order history: %s", e)
         self._tell(done or offer)
         return done or offer
+
+    # -- an order whose outcome is not known: find out (read-only), or the owner says -----------------------
+    def resolve_unknown(self, *, force: bool = False, only: str | None = None) -> int:
+        """Look up each ``unknown`` offer of this mode at Groww by its reference (READ-ONLY: this never places, modifies or
+        cancels anything). Found: the result is written like a normal placement. Not found, or an error: it stays unknown;
+        after MAX_LOOKUPS the owner is told once. Never while the kill switch is on. Returns how many left ``unknown``."""
+        if self.deps.lookup is None or self.deps.halted():
+            return 0
+        n = 0
+        for o in list(self.book.load()["offers"].values()):
+            if o["mode"] != self.mode or o["status"] != "unknown" or (only is not None and o["id"] != only):
+                continue
+            taken = self.book.take_lookup(o["id"], self.deps.now(), force=force)
+            if taken is None:
+                continue
+            try:
+                found = self.deps.lookup(o["id"])
+            except Exception as e:  # noqa: BLE001 - the look-up counted; the offer stays unknown
+                log.warning("look-up of offer %s failed: %s", o.get("code"), type(e).__name__)
+                found = {}
+            if isinstance(found, dict) and found.get("groww_order_id"):
+                order = dict(found)
+                if self.deps.status is not None:
+                    try:
+                        order = {**found, **self.deps.status(str(found["groww_order_id"]))}
+                    except Exception as e:  # noqa: BLE001 - the look-up's own answer is used
+                        log.warning("status of the found order %s unavailable: %s", o.get("code"), type(e).__name__)
+                full = {**order, "symbol": o["symbol"], "side": o["side"], "qty": o["qty"],
+                        "order_reference_id": taken.get("reference") or order.get("order_reference_id"), "broker": "groww", "live": True}
+                after = self._finish(self.book.get(o["id"]) or taken, full, float(o["ref_price"]), ("unknown",), found_later=True)
+                if after.get("status") != "unknown":
+                    continue
+            if int(taken.get("lookups") or 0) == MAX_LOOKUPS:
+                gave = self.book.give_up(o["id"], self.deps.now())
+                if gave is not None:
+                    self._tell(gave)
+            n += 1
+        return n
+
+    def _owner_may_act(self, offer_id: str) -> dict[str, Any]:
+        halted = self.deps.halted()
+        if halted:
+            raise Refused(halted)
+        cur = self.book.get(offer_id)
+        if cur is None or cur["mode"] != self.mode:
+            raise Refused("No such offer.")
+        if cur["status"] != "unknown":
+            raise Refused(_already(cur["status"]))
+        return cur
+
+    def mark_not_placed(self, offer_id: str, via: str) -> dict[str, Any]:
+        """The owner has checked Groww and says the order is not there: ``unknown`` -> ``failed``, its budget free again."""
+        self._owner_may_act(offer_id)
+        done = self.book.update(offer_id, ("unknown",), status="failed", resolved_by=via,
+                                error="You checked Groww and marked it not placed (offer-outcome). Its budget is free again.",
+                                event={"at": _iso(self.deps.now()), "what": f"marked not placed via {via}"})
+        if done is None:
+            cur = self.book.get(offer_id)
+            raise Refused(_already(cur["status"]) if cur else "No such offer.")
+        self._tell(done)
+        return done
+
+    def mark_placed(self, offer_id: str, qty: float, price: float, via: str) -> dict[str, Any]:
+        """The owner has checked Groww and says it was placed: ``unknown`` -> ``done`` with what he says filled, through the
+        same code a looked-up placement uses. Sends nothing to Groww."""
+        cur = self._owner_may_act(offer_id)
+        if isinstance(qty, bool) or not isinstance(qty, (int, float)) or not math.isfinite(qty) or qty != int(qty) \
+                or qty < 1 or qty > int(cur["qty"]):
+            raise Refused(f"The quantity must be a whole number from 1 to {int(cur['qty'])}.")
+        if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(price) or not price > 0:
+            raise Refused("The price must be above zero.")
+        qty = int(qty)
+        order = {"status": "filled" if qty >= int(cur["qty"]) else "partial", "order_status": "RECORDED_BY_OWNER",
+                 "filled_quantity": qty, "average_fill_price": float(price), "symbol": cur["symbol"], "side": cur["side"],
+                 "qty": cur["qty"], "order_reference_id": cur.get("reference"), "broker": "groww", "live": True}
+        out = self._finish(cur, order, float(price), ("unknown",), recorded_by_owner=True, resolved_by=via)
+        if out.get("status") not in ("done", "placed", "failed") or not out.get("recorded_by_owner"):   # another process got there first
+            cur2 = self.book.get(offer_id)
+            raise Refused(_already(cur2["status"]) if cur2 else "No such offer.")
+        return out
 
     def reconcile(self) -> int:
         """Orders still open at the broker: read their status; fill the ledger when they filled. Returns how many changed."""
@@ -697,7 +823,11 @@ def result_text(offer: dict[str, Any]) -> str:
         return (f"<b>{_e(head)}: outcome NOT KNOWN.</b> The order may have reached Groww. Check Groww now for "
                 f"{offer['side'].upper()} {offer['qty']} × {_e(offer['symbol'])} (reference {_e(ref)}). It will not be sent again. "
                 "The engine looks it up at Groww and tells you what it finds.")
-    found = "found at Groww: " if offer.get("found_later") else ""   # an order that was 'not known' and has been found
+    if offer.get("late_found"):   # the owner marked it not placed, and Groww has it
+        return (f"<b>{_e(head)}: found at Groww AFTER it was marked not placed.</b> Check Groww now (reference {_e(ref)}). "
+                + result_text({**offer, "late_found": False}))
+    found = ("found at Groww: " if offer.get("found_later") else
+             "recorded by you: " if offer.get("recorded_by_owner") else "")   # an order that was 'not known' and is now known
     if st == "failed":
         return f"<b>{_e(head)}: {found}NOT placed.</b> {_e(offer.get('error') or 'The broker refused it.')}"
     filled = float(offer.get("filled") or 0)

@@ -530,6 +530,12 @@ class Watcher:
         except Exception as e:  # noqa: BLE001
             out["orders_error"] = str(e)
         st.save(fresh_keys=GTT_KEYS)
+        # after the save above: a found order is written to state.json by its own writer, and this save must not undo it
+        try:   # real orders whose outcome is not known: look them up (read-only, this watch's own client)
+            from .live_approval import resolve_outstanding
+            out["approvals"] = resolve_outstanding(self.settings, self._broker)
+        except Exception as e:  # noqa: BLE001
+            out["approvals_error"] = type(e).__name__
         prices = self._prices
         bars_fn = (lambda sym: prices.history(sym, "1y")) if prices is not None else None
         try:

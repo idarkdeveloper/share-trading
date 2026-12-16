@@ -66,7 +66,7 @@ def approved_reference(offer_id: str) -> str:
     return f"AP-{offer_id.upper()}"
 
 
-def build_deps(settings: Any, mode: str) -> Deps:
+def build_deps(settings: Any, mode: str, groww: Any | None = None) -> Deps:
     from . import day_brake, killswitch, safety
     from .bands import book_for as bands_for
     from .broker import LocalPaperBroker
@@ -79,9 +79,11 @@ def build_deps(settings: Any, mode: str) -> Deps:
     free = free_prices(settings)
     calendar = default_calendar(settings)
     holder: dict[str, Any] = {}
+    if groww is not None:      # the watch's own client: no second client, no second login
+        holder["g"] = groww
     notifier = cached_notifier(settings)
 
-    def groww() -> Any:   # a real client, built when first needed (it asks for the cached token, never for a new one needlessly)
+    def broker() -> Any:   # a real client, built when first needed (it asks for the cached token, never for a new one needlessly)
         if "g" not in holder:
             holder["g"] = make_groww(settings, free)
         return holder["g"]
@@ -97,13 +99,13 @@ def build_deps(settings: Any, mode: str) -> Deps:
         return datetime.now(IST)
 
     def price(symbol: str) -> float:
-        return float(groww().latest_price(symbol) if mode == "live" else free(symbol))
+        return float(broker().latest_price(symbol) if mode == "live" else free(symbol))
 
     def cash() -> float:
-        return float(groww().available_cash() if mode == "live" else dry().account().cash)
+        return float(broker().available_cash() if mode == "live" else dry().account().cash)
 
     def sellable(symbol: str) -> float:
-        return float(groww().sellable_qty(symbol)) if mode == "live" else 10 ** 9
+        return float(broker().sellable_qty(symbol)) if mode == "live" else 10 ** 9
 
     def buy_block(symbol: str) -> str | None:
         n = now()
@@ -112,7 +114,7 @@ def build_deps(settings: Any, mode: str) -> Deps:
 
     def place(offer: dict[str, Any], qty: int, ref: str) -> dict[str, Any]:
         if mode == "live":
-            return groww().submit_order(offer["symbol"], offer["side"], qty=qty, reference_id=approved_reference(ref))
+            return broker().submit_order(offer["symbol"], offer["side"], qty=qty, reference_id=approved_reference(ref))
         o = dry().submit_order(offer["symbol"], offer["side"], qty=qty)
         return {**o, "status": o.get("status") or "filled", "filled_quantity": o.get("qty", qty),
                 "average_fill_price": o.get("filled_avg_price")}
@@ -135,21 +137,44 @@ def build_deps(settings: Any, mode: str) -> Deps:
                         telegram_html=html, telegram_plain=text)
 
     def status(order_id: str) -> dict[str, Any]:
-        return groww().confirm_order(order_id, tries=1)
+        return broker().confirm_order(order_id, tries=1)
+
+    def lookup(offer_id: str) -> dict[str, Any]:
+        """Groww's order for the offer's reference, with its ``status``, or {} when Groww has none. READ-ONLY: one GET."""
+        from .groww import classify_status
+        found = broker().order_status_by_reference(approved_reference(offer_id))
+        if not isinstance(found, dict) or not found.get("groww_order_id"):
+            return {}
+        return {**found, "status": classify_status(found.get("order_status"))}
 
     return Deps(now=now, price=price, cash=cash, sellable=sellable, buy_block=buy_block,
                 halted=lambda: killswitch.reason(settings.state_dir, "place an approved order"),
                 market_open=lambda n: safety.market_open(n, calendar), place=place, record=record, send=send,
-                status=status if mode == "live" else None)
+                status=status if mode == "live" else None, lookup=lookup if mode == "live" else None)
 
 
-def approvals_for(settings: Any, *, mode: str | None = None) -> Approvals | None:
+def approvals_for(settings: Any, *, mode: str | None = None, groww: Any | None = None) -> Approvals | None:
     mode = mode or effective_mode(settings)
     if mode is None:
         return None
-    return Approvals(settings.state_dir, build_deps(settings, mode), mode=mode, ttl_min=settings.live_approval_ttl_min,
+    return Approvals(settings.state_dir, build_deps(settings, mode, groww), mode=mode, ttl_min=settings.live_approval_ttl_min,
                      default_budget=settings.live_approval_budget, ddpi_confirmed=settings.groww_ddpi_confirmed,
                      live_orders=settings.groww_live_orders, auto_trade=settings.auto_trade)
+
+
+def resolve_outstanding(settings: Any, broker: Any) -> int:
+    """The watch's look-up of real orders whose outcome is not known, with the watch's own Groww client. Reads the offers file
+    only; builds nothing when no live offer is ``unknown``. Read-only toward Groww. Never raises."""
+    try:
+        from .live_offers import OfferBook
+        offers = OfferBook(Path(settings.state_dir)).load()["offers"].values()
+        if not any(o.get("mode") == "live" and o.get("status") == "unknown" for o in offers):
+            return 0
+        ap = approvals_for(settings, mode="live", groww=broker)
+        return ap.resolve_unknown() if ap is not None else 0
+    except Exception as e:  # noqa: BLE001 - a look-up must never break the watch
+        log.warning("look-up of orders with an unknown outcome failed: %s", type(e).__name__)
+        return 0
 
 
 # ----------------------------------------------------------------------------------------------- sending an offer
