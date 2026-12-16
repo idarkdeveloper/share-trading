@@ -272,7 +272,8 @@ def api_state(settings: Any, approvals: Approvals | None = None) -> dict[str, An
     return {"on": True, "mode": ap.mode, "live_enabled": bool(sw.get("live_enabled")), "scorecard": card,
             "live_orders_flag": bool(getattr(settings, "groww_live_orders", False)), "auto_trade": bool(getattr(settings, "auto_trade", False)),
             "budget": s["budget"], "used": s["used"], "remaining": s["remaining"], "approved_today": s["approved_today"],
-            "open": [_public(o) for o in s["open"]], "recent": [_public(o) for o in s["recent"]], "positions": s["positions"]}
+            "open": [_public(o) for o in s["open"]], "recent": [_public(o) for o in s["recent"]], "positions": s["positions"],
+            **({"approvals_error": s["unreadable"]} if s.get("unreadable") else {})}   # only when the file is damaged: the shape is otherwise unchanged
 
 
 def api_review(settings: Any, offer_id: str, approvals: Approvals | None = None) -> dict[str, Any]:

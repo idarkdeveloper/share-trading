@@ -54,6 +54,18 @@ IN_FLIGHT = ("executing", "placed", "unknown")
 UNKNOWN_SENTENCE = "This offer's order may have reached Groww and its outcome is not known. Check Groww."
 
 
+def _guard_open(o: dict[str, Any]) -> bool:
+    """Is this offer still an open order for its stock and side: pending, being placed, not known, or placed with an unfilled rest."""
+    if o["status"] in ("pending", "executing", "unknown"):
+        return True
+    return o["status"] == "placed" and float(o.get("filled") or 0) < float(o["qty"])
+
+
+class DuplicateOffer(Exception):
+    def __init__(self, side: str, symbol: str, code: str):
+        super().__init__(f"An offer to {side} {symbol} is already open (#{code}).")
+
+
 PRICE_SANITY_PCT = 20.0          # --placed: a price further than this from the offer's needs the owner to say it was checked
 
 
@@ -128,7 +140,18 @@ def _locked(path: Path) -> Iterator[None]:
             yield
 
 
-def _read(path: Path) -> dict[str, Any]:
+class OffersUnreadable(RuntimeError):
+    """The approvals file exists but cannot be read or understood. It is NEVER treated as empty (that would free the whole
+    budget) and never overwritten: every budget-relevant operation refuses until it is repaired."""
+
+    def __init__(self, path: Path):
+        super().__init__(f"The approvals file could not be read; approvals are off until it is repaired: {path}")
+        self.path = path
+
+
+def _read(path: Path, *, strict: bool = False) -> dict[str, Any]:
+    """The JSON object in ``path``. A missing file is {} (an empty book). A file that exists but cannot be read or parsed, or is
+    not an object, is {} unless ``strict``, when it raises ``OffersUnreadable`` (the approvals file always reads strictly)."""
     for attempt in range(6):
         try:
             d = json.loads(path.read_text(encoding="utf-8"))
@@ -138,8 +161,16 @@ def _read(path: Path) -> dict[str, Any]:
             time.sleep(0.02 * (attempt + 1))
             continue
         except ValueError:
+            if strict:
+                raise OffersUnreadable(path) from None
             return {}
-        return d if isinstance(d, dict) else {}
+        if isinstance(d, dict):
+            return d
+        if strict:
+            raise OffersUnreadable(path)
+        return {}
+    if strict:
+        raise OffersUnreadable(path)
     return {}
 
 
@@ -219,7 +250,7 @@ class OfferBook:
         self.path = Path(state_dir) / OFFERS_FILE
 
     def load(self) -> dict[str, Any]:
-        d = _read(self.path)
+        d = _read(self.path, strict=True)
         d.setdefault("offers", {})
         d.setdefault("ledger", {})
         return d
@@ -233,9 +264,15 @@ class OfferBook:
                 offers.pop(o["id"], None)
         atomic_write(self.path, json.dumps(d))
 
-    def add(self, offer: dict[str, Any]) -> None:
+    def add(self, offer: dict[str, Any], *, guard: bool = False) -> None:
+        """Add an offer. ``guard``: under the same lock, refuse (``DuplicateOffer``) when another offer for the same stock, side
+        and mode is open (see ``_guard_open``), so two made at the same moment make one."""
         with _locked(self.path):
             d = self.load()
+            if guard:
+                for x in d["offers"].values():
+                    if x["symbol"] == offer["symbol"] and x["side"] == offer["side"] and x["mode"] == offer["mode"] and _guard_open(x):
+                        raise DuplicateOffer(x["side"], x["symbol"], x["code"])
             d["offers"][offer["id"]] = offer
             self._save(d)
 
@@ -267,6 +304,15 @@ class OfferBook:
                 return None, "No such offer."
             if o["status"] != "pending":
                 return None, _already(o["status"])
+            for x in d["offers"].values():   # under the lock: no second open order for the same stock and side
+                if (x["id"] != o["id"] and x["symbol"] == o["symbol"] and x["side"] == o["side"] and x["mode"] == o["mode"]
+                        and x["status"] != "pending" and _guard_open(x)):
+                    return None, f"An offer to {o['side']} {o['symbol']} is already open (#{x['code']})."
+            if o["side"] == "sell":   # the shares must still be held, read under the lock (an earlier sell may just have finished)
+                have = float(d["ledger"].get(o["mode"], {}).get(o["symbol"], {}).get("qty") or 0)
+                if have + 1e-9 < float(o["qty"]):
+                    return None, (f"{o['symbol']}: only {have:g} held through offers now, selling {o['qty']}: "
+                                  "nothing was sent.")
             if o["side"] == "buy" and limit is not None:
                 led = d["ledger"].get(o["mode"], {})
                 used = sum(float(r.get("cost") or 0) for r in led.values())
@@ -338,6 +384,12 @@ class OfferBook:
                 continue
             total += value
         return total
+
+    def money(self, mode: str, statuses: tuple[str, ...] = IN_FLIGHT) -> tuple[float, float]:
+        """(what is at work in the ledger, what is in flight) from ONE load, so they always belong together."""
+        d = self.load()
+        used = round(sum(float(r.get("cost") or 0) for r in d["ledger"].get(mode, {}).values()), 2)
+        return used, self.placing(d, mode, None, statuses)
 
     def in_flight(self, mode: str, statuses: tuple[str, ...] = IN_FLIGHT) -> float:
         return self.placing(self.load(), mode, None, statuses)
@@ -455,6 +507,13 @@ class Approvals:
         self.require_review = bool(require_review)   # approve() refuses an offer nobody has reviewed (the buttons do it; this is the server's own rule)
 
     # -- helpers ------------------------------------------------------------------------------------------
+    def _book_ok(self) -> None:
+        """Refuse (one plain sentence) while the approvals file cannot be read: a file that cannot be read is never an empty book."""
+        try:
+            self.book.load()
+        except OffersUnreadable as e:
+            raise Refused(str(e)) from None
+
     def budget(self) -> dict[str, Any]:
         return read_budget(self.dir, self.deps.now(), self.default_budget)
 
@@ -501,8 +560,9 @@ class Approvals:
         window = self._window(now, side)
         if window:
             raise Refused(window)
+        self._book_ok()
         for o in self.book.load()["offers"].values():
-            if o["symbol"] == symbol and o["side"] == side and o["mode"] == self.mode and o["status"] in ("pending", "executing", "unknown"):
+            if o["symbol"] == symbol and o["side"] == side and o["mode"] == self.mode and _guard_open(o):
                 raise Refused(f"An offer to {side} {symbol} is already open (#{o['code']}).")
         price = float(self.deps.price(symbol) or 0)
         if not price > 0:
@@ -514,7 +574,8 @@ class Approvals:
             if blocked:
                 raise Refused(blocked)
             target = want if want > 0 else b["budget"] * DEFAULT_SIZE_PCT / 100.0
-            room = b["budget"] - self.book.used(self.mode) - self.book.in_flight(self.mode)
+            used_now, busy_now = self.book.money(self.mode)   # one look at both
+            room = b["budget"] - used_now - busy_now
             amount = min(target, b["max_order"], room, float(self.deps.cash()))
             qty = int(amount // price)
             if qty < 1:
@@ -540,7 +601,10 @@ class Approvals:
                  "created_at": _iso(now), "expires_at": _iso(expires), "status": "pending",
                  "headline": str(rec.get("headline") or "")[:200], "confidence": str(rec.get("confidence") or ""),
                  "history": [{"at": _iso(now), "what": "offered"}]}
-        self.book.add(offer)
+        try:
+            self.book.add(offer, guard=True)
+        except DuplicateOffer as e:
+            raise Refused(str(e)) from None
         return offer
 
     # -- checks -------------------------------------------------------------------------------------------
@@ -586,8 +650,7 @@ class Approvals:
         if side == "buy":
             blocked = self.deps.buy_block(symbol)
             add("market filters", not blocked, blocked or "no filter or brake blocks this buy")
-            used = self.book.used(self.mode)
-            busy = self.book.in_flight(self.mode)   # buys being placed, placed and not filled, or not known: not in the ledger yet
+            used, busy = self.book.money(self.mode)   # buys being placed, placed and not filled, or not known: not in the ledger yet
             add("budget", used + busy + value <= b["budget"] * 1.0001,
                 f"{_inr(used)} at work + {_inr(value)} against a budget of {_inr(b['budget'])}" if not busy else
                 f"{_inr(used)} at work + {_inr(busy)} being placed, unfilled or not known + {_inr(value)} "
@@ -609,6 +672,7 @@ class Approvals:
 
     def review(self, offer_id: str) -> dict[str, Any]:
         """What the Review step shows: the offer, the price now, the cash and every check. Changes nothing but expiry."""
+        self._book_ok()
         offer = self.book.get(offer_id)
         if offer is None:
             raise Refused("No such offer.")
@@ -634,6 +698,10 @@ class Approvals:
             self.book.update(offer["id"], ("pending",), status="expired", event={"at": _iso(now), "what": "expired"})
 
     def expire(self) -> int:
+        try:
+            self.book.load()
+        except OffersUnreadable:
+            return 0
         now = self.deps.now()
         n = 0
         for o in list(self.book.load()["offers"].values()):
@@ -644,6 +712,7 @@ class Approvals:
 
     # -- reject / approve ---------------------------------------------------------------------------------
     def reject(self, offer_id: str, via: str) -> dict[str, Any]:
+        self._book_ok()
         now = self.deps.now()
         o = self.book.update(offer_id, ("pending",), status="rejected", event={"at": _iso(now), "what": f"rejected via {via}"})
         if o is None:
@@ -653,6 +722,7 @@ class Approvals:
 
     def approve(self, offer_id: str, via: str) -> dict[str, Any]:
         """Check everything again, then place the order once. Returns the offer as it ends up; Refused says why not."""
+        self._book_ok()
         offer = self.book.get(offer_id)
         if offer is None:
             raise Refused("No such offer.")
@@ -771,6 +841,11 @@ class Approvals:
         self.results = {}
         if self.deps.lookup is None or self.deps.halted():
             return 0
+        try:
+            self.book.load()
+        except OffersUnreadable as e:
+            log.warning("%s", e)
+            return 0
         n = looked = 0
         due = sorted((o for o in self.book.load()["offers"].values()
                       if o["mode"] == self.mode and o["status"] == "unknown" and (only is None or o["id"] == only)),
@@ -844,6 +919,7 @@ class Approvals:
         halted = self.deps.halted()
         if halted:
             raise Refused(halted)
+        self._book_ok()
         cur = self.book.get(offer_id)
         if cur is None or cur["mode"] != self.mode:
             raise Refused("No such offer.")
@@ -935,17 +1011,22 @@ class Approvals:
     # -- views --------------------------------------------------------------------------------------------
     def summary(self) -> dict[str, Any]:
         now = self.deps.now()
-        d = self.book.load()
+        try:
+            d = self.book.load()
+        except OffersUnreadable as e:   # shown, never treated as an empty book: nothing is free, nothing is open
+            b = self.budget()
+            return {"mode": self.mode, "budget": b, "used": b["budget"], "remaining": 0.0, "approved_today": 0, "open": [], "recent": [],
+                    "positions": {}, "unreadable": str(e)}
         today = now.astimezone(IST).date().isoformat()
         mine = [o for o in d["offers"].values() if o["mode"] == self.mode]
         b = self.budget()
-        used = self.book.used(self.mode)
+        used = round(sum(float(r.get("cost") or 0) for r in d["ledger"].get(self.mode, {}).values()), 2)
         return {"mode": self.mode, "budget": b, "used": used, "remaining": round(b["budget"] - used, 2),
                 "approved_today": sum(1 for o in mine if o.get("approved_at", "")[:10] == today),
                 "open": sorted((o for o in mine if o["status"] == "pending" and (_parse(o["expires_at"]) or now) > now),
                                key=lambda o: o["created_at"]),
                 "recent": self._recent(mine),
-                "positions": self.book.ledger(self.mode)}
+                "positions": d["ledger"].get(self.mode, {})}
 
 
 # ----------------------------------------------------------------------------------------------- messages

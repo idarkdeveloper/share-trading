@@ -282,7 +282,13 @@ def cmd_offer_outcome(args: argparse.Namespace) -> int:
         return 1
     key = str(args.offer).strip()
     low = key.lower()
-    hits = [o for o in ap.book.load()["offers"].values()
+    from .live_offers import OffersUnreadable
+    try:
+        every = list(ap.book.load()["offers"].values())
+    except OffersUnreadable as e:
+        print(f"{e} (nothing was done)")
+        return 1
+    hits = [o for o in every
             if o["mode"] == "live" and o["status"] == "unknown" and (o["id"] == low or str(o["code"]).lower() == low)]
     if not hits:
         print(f"No offer with code or id {key} has an unknown outcome (nothing was done).")
