@@ -8,6 +8,7 @@ import '../data/services.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../widgets/watch_star.dart';
 import 'commands.dart';
 import 'dictation.dart';
 
@@ -183,40 +184,49 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         for (final m in _matches)
-          InkWell(
-            onTap: strAt(m, 'symbol') == null
-                ? null
-                : () => widget.onOpenStock(strAt(m, 'symbol')!),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: Tokens.minTouch + 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      strAt(m, 'symbol') ?? 'Unknown',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Tokens.text,
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: strAt(m, 'symbol') == null
+                      ? null
+                      : () => widget.onOpenStock(strAt(m, 'symbol')!),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: Tokens.minTouch + 8,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            strAt(m, 'symbol') ?? 'Unknown',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: Tokens.text,
+                            ),
+                          ),
+                          if (strAt(m, 'name') != null)
+                            Text(
+                              strAt(m, 'name')!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Tokens.muted,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    if (strAt(m, 'name') != null)
-                      Text(
-                        strAt(m, 'name')!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Tokens.muted,
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+              if (strAt(m, 'symbol') != null) WatchStar(strAt(m, 'symbol')!),
+            ],
           ),
       ],
     ),

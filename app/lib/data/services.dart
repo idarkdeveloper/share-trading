@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../pairing/device_key.dart';
 import 'api_client.dart';
 import '../more/settings.dart';
+import '../more/watchlist.dart';
 import 'cache.dart';
 import 'secret_store.dart';
 import 'view_store.dart';
@@ -15,8 +16,10 @@ class AppServices {
     required this.secrets,
     required this.key,
     AppSettings? settings,
+    Watchlist? watchlist,
     DateTime Function()? now,
   }) : settings = settings ?? AppSettings(),
+       watchlist = watchlist ?? Watchlist(),
        _now = now ?? DateTime.now {
     mode = _store('/v1/mode');
     // the portfolio's own `stale` flag and market_closed decide; a long window leaves age out of it
@@ -32,6 +35,7 @@ class AppServices {
   final SecretStore secrets;
   final DeviceKey key;
   final AppSettings settings;
+  final Watchlist watchlist;
   final DateTime Function() _now;
   late final ViewStore mode, portfolio, offers, ideas, practice, system;
   final Map<String, ViewStore> _stocks = {};

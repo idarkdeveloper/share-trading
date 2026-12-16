@@ -13,6 +13,7 @@ import '../widgets/store_view.dart';
 import 'holding_card.dart';
 import 'holdings_page.dart';
 import 'idea_row.dart';
+import 'watch_row.dart';
 import 'waiting_order_page.dart';
 
 const _shown = 4;
@@ -27,7 +28,12 @@ class HomeScreen extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: sv.refreshHome,
       child: ListenableBuilder(
-        listenable: Listenable.merge([sv.portfolio, sv.offers, sv.ideas]),
+        listenable: Listenable.merge([
+          sv.portfolio,
+          sv.offers,
+          sv.ideas,
+          sv.watchlist,
+        ]),
         builder: (context, _) {
           final p = sv.portfolio.state;
           final children = <Widget>[
@@ -41,6 +47,10 @@ class HomeScreen extends StatelessWidget {
             else ...[
               _Total(state: p),
               _Banner(offers: rowsAt(sv.offers.state.data, 'open')),
+              _WatchlistSection(
+                symbols: sv.watchlist.symbols,
+                onOpenStock: onOpenStock,
+              ),
               _Holdings(
                 holdings: rowsAt(p.data, 'holdings'),
                 onOpenStock: onOpenStock,
@@ -324,6 +334,35 @@ class _Ideas extends StatelessWidget {
                   ? null
                   : () => onOpenStock(strAt(r, 'symbol')!),
             ),
+      ],
+    );
+  }
+}
+
+class _WatchlistSection extends StatelessWidget {
+  const _WatchlistSection({required this.symbols, required this.onOpenStock});
+  final List<String> symbols;
+  final void Function(String) onOpenStock;
+
+  @override
+  Widget build(BuildContext context) {
+    if (symbols.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 16, bottom: 8),
+          child: Text(
+            'Watchlist',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Tokens.text,
+            ),
+          ),
+        ),
+        for (final s in symbols.take(10))
+          WatchRow(s, onTap: () => onOpenStock(s)),
       ],
     );
   }

@@ -11,6 +11,7 @@ import 'ideas/ideas_screen.dart';
 import 'more/app_lock.dart';
 import 'more/more_screen.dart';
 import 'more/settings.dart';
+import 'more/watchlist.dart';
 import 'more/unpair.dart';
 import 'pairing/device_key.dart';
 import 'pairing/pair_link.dart';
@@ -31,6 +32,7 @@ class Platform {
     Cache? cache,
     ConnectionStore? connection,
     AppSettings? settings,
+    Watchlist? watchlist,
     Authenticator? authenticator,
     Dictation? dictation,
   }) : secrets = secrets ?? AndroidSecretStore(),
@@ -38,6 +40,7 @@ class Platform {
        cache = cache ?? PrefsCache(),
        connection = connection ?? ConnectionStore(),
        settings = settings ?? AppSettings(),
+       watchlist = watchlist ?? Watchlist(),
        authenticator = authenticator ?? PhoneAuthenticator(),
        dictation = dictation ?? PhoneDictation();
   final SecretStore secrets;
@@ -45,6 +48,7 @@ class Platform {
   final Cache cache;
   final ConnectionStore connection;
   final AppSettings settings;
+  final Watchlist watchlist;
   final Authenticator authenticator;
   final Dictation dictation;
 }
@@ -79,10 +83,12 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
     secrets: p.secrets,
     key: p.key,
     settings: p.settings,
+    watchlist: p.watchlist,
   );
 
   Future<void> _boot() async {
     await p.settings.load();
+    await p.watchlist.load();
     final c = await p.connection.load();
     final secret = await p.secrets.read();
     if (c != null && secret != null && secret.isNotEmpty) {
@@ -124,6 +130,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
       secrets: MemorySecretStore('demo'),
       key: p.key,
       settings: p.settings,
+      watchlist: p.watchlist,
     );
   });
 

@@ -9,6 +9,7 @@ import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/freshness_line.dart';
+import '../widgets/watch_star.dart';
 import 'price_chart.dart';
 
 const _ranges = ['1D', '1W', '1M', '1Y', 'Max'];
@@ -30,6 +31,7 @@ class StockScreen extends StatefulWidget {
 
 class _StockScreenState extends State<StockScreen> {
   String? _range;
+  bool _candles = false;
   bool _started = false;
 
   @override
@@ -39,6 +41,11 @@ class _StockScreenState extends State<StockScreen> {
       _started = true;
       ServicesScope.of(context).stock(widget.symbol).load();
     }
+  }
+
+  List<Map<String, dynamic>> _rows(Json? d, String range) {
+    final key = _candleKey[range];
+    return key == null ? const [] : rowsAt(mapAt(d, 'candles'), key);
   }
 
   List<double> _closes(Json? d, String range) {
@@ -63,6 +70,7 @@ class _StockScreenState extends State<StockScreen> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
+        actions: [WatchStar(widget.symbol)],
       ),
       body: RefreshIndicator(
         onRefresh: store.refresh,
@@ -250,7 +258,59 @@ class _StockScreenState extends State<StockScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            PriceChart(_closes(d, range)),
+            Row(
+              children: [
+                for (final m in ['Line', 'Candles'])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Semantics(
+                      button: true,
+                      selected: (m == 'Candles') == _candles,
+                      label: '$m chart',
+                      child: ExcludeSemantics(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () =>
+                              setState(() => _candles = m == 'Candles'),
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minHeight: Tokens.minTouch,
+                              minWidth: Tokens.minTouch,
+                            ),
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: (m == 'Candles') == _candles
+                                    ? Tokens.accent
+                                    : Tokens.edge,
+                              ),
+                              color: (m == 'Candles') == _candles
+                                  ? Tokens.accent
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              m,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Tokens.text,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _candles
+                ? CandleChart(_rows(d, range))
+                : PriceChart(_closes(d, range)),
+            const SizedBox(height: 12),
+            RangeStats(_rows(d, range)),
           ],
         ),
       ),
