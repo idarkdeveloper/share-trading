@@ -990,6 +990,7 @@ class GrowwBroker:
             "groww_order_id": groww_order_id,
             "order_status": st.get("order_status"),
             "filled_quantity": float(st.get("filled_quantity") or 0),
+            "filled_quantity_missing": st.get("filled_quantity") is None,   # the read gave no figure (0.0 above is then only a default)
             "average_fill_price": None,
             "remark": st.get("remark") or st.get("error"),
             "status": classify_status(st.get("order_status")),

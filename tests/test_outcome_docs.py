@@ -22,7 +22,7 @@ def test_the_runbook_names_every_owner_command_flag_and_check():
     for word in ("If an order's outcome is not known", "offer-outcome 3F9A", "--not-placed", "--placed 47 419.50", "--without-lookup",
                  "--price-checked", "--list", "state/offer_outcome.log", "Before relying on this", "no such order", "NOT CONFIRMED",
                  "executing", "uses up one of the 30", "cannot record an order that is still open", "rolling the server back",
-                 "live_offers.json.bak", "schema", "stock, side, quantity and time", "placed and not fully filled", "reconcil"):
+                 "live_offers.json.bak", "schema", "buys_off", "day_brake.json.damaged", "it is still open at Groww, so a final fill cannot be recorded", "stock, side, quantity and time", "placed and not fully filled", "reconcil"):
         assert word in RUNBOOK, word
     assert "never overwritten" in RUNBOOK and "one Groww login" in RUNBOOK and "found at Groww" in RUNBOOK
 
@@ -36,7 +36,8 @@ def test_the_runbook_quotes_the_sentences_the_code_says():
 def test_the_plans_wording_list_has_every_sentence_the_code_says():
     for s in _sentences():
         assert s in PLAN, s
-    for s in ("Groww returned an order that does not match this offer", "could not record it", "found at Groww AFTER it was marked not placed",
+    for s in ("it is still open at Groww, so a final fill cannot be recorded", "buys_off", "were not looked up", "The look-ups failed, so orders of unknown outcome were not confirmed",
+              "Groww returned an order that does not match this offer", "could not record it", "found at Groww AFTER it was marked not placed",
               "differs from what you recorded", "--without-lookup", "--price-checked", "offer-outcome {code} --placed QTY PRICE",
               "Groww shows this order as {STATUS}, with nothing filled", "is already open (#{code})", "being placed right now",
               "placed and not fully filled yet", "Nothing was overwritten"):

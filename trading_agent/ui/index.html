@@ -886,7 +886,8 @@
     $("apr-sub").textContent = quiet ? `no offer waiting · ${inr(APR.used)} of ${inr(b.budget)} at work`
       : live ? "each order is sent to Groww only after you approve it" : "orders go to a practice account until the paper scorecard is green";
     $("apr-body").innerHTML = `
-      ${APR.approvals_error ? `<div class="sub" role="alert" class="pl-loss">${esc(APR.approvals_error)}</div>` : ""}
+      ${APR.approvals_error ? `<div class="sub pl-loss" role="alert">${esc(APR.approvals_error)}</div>` : ""}
+      ${APR.buys_off ? `<div class="sub pl-loss" role="alert">${esc(APR.buys_off)}</div>` : ""}
       <div class="apr-budget"><div class="apr-meter" role="img" aria-label="${pctUsed.toFixed(0)}% of the budget is at work"><span style="width:${pctUsed.toFixed(1)}%"></span></div>
         <div class="sub">At work ${inr(APR.used)} of a ${inr(b.budget)} budget · ${inr(APR.remaining)} free · one order at most ${inr(b.max_order)} (${esc(b.max_order_pct)}%) · approved today ${esc(APR.approved_today)}${b.pending_raise ? ` · raise to ${inr(b.pending_raise.amount)} at ${esc(aprTime(b.pending_raise.effective_at))} IST` : ""}</div></div>
       <div class="apr-list">${open.length ? open.map(aprOfferRow).join("") : '<div class="sub">No offer is waiting. When the agent recommends a buy or sell that passes the rules, it appears here and in Telegram and email.</div>'}</div>

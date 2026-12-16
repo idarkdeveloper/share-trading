@@ -96,7 +96,7 @@ def test_the_review_of_a_buy_says_the_budget_file_is_the_reason(tmp_path):
     assert r["ok"] is False and any("budget file could not be read" in c[2] for c in failed)
     with pytest.raises(Refused, match="budget file could not be read"):
         a.approve(offer["id"], "app")
-    assert a.summary()["unreadable"].startswith("The budget file could not be read")
+    assert a.summary()["buys_off"].startswith("The budget file could not be read") and "unreadable" not in a.summary()
 
 
 # ---------------------------------------------------------------- I4b: the day-brake file

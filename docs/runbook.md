@@ -1197,7 +1197,7 @@ order by itself: about once a minute it reads one placed order at Groww (read-on
 filled it records the fill (once), when Groww shows it rejected, cancelled or expired with nothing filled it marks the offer failed
 ("Groww shows this order as REJECTED, with nothing filled."). A read that failed or does not match the offer changes nothing. Look now, or
 resolve it yourself, with the same command: `python -m trading_agent offer-outcome 3F9A` (it also takes an offer whose state is
-`placed`; `--not-placed` is refused while Groww shows the order or any of it is filled; `--placed QTY PRICE` records the final fill).
+`placed`; `--not-placed` is refused while Groww shows the order or any of it is filled; `--placed QTY PRICE` records the final fill, and is refused while Groww shows the order as still open: "Groww shows this order as OPEN: it is still open at Groww, so a final fill cannot be recorded (the rest can still fill). Cancel it in the Groww app, or wait until it has finished.").
 `python -m trading_agent offer-outcome --list` lists every live offer that is unknown, placed or executing, and says whether the approvals
 file can be read: that is the check before rolling back.
 
@@ -1207,7 +1207,11 @@ file can be read: that is the check before rolling back.
 - The budget file `state/live_budget.json`: "The budget file could not be read; buys are off until it is repaired: <path>". Buys are off
   (the default budget is NOT used); sells and the kill switch work. A MISSING budget file is a fresh install and uses
   LIVE_APPROVAL_BUDGET (₹1,00,000 by default).
-- The day-brake file: "day brake: its file could not be read, so the brake counts as ON: no new buys until it is repaired: <path>".
+- The day-brake file: "day brake: its file could not be read, so the brake counts as ON: no new buys until it is repaired: <path>". The
+  day-brake check never overwrites it. Repair it, or move it away (`mv state/day_brake.json state/day_brake.json.damaged`): the next check
+  creates a fresh one. Sells and the kill switch work meanwhile.
+- A damaged budget or day-brake file turns off BUYS only: the pages, the phone feed and the dashboard show "buys off" with the sentence
+  (`buys_off`), and a sell can still be reviewed and placed. A damaged approvals file switches everything off (`approvals_error`).
 - The last good copy of the approvals file is kept beside it as `state/live_offers.json.bak` (the copy from before the latest save; the
   other files have none). It is never restored by itself. To restore: stop the watch, dashboard and app-bridge services; look at both files
   (`python -m json.tool state/live_offers.json.bak > /dev/null` says whether the copy reads); keep the damaged file

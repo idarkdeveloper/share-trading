@@ -137,6 +137,10 @@ def evaluate(settings: Any, broker: Any, prev_close: Callable[[str], float | Non
     when the brake is on (set now or earlier today), else None. Never raises."""
     n = (now or _now()).astimezone(IST)
     sd = Path(settings.state_dir)
+    broken = damaged(sd)
+    if broken:   # a file that exists but cannot be read is never overwritten here: the brake stays ON for buys until it is repaired
+        log.warning("%s", broken)
+        return None
     rec = active(sd, n)
     if rec is not None:
         return rec

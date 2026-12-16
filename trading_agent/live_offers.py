@@ -475,21 +475,41 @@ class OfferBook:
             self._fill_ledger(d, mode, symbol, side, qty, price)
             self._save(d)
 
-    def settle(self, offer_id: str, expect: tuple[str, ...], fill: tuple[str, str, str, float, float] | None, **fields: Any) -> dict[str, Any] | None:
+    def settle(self, offer_id: str, expect: tuple[str, ...], fill: tuple[str, str, str, float, float] | None, *,
+               cumulative: tuple[float, float] | None = None, **fields: Any) -> dict[str, Any] | None:
         """``update`` and the ledger fill ``(mode, symbol, side, qty, price)`` in ONE write, under one lock: at no instant is the
         money in neither the in-flight count nor the ledger, so two approvals cannot both take the last of the budget. Nothing is
-        written (and None is returned) when the offer's status is not one of ``expect``."""
+        written (and None is returned) when the offer's status is not one of ``expect``.
+
+        ``cumulative=(filled, average price)``: the ABSOLUTE figure of what has filled in all. What is added to the ledger is the
+        difference from what this offer has already booked, worked out HERE under the lock from the stored figure (so two readers
+        of the same fill, or a reader and the owner, can never both add it), costed so that the ledger's total for the offer is the
+        cumulative quantity times the cumulative average. A figure below the stored one is not written (None). ``fill`` then only
+        names (mode, symbol, side)."""
         with _locked(self.path):
             d = self.load()
             o = d["offers"].get(str(offer_id))
             if o is None or o["status"] not in expect:
                 return None
+            prev = float(o.get("filled") or 0)
+            if cumulative is not None and cumulative[0] + 1e-9 < prev:
+                return None
             hist = fields.pop("event", None)
             o.update(fields)
             if hist:
                 o.setdefault("history", []).append(hist)
-            if fill is not None and fill[3] and fill[3] > 0:
+            if cumulative is not None and fill is not None:
+                cum, avg = cumulative
+                new = cum - prev
+                if new > 1e-9:
+                    booked = float(o["booked_cost"]) if o.get("booked_cost") is not None else prev * float(o.get("fill_price") or 0)
+                    slice_cost = cum * avg - booked
+                    self._fill_ledger(d, fill[0], fill[1], fill[2], new, slice_cost / new if slice_cost > 0 else avg)
+                    o["booked_cost"] = round(cum * avg, 4)
+                o["filled"], o["fill_price"] = max(prev, cum), avg
+            elif fill is not None and fill[3] and fill[3] > 0:
                 self._fill_ledger(d, *fill)
+                o["booked_cost"] = round(float(o.get("booked_cost") or 0) + fill[3] * fill[4], 4)
             self._save(d)
             return o
 
@@ -965,7 +985,7 @@ class Approvals:
                 self.results[oid] = {"kind": "incomplete", "detail": "the status read did not answer"}
                 return None
             order = {**found, **{k: v for k, v in st.items() if v is not None}}
-            if _num(st.get("filled_quantity")) == 0 and (_num(found.get("filled_quantity")) or 0) > 0:
+            if (_num(st.get("filled_quantity")) == 0 or st.get("filled_quantity_missing")) and (_num(found.get("filled_quantity")) or 0) > 0:
                 order["filled_quantity"] = found["filled_quantity"]   # a zero from a read that gave no figure is not a real figure
         bad = check_found(taken, order)
         if bad is not None:
@@ -1022,6 +1042,10 @@ class Approvals:
         """The owner has checked Groww and says it was placed: ``unknown`` -> ``done`` with what he says filled, through the
         same code a looked-up placement uses. Sends nothing to Groww."""
         cur = self._owner_may_act(offer_id)
+        seen = self.results.get(offer_id) or {}
+        if cur["status"] == "placed" and seen.get("kind") == "open":
+            raise Refused(f"Groww shows this order as {seen.get('detail') or 'OPEN'}: it is still open at Groww, so a final fill cannot be "
+                          "recorded (the rest can still fill). Cancel it in the Groww app, or wait until it has finished.")
         already = float(cur.get("filled") or 0) if cur["status"] == "placed" else 0.0
         if isinstance(qty, bool) or not isinstance(qty, (int, float)) or not math.isfinite(qty) or qty != int(qty) \
                 or qty < 1 or qty > int(cur["qty"]):
@@ -1037,7 +1061,7 @@ class Approvals:
             raise Refused(f"At least {already:g} is already filled (it is in the ledger): the final quantity cannot be lower.")
         if cur["status"] == "placed":   # the final fill of an order that was open: the new part goes into the ledger with the status
             settled = self.book.settle(offer_id, ("placed",), (self.mode, cur["symbol"], cur["side"], qty - already, float(price)),
-                                                 status="done", filled=qty, fill_price=float(price), resolved_by=via, recorded_by_owner=True,
+                                                 cumulative=(float(qty), float(price)), status="done", resolved_by=via, recorded_by_owner=True,
                                                  error=None, event={"at": _iso(self.deps.now()), "what": f"recorded as placed via {via}"})
             if settled is None:
                 cur2 = self.book.get(offer_id)
@@ -1113,8 +1137,9 @@ class Approvals:
             self.results[oid] = {"kind": "incomplete", "detail": "the read did not say what the order's status is"}
             return False
         order = {**base, **{k: v for k, v in got.items() if v is not None}}
-        if _num(got.get("filled_quantity")) == 0 and float(o.get("filled") or 0) > 0:
-            order["filled_quantity"] = o["filled"]     # a zero from a read that gave no figure is not a real figure
+        no_figure = bool(got.get("filled_quantity_missing")) or got.get("filled_quantity") is None
+        if no_figure:
+            order.pop("filled_quantity", None)          # a figure the read did not give is missing, never an explicit 0
         bad = check_found(o, order)
         if bad is not None:
             self.results[oid] = {"kind": bad[0], "detail": bad[1]}
@@ -1126,6 +1151,9 @@ class Approvals:
                     log.warning("could not send the mismatch alert: %s", type(e).__name__)
             return False
         kind = order.get("status") if order.get("status") in ("filled", "failed", "open") else classify_status(order["order_status"])
+        if kind == "failed" and no_figure:   # rejected/cancelled with no filled figure: it may have part filled; only an explicit 0 says nothing did
+            self.results[oid] = {"kind": "incomplete", "detail": "the read gave no filled figure"}
+            return False
         filled = _filled(order)
         already = float(o.get("filled") or 0)
         if filled + 1e-9 < already:
@@ -1141,7 +1169,7 @@ class Approvals:
         if kind == "open":
             self.results[oid] = {"kind": "open", "detail": str(order["order_status"])}
             if new > 0:   # a part fill while it is still open: the ledger gets it, the rest stays counted, no message
-                self.book.settle(oid, ("placed",), fill, status="placed", filled=filled, fill_price=px, order={**(o.get("order") or {}), **result},
+                self.book.settle(oid, ("placed",), fill, cumulative=(filled, px), status="placed", order={**(o.get("order") or {}), **result},
                                  event=event)
                 self._record_quietly(o, full)
             return False
@@ -1156,7 +1184,7 @@ class Approvals:
             if not told:   # the watch's own "did not go through" email already said it: one message, not two
                 self._tell(done)
             return True
-        done = self.book.settle(oid, ("placed",), fill, status="done", filled=filled, fill_price=px,
+        done = self.book.settle(oid, ("placed",), fill, cumulative=(filled, px), status="done",
                                 order={**(o.get("order") or {}), **result}, reconciled=True, event=event)
         if done is None:
             return False
@@ -1227,14 +1255,16 @@ class Approvals:
         today = now.astimezone(IST).date().isoformat()
         mine = [o for o in d["offers"].values() if o["mode"] == self.mode]
         b = self.budget()
-        broken = b.get("unreadable")
+        broken = None
+        buys_off = b.get("unreadable")
         used = round(sum(float(r.get("cost") or 0) for r in d["ledger"].get(self.mode, {}).values()), 2)
         return {"mode": self.mode, "budget": b, "used": used, "remaining": round(b["budget"] - used, 2),
                 "approved_today": sum(1 for o in mine if o.get("approved_at", "")[:10] == today),
                 "open": sorted((o for o in mine if o["status"] == "pending" and (_parse(o["expires_at"]) or now) > now),
                                key=lambda o: o["created_at"]),
                 "recent": self._recent(mine),
-                "positions": d["ledger"].get(self.mode, {}), **({"unreadable": broken} if broken else {})}
+                "positions": d["ledger"].get(self.mode, {}), **({"unreadable": broken} if broken else {}),
+                **({"buys_off": buys_off} if buys_off else {})}
 
 
 # ----------------------------------------------------------------------------------------------- messages

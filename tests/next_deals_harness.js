@@ -1383,6 +1383,18 @@ check("model: a damaged money file (the engine's approvals_error) is the page-wi
   const ok = ApprovalsModel.build({approvals: res(fxd("live")), state: res(fxd("state_live"))}, NOW, EMPTY());
   assert.notStrictEqual(ok.blocked, msg);
 });
+check("model: a damaged budget or day-brake file (buys_off) turns BUYS off only: a sell stays reviewable, in the engine's own words", () => {
+  const msg = "The budget file could not be read; buys are off until it is repaired: /state/live_budget.json";
+  const base = fxd("live");
+  const mixed = Object.assign({}, base, {buys_off: msg, open: [Object.assign({}, base.open[0], {side: "buy"}), Object.assign({}, base.open[0], {id: "ffffffffffff", code: "FFFF", side: "sell"})]});
+  const v = ApprovalsModel.build({approvals: res(mixed), state: res(fxd("state_live"))}, NOW, EMPTY());
+  assert.notStrictEqual(v.blocked, msg);
+  const buy = v.offers.find((o) => o.side === "buy" || /buy/i.test(o.title || "")), sell = v.offers.find((o) => o !== buy);
+  assert.ok(buy && sell);
+  assert.strictEqual(buy.actions.review.enabled, false); assert.strictEqual(buy.actions.place.reason, msg);
+  assert.strictEqual(sell.actions.place.reason === msg, false);
+  assert.notStrictEqual(sell.actions.review.reason, msg);
+});
 check("stuck Unknown: in neither list it ends only once the page clock is 5 minutes past the offer's own expiry; never without a known expiry", async () => {
   const exp = Date.parse(O0.expires_at), mk = async () => { const r = rigD(), {root} = await shown(r); await unknownOnce(r, root, O0.id); r.ap.open = r.ap.open.filter((o) => o.id !== O0.id); return {r, root}; };
   const tickReads = async (r, k) => { for (let i = 0; i < (k || 6); i++) { r.tickAll(); await flush(); } };

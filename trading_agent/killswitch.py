@@ -46,6 +46,7 @@ UNKNOWN_HOW = {
     "limit": "over the look-up limit, so it was not looked up",
     "time": "out of time, so it was not looked up",
     "pending": "orders of unknown outcome are still being looked up; a second message follows",
+    "released": "trading was released before it was looked up, so it was not looked up",
     "lookup_failed": "the look-up at Groww failed, so it is not known whether the order is open",
     "not_found_open": "looked up at Groww and not found open",
     "not_identified": "Groww returned an order that could not be identified as this offer's",
@@ -171,18 +172,35 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
 
 def _finish_lookups(state_dir: Path, late: dict[str, Any], report: dict[str, Any], notifier: Any | None) -> None:
     """Step 6 after the answer: the look-ups, on a copy of the report; the result goes out in the second alert and is kept for the
-    next state read (``lookup_result``)."""
+    next state read (``lookup_result``). It acts only while the SAME stop is still on: after a release it cancels nothing and
+    writes no result. If the look-ups themselves fail, the owner is told so. Never raises."""
+    stop = (status(state_dir) or {}).get("at")
+
+    def alive() -> bool:
+        rec = status(state_dir)
+        return rec is not None and rec.get("at") == stop
+
     try:
         snap = {k: (list(v) if isinstance(v, list) else v) for k, v in report.items()}
-        _settle_unknown(late["broker"], late["pending"], snap)
-        text = summary(snap)
         try:
-            atomic_write(Path(state_dir) / LOOKUPS_FILE, json.dumps({"at": datetime.now(IST).isoformat(timespec="seconds"), "summary": text}))
-        except OSError as e:
-            log.warning("could not write the look-up result: %s", e)
-        _alert(notifier, "[HALT] orders of unknown outcome looked up", text)
+            _settle_unknown(late["broker"], late["pending"], snap, alive)
+            text = summary(snap)
+        except Exception as e:  # noqa: BLE001
+            log.warning("kill switch: the look-ups of unknown orders failed (%s)", type(e).__name__)
+            text = ("The look-ups failed, so orders of unknown outcome were not confirmed. Check the Groww app for those orders: "
+                    + "; ".join(report.get("orders_unknown") or []) + ".")
+        if alive():
+            try:
+                atomic_write(Path(state_dir) / LOOKUPS_FILE, json.dumps({"at": datetime.now(IST).isoformat(timespec="seconds"), "summary": text}))
+            except OSError as e:
+                log.warning("could not write the look-up result: %s", e)
+            _alert(notifier, "[HALT] orders of unknown outcome looked up", text)
+        else:
+            _alert(notifier, "[HALT] orders of unknown outcome were not looked up",
+                   "Trading was released before the look-ups finished, so nothing more was asked of Groww and nothing was cancelled. "
+                   "Check the Groww app for orders of unknown outcome (python -m trading_agent offer-outcome --list).")
     except Exception as e:  # noqa: BLE001 - never raises
-        log.warning("kill switch: the look-ups of unknown orders failed (%s)", type(e).__name__)
+        log.warning("kill switch: the look-up thread failed (%s)", type(e).__name__)
 
 
 def release(settings: Any, *, by: str, notifier: Any | None = None, now: datetime | None = None) -> bool:
@@ -328,7 +346,8 @@ def _report_unknown(out: dict[str, Any], items: list[dict[str, Any]], how: str) 
         out["orders_unknown_how"].append(how)
 
 
-def _settle_unknown(broker: Any, pending: list[dict[str, Any]], out: dict[str, Any]) -> None:
+def _settle_unknown(broker: Any, pending: list[dict[str, Any]], out: dict[str, Any],
+                    alive: Callable[[], bool] | None = None) -> None:
     """Orders of unknown outcome that today's list did not show: one look-up by reference each (read-only), bounded in count,
     in total time and per request. It cancels ONLY an order the answer positively identifies as that offer's own and open:
     this order id, the exact reference, the same symbol and side, a real status that reads open. Everything else is
@@ -341,6 +360,9 @@ def _settle_unknown(broker: Any, pending: list[dict[str, Any]], out: dict[str, A
     started = _monotonic()
     looked = 0
     for u in pending:
+        if alive is not None and not alive():   # trading was released while these waited: nothing more is asked or cancelled
+            _report_unknown(out, [u], "released")
+            continue
         if looked >= UNKNOWN_LOOKUP_MAX:
             _report_unknown(out, [u], "limit")
             continue
@@ -355,7 +377,7 @@ def _settle_unknown(broker: Any, pending: list[dict[str, Any]], out: dict[str, A
                 offer = {**u["offer"], "reference": u["reference"]}
                 if check_found(offer, found, strict=True, need_price=False) is not None:
                     how = "not_identified"
-                elif classify_status(found.get("order_status")) == "open":
+                elif classify_status(found.get("order_status")) == "open" and (alive is None or alive()):
                     line = f"{u['line'].rsplit(' (ref', 1)[0]} (id {found['groww_order_id']}, ref {u['reference']})"
                     try:
                         broker.cancel_order(found["groww_order_id"])

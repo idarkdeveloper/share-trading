@@ -176,6 +176,7 @@
     var real = realOffer(o, ctx.mode), v = verdict(entry, o, ctx.mode);
 
     var why = ctx.blocked;                                                   // the reasons Review and Place are off, first match wins
+    if (!why && ctx.buysOff && o.side === "buy") why = ctx.buysOff;           // a damaged budget or day-brake file: buys are off, sells are not
     if (!why && !ctx.clock) why = NO_CLOCK;
     if (!why && unknown) why = UNKNOWN;
     if (!why && busy) why = BUSY;
@@ -286,6 +287,7 @@
       ap.recent.some(function (r) { return r.status === "executing"; });   // an order is being placed or its result is not known: no second one
     var ctx = {now: now, clock: clockOk(now), mode: ap.mode, blocked: badLocal ? BAD_LOCAL : blockedReason(sr, ap, local), badLocal: badLocal, approving: approving, busy: busy,
       unknown: unknownMap, reviews: plain(local.reviews) ? local.reviews : {}};
+    ctx.buysOff = typeof ap.buys_off === "string" && ap.buys_off ? ap.buys_off : null;
     var offers = ap.open.map(function (o) { try { return offerView(o, ctx); } catch (e) { return closedOffer(o); } });
     return {state: "ready", mode: ap.mode === "dry" ? MODE_DRY : MODE_REAL, blocked: ctx.blocked, budget: budgetRows(ap, now), budgetNote: BUDGET_NOTE, offers: offers,
       noOffers: offers.length === 0 ? "No offer is waiting for your approval." : null,

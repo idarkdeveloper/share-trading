@@ -275,6 +275,8 @@ class Views:
             "recent": [_public_offer(o) for o in offers.get("recent") or []] if on else []}
         if isinstance(offers.get("approvals_error"), str) and offers["approvals_error"]:   # only when a money file is damaged
             doc["approvals_error"] = _text(offers["approvals_error"])
+        if isinstance(offers.get("buys_off"), str) and offers["buys_off"]:   # only while a budget or day-brake file is damaged
+            doc["buys_off"] = _text(offers["buys_off"])
         self._put(app_feed.OFFERS_FILE, doc)
         return doc
 
