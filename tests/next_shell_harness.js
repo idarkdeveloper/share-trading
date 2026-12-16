@@ -178,7 +178,8 @@ check("interpret: the as-of time is only a time the engine gave, never invented"
   assert.strictEqual(A.interpret(ok(STATE({now: undefined})), ok({on: false})).asOf, null);
   for (const t of ["", "soon", 0, "2026-12-14 09:00", null, {}]) assert.strictEqual(A.interpret(ok(STATE({now: t})), ok({on: false})).asOf, null, JSON.stringify(t));
   assert.strictEqual(A.asOfText(null), "As of not available");
-  assert.strictEqual(A.asOfText("2026-12-14T09:00:00+00:00"), "As of " + F_.ist("2026-12-14T09:00:00+00:00"));
+  assert.strictEqual(A.asOfText("2026-12-14T09:00:00+00:00", Date.UTC(2026, 11, 14, 10, 0)), "As of 14:30 IST"); assert.strictEqual(A.asOfText("2026-12-14T09:00:00+00:00", Date.UTC(2031, 0, 1)), "As of 14 Dec 2026, 14:30 IST");
+  assert.strictEqual(A.asOfText("2026-12-14T09:00:00+00:00"), "As of " + F_.ist("2026-12-14T09:00:00+00:00", Date.now()), "with no clock given the shell's own is used");
   assert.ok(A.asOfText("2026-12-14T09:00:00+00:00").includes("IST"));
   assert.strictEqual(A.asOfText("garbage"), "As of not available");
 });

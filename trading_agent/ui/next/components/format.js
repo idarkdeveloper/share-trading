@@ -68,6 +68,15 @@
     return v < 0 && t !== "0.00%" ? MINUS + t : t;
   }
 
+  // A probability the engine supplied (0.1785) as a whole percentage, "18%": for odds, which the engine itself states to a whole percent.
+  function pctWhole(v) {
+    if (!isNum(v)) return NA;
+    var p = Math.abs(v) * 100;
+    if (!isFinite(p) || p > Number.MAX_SAFE_INTEGER) return NA;
+    var t = p.toFixed(0) + "%";
+    return v < 0 && t !== "0%" ? MINUS + t : t;
+  }
+
   var ISO_ZONED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-](\d{2}):(\d{2}))$/;
   // Epoch milliseconds below this are seconds, zero or negatives (1973-03-03): never a time we can trust.
   var MIN_EPOCH_MS = 1e11;
@@ -109,12 +118,13 @@
     return {y: +o.year, m: +o.month, d: +o.day, hh: o.hour, mm: o.minute};
   }
 
-  // India time whatever the browser's zone. "13:42 IST" today (India's today); "12 Dec, 15:35 IST" otherwise.
+  // India time whatever the browser's zone. "13:42 IST" today (India's today); "12 Dec, 15:35 IST" otherwise. `now` is the page's own clock in milliseconds: this
+  // function never reads the real clock, so a caller with no clock (null) gets the full date and time, "12 Dec 2026, 15:35 IST", always.
   function ist(iso, now) {
     var bad = "time not known";
     var t = toDate(iso);
     if (!t || isNaN(t.getTime())) return bad;
-    var n = now === undefined ? new Date() : new Date(now);
+    var n = typeof now === "number" || typeof now === "string" ? new Date(now) : new Date(NaN);
     var a = parts(t), time = a.hh + ":" + a.mm + " IST";
     if (!isNaN(n.getTime())) {
       var b = parts(n);
@@ -152,7 +162,7 @@
     return v;
   }
 
-  var api = {esc: esc, inr: inr, pct: pct, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
+  var api = {esc: esc, inr: inr, pct: pct, pctWhole: pctWhole, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();

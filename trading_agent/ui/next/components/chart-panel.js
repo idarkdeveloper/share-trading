@@ -27,7 +27,7 @@
       return {time: ms / 1000, label: d + " " + MONTHS[mo - 1] + " " + y};
     }
     var z = F.toMs(t);
-    return z === null ? null : {time: Math.floor(z / 1000), label: F.ist(t)};
+    return z === null ? null : {time: Math.floor(z / 1000), label: F.ist(t, null)};
   }
 
   // Valid points, ascending, one per time (the last one given wins). The input is not changed.

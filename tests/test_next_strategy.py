@@ -76,6 +76,7 @@ def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_pat
     got = built.build_accounts(tmp_path)
     assert_same(_fx(), json.loads(json.dumps(got)))
     assert_same(_fxb(), json.loads(json.dumps(built.build_backtest(tmp_path / "bt"))))   # the portfolio backtest records are also made from the build clock alone
+    assert_same(_fxt(), json.loads(json.dumps(built.build_tools(tmp_path / "tl"))))   # and the signal lab, the screen and the deals backtest
     assert max(p["date"] for p in got["state_forward_clear"]["forward"]["history"]) == "2026-12-14" and "2031" not in json.dumps(got)
 
 
@@ -91,6 +92,7 @@ def test_the_strategy_builder_never_builds_a_groww_broker_or_reads_the_network(t
     from tests import next_strategy_answers as built
     assert built.build_accounts(tmp_path / "again")["paper_failed"]["__error"]["status"] == 500
     assert built.build_backtest(tmp_path / "again2")["state_running"]["running_jobs"][0]["kind"] == "factor_backtest"
+    assert built.build_tools(tmp_path / "again3")["state_tools_running"]["running_jobs"][0]["kind"] == "signal_lab"
     src = (HERE / "next_strategy_answers.py").read_text(encoding="utf-8")
     assert not re.search(r"""broker\s*=\s*["']groww|make_broker|build_deps""", src)
 
@@ -193,9 +195,9 @@ def test_strategy_backtest_shapes_are_the_engines_shapes():
     from tests import next_strategy_answers as built
     fx = _fxb()
     assert set(fx) == {"validation_skill", "validation_luck", "validation_noedge", "validation_short", "state_factor", "state_factor_pit", "state_factor_novalidation", "state_running",
-                       "paper_factor", "paper_factor_pit", "paper_factor_novalidation", "paper_running"}
+                       "paper_factor", "paper_factor_pit", "paper_factor_novalidation", "paper_running", "state_factor_luck", "paper_factor_luck", "state_factor_noisy", "paper_factor_noisy", "state_factor_old"}
     probe = run_factor_backtest(built.MEMBERS, built._Research(), top=5, years=2, capital=80_000.0, index_fund="MID150BEES")
-    for k in ("state_factor", "state_factor_pit", "state_factor_novalidation", "state_running"):
+    for k in ("state_factor", "state_factor_pit", "state_factor_novalidation", "state_running", "state_factor_luck", "state_factor_noisy"):
         st = fx[k]
         assert set(st) == {"now", "page", "settings", "halt", "forward", "backtest", "screen", "factor_backtest", "signal_lab", "running_jobs", "jobs", "costs"}, k
         assert set(st["factor_backtest"]) == set(probe) | {"at", "universe", "validation"}, k
@@ -241,7 +243,7 @@ def test_strategy_tools_shapes_are_the_engines_shapes():
     from trading_agent.screen import run_screen
     from tests import next_strategy_answers as built
     fx = _fxt()
-    assert set(fx) == {"signal_verdicts", "state_signals", "state_signals_pit", "state_screen", "state_screen_quality", "state_deals_one", "state_deals_all", "state_deals_unpriced", "state_tools_failed", "state_tools_running"}
+    assert set(fx) == {"signal_verdicts", "state_signals", "state_signals_pit", "state_screen", "state_screen_quality", "state_deals_one", "state_deals_all", "state_deals_unpriced", "state_tools_failed", "state_tools_running", "state_full"}
     assert set(fx["signal_verdicts"]) == {"predictive", "could be luck", "too small to trade", "reversed", "no edge", "not enough data"} and all(w == v["verdict"] for w, v in fx["signal_verdicts"].items())
     assert set(fx["signal_verdicts"]["not enough data"]) == {"periods", "verdict"} and {"periods", "ic", "t_stat", "top_minus_bottom", "top_beats_index_share", "verdict"} <= set(fx["signal_verdicts"]["predictive"])
     cost = fx["state_signals"]["signal_lab"]["round_trip_cost"]
@@ -290,7 +292,7 @@ def test_every_state_answer_is_paired_with_the_paper_answer_of_the_same_world():
             assert row["started"] is False and "error" in row, state_key
         else:
             assert row["started"] is True and row["strategy_return"] == st["strategy_return"] and row["capital"] == st["capital"] and row["charges_paid"] == st["charges_paid"], state_key
-    for name in ("factor", "factor_pit", "factor_novalidation", "running"):
+    for name in ("factor", "factor_pit", "factor_novalidation", "running", "factor_luck", "factor_noisy"):
         st, row = bt["state_" + name]["forward"], bt["paper_" + name]["accounts"][0]
         assert row["started"] is True and row["strategy_return"] == st["strategy_return"], name
     # the pairs the harness and the browser check use are the same list
@@ -324,3 +326,20 @@ def test_the_strategy_page_reads_only_and_stays_within_its_files():
     order = ["pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/gallery.js"]
     assert [html.index(o) for o in order] == sorted(html.index(o) for o in order) and "styles/strategy.css" in html
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(|@import", css), "fills come from the tokens, nothing is fetched"
+
+
+def test_every_world_the_browser_check_draws_is_one_engine_world():
+    """The check's `full` and `address` pictures are one server where every tool ran (strategy-tools.json `state_full`) beside the paper answer of the same files; the
+    portfolio backtest pictures are runs whose luck check the engine computed for that very run (same months, same sizes), never a check stitched from another."""
+    full, paper = _fxt()["state_full"], _fx()["paper"]
+    assert all(full[k] is not None for k in ("factor_backtest", "screen", "signal_lab", "backtest")) and full["running_jobs"] == []
+    assert [j["kind"] for j in full["jobs"]] == ["factor_backtest", "screen", "signal_lab", "backtest"] and all(j["ok"] for j in full["jobs"])
+    assert paper["accounts"][0]["started"] is True and paper["accounts"][0]["strategy_return"] == full["forward"]["strategy_return"]
+    bt = _fxb()
+    for k in ("state_factor", "state_factor_luck", "state_factor_noisy", "state_factor_old"):
+        f = bt[k]["factor_backtest"]
+        assert f["months"] == 24 and f["validation"]["walk_forward"]["candidates"] == [5, 10, 20, 30] and f["validation"]["deflated_sharpe"]["periods"] == f["months"], k   # one run, one check
+    assert [bt[k]["factor_backtest"]["validation"]["verdict"] for k in ("state_factor", "state_factor_luck", "state_factor_noisy")] == ["no edge", "could be luck", "no edge"]
+    assert bt["state_factor_noisy"]["factor_backtest"]["validation"]["monte_carlo"]["loss_probability"] > 0.05   # a loss share that is not zero
+    old = bt["state_factor_old"]["factor_backtest"]
+    assert old["index_fund"] is None and "index_fund" not in old["stats"] and old["validation"]["comparison"]["symbol"] == "NIFTYBEES"

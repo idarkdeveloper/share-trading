@@ -7,7 +7,7 @@
     o = o && typeof o === "object" ? o : {};
     var known = F.isTime(o.asOf);
     // o.now (ms) is the page's own clock when the caller has one: the day shown beside a time then never depends on a second, hidden read of the clock
-    var when = function () { return typeof o.now === "number" && isFinite(o.now) ? F.ist(o.asOf, o.now) : F.ist(o.asOf); };
+    var when = function () { return typeof o.now === "number" && isFinite(o.now) ? F.ist(o.asOf, o.now) : F.ist(o.asOf, null); };
     var why = o.why === undefined || o.why === null || o.why === "" ? "" : " · " + F.esc(o.why);
     var state = "unknown", tone = "none", text = "Time not verified";
     if (o.state === "fresh" && known) { state = "fresh"; tone = "profit"; text = "Fresh · as of " + F.esc(when()); }

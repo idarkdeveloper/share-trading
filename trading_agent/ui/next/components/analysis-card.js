@@ -26,7 +26,7 @@
     var state = f.ok === true ? "pass" : f.ok === false ? "fail" : "none";
     // with no result, a caller may say in its own words why (filters: {note}); otherwise it is Not available
     var filters = state === "none" ? (typeof f.note === "string" && F.shown(f.note) !== F.NA ? F.esc(f.note) : F.NA) : (state === "pass" ? "Passed" : "Not passed") + (F.shown(f.text) !== F.NA ? " · " + F.esc(f.text) : "");
-    var asOf = o.asOf ? '<p class="analysis-asof">As of ' + F.esc(F.ist(o.asOf)) + "</p>" : "";
+    var asOf = o.asOf ? '<p class="analysis-asof">As of ' + F.esc(F.ist(o.asOf, typeof o.now === "number" ? o.now : null)) + "</p>" : "";
     if (o.compact === true) {
       var call = F.shown(o.call);
       return '<article class="analysis analysis-compact glass"><div class="analysis-top"><h3>' + F.esc(F.shown(o.symbol)) + "</h3>" +

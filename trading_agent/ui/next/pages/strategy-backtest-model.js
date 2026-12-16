@@ -48,7 +48,7 @@
     var raw = dataOf(stateResult);
     if (!raw || !has(raw, "factor_backtest")) return {state: "error", message: ERROR_TEXT};
     var f = factorOf(raw);
-    if (!f) return {state: "empty", message: EMPTY};
+    if (!f) return SM.emptyState(raw, "factor_backtest", EMPTY, now);
     var stats = isObj(f.stats) ? f.stats : {}, bench = text(f.benchmark_symbol) || NA, fund = text(f.index_fund_symbol), px = text(f.price_index_symbol);
     var period = [text(f.universe) || NA, "top " + count(f.top), count(f.months) + " monthly rebalances", (text(f.dates[0]) || NA) + " to " + (text(f.dates[f.dates.length - 1]) || NA), "run at " + F.ist(f.at, now)].join(" · ");
     var table = [];
@@ -89,11 +89,11 @@
     return f(a) + " to " + f(b);
   }
 
-  function validation(stateResult, signalLab) {
+  function validation(stateResult, signalLab, now) {
     var raw = dataOf(stateResult);
     if (!raw || !has(raw, "factor_backtest")) return {state: "error", message: ERROR_TEXT};
     var f = factorOf(raw);
-    if (!f) return {state: "empty", message: EMPTY_LUCK};
+    if (!f) return SM.emptyState(raw, "factor_backtest", EMPTY_LUCK, now);
     var v = isObj(f.validation) ? f.validation : null;
     var bias = [];
     var former = Array.isArray(f.former_members) ? f.former_members : null, missing = Array.isArray(f.missing_history) ? f.missing_history : null, changes = Array.isArray(f.index_changes) ? f.index_changes : null;
@@ -118,7 +118,7 @@
         total: {ret: F.signed(w.oos_return, "pct").text, retTone: F.signed(w.oos_return, "pct").tone, fund: F.signed(w.fund_return, "pct").text,
           beat: "Beat the comparison in " + count(w.beat_years) + " of " + count(w.used_years) + " years used"}};
     }
-    var odds = d && isNum(d.probability) ? "Odds it truly beats " + (text(cmpo.symbol) || NA) + " after " + count(d.trials) + " tries: " + F.pct(d.probability) + " (" + count(d.periods) +
+    var odds = d && isNum(d.probability) ? "Odds it truly beats " + (text(cmpo.symbol) || NA) + " after " + count(d.trials) + " tries: " + F.pctWhole(d.probability) + " (" + count(d.periods) +
       " monthly returns). Only the portfolio sizes are counted, not the factors and filters chosen with hindsight, so treat this as an upper bound." : NA;
     var resample = null;
     if (mc) {

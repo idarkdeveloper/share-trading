@@ -34,12 +34,12 @@
     return (list ? '<ul class="ov-chips">' + list + "</ul>" : "") + (m.needsNote ? '<p class="ov-note">' + esc(m.needsNote) + "</p>" : "");
   }
 
-  function sinceBody(s) {
+  function sinceBody(s, now) {
     var items = [];
     if (s.deals) items.push(plural(s.deals, "new disclosed deal", "new disclosed deals") + " · Input to research");
     if (s.recommendations) items.push(plural(s.recommendations, "new recommendation", "new recommendations"));
     if (s.stops) items.push(plural(s.stops, "practice stop hit", "practice stops hit"));
-    return '<p class="ov-note">Since ' + esc(F.ist(s.since)) + "</p><ul class=\"ov-since-list\">" + items.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" +
+    return '<p class="ov-note">Since ' + esc(F.ist(s.since, now)) + "</p><ul class=\"ov-since-list\">" + items.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" +
       '<button type="button" class="ov-button" data-action="mark-seen">Mark all seen</button>';
   }
 
@@ -86,13 +86,13 @@
   function section(name, o) { return Sec.html(Object.assign({id: SECTIONS[name], title: TITLES[name], retry: true}, o)).replace("<h2 id=", '<h2 tabindex="-1" id='); }
 
   // The section's html for a model, or "" when it is hidden. The chart section is drawn by the page (it needs a mounted chart).
-  function draw(name, m, extra) {
+  function draw(name, m, extra, clock) {
     var state = m.states[name];
     if (state === "hidden") return "";
     if (state === "error") return section(name, {state: "error"});
     var part = {headline: m.headline, chart: m.chart, investors: m.investors}[name];
     if (state === "empty") return section(name, {state: "empty", message: name === "latest" ? "No recommendations yet." : part ? (part.message || part.line) : undefined, freshness: name === "headline" ? m.headline.freshness : undefined});
-    var body = {headline: function () { return headBody(m.headline); }, needs: function () { return chips(m); }, since: function () { return sinceBody(m.sinceLastVisit); },
+    var body = {headline: function () { return headBody(m.headline); }, needs: function () { return chips(m); }, since: function () { return sinceBody(m.sinceLastVisit, clock); },
       chart: function () { return '<div data-chart-mount></div>'; }, regime: function () { return regimeBody(m.regime, extra === true); }, status: function () { return statusBody(m.status); },
       investors: function () { return investorsBody(m.investors); }, latest: function () { return latestBody(m.latest); }}[name]();
     if (name === "headline") return body;   // a short muted line under the tiles; a Section frame only when it is empty or failed
@@ -132,7 +132,7 @@
         if (m.states.chart === "ready") {
           chartPoints = m.chart.points;
           if (chart && lastHtml.chart) { chart.update(Model.pick(chartPoints, range, now())); return; }
-          put("chart", draw("chart", m));
+          put("chart", draw("chart", m, false, now()));
           var mount = slot("chart") ? slot("chart").querySelector("[data-chart-mount]") : null;
           if (mount) chart = Chart.mount(mount, {points: Model.pick(chartPoints, range, now()), ranges: Model.RANGES, range: range,
             onRange: function (r) { range = r; if (chart) chart.update(Model.pick(chartPoints, range, now())); }});
@@ -141,7 +141,7 @@
         }
         dropChart();
       }
-      put(name, draw(name, m, name === "regime" && refreshing !== 0));
+      put(name, draw(name, m, name === "regime" && refreshing !== 0, now()));
       if (focusName === name) { focusHeading(name); if (name !== "regime" || refreshing === 0) focusName = null; }
     }
 

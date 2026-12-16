@@ -216,7 +216,8 @@ class _Research:
     DAYS = 1110
     DRIFT = {"NIFTYBEES": 0.0004, "MID150BEES": 0.0005, "^NSEI": 0.0003}
 
-    def __init__(self, noise: float = 0.0) -> None:
+    def __init__(self, noise: float = 0.0, boost: float = 0.0) -> None:
+        self.boost = boost
         self.calls, self.hold_after, self.release, self.lock, self.noise = 0, None, _threading.Event(), _threading.Lock(), noise
 
     def history(self, sym: str, rng: str) -> list[dict[str, Any]]:
@@ -238,7 +239,7 @@ class _Research:
         if sym in self.DRIFT:
             return _daily_bars(self.START, self.DAYS, self.DRIFT[sym], 0.5, swing=0.05)
         i = SYMBOLS.index(sym) if sym in SYMBOLS else 21
-        return _daily_bars(self.START, self.DAYS, 0.0005 + 0.00008 * (i % 7), 0.8 * i, 50.0 + 10 * i)
+        return _daily_bars(self.START, self.DAYS, 0.0005 + self.boost + 0.00008 * (i % 7), 0.8 * i, 50.0 + 10 * i)
 
 
 MEMBERS = [{"symbol": s, "name": f"Sample Company {s[-1]}", "industry": "Sample Industry"} for s in SYMBOLS]
@@ -289,7 +290,7 @@ def _membership() -> Membership:
                       warnings=["2 inconsistencies remain in the rebuilt history <b>(invented)</b>, the latest at 2026-03-31."])
 
 
-def _run_factor(root: Path, *, pit: bool, validation: bool = True, hold: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+def _run_factor(root: Path, *, pit: bool, validation: bool = True, hold: bool = False, years: int = 2, noise: float = 0.0, boost: float = 0.0) -> tuple[dict[str, Any], dict[str, Any]]:
     """The state answer and the paper-accounts answer of one engine world: the forward and model accounts started over three months (the `clear` world of build_accounts), then
     the portfolio backtest run on the same server."""
     c = root
@@ -297,7 +298,7 @@ def _run_factor(root: Path, *, pit: bool, validation: bool = True, hold: bool = 
     run_account(c, name="model_niftymidcap150", stock_step=0.006, fund_step=0.003, weeks=9, shift_each_month=2)
     _paper_refs_file(c)
     app = _app(root)
-    research = _Research()
+    research = _Research(noise, boost)
     clock = _TickClock(TICK0)
     delisted = {"SAMPLE-V": "delisted in 2026 <img src=x onerror=alert(1)> (invented)"}
     patches = [mock.patch.object(ui_mod, "_now", clock), mock.patch.object(App, "research_prices", property(lambda self: research)),
@@ -325,7 +326,7 @@ def _run_factor(root: Path, *, pit: bool, validation: bool = True, hold: bool = 
             research.release.set()
             _wait(held)
             return snap, json.loads(json.dumps(paper))
-        job = _stamp(app.start_factor_backtest("NIFTYMIDCAP150", 5, 2), 0)
+        job = _stamp(app.start_factor_backtest("NIFTYMIDCAP150", 5, years), 0)
         _wait(job)
         snap = _cut(app)
         assert job.ok is True or not validation, job.message
@@ -370,9 +371,36 @@ def build_backtest(root: Path) -> dict[str, Any]:
     out["validation_short"] = _validation(0.002, 0.02, 6)    # five monthly returns: too few to resample, the engine answers monte_carlo None
     for state_key, paper_key, name, kw in (("state_factor", "paper_factor", "factor", {"pit": False}), ("state_factor_pit", "paper_factor_pit", "pit", {"pit": True}),
                                            ("state_factor_novalidation", "paper_factor_novalidation", "novalidation", {"pit": False, "validation": False}),
-                                           ("state_running", "paper_running", "running", {"pit": True, "hold": True})):
+                                           ("state_running", "paper_running", "running", {"pit": True, "hold": True}),
+                                           # the same run over other invented prices, each with the validation the engine itself computed for it: a stronger drift gives the engine's
+                                           # "could be luck" (24 months, sizes 5, 10, 20, 30), a noisy one gives "no edge" with a real share of resamples that end in a loss
+                                           ("state_factor_luck", "paper_factor_luck", "luck", {"pit": False, "noise": 0.03, "boost": 0.0006}),
+                                           ("state_factor_noisy", "paper_factor_noisy", "noisy", {"pit": False, "noise": 0.08})):
         out[state_key], out[paper_key] = _run_factor(root / name, **kw)
+    out["state_factor_old"] = _old_result(out["state_factor"])
     return out
+
+
+def _old_result(state: dict[str, Any]) -> dict[str, Any]:
+    """An older result of the same run: the engine of that time had no index fund and no price index, so its comparison is NIFTYBEES alone. The validation is the engine's own
+    `validate_factor_backtest` over that base (the other sizes are the run's curve with a small wobble of its own)."""
+    import copy
+
+    from trading_agent.factor_backtest import validate_factor_backtest
+    st = copy.deepcopy(state)
+    f = st["factor_backtest"]
+    f["index_fund"] = f["index_fund_symbol"] = None
+    f["stats"].pop("index_fund", None)
+    f["stats"].pop("price_index", None)
+    f["price_index_symbol"] = None
+
+    def variant(top: int) -> dict[str, Any]:
+        curve, out = f["strategy"], [f["strategy"][0]]
+        for i in range(1, len(curve)):
+            out.append(round(out[-1] * (curve[i] / curve[i - 1] + 0.004 * math.sin(2.3 * i + 0.3 * top)), 2))
+        return {"dates": f["dates"], "strategy": out}
+    f["validation"] = validate_factor_backtest(variant, f["top"], (10, 20, 30), base=f, universe=f["universe"])
+    return st
 
 
 # =============== the signal lab, the factor screen and the investor deals backtest (strategy-tools.json) =====================================
@@ -522,4 +550,11 @@ def build_tools(root: Path) -> dict[str, Any]:
         out["state_tools_running"] = _cut(app)
         research.release.set()
         _wait(held)
+    with _tools_server(root / "full", _deals()) as (app, research, clock):   # every tool run on one server, the portfolio backtest first: one engine world for the whole page
+        with mock.patch.object(_fb, "DELISTED", {"SAMPLE-V": "delisted in 2026 (invented)"}):
+            _wait(_stamp(app.start_factor_backtest("NIFTYMIDCAP150", 5, 2), 0))
+        _wait(_stamp(app.start_screen("NIFTYMIDCAP150", 20, quality=True, value=True), 10))
+        _wait(_stamp(app.start_signal_lab("NIFTY50", 2, [5, 20, 60]), 20))
+        _wait(_stamp(app.start_backtest("All followed", 365, (5, 20, 60), 55.0), 30))
+        out["state_full"] = _cut(app)
     return out

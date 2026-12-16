@@ -44,9 +44,13 @@
   function foldHtml(isOpen, key, summary, inner) {
     return '<details class="sg-fold" data-fold="' + F.esc(key) + '"' + (isOpen ? " open" : "") + '><summary>' + esc(summary) + "</summary>" + inner + "</details>";
   }
+  // a compact list of the page's sections at the top: buttons, not "#" anchors (the router reads the address hash)
+  function jumpHtml() {
+    return '<nav class="sg-jump" aria-label="Jump to a section"><span class="sg-jump-label">Jump to</span>' + NAMES.map(function (id) { return '<button type="button" class="sg-jump-btn" data-jump="' + id + '">' + esc(TITLES[id]) + "</button>"; }).join("") + "</nav>";
+  }
   function toned(t, text, align) { return "<td" + (align ? ' data-align="' + align + '"' : "") + ' data-tone="' + tone(t) + '">' + esc(text) + "</td>"; }
 
-  function frictionBody(m) {
+  function frictionBody(m, isOpen) {
     var g = m.gate, v = g.verdict;
     var head = '<div class="sg-gate" data-tone="' + tone(v.tone) + '" data-verdict="' + F.esc(v.word) + '"><span class="sg-gate-word"><span aria-hidden="true">' + (MARK[v.word] || "") + "</span> " + esc(v.text) +
       '</span><p class="sg-gate-text">' + esc(g.text) + "</p></div>" + '<p class="sg-note">The gate only reports. It changes no setting.</p>';
@@ -55,9 +59,9 @@
     var checks = m.checks.length ? box("Friction checks", [["Check"], ["Level"], ["Target"], ["What the engine measured"]], m.checks.map(function (c) {
       return "<tr><td>" + esc(c.name) + '</td><td class="sg-level" data-tone="' + tone(c.level.tone) + '" data-level="' + F.esc(c.level.word) + '">' + esc(c.level.text) + "</td><td>" + esc(c.target) + '</td><td class="sg-wrap">' + esc(c.text) + "</td></tr>";
     }).join("")) : "";
-    var rebs = m.rebalances.length ? box("Monthly rebalances", [["Date"], ["Kind"], ["Turnover", "right"], ["Charges", "right"], ["Active share", "right"]], m.rebalances.map(function (r) {
+    var rebs = m.rebalances.length ? foldHtml(isOpen("friction-rebalances"), "friction-rebalances", "Monthly rebalances (" + m.rebalances.length + ")", box("Monthly rebalances", [["Date"], ["Kind"], ["Turnover", "right"], ["Charges", "right"], ["Active share", "right"]], m.rebalances.map(function (r) {
       return "<tr><td>" + esc(r.date) + "</td><td>" + esc(r.kind) + '</td><td data-align="right">' + esc(r.turnover) + '</td><td data-align="right">' + esc(r.charges) + '</td><td data-align="right">' + esc(r.activeShare) + "</td></tr>";
-    }).join("")) : '<p class="sg-note">No rebalance is recorded yet.</p>';
+    }).join(""))) : '<p class="sg-note">No rebalance is recorded yet.</p>';
     var line = '<p class="sg-note">' + (m.since ? "Started " + esc(m.since) + " · " : "") + "last rebalance " + esc(m.lastRebalance) + ".</p>";
     return head + tiles + line + checks + rebs;
   }
@@ -83,20 +87,21 @@
       var name = '<td class="sg-name"><b>' + esc(r.title) + "</b></td>", status = '<td class="sg-status" data-status="' + F.esc(r.status) + '">' + esc(r.status) + "</td>";
       if (r.status !== "Started") {
         var why = r.status === "Unreadable" ? "Could not be read: " + F.shown(r.error) : r.about;
-        return "<tr data-key=\"" + F.esc(r.key) + '">' + name + status + '<td colspan="9" class="sg-wrap" title="' + F.esc(why) + '">' + esc(why) + "</td></tr>";
+        return "<tr data-key=\"" + F.esc(r.key) + '">' + name + status + '<td colspan="7" class="sg-wrap" title="' + F.esc(why) + '">' + esc(why) + "</td></tr>";
       }
       return '<tr data-key="' + F.esc(r.key) + '">' + name + status + '<td data-align="right">' + esc(r.value) + "</td>" + toned(r.retTone, r.ret, "right") + toned(r.gapTone, r.gap, "right") +
-        '<td data-align="right">' + esc(r.worst) + '</td><td data-align="right">' + esc(r.nifty) + '</td><td data-align="right">' + esc(r.cash) + '</td><td data-align="right">' + esc(r.charges) +
-        '</td><td data-align="right">' + esc(r.rebalances) + '</td><td class="sg-nowrap">' + esc(r.since) + "</td></tr>";
+        '<td data-align="right">' + esc(r.worst) + '</td><td data-align="right">' + esc(r.charges) + '</td><td data-align="right">' + esc(r.rebalances) + '</td><td class="sg-nowrap">' + esc(r.since) + "</td></tr>";
     }).join("");
-    var table = box("The six paper accounts", [["Account"], ["Status"], ["Value", "right"], ["Return", "right"], ["Gap to its fund", "right"], ["Worst fall", "right"], ["Gap to Nifty 50", "right"],
-      ["Gap to cash", "right"], ["Charges", "right"], ["Rebalances (incl. the build)", "right"], ["Since"]], rows);
+    var table = box("The six paper accounts", [["Account"], ["Status"], ["Value", "right"], ["Return", "right"], ["Gap to its fund", "right"], ["Worst fall", "right"], ["Charges", "right"], ["Rebalances", "right"], ["Since"]], rows) +
+      (started.length ? '<p class="sg-note">Rebalances include the first build. The gaps to the Nifty 50 and to cash are in the chosen account\'s panel below.</p>' : "");
+    var pick = started.filter(function (r) { return r.key === m.chosen; })[0];
+    var gaps = pick ? '<dl class="sg-dl" data-list="chosen-gaps"><div><dt>Gap to the Nifty 50</dt><dd>' + esc(pick.nifty) + "</dd></div><div><dt>Gap to cash</dt><dd>" + esc(pick.cash) + "</dd></div></dl>" : "";
     var hold = m.holdings.length ? foldHtml(isOpen("holdings"), "holdings", "Holdings of the chosen account (" + m.holdings.length + (m.holdings.length === 1 ? " stock)" : " stocks)"),
       box("Holdings", [["Stock"], ["Shares", "right"], ["Value", "right"], ["Weight", "right"]], m.holdings.map(function (h) {
         return "<tr><td>" + esc(h.symbol) + '</td><td data-align="right">' + esc(h.qty) + '</td><td data-align="right">' + esc(h.value) + '</td><td data-align="right">' + esc(h.weight) + "</td></tr>";
       }).join(""))) : "";
     var chart = m.chart ? '<div data-chart-mount></div><p class="sg-note">' + esc(m.chart.title) + ", as the engine stores it. The dashed line is " + esc(m.chart.compareLabel) + ".</p>" : (started.length ? '<p class="sg-note">No value history is recorded for this account yet.</p>' : "");
-    var panel = started.length ? '<div role="tabpanel" id="sg-acct-panel" aria-labelledby="sg-tab-' + F.esc(m.chosen) + '" tabindex="-1">' + chart + hold + "</div>" : chart + hold;
+    var panel = started.length ? '<div role="tabpanel" id="sg-acct-panel" aria-labelledby="sg-tab-' + F.esc(m.chosen) + '" tabindex="-1">' + gaps + chart + hold + "</div>" : chart + hold;
     return '<p class="sg-note">' + esc(m.note) + "</p>" + (m.message ? '<p class="sg-note">' + esc(m.message) + "</p>" : "") + ctx.bar + tabs + table + panel;
   }
 
@@ -147,7 +152,7 @@
       if (m.state === "empty") return section(id, {state: "empty", message: m.message});
       return section(id, {state: "ready", body: pre + m.body, freshness: fresh(stateAt, stateStale)});
     }
-    function drawFriction() { return stateSection("sg-friction", function (g) { var m = Model.friction(g, now()); return m.state === "ready" ? {state: "ready", body: frictionBody(m)} : m; }); }
+    function drawFriction() { return stateSection("sg-friction", function (g) { var m = Model.friction(g, now()); return m.state === "ready" ? {state: "ready", body: frictionBody(m, isOpen)} : m; }); }
     function drawParams() { return stateSection("sg-params", function (g) { return {state: "ready", body: paramsBody(Model.params(g, paperGood || paperRes))}; }); }
     function drawResult(def) {
       if (!stateGood) return section(def.id, {state: "error", message: Model.ERROR_TEXT});
@@ -285,6 +290,12 @@
       chooseAccount(to);
     }
 
+    function goTo(id) {
+      if (NAMES.indexOf(id) < 0) return;
+      var el = slot(id);
+      if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({block: "start"});
+      focusHeading(id);
+    }
     function focusIn(id, sel) { var el = slot(id), n = el && typeof el.querySelector === "function" ? el.querySelector(sel) : null; if (n && typeof n.focus === "function") n.focus(); }
     function ctx() { return {params: addr, setParams: setParams, mem: mem, repaint: function (id) { paintState(typeof id === "string" ? id : undefined); }, focusIn: focusIn, state: function () { return stateGood && stateGood.data; }}; }
 
@@ -309,13 +320,15 @@
       alive = true; root = el; mem = {}; lastHtml = {}; charts = {}; pending = {}; paperChart = null; stamp = {}; stateGood = null; stateAt = null; stateStale = false; stateRes = null; paperRes = null; paperGood = null; paperAt = null; paperBusy = false; paperStale = false; focusId = null; chart = null;
       var want = addr().acct; chosen = typeof want === "string" ? want : null;
       ["state", "paper"].forEach(function (k) { loaders[k] = deps.Loader.create(); });
-      el.innerHTML = '<div class="sg-page"><p class="sg-lead">' + F.esc(LEAD) + '</p><div class="sg-top"><div data-slot="sg-friction"></div><div data-slot="sg-params"></div></div><div data-slot="sg-paper"></div>' +
+      el.innerHTML = '<div class="sg-page"><p class="sg-lead">' + F.esc(LEAD) + "</p>" + jumpHtml() + '<div class="sg-top"><div data-slot="sg-friction"></div><div data-slot="sg-params"></div></div><div data-slot="sg-paper"></div>' +
         RESULT_SLOTS.map(function (id) { return '<div data-slot="' + id + '"></div>'; }).join("") + "</div>";
       onClick = function (e) {
         var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
         if (!t) return;
         var r = t.closest("button[data-retry]");
         if (r) { retry(r.getAttribute("data-retry")); return; }
+        var jump = t.closest("button[data-jump]");
+        if (jump) { goTo(jump.getAttribute("data-jump")); return; }
         var tab = t.closest('button[role="tab"][data-acct]');
         if (tab) { chooseAccount(tab.getAttribute("data-acct")); return; }
         var a = t.closest("button[data-action]");

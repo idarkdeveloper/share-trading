@@ -24,9 +24,7 @@ def _diff(a: Any, b: Any, path: str) -> str | None:
             return None if math.isnan(a) and math.isnan(b) else f"{path}: {a!r} != {b!r}"
         if math.isinf(a) or math.isinf(b):
             return None if a == b else f"{path}: {a!r} != {b!r}"
-        if isinstance(a, int) != isinstance(b, int) and (isinstance(a, int) or isinstance(b, int)):
-            if int(a) != a or int(b) != b or a != b:   # an integer in one file and a float in the other is a changed type unless they are the same whole number
-                return f"{path}: {a!r} != {b!r} (int and float)"
+        if isinstance(a, int) != isinstance(b, int):   # an integer in one file and a float in the other is a changed type, even when they are the same whole number
             return f"{path}: {a!r} != {b!r} (int and float)"
         return None if math.isclose(a, b, rel_tol=REL, abs_tol=ABS) else f"{path}: {a!r} != {b!r} (beyond the tolerance)"
     if isinstance(a, dict) and isinstance(b, dict):

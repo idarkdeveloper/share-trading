@@ -1506,6 +1506,20 @@ acheck("drawer: scroll lock is put back to what it was, however the drawer close
   const doc = domFake(); doc.body.style = {overflow: "auto"}; Drawer.open({title: "a", html: ""}); const b = Drawer.open({title: "b", html: ""}); assert.strictEqual(doc.body.style.overflow, "hidden"); b.close(); assert.strictEqual(doc.body.style.overflow, "auto", "the second drawer saved what the page had, not the first drawer's lock");
 });
 
+check("ist never reads the real clock: with no clock (none, null or not a time) it gives the full date, whatever today is; with the page's clock it is relative to it", () => {
+  const t = "2026-12-14T13:42:00+05:30";
+  for (const none of [undefined, null, NaN, {}, true]) assert.strictEqual(F.ist(t, none), "14 Dec 2026, 13:42 IST", String(none));
+  assert.strictEqual(F.ist(t, Date.UTC(2026, 11, 14, 9, 0)), "13:42 IST"); assert.strictEqual(F.ist(t, Date.UTC(2031, 0, 5, 9, 0)), "14 Dec 2026, 13:42 IST", "another day is judged by the clock given");
+  const real = Date.now; Date.now = () => { throw new Error("the real clock was read"); };
+  const RealDate = global.Date; global.Date = class extends RealDate { constructor(...a) { if (!a.length) throw new Error("the real clock was read"); super(...a); } static now() { throw new Error("the real clock was read"); } };
+  try { assert.strictEqual(F.ist(t, null), "14 Dec 2026, 13:42 IST"); assert.strictEqual(F.ist(t), "14 Dec 2026, 13:42 IST"); } finally { global.Date = RealDate; Date.now = real; }
+});
+check("freshness: without the page's clock the time carries its date; with it, the clock decides", () => {
+  const at = "2026-12-14T13:42:00+05:30";
+  assert.ok(Fresh.html({state: "fresh", asOf: at}).includes("Fresh · as of 14 Dec 2026, 13:42 IST")); assert.ok(Fresh.html({state: "stale", asOf: at}).includes("Stale · from 14 Dec 2026, 13:42 IST"));
+  assert.ok(Fresh.html({state: "fresh", asOf: at, now: Date.UTC(2026, 11, 14, 9, 0)}).includes("Fresh · as of 13:42 IST"));
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(t.name, Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

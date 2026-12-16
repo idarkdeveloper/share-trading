@@ -35,11 +35,13 @@
     var y = +m[1], mo = +m[2], d = +m[3], c = new Date(Date.UTC(y, mo - 1, d));
     return c.getUTCFullYear() === y && c.getUTCMonth() === mo - 1 && c.getUTCDate() === d ? d + " " + MONTH[mo - 1] + " " + y : NA;
   }
-  function market(raw) {   // the engine clears the screen and the deals backtest when the market is switched, so the empty state says which market the dashboard is on
+  function market(raw) {   // the engine clears the screen and the deals backtest when the market is switched (not the signal lab), so only their empty states say which market the dashboard is on
     var m = isObj(raw.settings) ? raw.settings.market : null;
     return m === "in" ? " Switching the market clears it. The market is India now." : m === "us" ? " Switching the market clears it. The market is the US now." : "";
   }
-  function empty(raw, what) { return {state: "empty", message: "No " + what + " has been run since the dashboard last started. Run one from the Research tab on the current dashboard." + market(raw)}; }
+  function empty(raw, what, kind, now, clears) {
+    return SM.emptyState(raw, kind, "No " + what + " has been run since the dashboard last started. Run one from the Research tab on the current dashboard." + (clears ? market(raw) : ""), now);
+  }
 
   // ---- the signal lab ----------------------------------------------------------------------------------------------------------
   function horizon(signalLab, asked) {
@@ -52,7 +54,7 @@
   function signalRow(key, info, s) {
     var sum = isObj(s) ? s : {}, spread = F.signed(sum.top_minus_bottom, "pct");
     return {key: key, label: text(info.label) || key, family: text(info.family) || NA, about: text(info.about) || NA,
-      ic: sgn(sum.ic, 3), t: sgn(sum.t_stat, 2), tValue: isNum(sum.t_stat) ? sum.t_stat : null, spread: spread.text, beatIndex: F.pct(sum.top_beats_index_share), odds: F.pct(sum.deflated_sharpe),
+      ic: sgn(sum.ic, 3), t: sgn(sum.t_stat, 2), tValue: isNum(sum.t_stat) ? sum.t_stat : null, spread: spread.text, beatIndex: F.pct(sum.top_beats_index_share), odds: F.pctWhole(sum.deflated_sharpe),
       periods: count(sum.periods), verdict: SM.research(sum.verdict, "signal")};
   }
 
@@ -60,7 +62,7 @@
     var raw = dataOf(stateResult);
     if (!raw || !has(raw, "signal_lab")) return {state: "error", message: ERROR_TEXT};
     var sl = raw.signal_lab;
-    if (!isObj(sl) || !Array.isArray(sl.horizons) || !sl.horizons.length) return empty(raw, "signal lab");
+    if (!isObj(sl) || !Array.isArray(sl.horizons) || !sl.horizons.length) return empty(raw, "signal lab", "signal_lab", now, false);
     var cur = horizon(sl, h);
     var tabs = sl.horizons.filter(function (x) { return isNum(x); }).map(function (x) { var k = String(x); return {h: k, label: LABELS[k] || k + " trading days", current: k === cur}; });
     var cost = isNum(sl.round_trip_cost) ? F.pct(sl.round_trip_cost) : NA;
@@ -91,7 +93,7 @@
     var raw = dataOf(stateResult);
     if (!raw || !has(raw, "screen")) return {state: "error", message: ERROR_TEXT};
     var s = raw.screen;
-    if (!isObj(s) || !Array.isArray(s.top)) return empty(raw, "factor screen");
+    if (!isObj(s) || !Array.isArray(s.top)) return empty(raw, "factor screen", "screen", now, true);
     var fx = isObj(s.fundamentals) ? s.fundamentals : null;
     var line = [text(s.universe) || NA, count(s.eligible) + " eligible of " + count(s.scored) + " scored", count(s.errors) + " without data", "run at " + F.ist(s.at, now)].join(" · ");
     var notes = [];
@@ -125,7 +127,7 @@
     var raw = dataOf(stateResult);
     if (!raw || !has(raw, "backtest")) return {state: "error", message: ERROR_TEXT};
     var b = raw.backtest;
-    if (!isObj(b) || !isObj(b.summary)) return empty(raw, "investor deals backtest");
+    if (!isObj(b) || !isObj(b.summary)) return empty(raw, "investor deals backtest", "backtest", now, true);
     var sm = b.summary, who = text(sm.investor) || NA;
     if (!(sm.priced > 0)) return {state: "empty", message: "No priced deals for " + who + " in that window."};
     var line = [who + " against " + (text(sm.benchmark) || NA), count(sm.priced) + " of " + count(sm.deals) + " deals priced", count(b.days) + " days back",
@@ -144,8 +146,8 @@
       Object.keys(sm.investors).forEach(function (name) {
         var sub = sm.investors[name], sb = isObj(sub) && isObj(sub.by_side) ? sub.by_side : {};
         var buy = isObj(sb.Purchase) && isObj(sb.Purchase[longest]) ? sb.Purchase[longest] : null, sell = isObj(sb.Sale) && isObj(sb.Sale[longest]) ? sb.Sale[longest] : null;
-        people.push({name: name, priced: isObj(sub) ? count(sub.priced) : NA, h: longest, buys: buy ? count(buy.n) : "0", buysMean: buy ? cell(buy.mean_excess) : {text: NA, tone: "none"}, buysHit: buy ? F.pct(buy.hit_rate) : NA,
-          sells: sell ? count(sell.n) : "0", sellsHit: sell ? F.pct(sell.hit_rate) : NA});
+        people.push({name: name, priced: isObj(sub) ? count(sub.priced) : NA, h: longest, buys: buy ? count(buy.n) : NA, buysMean: buy ? cell(buy.mean_excess) : {text: NA, tone: "none"}, buysHit: buy ? F.pct(buy.hit_rate) : NA,
+          sells: sell ? count(sell.n) : NA, sellsHit: sell ? F.pct(sell.hit_rate) : NA});
       });
     }
     var byWho = isObj(sm.by_client_type) ? Object.keys(sm.by_client_type).map(function (k) { var r = sm.by_client_type[k]; return {who: k, n: isObj(r) ? count(r.n) : NA, mean: isObj(r) ? cell(r.mean_excess) : {text: NA, tone: "none"}}; }) : [];
@@ -154,7 +156,7 @@
       return {symbol: text(o.ticker) || NA, investor: text(o.investor) || NA, side: text(o.transaction) || NA, date: day(o.transaction_date), entry: day(o.entry_date), price: F.inr(o.entry_price),
         size: text(o.size) || NA, excess: hs.map(function (h) { return {h: h, text: F.signed(ex[h], "pct").text}; }), error: text(o.error)};
     });
-    return {state: "ready", line: line, sides: sides, people: people, peopleHorizon: longest, byWho: byWho, byWhoHorizon: longest, outcomes: outcomes, job: SM.jobLine(raw, "backtest", b.at, now)};
+    return {state: "ready", line: line, sides: sides, people: people, peopleHorizon: longest, byWho: byWho, byWhoHorizon: hs.length === 1 ? hs[0] : null, outcomes: outcomes, job: SM.jobLine(raw, "backtest", b.at, now)};
   }
 
   var api = {horizon: horizon, signals: signals, screen: screen, deals: deals, BUY: BUY, SELL: SELL};

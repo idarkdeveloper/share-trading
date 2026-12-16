@@ -86,7 +86,7 @@
       var from = Model.fromAddress(ctx.win && ctx.win.location ? Addr.parse(String(ctx.win.location.hash)).params : {});
       var view = from.view, fundsSide = from.funds, filters = from.filters, limit = Model.PAGE, ordersLimit = Model.PAGE, allInsider = false, allFunds = false;
 
-      function now() { return typeof ctx.now === "function" ? ctx.now() : Date.now(); }
+      function now() { return typeof ctx.now === "function" ? ctx.now() : null; }
       function slot(name) { return root && typeof root.querySelector === "function" ? root.querySelector('[data-slot="' + name + '"]') : null; }
       function toast(t, tn) { try { Toast.show(t, tn); } catch (e) { /* a toast never stops the page */ } }
       function section(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)); }

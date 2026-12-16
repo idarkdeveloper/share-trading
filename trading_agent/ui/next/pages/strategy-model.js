@@ -59,8 +59,9 @@
     for (var i = 0; i < running.length; i++) {
       var j = running[i];
       if (isObj(j) && j.kind === kind) {
-        var msg = text(j.message);
-        return {kind: "running", text: "Running now, started " + F.ist(j.started_at, now) + ": " + (msg || "no progress line yet")};
+        var msg = text(j.message), prog = msg || "no progress line yet";
+        if (F.toMs(resultAt) !== null) return {kind: "running", text: "The result below is from the run at " + F.ist(resultAt, now) + "; a new run started " + F.ist(j.started_at, now) + ": " + prog + "."};
+        return {kind: "running", text: "Running now, started " + F.ist(j.started_at, now) + ": " + prog};
       }
     }
     var jobs = Array.isArray(state.jobs) ? state.jobs : [], last = null;
@@ -69,6 +70,15 @@
     var at = F.toMs(last.finished_at), was = F.toMs(resultAt);
     if (at !== null && was !== null && at <= was) return null;   // a failure older than the result on screen is not news; one whose time is not known is still shown
     return {kind: "failed", text: "The last run failed at " + F.ist(last.finished_at, now) + ": " + (text(last.message) || "no message")};
+  }
+
+  // An empty result slot (nothing run since the engine started) still says what the engine's job list says: a first run in progress, or a first run that failed.
+  // Running: the slot says the result will appear here (it must not invite a second start); failed: the engine's own failure line, above the usual empty sentence.
+  var WHEN_DONE = "Its result appears here when it finishes.";
+  function emptyState(raw, kind, message, now) {
+    var job = jobLine(raw, kind, null, now);
+    if (!job) return {state: "empty", message: message};
+    return {state: "empty", message: job.kind === "running" ? WHEN_DONE : message, job: job};
   }
 
   // ---- the friction gate -----------------------------------------------------------------------------------------------------------
@@ -204,7 +214,7 @@
     return out;
   }
 
-  var api = {research: research, level: level, jobLine: jobLine, friction: friction, params: params, accounts: accounts, MAP: MAP, NOTES: NOTES, ERROR_TEXT: ERROR_TEXT};
+  var api = {research: research, level: level, jobLine: jobLine, emptyState: emptyState, friction: friction, params: params, accounts: accounts, MAP: MAP, NOTES: NOTES, ERROR_TEXT: ERROR_TEXT};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.StrategyModel = api; }
 })();

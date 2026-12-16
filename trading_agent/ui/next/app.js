@@ -163,7 +163,7 @@
     function forget() { cache = null; inflight = null; epoch += 1; }
     return {read: read, forget: forget, lastSeq: function () { return seq; }};
   }
-  var shared = makeSharedState({load: function () { return Api.get("/api/state"); }, now: function () { return Date.now(); }});
+  var shared = makeSharedState({load: function () { return Api.get("/api/state"); }, now: shellClock});
   function readState(opts) { return shared.read(opts); }
   function forgetState() { shared.forget(); }
   // the same read as a promise of the data that rejects with {status, message}: a drop-in for MarketService.state()
@@ -286,7 +286,9 @@
     return bits.join(" · ");
   }
 
-  function asOfText(now) { return F.isTime(now) ? "As of " + F.ist(now) : "As of not available"; }
+  // The shell owns the one real-clock read of the page: everything else is handed a clock (the page's own `now`) or shows the full date.
+  function shellClock() { return Date.now(); }
+  function asOfText(at, now) { return F.isTime(at) ? "As of " + F.ist(at, typeof now === "number" ? now : shellClock()) : "As of not available"; }
 
   // Stop is reachable unless the engine is known to be halted or a stop is already being sent.
   function stopView(view, busy) {
@@ -427,7 +429,7 @@
     function paint() { var view = core.view(); latestView = view; painter(shown === "deals" ? Object.assign({}, view, {offers: effectiveOffers(view, pageOffers, true)}) : view, core.busy(), core.market()); paintNav(); shellListeners.slice().forEach(function (f) { try { f(view); } catch (e) { /* a page's own failure never stops the header */ } }); }
 
     core = makeHeaderCore({shared: shared, getJson: function (p) { return Api.get(p); }, post: function (path, body) { return Api.post("/api/kill-switch", body); }, confirm: function (opts) { return dialog().open(Object.assign({}, opts, {emergency: false})); },   // the stop flow's own dialog has no Stop button inside it
-      toast: function (text, tone) { Toast.show(text, tone); }, clock: function () { return Date.now(); }, changed: function () { paint(); }});
+      toast: function (text, tone) { Toast.show(text, tone); }, clock: shellClock, changed: function () { paint(); }});
     var refresher = core.refresher, stop = core.stop;
     var poller = makePoller({every: 60000, tick: function () { refresher.refresh(); },
       setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }});

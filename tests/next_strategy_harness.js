@@ -242,7 +242,7 @@ check("accounts: every figure is the engine's field through Format, the chart is
 // ---- the page ------------------------------------------------------------------------------------------------------------------
 const NAMES = ["sg-friction", "sg-params", "sg-paper", "sg-factor", "sg-validation", "sg-signals", "sg-screen", "sg-deals"];
 function fakeRoot() {
-  const root = {listeners: {}, adds: 0, removes: 0, slots: {}, writes: {}, focused: []};
+  const root = {listeners: {}, adds: 0, removes: 0, slots: {}, writes: {}, focused: [], scrolled: []};
   root.addEventListener = (t, f) => { root.adds++; (root.listeners[t] = root.listeners[t] || []).push(f); };
   root.removeEventListener = (t, f) => { root.removes++; root.listeners[t] = (root.listeners[t] || []).filter((x) => x !== f); };
   root.fire = (t, target) => (root.listeners[t] || []).slice().forEach((f) => f({type: t, target}));
@@ -251,6 +251,7 @@ function fakeRoot() {
   function mk(n) {
     let h = ""; const slot = {}; root.writes[n] = 0;
     Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; }});
+    slot.scrollIntoView = (o) => { root.scrolled.push([n, o]); };
     slot.querySelector = (sel) => (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h) ? {focus: () => { root.focused.push(n); }} : /aria-selected="true"/.test(sel) ? (() => { const m = /data-(?:acct|h)="([^"]*)" aria-selected="true"/.exec(h); return m ? {focus: () => { root.focused.push("tab:" + m[1]); }} : null; })() : /^tr\[data-row=/.test(sel) ? (() => { const m = /data-row="(\d+)"/.exec(sel); return m && h.includes('data-row="' + m[1] + '"') ? {focus: () => { root.focused.push("row:" + m[1]); }} : null; })() : sel === "[data-chart-mount]" && /data-chart-mount/.test(h) ? {mount: n} : null);
     return slot;
   }
@@ -260,6 +261,7 @@ function fakeRoot() {
   root.clickRetry = (id) => root.fire("click", {closest: (sel) => (sel.indexOf("data-retry") >= 0 ? {getAttribute: attr({"data-retry": id})} : null)});
   root.clickTab = (key) => root.fire("click", {closest: (sel) => (sel.indexOf("data-retry") >= 0 ? null : /role="tab"/.test(sel) ? {getAttribute: attr({"data-acct": key})} : null)});
   root.press = (key, acct) => { const ev = {type: "keydown", key, prevented: false, preventDefault() { this.prevented = true; }, target: {closest: (sel) => (/role="tab"/.test(sel) ? {getAttribute: attr({"data-acct": acct})} : null)}}; (root.listeners.keydown || []).slice().forEach((f) => f(ev)); return ev; };
+  root.clickJump = (id) => root.fire("click", {closest: (sel) => (sel === "button[data-jump]" ? {getAttribute: attr({"data-jump": id})} : sel.indexOf("data-retry") >= 0 ? null : null)});
   root.clickHorizon = (h) => root.fire("click", {closest: (sel) => (sel.indexOf("data-h") >= 0 && sel.indexOf("data-retry") < 0 ? {getAttribute: attr({"data-h": h})} : null)});
   root.pressH = (key, h) => { const ev = {type: "keydown", key, prevented: false, preventDefault() { this.prevented = true; }, target: {closest: (sel) => (/data-h/.test(sel) ? {getAttribute: attr({"data-h": h})} : null)}}; (root.listeners.keydown || []).slice().forEach((f) => f(ev)); return ev; };
   root.clickMore = (key) => root.fire("click", {closest: (sel) => (sel === "button[data-more]" ? {getAttribute: attr({"data-more": key})} : null)});
@@ -298,7 +300,7 @@ check("strategy page: the lead line once, the slots in order, the state asked th
   const order = ["sg-friction", "sg-params", "sg-paper"]; for (const s of order) assert.ok(r.root.html(s).includes('data-state="ready"'), s);
   for (const s of NAMES.slice(3)) assert.ok(r.root.html(s).includes('data-state="empty"') && strip(r.root.html(s)).includes("Not on this page yet: see the Research tab on the current dashboard."), s + " says plainly it is not on this page yet");
   assert.ok(!/Loading/.test(NAMES.map((n) => r.root.html(n)).join("")), "nothing is left on Loading…");
-  assert.ok(/^<div class="sg-page"><p class="sg-lead">Research results, not recommendations and not orders\. Nothing on this page starts a run, changes a setting or places an order\.<\/p><div class="sg-top"><div data-slot="sg-friction">/.test(r.root.innerHTML));
+  assert.ok(/^<div class="sg-page"><p class="sg-lead">Research results, not recommendations and not orders\. Nothing on this page starts a run, changes a setting or places an order\.<\/p><nav class="sg-jump" aria-label="Jump to a section">.*<\/nav><div class="sg-top"><div data-slot="sg-friction">/.test(r.root.innerHTML));
   assert.deepStrictEqual(r.root.innerHTML.match(/data-slot="([a-z-]+)"/g).map((x) => x.slice(11, -1)), NAMES); assert.strictEqual((r.root.innerHTML.match(/not recommendations/g) || []).length, 1);
   assert.deepStrictEqual(r.calls.state, [{maxAgeMs: 60000}]); assert.strictEqual(r.calls.paper, 1);
   assert.ok(r.root.html("sg-friction").includes('data-verdict="Passed"') && r.root.html("sg-friction").includes("Friction gate clear: charges are within 20% of the return above the fund."));
@@ -458,7 +460,7 @@ check("friction: the Monthly rebalances tile is the engine's own count after the
     const n = /\((\d+) so far\)/.exec(raw.telemetry.gate.text) || /after (\d+) monthly rebalances/.exec(raw.telemetry.gate.text); if (k !== "state_forward_clear") assert.strictEqual(n && n[1], want, "the tile agrees with the gate sentence: " + k);   // the clear sentence names no count
   }
   const noTel = clone(fx.state_forward_clear); delete noTel.forward.telemetry; assert.strictEqual(StrategyModel.friction(res(noTel), NOW).figures.find((f) => f.label === "Monthly rebalances").value, "Not available");
-  const acct = StrategyModel.accounts(res(fx.paper), null).rows[0]; assert.strictEqual(acct.rebalances, Format.number(fx.paper.accounts[0].rebalances));   // the accounts table counts the build too and says so in its heading
+  const acct = StrategyModel.accounts(res(fx.paper), null).rows[0]; assert.strictEqual(acct.rebalances, Format.number(fx.paper.accounts[0].rebalances));   // the accounts table counts the build too and says so in a note under the table
 });
 check("accounts: a falling account has a negative return, gap and worst fall, shown with an arrow and a minus in the loss tone", () => {
   const raw = Object.fromEntries(fx.paper_falling.accounts.map((a) => [a.key, a])), m = StrategyModel.accounts(res(fx.paper_falling), null), by = Object.fromEntries(m.rows.map((r) => [r.key, r]));
@@ -488,7 +490,7 @@ check("strategy page: friction checks show the engine's level, never Passed or F
   const r = pageRig({stateKey: "state_forward_tripped"}); await r.page.render(r.root); const h = r.root.html("sg-friction");
   assert.ok(/data-level="Warning"/.test(h) && /data-level="OK"/.test(h) && /data-level="Not applicable yet"/.test(h)); assert.ok(!/class="sg-verdict"/.test(h) && !/data-verdict="(Passed|Incomplete)"/.test(h));
   assert.strictEqual((strip(h).match(/Failed/g) || []).length, 1, "Failed is read once: the gate itself"); assert.ok(/data-tone="warning" data-level="Warning"/.test(h));
-  assert.ok(strip(h).includes("Monthly rebalances 2") && /after 2 monthly rebalances/.test(strip(h)), "the tile and the gate sentence agree"); assert.ok(/Rebalances \(incl\. the build\)/.test(r.root.html("sg-paper")));
+  assert.ok(strip(h).includes("Monthly rebalances 2") && /after 2 monthly rebalances/.test(strip(h)), "the tile and the gate sentence agree"); assert.ok(/<th scope="col" data-align="right">Rebalances<\/th>/.test(r.root.html("sg-paper")) && strip(r.root.html("sg-paper")).includes("Rebalances include the first build."));
   r.page.leave();
 });
 check("strategy page: a falling account draws a minus and an arrow in the loss tone; a holding's symbol is escaped", async () => {
@@ -586,7 +588,7 @@ check("validation: walk-forward rows, the odds line, the resampled ranges and th
   assert.strictEqual(v.walk.total.ret, Format.signed(raw.walk_forward.oos_return, "pct").text); assert.strictEqual(v.walk.total.fund, Format.signed(raw.walk_forward.fund_return, "pct").text);
   assert.strictEqual(v.walk.total.beat, "Beat the comparison in " + raw.walk_forward.beat_years + " of " + raw.walk_forward.used_years + " years used");
   const d = raw.deflated_sharpe;
-  assert.strictEqual(v.odds, "Odds it truly beats MID150BEES after " + d.trials + " tries: " + Format.pct(d.probability) + " (" + d.periods + " monthly returns). Only the portfolio sizes are counted, not the factors and filters chosen with hindsight, so treat this as an upper bound.");
+  assert.strictEqual(v.odds, "Odds it truly beats MID150BEES after " + d.trials + " tries: " + Format.pctWhole(d.probability) + " (" + d.periods + " monthly returns). Only the portfolio sizes are counted, not the factors and filters chosen with hindsight, so treat this as an upper bound.");
   const mc = raw.monte_carlo, by = Object.fromEntries(v.resample.map((r) => [r.label, r.value]));
   assert.deepStrictEqual(Object.keys(by), ["Resamples", "Block of months", "Worst fall in 90% of resamples", "Final return in 90% of resamples", "Ended in a loss", "This order's worst fall"]);
   assert.strictEqual(by["Resamples"], Format.number(mc.paths)); assert.strictEqual(by["Block of months"], "3");
@@ -621,17 +623,57 @@ check("portfolio: nulls and absent parts read Not available or leave a row out, 
   const none = clone(fxb.state_factor); none.factor_backtest.strategy = [null, "x"]; assert.strictEqual(StrategyBacktest.portfolio(res(none), NOW).chart, null);
 });
 check("portfolio and validation: no result since the dashboard started is an empty state that says what is true; a failed read is an error", () => {
-  const empty = fxb.state_running; const st = clone(empty); st.factor_backtest = null;
+  const empty = fxb.state_running; const st = clone(empty); st.factor_backtest = null; st.running_jobs = []; st.jobs = [];
   for (const bad of [st, {...st, factor_backtest: {dates: []}}, {...st, factor_backtest: {}}]) {
-    const p = StrategyBacktest.portfolio(res(bad), NOW), v = StrategyBacktest.validation(res(bad), null);
+    const p = StrategyBacktest.portfolio(res(bad), NOW), v = StrategyBacktest.validation(res(bad), null, NOW);
     assert.strictEqual(p.state, "empty"); assert.strictEqual(p.message, "No portfolio backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.");
     assert.strictEqual(v.state, "empty"); assert.ok(/so there are no luck checks to show\.$/.test(v.message));
   }
   for (const bad of [{ok: false, status: 500, message: "x"}, undefined, res({}), res(5), res(null)]) { assert.strictEqual(StrategyBacktest.portfolio(bad, NOW).state, "error"); assert.strictEqual(StrategyBacktest.validation(bad, null).state, "error"); }
 });
+const EMPTY_SLOTS = [["factor_backtest", "sg-factor"], ["factor_backtest", "sg-validation"], ["signal_lab", "sg-signals"], ["screen", "sg-screen"], ["backtest", "sg-deals"]];
+function noResults(kind, mode) {   // an engine that just started (nothing kept) with its first run of `kind` going, or failed
+  const st = clone(fxb.state_running); for (const k of ["factor_backtest", "screen", "signal_lab", "backtest"]) st[k] = null;
+  st.running_jobs = []; st.jobs = [];
+  const job = {id: 9, kind, started_at: "2026-12-15T03:35:00+00:00"};
+  if (mode === "running") st.running_jobs = [{...job, label: "x", message: "Reading history 5 of 22 stocks"}];
+  else st.jobs = [{...job, finished_at: "2026-12-15T03:40:00+00:00", ok: false, message: "ValueError: <b>boom</b>", result: null}];
+  return st;
+}
+check("empty slots: a first run in progress shows that and says the result will appear, in every kind, and does not invite a second start", () => {
+  const calls = {factor_backtest: (st) => [StrategyBacktest.portfolio(res(st), NOW), StrategyBacktest.validation(res(st), null, NOW)], signal_lab: (st) => [StrategyTools.signals(res(st), null, NOW)],
+    screen: (st) => [StrategyTools.screen(res(st), NOW)], backtest: (st) => [StrategyTools.deals(res(st), NOW)]};
+  for (const kind of Object.keys(calls)) for (const m of calls[kind](noResults(kind, "running"))) {
+    assert.strictEqual(m.state, "empty", kind); assert.deepStrictEqual([m.job.kind, m.job.text], ["running", "Running now, started 09:05 IST: Reading history 5 of 22 stocks"], kind);
+    assert.strictEqual(m.message, "Its result appears here when it finishes.", kind); assert.ok(!/Run one from/.test(m.message), kind);
+  }
+  for (const kind of Object.keys(calls)) for (const other of Object.keys(calls)) if (other !== kind) for (const m of calls[other](noResults(kind, "running"))) assert.strictEqual(m.job, undefined, kind + " running is not news for " + other);
+});
+check("empty slots: a failed first run shows the engine's failure line (escaped by the render) above the usual sentence, in every kind", () => {
+  const calls = {factor_backtest: (st) => [StrategyBacktest.portfolio(res(st), NOW), StrategyBacktest.validation(res(st), null, NOW)], signal_lab: (st) => [StrategyTools.signals(res(st), null, NOW)],
+    screen: (st) => [StrategyTools.screen(res(st), NOW)], backtest: (st) => [StrategyTools.deals(res(st), NOW)]};
+  for (const kind of Object.keys(calls)) for (const m of calls[kind](noResults(kind, "failed"))) {
+    assert.strictEqual(m.state, "empty", kind); assert.deepStrictEqual([m.job.kind, m.job.text], ["failed", "The last run failed at 09:10 IST: ValueError: <b>boom</b>"], kind);
+    assert.ok(/has been run since the dashboard last started[.,]/.test(m.message), kind);
+  }
+});
+check("strategy page: a first run going or failed shows in its own slot (the luck checks too), escaped, and nothing in the other slots", async () => {
+  for (const mode of ["running", "failed"]) for (const [kind, id] of EMPTY_SLOTS) {
+    const e = resultsRig(null, {answers: {state: noResults(kind, mode)}}); await e.page.render(e.root);
+    for (const [k2, id2] of EMPTY_SLOTS) {
+      const h = e.root.html(id2);
+      if (k2 === kind) {
+        assert.ok(h.includes('data-kind="' + mode + '"') && h.includes('data-state="ready"'), mode + " " + id2);
+        if (mode === "running") assert.ok(strip(h).includes("Running now, started 09:05 IST: Reading history 5 of 22 stocks") && strip(h).includes("Its result appears here when it finishes.") && !/Run one from the Research tab/.test(strip(h)), id2);
+        else assert.ok(h.includes("ValueError: &lt;b&gt;boom&lt;/b&gt;") && !h.includes("<b>boom") && /Run one from the Research tab|no luck checks to show/.test(strip(h)), id2);
+      } else assert.ok(!/data-kind=/.test(h) && h.includes('data-state="empty"'), mode + " " + kind + " leaks into " + id2);
+    }
+    e.page.leave();
+  }
+});
 check("portfolio: a run in progress or a later failed run is a line under the kept result; a job's message is never the result; a newer success hides an older failure", () => {
   const st = fxb.state_running, m = StrategyBacktest.portfolio(res(st), NOW);
-  assert.strictEqual(m.state, "ready"); assert.strictEqual(m.job.kind, "running"); assert.strictEqual(m.job.text, "Running now, started 09:05 IST: Reading history 5 of 22 stocks");
+  assert.strictEqual(m.state, "ready"); assert.strictEqual(m.job.kind, "running"); assert.strictEqual(m.job.text, "The result below is from the run at 09:00 IST; a new run started 09:05 IST: Reading history 5 of 22 stocks.");
   assert.strictEqual(m.period, StrategyBacktest.portfolio(res(fxb.state_factor_pit), NOW).period, "the kept result is the earlier one, with its own time");
   assert.ok(!m.period.includes("Reading history")); assert.ok(!/ValueError/.test(JSON.stringify(m)), "the failed screen is not the portfolio's");
   const after = clone(st); after.running_jobs = []; after.jobs[3] = {...after.jobs[3], ok: false, finished_at: "2026-12-15T03:40:00+00:00", message: "ValueError: <b>boom</b>"};
@@ -656,17 +698,17 @@ check("strategy page: the luck checks section shows the engine's verdict with a 
     const r = resultsRig(null, {answers: {state: withValidation(fxb.state_factor, fxb[k])}}); await r.page.render(r.root); const h = r.root.html("sg-validation"), t = strip(h);
     assert.ok(new RegExp('class="sg-gate" data-tone="' + tone + '" data-verdict="' + word + '"><span class="sg-gate-word"><span aria-hidden="true">' + mark).test(h), k);
     assert.ok(t.includes(fxb[k].summary) && t.includes("Walk-forward by year") === false || t.includes(fxb[k].summary), k); assert.ok(/<caption class="ov-sr">Walk-forward by year<\/caption>/.test(h) && /All years used/.test(t));
-    assert.ok(/Odds it truly beats MID150BEES after 3 tries: \d+\.\d\d% \(71 monthly returns\)/.test(t) && /Worst fall in 90% of resamples −/.test(t) && /Portfolio sizes tried 10, 20, 30/.test(t) && t.includes("run from the server's command line"));
+    assert.ok(/Odds it truly beats MID150BEES after 3 tries: \d+% \(71 monthly returns\)/.test(t) && /Worst fall in 90% of resamples −/.test(t) && /Portfolio sizes tried 10, 20, 30/.test(t) && t.includes("run from the server's command line"));
     assert.ok(h.indexOf('data-verdict="' + word + '"') < h.indexOf("<table"), "the verdict comes first"); r.page.leave();
   }
   const none = resultsRig("state_factor_novalidation"); await none.page.render(none.root); assert.ok(/data-verdict="Not evaluated"/.test(none.root.html("sg-validation")) && strip(none.root.html("sg-validation")).includes("The luck checks did not run for this result.")); none.page.leave();
 });
 check("strategy page: the empty and the running states of the portfolio backtest, and the other three slots still say they are not here", async () => {
-  const empty = clone(fxb.state_running); empty.factor_backtest = null; empty.screen = null; empty.signal_lab = null; empty.backtest = null; const e = resultsRig(null, {answers: {state: empty}}); await e.page.render(e.root);
+  const empty = clone(fxb.state_running); empty.factor_backtest = null; empty.screen = null; empty.signal_lab = null; empty.backtest = null; empty.running_jobs = []; empty.jobs = []; const e = resultsRig(null, {answers: {state: empty}}); await e.page.render(e.root);
   assert.ok(e.root.html("sg-factor").includes('data-state="empty"') && strip(e.root.html("sg-factor")).includes("No portfolio backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.") && e.root.html("sg-validation").includes('data-state="empty"'));
   assert.ok(!/Not on this page yet/.test(NAMES.map((n) => e.root.html(n)).join("")), "every slot is filled now"); for (const n of ["sg-signals", "sg-screen", "sg-deals"]) assert.ok(e.root.html(n).includes('data-state="empty"') && /has been run since the dashboard last started\. Run one from the Research tab on the current dashboard\./.test(strip(e.root.html(n))), n); e.page.leave();
   const r = resultsRig("state_running"); await r.page.render(r.root); const h = r.root.html("sg-factor");
-  assert.ok(/class="sg-job" data-kind="running" data-tone="warning">Running now, started 09:05 IST: Reading history 5 of 22 stocks/.test(h) && h.includes('data-state="ready"') && h.includes("data-chart-mount")); assert.ok(!/ValueError|member list could not/.test(["sg-factor", "sg-validation"].map((n) => r.root.html(n)).join("")), "the failed screen is not the portfolio's"); assert.ok(/data-kind="failed"[^>]*>The last run failed at \d\d:\d\d IST: ValueError: the member list could not be read &lt;b&gt;/.test(r.root.html("sg-screen")), "it is the screen's own line");
+  assert.ok(/class="sg-job" data-kind="running" data-tone="warning">The result below is from the run at 09:00 IST; a new run started 09:05 IST: Reading history 5 of 22 stocks\./.test(h) && h.includes('data-state="ready"') && h.includes("data-chart-mount")); assert.ok(!/ValueError|member list could not/.test(["sg-factor", "sg-validation"].map((n) => r.root.html(n)).join("")), "the failed screen is not the portfolio's"); assert.ok(/data-kind="failed"[^>]*>The last run failed at \d\d:\d\d IST: ValueError: the member list could not be read &lt;b&gt;/.test(r.root.html("sg-screen")), "it is the screen's own line");
   r.page.leave();
 });
 check("strategy page: engine text in the caveat, a missing-history reason and a failed run is escaped; a chart is mounted once per change and dropped on leave", async () => {
@@ -771,7 +813,7 @@ check("signals: the engine's figures, sorted by t-statistic, units as the engine
   const ts = m.rows.map((r) => r.tValue).filter((t) => t !== null); assert.deepStrictEqual(ts, ts.slice().sort((a, b) => b - a));
   const row = sigRow(m, "golden_cross"), e = r20.golden_cross;
   assert.strictEqual(row.t, (e.t_stat > 0 ? "+" : "−") + Math.abs(e.t_stat).toFixed(2)); assert.strictEqual(row.ic, (e.ic > 0 ? "+" : e.ic < 0 ? "−" : "") + Math.abs(e.ic).toFixed(3));
-  assert.strictEqual(row.spread, Format.signed(e.top_minus_bottom, "pct").text); assert.strictEqual(row.beatIndex, Format.pct(e.top_beats_index_share)); assert.strictEqual(row.odds, e.deflated_sharpe === undefined ? "Not available" : Format.pct(e.deflated_sharpe));
+  assert.strictEqual(row.spread, Format.signed(e.top_minus_bottom, "pct").text); assert.strictEqual(row.beatIndex, Format.pct(e.top_beats_index_share)); assert.strictEqual(row.odds, e.deflated_sharpe === undefined ? "Not available" : Format.pctWhole(e.deflated_sharpe));
   assert.strictEqual(row.label, raw.signals.golden_cross.label); assert.strictEqual(row.family, "trend");
   assert.deepStrictEqual(m.bars.map((b) => b.value), m.rows.filter((r) => r.tValue !== null).map((r) => r.tValue)); assert.ok(m.bars.every((b) => /^[+−]/.test(b.text)));
   assert.ok(m.bars.every((b) => (b.tone === "profit") === (m.rows.find((r) => r.label === b.label).verdict.tone === "profit")), "a bar is coloured by its verdict, never by the sign of its figure");
@@ -797,9 +839,14 @@ check("signals: the timing sentence, point-in-time or not, and a summary with on
 });
 check("signals: no result since the dashboard started is an empty state that says what is true; a failed read is an error", () => {
   const st = clone(fxt.state_signals); st.signal_lab = null;
-  const m = StrategyTools.signals(res(st), null, NOW); assert.strictEqual(m.state, "empty"); assert.strictEqual(m.message, "No signal lab has been run since the dashboard last started. Run one from the Research tab on the current dashboard. Switching the market clears it. The market is India now.");
+  const m = StrategyTools.signals(res(st), null, NOW); assert.strictEqual(m.state, "empty"); assert.strictEqual(m.message, "No signal lab has been run since the dashboard last started. Run one from the Research tab on the current dashboard.");   // the engine clears only the screen and the deals backtest when the market is switched
   for (const bad of [{ok: false, status: 500, message: "x"}, undefined, res({}), res(null)]) assert.strictEqual(StrategyTools.signals(bad, null, NOW).state, "error");
-  const us = clone(st); us.settings.market = "us"; assert.ok(/The market is the US now\.$/.test(StrategyTools.signals(res(us), null, NOW).message)); const nomkt = clone(st); delete nomkt.settings; assert.ok(!/market is/.test(StrategyTools.signals(res(nomkt), null, NOW).message));
+  assert.ok(!/market/.test(StrategyTools.signals(res(st), null, NOW).message), "the signal lab survives a market switch: no sentence about it");
+  for (const [what, key, fn] of [["screen", "screen", StrategyTools.screen], ["deals", "backtest", StrategyTools.deals]]) {
+    const e = clone(fxt.state_signals); e.signal_lab = null; e[key] = null; e.running_jobs = []; e.jobs = [];
+    assert.ok(/Switching the market clears it\. The market is India now\.$/.test(fn(res(e), NOW).message), what);
+    const us = clone(e); us.settings.market = "us"; assert.ok(/The market is the US now\.$/.test(fn(res(us), NOW).message), what); const nomkt = clone(e); delete nomkt.settings; assert.ok(!/market is/.test(fn(res(nomkt), NOW).message), what);
+  }
 });
 check("screen: the line, the engine's notes, rows with their units and links, and the quality overlay", () => {
   const raw = fxt.state_screen.screen, m = StrategyTools.screen(res(fxt.state_screen), NOW);
@@ -836,7 +883,7 @@ check("jobs: the engine's own job records give a line per kind, the newest of a 
   assert.strictEqual(sig.job.kind, "failed"); assert.ok(/^The last run failed at \d\d:\d\d IST: ValueError: not enough benchmark history for the signal lab <b>\(invented\)<\/b>$/.test(sig.job.text), sig.job.text);
   assert.strictEqual(dl.job.kind, "failed"); assert.ok(/RuntimeError: the deal source did not answer \(invented\)$/.test(dl.job.text)); assert.strictEqual(sc.job, null, "the screen's last run was a success");
   assert.ok(sig.rows.length > 0 && dl.outcomes.length > 0, "the earlier results stay beside the failed line");
-  const run = fxt.state_tools_running, rs = StrategyTools.signals(res(run), null, NOW); assert.deepStrictEqual([rs.job.kind, rs.job.text], ["running", "Running now, started 09:05 IST: no progress line yet"]); assert.strictEqual(StrategyTools.screen(res(run), NOW).job, null);
+  const run = fxt.state_tools_running, rs = StrategyTools.signals(res(run), null, NOW); assert.deepStrictEqual([rs.job.kind, rs.job.text], ["running", "The result below is from the run at 09:00 IST; a new run started 09:05 IST: no progress line yet."]); assert.strictEqual(StrategyTools.screen(res(run), NOW).job, null);
   assert.ok(f.jobs.length === 5 && f.jobs.map((j) => j.kind).join() === "screen,signal_lab,backtest,signal_lab,backtest" && f.jobs.map((j) => j.ok).join() === "true,true,true,false,false");
   const healed = clone(f); healed.jobs.push({id: 6, kind: "signal_lab", started_at: "2026-12-15T03:31:00+00:00", finished_at: "2026-12-15T03:32:00+00:00", ok: true, message: "ok", result: null}); assert.strictEqual(StrategyTools.signals(res(healed), null, NOW).job, null, "a newer success hides the older failure");
 });
@@ -906,6 +953,108 @@ check("strategy page: Show 20 more adds exactly twenty rows each time; every too
   const f = toolsRig(null, {answers: {state: fxt.state_tools_failed}}); await f.page.render(f.root);
   for (const n of ["sg-signals", "sg-screen", "sg-deals"]) assert.ok(strip(f.root.html(n)).includes("To run it again, use the Research tab on the current dashboard."), n);
   assert.ok(/data-kind="failed"[^>]*>The last run failed at \d\d:\d\d IST: RuntimeError: the deal source did not answer/.test(f.root.html("sg-deals")) && !/class="sg-job"/.test(f.root.html("sg-screen")), "each section has its own kind's line"); f.page.leave();
+});
+
+check("strategy page: a list of the sections at the top: buttons that scroll to a section and move focus to its heading, never address anchors", async () => {
+  const r = toolsRig("state_signals"); await r.page.render(r.root); const html = r.root.innerHTML;
+  const nav = /<nav class="sg-jump"[^>]*>(.*?)<\/nav>/.exec(html)[1];
+  assert.deepStrictEqual([...nav.matchAll(/data-jump="([a-z-]+)">([^<]*)</g)].map((m) => m[1]), NAMES); assert.ok(!/href=|#/.test(nav.replace(/&#39;/g, "")), "no anchor and no address hash"); assert.strictEqual((nav.match(/<button type="button"/g) || []).length, 8);
+  r.root.clickJump("sg-screen"); assert.deepStrictEqual(r.root.scrolled, [["sg-screen", {block: "start"}]]); assert.strictEqual(r.root.focused[r.root.focused.length - 1], "sg-screen", "the heading takes the focus");
+  r.root.clickJump("sg-deals"); assert.strictEqual(r.root.scrolled.length, 2); r.root.clickJump("<b>x</b>"); r.root.clickJump("sg-top"); r.root.clickJump(null); assert.strictEqual(r.root.scrolled.length, 2, "an id that is not a section does nothing");
+  assert.strictEqual(r.hist.replaced.length, 0, "the address is never touched"); r.page.leave();
+});
+check("strategy page: the signal bars and the deals detail tables are closed by default with a one-line summary; the signal table and the deals headline table stay open", async () => {
+  const sg = toolsRig("state_signals"); await sg.page.render(sg.root); const h = sg.root.html("sg-signals");
+  assert.ok(/<details class="sg-fold" data-fold="signal-bars"><summary>Bars of the t-statistics \(12 signals\)<\/summary>/.test(h) && h.indexOf("<table") < h.indexOf("<details"), "the table is open, the bars are folded"); sg.page.leave();
+  const d = toolsRig("state_deals_all"); await d.page.render(d.root); const dh = d.root.html("sg-deals");
+  assert.deepStrictEqual([...dh.matchAll(/<details class="sg-fold" data-fold="([a-z-]+)"([^>]*)><summary>([^<]*)<\/summary>/g)].map((m) => [m[1], m[2], m[3]]), [["deals-people", "", "Each followed investor, at 60 days (2)"], ["deals-who", "", "Buys by who traded, at the run&#39;s last horizon, after charges (1)"], ["deals-outcomes", "", "Each deal, excess return before charges (26 deals)"]]);
+  assert.ok(dh.indexOf("Excess return of the stock over the index after each deal") < dh.indexOf("<details"), "the headline table is open"); assert.ok(/<button[^>]*data-more="deals"/.test(dh.slice(dh.indexOf('data-fold="deals-outcomes"'))), "Show 20 more is inside the deals fold");
+  d.root.fire("toggle", {getAttribute: (a) => (a === "data-fold" ? "deals-outcomes" : null), open: true}); d.root.clickMore("deals"); assert.ok(/data-fold="deals-outcomes" open>/.test(d.root.html("sg-deals")), "an opened fold stays open when more rows are shown"); d.page.leave();
+});
+
+// ---- review fixes: labels true to the engine, hostile text at every site, the figures that were not pinned ----
+const HOSTILE = "<img src=x onerror=alert(1)>";
+const noRaw = (h) => assert.ok(!h.includes("<img src=x") && !h.includes("onerror=alert(1)>") || !/<img src=x/.test(h), "markup stays text");
+const heads = (h, i) => { const t = h.split("<table")[i + 1]; return [...t.slice(0, t.indexOf("</thead>")).matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]); };
+check("signal table: columns in the order the owner reads them, labels true to the engine, odds to a whole percent, each verdict cell carrying its tone", async () => {
+  const r = toolsRig("state_signals"); await r.page.render(r.root); const h = r.root.html("sg-signals");
+  assert.deepStrictEqual(heads(h, 0), ["Signal", "Verdict", "Odds after all tries, after charges", "t-statistic", "Top minus bottom fifth, before charges", "Average share of top-fifth stocks that beat the index", "Rank correlation"]);
+  const row = h.split('<tr data-key="')[1], cells = [...row.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => strip(m[1]).trim());
+  const cur = fxt.state_signals.signal_lab.results["20"], k = row.slice(0, row.indexOf('"')), e = cur[k];
+  assert.strictEqual(cells[2], Format.pctWhole(e.deflated_sharpe)); assert.ok(/^\d+%$/.test(cells[2]), "no decimals"); assert.strictEqual(cells[3], StrategyTools.signals(res(fxt.state_signals), "20", NOW).rows[0].t);
+  assert.strictEqual(cells[5], Format.pct(e.top_beats_index_share)); assert.strictEqual(cells[6], StrategyTools.signals(res(fxt.state_signals), "20", NOW).rows[0].ic);
+  for (const [word, tone] of [["Passed", "profit"], ["Failed", "loss"], ["Incomplete", "warning"], ["Not evaluated", "none"]]) {
+    const m = [...h.matchAll(/<td class="sg-verdict" data-tone="([a-z]+)" data-verdict="([^"]+)"/g)].filter((x) => x[2] === word);
+    if (word !== "Incomplete") assert.ok(m.length > 0 && m.every((x) => x[1] === tone), word); else assert.ok(m.every((x) => x[1] === tone));
+  }
+  r.page.leave();
+});
+check("portfolio table: its volatility is the engine's yearly figure and says so", async () => {
+  const r = resultsRig("state_factor"); await r.page.render(r.root); assert.deepStrictEqual(heads(r.root.html("sg-factor"), 0), ["Portfolio", "Total return", "Per year", "Worst fall", "Volatility a year"]); r.page.leave();
+});
+check("hostile text in a signal's verdict word, an assumption, a client type, a deal's error and a fold's summary is escaped everywhere it is drawn", async () => {
+  const sig = clone(fxt.state_signals), sl = sig.signal_lab, key = Object.keys(sl.results["20"])[0]; sl.results["20"][key].verdict = HOSTILE;
+  const a = toolsRig(null, {answers: {state: sig}}); await a.page.render(a.root); const ah = a.root.html("sg-signals");
+  assert.ok(ah.includes("Not evaluated: &lt;img src=x onerror=alert(1)&gt;") && !ah.includes("<img src=x"), "the verdict word"); a.page.leave();
+  const fb = clone(fxb.state_factor); fb.factor_backtest.fundamentals = {quality: 1, value: 1, source: HOSTILE, note: HOSTILE}; fb.factor_backtest.until = HOSTILE;
+  const b = resultsRig(null, {answers: {state: fb}}); await b.page.render(b.root); const bh = b.root.html("sg-factor");
+  assert.ok(bh.includes("&lt;img src=x onerror=alert(1)&gt;") && !bh.includes("<img src=x"), "the assumptions"); b.page.leave();
+  const dl = clone(fxt.state_deals_all); dl.backtest.summary.by_client_type[HOSTILE] = {n: 2, mean_excess: 0.01}; dl.backtest.outcomes[0].error = HOSTILE; dl.backtest.summary.investors[HOSTILE] = {priced: 1, by_side: {}};
+  const c = toolsRig(null, {answers: {state: dl}}); await c.page.render(c.root); const ch = c.root.html("sg-deals");
+  assert.ok((ch.match(/&lt;img src=x onerror=alert\(1\)&gt;/g) || []).length >= 3 && !ch.includes("<img src="), "the client type, the investor and the deal's error"); c.page.leave();
+  const stub = {sections: [{id: "sg-factor", title: "Portfolio backtest", draw: (st, params, now, ui) => ({state: "ready", body: ui.fold("k", HOSTILE, "<p>x</p>")})}]};
+  const d = pageRig({Results: stub, answers: {state: fxb.state_factor}}); await d.page.render(d.root); const dh = d.root.html("sg-factor");
+  assert.ok(dh.includes("<summary>&lt;img src=x onerror=alert(1)&gt;</summary>") && !dh.includes("<img src="), "the fold's summary"); d.page.leave();
+});
+check("validation: a loss share, the two sharpe figures, a members flag of null and the by-who mean are each the engine's own figure and nothing else", () => {
+  const v = clone(fxb.validation_luck); v.monte_carlo.loss_probability = 0.125; v.deflated_sharpe.sharpe = 0.31; v.deflated_sharpe.threshold = 0.12;
+  const st = withValidation(fxb.state_factor, v), m = StrategyBacktest.validation(res(st), null, NOW);
+  assert.strictEqual(m.resample.find((x) => x.label === "Ended in a loss").value, "12.50%");
+  assert.strictEqual(m.trials.find((x) => /^Sharpe of the excess return/.test(x.label)).value, "0.31"); assert.strictEqual(m.trials.find((x) => /^Sharpe a lucky best/.test(x.label)).value, "0.12");
+  const nul = clone(st); nul.factor_backtest.point_in_time = null; const mn = StrategyBacktest.validation(res(nul), null, NOW);
+  assert.strictEqual(mn.bias[0].value, "Not available"); assert.ok(!/Point in time/.test(mn.bias[0].value));
+  const sg = clone(fxt.state_signals); sg.signal_lab.point_in_time = null; assert.ok(!/Point-in-time/.test(StrategyTools.signals(res(sg), null, NOW).bias), "null is not point in time");
+  const dl = clone(fxt.state_deals_all); dl.backtest.summary.cost_bps = 55; dl.backtest.summary.by_client_type = {individual: {n: 16, mean_excess: 0.02}};
+  assert.strictEqual(StrategyTools.deals(res(dl), NOW).byWho[0].mean.text, "▲ +2.00%", "the engine's mean is shown as it is: the cost is not added back");
+});
+check("deals people: a horizon the engine left out reads Not available, and the sells' hit rate is the sells' own", () => {
+  const dl = clone(fxt.state_deals_all), inv = dl.backtest.summary.investors; const n1 = Object.keys(inv)[0];
+  inv[n1].by_side.Sale["60"].hit_rate = 0.25; inv[n1].by_side.Purchase["60"].hit_rate = 0.75; let m = StrategyTools.deals(res(dl), NOW).people.find((p) => p.name === n1);
+  assert.strictEqual(m.sellsHit, "25.00%"); assert.strictEqual(m.buysHit, "75.00%");
+  delete inv[n1].by_side.Sale["60"]; delete inv[n1].by_side.Purchase["60"]; m = StrategyTools.deals(res(dl), NOW).people.find((p) => p.name === n1);
+  assert.deepStrictEqual([m.buys, m.sells, m.buysHit, m.sellsHit, m.buysMean.text], ["Not available", "Not available", "Not available", "Not available", "Not available"]);
+});
+check("deals by who: the horizon is named only when the run had one; otherwise the page says it is the run's last and that the engine does not name it (never 'longest')", async () => {
+  const many = toolsRig("state_deals_all"); await many.page.render(many.root); const h = many.root.html("sg-deals");
+  assert.ok(h.includes("Buys by who traded, at the run&#39;s last horizon, after charges (1)") && !/longest/i.test(h) && strip(h).includes("does not say which it is"), "several horizons"); many.page.leave();
+  const one = clone(fxt.state_deals_all), sm = one.backtest.summary; for (const side of ["Purchase", "Sale"]) { delete sm.by_side[side]["5"]; delete sm.by_side[side]["20"]; }
+  const o = toolsRig(null, {answers: {state: one}}); await o.page.render(o.root); const oh = o.root.html("sg-deals");
+  assert.ok(oh.includes("Buys by who traded, at 60 days, after charges (1)") && !/does not say which it is/.test(strip(oh)), "one horizon"); o.page.leave();
+});
+check("factor screen: the row's own note (no fundamentals) is drawn under the name, and the company line is cut short with its full text in an escaped title", async () => {
+  const sc = clone(fxt.state_screen_quality); sc.screen.top[0].no_fundamentals = true; sc.screen.top[0].name = HOSTILE + " A very long company name indeed"; sc.screen.top[0].industry = "Sample Industry";
+  const r = toolsRig(null, {answers: {state: sc}}); await r.page.render(r.root); const h = r.root.html("sg-screen");
+  assert.ok(/<div class="sg-sub-line">no fundamentals<\/div>/.test(h), "the note"); assert.ok(h.includes('title="&lt;img src=x onerror=alert(1)&gt; A very long company name indeed · Sample Industry"') && !h.includes("<img src="), "the full text in an escaped title");
+  assert.strictEqual((h.match(/no fundamentals/g) || []).length, 1, "only the row that has it"); r.page.leave();
+});
+check("format: pctWhole is a whole percent, Not available for anything but a number, and a negative keeps its sign", () => {
+  assert.strictEqual(Format.pctWhole(0.1785), "18%"); assert.strictEqual(Format.pctWhole(0.88), "88%"); assert.strictEqual(Format.pctWhole(0), "0%"); assert.strictEqual(Format.pctWhole(-0.004), "0%"); assert.strictEqual(Format.pctWhole(-0.25), "−25%");
+  for (const bad of ["0.5", null, undefined, NaN, Infinity]) assert.strictEqual(Format.pctWhole(bad), "Not available");
+});
+
+check("accounts table: the account's own figures end with Charges, Rebalances and Since; the gaps to the Nifty 50 and to cash are in the chosen account's panel", async () => {
+  const r = pageRig({answers: {state: fx.state_forward_clear, paper: fx.paper}}); await r.page.render(r.root); const h = r.root.html("sg-paper");
+  assert.deepStrictEqual(heads(h, 0), ["Account", "Status", "Value", "Return", "Gap to its fund", "Worst fall", "Charges", "Rebalances", "Since"]);
+  const model = StrategyModel.accounts(res(fx.paper), null), row = model.rows.find((x) => x.key === model.chosen);
+  assert.ok(new RegExp('<dl class="sg-dl" data-list="chosen-gaps"><div><dt>Gap to the Nifty 50</dt><dd>' + row.nifty.replace(/[+▲]/g, "\\$&") + "</dd></div><div><dt>Gap to cash</dt><dd>" + row.cash.replace(/[+▲]/g, "\\$&") + "</dd></div></dl>").test(h), "the panel carries the chosen account's gaps");
+  assert.ok(h.indexOf('role="tabpanel"') < h.indexOf("chosen-gaps"), "inside the panel"); assert.ok(!/<th[^>]*>Gap to (Nifty|cash)/.test(h), "not table columns");
+  const un = pageRig({answers: {state: fx.state_forward_unreadable, paper: fx.paper_unreadable}}); await un.page.render(un.root); assert.ok(/colspan="7"/.test(un.root.html("sg-paper")), "a row that is not a started account spans the seven figures"); un.page.leave(); r.page.leave();
+});
+check("friction: the monthly rebalances table is closed by default with a one-line summary, the checks stay open", async () => {
+  const r = pageRig({answers: {state: fx.state_forward_clear, paper: fx.paper}}); await r.page.render(r.root); const h = r.root.html("sg-friction");
+  assert.ok(/<details class="sg-fold" data-fold="friction-rebalances"><summary>Monthly rebalances \(3\)<\/summary>/.test(h) && h.indexOf("Friction checks") < h.indexOf("<details"), "the checks come first, open");
+  r.root.fire("toggle", {getAttribute: (a) => (a === "data-fold" ? "friction-rebalances" : null), open: true}); r.page.leave(); await r.page.render(r.root);
+  assert.ok(/data-fold="friction-rebalances" open>/.test(r.root.html("sg-friction")), "what the person opened stays open"); r.page.leave();
 });
 
 (async () => {

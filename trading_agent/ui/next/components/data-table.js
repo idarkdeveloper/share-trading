@@ -85,7 +85,7 @@
       return F.shown(out);
     }
     if (t === "number") return F.number(v);
-    if (t === "date") return dayMs(v) !== null ? +v.slice(8) + " " + MONTHS[+v.slice(5, 7) - 1] + " " + v.slice(0, 4) : F.ist(v);
+    if (t === "date") return dayMs(v) !== null ? +v.slice(8) + " " + MONTHS[+v.slice(5, 7) - 1] + " " + v.slice(0, 4) : F.ist(v, null);
     return F.shown(v);
   }
 

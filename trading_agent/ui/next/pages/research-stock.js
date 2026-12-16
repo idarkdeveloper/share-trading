@@ -101,7 +101,7 @@
       else if (c.loading) html = '<p class="rs-note" role="status">Looking up…</p>';
       else if (c.note) html = '<p class="rs-note" role="status">' + F.esc(c.note) + "</p>";
       else {
-        var m = Stock.card(c.res, stateRes);
+        var m = Stock.card(c.res, stateRes, now());
         html = m.state === "ready" ? cardHtml(m) : '<p class="section-error">Could not load this. Try again.</p><button type="button" class="section-retry" data-retry="rs-lookup">Try again</button>';
       }
       env.put("rs-card", html);

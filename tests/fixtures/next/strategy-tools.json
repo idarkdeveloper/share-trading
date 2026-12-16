@@ -9359,5 +9359,3202 @@
    },
    "slippage_bps_one_way": 15.0
   }
+ },
+ "state_full": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "paper_starting_cash": 80000,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "halt": null,
+  "forward": {
+   "universe": "NIFTYMIDCAP150",
+   "top": 10,
+   "benchmark": "MID150BEES",
+   "capital": 80000.0,
+   "started": "2026-10-19T16:00:00+05:30",
+   "band_filter_since": "2026-10-19",
+   "indian_filters_since": "2026-10-19",
+   "rules": {
+    "buffer": 35,
+    "tax_aware_floor": 50,
+    "floor": 0.25,
+    "since": "2026-10-19"
+   },
+   "floor_sales": [],
+   "days": 9,
+   "strategy_return": 0.092395,
+   "benchmark_return": 0.02598300000000009,
+   "gap": 0.06641199999999992,
+   "strategy_max_drawdown": 0.0,
+   "benchmark_max_drawdown": -0.00048426815872459894,
+   "charges_paid": 187.22,
+   "last_rebalance": "2026-12",
+   "rebalances": 3,
+   "last_picks": [
+    "SAMPLE-C",
+    "SAMPLE-D",
+    "SAMPLE-E",
+    "SAMPLE-F",
+    "SAMPLE-G",
+    "SAMPLE-H",
+    "SAMPLE-I",
+    "SAMPLE-J",
+    "SAMPLE-K",
+    "SAMPLE-L"
+   ],
+   "holdings": [
+    {
+     "symbol": "SAMPLE-E",
+     "qty": 89.0,
+     "avg": 89.1827,
+     "price": 100.7942,
+     "value": 8970.68,
+     "weight": 0.10264926835073394,
+     "pl": 1033.4235000000006
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "qty": 99.0,
+     "avg": 80.1355,
+     "price": 89.0735,
+     "value": 8818.28,
+     "weight": 0.10090531012133888,
+     "pl": 884.8620000000002
+    },
+    {
+     "symbol": "SAMPLE-F",
+     "qty": 80.0,
+     "avg": 98.8493,
+     "price": 109.7169,
+     "value": 8777.35,
+     "weight": 0.10043702140709174,
+     "pl": 869.4079999999997
+    },
+    {
+     "symbol": "SAMPLE-J",
+     "qty": 56.0,
+     "avg": 140.6924,
+     "price": 155.9678,
+     "value": 8734.2,
+     "weight": 0.09994320735631343,
+     "pl": 855.4224000000011
+    },
+    {
+     "symbol": "SAMPLE-G",
+     "qty": 72.0,
+     "avg": 109.6312,
+     "price": 119.7085,
+     "value": 8619.01,
+     "weight": 0.09862517679044668,
+     "pl": 725.5655999999996
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "qty": 112.0,
+     "avg": 70.7638,
+     "price": 76.8561,
+     "value": 8607.88,
+     "weight": 0.09849783274365041,
+     "pl": 682.3375999999994
+    },
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 159.0,
+     "avg": 50.0,
+     "price": 54.1166,
+     "value": 8604.54,
+     "weight": 0.09845957048503516,
+     "pl": 654.5393999999998
+    },
+    {
+     "symbol": "SAMPLE-I",
+     "qty": 60.0,
+     "avg": 131.5434,
+     "price": 142.7216,
+     "value": 8563.3,
+     "weight": 0.09798763267865561,
+     "pl": 670.6920000000002
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 131.0,
+     "avg": 60.6059,
+     "price": 65.0735,
+     "value": 8524.63,
+     "weight": 0.09754517024519517,
+     "pl": 585.2555999999996
+    },
+    {
+     "symbol": "SAMPLE-H",
+     "qty": 65.0,
+     "avg": 120.9461,
+     "price": 130.4431,
+     "value": 8478.8,
+     "weight": 0.09702078346202608,
+     "pl": 617.304999999999
+    }
+   ],
+   "history": [
+    {
+     "date": "2026-10-19",
+     "equity": 79812.78,
+     "cash": 692.93,
+     "bench": 79881.5,
+     "positions": 10
+    },
+    {
+     "date": "2026-10-26",
+     "equity": 80667.5,
+     "cash": 692.93,
+     "bench": 80372.17,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-02",
+     "equity": 81401.51,
+     "cash": 692.93,
+     "bench": 80674.57,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-09",
+     "equity": 82345.45,
+     "cash": 692.93,
+     "bench": 80740.39,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-16",
+     "equity": 83543.13,
+     "cash": 692.93,
+     "bench": 80701.29,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-23",
+     "equity": 84679.64,
+     "cash": 692.93,
+     "bench": 80769.86,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-30",
+     "equity": 85540.95,
+     "cash": 692.93,
+     "bench": 81078.81,
+     "positions": 10
+    },
+    {
+     "date": "2026-12-07",
+     "equity": 86334.58,
+     "cash": 692.93,
+     "bench": 81579.66,
+     "positions": 10
+    },
+    {
+     "date": "2026-12-14",
+     "equity": 87391.6,
+     "cash": 692.93,
+     "bench": 82078.64,
+     "positions": 10
+    }
+   ],
+   "telemetry": {
+    "rebalances_after_start": 2,
+    "turnover_year": 0.0,
+    "per_rebalance": [
+     {
+      "date": "2026-10-19",
+      "build": true,
+      "turnover": 0.4945,
+      "charges": 187.22,
+      "active_share": 0.5
+     },
+     {
+      "date": "2026-11-02",
+      "build": false,
+      "turnover": 0.0,
+      "charges": 0.0,
+      "active_share": 0.5
+     },
+     {
+      "date": "2026-12-07",
+      "build": false,
+      "turnover": 0.0,
+      "charges": 0.0,
+      "active_share": 0.5
+     }
+    ],
+    "active_share": {
+     "value": 0.5,
+     "basis": "equal weights (too few market caps)"
+    },
+    "slippage": {
+     "bps": null,
+     "orders": 0,
+     "model_bps": 15.0,
+     "basis": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+    },
+    "charge_share": 0.034,
+    "gross_excess": 5500.18,
+    "charges_paid": 187.22,
+    "checks": [
+     {
+      "name": "Turnover a year",
+      "value": 0.0,
+      "target": "under 250%",
+      "status": "ok",
+      "text": "0% a year from 2 monthly rebalances"
+     },
+     {
+      "name": "Active share (approx.)",
+      "value": 0.5,
+      "target": "75-90%",
+      "status": "warn",
+      "text": "50% vs MID150BEES, equal weights (too few market caps)"
+     },
+     {
+      "name": "Slippage a side",
+      "value": null,
+      "target": "15 bps or less",
+      "status": "n/a",
+      "text": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+     },
+     {
+      "name": "Charges / return above the fund",
+      "value": 0.034,
+      "target": "under 15%",
+      "status": "ok",
+      "text": "₹187 of ₹5,500 above the fund before charges"
+     }
+    ],
+    "gate": {
+     "armed": true,
+     "tripped": false,
+     "threshold": 0.2,
+     "text": "Friction gate clear: charges are within 20% of the return above the fund."
+    }
+   }
+  },
+  "backtest": {
+   "at": "2026-12-15T03:30:07+00:00",
+   "days": 365,
+   "summary": {
+    "investor": "All followed",
+    "benchmark": "^NSEI",
+    "cost_bps": 55.0,
+    "deals": 26,
+    "priced": 26,
+    "by_side": {
+     "Purchase": {
+      "5": {
+       "n": 20,
+       "mean_excess": -0.004287254707867829,
+       "median_excess": 0.005045146422696994,
+       "hit_rate": 0.6
+      },
+      "20": {
+       "n": 19,
+       "mean_excess": 0.004671841131576681,
+       "median_excess": 0.0034112057183031726,
+       "hit_rate": 0.5263157894736842
+      },
+      "60": {
+       "n": 16,
+       "mean_excess": 0.02533785153882168,
+       "median_excess": -0.002308148901977775,
+       "hit_rate": 0.4375
+      }
+     },
+     "Sale": {
+      "5": {
+       "n": 6,
+       "mean_excess": -0.03469018911064633,
+       "median_excess": -0.020436310609865782,
+       "hit_rate": 0.5
+      },
+      "20": {
+       "n": 6,
+       "mean_excess": 0.01977531948620716,
+       "median_excess": 0.009253742456686809,
+       "hit_rate": 0.5
+      },
+      "60": {
+       "n": 6,
+       "mean_excess": -0.006889301944199178,
+       "median_excess": -0.01934809831316342,
+       "hit_rate": 0.6666666666666666
+      }
+     }
+    },
+    "by_client_type": {
+     "individual": {
+      "n": 16,
+      "mean_excess": 0.02533785153882168
+     }
+    },
+    "investors": {
+     "Sample Investor One": {
+      "investor": "Sample Investor One",
+      "benchmark": "^NSEI",
+      "cost_bps": 55.0,
+      "deals": 13,
+      "priced": 13,
+      "by_side": {
+       "Purchase": {
+        "5": {
+         "n": 10,
+         "mean_excess": -0.003672051259972027,
+         "median_excess": 0.005045146422696994,
+         "hit_rate": 0.7
+        },
+        "20": {
+         "n": 10,
+         "mean_excess": 0.017078480796487796,
+         "median_excess": 0.028306027339808533,
+         "hit_rate": 0.6
+        },
+        "60": {
+         "n": 8,
+         "mean_excess": 0.023545397744912048,
+         "median_excess": -0.014148114957301443,
+         "hit_rate": 0.375
+        }
+       },
+       "Sale": {
+        "5": {
+         "n": 3,
+         "mean_excess": -0.03289805746994238,
+         "median_excess": 0.00975691095363318,
+         "hit_rate": 0.3333333333333333
+        },
+        "20": {
+         "n": 3,
+         "mean_excess": 0.023366325623222644,
+         "median_excess": 0.03829309296956851,
+         "hit_rate": 0.3333333333333333
+        },
+        "60": {
+         "n": 3,
+         "mean_excess": 0.0029987748744959575,
+         "median_excess": -0.019192764633129134,
+         "hit_rate": 0.6666666666666666
+        }
+       }
+      },
+      "by_client_type": {
+       "individual": {
+        "n": 8,
+        "mean_excess": 0.023545397744912048
+       }
+      }
+     },
+     "Sample Investor Two": {
+      "investor": "Sample Investor Two",
+      "benchmark": "^NSEI",
+      "cost_bps": 55.0,
+      "deals": 13,
+      "priced": 13,
+      "by_side": {
+       "Purchase": {
+        "5": {
+         "n": 10,
+         "mean_excess": -0.004902458155763632,
+         "median_excess": -0.017454269581783696,
+         "hit_rate": 0.5
+        },
+        "20": {
+         "n": 9,
+         "mean_excess": -0.009113314051657892,
+         "median_excess": -0.020451459730075942,
+         "hit_rate": 0.4444444444444444
+        },
+        "60": {
+         "n": 8,
+         "mean_excess": 0.02713030533273131,
+         "median_excess": 0.018467092787117896,
+         "hit_rate": 0.5
+        }
+       },
+       "Sale": {
+        "5": {
+         "n": 3,
+         "mean_excess": -0.03648232075135027,
+         "median_excess": -0.050629532173364744,
+         "hit_rate": 0.6666666666666666
+        },
+        "20": {
+         "n": 3,
+         "mean_excess": 0.01618431334919168,
+         "median_excess": -0.019785608056194892,
+         "hit_rate": 0.6666666666666666
+        },
+        "60": {
+         "n": 3,
+         "mean_excess": -0.016777378762894313,
+         "median_excess": -0.026216635266142263,
+         "hit_rate": 0.6666666666666666
+        }
+       }
+      },
+      "by_client_type": {
+       "individual": {
+        "n": 8,
+        "mean_excess": 0.02713030533273131
+       }
+      }
+     }
+    }
+   },
+   "outcomes": [
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-A",
+     "transaction": "Purchase",
+     "transaction_date": "2025-03-03",
+     "report_date": "2025-03-03",
+     "size": "1000 sh @ ₹100",
+     "exchange": "NSE",
+     "key": "8c881c2971c46e50",
+     "client_type": "individual",
+     "entry_date": "2025-03-04",
+     "entry_price": 62.046,
+     "returns": {
+      "5": -0.023184411565612573,
+      "20": 0.02654320987654324,
+      "60": -0.013051606872320543
+     },
+     "excess": {
+      "5": 0.005560136476906119,
+      "20": -0.013503104556670698,
+      "60": 0.016373728515562957
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-B",
+     "transaction": "Purchase",
+     "transaction_date": "2025-04-09",
+     "report_date": "2025-04-09",
+     "size": "1100 sh @ ₹110",
+     "exchange": "NSE",
+     "key": "e6853f50b48b065d",
+     "client_type": "individual",
+     "entry_date": "2025-04-10",
+     "entry_price": 89.2785,
+     "returns": {
+      "5": -0.08959603935998028,
+      "20": -0.015258992926628356,
+      "60": 0.034770969494335224
+     },
+     "excess": {
+      "5": -0.10850358348448086,
+      "20": -0.09207583913819206,
+      "60": 0.001954468757502381
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-C",
+     "transaction": "Purchase",
+     "transaction_date": "2025-05-16",
+     "report_date": "2025-05-16",
+     "size": "1200 sh @ ₹120",
+     "exchange": "NSE",
+     "key": "b83819b3c75339f4",
+     "client_type": "individual",
+     "entry_date": "2025-05-17",
+     "entry_price": 107.2938,
+     "returns": {
+      "5": 0.1319312019893042,
+      "20": 0.09423004870738105,
+      "60": 0.01096242280541837
+     },
+     "excess": {
+      "5": 0.18909014242480637,
+      "20": 0.08159243691644646,
+      "60": -0.04141338401918815
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-D",
+     "transaction": "Purchase",
+     "transaction_date": "2025-06-22",
+     "report_date": "2025-06-22",
+     "size": "1300 sh @ ₹130 <i>big</i>",
+     "exchange": "NSE",
+     "key": "f60700e2a0c00526",
+     "client_type": "individual",
+     "entry_date": "2025-06-23",
+     "entry_price": 136.2455,
+     "returns": {
+      "5": -0.15367406629943736,
+      "20": -0.09842967290662807,
+      "60": -0.15172024030151454
+     },
+     "excess": {
+      "5": -0.21083037716607134,
+      "20": -0.18567438085380394,
+      "60": -0.3043171453335132
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-E",
+     "transaction": "Purchase",
+     "transaction_date": "2025-07-29",
+     "report_date": "2025-07-29",
+     "size": "1400 sh @ ₹140",
+     "exchange": "NSE",
+     "key": "0c2e3cb82e756e5b",
+     "client_type": "individual",
+     "entry_date": "2025-07-30",
+     "entry_price": 127.0402,
+     "returns": {
+      "5": 0.045856350981815286,
+      "20": 0.06257074532313411,
+      "60": 0.15751077218077425
+     },
+     "excess": {
+      "5": 0.01335043701714489,
+      "20": 0.08511693210156612,
+      "60": 0.14801226995660932
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-F",
+     "transaction": "Purchase",
+     "transaction_date": "2025-09-04",
+     "report_date": "2025-09-04",
+     "size": "1500 sh @ ₹150",
+     "exchange": "NSE",
+     "key": "4df7e1ce1050bc78",
+     "client_type": "individual",
+     "entry_date": "2025-09-05",
+     "entry_price": 176.496,
+     "returns": {
+      "5": -0.03836800834013243,
+      "20": -0.01852166621339868,
+      "60": 0.020879793309763306
+     },
+     "excess": {
+      "5": -0.08232158927478317,
+      "20": -0.014951459730075944,
+      "60": 0.04597971681673341
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-G",
+     "transaction": "Purchase",
+     "transaction_date": "2025-10-11",
+     "report_date": "2025-10-11",
+     "size": "1600 sh @ ₹160",
+     "exchange": "NSE",
+     "key": "5c9a0ed83ed9023e",
+     "client_type": "individual",
+     "entry_date": "2025-10-12",
+     "entry_price": 216.466,
+     "returns": {
+      "5": -0.004440420204558815,
+      "20": 0.047256382064619906,
+      "60": 0.27163064869309705
+     },
+     "excess": {
+      "5": 0.05099665445338841,
+      "20": 0.07270967449769816,
+      "60": 0.3130178115562646
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-H",
+     "transaction": "Purchase",
+     "transaction_date": "2025-11-17",
+     "report_date": "2025-11-17",
+     "size": "1700 sh @ ₹170",
+     "exchange": "NSE",
+     "key": "7ba6f50e5f54b655",
+     "client_type": "individual",
+     "entry_date": "2025-11-18",
+     "entry_price": 198.9033,
+     "returns": {
+      "5": 0.010969652087220227,
+      "20": 0.07583685137451224,
+      "60": -0.04623201324462689
+     },
+     "excess": {
+      "5": 0.11746148958488356,
+      "20": 0.10775862220135501,
+      "60": -0.012358407412487837
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-I",
+     "transaction": "Purchase",
+     "transaction_date": "2025-12-24",
+     "report_date": "2025-12-24",
+     "size": "1800 sh @ ₹180",
+     "exchange": "NSE",
+     "key": "46f18ec6b66a39f6",
+     "client_type": "individual",
+     "entry_date": "2025-12-25",
+     "entry_price": 211.505,
+     "returns": {
+      "5": -0.046875487577125785,
+      "20": -0.09488995532020517,
+      "60": -0.06492092385522796
+     },
+     "excess": {
+      "5": 0.018529938516154032,
+      "20": -0.07404336612359419,
+      "60": -0.04224442751743418
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-J",
+     "transaction": "Purchase",
+     "transaction_date": "2026-01-30",
+     "report_date": "2026-01-30",
+     "size": "1900 sh @ ₹190",
+     "exchange": "NSE",
+     "key": "0a9345a6f240d46e",
+     "client_type": "individual",
+     "entry_date": "2026-01-31",
+     "entry_price": 197.0887,
+     "returns": {
+      "5": 0.18487107581510265,
+      "20": 0.10623896753086304,
+      "60": 0.09391304524308097
+     },
+     "excess": {
+      "5": 0.1690449186875156,
+      "20": 0.08565967567716504,
+      "60": 0.07492897796544029
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-K",
+     "transaction": "Purchase",
+     "transaction_date": "2026-03-08",
+     "report_date": "2026-03-08",
+     "size": "2000 sh @ ₹200",
+     "exchange": "NSE",
+     "key": "f48561e2cb94ca1b",
+     "client_type": "individual",
+     "entry_date": "2026-03-09",
+     "entry_price": 270.0078,
+     "returns": {
+      "5": -0.08449496644171006,
+      "20": -0.08697933911538847,
+      "60": -0.009832308548123336
+     },
+     "excess": {
+      "5": -0.09683611540876758,
+      "20": -0.040616709306594556,
+      "60": 0.004429233438542068
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-L",
+     "transaction": "Purchase",
+     "transaction_date": "2026-04-14",
+     "report_date": "2026-04-14",
+     "size": "2100 sh @ ₹210",
+     "exchange": "NSE",
+     "key": "12d6332a1b25f8bf",
+     "client_type": "individual",
+     "entry_date": "2026-04-15",
+     "entry_price": 308.5766,
+     "returns": {
+      "5": 0.1504524322323859,
+      "20": 0.07683375861941588,
+      "60": 0.22962078135542363
+     },
+     "excess": {
+      "5": 0.22984611432918123,
+      "20": 0.06819498352660602,
+      "60": 0.2739945379481935
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-M",
+     "transaction": "Purchase",
+     "transaction_date": "2026-05-21",
+     "report_date": "2026-05-21",
+     "size": "2200 sh @ ₹220",
+     "exchange": "NSE",
+     "key": "a3c46be1e3007953",
+     "client_type": "individual",
+     "entry_date": "2026-05-22",
+     "entry_price": 452.014,
+     "returns": {
+      "5": -0.10025463813067736,
+      "20": 0.002987075621551538,
+      "60": -0.057803076895848404
+     },
+     "excess": {
+      "5": -0.046697588281386815,
+      "20": 0.05870084896131389,
+      "60": -0.021725463353144958
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-N",
+     "transaction": "Purchase",
+     "transaction_date": "2026-06-27",
+     "report_date": "2026-06-27",
+     "size": "2300 sh @ ₹230",
+     "exchange": "NSE",
+     "key": "14ed0c9b5d316dde",
+     "client_type": "individual",
+     "entry_date": "2026-06-28",
+     "entry_price": 450.0077,
+     "returns": {
+      "5": 0.019457889276116802,
+      "20": 0.0075269823160803995,
+      "60": 0.056859915952549356
+     },
+     "excess": {
+      "5": -0.0712695069975895,
+      "20": -0.02418028513642545,
+      "60": -0.07191489921791683
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-O",
+     "transaction": "Purchase",
+     "transaction_date": "2026-08-03",
+     "report_date": "2026-08-03",
+     "size": "2400 sh @ ₹240",
+     "exchange": "NSE",
+     "key": "b58a552f23c6ab5e",
+     "client_type": "individual",
+     "entry_date": "2026-08-04",
+     "entry_price": 285.5389,
+     "returns": {
+      "5": 0.03976761134822593,
+      "20": 0.051126133777219085,
+      "60": -0.05763838132037358
+     },
+     "excess": {
+      "5": 0.007739855828249098,
+      "20": 0.008911205718303172,
+      "60": -0.1440865866179153
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-P",
+     "transaction": "Purchase",
+     "transaction_date": "2026-09-09",
+     "report_date": "2026-09-09",
+     "size": "2500 sh @ ₹250",
+     "exchange": "NSE",
+     "key": "589145eda255fc9d",
+     "client_type": "individual",
+     "entry_date": "2026-09-10",
+     "entry_price": 296.7706,
+     "returns": {
+      "5": 0.07216954779213314,
+      "20": 0.04622054880099302,
+      "60": 0.2532242075192084
+     },
+     "excess": {
+      "5": 0.047360967834022105,
+      "20": 0.054137193457150845,
+      "60": 0.25277519313789876
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-Q",
+     "transaction": "Purchase",
+     "transaction_date": "2026-10-16",
+     "report_date": "2026-10-16",
+     "size": "2600 sh @ ₹260",
+     "exchange": "NSE",
+     "key": "6099e41b62e5572b",
+     "client_type": "individual",
+     "entry_date": "2026-10-17",
+     "entry_price": 426.1438,
+     "returns": {
+      "5": 0.12401001727585848,
+      "20": 0.12995495886599784,
+      "60": null
+     },
+     "excess": {
+      "5": 0.05215239464834576,
+      "20": 0.0663468300261083,
+      "60": null
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-R",
+     "transaction": "Purchase",
+     "transaction_date": "2026-11-22",
+     "report_date": "2026-11-22",
+     "size": "2700 sh @ ₹270",
+     "exchange": "NSE",
+     "key": "2174774f85377f2a",
+     "client_type": "individual",
+     "entry_date": "2026-11-23",
+     "entry_price": 584.0375,
+     "returns": {
+      "5": -0.12795428375746432,
+      "20": -0.055410996725381634,
+      "60": null
+     },
+     "excess": {
+      "5": -0.14047361087795562,
+      "20": -0.03138833646870054,
+      "60": null
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-M",
+     "transaction": "Sale",
+     "transaction_date": "2025-06-02",
+     "report_date": "2025-06-02",
+     "size": "400 sh @ ₹200",
+     "exchange": "NSE",
+     "key": "3ab607cf7122c541",
+     "client_type": "individual",
+     "entry_date": "2025-06-03",
+     "entry_price": 275.4308,
+     "returns": {
+      "5": -0.11709402143841574,
+      "20": -0.12179066393446192,
+      "60": -0.04070532416853889
+     },
+     "excess": {
+      "5": -0.050629532173364744,
+      "20": -0.05493710567078025,
+      "60": -0.04209622586590234
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-N",
+     "transaction": "Sale",
+     "transaction_date": "2025-07-17",
+     "report_date": "2025-07-17",
+     "size": "450 sh @ ₹210",
+     "exchange": "NSE",
+     "key": "dcecf5a73c1c4ebc",
+     "client_type": "individual",
+     "entry_date": "2025-07-18",
+     "entry_price": 317.2064,
+     "returns": {
+      "5": -0.1612240484429066,
+      "20": -0.04293198371785678,
+      "60": -0.009842172162982665
+     },
+     "excess": {
+      "5": -0.15654163195190762,
+      "20": -0.04912553272857245,
+      "60": -0.019503431993197706
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-O",
+     "transaction": "Sale",
+     "transaction_date": "2025-08-31",
+     "report_date": "2025-08-31",
+     "size": "500 sh @ ₹220",
+     "exchange": "NSE",
+     "key": "da979df15578245c",
+     "client_type": "individual",
+     "entry_date": "2025-09-01",
+     "entry_price": 269.366,
+     "returns": {
+      "5": -0.06429022222552216,
+      "20": 0.01561592777113674,
+      "60": 0.08670953275469073
+     },
+     "excess": {
+      "5": -0.07368899840168575,
+      "20": -0.019785608056194892,
+      "60": 0.017980724843361662
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-P",
+     "transaction": "Sale",
+     "transaction_date": "2025-10-15",
+     "report_date": "2025-10-15",
+     "size": "550 sh @ ₹230",
+     "exchange": "NSE",
+     "key": "ef69df8e2518d090",
+     "client_type": "individual",
+     "entry_date": "2025-10-16",
+     "entry_price": 340.2019,
+     "returns": {
+      "5": -0.03214973226193041,
+      "20": 0.007349165304485261,
+      "60": -0.03207654043084418
+     },
+     "excess": {
+      "5": 0.00975691095363318,
+      "20": 0.03829309296956851,
+      "60": 0.04769252124981471
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-Q",
+     "transaction": "Sale",
+     "transaction_date": "2025-11-29",
+     "report_date": "2025-11-29",
+     "size": "600 sh @ ₹240",
+     "exchange": "NSE",
+     "key": "adf43c7d59a86c29",
+     "client_type": "individual",
+     "entry_date": "2025-11-30",
+     "entry_price": 372.9507,
+     "returns": {
+      "5": -0.013155626199387593,
+      "20": 5.684397428407095e-05,
+      "60": -0.0881282700367636
+     },
+     "excess": {
+      "5": 0.014871568320999673,
+      "20": 0.12327565377455019,
+      "60": -0.026216635266142263
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-R",
+     "transaction": "Sale",
+     "transaction_date": "2026-01-13",
+     "report_date": "2026-01-13",
+     "size": "650 sh @ ₹250",
+     "exchange": "NSE",
+     "key": "00ee991be4eeb99c",
+     "client_type": "individual",
+     "entry_date": "2026-01-14",
+     "entry_price": 356.668,
+     "returns": {
+      "5": 0.07624569627777089,
+      "20": 0.0955216055267083,
+      "60": 0.04379170545156841
+     },
+     "excess": {
+      "5": 0.0480905485884473,
+      "20": 0.08093141662867187,
+      "60": -0.019192764633129134
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor One",
+     "ticker": "SAMPLE-B",
+     "transaction": "Purchase",
+     "transaction_date": "2026-11-20",
+     "report_date": "2026-11-20",
+     "size": "800 sh @ ₹120",
+     "exchange": "NSE",
+     "key": "59cb7707df555cf7",
+     "client_type": "individual",
+     "entry_date": "2026-11-21",
+     "entry_price": 134.8315,
+     "returns": {
+      "5": -0.13354446104953221,
+      "20": 0.014032329240570629,
+      "60": null
+     },
+     "excess": {
+      "5": -0.17560636827456055,
+      "20": -0.019429940269698687,
+      "60": null
+     },
+     "error": null
+    },
+    {
+     "source": "bulk",
+     "investor": "Sample Investor Two",
+     "ticker": "SAMPLE-A",
+     "transaction": "Purchase",
+     "transaction_date": "2026-12-08",
+     "report_date": "2026-12-08",
+     "size": "900 sh @ ₹115",
+     "exchange": "NSE",
+     "key": "50f123ad57b99555",
+     "client_type": "individual",
+     "entry_date": "2026-12-09",
+     "entry_price": 94.0668,
+     "returns": {
+      "5": 0.08658634077060134,
+      "20": null,
+      "60": null
+     },
+     "excess": {
+      "5": 0.05566059580764171,
+      "20": null,
+      "60": null
+     },
+     "error": null
+    }
+   ]
+  },
+  "screen": {
+   "at": "2026-12-15T03:30:03+00:00",
+   "universe": "NIFTYMIDCAP150",
+   "universe_size": 20,
+   "scored": 20,
+   "eligible": 13,
+   "errors": 0,
+   "top": [
+    {
+     "symbol": "SAMPLE-A",
+     "ret_12_1": 0.3553412294348164,
+     "ret_6m": 0.36907110719992686,
+     "ret_1m": 0.1423645804693665,
+     "vol_60d": 0.649454272252869,
+     "above_200dma": true,
+     "avg_turnover_60d": 45148906.666666664,
+     "pct_from_52w_high": 0.0,
+     "last_close": 102.2117,
+     "verdict": "strong",
+     "score": 6.578533390347847,
+     "eligible": true,
+     "rank": 1,
+     "name": "Sample Company A",
+     "industry": "Sample Industry",
+     "band": "no band",
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.15,
+     "debt_to_equity": 0.4,
+     "earnings_growth": 0.04,
+     "pe": 14.0,
+     "pb": 2.0,
+     "earnings_yield": 0.07142857142857142,
+     "book_to_price": 0.5,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": 1.7360643871033186,
+     "quality_score": 1.6703519257459165,
+     "value_score": 3.172117077498611
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "ret_12_1": 0.6295759195356507,
+     "ret_6m": 0.09603560572396708,
+     "ret_1m": -0.06856955010377253,
+     "vol_60d": 0.7019488766454569,
+     "above_200dma": true,
+     "avg_turnover_60d": 62623885.833333336,
+     "pct_from_52w_high": -0.11146273763494552,
+     "last_close": 123.8198,
+     "verdict": "strong",
+     "score": 6.229362450074893,
+     "eligible": true,
+     "rank": 2,
+     "name": "Sample Company B",
+     "industry": "Sample Industry",
+     "band": "10%",
+     "band_note": "price band 10%: a fall can be hard to exit; caution",
+     "filter_flags": [],
+     "roe": 0.1619047619047619,
+     "debt_to_equity": 0.49,
+     "earnings_growth": 0.05,
+     "pe": 15.0,
+     "pb": 2.1,
+     "earnings_yield": 0.06666666666666667,
+     "book_to_price": 0.47619047619047616,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": 1.6060794108272014,
+     "quality_score": 1.9939765930263125,
+     "value_score": 2.6293064462213795
+    },
+    {
+     "symbol": "SAMPLE-J",
+     "ret_12_1": 0.6527051023575072,
+     "ret_6m": 0.17940933334721265,
+     "ret_1m": -0.040409615879974936,
+     "vol_60d": 0.5632505541741618,
+     "above_200dma": true,
+     "avg_turnover_60d": 159671019.16666666,
+     "pct_from_52w_high": -0.060297921811611754,
+     "last_close": 328.572,
+     "verdict": "strong",
+     "score": 3.9738735311678575,
+     "eligible": true,
+     "rank": 3,
+     "name": "Sample Company J",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.1586206896551724,
+     "debt_to_equity": 1.21,
+     "earnings_growth": 0.07,
+     "pe": 23.0,
+     "pb": 2.9,
+     "earnings_yield": 0.043478260869565216,
+     "book_to_price": 0.3448275862068966,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": 2.9337623168919316,
+     "quality_score": 1.1574573931168874,
+     "value_score": -0.11734617884096116
+    },
+    {
+     "symbol": "SAMPLE-E",
+     "ret_12_1": 0.07580892690844787,
+     "ret_6m": -0.0021435161655684043,
+     "ret_1m": 0.003963646629685069,
+     "vol_60d": 0.6472225854330107,
+     "above_200dma": true,
+     "avg_turnover_60d": 103902976.66666667,
+     "pct_from_52w_high": -0.0819962757134548,
+     "last_close": 214.7924,
+     "verdict": "neutral",
+     "score": 3.4399281227870344,
+     "eligible": true,
+     "rank": 4,
+     "name": "Sample Company E <b>Holdings</b>",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.19166666666666665,
+     "debt_to_equity": 0.76,
+     "earnings_growth": 0.08,
+     "pe": 18.0,
+     "pb": 2.4,
+     "earnings_yield": 0.05555555555555555,
+     "book_to_price": 0.4166666666666667,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": -0.7590226379336251,
+     "quality_score": 2.862810621788181,
+     "value_score": 1.3361401389324787
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "ret_12_1": 0.011086902528951503,
+     "ret_6m": 0.09165295995023559,
+     "ret_1m": 0.15859879771533802,
+     "vol_60d": 0.6225554276328671,
+     "above_200dma": true,
+     "avg_turnover_60d": 92083163.33333333,
+     "pct_from_52w_high": -0.06970954436111843,
+     "last_close": 194.7951,
+     "verdict": "strong",
+     "score": 2.497639922473539,
+     "eligible": true,
+     "rank": 5,
+     "name": "Sample Company D",
+     "industry": "Sample Bank",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.1826086956521739,
+     "debt_to_equity": null,
+     "earnings_growth": 0.07,
+     "pe": 17.0,
+     "pb": 2.3,
+     "earnings_yield": 0.058823529411764705,
+     "book_to_price": 0.4347826086956522,
+     "financial": true,
+     "no_fundamentals": false,
+     "momentum_score": -0.5424384534588811,
+     "quality_score": 1.319512110665554,
+     "value_score": 1.7205662652668656
+    },
+    {
+     "symbol": "SAMPLE-I",
+     "ret_12_1": 0.320287476257455,
+     "ret_6m": 0.3547093692966454,
+     "ret_1m": 0.04286865000550777,
+     "vol_60d": 0.769767062200508,
+     "above_200dma": true,
+     "avg_turnover_60d": 129466774.16666667,
+     "pct_from_52w_high": -0.03945624918047386,
+     "last_close": 284.96,
+     "verdict": "strong",
+     "score": 1.7377104299210313,
+     "eligible": true,
+     "rank": 6,
+     "name": "Sample Company I",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.15,
+     "debt_to_equity": 1.12,
+     "earnings_growth": 0.06,
+     "pe": 22.0,
+     "pb": 2.8,
+     "earnings_yield": 0.045454545454545456,
+     "book_to_price": 0.35714285714285715,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": 0.7233292478357687,
+     "quality_score": 0.8901306420181839,
+     "value_score": 0.12425054006707889
+    },
+    {
+     "symbol": "SAMPLE-Q",
+     "ret_12_1": 0.4965047216586258,
+     "ret_6m": 0.27445011985158985,
+     "ret_1m": 0.017623595096328826,
+     "vol_60d": 0.5926534409457475,
+     "above_200dma": true,
+     "avg_turnover_60d": 229850385.0,
+     "pct_from_52w_high": -0.06956672573131972,
+     "last_close": 483.2957,
+     "verdict": "strong",
+     "score": 0.1698641937894967,
+     "eligible": true,
+     "rank": 7,
+     "name": "Sample Company Q",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.09444444444444444,
+     "debt_to_equity": 1.84,
+     "earnings_growth": 0.08,
+     "pe": 30.0,
+     "pb": 3.6,
+     "earnings_yield": 0.03333333333333333,
+     "book_to_price": 0.2777777777777778,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": 2.3955612314281316,
+     "quality_score": -0.8424637237831812,
+     "value_score": -1.3832333138554536
+    },
+    {
+     "symbol": "SAMPLE-R",
+     "ret_12_1": 0.7027089117385785,
+     "ret_6m": 0.04340115886384455,
+     "ret_1m": -0.09935303811827145,
+     "vol_60d": 0.6767742310089391,
+     "above_200dma": true,
+     "avg_turnover_60d": 272337637.5,
+     "pct_from_52w_high": -0.11978477706363655,
+     "last_close": 526.0116,
+     "verdict": "strong",
+     "score": -0.19505851634136562,
+     "eligible": true,
+     "rank": 8,
+     "name": "Sample Company R",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.1027027027027027,
+     "debt_to_equity": 1.93,
+     "earnings_growth": 0.09,
+     "pe": 31.0,
+     "pb": 3.7,
+     "earnings_yield": 0.03225806451612903,
+     "book_to_price": 0.27027027027027023,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": 1.9063849721674333,
+     "quality_score": -0.581350031001827,
+     "value_score": -1.520093457506972
+    },
+    {
+     "symbol": "SAMPLE-G",
+     "ret_12_1": 0.06701274185936756,
+     "ret_6m": 0.008842165848686134,
+     "ret_1m": 0.06883769419640573,
+     "vol_60d": 0.7947171343437125,
+     "above_200dma": true,
+     "avg_turnover_60d": 141059125.83333334,
+     "pct_from_52w_high": -0.07502866656218365,
+     "last_close": 290.9637,
+     "verdict": "strong",
+     "score": -0.7570818464268465,
+     "eligible": true,
+     "rank": 9,
+     "name": "Sample Company G",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.13076923076923078,
+     "debt_to_equity": 0.94,
+     "earnings_growth": 0.04,
+     "pe": 20.0,
+     "pb": 2.6,
+     "earnings_yield": 0.05,
+     "book_to_price": 0.3846153846153846,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": -1.7526615602090359,
+     "quality_score": 0.3213735944414837,
+     "value_score": 0.6742061193407056
+    },
+    {
+     "symbol": "SAMPLE-L",
+     "ret_12_1": 0.10581411059074908,
+     "ret_6m": 0.0855524094376452,
+     "ret_1m": 0.07796543079561946,
+     "vol_60d": 0.7808353925820187,
+     "above_200dma": true,
+     "avg_turnover_60d": 198947215.0,
+     "pct_from_52w_high": -0.10293964894974572,
+     "last_close": 408.495,
+     "verdict": "strong",
+     "score": -1.211049867782832,
+     "eligible": true,
+     "rank": 10,
+     "name": "Sample Company L",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.10967741935483871,
+     "debt_to_equity": 1.39,
+     "earnings_growth": 0.09,
+     "pe": 25.0,
+     "pb": 3.1,
+     "earnings_yield": 0.04,
+     "book_to_price": 0.3225806451612903,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": -1.2221839035527997,
+     "quality_score": 0.5575262780719563,
+     "value_score": -0.5463922423019887
+    },
+    {
+     "symbol": "SAMPLE-P",
+     "ret_12_1": 0.0355031450486456,
+     "ret_6m": 0.33744770170181493,
+     "ret_1m": 0.06651897384106831,
+     "vol_60d": 0.7352241950369662,
+     "above_200dma": true,
+     "avg_turnover_60d": 182378674.16666666,
+     "pct_from_52w_high": -0.11859547964840411,
+     "last_close": 378.487,
+     "verdict": "strong",
+     "score": -2.682287067462941,
+     "eligible": true,
+     "rank": 11,
+     "name": "Sample Company P",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.08571428571428572,
+     "debt_to_equity": 1.75,
+     "earnings_growth": 0.07,
+     "pe": 29.0,
+     "pb": 3.5,
+     "earnings_yield": 0.034482758620689655,
+     "book_to_price": 0.2857142857142857,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": -0.33309030569930653,
+     "quality_score": -1.1116670720879407,
+     "value_score": -1.2375296896756938
+    },
+    {
+     "symbol": "SAMPLE-M",
+     "ret_12_1": 0.08037569246675558,
+     "ret_6m": 0.01301270212762029,
+     "ret_1m": 0.012853078431272813,
+     "vol_60d": 0.7372296873521806,
+     "above_200dma": true,
+     "avg_turnover_60d": 211067970.0,
+     "pct_from_52w_high": -0.09262300409292645,
+     "last_close": 438.3776,
+     "verdict": "strong",
+     "score": -2.9345816483325566,
+     "eligible": true,
+     "rank": 12,
+     "name": "Sample Company M",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.11875,
+     "debt_to_equity": 1.48,
+     "earnings_growth": 0.04,
+     "pe": 26.0,
+     "pb": 3.2,
+     "earnings_yield": 0.038461538461538464,
+     "book_to_price": 0.3125,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": -1.2928260130934448,
+     "quality_score": -0.9039793848630066,
+     "value_score": -0.7377762503761053
+    },
+    {
+     "symbol": "SAMPLE-O",
+     "ret_12_1": -0.06986665974835315,
+     "ret_6m": 0.0762597922623598,
+     "ret_1m": 0.10403177681361342,
+     "vol_60d": 0.7940232048009417,
+     "above_200dma": true,
+     "avg_turnover_60d": 146792644.16666666,
+     "pct_from_52w_high": -0.08957979302131669,
+     "last_close": 300.8215,
+     "verdict": "neutral",
+     "score": -3.565033549638312,
+     "eligible": true,
+     "rank": 13,
+     "name": "Sample Company O",
+     "industry": "Sample Industry",
+     "band": null,
+     "band_note": null,
+     "filter_flags": [],
+     "roe": 0.13529411764705881,
+     "debt_to_equity": 1.66,
+     "earnings_growth": 0.06,
+     "pe": 28.0,
+     "pb": 3.4000000000000004,
+     "earnings_yield": 0.03571428571428571,
+     "book_to_price": 0.2941176470588235,
+     "financial": false,
+     "no_fundamentals": false,
+     "momentum_score": -2.1016652507547087,
+     "quality_score": -0.38127884097255904,
+     "value_score": -1.082089457911044
+    }
+   ],
+   "fundamentals": {
+    "quality": 1.0,
+    "value": 1.0,
+    "source": "Yahoo Finance snapshot",
+    "missing": 0,
+    "excluded": 3
+   },
+   "band_skipped": 1,
+   "bands_applied": true,
+   "filter_skipped": 0,
+   "filters_applied": true,
+   "filters_note": "filter data unavailable: promoter pledges (buys are held back only by the other rules)"
+  },
+  "factor_backtest": {
+   "at": "2026-12-15T03:30:01+00:00",
+   "universe": "NIFTYMIDCAP150",
+   "dates": [
+    "2024-12-01",
+    "2025-01-01",
+    "2025-02-01",
+    "2025-03-01",
+    "2025-04-01",
+    "2025-05-01",
+    "2025-06-01",
+    "2025-07-01",
+    "2025-08-01",
+    "2025-09-01",
+    "2025-10-01",
+    "2025-11-01",
+    "2025-12-01",
+    "2026-01-01",
+    "2026-02-01",
+    "2026-03-01",
+    "2026-04-01",
+    "2026-05-01",
+    "2026-06-01",
+    "2026-07-01",
+    "2026-08-01",
+    "2026-09-01",
+    "2026-10-01",
+    "2026-11-01",
+    "2026-12-01"
+   ],
+   "strategy": [
+    80000,
+    86802.18,
+    89696.98,
+    83500.76,
+    88106.81,
+    89270.82,
+    91663.92,
+    94179.65,
+    97190.76,
+    94816.67,
+    100787.46,
+    102454.95,
+    102761.8,
+    108679.66,
+    107948.44,
+    106233.06,
+    110735.94,
+    112040.86,
+    111840.24,
+    121477.76,
+    127603.01,
+    127216.61,
+    135429.77,
+    142557.51,
+    138635.2
+   ],
+   "benchmark": [
+    80000.0,
+    83674.59,
+    84592.24,
+    89189.93,
+    90773.79,
+    91557.15,
+    101352.83,
+    106377.35,
+    97095.92,
+    96832.5,
+    101437.03,
+    106403.86,
+    107973.96,
+    104632.09,
+    96955.03,
+    94237.27,
+    110663.07,
+    104956.28,
+    106082.97,
+    103132.2,
+    110860.04,
+    115741.67,
+    121680.15,
+    125709.28,
+    121510.99
+   ],
+   "equal_weight": [
+    80000,
+    83429.35,
+    86158.14,
+    87345.73,
+    89194.03,
+    91570.69,
+    94210.28,
+    95635.99,
+    99234.06,
+    100059.61,
+    101573.68,
+    105694.09,
+    107974.52,
+    110170.43,
+    111911.08,
+    115769.99,
+    118272.94,
+    120925.79,
+    125553.96,
+    128875.18,
+    133800.62,
+    137169.97,
+    140929.57,
+    144741.64,
+    148505.63
+   ],
+   "index_fund": [
+    80000.0,
+    84978.93,
+    94202.81,
+    89690.87,
+    97493.59,
+    101756.35,
+    101705.21,
+    102264.13,
+    106573.27,
+    108101.69,
+    107624.6,
+    115517.81,
+    112794.78,
+    105608.46,
+    107523.99,
+    111521.35,
+    114072.81,
+    117325.27,
+    116999.77,
+    118497.57,
+    115352.57,
+    137472.73,
+    133356.13,
+    133933.46,
+    129663.08
+   ],
+   "index_fund_symbol": "MID150BEES",
+   "stats": {
+    "strategy": {
+     "total_return": 0.7329400000000001,
+     "cagr": 0.3164117896767713,
+     "max_drawdown": -0.06907947179492557,
+     "volatility": 0.1289094615743085,
+     "start": "2024-12-01",
+     "end": "2026-12-01"
+    },
+    "benchmark": {
+     "total_return": 0.518887375,
+     "cagr": 0.2324314889680481,
+     "max_drawdown": -0.12722224877183352,
+     "volatility": 0.19577905174123744,
+     "start": "2024-12-01",
+     "end": "2026-12-01"
+    },
+    "equal_weight": {
+     "total_return": 0.8563203750000001,
+     "cagr": 0.362468485874077,
+     "max_drawdown": 0.0,
+     "volatility": 0.03138072823007837,
+     "start": "2024-12-01",
+     "end": "2026-12-01"
+    },
+    "price_index": {
+     "total_return": 0.33102949984313645,
+     "cagr": 0.153702517914881,
+     "max_drawdown": -0.1088490487141961,
+     "volatility": 0.1751585573338759,
+     "start": "2024-12-01",
+     "end": "2026-12-01"
+    },
+    "index_fund": {
+     "total_return": 0.6207885,
+     "cagr": 0.2731019205075451,
+     "max_drawdown": -0.08578201058347623,
+     "volatility": 0.18810131177120654,
+     "start": "2024-12-01",
+     "end": "2026-12-01"
+    }
+   },
+   "costs_paid": 8803.87,
+   "trades": 159,
+   "months": 24,
+   "avg_names_held": 5.0,
+   "months_all_cash": 0,
+   "universe_size": 20,
+   "with_history": 20,
+   "top": 5,
+   "capital": 80000,
+   "benchmark_symbol": "NIFTYBEES",
+   "price_index_symbol": "^NSEI",
+   "picks": [
+    {
+     "date": "2026-09-01",
+     "picks": [
+      "SAMPLE-R",
+      "SAMPLE-K",
+      "SAMPLE-C",
+      "SAMPLE-J",
+      "SAMPLE-B"
+     ],
+     "eligible": 15
+    },
+    {
+     "date": "2026-10-01",
+     "picks": [
+      "SAMPLE-C",
+      "SAMPLE-S",
+      "SAMPLE-K",
+      "SAMPLE-J",
+      "SAMPLE-R"
+     ],
+     "eligible": 17
+    },
+    {
+     "date": "2026-11-01",
+     "picks": [
+      "SAMPLE-S",
+      "SAMPLE-K",
+      "SAMPLE-B",
+      "SAMPLE-Q",
+      "SAMPLE-J"
+     ],
+     "eligible": 15
+    }
+   ],
+   "point_in_time": false,
+   "former_members": [],
+   "missing_history": [],
+   "index_changes": [],
+   "caveat": "Universe is today's constituents: stocks that left the index are missing, which flatters both the strategy and the equal-weight curve. Point-in-time membership is built in for NIFTY 50 and rebuilt from NSE press releases for the broad indices (index-history); for others pass a change log. NIFTY 50 is the NIFTYBEES ETF, which includes dividends, like the stock returns.",
+   "until": null,
+   "diagnostics": {
+    "months": [
+     {
+      "start": "2024-12-01",
+      "end": "2025-01-01",
+      "invested": 1.0,
+      "picks_ret": 0.08923851475604039,
+      "cost_frac": 0.00386623
+     },
+     {
+      "start": "2025-01-01",
+      "end": "2025-02-01",
+      "invested": 1.0,
+      "picks_ret": 0.03767871941600198,
+      "cost_frac": 0.00417218
+     },
+     {
+      "start": "2025-02-01",
+      "end": "2025-03-01",
+      "invested": 1.0,
+      "picks_ret": -0.06644570915274439,
+      "cost_frac": 0.00282121
+     },
+     {
+      "start": "2025-03-01",
+      "end": "2025-04-01",
+      "invested": 1.0,
+      "picks_ret": 0.061351042892064944,
+      "cost_frac": 0.00583153
+     },
+     {
+      "start": "2025-04-01",
+      "end": "2025-05-01",
+      "invested": 1.0,
+      "picks_ret": 0.014170896980086667,
+      "cost_frac": 0.00094605
+     },
+     {
+      "start": "2025-05-01",
+      "end": "2025-06-01",
+      "invested": 1.0,
+      "picks_ret": 0.03276668456764775,
+      "cost_frac": 0.00577048
+     },
+     {
+      "start": "2025-06-01",
+      "end": "2025-07-01",
+      "invested": 1.0,
+      "picks_ret": 0.030437584324355615,
+      "cost_frac": 0.002904
+     },
+     {
+      "start": "2025-07-01",
+      "end": "2025-08-01",
+      "invested": 1.0,
+      "picks_ret": 0.03784570912428742,
+      "cost_frac": 0.00565957
+     },
+     {
+      "start": "2025-08-01",
+      "end": "2025-09-01",
+      "invested": 1.0,
+      "picks_ret": -0.021931360397792754,
+      "cost_frac": 0.00255173
+     },
+     {
+      "start": "2025-09-01",
+      "end": "2025-10-01",
+      "invested": 1.0,
+      "picks_ret": 0.06902969262110714,
+      "cost_frac": 0.00566656
+     },
+     {
+      "start": "2025-10-01",
+      "end": "2025-11-01",
+      "invested": 1.0,
+      "picks_ret": 0.019488185962888593,
+      "cost_frac": 0.00288731
+     },
+     {
+      "start": "2025-11-01",
+      "end": "2025-12-01",
+      "invested": 1.0,
+      "picks_ret": 0.005512733023049332,
+      "cost_frac": 0.00250397
+     },
+     {
+      "start": "2025-12-01",
+      "end": "2026-01-01",
+      "invested": 1.0,
+      "picks_ret": 0.06353412070526221,
+      "cost_frac": 0.00559074
+     },
+     {
+      "start": "2026-01-01",
+      "end": "2026-02-01",
+      "invested": 1.0,
+      "picks_ret": -0.004390942727707348,
+      "cost_frac": 0.0023476
+     },
+     {
+      "start": "2026-02-01",
+      "end": "2026-03-01",
+      "invested": 1.0,
+      "picks_ret": -0.013491729071245628,
+      "cost_frac": 0.00243183
+     },
+     {
+      "start": "2026-03-01",
+      "end": "2026-04-01",
+      "invested": 1.0,
+      "picks_ret": 0.048168255265191195,
+      "cost_frac": 0.00551575
+     },
+     {
+      "start": "2026-04-01",
+      "end": "2026-05-01",
+      "invested": 1.0,
+      "picks_ret": 0.012597408451259007,
+      "cost_frac": 0.00080325
+     },
+     {
+      "start": "2026-05-01",
+      "end": "2026-06-01",
+      "invested": 1.0,
+      "picks_ret": 0.0005612652445887711,
+      "cost_frac": 0.00235048
+     },
+     {
+      "start": "2026-06-01",
+      "end": "2026-07-01",
+      "invested": 1.0,
+      "picks_ret": 0.09033769247101597,
+      "cost_frac": 0.0038204
+     },
+     {
+      "start": "2026-07-01",
+      "end": "2026-08-01",
+      "invested": 1.0,
+      "picks_ret": 0.052647419397972905,
+      "cost_frac": 0.00211336
+     },
+     {
+      "start": "2026-08-01",
+      "end": "2026-09-01",
+      "invested": 1.0,
+      "picks_ret": -0.0006708179542553871,
+      "cost_frac": 0.00235888
+     },
+     {
+      "start": "2026-09-01",
+      "end": "2026-10-01",
+      "invested": 1.0,
+      "picks_ret": 0.07167203281931478,
+      "cost_frac": 0.00663597
+     },
+     {
+      "start": "2026-10-01",
+      "end": "2026-11-01",
+      "invested": 1.0,
+      "picks_ret": 0.05490159728072608,
+      "cost_frac": 0.00215291
+     },
+     {
+      "start": "2026-11-01",
+      "end": "2026-12-01",
+      "invested": 1.0,
+      "picks_ret": -0.02401744496503877,
+      "cost_frac": 0.00358244
+     }
+    ],
+    "traded_value": 1767105.19,
+    "holding_months": [
+     1,
+     1,
+     1,
+     3,
+     3,
+     2,
+     5,
+     3,
+     2,
+     3,
+     4,
+     2,
+     1,
+     3,
+     4,
+     2,
+     2,
+     3,
+     3,
+     3,
+     3,
+     2,
+     4,
+     2,
+     3,
+     2,
+     1,
+     6,
+     6,
+     3,
+     2,
+     1,
+     6,
+     6,
+     3,
+     3,
+     1,
+     3,
+     2
+    ],
+    "open_holding_months": [
+     3,
+     3,
+     2,
+     1,
+     1
+    ]
+   },
+   "fundamentals": null,
+   "validation": {
+    "walk_forward": {
+     "candidates": [
+      5,
+      10,
+      20,
+      30
+     ],
+     "years": [
+      {
+       "year": 2026,
+       "chosen_top": 5,
+       "return": 0.27563152111443867,
+       "fund_return": 0.2277717145009026,
+       "missing": false,
+       "partial": true
+      }
+     ],
+     "oos_return": 0.27563152111443867,
+     "fund_return": 0.2277717145009026,
+     "beat_years": 1,
+     "full_years": 0,
+     "used_years": 1
+    },
+    "deflated_sharpe": {
+     "probability": 0.3137613284527151,
+     "sharpe": 0.03332886772352904,
+     "threshold": 0.13586158409739107,
+     "trials": 4,
+     "periods": 24
+    },
+    "monte_carlo": {
+     "paths": 5000,
+     "block": 3,
+     "final_return": {
+      "p5": 0.4759754268656935,
+      "p50": 0.730403079765038,
+      "p95": 1.0356134548524931
+     },
+     "max_drawdown": {
+      "p5": -0.0946927060397158,
+      "p50": -0.06907947179492557,
+      "p95": -0.024427116322580433
+     },
+     "loss_probability": 0.0,
+     "fan": {
+      "p5": [
+       1.0,
+       0.97249,
+       0.97749,
+       1.01503,
+       1.00382,
+       1.02515,
+       1.05334,
+       1.06014,
+       1.07996,
+       1.11,
+       1.11891,
+       1.13876,
+       1.16998,
+       1.17947,
+       1.20448,
+       1.23995,
+       1.25599,
+       1.27727,
+       1.31557,
+       1.32415,
+       1.35429,
+       1.39152,
+       1.40687,
+       1.42996,
+       1.47598
+      ],
+      "p25": [
+       1.0,
+       0.99697,
+       1.01959,
+       1.04376,
+       1.05876,
+       1.07908,
+       1.10835,
+       1.12499,
+       1.15012,
+       1.17912,
+       1.19821,
+       1.22285,
+       1.25528,
+       1.27682,
+       1.30352,
+       1.33595,
+       1.36118,
+       1.38769,
+       1.42699,
+       1.44886,
+       1.48041,
+       1.51549,
+       1.54468,
+       1.57756,
+       1.61919
+      ],
+      "p50": [
+       1.0,
+       1.02681,
+       1.05467,
+       1.07016,
+       1.09885,
+       1.11852,
+       1.14819,
+       1.17576,
+       1.20093,
+       1.23024,
+       1.25874,
+       1.28703,
+       1.31733,
+       1.34893,
+       1.37847,
+       1.41194,
+       1.44603,
+       1.47828,
+       1.51308,
+       1.54931,
+       1.58053,
+       1.6167,
+       1.65593,
+       1.69259,
+       1.7304
+      ],
+      "p75": [
+       1.0,
+       1.05263,
+       1.06134,
+       1.097,
+       1.13545,
+       1.15986,
+       1.18864,
+       1.22522,
+       1.25539,
+       1.28222,
+       1.3212,
+       1.35216,
+       1.38155,
+       1.42188,
+       1.4584,
+       1.48834,
+       1.53201,
+       1.56976,
+       1.60348,
+       1.64911,
+       1.69102,
+       1.72889,
+       1.77455,
+       1.81588,
+       1.85469
+      ],
+      "p95": [
+       1.0,
+       1.08503,
+       1.12121,
+       1.13749,
+       1.18683,
+       1.22912,
+       1.2429,
+       1.30072,
+       1.3352,
+       1.35995,
+       1.41362,
+       1.45133,
+       1.47662,
+       1.53533,
+       1.57334,
+       1.60491,
+       1.65872,
+       1.70662,
+       1.73578,
+       1.79754,
+       1.84211,
+       1.88476,
+       1.94187,
+       1.99619,
+       2.03561
+      ],
+      "actual": [
+       1.0,
+       1.08503,
+       1.12121,
+       1.04376,
+       1.10134,
+       1.11589,
+       1.1458,
+       1.17725,
+       1.21488,
+       1.18521,
+       1.25984,
+       1.28069,
+       1.28452,
+       1.3585,
+       1.34936,
+       1.32791,
+       1.3842,
+       1.40051,
+       1.398,
+       1.51847,
+       1.59504,
+       1.59021,
+       1.69287,
+       1.78197,
+       1.73294
+      ]
+     },
+     "drawdown_hist": [
+      21,
+      13,
+      1280,
+      155,
+      169,
+      67,
+      2323,
+      323,
+      120,
+      381,
+      73,
+      1,
+      1,
+      72,
+      1
+     ],
+     "actual_drawdown": -0.06907947179492546
+    },
+    "comparison": {
+     "symbol": "MID150BEES",
+     "kind": "index fund",
+     "note": ""
+    },
+    "verdict": "no edge",
+    "summary": "No edge shown: odds it truly beats MID150BEES are 31% after 4 portfolio sizes were tried. Choosing the size from earlier years returned +27.6% on the 1 years that followed, against +22.8% for MID150BEES."
+   }
+  },
+  "signal_lab": {
+   "at": "2026-12-15T03:30:05+00:00",
+   "universe": "NIFTY50",
+   "years": 2,
+   "trials": 35,
+   "universe_size": 20,
+   "with_history": 20,
+   "start": "2025-07-29",
+   "end": "2026-12-14",
+   "horizons": [
+    5,
+    20,
+    60
+   ],
+   "benchmark_symbol": "NIFTYBEES",
+   "round_trip_cost": 0.008054452,
+   "point_in_time": false,
+   "signals": {
+    "momentum_12_1": {
+     "label": "12-1 momentum",
+     "family": "trend",
+     "about": "Return from 12 months to 1 month ago; the classic momentum factor."
+    },
+    "return_6m": {
+     "label": "6-month return",
+     "family": "trend",
+     "about": "Return over the last 6 months."
+    },
+    "trend_200dma": {
+     "label": "Above 200-day average",
+     "family": "trend",
+     "about": "How far the price is above its 200-day moving average."
+    },
+    "golden_cross": {
+     "label": "50/200-day cross",
+     "family": "trend",
+     "about": "50-day average relative to the 200-day; a golden cross is when it turns positive."
+    },
+    "macd": {
+     "label": "MACD histogram",
+     "family": "trend",
+     "about": "MACD (12, 26) minus its 9-day signal line, as a share of price."
+    },
+    "near_52w_high": {
+     "label": "Near 52-week high",
+     "family": "trend",
+     "about": "Closeness to the 52-week high; stocks near highs tend to keep going."
+    },
+    "reversal_1m": {
+     "label": "1-month reversal",
+     "family": "mean reversion",
+     "about": "Last month's losers bounce: minus the 1-month return."
+    },
+    "rsi_oversold": {
+     "label": "RSI oversold",
+     "family": "mean reversion",
+     "about": "Minus the 14-day RSI, so oversold stocks rank highest."
+    },
+    "bollinger_reversion": {
+     "label": "Bollinger reversion",
+     "family": "mean reversion",
+     "about": "Below the lower 20-day band ranks highest."
+    },
+    "low_volatility": {
+     "label": "Low volatility",
+     "family": "risk",
+     "about": "Minus 60-day volatility; calmer stocks rank highest."
+    },
+    "volume_surge": {
+     "label": "Volume surge",
+     "family": "attention",
+     "about": "20-day average volume relative to the 120-day."
+    },
+    "composite": {
+     "label": "Factor screen score",
+     "family": "combined",
+     "about": "The screen's ranking: momentum + half 6-month return − half volatility."
+    },
+    "walk_forward_model": {
+     "label": "Walk-forward model",
+     "family": "machine learning",
+     "about": "Ridge regression on all signals, retrained each period on past periods only."
+    }
+   },
+   "results": {
+    "5": {
+     "momentum_12_1": {
+      "periods": 100,
+      "ic": -0.021052631578947368,
+      "t_stat": -1.2378663264557312,
+      "ic_positive_share": 0.45,
+      "top_minus_bottom": -0.006761743068883936,
+      "top_beats_index_share": 0.525,
+      "top_up_share": 0.5,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": -0.7467362314717504,
+      "spread_sharpe": -0.35392505221736886,
+      "spread_skew": -0.10456492427783899,
+      "spread_kurt": 2.599003352738863,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "return_6m": {
+      "periods": 100,
+      "ic": -0.3024812030075188,
+      "t_stat": -17.679387149731053,
+      "ic_positive_share": 0.02,
+      "top_minus_bottom": -0.0802164858128542,
+      "top_beats_index_share": 0.3125,
+      "top_up_share": 0.2875,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": -4.448855265767852,
+      "spread_sharpe": -1.9648266126138099,
+      "spread_skew": 0.055580977616784,
+      "spread_kurt": 2.6802288736553153,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "trend_200dma": {
+      "periods": 100,
+      "ic": -0.22609022556390979,
+      "t_stat": -13.514156334071533,
+      "ic_positive_share": 0.07,
+      "top_minus_bottom": -0.06696574967389386,
+      "top_beats_index_share": 0.335,
+      "top_up_share": 0.335,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": -3.7810181643642506,
+      "spread_sharpe": -1.6456586685705947,
+      "spread_skew": -0.03236562743543257,
+      "spread_kurt": 2.804550780761691,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "golden_cross": {
+      "periods": 100,
+      "ic": 0.03449624060150376,
+      "t_stat": 1.9502955747841426,
+      "ic_positive_share": 0.61,
+      "top_minus_bottom": 0.008090535433083822,
+      "top_beats_index_share": 0.535,
+      "top_up_share": 0.565,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": 0.0018186050274246052,
+      "spread_sharpe": 0.0009009017849965171,
+      "spread_skew": -0.10958917731051095,
+      "spread_kurt": 2.1324412672873194,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "macd": {
+      "periods": 100,
+      "ic": -0.7463157894736843,
+      "t_stat": -89.14141831629414,
+      "ic_positive_share": 0.0,
+      "top_minus_bottom": -0.14680031025471715,
+      "top_beats_index_share": 0.1425,
+      "top_up_share": 0.0875,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": -7.804680017637744,
+      "spread_sharpe": -4.36907340726543,
+      "spread_skew": -0.11293988603055377,
+      "spread_kurt": 3.05560941498551,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "near_52w_high": {
+      "periods": 100,
+      "ic": -0.4187473951189526,
+      "t_stat": -21.774769699890975,
+      "ic_positive_share": 0.03,
+      "top_minus_bottom": -0.08934463120953141,
+      "top_beats_index_share": 0.2875,
+      "top_up_share": 0.23,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": -4.908913793760384,
+      "spread_sharpe": -2.1762698409930232,
+      "spread_skew": 0.1446790617750832,
+      "spread_kurt": 2.7854686951626606,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "reversal_1m": {
+      "periods": 100,
+      "ic": 0.26849624060150373,
+      "t_stat": 15.622907898012967,
+      "ic_positive_share": 0.91,
+      "top_minus_bottom": 0.05323732006303244,
+      "top_beats_index_share": 0.6625,
+      "top_up_share": 0.695,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": 2.277216550376835,
+      "spread_sharpe": 1.1104199424597931,
+      "spread_skew": -0.28469276573467595,
+      "spread_kurt": 2.667691822810584,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.0
+     },
+     "rsi_oversold": {
+      "periods": 100,
+      "ic": 0.5645413533834587,
+      "t_stat": 45.23321766381563,
+      "ic_positive_share": 1.0,
+      "top_minus_bottom": 0.11223881578573211,
+      "top_beats_index_share": 0.8025,
+      "top_up_share": 0.8525,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": 5.250891934800898,
+      "spread_sharpe": 2.911121028331845,
+      "spread_skew": 0.03697913897268074,
+      "spread_kurt": 2.674687915388767,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.12304412882430821
+     },
+     "bollinger_reversion": {
+      "periods": 100,
+      "ic": 0.562436090225564,
+      "t_stat": 42.031035108815196,
+      "ic_positive_share": 1.0,
+      "top_minus_bottom": 0.10974074773172175,
+      "top_beats_index_share": 0.785,
+      "top_up_share": 0.845,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": 5.124989304878776,
+      "spread_sharpe": 2.9609477923484127,
+      "spread_skew": -0.09029084796788815,
+      "spread_kurt": 2.644736938778315,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.18869776085583928
+     },
+     "low_volatility": {
+      "periods": 100,
+      "ic": -0.0067819548872180445,
+      "t_stat": -0.28775029121153345,
+      "ic_positive_share": 0.54,
+      "top_minus_bottom": -0.005154292794225897,
+      "top_beats_index_share": 0.5,
+      "top_up_share": 0.4875,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": -0.6657207376289852,
+      "spread_sharpe": -0.2839344279504621,
+      "spread_skew": -0.4081107778336098,
+      "spread_kurt": 3.556072982405002,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "volume_surge": {
+      "periods": 0,
+      "verdict": "not enough data"
+     },
+     "composite": {
+      "periods": 100,
+      "ic": -0.11300751879699249,
+      "t_stat": -6.388304570831236,
+      "ic_positive_share": 0.26,
+      "top_minus_bottom": -0.032507468431532245,
+      "top_beats_index_share": 0.465,
+      "top_up_share": 0.4225,
+      "all_up_share": 0.5145000000000001,
+      "net_annual": -2.044320789749225,
+      "spread_sharpe": -0.788964726979548,
+      "spread_skew": 0.13838497421505683,
+      "spread_kurt": 3.4560840528495778,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "walk_forward_model": {
+      "periods": 87,
+      "ic": 0.770685334024717,
+      "t_stat": 96.4557633224797,
+      "ic_positive_share": 1.0,
+      "top_minus_bottom": 0.15622378147712085,
+      "top_beats_index_share": 0.8850574712643678,
+      "top_up_share": 0.9683908045977011,
+      "all_up_share": 0.5160919540229885,
+      "net_annual": 7.467734205646891,
+      "spread_sharpe": 4.329249844960955,
+      "spread_skew": 0.18367516578958337,
+      "spread_kurt": 2.966626676277581,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.9998019880168897
+     }
+    },
+    "20": {
+     "momentum_12_1": {
+      "periods": 25,
+      "ic": -0.15362406015037594,
+      "t_stat": -3.914548127995287,
+      "ic_positive_share": 0.16,
+      "top_minus_bottom": -0.029286681027942872,
+      "top_beats_index_share": 0.44,
+      "top_up_share": 0.5,
+      "all_up_share": 0.588,
+      "net_annual": -0.4704982761520801,
+      "spread_sharpe": -0.9637491898535357,
+      "spread_skew": -0.6785531146085938,
+      "spread_kurt": 2.4345201762170974,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "return_6m": {
+      "periods": 25,
+      "ic": -0.0546766917293233,
+      "t_stat": -1.3519516330141172,
+      "ic_positive_share": 0.48,
+      "top_minus_bottom": -0.01617909152951819,
+      "top_beats_index_share": 0.53,
+      "top_up_share": 0.54,
+      "all_up_share": 0.588,
+      "net_annual": -0.30534264847192916,
+      "spread_sharpe": -0.6406460744569288,
+      "spread_skew": -0.4334294475815536,
+      "spread_kurt": 2.324513483717002,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "trend_200dma": {
+      "periods": 25,
+      "ic": -0.005413533834586464,
+      "t_stat": -0.12637632769341622,
+      "ic_positive_share": 0.52,
+      "top_minus_bottom": -0.012776750134789894,
+      "top_beats_index_share": 0.5,
+      "top_up_share": 0.55,
+      "all_up_share": 0.588,
+      "net_annual": -0.26247314689835266,
+      "spread_sharpe": -0.4063416516217622,
+      "spread_skew": -0.008281443627371224,
+      "spread_kurt": 2.3816172962185056,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "golden_cross": {
+      "periods": 25,
+      "ic": 0.14454135338345864,
+      "t_stat": 3.7136939269746847,
+      "ic_positive_share": 0.84,
+      "top_minus_bottom": 0.022890545894209247,
+      "top_beats_index_share": 0.61,
+      "top_up_share": 0.69,
+      "all_up_share": 0.588,
+      "net_annual": 0.1869347830670365,
+      "spread_sharpe": 0.3687965223341098,
+      "spread_skew": -0.06295605581469832,
+      "spread_kurt": 1.8262463042631731,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.0
+     },
+     "macd": {
+      "periods": 25,
+      "ic": -0.536,
+      "t_stat": -15.391173851681199,
+      "ic_positive_share": 0.0,
+      "top_minus_bottom": -0.08257268983620392,
+      "top_beats_index_share": 0.32,
+      "top_up_share": 0.27,
+      "all_up_share": 0.588,
+      "net_annual": -1.1419019871361693,
+      "spread_sharpe": -2.237124119941955,
+      "spread_skew": 0.4277047054826961,
+      "spread_kurt": 2.820900039705529,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "near_52w_high": {
+      "periods": 25,
+      "ic": -0.18086571516329447,
+      "t_stat": -3.9213630223289746,
+      "ic_positive_share": 0.32,
+      "top_minus_bottom": -0.028597832971122453,
+      "top_beats_index_share": 0.43,
+      "top_up_share": 0.48,
+      "all_up_share": 0.588,
+      "net_annual": -0.4618187906361429,
+      "spread_sharpe": -0.7643521352857303,
+      "spread_skew": 0.1851556723236634,
+      "spread_kurt": 2.3314394757760084,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "reversal_1m": {
+      "periods": 25,
+      "ic": -0.037233082706766917,
+      "t_stat": -0.8956873006841348,
+      "ic_positive_share": 0.44,
+      "top_minus_bottom": -0.007418145327098265,
+      "top_beats_index_share": 0.5,
+      "top_up_share": 0.54,
+      "all_up_share": 0.588,
+      "net_annual": -0.19495472632143815,
+      "spread_sharpe": -0.3990001063861885,
+      "spread_skew": -0.1498818887286121,
+      "spread_kurt": 2.3202027053690446,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "rsi_oversold": {
+      "periods": 25,
+      "ic": 0.2556390977443609,
+      "t_stat": 5.739471272960837,
+      "ic_positive_share": 0.88,
+      "top_minus_bottom": 0.042245252398972186,
+      "top_beats_index_share": 0.59,
+      "top_up_share": 0.73,
+      "all_up_share": 0.588,
+      "net_annual": 0.4308040850270495,
+      "spread_sharpe": 0.8623427970686736,
+      "spread_skew": 0.36288014530795387,
+      "spread_kurt": 2.3145166779035384,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.0
+     },
+     "bollinger_reversion": {
+      "periods": 25,
+      "ic": 0.2964210526315789,
+      "t_stat": 6.791431884261104,
+      "ic_positive_share": 0.92,
+      "top_minus_bottom": 0.04598962748325668,
+      "top_beats_index_share": 0.65,
+      "top_up_share": 0.76,
+      "all_up_share": 0.588,
+      "net_annual": 0.47798321108903424,
+      "spread_sharpe": 0.9578631358065378,
+      "spread_skew": 0.036065939397222524,
+      "spread_kurt": 2.561092629690359,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.0
+     },
+     "low_volatility": {
+      "periods": 25,
+      "ic": -0.04523308270676692,
+      "t_stat": -0.9304609049038179,
+      "ic_positive_share": 0.36,
+      "top_minus_bottom": -0.0011050525597254147,
+      "top_beats_index_share": 0.54,
+      "top_up_share": 0.59,
+      "all_up_share": 0.588,
+      "net_annual": -0.11540975745254022,
+      "spread_sharpe": -0.20061157125364112,
+      "spread_skew": 0.29054905172595097,
+      "spread_kurt": 2.2498119169202484,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "volume_surge": {
+      "periods": 0,
+      "verdict": "not enough data"
+     },
+     "composite": {
+      "periods": 25,
+      "ic": -0.11326315789473684,
+      "t_stat": -2.8600332203743535,
+      "ic_positive_share": 0.32,
+      "top_minus_bottom": -0.02265730420061657,
+      "top_beats_index_share": 0.44,
+      "top_up_share": 0.52,
+      "all_up_share": 0.588,
+      "net_annual": -0.3869681281277688,
+      "spread_sharpe": -0.6019679399586125,
+      "spread_skew": 0.2708980238934469,
+      "spread_kurt": 1.9352816170784959,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "walk_forward_model": {
+      "periods": 12,
+      "ic": 0.7010025062656641,
+      "t_stat": 21.721419248721975,
+      "ic_positive_share": 1.0,
+      "top_minus_bottom": 0.11195635766466198,
+      "top_beats_index_share": 0.7708333333333334,
+      "top_up_share": 0.9791666666666666,
+      "all_up_share": 0.5958333333333333,
+      "net_annual": 1.309164011374741,
+      "spread_sharpe": 3.4117240541156395,
+      "spread_skew": 0.19866826441263716,
+      "spread_kurt": 1.3074442534262796,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.0
+     }
+    },
+    "60": {
+     "momentum_12_1": {
+      "periods": 8,
+      "ic": -0.021992481203007515,
+      "t_stat": -0.5791520365374215,
+      "ic_positive_share": 0.375,
+      "top_minus_bottom": 0.024201921917074598,
+      "top_beats_index_share": 0.65625,
+      "top_up_share": 0.78125,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": 0.06781937365171331,
+      "spread_sharpe": 0.36633020962318685,
+      "spread_skew": 0.8073512189027432,
+      "spread_kurt": 2.936521455575288,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "return_6m": {
+      "periods": 8,
+      "ic": -0.1013157894736842,
+      "t_stat": -1.4108116861318478,
+      "ic_positive_share": 0.25,
+      "top_minus_bottom": -0.05629623428134322,
+      "top_beats_index_share": 0.5625,
+      "top_up_share": 0.6875,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": -0.27027288238164154,
+      "spread_sharpe": -1.4685482777441758,
+      "spread_skew": -0.2028850329169249,
+      "spread_kurt": 1.7941599007091196,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "trend_200dma": {
+      "periods": 8,
+      "ic": 0.08721804511278196,
+      "t_stat": 1.8396193737863136,
+      "ic_positive_share": 0.75,
+      "top_minus_bottom": -0.005659835309500778,
+      "top_beats_index_share": 0.625,
+      "top_up_share": 0.75,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": -0.05760000669990327,
+      "spread_sharpe": -0.2800817475591965,
+      "spread_skew": 0.38014999154402046,
+      "spread_kurt": 2.129655280458002,
+      "verdict": "no edge",
+      "deflated_sharpe": 0.0
+     },
+     "golden_cross": {
+      "periods": 8,
+      "ic": 0.16635338345864661,
+      "t_stat": 4.295819150437595,
+      "ic_positive_share": 0.875,
+      "top_minus_bottom": 0.021638709659298226,
+      "top_beats_index_share": 0.625,
+      "top_up_share": 0.84375,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": 0.05705388216905255,
+      "spread_sharpe": 0.2837523452175108,
+      "spread_skew": 0.9092441857438741,
+      "spread_kurt": 3.0929683781875115,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.0
+     },
+     "macd": {
+      "periods": 8,
+      "ic": -0.44718045112781957,
+      "t_stat": -10.585376148525459,
+      "ic_positive_share": 0.0,
+      "top_minus_bottom": -0.11033093862050003,
+      "top_beats_index_share": 0.5,
+      "top_up_share": 0.53125,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": -0.49721864060610016,
+      "spread_sharpe": -2.26215510022166,
+      "spread_skew": -0.06078247742806922,
+      "spread_kurt": 1.541845620019347,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "near_52w_high": {
+      "periods": 8,
+      "ic": -0.16992481203007517,
+      "t_stat": -3.3294299056926944,
+      "ic_positive_share": 0.25,
+      "top_minus_bottom": -0.07542451424177718,
+      "top_beats_index_share": 0.53125,
+      "top_up_share": 0.5625,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": -0.3506116582154642,
+      "spread_sharpe": -1.5338694297312148,
+      "spread_skew": 0.5484295627037236,
+      "spread_kurt": 1.730573220020254,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "reversal_1m": {
+      "periods": 8,
+      "ic": 0.29097744360902256,
+      "t_stat": 6.240413716280589,
+      "ic_positive_share": 1.0,
+      "top_minus_bottom": 0.08920110260434867,
+      "top_beats_index_share": 0.71875,
+      "top_up_share": 0.84375,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": 0.3408159325382644,
+      "spread_sharpe": 3.643200127093799,
+      "spread_skew": -1.316761772519853,
+      "spread_kurt": 4.141728079981297,
+      "verdict": "predictive",
+      "deflated_sharpe": 8.331797178295908e-07
+     },
+     "rsi_oversold": {
+      "periods": 8,
+      "ic": 0.3580827067669173,
+      "t_stat": 8.83680374130308,
+      "ic_positive_share": 1.0,
+      "top_minus_bottom": 0.11029717303174544,
+      "top_beats_index_share": 0.625,
+      "top_up_share": 0.84375,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": 0.42941942833333085,
+      "spread_sharpe": 2.0780772027299483,
+      "spread_skew": -0.15266261294221745,
+      "spread_kurt": 1.8819099992209798,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.0
+     },
+     "bollinger_reversion": {
+      "periods": 8,
+      "ic": 0.30714285714285716,
+      "t_stat": 8.168417522392707,
+      "ic_positive_share": 1.0,
+      "top_minus_bottom": 0.0920860599540326,
+      "top_beats_index_share": 0.59375,
+      "top_up_share": 0.8125,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": 0.3529327534069369,
+      "spread_sharpe": 1.9910153223867306,
+      "spread_skew": 0.04094357467592841,
+      "spread_kurt": 1.4025183502813259,
+      "verdict": "predictive",
+      "deflated_sharpe": 0.0
+     },
+     "low_volatility": {
+      "periods": 8,
+      "ic": -0.1843984962406015,
+      "t_stat": -2.0760899317316692,
+      "ic_positive_share": 0.25,
+      "top_minus_bottom": -0.05811123570227668,
+      "top_beats_index_share": 0.46875,
+      "top_up_share": 0.625,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": -0.2778958883495621,
+      "spread_sharpe": -0.877840252724943,
+      "spread_skew": 0.3632621319907725,
+      "spread_kurt": 2.4432318794104253,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "volume_surge": {
+      "periods": 0,
+      "verdict": "not enough data"
+     },
+     "composite": {
+      "periods": 8,
+      "ic": -0.11259398496240601,
+      "t_stat": -2.094266379835648,
+      "ic_positive_share": 0.125,
+      "top_minus_bottom": -0.03626489666631493,
+      "top_beats_index_share": 0.5625,
+      "top_up_share": 0.6875,
+      "all_up_share": 0.6749999999999999,
+      "net_annual": -0.18614126439852272,
+      "spread_sharpe": -0.6219025064103992,
+      "spread_skew": 0.24994116195628407,
+      "spread_kurt": 2.055079282037603,
+      "verdict": "reversed",
+      "deflated_sharpe": 0.0
+     },
+     "walk_forward_model": {
+      "periods": 0,
+      "verdict": "not enough data"
+     }
+    }
+   },
+   "model_weights": {
+    "5": {
+     "momentum_12_1": -0.03745967894787218,
+     "return_6m": -0.13353505494081105,
+     "trend_200dma": 0.1046895233091079,
+     "golden_cross": 0.046246507819544716,
+     "macd": -0.24903237792922672,
+     "near_52w_high": -0.010105494782675192,
+     "reversal_1m": -0.02228530924846785,
+     "rsi_oversold": 0.06267607748681375,
+     "bollinger_reversion": -0.09901843549655634,
+     "low_volatility": 0.0048491913370080865,
+     "volume_surge": 0.0
+    },
+    "20": {
+     "momentum_12_1": -0.12535427415581063,
+     "return_6m": -0.05006719795534711,
+     "trend_200dma": 0.07881666975392489,
+     "golden_cross": 0.11650447304977149,
+     "macd": -0.1936221290156389,
+     "near_52w_high": -0.048094384346711934,
+     "reversal_1m": -0.040591644743982115,
+     "rsi_oversold": 0.015313691139245888,
+     "bollinger_reversion": -0.04920355468184356,
+     "low_volatility": 0.006888960926878219,
+     "volume_surge": 0.0
+    }
+   },
+   "index_timing": {
+    "5": {
+     "above": {
+      "n": 81,
+      "mean": 0.004128225795180301,
+      "up_share": 0.5061728395061729
+     },
+     "below": {
+      "n": 19,
+      "mean": -0.0019350302981129333,
+      "up_share": 0.5263157894736842
+     },
+     "difference": 0.006063256093293235,
+     "t_stat": 0.5677248244152746
+    },
+    "20": {
+     "above": {
+      "n": 22,
+      "mean": 0.008443275252665665,
+      "up_share": 0.5909090909090909
+     },
+     "below": {
+      "n": 3,
+      "mean": 0.010445234001348188,
+      "up_share": 0.3333333333333333
+     },
+     "difference": -0.002001958748682524,
+     "t_stat": -0.11439742907215422
+    },
+    "60": {
+     "above": {
+      "n": 7,
+      "mean": 0.03156274031210977,
+      "up_share": 0.5714285714285714
+     },
+     "below": {
+      "n": 1,
+      "mean": 0.030758201260647988,
+      "up_share": 1.0
+     },
+     "difference": 0.0008045390514617792,
+     "t_stat": null
+    }
+   },
+   "summary": "Predictive after costs: 1-month reversal (5d), RSI oversold (5d), Bollinger reversion (5d), Walk-forward model (5d), 50/200-day cross (20d), RSI oversold (20d), Bollinger reversion (20d), Walk-forward model (20d), 50/200-day cross (60d), 1-month reversal (60d), RSI oversold (60d), Bollinger reversion (60d). Test another period before trusting it. Today's members only, which flatters trend signals.",
+   "membership_source": null,
+   "membership_warnings": []
+  },
+  "running_jobs": [],
+  "jobs": [
+   {
+    "id": 1,
+    "kind": "factor_backtest",
+    "started_at": "2026-12-15T03:30:00+00:00",
+    "finished_at": "2026-12-15T03:30:02+00:00",
+    "ok": true,
+    "message": "NIFTYMIDCAP150 top 5: strategy +73.3% vs index fund MID150BEES +62.1% over 24 months",
+    "result": null
+   },
+   {
+    "id": 2,
+    "kind": "screen",
+    "started_at": "2026-12-15T03:30:10+00:00",
+    "finished_at": "2026-12-15T03:30:04+00:00",
+    "ok": true,
+    "message": "13 eligible of 20 scored in NIFTYMIDCAP150",
+    "result": null
+   },
+   {
+    "id": 3,
+    "kind": "signal_lab",
+    "started_at": "2026-12-15T03:30:20+00:00",
+    "finished_at": "2026-12-15T03:30:06+00:00",
+    "ok": true,
+    "message": "Predictive after costs: 1-month reversal (5d), RSI oversold (5d), Bollinger reversion (5d), Walk-forward model (5d), 50/200-day cross (20d), RSI oversold (20d), Bollinger reversion (20d), Walk-forward model (20d), 50/200-day cross (60d), 1-month reversal (60d), RSI oversold (60d), Bollinger reversion (60d). Test another period before trusting it. Today's members only, which flatters trend signals.",
+    "result": null
+   },
+   {
+    "id": 4,
+    "kind": "backtest",
+    "started_at": "2026-12-15T03:30:30+00:00",
+    "finished_at": "2026-12-15T03:30:08+00:00",
+    "ok": true,
+    "message": "26 deals replayed for Sample Investor One, Sample Investor Two",
+    "result": {
+     "investor": "All followed",
+     "benchmark": "^NSEI",
+     "cost_bps": 55.0,
+     "deals": 26,
+     "priced": 26,
+     "by_side": {
+      "Purchase": {
+       "5": {
+        "n": 20,
+        "mean_excess": -0.004287254707867829,
+        "median_excess": 0.005045146422696994,
+        "hit_rate": 0.6
+       },
+       "20": {
+        "n": 19,
+        "mean_excess": 0.004671841131576681,
+        "median_excess": 0.0034112057183031726,
+        "hit_rate": 0.5263157894736842
+       },
+       "60": {
+        "n": 16,
+        "mean_excess": 0.02533785153882168,
+        "median_excess": -0.002308148901977775,
+        "hit_rate": 0.4375
+       }
+      },
+      "Sale": {
+       "5": {
+        "n": 6,
+        "mean_excess": -0.03469018911064633,
+        "median_excess": -0.020436310609865782,
+        "hit_rate": 0.5
+       },
+       "20": {
+        "n": 6,
+        "mean_excess": 0.01977531948620716,
+        "median_excess": 0.009253742456686809,
+        "hit_rate": 0.5
+       },
+       "60": {
+        "n": 6,
+        "mean_excess": -0.006889301944199178,
+        "median_excess": -0.01934809831316342,
+        "hit_rate": 0.6666666666666666
+       }
+      }
+     },
+     "by_client_type": {
+      "individual": {
+       "n": 16,
+       "mean_excess": 0.02533785153882168
+      }
+     },
+     "investors": {
+      "Sample Investor One": {
+       "investor": "Sample Investor One",
+       "benchmark": "^NSEI",
+       "cost_bps": 55.0,
+       "deals": 13,
+       "priced": 13,
+       "by_side": {
+        "Purchase": {
+         "5": {
+          "n": 10,
+          "mean_excess": -0.003672051259972027,
+          "median_excess": 0.005045146422696994,
+          "hit_rate": 0.7
+         },
+         "20": {
+          "n": 10,
+          "mean_excess": 0.017078480796487796,
+          "median_excess": 0.028306027339808533,
+          "hit_rate": 0.6
+         },
+         "60": {
+          "n": 8,
+          "mean_excess": 0.023545397744912048,
+          "median_excess": -0.014148114957301443,
+          "hit_rate": 0.375
+         }
+        },
+        "Sale": {
+         "5": {
+          "n": 3,
+          "mean_excess": -0.03289805746994238,
+          "median_excess": 0.00975691095363318,
+          "hit_rate": 0.3333333333333333
+         },
+         "20": {
+          "n": 3,
+          "mean_excess": 0.023366325623222644,
+          "median_excess": 0.03829309296956851,
+          "hit_rate": 0.3333333333333333
+         },
+         "60": {
+          "n": 3,
+          "mean_excess": 0.0029987748744959575,
+          "median_excess": -0.019192764633129134,
+          "hit_rate": 0.6666666666666666
+         }
+        }
+       },
+       "by_client_type": {
+        "individual": {
+         "n": 8,
+         "mean_excess": 0.023545397744912048
+        }
+       }
+      },
+      "Sample Investor Two": {
+       "investor": "Sample Investor Two",
+       "benchmark": "^NSEI",
+       "cost_bps": 55.0,
+       "deals": 13,
+       "priced": 13,
+       "by_side": {
+        "Purchase": {
+         "5": {
+          "n": 10,
+          "mean_excess": -0.004902458155763632,
+          "median_excess": -0.017454269581783696,
+          "hit_rate": 0.5
+         },
+         "20": {
+          "n": 9,
+          "mean_excess": -0.009113314051657892,
+          "median_excess": -0.020451459730075942,
+          "hit_rate": 0.4444444444444444
+         },
+         "60": {
+          "n": 8,
+          "mean_excess": 0.02713030533273131,
+          "median_excess": 0.018467092787117896,
+          "hit_rate": 0.5
+         }
+        },
+        "Sale": {
+         "5": {
+          "n": 3,
+          "mean_excess": -0.03648232075135027,
+          "median_excess": -0.050629532173364744,
+          "hit_rate": 0.6666666666666666
+         },
+         "20": {
+          "n": 3,
+          "mean_excess": 0.01618431334919168,
+          "median_excess": -0.019785608056194892,
+          "hit_rate": 0.6666666666666666
+         },
+         "60": {
+          "n": 3,
+          "mean_excess": -0.016777378762894313,
+          "median_excess": -0.026216635266142263,
+          "hit_rate": 0.6666666666666666
+         }
+        }
+       },
+       "by_client_type": {
+        "individual": {
+         "n": 8,
+         "mean_excess": 0.02713030533273131
+        }
+       }
+      }
+     }
+    }
+   }
+  ],
+  "costs": {
+   "model": "india_delivery",
+   "examples": {
+    "10000": 99.4,
+    "25000": 80.5,
+    "100000": 59.3
+   },
+   "slippage_bps_one_way": 15.0
+  }
  }
 }

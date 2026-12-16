@@ -122,11 +122,11 @@
   var LEVEL_TONE = {ok: "profit", warn: "warning", bad: "loss", idle: "none"};
   function ageText(s) { return s >= 7200 ? Math.floor(s / 3600) + " h" : s >= 90 ? Math.round(s / 60) + " min" : Math.max(0, Math.round(s)) + " s"; }
 
-  function dataChip(r) {
+  function dataChip(r, now) {
     var f = dataOf(r);
     if (!f) return {label: "Market data", text: NA, tone: "none"};
     var w = isObj(f.watch) ? f.watch : {}, p = isObj(f.prices) ? f.prices : {}, level, t;
-    if (f.market_open !== true) { level = "idle"; t = F.isTime(p.last_close) ? "Market closed · prices from " + F.ist(p.last_close) + " close" : "Market closed"; }
+    if (f.market_open !== true) { level = "idle"; t = F.isTime(p.last_close) ? "Market closed · prices from " + F.ist(p.last_close, now) + " close" : "Market closed"; }
     else if (w.seen !== true) { level = f.live_orders === true ? "warn" : "idle"; t = "Watch service: not seen"; }
     else if (!isNum(w.age_s)) { level = "idle"; t = "Watch service: age not known"; }
     else if (w.level === "bad" || w.level === "warn") { level = w.level; t = "Watch not seen for " + ageText(w.age_s); }
@@ -258,7 +258,7 @@
 
     var reg = regimePart(r.regime); states.regime = reg.state;
 
-    var status = [dataChip(r.freshness), integrationChip(r.integration), sourcesChip(r.health)];
+    var status = [dataChip(r.freshness, now), integrationChip(r.integration), sourcesChip(r.health)];
     states.status = good(r.freshness) || good(r.integration) || good(r.health) ? "ready" : "error";
 
     var nd = needs(r, now); states.needs = nd.chips.length || nd.note ? "ready" : "hidden";
