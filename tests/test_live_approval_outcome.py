@@ -597,3 +597,33 @@ def cmdline_placed(settings, monkeypatch, capsys):
         cap = capsys.readouterr()
         return code, cap.out + cap.err
     return SimpleNamespace(run=run, w=w, a=a, done=done, gid=done["order"]["groww_order_id"], dir=settings.state_dir)
+
+
+def test_a_placed_order_is_read_on_a_tick_when_the_unknown_look_up_is_not_due(settings, monkeypatch):
+    w, a, done = _placed_in(settings)
+    w.prices["TCS"] = 2500.0
+    o2 = a.make_offer(rec(ticker="TCS", notional=5_000))
+    w.fail_with = OrderOutcomeUnknown(la.approved_reference(o2["id"]), requests.ReadTimeout("x"))
+    a.approve(o2["id"], "app")
+    gid = done["order"]["groww_order_id"]
+    sess = lookup_session(NO_ORDER)
+    sess.table[("GET", f"/order/status/{gid}")] = ok({"groww_order_id": gid, "order_status": "OPEN", "filled_quantity": 0})
+    monkeypatch.setattr(la, "build_deps", _with_fake_world(w, la.build_deps))
+    w.now += timedelta(seconds=61)
+    la.resolve_outstanding(settings, broker(sess))        # the never-read placed order goes first
+    w.now += timedelta(seconds=61)
+    la.resolve_outstanding(settings, broker(sess))        # the unknown look-up has this tick
+    n_status = len([c for c in sess.calls if f"/order/status/{gid}" in c[1]])
+    w.now += timedelta(seconds=30)                        # the unknown look-up is not due (30 s), the placed order was read 91 s ago: not stale, but due
+    la.resolve_outstanding(settings, broker(sess))
+    assert len([c for c in sess.calls if f"/order/status/{gid}" in c[1]]) == n_status + 1
+
+
+def test_the_kill_look_up_result_is_shown_only_while_halted(settings):
+    import json as _json
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    (settings.state_dir / "kill_lookups.json").write_text(_json.dumps({"at": "x", "summary": "s"}))
+    from trading_agent import killswitch as ks
+    assert la._kill_lookups(settings) == {}
+    (settings.state_dir / "HALT").write_text(_json.dumps({"at": "2026-12-14T10:00:00+05:30", "by": "t"}))
+    assert la._kill_lookups(settings) == {"kill_lookups": {"at": "x", "summary": "s"}} and ks.status(settings.state_dir)

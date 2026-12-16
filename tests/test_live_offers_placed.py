@@ -180,3 +180,32 @@ def test_marking_not_placed_cannot_free_money_that_a_fill_put_into_the_ledger_a_
     with pytest.raises(Refused, match="already filled"):
         a.mark_not_placed(done["id"], "cli")
     assert a.book.get(done["id"])["status"] == "placed" and a.book.ledger("live")["ITC"]["qty"] == 5
+
+
+def test_an_older_smaller_fill_figure_never_lowers_what_is_recorded_and_an_unchanged_read_writes_nothing(tmp_path):
+    w, a, done = _placed(tmp_path)
+    w.statuses[GID(done)] = {"status": "open", "order_status": "OPEN", "filled_quantity": 10, "average_fill_price": 420.0}
+    w.now += timedelta(seconds=61)
+    a.reconcile_placed()
+    assert a.book.get(done["id"])["filled"] == 10
+    history = len(a.book.get(done["id"])["history"])
+    w.statuses[GID(done)] = {"status": "open", "order_status": "OPEN", "filled_quantity": 4, "average_fill_price": 420.0}
+    w.now += timedelta(seconds=61)
+    a.reconcile_placed()
+    assert a.book.get(done["id"])["filled"] == 10 and a.book.ledger("live")["ITC"]["qty"] == 10
+    w.statuses[GID(done)] = {"status": "open", "order_status": "OPEN", "filled_quantity": 10, "average_fill_price": 420.0}
+    w.now += timedelta(seconds=61)
+    a.reconcile_placed()
+    assert len(a.book.get(done["id"])["history"]) == history          # nothing new: nothing written
+
+
+def test_a_finished_read_with_a_smaller_fill_than_the_ledger_already_holds_is_not_written(tmp_path):
+    w, a, done = _placed(tmp_path)
+    w.statuses[GID(done)] = {"status": "open", "order_status": "OPEN", "filled_quantity": 10, "average_fill_price": 420.0}
+    w.now += timedelta(seconds=61)
+    a.reconcile_placed()
+    w.statuses[GID(done)] = {"status": "filled", "order_status": "EXECUTED", "filled_quantity": 4, "average_fill_price": 420.0}
+    w.now += timedelta(seconds=61)
+    assert a.reconcile_placed() == 0
+    o = a.book.get(done["id"])
+    assert o["status"] == "placed" and o["filled"] == 10 and a.book.ledger("live")["ITC"]["qty"] == 10 and w.sent == []

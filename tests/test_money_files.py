@@ -190,7 +190,7 @@ def test_the_owner_sees_the_sentence_on_the_dashboard_state_the_phone_feed_and_t
     (tmp_path / lo.OFFERS_FILE).write_text(json.dumps({"offers": {}, "ledger": {}}))
     assert "approvals_error" not in la.api_state(s, a)
     html = (la.Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
-    assert "APR.approvals_error" in html and 'role="alert"' in html
+    assert "${APR.approvals_error ? `<div" in html and 'role="alert"' in html
     model = (la.Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "next" / "pages" / "approvals-model.js").read_text(encoding="utf-8")
     assert "ap.approvals_error" in model
 
