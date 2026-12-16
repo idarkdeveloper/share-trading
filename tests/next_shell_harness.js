@@ -366,6 +366,20 @@ acheck("stop: nothing is posted unless the dialog resolves true, and the dialog 
   assert.ok(body.includes("python -m trading_agent kill-switch --release") && /server/i.test(body), "says how it is undone");
   assert.ok(/page cannot|cannot be undone from this page|this page (does not|cannot)/i.test(body));
 });
+acheck("stop: a long summary is cut, never dropped, and an unconfirmed line turns the message into a warning", async () => {
+  const short = stopRig(); await A.makeStopFlow(short.deps)();
+  assert.deepStrictEqual(short.toasts, [{text: "Trading is stopped. done", tone: "info"}]);
+  const long = "x".repeat(400);
+  const a = stopRig({post: () => Promise.resolve({ok: true, summary: long})}); await A.makeStopFlow(a.deps)();
+  assert.strictEqual(a.toasts[0].text, "Trading is stopped. " + "x".repeat(300) + "… The full report is in the alert message."); assert.strictEqual(a.toasts[0].tone, "info");
+  const b = stopRig({post: () => Promise.resolve({ok: true, summary: long + " NOT CONFIRMED: SAMPLE: outcome not known"})}); await A.makeStopFlow(b.deps)();
+  assert.ok(b.toasts[0].text.endsWith("… Not everything is confirmed: check the Groww app and the alert message.")); assert.strictEqual(b.toasts[0].tone, "warning");
+  const c = stopRig({post: () => Promise.resolve({ok: true, summary: "NOT CONFIRMED: SAMPLE: outcome not known"})}); await A.makeStopFlow(c.deps)();
+  assert.deepStrictEqual(c.toasts, [{text: "Trading is stopped. NOT CONFIRMED: SAMPLE: outcome not known", tone: "warning"}]);
+  const d = stopRig({post: () => Promise.resolve({ok: true, summary: "orders of unknown outcome are still being looked up; a second message follows"})}); await A.makeStopFlow(d.deps)();
+  assert.strictEqual(d.toasts[0].tone, "warning");
+  for (const odd of [undefined, null, 5, {}, ""]) { const e = stopRig({post: () => Promise.resolve({ok: true, summary: odd})}); await A.makeStopFlow(e.deps)(); assert.deepStrictEqual(e.toasts, [{text: "Trading is stopped.", tone: "info"}]); }
+});
 acheck("stop: cancelling never touches the busy state, so the button keeps its normal state", async () => {
   const r = stopRig({confirm: () => Promise.resolve(false)});
   assert.strictEqual(await A.makeStopFlow(r.deps)(), "cancelled");

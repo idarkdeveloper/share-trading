@@ -364,12 +364,16 @@
         }
         return sent.then(function (res) {
           if (!isObj(res) || res.ok !== true) return failed({status: 200, message: "The engine did not confirm the stop. Check the Stop button and the mode badge."});
-          var more = typeof res.summary === "string" && res.summary.length > 0 && res.summary.length <= 300 ? " " + res.summary : "";
+          // a long summary is cut, never dropped: a line the engine could not confirm must not vanish with it
+          var sum = typeof res.summary === "string" ? res.summary : "";
+          var unsure = sum.indexOf("NOT CONFIRMED") !== -1 || sum.indexOf("still being looked up") !== -1;
+          var more = sum.length === 0 ? "" : " " + (sum.length <= 300 ? sum : sum.slice(0, 300) + "…");
+          if (sum.length > 300) more += unsure ? " Not everything is confirmed: check the Groww app and the alert message." : " The full report is in the alert message.";
           if (typeof deps.markStopped === "function") deps.markStopped();   // before the refresh, which may fail
           // keep the button off until the refresh has settled, so a second press cannot slip in; then say what the page now shows
           return Promise.resolve(deps.refresh()).then(function () {}, function () {}).then(function () {
             var stopped = typeof deps.isStopped === "function" ? deps.isStopped() === true : true;
-            if (stopped) deps.toast("Trading is stopped." + more, "info");
+            if (stopped) deps.toast("Trading is stopped." + more, unsure ? "warning" : "info");
             else deps.toast("The engine answered stopped but now reports it is not. Check the server.", "warning");
             deps.setBusy(false);
             return finish("stopped");
