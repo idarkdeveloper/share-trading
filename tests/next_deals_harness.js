@@ -528,7 +528,7 @@ check("outcome: every refusal the engine can give Approve (built by the engine) 
 });
 check("outcome: an exception after the order was claimed (the engine's 400 'PermissionError: ...') is Unknown, never refused", () => {
   const e = FXD.approve_exception.__error;
-  assert.strictEqual(e.status, 400); assert.strictEqual(FXD.approve_exception_offer.status, "done"); assert.ok(FXD.approve_exception_offer.filled > 0);   // the engine really did fill it
+  assert.strictEqual(e.status, 400); assert.strictEqual(FXD.approve_exception_offer.status, "executing"); assert.ok(!FXD.approve_exception_offer.filled);   // the order went; the one write that records it failed: the offer stays "executing" (counted)
   const r = ApprovalsModel.outcome(null, e);
   assert.deepStrictEqual(r, {kind: "unknown", text: "The engine hit an error while handling this order: " + e.message + ". It may have gone to Groww. This page is checking the offer and will not send it again.", tone: "warning"});
   for (const m of ["ValueError: x", "OSError: ", "KeyError: 'x'", "Halted: HALT is set since x", "json.decoder.JSONDecodeError: Expecting value", "_Odd_error: x", "TimeoutError: slow", "RuntimeError: practice account"])

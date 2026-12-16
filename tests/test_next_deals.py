@@ -141,8 +141,8 @@ def test_every_engine_refusal_of_approve_is_in_the_fixture_and_the_exception_cas
     assert len(refusals) >= 17 and all(v["__error"]["status"] == 400 for v in refusals.values())
     assert len({v["__error"]["message"] for v in refusals.values()}) == len(refusals)
     err = fx["approve_exception"]["__error"]
-    assert err["status"] == 400 and err["message"].startswith("PermissionError: ") and fx["approve_exception_offer"]["status"] == "done"
-    assert fx["approve_exception_offer"]["filled"] == fx["approve_exception_offer"]["qty"]   # the order went, the engine said 400
+    assert err["status"] == 400 and err["message"].startswith("PermissionError: ") and fx["approve_exception_offer"]["status"] == "executing"
+    assert not fx["approve_exception_offer"]["filled"]   # the order went, the one write that records it failed, the engine said 400
     assert [o["status"] for o in fx["executing"]["recent"]] == ["executing"]
     assert fx["approve_halted"]["__error"]["status"] == 403 and fx["approve_halted"]["__error"]["message"].startswith("HALT is set since ")
 
