@@ -120,6 +120,31 @@ def _log(state_dir: Path, rec: dict[str, Any]) -> None:
 # --------------------------------------------------------------------------- #
 _LATE: list[threading.Thread] = []
 LOOKUPS_FILE = "kill_lookups.json"
+TOKEN_FILE = "HALT.token"   # beside HALT, not in it: the HALT record's shape (what the pages show) is unchanged
+
+
+def stop_token(state_dir: Path | None) -> str | None:
+    """The identity of the stop that is on now (a random string written when it was engaged), or None."""
+    if state_dir is None:
+        return None
+    try:
+        t = (Path(state_dir) / TOKEN_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return t or None
+
+
+def _stop_token(state_dir: Path, *, new: bool) -> str:
+    """A fresh token for a new stop; the existing one when engaging again while halted (kept, or created if it is missing)."""
+    cur = None if new else stop_token(state_dir)
+    if cur:
+        return cur
+    tok = secrets.token_hex(8)
+    try:
+        atomic_write(Path(state_dir) / TOKEN_FILE, tok)
+    except OSError as e:
+        log.warning("could not write the stop's identity: %s", e)
+    return tok
 
 
 def lookup_result(state_dir: Path | None) -> dict[str, Any] | None:
@@ -150,9 +175,9 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     at = (now or datetime.now(IST)).astimezone(IST)
     prev = status(state_dir)
     rec = {"at": (prev or {}).get("at") or at.isoformat(timespec="seconds"), "by": (prev or {}).get("by") or by,
-           "cancel_gtt": bool(cancel_gtt),
-           "token": (prev or {}).get("token") or secrets.token_hex(8)}   # this stop's identity: a new stop, even in the same second, has another
+           "cancel_gtt": bool(cancel_gtt)}
     atomic_write(path(state_dir), json.dumps(rec))                      # 1
+    token = _stop_token(state_dir, new=prev is None)                    # this stop's identity (a new stop, even in the same second, has another)
     report: dict[str, Any] = {"halted_at": rec["at"], "by": rec["by"], "already": prev is not None}
     _log(state_dir, {"event": "engage", "at": at.isoformat(timespec="seconds"), "by": by, "cancel_gtt": bool(cancel_gtt)})
 
@@ -163,7 +188,7 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     report["alerted"] = _alert(notifier, "[HALT] kill switch engaged", summary(report))   # 5
     if late.get("pending"):                                             # 6: last, so a slow Groww delays nothing above
         if defer_lookups:   # the answer goes out now (HALT is written and every step above is done); the look-ups follow
-            t = threading.Thread(target=_finish_lookups, args=(state_dir, late, report, notifier, rec["token"]), daemon=True,
+            t = threading.Thread(target=_finish_lookups, args=(state_dir, late, report, notifier, token), daemon=True,
                                  name="kill-lookups")
             _LATE.append(t)
             t.start()
@@ -179,7 +204,7 @@ def _finish_lookups(state_dir: Path, late: dict[str, Any], report: dict[str, Any
     writes no result. If the look-ups themselves fail, the owner is told so. Never raises."""
     def alive() -> bool:   # the SAME stop, by the token fixed when it was engaged (not when this thread started)
         rec = status(state_dir)
-        return rec is not None and stop is not None and rec.get("token") == stop
+        return rec is not None and stop is not None and stop_token(state_dir) == stop
 
     try:
         snap = {k: (list(v) if isinstance(v, list) else v) for k, v in report.items()}
@@ -217,6 +242,7 @@ def release(settings: Any, *, by: str, notifier: Any | None = None, now: datetim
     except FileNotFoundError:
         return False
     (state_dir / LOOKUPS_FILE).unlink(missing_ok=True)
+    (state_dir / TOKEN_FILE).unlink(missing_ok=True)
     at = (now or datetime.now(IST)).astimezone(IST)
     _log(state_dir, {"event": "release", "at": at.isoformat(timespec="seconds"), "by": by})
     _alert(notifier, "[HALT released] trading may resume",

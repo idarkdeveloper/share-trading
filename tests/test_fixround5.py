@@ -94,16 +94,17 @@ def _settings(tmp_path):
     return _live_settings(tmp_path)
 
 
-def test_the_halt_record_carries_a_token_that_differs_for_every_new_stop_and_is_kept_by_a_re_engage(tmp_path):
+def test_a_stop_has_a_token_beside_the_halt_record_that_differs_for_every_new_stop_and_is_kept_by_a_re_engage(tmp_path):
     from .test_killswitch import AT
     s = _settings(tmp_path)
     killswitch.engage(s, by="x", now=AT)
-    first = killswitch.status(tmp_path)["token"]
+    first = killswitch.stop_token(tmp_path)
     killswitch.engage(s, by="y", now=AT)
-    assert killswitch.status(tmp_path)["token"] == first
+    assert killswitch.stop_token(tmp_path) == first and "token" not in killswitch.status(tmp_path)    # the HALT record's shape is unchanged
     killswitch.release(s, by="x", now=AT)
+    assert killswitch.stop_token(tmp_path) is None
     killswitch.engage(s, by="x", now=AT)
-    second = killswitch.status(tmp_path)["token"]
+    second = killswitch.stop_token(tmp_path)
     assert second != first and len(second) >= 16
 
 
