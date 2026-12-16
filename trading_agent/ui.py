@@ -1845,7 +1845,7 @@ class App:
             raise ValueError("Type HALT (in capitals) to stop all trading.")
         report = killswitch.engage(self.settings, by=by, cancel_gtt=bool(cancel_gtt),
                                    broker_fn=lambda: make_groww(self.settings, halt_ok=True),
-                                   notifier=make_notifier(self.settings))
+                                   notifier=make_notifier(self.settings), defer_lookups=True)   # answer now; look-ups follow
         return {"ok": True, "report": report, "summary": killswitch.summary(report),
                 "halt": killswitch.status(self.settings.state_dir)}
 

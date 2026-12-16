@@ -699,8 +699,9 @@ class GrowwBroker:
         self.confirm_backoff = confirm_backoff
 
     def _req(self, method: str, path: str, **kw: Any) -> dict[str, Any]:
+        timeout = kw.pop("timeout", None) or self.timeout   # one request may ask for a shorter wait; the client's own stays as it is
         resp = self.session.request(method, f"{self.base_url}/{path.lstrip('/')}",
-                                    headers=_headers(self.token), timeout=self.timeout, **kw)
+                                    headers=_headers(self.token), timeout=timeout, **kw)
         try:
             data = resp.json() if resp.content else {}
         except ValueError:   # not JSON (a plain "404 page not found"): the status says what went wrong
@@ -959,8 +960,8 @@ class GrowwBroker:
     def order_status(self, groww_order_id: str) -> dict[str, Any]:
         return self._req("GET", f"order/status/{groww_order_id}", params={"segment": SEGMENT})
 
-    def order_status_by_reference(self, reference_id: str) -> dict[str, Any]:
-        return self._req("GET", f"order/status/reference/{reference_id}", params={"segment": SEGMENT})
+    def order_status_by_reference(self, reference_id: str, *, timeout: float | None = None) -> dict[str, Any]:
+        return self._req("GET", f"order/status/reference/{reference_id}", params={"segment": SEGMENT}, timeout=timeout)
 
     def order_detail(self, groww_order_id: str) -> dict[str, Any]:
         return self._req("GET", f"order/detail/{groww_order_id}", params={"segment": SEGMENT})

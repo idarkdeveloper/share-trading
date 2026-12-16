@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -44,7 +45,8 @@ UNKNOWN_HOW = {
     "no_token": "Groww could not be reached, so it was not looked up",
     "limit": "over the look-up limit, so it was not looked up",
     "time": "out of time, so it was not looked up",
-    "pending": "it is looked up next; a second message follows",
+    "pending": "orders of unknown outcome are still being looked up; a second message follows",
+    "lookup_failed": "the look-up at Groww failed, so it is not known whether the order is open",
     "not_found_open": "looked up at Groww and not found open",
     "not_identified": "Groww returned an order that could not be identified as this offer's",
 }
@@ -114,9 +116,30 @@ def _log(state_dir: Path, rec: dict[str, Any]) -> None:
 # --------------------------------------------------------------------------- #
 # Engage / release
 # --------------------------------------------------------------------------- #
+_LATE: list[threading.Thread] = []
+LOOKUPS_FILE = "kill_lookups.json"
+
+
+def lookup_result(state_dir: Path | None) -> dict[str, Any] | None:
+    """What the look-ups of orders of unknown outcome found after the last stop ({"at", "summary"}), or None."""
+    if state_dir is None:
+        return None
+    try:
+        d = json.loads((Path(state_dir) / LOOKUPS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def wait_lookups(timeout: float = 30.0) -> None:
+    """Wait for the background look-ups of a deferred stop (tests, and a process that is about to exit)."""
+    for t in list(_LATE):
+        t.join(timeout)
+
+
 def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Callable[[], Any] | None = None,
            stop_watch: Callable[[], Any] | None = None, notifier: Any | None = None,
-           now: datetime | None = None) -> dict[str, Any]:
+           now: datetime | None = None, defer_lookups: bool = False) -> dict[str, Any]:
     """Run the five steps; returns what each did. Steps 2-5 always run, whatever an earlier one hit.
 
     ``broker_fn()`` builds the live Groww client (it is only called with GROWW_LIVE_ORDERS on: with live orders off
@@ -136,9 +159,30 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     report["token"] = _delete_token(settings)                           # 4
     report["alerted"] = _alert(notifier, "[HALT] kill switch engaged", summary(report))   # 5
     if late.get("pending"):                                             # 6: last, so a slow Groww delays nothing above
-        _settle_unknown(late["broker"], late["pending"], report)
-        _alert(notifier, "[HALT] orders of unknown outcome looked up", summary(report))
+        if defer_lookups:   # the answer goes out now (HALT is written and every step above is done); the look-ups follow
+            t = threading.Thread(target=_finish_lookups, args=(state_dir, late, report, notifier), daemon=True, name="kill-lookups")
+            _LATE.append(t)
+            t.start()
+        else:
+            _settle_unknown(late["broker"], late["pending"], report)
+            _alert(notifier, "[HALT] orders of unknown outcome looked up", summary(report))
     return report
+
+
+def _finish_lookups(state_dir: Path, late: dict[str, Any], report: dict[str, Any], notifier: Any | None) -> None:
+    """Step 6 after the answer: the look-ups, on a copy of the report; the result goes out in the second alert and is kept for the
+    next state read (``lookup_result``)."""
+    try:
+        snap = {k: (list(v) if isinstance(v, list) else v) for k, v in report.items()}
+        _settle_unknown(late["broker"], late["pending"], snap)
+        text = summary(snap)
+        try:
+            atomic_write(Path(state_dir) / LOOKUPS_FILE, json.dumps({"at": datetime.now(IST).isoformat(timespec="seconds"), "summary": text}))
+        except OSError as e:
+            log.warning("could not write the look-up result: %s", e)
+        _alert(notifier, "[HALT] orders of unknown outcome looked up", text)
+    except Exception as e:  # noqa: BLE001 - never raises
+        log.warning("kill switch: the look-ups of unknown orders failed (%s)", type(e).__name__)
 
 
 def release(settings: Any, *, by: str, notifier: Any | None = None, now: datetime | None = None) -> bool:
@@ -151,6 +195,7 @@ def release(settings: Any, *, by: str, notifier: Any | None = None, now: datetim
         path(state_dir).unlink()
     except FileNotFoundError:
         return False
+    (state_dir / LOOKUPS_FILE).unlink(missing_ok=True)
     at = (now or datetime.now(IST)).astimezone(IST)
     _log(state_dir, {"event": "release", "at": at.isoformat(timespec="seconds"), "by": by})
     _alert(notifier, "[HALT released] trading may resume",
@@ -270,6 +315,13 @@ def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_
     return out
 
 
+def _is_404(e: BaseException) -> bool:
+    code = getattr(e, "http_status", None)
+    if code is None:
+        code = getattr(getattr(e, "response", None), "status_code", None)
+    return code == 404
+
+
 def _report_unknown(out: dict[str, Any], items: list[dict[str, Any]], how: str) -> None:
     for u in items:
         out["orders_unknown"].append(u["line"])
@@ -286,49 +338,38 @@ def _settle_unknown(broker: Any, pending: list[dict[str, Any]], out: dict[str, A
     mine = {u["line"] for u in pending}
     keep = [(line, how) for line, how in zip(out["orders_unknown"], out["orders_unknown_how"]) if line not in mine]
     out["orders_unknown"], out["orders_unknown_how"] = [k[0] for k in keep], [k[1] for k in keep]
-    old_timeout = getattr(broker, "timeout", None)
-    try:
-        if old_timeout is not None:
-            broker.timeout = min(float(old_timeout), UNKNOWN_LOOKUP_TIMEOUT_S)
-    except (TypeError, ValueError, AttributeError):
-        old_timeout = None
     started = _monotonic()
     looked = 0
-    try:
-        for u in pending:
-            if looked >= UNKNOWN_LOOKUP_MAX:
-                _report_unknown(out, [u], "limit")
-                continue
-            if _monotonic() - started > UNKNOWN_LOOKUP_BUDGET_S:
-                _report_unknown(out, [u], "time")
-                continue
-            looked += 1
-            how = "not_found_open"
-            try:
-                found = broker.order_status_by_reference(u["reference"])
-                if isinstance(found, dict) and found.get("groww_order_id"):
-                    offer = {**u["offer"], "reference": u["reference"]}
-                    if check_found(offer, found, strict=True, need_price=False) is not None:
-                        how = "not_identified"
-                    elif classify_status(found.get("order_status")) == "open":
-                        line = f"{u['line'].rsplit(' (ref', 1)[0]} (id {found['groww_order_id']}, ref {u['reference']})"
-                        try:
-                            broker.cancel_order(found["groww_order_id"])
-                            out["orders_cancelled"].append(line)
-                        except Exception as e:  # noqa: BLE001 - one failure never stops the others
-                            out["orders_failed"].append(f"{line}: {type(e).__name__}: {e}")
-                        continue
-                elif isinstance(found, (dict, list)) and found:
-                    how = "not_identified"                 # an answer, but nothing that says which order it is
-            except Exception as e:  # noqa: BLE001 - an answer that did not come is never "not open"
-                log.warning("kill switch: look-up of an order of unknown outcome failed (%s)", type(e).__name__)
-            _report_unknown(out, [u], how)
-    finally:
-        if old_timeout is not None:
-            try:
-                broker.timeout = old_timeout
-            except AttributeError:
-                pass
+    for u in pending:
+        if looked >= UNKNOWN_LOOKUP_MAX:
+            _report_unknown(out, [u], "limit")
+            continue
+        if _monotonic() - started > UNKNOWN_LOOKUP_BUDGET_S:
+            _report_unknown(out, [u], "time")
+            continue
+        looked += 1
+        how = "not_found_open"
+        try:
+            found = broker.order_status_by_reference(u["reference"], timeout=UNKNOWN_LOOKUP_TIMEOUT_S)
+            if isinstance(found, dict) and found.get("groww_order_id"):
+                offer = {**u["offer"], "reference": u["reference"]}
+                if check_found(offer, found, strict=True, need_price=False) is not None:
+                    how = "not_identified"
+                elif classify_status(found.get("order_status")) == "open":
+                    line = f"{u['line'].rsplit(' (ref', 1)[0]} (id {found['groww_order_id']}, ref {u['reference']})"
+                    try:
+                        broker.cancel_order(found["groww_order_id"])
+                        out["orders_cancelled"].append(line)
+                    except Exception as e:  # noqa: BLE001 - one failure never stops the others
+                        out["orders_failed"].append(f"{line}: {type(e).__name__}: {e}")
+                    continue
+            elif isinstance(found, (dict, list)) and found:
+                how = "not_identified"                 # an answer, but nothing that says which order it is
+        except Exception as e:  # noqa: BLE001 - an answer that did not come is never "not open"
+            log.warning("kill switch: look-up of an order of unknown outcome failed (%s)", type(e).__name__)
+            if not _is_404(e):   # Groww saying 404 is "no such order"; a timeout, a 5xx or any other error is a failed look-up
+                how = "lookup_failed"
+        _report_unknown(out, [u], how)
 
 
 def _approved_bare_id(settings: Any, ref: str) -> bool:

@@ -354,6 +354,13 @@ def _need(settings: Any, approvals: Approvals | None) -> Approvals:
     return ap
 
 
+def _kill_lookups(settings: Any) -> dict[str, Any]:
+    """What the look-ups of orders of unknown outcome found after the last Stop, while trading is halted (else nothing)."""
+    from . import killswitch
+    rec = killswitch.lookup_result(settings.state_dir) if killswitch.status(settings.state_dir) is not None else None
+    return {"kill_lookups": rec} if rec else {}
+
+
 def api_state(settings: Any, approvals: Approvals | None = None) -> dict[str, Any]:
     mode = effective_mode(settings)
     if mode is None and approvals is None:
@@ -373,7 +380,8 @@ def api_state(settings: Any, approvals: Approvals | None = None) -> dict[str, An
             "live_orders_flag": bool(getattr(settings, "groww_live_orders", False)), "auto_trade": bool(getattr(settings, "auto_trade", False)),
             "budget": s["budget"], "used": s["used"], "remaining": s["remaining"], "approved_today": s["approved_today"],
             "open": [_public(o) for o in s["open"]], "recent": [_public(o) for o in s["recent"]], "positions": s["positions"],
-            **({"approvals_error": s["unreadable"]} if s.get("unreadable") else {})}   # only when the file is damaged: the shape is otherwise unchanged
+            **({"approvals_error": s["unreadable"]} if s.get("unreadable") else {}),   # only when the file is damaged: the shape is otherwise unchanged
+            **_kill_lookups(settings)}
 
 
 def api_review(settings: Any, offer_id: str, approvals: Approvals | None = None) -> dict[str, Any]:

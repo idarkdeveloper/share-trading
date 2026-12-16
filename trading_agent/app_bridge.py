@@ -1103,7 +1103,8 @@ def _engage_for(settings: Any) -> Callable[..., dict[str, Any]]:
 
     def engage(*, by: str, cancel_gtt: bool) -> dict[str, Any]:
         return killswitch.engage(settings, by=by, cancel_gtt=cancel_gtt,
-                                 broker_fn=lambda: make_groww(settings, halt_ok=True), notifier=make_notifier(settings))
+                                 broker_fn=lambda: make_groww(settings, halt_ok=True), notifier=make_notifier(settings),
+                                 defer_lookups=True)   # the answer goes out once the stop is on disk and the usual steps are done
     return engage
 
 
