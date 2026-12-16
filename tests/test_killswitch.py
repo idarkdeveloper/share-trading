@@ -470,3 +470,179 @@ def test_an_unreadable_offers_book_means_not_ours_and_the_switch_still_completes
     rep, cancelled = _engage_with(live, [_open_row(APPROVED, "G70"), _open_row("TA-AAA111", "G71")])
     assert cancelled == ["G71"] and len(rep["orders_other"]) == 1               # the plain agent order is still cancelled
     assert killswitch.status(live.state_dir)["by"] == "phone:test" and rep["token"] == "cached Groww token deleted"
+
+
+# --------------------------------------------------------------------------- #
+# an approved order whose outcome is not known
+# --------------------------------------------------------------------------- #
+REF = "AP-A1B2C3D4E5F6"
+
+
+def _unknown_offer(live, oid=APPROVED, mode="live", symbol="HDFCBANK", side="buy", qty=4, status="unknown"):
+    from trading_agent.live_offers import OfferBook
+    OfferBook(live.state_dir).add({"id": oid, "code": oid[:4].upper(), "side": side, "symbol": symbol, "qty": qty, "ref_price": 1.0,
+                                   "est_value": 4.0, "mode": mode, "created_at": AT.isoformat(), "expires_at": AT.isoformat(),
+                                   "status": status, "headline": "h", "confidence": "high", "history": [],
+                                   "reference": "AP-" + oid.upper()})
+
+
+def _by_reference(order_status="OPEN", oid="GREF1", ref=REF, symbol="HDFCBANK", side="BUY", **more):
+    row = {"groww_order_id": oid, "order_status": order_status, "order_reference_id": ref, "trading_symbol": symbol,
+           "transaction_type": side, "filled_quantity": 0}
+    row.update(more)
+    return ok(row)
+
+
+class _Session(FakeSession):
+    """FakeSession that remembers whether HALT existed at each request, and the order of the calls."""
+
+    def __init__(self, routes, state_dir):
+        super().__init__(routes)
+        self.state_dir = state_dir
+        self.halted_at = []
+
+    def request(self, method, url, **kw):
+        self.halted_at.append((method, url.rsplit("/", 1)[-1], killswitch.status(self.state_dir) is not None))
+        return super().request(method, url, **kw)
+
+
+def _stop(live, rows, answer, **kw):
+    routes = groww_routes()
+    routes[("GET", "/order/list")] = ok({"order_list": rows})
+    routes[("GET", "/order/status/reference/")] = answer
+    sess = _Session(routes, live.state_dir)
+    rep = killswitch.engage(live, by="phone:test", broker_fn=lambda: GrowwBroker("tok", session=sess, live_orders=True), now=AT, **kw)
+    cancelled = [c[2].get("json", {}).get("groww_order_id") for c in sess.writes() if c[1].endswith("/order/cancel")]
+    return rep, cancelled, sess
+
+
+def _reference_gets(sess):
+    return [c for c in sess.calls if "/order/status/reference/" in c[1]]
+
+
+def test_the_switch_cancels_an_unknown_order_found_open_by_its_reference(live):
+    _unknown_offer(live)
+    rep, cancelled, sess = _stop(live, [], _by_reference("OPEN"))
+    assert cancelled == ["GREF1"] and rep["orders_unknown"] == [] and len(rep["orders_cancelled"]) == 1
+    assert "BUY 4 HDFCBANK" in rep["orders_cancelled"][0] and REF in rep["orders_cancelled"][0]
+    assert [c[1].rsplit("/", 1)[-1] for c in _reference_gets(sess)] == [REF]
+    assert all(c[1].endswith("/order/cancel") for c in sess.writes())          # the only write: that one cancel
+    assert "Cancelled order" in killswitch.summary(rep) and "NOT CONFIRMED" not in killswitch.summary(rep)
+
+
+@pytest.mark.parametrize("answer", [
+    {"status": "FAILURE", "error": {"code": "GA004", "message": "no such order"}},
+    __import__("requests").Timeout("t"), __import__("requests").ConnectionError("c"), ok({}), ok([]), ok(None),
+    _by_reference("EXECUTED"), _by_reference("REJECTED"), _by_reference("CANCELLED"),
+    _by_reference(None), _by_reference(""),
+    _by_reference("OPEN", ref="AP-ZZZZZZZZZZZZ"), _by_reference("OPEN", symbol="TCS"), _by_reference("OPEN", side="SELL"),
+    ok({"groww_order_id": "GREF1", "order_status": "OPEN"}),                                     # no reference, symbol or side: not identified
+    ok({"groww_order_id": "GREF1", "order_status": "OPEN", "order_reference_id": REF, "trading_symbol": "HDFCBANK"}),
+    _by_reference("OPEN", filled_quantity=9999), _by_reference("OPEN", filled_quantity="x"),
+    ok({"order_status": "OPEN", "order_reference_id": REF, "trading_symbol": "HDFCBANK", "transaction_type": "BUY"}),
+])
+def test_the_switch_says_plainly_what_it_could_not_confirm_and_cancels_nothing(live, answer):
+    _unknown_offer(live)
+    rep, cancelled, sess = _stop(live, [], answer)
+    assert cancelled == [] and sess.writes() == []
+    assert rep["orders_unknown"] == [f"BUY 4 HDFCBANK (ref {REF})"]
+    text = killswitch.summary(rep)
+    assert (f"NOT CONFIRMED: BUY 4 HDFCBANK (ref {REF}): outcome not known and not found open at Groww: CHECK THE GROWW APP" in text)
+    assert "No open orders at Groww." not in text
+
+
+def test_an_unknown_order_in_todays_list_is_handled_once(live):
+    _unknown_offer(live)
+    rep, cancelled, sess = _stop(live, [_open_row(REF, "GLIST1")], _by_reference("OPEN"))
+    assert cancelled == ["GLIST1"] and _reference_gets(sess) == [] and rep["orders_unknown"] == []
+    rep, cancelled, sess = _stop(live, [{**_open_row(REF, "GLIST2"), "order_status": "EXECUTED"}], _by_reference("OPEN"))
+    assert cancelled == [] and _reference_gets(sess) == []                    # listed (not open): the list answered, nothing to ask
+
+
+def test_unknown_orders_are_reported_with_live_orders_off_or_no_client_or_no_token(live):
+    _unknown_offer(live)
+    off = dataclasses.replace(live, groww_live_orders=False)
+    rep = killswitch.engage(off, by="x", now=AT)
+    assert rep["orders_unknown"] == [f"BUY 4 HDFCBANK (ref {REF})"] and "live orders are off" in rep["groww"]
+    rep = killswitch.engage(live, by="x", broker_fn=None, now=AT)
+    assert rep["orders_unknown"] == [f"BUY 4 HDFCBANK (ref {REF})"] and "no Groww client" in rep["groww"]
+
+    def no_token():
+        raise GrowwTokenUnavailable("cool-down")
+    rep = killswitch.engage(live, by="x", broker_fn=no_token, now=AT)
+    assert rep["orders_unknown"] == [f"BUY 4 HDFCBANK (ref {REF})"] and "could not reach Groww" in rep["groww"]
+    assert "NOT CONFIRMED" in killswitch.summary(rep)
+
+
+def test_an_offer_that_is_not_a_live_unknown_one_is_never_reported_or_looked_up(live):
+    _unknown_offer(live, "b1b2c3d4e5f6", mode="dry")
+    _unknown_offer(live, "c1b2c3d4e5f6", status="placed")
+    _unknown_offer(live, "d1b2c3d4e5f6", status="failed")
+    rep, cancelled, sess = _stop(live, [], _by_reference("OPEN"))
+    assert rep["orders_unknown"] == [] and _reference_gets(sess) == [] and cancelled == []
+    assert "No open orders at Groww." in killswitch.summary(rep)
+
+
+def test_the_switch_still_runs_all_five_steps_with_an_unreadable_book(live, monkeypatch):
+    from trading_agent import live_offers
+    (live.state_dir / "groww_token.json").write_text("{}")
+    _unknown_offer(live)
+
+    def boom(self):
+        raise OSError("the book cannot be read")
+    monkeypatch.setattr(live_offers.OfferBook, "load", boom)
+    notes = Notes()
+    rep, cancelled, sess = _stop(live, [_open_row("TA-AAA111", "G71")], ok({}), notifier=notes)
+    assert killswitch.status(live.state_dir)["by"] == "phone:test" and cancelled == ["G71"]
+    assert rep["token"] == "cached Groww token deleted" and notes.sent                      # steps 1, 3, 4 and 5 ran
+    assert "approvals file could not be read" in rep["unknown_error"]
+    assert "NOT CONFIRMED: the approvals file could not be read" in killswitch.summary(rep)
+
+
+def test_halt_is_written_before_any_look_up_and_the_normal_cancels_run_first(live):
+    _unknown_offer(live)
+    rep, cancelled, sess = _stop(live, [_open_row("TA-AAA111", "G71")], _by_reference("OPEN"))
+    assert cancelled == ["G71", "GREF1"]                                          # today's cancel first, then the unknown order
+    assert all(h for _, _, h in sess.halted_at)                                   # every request came after HALT was written
+    names = [(m, n) for m, n, _ in sess.halted_at]
+    assert names.index(("GET", REF)) > names.index(("POST", "cancel"))
+
+
+def test_the_extra_work_is_bounded_in_count_and_in_time(live, monkeypatch):
+    for i in range(14):
+        _unknown_offer(live, f"{i:02x}b2c3d4e5f6")
+    rep, cancelled, sess = _stop(live, [], ok({}))
+    assert len(_reference_gets(sess)) == killswitch.UNKNOWN_LOOKUP_MAX and len(rep["orders_unknown"]) == 14     # the rest only listed
+    clock = iter([0.0] + [1000.0] * 40)
+    monkeypatch.setattr(killswitch, "_monotonic", lambda: next(clock))
+    rep, cancelled, sess = _stop(live, [], ok({}))
+    assert len(rep["orders_unknown"]) == 14 and len(_reference_gets(sess)) == 0                              # out of time: none asked
+    assert killswitch.status(live.state_dir) is not None
+
+
+def test_a_listing_that_fails_still_looks_the_unknown_orders_up(live):
+    _unknown_offer(live)
+    routes = groww_routes()
+    routes[("GET", "/order/list")] = __import__("requests").Timeout("t")
+    routes[("GET", "/order/status/reference/")] = _by_reference("OPEN")
+    sess = FakeSession(routes)
+    rep = killswitch.engage(live, by="x", broker_fn=lambda: GrowwBroker("tok", session=sess, live_orders=True), now=AT)
+    assert "could not list today's orders" in rep["groww"] and len(rep["orders_cancelled"]) == 1
+
+
+def test_the_offers_stay_unknown_after_a_stop(live):
+    from trading_agent.live_offers import OfferBook
+    _unknown_offer(live)
+    _stop(live, [], _by_reference("OPEN"))
+    assert OfferBook(live.state_dir).get(APPROVED)["status"] == "unknown"
+
+
+def test_a_failed_cancel_of_an_unknown_order_is_reported_like_any_other(live):
+    _unknown_offer(live)
+    routes = groww_routes()
+    routes[("POST", "/order/cancel")] = __import__("requests").ConnectionError("c")
+    routes[("GET", "/order/list")] = ok({"order_list": []})
+    routes[("GET", "/order/status/reference/")] = _by_reference("OPEN")
+    sess = FakeSession(routes)
+    rep = killswitch.engage(live, by="x", broker_fn=lambda: GrowwBroker("tok", session=sess, live_orders=True), now=AT)
+    assert len(rep["orders_failed"]) == 1 and "ConnectionError" in rep["orders_failed"][0] and rep["orders_unknown"] == []

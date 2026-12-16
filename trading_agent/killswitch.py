@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -33,6 +34,9 @@ FILE = "HALT"
 LOG_FILE = "halt_log.jsonl"
 AGENT_PREFIXES = ("TA-", "VT-", "SL-", "AP-")   # the agent's order references (groww_check.AGENT_REFERENCE_PREFIXES); AP- is an approved offer
 ORDER_PAGES, ORDER_PAGE_SIZE = 5, 100
+UNKNOWN_LOOKUP_MAX = 10          # orders of unknown outcome the switch looks up by reference (one look-up each); the rest are only listed
+UNKNOWN_LOOKUP_BUDGET_S = 20.0   # and it stops starting look-ups after this long: the switch must never be slowed into failing
+_monotonic = time.monotonic
 RELEASE_HINT = "python -m trading_agent kill-switch --release"
 
 
@@ -151,19 +155,43 @@ def _stop_watch(stop_watch: Callable[[], Any] | None) -> str:
         return f"could not stop this process's watch ({type(e).__name__}: {e}); " + note
 
 
+def _unknown_offers(settings: Any) -> list[dict[str, Any]]:
+    """Live approved orders whose outcome is not known, from the offers file (a file read: no broker is built):
+    ``{"offer", "reference", "line"}`` each. An unreadable file gives [] and a log line; it never raises."""
+    try:
+        from .live_offers import OfferBook
+        offers = OfferBook(Path(settings.state_dir)).load()["offers"].values()
+        out = []
+        for o in offers:
+            if o.get("mode") == "live" and o.get("status") == "unknown":
+                ref = str(o.get("reference") or "AP-" + str(o["id"]).upper())
+                out.append({"offer": o, "reference": ref, "line": f"{str(o['side']).upper()} {o['qty']} {o['symbol']} (ref {ref})"})
+        return out
+    except Exception as e:  # noqa: BLE001 - the switch never stops for the approvals file
+        log.warning("kill switch: the approvals file could not be read (%s)", type(e).__name__)
+        return [{"unreadable": True}]
+
+
 def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_gtt: bool) -> dict[str, Any]:
     out: dict[str, Any] = {"orders_cancelled": [], "orders_failed": [], "orders_other": [], "gtts": [],
-                           "gtts_cancelled": [], "gtts_failed": [], "gtts_other": []}
+                           "gtts_cancelled": [], "gtts_failed": [], "gtts_other": [], "orders_unknown": []}
+    unknown = _unknown_offers(settings)
+    if any(u.get("unreadable") for u in unknown):
+        out["unknown_error"] = "the approvals file could not be read: orders of unknown outcome cannot be listed: CHECK THE GROWW APP"
+        unknown = [u for u in unknown if not u.get("unreadable")]
     if not (getattr(settings, "use_groww", False) and getattr(settings, "groww_live_orders", False)):
         out["groww"] = "live orders are off: no agent order can be open at Groww, nothing to cancel"
+        out["orders_unknown"] = [u["line"] for u in unknown]
         return out
     if broker_fn is None:
         out["groww"] = "no Groww client given: check the Groww app for open orders"
+        out["orders_unknown"] = [u["line"] for u in unknown]
         return out
     try:
         broker = broker_fn()
     except Exception as e:  # noqa: BLE001 - no token, cool-down, network: say so and carry on
         out["groww"] = f"could not reach Groww ({type(e).__name__}: {e}): CHECK THE GROWW APP FOR OPEN ORDERS"
+        out["orders_unknown"] = [u["line"] for u in unknown]
         return out
     rows: list[dict[str, Any]] = []
     try:
@@ -189,6 +217,7 @@ def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_
             out["orders_cancelled"].append(line)
         except Exception as e:  # noqa: BLE001 - one failure never stops the others
             out["orders_failed"].append(f"{line}: {type(e).__name__}: {e}")
+    _settle_unknown(broker, unknown, {str(r.get("order_reference_id") or "") for r in rows}, out)
     try:
         gtts = [g for g in broker.gtt_list() if str(g.get("status") or "ACTIVE").upper() == "ACTIVE"]
     except Exception as e:  # noqa: BLE001
@@ -218,6 +247,39 @@ def _cancel_at_groww(settings: Any, broker_fn: Callable[[], Any] | None, cancel_
             out["gtts_state_error"] = (f"GTT records not updated ({type(e).__name__}: {e}); the next GTT sync after "
                                        "the release finds these GTTs cancelled at Groww")
     return out
+
+
+def _settle_unknown(broker: Any, unknown: list[dict[str, Any]], listed: set[str], out: dict[str, Any]) -> None:
+    """Orders of unknown outcome that today's list did not show: one look-up by reference each (read-only). It cancels ONLY an
+    order the answer positively identifies as that offer's own and open: this order id, the exact reference, the same symbol
+    and side, a real status that reads open. Everything else (not found, an error, a mismatch, a status that did not
+    come, not open, out of time) is reported as NOT CONFIRMED. Never raises; never places anything."""
+    from .groww import classify_status
+    from .live_offers import check_found
+    started = _monotonic()
+    looked = 0
+    for u in unknown:
+        if u["reference"] in listed:
+            continue                                   # today's list already showed it: it was handled with the other rows
+        if looked >= UNKNOWN_LOOKUP_MAX or _monotonic() - started > UNKNOWN_LOOKUP_BUDGET_S:
+            out["orders_unknown"].append(u["line"])
+            continue
+        looked += 1
+        try:
+            found = broker.order_status_by_reference(u["reference"])
+            if (isinstance(found, dict) and found.get("groww_order_id")
+                    and check_found({**u["offer"], "reference": u["reference"]}, found, strict=True) is None
+                    and classify_status(found.get("order_status")) == "open"):
+                line = f"{u['line'].rsplit(' (ref', 1)[0]} (id {found['groww_order_id']}, ref {u['reference']})"
+                try:
+                    broker.cancel_order(found["groww_order_id"])
+                    out["orders_cancelled"].append(line)
+                except Exception as e:  # noqa: BLE001 - one failure never stops the others
+                    out["orders_failed"].append(f"{line}: {type(e).__name__}: {e}")
+                continue
+        except Exception as e:  # noqa: BLE001 - an answer that did not come is never "not open"
+            log.warning("kill switch: look-up of an order of unknown outcome failed (%s)", type(e).__name__)
+        out["orders_unknown"].append(u["line"])
 
 
 def _approved_bare_id(settings: Any, ref: str) -> bool:
@@ -283,6 +345,10 @@ def summary(report: dict[str, Any]) -> str:
     for key, label in (("orders_cancelled", "Cancelled order"), ("orders_failed", "NOT cancelled"),
                        ("gtts_cancelled", "Cancelled GTT"), ("gtts_failed", "GTT NOT cancelled")):
         lines += [f"{label}: {x}" for x in report.get(key) or []]
+    lines += [f"NOT CONFIRMED: {x}: outcome not known and not found open at Groww: CHECK THE GROWW APP"
+              for x in report.get("orders_unknown") or []]
+    if report.get("unknown_error"):
+        lines.append(f"NOT CONFIRMED: {report['unknown_error']}")
     if report.get("orders_other"):
         lines.append(f"{len(report['orders_other'])} open order(s) not placed by the agent or without a reference were "
                      "left: check the Groww app: " + "; ".join(report["orders_other"]))
@@ -290,7 +356,8 @@ def summary(report: dict[str, Any]) -> str:
         lines.append(f"{len(report['gtts_other'])} GTT(s) not placed by the agent or without a reference were left: "
                      "check the Groww app: " + "; ".join(report["gtts_other"]))
     if not report.get("groww"):
-        if not report.get("orders_cancelled") and not report.get("orders_failed") and not report.get("orders_other"):
+        if (not report.get("orders_cancelled") and not report.get("orders_failed") and not report.get("orders_other")
+                and not report.get("orders_unknown")):
             lines.append("No open orders at Groww.")
         kept = [g for g in report.get("gtts") or []
                 if g not in (report.get("gtts_cancelled") or []) and g not in (report.get("gtts_other") or [])]

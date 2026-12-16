@@ -111,6 +111,7 @@ STOPPED_UNSURE = ("Trading is stopped, but cancelling open orders at Groww may n
                   "check the Groww app.")
 ORDER_FAILED = "The order did not go through. Check the Groww app before doing anything else."
 ORDER_UNKNOWN = "Not known whether the order reached Groww. Check the Groww app now. It will not be sent again."
+UNKNOWN_FILE = "the approvals file could not be read: orders of unknown outcome cannot be listed: CHECK THE GROWW APP"
 GROWW_TROUBLE = "could not reach Groww or list its orders: CHECK THE GROWW APP FOR OPEN ORDERS"
 WATCH_NOTE = "a separate watch service idles from its next tick"
 GTT_STATE = "GTT records not updated; the next GTT sync finds these GTTs cancelled at Groww"
@@ -212,8 +213,9 @@ def _safe_report(rep: Any) -> dict[str, Any]:
         "groww": groww or None, "token": token, "alerted": [],
         "gtts_error": "could not list GTTs" if rep.get("gtts_error") else None,
         "gtts_state_error": GTT_STATE if rep.get("gtts_state_error") else None}
-    for key in ("orders_cancelled", "orders_other", "gtts", "gtts_cancelled", "gtts_other"):
+    for key in ("orders_cancelled", "orders_other", "orders_unknown", "gtts", "gtts_cancelled", "gtts_other"):
         out[key] = many(key, _line)
+    out["unknown_error"] = UNKNOWN_FILE if rep.get("unknown_error") else None
     for key in ("orders_failed", "gtts_failed"):
         out[key] = many(key, _failed_line)
     return out
@@ -226,6 +228,8 @@ def _clean_engage(report: Any) -> bool:
     if not isinstance(report, dict):
         return False
     if report.get("orders_failed") or report.get("gtts_failed") or report.get("gtts_error") or report.get("gtts_state_error"):
+        return False
+    if report.get("orders_unknown") or report.get("unknown_error"):   # an order that may be open was not confirmed: Stop again
         return False
     groww = report.get("groww")
     if groww and not str(groww).startswith("live orders are off"):
@@ -246,6 +250,9 @@ def _stop_summary(report: dict[str, Any]) -> str:
     else:
         count = str(len(failed) if isinstance(failed, list) else 0)
     extra = f" Open orders not placed by the agent and left alone: {len(other)}." if isinstance(other, list) and other else ""
+    unconfirmed = report.get("orders_unknown")
+    if isinstance(unconfirmed, list) and unconfirmed:
+        extra += f" Orders not confirmed (outcome not known): {len(unconfirmed)}."
     lines.insert(1, f"Open orders that could not be cancelled: {count}.{extra}")
     return "\n".join(lines)
 

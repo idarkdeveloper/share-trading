@@ -2968,3 +2968,36 @@ def test_a_failed_review_does_not_replace_an_earlier_good_code(b, key):
     assert "code" not in b.handle(req("review", {"offer": OFFER}))
     b.approvals.review_checks = [("price", True, "ok")]
     assert b.handle(approve_req(b, key, code))["ok"] is True   # the earlier code is untouched; the approve re-checks everything
+
+
+def test_a_stop_with_an_unconfirmed_order_is_not_clean_and_says_so(b):
+    rep = Engage.clean_report("phone:pixel")
+    rep["orders_unknown"] = ["BUY 4 SAMPLEA (ref AP-A1B2C3D4E5F6)"]
+    b.engage_fake.report = rep
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert r["ok"] is True
+    assert ("NOT CONFIRMED: BUY 4 SAMPLEA: outcome not known and not found open at Groww: CHECK THE GROWW APP") in r["summary"]
+    assert "AP-A1B2C3D4E5F6" not in r["summary"]                   # the phone never shows a reference or an id (its cleaning rule)
+    assert "Orders not confirmed (outcome not known): 1." in r["summary"] and "No open orders at Groww." not in r["summary"]
+    b.clock_fake.advance(0.5)
+    b.handle(req("stop", {"cancel_gtt": False}))                # a further Stop runs the engine again
+    assert len(b.engaged) == 2
+
+
+def test_a_stop_whose_approvals_file_could_not_be_read_is_not_clean_either(b):
+    rep = Engage.clean_report("phone:pixel")
+    rep["unknown_error"] = f"the approvals file could not be read at /home/idev/state: {SECRET_TEXT}"
+    b.engage_fake.report = rep
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert "approvals file could not be read: orders of unknown outcome cannot be listed" in r["summary"]
+    assert SECRET_TEXT not in json.dumps(r) and "/home/idev" not in json.dumps(r)
+    b.clock_fake.advance(0.5)
+    b.handle(req("stop", {"cancel_gtt": False}))
+    assert len(b.engaged) == 2
+
+
+def test_a_clean_stop_with_no_unconfirmed_order_is_still_remembered(b):
+    b.handle(req("stop", {"cancel_gtt": False}))
+    b.clock_fake.advance(0.5)
+    b.handle(req("stop", {"cancel_gtt": False}))
+    assert len(b.engaged) == 1
