@@ -135,7 +135,7 @@
     var pl = noneWorth ? {text: NA, tone: "none"} : F.signed(d.pl, "inr"), pct = noneWorth ? {text: NA} : F.signed(d.pl_pct, "pct");
 
     var value = {label: "Value of holdings", icon: "value", value: noneWorth ? NA : F.inr(d.value), tone: "none", sub: HT.unpricedSub(unpriced),
-      freshness: fresh.state === "stale" ? {state: "stale", asOf: fresh.asOf} : fresh};
+      freshness: fresh.state === "stale" ? {state: "stale", asOf: fresh.asOf, now: fresh.now} : fresh};
     var invested = {label: "Invested", icon: "holdings", value: F.inr(d.invested), sub: "what you paid, all holdings", tone: "none"};
     var change = {label: "Profit or loss", icon: "change", value: pl.text, tone: pl.tone, sub: HT.plSub(pl.text, pct.text)};
     var c = HT.cash(d, now), cash = {label: "Cash", icon: "cash", value: c.value, sub: c.sub, tone: "none"};

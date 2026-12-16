@@ -2,6 +2,7 @@
 // paper accounts. Pure: it picks, counts and formats; it never adds, subtracts, multiplies or derives a figure. Every figure shown is a field the engine
 // supplied, passed through Format. A missing or non-finite value reads Not available. Engine text is kept as given; every render escapes it.
 //   research(word, family)                 -> {word, text, tone}        the fixed map of the engine's research words to Passed / Failed / Incomplete / Not evaluated
+//   level(status)                           -> {word, text, tone}        a friction check's own level as a plain word (OK, Warning, Not applicable yet): a check is not a research verdict
 //   jobLine(state, kind, resultAt, now)    -> null | {kind, text}       "Running now ..." or "The last run failed at ..."
 //   friction(stateResult, now)             -> {state, message?, gate, checks, rebalances, figures, since}
 //   params(stateResult, paperResult)       -> {rows, notes}             the settings in force, read-only, each with where it is set
@@ -31,7 +32,6 @@
   var MAP = {
     validation: {"likely skill": "Passed", "could be luck": "Incomplete", "no edge": "Failed"},
     signal: {"predictive": "Passed", "could be luck": "Incomplete", "too small to trade": "Failed", "reversed": "Failed", "no edge": "Failed", "not enough data": "Not evaluated"},
-    friction: {"ok": "Passed", "warn": "Failed", "n/a": "Not evaluated"},
     gate: {"clear": "Passed", "tripped": "Failed", "not armed": "Incomplete"}
   };
   var TONE = {"Passed": "profit", "Failed": "loss", "Incomplete": "warning", "Not evaluated": "none"};
@@ -41,6 +41,15 @@
     var w = typeof word === "string" && table && has(table, word) ? table[word] : null;
     if (w === null) return {word: "Not evaluated", text: "Not evaluated: " + (text(word) || NA), tone: "none"};
     return {word: w, text: w + ": " + word, tone: TONE[w]};
+  }
+
+  // A friction check is the engine's own level against its own target (forward_telemetry._check: ok, warn or n/a), not a research verdict, so it is shown as
+  // that plain word and never as Passed or Failed (2026-12-16 decision). An unknown level shows the engine's word with no tone.
+  var LEVELS = {"ok": ["OK", "profit"], "warn": ["Warning", "warning"], "n/a": ["Not applicable yet", "none"]};
+  function level(status) {
+    if (typeof status === "string" && has(LEVELS, status)) return {word: LEVELS[status][0], text: LEVELS[status][0], tone: LEVELS[status][1]};
+    var w = text(status) || NA;
+    return {word: w, text: w, tone: "none"};
   }
 
   // ---- "running now" and "the last run failed" -----------------------------------------------------------------------------------
@@ -91,7 +100,7 @@
     var word = g === null ? null : g.tripped === true ? "tripped" : g.armed === true ? "clear" : "not armed";
     var gate = {verdict: research(word, "gate"), text: g === null ? NA : (text(g.text) || NA)};
     var checks = t && Array.isArray(t.checks) ? t.checks.filter(isObj).map(function (c) {
-      return {name: text(c.name) || NA, target: text(c.target) || NA, verdict: research(c.status, "friction"), text: text(c.text) || NA};
+      return {name: text(c.name) || NA, target: text(c.target) || NA, level: level(c.status), text: text(c.text) || NA};
     }) : [];
     var rebalances = t && Array.isArray(t.per_rebalance) ? t.per_rebalance.filter(isObj).map(function (r) {
       return {date: dayOr(r.date), kind: r.build === true ? "Built" : "Monthly", turnover: F.pct(r.turnover), charges: F.inr(r.charges), activeShare: F.pct(r.active_share)};
@@ -104,13 +113,14 @@
       {label: "Gap to " + fund, value: gap.text, tone: gap.tone},
       {label: "Charges paid", value: F.inr(f.charges_paid), tone: "none"},
       {label: "Days recorded", value: count(f.days), tone: "none"},
-      {label: "Monthly rebalances", value: count(f.rebalances), tone: "none"}
+      {label: "Monthly rebalances", value: t ? count(t.rebalances_after_start) : NA, tone: "none"}   // the engine's own count of monthly rebalances after the build, the one the gate sentence uses
     ];
     return {state: "ready", gate: gate, checks: checks, rebalances: rebalances, figures: figures, since: day(f.started), lastRebalance: monthOf(f.last_rebalance)};
   }
 
   // ---- the settings in force (read-only) -----------------------------------------------------------------------------------------
-  var NOTES = {settings: "Change this in Settings on the current dashboard.", server: "Set in the server's settings file, not on the dashboard.", code: "Fixed in the engine's code."};
+  var NOTES = {settings: "Change this in Settings on the current dashboard.", server: "Set in the server's settings file, not on the dashboard.", code: "Fixed in the engine's code.",
+    account: "Taken from Practice starting cash when the account started; a later change does not alter it."};
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : NA; }
   function bps(v) { return isNum(v) ? F.number(v) + " bps" : NA; }
   function plain(v) { return text(v) || (isNum(v) ? F.number(v) : NA); }
@@ -127,9 +137,12 @@
     row("Disaster floor", rules ? F.pct(rules.floor) : NA, "code");
     row("Rules since", rules ? dayOr(rules.since) : NA, "code");
     row("Compared with", plain(f.benchmark), "code");
-    row("Money per paper account", F.inr(f.capital), "code");
-    row("Price-band filter since", dayOr(f.band_filter_since), "code");
-    row("Indian filters since", dayOr(f.indian_filters_since), "code");
+    // forward.run records the day the screen first reported each filter as applied at a rebalance of this account (forward.py ~273 to 280); until then the field is empty
+    var read = isObj(s.forward) && !has(s.forward, "error");
+    function since(v) { return read && (v === null || v === undefined) ? "Not applied yet" : dayOr(v); }
+    row("Money per paper account", F.inr(f.capital), "account");
+    row("Price-band filter since", since(f.band_filter_since), "code");
+    row("Indian filters since", since(f.indian_filters_since), "code");
     row("Practice starting cash, and the portfolio backtest's starting money", F.inr(set.paper_starting_cash), "settings");
     row("Price-band filter", onOff(set.price_band_filter), "settings");
     row("ASM and GSM filter", onOff(set.asm_gsm_filter), "settings");
@@ -138,7 +151,7 @@
     if (costs.model === "flat") row("Trading cost a round trip", bps(costs.round_trip_bps), "code");
     else [["10000", "₹10,000"], ["25000", "₹25,000"], ["100000", "₹1,00,000"]].forEach(function (e) { row("Trading cost for " + e[1] + " a round trip", has(ex, e[0]) ? bps(ex[e[0]]) : NA, "code"); });
     row("Slippage a side", bps(costs.slippage_bps_one_way), "code");
-    return {rows: rows, notes: {settings: NOTES.settings, server: NOTES.server, code: NOTES.code}};
+    return {rows: rows, notes: {settings: NOTES.settings, server: NOTES.server, code: NOTES.code, account: NOTES.account}};
   }
 
   // ---- the six paper accounts ----------------------------------------------------------------------------------------------------
@@ -187,7 +200,7 @@
     return out;
   }
 
-  var api = {research: research, jobLine: jobLine, friction: friction, params: params, accounts: accounts, MAP: MAP, NOTES: NOTES, ERROR_TEXT: ERROR_TEXT};
+  var api = {research: research, level: level, jobLine: jobLine, friction: friction, params: params, accounts: accounts, MAP: MAP, NOTES: NOTES, ERROR_TEXT: ERROR_TEXT};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.StrategyModel = api; }
 })();

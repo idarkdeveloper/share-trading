@@ -181,19 +181,21 @@ Nothing is edited except the mode and the stop. Deals and orders (`dealsAnswers`
 Built by `tests/next_strategy_answers.py` (`build_accounts`), rebuilt and compared to the last digit by `tests/test_next_strategy.py`, which also rebuilds it on another date to prove no time in it
 comes from the real clock (every time is the `NOW` of 15 Dec 2026 10:30 IST or a day the builder passes to `ForwardTest`). Invented names only (`SAMPLE-A` to `SAMPLE-T`; the fund is the engine's own
 `MID150BEES`). The forward account's files are written by `ForwardTest(...).run(screen_fn)` with a fixed clock and invented prices (19 Oct to 14 Dec 2026, one run a Monday, the first of each month
-rebalances; 10 holdings of 20 names, cost model `cost_model_for("in")`); the state keys are `App.snapshot()` on a practice-broker App with `ui._now` patched, cut to
+rebalances; 10 holdings of 20 names, cost model `cost_model_for("in")`, money per account 80,000 = `settings.paper_starting_cash`, as every real account starts); the state keys are `App.snapshot()` on a practice-broker App with `ui._now` patched, cut to
 `now, page, settings (nine keys), halt, forward, backtest, screen, factor_backtest, signal_lab, running_jobs, jobs, costs`. An answer that failed is `{"__error": {"status", "message"}}` as in the other files.
 
 | key | what it is |
 |---|---|
 | `state_empty` | no forward file and nothing run: `forward`, `backtest`, `screen`, `factor_backtest`, `signal_lab` null, `running_jobs` and `jobs` empty. |
 | `state_forward_new` | one run (the build): the friction gate is not armed ("arms after 2 monthly rebalances (0 so far)"). |
-| `state_forward_clear` | three monthly rebalances, the stocks rising more than the fund: armed and clear (`tripped` false). The active-share check warns (equal weights over 20 members), the others are ok or n/a. |
+| `state_forward_clear` | three monthly rebalances, the stocks rising more than the fund: armed and clear (`tripped` false); the screen reported the price-band and Indian filters as applied, so `band_filter_since` and `indian_filters_since` are 19 Oct 2026 (in the other states they are null: not applied yet). The active-share check warns (equal weights over 20 members), the others are ok or n/a. |
 | `state_forward_tripped` | three monthly rebalances, the fund rising and the stocks flat: armed and tripped ("there is no return above MID150BEES to pay the charges"). `charge_share` is null, `gross_excess` negative. |
 | `state_forward_unreadable` | the forward file holds invalid JSON: `forward` is `{"error": str(e)}`. |
 | `state_forward_hostile` | the forward file is valid JSON whose `capital` is text; the engine's error quotes it, so `forward.error` holds `<img src=x onerror=alert(1)>`. |
 | `paper` | `App.paper_accounts()`: `forward` and `model` started (each with `refs`: Nifty 50 from `state/paper_references.json`'s invented NIFTYBEES closes, and cash), `resmom` unreadable (`error` only: invalid JSON), `top10`, `brake`, `cluster` not started. |
 | `paper_hostile` | as `paper` with `resmom` valid JSON whose `capital` is the markup text, so the row's `error` quotes it. |
+| `state_forward_falling` | three months of falling prices (the stocks faster than the fund): a negative return, gap and worst fall; the gate is armed and tripped (no return above the fund). |
+| `paper_falling` | `forward` and `model` started over the same weeks of falling prices against a Nifty 50 that also fell: negative `strategy_return`, `gap`, `strategy_max_drawdown` and `refs` gaps. |
 | `paper_none` | nothing started: six rows of `key, title, about, started: false`. |
 | `paper_failed` | `{"__error": {"status": 500, "message": "OSError: the forward folder could not be read (fixture)"}}` (the shape of a 500 `{"error": ...}`). |
 

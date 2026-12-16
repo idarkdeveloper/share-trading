@@ -24,7 +24,7 @@ def test_strategy_services_and_page_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 36
+    assert out["n"] >= 48
 
 
 def _fx():
@@ -36,8 +36,8 @@ def test_strategy_accounts_fixture_is_what_the_engine_builds(tmp_path):
     from tests import next_strategy_answers as built
     want = built.build_accounts(tmp_path)
     assert _fx() == json.loads(json.dumps(want))
-    assert set(want) == {"state_empty", "state_forward_new", "state_forward_clear", "state_forward_tripped", "state_forward_unreadable", "state_forward_hostile",
-                         "paper", "paper_hostile", "paper_none", "paper_failed"}
+    assert set(want) == {"state_empty", "state_forward_new", "state_forward_clear", "state_forward_tripped", "state_forward_unreadable", "state_forward_hostile", "state_forward_falling",
+                         "paper", "paper_hostile", "paper_falling", "paper_none", "paper_failed"}
 
 
 def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_path, monkeypatch):
@@ -119,6 +119,21 @@ def test_strategy_accounts_shapes_are_the_engines_shapes(tmp_path):
     assert [r["key"] for r in f["refs"]] == ["nifty50", "cash"] and all(set(r) == set(probe_line) for r in f["refs"])
     assert "refs" in by["model"] and "6% a year assumed" in f["refs"][1]["note"]
     assert {a["symbol"] for a in f["holdings"]} <= {f"SAMPLE-{c}" for c in "ABCDEFGHIJKLMNOPQRST"}
+    # every account starts with Practice starting cash and keeps it (forward_schedule, model_paper, top10_paper pass settings.paper_starting_cash as `capital`)
+    cash = fx["state_forward_clear"]["settings"]["paper_starting_cash"]
+    assert cash == 80_000 and f["capital"] == by["model"]["capital"] == cash and all(fx[k]["forward"]["capital"] == cash for k in ("state_forward_new", "state_forward_clear", "state_forward_tripped", "state_forward_falling"))
+    assert all(a["capital"] == cash for k in ("paper", "paper_falling") for a in fx[k]["accounts"] if a["started"])
+    # the screen reported the filters as applied only in the clear state: the engine records the day at the first rebalance, and leaves the field empty before that
+    assert fx["state_forward_clear"]["forward"]["band_filter_since"] == fx["state_forward_clear"]["forward"]["indian_filters_since"] == "2026-10-19"
+    assert fx["state_forward_tripped"]["forward"]["band_filter_since"] is None and fx["state_forward_new"]["forward"]["indian_filters_since"] is None
+    # the monthly rebalance count the gate uses is telemetry.rebalances_after_start; the account's own `rebalances` also counts the build
+    for k in ("state_forward_new", "state_forward_clear", "state_forward_tripped", "state_forward_falling"):
+        fw = fx[k]["forward"]
+        assert fw["rebalances"] == fw["telemetry"]["rebalances_after_start"] + 1, k
+    # the falling states are built by the engine from falling invented prices: negative return, gap and worst fall
+    fall = fx["state_forward_falling"]["forward"]
+    assert fall["strategy_return"] < 0 and fall["strategy_max_drawdown"] < 0 and fall["gap"] < 0 and fall["telemetry"]["gate"]["tripped"] is True
+    assert all(a["strategy_return"] < 0 and a["strategy_max_drawdown"] < 0 and a["gap"] < 0 and all(r["gap"] < 0 for r in a["refs"]) for a in fx["paper_falling"]["accounts"] if a["started"])
     # the three unreadable forms: an account row with only an error, a failed read, a hostile error text the engine quotes from the file
     assert fx["paper_failed"] == {"__error": {"status": 500, "message": "OSError: the forward folder could not be read (fixture)"}}
     assert "<img src=x onerror=alert(1)>" in {a["key"]: a for a in fx["paper_hostile"]["accounts"]}["resmom"]["error"]

@@ -42,7 +42,7 @@ SYMBOLS = [f"SAMPLE-{c}" for c in "ABCDEFGHIJKLMNOPQRST"]
 FUND = "MID150BEES"                         # the index fund of the Midcap 150, the forward test's benchmark (factor_backtest.INDEX_FUNDS)
 # the Mondays the paper accounts are run: the first run of a month rebalances (19 Oct, 2 Nov, 7 Dec), the others only record the day's point
 RUN_DAYS = [date(2026, 10, 19) + timedelta(days=7 * i) for i in range(9)]   # 19 Oct .. 14 Dec 2026
-CAPITAL = 500_000.0
+CAPITAL = 80_000.0   # every paper account starts with settings.paper_starting_cash (forward_schedule, model_paper, top10_paper pass it as `capital`); the builder's settings carry the same 80,000
 TOP = 10
 
 
@@ -59,12 +59,14 @@ def _price(sym: str, week: int, stock_step: float, fund_step: float) -> float:
     return round((50.0 + 10 * i) * (1 + stock_step + 0.0004 * (i % 5 - 2)) ** week * wobble, 4)
 
 
-def _screen_fn(month_shift: dict[str, int], with_members: bool) -> Any:
+def _screen_fn(month_shift: dict[str, int], with_members: bool, applied: bool) -> Any:
     """The screen's answer as the forward run reads it: the top names, and (with members) every index member with its rank."""
     def fn() -> dict[str, Any]:
         shift = month_shift["n"]
         order = SYMBOLS[shift:] + SYMBOLS[:shift]
         out: dict[str, Any] = {"top": [{"symbol": s} for s in order[:TOP]], "eligible": len(order)}
+        if applied:   # the screen reports the price-band and Indian buy filters as applied: the forward test then records the day it first saw them (forward.run)
+            out["bands_applied"] = out["filters_applied"] = True
         if with_members:
             out["all"] = [{"symbol": s, "eligible": True} for s in order]
         return out
@@ -72,7 +74,7 @@ def _screen_fn(month_shift: dict[str, int], with_members: bool) -> Any:
 
 
 def run_account(root: Path, *, name: str | None, stock_step: float, fund_step: float, weeks: int, with_members: bool = False,
-                shift_each_month: int = 0, force_costs: bool = True) -> None:
+                shift_each_month: int = 0, force_costs: bool = True, applied: bool = False) -> None:
     """Write one account's file the way the server's after-close run does: one `ForwardTest.run` a week with the clock and the prices passed in."""
     week = {"i": 0}
     clock = {"d": RUN_DAYS[0]}
@@ -83,7 +85,7 @@ def run_account(root: Path, *, name: str | None, stock_step: float, fund_step: f
 
     ft = ForwardTest(root, universe="NIFTYMIDCAP150", top=TOP, capital=CAPITAL, price_fn=price, cost_model=cost_model_for("in") if force_costs else None,
                      now=lambda: _at(clock["d"]), name=name)
-    fn = _screen_fn(shift, with_members)
+    fn = _screen_fn(shift, with_members, applied)
     last_month = None
     for i, d in enumerate(RUN_DAYS[:weeks]):
         week["i"], clock["d"] = i, d
@@ -93,9 +95,9 @@ def run_account(root: Path, *, name: str | None, stock_step: float, fund_step: f
         ft.run(fn)
 
 
-def _paper_refs_file(root: Path) -> None:
+def _paper_refs_file(root: Path, step: float = 0.004) -> None:
     """The invented NIFTYBEES closes the after-close run stores (paper_refs.update writes this file): a weekly close from before the first run to the last."""
-    series = {(date(2026, 10, 16) + timedelta(days=7 * i)).isoformat(): round(100.0 * 1.004 ** i, 4) for i in range(10)}
+    series = {(date(2026, 10, 16) + timedelta(days=7 * i)).isoformat(): round(100.0 * (1 + step) ** i, 4) for i in range(10)}
     paper_refs.path_for(root).write_text(json.dumps({paper_refs.SYMBOL: series}), encoding="utf-8")
 
 
@@ -134,11 +136,14 @@ def build_accounts(root: Path) -> dict[str, Any]:
     run_account(root / "new", name=None, stock_step=0.012, fund_step=0.003, weeks=1)
     out["state_forward_new"] = _snapshot(root / "new")
     # three months, the stocks rising more than the fund: armed and clear
-    run_account(root / "clear", name=None, stock_step=0.012, fund_step=0.003, weeks=9, with_members=True, shift_each_month=1)
+    run_account(root / "clear", name=None, stock_step=0.012, fund_step=0.003, weeks=9, with_members=True, shift_each_month=1, applied=True)
     out["state_forward_clear"] = _snapshot(root / "clear")
     # three months, the fund rising and the stocks flat: armed, and tripped because there is no return above the fund to pay the charges
     run_account(root / "tripped", name=None, stock_step=0.0, fund_step=0.01, weeks=9)
     out["state_forward_tripped"] = _snapshot(root / "tripped")
+    # three months, everything falling (the stocks faster than the fund): a negative return, a negative worst fall, a negative gap, and the gate tripped
+    run_account(root / "falling", name=None, stock_step=-0.02, fund_step=-0.004, weeks=9)
+    out["state_forward_falling"] = _snapshot(root / "falling")
     _bad_file(root / "unreadable", "niftymidcap150", "{ this is not json")
     out["state_forward_unreadable"] = _snapshot(root / "unreadable")
     _hostile_file(root / "hostile", "niftymidcap150")
@@ -155,6 +160,11 @@ def build_accounts(root: Path) -> dict[str, Any]:
     run_account(ph, name=None, stock_step=0.012, fund_step=0.003, weeks=3)
     _hostile_file(ph, "resmom_niftymidcap150")
     out["paper_hostile"] = _paper(ph)
+    pf = root / "paper_falling"   # the same two accounts started, both falling, against a Nifty 50 that also fell
+    run_account(pf, name=None, stock_step=-0.02, fund_step=-0.004, weeks=9)
+    run_account(pf, name="model_niftymidcap150", stock_step=-0.008, fund_step=-0.004, weeks=9, shift_each_month=2)
+    _paper_refs_file(pf, step=-0.003)
+    out["paper_falling"] = _paper(pf)
     out["paper_none"] = _paper(root / "paper_none")
     out["paper_failed"] = {"__error": {"status": 500, "message": "OSError: the forward folder could not be read (fixture)"}}
     return out

@@ -216,7 +216,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   if (/Mode not known/i.test(mode)) fail(`the header says "${mode}" although the sample dashboard answered`);
   if (st) {
     if (!/Recommendations only|Dry run|Practice|Real orders|All trading is stopped/.test(mode)) fail(`the header does not name a real mode: "${mode}"`);
-    await stage5Settle(page, fail, st.loadingOk || []);
+    await stage5Settle(page, fail);
     if (stateReads > 2) fail(`${stateReads} GET /api/state requests while the page loaded: the header and the page must share one read (at most 2)`);
     if (st.prepare) await st.prepare(page, fail);
   }
@@ -535,11 +535,10 @@ function fixtureHandler(answers, origin, fail, post) {
 }
 
 // Waits for the sections to leave "Loading…" (5 seconds at most) and for the sparklines to arrive; a section still loading is a failure.
-async function stage5Settle(page, fail, loadingOk = []) {   // loadingOk: sections that are meant to stay on "Loading…" (the Strategy lab's slots that a later task fills)
-  const still = (ok) => [...document.querySelectorAll('#page [data-state="loading"]')].map((s) => s.getAttribute('data-section')).filter((n) => !ok.includes(n));
-  try { await page.waitForFunction((ok) => [...document.querySelectorAll('#page [data-state="loading"]')].every((s) => ok.includes(s.getAttribute('data-section'))), loadingOk, { timeout: 5000 }); }
+async function stage5Settle(page, fail) {
+  try { await page.waitForFunction(() => !document.querySelector('#page [data-state="loading"]'), null, { timeout: 5000 }); }
   catch (e) {
-    const names = await page.evaluate(still, loadingOk);
+    const names = await page.evaluate(() => [...document.querySelectorAll('#page [data-state="loading"]')].map((s) => s.getAttribute('data-section')));
     fail(`still "Loading…" after 5 seconds: ${names.join(', ')}`);
   }
   await page.waitForFunction(() => !document.querySelector('#page .spark-wait'), null, { timeout: 5000 }).catch(() => fail('a 30-day line is still waiting after 5 seconds'));
@@ -1277,13 +1276,14 @@ async function runResearch6(browser, base, problems, shots) {
 // ===================== Stage 7: the Strategy lab (friction gate, settings in force, paper accounts), fed from tests/fixtures/next/strategy-accounts.json =====
 // Read-only by construction: the fixture handler answers every GET (and fails the run on a GET without a fixture, on any POST and on any other host), and nothing on this
 // page can send anything. /api/backtest, /api/screen, /api/factor-backtest, /api/signal-lab and /api/jobs have no fixture on purpose: asking for one fails the run.
-// The five result slots are filled by a later task, so they stay on "Loading…" here (st.loadingOk). With --shots the pictures go to $STAGE7_SHOTS (default docs/design/rebuild/stage7).
+// The five result slots that no code fills yet say plainly "Not on this page yet" (an empty state); a slot is taken out of STRATEGY_SLOTS as its task fills it. With --shots the pictures go to $STAGE7_SHOTS (default docs/design/rebuild/stage7).
 const STAGE7_STATES = [   // [name, state fixture, paper fixture, every width?, allowed HTTP errors]
   ['live', 'state_forward_clear', 'paper', true, []],
   ['tripped', 'state_forward_tripped', 'paper', true, []],
   ['new', 'state_forward_new', 'paper', false, []],
   ['unreadable', 'state_forward_unreadable', 'paper', false, []],
   ['hostile', 'state_forward_hostile', 'paper_hostile', false, []],
+  ['falling', 'state_forward_falling', 'paper_falling', false, []],
   ['empty', 'state_empty', 'paper_none', true, []],
   ['failing', 'state_forward_clear', 'paper_failed', false, [{ path: '/api/paper-accounts', status: 500 }]],
   ['refreshfailed', 'state_forward_clear', 'paper', false, [{ path: '/api/paper-accounts', status: 500 }]],
@@ -1303,9 +1303,9 @@ async function strategy7Checks(page, st, width, fail) {
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
   (await page.evaluate(shortFigureLines)).forEach((t) => fail(t));
   const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
-  const loading = Object.fromEntries(STRATEGY_SLOTS.map((n) => [n, 'loading']));
+  const loading = Object.fromEntries(STRATEGY_SLOTS.map((n) => [n, 'empty']));   // a slot nobody fills yet is an empty state, never a Loading… that never ends
   const want = { live: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' }, tripped: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' }, 'new': { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' },
-    unreadable: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' }, hostile: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' },
+    unreadable: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' }, hostile: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' }, falling: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' },
     empty: { 'sg-friction': 'empty', 'sg-params': 'ready', 'sg-paper': 'ready' }, failing: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'error' }, refreshfailed: { 'sg-friction': 'ready', 'sg-params': 'ready', 'sg-paper': 'ready' } }[st.name];
   if (JSON.stringify(sections) !== JSON.stringify({ ...want, ...loading })) fail(`the sections read ${JSON.stringify(sections)}, expected ${JSON.stringify({ ...want, ...loading })}`);
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
@@ -1319,20 +1319,31 @@ async function strategy7Checks(page, st, width, fail) {
   if (await page.locator('#page button').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button starts or applies something');
   for (const w of ['Change this in Settings on the current dashboard.', "Set in the server's settings file, not on the dashboard.", "Fixed in the engine's code."]) if (!flat.includes(w)) fail(`the settings never say "${w}"`);
   // the Verdict / Status column is fully inside the visible part of its table box (no sideways scrolling to reach it) at every width
-  const cells = await page.evaluate(() => [...document.querySelectorAll('td.sg-verdict, td.sg-status')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect();
+  const cells = await page.evaluate(() => [...document.querySelectorAll('td.sg-level, td.sg-status')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect();
     return { left: r.left - b.left, right: b.right - r.right, text: c.innerText.trim().slice(0, 40) }; }));
   cells.forEach((x) => { if (x.left < 0 || x.right < 0) fail(`the cell "${x.text}" is not fully inside the visible table box (${JSON.stringify(x)})`); });
   const gate = await page.evaluate(() => { const g = document.querySelector('.sg-gate'); return g ? { verdict: g.getAttribute('data-verdict'), color: getComputedStyle(g.querySelector('.sg-gate-word')).color, text: g.innerText.replace(/\s+/g, ' ') } : null; });
   const colors = await page.evaluate(() => Object.fromEntries(['profit', 'loss', 'warning', 'muted'].map((v) => { const p = document.createElement('span'); p.style.color = `var(--${v})`; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return [v, c]; })));
-  if (['live', 'tripped', 'new', 'unreadable', 'hostile'].includes(st.name)) {
-    const wantGate = { live: 'Passed', tripped: 'Failed', 'new': 'Incomplete', unreadable: 'Not evaluated', hostile: 'Not evaluated' }[st.name];
+  if (['live', 'tripped', 'new', 'unreadable', 'hostile', 'falling'].includes(st.name)) {
+    const wantGate = { live: 'Passed', tripped: 'Failed', 'new': 'Incomplete', unreadable: 'Not evaluated', hostile: 'Not evaluated', falling: 'Failed' }[st.name];
     if (!gate || gate.verdict !== wantGate) fail(`the gate reads ${gate && gate.verdict}, expected ${wantGate}`);
     else if (gate.verdict === 'Failed' && gate.color === colors.profit) fail('a tripped gate is drawn in the profit colour');
     else if (gate.verdict === 'Failed' && gate.color !== colors.loss) fail('a tripped gate is not drawn in the loss colour');
     if (gate && gate.verdict === 'Passed' && gate.color !== colors.profit) fail('a clear gate is not drawn in the profit colour');
-    const bad = await page.evaluate(() => [...document.querySelectorAll('td.sg-verdict[data-verdict="Failed"]')].map((e) => getComputedStyle(e).color));
-    bad.forEach((c) => { if (c === colors.profit) fail('a Failed check is drawn green'); });
-    if (st.name === 'tripped' && !bad.length) fail('the tripped state draws no Failed check');
+    // a friction check is the engine's own level, never a research verdict: Warning is drawn in the warning colour, OK in the profit colour, never Passed or Failed
+    const levels = await page.evaluate(() => [...document.querySelectorAll('td.sg-level')].map((e) => ({ level: e.getAttribute('data-level'), color: getComputedStyle(e).color, text: e.innerText.trim() })));
+    levels.forEach((l) => {
+      if (/^(Passed|Failed)$/.test(l.text)) fail(`a friction check reads "${l.text}"`);
+      if (l.level === 'Warning' && (l.color === colors.profit || l.color !== colors.warning)) fail('a Warning level is not in the warning colour');
+      if (l.level === 'OK' && l.color !== colors.profit) fail('an OK level is not in the profit colour');
+    });
+    if (['tripped', 'falling'].includes(st.name) && !levels.some((l) => l.level === 'Warning')) fail('the tripped state draws no Warning level');
+    if (/Failed/.test(await page.evaluate(() => [...document.querySelectorAll('[data-section="sg-friction"] table')].map((t) => t.innerText).join(' ')))) fail('the word Failed is inside a friction table');
+  }
+  if (st.name === 'falling') {   // a falling account: every return is a minus with an arrow in the loss colour
+    const rets = await page.evaluate(() => [...document.querySelectorAll('[data-section="sg-paper"] tr[data-key="forward"] td[data-tone], [data-section="sg-paper"] tr[data-key="model"] td[data-tone]')].map((e) => ({ text: e.innerText.trim(), color: getComputedStyle(e).color })));
+    if (!rets.length) fail('no coloured return cell is drawn for the falling accounts');
+    rets.forEach((r) => { if (!/^▼ −/.test(r.text)) fail(`a falling return reads "${r.text}"`); if (r.color === colors.profit) fail(`a falling return "${r.text}" is drawn green`); if (r.color !== colors.loss) fail(`a falling return "${r.text}" is not in the loss colour`); });
   }
   if (st.name === 'empty' && !/The forward test has not started/.test(flat)) fail('the empty state does not say the forward test has not started');
   if (st.name === 'live') {
@@ -1340,6 +1351,19 @@ async function strategy7Checks(page, st, width, fail) {
     if (await page.locator('.chart-box canvas').count() < 1) fail('the paper account chart did not draw');
     if (width === 1440) {   // choosing the model account changes the chart and the address, sends nothing, and Refresh reads the paper accounts once
       const hits = st.answers.__hits, before = hits.paper;
+      // the tabs are ARIA tabs: the chosen one is the only tab stop, Left/Right/Home/End move the choice and the focus
+      const tabs = () => page.evaluate(() => ({ sel: [...document.querySelectorAll('button[role="tab"]')].filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.getAttribute('data-acct')),
+        stops: [...document.querySelectorAll('button[role="tab"]')].filter((b) => b.tabIndex === 0).map((b) => b.getAttribute('data-acct')), focus: document.activeElement && document.activeElement.getAttribute('data-acct'),
+        controls: [...document.querySelectorAll('button[role="tab"]')].map((b) => !!document.getElementById(b.getAttribute('aria-controls'))), panel: document.querySelectorAll('[role="tabpanel"]').length, list: document.querySelectorAll('[role="tablist"]').length }));
+      let t = await tabs();
+      if (JSON.stringify(t.sel) !== '["forward"]' || JSON.stringify(t.stops) !== '["forward"]' || t.panel !== 1 || t.list !== 1 || t.controls.some((c) => !c)) fail(`the tabs are not ARIA tabs: ${JSON.stringify(t)}`);
+      await page.focus('button[role="tab"][data-acct="forward"]'); await page.keyboard.press('ArrowRight'); t = await tabs();
+      if (t.sel[0] !== 'model' || t.focus !== 'model' || t.stops[0] !== 'model') fail(`ArrowRight did not move the choice and the focus to the model account: ${JSON.stringify(t)}`);
+      await page.keyboard.press('ArrowRight'); t = await tabs(); if (t.sel[0] !== 'forward' || t.focus !== 'forward') fail(`ArrowRight did not wrap to the first account: ${JSON.stringify(t)}`);
+      await page.keyboard.press('End'); t = await tabs(); if (t.sel[0] !== 'model' || t.focus !== 'model') fail(`End did not go to the last account: ${JSON.stringify(t)}`);
+      await page.keyboard.press('Home'); t = await tabs(); if (t.sel[0] !== 'forward' || t.focus !== 'forward') fail(`Home did not go to the first account: ${JSON.stringify(t)}`);
+      await page.keyboard.press('ArrowLeft'); t = await tabs(); if (t.sel[0] !== 'model') fail(`ArrowLeft did not wrap to the last account: ${JSON.stringify(t)}`);
+      if (hits.paper !== before) fail('moving between the tabs sent a request');
       await page.click('button[role="tab"][data-acct="model"]');
       if ((await page.evaluate(() => location.hash)) !== '#strategy?acct=model') fail(`choosing an account left the address at ${await page.evaluate(() => location.hash)}`);
       if (!/Prediction model: value in rupees/.test(await page.evaluate(() => document.querySelector('[data-section="sg-paper"]').innerText + document.querySelector('.chart-box').getAttribute('aria-label')))) fail('the chart did not change to the model account');
@@ -1375,7 +1399,7 @@ async function strategy7Checks(page, st, width, fail) {
 async function runStage7(browser, base, problems, shots) {
   for (const [name, stateKey, paperKey, wide, allow] of STAGE7_STATES) {
     for (const size of wide ? SIZES : [SIZES[0]]) {
-      const st = { name, answers: strategyAnswers(name, stateKey, paperKey), allow, shoot: () => false, clock: null, wide, loadingOk: STRATEGY_SLOTS };
+      const st = { name, answers: strategyAnswers(name, stateKey, paperKey), allow, shoot: () => false, clock: null, wide };
       await checkOne(browser, base, 'strategy', size, problems, shots, st);
     }
   }
@@ -1384,8 +1408,7 @@ async function runStage7(browser, base, problems, shots) {
 async function main() {
   const dir = STAGE5 ? OUT5 : STAGE6 ? OUT6 : OUT;
   if (SHOTS && STAGE7) fs.mkdirSync(process.env.STAGE7_SHOTS || path.join(ROOT, 'docs', 'design', 'rebuild', 'stage7'), { recursive: true });
-  if (SHOTS && STAGE7) { /* the pictures are written by the checks themselves */ }
-  else if (SHOTS && STAGE6) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
+  if (SHOTS && STAGE6) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
   else if (SHOTS) { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(dir)) if (/\.jpg$/.test(f)) fs.unlinkSync(path.join(dir, f)); }
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;

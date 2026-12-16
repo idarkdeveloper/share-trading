@@ -97,23 +97,31 @@ check("the paper accounts fixture: the answers a page will meet", () => {
 check("research words: a fixed map, Failed never in the profit tone", () => {
   assert.deepStrictEqual(StrategyModel.research("no edge", "validation"), {word: "Failed", text: "Failed: no edge", tone: "loss"});
   assert.strictEqual(StrategyModel.research("too small to trade", "signal").word, "Failed");
-  assert.strictEqual(StrategyModel.research("warn", "friction").tone, "loss");
+  assert.strictEqual(StrategyModel.research("warn", "friction").word, "Not evaluated", "a friction check is not a research verdict: Passed and Failed are for the gate and research results only");
   assert.strictEqual(StrategyModel.research("<b>new</b>", "signal").word, "Not evaluated");
 });
 check("research words: every row of the map, and nothing else", () => {
   const want = {validation: {"likely skill": ["Passed", "profit"], "could be luck": ["Incomplete", "warning"], "no edge": ["Failed", "loss"]},
     signal: {"predictive": ["Passed", "profit"], "could be luck": ["Incomplete", "warning"], "too small to trade": ["Failed", "loss"], "reversed": ["Failed", "loss"], "no edge": ["Failed", "loss"], "not enough data": ["Not evaluated", "none"]},
-    friction: {"ok": ["Passed", "profit"], "warn": ["Failed", "loss"], "n/a": ["Not evaluated", "none"]}, gate: {"clear": ["Passed", "profit"], "tripped": ["Failed", "loss"], "not armed": ["Incomplete", "warning"]}};
+    gate: {"clear": ["Passed", "profit"], "tripped": ["Failed", "loss"], "not armed": ["Incomplete", "warning"]}};
   for (const fam of Object.keys(want)) for (const w of Object.keys(want[fam])) {
     const r = StrategyModel.research(w, fam);
     assert.deepStrictEqual([r.word, r.tone, r.text], [want[fam][w][0], want[fam][w][1], want[fam][w][0] + ": " + w], fam + "/" + w);
   }
+  for (const w of ["ok", "warn", "n/a"]) assert.strictEqual(StrategyModel.research(w, "friction").word, "Not evaluated", w);
   // a word from another family, a prototype name, a non-string and an unknown family are all Not evaluated
-  for (const [w, f] of [["predictive", "validation"], ["ok", "signal"], ["tripped", "friction"], ["constructor", "signal"], ["__proto__", "gate"], ["toString", "friction"], [5, "signal"], [null, "gate"], ["no edge", "other"], ["no edge", "constructor"], ["no edge", undefined]]) {
+  for (const [w, f] of [["predictive", "validation"], ["ok", "signal"], ["tripped", "friction"], ["clear", "validation"], ["constructor", "signal"], ["__proto__", "gate"], ["toString", "friction"], [5, "signal"], [null, "gate"], ["no edge", "other"], ["no edge", "constructor"], ["no edge", undefined]]) {
     const r = StrategyModel.research(w, f); assert.strictEqual(r.word, "Not evaluated", String(w) + "/" + String(f)); assert.strictEqual(r.tone, "none");
   }
   assert.strictEqual(StrategyModel.research("<b>new</b>", "signal").text, "Not evaluated: <b>new</b>");
   assert.strictEqual(StrategyModel.research(7, "signal").text, "Not evaluated: Not available");
+});
+check("level: a friction check's own level as a plain word, never Passed or Failed", () => {
+  assert.deepStrictEqual(StrategyModel.level("ok"), {word: "OK", text: "OK", tone: "profit"});
+  assert.deepStrictEqual(StrategyModel.level("warn"), {word: "Warning", text: "Warning", tone: "warning"});
+  assert.deepStrictEqual(StrategyModel.level("n/a"), {word: "Not applicable yet", text: "Not applicable yet", tone: "none"});
+  assert.deepStrictEqual(StrategyModel.level("<b>odd</b>"), {word: "<b>odd</b>", text: "<b>odd</b>", tone: "none"});
+  for (const bad of [undefined, null, 5, "", "constructor", "__proto__", "toString"]) { const l = StrategyModel.level(bad); assert.strictEqual(l.tone, "none", String(bad)); assert.ok(!/^(Passed|Failed|OK|Warning)$/.test(l.word), String(bad)); }
 });
 check("friction: tripped, clear, not armed and unreadable", () => {
   const g = (k) => StrategyModel.friction(res(fx[k]), NOW).gate.verdict.word;
@@ -126,8 +134,9 @@ check("friction: the engine's own gate text, checks and rebalances, with the ver
   const raw = fx.state_forward_tripped.forward.telemetry, m = StrategyModel.friction(res(fx.state_forward_tripped), NOW);
   assert.strictEqual(m.gate.text, raw.gate.text);
   assert.deepStrictEqual(m.checks.map((c) => [c.name, c.target, c.text]), raw.checks.map((c) => [c.name, c.target, c.text]));
-  assert.deepStrictEqual(m.checks.map((c) => c.verdict.word), raw.checks.map((c) => ({ok: "Passed", warn: "Failed", "n/a": "Not evaluated"}[c.status])));
-  assert.ok(m.checks.some((c) => c.verdict.word === "Failed" && c.verdict.tone === "loss"));   // a friction warning is never in the profit tone
+  assert.deepStrictEqual(m.checks.map((c) => c.level.word), raw.checks.map((c) => ({ok: "OK", warn: "Warning", "n/a": "Not applicable yet"}[c.status])));
+  assert.ok(m.checks.some((c) => c.level.word === "Warning" && c.level.tone === "warning"));   // a friction warning is a warning, never Failed and never in the profit tone
+  assert.ok(!m.checks.some((c) => c.verdict) && !JSON.stringify(m.checks).includes("Failed"));
   assert.deepStrictEqual(m.rebalances.map((r) => r.kind), raw.per_rebalance.map((r) => (r.build ? "Built" : "Monthly")));
   assert.strictEqual(m.rebalances[1].charges, Format.inr(raw.per_rebalance[1].charges)); assert.strictEqual(m.rebalances[1].turnover, Format.pct(raw.per_rebalance[1].turnover));
   const fw = fx.state_forward_tripped.forward;
@@ -164,17 +173,22 @@ check("jobLine: the words, an empty message, no result yet, an unzoned time, oth
 });
 check("params: the engine's rows, where each is set, Not available for a missing field and strict booleans", () => {
   const m = StrategyModel.params(res(fx.state_forward_clear), res(fx.paper)), by = Object.fromEntries(m.rows.map((r) => [r.label, r]));
-  assert.deepStrictEqual(m.notes, {settings: "Change this in Settings on the current dashboard.", server: "Set in the server's settings file, not on the dashboard.", code: "Fixed in the engine's code."});
+  assert.deepStrictEqual(m.notes, {settings: "Change this in Settings on the current dashboard.", server: "Set in the server's settings file, not on the dashboard.", code: "Fixed in the engine's code.",
+    account: "Taken from Practice starting cash when the account started; a later change does not alter it."});
   assert.deepStrictEqual([by["Forward test universe"].value, by["Forward test universe"].where], ["NIFTYMIDCAP150", "server"]);
   assert.deepStrictEqual([by["Stocks held"].value, by["Stocks held"].where], ["10", "code"]);
   assert.strictEqual(by["Rank buffer and tax-aware floor"].value, "35 and 50"); assert.strictEqual(by["Disaster floor"].value, "25.00%"); assert.strictEqual(by["Rules since"].value, "19 Oct 2026");
-  assert.strictEqual(by["Compared with"].value, "MID150BEES"); assert.strictEqual(by["Money per paper account"].value, "₹5,00,000");
+  assert.strictEqual(by["Compared with"].value, "MID150BEES"); assert.deepStrictEqual([by["Money per paper account"].value, by["Money per paper account"].where], ["₹80,000", "account"]);
+  assert.strictEqual(by["Money per paper account"].value, by["Practice starting cash, and the portfolio backtest's starting money"].value, "the engine starts every account with the Practice starting cash");
   assert.deepStrictEqual([by["Practice starting cash, and the portfolio backtest's starting money"].value, by["Practice starting cash, and the portfolio backtest's starting money"].where], ["₹80,000", "settings"]);
   for (const k of ["Price-band filter", "ASM and GSM filter", "Results-blackout filter", "Pledge filter"]) assert.deepStrictEqual([by[k].value, by[k].where], ["On", "settings"]);
   const raw = fx.state_forward_clear.costs;
   assert.strictEqual(by["Trading cost for ₹10,000 a round trip"].value, Format.number(raw.examples["10000"]) + " bps"); assert.strictEqual(by["Trading cost for ₹1,00,000 a round trip"].value, Format.number(raw.examples["100000"]) + " bps");
   assert.strictEqual(by["Slippage a side"].value, "15 bps"); assert.strictEqual(by["Slippage a side"].where, "code");
-  assert.strictEqual(by["Price-band filter since"].value, "Not available");   // the engine has not recorded one: the field is null
+  assert.deepStrictEqual([by["Price-band filter since"].value, by["Indian filters since"].value], ["19 Oct 2026", "19 Oct 2026"]);   // the screen reported both filters as applied at the first rebalance
+  const none = Object.fromEntries(StrategyModel.params(res(fx.state_forward_tripped), res(fx.paper)).rows.map((r) => [r.label, r.value]));
+  assert.deepStrictEqual([none["Price-band filter since"], none["Indian filters since"]], ["Not applied yet", "Not applied yet"], "the engine records the day only once a rebalance applied the filter");
+  const gone = clone(fx.state_forward_clear); delete gone.forward.band_filter_since; assert.strictEqual(Object.fromEntries(StrategyModel.params(res(gone), res(fx.paper)).rows.map((r) => [r.label, r.value]))["Price-band filter since"], "Not applied yet");
   const nothing = StrategyModel.params(res(fx.state_empty), res(fx.paper_failed)), nb = Object.fromEntries(nothing.rows.map((r) => [r.label, r]));
   assert.strictEqual(nb["Rank buffer and tax-aware floor"].value, "Not available"); assert.strictEqual(nb["Disaster floor"].value, "Not available"); assert.strictEqual(nb["Forward test universe"].value, "Not available");
   const strict = clone(fx.state_empty); strict.settings.price_band_filter = "true"; strict.settings.asm_gsm_filter = 1; strict.settings.pledge_filter = false;
@@ -229,7 +243,7 @@ function fakeRoot() {
   function mk(n) {
     let h = ""; const slot = {}; root.writes[n] = 0;
     Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; }});
-    slot.querySelector = (sel) => (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h) ? {focus: () => { root.focused.push(n); }} : sel === "[data-chart-mount]" && /data-chart-mount/.test(h) ? {mount: n} : null);
+    slot.querySelector = (sel) => (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h) ? {focus: () => { root.focused.push(n); }} : /aria-selected="true"/.test(sel) ? (() => { const m = /data-acct="([^"]*)" aria-selected="true"/.exec(h); return m ? {focus: () => { root.focused.push("tab:" + m[1]); }} : null; })() : sel === "[data-chart-mount]" && /data-chart-mount/.test(h) ? {mount: n} : null);
     return slot;
   }
   root.querySelector = (sel) => { const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
@@ -237,6 +251,7 @@ function fakeRoot() {
   root.html = (n) => root.slots[n].innerHTML;
   root.clickRetry = (id) => root.fire("click", {closest: (sel) => (sel.indexOf("data-retry") >= 0 ? {getAttribute: attr({"data-retry": id})} : null)});
   root.clickTab = (key) => root.fire("click", {closest: (sel) => (sel.indexOf("data-retry") >= 0 ? null : /role="tab"/.test(sel) ? {getAttribute: attr({"data-acct": key})} : null)});
+  root.press = (key, acct) => { const ev = {type: "keydown", key, prevented: false, preventDefault() { this.prevented = true; }, target: {closest: (sel) => (/role="tab"/.test(sel) ? {getAttribute: attr({"data-acct": acct})} : null)}}; (root.listeners.keydown || []).slice().forEach((f) => f(ev)); return ev; };
   root.clickAction = (name, disabled) => root.fire("click", {closest: (sel) => (sel === "button[data-action]" ? {getAttribute: attr({"data-action": name}), disabled: !!disabled} : null)});
   return root;
 }
@@ -257,7 +272,7 @@ function pageRig(over) {
   const stateFn = answer("state", over.stateKey || "state_forward_clear"), paperFn = answer("paper", over.paperKey || "paper");
   const dwin = target(); dwin.location = {hash: over.hash || "#strategy"}; const hist = {replaced: [], replaceState(a, b, u) { this.replaced.push(u); dwin.location.hash = u; }};
   const timers = {fns: [], cleared: 0}, doc = target(), mounts = [];
-  const deps = {State: (o) => { calls.state.push(o); return stateFn(); }, Strategy: {paperAccounts: () => { calls.paper++; return paperFn(); }}, Loader, Model: StrategyModel, Address, history: hist, doc, win: dwin, now: () => clock.t,
+  const deps = {State: (o) => { calls.state.push(o); return stateFn().then((data) => ({data, at: over.stateAt !== undefined ? over.stateAt : clock.t})); }, Strategy: {paperAccounts: () => { calls.paper++; return paperFn(); }}, Loader, Model: StrategyModel, Address, history: hist, doc, win: dwin, now: () => clock.t,
     Chart: {mount: (el, o) => { const c = {o, destroys: 0}; mounts.push(c); return c; }}, Results: over.Results,
     setInterval: (f, ms) => { timers.fns.push({f, ms, on: true}); return timers.fns.length; }, clearInterval: (id) => { if (timers.fns[id - 1] && timers.fns[id - 1].on) { timers.fns[id - 1].on = false; timers.cleared++; } }};
   return {deps, calls, counts, gate, gates, timers, doc, dwin, hist, clock, mounts, root: fakeRoot(), page: StrategyPage.create(deps), tick: () => timers.fns.filter((t) => t.on).forEach((t) => t.f())};
@@ -270,7 +285,8 @@ check("strategy page: the lead line once, the slots in order, the state asked th
   for (const s of NAMES) assert.ok(r.root.html(s).includes('data-section="' + s + '"') && r.root.html(s).includes('data-state="loading"'), s);
   await done;
   const order = ["sg-friction", "sg-params", "sg-paper"]; for (const s of order) assert.ok(r.root.html(s).includes('data-state="ready"'), s);
-  for (const s of NAMES.slice(3)) assert.ok(r.root.html(s).includes('data-state="loading"'), s + " stays Loading… until Tasks 3 and 4 fill it");
+  for (const s of NAMES.slice(3)) assert.ok(r.root.html(s).includes('data-state="empty"') && strip(r.root.html(s)).includes("Not on this page yet: see the Research tab on the current dashboard."), s + " says plainly it is not on this page yet");
+  assert.ok(!/Loading/.test(NAMES.map((n) => r.root.html(n)).join("")), "nothing is left on Loading…");
   assert.ok(/^<div class="sg-page"><p class="sg-lead">Research results, not recommendations and not orders\. Nothing on this page starts a run, changes a setting or places an order\.<\/p><div class="sg-top"><div data-slot="sg-friction">/.test(r.root.innerHTML));
   assert.deepStrictEqual(r.root.innerHTML.match(/data-slot="([a-z-]+)"/g).map((x) => x.slice(11, -1)), NAMES); assert.strictEqual((r.root.innerHTML.match(/not recommendations/g) || []).length, 1);
   assert.deepStrictEqual(r.calls.state, [{maxAgeMs: 60000}]); assert.strictEqual(r.calls.paper, 1);
@@ -410,7 +426,7 @@ check("strategy page: result sections are drawn from StrategyResults.sections wi
   const r = pageRig({Results, hash: "#strategy?h=60"}); await r.page.render(r.root);
   assert.deepStrictEqual(seen[0], [true, {h: "60"}, NOW]); assert.ok(r.root.html("sg-factor").includes("<p>a result</p>") && r.root.html("sg-factor").includes('data-state="ready"'));
   assert.ok(r.root.html("sg-signals").includes('data-state="error"') && !/boom/.test(r.root.html("sg-signals"))); assert.ok(r.root.html("sg-deals").includes('data-state="empty"') && r.root.html("sg-deals").includes("Nothing &lt;b&gt;yet&lt;/b&gt;"));
-  assert.ok(r.root.html("sg-screen").includes('data-state="loading"') && !/no<\/p>/.test(NAMES.map((n) => r.root.html(n)).join("")));
+  assert.ok(r.root.html("sg-screen").includes('data-state="empty"') && !/no<\/p>/.test(NAMES.map((n) => r.root.html(n)).join("")));
   r.root.clickAction("something"); assert.deepStrictEqual(clicks, ["function"]); r.page.leave();
 });
 check("strategy page: every time is the page's own clock", async () => {
@@ -419,6 +435,92 @@ check("strategy page: every time is the page's own clock", async () => {
   r.clock.t += 86400000; r.root.clickAction("refresh-paper"); await settle(); assert.ok(/Read at 10:30 IST\./.test(strip(r.root.html("sg-paper"))));   // the same day's clock as the render: the page took it from deps.now()
   assert.ok(!/2026/.test(strip(r.root.html("sg-friction")).replace(/(\d{1,2} )?(Oct|Nov|Dec) 2026/g, "")), "no year other than the engine's own days");
   r.page.leave();
+});
+
+
+// ---- fix round 1: levels, the engine's own rebalance count, falling accounts, the tabs, the time of the read -----------------------------------------
+check("friction: the Monthly rebalances tile is the engine's own count after the build, the one the gate sentence names (all three forward states)", () => {
+  for (const [k, want] of [["state_forward_new", "0"], ["state_forward_clear", "2"], ["state_forward_tripped", "2"]]) {
+    const raw = fx[k].forward, m = StrategyModel.friction(res(fx[k]), NOW), tile = m.figures.find((f) => f.label === "Monthly rebalances");
+    assert.strictEqual(raw.telemetry.rebalances_after_start, +want); assert.strictEqual(tile.value, want, k);
+    assert.ok(raw.rebalances === raw.telemetry.rebalances_after_start + 1, "the account's own count includes the build: " + k);
+    const n = /\((\d+) so far\)/.exec(raw.telemetry.gate.text) || /after (\d+) monthly rebalances/.exec(raw.telemetry.gate.text); if (k !== "state_forward_clear") assert.strictEqual(n && n[1], want, "the tile agrees with the gate sentence: " + k);   // the clear sentence names no count
+  }
+  const noTel = clone(fx.state_forward_clear); delete noTel.forward.telemetry; assert.strictEqual(StrategyModel.friction(res(noTel), NOW).figures.find((f) => f.label === "Monthly rebalances").value, "Not available");
+  const acct = StrategyModel.accounts(res(fx.paper), null).rows[0]; assert.strictEqual(acct.rebalances, Format.number(fx.paper.accounts[0].rebalances));   // the accounts table counts the build too and says so in its heading
+});
+check("accounts: a falling account has a negative return, gap and worst fall, shown with an arrow and a minus in the loss tone", () => {
+  const raw = Object.fromEntries(fx.paper_falling.accounts.map((a) => [a.key, a])), m = StrategyModel.accounts(res(fx.paper_falling), null), by = Object.fromEntries(m.rows.map((r) => [r.key, r]));
+  for (const k of ["forward", "model"]) {
+    assert.ok(raw[k].strategy_return < 0 && raw[k].strategy_max_drawdown < 0 && raw[k].gap < 0, k);
+    assert.strictEqual(by[k].ret, Format.signed(raw[k].strategy_return, "pct").text); assert.ok(/^▼ −/.test(by[k].ret), by[k].ret); assert.strictEqual(by[k].retTone, "loss");
+    assert.ok(/^▼ −/.test(by[k].gap) && by[k].gapTone === "loss"); assert.strictEqual(by[k].worst, Format.pct(raw[k].strategy_max_drawdown)); assert.ok(/^−\d/.test(by[k].worst), by[k].worst);
+    assert.ok(/^▼ −/.test(by[k].nifty) && /^▼ −/.test(by[k].cash));   // the engine's gaps to Nifty 50 and cash are negative too
+  }
+  assert.strictEqual(StrategyModel.friction(res(fx.state_forward_falling), NOW).figures[0].tone, "loss");
+  assert.strictEqual(StrategyModel.friction(res(fx.state_forward_falling), NOW).gate.verdict.tone, "loss");
+});
+check("accounts: the worst-fall wording boundary is exactly zero", () => {
+  const w = (v) => { const p = clone(fx.paper); p.accounts[0].strategy_max_drawdown = v; return StrategyModel.accounts(res(p), null).rows[0].worst; };
+  assert.strictEqual(w(0), "None yet"); assert.strictEqual(w(-0), "None yet"); assert.strictEqual(w(-0.0001), "−0.01%"); assert.strictEqual(w(-0.0432), "−4.32%");
+  assert.strictEqual(w(-1e-9), Format.pct(-1e-9)); assert.notStrictEqual(w(-1e-9), "None yet", "a tiny fall is a fall"); assert.strictEqual(w(null), "Not available"); assert.strictEqual(w("0"), "Not available"); assert.strictEqual(w(NaN), "Not available");
+});
+check("jobLine: the boundary is the result's own time; a failure at the same second is not newer", () => {
+  const base = fx.state_empty, at = "2026-12-15T04:00:00+00:00", bad = (t) => ({id: 2, kind: "screen", started_at: t, finished_at: t, ok: false, message: "ValueError: x", result: null});
+  assert.strictEqual(StrategyModel.jobLine({...base, jobs: [bad(at)]}, "screen", at, NOW), null, "the same second");
+  assert.strictEqual(StrategyModel.jobLine({...base, jobs: [bad("2026-12-15T03:59:59+00:00")]}, "screen", at, NOW), null, "a second older");
+  assert.strictEqual(StrategyModel.jobLine({...base, jobs: [bad("2026-12-15T04:00:01+00:00")]}, "screen", at, NOW).kind, "failed", "a second newer");
+  assert.strictEqual(StrategyModel.jobLine({...base, jobs: [bad("2026-12-15T09:30:00+05:30")]}, "screen", "2026-12-15T04:00:00+00:00", NOW), null, "the same moment written in another zone");
+  assert.strictEqual(StrategyModel.jobLine({...base, jobs: [bad("2026-12-15T04:00:01+00:00")]}, "screen", "not a time", NOW).kind, "failed", "a result time nobody can read does not hide a failure");
+});
+check("strategy page: friction checks show the engine's level, never Passed or Failed; the gate keeps its research word", async () => {
+  const r = pageRig({stateKey: "state_forward_tripped"}); await r.page.render(r.root); const h = r.root.html("sg-friction");
+  assert.ok(/data-level="Warning"/.test(h) && /data-level="OK"/.test(h) && /data-level="Not applicable yet"/.test(h)); assert.ok(!/class="sg-verdict"/.test(h) && !/data-verdict="(Passed|Incomplete)"/.test(h));
+  assert.strictEqual((strip(h).match(/Failed/g) || []).length, 1, "Failed is read once: the gate itself"); assert.ok(/data-tone="warning" data-level="Warning"/.test(h));
+  assert.ok(strip(h).includes("Monthly rebalances 2") && /after 2 monthly rebalances/.test(strip(h)), "the tile and the gate sentence agree"); assert.ok(/Rebalances \(incl\. the build\)/.test(r.root.html("sg-paper")));
+  r.page.leave();
+});
+check("strategy page: a falling account draws a minus and an arrow in the loss tone; a holding's symbol is escaped", async () => {
+  const hostile = clone(fx.paper_falling); hostile.accounts[0].holdings[0].symbol = "<img src=x onerror=alert(1)>";
+  const r = pageRig({paperKey: "paper_falling", answers: {paper: hostile}, stateKey: "state_forward_falling"}); await r.page.render(r.root); const h = r.root.html("sg-paper"), f = r.root.html("sg-friction");
+  assert.ok(/data-tone="loss">▼ −\d/.test(h) && !/data-tone="profit">▼/.test(h) && /data-tone="loss">▼ −\d/.test(f.replace(/<\/?span[^>]*>/g, "")) || /data-tone="loss"/.test(f));
+  assert.ok(/<td data-align="right" data-tone="loss">▼ −\d+\.\d\d%<\/td>/.test(h));
+  assert.ok(!/<img/i.test(h) && h.includes("&lt;img src=x onerror=alert(1)&gt;")); assert.ok(!/<[^>]*\sonerror\s*=/i.test(h.replace(/="[^"]*"/g, '=""')));
+  r.page.leave();
+});
+check("strategy page: the account tabs are ARIA tabs: one tablist, aria-controls to one tabpanel, a roving tabindex", async () => {
+  const r = pageRig(); await r.page.render(r.root); const h = r.root.html("sg-paper");
+  assert.strictEqual((h.match(/role="tablist"/g) || []).length, 1); assert.strictEqual((h.match(/role="tabpanel"/g) || []).length, 1);
+  assert.ok(/id="sg-tab-forward"[^>]*aria-selected="true"[^>]*aria-controls="sg-acct-panel"[^>]*tabindex="0"/.test(h) && /id="sg-tab-model"[^>]*aria-selected="false"[^>]*aria-controls="sg-acct-panel"[^>]*tabindex="-1"/.test(h));
+  assert.ok(/id="sg-acct-panel" aria-labelledby="sg-tab-forward"/.test(h) && h.indexOf('id="sg-acct-panel"') > h.indexOf("</tr></tbody></table></div>"), "the panel holds the chosen account's chart and holdings");
+  assert.strictEqual((h.match(/tabindex="0"/g) || []).filter(() => true).length >= 1, true); r.page.leave();
+  const none = pageRig({paperKey: "paper_none"}); await none.page.render(none.root); assert.ok(!/role="tab/.test(none.root.html("sg-paper")), "no tab and no panel with no started account"); none.page.leave();
+});
+check("strategy page: Left, Right, Home and End move between the started accounts, wrap, select what they focus and write the address", async () => {
+  const r = pageRig(); await r.page.render(r.root);
+  const press = (k, from) => { const ev = r.root.press(k, from); return ev; };
+  assert.strictEqual(press("ArrowRight", "forward").prevented, true); assert.ok(/data-acct="model" aria-selected="true"/.test(r.root.html("sg-paper"))); assert.strictEqual(r.root.focused[r.root.focused.length - 1], "tab:model");
+  assert.strictEqual(r.hist.replaced[r.hist.replaced.length - 1], "#strategy?acct=model");
+  press("ArrowRight", "model"); assert.ok(/data-acct="forward" aria-selected="true"/.test(r.root.html("sg-paper")), "wraps to the first");
+  press("ArrowLeft", "forward"); assert.ok(/data-acct="model" aria-selected="true"/.test(r.root.html("sg-paper")), "wraps to the last");
+  press("Home", "model"); assert.ok(/data-acct="forward" aria-selected="true"/.test(r.root.html("sg-paper"))); press("End", "forward"); assert.ok(/data-acct="model" aria-selected="true"/.test(r.root.html("sg-paper")));
+  const n = r.hist.replaced.length, other = press("a", "model"); assert.strictEqual(other.prevented, false); assert.strictEqual(r.hist.replaced.length, n, "another key does nothing");
+  press("ArrowRight", "resmom"); press("ArrowRight", "<b>x</b>"); assert.strictEqual(r.hist.replaced.length, n, "an account that is not started is not a tab");
+  r.root.clickTab("forward"); assert.strictEqual(r.root.focused[r.root.focused.length - 1], "tab:forward", "a click also keeps the focus on the chosen tab");
+  r.page.leave(); const after = r.root.removes; assert.strictEqual(r.root.adds, after);
+});
+check("strategy page: the time shown for a read is the shared read's own time, not the page's", async () => {
+  const early = Date.parse("2026-12-15T04:40:00Z");   // 10:10 IST, read before the page's clock (10:30)
+  const r = pageRig({stateAt: early}); await r.page.render(r.root);
+  assert.ok(/Fresh · as of 10:10 IST/.test(strip(r.root.html("sg-friction"))) && /Fresh · as of 10:10 IST/.test(strip(r.root.html("sg-params"))), strip(r.root.html("sg-friction")).slice(0, 120));
+  assert.ok(/Read at 10:30 IST\./.test(strip(r.root.html("sg-paper"))), "the paper accounts are dated by their own read");
+  r.page.leave();
+  const s = pageRig({stateAt: early, answers: {state: [fx.state_forward_clear, {__error: {status: 500, message: "boom"}}]}}); await s.page.render(s.root); s.clock.t = NOW + 3600000; s.tick(); await settle();
+  assert.ok(strip(s.root.html("sg-friction")).includes("From the read at 10:10 IST; the refresh failed."), strip(s.root.html("sg-friction")).slice(0, 200)); s.page.leave();
+});
+check("strategy page: the page asks the shared read for {data, at} (App.state), not the data-only one", () => {
+  const src = fs.readFileSync(path.join(dir, "pages", "strategy.js"), "utf8");
+  assert.ok(/I\.App\.state\(o\)/.test(src) && !/stateData/.test(src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")));
 });
 
 (async () => {
