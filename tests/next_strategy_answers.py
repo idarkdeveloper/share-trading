@@ -168,3 +168,184 @@ def build_accounts(root: Path) -> dict[str, Any]:
     out["paper_none"] = _paper(root / "paper_none")
     out["paper_failed"] = {"__error": {"status": 500, "message": "OSError: the forward folder could not be read (fixture)"}}
     return out
+
+
+# =============== the portfolio backtest and its luck checks (strategy-backtest.json) ======================================================
+import threading as _threading
+import time as _time
+
+from trading_agent import bands as _bands_mod, factor_backtest as _fb, indian_filters as _filters_mod, index_history as _ih, screen as _screen_mod
+from trading_agent.membership import Membership
+
+TICK0 = datetime(2026, 12, 15, 9, 0, 0, tzinfo=IST)   # the first moment of the build clock: every record time is TICK0 plus whole seconds
+
+
+class _TickClock:
+    """ui._now for the builder: each call is one second after the last, so every record time is the same on any day and any machine."""
+
+    def __init__(self, start: datetime) -> None:
+        self.t, self.lock = start, _threading.Lock()
+
+    def __call__(self) -> str:
+        with self.lock:
+            self.t += timedelta(seconds=1)
+            return self.t.astimezone(ui_mod.timezone.utc).isoformat(timespec="seconds")
+
+
+def _daily_bars(start: date, days: int, daily: float, phase: float, base: float = 100.0, swing: float = 0.12) -> list[dict[str, Any]]:
+    out = []
+    for i in range(days):
+        c = round(base * (1 + daily) ** i * (1 + swing * math.sin(0.012 * i + phase) + 0.45 * swing * math.sin(0.37 * i + 2 * phase)), 4)   # a drift under two swings of its own, so there are falling months
+        out.append({"date": (start + timedelta(days=i)).isoformat(), "open": c, "high": c, "low": c, "close": c, "adj_close": c, "volume": 500_000})
+    return out
+
+
+class _Research:
+    """The fake price source the research tools read: invented bars to 14 Dec 2026 (three years), a drift of its own per symbol. `hold_after` makes every
+    history call after that many wait for `release`, so a run can be held part-way through reading (the engine's own progress line is then in `running_jobs`)."""
+    START = date(2023, 12, 1)
+    DAYS = 1110
+    DRIFT = {"NIFTYBEES": 0.0004, "MID150BEES": 0.0005, "^NSEI": 0.0003}
+
+    def __init__(self) -> None:
+        self.calls, self.hold_after, self.release, self.lock = 0, None, _threading.Event(), _threading.Lock()
+
+    def history(self, sym: str, rng: str) -> list[dict[str, Any]]:
+        with self.lock:
+            self.calls += 1
+            n = self.calls
+        if self.hold_after is not None and n > self.hold_after:
+            self.release.wait(30)
+        if sym == "SAMPLE-V":
+            raise RuntimeError("no price history (invented)")
+        if sym in self.DRIFT:
+            return _daily_bars(self.START, self.DAYS, self.DRIFT[sym], 0.5, swing=0.05)
+        i = SYMBOLS.index(sym) if sym in SYMBOLS else 21
+        return _daily_bars(self.START, self.DAYS, 0.0005 + 0.00008 * (i % 7), 0.8 * i, 50.0 + 10 * i)
+
+
+MEMBERS = [{"symbol": s, "name": f"Sample Company {s[-1]}", "industry": "Sample Industry"} for s in SYMBOLS]
+
+
+def _app(root: Path) -> App:
+    root.mkdir(parents=True, exist_ok=True)
+    app = App(_settings(root), broker=LocalPaperBroker(root / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0), dotenv=None)
+    app.demo_trades = None
+    return app
+
+
+def _stamp(job: Any, seconds: int) -> Any:
+    """A Job's own start time comes from the real clock (its field default is bound when the class is made): set it to the build clock's second."""
+    job.started_at = (TICK0 + timedelta(seconds=seconds)).astimezone(ui_mod.timezone.utc).isoformat(timespec="seconds")
+    return job
+
+
+def _wait(job: Any) -> None:
+    for _ in range(3000):
+        if job.finished_at:
+            return
+        _time.sleep(0.01)
+    raise AssertionError("the job did not finish")
+
+
+def _wait_message(job: Any, text: str) -> None:
+    for _ in range(3000):
+        if job.message == text:
+            return
+        _time.sleep(0.01)
+    raise AssertionError(f"the job never said {text!r}: {job.message!r}")
+
+
+def _cut(app: App) -> dict[str, Any]:
+    with mock.patch.object(App, "deals", lambda self: []), mock.patch.object(App, "holidays", None):
+        snap = app.snapshot()
+    out = {k: snap[k] for k in KEEP}
+    out["settings"] = {k: snap["settings"][k] for k in SETTINGS_KEEP}
+    out["now"] = NOW.astimezone(ui_mod.timezone.utc).isoformat(timespec="seconds")   # the page's own "now"; the record times stay the build clock's
+    return out
+
+
+def _membership() -> Membership:
+    """An invented point-in-time membership: SAMPLE-S replaced SAMPLE-U before the first rebalance, and SAMPLE-T replaced SAMPLE-V in March 2026 (SAMPLE-V has no price
+    history); the warning text carries markup, as an engine-passed text might."""
+    return Membership(frozenset(SYMBOLS), [("2024-11-29", ("SAMPLE-S",), ("SAMPLE-U",)), ("2026-03-31", ("SAMPLE-T",), ("SAMPLE-V",))], source="invented",
+                      warnings=["2 inconsistencies remain in the rebuilt history <b>(invented)</b>, the latest at 2026-03-31."])
+
+
+def _run_factor(root: Path, *, pit: bool, validation: bool = True, hold: bool = False, previous: bool = False) -> dict[str, Any]:
+    app = _app(root)
+    research = _Research()
+    clock = _TickClock(TICK0)
+    delisted = {"SAMPLE-V": "delisted in 2026 <img src=x onerror=alert(1)> (invented)"}
+    patches = [mock.patch.object(ui_mod, "_now", clock), mock.patch.object(App, "research_prices", property(lambda self: research)),
+               mock.patch.object(_screen_mod, "load_universe", lambda u, *a, **k: list(MEMBERS)),
+               mock.patch.object(_ih, "point_in_time", lambda *a, **k: _membership() if pit else None), mock.patch.object(_fb, "DELISTED", delisted),
+               mock.patch.object(_bands_mod, "book_for", lambda s: _bands_mod.BandBook(Path(s.state_dir), now_fn=lambda: NOW)),
+               mock.patch.object(_filters_mod, "filters_for", lambda s, **k: _filters_mod.FilterBook(Path(s.state_dir), now_fn=lambda: NOW))]
+    if not validation:
+        patches.append(mock.patch.object(_fb, "validate_factor_backtest", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("validation exploded (invented)"))))
+    for p in patches:
+        p.start()
+    try:
+        if hold:   # an earlier good result, an earlier good screen, a failed screen, then a second run held part-way through reading
+            job = _stamp(app.start_factor_backtest("NIFTYMIDCAP150", 5, 2), 0)
+            _wait(job)
+            _wait(_stamp(app.start_screen("NIFTYMIDCAP150", 10), 10))
+            with mock.patch.object(_screen_mod, "load_universe", lambda u, *a, **k: (_ for _ in ()).throw(ValueError("the member list could not be read <b>(invented)</b>"))):
+                _wait(_stamp(app.start_screen("NIFTYMIDCAP150", 10), 20))
+            research.calls, research.hold_after = 0, 6   # the benchmark and the first five stocks are read; the rest wait
+            held = app.start_factor_backtest("NIFTYMIDCAP150", 5, 2)
+            _wait_message(held, "Reading history 5 of 22 stocks")
+            _stamp(held, 300)
+            snap = _cut(app)
+            research.release.set()
+            _wait(held)
+            return snap
+        job = _stamp(app.start_factor_backtest("NIFTYMIDCAP150", 5, 2), 0)
+        _wait(job)
+        snap = _cut(app)
+        assert job.ok is True or not validation, job.message
+        return snap
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+
+def _month_dates(n: int) -> list[str]:
+    out, y, m = [], 2021, 1
+    for _ in range(n):
+        out.append(f"{y}-{m:02d}-01")
+        m += 1
+        if m > 12:
+            y, m = y + 1, 1
+    return out
+
+
+def _validation(edge: float, spread: float, months: int = 72) -> dict[str, Any]:
+    """`validate_factor_backtest` itself over invented monthly curves (rupees from 80,000): a fund curve, and for each portfolio size 10, 20 and 30 a strategy curve that
+    is the fund's month plus `edge` plus a wobble of its own. The engine's own `_verdict` gives the word."""
+    from trading_agent.factor_backtest import validate_factor_backtest
+    dates = _month_dates(months)
+    fund = [80_000.0]
+    strat = {t: [80_000.0] for t in (10, 20, 30)}
+    for i in range(1, months):
+        fr = 0.008 + 0.03 * math.sin(1.7 * i + 0.3)
+        fund.append(round(fund[-1] * (1 + fr), 2))
+        for t, ph in ((10, 0.0), (20, 1.1), (30, 2.2)):
+            strat[t].append(round(strat[t][-1] * (1 + fr + edge + spread * math.sin(2.3 * i + ph)), 2))
+    base = {"dates": dates, "strategy": strat[20], "benchmark": fund, "index_fund": fund, "index_fund_symbol": "MID150BEES", "benchmark_symbol": "NIFTYBEES"}
+    return validate_factor_backtest(lambda t: {"dates": dates, "strategy": strat[t]}, 20, base=base, universe="NIFTYMIDCAP150")
+
+
+def build_backtest(root: Path) -> dict[str, Any]:
+    root = Path(root)
+    out: dict[str, Any] = {}
+    out["validation_skill"] = _validation(0.012, 0.01)       # likely skill
+    out["validation_luck"] = _validation(0.002, 0.02)        # could be luck
+    out["validation_noedge"] = _validation(-0.004, 0.02)     # no edge
+    out["validation_short"] = _validation(0.002, 0.02, 6)    # five monthly returns: too few to resample, the engine answers monte_carlo None
+    out["state_factor"] = _run_factor(root / "factor", pit=False)
+    out["state_factor_pit"] = _run_factor(root / "pit", pit=True)
+    out["state_factor_novalidation"] = _run_factor(root / "novalidation", pit=False, validation=False)
+    out["state_running"] = _run_factor(root / "running", pit=True, hold=True)
+    return out

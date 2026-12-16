@@ -201,3 +201,20 @@ rebalances; 10 holdings of 20 names, cost model `cost_model_for("in")`, money pe
 
 What the engine does not supply, so nothing is invented: a holding has no company name (`ForwardTest.summary` gives `symbol, qty, avg, price, value, weight, pl`), so no holding carries markup;
 the markup is in the one place the engine passes file text through, the error text of an unreadable account.
+
+## `strategy-backtest.json` (the Strategy lab: the portfolio backtest and its luck checks)
+
+Built by `build_backtest` in `tests/next_strategy_answers.py`, rebuilt and compared to the last digit by `tests/test_next_strategy.py` (also on another date, with the engine's modules seeing 2031). Every record time is the build clock's
+(`TICK0` 09:00 IST on 15 Dec 2026 plus whole seconds: `ui._now` is patched and each Job's own start time, which the engine reads from the real clock, is set by the builder). Invented names only (`SAMPLE-A` to `SAMPLE-V`, "Sample Company A");
+the funds are the engine's own `MID150BEES`, `NIFTYBEES` and `^NSEI`. The price source is invented daily bars to 14 Dec 2026 (a slow swing and a fast one per symbol over a drift), read through `App.research_prices`.
+
+| key | what it is |
+|---|---|
+| `state_factor` | `App.snapshot()` (cut as in `strategy-accounts.json`) after `App.start_factor_backtest("NIFTYMIDCAP150", 5, 2)` finished: `run_factor_backtest`, then `validate_factor_backtest` over the neighbouring sizes 10, 20 and 30. Today's members only (`point_in_time` false). The strategy beat the index fund over the period and the engine's own verdict is "no edge". |
+| `state_factor_pit` | the same with an invented `Membership` (SAMPLE-S replaced SAMPLE-U before the first rebalance; SAMPLE-T replaced SAMPLE-V in March 2026): `point_in_time` true, SAMPLE-V a later-dropped member with no price history. The membership warning (so the caveat) and the missing-history reason carry markup. |
+| `state_factor_novalidation` | `validate_factor_backtest` patched to raise: the engine stores `validation: null` and the result still stands. |
+| `state_running` | an earlier finished portfolio backtest, a good screen, a failed screen (`ValueError` from `load_universe`, markup in its text), then a second portfolio backtest held part-way through reading: `running_jobs` holds it with the engine's own "Reading history 5 of 22 stocks", `jobs` is oldest first (the held run has `ok: null`), and `factor_backtest` is still the earlier result. |
+| `validation_skill`, `validation_luck`, `validation_noedge` | `validate_factor_backtest` itself over invented monthly curves (72 months from 80,000: a fund curve and a curve per portfolio size 10, 20 and 30 that is the fund's month plus an edge plus a wobble): the engine's own `_verdict` gives "likely skill", "could be luck" and "no edge". |
+| `validation_short` | the same over six months: five monthly returns, so `monte_carlo` is null. |
+
+What the engine does not supply, so the page shows "Not available" or says so: a signal-lab trial count when the lab has not run, a verdict for a result whose luck checks raised, and the leakage test, sealed holdout and overfitting check (command line only).

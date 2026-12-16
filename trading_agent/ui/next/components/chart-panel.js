@@ -126,7 +126,7 @@
         var d = direction(data), line = token(d > 0 ? "--profit" : d < 0 ? "--loss" : "--muted");
         chart = LW.createChart(box, {
           autoSize: true,
-          layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 11, attributionLogo: true},
+          layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 11, attributionLogo: o.attribution !== false},   // the licence asks for the attribution once on a page: a page with several charts turns it off on all but one (attribution: false)
           grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
           // bottom room keeps the attribution logo off the line; top and bottom room keep the first and last price labels whole
           rightPriceScale: {borderVisible: false, scaleMargins: {top: 0.12, bottom: 0.2}},

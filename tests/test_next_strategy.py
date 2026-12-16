@@ -24,7 +24,7 @@ def test_strategy_services_and_page_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 48
+    assert out["n"] >= 61
 
 
 def _fx():
@@ -72,6 +72,7 @@ def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_pat
     assert built.NOW.isoformat() == "2026-12-15T10:30:00+05:30"
     got = built.build_accounts(tmp_path)
     assert json.loads(json.dumps(got)) == _fx()
+    assert json.loads(json.dumps(built.build_backtest(tmp_path / "bt"))) == _fxb()   # the portfolio backtest records are also made from the build clock alone
     assert max(p["date"] for p in got["state_forward_clear"]["forward"]["history"]) == "2026-12-14" and "2031" not in json.dumps(got)
 
 
@@ -86,6 +87,7 @@ def test_the_strategy_builder_never_builds_a_groww_broker_or_reads_the_network(t
     monkeypatch.setattr(runner, "make_broker", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the strategy builder made a broker")))
     from tests import next_strategy_answers as built
     assert built.build_accounts(tmp_path / "again")["paper_failed"]["__error"]["status"] == 500
+    assert built.build_backtest(tmp_path / "again2")["state_running"]["running_jobs"][0]["kind"] == "factor_backtest"
     src = (HERE / "next_strategy_answers.py").read_text(encoding="utf-8")
     assert not re.search(r"""broker\s*=\s*["']groww|make_broker|build_deps""", src)
 
@@ -164,6 +166,55 @@ def test_strategy_accounts_shapes_are_the_engines_shapes(tmp_path):
     assert fx["state_forward_tripped"]["forward"]["benchmark_return"] > fx["state_forward_tripped"]["forward"]["strategy_return"]   # the fund rose, the stocks did not
     assert any(c["status"] == "warn" for c in tripped["checks"]) and any(c["status"] == "ok" for c in clear["checks"])
     assert [r["build"] for r in clear["per_rebalance"]] == [True, False, False] and len(fx["state_forward_new"]["forward"]["telemetry"]["per_rebalance"]) == 1
+
+
+FIXTURE_BT = HERE / "fixtures" / "next" / "strategy-backtest.json"
+
+
+def _fxb():
+    return json.loads(FIXTURE_BT.read_text(encoding="utf-8"))
+
+
+def test_strategy_backtest_fixture_is_what_the_engine_builds(tmp_path):
+    """Rebuilt from App.start_factor_backtest (run_factor_backtest and validate_factor_backtest over an invented price source), a held second run, and validate_factor_backtest
+    over invented monthly curves, to the last digit."""
+    from tests import next_strategy_answers as built
+    assert _fxb() == json.loads(json.dumps(built.build_backtest(tmp_path)))
+
+
+def test_strategy_backtest_shapes_are_the_engines_shapes():
+    from trading_agent.factor_backtest import run_factor_backtest
+    from trading_agent.validation import monte_carlo
+    from tests import next_strategy_answers as built
+    fx = _fxb()
+    assert set(fx) == {"validation_skill", "validation_luck", "validation_noedge", "validation_short", "state_factor", "state_factor_pit", "state_factor_novalidation", "state_running"}
+    probe = run_factor_backtest(built.MEMBERS, built._Research(), top=5, years=2, capital=80_000.0, index_fund="MID150BEES")
+    for k in ("state_factor", "state_factor_pit", "state_factor_novalidation", "state_running"):
+        st = fx[k]
+        assert set(st) == {"now", "page", "settings", "halt", "forward", "backtest", "screen", "factor_backtest", "signal_lab", "running_jobs", "jobs", "costs"}, k
+        assert set(st["factor_backtest"]) == set(probe) | {"at", "universe", "validation"}, k
+        assert st["factor_backtest"]["universe"] == "NIFTYMIDCAP150" and st["factor_backtest"]["capital"] == 80_000 == st["factor_backtest"]["strategy"][0], k
+        assert st["backtest"] is None and st["signal_lab"] is None and st["now"] == "2026-12-15T05:00:00+00:00", k
+    v = fx["state_factor"]["factor_backtest"]["validation"]
+    for name in ("validation_skill", "validation_luck", "validation_noedge", "validation_short"):
+        w = fx[name]
+        assert set(w) == set(v) == {"walk_forward", "deflated_sharpe", "monte_carlo", "comparison", "verdict", "summary"}, name
+        assert set(w["walk_forward"]) == {"candidates", "years", "oos_return", "fund_return", "beat_years", "full_years", "used_years"}
+        assert all(set(y) == {"year", "chosen_top", "return", "fund_return", "missing", "partial"} for y in w["walk_forward"]["years"])
+        assert set(w["deflated_sharpe"]) == {"probability", "sharpe", "threshold", "trials", "periods"} and set(w["comparison"]) == {"symbol", "kind", "note"}
+    assert {fx[k]["verdict"] for k in ("validation_skill", "validation_luck", "validation_noedge")} == {"likely skill", "could be luck", "no edge"}
+    assert fx["validation_short"]["monte_carlo"] is None and set(fx["validation_luck"]["monte_carlo"]) == set(monte_carlo([0.01, -0.02, 0.03, 0.01, -0.01, 0.02, 0.0]))
+    # the states the page must show
+    assert fx["state_factor"]["factor_backtest"]["point_in_time"] is False and fx["state_factor"]["factor_backtest"]["validation"] is not None
+    assert fx["state_factor_pit"]["factor_backtest"]["point_in_time"] is True and fx["state_factor_pit"]["factor_backtest"]["former_members"] == ["SAMPLE-V"]
+    assert "<b>" in fx["state_factor_pit"]["factor_backtest"]["caveat"] and "<img" in fx["state_factor_pit"]["factor_backtest"]["missing_history"][0]["why"]
+    assert fx["state_factor_novalidation"]["factor_backtest"]["validation"] is None
+    run = fx["state_running"]
+    assert [j["kind"] for j in run["jobs"]] == ["factor_backtest", "screen", "screen", "factor_backtest"] and [j["ok"] for j in run["jobs"]] == [True, True, False, None]   # oldest first
+    assert [j["id"] for j in run["jobs"]] == [1, 2, 3, 4] and run["jobs"][3]["finished_at"] is None and run["jobs"][2]["message"].startswith("ValueError: ")
+    assert [(j["kind"], j["message"]) for j in run["running_jobs"]] == [("factor_backtest", "Reading history 5 of 22 stocks")] and set(run["running_jobs"][0]) == {"id", "kind", "label", "started_at", "message"}
+    assert run["factor_backtest"] is not None and run["factor_backtest"]["at"] < run["running_jobs"][0]["started_at"]   # the kept result is older than the run in progress
+    assert run["screen"] is not None
 
 
 def test_the_paper_accounts_read_is_named_in_the_strategy_service_alone():

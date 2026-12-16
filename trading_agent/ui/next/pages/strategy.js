@@ -99,11 +99,11 @@
   function create(deps) {
     var Model = deps.Model, Strategy = deps.Strategy, Address = deps.Address;
     var alive = false, root = null, onClick = null, onKey = null, onVisible = null, onScroll = null, timer = null, seq = 0, focusId = null;
-    var loaders = {}, stamp = {}, lastHtml = {};
+    var loaders = {}, stamp = {}, lastHtml = {}, charts = {}, pending = {}, paperChart = null;
     var stateGood = null, stateAt = null, stateStale = false, stateRes = null, paperRes = null, paperGood = null, paperAt = null, paperBusy = false, paperStale = false, chosen = null, chart = null;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
-    function put(name, html) { var el = slot(name); if (!el || lastHtml[name] === html) return; lastHtml[name] = html; el.innerHTML = html; }
+    function put(name, html) { var el = slot(name); if (!el || lastHtml[name] === html) return false; lastHtml[name] = html; el.innerHTML = html; return true; }
     function now() { return deps.now(); }
     function results() { var r = deps.Results || (typeof window !== "undefined" && window.IDEV ? window.IDEV.StrategyResults : null); return r && Array.isArray(r.sections) ? r.sections : []; }
     function addr() { var h = deps.win && deps.win.location ? deps.win.location.hash : ""; return Address.parse(typeof h === "string" ? h : "").params; }
@@ -146,10 +146,27 @@
       var r;
       try { r = def.draw(stateGood, addr(), now()); } catch (e) { r = {state: "error", message: Model.ERROR_TEXT}; }
       if (!r || typeof r !== "object") r = {state: "error", message: Model.ERROR_TEXT};
+      pending[def.id] = r.state === "ready" && r.chart ? r.chart : null;
       if (r.state === "ready") return Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: "ready", body: (stateStale ? staleLine(def.id, stateAt) : "") + (typeof r.body === "string" ? r.body : "")}).replace("<h2 id=", '<h2 tabindex="-1" id=');
       return Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: r.state === "empty" ? "empty" : "error", message: r.message}).replace("<h2 id=", '<h2 tabindex="-1" id=');
     }
     function resultDefs() { var out = {}; results().forEach(function (d) { if (d && typeof d.id === "string" && RESULT_SLOTS.indexOf(d.id) >= 0 && typeof d.draw === "function") out[d.id] = d; }); return out; }
+
+    // a results section may hand back a chart ({title, points, compare}); it is mounted into the body's [data-chart-mount] each time the section's markup changes
+    function dropChart(id) { var c = charts[id]; charts[id] = null; if (c && typeof c.destroy === "function") { try { c.destroy(); } catch (e) { /* already gone */ } } }
+    // The chart library's licence asks for its attribution once on a page: the first chart in page order (the paper account's, then the results') shows it.
+    function logoFree(id) {
+      if (paperChart) return false;
+      for (var i = 0; i < RESULT_SLOTS.length && RESULT_SLOTS[i] !== id; i++) if (charts[RESULT_SLOTS[i]]) return false;
+      return true;
+    }
+    function mountResultChart(id) {
+      dropChart(id);
+      var c = pending[id], el = slot(id), mount = el && typeof el.querySelector === "function" ? el.querySelector("[data-chart-mount]") : null;
+      if (!c || !mount || !deps.Chart) return;
+      try { charts[id] = deps.Chart.mount(mount, {title: c.title, points: c.points, compare: c.compare, attribution: logoFree(id)}); } catch (e) { /* the table beside it already says it */ }
+    }
+    function remountResultCharts() { RESULT_SLOTS.forEach(function (id) { if (pending[id]) mountResultChart(id); }); }
 
     function paintState(only) {
       if (!alive) return;
@@ -157,7 +174,8 @@
       STATE_SLOTS.forEach(function (id) { if (only && only !== id) return; put(id, id === "sg-friction" ? drawFriction() : drawParams()); });
       RESULT_SLOTS.forEach(function (id) {
         if (only && only !== id) return;
-        put(id, defs[id] ? drawResult(defs[id]) : section(id, {state: "empty", message: NOT_HERE}));
+        var wrote = put(id, defs[id] ? drawResult(defs[id]) : section(id, {state: "empty", message: NOT_HERE}));
+        if (wrote) mountResultChart(id);
       });
       cue();
       if (focusId && (only === focusId || !only)) { focusHeading(focusId); focusId = null; }
@@ -198,9 +216,13 @@
       return section("sg-paper", {state: "error", message: Model.ERROR_TEXT});
     }
     function mountChart() {
+      if (paperChart && typeof paperChart.destroy === "function") { try { paperChart.destroy(); } catch (e) { /* already gone */ } }
+      paperChart = null;
       var el = slot("sg-paper"), mount = el && typeof el.querySelector === "function" ? el.querySelector("[data-chart-mount]") : null;
-      if (!mount || !chart || !chart.chart || !deps.Chart) return;
-      try { deps.Chart.mount(mount, {title: chart.chart.title, points: chart.chart.points, compare: chart.chart.compare}); } catch (e) { /* the chart is a picture of a table already shown */ }
+      if (mount && chart && chart.chart && deps.Chart) {
+        try { paperChart = deps.Chart.mount(mount, {title: chart.chart.title, points: chart.chart.points, compare: chart.chart.compare, attribution: true}) || null; } catch (e) { /* the chart is a picture of a table already shown */ }
+      }
+      remountResultCharts();   // who shows the attribution depends on whether this chart is there
     }
     function paintPaper() {
       if (!alive) return;
@@ -260,6 +282,9 @@
       alive = false;
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       stopTimer();
+      RESULT_SLOTS.forEach(dropChart);
+      if (paperChart && typeof paperChart.destroy === "function") { try { paperChart.destroy(); } catch (e) { /* already gone */ } }
+      paperChart = null;
       if (root && onClick) root.removeEventListener("click", onClick);
       if (root && onKey) root.removeEventListener("keydown", onKey);
       if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
@@ -270,7 +295,7 @@
 
     function render(el) {
       teardown();
-      alive = true; root = el; lastHtml = {}; stamp = {}; stateGood = null; stateAt = null; stateStale = false; stateRes = null; paperRes = null; paperGood = null; paperAt = null; paperBusy = false; paperStale = false; focusId = null; chart = null;
+      alive = true; root = el; lastHtml = {}; charts = {}; pending = {}; paperChart = null; stamp = {}; stateGood = null; stateAt = null; stateStale = false; stateRes = null; paperRes = null; paperGood = null; paperAt = null; paperBusy = false; paperStale = false; focusId = null; chart = null;
       var want = addr().acct; chosen = typeof want === "string" ? want : null;
       ["state", "paper"].forEach(function (k) { loaders[k] = deps.Loader.create(); });
       el.innerHTML = '<div class="sg-page"><p class="sg-lead">' + F.esc(LEAD) + '</p><div class="sg-top"><div data-slot="sg-friction"></div><div data-slot="sg-params"></div></div><div data-slot="sg-paper"></div>' +

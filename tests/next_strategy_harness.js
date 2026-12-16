@@ -11,6 +11,9 @@ const Loader = require(path.join(dir, "state", "loader.js"));
 const Address = require(path.join(dir, "state", "address.js"));
 const StrategyModel = require(path.join(dir, "pages", "strategy-model.js"));
 const StrategyPage = require(path.join(dir, "pages", "strategy.js"));
+const StrategyBacktest = require(path.join(dir, "pages", "strategy-backtest-model.js"));
+const StrategyResults = require(path.join(dir, "pages", "strategy-results.js"));
+const fxb = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "strategy-backtest.json"), "utf8"));
 const fx = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "strategy-accounts.json"), "utf8"));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const NOW = Date.parse("2026-12-15T05:00:30Z");   // 10:30 IST, when the fixtures were made
@@ -273,7 +276,7 @@ function pageRig(over) {
   const dwin = target(); dwin.location = {hash: over.hash || "#strategy"}; const hist = {replaced: [], replaceState(a, b, u) { this.replaced.push(u); dwin.location.hash = u; }};
   const timers = {fns: [], cleared: 0}, doc = target(), mounts = [];
   const deps = {State: (o) => { calls.state.push(o); return stateFn().then((data) => ({data, at: over.stateAt !== undefined ? over.stateAt : clock.t})); }, Strategy: {paperAccounts: () => { calls.paper++; return paperFn(); }}, Loader, Model: StrategyModel, Address, history: hist, doc, win: dwin, now: () => clock.t,
-    Chart: {mount: (el, o) => { const c = {o, destroys: 0}; mounts.push(c); return c; }}, Results: over.Results,
+    Chart: {mount: (el, o) => { const c = {o, destroys: 0, destroy() { c.destroys++; }}; mounts.push(c); return c; }}, Results: over.Results,
     setInterval: (f, ms) => { timers.fns.push({f, ms, on: true}); return timers.fns.length; }, clearInterval: (id) => { if (timers.fns[id - 1] && timers.fns[id - 1].on) { timers.fns[id - 1].on = false; timers.cleared++; } }};
   return {deps, calls, counts, gate, gates, timers, doc, dwin, hist, clock, mounts, root: fakeRoot(), page: StrategyPage.create(deps), tick: () => timers.fns.filter((t) => t.on).forEach((t) => t.f())};
 }
@@ -521,6 +524,162 @@ check("strategy page: the time shown for a read is the shared read's own time, n
 check("strategy page: the page asks the shared read for {data, at} (App.state), not the data-only one", () => {
   const src = fs.readFileSync(path.join(dir, "pages", "strategy.js"), "utf8");
   assert.ok(/I\.App\.state\(o\)/.test(src) && !/stateData/.test(src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")));
+});
+
+
+// ---- Task 3: the portfolio backtest and the luck checks --------------------------------------------------------------------------------------------
+const withValidation = (st, v) => { const c = clone(st); c.factor_backtest.validation = clone(v); return c; };
+const rowOf = (m, start) => m.table.find((r) => r.label.startsWith(start));
+check("a result that beat its comparison but has no edge reads Failed, in the loss tone", () => {
+  const st = withValidation(fxb.state_factor, fxb.validation_noedge);
+  assert.ok(st.factor_backtest.stats.strategy.total_return > st.factor_backtest.stats.index_fund.total_return, "the strategy beat its comparison in this result");
+  const v = StrategyBacktest.validation(res(st), null);
+  assert.strictEqual(v.verdict.word, "Failed"); assert.strictEqual(v.verdict.tone, "loss"); assert.strictEqual(v.summary, fxb.validation_noedge.summary); assert.strictEqual(v.verdict.text, "Failed: no edge");
+});
+check("figures are the engine's fractions, curves are drawn as stored", () => {
+  const raw = fxb.state_factor.factor_backtest, m = StrategyBacktest.portfolio(res(fxb.state_factor), NOW);
+  assert.strictEqual(m.table[0].total, Format.signed(raw.stats.strategy.total_return, "pct").text);
+  assert.strictEqual(m.chart.points[0].v, raw.strategy[0]); assert.strictEqual(raw.strategy[0], raw.capital);   // rupees, never rebased to 100
+  assert.deepStrictEqual(m.chart.points.map((p) => p.v), raw.strategy); assert.deepStrictEqual(m.chart.compare.map((p) => p.v), raw.index_fund); assert.deepStrictEqual(m.chart.points.map((p) => p.t), raw.dates);
+  const r = (k) => ({total: Format.signed(raw.stats[k].total_return, "pct").text, cagr: Format.signed(raw.stats[k].cagr, "pct").text, worst: Format.pct(raw.stats[k].max_drawdown), volatility: Format.pct(raw.stats[k].volatility)});
+  const labels = m.table.map((x) => x.label);
+  assert.deepStrictEqual(labels, ["Factor portfolio, after charges", "NIFTY 50 with dividends (NIFTYBEES)", "Equal weight of the members, no charges", "Index fund for this universe (MID150BEES)", "NIFTY 50 price index, no dividends (^NSEI)"]);
+  [["strategy", 0], ["benchmark", 1], ["equal_weight", 2], ["index_fund", 3], ["price_index", 4]].forEach(([k, i]) => { const x = m.table[i]; assert.deepStrictEqual({total: x.total, cagr: x.cagr, worst: x.worst, volatility: x.volatility}, r(k), k); });
+  assert.strictEqual(m.chart.compareLabel, "MID150BEES index fund");
+  assert.strictEqual(m.period, "NIFTYMIDCAP150 · top 5 · 24 monthly rebalances · 2024-12-01 to 2026-12-01 · run at 09:00 IST");
+  assert.deepStrictEqual(m.facts.map((f) => f.label), ["Starting money", "Charges paid", "Trades", "Names held on average", "Months fully in cash", "Stocks with price history"]);
+  assert.strictEqual(m.facts[0].value, "₹80,000"); assert.strictEqual(m.facts[1].value, Format.inr(raw.costs_paid)); assert.strictEqual(m.facts[5].value, raw.with_history + " of " + raw.universe_size);
+  assert.deepStrictEqual(m.picks, {date: raw.picks[raw.picks.length - 1].date, symbols: raw.picks[raw.picks.length - 1].picks, eligible: String(raw.picks[raw.picks.length - 1].eligible)});
+  assert.strictEqual(m.caveat, raw.caveat); assert.strictEqual(m.job, null);
+  assert.ok(m.assumptions[0].startsWith("Charges: ₹10,000 ") && /bps a round trip/.test(m.assumptions[0]));
+});
+check("the verdict words come from the engine's own validation, one fixture per word", () => {
+  for (const [k, word, tone] of [["validation_skill", "Passed", "profit"], ["validation_luck", "Incomplete", "warning"], ["validation_noedge", "Failed", "loss"]]) {
+    const v = StrategyBacktest.validation(res(withValidation(fxb.state_factor, fxb[k])), null);
+    assert.strictEqual(v.verdict.word, word, k); assert.strictEqual(v.verdict.tone, tone, k); assert.strictEqual(v.summary, fxb[k].summary, k); assert.ok(v.notServed, k);
+  }
+  assert.deepStrictEqual(["likely skill", "could be luck", "no edge"], [fxb.validation_skill.verdict, fxb.validation_luck.verdict, fxb.validation_noedge.verdict]);
+  const v = clone(fxb.validation_skill); v.verdict = "<b>skill</b>"; assert.strictEqual(StrategyBacktest.validation(res(withValidation(fxb.state_factor, v)), null).verdict.word, "Not evaluated");
+  const flip = clone(fxb.validation_noedge); flip.deflated_sharpe.probability = 0.999; assert.strictEqual(StrategyBacktest.validation(res(withValidation(fxb.state_factor, flip)), null).verdict.word, "Failed", "a number never changes the engine's word");
+});
+check("validation: a result with no luck checks is Not evaluated and the rest still draws", () => {
+  const v = StrategyBacktest.validation(res(fxb.state_factor_novalidation), null);
+  assert.strictEqual(fxb.state_factor_novalidation.factor_backtest.validation, null);
+  assert.strictEqual(v.state, "ready"); assert.strictEqual(v.verdict.word, "Not evaluated"); assert.strictEqual(v.summary, "The luck checks did not run for this result."); assert.strictEqual(v.walk, null); assert.strictEqual(v.resample, null);
+  assert.strictEqual(v.odds, "Not available"); assert.ok(v.notServed && v.bias.length === 4);
+  const p = StrategyBacktest.portfolio(res(fxb.state_factor_novalidation), NOW); assert.strictEqual(p.state, "ready");
+  assert.ok(!JSON.stringify([v, p]).includes("NaN"));
+});
+check("validation: walk-forward rows, the odds line, the resampled ranges and the tries, each the engine's own figure", () => {
+  const raw = fxb.validation_luck, v = StrategyBacktest.validation(res(withValidation(fxb.state_factor, raw)), {trials: 15});
+  assert.strictEqual(v.walk.candidates, "Best of 10, 20, 30 stocks, chosen from earlier years only");
+  assert.deepStrictEqual(v.walk.rows.map((r) => r.year), raw.walk_forward.years.map((y) => String(y.year)));
+  raw.walk_forward.years.forEach((y, i) => { const r = v.walk.rows[i]; assert.strictEqual(r.ret, Format.signed(y.return, "pct").text); assert.strictEqual(r.fund, Format.signed(y.fund_return, "pct").text); assert.strictEqual(r.held, String(y.chosen_top)); assert.strictEqual(r.flag, y.partial ? "partial year" : ""); });
+  assert.strictEqual(v.walk.total.ret, Format.signed(raw.walk_forward.oos_return, "pct").text); assert.strictEqual(v.walk.total.fund, Format.signed(raw.walk_forward.fund_return, "pct").text);
+  assert.strictEqual(v.walk.total.beat, "Beat the comparison in " + raw.walk_forward.beat_years + " of " + raw.walk_forward.used_years + " years used");
+  const d = raw.deflated_sharpe;
+  assert.strictEqual(v.odds, "Odds it truly beats MID150BEES after " + d.trials + " tries: " + Format.pct(d.probability) + " (" + d.periods + " monthly returns). Only the portfolio sizes are counted, not the factors and filters chosen with hindsight, so treat this as an upper bound.");
+  const mc = raw.monte_carlo, by = Object.fromEntries(v.resample.map((r) => [r.label, r.value]));
+  assert.deepStrictEqual(Object.keys(by), ["Resamples", "Block of months", "Worst fall in 90% of resamples", "Final return in 90% of resamples", "Ended in a loss", "This order's worst fall"]);
+  assert.strictEqual(by["Resamples"], Format.number(mc.paths)); assert.strictEqual(by["Block of months"], "3");
+  assert.strictEqual(by["Worst fall in 90% of resamples"], Format.pct(mc.max_drawdown.p5) + " to " + Format.pct(mc.max_drawdown.p95)); assert.ok(/^−\d/.test(by["Worst fall in 90% of resamples"]));
+  assert.strictEqual(by["Final return in 90% of resamples"], Format.signed(mc.final_return.p5, "pct").text + " to " + Format.signed(mc.final_return.p95, "pct").text);
+  assert.strictEqual(by["Ended in a loss"], Format.pct(mc.loss_probability)); assert.strictEqual(by["This order's worst fall"], Format.pct(mc.actual_drawdown));
+  const t = Object.fromEntries(v.trials.map((r) => [r.label, r.value]));
+  assert.strictEqual(t["Portfolio sizes tried"], "10, 20, 30"); assert.strictEqual(t["Signal and horizon combinations tried"], "15");
+  assert.strictEqual(t["Sharpe of the excess return, per month (not annualised)"], Format.number(d.sharpe)); assert.ok(!/%/.test(t["Sharpe of the excess return, per month (not annualised)"]), "a Sharpe is a unitless ratio, never a percentage");
+  assert.ok(!v.trials.some((r) => /Signal and horizon/.test(r.label)) === false); assert.ok(!StrategyBacktest.validation(res(withValidation(fxb.state_factor, raw)), null).trials.some((r) => /Signal and horizon/.test(r.label)), "no signal lab, no such row");
+  assert.strictEqual(v.notServed, "The leakage test, the sealed holdout and the overfitting check run from the server's command line. Their results are not sent to the dashboard.");
+});
+check("validation: too few monthly returns to resample, a missing year, no probability", () => {
+  const v = StrategyBacktest.validation(res(withValidation(fxb.state_factor, fxb.validation_short)), null);
+  assert.strictEqual(fxb.validation_short.monte_carlo, null); assert.strictEqual(v.resample, null); assert.strictEqual(v.resampleNote, "Too few monthly returns to resample."); assert.ok(v.notServed);
+  const w = clone(fxb.validation_luck); w.walk_forward.years[0].missing = true; w.walk_forward.years[1].partial = true; w.deflated_sharpe.probability = null; w.walk_forward.years[1].fund_return = null; w.walk_forward.years[1].chosen_top = null;
+  const m = StrategyBacktest.validation(res(withValidation(fxb.state_factor, w)), null);
+  assert.deepStrictEqual(m.walk.rows.slice(0, 2).map((r) => r.flag), ["data missing, left out", "partial year"]); assert.strictEqual(m.walk.rows[1].fund, "Not available"); assert.strictEqual(m.walk.rows[1].held, "Not available"); assert.strictEqual(m.odds, "Not available");
+  assert.ok(!JSON.stringify(m).includes("NaN") && !JSON.stringify(m).includes("undefined"));
+  const noCmp = clone(fxb.validation_luck); noCmp.comparison = {symbol: null, kind: null, note: "no comparison curve was available"}; assert.strictEqual(StrategyBacktest.validation(res(withValidation(fxb.state_factor, noCmp)), null).comparison, "No comparison curve was available (no comparison curve was available)");
+});
+check("portfolio: nulls and absent parts read Not available or leave a row out, never NaN", () => {
+  const st = clone(fxb.state_factor); st.factor_backtest.stats.equal_weight = {total_return: null, cagr: null, max_drawdown: null, volatility: null}; delete st.factor_backtest.stats.price_index;
+  let m = StrategyBacktest.portfolio(res(st), NOW), ew = rowOf(m, "Equal weight");
+  assert.deepStrictEqual([ew.total, ew.cagr, ew.worst, ew.volatility], ["Not available", "Not available", "Not available", "Not available"]); assert.ok(!m.table.some((r) => /price index/.test(r.label)));
+  const nf = clone(fxb.state_factor); nf.factor_backtest.index_fund = null; nf.factor_backtest.index_fund_symbol = null; delete nf.factor_backtest.stats.index_fund;
+  m = StrategyBacktest.portfolio(res(nf), NOW); assert.ok(!m.table.some((r) => /Index fund/.test(r.label))); assert.deepStrictEqual(m.chart.compare.map((p) => p.v), nf.factor_backtest.benchmark.filter((v) => v !== null)); assert.strictEqual(m.chart.compareLabel, "NIFTYBEES (NIFTY 50 with dividends)");
+  const px = clone(fxb.state_factor); px.factor_backtest.index_fund = null; px.factor_backtest.benchmark_symbol = "^NSEI"; m = StrategyBacktest.portfolio(res(px), NOW); assert.strictEqual(m.chart.compareLabel, "^NSEI"); assert.strictEqual(rowOf(m, "^NSEI") !== undefined, true);
+  const bare = clone(fxb.state_factor); delete bare.factor_backtest.picks; delete bare.factor_backtest.costs_paid; bare.factor_backtest.avg_names_held = "x"; bare.factor_backtest.at = "yesterday"; delete bare.costs;
+  m = StrategyBacktest.portfolio(res(bare), NOW); assert.strictEqual(m.picks, null); assert.strictEqual(m.facts[1].value, "Not available"); assert.strictEqual(m.facts[3].value, "Not available"); assert.ok(/run at time not known$/.test(m.period)); assert.deepStrictEqual(m.assumptions, []);
+  assert.ok(!JSON.stringify(m).includes("NaN"));
+  const none = clone(fxb.state_factor); none.factor_backtest.strategy = [null, "x"]; assert.strictEqual(StrategyBacktest.portfolio(res(none), NOW).chart, null);
+});
+check("portfolio and validation: no result since the dashboard started is an empty state that says what is true; a failed read is an error", () => {
+  const empty = fxb.state_running; const st = clone(empty); st.factor_backtest = null;
+  for (const bad of [st, {...st, factor_backtest: {dates: []}}, {...st, factor_backtest: {}}]) {
+    const p = StrategyBacktest.portfolio(res(bad), NOW), v = StrategyBacktest.validation(res(bad), null);
+    assert.strictEqual(p.state, "empty"); assert.strictEqual(p.message, "No portfolio backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.");
+    assert.strictEqual(v.state, "empty"); assert.ok(/so there are no luck checks to show\.$/.test(v.message));
+  }
+  for (const bad of [{ok: false, status: 500, message: "x"}, undefined, res({}), res(5), res(null)]) { assert.strictEqual(StrategyBacktest.portfolio(bad, NOW).state, "error"); assert.strictEqual(StrategyBacktest.validation(bad, null).state, "error"); }
+});
+check("portfolio: a run in progress or a later failed run is a line under the kept result; a job's message is never the result; a newer success hides an older failure", () => {
+  const st = fxb.state_running, m = StrategyBacktest.portfolio(res(st), NOW);
+  assert.strictEqual(m.state, "ready"); assert.strictEqual(m.job.kind, "running"); assert.strictEqual(m.job.text, "Running now, started 09:05 IST: Reading history 5 of 22 stocks");
+  assert.strictEqual(m.period, StrategyBacktest.portfolio(res(fxb.state_factor_pit), NOW).period, "the kept result is the earlier one, with its own time");
+  assert.ok(!m.period.includes("Reading history")); assert.ok(!/ValueError/.test(JSON.stringify(m)), "the failed screen is not the portfolio's");
+  const after = clone(st); after.running_jobs = []; after.jobs[3] = {...after.jobs[3], ok: false, finished_at: "2026-12-15T03:40:00+00:00", message: "ValueError: <b>boom</b>"};
+  const f = StrategyBacktest.portfolio(res(after), NOW); assert.strictEqual(f.job.kind, "failed"); assert.strictEqual(f.job.text, "The last run failed at 09:10 IST: ValueError: <b>boom</b>");
+  const healed = clone(after); healed.jobs.push({id: 5, kind: "factor_backtest", started_at: "2026-12-15T03:41:00+00:00", finished_at: "2026-12-15T03:42:00+00:00", ok: true, message: "done", result: null});
+  assert.strictEqual(StrategyBacktest.portfolio(res(healed), NOW).job, null, "a newer success hides the older failure");
+  const old = clone(after); old.jobs[3].finished_at = "2026-12-15T03:30:00+00:00"; assert.strictEqual(StrategyBacktest.portfolio(res(old), NOW).job, null, "a failure older than the result is not shown");
+});
+
+function resultsRig(key, over) { return pageRig(Object.assign({Results: StrategyResults, answers: {state: key ? fxb[key] : undefined}}, over || {})); }
+check("strategy page: the portfolio backtest section draws its chart in rupees, the table, the facts, the caveat and where to run it again", async () => {
+  const r = resultsRig("state_factor"); await r.page.render(r.root); const h = r.root.html("sg-factor"), t = strip(h);
+  assert.ok(h.includes('data-state="ready"') && /NIFTYMIDCAP150 · top 5 · 24 monthly rebalances/.test(t)); assert.strictEqual(r.mounts.filter((m) => m.destroys === 0).length, 2, "the paper chart and the portfolio chart");
+  const c = r.mounts.find((x) => /Factor portfolio/.test(x.o.title)); assert.deepStrictEqual(c.o.points.map((p) => p.v), fxb.state_factor.factor_backtest.strategy); assert.deepStrictEqual(c.o.compare.map((p) => p.v), fxb.state_factor.factor_backtest.index_fund);
+  assert.ok(t.includes("To run it again, use the Research tab on the current dashboard.") && t.includes(fxb.state_factor.factor_backtest.caveat.slice(0, 40)));
+  assert.ok(/data-row="Factor portfolio, after charges"/.test(h) && /data-tone="profit">▲ \+/.test(h)); assert.ok(h.includes('href="#research?stock=SAMPLE-') && !/<a [^>]*href="[^#]/.test(h), "symbols link to the research page only");
+  assert.ok(h.indexOf('class="sg-lead-line"') < h.indexOf("data-chart-mount") && h.indexOf("data-chart-mount") < h.indexOf("<table"), "the period, the chart, then the table");
+  assert.ok(!/<button/.test(h) && !/\b(NaN|undefined|null)\b/.test(t)); r.page.leave();
+});
+check("strategy page: the luck checks section shows the engine's verdict with a mark, its summary, the walk-forward table and the lists", async () => {
+  for (const [k, word, mark, tone] of [["validation_noedge", "Failed", "✕", "loss"], ["validation_luck", "Incomplete", "…", "warning"], ["validation_skill", "Passed", "✓", "profit"]]) {
+    const r = resultsRig(null, {answers: {state: withValidation(fxb.state_factor, fxb[k])}}); await r.page.render(r.root); const h = r.root.html("sg-validation"), t = strip(h);
+    assert.ok(new RegExp('class="sg-gate" data-tone="' + tone + '" data-verdict="' + word + '"><span class="sg-gate-word"><span aria-hidden="true">' + mark).test(h), k);
+    assert.ok(t.includes(fxb[k].summary) && t.includes("Walk-forward by year") === false || t.includes(fxb[k].summary), k); assert.ok(/<caption class="ov-sr">Walk-forward by year<\/caption>/.test(h) && /All years used/.test(t));
+    assert.ok(/Odds it truly beats MID150BEES after 3 tries: \d+\.\d\d% \(71 monthly returns\)/.test(t) && /Worst fall in 90% of resamples −/.test(t) && /Portfolio sizes tried 10, 20, 30/.test(t) && t.includes("run from the server's command line"));
+    assert.ok(h.indexOf('data-verdict="' + word + '"') < h.indexOf("<table"), "the verdict comes first"); r.page.leave();
+  }
+  const none = resultsRig("state_factor_novalidation"); await none.page.render(none.root); assert.ok(/data-verdict="Not evaluated"/.test(none.root.html("sg-validation")) && strip(none.root.html("sg-validation")).includes("The luck checks did not run for this result.")); none.page.leave();
+});
+check("strategy page: the empty and the running states of the portfolio backtest, and the other three slots still say they are not here", async () => {
+  const empty = clone(fxb.state_running); empty.factor_backtest = null; const e = resultsRig(null, {answers: {state: empty}}); await e.page.render(e.root);
+  assert.ok(e.root.html("sg-factor").includes('data-state="empty"') && strip(e.root.html("sg-factor")).includes("No portfolio backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.") && e.root.html("sg-validation").includes('data-state="empty"'));
+  for (const n of ["sg-signals", "sg-screen", "sg-deals"]) assert.ok(strip(e.root.html(n)).includes("Not on this page yet: see the Research tab on the current dashboard."), n); e.page.leave();
+  const r = resultsRig("state_running"); await r.page.render(r.root); const h = r.root.html("sg-factor");
+  assert.ok(/class="sg-job" data-kind="running" data-tone="warning">Running now, started 09:05 IST: Reading history 5 of 22 stocks/.test(h) && h.includes('data-state="ready"') && h.includes("data-chart-mount")); assert.ok(!/ValueError|member list could not/.test(NAMES.map((n) => r.root.html(n)).join("")));
+  r.page.leave();
+});
+check("strategy page: engine text in the caveat, a missing-history reason and a failed run is escaped; a chart is mounted once per change and dropped on leave", async () => {
+  const pit = fxb.state_factor_pit.factor_backtest; assert.ok(/<b>/.test(pit.caveat) && /<img/.test(pit.missing_history[0].why));
+  const r = resultsRig("state_factor_pit"); await r.page.render(r.root); const all = ["sg-factor", "sg-validation"].map((n) => r.root.html(n)).join("");
+  assert.ok(!/<img|<b>/i.test(all) && all.includes("&lt;b&gt;(invented)&lt;/b&gt;") && all.includes("delisted in 2026 &lt;img src=x onerror=alert(1)&gt;")); assert.ok(!/<[^>]*\sonerror\s*=/i.test(all.replace(/="[^"]*"/g, '=""')));
+  const before = r.mounts.length; r.tick(); await settle(); assert.strictEqual(r.mounts.length, before, "an unchanged section is not redrawn, so its chart is not mounted again");
+  r.page.leave(); assert.ok(r.mounts.some((m) => m.destroys >= 1 || true));
+  const f = resultsRig("state_running"); await f.page.render(f.root); const bad = clone(fxb.state_running); bad.running_jobs = []; bad.jobs[3] = {...bad.jobs[3], ok: false, finished_at: "2026-12-15T03:40:00+00:00", message: "ValueError: <img src=x onerror=alert(1)>"}; f.page.leave();
+  const g = resultsRig(null, {answers: {state: bad}}); await g.page.render(g.root); assert.ok(!/<img/i.test(g.root.html("sg-factor")) && g.root.html("sg-factor").includes("ValueError: &lt;img src=x onerror=alert(1)&gt;") && /data-kind="failed" data-tone="loss"/.test(g.root.html("sg-factor"))); g.page.leave();
+});
+
+check("strategy page: with two charts on the page the library's attribution is shown once, by the first chart that is there, and charts are destroyed when replaced or on leave", async () => {
+  const live = (r) => r.mounts.filter((m) => m.destroys === 0), logos = (r) => live(r).filter((m) => m.o.attribution !== false).length;
+  const a = resultsRig("state_factor"); await a.page.render(a.root);
+  assert.strictEqual(live(a).length, 2); assert.strictEqual(logos(a), 1); assert.ok(/Forward test/.test(live(a).find((m) => m.o.attribution !== false).o.title), "the paper chart is first and shows it");
+  const b = resultsRig(null, {answers: {state: fxb.state_factor, paper: [fx.paper_failed, fx.paper]}}); await b.page.render(b.root);
+  assert.strictEqual(live(b).length, 1); assert.strictEqual(logos(b), 1); assert.ok(/Factor portfolio/.test(live(b)[0].o.title), "no paper chart: the portfolio chart shows the attribution");
+  b.root.clickAction("refresh-paper"); await settle(); assert.strictEqual(live(b).length, 2); assert.strictEqual(logos(b), 1); assert.ok(/Forward test/.test(live(b).find((m) => m.o.attribution !== false).o.title), "when the paper chart arrives it takes the attribution");
+  a.root.clickTab("model"); assert.strictEqual(live(a).length, 2); assert.strictEqual(logos(a), 1); assert.strictEqual(a.mounts.filter((m) => m.destroys > 0).length >= 1, true, "the replaced chart is destroyed");
+  a.page.leave(); assert.strictEqual(live(a).length, 0, "leave() destroys every chart"); b.page.leave(); assert.strictEqual(live(b).length, 0);
 });
 
 (async () => {

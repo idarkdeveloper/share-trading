@@ -62,15 +62,16 @@ def _load(p):
 
 
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
+    from trading_agent.factor_backtest import INDEX_FUNDS
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
                                           "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json", "deals-feeds.json",
-                                          "strategy-accounts.json"}
+                                          "strategy-accounts.json", "strategy-backtest.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
             if key == "ticker" and value == "PORTFOLIO" and p.name == "research.json" and path[:2] == ("state", "recommendations"):
                 continue   # the engine's own word for a general note (agent.py send_recommendation), allowed in a stored recommendation record only
-            if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}):   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding
+            if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}) and not ("comparison" in path and value in set(INDEX_FUNDS.values()) | {"NIFTYBEES"}):   # the comparison of a luck check names the universe's own index fund (factor_backtest.INDEX_FUNDS) or NIFTYBEES, public funds of the engine's own   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding
                 assert isinstance(value, str) and NAME_KEYS[key].match(value), f"{p.name}: {key}={value!r}"
             if key == "investors" or (key == "who" and isinstance(value, list)):   # a deal's `who` is a list of followed names; an insider row's `who` is the engine's role word ("Director")
                 assert all(INVESTOR.match(v) for v in value), f"{p.name}: {key}={value!r}"
