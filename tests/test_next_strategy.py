@@ -7,6 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tests.next_fixture_compare import assert_same
+
 import pytest
 
 HERE = Path(__file__).parent
@@ -35,7 +37,7 @@ def test_strategy_accounts_fixture_is_what_the_engine_builds(tmp_path):
     """The saved file is rebuilt from App.snapshot and App.paper_accounts over files ForwardTest wrote, with a fixed clock and invented prices, to the last digit."""
     from tests import next_strategy_answers as built
     want = built.build_accounts(tmp_path)
-    assert _fx() == json.loads(json.dumps(want))
+    assert_same(_fx(), json.loads(json.dumps(want)))
     assert {k for pair in built.WORLDS.values() for k in pair} | {"paper_failed"} == set(want)   # every answer belongs to a world; one answer is a failed read of the route
     assert set(want) == {"state_empty", "state_forward_new", "state_forward_clear", "state_forward_tripped", "state_forward_unreadable", "state_forward_hostile", "state_forward_falling",
                          "paper", "paper_hostile", "paper_falling", "paper_none", "paper_failed", "paper_new", "paper_tripped", "paper_unreadable"}
@@ -72,8 +74,8 @@ def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_pat
     monkeypatch.setattr(forward, "_now", no_clock)
     assert built.NOW.isoformat() == "2026-12-15T10:30:00+05:30"
     got = built.build_accounts(tmp_path)
-    assert json.loads(json.dumps(got)) == _fx()
-    assert json.loads(json.dumps(built.build_backtest(tmp_path / "bt"))) == _fxb()   # the portfolio backtest records are also made from the build clock alone
+    assert_same(_fx(), json.loads(json.dumps(got)))
+    assert_same(_fxb(), json.loads(json.dumps(built.build_backtest(tmp_path / "bt"))))   # the portfolio backtest records are also made from the build clock alone
     assert max(p["date"] for p in got["state_forward_clear"]["forward"]["history"]) == "2026-12-14" and "2031" not in json.dumps(got)
 
 
@@ -180,7 +182,7 @@ def test_strategy_backtest_fixture_is_what_the_engine_builds(tmp_path):
     """Rebuilt from App.start_factor_backtest (run_factor_backtest and validate_factor_backtest over an invented price source), a held second run, and validate_factor_backtest
     over invented monthly curves, to the last digit."""
     from tests import next_strategy_answers as built
-    assert _fxb() == json.loads(json.dumps(built.build_backtest(tmp_path)))
+    assert_same(_fxb(), json.loads(json.dumps(built.build_backtest(tmp_path))))
     from trading_agent.ui import App
     assert [a["key"] for a in _fxb()["paper_factor"]["accounts"]] == [k for k, *_ in App.PAPER_ACCOUNTS]
 

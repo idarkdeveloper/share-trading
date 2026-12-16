@@ -6,6 +6,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tests.next_fixture_compare import assert_same
+
 import pytest
 
 from trading_agent import report_analysis
@@ -302,7 +304,7 @@ def test_allocation_news_and_report_fixtures_are_what_the_engine_builds(tmp_path
     from tests import next_portfolio_answers as built
     want = built.build(tmp_path)
     for name, body in want.items():
-        assert _load(PF / f"{name}.json") == json.loads(json.dumps(body)), name
+        assert_same(_load(PF / f"{name}.json"), json.loads(json.dumps(body)), name)
 
 
 def test_the_report_import_limit_is_inside_what_the_engine_accepts():

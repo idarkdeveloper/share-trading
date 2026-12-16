@@ -5,6 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tests.next_fixture_compare import assert_same
+
 import pytest
 
 HERE = Path(__file__).parent
@@ -36,7 +38,7 @@ def test_deals_approvals_fixture_is_what_the_engine_builds(tmp_path):
     """The saved file is rebuilt from live_offers.Approvals and live_approval's own API functions over invented input, to the last digit."""
     from tests import next_deals_answers as built
     want = built.build(tmp_path)["deals-approvals"]
-    assert _fx() == json.loads(json.dumps(want))
+    assert_same(_fx(), json.loads(json.dumps(want)))
 
 
 def test_the_approvals_fixture_shapes_are_the_engines_shapes(tmp_path):

@@ -7,6 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tests.next_fixture_compare import assert_same
+
 import pytest
 
 HERE = Path(__file__).parent
@@ -35,7 +37,7 @@ def test_research_fixture_is_what_the_engine_builds(tmp_path):
     """The saved file is rebuilt from App.snapshot over a state file written by State, and score_recommendations over invented bars, to the last digit."""
     from tests import next_research_answers as built
     want = built.build(tmp_path)["research"]
-    assert _fx() == json.loads(json.dumps(want))
+    assert_same(_fx(), json.loads(json.dumps(want)))
 
 
 def test_research_fixture_shapes_are_the_engines_shapes(tmp_path):
@@ -135,7 +137,7 @@ def _stock():
 def test_research_stock_fixture_is_what_the_engine_builds(tmp_path):
     """Rebuilt from App.search / App.lookup / App.announcements, the stock service, candles.build_candles, news.news_for and the two books' view(symbol)."""
     from tests import next_research_answers as built
-    assert _stock() == json.loads(json.dumps(built.build(tmp_path)["research-stock"]))
+    assert_same(_stock(), json.loads(json.dumps(built.build(tmp_path)["research-stock"])))
 
 
 def test_research_stock_fixture_shapes_are_the_engines_shapes(tmp_path):

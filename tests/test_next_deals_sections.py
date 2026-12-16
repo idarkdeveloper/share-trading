@@ -8,6 +8,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tests.next_fixture_compare import assert_same
+
 import pytest
 
 HERE = Path(__file__).parent
@@ -36,7 +38,7 @@ def test_deals_feeds_fixture_is_what_the_engine_builds(tmp_path):
     """The saved file is rebuilt from live.record_order and App.snapshot / App.trade_worst, the exchanges' normalisers, and the books' own view()."""
     from tests import next_deals_feeds_answers as built
     want = built.build(tmp_path)["deals-feeds"]
-    assert _fx() == json.loads(json.dumps(want))
+    assert_same(_fx(), json.loads(json.dumps(want)))
 
 
 def test_deals_feeds_fixture_shapes_are_the_engines_shapes(tmp_path):
