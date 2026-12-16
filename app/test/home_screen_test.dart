@@ -17,10 +17,8 @@ Future<AppServices> _open(
   setScreen(t, size);
   await t.pumpWidget(
     wrap(
-      ServicesScope(
-        services: sv,
-        child: HomeScreen(onOpenStock: (_) {}),
-      ),
+      HomeScreen(onOpenStock: (_) {}),
+      services: sv,
       overlay: true,
       size: size,
     ),
@@ -82,10 +80,8 @@ void main() {
       setScreen(t, const Size(390, 900));
       await t.pumpWidget(
         wrap(
-          ServicesScope(
-            services: sv,
-            child: HomeScreen(onOpenStock: (_) {}),
-          ),
+          HomeScreen(onOpenStock: (_) {}),
+          services: sv,
           overlay: true,
           size: const Size(390, 900),
         ),
@@ -132,12 +128,7 @@ void main() {
     expect(find.text('1 order is waiting for you'), findsOneWidget);
     await t.tap(find.text('1 order is waiting for you'));
     await t.pumpAndSettle();
-    expect(
-      find.text(
-        'Approving from the phone arrives in the next update. Use Telegram for now.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Order to approve'), findsWidgets);
     expect(find.textContaining('#A1B2'), findsOneWidget);
     expect(find.textContaining('Place'), findsNothing);
     expect(find.textContaining('Approve now'), findsNothing);

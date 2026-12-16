@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
 import '../data/services.dart';
-import '../home/waiting_order_page.dart';
+import '../approve/approve_screen.dart';
 import '../ideas/recommendation_card.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
@@ -338,7 +338,12 @@ class _StockScreenState extends State<StockScreen> {
             borderRadius: BorderRadius.circular(Tokens.radius),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => WaitingOrderPage(offers: offers),
+                builder: (_) => ApproveScreen(
+                  offerId:
+                      strAt(offers.isNotEmpty ? offers.first : null, 'id') ??
+                      strAt(d, 'offer') ??
+                      '',
+                ),
               ),
             ),
             child: ConstrainedBox(

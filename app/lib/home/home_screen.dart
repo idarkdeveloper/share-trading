@@ -14,7 +14,7 @@ import 'holding_card.dart';
 import 'holdings_page.dart';
 import 'idea_row.dart';
 import 'watch_row.dart';
-import 'waiting_order_page.dart';
+import '../approve/approve_screen.dart';
 
 const _shown = 4;
 
@@ -173,7 +173,8 @@ class _Banner extends StatelessWidget {
           borderRadius: BorderRadius.circular(Tokens.radius),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) => WaitingOrderPage(offers: offers),
+              builder: (_) =>
+                  ApproveScreen(offerId: strAt(offers.first, 'id') ?? ''),
             ),
           ),
           child: ConstrainedBox(

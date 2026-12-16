@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:app/data/services.dart';
 import 'package:app/theme/glass.dart';
 import 'package:app/theme/tokens.dart';
 
@@ -8,6 +9,7 @@ Widget wrap(
   bool reduceEffects = false,
   bool highContrast = false,
   bool overlay = false,
+  AppServices? services,
   Size? size,
 }) {
   final body = overlay
@@ -16,7 +18,7 @@ Widget wrap(
               MaterialPageRoute<void>(builder: (_) => child),
         )
       : child;
-  return MediaQuery(
+  final page = MediaQuery(
     data: MediaQueryData(
       highContrast: highContrast,
       size: size ?? const Size(800, 600),
@@ -39,6 +41,10 @@ Widget wrap(
       ),
     ),
   );
+  // the shared services sit above the navigator, as in the app, so pushed screens find them
+  return services == null
+      ? page
+      : ServicesScope(services: services, child: page);
 }
 
 /// Makes the test window a real phone size, so a 360-wide test lays out at 360. Call before pumpWidget.

@@ -19,10 +19,8 @@ Future<AppServices> _open(
   setScreen(t, const Size(390, 1600));
   await t.pumpWidget(
     wrap(
-      ServicesScope(
-        services: sv,
-        child: StockScreen(symbol: symbol),
-      ),
+      StockScreen(symbol: symbol),
+      services: sv,
       overlay: true,
       size: const Size(390, 1600),
     ),
@@ -139,12 +137,7 @@ void main() {
       expect(find.text('An order for this share is waiting'), findsOneWidget);
       await t.tap(find.text('An order for this share is waiting'));
       await t.pumpAndSettle();
-      expect(
-        find.text(
-          'Approving from the phone arrives in the next update. Use Telegram for now.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Order to approve'), findsWidgets);
     },
   );
 }

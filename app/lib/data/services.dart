@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../pairing/device_key.dart';
 import 'api_client.dart';
+import '../approve/pending_store.dart';
 import '../more/settings.dart';
 import '../stop/stop_controller.dart';
 import 'action_client.dart';
@@ -20,11 +21,13 @@ class AppServices {
     AppSettings? settings,
     Watchlist? watchlist,
     ActionClient? actions,
+    PendingStore? pending,
     Duration stopCheckEvery = const Duration(seconds: 5),
     Duration stopCheckFor = const Duration(seconds: 60),
     DateTime Function()? now,
   }) : settings = settings ?? AppSettings(),
        watchlist = watchlist ?? Watchlist(),
+       pending = pending ?? PrefsPendingStore(),
        actions =
            actions ??
            ActionClient(
@@ -54,6 +57,7 @@ class AppServices {
   final DeviceKey key;
   final AppSettings settings;
   final Watchlist watchlist;
+  final PendingStore pending;
   final ActionClient actions;
   final DateTime Function() _now;
   late final StopController stop;

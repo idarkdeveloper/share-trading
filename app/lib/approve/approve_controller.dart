@@ -62,13 +62,16 @@ class ApproveController extends ChangeNotifier {
   Json? review;
   String? message;
   Duration? timeLeft;
+  DateTime? reviewedAt;
   String? _code;
   DateTime? _codeUntil;
   bool _approving = false;
   bool _rejecting = false;
-  bool _checking = false;
+  bool _disposed = false;
+  Timer? _checkTimer;
 
   void _set(ApproveState s, [String? m]) {
+    if (_disposed) return;
     state = s;
     message = m;
     notifyListeners();
@@ -143,6 +146,7 @@ class ApproveController extends ChangeNotifier {
 
   void _apply(Json body) {
     review = body;
+    reviewedAt = _now();
     _code = null;
     tick();
     if (state == ApproveState.expired) return;
@@ -271,13 +275,13 @@ class ApproveController extends ChangeNotifier {
         case act.NoAnswer(:final requestId):
           if (requestId.isNotEmpty) await pending.markSent(offerId, requestId);
           _set(ApproveState.unknown, 'Unknown: checking');
-          unawaited(_autoCheck());
+          _autoCheck();
         case act.CannotReach():
           _set(
             ApproveState.unknown,
             'Unknown: checking',
           ); // it may have left: never shown as failed, never sent again
-          unawaited(_autoCheck());
+          _autoCheck();
       }
     } finally {
       _approving = false;
@@ -340,18 +344,25 @@ class ApproveController extends ChangeNotifier {
     }
   }
 
-  Future<void> _autoCheck() async {
-    if (_checking) return;
-    _checking = true;
-    try {
-      var waited = Duration.zero;
-      while (waited < checkFor && state == ApproveState.unknown) {
-        await Future<void>.delayed(checkEvery);
-        waited += checkEvery;
-        await checkStatus();
-      }
-    } finally {
-      _checking = false;
+  /// While unknown: read the offers list every few seconds for a few minutes. Stops when the screen closes.
+  void _autoCheck() => _scheduleCheck(Duration.zero);
+
+  void _scheduleCheck(Duration waited) {
+    if (_disposed || state != ApproveState.unknown || waited >= checkFor) {
+      return;
     }
+    _checkTimer?.cancel();
+    _checkTimer = Timer(checkEvery, () async {
+      if (_disposed) return;
+      await checkStatus();
+      _scheduleCheck(waited + checkEvery);
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _checkTimer?.cancel();
+    super.dispose();
   }
 }
