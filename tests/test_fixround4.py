@@ -270,7 +270,7 @@ def _live_settings(tmp_path):
     return dataclasses.replace(s)
 
 
-def test_after_a_release_the_background_look_ups_cancel_nothing_and_write_no_result(tmp_path):
+def test_after_a_release_the_background_look_ups_cancel_nothing_and_write_no_result(tmp_path, monkeypatch):
     from trading_agent.groww import GrowwBroker
     from .test_killswitch import AT, Notes, _by_reference, _Session, _unknown_offer, groww_routes, ok
     s = _live_settings(tmp_path)
@@ -287,8 +287,12 @@ def test_after_a_release_the_background_look_ups_cancel_nothing_and_write_no_res
     routes[("GET", "/order/status/reference/")] = _by_reference("OPEN")
     sess = Slow(routes, tmp_path)
     notes = Notes()
+    real = killswitch._finish_lookups
+    go = threading.Event()
+    monkeypatch.setattr(killswitch, "_finish_lookups", lambda *a, **k: (go.wait(10), real(*a, **k))[1])   # the thread starts after the release
     killswitch.engage(s, by="x", broker_fn=lambda: GrowwBroker("tok", session=sess, live_orders=True), notifier=notes, now=AT, defer_lookups=True)
     killswitch.release(s, by="x", notifier=notes, now=AT)
+    go.set()
     gate.set()
     killswitch.wait_lookups()
     assert not [c for c in sess.calls if c[0] == "POST" and c[1].endswith("/order/cancel") and "GREF1" in json.dumps(c[2])]
