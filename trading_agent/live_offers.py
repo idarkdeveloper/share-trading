@@ -61,9 +61,18 @@ def _guard_open(o: dict[str, Any]) -> bool:
     return o["status"] == "placed" and float(o.get("filled") or 0) < float(o["qty"])
 
 
+def _state_words(x: dict[str, Any]) -> str:
+    return {"pending": "waiting for approval", "executing": "being placed right now", "unknown": "outcome not known: check Groww",
+            "placed": "placed and not fully filled yet"}.get(x["status"], x["status"])
+
+
+def _open_text(side: str, symbol: str, x: dict[str, Any]) -> str:
+    return f"An offer to {side} {symbol} is already open (#{x['code']}): {_state_words(x)}."
+
+
 class DuplicateOffer(Exception):
-    def __init__(self, side: str, symbol: str, code: str):
-        super().__init__(f"An offer to {side} {symbol} is already open (#{code}).")
+    def __init__(self, side: str, symbol: str, x: dict[str, Any]):
+        super().__init__(_open_text(side, symbol, x))
 
 
 PRICE_SANITY_PCT = 20.0          # --placed: a price further than this from the offer's needs the owner to say it was checked
@@ -272,19 +281,20 @@ class OfferBook:
             if guard:
                 for x in d["offers"].values():
                     if x["symbol"] == offer["symbol"] and x["side"] == offer["side"] and x["mode"] == offer["mode"] and _guard_open(x):
-                        raise DuplicateOffer(x["side"], x["symbol"], x["code"])
+                        raise DuplicateOffer(x["side"], x["symbol"], x)
             d["offers"][offer["id"]] = offer
             self._save(d)
 
     def get(self, offer_id: str) -> dict[str, Any] | None:
         return self.load()["offers"].get(str(offer_id))
 
-    def update(self, offer_id: str, expect: tuple[str, ...] | None = None, **fields: Any) -> dict[str, Any] | None:
-        """Change an offer if its status is one of ``expect`` (compare and set, under the lock). None when it is not."""
+    def update(self, offer_id: str, expect: tuple[str, ...] | None = None, *, unfilled: bool = False, **fields: Any) -> dict[str, Any] | None:
+        """Change an offer if its status is one of ``expect`` (compare and set, under the lock). None when it is not.
+        ``unfilled``: and only while nothing of it is filled (money in the ledger is never freed by a status change)."""
         with _locked(self.path):
             d = self.load()
             o = d["offers"].get(str(offer_id))
-            if o is None or (expect is not None and o["status"] not in expect):
+            if o is None or (expect is not None and o["status"] not in expect) or (unfilled and float(o.get("filled") or 0) > 0):
                 return None
             hist = fields.pop("event", None)
             o.update(fields)
@@ -307,7 +317,7 @@ class OfferBook:
             for x in d["offers"].values():   # under the lock: no second open order for the same stock and side
                 if (x["id"] != o["id"] and x["symbol"] == o["symbol"] and x["side"] == o["side"] and x["mode"] == o["mode"]
                         and x["status"] != "pending" and _guard_open(x)):
-                    return None, f"An offer to {o['side']} {o['symbol']} is already open (#{x['code']})."
+                    return None, _open_text(o["side"], o["symbol"], x)
             if o["side"] == "sell":   # the shares must still be held, read under the lock (an earlier sell may just have finished)
                 have = float(d["ledger"].get(o["mode"], {}).get(o["symbol"], {}).get("qty") or 0)
                 if have + 1e-9 < float(o["qty"]):
@@ -341,6 +351,21 @@ class OfferBook:
                     return None
             o["lookups"] = n + 1
             o["last_lookup_at"] = _iso(now)
+            self._save(d)
+            return o
+
+    def take_check(self, offer_id: str, now: datetime, *, force: bool = False, gap: float = LOOKUP_GAP_S) -> dict[str, Any] | None:
+        """Count one reconciliation read of a ``placed`` offer, under the lock, at most once per LOOKUP_GAP_S (``force`` skips that)."""
+        with _locked(self.path):
+            d = self.load()
+            o = d["offers"].get(str(offer_id))
+            if o is None or o["status"] != "placed":
+                return None
+            last = _parse(o.get("last_check_at"))
+            if not force and last is not None and (now - last).total_seconds() < gap:
+                return None
+            o["checks"] = int(o.get("checks") or 0) + 1
+            o["last_check_at"] = _iso(now)
             self._save(d)
             return o
 
@@ -461,6 +486,7 @@ class Deps:
     send: Callable[[str], None]                  # a result message (HTML) to the user
     status: Callable[[str], dict[str, Any]] | None = None         # order id -> its current status (open orders)
     lookup: Callable[[str], dict[str, Any]] | None = None         # offer id -> Groww's order for its reference (+ status), {} if none; READ-ONLY
+    told_failure: Callable[[dict[str, Any]], bool] | None = None  # has the watch already told you this order failed (its own email)?
 
 
 def _filled(order: dict[str, Any]) -> float:
@@ -503,6 +529,7 @@ class Approvals:
         self.ddpi = bool(ddpi_confirmed)
         self.live_orders = bool(live_orders)
         self.auto_trade = bool(auto_trade)
+        self.reads = 0                                 # reads of Groww made by this object (look-ups and reconciliations)
         self.results: dict[str, dict[str, str]] = {}   # per offer: what the last resolve_unknown found
         self.require_review = bool(require_review)   # approve() refuses an offer nobody has reviewed (the buttons do it; this is the server's own rule)
 
@@ -563,7 +590,7 @@ class Approvals:
         self._book_ok()
         for o in self.book.load()["offers"].values():
             if o["symbol"] == symbol and o["side"] == side and o["mode"] == self.mode and _guard_open(o):
-                raise Refused(f"An offer to {side} {symbol} is already open (#{o['code']}).")
+                raise Refused(_open_text(side, symbol, o))
         price = float(self.deps.price(symbol) or 0)
         if not price > 0:
             raise Refused(f"No price for {symbol} right now.")
@@ -754,7 +781,7 @@ class Approvals:
             order = self.deps.place(offer, qty, oid)
         except OrderOutcomeUnknown as e:   # before Exception: the order may exist, so it is neither placed nor failed
             log.warning("approved %s %s %s: the outcome is not known (%s)", side, qty, symbol, e.cause_type)
-            extra = {"groww_order_id": e.groww_order_id} if e.groww_order_id else {}
+            extra: dict[str, Any] = {"groww_order_id": e.groww_order_id} if e.groww_order_id else {}
             try:
                 done = self.book.update(oid, ("executing",), status="unknown", reference=e.reference,
                                         error=f"The order may have reached Groww ({e.cause_type}). Reference {e.reference}.",
@@ -857,6 +884,7 @@ class Approvals:
             if taken is None:
                 continue
             looked += 1
+            self.reads += 1
             if self._look_up_one(o, taken) is not None:
                 continue
             if int(taken.get("lookups") or 0) >= MAX_LOOKUPS:   # >=: a look-up that took the 30th but died before this is made up
@@ -915,7 +943,7 @@ class Approvals:
         self.results[oid] = {"kind": "found", "detail": "another process wrote the result"}
         return after
 
-    def _owner_may_act(self, offer_id: str) -> dict[str, Any]:
+    def _owner_may_act(self, offer_id: str, allowed: tuple[str, ...] = ("unknown", "placed")) -> dict[str, Any]:
         halted = self.deps.halted()
         if halted:
             raise Refused(halted)
@@ -923,19 +951,25 @@ class Approvals:
         cur = self.book.get(offer_id)
         if cur is None or cur["mode"] != self.mode:
             raise Refused("No such offer.")
-        if cur["status"] != "unknown":
+        if cur["status"] not in allowed:
             raise Refused(_already(cur["status"]))
         return cur
 
     def mark_not_placed(self, offer_id: str, via: str) -> dict[str, Any]:
         """The owner has checked Groww and says the order is not there: ``unknown`` -> ``failed``, its budget free again."""
-        self._owner_may_act(offer_id)
-        done = self.book.update(offer_id, ("unknown",), status="failed", resolved_by=via,
+        cur = self._owner_may_act(offer_id)
+        if cur["status"] == "placed" and float(cur.get("filled") or 0) > 0:
+            raise Refused(f"{float(cur['filled']):g} of it is already filled (it is in the ledger): record the final fill with --placed "
+                          "QTY PRICE instead.")
+        done = self.book.update(offer_id, ("unknown", "placed"), unfilled=True, status="failed", resolved_by=via,
                                 error="You checked Groww and marked it not placed (offer-outcome). Its budget is free again.",
                                 event={"at": _iso(self.deps.now()), "what": f"marked not placed via {via}"})
         if done is None:
-            cur = self.book.get(offer_id)
-            raise Refused(_already(cur["status"]) if cur else "No such offer.")
+            cur2 = self.book.get(offer_id)
+            if cur2 is not None and cur2["status"] == "placed":
+                raise Refused(f"{float(cur2.get('filled') or 0):g} of it is already filled (it is in the ledger): record the final fill "
+                              "with --placed QTY PRICE instead.")
+            raise Refused(_already(cur2["status"]) if cur2 else "No such offer.")
         self._tell(done)
         return done
 
@@ -943,6 +977,7 @@ class Approvals:
         """The owner has checked Groww and says it was placed: ``unknown`` -> ``done`` with what he says filled, through the
         same code a looked-up placement uses. Sends nothing to Groww."""
         cur = self._owner_may_act(offer_id)
+        already = float(cur.get("filled") or 0) if cur["status"] == "placed" else 0.0
         if isinstance(qty, bool) or not isinstance(qty, (int, float)) or not math.isfinite(qty) or qty != int(qty) \
                 or qty < 1 or qty > int(cur["qty"]):
             raise Refused(f"The quantity must be a whole number from 1 to {int(cur['qty'])}.")
@@ -953,6 +988,25 @@ class Approvals:
             raise Refused(f"{price:,.2f} is more than {PRICE_SANITY_PCT:g}% away from the offer's price {ref_price:,.2f}. If you "
                           "have checked it in the Groww app, say so with --price-checked.")
         qty = int(qty)
+        if qty < already:
+            raise Refused(f"At least {already:g} is already filled (it is in the ledger): the final quantity cannot be lower.")
+        if cur["status"] == "placed":   # the final fill of an order that was open: the new part goes into the ledger with the status
+            settled = self.book.settle(offer_id, ("placed",), (self.mode, cur["symbol"], cur["side"], qty - already, float(price)),
+                                                 status="done", filled=qty, fill_price=float(price), resolved_by=via, recorded_by_owner=True,
+                                                 error=None, event={"at": _iso(self.deps.now()), "what": f"recorded as placed via {via}"})
+            if settled is None:
+                cur2 = self.book.get(offer_id)
+                raise Refused(_already(cur2["status"]) if cur2 else "No such offer.")
+            try:
+                kind_word = "filled" if qty >= int(cur["qty"]) else "partial"   # (kept out of the dict: the status-set tests read this file)
+                self.deps.record(cur, {"status": kind_word, "order_status": "RECORDED_BY_OWNER",
+                                       "filled_quantity": qty, "average_fill_price": float(price), "symbol": cur["symbol"],
+                                       "side": cur["side"], "qty": cur["qty"], "groww_order_id": (cur.get("order") or {}).get("groww_order_id"),
+                                       "order_reference_id": cur.get("reference") or ("AP-" + str(cur["id"]).upper()), "broker": "groww", "live": True})
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not add the recorded order to the order history: %s", type(e).__name__)
+            self._tell(settled)
+            return settled
         word = "filled" if qty >= int(cur["qty"]) else "partial"   # (kept out of the order dict: the status-set tests read this file)
         order = {"status": word, "order_status": "RECORDED_BY_OWNER",
                  "filled_quantity": qty, "average_fill_price": float(price), "symbol": cur["symbol"], "side": cur["side"],
@@ -962,6 +1016,114 @@ class Approvals:
             cur2 = self.book.get(offer_id)
             raise Refused(_already(cur2["status"]) if cur2 else "No such offer.")
         return out
+
+    def reconcile_placed(self, *, force: bool = False, only: str | None = None, limit: int | None = None,
+                         min_age_s: float = LOOKUP_GAP_S) -> int:
+        """Orders that were placed and were still open: read their state at Groww (READ-ONLY: by order id, else by reference), at
+        most ``limit`` offers per call, each at most once a minute, never while halted. A read that failed, did not say what the
+        order's status is, or is another order changes nothing. Finished at Groww: ``done`` (what filled goes to the ledger in the
+        same write) or ``failed`` (rejected, cancelled or expired with nothing filled), one message. A part fill while it is still
+        open is added to the ledger quietly. Returns how many offers changed status."""
+        if self.deps.halted():
+            return 0
+        try:
+            self.book.load()
+        except OffersUnreadable as e:
+            log.warning("%s", e)
+            return 0
+        due = sorted((o for o in self.book.load()["offers"].values()
+                      if o["mode"] == self.mode and o["status"] == "placed" and (only is None or o["id"] == only)),
+                     key=lambda o: str(o.get("last_check_at") or ""))
+        changed = looked = 0
+        for o in due:
+            if limit is not None and looked >= limit:
+                break
+            taken = self.book.take_check(o["id"], self.deps.now(), force=force, gap=max(min_age_s, LOOKUP_GAP_S))
+            if taken is None:
+                continue
+            looked += 1
+            self.reads += 1
+            if self._reconcile_one(taken):
+                changed += 1
+        return changed
+
+    def _reconcile_one(self, o: dict[str, Any]) -> bool:
+        from .groww import classify_status
+        oid = o["id"]
+        gid = (o.get("order") or {}).get("groww_order_id")
+        try:
+            if gid and self.deps.status is not None:
+                got: Any = self.deps.status(str(gid))
+                base = {"groww_order_id": gid}
+            elif self.deps.lookup is not None:
+                got, base = self.deps.lookup(oid), {}
+            else:
+                self.results[oid] = {"kind": "incomplete", "detail": "no way to read it"}
+                return False
+        except Exception as e:  # noqa: BLE001 - a read that failed changes nothing
+            log.warning("could not read the state of placed order %s: %s", o.get("code"), type(e).__name__)
+            self.results[oid] = {"kind": "error", "detail": type(e).__name__}
+            return False
+        if not (isinstance(got, dict) and isinstance(got.get("order_status"), str) and got["order_status"].strip()):
+            self.results[oid] = {"kind": "incomplete", "detail": "the read did not say what the order's status is"}
+            return False
+        order = {**base, **{k: v for k, v in got.items() if v is not None}}
+        if _num(got.get("filled_quantity")) == 0 and float(o.get("filled") or 0) > 0:
+            order["filled_quantity"] = o["filled"]     # a zero from a read that gave no figure is not a real figure
+        bad = check_found(o, order)
+        if bad is not None:
+            self.results[oid] = {"kind": bad[0], "detail": bad[1]}
+            if bad[0] == "mismatch" and self.book.flag_once(oid, "mismatch_alerted_at", self.deps.now()) is not None:
+                try:
+                    self.deps.send(f"<b>{_e(_head(o))}: Groww returned an order that does not match this offer.</b> Check Groww now "
+                                   f"(reference {_e(o.get('reference') or 'AP-' + str(oid).upper())}). Nothing was changed.")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("could not send the mismatch alert: %s", type(e).__name__)
+            return False
+        kind = order.get("status") if order.get("status") in ("filled", "failed", "open") else classify_status(order["order_status"])
+        filled = _filled(order)
+        already = float(o.get("filled") or 0)
+        if filled + 1e-9 < already:
+            return False                                # an older figure: the ledger keeps what it has
+        px = _fill_price(order, float(o.get("fill_price") or o["ref_price"]))
+        new = filled - already
+        full = {**order, "symbol": o["symbol"], "side": o["side"], "qty": o["qty"],
+                "order_reference_id": o.get("reference") or "AP-" + str(oid).upper(), "broker": "groww", "live": True}
+        result = {k: order.get(k) for k in ("groww_order_id", "order_status", "status", "filled_quantity", "average_fill_price", "remark")
+                  if order.get(k) is not None}
+        event = {"at": _iso(self.deps.now()), "what": f"reconciled: {order['order_status']}, filled {filled:g}"}
+        fill = (self.mode, o["symbol"], o["side"], new, px)
+        if kind == "open":
+            self.results[oid] = {"kind": "open", "detail": str(order["order_status"])}
+            if new > 0:   # a part fill while it is still open: the ledger gets it, the rest stays counted, no message
+                self.book.settle(oid, ("placed",), fill, status="placed", filled=filled, fill_price=px, order={**(o.get("order") or {}), **result},
+                                 event=event)
+                self._record_quietly(o, full)
+            return False
+        if kind == "failed" and filled <= 0 and already <= 0:
+            word = str(order["order_status"]).upper()
+            told = bool(self.deps.told_failure is not None and self.deps.told_failure(o))
+            done = self.book.settle(oid, ("placed",), None, status="failed", order={**(o.get("order") or {}), **result},
+                                    error=f"Groww shows this order as {word}, with nothing filled.", reconciled=True, event=event)
+            if done is None:
+                return False
+            self._record_quietly(o, full)
+            if not told:   # the watch's own "did not go through" email already said it: one message, not two
+                self._tell(done)
+            return True
+        done = self.book.settle(oid, ("placed",), fill, status="done", filled=filled, fill_price=px,
+                                order={**(o.get("order") or {}), **result}, reconciled=True, event=event)
+        if done is None:
+            return False
+        self._record_quietly(o, full)
+        self._tell(done)
+        return True
+
+    def _record_quietly(self, offer: dict[str, Any], order: dict[str, Any]) -> None:
+        try:
+            self.deps.record(offer, order)
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not add the reconciled order to the order history: %s", type(e).__name__)
 
     def reconcile(self) -> int:
         """Orders still open at the broker: read their status; fill the ledger when they filled. Returns how many changed."""

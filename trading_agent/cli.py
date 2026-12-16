@@ -270,38 +270,52 @@ def _audit_offer_outcome(state_dir: Path, line: str) -> None:
 
 
 def cmd_offer_outcome(args: argparse.Namespace) -> int:
-    """The owner's command for a real approved order whose outcome is not known: look it up now (read-only), and, if Groww
-    does not have it and you have checked the Groww app, mark it not placed; or, if it was placed and no look-up can show it,
-    record that it was. Server command line only: no dashboard, phone or Telegram route reaches it."""
+    """The owner's command for a real approved order whose outcome is not known, or that was placed and is still open: look it up
+    now (read-only toward Groww; it writes the look-up count and any result it finds into the offers file), and, if Groww does not
+    have it and you have checked the Groww app, mark it not placed; or, if it was placed and no look-up can show it, record that it
+    was. ``--list`` shows what is outstanding. Server command line only: no dashboard, phone or Telegram route reaches it."""
     from .live_approval import approvals_for
-    from .live_offers import Refused
+    from .live_offers import OffersUnreadable, Refused
     settings = _settings(args)
     ap = approvals_for(settings, mode="live")
     if ap is None:
         print("Live approvals are not available.")
         return 1
-    key = str(args.offer).strip()
-    low = key.lower()
-    from .live_offers import OffersUnreadable
     try:
         every = list(ap.book.load()["offers"].values())
     except OffersUnreadable as e:
         print(f"{e} (nothing was done)")
         return 1
+    if args.list:
+        out = [o for o in every if o["mode"] == "live" and o["status"] in ("unknown", "placed", "executing")]
+        print("The approvals file reads fine.")
+        for o in sorted(out, key=lambda x: x["created_at"]):
+            print(f"#{o['code']} ({o['id']}) {o['status']}: {str(o['side']).upper()} {o['qty']} {o['symbol']} (ref "
+                  f"{o.get('reference') or 'AP-' + str(o['id']).upper()}), filled {float(o.get('filled') or 0):g}")
+        print(f"{len(out)} live offer(s) unknown, placed or executing." + ("" if out else " Nothing needs resolving before a rollback."))
+        return 0
+    if not args.offer:
+        print("Give the offer's code or id (or --list). Nothing was done.")
+        return 1
+    key = str(args.offer).strip()
+    low = key.lower()
     hits = [o for o in every
-            if o["mode"] == "live" and o["status"] == "unknown" and (o["id"] == low or str(o["code"]).lower() == low)]
+            if o["mode"] == "live" and o["status"] in ("unknown", "placed") and (o["id"] == low or str(o["code"]).lower() == low)]
     if not hits:
-        print(f"No offer with code or id {key} has an unknown outcome (nothing was done).")
+        print(f"No offer with code or id {key} has an unknown outcome or is placed and open (nothing was done).")
         return 1
     if len(hits) > 1:
         print(f"{len(hits)} offers have code {key}: use the 12-character id (nothing was done).")
         return 1
     o = hits[0]
-    oid, code = o["id"], o["code"]
+    oid, code, was = o["id"], o["code"], o["status"]
     placed_args = args.placed
-    ap.resolve_unknown(force=True, only=oid)            # always look first: Groww's own answer beats ours
+    if was == "placed":
+        ap.reconcile_placed(force=True, only=oid)      # always read first: Groww's own answer beats ours
+    else:
+        ap.resolve_unknown(force=True, only=oid)
     cur = ap.book.get(oid) or o
-    if cur["status"] != "unknown":
+    if cur["status"] != was:
         print(f"Offer #{code}: {cur['status']} (found at Groww by this look-up). {cur.get('error') or ''}".rstrip())
         _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: now {cur['status']}")
         return 0
@@ -310,6 +324,15 @@ def cmd_offer_outcome(args: argparse.Namespace) -> int:
     if kind == "not_found":
         print(f"Offer #{code}: Groww has no order with reference {cur.get('reference') or '?'} (look-ups so far: "
               f"{cur.get('lookups', 0)}). Still outcome not known.")
+    elif kind == "open":
+        print(f"Offer #{code}: Groww shows the order as {res['detail']}: it is still open. It stays counted. Cancel it in the "
+              "Groww app if you do not want it.")
+        if args.not_placed and not args.without_lookup:
+            print("Nothing was changed: Groww has this order, so it cannot be marked not placed.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} refused: groww shows it open")
+            return 1
+    elif kind == "none" and was == "placed":
+        print(f"Offer #{code}: the order was read; Groww shows nothing new yet. It stays counted.")
     else:
         if kind == "error":
             print(f"Offer #{code}: The look-up failed ({res['detail']}): Groww's answer is not known. "
@@ -334,7 +357,7 @@ def cmd_offer_outcome(args: argparse.Namespace) -> int:
             print(f"Offer #{code} recorded as placed by you (status {done['status']}). Nothing was sent to Groww.")
             _audit_offer_outcome(settings.state_dir, f"offer {code} recorded as placed")
         else:
-            _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: still unknown")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: still {was}")
     except Refused as e:
         print(f"Nothing was changed: {e}")
         _audit_offer_outcome(settings.state_dir, f"offer {code} refused")
@@ -2642,7 +2665,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_orders)
     sp = sub.add_parser("offer-outcome", help="a real approved order whose outcome is not known: look it up now (read-only); "
                                                "--not-placed or --placed QTY PRICE once you have checked the Groww app")
-    sp.add_argument("offer", help="the offer's 4-character code or 12-character id")
+    sp.add_argument("offer", nargs="?", help="the offer's 4-character code or 12-character id")
+    sp.add_argument("--list", action="store_true", help="list the live offers that are unknown, placed or executing (read-only)")
     g = sp.add_mutually_exclusive_group()
     g.add_argument("--not-placed", action="store_true", help="Groww has no such order: free its budget (only if the look-up finds nothing)")
     g.add_argument("--placed", nargs=2, type=float, metavar=("QTY", "PRICE"),

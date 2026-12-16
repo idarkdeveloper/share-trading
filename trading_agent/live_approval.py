@@ -163,10 +163,21 @@ def build_deps(settings: Any, mode: str, groww: Any | None = None) -> Deps:
             return {**found, "unreadable": "no order id"}
         return {**found, "status": classify_status(found.get("order_status"))}
 
+    def told_failure(offer: dict[str, Any]) -> bool:
+        """Has the watch already told you (its own "did not go through" email) that this order failed? It marks the order's row in
+        state.json failed when it does, so that row is the record."""
+        gid = (offer.get("order") or {}).get("groww_order_id")
+        if not gid:
+            return False
+        from .state import State
+        rows = State(Path(settings.state_dir) / "state.json").data.get("live_orders") or []
+        return any(o.get("groww_order_id") == gid and o.get("status") == "failed" for o in rows)
+
     return Deps(now=now, price=price, cash=cash, sellable=sellable, buy_block=buy_block,
                 halted=lambda: killswitch.reason(settings.state_dir, "place an approved order"),
                 market_open=lambda n: safety.market_open(n, calendar), place=place, record=record, send=send,
-                status=status if mode == "live" else None, lookup=lookup if mode == "live" else None)
+                status=status if mode == "live" else None, lookup=lookup if mode == "live" else None,
+                told_failure=told_failure if mode == "live" else None)
 
 
 def approvals_for(settings: Any, *, mode: str | None = None, groww: Any | None = None) -> Approvals | None:
@@ -184,11 +195,22 @@ def resolve_outstanding(settings: Any, broker: Any) -> int:
     only; builds nothing when no live offer is ``unknown``. Read-only toward Groww. Never raises."""
     try:
         from .live_offers import OfferBook
-        offers = OfferBook(Path(settings.state_dir)).load()["offers"].values()
-        if not any(o.get("mode") == "live" and o.get("status") == "unknown" for o in offers):
+        offers = list(OfferBook(Path(settings.state_dir)).load()["offers"].values())
+        unknown = any(o.get("mode") == "live" and o.get("status") == "unknown" for o in offers)
+        placed = any(o.get("mode") == "live" and o.get("status") == "placed" for o in offers)
+        if not unknown and not placed:
             return 0
         ap = approvals_for(settings, mode="live", groww=broker)
-        return ap.resolve_unknown(limit=1) if ap is not None else 0
+        if ap is None:
+            return 0
+        n = 0
+        if placed:   # a placed order not read for 3 minutes goes first, so a long run of unknown look-ups cannot starve it
+            n += ap.reconcile_placed(limit=1, min_age_s=STALE_PLACED_S)
+        if unknown and ap.reads == 0:
+            n += ap.resolve_unknown(limit=1)
+        if placed and ap.reads == 0:
+            n += ap.reconcile_placed(limit=1)
+        return n
     except Exception as e:  # noqa: BLE001 - a look-up must never break the watch
         log.warning("look-up of orders with an unknown outcome failed: %s", type(e).__name__)
         return 0
@@ -215,6 +237,29 @@ def offer_message(settings: Any, offer: dict[str, Any], approved_today: int | No
     return subject, plain, html, offer_buttons(offer)
 
 
+NOTES_FILE = "approvals_notes.json"
+STALE_PLACED_S = 180.0
+
+
+def note_once(settings: Any, notifier: Any, key: str, subject: str, body: str) -> bool:
+    """Tell the owner something ONCE per ``key`` (kept in its own small file, never the approvals file). True when it was sent now."""
+    from .live_offers import _locked, _read
+    path = Path(settings.state_dir) / NOTES_FILE
+    try:
+        with _locked(path):
+            seen = _read(path)
+            if key in seen:
+                return False
+            seen[key] = datetime.now(IST).isoformat(timespec="seconds")
+            atomic_write(path, json.dumps(dict(list(seen.items())[-300:])))
+        if notifier is not None:
+            notifier.send(subject, body)
+        return True
+    except Exception as e:  # noqa: BLE001 - a note never breaks anything
+        log.warning("could not send a note (%s)", type(e).__name__)
+        return False
+
+
 def offer_for_recommendation(settings: Any, rec: dict[str, Any], notifier: Any) -> dict[str, Any] | None:
     """Called after a recommendation was sent: make the offer, if the rules allow one, and send it. Never raises, never places
     an order, and does nothing unless LIVE_APPROVAL=true."""
@@ -226,6 +271,12 @@ def offer_for_recommendation(settings: Any, rec: dict[str, Any], notifier: Any) 
             offer = approvals.make_offer(rec)
         except Refused as r:
             log.info("no offer for %s %s: %s", rec.get("action"), rec.get("ticker"), r)
+            if "is already open (#" in str(r):   # the guard: an earlier order for this stock and side is still open. Say so, once a day.
+                today = datetime.now(IST).date().isoformat()
+                note_once(settings, notifier, f"{today}:{str(rec.get('ticker')).upper()}:{rec.get('action')}",
+                          f"[OFFER] no offer for {str(rec.get('action')).upper()} {str(rec.get('ticker')).upper()}",
+                          f"No offer was made for this recommendation: {r} Check Groww for that order; if it is finished the engine "
+                          "reconciles it within minutes, or resolve it with: python -m trading_agent offer-outcome <code>")
             return None
         subject, plain, html, buttons = offer_message(settings, offer, approvals.summary()["approved_today"])
         notifier.send(subject, plain, html=f"<div style='font-family:sans-serif'>{html.replace(chr(10), '<br>')}</div>",

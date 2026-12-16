@@ -472,3 +472,128 @@ def test_resolve_outstanding_looks_up_at_most_one_offer_per_call(settings, monke
     monkeypatch.setattr(la, "build_deps", _with_fake_world(w, la.build_deps))
     la.resolve_outstanding(settings, broker(sess))
     assert len([c for c in sess.calls if "/order/status/reference/" in c[1]]) == 1
+
+
+# ------------------------------------------------------------------------------------------ placed orders: the watch and the owner
+def _placed_in(settings):
+    from .test_live_offers import make as mk
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    w, a = mk(settings.state_dir, ddpi_confirmed=True)
+    w.order_status = "open"
+    o = a.make_offer(rec(notional=20_000))
+    done = a.approve(o["id"], "app")
+    assert done["status"] == "placed"
+    w.sent.clear()
+    return w, a, done
+
+
+def test_the_watch_reconciles_a_placed_order_with_its_own_client_read_only(settings, monkeypatch):
+    w, a, done = _placed_in(settings)
+    gid = done["order"]["groww_order_id"]
+    sess = lookup_session(ok({}))
+    sess.table[("GET", f"/order/status/{gid}")] = ok({"groww_order_id": gid, "order_status": "EXECUTED", "filled_quantity": done["qty"]})
+    sess.table[("GET", f"/order/detail/{gid}")] = ok({"groww_order_id": gid, "average_fill_price": 421.0, "filled_quantity": done["qty"]})
+    monkeypatch.setattr(la, "build_deps", _with_fake_world(w, la.build_deps))
+    w.now += timedelta(seconds=61)
+    assert la.resolve_outstanding(settings, broker(sess)) == 1
+    o = a.book.get(done["id"])
+    assert o["status"] == "done" and a.book.ledger("live")["ITC"]["qty"] == done["qty"] and len(w.sent) == 1 and reads_only(sess)
+    assert la.resolve_outstanding(settings, broker(sess)) == 0
+
+
+def test_an_unknown_lookup_has_the_slot_and_a_placed_read_waits_for_the_next_tick(settings, monkeypatch):
+    w, a, done = _placed_in(settings)
+    w.prices["TCS"] = 2500.0
+    o2 = a.make_offer(rec(ticker="TCS", notional=5_000))
+    w.fail_with = OrderOutcomeUnknown(la.approved_reference(o2["id"]), requests.ReadTimeout("x"))
+    a.approve(o2["id"], "app")
+    sess = lookup_session(NO_ORDER)
+    gid = done["order"]["groww_order_id"]
+    sess.table[("GET", f"/order/status/{gid}")] = ok({"groww_order_id": gid, "order_status": "OPEN", "filled_quantity": 0})
+    monkeypatch.setattr(la, "build_deps", _with_fake_world(w, la.build_deps))
+    w.now += timedelta(seconds=61)
+    la.resolve_outstanding(settings, broker(sess))        # one read per tick: the never-read placed order goes first
+    assert any(f"/order/status/{gid}" in c[1] for c in sess.calls) and not any("/order/status/reference/" in c[1] for c in sess.calls)
+    w.now += timedelta(seconds=61)
+    la.resolve_outstanding(settings, broker(sess))        # now the unknown look-up has the slot
+    assert len([c for c in sess.calls if "/order/status/reference/" in c[1]]) == 1
+    for _ in range(4):                                    # a long run of unknown look-ups never starves the placed order
+        w.now += timedelta(seconds=61)
+        la.resolve_outstanding(settings, broker(sess))
+    assert len([c for c in sess.calls if f"/order/status/{gid}" in c[1]]) >= 2
+    assert reads_only(sess)
+
+
+def test_the_watchs_failed_order_email_is_recognised_from_state_json(settings):
+    w, a, done = _placed_in(settings)
+    deps = la.build_deps(settings, "live", groww=broker(lookup_session(ok({}))))
+    gid = done["order"]["groww_order_id"]
+    import json as _json
+    sp = settings.state_dir / "state.json"
+    sp.write_text(_json.dumps({"live_orders": [{"groww_order_id": gid, "status": "open"}]}))
+    assert deps.told_failure(done) is False
+    sp.write_text(_json.dumps({"live_orders": [{"groww_order_id": gid, "status": "failed"}]}))
+    assert deps.told_failure(done) is True and deps.told_failure({"order": {}}) is False
+
+
+def test_a_recommendation_blocked_by_an_open_order_is_noted_once_a_day_and_shown(settings, monkeypatch):
+    w, a, done = _placed_in(settings)
+    sent = []
+
+    class N:
+        def send(self, subject, body, **kw):
+            sent.append((subject, body))
+    monkeypatch.setattr(la, "approvals_for", lambda s, mode=None, groww=None: a)
+    recm = {"action": "buy", "ticker": "ITC", "suggested_notional_usd": 5_000, "headline": "h", "confidence": "high"}
+    assert la.offer_for_recommendation(settings, recm, N()) is None
+    assert la.offer_for_recommendation(settings, recm, N()) is None
+    assert len(sent) == 1 and f"(#{done['code']})" in sent[0][1] and "placed and not fully filled" in sent[0][1]
+
+
+def test_offer_outcome_accepts_a_placed_offer_and_lists_what_is_outstanding(cmdline_placed):
+    c = cmdline_placed
+    code, out = c.run("--list")
+    assert code == 0 and f"#{c.done['code']}" in out and "placed" in out and "1 live offer(s)" in out
+    c.w.statuses[c.gid] = {"status": "open", "order_status": "OPEN", "filled_quantity": 0}
+    code, out = c.run(c.done["code"])
+    assert code == 0 and "still open" in out
+    c.w.statuses[c.gid] = {"status": "filled", "order_status": "EXECUTED", "filled_quantity": c.done["qty"], "average_fill_price": 421.0}
+    code, out = c.run(c.done["code"])
+    assert code == 0 and "done" in out and c.a.book.get(c.done["id"])["status"] == "done"
+    code, out = c.run("--list")
+    assert "Nothing needs resolving" in out
+
+
+def test_offer_outcome_not_placed_on_a_placed_offer_follows_the_same_rules(cmdline_placed):
+    c = cmdline_placed
+    c.w.statuses[c.gid] = {"status": "open", "order_status": "OPEN", "filled_quantity": 0}
+    code, out = c.run(c.done["code"], "--not-placed")
+    assert code == 1 and "Groww has this order" in out and c.a.book.get(c.done["id"])["status"] == "placed"
+    c.w.statuses[c.gid] = {"status": "open", "order_status": None, "filled_quantity": 0}
+    code, out = c.run(c.done["code"], "--not-placed")
+    assert code == 1 and "--without-lookup" in out
+    code, out = c.run(c.done["code"], "--not-placed", "--without-lookup")
+    assert code == 0 and c.a.book.get(c.done["id"])["status"] == "failed"
+
+
+def test_offer_outcome_placed_records_the_final_fill_of_a_placed_offer(cmdline_placed):
+    c = cmdline_placed
+    c.w.statuses[c.gid] = {"status": "open", "order_status": None, "filled_quantity": 0}
+    code, out = c.run(c.done["code"], "--placed", str(c.done["qty"]), "420", "--without-lookup")
+    assert code == 0 and c.a.book.get(c.done["id"])["status"] == "done" and c.a.book.ledger("live")["ITC"]["qty"] == c.done["qty"]
+
+
+@pytest.fixture
+def cmdline_placed(settings, monkeypatch, capsys):
+    monkeypatch.chdir(settings.state_dir.parent)
+    monkeypatch.setenv("STATE_DIR", str(settings.state_dir))
+    monkeypatch.setenv("GROWW_LIVE_ORDERS", "true")
+    w, a, done = _placed_in(settings)
+    monkeypatch.setattr(la, "approvals_for", lambda s, mode=None, groww=None: a)
+
+    def run(*argv):
+        capsys.readouterr()
+        code = cli.main(["offer-outcome", *argv])
+        cap = capsys.readouterr()
+        return code, cap.out + cap.err
+    return SimpleNamespace(run=run, w=w, a=a, done=done, gid=done["order"]["groww_order_id"], dir=settings.state_dir)

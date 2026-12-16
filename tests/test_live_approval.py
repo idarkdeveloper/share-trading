@@ -272,3 +272,12 @@ def test_an_exception_when_the_offer_cannot_even_be_read_is_not_worded_not_place
     bot.a.book.get = get                              # type: ignore[method-assign]
     bot.bot.handle(tap(f"lo:{o['id']}:pl"))
     assert "Not placed" not in bot.api.texts()[-1] and "Check Groww now" in bot.api.texts()[-1]
+
+
+@pytest.mark.parametrize("status, words", [("executing", "being placed right now"), ("placed", "placed and open at Groww")])
+def test_a_second_press_on_an_order_that_is_being_placed_or_is_open_is_not_worded_not_placed(bot, status, words):
+    o = bot.a.make_offer(rec(notional=7_600))
+    bot.a.book.update(o["id"], ("pending",), status=status)
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    last = bot.api.texts()[-1]
+    assert words in last and "Not placed" not in last and bot.w.placed == []

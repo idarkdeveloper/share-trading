@@ -947,7 +947,14 @@ class CommandBot:
                 except Refused as r:
                     from .live_offers import UNKNOWN_SENTENCE
                     # a second press on an offer whose outcome is not known: say that, never "Not placed"
-                    self.reply(e(r) if str(r) == UNKNOWN_SENTENCE else f"Not placed: {e(r)}")
+                    if str(r) == UNKNOWN_SENTENCE:
+                        self.reply(e(r))
+                    elif str(r).startswith("This offer is already executing"):   # a second press while the first is being placed
+                        self.reply("This offer is being placed right now. Wait for its result; nothing more was sent.")
+                    elif str(r).startswith("This offer is already placed"):
+                        self.reply("This offer's order is placed and open at Groww; nothing more was sent.")
+                    else:
+                        self.reply(f"Not placed: {e(r)}")
                 except Exception as ex:  # noqa: BLE001
                     log.exception("approved order failed")
                     self.reply(self._after_exception(ap, oid, ex))
