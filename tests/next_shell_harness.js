@@ -4,6 +4,7 @@ const assert = require("assert");
 const path = require("path");
 const A = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "app.js"));
 const F_ = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "components", "format.js"));
+F_.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const ModeBanner = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "components", "mode-banner.js"));
 
 const failures = []; let n = 0;

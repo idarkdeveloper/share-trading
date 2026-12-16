@@ -31,6 +31,8 @@
   function link(sym) {
     return typeof sym === "string" && sym === sym.toUpperCase() && Research.validSymbol(sym) ? '<a class="sg-sym" href="' + F.esc(Address.build("research", {stock: sym})) + '">' + esc(sym) + "</a>" : esc(sym);
   }
+  // the page's closed-by-default block; a draw called without the page (a test) gets the summary as a plain heading above the content
+  function foldOf(ui) { return ui && typeof ui.fold === "function" ? ui.fold : function (key, summary, inner) { return '<h3 class="sg-sub">' + esc(summary) + "</h3>" + inner; }; }
   function jobHtml(job) { return job ? '<p class="sg-job" data-kind="' + F.esc(job.kind) + '" data-tone="' + (job.kind === "running" ? "warning" : "loss") + '">' + esc(job.text) + "</p>" : ""; }
   // an empty slot that the engine's job list has news for (a first run going, or one that failed) shows that line above the usual sentence
   function notReady(m) {
@@ -43,7 +45,6 @@
   function factorDraw(st, params, now) {
     var m = Model.portfolio(st, now);
     if (m.state !== "ready") return notReady(m);
-    var job = m.job ? '<p class="sg-job" data-kind="' + F.esc(m.job.kind) + '" data-tone="' + (m.job.kind === "running" ? "warning" : "loss") + '">' + esc(m.job.text) + "</p>" : "";
     var table = m.table.length ? box("The portfolio against its comparisons", [["Portfolio"], ["Total return", "right"], ["Per year", "right"], ["Worst fall", "right"], ["Volatility a year", "right"]], m.table.map(function (r) {
       return '<tr data-row="' + F.esc(r.label) + '"><td class="sg-name">' + esc(r.label) + "</td>" + toned(r.totalTone, r.total, "right") + toned(r.cagrTone, r.cagr, "right") +
         '<td data-align="right">' + esc(r.worst) + '</td><td data-align="right">' + esc(r.volatility) + "</td></tr>";
@@ -53,13 +54,13 @@
     var tiles = '<div class="sg-tiles">' + m.facts.map(function (f) { return Metric.html({label: f.label, value: f.value, tone: "none"}); }).join("") + "</div>";
     var picks = m.picks ? '<p class="sg-note">Last picks, ' + esc(m.picks.date) + " (" + esc(m.picks.eligible) + " eligible)" + (m.picks.symbols.length ? ":</p>" : ": none, the portfolio stayed in cash.</p>") +
       (m.picks.symbols.length ? '<ul class="sg-picks">' + m.picks.symbols.map(function (s) { return "<li>" + link(s) + "</li>"; }).join("") + "</ul>" : "") : "";
-    var body = '<p class="sg-lead-line">' + esc(m.period) + "</p>" + job + chart + table + tiles + picks +
+    var body = '<p class="sg-lead-line">' + esc(m.period) + "</p>" + jobHtml(m.job) + chart + table + tiles + picks +
       m.assumptions.map(function (a) { return '<p class="sg-note">' + esc(a) + "</p>"; }).join("") + '<p class="sg-note sg-caveat">' + esc(m.caveat) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
     return {state: "ready", body: body, chart: m.chart ? {title: m.chart.title, points: m.chart.points, compare: m.chart.compare} : null};
   }
 
   function luckDraw(st, params, now, ui) {
-    var fold = ui && typeof ui.fold === "function" ? ui.fold : function (key, summary, inner) { return '<h3 class="sg-sub">' + esc(summary) + "</h3>" + inner; };
+    var fold = foldOf(ui);
     var sl = st && st.ok === true && st.data && typeof st.data === "object" ? st.data.signal_lab : null;
     var m = Model.validation(st, sl, now);
     if (m.state !== "ready") return notReady(m);
@@ -77,13 +78,13 @@
       m.resample ? pairs(m.resample, "resample") : '<p class="sg-note">' + esc(m.resampleNote) + "</p>");
     var flatter = fold("luck-bias", "What could flatter the result: " + m.bias[0].value, pairs(m.bias, "bias"));
     var tried = fold("luck-trials", "Tries counted: portfolio sizes tried " + m.trials[0].value, pairs(m.trials, "trials"));
-    var body = head + walk + odds + resample + flatter + tried + '<p class="sg-note">' + esc(m.notServed) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
+    var body = jobHtml(m.job) + head + walk + odds + resample + flatter + tried + '<p class="sg-note">' + esc(m.notServed) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
     return {state: "ready", body: body};
   }
 
   // ---- the signal lab -----------------------------------------------------------------------------------------------------------
   function signalsDraw(st, params, now, ui) {
-    var fold = ui && typeof ui.fold === "function" ? ui.fold : function (key, summary, inner) { return inner; };
+    var fold = foldOf(ui);
     var sl = st && st.ok === true && st.data && typeof st.data === "object" ? st.data.signal_lab : null;
     var m = Tools.signals(st, Tools.horizon(sl, params && params.h), now);
     if (m.state !== "ready") return notReady(m);
@@ -150,10 +151,10 @@
   function dealsDraw(st, params, now, ui) {
     var m = Tools.deals(st, now);
     if (m.state !== "ready") return notReady(m);
+    var fold = foldOf(ui);
     var sides = m.sides.length ? box("Excess return of the stock over the index after each deal", [["What"], ["Days"], ["Deals", "right"], ["Mean", "right"], ["Median", "right"], ["Right"]], m.sides.map(function (r) {
       return "<tr><td>" + esc(r.side) + "</td><td>" + esc(r.h) + '</td><td data-align="right">' + esc(r.n) + "</td>" + toned(r.mean.tone, r.mean.text, "right") + toned(r.median.tone, r.median.text, "right") + '<td data-align="right">' + esc(r.hit) + "</td></tr>";
     }).join("")) : "";
-    var fold = ui && typeof ui.fold === "function" ? ui.fold : function (key, summary, inner) { return inner; };
     var people = m.people.length ? fold("deals-people", "Each followed investor, at " + m.peopleHorizon + " days (" + m.people.length + ")", box("Each followed investor", [["Investor"], ["Deals priced", "right"], ["Buys", "right"], ["Buys: mean after charges", "right"], ["Buys right", "right"], ["Sells", "right"], ["Sells right", "right"]],
       m.people.map(function (r) { return "<tr><td>" + esc(r.name) + '</td><td data-align="right">' + esc(r.priced) + '</td><td data-align="right">' + esc(r.buys) + "</td>" + toned(r.buysMean.tone, r.buysMean.text, "right") + '<td data-align="right">' + esc(r.buysHit) + '</td><td data-align="right">' + esc(r.sells) + '</td><td data-align="right">' + esc(r.sellsHit) + "</td></tr>"; }).join(""))) : "";
     var who = m.byWho.length ? fold("deals-who", "Buys by who traded, " + (m.byWhoHorizon === null ? "at the run's last horizon" : "at " + m.byWhoHorizon + " days") + ", after charges (" + m.byWho.length + ")",

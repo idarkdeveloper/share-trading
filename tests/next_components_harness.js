@@ -4,6 +4,7 @@ const assert = require("assert");
 const path = require("path");
 const dir = path.join(__dirname, "..", "trading_agent", "ui", "next", "components");
 const F = require(path.join(dir, "format.js")), Fresh = require(path.join(dir, "freshness.js"));
+F.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const Card = require(path.join(dir, "metric-card.js")), Mode = require(path.join(dir, "mode-banner.js"));
 const Ana = require(path.join(dir, "analysis-card.js")), Risk = require(path.join(dir, "risk-panel.js"));
 const Badge = require(path.join(dir, "status-badge.js")), Empty = require(path.join(dir, "empty-state.js"));
@@ -79,7 +80,7 @@ check("esc", () => {
 check("ist", () => {
   assert.strictEqual(F.ist(null), "time not known");
   assert.strictEqual(F.ist("garbage"), "time not known");
-  assert.ok(/IST$/.test(F.ist("2026-12-14T13:42:00+05:30")));
+  assert.ok(/IST$/.test(F.ist("2026-12-14T13:42:00+05:30", null)));
 });
 check("ist is India time whatever the process zone, and today is judged in India", () => {
   const now = "2026-12-14T10:00:00+05:30";
@@ -94,8 +95,8 @@ check("ist is India time whatever the process zone, and today is judged in India
   for (const v of ["", "   ", {}, undefined]) assert.strictEqual(F.ist(v, now), "time not known");
 });
 check("freshness words", () => {
-  assert.ok(Fresh.html({state: "fresh", asOf: "2026-12-14T13:42:00+05:30"}).includes("Fresh · as of"));
-  assert.ok(Fresh.html({state: "stale", asOf: "2026-12-14T09:00:00+05:30", why: "stopped"}).includes("· stopped"));
+  assert.ok(Fresh.html({state: "fresh", asOf: "2026-12-14T13:42:00+05:30", now: null}).includes("Fresh · as of"));
+  assert.ok(Fresh.html({state: "stale", asOf: "2026-12-14T09:00:00+05:30", now: null, why: "stopped"}).includes("· stopped"));
   assert.ok(Fresh.html({state: "unavailable", why: "NSE did not answer"}).includes("Unavailable · NSE did not answer"));
   assert.ok(Fresh.html({state: "unknown"}).includes("Time not verified"));
   assert.ok(Fresh.html({state: "bogus"}).includes("Time not verified"));
@@ -104,7 +105,7 @@ check("fresh without a usable time is never called fresh; bad arguments do not t
   assert.ok(Fresh.html({state: "fresh"}).includes("Time not verified"));
   assert.ok(Fresh.html({state: "fresh", asOf: "junk"}).includes("Time not verified"));
   for (const v of [null, undefined, "x", 5]) assert.ok(Fresh.html(v).includes("Time not verified"));
-  assert.ok(!/data-tone="profit"/.test(Fresh.html({state: "stale", asOf: "2026-12-14T09:00:00+05:30"})));
+  assert.ok(!/data-tone="profit"/.test(Fresh.html({state: "stale", asOf: "2026-12-14T09:00:00+05:30", now: null})));
 });
 check("everything escapes engine text", () => {
   const outs = [Badge.html("ok", EVIL), Fresh.html({state: "stale", why: EVIL}), Card.html({label: EVIL, value: EVIL, sub: EVIL}),
@@ -148,7 +149,7 @@ check("analysis card shows only the confidence it was given", () => {
   assert.ok(Ana.html({...base, confidence: 0}).includes("<dd>0</dd>"));
   assert.ok(/data-tone="warning"/.test(h) && !/data-tone="profit"/.test(h));   // a failed filter is not profit
   assert.ok(!Ana.html({...base, filters: undefined}).includes("Not passed"));   // missing data is not a failed check
-  assert.ok(Ana.html({...base, asOf: "2026-12-14T13:42:00+05:30"}).includes("IST"));
+  assert.ok(Ana.html({...base, asOf: "2026-12-14T13:42:00+05:30", now: null}).includes("IST"));
 });
 check("analysis card: missing filter data and a missing reason read Not available; only an explicit failure reads Not passed", () => {
   const base = {symbol: "ITC", call: "BUY", permission: "p", order: "o"};
@@ -275,8 +276,8 @@ check("ist: epoch seconds, zero and negatives are not times; impossible dates do
 });
 check("freshness takes a numeric asOf exactly when ist does", () => {
   const ms = Date.UTC(2026, 11, 14, 8, 12);
-  assert.ok(Fresh.html({state: "fresh", asOf: ms}).includes("Fresh · as of"));
-  assert.ok(Fresh.html({state: "stale", asOf: ms}).includes("Stale · from"));
+  assert.ok(Fresh.html({state: "fresh", asOf: ms, now: null}).includes("Fresh · as of"));
+  assert.ok(Fresh.html({state: "stale", asOf: ms, now: null}).includes("Stale · from"));
   for (const v of [0, 1765700000, -5, NaN]) assert.ok(Fresh.html({state: "fresh", asOf: v}).includes("Time not verified"), String(v));
   assert.ok(Fresh.html({state: "fresh", asOf: "2026-02-30T10:00Z"}).includes("Time not verified"));
 });
@@ -1344,7 +1345,7 @@ check("section: a hostile id becomes section, a good id reaches the retry button
   assert.ok(!Sect.html({id: "x", title: "T", state: "ready", body: "", retry: true}).includes("<button"));
 });
 check("section: freshness appears when given and bad arguments do not throw", () => {
-  const h = Sect.html({id: "x", title: "T", state: "ready", body: "", freshness: {state: "stale", asOf: "2026-12-14T09:00:00+05:30", why: "saved copy"}});
+  const h = Sect.html({id: "x", title: "T", state: "ready", body: "", freshness: {state: "stale", asOf: "2026-12-14T09:00:00+05:30", now: null, why: "saved copy"}});
   assert.ok(h.includes("Stale · from") && h.includes("saved copy"));
   assert.ok(!Sect.html({id: "x", title: "T", state: "ready", body: ""}).includes("freshness"));
   assert.ok(Sect.html({id: "x", title: "T", state: "loading", freshness: {state: "fresh"}}).includes("Time not verified"));
@@ -1443,7 +1444,7 @@ check("metric card: the sub-line may wrap only between its dot-separated parts, 
   assert.ok(Card.html({label: "L", value: 1, sub: "<i> · x"}).includes('<span class="nb">&lt;i&gt;</span>') && !Card.html({label: "L", value: 1, sub: ""}).includes("metric-sub"));
 });
 check("analysis card: compact keeps the five things apart, shows the call as a badge, and leaves the default alone", () => {
-  const o = {symbol: "SAMPLE-A", reason: "why", call: "Buy", confidence: undefined, filters: null, permission: "Needs your approval", order: "No order linked", asOf: "2026-12-15T05:00:00+00:00"};
+  const o = {symbol: "SAMPLE-A", reason: "why", call: "Buy", confidence: undefined, filters: null, permission: "Needs your approval", order: "No order linked", asOf: "2026-12-15T05:00:00+00:00", now: null};
   const c = Ana.html({...o, compact: true});
   assert.ok(c.includes("analysis-compact") && /<span class="badge" data-kind="ok">Buy<\/span>/.test(c) && c.includes("Not supplied") && c.includes("Buy filters") && c.includes("Not available") && c.includes("Needs your approval") && c.includes("No order linked"));
   assert.ok(!c.includes("Claude's call")); assert.ok(/data-kind="bad">Sell</.test(Ana.html({...o, call: "Sell", compact: true}))); assert.ok(/data-kind="muted">Hold</.test(Ana.html({...o, call: "Hold", compact: true})));
@@ -1508,16 +1509,31 @@ acheck("drawer: scroll lock is put back to what it was, however the drawer close
 
 check("ist never reads the real clock: with no clock (none, null or not a time) it gives the full date, whatever today is; with the page's clock it is relative to it", () => {
   const t = "2026-12-14T13:42:00+05:30";
-  for (const none of [undefined, null, NaN, {}, true]) assert.strictEqual(F.ist(t, none), "14 Dec 2026, 13:42 IST", String(none));
+  for (const none of [null, NaN, {}, true]) assert.strictEqual(F.ist(t, none), "14 Dec 2026, 13:42 IST", String(none));
+  assert.throws(() => F.ist(t), /no clock/, "a missing clock fails under the harness"); assert.throws(() => F.ist(t, undefined), /no clock/); F.requireClock(false); assert.strictEqual(F.ist(t), "14 Dec 2026, 13:42 IST", "outside the harness a missing clock still never reads the real clock"); F.requireClock(true);
   assert.strictEqual(F.ist(t, Date.UTC(2026, 11, 14, 9, 0)), "13:42 IST"); assert.strictEqual(F.ist(t, Date.UTC(2031, 0, 5, 9, 0)), "14 Dec 2026, 13:42 IST", "another day is judged by the clock given");
   const real = Date.now; Date.now = () => { throw new Error("the real clock was read"); };
   const RealDate = global.Date; global.Date = class extends RealDate { constructor(...a) { if (!a.length) throw new Error("the real clock was read"); super(...a); } static now() { throw new Error("the real clock was read"); } };
-  try { assert.strictEqual(F.ist(t, null), "14 Dec 2026, 13:42 IST"); assert.strictEqual(F.ist(t), "14 Dec 2026, 13:42 IST"); } finally { global.Date = RealDate; Date.now = real; }
+  try { assert.strictEqual(F.ist(t, null), "14 Dec 2026, 13:42 IST"); } finally { global.Date = RealDate; Date.now = real; }
+});
+check("a missing clock fails the harness in the components that format a time; null is the only way to say there is none", () => {
+  const at = "2026-12-14T13:42:00+05:30";
+  assert.throws(() => Fresh.html({state: "fresh", asOf: at}), /no clock/); assert.throws(() => Fresh.html({state: "stale", asOf: at}), /no clock/);
+  assert.throws(() => Ana.html({symbol: "S", asOf: at}), /no clock/); assert.throws(() => Ana.html({symbol: "S", asOf: at, compact: true}), /no clock/);
+  assert.throws(() => Sect.html({id: "x", title: "T", state: "ready", body: "", freshness: {state: "fresh", asOf: at}}), /no clock/);
+  assert.ok(Ana.html({symbol: "S", asOf: at, now: null}).includes("As of 14 Dec 2026, 13:42 IST")); assert.ok(Ana.html({symbol: "S", asOf: at, now: Date.UTC(2026, 11, 14, 9, 0)}).includes("As of 13:42 IST"));
+  assert.doesNotThrow(() => Fresh.html({state: "unknown"})); assert.doesNotThrow(() => Fresh.html({state: "fresh", asOf: "junk"}));   // no time to format: no clock needed
 });
 check("freshness: without the page's clock the time carries its date; with it, the clock decides", () => {
   const at = "2026-12-14T13:42:00+05:30";
-  assert.ok(Fresh.html({state: "fresh", asOf: at}).includes("Fresh · as of 14 Dec 2026, 13:42 IST")); assert.ok(Fresh.html({state: "stale", asOf: at}).includes("Stale · from 14 Dec 2026, 13:42 IST"));
+  assert.ok(Fresh.html({state: "fresh", asOf: at, now: null}).includes("Fresh · as of 14 Dec 2026, 13:42 IST")); assert.ok(Fresh.html({state: "stale", asOf: at, now: null}).includes("Stale · from 14 Dec 2026, 13:42 IST"));
   assert.ok(Fresh.html({state: "fresh", asOf: at, now: Date.UTC(2026, 11, 14, 9, 0)}).includes("Fresh · as of 13:42 IST"));
+});
+
+check("format: day is the one calendar-day formatter (a real day or null), MONTHS the one month list", () => {
+  assert.strictEqual(F.day("2026-12-15"), "15 Dec 2026"); assert.strictEqual(F.day("2026-01-05T10:00:00+05:30"), "5 Jan 2026"); assert.strictEqual(F.day("2028-02-29"), "29 Feb 2028");
+  for (const bad of ["2026-02-30", "2026-13-01", "2026-00-10", "15 Dec 2026", "", null, undefined, 5, {}, "2026-12"]) assert.strictEqual(F.day(bad), null, String(bad));
+  assert.deepStrictEqual(F.MONTHS, ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
 });
 
 (async () => {

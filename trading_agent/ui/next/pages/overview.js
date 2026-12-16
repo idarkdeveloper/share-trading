@@ -75,9 +75,9 @@
       '<a class="ov-more" href="#deals">View all →</a>';
   }
 
-  function latestBody(list) {
+  function latestBody(list, clock) {
     return '<p class="ov-note">Claude\'s views, not orders.</p><div class="ov-cards">' +
-      list.map(function (c) { return Analysis.html({compact: true, symbol: c.symbol, reason: c.reason, call: c.call, confidence: c.confidence, filters: c.filters, permission: c.permission, order: c.order, asOf: c.asOf}); }).join("") + '</div><a class="ov-more" href="#research">View all →</a>';
+      list.map(function (c) { return Analysis.html({compact: true, symbol: c.symbol, reason: c.reason, call: c.call, confidence: c.confidence, filters: c.filters, permission: c.permission, order: c.order, asOf: c.asOf, now: clock}); }).join("") + '</div><a class="ov-more" href="#research">View all →</a>';
   }
 
   function headBody(h) { return '<p class="ov-line">' + esc(h.sentence) + "</p>"; }
@@ -94,7 +94,7 @@
     if (state === "empty") return section(name, {state: "empty", message: name === "latest" ? "No recommendations yet." : part ? (part.message || part.line) : undefined, freshness: name === "headline" ? m.headline.freshness : undefined});
     var body = {headline: function () { return headBody(m.headline); }, needs: function () { return chips(m); }, since: function () { return sinceBody(m.sinceLastVisit, clock); },
       chart: function () { return '<div data-chart-mount></div>'; }, regime: function () { return regimeBody(m.regime, extra === true); }, status: function () { return statusBody(m.status); },
-      investors: function () { return investorsBody(m.investors); }, latest: function () { return latestBody(m.latest); }}[name]();
+      investors: function () { return investorsBody(m.investors); }, latest: function () { return latestBody(m.latest, clock); }}[name]();
     if (name === "headline") return body;   // a short muted line under the tiles; a Section frame only when it is empty or failed
     return section(name, {state: "ready", body: body});
   }

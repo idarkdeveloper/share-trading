@@ -10,6 +10,7 @@ const OverviewModel = require(path.join(dir, "pages", "overview-model.js"));
 const LastVisit = require(path.join(dir, "state", "last-visit.js"));
 const OverviewPage = require(path.join(dir, "pages", "overview.js"));
 const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const PortfolioPage = require(path.join(dir, "pages", "portfolio.js"));
 const PortfolioModel = require(path.join(dir, "pages", "portfolio-model.js"));
 const HoldingsFreshness = require(path.join(dir, "pages", "holdings-freshness.js"));
@@ -599,6 +600,7 @@ check("overview page: first paint is loading everywhere, then every section sett
     if (state === "line") { assert.ok(r.root.html(k).includes("Read from Groww at 10:29 IST.") && !r.root.html(k).includes("data-section")); continue; }
     assert.ok(r.root.html(k).includes('data-section="' + SECTIONS[k] + '"') && r.root.html(k).includes('data-state="' + state + '"'), k + ": " + r.root.html(k).slice(0, 160));
   }
+  assert.ok(/analysis-asof">As of 07:30 IST</.test(r.root.html("latest")), "the latest cards carry the page's clock: the short form for today, not a full date");
   const tiles = r.root.html("tiles").replace(/<wbr>/g, "");   // the figure's optional break points are tested on the Metric itself
   assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss") && tiles.replace(/<[^>]*>/g, "").includes("▼ −₹200") && tiles.includes('<span class="nb">▼ −</span>₹200') && tiles.includes("▼ −0.80%") && tiles.includes("on holdings") && !tiles.includes("▼ −₹200 (") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
   assert.strictEqual((tiles.match(/<article class="metric/g) || []).length, 6); assert.strictEqual((tiles.match(/<svg class="icon"/g) || []).length, 6); assert.ok(tiles.includes("₹50,000") && tiles.includes("As of 10:25 IST"));
@@ -681,6 +683,7 @@ check("overview page: after a retry, the regime Refresh or Mark all seen, focus 
 check("overview page: Mark all seen stores the model's marker and hides the section", async () => {
   const lv = {at: "2026-12-14T00:00:00+00:00", deals: [K[0]]}; const r = rig2(null, {lastVisit: lv}); await r.page.render(r.root);
   assert.ok(r.root.html("since").includes('data-state="ready"') && r.root.html("since").includes("4 new disclosed deals") && /Input to research/.test(r.root.html("since")) && r.root.html("since").includes('data-action="mark-seen"'));
+  assert.ok(r.root.html("since").includes("Since 14 Dec, 05:30 IST") && !r.root.html("since").includes("14 Dec 2026"), "the since line is made from the page's clock");
   r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); assert.deepStrictEqual(r.marks[0], {at: "2026-12-15T05:00:00+00:00", deals: [K[0], K[1], K[2], K[3], K[4]]}); assert.strictEqual(r.root.html("since"), "");
   r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); r.page.leave();
 });
@@ -1492,6 +1495,19 @@ check("metric tiles: a figure may break only after its sign and at its group com
   assert.ok(h.includes('<span class="nb">▼ −</span>₹1,<wbr>23,<wbr>45,<wbr>67,<wbr>890.50'), h);
   assert.ok(!/<wbr>[^<]*<wbr>[^<]{0,1}<\/div>/.test(h)); assert.ok(!Metric.html({label: "x", value: "<b>1,2</b>"}).includes("<b>"));
   assert.ok(!Metric.html({label: "x", value: "Not available"}).includes("<wbr>"));
+});
+
+check("clock: the overview's market chip, the portfolio's news and reports and the allocation are made from the page's clock (a short time today, the day on another day)", async () => {
+  const raw = live(); raw.freshness.data.market_open = false;
+  const chip = (now) => OverviewModel.build(raw, now, null).status[0].text;
+  assert.strictEqual(chip(NOW), "Market closed · prices from 14 Dec, 15:30 IST close"); assert.strictEqual(chip(Date.parse("2026-12-14T12:00:00Z")), "Market closed · prices from 15:30 IST close");
+  const n = (now) => PortfolioModel.news({news: res(FA.news)}, now).items[0].time, first = FA.news.items[0].published;
+  assert.strictEqual(n(NOW), Format.ist(first, NOW)); assert.notStrictEqual(n(NOW), n(NOW + 3 * 86400000), "the clock decides");
+  assert.strictEqual(n(Date.parse(first)), Format.ist(first, Date.parse(first)));
+  const rp = (now) => JSON.stringify(PortfolioModel.reports({reports: res(FR.reports)}, now)); assert.ok(/Imported /.test(rp(NOW)) && rp(NOW) !== rp(NOW + 60 * 86400000), "the reports' import time is made from the page's clock");
+  const r = pfRig(); await r.page.render(r.root); await settle(); await settle(); await settle();
+  const news = r.root.html("pf-news"), at = PortfolioModel.news({news: res(FA.news)}, NOW).asOf, want = "Fresh · as of " + Format.ist(at, NOW);
+  assert.ok(news.includes(want) && !/Fresh · as of \d+ \w+ 20\d\d,/.test(news), "the news freshness is made from the page's clock: " + want); r.page.leave();
 });
 
 (async () => {

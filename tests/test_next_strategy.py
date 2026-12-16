@@ -243,7 +243,7 @@ def test_strategy_tools_shapes_are_the_engines_shapes():
     from trading_agent.screen import run_screen
     from tests import next_strategy_answers as built
     fx = _fxt()
-    assert set(fx) == {"signal_verdicts", "state_signals", "state_signals_pit", "state_screen", "state_screen_quality", "state_deals_one", "state_deals_all", "state_deals_unpriced", "state_tools_failed", "state_tools_running", "state_full"}
+    assert set(fx) == {"signal_verdicts", "state_signals", "state_signals_pit", "state_screen", "state_screen_quality", "state_deals_one", "state_deals_all", "state_deals_unpriced", "state_tools_failed", "state_tools_running", "state_full", "state_tools_firstrun"}
     assert set(fx["signal_verdicts"]) == {"predictive", "could be luck", "too small to trade", "reversed", "no edge", "not enough data"} and all(w == v["verdict"] for w, v in fx["signal_verdicts"].items())
     assert set(fx["signal_verdicts"]["not enough data"]) == {"periods", "verdict"} and {"periods", "ic", "t_stat", "top_minus_bottom", "top_beats_index_share", "verdict"} <= set(fx["signal_verdicts"]["predictive"])
     cost = fx["state_signals"]["signal_lab"]["round_trip_cost"]
@@ -335,6 +335,9 @@ def test_every_world_the_browser_check_draws_is_one_engine_world():
     assert all(full[k] is not None for k in ("factor_backtest", "screen", "signal_lab", "backtest")) and full["running_jobs"] == []
     assert [j["kind"] for j in full["jobs"]] == ["factor_backtest", "screen", "signal_lab", "backtest"] and all(j["ok"] for j in full["jobs"])
     assert paper["accounts"][0]["started"] is True and paper["accounts"][0]["strategy_return"] == full["forward"]["strategy_return"]
+    first = _fxt()["state_tools_firstrun"]   # the engine just started: no result of any tool, the first signal lab going
+    assert all(first[k] is None for k in ("factor_backtest", "screen", "signal_lab", "backtest")) and [j["kind"] for j in first["running_jobs"]] == ["signal_lab"] and [j["finished_at"] for j in first["jobs"]] == [None]
+    assert paper["accounts"][0]["strategy_return"] == first["forward"]["strategy_return"]
     bt = _fxb()
     for k in ("state_factor", "state_factor_luck", "state_factor_noisy", "state_factor_old"):
         f = bt[k]["factor_backtest"]

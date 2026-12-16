@@ -40,12 +40,15 @@ function shotsPlan(argv, env) {
   const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7 }[flags[0]] || OUT;
   const dir = flags[0] === '--stage7' && env.STAGE7_SHOTS ? path.resolve(env.STAGE7_SHOTS) : own;
   if (dir !== own && [OUT, OUT5, OUT6, OUT7].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  return { dir, own };
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : /\.jpg$/ };
 }
-function clearShots(dir) {
+const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
+function clearShots(dir, pattern) {
+  pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
   let n = 0;
-  for (const f of fs.readdirSync(dir, { withFileTypes: true })) if (f.isFile() && /\.jpg$/.test(f.name)) { fs.unlinkSync(path.join(dir, f.name)); n++; }
+  for (const f of fs.readdirSync(dir, { withFileTypes: true })) if (f.isFile() && pattern.test(f.name)) { fs.unlinkSync(path.join(dir, f.name)); n++; }
   return n;
 }
 let SHOTS_DIR7 = OUT7;
@@ -1295,7 +1298,7 @@ async function runResearch6(browser, base, problems, shots) {
 // ===================== Stage 7: the Strategy lab (friction gate, settings in force, paper accounts), fed from tests/fixtures/next/strategy-accounts.json =====
 // Read-only by construction: the fixture handler answers every GET (and fails the run on a GET without a fixture, on any POST and on any other host), and nothing on this
 // page can send anything. /api/backtest, /api/screen, /api/factor-backtest, /api/signal-lab and /api/jobs have no fixture on purpose: asking for one fails the run.
-// The five result slots that no code fills yet say plainly "Not on this page yet" (an empty state); a slot is taken out of STRATEGY_SLOTS as its task fills it. With --shots the pictures go to $STAGE7_SHOTS (default docs/design/rebuild/stage7).
+// Every result slot is filled by its own code; one with no result is an empty state. With --shots the pictures go to $STAGE7_SHOTS (default docs/design/rebuild/stage7).
 const STAGE7_STATES = [   // [name, state answer, paper answer of the SAME engine world, every width?, allowed HTTP errors, source of the state answer ('bt': strategy-backtest.json, 'bt0': accounts without a result)]
   ['live', 'state_forward_clear', 'paper', true, []],
   ['tripped', 'state_forward_tripped', 'paper_tripped', true, []],
@@ -1317,6 +1320,7 @@ const STAGE7_STATES = [   // [name, state answer, paper answer of the SAME engin
   ['deals-unpriced', 'state_deals_unpriced', 'paper', false, [], 'tools'],
   ['tools-failed', 'state_tools_failed', 'paper', false, [], 'tools'],
   ['tools-running', 'state_tools_running', 'paper', false, [], 'tools'],
+  ['first-run', 'state_tools_firstrun', 'paper', false, [], 'tools'],   // the engine just started and the first signal lab is going: the empty slot says so and does not invite a second start
   ['old', 'state_factor_old', 'paper_factor', false, [], 'bt'],   // an older result: no index fund and no price index row, compared with NIFTYBEES alone (made by the builder, validation by the engine)
   ['address', 'state_full', 'paper', false, [], 'tfull', 'strategy?h=60&acct=model'],   // opened from an address that names the 60-day horizon and the model account
   ['full', 'state_full', 'paper', true, [], 'tfull'],   // every section filled: every tool run on one server (strategy-tools.json, state_full), paired with its own paper answer
@@ -1325,7 +1329,6 @@ const STAGE7_STATES = [   // [name, state answer, paper answer of the SAME engin
   ['failing', 'state_forward_clear', 'paper_failed', false, [{ path: '/api/paper-accounts', status: 500 }]],   // the state read is fine, the paper route fails
   ['refreshfailed', 'state_forward_clear', 'paper', false, [{ path: '/api/paper-accounts', status: 500 }]],
 ];
-const STRATEGY_SLOTS = ['sg-signals', 'sg-screen', 'sg-deals'];   // the slots no code fills yet: each is an empty state
 function strategyAnswers(name, stateKey, paperKey, src) {
   const fx = FX('strategy-accounts'), ov = FX('overview-live'), hits = { paper: 0, state: 0, approvals: 0, freshness: 0 };
   let reads = 0, state = fx[stateKey];
@@ -1337,9 +1340,13 @@ function strategyAnswers(name, stateKey, paperKey, src) {
   return { '/api/state': () => (hits.state++, state), '/api/approvals': () => (hits.approvals++, { on: false }), '/api/freshness': () => (hits.freshness++, ov.freshness), __hits: hits,
     '/api/paper-accounts': name === 'refreshfailed' ? () => (hits.paper++, ++reads === 1 ? fx.paper : fx.paper_failed) : () => (hits.paper++, paperAns) };
 }
+// A flow that cannot continue (a control that is not there) is a named failure of its state and width, never a bare Playwright timeout that hides what was missing.
 async function strategy7Checks(page, st, width, fail) {
+  try { await strategy7Inner(page, st, width, fail); } catch (e) { fail(`the checks of ${st.name} stopped: ${String((e && e.message) || e).split('\n')[0]}`); }
+}
+async function strategy7Inner(page, st, width, fail) {
   const text = await page.evaluate(() => document.body.innerText);
-  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/i, /\bExecute\b/, /Buy now/i, /Paper buy/i, /Place (REAL |practice )?order/i]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  for (const bad of [/Loading…/, /\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/i, /\bExecute\b/, /Buy now/i, /Paper buy/i, /Place (REAL |practice )?order/i]) if (bad.test(text)) fail(`the page text holds ${bad}`);
   const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
   if (store.local.length || store.session.length || store.cookie) fail(`something is in browser storage: ${JSON.stringify(store)}`);
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
@@ -1347,7 +1354,7 @@ async function strategy7Checks(page, st, width, fail) {
   const sections = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')])));
   const READY = { full: ['sg-factor', 'sg-validation', 'sg-signals', 'sg-screen', 'sg-deals'], backtest: ['sg-factor', 'sg-validation'], old: ['sg-factor', 'sg-validation'], address: ['sg-factor', 'sg-validation', 'sg-signals', 'sg-screen', 'sg-deals'], 'backtest-pit': ['sg-factor', 'sg-validation'], 'backtest-novalidation': ['sg-factor', 'sg-validation'],
     'backtest-running': ['sg-factor', 'sg-validation', 'sg-screen'], 'backtest-failed-luck': ['sg-factor', 'sg-validation'], signal: ['sg-signals'], 'signal-pit': ['sg-signals'], screen: ['sg-screen'], 'screen-quality': ['sg-screen'],
-    'deals-backtest': ['sg-deals'], 'deals-one': ['sg-deals'], 'tools-failed': ['sg-signals', 'sg-screen', 'sg-deals'], 'tools-running': ['sg-signals', 'sg-screen', 'sg-deals'] };   // deals-unpriced: the deals section is an empty state ("No priced deals ...")
+    'deals-backtest': ['sg-deals'], 'deals-one': ['sg-deals'], 'tools-failed': ['sg-signals', 'sg-screen', 'sg-deals'], 'tools-running': ['sg-signals', 'sg-screen', 'sg-deals'], 'first-run': ['sg-signals'] };   // deals-unpriced: the deals section is an empty state ("No priced deals ...")
   const nothing = Object.fromEntries(['sg-factor', 'sg-validation', 'sg-signals', 'sg-screen', 'sg-deals'].map((n) => [n, (READY[st.name] || []).includes(n) ? 'ready' : 'empty']));   // a section with no result is an empty state, never a Loading… that never ends
   const friction = st.name === 'empty' ? 'empty' : 'ready';
   const want = { 'sg-friction': friction, 'sg-params': 'ready', 'sg-paper': st.name === 'failing' ? 'error' : 'ready', ...nothing };
@@ -1498,6 +1505,12 @@ async function strategy7Checks(page, st, width, fail) {
       if (!flat.includes('<img src=x onerror=alert(1)>') || !flat.includes('<b>(invented)</b>')) fail('the hostile caveat or reason is not shown as plain text');
     }
   }
+  if (st.name === 'first-run') {   // an empty slot with a first run going: the engine's own line, the promise that the result appears here, and no invitation to start a second run
+    const sig = await page.evaluate(() => { const e = document.querySelector('[data-section="sg-signals"]'); return e ? { text: e.innerText.replace(/\s+/g, ' '), job: !!e.querySelector('.sg-job[data-kind="running"]') } : null; });
+    if (!sig || !sig.job || !/Running now, started 09:05 IST: no progress line yet/.test(sig.text)) fail(`the signal lab slot does not show the first run in progress: ${JSON.stringify(sig)}`);
+    else if (!/Its result appears here when it finishes\./.test(sig.text) || /Run one from the Research tab/.test(sig.text)) fail(`the signal lab slot does not say the result will appear, or invites a second start: ${JSON.stringify(sig)}`);
+    for (const w of ['No factor screen has been run', 'No investor deals backtest has been run', 'No portfolio backtest has been run']) if (!flat.includes(w)) fail(`the first signal lab run changed the other slots: "${w}" is missing`);
+  }
   const toolStates = ['signal', 'signal-pit', 'screen', 'screen-quality', 'deals-backtest', 'deals-one', 'deals-unpriced', 'tools-failed', 'tools-running', 'full'];
   if (toolStates.includes(st.name)) {   // the signal lab, the factor screen and the investor deals backtest
     const again = 'To run it again, use the Research tab on the current dashboard.', sec = (n) => page.evaluate((x) => { const e = document.querySelector(`[data-section="${x}"]`); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }, n);
@@ -1629,7 +1642,7 @@ async function runStage7(browser, base, problems, shots) {
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
-  if (SHOTS) clearShots(dir);   // only the .jpg files directly in this stage's own folder
+  if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
   const base = (ARG_BASE || sample.base).replace(/\/$/, '');
@@ -1668,4 +1681,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { shotsPlan, clearShots, OUT, OUT5, OUT6, OUT7 };
+else module.exports = { shotsPlan, clearShots, STAGE7_FILES, OUT, OUT5, OUT6, OUT7 };

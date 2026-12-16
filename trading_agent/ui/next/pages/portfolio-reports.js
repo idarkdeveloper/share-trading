@@ -94,7 +94,7 @@
       var m = Model.news(newsRes, ctx.now(), {hideChange: !(ctx.model() && ctx.model().state === "ready" && ctx.model().freshness.state === "fresh")});
       if (m.state === "error") { ctx.failed("pf-news"); return; }
       if (m.state === "empty") { ctx.draw("pf-news", {state: "empty", message: m.message}); return; }
-      ctx.draw("pf-news", {state: "ready", body: newsBody(m), freshness: {state: F.isTime(m.asOf) ? "fresh" : "unverified", asOf: m.asOf}});
+      ctx.draw("pf-news", {state: "ready", body: newsBody(m), freshness: {state: F.isTime(m.asOf) ? "fresh" : "unverified", asOf: m.asOf, now: ctx.now()}});
     }
 
     function drawReports() {

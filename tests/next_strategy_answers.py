@@ -550,6 +550,16 @@ def build_tools(root: Path) -> dict[str, Any]:
         out["state_tools_running"] = _cut(app)
         research.release.set()
         _wait(held)
+    with _tools_server(root / "firstrun", _deals()) as (app, research, clock):   # the engine just started: no result of any tool, and the first signal lab is held part-way
+        research.calls, research.hold_after = 0, 3
+        held = _stamp(app.start_signal_lab("NIFTY50", 2, [5, 20, 60]), 300)
+        for _ in range(3000):
+            if research.calls > 3:
+                break
+            _time.sleep(0.01)
+        out["state_tools_firstrun"] = _cut(app)
+        research.release.set()
+        _wait(held)
     with _tools_server(root / "full", _deals()) as (app, research, clock):   # every tool run on one server, the portfolio backtest first: one engine world for the whole page
         with mock.patch.object(_fb, "DELISTED", {"SAMPLE-V": "delisted in 2026 (invented)"}):
             _wait(_stamp(app.start_factor_backtest("NIFTYMIDCAP150", 5, 2), 0))

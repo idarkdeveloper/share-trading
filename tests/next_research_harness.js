@@ -97,6 +97,7 @@ check("research service: failures come back untouched, once", async () => {
 // ======================= the page model and the page (stage 6, task 5): recommendations, track record, recent runs =========================
 const Loader = require(path.join(dir, "state", "loader.js"));
 const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const Model = require(path.join(dir, "pages", "research-model.js"));
 const Permission = require(path.join(dir, "pages", "permission.js"));
 const ResearchPage = require(path.join(dir, "pages", "research.js"));
@@ -936,6 +937,13 @@ check("permission: moved out of the Overview's model, one copy, the Overview's o
   const ov = require(path.join(dir, "pages", "overview-model.js")); const fxo = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "overview-live.json"), "utf8"));
   const raw = {}; for (const k of Object.keys(fxo)) raw[k] = ok(fxo[k]);
   assert.strictEqual(ov.build(raw, NOW, null).latest[0].permission, Permission.text(raw.state, raw.approvals));
+});
+
+check("clock: the look-up's price time is made from the page's clock, in the model and in the card the page draws", async () => {
+  const at = "2026-12-14T15:30:00+05:30", card = (now) => StockModel.card(lookupOf("lookup", {price_at: at}), null, now);
+  assert.strictEqual(card(NOW).priceTime, "14 Dec, 15:30 IST"); assert.strictEqual(card(Date.parse("2026-12-14T12:00:00Z")).priceTime, "15:30 IST"); assert.strictEqual(card(null).priceTime, "14 Dec 2026, 15:30 IST");
+  const r = pageRig({answers: {lookup: Object.assign(clone(STOCK.lookup), {price_at: at})}}); await r.page.render(r.root); r.root.input.value = "SAMPLE-A"; r.root.clickAct("lookup"); await settle();
+  assert.ok(textOf(r.root.html("rs-card")).includes("Price time 14 Dec, 15:30 IST"), "the page hands its own clock to the card"); r.page.leave();
 });
 
 (async () => {

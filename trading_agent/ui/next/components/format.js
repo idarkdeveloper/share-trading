@@ -68,12 +68,15 @@
     return v < 0 && t !== "0.00%" ? MINUS + t : t;
   }
 
-  // A probability the engine supplied (0.1785) as a whole percentage, "18%": for odds, which the engine itself states to a whole percent.
+  // A probability the engine supplied (0.1785) as a whole percentage, "18%": for odds, which the engine itself states to a whole percent. A value that is not exactly 0 or 1
+  // is never shown as 0% or 100%: "under 1%" and "over 99%".
   function pctWhole(v) {
     if (!isNum(v)) return NA;
     var p = Math.abs(v) * 100;
     if (!isFinite(p) || p > Number.MAX_SAFE_INTEGER) return NA;
     var t = p.toFixed(0) + "%";
+    if (v > 0 && t === "0%") return "under 1%";     // never 0% or 100% for a value that is not exactly 0 or 1
+    if (v > 0 && v < 1 && t === "100%") return "over 99%";
     return v < 0 && t !== "0%" ? MINUS + t : t;
   }
 
@@ -109,6 +112,11 @@
     return d && d.getTime() >= MIN_EPOCH_MS && d.getTime() < MAX_EPOCH_MS ? d : null;   // one floor and one ceiling for numbers and strings
   }
 
+  // The harnesses switch this on: a call that forgot its clock (undefined, as against an explicit null for "no clock: the full date") then fails the harness
+  // instead of quietly showing a long date.
+  var strictClock = false;
+  function requireClock(on) { strictClock = on !== false; }
+
   var fmt = null;
   function parts(date) {
     if (!fmt) fmt = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", year: "numeric", month: "numeric", day: "numeric",
@@ -124,6 +132,7 @@
     var bad = "time not known";
     var t = toDate(iso);
     if (!t || isNaN(t.getTime())) return bad;
+    if (now === undefined && strictClock) throw new Error("Format.ist was called with no clock: pass the page's now, or null for the full date");
     var n = typeof now === "number" || typeof now === "string" ? new Date(now) : new Date(NaN);
     var a = parts(t), time = a.hh + ":" + a.mm + " IST";
     if (!isNaN(n.getTime())) {
@@ -132,6 +141,15 @@
       return a.d + " " + MONTHS[a.m - 1] + (a.y === b.y ? "" : " " + a.y) + ", " + time;
     }
     return a.d + " " + MONTHS[a.m - 1] + " " + a.y + ", " + time;
+  }
+
+  // The calendar day of a date the engine wrote ("2026-12-15" or a time starting with it) as "15 Dec 2026"; null for anything that is not a real day (no 30 Feb).
+  function day(v) {
+    var m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], d = +m[3], c = new Date(Date.UTC(y, mo - 1, d));
+    if (c.getUTCFullYear() !== y || c.getUTCMonth() !== mo - 1 || c.getUTCDate() !== d) return null;
+    return d + " " + MONTHS[mo - 1] + " " + y;
   }
 
   // The India calendar day of a time we can trust, "15 Dec 2026"; "time not known" otherwise.
@@ -162,7 +180,7 @@
     return v;
   }
 
-  var api = {esc: esc, inr: inr, pct: pct, pctWhole: pctWhole, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
+  var api = {esc: esc, inr: inr, pct: pct, pctWhole: pctWhole, requireClock: requireClock, day: day, MONTHS: MONTHS, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();

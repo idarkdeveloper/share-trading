@@ -87,12 +87,13 @@
       var name = '<td class="sg-name"><b>' + esc(r.title) + "</b></td>", status = '<td class="sg-status" data-status="' + F.esc(r.status) + '">' + esc(r.status) + "</td>";
       if (r.status !== "Started") {
         var why = r.status === "Unreadable" ? "Could not be read: " + F.shown(r.error) : r.about;
-        return "<tr data-key=\"" + F.esc(r.key) + '">' + name + status + '<td colspan="7" class="sg-wrap" title="' + F.esc(why) + '">' + esc(why) + "</td></tr>";
+        return "<tr data-key=\"" + F.esc(r.key) + '">' + name + status + '<td' + (started.length ? ' colspan="7"' : "") + ' class="sg-wrap" title="' + F.esc(why) + '">' + esc(why) + "</td></tr>";
       }
       return '<tr data-key="' + F.esc(r.key) + '">' + name + status + '<td data-align="right">' + esc(r.value) + "</td>" + toned(r.retTone, r.ret, "right") + toned(r.gapTone, r.gap, "right") +
         '<td data-align="right">' + esc(r.worst) + '</td><td data-align="right">' + esc(r.charges) + '</td><td data-align="right">' + esc(r.rebalances) + '</td><td class="sg-nowrap">' + esc(r.since) + "</td></tr>";
     }).join("");
-    var table = box("The six paper accounts", [["Account"], ["Status"], ["Value", "right"], ["Return", "right"], ["Gap to its fund", "right"], ["Worst fall", "right"], ["Charges", "right"], ["Rebalances", "right"], ["Since"]], rows) +
+    var head = started.length ? [["Account"], ["Status"], ["Value", "right"], ["Return", "right"], ["Gap to its fund", "right"], ["Worst fall", "right"], ["Charges", "right"], ["Rebalances", "right"], ["Since"]] : [["Account"], ["Status"], ["About"]];   // with no account started there are no figures to head
+    var table = box("The six paper accounts", head, rows) +
       (started.length ? '<p class="sg-note">Rebalances include the first build. The gaps to the Nifty 50 and to cash are in the chosen account\'s panel below.</p>' : "");
     var pick = started.filter(function (r) { return r.key === m.chosen; })[0];
     var gaps = pick ? '<dl class="sg-dl" data-list="chosen-gaps"><div><dt>Gap to the Nifty 50</dt><dd>' + esc(pick.nifty) + "</dd></div><div><dt>Gap to cash</dt><dd>" + esc(pick.cash) + "</dd></div></dl>" : "";

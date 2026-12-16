@@ -6,6 +6,7 @@ const path = require("path");
 const fs = require("fs");
 const dir = path.join(__dirname, "..", "trading_agent", "ui", "next");
 const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const Address = require(path.join(dir, "state", "address.js"));
 const Loader = require(path.join(dir, "state", "loader.js"));
 const Model = require(path.join(dir, "pages", "deals-model.js"));

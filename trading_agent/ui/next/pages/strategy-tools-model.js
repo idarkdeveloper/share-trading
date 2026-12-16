@@ -18,7 +18,6 @@
   var SM = isNode ? require("./strategy-model.js") : window.IDEV.StrategyModel;
 
   var NA = F.NA, MINUS = "−", ERROR_TEXT = "Could not load this. Try again.";
-  var MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var LABELS = {"5": "Next week", "20": "Next month", "60": "Next quarter"};
   var BUY = "Buys, after charges", SELL = "Sells: the stock against the index afterwards (right when it lagged)";
 
@@ -29,12 +28,7 @@
   function dataOf(r) { return isObj(r) && r.ok === true && isObj(r.data) ? r.data : null; }
   function count(v) { return isNum(v) && v >= 0 && Math.floor(v) === v ? F.number(v) : NA; }
   function sgn(v, d) { return isNum(v) ? (v > 0 ? "+" : v < 0 ? MINUS : "") + Math.abs(v).toFixed(d) : NA; }   // a unitless figure with its sign: rounding to the places shown, nothing derived
-  function day(v) {
-    var m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
-    if (!m) return NA;
-    var y = +m[1], mo = +m[2], d = +m[3], c = new Date(Date.UTC(y, mo - 1, d));
-    return c.getUTCFullYear() === y && c.getUTCMonth() === mo - 1 && c.getUTCDate() === d ? d + " " + MONTH[mo - 1] + " " + y : NA;
-  }
+  function day(v) { return F.day(v) || NA; }
   function market(raw) {   // the engine clears the screen and the deals backtest when the market is switched (not the signal lab), so only their empty states say which market the dashboard is on
     var m = isObj(raw.settings) ? raw.settings.market : null;
     return m === "in" ? " Switching the market clears it. The market is India now." : m === "us" ? " Switching the market clears it. The market is the US now." : "";

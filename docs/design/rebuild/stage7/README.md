@@ -31,7 +31,7 @@ folders, clears only `.jpg` files directly in its own folder, writes JPEG only (
 | `hostile` | engine text with markup in an unreadable account's error: shown as text | 1440 |
 
 States that run in the check but have no picture: `live`, `new`, `unreadable`, `falling`, `empty`, `backtest` (could be luck), `backtest-pit`,
-`backtest-novalidation`, `signal-pit`, `screen`, `screen-quality`, `deals-one`, `deals-unpriced`, `tools-running`.
+`backtest-novalidation`, `signal-pit`, `screen`, `screen-quality`, `deals-one`, `deals-unpriced`, `tools-running`, `first-run` (the engine just started and the first signal lab is going: the empty slot says "Running now ... Its result appears here when it finishes.").
 
 ## What the check asserts
 
@@ -44,8 +44,9 @@ no sideways page scroll, a scroll cue on a table wider than its box, contrast at
 - The signal table's order is Signal, Verdict, Odds after all tries (after charges), t-statistic, spread, beat-the-index share, rank correlation; the signal table and the accounts table are not cut by an inner scroll and the screen table is not cut either, at 1440; the verdict, status and key columns are fully inside their box at 1440, 1024 and 768.
 - A list of eight section buttons at the top (at least 44 px, no anchors, no address change); Enter on one moves focus to the section's heading and scrolls it to the top.
 - The t-statistic bars, the per-investor and by-who tables, "Each deal", the friction rebalances table and the luck check's detail blocks are closed by default with a one-line summary.
-- The failing state's retry asks only for the paper accounts.
-- Dates and times come from the page's clock (`tests/test_next_date_independence.py` runs every Node harness with the real date moved to 2031; `tests/test_next_clock_guard.py` rejects any `Format.ist` call without a clock, `new Date()`, `Date.now()` and `.format()` with no argument outside the shell's own clock helper).
+- The failing state's retry asks only for the paper accounts; with no account started the accounts table has only Account, Status and About.
+- The stage 7 run names the state and width when a flow cannot continue (a missing control) instead of stopping on a bare timeout; Loading… anywhere on the page fails it.
+- Dates and times come from the page's clock, and a time label made with no clock fails the Node harnesses (`Format.requireClock`: only an explicit `null` means "no clock: the full date"). `tests/test_next_date_independence.py` runs every Node harness with the real date moved to 2031; `tests/test_next_clock_guard.py` scans the page files and rejects a `Format.ist` call with one argument, `new Date()`, `Date()`, `Date.now()` and `.format()` with no argument outside the lines that hand a page its clock. Together they show that no label reads the real clock; they do not prove that every call site passes the clock the page owns (a call that passes the wrong number is not caught).
 
 ## Not built in this stage, and why
 
@@ -53,9 +54,14 @@ no sideways page scroll, a scroll cue on a table wider than its box, contrast at
 - **The leakage test, the sealed holdout and the overfitting check:** they run only from the server's command line and no route serves them; the page says so.
 - **The deals histogram after charges, the "What this means" paragraphs, the paper accounts' return-since-start chart:** today's page works them out in the browser; the frontend rules forbid that and the engine does not supply them.
 - **The Monte Carlo fan:** the engine does serve it (`monte_carlo.fan`: per month the 5, 25, 50, 75 and 95 percent growth of 1, and `actual`), so it needs no engine change; it is not drawn yet (the chart component draws one line and one comparison line, not five bands). The loss-limit share would need an engine change: the result carries the drawdown histogram but not the share.
-- **Export JSON and Open in Screener:** dropped (see the audit).
+- **Export JSON and Open in Screener:** left out. The audit listed them as candidates to drop; it is the plan's owner decision 3, and the Screener page (stage 8) has the factor-screen preset.
 - **The reasons screen rows were excluded:** the engine drops them from the result.
 - **Which horizon the by-who table uses:** the engine counts it at `horizons[-1]` of the request and does not send the request's order, so the page says "at the run's last horizon" and names the days only when the run had one horizon.
+
+## Not built, no step named yet
+
+- **The Monte Carlo fan chart:** the engine supplies `monte_carlo.fan`; drawing it needs a chart component with several bands (the chart panel draws one line and one comparison line). The loss-limit share would need an engine change.
+- **Run buttons for the four research tools** have a step (before stage 10); they are listed above.
 
 ## The owner's decisions built in
 

@@ -15,13 +15,9 @@ IST = re.compile(r"\b(?:F|Format)\.ist\(")
 
 
 def _code(text: str) -> str:
-    out = []
-    for line in text.splitlines():
-        if line.lstrip().startswith(("//", "*", "/*")):
-            out.append("")
-            continue
-        out.append(re.sub(r"\s//\s.*$", "", line))
-    return "\n".join(out)
+    """The source without its comments (block comments across lines included; a line that merely starts with `*` is code, not a comment)."""
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    return "\n".join(re.sub(r"(^|\s)//.*$", r"\1", line) for line in text.splitlines())
 
 
 def _args(text: str, start: int) -> list[str]:
@@ -63,10 +59,16 @@ def scan(text: str, name: str = "") -> list[str]:
     for m in IST.finditer(code):
         if len(_args(code, m.end())) < 2:
             found.append(f"ist with one argument: {code[m.start():m.start() + 60]!r}")
-    if re.search(r"new Date\(\s*\)", code):
+    if re.search(r"new\s+Date\s*\(\s*\)", code) or re.search(r"new\s+Date\b(?!\s*\()", code):
         found.append("new Date() with no argument")
+    if re.search(r"(?<![\w.$])Date\s*\(\s*\)", re.sub(r"new\s+Date\s*\(\s*\)", "", code)):
+        found.append("Date() called for today's date")
     for line in code.splitlines():
-        if "Date.now()" in line and not OWNS_THE_CLOCK.search(line) and not (name == "app.js" and SHELL_CLOCK.search(line)):
+        reads = len(re.findall(r"Date\s*\.\s*now\s*\(", line))
+        if not reads:
+            continue
+        owns = OWNS_THE_CLOCK.search(line) or (name == "app.js" and SHELL_CLOCK.search(line))
+        if reads > 1 or not owns:
             found.append(f"Date.now(): {line.strip()[:80]!r}")
     if re.search(r"\.format\(\s*\)", code):
         found.append(".format() with no argument")
@@ -98,6 +100,16 @@ def test_no_page_file_reads_the_real_clock_or_leaves_ist_without_a_clock():
     ("var t = Date.now() - 5;", 1),
     ("var s = fmt.format();", 1),
     ("var s = fmt.format(date);", 0),
+    ("var n = Date.now ();", 1),
+    ("var n = new Date;", 1),
+    ("var n = new Date\n();", 1),
+    ("var d = Date();", 1),
+    ("var d = String(Date());", 1),
+    ("now: function () { return Date.now() + Date.now(); },", 1),
+    ("/* a comment\n * Date.now()\n */\nvar x = 1;", 0),
+    ("/* a comment */ var n = Date.now();", 1),
+    ("var n = new Date(now); var m = F.ist(a, b);", 0),
+    ("  * Date.now()", 1),
     ("// F.ist(x) and Date.now() in a comment", 0),
 ])
 def test_the_scan_sees_each_form_it_is_meant_to_reject(text, kinds):

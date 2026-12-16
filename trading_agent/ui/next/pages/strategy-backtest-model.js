@@ -101,7 +101,7 @@
     bias.push({label: "Later dropped and included", value: former ? F.number(former.length) : NA});
     bias.push({label: "No price history", value: missing ? (missing.length ? missing.filter(isObj).map(function (m) { return (text(m.symbol) || NA) + ": " + (text(m.why) || NA); }).join("; ") : "None") : NA});
     bias.push({label: "Index changes in the window", value: changes ? F.number(changes.length) : NA});
-    var out = {state: "ready", bias: bias, notServed: NOT_SERVED};
+    var out = {state: "ready", bias: bias, notServed: NOT_SERVED, job: SM.jobLine(raw, "factor_backtest", f.at, now)};   // the same line the portfolio backtest above shows: the checks belong to that run
     if (!v) {
       return Object.assign(out, {verdict: SM.research(null, "validation"), summary: NO_RUN, comparison: NA, walk: null, odds: NA, resample: null, resampleNote: NA, trials: trials(null, signalLab)});
     }
@@ -116,7 +116,7 @@
       });
       walk = {candidates: "Best of " + (Array.isArray(w.candidates) ? w.candidates.map(function (n) { return F.number(n); }).join(", ") : NA) + " stocks, chosen from earlier years only", rows: rows,
         total: {ret: F.signed(w.oos_return, "pct").text, retTone: F.signed(w.oos_return, "pct").tone, fund: F.signed(w.fund_return, "pct").text,
-          beat: "Beat the comparison in " + count(w.beat_years) + " of " + count(w.used_years) + " years used"}};
+          beat: "Beat the comparison in " + count(w.beat_years) + " of " + count(w.used_years) + (w.used_years === 1 ? " year" : " years") + " used"}};
     }
     var odds = d && isNum(d.probability) ? "Odds it truly beats " + (text(cmpo.symbol) || NA) + " after " + count(d.trials) + " tries: " + F.pctWhole(d.probability) + " (" + count(d.periods) +
       " monthly returns). Only the portfolio sizes are counted, not the factors and filters chosen with hindsight, so treat this as an upper bound." : NA;

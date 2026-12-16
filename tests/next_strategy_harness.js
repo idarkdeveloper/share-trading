@@ -7,6 +7,7 @@ const dir = path.join(__dirname, "..", "trading_agent", "ui", "next");
 const StrategyService = require(path.join(dir, "services", "strategy-service.js"));
 const Api = require(path.join(dir, "services", "api-client.js"));
 const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const Loader = require(path.join(dir, "state", "loader.js"));
 const Address = require(path.join(dir, "state", "address.js"));
 const StrategyModel = require(path.join(dir, "pages", "strategy-model.js"));
@@ -195,7 +196,7 @@ check("params: the engine's rows, where each is set, Not available for a missing
   assert.deepStrictEqual([none["Price-band filter since"], none["Indian filters since"]], ["Not applied yet", "Not applied yet"], "the engine records the day only once a rebalance applied the filter");
   const gone = clone(fx.state_forward_clear); delete gone.forward.band_filter_since; assert.strictEqual(Object.fromEntries(StrategyModel.params(res(gone), res(fx.paper)).rows.map((r) => [r.label, r.value]))["Price-band filter since"], "Not applied yet");
   const nothing = StrategyModel.params(res(fx.state_empty), res(fx.paper_failed)), nb = Object.fromEntries(nothing.rows.map((r) => [r.label, r]));
-  assert.strictEqual(nb["Forward test universe"].value, "Not available");
+  assert.strictEqual(nb["Forward test universe"].value, "Could not be read (the paper accounts read failed)");
   for (const k of ["Stocks held", "Rank buffer and tax-aware floor", "Disaster floor", "Rules since", "Compared with", "Price-band filter since", "Indian filters since"]) assert.strictEqual(nb[k].value, "Shown once the forward test has started", k);   // the page only reads these from the forward account's own file
   assert.strictEqual(nb["Money per paper account"].value, "₹80,000 when it starts", "the engine holds this one regardless: every account starts with Practice starting cash");
   for (const bad of [{}, {forward: {error: "x"}}, {forward: {top: 20}}]) { const o = Object.fromEntries(StrategyModel.params(res(bad), res(fx.paper)).rows.map((r) => [r.label, r.value])); assert.notStrictEqual(o["Rank buffer and tax-aware floor"], "Shown once the forward test has started", JSON.stringify(bad)); assert.strictEqual(o["Rank buffer and tax-aware floor"], "Not available", JSON.stringify(bad)); }   // a field the engine fails to supply stays Not available
@@ -359,7 +360,7 @@ check("strategy page: the paper accounts failing marks only their own section, a
   assert.ok(r.root.html("sg-paper").includes('data-state="error"') && r.root.html("sg-paper").includes("Could not load this. Try again.") && r.root.html("sg-paper").includes('data-retry="sg-paper"'));
   assert.ok(!r.root.html("sg-paper").includes("the forward folder could not be read"), "the engine's error text does not reach the page");
   for (const s of ["sg-friction", "sg-params"]) assert.ok(r.root.html(s).includes('data-state="ready"'), s);
-  assert.ok(/Not available/.test(r.root.html("sg-params")), "the universe is the paper read's: Not available while it failed");
+  assert.ok(/Could not be read \(the paper accounts read failed\)/.test(r.root.html("sg-params")), "the universe is the paper read's: it says so while that read failed");
   const state = r.calls.state.length; r.root.clickRetry("sg-paper"); await settle();
   assert.strictEqual(r.calls.paper, 2); assert.strictEqual(r.calls.state.length, state); r.page.leave();
 });
@@ -1031,7 +1032,7 @@ check("deals by who: the horizon is named only when the run had one; otherwise t
   const o = toolsRig(null, {answers: {state: one}}); await o.page.render(o.root); const oh = o.root.html("sg-deals");
   assert.ok(oh.includes("Buys by who traded, at 60 days, after charges (1)") && !/does not say which it is/.test(strip(oh)), "one horizon"); o.page.leave();
 });
-check("factor screen: the row's own note (no fundamentals) is drawn under the name, and the company line is cut short with its full text in an escaped title", async () => {
+check("factor screen: the row's own note (no fundamentals) is drawn under the name, and the company line wraps and carries its full text in an escaped title", async () => {
   const sc = clone(fxt.state_screen_quality); sc.screen.top[0].no_fundamentals = true; sc.screen.top[0].name = HOSTILE + " A very long company name indeed"; sc.screen.top[0].industry = "Sample Industry";
   const r = toolsRig(null, {answers: {state: sc}}); await r.page.render(r.root); const h = r.root.html("sg-screen");
   assert.ok(/<div class="sg-sub-line">no fundamentals<\/div>/.test(h), "the note"); assert.ok(h.includes('title="&lt;img src=x onerror=alert(1)&gt; A very long company name indeed · Sample Industry"') && !h.includes("<img src="), "the full text in an escaped title");
@@ -1040,6 +1041,8 @@ check("factor screen: the row's own note (no fundamentals) is drawn under the na
 check("format: pctWhole is a whole percent, Not available for anything but a number, and a negative keeps its sign", () => {
   assert.strictEqual(Format.pctWhole(0.1785), "18%"); assert.strictEqual(Format.pctWhole(0.88), "88%"); assert.strictEqual(Format.pctWhole(0), "0%"); assert.strictEqual(Format.pctWhole(-0.004), "0%"); assert.strictEqual(Format.pctWhole(-0.25), "−25%");
   for (const bad of ["0.5", null, undefined, NaN, Infinity]) assert.strictEqual(Format.pctWhole(bad), "Not available");
+  assert.strictEqual(Format.pctWhole(1), "100%"); assert.strictEqual(Format.pctWhole(0.999), "over 99%"); assert.strictEqual(Format.pctWhole(0.9951), "over 99%"); assert.strictEqual(Format.pctWhole(0.994), "99%");
+  assert.strictEqual(Format.pctWhole(0.0004), "under 1%"); assert.strictEqual(Format.pctWhole(0.004), "under 1%"); assert.strictEqual(Format.pctWhole(0.006), "1%");   // an odds figure that is not exactly 0 or 1 never reads 0% or 100%
 });
 
 check("accounts table: the account's own figures end with Charges, Rebalances and Since; the gaps to the Nifty 50 and to cash are in the chosen account's panel", async () => {
@@ -1048,13 +1051,45 @@ check("accounts table: the account's own figures end with Charges, Rebalances an
   const model = StrategyModel.accounts(res(fx.paper), null), row = model.rows.find((x) => x.key === model.chosen);
   assert.ok(new RegExp('<dl class="sg-dl" data-list="chosen-gaps"><div><dt>Gap to the Nifty 50</dt><dd>' + row.nifty.replace(/[+▲]/g, "\\$&") + "</dd></div><div><dt>Gap to cash</dt><dd>" + row.cash.replace(/[+▲]/g, "\\$&") + "</dd></div></dl>").test(h), "the panel carries the chosen account's gaps");
   assert.ok(h.indexOf('role="tabpanel"') < h.indexOf("chosen-gaps"), "inside the panel"); assert.ok(!/<th[^>]*>Gap to (Nifty|cash)/.test(h), "not table columns");
-  const un = pageRig({answers: {state: fx.state_forward_unreadable, paper: fx.paper_unreadable}}); await un.page.render(un.root); assert.ok(/colspan="7"/.test(un.root.html("sg-paper")), "a row that is not a started account spans the seven figures"); un.page.leave(); r.page.leave();
+  assert.ok(/colspan="7"/.test(h), "a row that is not a started account spans the seven figures"); r.page.leave();
 });
 check("friction: the monthly rebalances table is closed by default with a one-line summary, the checks stay open", async () => {
   const r = pageRig({answers: {state: fx.state_forward_clear, paper: fx.paper}}); await r.page.render(r.root); const h = r.root.html("sg-friction");
   assert.ok(/<details class="sg-fold" data-fold="friction-rebalances"><summary>Monthly rebalances \(3\)<\/summary>/.test(h) && h.indexOf("Friction checks") < h.indexOf("<details"), "the checks come first, open");
   r.root.fire("toggle", {getAttribute: (a) => (a === "data-fold" ? "friction-rebalances" : null), open: true}); r.page.leave(); await r.page.render(r.root);
   assert.ok(/data-fold="friction-rebalances" open>/.test(r.root.html("sg-friction")), "what the person opened stays open"); r.page.leave();
+});
+
+check("settings: the forward test universe says why when the paper accounts read failed, and stays Not available when it was never read", () => {
+  const row = (paper) => StrategyModel.params(res(fx.state_forward_clear), paper).rows.find((r) => r.label === "Forward test universe").value;
+  assert.strictEqual(row(res(fx.paper)), "NIFTYMIDCAP150"); assert.strictEqual(row({ok: false, status: 500, message: "x"}), "Could not be read (the paper accounts read failed)"); assert.strictEqual(row(res(fx.paper_failed)), "Could not be read (the paper accounts read failed)");
+  assert.strictEqual(row(null), "Not available"); assert.strictEqual(row(undefined), "Not available");
+});
+
+check("accounts table: with no account started it has only Account, Status and About, never figure headings above rows of text", async () => {
+  for (const [st, paper] of [[fx.state_empty, fx.paper_none], [fx.state_forward_hostile, fx.paper_hostile]]) {
+    const r = pageRig({answers: {state: st, paper}}); await r.page.render(r.root); const h = r.root.html("sg-paper");
+    assert.deepStrictEqual(heads(h, 0), ["Account", "Status", "About"]); assert.ok(!/colspan=/.test(h.split("<table")[1].split("</table>")[0]) && !/chosen-gaps/.test(h) && !/Rebalances include/.test(strip(h)), "no figure columns, no gaps panel"); r.page.leave();
+  }
+  const go = pageRig({answers: {state: fx.state_forward_clear, paper: fx.paper}}); await go.page.render(go.root); assert.strictEqual(heads(go.root.html("sg-paper"), 0).length, 9, "with an account started the figure columns are there"); go.page.leave();
+});
+
+check("walk-forward total: the page's own grammar for one year (the engine's text is left as written)", () => {
+  for (const [n, word] of [[1, "1 year used"], [2, "2 years used"], [0, "0 years used"]]) {
+    const v = clone(fxb.validation_luck); v.walk_forward.used_years = n; const m = StrategyBacktest.validation(res(withValidation(fxb.state_factor, v)), null, NOW);
+    assert.ok(m.walk.total.beat.endsWith(" of " + word), m.walk.total.beat);
+  }
+});
+
+check("strategy page: the luck checks show the same running or failed line as the portfolio backtest above them while a new run goes or after it failed", async () => {
+  const r = resultsRig("state_running"); await r.page.render(r.root);
+  const line = (id) => (r.root.html(id).match(/<p class="sg-job"[^>]*>[^<]*<\/p>/) || [""])[0];
+  assert.ok(line("sg-factor").includes("a new run started 09:05 IST: Reading history 5 of 22 stocks.") && line("sg-validation") === line("sg-factor"), "one line for the run, in both sections");
+  assert.ok(r.root.html("sg-validation").indexOf("sg-job") < r.root.html("sg-validation").indexOf("data-verdict"), "above the verdict"); r.page.leave();
+  const f = clone(fxb.state_factor); f.running_jobs = []; f.jobs = [{id: 9, kind: "factor_backtest", started_at: "2026-12-15T03:35:00+00:00", finished_at: "2026-12-15T04:40:00+00:00", ok: false, message: "ValueError: <b>boom</b>", result: null}];
+  const g = resultsRig(null, {answers: {state: f}}); await g.page.render(g.root); const h = g.root.html("sg-validation");
+  assert.ok(/data-kind="failed"[^>]*>The last run failed at 10:10 IST: ValueError: &lt;b&gt;boom&lt;\/b&gt;/.test(h) && !h.includes("<b>boom"), "the failed line, escaped"); g.page.leave();
+  const quiet = resultsRig("state_factor"); await quiet.page.render(quiet.root); assert.ok(!/sg-job/.test(quiet.root.html("sg-validation")), "nothing when no run is going"); quiet.page.leave();
 });
 
 (async () => {

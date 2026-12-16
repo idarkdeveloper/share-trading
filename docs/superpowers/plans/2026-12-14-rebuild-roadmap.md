@@ -102,6 +102,7 @@ Stage 6 left these out. They are built in stage 9b, before the old dashboard is 
 - **Dismiss and Restore** of a recommendation.
 - **Paper buy and look-up hand-offs** (from a look-up or a card to a practice order).
 - **Stock-page parts:** financials, shareholding, technicals, similar stocks, the NSE/BSE switch, and foreign look-ups (US, UK, Japan).
+- **Strategy lab, left out of stage 7 (2026-12-16):** the Monte Carlo fan chart (the engine already supplies `monte_carlo.fan`; it needs a multi-band chart component; the loss-limit share would need an engine change) and Export JSON / Open in Screener (the plan's owner decision 3; the Screener has the factor-screen preset). The owner decides where each goes before stage 10.
 
 ## Engine changes the owner asked for outside the stages
 

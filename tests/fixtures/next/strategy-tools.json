@@ -9360,6 +9360,325 @@
    "slippage_bps_one_way": 15.0
   }
  },
+ "state_tools_firstrun": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "paper_starting_cash": 80000,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "halt": null,
+  "forward": {
+   "universe": "NIFTYMIDCAP150",
+   "top": 10,
+   "benchmark": "MID150BEES",
+   "capital": 80000.0,
+   "started": "2026-10-19T16:00:00+05:30",
+   "band_filter_since": "2026-10-19",
+   "indian_filters_since": "2026-10-19",
+   "rules": {
+    "buffer": 35,
+    "tax_aware_floor": 50,
+    "floor": 0.25,
+    "since": "2026-10-19"
+   },
+   "floor_sales": [],
+   "days": 9,
+   "strategy_return": 0.092395,
+   "benchmark_return": 0.02598300000000009,
+   "gap": 0.06641199999999992,
+   "strategy_max_drawdown": 0.0,
+   "benchmark_max_drawdown": -0.00048426815872459894,
+   "charges_paid": 187.22,
+   "last_rebalance": "2026-12",
+   "rebalances": 3,
+   "last_picks": [
+    "SAMPLE-C",
+    "SAMPLE-D",
+    "SAMPLE-E",
+    "SAMPLE-F",
+    "SAMPLE-G",
+    "SAMPLE-H",
+    "SAMPLE-I",
+    "SAMPLE-J",
+    "SAMPLE-K",
+    "SAMPLE-L"
+   ],
+   "holdings": [
+    {
+     "symbol": "SAMPLE-E",
+     "qty": 89.0,
+     "avg": 89.1827,
+     "price": 100.7942,
+     "value": 8970.68,
+     "weight": 0.10264926835073394,
+     "pl": 1033.4235000000006
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "qty": 99.0,
+     "avg": 80.1355,
+     "price": 89.0735,
+     "value": 8818.28,
+     "weight": 0.10090531012133888,
+     "pl": 884.8620000000002
+    },
+    {
+     "symbol": "SAMPLE-F",
+     "qty": 80.0,
+     "avg": 98.8493,
+     "price": 109.7169,
+     "value": 8777.35,
+     "weight": 0.10043702140709174,
+     "pl": 869.4079999999997
+    },
+    {
+     "symbol": "SAMPLE-J",
+     "qty": 56.0,
+     "avg": 140.6924,
+     "price": 155.9678,
+     "value": 8734.2,
+     "weight": 0.09994320735631343,
+     "pl": 855.4224000000011
+    },
+    {
+     "symbol": "SAMPLE-G",
+     "qty": 72.0,
+     "avg": 109.6312,
+     "price": 119.7085,
+     "value": 8619.01,
+     "weight": 0.09862517679044668,
+     "pl": 725.5655999999996
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "qty": 112.0,
+     "avg": 70.7638,
+     "price": 76.8561,
+     "value": 8607.88,
+     "weight": 0.09849783274365041,
+     "pl": 682.3375999999994
+    },
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 159.0,
+     "avg": 50.0,
+     "price": 54.1166,
+     "value": 8604.54,
+     "weight": 0.09845957048503516,
+     "pl": 654.5393999999998
+    },
+    {
+     "symbol": "SAMPLE-I",
+     "qty": 60.0,
+     "avg": 131.5434,
+     "price": 142.7216,
+     "value": 8563.3,
+     "weight": 0.09798763267865561,
+     "pl": 670.6920000000002
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 131.0,
+     "avg": 60.6059,
+     "price": 65.0735,
+     "value": 8524.63,
+     "weight": 0.09754517024519517,
+     "pl": 585.2555999999996
+    },
+    {
+     "symbol": "SAMPLE-H",
+     "qty": 65.0,
+     "avg": 120.9461,
+     "price": 130.4431,
+     "value": 8478.8,
+     "weight": 0.09702078346202608,
+     "pl": 617.304999999999
+    }
+   ],
+   "history": [
+    {
+     "date": "2026-10-19",
+     "equity": 79812.78,
+     "cash": 692.93,
+     "bench": 79881.5,
+     "positions": 10
+    },
+    {
+     "date": "2026-10-26",
+     "equity": 80667.5,
+     "cash": 692.93,
+     "bench": 80372.17,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-02",
+     "equity": 81401.51,
+     "cash": 692.93,
+     "bench": 80674.57,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-09",
+     "equity": 82345.45,
+     "cash": 692.93,
+     "bench": 80740.39,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-16",
+     "equity": 83543.13,
+     "cash": 692.93,
+     "bench": 80701.29,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-23",
+     "equity": 84679.64,
+     "cash": 692.93,
+     "bench": 80769.86,
+     "positions": 10
+    },
+    {
+     "date": "2026-11-30",
+     "equity": 85540.95,
+     "cash": 692.93,
+     "bench": 81078.81,
+     "positions": 10
+    },
+    {
+     "date": "2026-12-07",
+     "equity": 86334.58,
+     "cash": 692.93,
+     "bench": 81579.66,
+     "positions": 10
+    },
+    {
+     "date": "2026-12-14",
+     "equity": 87391.6,
+     "cash": 692.93,
+     "bench": 82078.64,
+     "positions": 10
+    }
+   ],
+   "telemetry": {
+    "rebalances_after_start": 2,
+    "turnover_year": 0.0,
+    "per_rebalance": [
+     {
+      "date": "2026-10-19",
+      "build": true,
+      "turnover": 0.4945,
+      "charges": 187.22,
+      "active_share": 0.5
+     },
+     {
+      "date": "2026-11-02",
+      "build": false,
+      "turnover": 0.0,
+      "charges": 0.0,
+      "active_share": 0.5
+     },
+     {
+      "date": "2026-12-07",
+      "build": false,
+      "turnover": 0.0,
+      "charges": 0.0,
+      "active_share": 0.5
+     }
+    ],
+    "active_share": {
+     "value": 0.5,
+     "basis": "equal weights (too few market caps)"
+    },
+    "slippage": {
+     "bps": null,
+     "orders": 0,
+     "model_bps": 15.0,
+     "basis": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+    },
+    "charge_share": 0.034,
+    "gross_excess": 5500.18,
+    "charges_paid": 187.22,
+    "checks": [
+     {
+      "name": "Turnover a year",
+      "value": 0.0,
+      "target": "under 250%",
+      "status": "ok",
+      "text": "0% a year from 2 monthly rebalances"
+     },
+     {
+      "name": "Active share (approx.)",
+      "value": 0.5,
+      "target": "75-90%",
+      "status": "warn",
+      "text": "50% vs MID150BEES, equal weights (too few market caps)"
+     },
+     {
+      "name": "Slippage a side",
+      "value": null,
+      "target": "15 bps or less",
+      "status": "n/a",
+      "text": "no real fills yet; the paper account fills at the close and the cost model assumes 15 bps"
+     },
+     {
+      "name": "Charges / return above the fund",
+      "value": 0.034,
+      "target": "under 15%",
+      "status": "ok",
+      "text": "₹187 of ₹5,500 above the fund before charges"
+     }
+    ],
+    "gate": {
+     "armed": true,
+     "tripped": false,
+     "threshold": 0.2,
+     "text": "Friction gate clear: charges are within 20% of the return above the fund."
+    }
+   }
+  },
+  "backtest": null,
+  "screen": null,
+  "factor_backtest": null,
+  "signal_lab": null,
+  "running_jobs": [
+   {
+    "id": 1,
+    "kind": "signal_lab",
+    "label": "The signal lab",
+    "started_at": "2026-12-15T03:35:00+00:00",
+    "message": ""
+   }
+  ],
+  "jobs": [
+   {
+    "id": 1,
+    "kind": "signal_lab",
+    "started_at": "2026-12-15T03:35:00+00:00",
+    "finished_at": null,
+    "ok": null,
+    "message": "",
+    "result": null
+   }
+  ],
+  "costs": {
+   "model": "india_delivery",
+   "examples": {
+    "10000": 99.4,
+    "25000": 80.5,
+    "100000": 59.3
+   },
+   "slippage_bps_one_way": 15.0
+  }
+ },
  "state_full": {
   "now": "2026-12-15T05:00:00+00:00",
   "page": "live",

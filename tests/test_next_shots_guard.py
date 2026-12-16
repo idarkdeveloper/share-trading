@@ -38,7 +38,9 @@ const out = {};
 for (const flags of [[], ['--stage5'], ['--stage6'], ['--stage7']]) out[flags.join(' ') || 'none'] = rel(c.shotsPlan(['--shots', ...flags], {}).dir);
 const bad = {};
 for (const [name, argv, env] of [['two stages', ['--stage5', '--stage7'], {}], ['stage 7 into stage 6', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage6'}], ['stage 7 into stage 1', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage1'}],
-  ['stage 7 into a subfolder of stage 5', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage5/x'}], ['stage 7 into ../stage6', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage7/../stage6'}]]) {
+  ['stage 7 into a subfolder of stage 5', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage5/x'}], ['stage 7 into ../stage6', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage7/../stage6'}],
+  ['stage 7 into the baseline folder', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/baseline'}], ['stage 7 into docs/design/rebuild', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild'}],
+  ['stage 7 into the repository root', ['--stage7'], {STAGE7_SHOTS: '.'}], ['stage 7 into docs', ['--stage7'], {STAGE7_SHOTS: 'docs'}], ['stage 7 into a new folder in the repository', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/mine'}]]) {
   try { c.shotsPlan(argv, env); bad[name] = 'allowed'; } catch (e) { bad[name] = 'refused'; }
 }
 let scratch;
@@ -63,6 +65,17 @@ def test_clearing_removes_only_the_jpg_files_directly_in_the_folder(tmp_path):
     r = _node(f"const c = require('./tools/next_check.js'); console.log(c.clearShots({json.dumps(str(d))}));")
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "2" and sorted(p.name for p in d.iterdir()) == ["README.md", "c.jpeg", "keep.png", "sub"] and (d / "sub" / "deep.jpg").exists()
+
+
+@needs_node
+def test_stage_7_clears_only_the_strategy_pictures_it_makes(tmp_path):
+    d = tmp_path / "shots"
+    d.mkdir()
+    for name in ("strategy-full-1440.jpg", "strategy-old-1440.jpg", "overview-1440.jpg", "gallery-1440.jpg", "strategy-x.png", "mystrategy-1.jpg", "README.md"):
+        (d / name).write_text(name)
+    r = _node(f"const c = require('./tools/next_check.js'); console.log(c.clearShots({json.dumps(str(d))}, c.STAGE7_FILES));")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "2" and sorted(p.name for p in d.iterdir()) == ["README.md", "gallery-1440.jpg", "mystrategy-1.jpg", "overview-1440.jpg", "strategy-x.png"]
 
 
 def _digest(folder: Path):

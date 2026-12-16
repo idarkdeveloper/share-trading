@@ -8,7 +8,7 @@
   var isNode = typeof module !== "undefined" && module.exports;
   var F = isNode ? require("./format.js") : window.IDEV.Format;
   var Empty = isNode ? require("./empty-state.js") : window.IDEV.EmptyState;
-  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var MONTHS = F.MONTHS;
   var DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
   var NONE = "No data to chart";
   // The token values, used only when the page does not define the CSS variable (the one place these hex values live in script).

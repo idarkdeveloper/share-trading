@@ -18,7 +18,7 @@
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
   var EMPTY_FRICTION = "The forward test has not started. The server starts it on its first run after the close.";
   var ACCOUNTS_NOTE = "Practice money, run by the server after each close. Never a real order. The Nifty 50 and cash lines are context only, not a pass or fail rule.";
-  var MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var MONTH = F.MONTHS;
   var KINDS = ["backtest", "screen", "factor_backtest", "signal_lab"];
 
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
@@ -82,13 +82,7 @@
   }
 
   // ---- the friction gate -----------------------------------------------------------------------------------------------------------
-  function day(v) {
-    var m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
-    if (!m) return null;
-    var y = +m[1], mo = +m[2], d = +m[3], c = new Date(Date.UTC(y, mo - 1, d));
-    if (c.getUTCFullYear() !== y || c.getUTCMonth() !== mo - 1 || c.getUTCDate() !== d) return null;
-    return d + " " + MONTH[mo - 1] + " " + y;
-  }
+  var day = F.day;   // null for anything that is not a real day
   function dayOr(v) { return day(v) || NA; }
   function monthOf(v) {   // "2026-12" as the engine writes last_rebalance
     var m = typeof v === "string" ? /^(\d{4})-(\d{2})$/.exec(v) : null;
@@ -145,7 +139,7 @@
     // shown once it has started. Money per paper account is the exception: the engine holds the value regardless (every account starts with Practice starting cash).
     var early = has(s, "forward") && s.forward === null, ONCE = "Shown once the forward test has started";
     function fw(v) { return early ? ONCE : v; }
-    row("Forward test universe", plain(p.universe), "server");
+    row("Forward test universe", isObj(paperResult) && paperResult.ok === false ? "Could not be read (the paper accounts read failed)" : plain(p.universe), "server");   // the universe comes with the paper accounts read: say so when that read failed
     row("Stocks held", fw(count(f.top)), "code");
     row("Rank buffer and tax-aware floor", fw(rules && isNum(rules.buffer) && isNum(rules.tax_aware_floor) ? F.number(rules.buffer) + " and " + F.number(rules.tax_aware_floor) : NA), "code");
     row("Disaster floor", fw(rules ? F.pct(rules.floor) : NA), "code");

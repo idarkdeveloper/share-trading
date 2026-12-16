@@ -274,10 +274,13 @@ check("model: the review age is judged against the page clock passed in: 119 999
   assert.strictEqual(okPlace(raw, NOW, L({[OPEN0]: {answer: ans}})).enabled, false);
 });
 check("model: the page clock must be a usable time, else everything but Reject is off", () => {
-  for (const now of [undefined, null, NaN, Infinity, "x", 0, -5]) {
-    const v = ApprovalsModel.build(AP("dry"), now, L(rv(OPEN0, fxd("review_ok"))));
-    assert.strictEqual(v.offers[0].actions.place.enabled, false, String(now)); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
-  }
+  Format.requireClock(false);   // this test hands the model an unusable clock on purpose (undefined among them); every other check runs with a missing clock as a failure
+  try {
+    for (const now of [undefined, null, NaN, Infinity, "x", 0, -5]) {
+      const v = ApprovalsModel.build(AP("dry"), now, L(rv(OPEN0, fxd("review_ok"))));
+      assert.strictEqual(v.offers[0].actions.place.enabled, false, String(now)); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+    }
+  } finally { Format.requireClock(true); }
 });
 check("model: when the engine's own reviewed_at is supplied it is held to the same rule: zoned, not in the future, under two minutes, in any zone", () => {
   const base = fxd("review_ok"), want = (reviewed, on, label) => {
@@ -637,6 +640,7 @@ check("model: an unknown entry that is truthy but not exactly true still blocks 
 const DealsPage = require(path.join(dir, "pages", "deals.js"));
 const Loader = require(path.join(dir, "state", "loader.js"));
 const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const SLOT_NAMES = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];
 const flushOnce = () => new Promise((r) => setImmediate(r));
 async function flush(n) { for (let i = 0; i < (n || 12); i++) await flushOnce(); }
