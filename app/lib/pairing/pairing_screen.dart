@@ -18,12 +18,15 @@ class PairingScreen extends StatefulWidget {
     required this.apiFor,
     required this.onPaired,
     this.scan,
+    this.onTryDemo,
   });
   final SecretStore secrets;
   final DeviceKey key_;
   final ApiClient Function(PairLink link) apiFor;
   final void Function(PairLink link) onPaired;
   final Future<String?> Function(BuildContext)? scan;
+  final VoidCallback?
+  onTryDemo; // runs the app on invented data, with no server
 
   @override
   State<PairingScreen> createState() => _PairingScreenState();
@@ -113,6 +116,19 @@ class _PairingScreenState extends State<PairingScreen> {
           onPressed: () => _use(_paste.text),
           child: const Text('Use this link'),
         ),
+        if (widget.onTryDemo != null) ...[
+          const SizedBox(height: 16),
+          TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(double.infinity, Tokens.minTouch),
+            ),
+            onPressed: widget.onTryDemo,
+            child: const Text(
+              'Try with sample data (nothing real)',
+              style: TextStyle(color: Tokens.accentText),
+            ),
+          ),
+        ],
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),

@@ -5,6 +5,7 @@ import 'data/cache.dart';
 import 'data/connection_store.dart';
 import 'data/secret_store.dart';
 import 'data/services.dart';
+import 'demo/demo_data.dart';
 import 'home/home_screen.dart';
 import 'ideas/ideas_screen.dart';
 import 'more/app_lock.dart';
@@ -60,6 +61,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
   AppServices? _sv;
   Connection? _conn;
   bool _ready = false;
+  bool _demo = false; // sample data only: no server, no secret, nothing saved
   int _tab = 0;
   final _shellKey = GlobalKey();
 
@@ -104,6 +106,27 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
     ),
   );
 
+  void _startDemo() => setState(() {
+    _demo = true;
+    _conn = (
+      api: Uri.parse('http://100.64.0.1:8788'),
+      actions: Uri.parse('http://100.64.0.1:8789'),
+      name: 'sample data',
+    );
+    _sv = AppServices(
+      api: ApiClient(
+        api: _conn!.api,
+        actions: _conn!.actions,
+        secret: () async => 'demo',
+        client: demoClient(),
+      ),
+      cache: MemoryCache(),
+      secrets: MemorySecretStore('demo'),
+      key: p.key,
+      settings: p.settings,
+    );
+  });
+
   Future<void> _paired(PairLink link) async {
     final c = (api: link.api, actions: link.server, name: link.name);
     await p.connection.save(c);
@@ -115,10 +138,16 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
 
   Future<void> _unpair() async {
     final sv = _sv;
-    if (sv != null) await unpairThisPhone(sv, p.connection);
+    if (sv != null && !_demo) {
+      await unpairThisPhone(
+        sv,
+        p.connection,
+      ); // leaving the sample never touches a real pairing
+    }
     setState(() {
       _sv = null;
       _conn = null;
+      _demo = false;
     });
   }
 
@@ -170,6 +199,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
                     secrets: p.secrets,
                     key_: p.key,
                     onPaired: _paired,
+                    onTryDemo: _startDemo,
                     apiFor: (l) => ApiClient(
                       api: l.api,
                       actions: l.server,
