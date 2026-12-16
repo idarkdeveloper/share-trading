@@ -454,12 +454,10 @@ class Approvals:
             blocked = self.deps.buy_block(symbol)
             add("market filters", not blocked, blocked or "no filter or brake blocks this buy")
             used = self.book.used(self.mode)
-            # The review counts the buys whose outcome is not known. Buys being placed right now are counted by claim(), under
-            # the lock, which is where two approvals at the same moment are told apart (and has its own sentence).
-            busy = self.book.in_flight(self.mode, ("unknown",))
+            busy = self.book.in_flight(self.mode)   # buys being placed, placed and not filled, or not known: not in the ledger yet
             add("budget", used + busy + value <= b["budget"] * 1.0001,
                 f"{_inr(used)} at work + {_inr(value)} against a budget of {_inr(b['budget'])}" if not busy else
-                f"{_inr(used)} at work + {_inr(busy)} being placed or not known + {_inr(value)} "
+                f"{_inr(used)} at work + {_inr(busy)} being placed, unfilled or not known + {_inr(value)} "
                 f"against a budget of {_inr(b['budget'])}")
             cash = float(self.deps.cash())
             add("cash", value <= cash, f"{_inr(cash)} free for {_inr(value)}")
@@ -554,10 +552,14 @@ class Approvals:
         except OrderOutcomeUnknown as e:   # before Exception: the order may exist, so it is neither placed nor failed
             log.warning("approved %s %s %s: the outcome is not known (%s)", side, qty, symbol, e.cause_type)
             extra = {"groww_order_id": e.groww_order_id} if e.groww_order_id else {}
-            done = self.book.update(oid, ("executing",), status="unknown", reference=e.reference,
-                                    error=f"The order may have reached Groww ({e.cause_type}). Reference {e.reference}.",
-                                    lookups=0, event={"at": _iso(self.deps.now()), "what": f"outcome not known: {e.cause_type}"},
-                                    **extra)
+            try:
+                done = self.book.update(oid, ("executing",), status="unknown", reference=e.reference,
+                                        error=f"The order may have reached Groww ({e.cause_type}). Reference {e.reference}.",
+                                        lookups=0, event={"at": _iso(self.deps.now()), "what": f"outcome not known: {e.cause_type}"},
+                                        **extra)
+            except Exception:   # the record could not be written (a lock timeout): only this process claimed it, so tell once
+                self._tell({**offer, "status": "unknown", "reference": e.reference})
+                raise           # the offer stays executing, which counts as money at work
             if done is not None:   # one message, from the process whose compare-and-set won
                 self._tell(done)
             return done or offer

@@ -219,3 +219,13 @@ def test_an_order_that_may_have_reached_groww_is_never_called_not_placed_in_tele
     assert "outcome is not known" in last and "Not placed" not in last
     bot.bot.handle(tap(f"lo:{o['id']}:rj", uid=52))                              # reject says the same
     assert bot.a.book.get(o["id"])["status"] == "unknown"
+
+
+def test_an_ordinary_refusal_that_mentions_groww_is_still_not_placed_in_telegram(bot):
+    o = bot.a.make_offer(rec())
+    bot.w.halt = "Groww is not reachable: HALT is set"
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    last = bot.api.texts()[-1]
+    assert last.startswith("Not placed: ") and "Groww is not reachable" in last
+    from trading_agent.live_offers import UNKNOWN_SENTENCE
+    assert last != UNKNOWN_SENTENCE and bot.w.placed == []

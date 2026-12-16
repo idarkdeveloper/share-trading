@@ -77,6 +77,7 @@ def may_have_reached_groww(e: BaseException) -> bool:
 
 AUTH_MESSAGE = ("Groww rejected the sell: demat authorisation (DDPI/e-DIS) is missing. "
                 "Enable DDPI in the Groww app.")
+UNKNOWN_AUTH_MESSAGE = "The sell may have been rejected for DDPI/e-DIS authorisation; its outcome is not known."
 _AUTH_RE = re.compile(
     r"\bTPIN\b|\be-?DIS\b|\bDDPI\b|\bCDSL\b"
     r"|\b(demat|holdings?|sell|DP)\b.{0,30}\bauthori[sz]\w*"
@@ -749,7 +750,11 @@ class GrowwBroker:
                         "DDPI not confirmed: sells may be rejected. Confirm DDPI in the Groww app, then set "
                         f"GROWW_DDPI_CONFIRMED=true.{(' First affected sell: ' + symbol) if symbol else ''}")
 
-    def alert_authorisation(self, symbol: str, detail: str = "") -> None:
+    def alert_authorisation(self, symbol: str, detail: str = "", *, outcome_unknown: bool = False) -> None:
+        if outcome_unknown:   # the sell may or may not have been refused: do not say Groww rejected it
+            self._alert(f"auth-{symbol.upper()}", f"[DDPI/e-DIS] sell may have been rejected: {symbol.upper()}",
+                        UNKNOWN_AUTH_MESSAGE + (f"\nGroww said: {detail}" if detail else ""))
+            return
         self._alert(f"auth-{symbol.upper()}", f"[DDPI/e-DIS] sell rejected: {symbol.upper()}",
                     AUTH_MESSAGE + (f"\nGroww said: {detail}" if detail else ""))
 
@@ -1063,7 +1068,7 @@ class GrowwBroker:
             # raises the same alert a plain refusal raises (an alert never raises or sends anything to Groww).
             cause = unknown.__cause__
             if side == "sell" and cause is not None and self._as_authorisation(cause) is not None:
-                self.alert_authorisation(symbol, str(cause))
+                self.alert_authorisation(symbol, str(cause), outcome_unknown=True)
             raise
         except (RuntimeError, requests.HTTPError) as e:
             auth = self._as_authorisation(e) if side == "sell" else None  # a buy never becomes an authorisation error

@@ -146,7 +146,7 @@ def test_an_unknown_buy_counts_against_the_budget_everywhere(tmp_path):
     big = a.make_offer(rec(ticker="INFY", notional=0))
     lo.set_budget(tmp_path, 20_000, w.now)
     budget = next(c for c in a.checks(a.book.get(big["id"]), 2500.0, w.now) if c[0] == "budget")
-    assert budget[1] is False and "being placed or not known" in budget[2]
+    assert budget[1] is False and "being placed, unfilled or not known" in budget[2]
     # claim (the atomic check at approval) refuses with today's text
     claimed, why = a.book.claim(big["id"], "app", "2026-12-14T10:00:00+05:30", limit=20_000)
     assert claimed is None and "does not fit this buy with the orders being placed right now" in why
@@ -351,3 +351,40 @@ def test_approve_never_rewrites_an_offer_that_became_unknown_while_its_order_was
     a.deps = Deps(**{**a.deps.__dict__, "place": place})
     a.approve(o["id"], "app")
     assert a.book.get(o["id"])["status"] == "unknown" and a.book.ledger("live")["ITC"]["qty"] == 18
+
+
+def test_a_buy_being_placed_or_placed_and_unfilled_reduces_the_next_offers_size(tmp_path):
+    for status in ("executing", "placed"):
+        w, a = make(tmp_path / status)
+        w.prices.update(INFY=1500.0, WIPRO=300.0)
+        o = a.make_offer(rec(ticker="INFY", notional=0))
+        a.book.update(o["id"], ("pending",), status=status)
+        busy = o["est_value"]
+        lo.set_budget(tmp_path / status, busy + 2_000, w.now)          # per-order limit is above what is left
+        n = a.make_offer(rec(ticker="WIPRO", notional=20_000))
+        assert n["est_value"] <= 2_000, status
+
+
+def test_a_look_up_that_made_no_difference_still_reads_as_outcome_not_known():
+    base = {"mode": "live", "side": "buy", "qty": 5, "symbol": "SAMPLEA", "code": "3F9A", "ref_price": 420.0,
+            "status": "unknown", "reference": REF, "lookups": 7, "last_lookup_at": "2026-12-14T10:00:00+05:30"}
+    text = result_text(base)
+    assert "outcome NOT KNOWN." in text and "still NOT KNOWN" not in text and "look-ups" not in text
+
+
+def test_a_lock_timeout_while_recording_an_unknown_outcome_still_tells_once_and_raises(tmp_path):
+    w, a = make(tmp_path)
+    o = a.make_offer(rec())
+    unknown_world(w)
+    real = a.book.update
+
+    def update(oid, expect=None, **fields):
+        if fields.get("status") == "unknown":
+            raise TimeoutError("lock")
+        return real(oid, expect, **fields)
+    a.book.update = update                    # type: ignore[method-assign]
+    with pytest.raises(TimeoutError):
+        a.approve(o["id"], "app")
+    assert len(w.sent) == 1 and "outcome NOT KNOWN" in w.sent[0] and REF in w.sent[0] and "NOT placed" not in w.sent[0]
+    assert a.book.get(o["id"])["status"] == "executing" and a.book.in_flight("live") > 0      # still counted
+    assert w.placed == [] and w.recorded == []

@@ -386,16 +386,20 @@ def test_a_sell_with_ddpi_text_and_an_unknown_outcome_still_raises_the_ddpi_aler
     assert len(sess.posts()) == (1 if isinstance(create, tuple) else 2)
 
 
-def test_a_plain_ddpi_refusal_and_the_unknown_one_raise_the_same_alert():
+def test_the_ddpi_alert_on_an_unknown_outcome_does_not_say_groww_rejected_the_sell():
     sess = session((400, DDPI))
     b, plain = _alerting(sess)
     with pytest.raises(GrowwAuthorisationError):
         b.submit_order("RELIANCE", "sell", qty=1, reference_id=REF, confirm=False)
+    assert "Groww rejected the sell" in plain[0][2] and "may have been rejected" not in plain[0][2]     # plain wording as today
     sess = session((503, DDPI))
     b, unknown = _alerting(sess)
     with pytest.raises(OrderOutcomeUnknown):
         b.submit_order("RELIANCE", "sell", qty=1, reference_id=REF, confirm=False)
-    assert plain == unknown
+    key, subject, body = unknown[0]
+    assert key == plain[0][0] and "DDPI" in subject and "rejected the sell" not in body and "rejected the sell" not in subject
+    assert "The sell may have been rejected for DDPI/e-DIS authorisation; its outcome is not known." in body
+    assert "DDPI authorisation required" in body                  # what Groww said is still shown
 
 
 def test_no_ddpi_alert_for_a_buy_or_for_an_unknown_outcome_without_ddpi_text():

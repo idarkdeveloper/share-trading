@@ -408,8 +408,42 @@ def test_two_buys_approved_at_once_cannot_both_take_the_last_of_the_budget(tmp_p
     t2.join(5)
     w.gate.set()
     t1.join(5)
-    assert out["one"] == "done" and "does not fit this buy with the orders being placed right now" in out["two"]
+    # the review's own budget check now counts the buy being placed, so the second press is refused there, with its sentence
+    assert out["one"] == "done" and "being placed, unfilled or not known" in out["two"] and "against a budget of" in out["two"]
     assert len(w.placed) == 5 and a.book.used("live") == 90_000.0 and a.book.get(y["id"])["status"] == "pending"
+
+
+def test_two_approvals_that_both_pass_the_checks_still_cannot_both_take_the_last_of_the_budget(tmp_path):
+    """A true race: both approvals pass checks() before either claims; the claim (under the lock) refuses the second."""
+    w, a = make(tmp_path)
+    for sym in ("AAA", "BBB", "CCC", "DDD", "FFF", "GGG"):
+        w.prices[sym] = 1000.0
+    for sym, amount in (("AAA", 20_000), ("BBB", 20_000), ("CCC", 20_000), ("DDD", 10_000)):
+        a.approve(a.make_offer(rec(ticker=sym, notional=amount))["id"], "app")
+    x = a.make_offer(rec(ticker="FFF", notional=20_000))
+    y = a.make_offer(rec(ticker="GGG", notional=20_000))
+    barrier = threading.Barrier(2, timeout=5)
+    real_claim = a.book.claim
+
+    def claim(*args, **kw):
+        barrier.wait()                        # both are past checks() and about to claim
+        return real_claim(*args, **kw)
+    a.book.claim = claim                      # type: ignore[method-assign]
+    out = {}
+
+    def press(name, offer):
+        try:
+            out[name] = a.approve(offer["id"], name)["status"]
+        except Refused as r:
+            out[name] = f"refused: {r}"
+    ts = [threading.Thread(target=press, args=(n, o)) for n, o in (("one", x), ("two", y))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    results = sorted(out.values())
+    assert results[0] == "done" and "does not fit this buy with the orders being placed right now" in results[1]
+    assert len(w.placed) == 5 and a.book.used("live") == 90_000.0
 
 
 # ------------------------------------------------------------------ an offer is only approved in the mode it was made in
