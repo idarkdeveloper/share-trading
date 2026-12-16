@@ -1,15 +1,14 @@
 """An order that finishes moves its money from 'in flight' to the ledger in ONE write: at no instant is it in neither, so two
 approvals cannot both take the last of the budget. Fakes only."""
 import threading
-from datetime import timedelta
 
 import pytest
 
 from trading_agent import live_offers as lo
-from trading_agent.live_offers import Approvals, Refused
+from trading_agent.live_offers import Refused
 
-from .test_live_offers import World, make, rec
-from .test_live_offers_unknown import REF, found, unknown_offer
+from .test_live_offers import make, rec
+from .test_live_offers_unknown import found, unknown_offer
 
 
 def _snapshots(monkeypatch):
