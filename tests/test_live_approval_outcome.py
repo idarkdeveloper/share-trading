@@ -278,7 +278,7 @@ def test_placed_records_what_the_owner_says_and_sends_nothing(cmdline):
     assert code == 0 and "recorded as placed by you" in out and "Nothing was sent to Groww" in out
     o = c.a.book.get(c.done["id"])
     assert o["status"] == "done" and o["filled"] == 47 and c.a.book.ledger("live")["ITC"]["cost"] == round(47 * 420.5, 2)
-    assert c.w.placed == [] and "47" not in audit(c)[-1] and "420" not in audit(c)[-1]            # the audit line holds no amounts
+    assert c.w.placed == [] and audit(c)[-1].split(" ", 1)[1] == f"offer {c.done['code']} recorded as placed"   # no amounts in it
     code, out = c.run(c.done["code"], "--placed", "47", "420.5")
     assert code == 1 and c.a.book.ledger("live")["ITC"]["qty"] == 47
 
@@ -358,4 +358,5 @@ def test_the_audit_line_holds_no_secret_or_figure(cmdline, settings):
     c = cmdline
     c.run(c.done["code"])
     line = audit(c)[0]
-    assert c.done["code"] in line and "ITC" not in line and "47" not in line and "tok" not in line
+    body = line.split(" ", 1)[1]                      # after the time stamp
+    assert body == f"offer {c.done['code']} look-up: still unknown"

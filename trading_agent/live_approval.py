@@ -157,7 +157,7 @@ def approvals_for(settings: Any, *, mode: str | None = None, groww: Any | None =
     mode = mode or effective_mode(settings)
     if mode is None:
         return None
-    return Approvals(settings.state_dir, build_deps(settings, mode, groww), mode=mode, ttl_min=settings.live_approval_ttl_min,
+    return Approvals(settings.state_dir, build_deps(settings, mode) if groww is None else build_deps(settings, mode, groww=groww), mode=mode, ttl_min=settings.live_approval_ttl_min,
                      default_budget=settings.live_approval_budget, ddpi_confirmed=settings.groww_ddpi_confirmed,
                      live_orders=settings.groww_live_orders, auto_trade=settings.auto_trade)
 
