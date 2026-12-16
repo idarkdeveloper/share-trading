@@ -257,11 +257,42 @@ def test_not_placed_marks_it_when_the_look_up_finds_nothing(cmdline):
     assert code == 1 and len(c.w.sent) == 1 and len(audit(c)) == 1
 
 
-def test_not_placed_when_the_look_up_fails_still_marks_it(cmdline):
+def test_a_failed_look_up_is_said_so_and_marking_needs_without_lookup(cmdline):
     c = cmdline
     c.w.lookup_error = requests.ConnectionError("down")
-    code, out = c.run(c.done["code"], "--not-placed")
+    code, out = c.run(c.done["code"])
+    assert code == 0 and "The look-up failed (ConnectionError)" in out and "no order with reference" not in out
+    assert "Check the Groww app before marking" in out
+    for argv in (("--not-placed",), ("--placed", "5", "420")):
+        code, out = c.run(c.done["code"], *argv)
+        assert code == 1 and "Nothing was changed" in out and "--without-lookup" in out
+        assert c.a.book.get(c.done["id"])["status"] == "unknown"
+    code, out = c.run(c.done["code"], "--not-placed", "--without-lookup")
     assert code == 0 and c.a.book.get(c.done["id"])["status"] == "failed"
+
+
+def test_without_lookup_also_lets_placed_through_and_a_true_not_found_needs_no_flag(cmdline):
+    c = cmdline
+    c.w.lookup_error = requests.Timeout("t")
+    code, out = c.run(c.done["code"], "--placed", "5", "420", "--without-lookup")
+    assert code == 0 and c.a.book.get(c.done["id"])["status"] == "done"
+
+
+def test_a_mismatching_or_unusable_answer_is_not_a_not_found(cmdline):
+    c = cmdline
+    c.w.lookups[c.done["id"]] = {**found_filled(), "trading_symbol": "TCS"}
+    code, out = c.run(c.done["code"], "--not-placed")
+    assert code == 1 and "does not match this offer" in out and "--without-lookup" in out
+    assert c.a.book.get(c.done["id"])["status"] == "unknown"
+
+
+def test_placed_far_from_the_offers_price_needs_price_checked(cmdline):
+    c = cmdline
+    far = str(round(c.done["ref_price"] * 1.5, 2))
+    code, out = c.run(c.done["code"], "--placed", "5", far)
+    assert code == 1 and "--price-checked" in out and c.a.book.get(c.done["id"])["status"] == "unknown"
+    code, out = c.run(c.done["code"], "--placed", "5", far, "--price-checked")
+    assert code == 0 and c.a.book.get(c.done["id"])["status"] == "done"
 
 
 def test_not_placed_refuses_when_groww_has_the_order_and_resolves_it_instead(cmdline):
@@ -360,3 +391,84 @@ def test_the_audit_line_holds_no_secret_or_figure(cmdline, settings):
     line = audit(c)[0]
     body = line.split(" ", 1)[1]                      # after the time stamp
     assert body == f"offer {c.done['code']} look-up: still unknown"
+
+
+# ------------------------------------------------------------------------------------------ the review's reproductions, through the real client
+def _resolve(settings, monkeypatch, w, sess):
+    monkeypatch.setattr(la, "build_deps", _with_fake_world(w, la.build_deps))
+    return la.resolve_outstanding(settings, broker(sess))
+
+
+def test_a_status_read_that_times_out_does_not_erase_a_found_fill(settings, monkeypatch):
+    w, a, done = unknown_offer_in(settings)
+    sess = lookup_session(ok({"groww_order_id": "GFOUND", "order_status": "EXECUTED", "filled_quantity": 47}))
+    sess.table[("GET", "/order/status/GFOUND")] = requests.Timeout("t")
+    _resolve(settings, monkeypatch, w, sess)
+    o = a.book.get(done["id"])
+    assert o["status"] == "unknown" and a.book.ledger("live") == {} and w.sent == [] and reads_only(sess)
+    w.now += timedelta(seconds=61)                                                  # the read works the next minute
+    sess.table[("GET", "/order/status/GFOUND")] = ok({"groww_order_id": "GFOUND", "order_status": "EXECUTED", "filled_quantity": 47})
+    _resolve(settings, monkeypatch, w, sess)
+    assert a.book.get(done["id"])["status"] == "done" and a.book.ledger("live")["ITC"]["qty"] == 47
+
+
+def test_a_rejected_order_with_a_failed_status_read_is_not_turned_into_placed(settings, monkeypatch):
+    w, a, done = unknown_offer_in(settings)
+    sess = lookup_session(ok({"groww_order_id": "GFOUND", "order_status": "REJECTED"}))
+    sess.table[("GET", "/order/status/GFOUND")] = requests.ConnectionError("c")
+    _resolve(settings, monkeypatch, w, sess)
+    assert a.book.get(done["id"])["status"] == "unknown" and w.sent == []
+
+
+def test_a_found_open_part_filled_order_keeps_its_rest_in_the_budget_through_the_real_client(settings, monkeypatch):
+    w, a, done = unknown_offer_in(settings)
+    before = a.book.in_flight("live")
+    sess = lookup_session(ok({"groww_order_id": "GFOUND", "order_status": "OPEN"}))
+    sess.table[("GET", "/order/status/GFOUND")] = ok({"groww_order_id": "GFOUND", "order_status": "OPEN", "filled_quantity": 7})
+    sess.table[("GET", "/order/detail/GFOUND")] = ok({"groww_order_id": "GFOUND", "average_fill_price": 420.0, "filled_quantity": 7})
+    _resolve(settings, monkeypatch, w, sess)
+    o = a.book.get(done["id"])
+    assert o["status"] == "placed" and o["filled"] == 7
+    assert a.book.used("live") + a.book.in_flight("live") >= before - 7 * done["ref_price"] + 7 * 420.0 - 1
+
+
+def test_another_order_returned_for_the_reference_is_never_recorded(settings, monkeypatch):
+    w, a, done = unknown_offer_in(settings)
+    wrong = {"groww_order_id": "GFOUND", "order_status": "EXECUTED", "trading_symbol": "TCS", "transaction_type": "SELL",
+             "order_reference_id": "AP-ZZZZZZZZZZZZ", "filled_quantity": 500}
+    sess = lookup_session(ok(wrong))
+    sess.table[("GET", "/order/status/GFOUND")] = ok(wrong)
+    sess.table[("GET", "/order/detail/GFOUND")] = ok({"groww_order_id": "GFOUND", "average_fill_price": 3000.0, "filled_quantity": 500})
+    _resolve(settings, monkeypatch, w, sess)
+    assert a.book.get(done["id"])["status"] == "unknown" and a.book.ledger("live") == {}
+    assert len(w.sent) == 1 and "does not match this offer" in w.sent[0]
+
+
+def test_groww_saying_404_is_a_not_found_but_other_errors_are_errors(settings):
+    from trading_agent.groww import GrowwAPIError
+    deps_404 = la.build_deps(settings, "live", groww=broker(lookup_session((404, NO_ORDER))))
+    assert deps_404.lookup(OID) == {}
+    for answer in ((500, NO_ORDER), (429, NO_ORDER), requests.Timeout("t")):
+        with pytest.raises(Exception):
+            la.build_deps(settings, "live", groww=broker(lookup_session(answer))).lookup(OID)
+    assert GrowwAPIError  # imported for the 404 case above
+
+
+def test_resolution_runs_after_the_stop_loss_sync_and_looks_up_one_offer_per_tick(settings, monkeypatch):
+    order = []
+    monkeypatch.setattr("trading_agent.live.locked_gtt_sync", lambda *a, **k: order.append("gtt") or [])
+    monkeypatch.setattr(la, "resolve_outstanding", lambda s, b: order.append("resolve") or 0)
+    Watcher(settings, broker=broker(lookup_session(ok({})))).sync_live()
+    assert order == ["gtt", "resolve"]
+
+
+def test_resolve_outstanding_looks_up_at_most_one_offer_per_call(settings, monkeypatch):
+    w, a, done = unknown_offer_in(settings)
+    w.prices["INFY"] = 1500.0
+    o2 = a.make_offer(rec(ticker="INFY", notional=3_000))
+    w.fail_with = OrderOutcomeUnknown(la.approved_reference(o2["id"]), requests.ReadTimeout("x"))
+    a.approve(o2["id"], "app")
+    sess = lookup_session(NO_ORDER)
+    monkeypatch.setattr(la, "build_deps", _with_fake_world(w, la.build_deps))
+    la.resolve_outstanding(settings, broker(sess))
+    assert len([c for c in sess.calls if "/order/status/reference/" in c[1]]) == 1

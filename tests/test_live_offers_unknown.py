@@ -276,7 +276,8 @@ def test_the_messages_for_unknown_and_found_never_call_it_not_placed():
                   f"(reference {REF}). It will not be sent again. The engine looks it up at Groww and tells you what it finds.")
     s2 = result_text({**base, "status": "unknown", "reference": REF, "gave_up_at": "x", "lookups": 30})
     assert s2 == (f"<b>{head}: outcome still NOT KNOWN</b> after 30 look-ups. Check Groww now (reference {REF}). If Groww has no "
-                  "such order, run on the server: python -m trading_agent offer-outcome 3F9A --not-placed")
+                  "such order, run on the server: python -m trading_agent offer-outcome 3F9A --not-placed; if it was placed: "
+                  "python -m trading_agent offer-outcome 3F9A --placed QTY PRICE")
     assert "NOT placed" not in s1 and "NOT placed" not in s2 and "placed" not in s1
     found = {**base, "found_later": True, "order": {"groww_order_id": "G1"}}
     assert result_text({**found, "status": "done", "filled": 5, "fill_price": 420.0}) == f"<b>{head}: found at Groww: filled</b> 5 × 420.00 = ₹2,100."
@@ -316,9 +317,9 @@ def test_placing_counts_buys_in_flight_of_one_mode_and_leaves_out_the_excluded_o
         return {"id": i, "mode": mode, "side": side, "status": status, "est_value": value, **kw}
     d = {"offers": {x["id"]: x for x in (o("a", "executing"), o("b", "placed"), o("c", "unknown"), o("d", "unknown", side="sell"),
                                          o("e", "unknown", mode="dry"), o("f", "done"), o("g", "failed"), o("h", "pending"),
-                                         o("i", "placed", filled=3), o("j", "unknown", value=7.0))}}
-    assert lo.OfferBook.placing(d, "live") == 307.0
-    assert lo.OfferBook.placing(d, "live", "c") == 207.0               # the offer being claimed is not counted against itself
+                                         o("i", "placed", filled=3, qty=10), o("j", "unknown", value=7.0))}}
+    assert lo.OfferBook.placing(d, "live") == 307.0 + 70.0              # i: part filled, its unfilled 7 of 10 still counts
+    assert lo.OfferBook.placing(d, "live", "c") == 207.0 + 70.0        # the offer being claimed is not counted against itself
     assert lo.OfferBook.placing(d, "dry") == 100.0
 
 
@@ -595,7 +596,7 @@ def test_mark_placed_refuses_a_bad_quantity_or_price(tmp_path, qty, price):
 
 def test_mark_placed_accepts_the_whole_quantity_and_one_share(tmp_path):
     w, a, done = unknown_offer(tmp_path)
-    a.mark_placed(done["id"], 1, 0.01, "cli")
+    a.mark_placed(done["id"], 1, 0.01, "cli", price_checked=True)
     assert a.book.get(done["id"])["filled"] == 1
 
 

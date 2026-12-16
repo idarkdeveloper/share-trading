@@ -48,7 +48,16 @@ class World:
                     sellable=lambda s: self.sellable.get(s, 0.0), buy_block=lambda s: self.block.get(s),
                     halted=lambda: self.halt, market_open=lambda n: self.market, place=place,
                     record=lambda o, order: self.recorded.append((o["code"], order.get("status"))),
-                    send=self.sent.append, status=lambda oid: self.statuses[oid], lookup=self._lookup)
+                    send=self.sent.append, status=self._status, lookup=self._lookup)
+
+    def _status(self, order_id):
+        """Groww's status read: what a test set, else the same order as the reference look-up answers (one Groww)."""
+        if order_id in self.statuses:
+            return self.statuses[order_id]
+        for v in self.lookups.values():
+            if v.get("groww_order_id") == order_id:
+                return dict(v)
+        raise KeyError(order_id)
 
     def _lookup(self, offer_id):
         self.lookup_calls.append(offer_id)

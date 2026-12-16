@@ -54,6 +54,58 @@ IN_FLIGHT = ("executing", "placed", "unknown")
 UNKNOWN_SENTENCE = "This offer's order may have reached Groww and its outcome is not known. Check Groww."
 
 
+PRICE_SANITY_PCT = 20.0          # --placed: a price further than this from the offer's needs the owner to say it was checked
+
+
+def _num(v: Any) -> float | None:
+    """A finite real number, else None (a bool, text, NaN and infinity are not numbers here)."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
+def check_found(offer: dict[str, Any], order: dict[str, Any], *, strict: bool = False) -> tuple[str, str] | None:
+    """Is ``order`` (what Groww answered for the offer's reference) a complete answer that is THIS offer's order? None when it
+    is. ("incomplete", why): a field a decision needs is missing (a failed read); ("mismatch", why): it is another order or a
+    field is malformed. ``strict`` (the kill switch, before it cancels) also requires the reference, symbol and side to be
+    present. Never lets a missing field stand for open, rejected or zero."""
+    from .groww import classify_status
+    ref = str(offer.get("reference") or "AP-" + str(offer["id"]).upper())
+    if not order.get("groww_order_id"):
+        return "incomplete", "no order id"
+    status_word = order.get("order_status")
+    if not isinstance(status_word, str) or not status_word.strip():
+        return "incomplete", "no order status"
+    for key, want in (("order_reference_id", ref), ("trading_symbol", str(offer["symbol"]).upper()),
+                      ("transaction_type", str(offer["side"]).upper())):
+        have = order.get(key)
+        if have is None:
+            if strict:
+                return "incomplete", f"no {key}"
+            continue
+        if str(have).upper() != want.upper():
+            return "mismatch", f"{key} is not this offer's"
+    kind = order.get("status") if order.get("status") in ("filled", "failed", "open") else classify_status(status_word)
+    fq = order.get("filled_quantity")
+    if fq is None:
+        if kind == "filled":
+            return "incomplete", "no filled quantity"
+        filled = 0.0
+    else:
+        n = _num(fq)
+        if n is None or n < 0 or n > float(offer["qty"]) + 1e-9:
+            return "mismatch", "the filled quantity is not possible for this offer"
+        filled = n
+    if kind == "filled" and filled <= 0:
+        return "mismatch", "executed with nothing filled"
+    if filled > 0:
+        price = order.get("average_fill_price")
+        if price is None:
+            return "incomplete", "no fill price"
+        px = _num(price)
+        if px is None or px <= 0:
+            return "mismatch", "the fill price is not possible"
+    return None
+
+
 def _already(status: str) -> str:
     """Why an offer that is not pending cannot be acted on again."""
     return UNKNOWN_SENTENCE if status == "unknown" else f"This offer is already {status}."
@@ -255,13 +307,35 @@ class OfferBook:
             self._save(d)
             return o
 
+    def flag_once(self, offer_id: str, key: str, now: datetime) -> dict[str, Any] | None:
+        """Set ``key`` on the offer to the time, once, under the lock: the offer when this call set it, else None (so a message
+        about it is sent once, by the process that won)."""
+        with _locked(self.path):
+            d = self.load()
+            o = d["offers"].get(str(offer_id))
+            if o is None or o.get(key):
+                return None
+            o[key] = _iso(now)
+            self._save(d)
+            return o
+
     @staticmethod
     def placing(d: dict[str, Any], mode: str, exclude: str | None = None, statuses: tuple[str, ...] = IN_FLIGHT) -> float:
         """The money of buys of ``mode`` that are being placed, placed and not filled, or whose outcome is not known
-        (``IN_FLIGHT``), at their offered value: it is not in the ledger yet, so it must be counted here. Not ``exclude``."""
-        return sum(float(x["est_value"]) for x in d["offers"].values()
-                   if x["mode"] == mode and x["side"] == "buy" and x["status"] in statuses
-                   and x["id"] != exclude and not x.get("filled"))
+        (``IN_FLIGHT``), at their offered value: it is not in the ledger yet, so it must be counted here. A placed buy that part
+        filled counts its unfilled rest (the filled part is in the ledger). Not ``exclude``."""
+        total = 0.0
+        for x in d["offers"].values():
+            if x["mode"] != mode or x["side"] != "buy" or x["status"] not in statuses or x["id"] == exclude:
+                continue
+            value = float(x["est_value"])
+            filled = float(x.get("filled") or 0)
+            if x["status"] == "placed" and filled > 0 and float(x["qty"]) > 0:   # part of it filled: the ledger holds that part
+                value *= max(float(x["qty"]) - filled, 0.0) / float(x["qty"])    # and the rest is still live at the broker
+            elif filled > 0:
+                continue
+            total += value
+        return total
 
     def in_flight(self, mode: str, statuses: tuple[str, ...] = IN_FLIGHT) -> float:
         return self.placing(self.load(), mode, None, statuses)
@@ -352,6 +426,7 @@ class Approvals:
         self.ddpi = bool(ddpi_confirmed)
         self.live_orders = bool(live_orders)
         self.auto_trade = bool(auto_trade)
+        self.results: dict[str, dict[str, str]] = {}   # per offer: what the last resolve_unknown found
         self.require_review = bool(require_review)   # approve() refuses an offer nobody has reviewed (the buttons do it; this is the server's own rule)
 
     # -- helpers ------------------------------------------------------------------------------------------
@@ -591,7 +666,7 @@ class Approvals:
                                         lookups=0, event={"at": _iso(self.deps.now()), "what": f"outcome not known: {e.cause_type}"},
                                         **extra)
             except Exception:   # the record could not be written (a lock timeout): only this process claimed it, so tell once
-                self._tell({**offer, "status": "unknown", "reference": e.reference})
+                self._tell({**offer, "status": "unknown", "reference": e.reference, "unrecorded": True})
                 raise           # the offer stays executing, which counts as money at work
             if done is not None:   # one message, from the process whose compare-and-set won
                 self._tell(done)
@@ -631,6 +706,17 @@ class Approvals:
                 # The owner marked it "not placed" a moment before this look-up found it at Groww. The order exists:
                 # count it again (placed or done, so its money is at work) and tell the owner loudly.
                 done = write(("failed",), late_found=True)
+            if done is None and found_later and cur is not None and cur["status"] == "done" and cur.get("recorded_by_owner"):
+                # The owner recorded it as placed; Groww now says something else. Nothing is changed: the owner is told, once.
+                theirs = float(cur.get("filled") or 0)
+                if status == "failed" or abs(filled - theirs) > 1e-9:
+                    if self.book.flag_once(oid, "contradiction_alerted_at", self.deps.now()) is not None:
+                        try:
+                            self.deps.send(f"<b>{_e(_head(cur))}: Groww's answer differs from what you recorded.</b> You recorded "
+                                           f"{theirs:g} filled; Groww shows {_e(order.get('order_status') or status)}, {filled:g} filled "
+                                           f"(reference {_e(cur.get('reference') or '?')}). Nothing was changed: check Groww now.")
+                        except Exception as e:  # noqa: BLE001
+                            log.warning("could not send the contradiction alert: %s", type(e).__name__)
             if done is None:
                 return offer   # another process wrote this result first (it applied the fill and told the user): once only
         if filled > 0:
@@ -643,42 +729,78 @@ class Approvals:
         return done or offer
 
     # -- an order whose outcome is not known: find out (read-only), or the owner says -----------------------
-    def resolve_unknown(self, *, force: bool = False, only: str | None = None) -> int:
+    def resolve_unknown(self, *, force: bool = False, only: str | None = None, limit: int | None = None) -> int:
         """Look up each ``unknown`` offer of this mode at Groww by its reference (READ-ONLY: this never places, modifies or
-        cancels anything). Found: the result is written like a normal placement. Not found, or an error: it stays unknown;
-        after MAX_LOOKUPS the owner is told once. Never while the kill switch is on. Returns how many left ``unknown``."""
+        cancels anything), oldest look-up first, at most ``limit`` of them. Found and complete and this offer's own: the result
+        is written like a normal placement. Anything else (not found, an error, a failed status read, another order): it stays
+        unknown; after MAX_LOOKUPS the owner is told once. Never while the kill switch is on. ``self.results`` says, per offer,
+        what each look-up of this call found. Returns how many left ``unknown``."""
+        self.results = {}
         if self.deps.lookup is None or self.deps.halted():
             return 0
-        n = 0
-        for o in list(self.book.load()["offers"].values()):
-            if o["mode"] != self.mode or o["status"] != "unknown" or (only is not None and o["id"] != only):
-                continue
+        n = looked = 0
+        due = sorted((o for o in self.book.load()["offers"].values()
+                      if o["mode"] == self.mode and o["status"] == "unknown" and (only is None or o["id"] == only)),
+                     key=lambda o: str(o.get("last_lookup_at") or ""))
+        for o in due:
+            if limit is not None and looked >= limit:
+                break
             taken = self.book.take_lookup(o["id"], self.deps.now(), force=force)
             if taken is None:
                 continue
-            try:
-                found = self.deps.lookup(o["id"])
-            except Exception as e:  # noqa: BLE001 - the look-up counted; the offer stays unknown
-                log.warning("look-up of offer %s failed: %s", o.get("code"), type(e).__name__)
-                found = {}
-            if isinstance(found, dict) and found.get("groww_order_id"):
-                order = dict(found)
-                if self.deps.status is not None:
-                    try:
-                        order = {**found, **self.deps.status(str(found["groww_order_id"]))}
-                    except Exception as e:  # noqa: BLE001 - the look-up's own answer is used
-                        log.warning("status of the found order %s unavailable: %s", o.get("code"), type(e).__name__)
-                full = {**order, "symbol": o["symbol"], "side": o["side"], "qty": o["qty"],
-                        "order_reference_id": taken.get("reference") or order.get("order_reference_id"), "broker": "groww", "live": True}
-                after = self._finish(self.book.get(o["id"]) or taken, full, float(o["ref_price"]), ("unknown",), found_later=True)
-                if after.get("status") != "unknown":
-                    continue
-            if int(taken.get("lookups") or 0) == MAX_LOOKUPS:
+            looked += 1
+            if self._look_up_one(o, taken) is not None:
+                continue
+            if int(taken.get("lookups") or 0) >= MAX_LOOKUPS:   # >=: a look-up that took the 30th but died before this is made up
                 gave = self.book.give_up(o["id"], self.deps.now())
                 if gave is not None:
                     self._tell(gave)
             n += 1
         return n
+
+    def _look_up_one(self, o: dict[str, Any], taken: dict[str, Any]) -> dict[str, Any] | None:
+        """One counted look-up. Returns the offer when it was resolved, else None (it stays unknown)."""
+        oid = o["id"]
+        try:
+            found = self.deps.lookup(oid) if self.deps.lookup is not None else {}
+        except Exception as e:  # noqa: BLE001 - the look-up counted; the offer stays unknown
+            log.warning("look-up of offer %s failed: %s", o.get("code"), type(e).__name__)
+            self.results[oid] = {"kind": "error", "detail": type(e).__name__}
+            return None
+        if not (isinstance(found, dict) and found.get("groww_order_id")):
+            self.results[oid] = {"kind": "not_found", "detail": ""}
+            return None
+        order = dict(found)
+        if self.deps.status is not None:
+            try:
+                st = self.deps.status(str(found["groww_order_id"]))
+            except Exception as e:  # noqa: BLE001 - a failed read never stands for an answer
+                log.warning("status of the found order %s unavailable: %s", o.get("code"), type(e).__name__)
+                st = None
+            if not (isinstance(st, dict) and isinstance(st.get("order_status"), str) and st["order_status"].strip()):
+                self.results[oid] = {"kind": "incomplete", "detail": "the status read did not answer"}
+                return None
+            order = {**found, **{k: v for k, v in st.items() if v is not None}}
+        bad = check_found(taken, order)
+        if bad is not None:
+            kind, why = bad
+            self.results[oid] = {"kind": kind, "detail": why}
+            if kind == "mismatch" and self.book.flag_once(oid, "mismatch_alerted_at", self.deps.now()) is not None:
+                try:
+                    self.deps.send(f"<b>{_e(_head(taken))}: Groww returned an order that does not match this offer.</b> Check Groww now "
+                                   f"(reference {_e(taken.get('reference') or '?')}). It was not recorded; the offer stays "
+                                   "outcome not known.")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("could not send the mismatch alert: %s", type(e).__name__)
+            return None
+        full = {**order, "symbol": o["symbol"], "side": o["side"], "qty": o["qty"],
+                "order_reference_id": taken.get("reference") or order.get("order_reference_id"), "broker": "groww", "live": True}
+        after = self._finish(self.book.get(oid) or taken, full, float(o["ref_price"]), ("unknown",), found_later=True)
+        if after.get("status") != "unknown":
+            self.results[oid] = {"kind": "found", "detail": f"now {after.get('status')}"}
+            return after
+        self.results[oid] = {"kind": "found", "detail": "another process wrote the result"}
+        return after
 
     def _owner_may_act(self, offer_id: str) -> dict[str, Any]:
         halted = self.deps.halted()
@@ -703,7 +825,7 @@ class Approvals:
         self._tell(done)
         return done
 
-    def mark_placed(self, offer_id: str, qty: float, price: float, via: str) -> dict[str, Any]:
+    def mark_placed(self, offer_id: str, qty: float, price: float, via: str, *, price_checked: bool = False) -> dict[str, Any]:
         """The owner has checked Groww and says it was placed: ``unknown`` -> ``done`` with what he says filled, through the
         same code a looked-up placement uses. Sends nothing to Groww."""
         cur = self._owner_may_act(offer_id)
@@ -712,6 +834,10 @@ class Approvals:
             raise Refused(f"The quantity must be a whole number from 1 to {int(cur['qty'])}.")
         if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(price) or not price > 0:
             raise Refused("The price must be above zero.")
+        ref_price = float(cur["ref_price"])
+        if not price_checked and abs(price - ref_price) / ref_price * 100.0 > PRICE_SANITY_PCT:
+            raise Refused(f"{price:,.2f} is more than {PRICE_SANITY_PCT:g}% away from the offer's price {ref_price:,.2f}. If you "
+                          "have checked it in the Groww app, say so with --price-checked.")
         qty = int(qty)
         word = "filled" if qty >= int(cur["qty"]) else "partial"   # (kept out of the order dict: the status-set tests read this file)
         order = {"status": word, "order_status": "RECORDED_BY_OWNER",
@@ -811,16 +937,23 @@ def offer_text(offer: dict[str, Any], *, approvals_url: str | None = None, today
     return "\n".join(lines)
 
 
+def _head(offer: dict[str, Any]) -> str:
+    return f"{'PRACTICE ' if offer['mode'] == 'dry' else ''}{offer['side'].upper()} {offer['qty']} × {offer['symbol']} (#{offer['code']})"
+
+
 def result_text(offer: dict[str, Any]) -> str:
-    dry = offer["mode"] == "dry"
-    head = f"{'PRACTICE ' if dry else ''}{offer['side'].upper()} {offer['qty']} × {offer['symbol']} (#{offer['code']})"
+    head = _head(offer)
     st = offer["status"]
     ref = offer.get("reference") or "?"
     if st == "unknown":
+        if offer.get("unrecorded"):   # the engine could not even write the record: it will not look this one up
+            return (f"<b>{_e(head)}: outcome NOT KNOWN</b> and the engine could not record it. Check Groww now for "
+                    f"{offer['side'].upper()} {offer['qty']} × {_e(offer['symbol'])} (reference {_e(ref)}). It will not be sent again.")
         if offer.get("gave_up_at"):
             return (f"<b>{_e(head)}: outcome still NOT KNOWN</b> after {_e(offer.get('lookups') or 0)} look-ups. Check Groww now "
                     f"(reference {_e(ref)}). If Groww has no such order, run on the server: "
-                    f"python -m trading_agent offer-outcome {_e(offer['code'])} --not-placed")
+                    f"python -m trading_agent offer-outcome {_e(offer['code'])} --not-placed; if it was placed: "
+                    f"python -m trading_agent offer-outcome {_e(offer['code'])} --placed QTY PRICE")
         return (f"<b>{_e(head)}: outcome NOT KNOWN.</b> The order may have reached Groww. Check Groww now for "
                 f"{offer['side'].upper()} {offer['qty']} × {_e(offer['symbol'])} (reference {_e(ref)}). It will not be sent again. "
                 "The engine looks it up at Groww and tells you what it finds.")

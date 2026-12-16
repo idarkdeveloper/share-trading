@@ -142,7 +142,13 @@ def build_deps(settings: Any, mode: str, groww: Any | None = None) -> Deps:
     def lookup(offer_id: str) -> dict[str, Any]:
         """Groww's order for the offer's reference, with its ``status``, or {} when Groww has none. READ-ONLY: one GET."""
         from .groww import classify_status
-        found = broker().order_status_by_reference(approved_reference(offer_id))
+        from .groww import GrowwAPIError
+        try:
+            found = broker().order_status_by_reference(approved_reference(offer_id))
+        except GrowwAPIError as e:
+            if e.http_status == 404:   # Groww says there is no such order: an answer, not an error
+                return {}
+            raise
         if not isinstance(found, dict) or not found.get("groww_order_id"):
             return {}
         return {**found, "status": classify_status(found.get("order_status"))}
@@ -163,7 +169,8 @@ def approvals_for(settings: Any, *, mode: str | None = None, groww: Any | None =
 
 
 def resolve_outstanding(settings: Any, broker: Any) -> int:
-    """The watch's look-up of real orders whose outcome is not known, with the watch's own Groww client. Reads the offers file
+    """The watch's look-up of real orders whose outcome is not known, with the watch's own Groww client: at most ONE offer per
+    call (the oldest look-up first), so it never delays the work around it. Reads the offers file
     only; builds nothing when no live offer is ``unknown``. Read-only toward Groww. Never raises."""
     try:
         from .live_offers import OfferBook
@@ -171,7 +178,7 @@ def resolve_outstanding(settings: Any, broker: Any) -> int:
         if not any(o.get("mode") == "live" and o.get("status") == "unknown" for o in offers):
             return 0
         ap = approvals_for(settings, mode="live", groww=broker)
-        return ap.resolve_unknown() if ap is not None else 0
+        return ap.resolve_unknown(limit=1) if ap is not None else 0
     except Exception as e:  # noqa: BLE001 - a look-up must never break the watch
         log.warning("look-up of orders with an unknown outcome failed: %s", type(e).__name__)
         return 0

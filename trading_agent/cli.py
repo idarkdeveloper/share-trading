@@ -299,15 +299,32 @@ def cmd_offer_outcome(args: argparse.Namespace) -> int:
         print(f"Offer #{code}: {cur['status']} (found at Groww by this look-up). {cur.get('error') or ''}".rstrip())
         _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: now {cur['status']}")
         return 0
-    print(f"Offer #{code}: Groww has no order with reference {cur.get('reference') or '?'} yet "
-          f"(look-ups so far: {cur.get('lookups', 0)}). Still outcome not known.")
+    res = ap.results.get(oid) or {"kind": "none", "detail": ""}
+    kind = res["kind"]
+    if kind == "not_found":
+        print(f"Offer #{code}: Groww has no order with reference {cur.get('reference') or '?'} (look-ups so far: "
+              f"{cur.get('lookups', 0)}). Still outcome not known.")
+    else:
+        if kind == "error":
+            print(f"Offer #{code}: The look-up failed ({res['detail']}): Groww's answer is not known. "
+                  "Check the Groww app before marking.")
+        elif kind == "mismatch":
+            print(f"Offer #{code}: Groww returned an order that does not match this offer ({res['detail']}). "
+                  "Check the Groww app before marking.")
+        else:
+            print(f"Offer #{code}: The look-up gave no usable answer ({res['detail'] or 'none was made'}): Groww's answer is "
+                  "not known. Check the Groww app before marking.")
+        if (args.not_placed or placed_args) and not args.without_lookup:
+            print("Nothing was changed. If you have checked the Groww app yourself, run the command again with --without-lookup.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} refused: no usable look-up")
+            return 1
     try:
         if args.not_placed:
             done = ap.mark_not_placed(oid, "cli")
             print(f"Offer #{code} marked NOT placed. Its budget is free again. (status {done['status']})")
             _audit_offer_outcome(settings.state_dir, f"offer {code} marked not placed")
         elif placed_args:
-            done = ap.mark_placed(oid, placed_args[0], placed_args[1], "cli")
+            done = ap.mark_placed(oid, placed_args[0], placed_args[1], "cli", price_checked=bool(args.price_checked))
             print(f"Offer #{code} recorded as placed by you (status {done['status']}). Nothing was sent to Groww.")
             _audit_offer_outcome(settings.state_dir, f"offer {code} recorded as placed")
         else:
@@ -2624,6 +2641,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--not-placed", action="store_true", help="Groww has no such order: free its budget (only if the look-up finds nothing)")
     g.add_argument("--placed", nargs=2, type=float, metavar=("QTY", "PRICE"),
                    help="it was placed and filled QTY at PRICE: record it (sends nothing to Groww)")
+    sp.add_argument("--without-lookup", action="store_true",
+                    help="mark it although this look-up could not tell (only after checking the Groww app yourself)")
+    sp.add_argument("--price-checked", action="store_true",
+                    help="with --placed: the price is more than 20%% from the offer's and you have checked it in the Groww app")
     sp.set_defaults(func=cmd_offer_outcome)
     sp = sub.add_parser("funds", help="mutual funds, foreign funds and insurers in every stock's bulk/block deals (read-only)")
     sp.add_argument("--refresh", action="store_true", help="read the deal files now (else show what is stored)")

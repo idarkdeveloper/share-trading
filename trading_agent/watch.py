@@ -530,18 +530,18 @@ class Watcher:
         except Exception as e:  # noqa: BLE001
             out["orders_error"] = str(e)
         st.save(fresh_keys=GTT_KEYS)
-        # after the save above: a found order is written to state.json by its own writer, and this save must not undo it
-        try:   # real orders whose outcome is not known: look them up (read-only, this watch's own client)
-            from .live_approval import resolve_outstanding
-            out["approvals"] = resolve_outstanding(self.settings, self._broker)
-        except Exception as e:  # noqa: BLE001
-            out["approvals_error"] = type(e).__name__
         prices = self._prices
         bars_fn = (lambda sym: prices.history(sym, "1y")) if prices is not None else None
         try:
             out["gtt"] = locked_gtt_sync(self.settings, self._broker, bars_fn=bars_fn, notifier=self._notifier)
         except TimeoutError as e:   # another process is syncing: the next tick tries again
             out["gtt"] = [{"action": "error", "error": str(e)}]
+        # last: the stop-loss sync never waits for this; and after the save above, which must not undo what a found order writes
+        try:   # real orders whose outcome is not known: look them up (read-only, this watch's own client)
+            from .live_approval import resolve_outstanding
+            out["approvals"] = resolve_outstanding(self.settings, self._broker)
+        except Exception as e:  # noqa: BLE001
+            out["approvals_error"] = type(e).__name__
         return out
 
     def _fd_alert(self, subject: str, body: str) -> None:
