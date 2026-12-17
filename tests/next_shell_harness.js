@@ -252,9 +252,9 @@ acheck("api client: any other POST path is refused with the plain message and se
 check("api client: the module and its clients cannot be re-configured from outside", () => {
   const Api = A_api(), c = Api.create({});
   assert.ok(Object.isFrozen(Api) && Object.isFrozen(c));
-  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "create", "get", "post"]);
+  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "create", "get", "post", "replayGet", "replayPost"]);   // stage 8: the two replay methods are the only additions
   for (const o of [Api, c]) { const before = o.post; try { o.post = () => 0; o.extra = 1; delete o.get; } catch (e) { /* frozen */ } assert.strictEqual(o.post, before); assert.ok(!("extra" in o) && typeof o.get === "function"); }
-  assert.ok(!("POST_PATHS" in Api) && !("allow" in Api) && !("paths" in Api));
+  assert.ok(!("POST_PATHS" in Api) && !("allow" in Api) && !("paths" in Api) && !("REPLAY_ACTIONS" in Api) && !("REPLAY_CREATE" in Api));
 });
 acheck("api client: GET and POST send what the server requires, and nothing is stored in the browser", async () => {
   const Api = A_api(), f = fakeFetch(reply(200, {ok: true, n: 1})), c = Api.create({fetch: f});
@@ -572,6 +572,46 @@ const WRAPPER_KEY = "post: function (path, body)";
 const NETWORK = /\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\s*\(|requestSubmit|<form\b|\bimport\s*\(/;
 const NETWORK_HTML = new RegExp(NETWORK.source, "i");
 const SCRIPT_TAG = /<script\b[^>]*>/gi, INLINE_HANDLER = /<[a-z!][^>]*[\s\/"']on[a-z]+\s*=/i;
+// Replay (stage 8): the Api client has a second, separate frozen list (REPLAY_ACTIONS) for the seven replay sending addresses and an exact read
+// pattern; the six-path list above is not touched. The text `replay/api` (and the names replayPost, replayGet, REPLAY_ACTIONS, REPLAY_CREATE)
+// may appear only in services/api-client.js and services/replay-service.js, comments included. In the service every replayPost is
+// `Api.replayPost(` followed by "/replay/api/trials" or "/replay/api/trial/" + s + "/<action>" with <action> one of the six words.
+const REPLAY_SERVICE = "services/replay-service.js";
+const REPLAY_FILES = [API_CLIENT, REPLAY_SERVICE];
+const REPLAY_NAMES = ["replay/api", "replayPost", "replayGet", "REPLAY_ACTIONS", "REPLAY_CREATE"];
+const REPLAY_WORDS = ["step", "order", "auto-stop", "end", "ask", "tool"];
+const REPLAY_DEF = /var REPLAY_ACTIONS = Object\.freeze\(\[([^\]]*)\]\);/g;
+const REPLAY_CREATE_DEF = 'var REPLAY_CREATE = "/replay/api/trials";';
+const REPLAY_CALL = /^Api\.replayPost\(("\/replay\/api\/trials"|"\/replay\/api\/trial\/" \+ s \+ "\/(?:step|order|auto-stop|end|ask|tool)")\s*[,)]/;
+const countOf = (text, sub) => text.split(sub).length - 1;
+function replayProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    if (REPLAY_FILES.includes(rel)) continue;
+    for (const name of REPLAY_NAMES) if (files[rel].includes(name)) problems.push(rel + ": names " + name);
+  }
+  const api = files[API_CLIENT] || "", found = Array.from(api.matchAll(REPLAY_DEF));
+  if (found.length !== 1 || countOf(api, "var REPLAY_ACTIONS") !== 1) problems.push(API_CLIENT + ": needs exactly one `var REPLAY_ACTIONS = Object.freeze([...]);` (found " + found.length + ")");
+  else {
+    const body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
+    if (lits === null || lits.slice().sort().join("|") !== REPLAY_WORDS.slice().sort().join("|")) problems.push(API_CLIENT + ": REPLAY_ACTIONS is not exactly the six allowed words: " + body.trim());
+    for (const line of api.replace(REPLAY_DEF, "").split("\n")) {
+      if (line.trim().startsWith("//")) continue;
+      const re = /REPLAY_ACTIONS/g; let m;
+      while ((m = re.exec(line)) !== null) if (!line.slice(re.lastIndex).startsWith(".indexOf(")) problems.push(API_CLIENT + ": REPLAY_ACTIONS used other than as .indexOf(");
+    }
+  }
+  if (countOf(api, "var REPLAY_CREATE") !== 1 || countOf(api, REPLAY_CREATE_DEF) !== 1) problems.push(API_CLIENT + ": needs exactly one " + REPLAY_CREATE_DEF);
+  (files[REPLAY_SERVICE] || "").split("\n").forEach((line, i) => {
+    if (line.trim().startsWith("//")) return;
+    const re = /replayPost/g; let m;
+    while ((m = re.exec(line)) !== null) {
+      const start = m.index - 4;
+      if (!(start >= 0 && REPLAY_CALL.test(line.slice(start)))) problems.push(REPLAY_SERVICE + ":" + (i + 1) + ": replayPost is not one of the seven allowed calls");
+    }
+  });
+  return problems;
+}
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
 function postProblems(files) {
   const problems = [];
@@ -607,7 +647,7 @@ function postProblems(files) {
       }
     });
   }
-  return problems;
+  return problems.concat(replayProblems(files));
 }
 function postLiterals(text) {
   const out = new Set(), re = /\bpost\("([^"\\]+)"/g; let m;
@@ -785,6 +825,70 @@ check("source scan, by mutation: every way round the allow-list or the network r
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// a path such as "/api/" + name is refused\nvar a = 1;'})), []);
   // the page's own scripts with src, and words that only contain "on", are fine in html
   assert.deepStrictEqual(postProblems(copy({"index.html": base["index.html"] + '\n<script src="/x.js"></script><p data-on="1">a on= b</p>\n'})), []);
+});
+
+check("source scan: the replay sends under next/ are exactly the seven, and only the Api client and the replay service name them", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(replayProblems(files), []);
+  for (const name of ["replay/api", "replayPost", "replayGet"]) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), REPLAY_FILES.slice().sort(), name);
+  for (const name of ["REPLAY_ACTIONS", "REPLAY_CREATE"]) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)), [API_CLIENT], name);
+  const code = files[REPLAY_SERVICE].split("\n").filter((l) => !l.trim().startsWith("//")), calls = [];
+  for (const line of code) { let m; const re = /Api\.replayPost\(/g; while ((m = re.exec(line)) !== null) { const c = REPLAY_CALL.exec(line.slice(m.index)); if (c) calls.push(c[1]); } }
+  assert.deepStrictEqual(calls.sort(), ['"/replay/api/trials"'].concat(REPLAY_WORDS.map((a) => '"/replay/api/trial/" + s + "/' + a + '"')).sort());
+  assert.strictEqual(code.join("\n").split("replayPost").length - 1, 7);
+  const api = files[API_CLIENT], def = Array.from(api.matchAll(REPLAY_DEF));
+  assert.ok(def.length === 1 && countOf(api, "var REPLAY_ACTIONS") === 1 && countOf(api, REPLAY_CREATE_DEF) === 1);
+  assert.deepStrictEqual(Array.from(def[0][1].matchAll(/"([^"]+)"/g)).map((m) => m[1]), REPLAY_WORDS);
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);   // the six-path list is as it was
+});
+check("source scan, by mutation: every way round the replay list fails", () => {
+  const base = nextFiles(), copy = (f) => Object.assign({}, base, f), svc = REPLAY_SERVICE;
+  assert.deepStrictEqual(postProblems(base), []);
+  const add = (rel, line) => ({[rel]: base[rel] + "\n" + line + "\n"});
+  const words = base[API_CLIENT].match(/var REPLAY_ACTIONS = Object\.freeze\(\[[^\]]*\]\);/)[0];
+  const bads = {
+    "a route to settings in the service": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/settings", {});')),
+    "a route to the kill switch in the service": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/kill-switch", {});')),
+    "a read word sent as a change": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/lookup", {});')),
+    "a change with a computed path": copy(add(svc, "Api.replayPost(path, {});")),
+    "a change with a template path": copy(add(svc, "Api.replayPost(`/replay/api/trial/${s}/end`, {});")),
+    "a change with a computed action": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/" + action, {});')),
+    "a change with another variable for the slug": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + x + "/end", {});')),
+    "a change to a dashboard route": copy(add(svc, 'Api.replayPost("/api/order", {});')),
+    "a second create path": copy(add(svc, 'Api.replayPost("/replay/api/trials2", {});')),
+    "a spaced call": copy(add(svc, 'Api . replayPost("/replay/api/trials", {});')),
+    "the method kept in a variable": copy(add(svc, "var p = Api.replayPost;")),
+    "the method called through another client": copy(add(svc, 'other.replayPost("/replay/api/trials", {});')),
+    "a route built from pieces": copy(add(svc, 'var u = "/replay/api/" + action;')),
+    "a route built from pieces, slash-less": copy(add(svc, 'var u = "/replay/api" + "/trials";')),
+    "a plain fetch in the service": copy(add(svc, 'fetch("/replay/api/trials", {method: "POST"});')),
+    "the dashboard's own post in the service": copy(add(svc, 'Api.post("/replay/api/trials", {});')),
+    "a replay send in a page": copy({"pages/overview.js": 'IDEV.Api.replayPost("/replay/api/trials", {});'}),
+    "a replay send in a page, in a comment": copy({"pages/overview.js": "// IDEV.Api.replayPost is for the service alone"}),
+    "a replay read in a page": copy({"pages/overview.js": 'IDEV.Api.replayGet("/replay/api/meta");'}),
+    "the create path in app.js": copy(add("app.js", 'var u = "/replay/api/trials";')),
+    "the replay root in a page comment": copy({"pages/overview.js": "// the replays live under replay/api somewhere"}),
+    "the replay root in another service": copy(add("services/portfolio-service.js", 'var u = "/replay/api/meta";')),
+    "the actions list used in a page": copy({"pages/overview.js": "var a = REPLAY_ACTIONS;"}),
+    "a seventh word in the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace('"tool"', '"tool", "settings"'))}),
+    "a word dropped from the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace(', "tool"', ""))}),
+    "a word changed in the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace('"ask"', '"asks"'))}),
+    "a word twice in the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace('"tool"', '"tool", "tool"'))}),
+    "an expression in the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace('"tool"', '"to" + "ol"'))}),
+    "the actions list not frozen": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace("Object.freeze([", "(["))}),
+    "a second actions list": copy(add(API_CLIENT, 'var REPLAY_ACTIONS = Object.freeze(["step"]);')),
+    "the actions list reassigned": copy(add(API_CLIENT, 'REPLAY_ACTIONS = ["settings"];')),
+    "the actions list pushed to": copy(add(API_CLIENT, 'REPLAY_ACTIONS.push("settings");')),
+    "the create path changed": copy({[API_CLIENT]: base[API_CLIENT].replace(REPLAY_CREATE_DEF, 'var REPLAY_CREATE = "/replay/api/trials/";')}),
+    "a second create path in the client": copy(add(API_CLIENT, 'var REPLAY_CREATE = "/replay/api/trials";')),
+    "no actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, "")})
+  };
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  // a comment in the service may name the create address; the six-path scan is not weakened by any of this
+  assert.deepStrictEqual(postProblems(copy(add(svc, "// the start address is /replay/api/trials, sent through Api.replayPost"))), []);
+  assert.deepStrictEqual(postProblems(copy(add(svc, 'var ok = Api.replayGet("/replay/api/trial/" + s + "/lookup?ticker=SAMPLE-A");'))), []);
+  assert.deepStrictEqual(postProblems(copy(add("pages/overview.js", 'var a = "/api/orders";'))), []);
+  assert.notDeepStrictEqual(postProblems(copy({"pages/overview.js": 'IDEV.Api.post("/api/settings", {});'})), []);
 });
 
 check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {

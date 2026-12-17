@@ -161,7 +161,7 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js",
+             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js",
              "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
@@ -231,6 +231,47 @@ SCRIPT_TAG = re.compile(r"<script\b[^>]*>", re.I)
 INLINE_HANDLER = re.compile(r"<[a-z!][^>]*[\s/\"']on[a-z]+\s*=", re.I)
 
 
+# Replay (stage 8): the Api client has a second, separate frozen list (REPLAY_ACTIONS) for the seven replay sending addresses and an exact read
+# pattern; the six-path list above is not touched. The text `replay/api` (and the names replayPost, replayGet, REPLAY_ACTIONS, REPLAY_CREATE)
+# may appear only in services/api-client.js and services/replay-service.js, comments included. In the service every replayPost is
+# `Api.replayPost(` followed by "/replay/api/trials" or "/replay/api/trial/" + s + "/<action>" with <action> one of the six words.
+REPLAY_SERVICE = "services/replay-service.js"
+REPLAY_FILES = (API_CLIENT, REPLAY_SERVICE)
+REPLAY_NAMES = ("replay/api", "replayPost", "replayGet", "REPLAY_ACTIONS", "REPLAY_CREATE")
+REPLAY_WORDS = ["step", "order", "auto-stop", "end", "ask", "tool"]
+REPLAY_DEF = re.compile(r"var REPLAY_ACTIONS = Object\.freeze\(\[([^\]]*)\]\);")
+REPLAY_CREATE_DEF = 'var REPLAY_CREATE = "/replay/api/trials";'
+REPLAY_CALL = re.compile(r'Api\.replayPost\(("/replay/api/trials"|"/replay/api/trial/" \+ s \+ "/(?:step|order|auto-stop|end|ask|tool)")\s*[,)]')
+
+
+def _replay_problems(files):
+    problems = []
+    for rel in sorted(files):
+        if rel in REPLAY_FILES:
+            continue
+        problems += [f"{rel}: names {name}" for name in REPLAY_NAMES if name in files[rel]]
+    api = files.get(API_CLIENT, "")
+    found = REPLAY_DEF.findall(api)
+    if len(found) != 1 or api.count("var REPLAY_ACTIONS") != 1:
+        problems.append(f"{API_CLIENT}: needs exactly one `var REPLAY_ACTIONS = Object.freeze([...]);` (found {len(found)})")
+    else:
+        if not LIST_BODY.fullmatch(found[0]) or sorted(re.findall(r'"([^"]+)"', found[0])) != sorted(REPLAY_WORDS):
+            problems.append(f"{API_CLIENT}: REPLAY_ACTIONS is not exactly the six allowed words: {found[0].strip()}")
+        for line in REPLAY_DEF.sub("", api).split("\n"):
+            if line.strip().startswith("//"):
+                continue
+            problems += [f"{API_CLIENT}: REPLAY_ACTIONS used other than as .indexOf(" for m in re.finditer("REPLAY_ACTIONS", line) if not line[m.end():].startswith(".indexOf(")]
+    if api.count("var REPLAY_CREATE") != 1 or api.count(REPLAY_CREATE_DEF) != 1:
+        problems.append(f"{API_CLIENT}: needs exactly one {REPLAY_CREATE_DEF}")
+    for n, line in enumerate(files.get(REPLAY_SERVICE, "").split("\n"), 1):
+        if line.strip().startswith("//"):
+            continue
+        for m in re.finditer("replayPost", line):
+            if not (line[max(m.start() - 4, 0):m.start()] == "Api." and REPLAY_CALL.match(line, m.start() - 4)):
+                problems.append(f"{REPLAY_SERVICE}:{n}: replayPost is not one of the seven allowed calls")
+    return problems
+
+
 def _post_problems(files):
     """A plain rule with no parsing: in every .js file except services/api-client.js, each raw occurrence of the word `post` (lines whose
     trimmed text starts with // are skipped) must start post("<literal>" followed by , or ) with the literal in the file's allow-list; the
@@ -271,7 +312,7 @@ def _post_problems(files):
                 if (lit and lit.group(1) in allowed) or (rel == "app.js" and rest.startswith(WRAPPER_KEY)):
                     continue
                 problems.append(f"{rel}:{n}: `post` is not a call with an allowed literal path")
-    return problems
+    return problems + _replay_problems(files)
 
 
 def _post_literals(text):
@@ -609,3 +650,77 @@ def test_the_outside_script_scan_fails_on_every_other_script_or_a_vendor_that_to
     assert _outside_script_problems(html + '<script  async src = "/next/../x.js" ></script>', ok)
     for bad in ("IDEV.ConfirmationDialog.setEmergency(null)", "window.IDEV", "x.getEmergency()", "ConfirmationDialog"):
         assert _outside_script_problems(html, ok + bad), bad
+
+
+def test_the_replay_sends_under_next_are_exactly_the_seven_and_only_the_api_client_and_the_replay_service_name_them():
+    texts = _next_texts()
+    assert _replay_problems(texts) == []
+    for name in ("replay/api", "replayPost", "replayGet"):
+        assert sorted(k for k, t in texts.items() if name in t) == sorted(REPLAY_FILES), name
+    for name in ("REPLAY_ACTIONS", "REPLAY_CREATE"):
+        assert [k for k, t in texts.items() if name in t] == [API_CLIENT], name
+    calls = [m.group(1) for line in texts[REPLAY_SERVICE].split("\n") if not line.strip().startswith("//") for m in REPLAY_CALL.finditer(line)]
+    assert sorted(calls) == sorted(['"/replay/api/trials"'] + [f'"/replay/api/trial/" + s + "/{a}"' for a in REPLAY_WORDS]), calls   # seven calls, one each
+    assert len(re.findall(r"replayPost", "\n".join(l for l in texts[REPLAY_SERVICE].split("\n") if not l.strip().startswith("//")))) == 7
+    api = texts[API_CLIENT]
+    assert len(REPLAY_DEF.findall(api)) == 1 and api.count("var REPLAY_ACTIONS") == 1 and api.count(REPLAY_CREATE_DEF) == 1
+    assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS
+    assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6   # the six-path list is as it was
+
+
+def test_the_replay_scan_fails_on_every_way_round_the_replay_list():
+    base = _next_texts()
+    assert _post_problems(base) == []
+    svc = REPLAY_SERVICE
+
+    def put(rel, text):
+        return {**base, rel: text}
+
+    def add(rel, line):
+        return put(rel, base[rel] + "\n" + line + "\n")
+
+    words = REPLAY_DEF.search(base[API_CLIENT]).group(0)
+    bads = {
+        "a route to settings in the service": add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/settings", {});'),
+        "a route to the kill switch in the service": add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/kill-switch", {});'),
+        "a read word sent as a change": add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/lookup", {});'),
+        "a change with a computed path": add(svc, "Api.replayPost(path, {});"),
+        "a change with a template path": add(svc, "Api.replayPost(`/replay/api/trial/${s}/end`, {});"),
+        "a change with a computed action": add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/" + action, {});'),
+        "a change with another variable for the slug": add(svc, 'Api.replayPost("/replay/api/trial/" + x + "/end", {});'),
+        "a change to a dashboard route": add(svc, 'Api.replayPost("/api/order", {});'),
+        "a second create path": add(svc, 'Api.replayPost("/replay/api/trials2", {});'),
+        "a spaced call": add(svc, 'Api . replayPost("/replay/api/trials", {});'),
+        "the method kept in a variable": add(svc, "var p = Api.replayPost;"),
+        "the method called through another client": add(svc, 'other.replayPost("/replay/api/trials", {});'),
+        "a route built from pieces": add(svc, 'var u = "/replay/api/" + action;'),
+        "a route built from pieces, slash-less": add(svc, 'var u = "/replay/api" + "/trials";'),
+        "a plain fetch in the service": add(svc, 'fetch("/replay/api/trials", {method: "POST"});'),
+        "the dashboard's own post in the service": add(svc, 'Api.post("/replay/api/trials", {});'),
+        "a replay send in a page": put("pages/overview.js", 'IDEV.Api.replayPost("/replay/api/trials", {});'),
+        "a replay send in a page, in a comment": put("pages/overview.js", "// IDEV.Api.replayPost is for the service alone"),
+        "a replay read in a page": put("pages/overview.js", 'IDEV.Api.replayGet("/replay/api/meta");'),
+        "the create path in app.js": add("app.js", 'var u = "/replay/api/trials";'),
+        "the replay root in a page comment": put("pages/overview.js", "// the replays live under replay/api somewhere"),
+        "the replay root in another service": add("services/portfolio-service.js", 'var u = "/replay/api/meta";'),
+        "the actions list used in a page": put("pages/overview.js", "var a = REPLAY_ACTIONS;"),
+        "a seventh word in the actions list": put(API_CLIENT, base[API_CLIENT].replace(words, words.replace('"tool"', '"tool", "settings"'))),
+        "a word dropped from the actions list": put(API_CLIENT, base[API_CLIENT].replace(words, words.replace(', "tool"', ""))),
+        "a word changed in the actions list": put(API_CLIENT, base[API_CLIENT].replace(words, words.replace('"ask"', '"asks"'))),
+        "a word twice in the actions list": put(API_CLIENT, base[API_CLIENT].replace(words, words.replace('"tool"', '"tool", "tool"'))),
+        "an expression in the actions list": put(API_CLIENT, base[API_CLIENT].replace(words, words.replace('"tool"', '"to" + "ol"'))),
+        "the actions list not frozen": put(API_CLIENT, base[API_CLIENT].replace(words, words.replace("Object.freeze([", "([").replace("]);", "]);"))),
+        "a second actions list": add(API_CLIENT, 'var REPLAY_ACTIONS = Object.freeze(["step"]);'),
+        "the actions list reassigned": add(API_CLIENT, 'REPLAY_ACTIONS = ["settings"];'),
+        "the actions list pushed to": add(API_CLIENT, 'REPLAY_ACTIONS.push("settings");'),
+        "the create path changed": put(API_CLIENT, base[API_CLIENT].replace(REPLAY_CREATE_DEF, 'var REPLAY_CREATE = "/replay/api/trials/";')),
+        "a second create path in the client": add(API_CLIENT, 'var REPLAY_CREATE = "/replay/api/trials";'),
+        "no actions list": put(API_CLIENT, base[API_CLIENT].replace(words, "")),
+    }
+    for name, files in bads.items():
+        assert _post_problems(files) != [], name
+    # a comment in the service may name the create address; the six-path scan is not weakened by any of this
+    assert _post_problems(add(svc, "// the start address is /replay/api/trials, sent through Api.replayPost")) == []
+    assert _post_problems(add(svc, 'var ok = Api.replayGet("/replay/api/trial/" + s + "/lookup?ticker=SAMPLE-A");')) == []
+    assert _post_problems(add("pages/overview.js", 'var a = "/api/orders";')) == []
+    assert _post_problems(put("pages/overview.js", 'IDEV.Api.post("/api/settings", {});')) != []
