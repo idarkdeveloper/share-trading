@@ -1,0 +1,54 @@
+/* ---- the Screener page (stage 8b): dense flat panels, fills from the tokens only, every control at least 44 px. The table scrolls inside its own box; the Stock column stays put. ---- */
+.sc-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sc-page > * { min-width: 0; }
+.sc-page .section { padding: 12px; min-width: 0; }
+.sc-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.sc-markets, .sc-preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-btn { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.sc-btn:hover { background: var(--panel-2); }
+.sc-btn:focus-visible, .sc-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sc-btn[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: var(--on-action); }
+.sc-btn:disabled, .sc-btn[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; border-style: dashed; border-color: var(--edge); background: transparent; }
+.sc-exch { font-family: var(--mono); font-size: 11px; font-weight: 400; letter-spacing: 0.04em; opacity: 0.9; }
+.sc-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.sc-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.sc-field select, .sc-field input { min-height: 44px; min-width: 44px; max-width: 100%; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.sc-field select:focus-visible, .sc-field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sc-count { margin: 10px 0 0; }
+.sc-n { font-variant-numeric: tabular-nums; }
+.sc-progress, .sc-note, .sc-stopped, .sc-market-line, .sc-fresh, .sc-foot, .sc-empty, .sc-reason, .sc-msg { margin: 8px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.sc-progress, .sc-market-line, .sc-fresh, .sc-foot, .sc-note { color: var(--muted); }
+.sc-warning { margin: 8px 0 0; padding: 6px 10px; color: var(--text); border: 1px solid var(--warning); border-left-width: 4px; border-radius: var(--radius-sm); }
+.sc-stopped { padding: 6px 10px; color: var(--text); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.sc-notes { margin: 8px 0 0; padding-left: 18px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.sc-msg:empty { display: none; }
+.sc-msg { color: var(--warning); }
+.sc-preset-row { margin: 0; }
+.sc-search-row, .sc-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.sc-add { margin-top: 10px; }
+.sc-search { flex: 1 1 260px; }
+.sc-search input { width: 100%; }
+.sc-chips { list-style: none; margin: 10px 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-chip { min-height: 44px; padding: 0 12px; font: inherit; font-size: 12px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: 22px; cursor: pointer; }
+.sc-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+
+/* the table: 44 px rows (every row is a touch target), tabular figures, the first column fixed while the rest scrolls inside the box */
+.sc-table { max-height: min(70vh, 720px); }
+.sc-table table { width: max-content; min-width: 100%; }
+.sc-table th, .sc-table td { height: 44px; min-height: 44px; }
+.sc-table tbody td { font-variant-numeric: tabular-nums; }
+.sc-table th:first-child, .sc-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); box-shadow: 1px 0 0 var(--edge); min-width: 150px; max-width: 340px; }
+.sc-table thead th:first-child { z-index: 3; background: var(--panel-2); }
+.sc-table td[data-tone] { color: var(--tone); }
+.sc-table td[data-wait="true"] { white-space: normal; min-width: 170px; max-width: 220px; line-height: 1.25; color: var(--muted); }
+.sc-stock { overflow: hidden; text-overflow: ellipsis; }
+.sc-sym { font-family: var(--mono); font-weight: 600; letter-spacing: 0.04em; margin-right: 6px; }
+.sc-badge { display: inline-block; margin-right: 4px; padding: 0 6px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; border: 1px solid var(--edge-strong); border-radius: 10px; color: var(--muted); vertical-align: 1px; }
+.sc-name { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 1.2; color: var(--muted); }
+.sc-spark { min-width: 110px; color: var(--muted); }
+.sc-spark .sparkline { display: block; }
+@media (max-width: 900px) {
+  .sc-table td.sc-stock { white-space: normal; max-width: 220px; }   /* the name line gives way; the words of a badge wrap instead of being cut */
+  .sc-name { display: none; }
+  .sc-badge { margin-top: 2px; }
+}

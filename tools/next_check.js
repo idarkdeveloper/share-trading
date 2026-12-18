@@ -631,6 +631,7 @@ function shortFigureLines() {
 
 async function stage5Checks(page, id, st, width, fail) {
   if (id === 'replay') return replay8Checks(page, st, width, fail);
+  if (id === 'screener') return screenerChecks(page, st, width, fail);
   if (id === 'deals') return deals6Checks(page, st, width, fail);
   if (id === 'research') return research6Checks(page, st, width, fail);
   if (id === 'strategy') return strategy7Checks(page, st, width, fail);
@@ -2292,6 +2293,128 @@ async function runStage8(browser, base, problems, shots) {
   }
 }
 
+// ===================== The Screener (stage 8b): the plain run opens each state at 1440 px (the complete list also at 1024 and 768) from the engine-built fixture ===========================
+// Every /api/ GET is answered by this tool (page.route) from tests/fixtures/next/screener.json (the lists) and overview-live.json (the shell's own reads); a GET with no fixture fails the run, any
+// request that is not a same-origin GET fails the run and is aborted (the page can send nothing, so the request log must hold GETs only). On top of what every page gets (sideways scroll, contrast,
+// Tab and outlines, 44 px targets, duplicate ids): no "Loading…" left, no NaN, undefined, null or n/a, no "Paper trading only", no TradingView Summary words, no cell reading exactly Buy or Sell, no
+// control that reads like an order, no link but the stock page or a shell destination, no <form>, nothing in browser storage, a table wider than its box says so, no cell wrapped to a sliver, and the
+// request log (one read of the list on screen, none for a preset, a filter, a sort, a search or the columns).
+const SC_ORDER_WORDS = /\b(buy|sell|order|trade|practice|watch|invest|execute)\b/i;
+function scHandler(st) {
+  return (origin, fail) => (route) => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname;
+    if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
+    if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${p}`); return route.abort(); }
+    if (!p.startsWith('/api/')) return route.continue();
+    st.log.push({ method: r.method(), path: p, search: u.search });
+    let v;
+    if (p === '/api/screener') {
+      const k = u.searchParams.get('universe');
+      v = st.lists[k];
+      if (v === undefined) { fail(`no fixture for GET ${p}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
+    } else {
+      const a = st.answers[p];
+      if (a === undefined) { fail(`no fixture for GET ${p}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
+      v = typeof a === 'function' ? a(u) : a;
+    }
+    if (v && v.__error) return route.fulfill({ status: v.__error.status, contentType: 'application/json', body: JSON.stringify({ error: v.__error.message }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
+  };
+}
+const SC_READS = (st) => st.log.filter((l) => l.path === '/api/screener');
+function scDefs() {
+  const fx = FX('screener'), halted = FX('replay-trial').state_halted;
+  return [
+    { name: 'complete', widths: [1440, 1024, 768], lists: { NIFTY50: fx.complete }, flow: true },
+    { name: 'filling', hash: 'screener?c=all&u=NIFTY50', lists: { NIFTY50: fx.pending }, expect: ['6 of 6 stocks still being fetched', 'Not available until the whole list has loaded'], noCounts: true },
+    { name: 'stale', lists: { NIFTY50: fx.stale }, expect: ['These prices are from 26 Sep 2025, more than a few days old.'] },
+    { name: 'read-failed', allow: [{ path: '/api/screener', status: 500 }], lists: { NIFTY50: fx.failed }, expect: ['Could not load this. Try again.', 'The engine answered with an error (500).'], retry: true },
+    { name: 'dead', hash: 'screener?u=NIFTY100', lists: { NIFTY100: fx.dead }, expect: ['ConnectionError: NSE did not answer (sample)'], retry: true },
+    { name: 'holdings', hash: 'screener?u=HOLDINGS', lists: { HOLDINGS: fx.holdings }, expect: ['Held'] },
+    { name: 'us', hash: 'screener?c=all&u=SP500_US', lists: { SP500_US: fx.us }, expect: ['United States market, view-only; prices delayed.', 'Closed now'], refuse: [/Price band|Mkt cap|Followed investors/] },
+    { name: 'filters', hash: 'screener?c=all&f=pe.gt.20&p=near-high&q=sample&s=ret_1y.desc&u=NIFTY50', lists: { NIFTY50: fx.complete } },
+    { name: 'stopped', stopped: true, lists: { NIFTY50: fx.complete }, expect: ['Trading is stopped for the real account. The Screener only reads market data, so it still works.'],
+      state: Object.assign(FX('overview-live').state, { now: halted.now, halt: halted.halt, running_jobs: [] }) }
+  ];
+}
+function scBuild(def) {
+  const answers = overviewAnswers('live');
+  if (def.state) answers['/api/state'] = def.state;
+  return Object.assign({ allow: [], shoot: () => false, clock: null, answers, log: [], widths: [1440], hash: 'screener' }, def, { handler: null, early: null });
+}
+async function screenerChecks(page, st, width, fail) {
+  const text = await page.evaluate(() => document.body.innerText);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\bn\/a\b/i, /Paper trading only/, /Strong buy|Strong sell/, /\bSummary\b/, /Practice buy|Execute/, /\dNot available/, /Not available\w/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
+  for (const want of st.expect || []) if (!text.includes(want)) fail(`the page does not say "${want}"`);
+  for (const no of st.refuse || []) if (no.test(text)) fail(`the page text holds ${no}, which this state must not show`);
+  (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
+  (await page.evaluate(narrowCellLines)).slice(0, 8).forEach((t) => fail(`a table cell is wrapped to a sliver: ${t}`));
+  const names = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((e) => e.getAttribute('data-section')));
+  if (JSON.stringify(names) !== JSON.stringify(['sc-head', 'sc-presets', 'sc-filters', 'sc-table'])) fail(`the sections are ${JSON.stringify(names)}`);
+  const facts = await page.evaluate(() => ({
+    controls: [...document.querySelectorAll('#page button, #page a, #page [role="button"], #page input, #page select')].map((e) => [e.tagName.toLowerCase(), (e.textContent || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')]),
+    links: [...document.querySelectorAll('#page a[href]')].map((a) => a.getAttribute('href')),
+    forms: document.querySelectorAll('#page form').length,
+    cells: [...document.querySelectorAll('#page td')].map((c) => c.textContent.trim()).filter((t) => /^(buy|sell|strong buy|strong sell|neutral)$/i.test(t)),
+    store: { local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie },
+    sticky: (() => { const th = document.querySelector('#page table thead th'); return th ? getComputedStyle(th).position : null; })(),
+    firstCell: (() => { const td = document.querySelector('#page tbody td'); return td ? getComputedStyle(td).position : null; })(),
+    rows: document.querySelectorAll('#page tbody tr[data-symbol]').length,
+    hash: location.hash
+  }));
+  facts.controls.forEach(([tag, t]) => { if (SC_ORDER_WORDS.test(t) && !/^\s*Followed investors' buys\s*$/.test(t)) fail(`a control reads like an order: ${tag} "${t.trim().slice(0, 60)}"`); });
+  facts.links.forEach((h) => { if (!/^#(research\?stock=[A-Za-z0-9&.^=-]{1,25}|[a-z]+)$/.test(h)) fail(`a link that is not the stock page or a shell destination: ${h}`); });
+  if (facts.forms) fail('the page holds a <form>');
+  facts.cells.forEach((t) => fail(`a cell reads exactly "${t}"`));
+  if (facts.store.local.some((k) => k !== 'liveSeen') || facts.store.session.length || facts.store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(facts.store)}`);
+  if (facts.rows > 0 && facts.firstCell !== 'sticky') fail(`the Stock column is not sticky (${facts.firstCell})`);
+  const reads = SC_READS(st), key = (new URLSearchParams(st.hash.split('?')[1] || '')).get('u') || 'NIFTY50';
+  if (st.log.some((l) => l.method !== 'GET')) fail('the request log holds a request that is not a GET');
+  if (reads.length !== 1 || reads[0].search !== `?universe=${key}`) fail(`the page made ${reads.length} screener reads (${reads.map((r) => r.search).join(' ')}), not one of ${key}`);
+  if (st.noCounts && /\(\d+\)/.test(await page.locator('[data-section="sc-presets"]').innerText())) fail('a preset shows a count while the list is still filling');
+  if (st.retry && (await page.locator('button[data-retry="sc-table"]').count()) !== 1) fail('the failed list has no single Retry button');
+  if (!st.retry && (await page.locator('button[data-retry]').count())) fail('a Retry button on a list that read fine');
+  const count = await page.locator('[data-role="count"]').textContent();
+  if (st.name === 'complete' && (!/6 of 6 stocks match/.test(count) || facts.rows !== 6)) fail(`the complete list shows "${count}" and ${facts.rows} rows`);
+  if (st.name === 'complete') { for (const w of ['Could not be read', 'Held', 'Bought by a followed investor']) if (!text.includes(w)) fail(`the complete list does not say "${w}"`); }
+  if (st.name === 'filters') {
+    const f = await page.evaluate(() => ({ chip: document.querySelectorAll('#page button[data-remove]').length, pressed: document.querySelector('#page [data-preset="near-high"]').getAttribute('aria-pressed'),
+      q: document.querySelector('#page [data-field="q"]').value, sort: (document.querySelector('#page th[aria-sort]') || { getAttribute: () => null }).getAttribute('aria-sort'), hash: location.hash }));
+    if (f.chip !== 1 || f.pressed !== 'true' || f.q !== 'sample' || f.sort !== 'descending') fail(`the address did not bring the view back: ${JSON.stringify(f)}`);
+  }
+  if (st.flow && width === 1440) await screenerFlow(page, st, fail);
+}
+// A few presses on the complete list: a preset, a filter that is added and taken away, a heading, the search and the columns. Each writes the address and none sends a read.
+async function screenerFlow(page, st, fail) {
+  const before = SC_READS(st).length, hash = () => page.evaluate(() => location.hash);
+  await page.click('[data-preset="near-high"]'); await page.waitForTimeout(100);
+  if ((await hash()) !== '#screener?p=near-high&u=NIFTY50') fail(`a preset did not write the address: ${await hash()}`);
+  await page.click('[data-preset="near-high"]');
+  await page.selectOption('[data-field="f-col"]', 'pe'); await page.selectOption('[data-field="f-op"]', '>'); await page.fill('[data-field="f-val"]', 'abc'); await page.click('[data-action="add-filter"]');
+  if (!(await page.locator('[data-role="filter-msg"]').textContent()).includes('Enter a number (or text) for this filter')) fail('a bad filter value was not refused in words');
+  await page.fill('[data-field="f-val"]', '20'); await page.click('[data-action="add-filter"]');
+  if (!(await hash()).includes('f=pe.gt.20') || (await page.locator('button[data-remove]').count()) !== 1) fail(`a filter did not reach the address: ${await hash()}`);
+  await page.click('button[data-remove="0"]');
+  if ((await page.locator('button[data-remove]').count()) !== 0) fail('a filter chip was not taken away');
+  await page.click('th button[data-sort-key="ret_1y"]'); await page.click('th button[data-sort-key="ret_1y"]');
+  if (!(await hash()).includes('s=ret_1y.desc')) fail(`a second press on a heading did not flip the sort: ${await hash()}`);
+  await page.fill('[data-field="q"]', 'sample-c'); await page.waitForTimeout(100);
+  if ((await page.locator('tbody tr[data-symbol]').count()) !== 1) fail('the search did not narrow the rows');
+  await page.fill('[data-field="q"]', '');
+  await page.click('[data-action="columns"]');
+  if (!(await hash()).includes('c=all')) fail('All columns did not reach the address');
+  if (SC_READS(st).length !== before) fail(`a preset, filter, sort, search or column press sent ${SC_READS(st).length - before} screener reads`);
+}
+async function runScreener8b(browser, base, problems, shots) {
+  for (const def of scDefs()) {
+    for (const size of SIZES.filter((s) => (def.widths || [1440]).includes(s[0]))) {
+      const st = scBuild(def); st.handler = scHandler(st);
+      await checkOne(browser, base, 'screener', size, problems, shots, st);
+    }
+  }
+}
+
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
@@ -2314,6 +2437,7 @@ async function main() {
       await checkPortfolioStopColumn(browser, base, problems);
       await checkPortfolioBigFigures(browser, base, problems);
       await runReplay8(browser, base, problems, shots);
+      await runScreener8b(browser, base, problems, shots);
     }
   } finally {
     if (browser) await browser.close();

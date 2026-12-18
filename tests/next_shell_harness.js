@@ -1084,11 +1084,12 @@ check("source scan, by mutation: every way to send from the Screener fails", () 
   assert.notDeepStrictEqual(postProblems(page("screener-notes.txt", "reads /api/screener")), []);   // not a .js page file: the route rule still reads every file
 });
 
-check("shell: the Screener's service and model load after what they use and before the pages that use them", () => {
+check("shell: the Screener's service, model, table and page load after what they use and before the pages that use them", () => {
   const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
-  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/replay-service.js", "services/screener-service.js", "state/loader.js", "state/address.js", "app.js", "pages/replay.js", "pages/screener-model.js", "pages/gallery.js"];
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/replay-service.js", "services/screener-service.js", "state/loader.js", "state/address.js", "app.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener.js", "pages/gallery.js"];
   const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b));
-  assert.strictEqual(html.split("screener-service.js").length - 1, 1); assert.strictEqual(html.split("screener-model.js").length - 1, 1);
+  for (const f of ["screener-service.js", "screener-model.js", "screener-table.js", "screener.js"]) assert.strictEqual(html.split("/" + f + '"').length - 1, 1, f);
+  assert.strictEqual(html.split("styles/screener.css").length - 1, 1);
 });
 check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {
   const html = require("fs").readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "next", "index.html"), "utf8");
