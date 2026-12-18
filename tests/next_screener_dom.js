@@ -117,6 +117,8 @@ class El {
   querySelectorAll(sel) { return this.elements().filter((e) => e.matches(sel)); }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   closest(sel) { let e = this; while (e && e.tag !== "#text") { if (e.matches(sel)) return e; e = e.parent; } return null; }
+  get ownerDocument() { return this.doc; }   // every way from an element to the window leads to the same window double, whose sending functions throw
+  getRootNode() { return this.doc; }
   contains(o) { while (o) { if (o === this) return true; o = o.parent; } return false; }
   appendChild(c) { if (c.parent) c.parent.children = c.parent.children.filter((x) => x !== c); c.parent = this; c.removed = false; this.children.push(c); return c; }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this); this.parent = null; this.removed = true; }
@@ -131,7 +133,7 @@ class El {
     if (!ev.stopped && this.isConnected) (this.doc.listeners[ev.type] || []).slice().forEach((f) => f(ev));
     return !ev.defaultPrevented;
   }
-  fire(type, init) { const ev = Object.assign({type, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }}, init || {}); this.dispatchEvent(ev); return ev; }
+  fire(type, init) { const ev = Object.assign({type, view: this.doc.defaultView, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }}, init || {}); this.dispatchEvent(ev); return ev; }
   click() { if (this.disabled) return null; return this.fire("click"); }
   key(key, init) { return this.fire("keydown", Object.assign({key}, init || {})); }
   type(v) { this.value = v; return this.fire("input"); }
@@ -158,6 +160,7 @@ function createDom() {
   win.removeEventListener = (t, f) => { win.listeners[t] = (win.listeners[t] || []).filter((x) => x !== f); };
   win.fire = (t) => (win.listeners[t] || []).slice().forEach((f) => f({type: t}));
   win.liveListeners = () => Object.values(win.listeners).reduce((a, l) => a + l.length, 0);
+  doc.defaultView = win; doc.getRootNode = () => doc; win.top = win; win.parent = win; win.frames = win; win.opener = null; win.document = doc;
   const history = {replaced: [], replaceState(a, b, url) { history.replaced.push(url); win.location.hash = url; }};
   return {doc, win, history, El};
 }

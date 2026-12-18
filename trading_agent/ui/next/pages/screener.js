@@ -14,7 +14,7 @@
 //    file in the browser of the rows shown (a Blob and a temporary anchor): nothing is sent;
 //  - the model (screener-model.js) decides every word and figure and holds the momentum score back until the whole list has loaded; screener-table.js draws them.
 // create(deps) is for tests; the browser registers one instance as "screener". The page code below never touches the browser itself: it is handed `deps`, a small frozen
-// object that browserDeps (the registration block at the top, the only code here that reaches the browser's own objects) builds. Each part of deps, and why it is there:
+// object that browserDeps (the registration block at the start, the only code here that reaches the browser's own objects) builds. Each part of deps, and why it is there:
 //   Screener, Model, Loader, Address  the service (the one read), the model, the shell's Loader, and the address helper (parse and build only)
 //   hash()                    the address as it is now (to read the view and the stock back)       replaceAddress(page, params)   rewrites it without a new entry for Back
 //   activeElement()           the element holding focus (to give it back after a redraw)           hidden()    whether the tab is hidden
@@ -82,7 +82,7 @@
   var TITLES = {"sc-head": "Screener", "sc-presets": "Presets", "sc-filters": "Filters and search"};
   var POLL_MS = 3000;
   var BAD_SEARCH = "The search can use letters, numbers, spaces and & . _ - only.";
-  var FOCUS_KEYS = ["data-field", "data-market", "data-preset", "data-sort-key", "data-remove", "data-retry", "data-action", "data-symbol"];
+  var MARK_KEYS = ["data-field", "data-market", "data-preset", "data-sort-key", "data-remove", "data-retry", "data-action", "data-symbol"];
   var SELECTED = /^[A-Za-z0-9&.^=-]{1,25}$/;   // what the address may hold as the selected stock (the stock page's own symbol shape)
 
   function create(deps) {
@@ -107,7 +107,7 @@
       var tvOn = answer !== null && answer.tv !== null && typeof answer.tv === "object" && answer.tv.state === "on";
       var rm = Model.rows(answer, view);
       var gate = answer === null && failure === null && Model.needsPress(key, null);
-      return Object.freeze({view: view, answer: answer, failure: failure, refreshFailed: answer !== null && failure !== null ? {at: failedAt} : null, reading: reading, loaded: answer !== null && Model.complete(answer), exportable: answer !== null && Model.complete(answer) && rm.rows.length > 0, gate: gate, loadNote: gate ? Model.loadNote(key) : null, now: now(), head: head, rm: rm, cols: Model.columnsFor(answer, view),
+      return Object.freeze({spec: view, answer: answer, failure: failure, refreshFailed: answer !== null && failure !== null ? {at: failedAt} : null, reading: reading, loaded: answer !== null && Model.complete(answer), exportable: answer !== null && Model.complete(answer) && rm.rows.length > 0, gate: gate, loadNote: gate ? Model.loadNote(key) : null, now: now(), head: head, rm: rm, cols: Model.columnsFor(answer, view),
         presets: Model.presets(answer, marketId), markets: marketsOf(), marketId: marketId, market: market, indian: marketId === "IN", tvOn: tvOn, halted: isHalted(),
         draft: draft, filterMsg: filterMsg, moveNote: moveNote, columns: Model.COLUMNS, titleOf: Model.titleOf, labelOf: Model.labelOf, describe: Model.describeFilter,
         waiting: Model.WAITING, title: Model.titleOf(key)});
@@ -121,13 +121,13 @@
       var active = deps.activeElement(), mark = null, caret = null;
       if (active && typeof el.contains === "function" && el.contains(active) && typeof active.getAttribute === "function") {
         if (active.tagName === "INPUT" && typeof active.selectionStart === "number") caret = {value: active.value, from: active.selectionStart, to: active.selectionEnd};   // a text box keeps what was typed and where the caret was
-        for (var i = 0; i < FOCUS_KEYS.length && mark === null; i++) { var v = active.getAttribute(FOCUS_KEYS[i]); if (v !== null) mark = {attr: FOCUS_KEYS[i], value: v}; }
+        for (var i = 0; i < MARK_KEYS.length && mark === null; i++) { var v = active.getAttribute(MARK_KEYS[i]); if (v !== null) mark = {attr: MARK_KEYS[i], value: v}; }
         if (mark === null && active.tagName === "H2") mark = {attr: "h2", value: null};
       }
-      var box = typeof el.querySelector === "function" ? el.querySelector(".table-box") : null, left = box ? box.scrollLeft : 0, top = box ? box.scrollTop : 0;
+      var box = typeof el.querySelector === "function" ? el.querySelector(".table-box") : null, left = box ? box.scrollLeft : 0, above = box ? box.scrollTop : 0;
       el.innerHTML = html;
       var nb = el.querySelector(".table-box");
-      if (nb) { if (left) nb.scrollLeft = left; if (top) nb.scrollTop = top; }
+      if (nb) { if (left) nb.scrollLeft = left; if (above) nb.scrollTop = above; }
       if (mark !== null) {
         var again = mark.attr === "h2" ? el.querySelector("h2") : findBy(el, mark.attr, mark.value);   // (found by comparing, never by building a selector from engine text)
         if (!again && name === "sc-filters") again = el.querySelector('[data-field="f-col"]');
@@ -230,7 +230,7 @@
 
     function chooseList(list, extra) {
       var moved = Model.forMarket(Object.assign({}, view, extra || {}), list);
-      var r = commit(moved.view, {keepNote: true});
+      var r = commit(moved.kept, {keepNote: true});
       moveNote = moved.message;
       draw({filters: true});
       return r;
@@ -284,7 +284,7 @@
           var res = Model.addFilter(view, f);
           if (!res.ok) { filterMsg = res.message; draw({filters: true}); return; }
           filterMsg = null; draft.val = ""; draft.val2 = "";
-          commit(res.view);
+          commit(res.kept);
           return;
         }
         case "remove": {
@@ -324,12 +324,12 @@
         if (again && typeof again.focus === "function") again.focus();
       }
     }
-    function openDrawer(sym, fromAddress, opener) {
+    function openDrawer(sym, fromAddress, from) {
       var rows = Model.rows(answer, view).rows, i = rowIndex(rows, sym);
       if (answer === null || i < 0) return false;
       if (dr !== null) return false;
       var b = drawerBody(i, rows), mine = ++token;
-      if (opener && typeof opener.focus === "function") opener.focus();   // the drawer hands focus back to what had it
+      if (from && typeof from.focus === "function") from.focus();   // the drawer hands focus back to what had it
       dr = {sym: sym, token: mine, html: b.inner, title: b.d.title};
       var handle = deps.openDrawer({title: b.d.title, html: Drawer.html(b.d, {first: i === 0, last: i === rows.length - 1}), className: "sc-drawer", onClose: function () { closed(mine); }});
       if (dr === null || dr.token !== mine) return true;   // closed at once

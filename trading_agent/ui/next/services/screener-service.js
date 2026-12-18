@@ -1,5 +1,5 @@
 // The Screener's one read (stage 8b): the engine's stock table for one list, GET /api/screener?universe=<KEY>. One call, no retry, no cache, no
-// arithmetic. The page sends nothing: the server has no sending address for the Screener, and this service has no method that sends. A list that
+// arithmetic. The page sends nothing: the server has no sending address for the Screener, and this service has no call that sends. A list that
 // is not exactly one of the eleven keys below is refused before any request goes out. The first read of a dynamic list (My holdings, Followed
 // investors' recent buys) may collect the followed investors' deals inside the request, so a read has its own 30-second limit (a client made here,
 // same rules, GET only); a test double without create() is used as it is. create(client) is for tests; the default instance uses the shell's own client.

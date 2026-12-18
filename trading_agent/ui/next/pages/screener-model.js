@@ -387,11 +387,11 @@
   // a filter is added only when it is valid, fits among the four, and fits in the address
   function addFilter(view, x) {
     var v = normalize(view), indian = marketOf(v.list) === "IN";
-    if (!validFilter(x) || (!indian && colByKey(x.col).india)) return {ok: false, view: v, message: BAD_FILTER};
-    if (v.filters.length >= MAX_FILTERS) return {ok: false, view: v, message: FILTER_LIMIT};
+    if (!validFilter(x) || (!indian && colByKey(x.col).india)) return {ok: false, kept: v, message: BAD_FILTER};
+    if (v.filters.length >= MAX_FILTERS) return {ok: false, kept: v, message: FILTER_LIMIT};
     var next = Object.assign({}, v, {filters: v.filters.concat([copyFilter(x)])});
-    if (toAddress(next).f === undefined || toAddress(next).f.split("~").length !== next.filters.length) return {ok: false, view: v, message: "That filter does not fit in the address."};
-    return {ok: true, view: next, message: null};
+    if (toAddress(next).f === undefined || toAddress(next).f.split("~").length !== next.filters.length) return {ok: false, kept: v, message: "That filter does not fit in the address."};
+    return {ok: true, kept: next, message: null};
   }
   // choosing a list: what still applies is kept; Indian-only parts are dropped and said
   function forMarket(view, list) {
@@ -400,7 +400,7 @@
     v.filters.forEach(function (x) { if (!indian && colByKey(x.col).india && gone.indexOf(colByKey(x.col).label) < 0) gone.push(colByKey(x.col).label); });
     if (gone.length > 0) note.push("Filters on Indian-only columns were removed: " + gone.join(", ") + ".");
     if (v.preset !== "" && next.preset === "") note.push("The preset " + presetById(v.preset).label + " is for Indian stocks only and was removed.");
-    return {view: next, removed: gone, message: note.length > 0 ? note.join(" ") : null};
+    return {kept: next, removed: gone, message: note.length > 0 ? note.join(" ") : null};
   }
 
   // ---- big lists, CSV, the details of a row ----------------------------------------------------------------------------------------------

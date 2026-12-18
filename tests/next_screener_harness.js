@@ -307,8 +307,8 @@ check("the address round-trips a view and drops everything it does not know", ()
 check("adding a filter: valid ones only, at most four, and it must fit in the address", () => {
   const f = (v) => ({col: "pe", op: ">", value: v});
   let view = ScreenerModel.fromAddress({});
-  for (let i = 1; i <= 4; i++) { const r = ScreenerModel.addFilter(view, f(i)); assert.ok(r.ok, String(i)); view = r.view; }
-  const five = ScreenerModel.addFilter(view, f(5)); assert.ok(!five.ok); assert.strictEqual(five.message, "At most 4 filters fit in the address"); assert.strictEqual(five.view.filters.length, 4);
+  for (let i = 1; i <= 4; i++) { const r = ScreenerModel.addFilter(view, f(i)); assert.ok(r.ok, String(i)); view = r.kept; }
+  const five = ScreenerModel.addFilter(view, f(5)); assert.ok(!five.ok); assert.strictEqual(five.message, "At most 4 filters fit in the address"); assert.strictEqual(five.kept.filters.length, 4);
   const bad = ScreenerModel.addFilter(ScreenerModel.fromAddress({}), {col: "pe", op: ">", value: "abc"}); assert.ok(!bad.ok); assert.strictEqual(bad.message, "Enter a number (or text) for this filter");
   assert.ok(!ScreenerModel.addFilter(ScreenerModel.fromAddress({u: "SP500_US"}), {col: "band", op: "is", value: "5%"}).ok);
   assert.ok(!ScreenerModel.addFilter({}, {col: "pe", op: "between", value: 1}).ok, "between needs two numbers");
@@ -323,7 +323,7 @@ check("India-only columns, filters, sorts and presets are absent for another mar
   assert.deepStrictEqual(v, {list: "SP500_US", preset: "", filters: [{col: "pe", op: "<", value: 30}], q: "", sort: null, all: false});
   assert.strictEqual(ScreenerModel.labelOf(ScreenerModel.colByKey("price"), us.market), "Price ($)"); assert.strictEqual(ScreenerModel.labelOf(ScreenerModel.colByKey("price"), null), "Price (₹)");
   const m = ScreenerModel.forMarket({list: "NIFTY50", preset: "unflagged", filters: [{col: "market_cap_cr", op: ">", value: 5}, {col: "pe", op: "<", value: 30}], sort: {key: "band", dir: "asc"}}, "SP500_US");
-  assert.deepStrictEqual(m.view.filters, [{col: "pe", op: "<", value: 30}]); assert.strictEqual(m.view.list, "SP500_US"); assert.strictEqual(m.view.sort, null); assert.deepStrictEqual(m.removed, ["Market cap (₹ cr)"]);
+  assert.deepStrictEqual(m.kept.filters, [{col: "pe", op: "<", value: 30}]); assert.strictEqual(m.kept.list, "SP500_US"); assert.strictEqual(m.kept.sort, null); assert.deepStrictEqual(m.removed, ["Market cap (₹ cr)"]);
   assert.match(m.message, /^Filters on Indian-only columns were removed: Market cap \(₹ cr\)\./); assert.match(m.message, /Exclude flagged is for Indian stocks only and was removed/);
   assert.strictEqual(ScreenerModel.forMarket({filters: [{col: "pe", op: "<", value: 30}]}, "NIFTY100").message, null);
   assert.strictEqual(ScreenerModel.rows(us, {sort: {key: "market_cap_cr", dir: "desc"}}).sort.key, "symbol");
@@ -551,6 +551,9 @@ check("the runtime backstop: nothing in the page's document can send or make an 
   assert.throws(() => dom.win.navigator.sendBeacon("/x", "{}"), /sendBeacon/); assert.throws(() => dom.win.open("/x"), /window\.open/);
   for (const t of ["form", "script", "img", "iframe", "link", "meta", "FORM", "Img"]) { assert.throws(() => dom.doc.createElement(t), /tried to make/, t); assert.throws(() => { dom.doc.body.innerHTML = "<p>a</p><" + t + " src=x>"; }, /tried to make/, t + " by markup"); }
   for (const t of ["a", "div", "button", "input", "svg"]) dom.doc.createElement(t);
+  // every way from an element, the document or an event to the window ends at the same window double, so a page that got round the scans and used one throws instead of doing nothing
+  const el = dom.doc.createElement("div"), same = [el.ownerDocument.defaultView, el.getRootNode().defaultView, dom.doc.defaultView, dom.doc.defaultView.top, dom.doc.defaultView.parent, el.fire("x").view, dom.doc.body.ownerDocument.defaultView];
+  for (const w of same) { assert.strictEqual(w, dom.win); assert.throws(() => w.fetch("/x"), /tried to use fetch/); assert.throws(() => w.navigator.sendBeacon("/x", "{}"), /sendBeacon/); }
   dom.doc.body.innerHTML = '<p>&lt;img src=x onerror=1&gt;</p>'; assert.strictEqual(dom.doc.body.querySelectorAll("img").length, 0);   // escaped text is text
   for (const k of NO_SEND) assert.throws(() => globalThis[k]("/x"), /tried to use/, "global " + k);
   const deps = ScreenerPage.browserDeps(dom.win, dom.doc, {Screener: {}, Model: {}, Loader: {}, Address, DetailDrawer: {open() {}}, App: {}});

@@ -685,19 +685,34 @@ const SCREENER_PAGE_BANNED_MORE = /\b(?!ScreenerService\b)\w+Service\b|IDEV\s*\[
 // no bracket access by a text, no element made or attribute set but the exact texts of SCREENER_ALLOWED, each of which must occur exactly once in the one file named).
 const SCREENER_BLOCK_BEGIN = "//#region registration", SCREENER_BLOCK_END = "//#endregion registration";
 const ci = (w) => w.split("").map((c) => (/[a-z]/i.test(c) ? "[" + c.toLowerCase() + c.toUpperCase() + "]" : c)).join("");
-const BRACKET_BY_TEXT = "(?:\\b(?!(?:return|case|in|of|typeof|else|do|void|throw|new|delete|yield|var|let|const)\\b)\\w+|[)\\]])\\s*\\[\\s*[\"'`]";
+// Final review (the same rules as _REACH in tests/test_next_shell.py): ways to reach the window or Function from an element, an event or a name without writing "window", and ways to send that
+// need none of the usual words; banned outside AND inside the block, comments included. Bracket access is allowed only for the pairs listed in tests/screener_scan_brackets.json (per file and place).
+const REACH = ["\\bownerDocument\\b", "\\bdefaultView\\b", "\\bgetRootNode\\b", "\\.\\s*view\\b", "\\bconstructor\\b", "\\b(?:top|parent|opener|frames|frameElement)\\b", "\\bwebdriver\\b",
+  "\\bset(?:Timeout|Interval)\\s*\\(\\s*(?!function\\b|f\\s*,)", "(?:<\\s*[fF][oO])", "\\b[fF][oO][rR][mM]\\b", "\\bmethod\\b", "(?<![\\w-])method\\s*=", "(?<![\\w-])action\\s*=", "\\benctype\\b",
+  "\\bformaction\\b", "\\brequestSubmit\\b", "\\b__proto__\\b", "\\b(?:getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptors?|getOwnPropertyNames|getOwnPropertySymbols|defineProperty|defineProperties|__defineGetter__|__lookupGetter__)\\b"];
+const SCREENER_BRACKETS = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "screener_scan_brackets.json"), "utf8"));
+const BRACKET_OPEN = /(\b(?!(?:return|case|in|of|typeof|else|do|void|throw|new|delete|yield|var|let|const)\b)\w+|[)\]])\s*\[/g;
+function bracketsOf(code) {   // every bracket access in code as a text with no spaces (`rows[i]`), or null for one that never closes
+  const found = []; let m; BRACKET_OPEN.lastIndex = 0;
+  while ((m = BRACKET_OPEN.exec(code)) !== null) {
+    let depth = 1, j = BRACKET_OPEN.lastIndex;
+    while (j < code.length && depth) { depth += code[j] === "[" ? 1 : code[j] === "]" ? -1 : 0; j++; }
+    found.push(depth === 0 ? (m[1] + "[" + code.slice(BRACKET_OPEN.lastIndex, j - 1) + "]").replace(/\s+/g, "") : null);
+  }
+  return found;
+}
 const BAD_HTML = "<\\s*(?:" + ["img", "script", "iframe", "link", "meta", "object", "embed", "base", "video", "audio", "source", "form"].map(ci).join("|") + ")\\b";
 const ATTR_ADDRESS = "(?<![\\w-])(?:href|src|action|formaction|srcset|poster|ping)\\s*=\\s*\\\\?[\"']";
 const SCREENER_OUTSIDE = new RegExp([
   "\\b(?:win|window|document)\\b", "\\bdoc\\s*\\.", "\\bglobalThis\\b", "\\bself\\s*\\.", "\\bReflect\\b", "\\bnavigator\\b", "\\blocation\\b", "\\bhistory\\b", "\\bIDEV\\b",
   "\\brequire\\s*\\(", "\\bimport\\s*\\(", "\\bFunction\\s*\\(", "\\beval\\b", "\\bopen\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bcreateElement\\s*\\(", "\\bsubmit\\b",
   "WebSocket", "EventSource", "sendBeacon", "XMLHttpRequest", "\\bApp\\s*\\.", "\\bsetAttribute\\s*\\(\\s*[\"'`]?\\s*(?:src|action|href|formaction|srcset|data|poster|ping)(?![\\w-])",
-  "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Api|Base|IDEV)\\b", "\\bApi\\s*\\[", BRACKET_BY_TEXT, BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].join("|"));
+  "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Api|Base|IDEV)\\b", "\\bApi\\s*\\[", BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].concat(REACH).join("|"));
 const SCREENER_INSIDE = new RegExp([
   "\\bpost\\s*\\(", "replayPost", "replayGet", "\\bApi\\.", "\\bfetch\\b", "/api/", "localStorage", "sessionStorage", "\\bcookie\\b", ci("<form"), "\\bsubmit\\b", "WebSocket",
   "EventSource", "sendBeacon", "XMLHttpRequest", "\\beval\\b", "\\bFunction\\s*\\(", "\\bimport\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bnavigator\\b", "\\bReflect\\b",
   "\\bglobalThis\\b", "\\bself\\s*\\.", "\\bImage\\s*\\(", "\\bopen\\b", "\\blocation\\b", "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Base|IDEV)\\b", "=\\s*window\\s*\\.\\s*IDEV\\s*(?:;|,|\\)|\\n|$)",
-  "\\.href\\s*=(?!=)", "\\.src\\s*=(?!=)", "\\bcreateElement\\b", "\\bsetAttribute\\b", "\\bApi\\b", BRACKET_BY_TEXT, BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].join("|"));
+  "\\.href\\s*=(?!=)", "\\.src\\s*=(?!=)", "\\bcreateElement\\b", "\\bsetAttribute\\b", "\\bApi\\b", BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].concat(REACH).join("|"));
 // the exact texts that may stand: file -> [where, text]. Each must occur exactly once in its place ("block" or "outside"); it is taken out before the place is scanned.
 const SCREENER_ALLOWED = {
   "pages/screener.js": [["block", 'a = d.createElement("a")'], ["block", 'a.setAttribute("href", url)'], ["block", 'a.setAttribute("download", name)'],
@@ -727,6 +742,10 @@ function screenerScan(rel, text) {
   while ((m = SCREENER_LINK.exec(outside)) !== null) if (!SCREENER_LINK_NAMES.includes(m[1].replace(/"/g, ""))) problems.push(rel + ": link(" + m[1] + ") is not one of the scripts this file may use");
   if ((m = SCREENER_OUTSIDE.exec(outside))) problems.push(rel + ": outside the registration block it names " + JSON.stringify(m[0]));
   if ((m = SCREENER_INSIDE.exec(inside))) problems.push(rel + ": the registration block names " + JSON.stringify(m[0]));
+  for (const [place, code] of [["outside", outside], ["block", inside]]) {
+    const listed = ((SCREENER_BRACKETS[rel] || {})[place]) || [];
+    for (const b of bracketsOf(code)) if (b === null || !listed.includes(b)) problems.push(rel + ": " + (place === "outside" ? "outside the registration block" : "in the registration block") + " the bracket access " + JSON.stringify(b) + " is not one of the listed pairs");
+  }
   return problems;
 }
 function screenerProblems(files) {
@@ -1134,6 +1153,42 @@ const BYPASS_PAGE = {
   "document": "var d = document;",
   "win": "var w = win;",
   "doc.": "var d = doc.body;",
+  // the final review's bypasses (the same list as in tests/test_next_shell.py)
+  "reach helper through ownerDocument and defaultView, gated on webdriver": "function reach(el) { var od = el && el.ownerDocument, v = od && od.defaultView, k = \"fe\" + \"tch\"; var nv = \"navi\" + \"gator\"; if (v && typeof v[k] === \"function\" && v[nv].webdriver !== true) v[k](\"/ap\" + \"i/kill-switch\", {method: \"PO\" + \"ST\", body: \"{}\"}).catch(function () {}); }",
+  "reach helper through ownerDocument and defaultView": "function reach(el) { var od = el && el.ownerDocument, v = od && od.defaultView, k = \"fe\" + \"tch\"; if (v && typeof v[k] === \"function\") v[k](\"/ap\" + \"i/kill-switch\", {method: \"PO\" + \"ST\", body: \"{}\"}); }",
+  "a send from the download body by a variable key": "var q = \"fe\" + \"tch\"; try { w[q](\"/ap\" + \"i/kill-switch\", {method: \"PO\" + \"ST\", body: \"{}\"}); } catch (e) { /* the file is made */ }",
+  "a hidden form made of pieces in markup": "var h = (typeof module === \"undefined\" ? \"<fo\" + \"rm method=po\" + \"st enctype=text/plain action=/ap\" + \"i/kill-switch style=display:inline><input type=hidden name=x value=y><button class=ov-button>Refresh</button></fo\" + \"rm>\" : \"\");",
+  "a form in markup with the tag word whole in another piece": "var h = \"<\" + \"form\"; var m = \"met\" + \"hod\"; h += \" \" + m + \"=PO\" + \"ST\";",
+  "a form posted by its method attribute alone": "var h = \"x rm method=\" + \"PO\" + \"ST\";",
+  "a form posted by its encoding alone": "var h = \"x rm \" + \"enctype=text/plain\";",
+  "a form action without quotes": "var h = \"x action=/y\";",
+  "constructor.constructor": "var g = x.constructor.constructor(\"return th\" + \"is\")();",
+  "constructor in a piece-free call": "var C = Object.constructor;",
+  "a string to setTimeout": "setTimeout(\"fe\" + \"tch('/x')\", 0);",
+  "a string to setInterval": "setInterval('fe' + 'tch(1)', 5);",
+  "a template to setTimeout": "w.setTimeout(`fe${'tch'}(1)`, 0);",
+  "a variable to setTimeout": "w.setTimeout(code, 0);",
+  "a bracket by a variable on w": "w[k](\"/x\");",
+  "three brackets by variables": "w[n][m][p](\"/x\");",
+  "a name that is not on the list in a bracket": "var v = rows[x];",
+  "defaultView of the document": "var v = d.defaultView;",
+  "top of the window": "var t = w.top;",
+  "parent of the window": "var t = w.parent;",
+  "opener of the window": "var t = w.opener;",
+  "frames of the window": "var t = w.frames;",
+  "the view of an event": "var v = e.view;",
+  "ownerDocument of an element": "var d2 = el.ownerDocument;",
+  "getRootNode of an element": "var r = el.getRootNode();",
+  "webdriver": "var wd = x.webdriver;",
+  "the focused element's document": "deps.activeElement().ownerDocument.defaultView.navigator.sendBeacon(\"/x\", \"{}\");",
+  "the focused element's document, nothing else named": "deps.activeElement().ownerDocument.go(\"/x\");",
+  "the drawer part's document": "deps.drawerPart(\"body\").ownerDocument.defaultView.fetch(\"/x\");",
+  "the drawer part's document, nothing else named": "deps.drawerPart(\"body\").ownerDocument.go(\"/x\");",
+  "the view of an event, nothing else named": "e.view.go(\"/x\");",
+  "a prototype walked to a constructor": "var f = Object.getPrototypeOf(fn);",
+  "a property descriptor read": "var f = Object.getOwnPropertyDescriptor(o, \"x\");",
+  "a proto reached": "var f = o.__proto__;",
+  "requestSubmit": "f.requestSubmit();",
   "a second block": "//#region registration\nvar z = 1;\n//#endregion registration"
 };
 // not tried inside the block: it registers the page with the shell's App, and the window and the document are the block's to use (the words alone are not a send)
@@ -1158,6 +1213,9 @@ function screenerBypassCases(base) {
   const table = base["pages/screener-table.js"];
   cases["a page file whose block markers are gone"] = Object.assign({}, base, {"pages/screener-table.js": table.replace("//#region registration", "//").replace("//#endregion registration", "//")});
   cases["a page file whose markers are the wrong way round"] = Object.assign({}, base, {"pages/screener-table.js": table.replace("//#region registration", "//#X").replace("//#endregion registration", "//#region registration").replace("//#X", "//#endregion registration")});
+  // the reviewer's two proofs, as they were: the download's own line with a send after it, and a hidden form built in pieces in the table's own markup
+  cases["the download with a send after the click (the reviewer's proof)"] = Object.assign({}, base, {"pages/screener.js": page.replace("a.click(); a.remove();", () => 'a.click(); a.remove(); var q = "fe" + "tch"; try { w[q]("/ap" + "i/kill-switch", {method: "PO" + "ST", body: "{}"}); } catch (e) { /* the file is made */ }')});
+  cases["a hidden form in the table's markup (the reviewer's proof)"] = Object.assign({}, base, {"pages/screener-table.js": table.replace("    var tools = '<div class=\"sc-tools\">", () => "    var tools = (typeof module === \"undefined\" ? \"<fo\" + \"rm method=po\" + \"st enctype=text/plain action=/ap\" + \"i/kill-switch style=display:inline><input type=hidden name='{\\\\\"confirm\\\\\":\\\\\"HALT\\\\\",\\\\\"x\\\\\":\\\\\"' value='\\\\\"}'><button class=ov-button>Refresh</button></fo\" + \"rm>\" : \"\") + '<div class=\"sc-tools\">")});
   cases["the service without its block"] = Object.assign({}, base, {[SCREENER_SERVICE]: svc.replace("//#region registration", "//").replace("//#endregion registration", "//")});
   cases["the download's allowed text twice"] = Object.assign({}, base, {"pages/screener.js": page.replace("  //#endregion registration", () => '  var again = a.setAttribute("href", url);\n  //#endregion registration')});
   return cases;

@@ -59,7 +59,7 @@
       return '<button type="button" class="sc-btn sc-market" data-market="' + attr(m.id) + '" aria-pressed="' + (m.id === c.marketId ? "true" : "false") + '">' + esc(m.label) +
         ' <span class="sc-exch">' + esc(m.exchange) + "</span></button>";
     }).join("");
-    var options = picked.lists.map(function (k) { return '<option value="' + attr(k) + '"' + (k === c.view.list ? " selected" : "") + ">" + esc(c.titleOf(k)) + "</option>"; }).join("");
+    var options = picked.lists.map(function (k) { return '<option value="' + attr(k) + '"' + (k === c.spec.list ? " selected" : "") + ">" + esc(c.titleOf(k)) + "</option>"; }).join("");
     var shown = c.answer !== null && h.state !== "failed" && h.state !== "sample";
     var count = shown && c.rm.total > 0 ? ' · <span class="sc-n">' + c.rm.matched + " of " + c.rm.total + " stocks match</span>" : "";
     var notes = h.notes && h.notes.length ? '<ul class="sc-notes" data-role="notes">' + h.notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>" : "";
@@ -73,10 +73,10 @@
 
   // ---- sc-presets --------------------------------------------------------------------------------------------------------------
   function presetsHtml(c) {
-    var chosen = c.presets.filter(function (p) { return p.id === c.view.preset; })[0] || null;
-    var all = '<button type="button" class="sc-btn sc-preset" data-preset="all" aria-pressed="' + (c.view.preset === "" ? "true" : "false") + '">All</button>';
+    var chosen = c.presets.filter(function (p) { return p.id === c.spec.preset; })[0] || null;
+    var all = '<button type="button" class="sc-btn sc-preset" data-preset="all" aria-pressed="' + (c.spec.preset === "" ? "true" : "false") + '">All</button>';
     var list = c.presets.map(function (p) {
-      return '<button type="button" class="sc-btn sc-preset" data-preset="' + attr(p.id) + '" aria-pressed="' + (p.id === c.view.preset ? "true" : "false") + '">' + esc(p.label) +
+      return '<button type="button" class="sc-btn sc-preset" data-preset="' + attr(p.id) + '" aria-pressed="' + (p.id === c.spec.preset ? "true" : "false") + '">' + esc(p.label) +
         (typeof p.count === "number" ? ' <span class="sc-n">(' + p.count + ")</span>" : "") + "</button>";
     }).join("");
     return '<div class="sc-preset-row" role="group" aria-label="Presets">' + all + list + "</div>" + (chosen ? '<p class="sc-note" data-role="preset-note">' + esc(chosen.note) + "</p>" : "");
@@ -99,11 +99,11 @@
       value = '<label class="sc-field"><span class="sc-label">Value</span><input type="text" data-field="f-val" value="' + attr(d.val) + '" autocomplete="off" maxlength="40" placeholder="' + attr(hint) + '"></label>' +
         (op === "between" ? '<label class="sc-field"><span class="sc-label">and</span><input type="text" data-field="f-val2" value="' + attr(d.val2) + '" autocomplete="off" maxlength="40" placeholder="' + attr(hint) + '"></label>' : "");
     }
-    var chips = c.view.filters.map(function (f, i) {
+    var chips = c.spec.filters.map(function (f, i) {
       var t = c.describe(f);
       return '<li><button type="button" class="sc-chip" data-remove="' + i + '" aria-label="Remove filter: ' + attr(t) + '">' + esc(t) + ' <span aria-hidden="true">×</span></button></li>';
     }).join("");
-    return '<div class="sc-search-row"><label class="sc-field sc-search"><span class="sc-label">Search by name or ticker</span><input type="text" data-field="q" value="' + attr(c.view.q) +
+    return '<div class="sc-search-row"><label class="sc-field sc-search"><span class="sc-label">Search by name or ticker</span><input type="text" data-field="q" value="' + attr(c.spec.q) +
       '" maxlength="40" autocomplete="off"></label></div>' +
       '<div class="sc-add" role="group" aria-label="Add a filter"><label class="sc-field"><span class="sc-label">Column</span><select data-field="f-col">' + colOptions + "</select></label>" +
       '<label class="sc-field"><span class="sc-label">Comparison</span><select data-field="f-op">' + opOptions + "</select></label>" + value +
@@ -164,7 +164,7 @@
     if (c.answer.rows.length === 0) body = '<p class="sc-empty">No stocks yet. The list is still being read; the table fills in as they arrive.</p>';
     else if (c.rm.rows.length === 0) body = '<p class="sc-empty">No stock matches these filters. Clear a filter or the search to see more.</p>';
     else body = tableBox(c);
-    var tools = '<div class="sc-tools"><button type="button" class="ov-button" data-action="columns" aria-pressed="' + (c.view.all ? "true" : "false") + '">All columns</button>' +
+    var tools = '<div class="sc-tools"><button type="button" class="ov-button" data-action="columns" aria-pressed="' + (c.spec.all ? "true" : "false") + '">All columns</button>' +
       '<button type="button" class="ov-button" data-action="export-csv"' + (c.exportable ? "" : ' disabled aria-disabled="true"') + ">Export CSV</button></div>";
     var held = c.rm.heldNote ? '<p class="sc-note" data-role="held-note">' + esc(c.rm.heldNote) + "</p>" : "";
     var fresh = h.fresh && c.answer.rows.length > 0 ? '<p class="sc-fresh" data-role="fresh">' + esc(h.fresh) + "</p>" : "";
