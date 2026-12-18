@@ -211,3 +211,16 @@ def test_a_partial_screener_run_never_prints_the_final_ok_line():
     assert part["code"] != 0 and part["text"].startswith("PARTIAL RUN") and "complete,drawer" in part["text"] and "NOT the full check" in part["text"]
     assert not part["text"].startswith("OK") and "OK:" not in part["text"]
     assert _finish({"SCREENER_ONLY": "complete"}, ["a problem"])["code"] == 1   # a problem is a failure whatever the run
+
+
+def test_every_switch_that_narrows_the_browser_check_makes_a_loud_partial_run_and_never_the_ok_line():
+    switches = sorted(set(re.findall(r"process\.env\.([A-Z0-9_]*_ONLY)\b", (HERE.parent / "tools" / "next_check.js").read_text(encoding="utf-8"))))
+    assert switches == ["SCREENER_ONLY", "STAGE8B_ONLY", "STAGE8_ONLY"], f"a new *_ONLY switch needs a line in finish(): {switches}"
+    for name in switches:
+        part = _finish({name: "complete,drawer"}, [])
+        assert part["code"] == 3, (name, part)
+        assert part["text"].startswith("PARTIAL RUN") and name in part["text"] and "complete,drawer" in part["text"] and "NOT the full check" in part["text"], (name, part)
+        assert "OK:" not in part["text"] and not part["text"].startswith("OK"), (name, part)
+        assert _finish({name: "complete"}, ["a problem"])["code"] == 1, name   # a problem is a failure whatever the run
+        assert _finish({name: ""}, [])["code"] == 0, name   # a switch that is set to nothing narrows nothing
+    assert _finish({"UNRELATED_ONLY": "x"}, [])["code"] == 0   # only the switches this tool reads count

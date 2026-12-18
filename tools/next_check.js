@@ -2780,12 +2780,15 @@ async function main() {
   console.log(end.text);
   if (end.code !== 0) process.exit(end.code);
 }
-// The last line of a run that found no problem. The normal OK line says the whole plain check passed, so it is printed only when nothing narrowed the run: SCREENER_ONLY (a way to run some Screener states alone
-// while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
+// The last line of a run that found no problem. The normal OK line says the whole plain check passed, so it is printed only when nothing narrowed the run: each switch below (ways to run some
+// states alone while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
+// Every *_ONLY switch this file reads must be listed here (a test reads the file and fails on one that is not).
 const OK_LINE = 'OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET';
+const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states' };
 function finish(env, problems) {
   if (problems && problems.length) return { code: 1, text: `FAILED: ${problems.length} problem(s)` };
-  if (env.SCREENER_ONLY) return { code: 3, text: `PARTIAL RUN: only the Screener states ${env.SCREENER_ONLY} were checked because SCREENER_ONLY is set. This is NOT the full check and NOT a pass: run node tools/next_check.js with SCREENER_ONLY unset.` };
+  const narrowed = Object.keys(PARTIAL_SWITCHES).filter((k) => env[k]);
+  if (narrowed.length) return { code: 3, text: `PARTIAL RUN: only the ${PARTIAL_SWITCHES[narrowed[0]]} ${env[narrowed[0]]} were checked because ${narrowed.join(' and ')} ${narrowed.length > 1 ? 'are' : 'is'} set. This is NOT the full check and NOT a pass: run node tools/next_check.js with ${narrowed.join(' and ')} unset.` };
   return { code: 0, text: OK_LINE };
 }
 
