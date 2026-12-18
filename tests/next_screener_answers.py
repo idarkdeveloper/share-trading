@@ -3,7 +3,7 @@
 so a fixture cannot drift from the code.
 
 What is built, and by what:
-  - every answer is `App.screener_data(key)` itself (the real path: the saved files for "held", the followed investors' deals for "bought", then
+  - every answer is `App.screener_data(key)` itself (the real path: the saved files for "held", the followed investors' deals for the per-row "bought" flag, then
     `ScreenerService.snapshot`), so the shapes and the words are the engine's. The 400 is the real handler's (`ui.make_server`, a GET over 127.0.0.1).
   - the service is a real `ScreenerService` over fakes: a price source of invented bars (the last bar dated 14 Dec 2026, or 26 Sep 2025 for `stale`), a
     fundamentals source of invented figures, a band book and a buy-filter book that answer in the engine's words, and the engine's own
@@ -245,13 +245,9 @@ def build(root: Path) -> dict[str, Any]:
         # a list whose newest price is nine months old, a list that is dead
         out["stale"] = World(root / "stale", last_bar=STALE_BAR).filled("NIFTY50")
         out["dead"] = World(root / "dead", dead=("NIFTY100",)).filled("NIFTY100")
-        # the lists made from saved state: what you hold, what a followed investor bought, and nothing held
+        # the lists made from saved state: what you hold, and nothing held (the followed-investors list was dropped from the page on 18 Dec 2026)
         out["holdings"] = World(root / "holdings").filled("HOLDINGS")
         out["holdings_empty"] = World(root / "empty", files=False).filled("HOLDINGS")
-        out["deals"] = World(root / "deals").filled("DEALS")
-        nobody = World(root / "nodeals", files=False)
-        nobody.app._deals = []   # no disclosed deal at all (the dashboard already holds an empty list, so nothing is fetched)
-        out["deals_empty"] = nobody.filled("DEALS")
         # the TradingView columns in each state the engine reports them
         out["tv_backoff"] = World(root / "tvb", tv="backoff").filled("NIFTY50")
         out["tv_refused"] = World(root / "tvr", tv="refused").filled("NIFTY50")

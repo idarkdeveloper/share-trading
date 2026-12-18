@@ -412,6 +412,21 @@ def test_post_requires_json_and_same_origin(server):
     assert _raw_post(base, "/replay/api/trials", b"{}", {**js, "Origin": "https://evil.example"}) == 403
 
 
+def test_a_plain_web_form_post_cannot_reach_stop(server):
+    """A form post (text/plain, or form-encoded) is refused 415 before any handler, so a web form cannot trigger the kill switch (or any POST route);
+    only a script that sets the JSON content type can, which is what the page scans and the browser request log are for. Trading stays as it was."""
+    from trading_agent import killswitch
+    base, app = server
+    before = killswitch.status(app.settings.state_dir)
+    assert before is None, before   # not halted to begin with
+    body = '{"confirm":"HALT","x":"="}'
+    assert _raw_post(base, "/api/kill-switch", body.encode(), {"Content-Type": "text/plain"}) == 415
+    assert _raw_post(base, "/api/kill-switch", b"confirm=HALT", {"Content-Type": "application/x-www-form-urlencoded"}) == 415
+    assert _raw_post(base, "/api/kill-switch", body.encode(), {"Content-Type": "text/plain;charset=UTF-8"}) == 415
+    assert killswitch.status(app.settings.state_dir) is None, "trading was stopped by a form post"
+    assert not (app.settings.state_dir / "HALT").exists()
+
+
 def _fetch(base, path, headers):
     import urllib.error
     import urllib.request

@@ -1,4 +1,4 @@
-"""The stage 8b picture folder holds only what belongs there: the 32 pictures the check makes, the README that names each of them, nothing else.
+"""The stage 8b picture folder holds only what belongs there: the 29 pictures the check makes, the README that names each of them, nothing else.
 Plain file checks: nothing here needs Node or Playwright."""
 from pathlib import Path
 
@@ -6,8 +6,8 @@ FOLDER = Path(__file__).resolve().parent.parent / "docs" / "design" / "rebuild" 
 # state -> the widths it is shown at; the same table as sc8bDefs() in tools/next_check.js (shotWidths)
 PICTURES = {
     "complete": [1440, 1024, 768], "filling": [1440], "typing": [1440], "stale": [1440], "big-list": [1440], "big-list-loaded": [1440],
-    "failed-refresh": [1440], "read-failed": [1440], "dead": [1440], "holdings": [1440], "holdings-empty": [1440], "deals": [1440], "deals-empty": [1440],
-    "us": [1440], "filters": [1440, 768], "presets": [1440], "presets-followed": [1440], "sorted": [1440], "search": [1440],
+    "failed-refresh": [1440], "read-failed": [1440], "dead": [1440], "holdings": [1440], "holdings-empty": [1440],
+    "us": [1440], "filters": [1440, 768], "presets": [1440], "sorted": [1440], "search": [1440],
     "drawer": [1440, 768], "drawer-us": [1440], "drawer-leaves": [1440], "export": [1440], "stopped": [1440], "stopped-drawer": [1440],
     "address": [1440], "sample": [1440], "hostile": [1440],
 }

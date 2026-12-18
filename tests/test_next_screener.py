@@ -32,7 +32,7 @@ import socket
 from tests.next_fixture_compare import assert_same
 
 FIXTURE = HERE / "fixtures" / "next" / "screener.json"
-KEYS = {"first", "pending", "complete", "stale", "dead", "holdings", "holdings_empty", "deals", "deals_empty", "us", "uk_dead", "tv_backoff", "tv_refused", "tv_off", "sample", "bad", "failed"}
+KEYS = {"first", "pending", "complete", "stale", "dead", "holdings", "holdings_empty", "us", "uk_dead", "tv_backoff", "tv_refused", "tv_off", "sample", "bad", "failed"}
 PAYLOAD_KEYS = {"universe", "count", "total", "pending", "loading", "error", "as_of", "generated_at", "source", "tv", "rows", "filters_note"}
 
 
@@ -86,7 +86,7 @@ def test_screener_shapes_are_the_engines(tmp_path):
     saved = _saved()
     src = inspect.getsource(sc.ScreenerService._payload)
     assert set(re.findall(r'"([a-z_]+)":', src)) >= PAYLOAD_KEYS - {"rows", "filters_note"} and "filters_note" in src
-    for k in ("first", "pending", "complete", "stale", "dead", "holdings", "holdings_empty", "deals", "deals_empty", "tv_backoff", "tv_refused", "tv_off"):
+    for k in ("first", "pending", "complete", "stale", "dead", "holdings", "holdings_empty", "tv_backoff", "tv_refused", "tv_off"):
         assert set(saved[k]) == PAYLOAD_KEYS, k
     for k in ("us", "uk_dead"):
         assert set(saved[k]) == PAYLOAD_KEYS | {"market"}, k
@@ -134,8 +134,8 @@ def test_the_fixture_holds_every_state_it_names():
     assert d["error"] == "ConnectionError: NSE did not answer (sample)" and d["loading"] is False and d["rows"] == [] and d["pending"] == 0
     assert [r["symbol"] for r in saved["holdings"]["rows"]] == ["SAMPLE-A", "SAMPLE-C"] and all(r["held"] for r in saved["holdings"]["rows"])
     assert saved["holdings_empty"]["rows"] == [] and saved["holdings_empty"]["error"] is None and saved["holdings_empty"]["pending"] == 0
-    assert [r["symbol"] for r in saved["deals"]["rows"]] == ["SAMPLE-C"] and saved["deals"]["rows"][0]["deal"] is True
-    assert saved["deals_empty"]["rows"] == [] and saved["deals_empty"]["universe"] == "DEALS" and saved["deals_empty"]["error"] is None and saved["deals_empty"]["pending"] == 0
+    assert "deals" not in saved and "deals_empty" not in saved, "the followed-investors list is no longer on the Screener (owner, 18 Dec 2026); the per-row deal flag stays in `complete`"
+    assert [r["symbol"] for r in c["rows"] if r.get("deal") is True] == ["SAMPLE-C"]
     assert saved["us"]["market"]["code"] == "US" and saved["us"]["rows"] and all("band" in r for r in saved["us"]["rows"])
     assert saved["uk_dead"]["error"].startswith("ConnectionError:") and saved["uk_dead"]["rows"] == [] and saved["uk_dead"]["market"]["code"] == "UK"
     assert saved["tv_backoff"]["tv"]["state"] == "backoff" and saved["tv_backoff"]["tv"]["until"] == "2026-12-16T05:00:00+00:00"
@@ -145,7 +145,7 @@ def test_the_fixture_holds_every_state_it_names():
     assert saved["bad"]["__error"]["status"] == 400 and saved["bad"]["__error"]["message"].startswith("universe must be one of NIFTY50")
     assert saved["failed"]["__error"]["status"] == 500
     markup = "<img src=x onerror=alert(1)>"
-    deals_who = [w for r in saved["deals"]["rows"] for w in r["deal_who"]]
+    deals_who = [w for r in c["rows"] for w in r["deal_who"]]
     assert any(markup in r["name"] for r in c["rows"]) and any(markup in r["industry"] for r in c["rows"]) and any(markup in w for w in deals_who)
 
 
@@ -239,9 +239,10 @@ def test_the_browser_checks_rating_words_catch_a_badge_a_footnote_and_a_csv_cell
     def bad(text):
         return _node_json(f"c.ratingProblems([{{where: 'x', text: {json.dumps(text)}}}])")
     for text in ["Sell", "Buy", "Strong buy", "Strong sell", "Neutral", "sell", " BUY ", "Hold", "TradingView says Buy for most of these. Returns include dividends.",
-                 "Rated sell by the screen", "Followed investors' buys and a Buy", "Followed investors' sells"]:
+                 "Rated sell by the screen", "Followed investors' buys and a Buy", "Followed investors' sells",
+                 "Followed investors' buys", "Followed investors' recent buys"]:
         assert bad(text), text
-    for text in ["Followed investors' buys", "Followed investors' recent buys", "Filter data unavailable: promoter pledges (buys are held back only by the other rules)",
+    for text in ["Filter data unavailable: promoter pledges (buys are held back only by the other rules)",
                  "Bought by a followed investor", "Held", "My holdings", "nothing is bought or sold", "Returns include dividends. This page only reads market data: nothing here places an order."]:
         assert bad(text) == [], text
     assert _node_json("c.csvCells('\"# Nifty 50 \u00b7 x\"\\r\\nStock,Name,Note\\r\\nA,\"Sell, now\",Buy\\r\\n')") == ["# Nifty 50 \u00b7 x", "Stock", "Name", "Note", "A", "Sell, now", "Buy"]

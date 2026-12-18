@@ -95,7 +95,7 @@
   var UNIVERSES = Svc.UNIVERSES, DEFAULT_LIST = "NIFTY50";
   var MARKET_OF = {SP500_US: "US", FTSE100_UK: "UK", TOPIX100_JP: "JP"};
   var TITLE = {NIFTY50: "Nifty 50", NIFTY100: "Nifty 100", NIFTY200: "Nifty 200", NIFTY500: "Nifty 500", NIFTYMIDCAP150: "Nifty Midcap 150", NIFTYSMALLCAP250: "Nifty Smallcap 250",
-    HOLDINGS: "My holdings", DEALS: "Followed investors' recent buys", SP500_US: "S&P 500", FTSE100_UK: "FTSE 100", TOPIX100_JP: "TOPIX 100"};
+    HOLDINGS: "My holdings", SP500_US: "S&P 500", FTSE100_UK: "FTSE 100", TOPIX100_JP: "TOPIX 100"};
   // the sizes of the index lists, a fixed table of their names (not a figure from the engine): 100 or more loads only on a press
   var SIZES = {NIFTY50: 50, NIFTY100: 100, NIFTY200: 200, NIFTY500: 500, NIFTYMIDCAP150: 150, NIFTYSMALLCAP250: 250, SP500_US: 500, FTSE100_UK: 100, TOPIX100_JP: 100};
   function marketOf(list) { return has(MARKET_OF, list) ? MARKET_OF[list] : "IN"; }
@@ -176,7 +176,7 @@
     return null;
   }
   function sentence(s) { var t = String(s).trim(); t = t.charAt(0).toUpperCase() + t.slice(1); return /[.!?]$/.test(t) ? t : t + "."; }
-  var EMPTY = {HOLDINGS: "No holdings are saved, so there is nothing to list.", DEALS: "No disclosed purchase by a followed investor is known for the last 30 days."};
+  var EMPTY = {HOLDINGS: "No holdings are saved, so there is nothing to list."};
 
   // opts.refreshFailed: the last read failed, so the list is not filling any more (nothing is read again by itself); the head says that, and that Retry continues
   function head(answer, now, key, opts) {
@@ -273,7 +273,6 @@
     freeze({id: "oversold", label: "Oversold above 200-day", note: "RSI below 35 while above its 200-day average", filters: freeze([f("rsi", "<", 35), f("above_200", "=", true)]), sort: freeze({key: "rsi", dir: "asc"}), india: false, list: null}),
     freeze({id: "dividend", label: "High dividend", note: "Dividend yield above 3%", filters: freeze([f("div_yield", ">", 3)]), sort: freeze({key: "div_yield", dir: "desc"}), india: false, list: null}),
     freeze({id: "volume", label: "Unusual volume", note: "Today's volume more than twice its 20-day average", filters: freeze([f("rel_volume", ">", 2)]), sort: freeze({key: "rel_volume", dir: "desc"}), india: false, list: null}),
-    freeze({id: "followed", label: "Followed investors' buys", note: "Bought by a followed investor in a disclosed deal in the last 30 days", filters: freeze([f("deal", "=", true)]), sort: freeze({key: "chg_1d", dir: "desc"}), india: true, list: "DEALS"}),
     freeze({id: "unflagged", label: "Exclude flagged", note: "Not on an ASM/GSM list, no results within 5 trading days, no high or rising promoter pledges", filters: freeze([f("filter_block", "=", false)]), sort: freeze({key: "market_cap_cr", dir: "desc"}), india: true, list: null})
   ]);
   function presetById(id) { return typeof id === "string" ? PRESETS.filter(function (p) { return p.id === id; })[0] || null : null; }

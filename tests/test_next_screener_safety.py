@@ -191,13 +191,14 @@ def test_the_screener_route_has_no_post_and_reads_only_screener_data(rig, monkey
 
 
 def test_the_clients_list_of_universes_is_the_engines(rig):
-    """The service's eleven keys are exactly what the engine accepts (`universe_key`), in today's order, and nothing else is accepted."""
+    """The service's ten keys are what the engine accepts (`universe_key`), in today's order; the engine's eleventh, DEALS, is no longer offered (owner's decision, 18 Dec 2026)."""
     from trading_agent.screener import universe_key
     text = (NEXT / "services" / "screener-service.js").read_text(encoding="utf-8")
     m = re.search(r"var UNIVERSES = Object\.freeze\(\[([^\]]*)\]\);", text)
     assert m, "screener-service.js has no frozen UNIVERSES list"
     keys = re.findall(r'"([^"]+)"', m.group(1))
-    assert keys == KEYS and all(universe_key(k) == k for k in keys)
+    assert keys == [k for k in KEYS if k != "DEALS"] and len(keys) == 10 and "DEALS" not in keys and all(universe_key(k) == k for k in keys)
+    assert universe_key("DEALS") == "DEALS", "the engine itself still supports it"
     assert universe_key("SENSEX") is None and universe_key("nifty 50") == "NIFTY50"   # the engine forgives case and spaces; the client does not send them
 
 

@@ -36,31 +36,37 @@ function rig() {
   };
   return {calls, limits, Api: client};
 }
-const KEYS = ["NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "HOLDINGS", "DEALS", "SP500_US", "FTSE100_UK", "TOPIX100_JP"];
+const KEYS = ["NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "HOLDINGS", "SP500_US", "FTSE100_UK", "TOPIX100_JP"];
 
 check("screener service: one exact read, the list checked before any request", async () => {
   const f = fakeFetch(200, {rows: []}), S = ScreenerService.create(Api.create({fetch: f}));
   await S.read("NIFTY50");
-  for (const k of ["nifty50", "NIFTY50 ", " NIFTY50", "SENSEX", "NIFTY50&x=1", "../state", "", null, undefined, 50, {}, ["NIFTY50"], "HOLDINGS/x", "NIFTY50\n", "NIFTY5O"])
+  for (const k of ["nifty50", "NIFTY50 ", " NIFTY50", "SENSEX", "NIFTY50&x=1", "../state", "", null, undefined, 50, {}, ["NIFTY50"], "HOLDINGS/x", "NIFTY50\n", "NIFTY5O", "DEALS", "deals"])
     await assert.rejects(() => S.read(k), (e) => e.status === 0 && e.message === "That is not a list the Screener knows.", String(k));
   assert.deepStrictEqual(f.calls.map((c) => [c.init.method, c.path]), [["GET", "/api/screener?universe=NIFTY50"]]);
 });
-check("screener service: each of the eleven lists is one GET to its own address", async () => {
+check("screener service: each of the ten lists is one GET to its own address", async () => {
   const f = fakeFetch(200, {rows: []}), S = ScreenerService.create(Api.create({fetch: f}));
   for (const k of KEYS) await S.read(k);
   assert.deepStrictEqual(f.calls.map((c) => [c.init.method, c.path]), KEYS.map((k) => ["GET", "/api/screener?universe=" + k]));
   assert.ok(f.calls.every((c) => c.init.body === undefined && c.init.credentials === "same-origin"));
 });
+check("screener service: DEALS (the followed-investors list, removed from the page on 18 Dec 2026) is refused and sends nothing", async () => {
+  const f = fakeFetch(200, {rows: []}), S = ScreenerService.create(Api.create({fetch: f}));
+  assert.ok(!Array.from(S.UNIVERSES).includes("DEALS") && S.UNIVERSES.length === 10 && !Array.from(S.MARKETS[0].lists).includes("DEALS"));
+  await assert.rejects(() => S.read("DEALS"), (e) => e.status === 0 && e.message === "That is not a list the Screener knows.");
+  assert.strictEqual(f.calls.length, 0, "no request went out");
+});
 check("the screener service has no sending method", () => {
   assert.deepStrictEqual(Object.keys(ScreenerService.create(Api)).sort(), ["MARKETS", "UNIVERSES", "read"]);
   assert.deepStrictEqual(Object.keys(ScreenerService).sort(), ["MARKETS", "UNIVERSES", "create", "read"]);
 });
-check("screener service: the eleven lists and the four markets are frozen, in today's order", () => {
+check("screener service: the ten lists and the four markets are frozen, in today's order", () => {
   const S = ScreenerService.create(Api);
   assert.deepStrictEqual(Array.from(S.UNIVERSES), KEYS);
   assert.ok(Object.isFrozen(S.UNIVERSES) && Object.isFrozen(S.MARKETS));
   assert.deepStrictEqual(S.MARKETS.map((m) => [m.id, m.label, m.exchange]), [["IN", "India", "NSE · BSE"], ["US", "US", "NYSE · Nasdaq"], ["UK", "UK", "LSE"], ["JP", "Japan", "Tokyo"]]);
-  assert.deepStrictEqual(Array.from(S.MARKETS[0].lists), KEYS.slice(0, 8));
+  assert.deepStrictEqual(Array.from(S.MARKETS[0].lists), KEYS.slice(0, 7));
   assert.deepStrictEqual(S.MARKETS.slice(1).map((m) => Array.from(m.lists)), [["SP500_US"], ["FTSE100_UK"], ["TOPIX100_JP"]]);
   assert.ok(S.MARKETS.every((m) => Object.isFrozen(m) && Object.isFrozen(m.lists)));
   assert.deepStrictEqual(Array.from(new Set(S.MARKETS.flatMap((m) => Array.from(m.lists)))).sort(), KEYS.slice().sort());   // every list belongs to exactly one market
@@ -161,11 +167,11 @@ check("while the list loads the table is not sorted or filtered by the score, an
   assert.strictEqual(done.heldNote, null); assert.deepStrictEqual(done.rows.map((r) => r.symbol), ["SAMPLE-E", "SAMPLE-A", "SAMPLE-B", "SAMPLE-C"]);   // eligible only, best score first
   const preset = ScreenerModel.presets(a, "IN").find((p) => p.id === "momentum"); assert.strictEqual(preset.waiting, true); assert.match(preset.note, /waits until the whole list has loaded/);
 });
-check("the presets: the seven of today's page, counts only once the whole list has loaded, Momentum leaders points to the Strategy lab", () => {
+check("the presets: six (the followed-investors preset is gone), counts only once the whole list has loaded, Momentum leaders points to the Strategy lab", () => {
   const done = ScreenerModel.presets(fx().complete, "IN");
-  assert.deepStrictEqual(done.map((p) => p.id), ["momentum", "near-high", "oversold", "dividend", "volume", "followed", "unflagged"]);
+  assert.deepStrictEqual(done.map((p) => p.id), ["momentum", "near-high", "oversold", "dividend", "volume", "unflagged"]);
   const by = (id) => done.find((p) => p.id === id);
-  assert.strictEqual(by("momentum").count, 4); assert.strictEqual(by("unflagged").count, 5); assert.strictEqual(by("dividend").count, 1); assert.strictEqual(by("followed").count, null); assert.strictEqual(by("followed").list, "DEALS");
+  assert.strictEqual(by("momentum").count, 4); assert.strictEqual(by("unflagged").count, 5); assert.strictEqual(by("dividend").count, 1); assert.strictEqual(by("followed"), undefined); assert.ok(!ScreenerModel.PRESETS.some((p) => p.id === "followed" || /ollowed/.test(p.label)) && done.every((p) => p.list === undefined));
   assert.match(by("momentum").note, /not the Factor screen's own run: that is in the Strategy lab/);
   for (const p of done) assert.ok(p.filters.length > 0 && p.sort.key);
   const us = ScreenerModel.presets(fx().us, "US"); assert.deepStrictEqual(us.map((p) => p.id), ["momentum", "near-high", "oversold", "dividend", "volume"]);
@@ -274,12 +280,12 @@ check("a failed stock says so, with the engine's own words", () => {
 check("badges are words: Held, Bought by a followed investor", () => {
   const a = fx().complete;
   assert.deepStrictEqual(viewRow(a, "SAMPLE-A").badges, ["Held"]); assert.deepStrictEqual(viewRow(a, "SAMPLE-C").badges, ["Held", "Bought by a followed investor"]); assert.deepStrictEqual(viewRow(a, "SAMPLE-B").badges, []);
-  assert.deepStrictEqual(viewRow(fx().deals, "SAMPLE-C").bought, ["Sample Investor One " + MARKUP]);
+  assert.deepStrictEqual(viewRow(a, "SAMPLE-C").bought, ["Sample Investor One " + MARKUP]);
 });
 check("hostile text in a name, an industry and an investor survives as text in every view model", () => {
   const a = fx().complete, rws = ScreenerModel.rows(a, {all: true}).rows, b = rws.find((r) => r.symbol === "SAMPLE-B"), d = rws.find((r) => r.symbol === "SAMPLE-D");
   assert.strictEqual(b.name, "Sample Company B " + MARKUP); assert.strictEqual(d.industry, "Sample Industry " + MARKUP); assert.strictEqual(d.cells.industry.text, "Sample Industry " + MARKUP);
-  const dl = fx().deals, v = ScreenerModel.rows(dl, {}).rows, dw = ScreenerModel.drawer(v[0], dl, v, 0);
+  const dl = fx().complete, v = ScreenerModel.rows(dl, {sort: {key: "symbol", dir: "asc"}}).rows, dw = ScreenerModel.drawer(v.find((x) => x.symbol === "SAMPLE-C"), dl, v, v.findIndex((x) => x.symbol === "SAMPLE-C"));
   assert.ok(dw.deal.includes(MARKUP)); assert.ok(ScreenerModel.csv({}, a, NOW).text.includes("Sample Company B " + MARKUP));
   assert.ok(!strings(rws).some((s) => s.includes("&lt;")), "nothing is escaped here: the render does that");
 });
@@ -346,7 +352,7 @@ check("India-only columns, filters, sorts and presets are absent for another mar
 check("lists of 100 stocks or more need a press; the small ones do not", () => {
   const n = ScreenerModel.needsPress;
   for (const k of ["NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "SP500_US", "FTSE100_UK", "TOPIX100_JP"]) assert.strictEqual(n(k, null), true, k);
-  for (const k of ["NIFTY50", "HOLDINGS", "DEALS"]) assert.strictEqual(n(k, null), false, k);
+  for (const k of ["NIFTY50", "HOLDINGS"]) assert.strictEqual(n(k, null), false, k);
   assert.strictEqual(n("NIFTY500", undefined), true); assert.strictEqual(n("NIFTY500", {ok: false, status: 0, message: "x"}), true);
   assert.strictEqual(n("NIFTY100", fx().dead), false, "an answer with the engine's error ends the wait for a press");
   assert.strictEqual(n("SP500_US", fx().us), false); assert.strictEqual(n("NIFTY500", fx().complete), true, "another list's answer is no answer for this one");
@@ -637,14 +643,18 @@ check("screener page: a preset sets its filters and sort, writes p= to the addre
   assert.ok(/not the Factor screen's own run|Strategy lab/.test(r.text('[data-role="preset-note"]')));
   r.leave();
 });
-check("screener page: Followed investors' buys switches to the DEALS list, which is read once", async () => {
-  const r = pageRig({answers: {NIFTY50: fx().complete, DEALS: fx().deals}}); await r.open("#screener");
-  await r.click('[data-preset="followed"]');
-  assert.deepStrictEqual(r.reads, ["NIFTY50", "DEALS"]);
-  assert.ok(r.hash().includes("u=DEALS") && r.hash().includes("p=followed"), r.hash());
-  assert.strictEqual(r.picked("universe"), "DEALS"); assert.deepStrictEqual(r.symbols(), ["SAMPLE-C"]);
-  assert.ok(r.pageText().includes("Bought by a followed investor"));
-  r.leave();
+check("screener page: the List control has no followed-investors choice, no preset names one, and #screener?u=DEALS reads only the default list", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener");
+  const vals = Array.from(r.qa('select[data-field="universe"] option').map((o) => o.getAttribute("value")));
+  assert.ok(!vals.includes("DEALS") && vals.length === 7, vals.join());
+  assert.ok(!/ollowed investors/.test(r.text('select[data-field="universe"]')) && /My holdings/.test(r.text('select[data-field="universe"]')));
+  assert.strictEqual(r.q('[data-preset="followed"]'), null); assert.ok(!/ollowed investors' (recent )?buys/.test(r.pageText()));
+  assert.deepStrictEqual(r.reads, ["NIFTY50"]); r.leave();
+  for (const hash of ["#screener?u=DEALS", "#screener?p=followed&u=DEALS", "#screener?p=followed"]) {
+    const d = pageRig({answers: {NIFTY50: fx().complete}}); await d.open(hash);
+    assert.deepStrictEqual(d.reads, ["NIFTY50"], hash + " read " + d.reads.join()); assert.strictEqual(d.picked("universe"), "NIFTY50");
+    assert.ok(!d.hash().includes("DEALS") && !d.hash().includes("followed"), d.hash()); assert.strictEqual(d.q('[data-preset="followed"]'), null); d.leave();
+  }
 });
 check("screener page: Add filter takes a valid filter into the address and a chip, refuses abc for a number column, and chips and Clear all take them away", async () => {
   const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener");
@@ -744,7 +754,7 @@ check("screener page: another market hides the Indian-only columns and presets, 
   const r = pageRig({answers: {SP500_US: fx().us}}); await r.open("#screener?u=SP500_US&c=all");
   assert.strictEqual(r.q('[data-market="US"]').getAttribute("aria-pressed"), "true"); assert.strictEqual(r.q('[data-market="IN"]').getAttribute("aria-pressed"), "false");
   for (const k of ["market_cap_cr", "band", "held", "deal", "avg_turnover_cr", "filter_flags", "filter_block"]) assert.strictEqual(r.q('th button[data-sort-key="' + k + '"]'), null, k);
-  assert.strictEqual(r.q('[data-preset="followed"]'), null); assert.strictEqual(r.q('[data-preset="unflagged"]'), null); assert.ok(r.q('[data-preset="near-high"]'));
+  assert.strictEqual(r.q('[data-preset="unflagged"]'), null); assert.ok(r.q('[data-preset="near-high"]'));
   const line = r.text('[data-role="market"]');
   assert.ok(line.includes("United States market, view-only; prices delayed.") && /Closed now/.test(line) && /00:00/.test(line) && /10:30 IST/.test(line) && /weekdays only/i.test(line), line);
   assert.strictEqual(r.rowCell("SAMPLEUS.US", "price").charAt(0), "$"); assert.ok(r.symbols().includes("SAMPLEUS.US"));
@@ -766,7 +776,7 @@ check("screener page: a market's button picks its first list, and the filters th
 check("screener page: the list picker holds the market's lists with their names and a newer choice wins over a read still out", async () => {
   const r = pageRig({manual: true}); const p = r.open("#screener"); await settle();
   assert.deepStrictEqual(Array.from(r.qa('select[data-field="universe"] option').map((o) => o.getAttribute("value"))), Array.from(MARKETS[0].lists));
-  assert.ok(r.text('select[data-field="universe"]').includes("Followed investors' recent buys") && r.text('select[data-field="universe"]').includes("My holdings"));
+  assert.ok(r.text('select[data-field="universe"]').includes("My holdings") && !r.text('select[data-field="universe"]').includes("ollowed"));
   r.q('select[data-field="universe"]').choose("HOLDINGS"); await settle();
   assert.deepStrictEqual(r.reads, ["NIFTY50", "HOLDINGS"]);
   await r.answer(0, fx().complete);   // the old list answers late
@@ -809,11 +819,11 @@ check("screener page: every engine text is escaped in every section", async () =
   for (const x of [r, s, e, f, h]) x.leave();
 });
 check("screener page: nothing on it reads like an order, there is no form, and no Paper trading only", async () => {
-  // two labels hold "buys" and are the owner's to rename, so they are allowed exactly as written; every other control text, title and label must hold none of these words in any form
-  const ALLOWED = ["Followed investors' buys", "Followed investors' recent buys"], WORDS = /\b(buys?|sells?|sold|bought|order|orders|trades?|traded|invest|watch|practice|executes?|executed)\b/i;
-  const BAD = {test: (t) => WORDS.test(ALLOWED.reduce((rest, l) => rest.split(l).join(" "), String(t)))};
-  assert.ok(ScreenerModel.PRESETS.some((p) => p.label === ALLOWED[0]) && ScreenerModel.titleOf("DEALS") === ALLOWED[1], "the two labels are as they were");
-  for (const [hash, key, ans] of [["#screener", "NIFTY50", fx().complete], ["#screener?u=DEALS", "DEALS", fx().deals], ["#screener?u=SP500_US", "SP500_US", fx().us], ["#screener?c=all", "NIFTY50", fx().pending]]) {
+  // no control text, title or label may hold any of these words in any form; nothing is allowed (the two followed-investors labels were removed on 18 Dec 2026)
+  const WORDS = /\b(buys?|sells?|sold|bought|order|orders|trades?|traded|invest|watch|practice|executes?|executed)\b/i;
+  const BAD = {test: (t) => WORDS.test(String(t))};
+  assert.ok(!ScreenerModel.PRESETS.some((p) => /ollowed/.test(p.label)) && ScreenerModel.titleOf("DEALS") === NA, "the two followed-investors labels are gone");
+  for (const [hash, key, ans] of [["#screener", "NIFTY50", fx().complete], ["#screener?u=SP500_US", "SP500_US", fx().us], ["#screener?c=all", "NIFTY50", fx().pending]]) {
     const r = pageRig({answers: {[key]: ans}}); await r.open(hash);
     for (const c of r.controls()) assert.ok(!BAD.test(c.text) && !BAD.test(c.e.getAttribute("title") || "") && !BAD.test(c.e.getAttribute("aria-label") || ""), "a control reads like an order: " + c.text);
     assert.strictEqual(r.qa("form").length, 0); assert.ok(!/Paper trading only|Practice buy|Execute/.test(r.pageText()));
@@ -849,7 +859,7 @@ check("screener page: it asks for nothing but the list on screen, and a failure 
 
 // ================ task 4: reading while the list fills: the poller, big lists on a press, failures =========================================================================================
 const forKey = (key, a) => { const x = clone(a); if (x && x.ok !== false) x.universe = key; return x; };   // an answer as the engine gives it for the list that was asked for
-const BIG = ["NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "SP500_US", "FTSE100_UK", "TOPIX100_JP"], SMALL = ["NIFTY50", "HOLDINGS", "DEALS"];
+const BIG = ["NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "SP500_US", "FTSE100_UK", "TOPIX100_JP"], SMALL = ["NIFTY50", "HOLDINGS"];
 const advance = async (r, ms) => { r.timers.advance(ms); await settle(); };
 
 check("screener poller: only the list on screen is read, every 3 seconds, and only while it fills", async () => {
@@ -973,7 +983,7 @@ async function fuzzOne(seed, steps, mutate) {
   };
   const outcome = (v) => (v === "pending" || v === "first" ? "pending" : v === "dead" ? "dead" : "done");
   const newEpoch = () => { st.epoch++; st.pressed = null; st.accepted = null; st.result = null; };
-  const HASHES = () => ["#screener", "#screener?u=NIFTY50", "#screener?u=HOLDINGS&c=all", "#screener?u=DEALS&p=followed", "#screener?u=NIFTY500", "#screener?u=SP500_US&c=all", "#screener?u=FTSE100_UK", "#screener?u=NIFTY100&p=momentum", "#screener?c=all&s=mom_score.desc&u=NIFTY50", "#screener?f=pe.gt.20&q=sample&u=NIFTY50", "#screener?sel=SAMPLE-A&u=NIFTY50", "#screener?sel=SAMPLEUS.US&u=SP500_US"].concat(seen.slice(-6));
+  const HASHES = () => ["#screener", "#screener?u=NIFTY50", "#screener?u=HOLDINGS&c=all", "#screener?u=NIFTY500", "#screener?u=SP500_US&c=all", "#screener?u=FTSE100_UK", "#screener?u=NIFTY100&p=momentum", "#screener?c=all&s=mom_score.desc&u=NIFTY50", "#screener?f=pe.gt.20&q=sample&u=NIFTY50", "#screener?sel=SAMPLE-A&u=NIFTY50", "#screener?sel=SAMPLEUS.US&u=SP500_US"].concat(seen.slice(-6));
   const events = {
     open: async () => { const h = pick(HASHES()); if (st.alive) r.leave(); newEpoch(); st.alive = true; log.push("open " + h); r.dom.win.location.hash = h; r.page.render(r.root).catch(() => {}); await settle(); return {change: true}; },
     leave: async () => { if (!st.alive) return {}; r.leave(); st.alive = false; newEpoch(); return {change: true}; },
@@ -1208,9 +1218,11 @@ check("screener page: hostile markup in a market's local time and benchmark, a f
 });
 
 // ================ review round: the smaller things ====================================================================================================================================
-check("an empty followed-investors list says no disclosed purchase is known for the last 30 days", () => {
-  const e = clone(fx().holdings_empty); e.universe = "DEALS"; const h = ScreenerModel.head(e, NOW, "DEALS");
-  assert.strictEqual(h.state, "empty"); assert.strictEqual(h.message, "No disclosed purchase by a followed investor is known for the last 30 days."); assert.strictEqual(h.title, "Followed investors' recent buys");
+check("an address naming DEALS or the followed preset falls back to the default list like any unknown key", () => {
+  for (const p of [{u: "DEALS"}, {u: "DEALS", p: "followed"}, {p: "followed"}, {u: "deals"}]) {
+    const v = ScreenerModel.fromAddress(p); assert.strictEqual(v.list, "NIFTY50", JSON.stringify(p)); assert.strictEqual(v.preset, "", JSON.stringify(p));
+  }
+  assert.strictEqual(ScreenerModel.titleOf("DEALS"), NA); const e = clone(fx().holdings_empty); e.universe = "DEALS"; assert.strictEqual(ScreenerModel.head(e, NOW, "DEALS").message, "This list has no stocks.");
 });
 check("a stock that left the list closes the drawer, says so in the page's live region, and focus goes to the table's heading", async () => {
   const gone = clone(fx().pending); gone.rows = gone.rows.filter((x) => x.symbol !== "SAMPLE-B");

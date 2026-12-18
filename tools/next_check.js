@@ -2304,17 +2304,16 @@ async function runStage8(browser, base, problems, shots) {
 // Tab and outlines, 44 px targets, duplicate ids): no "Loading…" left, no NaN, undefined, null or n/a, no "Paper trading only", no TradingView Summary words, no cell reading exactly Buy or Sell, no
 // control that reads like an order, no link but the stock page or a shell destination, no <form>, nothing in browser storage, a table wider than its box says so, no cell wrapped to a sliver, and the
 // request log (one read of the list on screen, none for a preset, a filter, a sort, a search or the columns).
-// Words an order is made of. Two labels the owner is being asked about contain "buys" and are allowed exactly as they are written (the preset and the list's title); any other control text
-// holding buy, sell, trade or execute (in any form) fails.
+// Words an order is made of. No control text, title or label may hold buy, sell, trade or execute (in any form); nothing is allowed. (The two followed-investors labels that once held "buys"
+// were removed on 18 Dec 2026. The per-row badge "Bought by a followed investor" is not a control: this check reads buttons, links, inputs and selects only.)
 const SC_ORDER_WORDS = /\b(buys?|sells?|sold|bought|order|orders|trades?|traded|practice|watch|invest|executes?|executed)\b/i;
-const SC_ALLOWED_LABELS = ["Followed investors' buys", "Followed investors' recent buys"];
-const scOrderish = (t) => SC_ORDER_WORDS.test(SC_ALLOWED_LABELS.reduce((rest, l) => rest.split(l).join(' '), String(t)));
+const scOrderish = (t) => SC_ORDER_WORDS.test(String(t));
 // Rating words (--stage8b): the engine's TradingView summary word (Buy, Sell, Strong buy, Strong sell, Neutral) is never shown, so no piece of visible text, no attribute and no cell of the exported file
 // may hold buy, buys, sell, sells, hold or neutral as a word of its own (a badge, a cell, a footnote that "says Buy", a title), except what is listed here, each exactly as it is written (it is taken
-// out of the text before the rest is tested). The first two are the labels the owner is being asked about; the third is the engine's own note when the pledges feed is down (the engine says buys are held
+// out of the text before the rest is tested). The one text listed is the engine's own note when the pledges feed is down (the engine says buys are held
 // back only by the other rules: it names buys, it does not rate a stock).
 const SC_RATING = /\b(?:strong\s+)?(?:buy|buys|sell|sells|hold|neutral)\b/i;
-const SC_RATING_ALLOWED = ["Followed investors' buys", "Followed investors' recent buys", 'Filter data unavailable: promoter pledges (buys are held back only by the other rules)'];
+const SC_RATING_ALLOWED = ['Filter data unavailable: promoter pledges (buys are held back only by the other rules)'];
 function ratingProblems(units) {   // units: [{where, text}]; returns one line for each that holds a rating word outside the listed texts
   const out = [];
   for (const u of units) {
@@ -2485,7 +2484,7 @@ async function screenerChecks(page, st, width, fail) {
   facts.cells.forEach((t) => fail(`a cell reads exactly "${t}"`));
   if (facts.store.local.some((k) => k !== 'liveSeen') || facts.store.session.length || facts.store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(facts.store)}`);
   if (facts.rows > 0 && facts.firstCell !== 'sticky') fail(`the Stock column is not sticky (${facts.firstCell})`);
-  const reads = SC_READS(st), key = (new URLSearchParams(st.hash.split('?')[1] || '')).get('u') || 'NIFTY50';
+  const reads = SC_READS(st), key = st.listKey || (new URLSearchParams(st.hash.split('?')[1] || '')).get('u') || 'NIFTY50';
   if (st.log.some((l) => l.method !== 'GET')) fail('the request log holds a request that is not a GET');
   if (st.reads !== 'custom' && !st.timeline && (reads.length !== 1 || reads[0].search !== `?universe=${key}`)) fail(`the page made ${reads.length} screener reads (${reads.map((r) => r.search).join(' ')}), not one of ${key}`);
   if (reads.some((r) => r.search !== `?universe=${key}`)) fail(`a read of a list that is not on screen: ${reads.map((r) => r.search).join(' ')}`);
@@ -2493,6 +2492,11 @@ async function screenerChecks(page, st, width, fail) {
   if (st.retry === true && (await page.locator('button[data-retry="sc-table"]').count()) !== 1) fail('the failed list has no single Retry button');
   if (!st.retry && (await page.locator('button[data-retry]').count())) fail('a Retry button on a list that read fine');
   const count = await page.locator('[data-role="count"]').textContent();
+  { // the List control offers no followed-investors list and no preset names one; an address naming DEALS or the old preset fell back to the default list
+    const lo = await page.evaluate(() => ({ opts: [...document.querySelectorAll('#page select[data-field="universe"] option')].map((o) => o.getAttribute('value') + '|' + o.textContent), presets: [...document.querySelectorAll('#page [data-preset]')].map((b) => b.getAttribute('data-preset') + '|' + b.textContent), hash: location.hash }));
+    if (lo.opts.some((o) => /DEALS|ollowed/.test(o)) || lo.presets.some((o) => /followed|ollowed/.test(o))) fail(`the page still offers a followed-investors list or preset: ${JSON.stringify(lo)}`);
+    if (st.name === 'deals-address' && (lo.hash.includes('DEALS') || lo.hash.includes('followed'))) fail(`the address still names DEALS or the old preset: ${lo.hash}`);
+  }
   if (st.name === 'complete' && (!/6 of 6 stocks match/.test(count) || facts.rows !== 6)) fail(`the complete list shows "${count}" and ${facts.rows} rows`);
   if (st.name === 'complete') { for (const w of ['Could not be read', 'Held', 'Bought by a followed investor']) if (!text.includes(w)) fail(`the complete list does not say "${w}"`); }
   if (st.name === 'filters') {
@@ -2773,12 +2777,10 @@ function sc8bDefs() {
     mk('dead', [1440], { hash: 'screener?u=NIFTY100', press: true, lists: list('NIFTY100', scFor('NIFTY100', fx.dead)), expect: base.dead.expect, retry: true, timeline: 'dead' }),
     mk('holdings', [1440], { hash: 'screener?u=HOLDINGS', lists: list('HOLDINGS', fx.holdings), expect: ['Held'] }),
     mk('holdings-empty', [1440], { hash: 'screener?u=HOLDINGS', lists: list('HOLDINGS', fx.holdings_empty), expect: ['No holdings are saved, so there is nothing to list.'] }),
-    mk('deals', [1440], { hash: 'screener?u=DEALS', lists: list('DEALS', fx.deals), expect: ['Bought by a followed investor'] }),
-    mk('deals-empty', [1440], { hash: 'screener?u=DEALS', lists: list('DEALS', fx.deals_empty), expect: ['No disclosed purchase by a followed investor is known for the last 30 days.'] }),
+    mk('deals-address', [], { hash: 'screener?p=followed&u=DEALS', listKey: 'NIFTY50', lists: list('NIFTY50', fx.complete), expect: ['Nifty 50'] }),   // the old address reads only the default list (a read of DEALS has no fixture and fails the run)
     mk('us', [1440], { hash: 'screener?c=all&u=SP500_US', press: true, lists: list('SP500_US', fx.us), expect: base.us.expect, refuse: base.us.refuse }),
     mk('filters', [1440, 768], { hash: base.filters.hash, lists: list('NIFTY50', fx.complete) }),
     mk('presets', [1440], { hash: 'screener?p=dividend&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
-    mk('presets-followed', [1440], { hash: 'screener?p=followed&u=DEALS', lists: list('DEALS', fx.deals), expect: ["Followed investors' buys"] }),
     mk('sorted', [1440], { hash: 'screener?s=ret_1y.desc&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
     mk('search', [1440], { hash: 'screener?q=sample-c&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
     mk('drawer', [1440, 768], { late: true, drawer: 'in', answers: researchAnswers('drawer'), lists: list('NIFTY50', fx.complete) }),
