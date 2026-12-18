@@ -402,3 +402,20 @@ The run (trip-wires on Groww, real orders, approvals, settings, the budget, the 
 7. No figure the browser works out: no low or high of the price line, no colour from the first and last price.
 8. No hand-off to an order, a practice order or the old dashboard: the only way on is the stock page in AI research (Ctrl K on today's page offers "Practice buy").
 9. The page sends nothing, and a list that has not been asked for is not read: big lists load on one press, one read per press, the button off while it is out, and no read is retried by the page.
+
+## The owner's decisions (2026-12-18)
+
+Asked the four open questions with the recommendations, the owner answered "Do it":
+
+- The TradingView "Strong buy / Buy / Sell / Strong sell" Summary column is left out, on the page and in the CSV.
+- No named saved views and no browser storage: the current view lives in the page address and is saved by bookmarking.
+- A list of 100 stocks or more loads only on a "Load this list" press that says how many stocks and that the first load
+  takes minutes; smaller lists load when chosen.
+- A row leads to the details panel and from there only to "Open stock page" in AI research (Indian stocks only); never to
+  an order or a practice order.
+
+Everything listed under "What I will do unless you say otherwise" in the hand-over stands: the page sends nothing; it keeps
+working while trading is stopped with Stop and the mode badge visible; market status comes from the engine; times in IST;
+a warning when prices are more than 4 days old; the engine's reason shown for a stock that failed to load; the momentum
+score hidden until the whole list has loaded and labelled "Momentum score in this list"; both the Screener and the Strategy
+lab's Factor screen are kept and the Screener points to the Strategy lab; the CSV keeps the engine's figures only.
