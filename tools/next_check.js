@@ -1712,6 +1712,13 @@ async function replay8Checks(page, st, width, fail) {
   const names = sections.map((x) => x[0]);
   for (const want of ['rp-head', 'rp-tiles', 'rp-race', 'rp-summary']) if (!names.includes(want)) fail(`the open replay has no ${want} section`);
   if (st.name !== 'open') for (const want of ['rp-score', 'rp-next', 'rp-followed']) if (!names.includes(want)) fail(`the ended replay has no ${want} section`);
+  for (const want of ['rp-you', 'rp-order', 'rp-deals', 'rp-picks']) if (!names.includes(want)) fail(`the open replay has no ${want} section`);
+  for (const id of ['rp-you', 'rp-order', 'rp-deals', 'rp-picks']) if (await page.locator(`[data-section="${id}"]`).filter({ hasText: 'Not on this page yet' }).count()) fail(`${id} still says "Not on this page yet"`);
+  const placeBtns = await page.locator('button[data-action="place"]').count(), sellBtns = await page.locator('button[data-sell-all]').count();
+  if (st.name === 'open' && (placeBtns !== 1 || !/Place practice order/i.test(text))) fail('the open replay has no "Place practice order" button');
+  if (st.name === 'open' && sellBtns < 1) fail('the open replay shows no "Sell all…" for a holding');
+  if (st.name !== 'open' && (placeBtns !== 0 || sellBtns !== 0 || (await page.locator('[data-section="rp-order"] input').count()) !== 0)) fail('the ended replay still shows an order control');
+  if (/\bBuy\b\s*\n?\s*\bExecute\b|\bExecute\b/.test(text)) fail('wording that could be mistaken for a real order: "Execute"');
   const stepBtns = await page.locator('button[data-step]').count();
   if (st.name === 'open' && stepBtns !== 3) fail(`the open replay shows ${stepBtns} step buttons, not 3`);
   if (st.name !== 'open' && stepBtns !== 0) fail('the ended replay still shows step buttons');
@@ -1722,7 +1729,7 @@ async function runReplay8(browser, base, problems, shots) {
   const fx = REPLAY_FIX();
   for (const [name, key] of [['open', 'stepped'], ['ended', 'ended'], ['ended-long', 'ended_long']]) {
     const snap = fx[key], slug = snap.trial.slug;
-    const answers = { [`/replay/api/trial/${slug}`]: snap, [`/replay/api/trial/${slug}/deals-summary`]: fx.followed };
+    const answers = { [`/replay/api/trial/${slug}`]: snap, [`/replay/api/trial/${slug}/deals-summary`]: fx.followed, [`/replay/api/trial/${slug}/deals`]: fx.deals };
     const st = { name, answers, allow: [], shoot: () => false, clock: null, hash: `replay?r=${slug}`, handler: replayHandler(answers) };
     for (const size of SIZES) await checkOne(browser, base, 'replay', size, problems, shots, st);
   }

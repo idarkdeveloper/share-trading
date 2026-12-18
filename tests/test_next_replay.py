@@ -141,7 +141,8 @@ def test_the_home_fixture_holds_only_invented_names():
 # ---- task 4: an open replay: the fixture the real replay engine builds with fakes -------------------------------------------------------------------------------
 TRIAL = HERE / "fixtures" / "next" / "replay-trial.json"
 TRIAL_KEYS = {"fresh", "stepped", "stepped_suspended", "ended", "end_answer", "ended_offline", "ended_long", "busy", "step_busy", "missing", "step_job", "step_running", "step_done", "step_failed",
-              "step_refused", "step_ended_refused", "followed", "followed_none", "followed_not_ended", "state_running", "state_halted"}
+              "step_refused", "step_ended_refused", "followed", "followed_none", "followed_not_ended", "state_running", "state_halted",
+              "order_buy", "order_sell", "order_refused_suspended", "order_refused_ended", "autostop_on", "autostop_ended", "deals", "deals_none", "deals_unavailable", "deals_failed", "lookup_price"}
 
 
 def _trial():
@@ -269,3 +270,37 @@ def test_the_trial_builder_never_builds_a_groww_broker_or_reads_the_network(tmp_
     assert built.build_trial(tmp_path)["step_refused"]["ok"] is False
     src = (HERE / "next_replay_answers.py").read_text(encoding="utf-8")
     assert "groww" not in src.lower() and not re.search(r"make_broker|build_deps", src)
+
+
+# ---- task 5: the practice desk: the answers of an order, auto-sell, the deals and the look-up price, as the engine gives them --------------------------------------------
+def test_replay_desk_answers_are_the_engines(tmp_path):
+    """Each new key is an answer of the real router over fakes: the order's keys are LocalPaperBroker.submit_order's, a refusal carries the engine's own words, the deals have the keys of
+    deals.deal_row, and the states are ones the engine can produce (a sell, a deal with no price, no followed deal public, no deals feed, a failed read)."""
+    from tests import next_replay_answers as built
+    from trading_agent.replay.deals import deal_row
+    fx = _trial()
+    with built._World():
+        app, r = built.make(tmp_path / "w", source=built._trial_market())
+        slug = built._started(app, r, built._body("Sample replay one", "2026-06-01"))["result"]["slug"]
+        st, o = built._post(r, slug, "order", {"symbol": "SAMPLE-A", "side": "buy", "qty": 1})
+        buy_keys = set(o["order"])
+        st, o = built._post(r, slug, "order", {"symbol": "SAMPLE-A", "side": "sell", "qty": 1})
+        sell_keys = set(o["order"])
+        row_keys = set(deal_row(built._bulk("2026-06-03", "SAMPLE-A"), "2026-06-10", ["Sample Investor One"]))
+    assert set(fx["order_buy"]) == {"ok", "order"} and fx["order_buy"]["ok"] is True and set(fx["order_buy"]["order"]) == buy_keys
+    assert set(fx["order_sell"]["order"]) == sell_keys and fx["order_sell"]["order"]["side"] == "sell" and fx["order_buy"]["order"]["side"] == "buy"
+    assert fx["order_buy"]["order"]["status"] == "filled" and isinstance(fx["order_buy"]["order"]["filled_avg_price"], float)
+    assert fx["order_refused_suspended"] == {"__error": {"status": 400, "message": "SAMPLE-E last traded 2026-06-30: it is suspended or delisted on the replay date"}}
+    assert fx["order_refused_ended"] == {"__error": {"status": 400, "message": "this replay has ended; it is read-only"}}
+    assert fx["autostop_on"] == {"ok": True, "auto_stop": True} and fx["autostop_ended"] == fx["order_refused_ended"]
+    d = fx["deals"]
+    assert d["available"] is True and d["days"] == 30 and d["ticker"] is None and d["investors"] == ["Sample Investor One", "Sample Investor Two"] and d["errors"] == [] and d["note"] is None
+    assert d["deals"] and all(set(x) == row_keys for x in d["deals"]) and {x["side"] for x in d["deals"]} >= {"buy", "sell"}
+    assert any(x["price"] is None and x["value"] is None for x in d["deals"]) and {n for x in d["deals"] for n in x["followed"]} == set(d["investors"])
+    assert all(x["reported"] <= d["today"] for x in d["deals"]), "nothing reported after the replay day"
+    assert fx["deals_none"]["deals"] == [] and fx["deals_none"]["available"] is True and fx["deals_none"]["errors"] == []
+    u = fx["deals_unavailable"]
+    assert u["available"] is False and u["deals"] == [] and u["note"] == "Disclosed deals in Replay cover the Indian market (bulk, block and insider filings)."
+    assert fx["deals_failed"]["__error"]["status"] == 500 and fx["deals_failed"]["__error"]["message"].startswith("OSError: ")
+    lp = fx["lookup_price"]
+    assert lp["ticker"] == "SAMPLE-A" and isinstance(lp["price"], float) and lp["today"] == fx["stepped"]["trial"]["clock"] and lp["announcements_pending"] is True and lp["announcements"] == []

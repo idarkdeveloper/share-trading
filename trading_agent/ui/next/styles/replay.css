@@ -46,3 +46,28 @@
 .rp-trial .rp-table th[scope="row"] { min-width: 9.5rem; text-align: left; font-weight: 500; white-space: nowrap; overflow-wrap: normal; }   /* a row label is never broken letter by letter: the table scrolls in its own box instead */
 .rp-trial .rp-table td[data-align="right"], .rp-trial .rp-table th[data-align="right"] { min-width: 6.5rem; }
 .rp-trial .rp-table td.rp-stk { min-width: 9.5rem; white-space: normal; overflow-wrap: normal; }
+
+/* The practice desk: your portfolio, the practice order, the deals and the agent's picks. Fills from the tokens only. */
+.rp-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 8px 0 0; }
+.rp-stat { display: flex; flex-direction: column; gap: 2px; }
+.rp-stat-k { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rp-stat-v { font-family: var(--mono); font-size: 16px; font-variant-numeric: tabular-nums; }
+.rp-sellall, .rp-place, .rp-switch, .rp-side, .rp-chip { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.rp-order-form { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.rp-seg { display: flex; gap: 4px; }
+.rp-side[aria-pressed="true"], .rp-chip[aria-pressed="true"], .rp-switch[aria-checked="true"] { border-color: var(--accent); color: var(--accent); }
+.rp-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rp-suggest:empty { display: none; }
+.rp-options { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); background: var(--panel-2); }
+.rp-option { display: flex; gap: 8px; width: 100%; min-height: 44px; padding: 0 10px; align-items: center; text-align: left; font: inherit; font-size: 13px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--edge); cursor: pointer; }
+.rp-option:focus-visible, .rp-linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rp-opt-sym { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.rp-px { margin: 6px 0 0; min-height: 1.4em; font-family: var(--mono); font-size: 12px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.rp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.rp-linkbtn { min-height: 44px; padding: 0 4px; font: inherit; font-weight: 600; color: var(--accent); background: none; border: 0; cursor: pointer; text-decoration: underline; }
+.rp-trial [data-section="rp-order"] .rp-actions { margin-top: 8px; }
+.rp-table .ov-button, .rp-table .rp-linkbtn { white-space: nowrap; }
+.rp-table td .rp-sub { margin: 0; }
+/* the desk's tables keep each cell on one line and scroll inside their own box (the edge cue says so), so no cell is broken into slivers */
+[data-section="rp-you"] .rp-table th, [data-section="rp-you"] .rp-table td, [data-section="rp-deals"] .rp-table th, [data-section="rp-deals"] .rp-table td,
+[data-section="rp-picks"] .rp-table th, [data-section="rp-picks"] .rp-table td { white-space: nowrap; overflow-wrap: normal; }

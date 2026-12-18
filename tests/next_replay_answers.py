@@ -282,7 +282,13 @@ starts on 1 Sep 2025 and steps a year, so it spans more than 365 days.
                          not recorded), and a step on an ended replay (a job that fails, as the engine does it: the route itself answers 202)
   missing                the snapshot of a replay that does not exist (404)
   followed / followed_none / followed_not_ended   the deals summary of an ended replay, with priced deals from the fake fetcher, with none public, and asked for too early (400)
-  state_running / state_halted   `App.snapshot()` cut to what the page reads (`now`, `halt`, `running_jobs`)"""
+  state_running / state_halted   `App.snapshot()` cut to what the page reads (`now`, `halt`, `running_jobs`)
+  order_buy / order_sell         the 200 answers of a practice order (a buy of 3 shares and the sale of them), `{ok: true, order}` with the broker's own order keys
+  order_refused_suspended / order_refused_ended   a buy of a stock that stopped trading more than 7 days before the replay day (400), and an order on an ended replay (400)
+  autostop_on / autostop_ended   turning auto-sell on (200) and on an ended replay (400)
+  deals / deals_none / deals_unavailable / deals_failed   the replay day's disclosed deals (30 days, two followed investors, a purchase, a sale and a purchase that carries no price), no followed
+                                 deal public, a deals feed that is not there (`available: false` with the engine's note), and a read that fails (500)
+  lookup_price                   `lookup?ticker=SAMPLE-A&news=0` on the replay day, which the order box reads for the close under it. These keys are built after the others, in their own replays."""
 from trading_agent import killswitch  # noqa: E402
 from trading_agent.quiver import DisclosedTrade  # noqa: E402
 
@@ -528,4 +534,62 @@ def build_trial(root: Path) -> dict[str, Any]:
         killswitch.engage(app.settings, by="sample", now=NOW - timedelta(minutes=5))
         out["state_halted"] = _cut(app)
         assert out["state_halted"]["halt"] and out["state_halted"]["running_jobs"] == []
+        out.update(_build_desk(root))
+    return out
+
+
+def _deal(day: str, ticker: str, who: str, transaction: str, size: str) -> DisclosedTrade:
+    return DisclosedTrade(source="bulk", investor=who, ticker=ticker, transaction=transaction, transaction_date=day, report_date=day, size=size, raw={"name": f"Sample Company {ticker[-1]}"})
+
+
+def _build_desk(root: Path) -> dict[str, Any]:
+    """The practice desk's answers (task 5), each from the real router over the same fakes, in replays of their own so the snapshots above are not touched."""
+    out: dict[str, Any] = {}
+    deals = _Followed([_deal("2026-07-06", "SAMPLE-A", FOLLOWED_INVESTOR, "Purchase", "35000 sh @ ₹1000.0"),
+                       _deal("2026-07-14", "SAMPLE-B", "SAMPLE INVESTOR TWO", "Sale", "12000 sh @ ₹2000.0"),
+                       _deal("2026-07-20", "SAMPLE-C", FOLLOWED_INVESTOR, "Purchase", "9000 sh")])
+    app, r = make(root / "desk", key=KEY, source=_trial_market(), fetcher=deals)
+    slug = _started(app, r, _body("Sample replay one", "2026-06-01"))["result"]["slug"]
+    _stepped(app, r, slug)
+    _stepped(app, r, slug)
+    st, out["order_buy"] = _post(r, slug, "order", {"symbol": "SAMPLE-A", "side": "buy", "qty": 3})
+    assert st == 200 and out["order_buy"]["ok"] is True
+    st, out["order_sell"] = _post(r, slug, "order", {"symbol": "SAMPLE-A", "side": "sell", "qty": 3})
+    assert st == 200 and out["order_sell"]["ok"] is True
+    st, out["autostop_on"] = _post(r, slug, "auto-stop", {"on": True})
+    assert st == 200
+    st, out["deals"] = _ask(r, "GET", f"/replay/api/trial/{slug}/deals", {"days": "30"})
+    assert st == 200 and len(out["deals"]["deals"]) == 3
+    st, out["lookup_price"] = _ask(r, "GET", f"/replay/api/trial/{slug}/lookup", {"ticker": "SAMPLE-A", "news": "0"})
+    assert st == 200 and out["lookup_price"]["price"] is not None
+    _post(r, slug, "end")
+    st, body = _post(r, slug, "order", {"symbol": "SAMPLE-A", "side": "buy", "qty": 1})
+    assert st == 400
+    out["order_refused_ended"] = _error(st, body)
+    st, body = _post(r, slug, "auto-stop", {"on": True})
+    assert st == 400
+    out["autostop_ended"] = _error(st, body)
+
+    # a stock that stopped trading: a buy of it is refused in the engine's words
+    app, r = make(root / "desk-suspended", source=_trial_market())
+    slug = _started(app, r, _body("Sample replay one", "2026-06-01"))["result"]["slug"]
+    _stepped(app, r, slug)
+    _stepped(app, r, slug)
+    st, body = _post(r, slug, "order", {"symbol": "SAMPLE-E", "side": "buy", "qty": 1})
+    assert st == 400
+    out["order_refused_suspended"] = _error(st, body)
+
+    # no followed deal public, no deals feed at all, and a read that fails
+    app, r = make(root / "desk-none", source=_trial_market(), fetcher=_Followed([]))
+    slug = _started(app, r, _body("Sample replay one", "2026-06-01"))["result"]["slug"]
+    _stepped(app, r, slug)
+    st, out["deals_none"] = _ask(r, "GET", f"/replay/api/trial/{slug}/deals", {"days": "30"})
+    assert st == 200 and out["deals_none"]["deals"] == []
+    r.deal_feed.fetcher = None
+    st, out["deals_unavailable"] = _ask(r, "GET", f"/replay/api/trial/{slug}/deals", {"days": "30"})
+    assert st == 200 and out["deals_unavailable"]["available"] is False
+    with mock.patch.object(ReplayApp, "_deal_rows", lambda self, day, days, ticker: (_ for _ in ()).throw(OSError("the deals could not be read (fixture)"))):
+        st, body = _ask(r, "GET", f"/replay/api/trial/{slug}/deals", {"days": "30"})
+    assert st == 500
+    out["deals_failed"] = _error(st, body)
     return out

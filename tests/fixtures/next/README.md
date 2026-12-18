@@ -290,3 +290,11 @@ replay's name, in Claude's summary and in SAMPLE-D's company name in the picks.
 | `step_ended_refused` | a step on an ended replay: the route answers 202 and the job fails with "this replay has ended; it is read-only" (the plan said 400; the engine does it this way). |
 | `followed`, `followed_none`, `followed_not_ended` | `GET deals-summary` of an ended replay with priced deals, with none public, and asked before the end (400). |
 | `state_running`, `state_halted` | `App.snapshot()` cut to `now`, `halt`, `running_jobs`: a replay step running, and the kill switch engaged. |
+| `order_buy`, `order_sell` | `POST order` answers (200): a practice buy of 3 `SAMPLE-A` and the sale of them, `{ok: true, order}`; the order has the keys of `LocalPaperBroker.submit_order` (a sale adds `avg_entry_price`, `realised_pl`, `long_term`). Built in their own replay, so no snapshot above changes. |
+| `order_refused_suspended`, `order_refused_ended` | `POST order` refused (400) in the engine's words: a buy of `SAMPLE-E` more than 7 days after its last trade ("SAMPLE-E last traded 2026-06-30: it is suspended or delisted on the replay date"), and an order on an ended replay. |
+| `autostop_on`, `autostop_ended` | `POST auto-stop` turning auto-sell on (`{ok: true, auto_stop: true}`) and on an ended replay (400). |
+| `deals` | `GET deals?days=30` on 1 Aug 2026: two followed investors, a purchase, a sale and a purchase that carries no price (`price` and `value` null), each with the keys of `deals.deal_row`; nothing reported after the replay day. |
+| `deals_none`, `deals_unavailable`, `deals_failed` | the same read with no followed deal public (`deals: []`), with no deals feed (`available: false` and the engine's note "Disclosed deals in Replay cover the Indian market (bulk, block and insider filings)."), and failing (500, "OSError: ..."). |
+| `lookup_price` | `GET lookup?ticker=SAMPLE-A&news=0` on 1 Aug 2026: the order box reads `price` (and checks `today` is the replay day). |
+
+The deals and orders of task 5 are built in replays of their own (after everything above), with a fake fetcher that returns three bulk deals; the 202 answer of a step is taken with its job's thread held, so it never depends on thread timing.

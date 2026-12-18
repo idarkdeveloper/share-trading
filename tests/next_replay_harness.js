@@ -755,9 +755,12 @@ function fakeTrialRoot() {
   const unesc = (s) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   function mk(n) {
     let h = ""; const slot = {attrs: {}, charts: {}}; root.writes[n] = 0;
-    Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; if (n === "rp-head") { const m = /data-progress[^>]*>([^<]*)</.exec(h); root.progress.text = m ? unesc(m[1]) : ""; } }});
+    Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); slot.live = {}; slot.fields = {}; root.writes[n]++; if (n === "rp-head") { const m = /data-progress[^>]*>([^<]*)</.exec(h); root.progress.text = m ? unesc(m[1]) : ""; } }});
+    slot.live = {}; slot.fields = {};
     slot.querySelector = (sel) => {
       let m = /^\[data-chart="([a-z]+)"\]$/.exec(sel); if (m) return h.includes('data-chart="' + m[1] + '"') ? (slot.charts[m[1]] = slot.charts[m[1]] || {chart: m[1], slot: n}) : null;
+      m = /^\[data-field="([a-z]+)"\]$/.exec(sel); if (m) { if (!h.includes('data-field="' + m[1] + '"')) return null; const v = new RegExp('data-field="' + m[1] + '"[^>]*value="([^"]*)"').exec(h); return (slot.fields[m[1]] = slot.fields[m[1]] || {value: v ? unesc(v[1]) : "", focus() { root.focused.push("field:" + m[1]); }, getAttribute: (a) => (a === "data-field" ? m[1] : null)}); }
+      m = /^\[data-(price|suggest|note)\]$/.exec(sel); if (m) { if (!h.includes("data-" + m[1])) return null; const t0 = new RegExp("data-" + m[1] + "[^>]*>([^<]*)<").exec(h); return (slot.live[m[1]] = slot.live[m[1]] || {textContent: t0 ? unesc(t0[1]) : "", innerHTML: ""}); }
       const b = /^button\[data-(step|action)="([a-z]+)"\]$/.exec(sel); if (b && new RegExp("<button[^>]*data-" + b[1] + '="' + b[2] + '"').test(h)) return {focus() { root.focused.push(b[2]); }};
       if (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h)) return {focus() { root.focused.push("h2"); }}; return null; };
     slot.setAttribute = (a, v) => { slot.attrs[a] = String(v); }; slot.removeAttribute = (a) => { delete slot.attrs[a]; }; slot.getAttribute = (a) => (a in slot.attrs ? slot.attrs[a] : null); slot.hasAttribute = (a) => a in slot.attrs;
@@ -1159,6 +1162,308 @@ check("replay page: a start answered after the open replay was reopened sends no
   const v = trialRig({state: tx.state_running}); const gs = v.gate("step"); await v.open(); assert.ok(/data-line="running"/.test(v.root.html("rp-head"))); v.root.press("step", "week"); await flushN(); v.view.leave(); await v.open(); assert.ok(/data-line="running"/.test(v.root.html("rp-head")));
   gs.go(); await flushN(14); assert.ok(!/data-line="running"/.test(v.root.html("rp-head")), "the stale Running now line is gone after the late answer"); v.view.leave();
 });
+
+// ---- task 5: the desk's model: your portfolio, the order, the picks and the deals, in the engine's figures ------------------------------------------------------------
+const DeskModel = require(path.join(dir, "pages", "replay-desk-model.js"));
+const NAv = Format.NA;
+check("desk model: your portfolio is the engine's figures as the engine gave them; nothing the browser adds up; the profit percentage is the engine's summary row or Not available", () => {
+  const snap = tx.stepped, m = DeskModel.you(snap), p = snap.you.positions[0], row = m.rows[0];
+  assert.strictEqual(m.state, "ready"); assert.deepStrictEqual(m.account, {total: Format.inr(snap.you.equity), cash: Format.inr(snap.you.cash)}); assert.ok(!("invested" in m.account) && !("profit" in m.account) && !("pl" in m.account));
+  assert.strictEqual(row.symbol, p.symbol); assert.strictEqual(row.qty, Format.number(p.qty)); assert.strictEqual(row.buy, Format.inr(p.avg_entry_price)); assert.strictEqual(row.price, Format.inr(p.current_price)); assert.strictEqual(row.value, Format.inr(p.market_value));
+  assert.strictEqual(row.pl, Format.signed(p.unrealized_pl, "inr").text); assert.strictEqual(row.plPct, Format.signed(snap.summary.table.find((x) => x.symbol === p.symbol).you.pl_pct, "pct").text);
+  assert.strictEqual(row.stop, Format.inr(p.stop)); assert.strictEqual(row.stopHit, false); assert.strictEqual(row.sellable, true); assert.strictEqual(row.suspended, null); assert.strictEqual(row.sellQty, p.qty); assert.ok(!("total" in row) && !("invested" in row));
+  const noSummary = clone(snap); noSummary.summary = null; assert.strictEqual(DeskModel.you(noSummary).rows[0].plPct, NAv, "no engine percentage: Not available, never worked out here");
+  const hit = clone(snap); hit.you.positions[0].current_price = hit.you.positions[0].stop; assert.strictEqual(DeskModel.you(hit).rows[0].stopHit, true, "at the stop"); hit.you.positions[0].stop = null; assert.strictEqual(DeskModel.you(hit).rows[0].stopHit, false); assert.strictEqual(DeskModel.you(hit).rows[0].stop, NAv);
+  assert.strictEqual(DeskModel.you(tx.stepped_suspended).rows[0].suspended, "suspended: last traded 30 Jun 2026"); const ended = DeskModel.you(tx.ended); assert.ok(ended.rows.every((r) => r.sellable === false), "no Sell all once ended");
+  const fresh = DeskModel.you(tx.fresh); assert.deepStrictEqual(fresh.rows, []); assert.strictEqual(fresh.empty, "No stocks yet. Look one up, copy one of the agent's picks, or type a ticker below.");
+  const odd = clone(snap); odd.you.positions[0].avg_entry_price = null; odd.you.positions[0].market_value = NaN; const o = DeskModel.you(odd).rows[0]; assert.strictEqual(o.buy, NAv); assert.strictEqual(o.value, NAv);
+  assert.strictEqual(DeskModel.you({}).state, "error"); assert.strictEqual(DeskModel.you(null).state, "error");
+});
+check("desk model: orderCheck gives one body (shares win over an amount) or the words that say what is wrong; an ended replay is refused", () => {
+  const ok = (f, body) => assert.deepStrictEqual(DeskModel.orderCheck(f, tx.stepped), {ok: true, body}, JSON.stringify(f)), bad = (f, msg, snap) => { const r = DeskModel.orderCheck(f, snap || tx.stepped); assert.strictEqual(r.ok, false, JSON.stringify(f)); if (msg) assert.strictEqual(r.message, msg, JSON.stringify(f)); };
+  ok({symbol: " sample-a ", side: "buy", amount: "", qty: "3"}, {symbol: "SAMPLE-A", side: "buy", qty: 3}); ok({symbol: "SAMPLE-A", side: "sell", amount: "25000", qty: ""}, {symbol: "SAMPLE-A", side: "sell", notional: 25000});
+  ok({symbol: "M&M", side: "buy", amount: "1500.50", qty: ""}, {symbol: "M&M", side: "buy", notional: 1500.5}); ok({symbol: "SAMPLE-A", side: "buy", amount: "9", qty: "2"}, {symbol: "SAMPLE-A", side: "buy", qty: 2});
+  bad({symbol: "SAMPLE-A", side: "buy", amount: "", qty: ""}, "Enter an amount or a number of shares"); bad({symbol: "SAMPLE-A", side: "buy"}, "Enter an amount or a number of shares");
+  bad({symbol: "", side: "buy", amount: "5", qty: ""}, "That is not a valid ticker (letters, digits, & . - only, up to 20)."); bad({symbol: ".X", side: "buy", amount: "5"}, null); bad({symbol: "<b>x</b>", side: "buy", amount: "5"}, null); bad({symbol: "A".repeat(21), side: "buy", amount: "5"}, null);
+  bad({symbol: "SAMPLE-A", side: "hold", amount: "5"}, "Choose Buy or Sell."); bad({symbol: "SAMPLE-A", side: "buy", qty: "0"}, "The number of shares must be a whole number above 0."); bad({symbol: "SAMPLE-A", side: "buy", qty: "2.5"}, "The number of shares must be a whole number above 0.");
+  bad({symbol: "SAMPLE-A", side: "buy", qty: "-3"}, null); bad({symbol: "SAMPLE-A", side: "buy", qty: "1e3"}, null); bad({symbol: "SAMPLE-A", side: "buy", amount: "0"}, "The amount must be a number above 0."); bad({symbol: "SAMPLE-A", side: "buy", amount: "-5"}, null); bad({symbol: "SAMPLE-A", side: "buy", amount: "abc"}, null);
+  bad({symbol: "SAMPLE-A", side: "buy", amount: "1e12"}, null); bad({symbol: "SAMPLE-A", side: "buy", amount: "Infinity"}, null); bad({symbol: "SAMPLE-A", side: "buy", qty: "9".repeat(20)}, null);
+  bad({symbol: "SAMPLE-A", side: "buy", amount: "5"}, "This replay has ended; it is read-only.", tx.ended); bad({symbol: "SAMPLE-A", side: "buy", amount: "5"}, null, {});
+});
+check("desk model: the confirmation says what is sent: practice money, the replay day, the day's close, nothing reaches Groww, and the exact symbol, side and amount or quantity", () => {
+  const snap = tx.stepped, price = {symbol: "SAMPLE-A", day: "2026-08-01", price: 1072.0706}, day = Format.day("2026-08-01");
+  const c = DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", qty: 12}, snap, price);
+  assert.strictEqual(c.title, "Place a practice order in this replay?"); assert.strictEqual(c.confirmLabel, "Place practice order");
+  assert.strictEqual(c.body, "Practice money · replay day " + day + " · fills at that day's close · nothing reaches Groww. It fills at the close of " + day + ", whole shares, with Indian delivery charges taken. Practice money inside this replay only: it is never sent to Groww.");
+  assert.deepStrictEqual(c.rows, [{label: "Replay", value: snap.trial.name}, {label: "Replay date", value: day}, {label: "Order", value: "BUY 12 × SAMPLE-A"}, {label: "Close on " + day, value: Format.inr(1072.0706)}, {label: "Your cash in this replay", value: Format.inr(snap.you.cash)}]);
+  assert.strictEqual(DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", notional: 25000}, snap, price).rows[2].value, "BUY ₹25,000 of SAMPLE-A"); assert.strictEqual(DeskModel.orderConfirmation({symbol: "M&M", side: "sell", qty: 1}, snap, null).rows[2].value, "SELL 1 × M&M");
+  assert.strictEqual(DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", qty: 1}, snap, null).rows[3].value, NAv, "no price yet: Not available"); assert.strictEqual(DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", qty: 1}, snap, {symbol: "SAMPLE-B", day: "2026-08-01", price: 5}).rows[3].value, NAv, "another stock's price is not used");
+  assert.strictEqual(DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", qty: 1}, snap, {symbol: "SAMPLE-A", day: "2026-07-01", price: 5}).rows[3].value, NAv, "another day's price is not used");
+  const all = DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "sell", qty: 17}, snap, price, {sellAll: true}); assert.strictEqual(all.title, "Sell all 17 SAMPLE-A in this replay?"); assert.strictEqual(all.rows[2].value, "SELL 17 × SAMPLE-A"); assert.strictEqual(all.confirmLabel, "Place practice order"); assert.ok(all.body.includes("nothing reaches Groww"));
+  for (const x of [c, all]) assert.ok(x.rows.every((r) => typeof r.label === "string" && r.label && typeof r.value === "string" && r.value));
+  const on = DeskModel.autoSellConfirmation(snap); assert.deepStrictEqual(on, {title: "Auto-sell at your trailing stops?", body: "During each step, any position of yours at or below its trailing stop is sold at that day's close. Practice money inside this replay only.", rows: [{label: "Replay", value: snap.trial.name}, {label: "Replay date", value: day}], confirmLabel: "Turn on"});
+});
+check("desk model: the agent's picks: the engine's rows (the fake screen gives only the 6-month return), who buys and who is sold next time, and what the agent holds", () => {
+  const m = DeskModel.picks(tx.stepped); assert.strictEqual(m.state, "ready"); assert.strictEqual(m.sub, "top 3 by momentum on " + Format.day("2026-08-01") + " · next rebalance Sep 2026");
+  assert.deepStrictEqual(m.rows.map((r) => [r.symbol, r.r12_1, r.r6m, r.agent]), tx.stepped.picks.rows.slice(0, 3).map((r) => [r.symbol, NAv, Format.signed(r.ret_6m, "pct").text, tx.stepped.picks.will_buy.includes(r.symbol) ? "buys next rebalance" : "holds"]));
+  assert.strictEqual(m.willSell, null); assert.strictEqual(m.holds, "Agent holds 2 stocks: SAMPLE-A, SAMPLE-B."); assert.strictEqual(m.rows.find((r) => r.symbol === "SAMPLE-D").name, "<img src=x onerror=alert(1)>");
+  const sell = clone(tx.stepped); sell.picks.will_sell = ["SAMPLE-B"]; assert.strictEqual(DeskModel.picks(sell).willSell, "At the next rebalance the agent sells: SAMPLE-B."); const real = clone(tx.stepped); real.picks.rows[0].ret_12_1 = 0.25; assert.strictEqual(DeskModel.picks(real).rows[0].r12_1, Format.signed(0.25, "pct").text);
+  const none = clone(tx.stepped); none.picks = null; assert.deepStrictEqual([DeskModel.picks(none).state, DeskModel.picks(none).message], ["empty", "No picks yet."]); assert.strictEqual(DeskModel.picks(tx.fresh).state, "ready");
+  const nobody = clone(tx.stepped); nobody.agent.holdings = []; assert.strictEqual(DeskModel.picks(nobody).holds, "Agent holds no stocks yet."); assert.strictEqual(DeskModel.picks({}).state, "error");
+});
+check("desk model: the deals: the engine's rows with the words BUY, SELL and TRADE, Not available for a missing price, the filter only from the engine's investors, its note and its errors", () => {
+  const d = tx.deals, ok = {ok: true, data: d}, m = DeskModel.deals(ok, null);
+  assert.strictEqual(m.state, "ready"); assert.strictEqual(m.rows.length, 3); assert.deepStrictEqual(m.filters.map((f) => [f.name, f.on, f.value]), [["All", true, ""], ["Sample Investor One", false, "Sample Investor One"], ["Sample Investor Two", false, "Sample Investor Two"]]);
+  assert.strictEqual(m.sub, "last 30 days up to " + Format.day(d.today) + " · 3 deals"); assert.strictEqual(m.note, DeskModel.DEALS_NOTE);
+  const byT = Object.fromEntries(m.rows.map((r) => [r.ticker, r])); assert.strictEqual(byT["SAMPLE-A"].side, "BUY"); assert.strictEqual(byT["SAMPLE-B"].side, "SELL"); assert.strictEqual(byT["SAMPLE-C"].price, NAv); assert.strictEqual(byT["SAMPLE-C"].value, NAv); assert.strictEqual(byT["SAMPLE-C"].qty, Format.number(9000));
+  assert.strictEqual(byT["SAMPLE-A"].price, Format.inr(1000)); assert.strictEqual(byT["SAMPLE-A"].value, Format.inr(35000000)); assert.strictEqual(byT["SAMPLE-A"].reported, Format.day("2026-07-06")); assert.strictEqual(byT["SAMPLE-A"].who, "SAMPLE INVESTOR ONE"); assert.strictEqual(byT["SAMPLE-A"].name, "Sample Company A");
+  const one = DeskModel.deals(ok, "Sample Investor Two"); assert.deepStrictEqual(one.rows.map((r) => r.ticker), ["SAMPLE-B"]); assert.strictEqual(one.filters.find((f) => f.on).name, "Sample Investor Two"); assert.strictEqual(one.sub, "last 30 days up to " + Format.day(d.today) + " · 1 deal");
+  for (const bad of ["<b>x</b>", "Sample Investor Three", "", null, undefined, 5, "sample investor one"]) { const r = DeskModel.deals(ok, bad); assert.strictEqual(r.rows.length, 3, String(bad)); assert.strictEqual(r.filters[0].on, true); }
+  const other = DeskModel.deals({ok: true, data: Object.assign(clone(d), {deals: [Object.assign(clone(d.deals[0]), {side: "other"})]})}, null); assert.strictEqual(other.rows[0].side, "TRADE");
+  const none = DeskModel.deals({ok: true, data: tx.deals_none}, null); assert.strictEqual(none.state, "ready"); assert.deepStrictEqual(none.rows, []); assert.strictEqual(none.empty, "No deals by Sample Investor One, Sample Investor Two were public in the 30 days before this date.");
+  assert.strictEqual(DeskModel.deals(ok, "Sample Investor Two").emptyText, undefined); const filteredAway = DeskModel.deals({ok: true, data: Object.assign(clone(d), {deals: [d.deals[2]]})}, "Sample Investor Two"); assert.strictEqual(filteredAway.empty, "No deals by the selected investor in the window.");
+  const un = DeskModel.deals({ok: true, data: tx.deals_unavailable}, null); assert.strictEqual(un.state, "empty"); assert.strictEqual(un.message, "Disclosed deals in Replay cover the Indian market (bulk, block and insider filings).");
+  const errs = DeskModel.deals({ok: true, data: Object.assign(clone(d), {errors: ["bulk deals for Jul 2026 could not be loaded (OSError: x)", "block deals for Jul 2026 could not be loaded"]})}, null); assert.strictEqual(errs.note, "bulk deals for Jul 2026 could not be loaded (OSError: x) · block deals for Jul 2026 could not be loaded");
+  const f = DeskModel.deals({ok: false, status: 500, message: tx.deals_failed.__error.message}, null); assert.deepStrictEqual([f.state, f.message], ["error", tx.deals_failed.__error.message]); assert.strictEqual(DeskModel.deals({ok: false, status: 0, message: ""}, null).message, "Could not load this. Try again."); assert.strictEqual(DeskModel.deals({ok: true, data: {x: 1}}, null).state, "error");
+});
+
+// ---- task 5: the desk's sections in the view: your portfolio, the order, the deals and the picks --------------------------------------------------------------------
+const Desk = require(path.join(dir, "pages", "replay-desk.js"));
+function deskRig(over) {
+  over = over || {}; const sections = [], r = trialRig(Object.assign({sections}, over.rig || {}));
+  const log = {order: [], autoStop: [], lookup: [], deals: [], search: []}, gates = {};
+  const mk = (name, rec, dflt) => (...a) => {
+    rec.push(clone(a)); r.log.push(name); const src = over[name] !== undefined ? over[name] : dflt, i = rec.length;
+    const v = typeof src === "function" ? src(i, a) : Array.isArray(src) ? src[Math.min(i - 1, src.length - 1)] : src;
+    const run = () => (v instanceof Error ? Promise.reject(v) : v && v.__error ? Promise.reject(rejection(v)) : v && v.__reject ? Promise.reject(v.__reject) : Promise.resolve(clone(v)));
+    return gates[name] ? gates[name].p.then(run) : run();
+  };
+  Object.assign(r.deps.Replay, {order: mk("order", log.order, tx.order_buy), autoStop: mk("autoStop", log.autoStop, tx.autostop_on), lookup: mk("lookup", log.lookup, tx.lookup_price), deals: mk("deals", log.deals, tx.deals)});
+  const Research = {search: (q) => { log.search.push(q); return Promise.resolve(clone(over.search ? over.search(q) : [{symbol: "SAMPLE-A", name: "Sample Company A"}, {symbol: "SAMPLE-D", name: "<img src=x onerror=alert(1)>"}])); }};
+  const hist = r.deps.history; hist.replaceState = (a, b, u) => { hist.replaced.push(u); r.win.location.hash = u; };
+  Desk.create({Replay: r.deps.Replay, Model: DeskModel, Research, Toast: r.deps.Toast, Address, win: r.win, history: hist, setTimeout: r.T.set, clearTimeout: r.T.clear}).forEach((e) => sections.push(e));
+  const gate = (name) => { let go; const p = new Promise((rs) => { go = rs; }); gates[name] = {p, go}; return gates[name]; };
+  const html = () => r.root.all();
+  const el = (name) => r.root.slots["rp-order"].querySelector('[data-field="' + name + '"]');
+  const type = (name, val) => { const e = el(name); assert.ok(e, "no " + name + " box"); e.value = val; r.root.fire("input", {value: val, closest: (sel) => (sel === "[data-field]" ? e : null)}); };
+  const token = (sel, attrs) => { const m = /\[(data-[a-z-]+)="([^"]+)"\]/.exec(sel); if (m) return m[1] + '="' + m[2] + '"'; const k = /\[(data-[a-z-]+)\]/.exec(sel)[1]; return k + '="' + attrs[k] + '"'; };
+  const click = (sel, attrs, force) => {
+    const re = new RegExp("<button[^>]*" + token(sel, attrs).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&amp;") + "[^>]*>"), tag = re.exec(html().replace(/&amp;amp;/g, "&amp;")); if (!tag) return false;
+    if (/\sdisabled(?=[\s>=])/.test(tag[0]) && !force) return false;
+    r.root.fire("click", {closest: (s) => (s === sel ? {getAttribute: (a) => (attrs && a in attrs ? attrs[a] : null), disabled: false} : null)}); return true;
+  };
+  const key = (name, k) => { const e = el(name), ev = {type: "keydown", key: k, prevented: false, preventDefault() { this.prevented = true; }, target: {closest: (sel) => (sel === "[data-field]" ? e : null)}}; (r.root.listeners.keydown || []).slice().forEach((f) => f(ev)); return ev; };
+  const note = () => { const e = r.root.slots["rp-order"].querySelector("[data-note]"); return e ? e.textContent : null; };
+  const price = () => { const e = r.root.slots["rp-order"].querySelector("[data-price]"); return e ? e.textContent : null; };
+  const PLACE = 'button[data-action="place"]', SELLALL = "button[data-sell-all]", AUTO = 'button[data-action="autosell"]';
+  return Object.assign(r, {log: r.log, dlog: log, gate, html, type, click, key, note, price, el, PLACE, SELLALL, AUTO, sections, dealsGate: gate});
+}
+const BUY3 = {symbol: "SAMPLE-A", side: "buy", qty: 3};
+async function typeOrder(r, o) { if (o.side === "buy" || o.side === "sell") r.click("button[data-side]", {"data-side": o.side}); r.type("symbol", o.symbol); if (o.qty !== undefined) r.type("qty", o.qty); if (o.amount !== undefined) r.type("amount", o.amount); await flushN(); }
+const STEPPED_DAY = Format.day("2026-08-01");
+check("desk: the sections draw into the slots: your portfolio in the engine's figures, the order box, the deals and the agent's picks", async () => {
+  const r = deskRig({rig: {trial: tx.stepped}}); await r.open(); await flushN(12);
+  const you = strip(r.root.html("rp-you")); assert.ok(you.includes("Your portfolio") && you.includes(Format.inr(tx.stepped.you.equity)) && you.includes(Format.inr(tx.stepped.you.cash)) && you.includes("SAMPLE-B") && you.includes(Format.inr(tx.stepped.you.positions[0].avg_entry_price)));
+  assert.ok(!/Invested/.test(you), "no browser-made Invested"); assert.ok(!/Total<|>Total /.test(r.root.html("rp-you")), "no total row");
+  assert.ok(/data-sell-all="SAMPLE-B"/.test(r.root.html("rp-you")) && /Sell all…/.test(strip(r.root.html("rp-you")))); assert.ok(strip(r.root.html("rp-order")).includes("Place practice order") && strip(r.root.html("rp-order")).includes("Practice order"));
+  assert.ok(strip(r.root.html("rp-deals")).includes("Sample Company A") && strip(r.root.html("rp-deals")).includes("BUY") && strip(r.root.html("rp-deals")).includes("SELL")); assert.ok(strip(r.root.html("rp-picks")).includes("buys next rebalance") && strip(r.root.html("rp-picks")).includes("Agent holds 2 stocks"));
+  assert.ok(!/Not on this page yet/.test(strip(r.root.html("rp-you") + r.root.html("rp-order") + r.root.html("rp-deals") + r.root.html("rp-picks")))); assert.strictEqual(r.dlog.deals.length, 1); r.view.leave();
+});
+check("desk: Place opens the confirmation, Cancel sends nothing, one confirmed press sends one order with exactly what the box showed", async () => {
+  const r = deskRig({rig: {trial: tx.stepped}}); await r.open(); await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"}); await r.T.runAll();
+  assert.ok(r.click(r.PLACE)); await flushN(); assert.strictEqual(r.dlog.order.length, 0); assert.strictEqual(r.calls.dialog.length, 1);
+  const d = r.calls.dialog[0]; assert.strictEqual(d.title, "Place a practice order in this replay?"); assert.strictEqual(d.confirmLabel, "Place practice order"); assert.ok(d.body.includes("practice money") || d.body.includes("Practice money")); assert.ok(d.body.includes("replay day " + STEPPED_DAY) && d.body.includes("nothing reaches Groww"));
+  assert.deepStrictEqual(d.rows.map((x) => x.value).slice(0, 4), [tx.stepped.trial.name, STEPPED_DAY, "BUY 3 × SAMPLE-A", Format.inr(tx.lookup_price.price)]); assert.strictEqual(d.rows[3].label, "Close on " + STEPPED_DAY);
+  r.dialog.answer(false); await flushN(12); assert.strictEqual(r.dlog.order.length, 0, "Cancel sends nothing"); assert.deepStrictEqual(r.dlog.order, []);
+  assert.ok(r.click(r.PLACE)); await flushN(); r.dialog.answer(true); await flushN(14);
+  assert.deepStrictEqual(r.dlog.order, [[r.slug, BUY3]], "one confirmed press sends one request, with the body the dialog showed"); assert.strictEqual(r.stat.maxInflight, 1); assert.strictEqual(r.calls.trial, 3, "read at the start, read before sending, read after");
+  const o = tx.order_buy.order; assert.deepStrictEqual(r.calls.toasts[r.calls.toasts.length - 1][0], "Bought " + Format.number(o.qty) + " " + o.symbol + " at " + Format.inr(o.filled_avg_price)); assert.strictEqual(r.el("qty").value, "", "the boxes are cleared"); assert.strictEqual(r.el("symbol").value, "");
+  assert.strictEqual(r.root.press("step", "week"), true, "the controls are back"); r.view.leave();
+});
+check("desk: a sell by amount, a typed symbol in lower case, shares winning over an amount: the confirmation and the body are the same thing", async () => {
+  const r = deskRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped, tx.stepped, tx.stepped, tx.stepped]}, order: tx.order_sell}); await r.open();
+  await typeOrder(r, {symbol: " sample-b ", amount: "25000", side: "sell"}); r.click(r.PLACE); await flushN(); assert.strictEqual(r.calls.dialog[0].rows[2].value, "SELL ₹25,000 of SAMPLE-B"); r.dialog.answer(true); await flushN(14); assert.deepStrictEqual(r.dlog.order, [[r.slug, {symbol: "SAMPLE-B", side: "sell", notional: 25000}]]);
+  assert.strictEqual(r.calls.toasts[r.calls.toasts.length - 1][0].startsWith("Sold 3 SAMPLE-A at "), true, "the toast is made from the engine's order");
+  await typeOrder(r, {symbol: "SAMPLE-A", amount: "9000", qty: "2", side: "buy"}); r.click(r.PLACE); await flushN(); assert.strictEqual(r.calls.dialog[1].rows[2].value, "BUY 2 × SAMPLE-A"); r.dialog.answer(true); await flushN(14); assert.deepStrictEqual(r.dlog.order[1], [r.slug, {symbol: "SAMPLE-A", side: "buy", qty: 2}]); r.view.leave();
+});
+check("desk: Enter in any order box never places an order and never opens the confirmation", async () => {
+  const r = deskRig({rig: {trial: tx.stepped}}); await r.open(); await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"});
+  for (const name of ["symbol", "amount", "qty"]) { const ev = r.key(name, "Enter"); assert.strictEqual(ev.prevented, true, name + ": Enter is not a submit"); await flushN(); }
+  assert.strictEqual(r.calls.dialog.length, 0); assert.deepStrictEqual(r.dlog.order, []); r.key("qty", "a"); await flushN(); assert.strictEqual(r.calls.dialog.length, 0); r.view.leave();
+});
+check("desk: a bad order says what is wrong and opens nothing; no stock, no side, no amount", async () => {
+  const r = deskRig({rig: {trial: tx.stepped}}); await r.open();
+  r.click(r.PLACE); await flushN(); assert.strictEqual(r.calls.dialog.length, 0); assert.strictEqual(r.note(), "That is not a valid ticker (letters, digits, & . - only, up to 20).");
+  r.type("symbol", "SAMPLE-A"); r.click(r.PLACE); await flushN(); assert.strictEqual(r.note(), "Enter an amount or a number of shares"); r.type("qty", "2.5"); r.click(r.PLACE); await flushN(); assert.strictEqual(r.note(), "The number of shares must be a whole number above 0.");
+  assert.strictEqual(r.calls.dialog.length, 0); assert.deepStrictEqual(r.dlog.order, []); r.view.leave();
+});
+check("desk: a second press while the order is out sends nothing; no step, End or other control works behind it; nothing is resent; the answer is shown", async () => {
+  const r = deskRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped]}}); const g = r.gate("order"); await r.open(); await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"}); r.click(r.PLACE); await flushN(); r.dialog.answer(true); await flushN(14);
+  assert.strictEqual(r.dlog.order.length, 1); assert.ok("inert" in r.root.slots["rp-order"].attrs, "the order box is off while the order is out");
+  r.click(r.PLACE, null, true); r.click(r.SELLALL, {"data-sell-all": "SAMPLE-B"}, true); r.root.press("step", "week", true); r.root.press("end", null, true); await flushN(); assert.strictEqual(r.dlog.order.length, 1, "a press that slips through sends nothing"); assert.strictEqual(r.calls.dialog.length, 1); assert.deepStrictEqual(r.calls.step, []);
+  await r.T.runAll(); assert.strictEqual(r.dlog.order.length, 1, "no retry"); g.go(); await flushN(14); assert.strictEqual(r.dlog.order.length, 1); assert.strictEqual(r.stat.maxInflight, 1); r.view.leave();
+});
+check("desk: a refusal and a 409 are shown in the engine's words, nothing is resent, and the boxes stay as typed", async () => {
+  for (const [name, err] of [["suspended", tx.order_refused_suspended], ["ended", tx.order_refused_ended], ["409", tx.busy]]) {
+    const r = deskRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped]}, order: err}); await r.open(); await typeOrder(r, {symbol: "SAMPLE-E", qty: "1"}); r.click(r.PLACE); await flushN(); r.dialog.answer(true); await flushN(14);
+    const words = err.__error.message; assert.strictEqual(r.note(), words, name); assert.deepStrictEqual(r.calls.toasts[r.calls.toasts.length - 1], [words, "warning"], name); assert.strictEqual(r.dlog.order.length, 1, name); await r.T.runAll(); assert.strictEqual(r.dlog.order.length, 1, name + ": no retry");
+    assert.strictEqual(r.el("symbol").value, "SAMPLE-E", name + ": the boxes stay"); assert.strictEqual(r.el("qty").value, "1"); assert.strictEqual(r.calls.trial, 2, name + ": a refusal changed nothing, so the replay is not read again"); r.view.leave();
+  }
+});
+check("desk: an order whose outcome is not known says it may have gone through, reads the replay again, and never resends", async () => {
+  for (const [name, rej] of [["timeout", {status: 0, message: "The engine did not answer in time."}], ["no contact", {status: 0, message: "Could not reach the engine."}], ["unreadable", {status: 200, message: "The engine's answer could not be read."}]]) {
+    const r = deskRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped, tx.stepped]}, order: {__reject: rej}}); await r.open(); await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"}); r.click(r.PLACE); await flushN(); r.dialog.answer(true); await flushN(14);
+    assert.ok(/may have gone through/.test(r.note()) && /Check Your portfolio/.test(r.note()) && /nothing was sent again/.test(r.note()), name + ": " + r.note()); assert.strictEqual(r.dlog.order.length, 1); assert.strictEqual(r.calls.trial, 3, name + ": read again"); await r.T.runAll(); assert.strictEqual(r.dlog.order.length, 1, name + ": never resent");
+    assert.ok(/\w/.test(r.calls.toasts[r.calls.toasts.length - 1][0]) && /may have/.test(r.calls.toasts[r.calls.toasts.length - 1][0]), name); r.view.leave();
+  }
+  const j = deskRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped, tx.stepped]}, order: {ok: true}}); await j.open(); await typeOrder(j, {symbol: "SAMPLE-A", qty: "3"}); j.click(j.PLACE); await flushN(); j.dialog.answer(true); await flushN(14); assert.ok(/may have gone through/.test(j.note()), "an answer that is not an order: " + j.note()); j.view.leave();
+});
+check("desk: nothing is sent when the replay ended or moved while the dialog was open, or cannot be read; the page then shows what is true", async () => {
+  const moved = Object.assign(clone(tx.stepped), {trial: Object.assign(clone(tx.stepped.trial), {clock: "2026-09-01"})});
+  for (const [name, second, words] of [["ended", asSlug(tx.ended, tx.stepped.trial.slug), "This replay has already ended"], ["moved", moved, "This replay moved to 1 Sep 2026"], ["unreadable", tx.busy, "A step is running for this replay"]]) {
+    const r = deskRig({rig: {trial: [tx.stepped, second, second], slug: tx.stepped.trial.slug}}); await r.open(); await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"}); r.click(r.PLACE); await flushN(); r.dialog.answer(true); await flushN(14);
+    assert.deepStrictEqual(r.dlog.order, [], name + ": nothing sent"); assert.ok(strip(r.said() + " " + (r.note() || "")).includes(words), name + ": " + r.said() + " | " + r.note()); r.view.leave();
+  }
+});
+check("desk: the order controls are absent on an ended replay and inert while a step runs; Place sends nothing in either", async () => {
+  const e = deskRig({rig: {trial: tx.ended, slug: tx.ended.trial.slug}}); await e.open(); const eh = e.root.html("rp-order") + e.root.html("rp-you");
+  assert.ok(!/data-action="place"|data-action="autosell"|data-sell-all|data-field=/.test(eh), "no order control on an ended replay"); assert.ok(strip(eh).includes("This replay has ended; it is read-only.")); assert.strictEqual(e.click(e.PLACE, null, true), false);
+  const picksEnded = e.root.html("rp-picks"); assert.ok(!/data-copy/.test(picksEnded), "no Copy once ended"); assert.ok(!/data-deal-stock/.test(e.root.html("rp-deals")), "a deal's stock fills nothing once ended"); e.view.leave();
+  const r = deskRig({rig: {trial: tx.stepped}}); await r.open(); await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"}); r.root.press("step", "week"); await flushN(); assert.ok("inert" in r.root.slots["rp-order"].attrs);
+  r.click(r.PLACE, null, true); r.click(r.SELLALL, {"data-sell-all": "SAMPLE-B"}, true); await flushN(); assert.strictEqual(r.calls.dialog.length, 0); assert.deepStrictEqual(r.dlog.order, []); r.view.leave();
+});
+check("desk: when the replay day changes, the price under the order box and anything typed are cleared; every price shows the day it belongs to", async () => {
+  const moved = Object.assign(clone(tx.stepped), {trial: Object.assign(clone(tx.stepped.trial), {clock: "2026-09-01"})});
+  const r = deskRig({rig: {trial: [tx.stepped, moved], jobs: [tx.step_running, tx.step_done]}}); await r.open(); await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"}); await r.T.runAll();
+  assert.ok(r.price().includes(STEPPED_DAY) && r.price().includes(Format.inr(tx.lookup_price.price)), "the price is shown with its day: " + r.price());
+  r.root.press("step", "month"); await flushN(); await r.T.runAll(); await flushN(14); assert.strictEqual(r.root.html("rp-head").includes('data-day="2026-09-01"'), true);
+  assert.strictEqual(r.el("symbol").value, "", "typed symbol cleared"); assert.strictEqual(r.el("qty").value, "", "typed shares cleared"); assert.ok(!/₹/.test(r.price() || ""), "the old price is gone: " + r.price()); assert.ok(!/data-price[^>]*>[^<]*Close on/.test(r.root.html("rp-order")));
+  assert.strictEqual(r.dlog.order.length, 0); r.view.leave();
+  // a price answer for the old day that lands after the day changed is dropped
+  const s = deskRig({rig: {trial: [tx.stepped, moved], jobs: [tx.step_running, tx.step_done]}}); const g = s.gate("lookup"); await s.open(); s.type("symbol", "SAMPLE-A"); await s.T.runAll(); s.root.press("step", "month"); await flushN(); await s.T.runAll(); await flushN(14); g.go(); await flushN(14);
+  assert.ok(!/₹/.test(s.price() || ""), "a late price of the old day is not shown on the new day: " + s.price()); s.view.leave();
+});
+check("desk: the price under the box asks the look-up without news, for the typed stock only, after a pause; a failed look-up says so in the engine's words", async () => {
+  const r = deskRig({rig: {trial: tx.stepped}}); await r.open(); r.type("symbol", "S"); await r.T.runAll(); assert.strictEqual(r.dlog.lookup.length, 0, "not for a stock that cannot be a stock yet" ); r.type("symbol", "SAMPLE-A"); assert.strictEqual(r.dlog.lookup.length, 0, "not at once"); await r.T.runAll();
+  assert.deepStrictEqual(r.dlog.lookup, [[r.slug, "SAMPLE-A", {news: false}]]); assert.strictEqual(r.price(), "Close on " + STEPPED_DAY + ": " + Format.inr(tx.lookup_price.price)); r.type("symbol", "<b>x</b>"); await r.T.runAll(); assert.strictEqual(r.dlog.lookup.length, 1, "a bad ticker asks nothing"); r.view.leave();
+  const f = deskRig({rig: {trial: tx.stepped}, lookup: {__error: {status: 400, message: "SAMPLE-Z is not listed on the replay date (2026-08-01)"}}}); await f.open(); f.type("symbol", "SAMPLE-Z"); await f.T.runAll(); assert.ok(f.price().includes("SAMPLE-Z is not listed on the replay date (2026-08-01)")); f.view.leave();
+  const n = deskRig({rig: {trial: tx.stepped}, lookup: Object.assign(clone(tx.lookup_price), {price: null})}); return n.open().then(async () => { n.type("symbol", "SAMPLE-A"); await n.T.runAll(); assert.ok(n.price().includes("Not available")); n.view.leave(); });
+});
+check("desk: company suggestions come from the search after a pause, show the engine's names as text, and choosing one fills the stock, asks the price and moves to Amount", async () => {
+  const r = deskRig({rig: {trial: tx.stepped}}); await r.open(); r.type("symbol", "Sam"); assert.strictEqual(r.dlog.search.length, 0); await r.T.next(); await flushN();
+  assert.deepStrictEqual(r.dlog.search, ["Sam"]); const sg = r.root.slots["rp-order"].querySelector("[data-suggest]").innerHTML; assert.ok(sg.includes("Sample Company A") && sg.includes("&lt;img src=x onerror=alert(1)&gt;") && !sg.includes("<img"), "names are escaped: " + sg);
+  assert.ok(/data-suggest="SAMPLE-A"/.test(sg)); r.root.slots["rp-order"].querySelector("[data-suggest]").innerHTML = ""; r.type("symbol", "Sam"); await r.T.runAll();
+  r.root.fire("click", {closest: (s) => (s === "button[data-suggest]" ? {getAttribute: (a) => (a === "data-suggest" ? "SAMPLE-A" : null)} : null)}); await flushN(); assert.strictEqual(r.el("symbol").value, "SAMPLE-A"); assert.strictEqual(r.dlog.lookup.length >= 1, true); assert.strictEqual(r.root.focused[r.root.focused.length - 1], "field:amount"); assert.strictEqual(r.dlog.order.length, 0);
+  r.root.fire("click", {closest: (s) => (s === "button[data-suggest]" ? {getAttribute: (a) => (a === "data-suggest" ? "<b>x</b>" : null)} : null)}); await flushN(); assert.strictEqual(r.el("symbol").value, "SAMPLE-A", "a symbol that cannot be one is not filled in"); r.view.leave();
+  const f = deskRig({rig: {trial: tx.stepped}, search: () => { throw new Error("x"); }}); await f.open(); f.type("symbol", "Sam"); await f.T.runAll(); assert.strictEqual(f.dlog.order.length, 0); f.view.leave();
+});
+check("desk: Sell all opens the confirmation with the quantity and sends one sell of that quantity only after Yes; Escape sends nothing", async () => {
+  const r = deskRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped, tx.stepped]}, order: tx.order_sell}); await r.open(); const q = tx.stepped.you.positions[0].qty;
+  assert.ok(r.click(r.SELLALL, {"data-sell-all": "SAMPLE-B"})); await flushN(); const d = r.calls.dialog[0]; assert.strictEqual(d.title, "Sell all " + Format.number(q) + " SAMPLE-B in this replay?"); assert.strictEqual(d.rows[2].value, "SELL " + Format.number(q) + " × SAMPLE-B"); assert.strictEqual(d.rows[3].value, Format.inr(tx.stepped.you.positions[0].current_price));
+  r.dialog.answer(false); await flushN(12); assert.deepStrictEqual(r.dlog.order, [], "Escape sends nothing");
+  assert.ok(r.click(r.SELLALL, {"data-sell-all": "SAMPLE-B"})); await flushN(); r.dialog.answer(true); await flushN(14); assert.deepStrictEqual(r.dlog.order, [[r.slug, {symbol: "SAMPLE-B", side: "sell", qty: q}]]); assert.ok(/^Sold /.test(r.calls.toasts[r.calls.toasts.length - 1][0])); r.view.leave();
+  const e = deskRig({rig: {trial: tx.ended, slug: tx.ended.trial.slug}}); await e.open(); assert.ok(!/data-sell-all/.test(e.root.html("rp-you")), "no Sell all on an ended replay"); e.view.leave();
+  const n = deskRig({rig: {trial: tx.stepped}}); await n.open(); assert.strictEqual(n.click(n.SELLALL, {"data-sell-all": "SAMPLE-A"}, true), false, "a stock you do not hold has no Sell all");
+  n.root.fire("click", {closest: (s) => (s === "button[data-sell-all]" ? {getAttribute: () => "SAMPLE-A"} : null)}); await flushN(); assert.strictEqual(n.calls.dialog.length, 0); assert.deepStrictEqual(n.dlog.order, []); n.view.leave();
+});
+check("desk: a click on a deal's stock fills the order box (a buy deal sets Buy) and asks the price; it sends no order; Copy on a pick fills it as a buy and focuses Amount", async () => {
+  const r = deskRig({rig: {trial: tx.stepped}}); await r.open(); await typeOrder(r, {symbol: "SAMPLE-X", qty: "4", side: "sell"});
+  assert.ok(r.click("button[data-deal-stock]", {"data-deal-stock": "SAMPLE-A", "data-deal-side": "buy"})); await flushN(); assert.strictEqual(r.el("symbol").value, "SAMPLE-A"); assert.strictEqual(r.el("qty").value, ""); assert.ok(/data-side="buy"[^>]*aria-pressed="true"/.test(r.root.html("rp-order")), "a buy deal sets Buy");
+  assert.deepStrictEqual(r.dlog.lookup[r.dlog.lookup.length - 1], [r.slug, "SAMPLE-A", {news: false}]); assert.strictEqual(r.dlog.order.length, 0); assert.strictEqual(r.calls.dialog.length, 0);
+  await typeOrder(r, {symbol: "SAMPLE-A", qty: "4", side: "sell"}); r.click("button[data-deal-stock]", {"data-deal-stock": "SAMPLE-B", "data-deal-side": "sell"}); await flushN(); assert.ok(/data-side="sell"[^>]*aria-pressed="true"/.test(r.root.html("rp-order")), "a sell deal leaves the side as it was"); assert.strictEqual(r.el("symbol").value, "SAMPLE-B");
+  assert.ok(r.click("button[data-copy]", {"data-copy": "SAMPLE-D"})); await flushN(); assert.strictEqual(r.el("symbol").value, "SAMPLE-D"); assert.ok(/data-side="buy"[^>]*aria-pressed="true"/.test(r.root.html("rp-order"))); assert.strictEqual(r.root.focused[r.root.focused.length - 1], "field:amount"); assert.strictEqual(r.dlog.order.length, 0); assert.strictEqual(r.calls.dialog.length, 0);
+  r.click("button[data-deal-stock]", {"data-deal-stock": "<b>x</b>", "data-deal-side": "buy"}, true); await flushN(); assert.strictEqual(r.el("symbol").value, "SAMPLE-D", "not a stock: nothing filled"); r.view.leave();
+});
+check("desk: the investor filter lives in the address, is used only when it is one of the engine's investors, is set by the buttons and is not kept anywhere else", async () => {
+  const r = deskRig({rig: {trial: tx.stepped}}); r.win.location.hash = "#replay?r=" + tx.stepped.trial.slug + "&inv=" + encodeURIComponent("Sample Investor Two"); await r.open(); await flushN(12); let d = strip(r.root.html("rp-deals"));
+  assert.ok(d.includes("SAMPLE-B") && !d.includes("SAMPLE-A") && d.includes("1 deal"), d); assert.ok(/data-inv="Sample Investor Two"[^>]*aria-pressed="true"/.test(r.root.html("rp-deals")));
+  const evil = deskRig({rig: {trial: tx.stepped}}); evil.win.location.hash = "#replay?r=" + tx.stepped.trial.slug + "&inv=" + encodeURIComponent("<b>x</b>"); await evil.open(); await flushN(12); assert.ok(strip(evil.root.html("rp-deals")).includes("3 deals") && /data-inv=""[^>]*aria-pressed="true"/.test(evil.root.html("rp-deals"))); assert.ok(!evil.root.html("rp-deals").includes("<b>x</b>")); evil.view.leave();
+  const w = r.dlog.deals.length; r.click("button[data-inv]", {"data-inv": "Sample Investor One"}); await flushN(); assert.strictEqual(r.deps.history.replaced.pop(), "#replay?inv=Sample%20Investor%20One&r=" + tx.stepped.trial.slug); assert.ok(strip(r.root.html("rp-deals")).includes("SAMPLE-A") && !strip(r.root.html("rp-deals")).includes("SAMPLE-B"));
+  r.click("button[data-inv]", {"data-inv": ""}); await flushN(); assert.strictEqual(r.deps.history.replaced.pop(), "#replay?r=" + tx.stepped.trial.slug); assert.ok(strip(r.root.html("rp-deals")).includes("3 deals")); assert.strictEqual(r.dlog.deals.length, w, "the filter does not read the deals again");
+  r.click("button[data-inv]", {"data-inv": "<b>x</b>"}, true); await flushN(); assert.ok(strip(r.root.html("rp-deals")).includes("3 deals")); r.view.leave();
+});
+check("desk: the deals are read once for a replay day: not on a redraw, not after an order; a new day reads them again; a failure says so with its own Try again", async () => {
+  const moved = Object.assign(clone(tx.stepped), {trial: Object.assign(clone(tx.stepped.trial), {clock: "2026-09-01"})});
+  const r = deskRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped, moved], jobs: [tx.step_running, tx.step_done]}}); await r.open(); await flushN(12); assert.deepStrictEqual(r.dlog.deals, [[r.slug, {days: 30}]]);
+  await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"}); r.click(r.PLACE); await flushN(); r.dialog.answer(true); await flushN(14); assert.strictEqual(r.dlog.deals.length, 1, "an order's redraw does not read the deals");
+  r.root.press("step", "month"); await flushN(); await r.T.runAll(); await flushN(14); assert.strictEqual(r.dlog.deals.length, 2, "a new day reads them again"); r.view.leave();
+  const f = deskRig({rig: {trial: tx.stepped}, deals: [tx.deals_failed, tx.deals]}); await f.open(); await flushN(12); assert.ok(strip(f.root.html("rp-deals")).includes(tx.deals_failed.__error.message)); assert.ok(/data-action="retry-deals"/.test(f.root.html("rp-deals")));
+  assert.ok(f.root.html("rp-picks").length > 0, "one failing section marks no other"); f.click('button[data-action="retry-deals"]'); await flushN(12); assert.strictEqual(f.dlog.deals.length, 2); assert.ok(strip(f.root.html("rp-deals")).includes("SAMPLE-A")); f.view.leave();
+  const u = deskRig({rig: {trial: tx.stepped}, deals: tx.deals_unavailable}); await u.open(); await flushN(12); assert.ok(strip(u.root.html("rp-deals")).includes("Disclosed deals in Replay cover the Indian market")); u.view.leave();
+  const n = deskRig({rig: {trial: tx.stepped}, deals: tx.deals_none}); await n.open(); await flushN(12); assert.ok(strip(n.root.html("rp-deals")).includes("No deals by Sample Investor One, Sample Investor Two were public in the 30 days before this date.")); n.view.leave();
+});
+check("desk: auto-sell asks only when it is turned on; turning it off asks nothing; the switch shows the engine's answer, not the click", async () => {
+  const on = Object.assign(clone(tx.stepped), {trial: Object.assign(clone(tx.stepped.trial), {auto_stop: true})});
+  const r = deskRig({rig: {trial: [tx.stepped, tx.stepped, on, on, on, tx.stepped]}}); await r.open(); assert.ok(/role="switch"[^>]*aria-checked="false"/.test(r.root.html("rp-order")) || /aria-checked="false"[^>]*role="switch"/.test(r.root.html("rp-order")));
+  assert.ok(r.click(r.AUTO)); await flushN(); assert.strictEqual(r.calls.dialog.length, 1); assert.strictEqual(r.calls.dialog[0].title, "Auto-sell at your trailing stops?"); assert.strictEqual(r.calls.dialog[0].confirmLabel, "Turn on"); assert.ok(/aria-checked="false"/.test(r.root.html("rp-order")), "the click alone changes nothing");
+  r.dialog.answer(false); await flushN(12); assert.deepStrictEqual(r.dlog.autoStop, []); r.click(r.AUTO); await flushN(); r.dialog.answer(true); await flushN(14); assert.deepStrictEqual(r.dlog.autoStop, [[r.slug, true]]); assert.ok(/aria-checked="true"/.test(r.root.html("rp-order")), "the engine's answer, read again, turns the switch on");
+  r.click(r.AUTO); await flushN(); assert.strictEqual(r.calls.dialog.length, 2, "turning it off asks nothing"); assert.deepStrictEqual(r.dlog.autoStop.length >= 1, true); r.view.leave();
+  const off = deskRig({rig: {trial: [on, tx.stepped]}, autoStop: {ok: true, auto_stop: false}}); await off.open(); off.click(off.AUTO); await flushN(14); assert.strictEqual(off.calls.dialog.length, 0, "no dialog to turn it off"); assert.deepStrictEqual(off.dlog.autoStop, [[off.slug, false]]); assert.ok(/aria-checked="false"/.test(off.root.html("rp-order"))); off.view.leave();
+  const bad = deskRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped]}, autoStop: tx.autostop_ended}); await bad.open(); bad.click(bad.AUTO); await flushN(); bad.dialog.answer(true); await flushN(14); assert.strictEqual(bad.note(), "this replay has ended; it is read-only"); assert.ok(/aria-checked="false"/.test(bad.root.html("rp-order")), "a refusal leaves the switch where the engine has it"); assert.strictEqual(bad.dlog.autoStop.length, 1); bad.view.leave();
+  const e = deskRig({rig: {trial: tx.ended, slug: tx.ended.trial.slug}}); await e.open(); assert.ok(!/data-action="autosell"/.test(e.root.html("rp-order"))); e.view.leave();
+});
+check("desk: markup in a company name, an investor name, a deal's text, an error and the engine's words is shown as text, in every section", async () => {
+  const hostile = clone(tx.deals); hostile.investors = ["<img src=x onerror=alert(1)>", "Sample Investor Two"]; hostile.deals[0].name = "<script>x</script>"; hostile.deals[0].who = "<b>who</b>"; hostile.deals[0].followed = ["<img src=x onerror=alert(1)>"]; hostile.errors = ["<i>err</i>"]; hostile.deals[0].exchange = "<u>NSE</u>";
+  const snap = clone(tx.stepped); snap.you.positions[0].symbol = "SAMPLE-B"; snap.picks.rows[0].name = "<svg onload=x>"; const r = deskRig({rig: {trial: snap, slug: snap.trial.slug}, deals: hostile, order: {__error: {status: 400, message: "<img src=x onerror=alert(1)> refused"}}}); await r.open(); await flushN(12);
+  const all = r.root.html("rp-deals") + r.root.html("rp-picks") + r.root.html("rp-you") + r.root.html("rp-order"); assert.ok(!/<img|<script|<svg|<i>|<u>|<b>who/.test(all), "no markup from the engine's text: " + (/<img[^>]*>|<script|<svg[^>]*>|<i>|<u>|<b>who/.exec(all) || [""])[0]);
+  assert.ok(all.includes("&lt;img src=x onerror=alert(1)&gt;") && all.includes("&lt;script&gt;x&lt;/script&gt;") && all.includes("&lt;svg onload=x&gt;") && all.includes("&lt;i&gt;err&lt;/i&gt;") && all.includes("&lt;b&gt;who&lt;/b&gt;"));
+  await typeOrder(r, {symbol: "SAMPLE-A", qty: "1"}); r.click(r.PLACE); await flushN(); r.dialog.answer(true); await flushN(14); assert.strictEqual(r.note(), "<img src=x onerror=alert(1)> refused", "the note is set as text"); assert.ok(!/<img/.test(r.root.html("rp-order"))); r.view.leave();
+});
+check("desk: the page files hold no form, no confirm(), no storage, no inline handler, no network call and no address; a send is only ever inside ctx.change and a read inside ctx.read", () => {
+  for (const f of ["replay-desk.js", "replay-desk-model.js"]) {
+    const src = fs.readFileSync(path.join(dir, "pages", f), "utf8"), code = src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/<form\b|\bfetch\b|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|indexedDB|\.submit\(|\bconfirm\(|window\.confirm|\bprompt\(|\balert\(|onclick|onsubmit|oninput|onchange|Paper trading only|replayPost|replayGet|replay\/api|\/api\//.test(code), f + ": " + (/<form\b|\bfetch\b|localStorage|\bconfirm\(|onclick|replayPost|replayGet|replay\/api|\/api\//.exec(code) || [""])[0]);
+    assert.ok(!/Date\.now\(|new Date\(/.test(code), f + " reads no clock");
+  }
+  const code = fs.readFileSync(path.join(dir, "pages", "replay-desk.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  const posts = code.split("\n").filter((l) => /\bReplay\.(start|step|order|autoStop|end|ask|tool)\(/.test(l)); assert.strictEqual(posts.length, 2, "exactly the order and the auto-sell"); assert.ok(posts.every((l) => /send: function \(\) \{ return Replay\.(order|autoStop)\(/.test(l)), "every send is the send of a ctx.change: " + posts.join("|"));
+  const reads = code.split("\n").filter((l) => /\bReplay\.(lookup|deals|trial|news|size|cost|tools|job|dealsSummary|meta|trials)\(|\bResearch\.search\(/.test(l)); assert.ok(reads.length >= 3 && reads.every((l) => /ctx\.read\(function \(\) \{ return /.test(l)), "every read is a ctx.read: " + reads.join("|"));
+  assert.strictEqual((code.match(/\.change\(/g) || []).length, 1, "one place asks for a change"); assert.ok(!/Dialog/.test(code), "the dialog is the view's"); assert.ok(!/\.setInterval|setInterval/.test(code));
+  const html = fs.readFileSync(path.join(dir, "index.html"), "utf8"), order = ["pages/replay-trial.js", "pages/replay-desk-model.js", "pages/replay-desk.js", "pages/replay.js"].map((x) => html.indexOf("/next/static/" + x)); assert.ok(order.every((i) => i >= 0) && order.slice().sort((a, b) => a - b).join() === order.join(), "script order: " + order);
+  const css = fs.readFileSync(path.join(dir, "styles", "replay.css"), "utf8"); assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css)); assert.ok(/rp-order|rp-px|rp-side/.test(css));
+});
+
+check("desk, fuzzed: thousands of random sequences of typing, presses, Yes and No, Enter, answers of every kind, day changes, steps, End and leaving: no order without a confirmed press, at most one change in flight, the body is what the dialog showed, none on an ended replay or behind a step, none resent", async () => {
+  const DAYS = ["2026-08-01", "2026-09-01", "2026-10-01"]; let totalSends = 0, totalYes = 0, endedRuns = 0, offs = 0;
+  const words = (b) => b.side.toUpperCase() + " " + (b.qty !== undefined ? Format.number(b.qty) + " × " + b.symbol : Format.inr(b.notional) + " of " + b.symbol);
+  for (let n = 0; n < 2500; n++) {
+    let s = 31 + n * 65537; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), pick = (a) => a[Math.floor(rnd() * a.length)];
+    const world = {day: 0, ended: false, auto: false}, snapOf = () => { const x = asSlug(world.ended ? tx.ended : tx.stepped, tx.stepped.trial.slug); x.trial.clock = DAYS[world.day]; x.trial.ended = world.ended ? DAYS[world.day] : null; x.trial.auto_stop = world.auto; return x; };
+    const r = deskRig({rig: {trial: () => snapOf(), step: tx.step_job, jobs: (i) => (i % 2 ? tx.step_running : (world.ended || world.day < DAYS.length - 1 ? (world.ended ? 0 : world.day++, tx.step_done) : tx.step_done)), slug: tx.stepped.trial.slug}});
+    const bad = [], sends = [], yesQ = [], pend = []; let inflight = 0, onScreen = true, stepsOut = 0, yes = 0, dialogsOpen = 0;
+    const post = (kind, extra) => { inflight++; if (inflight > 1) bad.push("two changes in flight (" + kind + ")"); if (!onScreen) bad.push(kind + " sent while the page was off the screen"); return new Promise((res, rej) => { pend.push({kind, res, rej, extra}); }); };
+    r.deps.Replay.order = (slug, body) => { if (world.ended) bad.push("an order sent on an ended replay"); if (stepsOut) bad.push("an order sent behind a step"); const q = yesQ.shift(); if (!q) bad.push("an order with no confirmed press"); else if (q !== words(body)) bad.push("the body (" + words(body) + ") is not what the dialog showed (" + q + ")"); sends.push(body); return post("order", body); };
+    r.deps.Replay.autoStop = (slug, on) => { if (world.ended && on) bad.push("auto-sell turned on on an ended replay");   /* turning it off asks nothing, so it cannot re-read: the engine refuses it on a replay that ended in another tab */ if (stepsOut) bad.push("auto-sell sent behind a step"); if (on) { const q = yesQ.shift(); if (q !== "autosell") bad.push("auto-sell turned on without its confirmation"); } return post("autostop", on); };
+    const stepOrig = r.deps.Replay.step; r.deps.Replay.step = (...a) => { stepsOut++; inflight++; if (inflight > 1) bad.push("a step while another change was in flight"); return stepOrig(...a).finally(() => { stepsOut--; inflight--; }); };
+    const endOrig = r.deps.Replay.end; r.deps.Replay.end = (...a) => { inflight++; if (inflight > 1) bad.push("End while another change was in flight"); return endOrig(...a).then((v) => { world.ended = true; return v; }).finally(() => { inflight--; }); };
+    const dialogOpenOrig = r.deps.Dialog.open; r.deps.Dialog.open = (o) => { dialogsOpen++; yesQ.length = 0; const rows = o.rows || []; r.__last = o.title === "Auto-sell at your trailing stops?" ? "autosell" : o.title.startsWith("Place a practice order") || o.title.startsWith("Sell all") ? (rows[2] || {}).value : "end"; return dialogOpenOrig(o); };
+    await r.open(); await micro(); const letters = ["SAMPLE-A", "SAMPLE-B", "M&M", "<b>x</b>", "", ".X", "sample-c"];
+    for (let i = 0; i < 45; i++) {
+      const ev = pick(["sym", "qty", "amt", "side", "place", "place", "yes", "yes", "no", "enter", "settle", "settle", "settle", "day", "ended", "step", "end", "leave", "open", "tick", "sell", "auto", "deal", "copy"]);
+      try {
+        if (!onScreen && ev !== "open" && ev !== "settle" && ev !== "yes" && ev !== "no" && ev !== "tick") continue;
+        if (ev === "sym" && r.el("symbol")) r.type("symbol", pick(letters)); else if (ev === "qty" && r.el("qty")) r.type("qty", pick(["1", "3", "0", "2.5", "", "-1"])); else if (ev === "amt" && r.el("amount")) r.type("amount", pick(["", "5000", "0", "abc"]));
+        else if (ev === "side") r.click("button[data-side]", {"data-side": pick(["buy", "sell"])}, rnd() < 0.2);
+        else if (ev === "place") r.click(r.PLACE, null, rnd() < 0.3); else if (ev === "enter") { const nm = pick(["symbol", "amount", "qty"]); if (r.el(nm)) r.key(nm, "Enter"); }
+        else if (ev === "yes" && r.dialog.open()) { if (r.__last && r.__last !== "end") { yesQ.push(r.__last); yes++; } r.dialog.answer(true); }
+        else if (ev === "no" && r.dialog.open()) { r.dialog.answer(false); }
+        else if (ev === "settle" && pend.length) { const p = pend.splice(Math.floor(rnd() * pend.length), 1)[0]; inflight--; const k = pick(["ok", "ok", "409", "refused", "timeout", "unreadable", "junk"]);
+          if (p.kind === "order") { if (k === "ok") p.res(p.extra.side === "sell" ? tx.order_sell : tx.order_buy); else if (k === "409") p.rej(rejection(tx.busy)); else if (k === "refused") p.rej(rejection(tx.order_refused_suspended)); else if (k === "timeout") p.rej({status: 0, message: "The engine did not answer in time."}); else if (k === "unreadable") p.rej({status: 200, message: "The engine's answer could not be read."}); else p.res("x"); }
+          else { if (k === "ok") { world.auto = p.extra; p.res({ok: true, auto_stop: p.extra}); } else if (k === "409") p.rej(rejection(tx.busy)); else if (k === "timeout") p.rej({status: 0, message: "The engine did not answer in time."}); else p.res("x"); } }
+        else if (ev === "day") { if (!world.ended && world.day < DAYS.length - 1) world.day++; } else if (ev === "ended") world.ended = world.ended || rnd() < 0.2;
+        else if (ev === "step") r.root.press("step", pick(["week", "month"]), rnd() < 0.3); else if (ev === "end") r.root.press("end", null, rnd() < 0.3);
+        else if (ev === "leave" && onScreen) { onScreen = false; r.view.leave(); } else if (ev === "open" && !onScreen) { onScreen = true; await r.open(); }
+        else if (ev === "tick") await r.T.next(); else if (ev === "sell") r.click(r.SELLALL, {"data-sell-all": "SAMPLE-B"}, rnd() < 0.3); else if (ev === "auto") r.click(r.AUTO, null, rnd() < 0.3);
+        else if (ev === "deal") r.click("button[data-deal-stock]", {"data-deal-stock": pick(["SAMPLE-A", "SAMPLE-B", "SAMPLE-C"]), "data-deal-side": pick(["buy", "sell"])}, rnd() < 0.3); else if (ev === "copy") r.click("button[data-copy]", {"data-copy": pick(["SAMPLE-A", "SAMPLE-D"])}, rnd() < 0.3);
+      } catch (e) { bad.push("threw: " + (e && e.message || e)); }
+      await micro(); if (bad.length) break;
+      if (sends.length > yes + 0 && false) bad.push("more orders than confirmed presses");
+    }
+    assert.deepStrictEqual(bad, [], "seed " + (31 + n * 65537) + ": " + bad.join(" | ")); assert.ok(sends.length <= yes, "seed " + (31 + n * 65537) + ": " + sends.length + " orders for " + yes + " confirmed presses");
+    totalSends += sends.length; totalYes += yes; if (world.ended) endedRuns++; r.view.leave();
+  }
+  assert.ok(totalSends > 250 && totalYes >= totalSends && endedRuns > 100, "the fuzz exercised the rules: " + [totalSends, totalYes, endedRuns].join(","));
+}, 170000);
 
 const micro = async () => { for (let i = 0; i < 40; i++) await null; };
 function fuzzRun(seed, steps) {
