@@ -89,7 +89,7 @@
     var Screener = deps.Screener, Model = deps.Model, Address = deps.Address;
     var alive = false, root = null, view = null, answer = null, failure = null, failedAt = null, reading = false, gen = 0, loader = null, poller = null, vis = null;
     var draft = null, filterMsg = null, moveNote = null, lastHtml = {}, listeners = [], offShell = null;
-    var dr = null, wantSel = null, token = 0, filtersSig = null;
+    var dr = null, wantSel = null, token = 0, filtersSig = null, keepTyped = false;   // keepTyped: this redraw is for what the person is typing (or a read landing meanwhile), so a focused text box keeps its text and caret
 
     function say(message) { var live = root ? root.querySelector('[data-role="live"]') : null; if (live) live.textContent = message; }   // the page's one live region (outside every section, so a redraw never clears it)
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
@@ -120,7 +120,7 @@
       lastHtml[name] = html;
       var active = deps.activeElement(), mark = null, caret = null;
       if (active && typeof el.contains === "function" && el.contains(active) && typeof active.getAttribute === "function") {
-        if (active.tagName === "INPUT" && typeof active.selectionStart === "number") caret = {value: active.value, from: active.selectionStart, to: active.selectionEnd};   // a text box keeps what was typed and where the caret was
+        if (keepTyped && active.tagName === "INPUT" && typeof active.selectionStart === "number") caret = {value: active.value, from: active.selectionStart, to: active.selectionEnd};   // a text box keeps what was typed and where the caret was
         for (var i = 0; i < MARK_KEYS.length && mark === null; i++) { var v = active.getAttribute(MARK_KEYS[i]); if (v !== null) mark = {attr: MARK_KEYS[i], value: v}; }
         if (mark === null && active.tagName === "H2") mark = {attr: "h2", value: null};
       }
@@ -159,10 +159,12 @@
     // what only a read can change in the filters section: the columns it offers and their labels (the market's own). A read draws it only when this changed, so a person typing in the search
     // or the filter value is never interrupted by a read landing; every other change of that section comes from a person's own action, which asks for it.
     function filterSig(c) { return JSON.stringify([c.marketId, c.tvOn, Table.filterColumns(c).map(function (x) { return [x.key, c.labelOf(x, c.market)]; })]); }
+    // A redraw caused by a read, or by the person typing in the box itself, keeps a focused text box as it is; a redraw caused by any other action of the person draws the model's value.
+    function drawTyping(only) { keepTyped = true; try { draw(only); } finally { keepTyped = false; } }
     function drawRead() {
       if (!alive) return;
       var c = context();
-      draw(filtersSig !== null && filtersSig === filterSig(c) ? {head: true, presets: true, table: true} : undefined);
+      drawTyping(filtersSig !== null && filtersSig === filterSig(c) ? {head: true, presets: true, table: true} : undefined);
     }
     function cue() {
       var boxes = root ? root.querySelectorAll(".table-box") : [];
@@ -261,10 +263,10 @@
         case "columns": commit(Object.assign({}, view, {all: !view.all})); return;
         case "q": {
           var typed = String(a.value), kept = Model.fromAddress({u: view.list, q: typed}).q, had = filterMsg !== null;
-          if (typed !== "" && kept !== typed) { filterMsg = BAD_SEARCH; draw({filters: true}); return; }   // not a search the address can hold: said, and the last good search stays
+          if (typed !== "" && kept !== typed) { filterMsg = BAD_SEARCH; drawTyping({filters: true}); return; }   // not a search the address can hold: said, and the last good search stays
           filterMsg = null;
           commit(Object.assign({}, view, {q: typed}), {only: {head: true, table: true}});
-          if (had) draw({filters: true});
+          if (had) drawTyping({filters: true});
           return;
         }
         case "draft": {

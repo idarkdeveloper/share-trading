@@ -2457,6 +2457,16 @@ async function screenerTimeline(page, st, key, fail) {
     await page.click(field('f-val')); await page.keyboard.type('123456', { delay: 900 });
     if ((await val('f-val')) !== '123456') fail(`typing "123456" in the filter value while the list fills left "${await val('f-val')}"`);
     if ((await page.evaluate(() => document.activeElement.getAttribute('data-field'))) !== 'f-val') fail('focus left the filter value box while typing');
+    // Enter adds the filter once: the box then shows the model's (empty) value, there is one chip, and a second Enter adds nothing and does not write the address again
+    const chips = () => page.evaluate(() => document.querySelectorAll('#page button[data-remove]').length);
+    await page.keyboard.press('Enter'); await wait(400);
+    if ((await chips()) !== 1) fail(`Enter in the filter value made ${await chips()} filters, not one`);
+    if ((await val('f-val')) !== '') fail(`after Enter added the filter the value box still holds "${await val('f-val')}"`);
+    if (!/[?&]f=/.test(await hash())) fail(`the added filter is not in the address: ${await hash()}`);
+    const added = await hash();
+    await page.keyboard.press('Enter'); await wait(400);
+    if ((await chips()) !== 1) fail(`a second Enter made ${await chips()} filters, not still one`);
+    if ((await hash()) !== added) fail(`a second Enter changed the address: ${await hash()}`);
     await page.click(field('q')); await page.fill(field('q'), ''); await page.keyboard.type('abcd', { delay: 800 }); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); await page.keyboard.type('XY', { delay: 800 });
     if ((await val('q')) !== 'abXYcd') fail(`typing in the middle of the search while the list fills left "${await val('q')}", not "abXYcd"`);
     if (!(await hash()).includes('q=abXYcd')) fail(`the address does not hold the search typed in the middle: ${await hash()}`);

@@ -33,6 +33,7 @@
   var MAX_FILTERS = 4, MAX_VALUE = 80, MAX_PCT = 1e9, STALE_DAYS = 4, BIG = 100;
   var FILTER_LIMIT = "At most " + MAX_FILTERS + " filters fit in the address";
   var BAD_FILTER = "Enter a number (or text) for this filter";
+  var DUPLICATE_FILTER = "That filter is already added.";
   var TV_NOTE = "from TradingView, unofficial";
   var STOCK_PAGE_NOTE = "The stock page covers NSE stocks only.";
 
@@ -388,6 +389,8 @@
   function addFilter(view, x) {
     var v = normalize(view), indian = marketOf(v.list) === "IN";
     if (!validFilter(x) || (!indian && colByKey(x.col).india)) return {ok: false, kept: v, message: BAD_FILTER};
+    var same = filterText(x);
+    if (same !== null && v.filters.some(function (y) { return filterText(y) === same; })) return {ok: false, kept: v, message: DUPLICATE_FILTER};   // the same filter twice is no change
     if (v.filters.length >= MAX_FILTERS) return {ok: false, kept: v, message: FILTER_LIMIT};
     var next = Object.assign({}, v, {filters: v.filters.concat([copyFilter(x)])});
     if (toAddress(next).f === undefined || toAddress(next).f.split("~").length !== next.filters.length) return {ok: false, kept: v, message: "That filter does not fit in the address."};

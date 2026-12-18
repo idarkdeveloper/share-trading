@@ -315,6 +315,14 @@ check("adding a filter: valid ones only, at most four, and it must fit in the ad
   const wide = ScreenerModel.addFilter(ScreenerModel.fromAddress({f: "band.ct." + "x".repeat(40) + "~band.ct." + "y".repeat(20)}), {col: "band", op: "contains", value: "z".repeat(30)});
   assert.ok(!wide.ok && /does not fit/.test(wide.message));
 });
+check("adding a filter that is already there is refused, whatever way the number is written, and nothing changes", () => {
+  const f = {col: "pe", op: ">", value: 30}, one = ScreenerModel.addFilter(ScreenerModel.fromAddress({}), f); assert.ok(one.ok);
+  for (const again of [f, {col: "pe", op: ">", value: "30"}, {col: "pe", op: ">", value: "30.0"}]) {
+    const r = ScreenerModel.addFilter(one.kept, again); assert.ok(!r.ok, JSON.stringify(again)); assert.strictEqual(r.message, "That filter is already added."); assert.deepStrictEqual(r.kept, one.kept);
+  }
+  assert.ok(ScreenerModel.addFilter(one.kept, {col: "pe", op: ">", value: 31}).ok && ScreenerModel.addFilter(one.kept, {col: "pe", op: "<", value: 30}).ok, "another value or another test is another filter");
+  const b = ScreenerModel.addFilter(ScreenerModel.fromAddress({}), {col: "band", op: "contains", value: "Rise"}); assert.ok(b.ok && !ScreenerModel.addFilter(b.kept, {col: "band", op: "contains", value: "Rise"}).ok);
+});
 check("India-only columns, filters, sorts and presets are absent for another market, and a change of list says what was removed", () => {
   const us = fx().us, cols = ScreenerModel.columnsFor(us, {all: true}).map((c) => c.key), india = ScreenerModel.COLUMNS.filter((c) => c.india).map((c) => c.key);
   assert.ok(india.length >= 7 && india.every((k) => !cols.includes(k)), "no India-only column"); assert.ok(cols.includes("price") && cols.includes("pe") && cols.includes("mom_score"));
@@ -1259,6 +1267,23 @@ check("screener page: when a section holding a focused text field must be redraw
   assert.ok(r.text('[data-role="filter-msg"]').length > 0, "the message was drawn");
   const now = r.q('[data-field="q"]'); assert.ok(r.dom.doc.activeElement === now, "focus is back on the search box");
   assert.strictEqual(now.value, "s!am"); assert.deepStrictEqual([now.selectionStart, now.selectionEnd], [2, 2], "the caret is where the person left it");
+  r.leave();
+});
+
+check("screener page: Enter in the value box adds the filter once; the box is then empty, a second Enter adds nothing, and the same filter typed again is refused without touching the address", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener?u=NIFTY50");
+  const f = r.q('[data-field="f-val"]'); f.focus(); for (const ch of "100") f.typeKey(ch);
+  assert.strictEqual(f.value, "100"); f.key("Enter"); await settle();
+  const box = r.q('[data-field="f-val"]'), h1 = r.hash();
+  assert.strictEqual(r.qa("[data-remove]").length, 1, "one chip"); assert.ok(/f=price\./.test(h1), h1);
+  assert.strictEqual(box.value, "", "the box shows the model's value (empty), not what was typed before the Enter"); assert.ok(r.dom.doc.activeElement === box, "focus stays in the box");
+  box.key("Enter"); await settle();
+  assert.strictEqual(r.qa("[data-remove]").length, 1, "a second Enter adds nothing"); assert.strictEqual(r.hash(), h1, "and the address is not written again");
+  for (const ch of "100") r.q('[data-field="f-val"]').typeKey(ch);
+  r.q('[data-field="f-val"]').key("Enter"); await settle();
+  assert.strictEqual(r.qa("[data-remove]").length, 1, "the same filter again is not added"); assert.strictEqual(r.hash(), h1);
+  assert.ok(/already added/.test(r.text('[data-role="filter-msg"]')), "and it says why: " + r.text('[data-role="filter-msg"]'));
+  assert.strictEqual(r.q('[data-field="f-val"]').value, "100", "what was typed stays so it can be changed");
   r.leave();
 });
 
