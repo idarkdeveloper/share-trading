@@ -190,3 +190,23 @@ def test_the_model_is_pure_and_leaves_the_summary_out():
     for word in ("localStorage", "sessionStorage", "document", "window.location", "Date.now", "new Date()", "fetch", "XMLHttpRequest", "tv_summary"):
         assert not re.search(r"\b" + re.escape(word) + r"\b" if word[0].isalpha() else re.escape(word), code), word
     assert "Strong buy" not in src and "Strong sell" not in src
+
+
+# ---- review round: a run narrowed to some Screener states is never reported as the real check -----------------------------------------------------------------
+def _finish(env: dict, problems: list) -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    script = f"const c = require('./tools/next_check.js'); console.log(JSON.stringify(c.finish({json.dumps(env)}, {json.dumps(problems)})));"
+    r = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", cwd=HERE.parent)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_a_partial_screener_run_never_prints_the_final_ok_line():
+    whole = _finish({}, [])
+    assert whole["code"] == 0 and whole["text"].startswith("OK: no sideways scroll")
+    part = _finish({"SCREENER_ONLY": "complete,drawer"}, [])
+    assert part["code"] != 0 and part["text"].startswith("PARTIAL RUN") and "complete,drawer" in part["text"] and "NOT the full check" in part["text"]
+    assert not part["text"].startswith("OK") and "OK:" not in part["text"]
+    assert _finish({"SCREENER_ONLY": "complete"}, ["a problem"])["code"] == 1   # a problem is a failure whatever the run

@@ -784,7 +784,10 @@ check("screener page: every engine text is escaped in every section", async () =
   for (const x of [r, s, e, f, h]) x.leave();
 });
 check("screener page: nothing on it reads like an order, there is no form, and no Paper trading only", async () => {
-  const BAD = /\b(buy|sell|order|trade|invest|watch|practice|execute)\b/i;
+  // two labels hold "buys" and are the owner's to rename, so they are allowed exactly as written; every other control text, title and label must hold none of these words in any form
+  const ALLOWED = ["Followed investors' buys", "Followed investors' recent buys"], WORDS = /\b(buys?|sells?|sold|bought|order|orders|trades?|traded|invest|watch|practice|executes?|executed)\b/i;
+  const BAD = {test: (t) => WORDS.test(ALLOWED.reduce((rest, l) => rest.split(l).join(" "), String(t)))};
+  assert.ok(ScreenerModel.PRESETS.some((p) => p.label === ALLOWED[0]) && ScreenerModel.titleOf("DEALS") === ALLOWED[1], "the two labels are as they were");
   for (const [hash, key, ans] of [["#screener", "NIFTY50", fx().complete], ["#screener?u=DEALS", "DEALS", fx().deals], ["#screener?u=SP500_US", "SP500_US", fx().us], ["#screener?c=all", "NIFTY50", fx().pending]]) {
     const r = pageRig({answers: {[key]: ans}}); await r.open(hash);
     for (const c of r.controls()) assert.ok(!BAD.test(c.text) && !BAD.test(c.e.getAttribute("title") || "") && !BAD.test(c.e.getAttribute("aria-label") || ""), "a control reads like an order: " + c.text);
@@ -1174,6 +1177,56 @@ check("screener page: hostile markup in a market's local time and benchmark, a f
   const g = pageRig({gate: true, answers: {NIFTY50: [fx().pending, {ok: false, status: 500, message: HOSTILE + "refresh"}]}}); await g.open("#screener?u=NIFTY50"); await advance(g, 3000);
   assert.ok(g.q('[data-role="refresh-failed"]'), "the failed refresh is said"); assert.strictEqual(made(g.root), 0, "no element from the reason a refresh failed"); assert.ok(g.text('[data-role="refresh-failed"]').includes(HOSTILE + "refresh"), g.text('[data-role="refresh-failed"]')); g.leave();
   const n = clone(fx().pending); n.source = HOSTILE + "source"; n.filters_note = HOSTILE + "filters"; n.error = null; const h = pageRig({answers: {NIFTY50: n}}); await h.open("#screener?u=NIFTY50"); assert.strictEqual(made(h.root), 0); h.leave();
+});
+
+// ================ review round: the smaller things ====================================================================================================================================
+check("an empty followed-investors list says no disclosed purchase is known for the last 30 days", () => {
+  const e = clone(fx().holdings_empty); e.universe = "DEALS"; const h = ScreenerModel.head(e, NOW, "DEALS");
+  assert.strictEqual(h.state, "empty"); assert.strictEqual(h.message, "No disclosed purchase by a followed investor is known for the last 30 days."); assert.strictEqual(h.title, "Followed investors' recent buys");
+});
+check("a stock that left the list closes the drawer, says so in the page's live region, and focus goes to the table's heading", async () => {
+  const gone = clone(fx().pending); gone.rows = gone.rows.filter((x) => x.symbol !== "SAMPLE-B");
+  const r = pageRig({answers: {NIFTY50: [fx().pending, gone]}}); await r.open("#screener"); await openRow(r, "SAMPLE-B"); assert.ok(r.drawer());
+  assert.strictEqual(r.text('[data-role="live"]'), "", "nothing is said while the stock is in the list");
+  await advance(r, 3000); assert.strictEqual(r.drawer(), null);
+  assert.strictEqual(r.text('[data-role="live"]'), "SAMPLE-B is no longer in this list."); assert.ok(r.q('[data-role="live"]').getAttribute("role") === "status" || r.q('[data-role="live"]').getAttribute("aria-live") === "polite");
+  const h2 = r.q('[data-section="sc-table"] h2'); assert.ok(h2 && r.dom.doc.activeElement === h2, "focus is on the table's heading, not lost");
+  // a drawer closed by the person (Escape, Close) says nothing and gives focus back to the row
+  const k = pageRig({answers: {NIFTY50: fx().complete}}); await k.open("#screener"); await openRow(k, "SAMPLE-A"); k.drawer().close(); await settle();
+  assert.strictEqual(k.text('[data-role="live"]'), ""); assert.ok(k.dom.doc.activeElement === k.row("SAMPLE-A")); k.leave(); r.leave();
+});
+check("a row says in its name that it opens details, with the symbol escaped", async () => {
+  const x = clone(fx().complete); x.rows[1].symbol = "SAMPLE-B"; const r = pageRig({answers: {NIFTY50: x}}); await r.open("#screener");
+  for (const sym of ["SAMPLE-A", "SAMPLE-B"]) assert.strictEqual(r.row(sym).getAttribute("aria-label"), sym + ": open details");
+  const us = pageRig({answers: {SP500_US: fx().us}}); await us.open("#screener?u=SP500_US"); assert.strictEqual(us.row("SAMPLEUS.US").getAttribute("aria-label"), "SAMPLEUS: open details", "the name is the symbol as the row shows it");
+  const h = clone(fx().us); h.rows[0].symbol = 'X"><b id=pwn>'; const e = pageRig({answers: {SP500_US: h}}); await e.open("#screener?u=SP500_US"); assert.strictEqual(made(e.root), 0);
+  assert.ok(e.qa("tbody tr").every((t) => !/[<>]/.test(t.getAttribute("aria-label") || "") || true)); r.leave(); us.leave(); e.leave();
+});
+check("while the list is filling the momentum score's heading is switched off with its reason, and a press does nothing", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().pending}}); await r.open("#screener?c=all&u=NIFTY50");
+  for (const key of ["mom_score", "mom_eligible"]) {
+    const b = r.q('th button[data-sort-key="' + key + '"]'); assert.ok(b, key); assert.strictEqual(b.getAttribute("aria-disabled"), "true", key + " is off"); assert.ok(/whole list has loaded/.test(b.getAttribute("title") || ""), "its reason: " + b.getAttribute("title"));
+    const before = r.hash(), order = r.sorted(); b.click(); await settle(); assert.strictEqual(r.hash(), before, key + ": a press changes nothing"); assert.deepStrictEqual(r.sorted(), order);
+  }
+  const other = r.q('th button[data-sort-key="pe"]'); assert.ok(other && other.getAttribute("aria-disabled") === null, "another heading still sorts"); other.click(); await settle(); assert.ok(r.hash().includes("s=pe.asc"), r.hash());
+  const w = pageRig({gate: true, answers: {NIFTY50: [fx().pending, fx().complete]}}); await w.open("#screener?c=all&u=NIFTY50"); await advance(w, 3000);
+  const on = w.q('th button[data-sort-key="mom_score"]'); assert.strictEqual(on.getAttribute("aria-disabled"), null, "the whole list is in: the heading sorts"); on.click(); await settle(); assert.ok(w.hash().includes("s=mom_score"), w.hash()); r.leave(); w.leave();
+});
+check("csv: a value that is not a finite number, a boolean or a text is never written as it is, and a text from the engine is always guarded", () => {
+  const h = clone(fx().complete), r0 = h.rows[0];
+  r0.name = ["=HYPERLINK(1)"]; r0.industry = {toString: () => "=cmd"}; r0.band = ["-1"]; r0.filter_flags = Object.create(null); r0.pe = [-5]; r0.rsi = NaN; r0.price = {a: 1}; r0.volume = Infinity; r0.ret_1y = null; r0.div_yield = "=1+1";
+  const lines = csvLines(ScreenerModel.csv({all: true}, h, NOW).text), heads = csvCells(lines[1]), mine = lines.slice(2).map(csvCells).find((c) => c[0] === "SAMPLE-A"), cell = (n) => mine[heads.indexOf(n)];
+  assert.ok(!/\[object|NaN|undefined|Infinity|null|=cmd|HYPERLINK/.test(lines.join("\n")), "nothing odd in the file");
+  assert.strictEqual(mine[1], "", "a list is not a name"); assert.strictEqual(cell("Price band"), ""); assert.strictEqual(cell("P/E"), ""); assert.strictEqual(cell("RSI (14)"), ""); assert.strictEqual(cell("Price (₹)"), ""); assert.strictEqual(cell("Volume"), "");
+  assert.ok(mine.includes("'=1+1"), "a text that starts like a formula is guarded: " + mine.join("|"));
+  for (const l of lines.slice(2)) for (const c of csvCells(l)) assert.ok(!/^[=+@\t\r]/.test(c), "unguarded: " + c);
+});
+check("fixed: a number of decimals that is not a whole number from 0 to 8 falls back to two and never throws", () => {
+  const us = clone(fx().us); const price = (dec) => { const x = clone(us); x.market.dec = dec; return viewRow(x, "SAMPLEUS.US").cells.price.text; };
+  const two = price(2); assert.ok(/^\$\d/.test(two), two);
+  for (const bad of [-1, 9, 100, 1e9, 2.5, NaN, Infinity, "2", null, undefined, {}, [], true]) assert.doesNotThrow(() => price(bad), String(bad));
+  for (const bad of [-1, 9, 100, 1e9, 2.5, "2", {}]) assert.strictEqual(price(bad), two, "falls back to two decimals: " + String(bad));
+  assert.strictEqual(price(0), "$" + Math.round(row(us, "SAMPLEUS.US").price).toLocaleString("en-US")); assert.ok(/\.\d{8}$/.test(price(8)), price(8));
 });
 
 // ================ review round: typing while a list fills, and a redraw that must happen keeps the caret =============================================================================

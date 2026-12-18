@@ -71,12 +71,12 @@
     col("band", "Price band", "text", {short: "Band", india: true, tip: "NSE price band: the most the price may move in a day"}),
     col("above_200", "Above 200-day", "bool", {short: "> 200d", tip: "Price above its 200-day average"}),
     col("held", "Held", "bool", {hide: true, india: true, tip: "You own it (saved holdings and the practice account)"}),
-    col("deal", "Deal", "bool", {hide: true, india: true, tip: "A followed investor bought it in a disclosed deal in the last 30 days"}),
-    col("avg_turnover_cr", "Avg turnover (₹ cr/day)", "num", {short: "Turnover ₹cr", dec: 2, india: true, tip: "Average daily traded value over 60 days"}),
+    col("deal", "Deal", "bool", {hide: true, india: true, tip: "A followed investor made a disclosed purchase of it in the last 30 days"}),
+    col("avg_turnover_cr", "Avg turnover (₹ cr/day)", "num", {short: "Turnover ₹cr", dec: 2, india: true, tip: "Average daily value of the shares that changed hands, over 60 days"}),
     col("mom_score", "Momentum score in this list", "num", {short: "Momentum score", dec: 2, tip: "Relative to the stocks in this list, so it is shown only once the whole list has loaded. Not the Strategy lab's Factor screen run."}),
     col("mom_eligible", "Passes the factor screen's rules", "bool", {short: "Factor screen", tip: "Above its 200-day average and liquid enough, as the factor screen requires. Shown once the whole list has loaded."}),
     col("filter_flags", "Filter flags", "text", {short: "Flags", def: true, india: true, tip: "NSE ASM/GSM surveillance, results due within 5 trading days, promoter pledges"}),
-    col("filter_block", "Held back by the filters", "bool", {hide: true, india: true, tip: "On an ASM/GSM list, results due within 5 trading days, or high or rising promoter pledges: never bought"}),
+    col("filter_block", "Held back by the filters", "bool", {hide: true, india: true, tip: "On an ASM/GSM list, results due within 5 trading days, or high or rising promoter pledges: kept out of the engine's picks"}),
     col("tv_sector", "Sector (TV)", "text", {tv: true, tip: TV_NOTE}),
     col("tv_industry", "Industry (TV)", "text", {tv: true, tip: TV_NOTE}),
     col("tv_eps_growth", "EPS growth % (TV)", "pct", {tv: true, def: true, tone: true, tip: TV_NOTE})
@@ -108,8 +108,10 @@
     if (d.length > 3) d = indian ? d.slice(0, -3).replace(/\B(?=(\d{2})+$)/g, ",") + "," + d.slice(-3) : d.replace(/\B(?=(\d{3})+$)/g, ",");
     return d + (p.length > 1 ? "." + p[1] : "");
   }
+  // a number of decimals that is not a whole number from 0 to 8 is not trusted: two are shown instead of a throw
   function fixed(v, dec, indian) {
     if (!isNum(v) || Math.abs(v) > Number.MAX_SAFE_INTEGER) return NA;
+    if (typeof dec !== "number" || dec !== Math.floor(dec) || dec < 0 || dec > 8) dec = 2;
     var body = groupDigits(Math.abs(v).toFixed(dec), indian);
     return (v < 0 && /[1-9]/.test(body) ? MINUS : "") + body;
   }
@@ -173,7 +175,7 @@
     return null;
   }
   function sentence(s) { var t = String(s).trim(); t = t.charAt(0).toUpperCase() + t.slice(1); return /[.!?]$/.test(t) ? t : t + "."; }
-  var EMPTY = {HOLDINGS: "No holdings are saved, so there is nothing to list.", DEALS: "No followed investor has a disclosed purchase in the last 30 days."};
+  var EMPTY = {HOLDINGS: "No holdings are saved, so there is nothing to list.", DEALS: "No disclosed purchase by a followed investor is known for the last 30 days."};
 
   function head(answer, now, key) {
     var out = {state: "failed", title: titleOf(key), message: ERROR_TEXT, count: null, total: null, progress: null, notes: [], warning: null, fresh: null};
@@ -413,10 +415,12 @@
     return n === null || n < BIG ? null : "Load " + titleOf(key) + " (about " + n + " stocks). The first load fetches prices and company figures from Yahoo and takes several minutes; nothing is bought or sold.";
   }
   // Any text the engine sent, whatever the column, is guarded: a spreadsheet never runs a cell as a formula. A real number is written as the engine sent it (a minus sign is part of it).
+  // Only a finite number, a boolean or a text is written; anything else (a list, an object, a function, NaN, Infinity) is an empty cell, and every text is guarded.
   function csvCell(v) {
-    if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "";
-    var s = typeof v === "boolean" ? (v ? "yes" : "no") : String(v);
-    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    if (typeof v === "number") return isFinite(v) ? String(v) : "";
+    if (typeof v === "boolean") return v ? "yes" : "no";
+    if (typeof v !== "string") return "";
+    var s = /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
     return /[",\n\r]/.test(s) ? csvQuote(s) : s;
   }
   function csvQuote(s) { return '"' + String(s).replace(/"/g, '""') + '"'; }

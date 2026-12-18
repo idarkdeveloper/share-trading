@@ -2299,7 +2299,11 @@ async function runStage8(browser, base, problems, shots) {
 // Tab and outlines, 44 px targets, duplicate ids): no "Loading…" left, no NaN, undefined, null or n/a, no "Paper trading only", no TradingView Summary words, no cell reading exactly Buy or Sell, no
 // control that reads like an order, no link but the stock page or a shell destination, no <form>, nothing in browser storage, a table wider than its box says so, no cell wrapped to a sliver, and the
 // request log (one read of the list on screen, none for a preset, a filter, a sort, a search or the columns).
-const SC_ORDER_WORDS = /\b(buy|sell|order|trade|practice|watch|invest|execute)\b/i;
+// Words an order is made of. Two labels the owner is being asked about contain "buys" and are allowed exactly as they are written (the preset and the list's title); any other control text
+// holding buy, sell, trade or execute (in any form) fails.
+const SC_ORDER_WORDS = /\b(buys?|sells?|sold|bought|order|orders|trades?|traded|practice|watch|invest|executes?|executed)\b/i;
+const SC_ALLOWED_LABELS = ["Followed investors' buys", "Followed investors' recent buys"];
+const scOrderish = (t) => SC_ORDER_WORDS.test(SC_ALLOWED_LABELS.reduce((rest, l) => rest.split(l).join(' '), String(t)));
 function scHandler(st) {
   return (origin, fail) => (route) => {
     const r = route.request(), u = new URL(r.url()), p = u.pathname;
@@ -2374,7 +2378,7 @@ async function screenerChecks(page, st, width, fail) {
     rows: document.querySelectorAll('#page tbody tr[data-symbol]').length,
     hash: location.hash
   }));
-  facts.controls.forEach(([tag, t]) => { if (SC_ORDER_WORDS.test(t) && !/^\s*Followed investors' buys\s*$/.test(t)) fail(`a control reads like an order: ${tag} "${t.trim().slice(0, 60)}"`); });
+  facts.controls.forEach(([tag, t]) => { if (scOrderish(t)) fail(`a control reads like an order: ${tag} "${t.trim().slice(0, 60)}"`); });
   facts.links.forEach((h) => { if (!/^#(research\?stock=[A-Za-z0-9&.^=-]{1,25}|[a-z]+)$/.test(h)) fail(`a link that is not the stock page or a shell destination: ${h}`); });
   if (facts.forms) fail('the page holds a <form>');
   facts.cells.forEach((t) => fail(`a cell reads exactly "${t}"`));
@@ -2480,7 +2484,7 @@ async function screenerDrawer(page, st, fail) {
   if (!d.stop) fail('Stop is not inside the drawer, fully on screen and at least 44 px');
   if (!d.focusIn) fail('focus did not move into the drawer');
   if (!d.hash.includes('sel=' + encodeURIComponent(sym))) fail(`the address does not name the stock: ${d.hash}`);
-  if (SC_ORDER_WORDS.test(d.controls)) fail(`a control in the drawer reads like an order: ${d.controls}`);
+  if (scOrderish(d.controls)) fail(`a control in the drawer reads like an order: ${d.controls}`);
   if (!/^Last 60 closing prices/.test(d.line || '')) fail(`the drawer's line is "${d.line}"`);
   if (/\b(low|high)\b/i.test(d.text.replace(/From 52-week high %/gi, '').replace(/vs 52w high/gi, ''))) fail('the drawer shows a low or a high');
   if (/NaN|undefined|null|n\/a/i.test(d.text)) fail('the drawer text holds NaN, undefined, null or n/a');
@@ -2579,8 +2583,18 @@ async function main() {
     console.error(`FAILED: ${problems.length} problem(s)\n` + problems.join('\n'));
     process.exit(1);
   }
-  console.log('OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET');
+  const end = finish(process.env, problems);
+  console.log(end.text);
+  if (end.code !== 0) process.exit(end.code);
+}
+// The last line of a run that found no problem. The normal OK line says the whole plain check passed, so it is printed only when nothing narrowed the run: SCREENER_ONLY (a way to run some Screener states alone
+// while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
+const OK_LINE = 'OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET';
+function finish(env, problems) {
+  if (problems && problems.length) return { code: 1, text: `FAILED: ${problems.length} problem(s)` };
+  if (env.SCREENER_ONLY) return { code: 3, text: `PARTIAL RUN: only the Screener states ${env.SCREENER_ONLY} were checked because SCREENER_ONLY is set. This is NOT the full check and NOT a pass: run node tools/next_check.js with SCREENER_ONLY unset.` };
+  return { code: 0, text: OK_LINE };
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, OUT, OUT5, OUT6, OUT7, OUT8 };
+else module.exports = { finish, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, OUT, OUT5, OUT6, OUT7, OUT8 };

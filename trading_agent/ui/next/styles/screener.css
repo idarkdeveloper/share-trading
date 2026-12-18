@@ -74,3 +74,6 @@
 .sc-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sc-table tbody tr[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sc-table tbody tr { cursor: pointer; }
+
+/* a heading that cannot sort yet (the momentum score waits for the whole list): still readable and focusable, with its reason in the title; it says so by a dashed underline and the cursor */
+.sc-table .sort[aria-disabled="true"] { cursor: not-allowed; text-decoration: underline dashed; text-underline-offset: 4px; }

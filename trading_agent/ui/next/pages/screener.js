@@ -91,6 +91,7 @@
     var draft = null, filterMsg = null, moveNote = null, lastHtml = {}, listeners = [], offShell = null;
     var dr = null, wantSel = null, token = 0, filtersSig = null;
 
+    function say(message) { var live = root ? root.querySelector('[data-role="live"]') : null; if (live) live.textContent = message; }   // the page's one live region (outside every section, so a redraw never clears it)
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
     function now() { return deps.now(); }
     function isHalted() { return deps.halted() === true; }
@@ -106,7 +107,7 @@
       var tvOn = answer !== null && answer.tv !== null && typeof answer.tv === "object" && answer.tv.state === "on";
       var rm = Model.rows(answer, view);
       var gate = answer === null && failure === null && Model.needsPress(key, null);
-      return Object.freeze({view: view, answer: answer, failure: failure, refreshFailed: answer !== null && failure !== null ? {at: failedAt} : null, reading: reading, exportable: answer !== null && Model.complete(answer) && rm.rows.length > 0, gate: gate, loadNote: gate ? Model.loadNote(key) : null, now: now(), head: head, rm: rm, cols: Model.columnsFor(answer, view),
+      return Object.freeze({view: view, answer: answer, failure: failure, refreshFailed: answer !== null && failure !== null ? {at: failedAt} : null, reading: reading, loaded: answer !== null && Model.complete(answer), exportable: answer !== null && Model.complete(answer) && rm.rows.length > 0, gate: gate, loadNote: gate ? Model.loadNote(key) : null, now: now(), head: head, rm: rm, cols: Model.columnsFor(answer, view),
         presets: Model.presets(answer, marketId), markets: marketsOf(), marketId: marketId, market: market, indian: marketId === "IN", tvOn: tvOn, halted: isHalted(),
         draft: draft, filterMsg: filterMsg, moveNote: moveNote, columns: Model.COLUMNS, titleOf: Model.titleOf, labelOf: Model.labelOf, describe: Model.describeFilter,
         waiting: Model.WAITING, title: Model.titleOf(key)});
@@ -311,11 +312,11 @@
     // the open drawer follows the rows now on screen (a new read, a step); a stock that is no longer among them closes it, never showing figures the table no longer has
     function showDrawer(ans, rows) {
       var i = rowIndex(rows, dr.sym);
-      if (i < 0 || ans === null) { if (dr.handle) dr.handle.close(); return; }
+      if (i < 0 || ans === null) { if (ans !== null) dr.gone = true; if (dr.handle) dr.handle.close(); return; }
       var b = drawerBody(i, rows), el = deps.drawerPart("body"), title = deps.drawerPart("title");
       if (!el || b.inner === dr.html) return;
       var had = deps.activeElement(), step = had && typeof had.getAttribute === "function" ? had.getAttribute("data-step") : null;
-      dr.html = b.inner; el.innerHTML = b.inner;
+      dr.html = b.inner; dr.title = b.d.title; el.innerHTML = b.inner;
       if (title) title.textContent = b.d.title;
       if (step !== null) {   // a step was pressed: focus stays on that button, or on the one that is left when it went off at the end
         var again = el.querySelector('button[data-step="' + step + '"]');
@@ -329,7 +330,7 @@
       if (dr !== null) return false;
       var b = drawerBody(i, rows), mine = ++token;
       if (opener && typeof opener.focus === "function") opener.focus();   // the drawer hands focus back to what had it
-      dr = {sym: sym, token: mine, html: b.inner};
+      dr = {sym: sym, token: mine, html: b.inner, title: b.d.title};
       var handle = deps.openDrawer({title: b.d.title, html: Drawer.html(b.d, {first: i === 0, last: i === rows.length - 1}), className: "sc-drawer", onClose: function () { closed(mine); }});
       if (dr === null || dr.token !== mine) return true;   // closed at once
       dr.handle = handle;
@@ -351,10 +352,16 @@
     // the drawer is gone (its own Close, Escape, the scrim, or the page being left): the stock leaves the address only while the address still names it, and focus returns to the row
     function closed(mine) {
       if (dr === null || dr.token !== mine) return;
-      var sym = dr.sym; dr = null;
+      var sym = dr.sym, shown = dr.title, gone = dr.gone === true; dr = null;
       if (!alive) return;
       var now = Address.parse(deps.hash());
       if (now.page === "screener" && now.params.sel === sym) writeAddress();
+      if (gone) {   // the stock is no longer among the rows: there is no row to give focus to, so it goes to the table's heading, and the page says so
+        var heading = root ? root.querySelector('[data-slot="sc-table"] h2') : null;
+        if (heading && typeof heading.focus === "function") heading.focus();
+        say(shown + " is no longer in this list.");
+        return;
+      }
       var row = root ? findBy(root, "data-symbol", sym) : null;   // the row of the stock last shown (the one that opened it, unless the steps went on)
       if (row && deps.activeElement() !== row) row.focus();
     }
@@ -395,7 +402,7 @@
       var parsed = Address.parse(deps.hash());
       view = Model.fromAddress(parsed.page === "screener" ? parsed.params : {});
       wantSel = parsed.page === "screener" && typeof parsed.params.sel === "string" && SELECTED.test(parsed.params.sel) ? parsed.params.sel : null;
-      el.innerHTML = '<div class="sc-page">' + NAMES.map(function (n) { return '<div data-slot="' + n + '"></div>'; }).join("") + "</div>";
+      el.innerHTML = '<div class="sc-page">' + NAMES.map(function (n) { return '<div data-slot="' + n + '"></div>'; }).join("") + '<p class="ov-sr" data-role="live" role="status" aria-live="polite"></p></div>';
       var onEvent = function (kind) {
         return function (e) {
           if (!alive || !e) return;

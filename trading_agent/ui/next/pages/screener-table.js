@@ -23,6 +23,7 @@
   var STOPPED = "Trading is stopped for the real account. The Screener only reads market data, so it still works.";
   var OPS = {num: [">", ">=", "<", "<=", "=", "between"], pct: [">", ">=", "<", "<=", "=", "between"], text: ["is", "contains"], bool: ["="], stock: ["contains"]};
   var OP_LABEL = {">": "is above", ">=": "is at least", "<": "is below", "<=": "is at most", "=": "equals", between: "is between", is: "is", contains: "contains"};
+  var HELD_COLUMNS = ["mom_score", "mom_eligible"];   // the columns that wait for the whole list
   var FULL_LABEL = ["price", "mom_score", "mom_eligible"];   // these headings keep their whole label (the currency, "in this list")
 
   function esc(v) { return F.esc(F.shown(v)); }
@@ -116,8 +117,10 @@
   function headCell(col, c) {
     var on = c.rm.sort && c.rm.sort.key === col.key, dir = on ? (c.rm.sort.dir === "desc" ? "descending" : "ascending") : "";
     var label = FULL_LABEL.indexOf(col.key) >= 0 ? c.labelOf(col, c.market) : col.short;
+    var off = HELD_COLUMNS.indexOf(col.key) >= 0 && !c.loaded;   // the momentum score is not shown until the whole list is in, so it cannot be sorted by: said, not silently ignored
+    var title = off ? c.waiting : col.tip;
     return '<th scope="col" data-col="' + attr(col.key) + '" data-align="' + (col.type === "num" || col.type === "pct" ? "right" : "left") + '"' + (on ? ' aria-sort="' + dir + '"' : "") + '><button type="button" class="sort" data-sort-key="' +
-      attr(col.key) + '"' + (col.tip ? ' title="' + attr(col.tip) + '"' : "") + ">" + esc(label) + (on ? ' <span class="sort-mark" aria-hidden="true">' + (dir === "descending" ? "▼" : "▲") + "</span>" : "") + "</button></th>";
+      attr(col.key) + '"' + (off ? ' aria-disabled="true"' : "") + (title ? ' title="' + attr(title) + '"' : "") + ">" + esc(label) + (on ? ' <span class="sort-mark" aria-hidden="true">' + (dir === "descending" ? "▼" : "▲") + "</span>" : "") + "</button></th>";
   }
   function stockCell(r) {
     var chips = r.badges.map(function (b) { return '<span class="sc-badge">' + esc(b) + "</span>"; }).join("") + (r.note ? '<span class="sc-badge sc-badge-note">' + esc(r.note) + "</span>" : "");
@@ -130,7 +133,7 @@
       var cell = r.cells[col.key], wait = cell.text === c.waiting;
       return '<td data-col="' + attr(col.key) + '" data-align="' + (col.type === "num" || col.type === "pct" ? "right" : "left") + '"' + (cell.tone && cell.tone !== "none" ? ' data-tone="' + attr(cell.tone) + '"' : "") + (wait ? ' data-wait="true"' : "") + ">" + esc(cell.text) + "</td>";
     }).join("");
-    return '<tr tabindex="0" data-symbol="' + attr(r.symbol) + '"' + (r.failed ? ' data-failed="true"' : "") + ">" + stockCell(r) + '<td class="sc-spark" data-col="spark">' + spark + "</td>" + cells + "</tr>";
+    return '<tr tabindex="0" data-symbol="' + attr(r.symbol) + '" aria-label="' + attr(r.display + ": open details") + '"' + (r.failed ? ' data-failed="true"' : "") + ">" + stockCell(r) + '<td class="sc-spark" data-col="spark">' + spark + "</td>" + cells + "</tr>";
   }
   function tableBox(c) {
     var stockCol = c.columns[0], caption = "Stocks in " + c.head.title;
@@ -175,7 +178,7 @@
     if (kind === "click") {
       if ((el = t.closest("button[data-market]"))) return {type: "market", value: el.getAttribute("data-market")};
       if ((el = t.closest("button[data-preset]"))) return {type: "preset", value: el.getAttribute("data-preset")};
-      if ((el = t.closest("button[data-sort-key]"))) return {type: "sort", value: el.getAttribute("data-sort-key")};
+      if ((el = t.closest("button[data-sort-key]"))) return el.getAttribute("aria-disabled") === "true" ? null : {type: "sort", value: el.getAttribute("data-sort-key")};
       if ((el = t.closest("button[data-remove]"))) return {type: "remove", value: Number(el.getAttribute("data-remove"))};
       if ((el = t.closest("button[data-retry]"))) return el.getAttribute("data-retry") === "sc-table" && el.disabled !== true ? {type: "retry"} : null;
       if ((el = t.closest("button[data-action]"))) return el.disabled === true ? null : {type: el.getAttribute("data-action")};
