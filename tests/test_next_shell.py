@@ -181,7 +181,7 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js",
+             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js",
              "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
@@ -303,6 +303,54 @@ def _replay_problems(files):
     return problems
 
 
+# Screener (stage 8b): the page only reads. The text `/api/screener` may appear only in services/screener-service.js (and in comment lines of the Api client); there
+# the only call is `Api.get("/api/screener?universe=" + key)`, and the file holds none of post(, replayPost, replayGet, fetch. A page file `pages/screener*.js` holds none
+# of post(, replayPost, replayGet, Api., fetch, /api/, localStorage, sessionStorage, document.cookie, <form (comments included). No new sending list: POST_PATHS and
+# REPLAY_ACTIONS are untouched, and the rules above all still apply.
+SCREENER_SERVICE = "services/screener-service.js"
+SCREENER_ROUTE = "/api/screener"
+SCREENER_CALL_OPEN = 'Api.get("'
+SCREENER_CALL = re.compile(r'Api\.get\("/api/screener\?universe=" \+ ')
+SCREENER_PAGE = re.compile(r"^pages/screener[^/]*\.js$")
+SCREENER_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b")
+SCREENER_PAGE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)")
+
+
+def _screener_problems(files):
+    problems = []
+    for rel in sorted(files):
+        text = files[rel]
+        for n, line in enumerate(text.split("\n"), 1):
+            if SCREENER_ROUTE not in line or rel == SCREENER_SERVICE:
+                continue
+            if rel == API_CLIENT and line.strip().startswith("//"):
+                continue
+            problems.append(f"{rel}:{n}: names {SCREENER_ROUTE} outside the screener service")
+        if SCREENER_PAGE.match(rel):
+            problems += [f"{rel}: a screener page file names {m.group(0)}" for m in [SCREENER_PAGE_BANNED.search(text)] if m]
+    svc = files.get(SCREENER_SERVICE)
+    if svc is None:
+        return problems + [f"{SCREENER_SERVICE}: missing"]
+    problems += [f"{SCREENER_SERVICE}: names {m.group(0)}" for m in [SCREENER_SERVICE_BANNED.search(svc)] if m]
+    calls = 0
+    for n, line in enumerate(svc.split("\n"), 1):
+        if line.strip().startswith("//"):
+            continue
+        for m in re.finditer(r"\bApi\s*\.\s*(\w+)", line):
+            call = SCREENER_CALL.match(line, m.start())
+            if m.group(1) != "get" or call is None:
+                problems.append(f"{SCREENER_SERVICE}:{n}: an Api call that is not Api.get(\"/api/screener?universe=\" + ")
+            else:
+                calls += 1
+        for m in re.finditer(SCREENER_ROUTE, line):
+            call = SCREENER_CALL.search(line)
+            if call is None or call.start() + len(SCREENER_CALL_OPEN) != m.start():
+                problems.append(f"{SCREENER_SERVICE}:{n}: the screener route is not the one read")
+    if calls != 1:
+        problems.append(f"{SCREENER_SERVICE}: needs exactly one Api.get call (found {calls})")
+    return problems
+
+
 def _post_problems(files):
     """A plain rule with no parsing: in every .js file except services/api-client.js, each raw occurrence of the word `post` (lines whose
     trimmed text starts with // are skipped) must start post("<literal>" followed by , or ) with the literal in the file's allow-list; the
@@ -343,7 +391,7 @@ def _post_problems(files):
                 if (lit and lit.group(1) in allowed) or (rel == "app.js" and rest.startswith(WRAPPER_KEY)):
                     continue
                 problems.append(f"{rel}:{n}: `post` is not a call with an allowed literal path")
-    return problems + _replay_problems(files)
+    return problems + _replay_problems(files) + _screener_problems(files)
 
 
 def _post_literals(text):
@@ -509,8 +557,9 @@ def test_the_post_scan_fails_on_every_way_round_the_allow_list():
     assert _post_problems(put("pages/overview.js", '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;')) == []
     # the orders list and the plain approvals read are not the banned routes
     assert _post_problems(put("pages/overview.js", 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";')) == []
-    # the screener route of stage 8, the paper accounts read and a comment explaining the pieces rule are not banned
-    assert _post_problems(put("pages/overview.js", '// the screener lives at /api/screener\nvar a = "/api/screener", b = "/api/screen-x", c = "/api/paper-accounts";')) == []
+    # the paper accounts read, "/api/screen-x" and a comment explaining the pieces rule are not banned (the screener route itself, stage 8b, is the service's alone: see
+    # test_the_screener_route_is_named_in_the_screener_service_alone and test_the_screener_scan_fails_on_every_way_to_send_from_the_screener)
+    assert _post_problems(put("pages/overview.js", 'var b = "/api/screen-x", c = "/api/paper-accounts";')) == []
     assert _post_problems(put("pages/overview.js", '// a path such as "/api/" + name is refused\nvar a = 1;')) == []
     # the page's own scripts with src, and words that only contain "on", are fine in html
     assert _post_problems(put("index.html", base["index.html"] + '\n<script src="/x.js"></script><p data-on="1">a on= b</p>\n')) == []
@@ -760,3 +809,90 @@ def test_the_replay_scan_fails_on_every_way_round_the_replay_list():
     assert _post_problems(add(svc, 'var ok = Api.replayGet("/replay/api/trial/" + s + "/lookup?ticker=SAMPLE-A");')) == []
     assert _post_problems(add("pages/overview.js", 'var a = "/api/orders";')) == []
     assert _post_problems(put("pages/overview.js", 'IDEV.Api.post("/api/settings", {});')) != []
+
+
+# ---- Screener (stage 8b): the page only reads --------------------------------------------------------------------------------------
+def test_the_screener_route_is_named_in_the_screener_service_alone():
+    texts = _next_texts()
+    assert _screener_problems(texts) == []
+    assert [k for k, t in texts.items() if SCREENER_ROUTE in t] == [SCREENER_SERVICE]
+    svc = texts[SCREENER_SERVICE]
+    code = "\n".join(line for line in svc.split("\n") if not line.strip().startswith("//"))
+    assert len(SCREENER_CALL.findall(code)) == 1 and code.count(SCREENER_ROUTE) == 1
+    assert not [k for k, t in texts.items() if k.endswith(".js") and SCREENER_PAGE.match(k) and _screener_problems({**texts, k: t}) != []]
+    # no third list of sending addresses: the Api client's two lists are as they were (the six, and the six replay words)
+    api = texts[API_CLIENT]
+    assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6
+    assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1
+    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS"]   # two frozen lists, no third
+    assert "screener" not in api.lower().replace("// ", ""), "the Api client names no screener address in code"
+
+
+def test_the_screener_scan_fails_on_every_way_to_send_from_the_screener():
+    base = _next_texts()
+    assert _post_problems(base) == []
+    svc = SCREENER_SERVICE
+
+    def put(rel, text):
+        return {**base, rel: text}
+
+    def add(rel, line):
+        return put(rel, base.get(rel, "") + "\n" + line + "\n")
+
+    page = lambda name, line: put(f"pages/{name}", line)   # noqa: E731 - a new screener page file holding just this line
+    bads = {
+        "a post to the screener route in the service": add(svc, 'Api.post("/api/screener", {});'),
+        "a post to the screener route with a query": add(svc, 'Api.post("/api/screener?universe=NIFTY50", {});'),
+        "the route in a page": page("screener.js", 'var u = "/api/screener";'),
+        "the route with its query in a page": page("screener.js", 'var u = "/api/screener?universe=NIFTY50";'),
+        "the route in a page comment": page("screener.js", "// reads /api/screener"),
+        "the route in an unrelated page": put("pages/overview.js", 'var u = "/api/screener?universe=NIFTY50";'),
+        "the route in an unrelated page comment": put("pages/overview.js", "// the screener lives at /api/screener"),
+        "the route in another service": add("services/research-service.js", 'Api.get("/api/screener?universe=NIFTY50");'),
+        "the route in app.js": add("app.js", 'var u = "/api/screener";'),
+        "the route in index.html": put("index.html", base["index.html"] + "\n<!-- /api/screener -->\n"),
+        "the route in a comment of another service": add("services/research-service.js", "// /api/screener"),
+        "a get of another route in the screener service": add(svc, 'Api.get("/api/state");'),
+        "a get with a computed path in the screener service": add(svc, "Api.get(path);"),
+        "a get of the screener route with the key left out of the query": add(svc, 'Api.get("/api/screener");'),
+        "a second get of the route": add(svc, 'Api.get("/api/screener?universe=" + other);'),
+        "the route written twice on a line": add(svc, 'var a = "/api/screener", b = Api.get("/api/screener?universe=" + key);'),
+        "a post in the screener service": add(svc, "Api.post(path, {});"),
+        "a bare post word call in the screener service": add(svc, "post(path, {});"),
+        "a replay post in the screener service": add(svc, "Api.replayPost(path, {});"),
+        "a replay get in the screener service": add(svc, "Api.replayGet(path);"),
+        "the replay names in a comment of the screener service": add(svc, "// replayGet is not used here"),
+        "a fetch in the screener service": add(svc, "fetch(path);"),
+        "a fetch in a comment of the screener service": add(svc, "// never fetch here"),
+        "a spaced Api call in the screener service": add(svc, 'Api . get("/api/screener?universe=" + k);'),
+        "another method on Api in the screener service": add(svc, "Api.create({});"),
+        "a bracket call on Api in the screener service": add(svc, 'Api["get"]("/api/screener?universe=" + k);'),
+        "Api.post in a screener page": page("screener.js", 'Api.post("/api/kill-switch", {});'),
+        "Api.get in a screener table": page("screener-table.js", 'IDEV.Api.get("/api/state");'),
+        "Api. in a screener page comment": page("screener-table.js", "// IDEV.Api.get is not used here"),
+        "replayPost in a screener page": page("screener.js", "IDEV.Api.replayPost(p, {});"),
+        "replayGet in a screener page": page("screener-head.js", "IDEV.Api.replayGet(p);"),
+        "replayPost with no Api before it in a screener page": page("screener.js", "var f = replayPost;"),
+        "a post call in a screener page": page("screener.js", "post(p, {});"),
+        "a spaced post call in a screener page": page("screener.js", "post (p, {});"),
+        "fetch in a screener page": page("screener.js", 'fetch("/x");'),
+        "fetch in a screener page comment": page("screener.js", "// uses fetch"),
+        "an api path in a screener page": page("screener.js", 'var u = "/api/state";'),
+        "localStorage in the screener model": page("screener-model.js", 'localStorage.setItem("a", "b");'),
+        "sessionStorage in a screener page": page("screener.js", "sessionStorage.x = 1;"),
+        "a cookie in a screener page": page("screener.js", 'document.cookie = "a=b";'),
+        "a form in a screener page": page("screener.js", 'var h = "<form>";'),
+        "an upper-case form in a screener page": page("screener.js", 'var h = "<FORM>";'),
+        "the pieces rule on the screener route": add(svc, 'var u = "/api/" + "screener";'),
+        "the pieces rule on the screener route in a page": page("screener.js", 'var u = "/api/" + "screener";'),
+        "the screener service missing": {k: v for k, v in base.items() if k != svc},
+        "a second Api.get call with the allowed shape": add(svc, 'Api.get("/api/screener?universe=" + "NIFTY50");'),
+    }
+    for name, files in bads.items():
+        assert _post_problems(files) != [], name
+    # what must pass: the route in a comment of the Api client, the service as it is, a screener page that names none of the banned words
+    assert _post_problems(add(API_CLIENT, "// the Screener's read, GET /api/screener, is made by services/screener-service.js")) == []
+    assert _post_problems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched, posted, Api is not named; no storage';")) == []
+    assert _post_problems(page("screener-model.js", "var pending = 3; var label = 'still being fetched';")) == []
+    assert _post_problems(add(svc, 'var note = "reads /api/screen-x is another name";')) == []
+    assert _post_problems(put("pages/screener-notes.txt", "reads /api/screener")) != []   # not a .js page file: the route rule still reads every file

@@ -664,6 +664,50 @@ function replayProblems(files) {
   });
   return problems;
 }
+// Screener (stage 8b): the page only reads. The text `/api/screener` may appear only in services/screener-service.js (and in comment lines of the Api client); there
+// the only call is `Api.get("/api/screener?universe=" + key)`, and the file holds none of post(, replayPost, replayGet, fetch. A page file `pages/screener*.js` holds none
+// of post(, replayPost, replayGet, Api., fetch, /api/, localStorage, sessionStorage, document.cookie, <form (comments included). No new sending list: POST_PATHS and
+// REPLAY_ACTIONS are untouched, and the rules above all still apply.
+const SCREENER_SERVICE = "services/screener-service.js";
+const SCREENER_ROUTE = "/api/screener";
+const SCREENER_CALL_OPEN = 'Api.get("';
+const SCREENER_CALL = /Api\.get\("\/api\/screener\?universe=" \+ /;
+const SCREENER_PAGE = /^pages\/screener[^/]*\.js$/;
+const SCREENER_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b/;
+const SCREENER_PAGE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form/i;
+function screenerProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    const text = files[rel];
+    text.split("\n").forEach((line, i) => {
+      if (!line.includes(SCREENER_ROUTE) || rel === SCREENER_SERVICE) return;
+      if (rel === API_CLIENT && line.trim().startsWith("//")) return;
+      problems.push(rel + ":" + (i + 1) + ": names " + SCREENER_ROUTE + " outside the screener service");
+    });
+    if (SCREENER_PAGE.test(rel)) { const m = SCREENER_PAGE_BANNED.exec(text); if (m) problems.push(rel + ": a screener page file names " + m[0]); }
+  }
+  const svc = files[SCREENER_SERVICE];
+  if (svc === undefined) return problems.concat([SCREENER_SERVICE + ": missing"]);
+  const banned = SCREENER_SERVICE_BANNED.exec(svc);
+  if (banned) problems.push(SCREENER_SERVICE + ": names " + banned[0]);
+  let calls = 0;
+  svc.split("\n").forEach((line, i) => {
+    if (line.trim().startsWith("//")) return;
+    const re = /\bApi\s*\.\s*(\w+)/g; let m;
+    while ((m = re.exec(line)) !== null) {
+      const call = SCREENER_CALL.exec(line.slice(m.index));
+      if (m[1] !== "get" || call === null || call.index !== 0) problems.push(SCREENER_SERVICE + ":" + (i + 1) + ': an Api call that is not Api.get("/api/screener?universe=" + ');
+      else calls++;
+    }
+    let at = -1;
+    while ((at = line.indexOf(SCREENER_ROUTE, at + 1)) >= 0) {
+      const call = SCREENER_CALL.exec(line);
+      if (call === null || call.index + SCREENER_CALL_OPEN.length !== at) problems.push(SCREENER_SERVICE + ":" + (i + 1) + ": the screener route is not the one read");
+    }
+  });
+  if (calls !== 1) problems.push(SCREENER_SERVICE + ": needs exactly one Api.get call (found " + calls + ")");
+  return problems;
+}
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
 function postProblems(files) {
   const problems = [];
@@ -699,7 +743,7 @@ function postProblems(files) {
       }
     });
   }
-  return problems.concat(replayProblems(files));
+  return problems.concat(replayProblems(files), screenerProblems(files));
 }
 function postLiterals(text) {
   const out = new Set(), re = /\bpost\("([^"\\]+)"/g; let m;
@@ -872,8 +916,8 @@ check("source scan, by mutation: every way round the allow-list or the network r
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;'})), []);
   // the orders list and the plain approvals read are not the banned routes
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";'})), []);
-  // the screener route of stage 8, the paper accounts read and a comment explaining the pieces rule are not banned
-  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// the screener lives at /api/screener\nvar a = "/api/screener", b = "/api/screen-x", c = "/api/paper-accounts";'})), []);
+  // the paper accounts read, "/api/screen-x" and a comment explaining the pieces rule are not banned (the screener route itself, stage 8b, is the service's alone: see the screener checks below)
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": 'var b = "/api/screen-x", c = "/api/paper-accounts";'})), []);
   assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// a path such as "/api/" + name is refused\nvar a = 1;'})), []);
   // the page's own scripts with src, and words that only contain "on", are fine in html
   assert.deepStrictEqual(postProblems(copy({"index.html": base["index.html"] + '\n<script src="/x.js"></script><p data-on="1">a on= b</p>\n'})), []);
@@ -946,6 +990,78 @@ check("source scan, by mutation: every way round the replay list fails", () => {
   assert.deepStrictEqual(postProblems(copy(add(svc, 'var ok = Api.replayGet("/replay/api/trial/" + s + "/lookup?ticker=SAMPLE-A");'))), []);
   assert.deepStrictEqual(postProblems(copy(add("pages/overview.js", 'var a = "/api/orders";'))), []);
   assert.notDeepStrictEqual(postProblems(copy({"pages/overview.js": 'IDEV.Api.post("/api/settings", {});'})), []);
+});
+
+check("source scan: the screener route is named in the screener service alone, and the Api client has no third list of sending addresses", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(screenerProblems(files), []);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(SCREENER_ROUTE)), [SCREENER_SERVICE]);
+  const code = files[SCREENER_SERVICE].split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.strictEqual(code.split(SCREENER_ROUTE).length - 1, 1); assert.strictEqual(code.match(new RegExp(SCREENER_CALL.source, "g")).length, 1);
+  const api = files[API_CLIENT];
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);
+  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS"]);   // two frozen lists, no third
+  assert.ok(!/screener/i.test(api), "the Api client names no screener address");
+});
+check("source scan, by mutation: every way to send from the Screener fails", () => {
+  const base = nextFiles(), copy = (f) => Object.assign({}, base, f), svc = SCREENER_SERVICE;
+  assert.deepStrictEqual(postProblems(base), []);
+  const add = (rel, line) => ({[rel]: (base[rel] || "") + "\n" + line + "\n"}), page = (name, line) => copy({["pages/" + name]: line});
+  const bads = {
+    "a post to the screener route in the service": copy(add(svc, 'Api.post("/api/screener", {});')),
+    "a post to the screener route with a query": copy(add(svc, 'Api.post("/api/screener?universe=NIFTY50", {});')),
+    "the route in a page": page("screener.js", 'var u = "/api/screener";'),
+    "the route with its query in a page": page("screener.js", 'var u = "/api/screener?universe=NIFTY50";'),
+    "the route in a page comment": page("screener.js", "// reads /api/screener"),
+    "the route in an unrelated page": copy({"pages/overview.js": 'var u = "/api/screener?universe=NIFTY50";'}),
+    "the route in an unrelated page comment": copy({"pages/overview.js": "// the screener lives at /api/screener"}),
+    "the route in another service": copy(add("services/research-service.js", 'Api.get("/api/screener?universe=NIFTY50");')),
+    "the route in app.js": copy(add("app.js", 'var u = "/api/screener";')),
+    "the route in index.html": copy({"index.html": base["index.html"] + "\n<!-- /api/screener -->\n"}),
+    "the route in a comment of another service": copy(add("services/research-service.js", "// /api/screener")),
+    "a get of another route in the screener service": copy(add(svc, 'Api.get("/api/state");')),
+    "a get with a computed path in the screener service": copy(add(svc, "Api.get(path);")),
+    "a get of the screener route with the key left out of the query": copy(add(svc, 'Api.get("/api/screener");')),
+    "a second get of the route": copy(add(svc, 'Api.get("/api/screener?universe=" + other);')),
+    "the route written twice on a line": copy(add(svc, 'var a = "/api/screener", b = Api.get("/api/screener?universe=" + key);')),
+    "a post in the screener service": copy(add(svc, "Api.post(path, {});")),
+    "a bare post word call in the screener service": copy(add(svc, "post(path, {});")),
+    "a replay post in the screener service": copy(add(svc, "Api.replayPost(path, {});")),
+    "a replay get in the screener service": copy(add(svc, "Api.replayGet(path);")),
+    "the replay names in a comment of the screener service": copy(add(svc, "// replayGet is not used here")),
+    "a fetch in the screener service": copy(add(svc, "fetch(path);")),
+    "a fetch in a comment of the screener service": copy(add(svc, "// never fetch here")),
+    "a spaced Api call in the screener service": copy(add(svc, 'Api . get("/api/screener?universe=" + k);')),
+    "another method on Api in the screener service": copy(add(svc, "Api.create({});")),
+    "a bracket call on Api in the screener service": copy(add(svc, 'Api["get"]("/api/screener?universe=" + k);')),
+    "Api.post in a screener page": page("screener.js", 'Api.post("/api/kill-switch", {});'),
+    "Api.get in a screener table": page("screener-table.js", 'IDEV.Api.get("/api/state");'),
+    "Api. in a screener page comment": page("screener-table.js", "// IDEV.Api.get is not used here"),
+    "replayPost in a screener page": page("screener.js", "IDEV.Api.replayPost(p, {});"),
+    "replayGet in a screener page": page("screener-head.js", "IDEV.Api.replayGet(p);"),
+    "replayPost with no Api before it in a screener page": page("screener.js", "var f = replayPost;"),
+    "a post call in a screener page": page("screener.js", "post(p, {});"),
+    "a spaced post call in a screener page": page("screener.js", "post (p, {});"),
+    "fetch in a screener page": page("screener.js", 'fetch("/x");'),
+    "fetch in a screener page comment": page("screener.js", "// uses fetch"),
+    "an api path in a screener page": page("screener.js", 'var u = "/api/state";'),
+    "localStorage in the screener model": page("screener-model.js", 'localStorage.setItem("a", "b");'),
+    "sessionStorage in a screener page": page("screener.js", "sessionStorage.x = 1;"),
+    "a cookie in a screener page": page("screener.js", 'document.cookie = "a=b";'),
+    "a form in a screener page": page("screener.js", 'var h = "<form>";'),
+    "an upper-case form in a screener page": page("screener.js", 'var h = "<FORM>";'),
+    "the pieces rule on the screener route": copy(add(svc, 'var u = "/api/" + "screener";')),
+    "the pieces rule on the screener route in a page": page("screener.js", 'var u = "/api/" + "screener";'),
+    "the screener service missing": (() => { const o = Object.assign({}, base); delete o[svc]; return o; })(),
+    "a second Api.get call with the allowed shape": copy(add(svc, 'Api.get("/api/screener?universe=" + "NIFTY50");'))
+  };
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  // what must pass: the route in a comment of the Api client, the service as it is, a screener page that names none of the banned words
+  assert.deepStrictEqual(postProblems(copy(add(API_CLIENT, "// the Screener's read, GET /api/screener, is made by services/screener-service.js"))), []);
+  assert.deepStrictEqual(postProblems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched, posted, Api is not named; no storage';")), []);
+  assert.deepStrictEqual(postProblems(page("screener-model.js", "var pending = 3; var label = 'still being fetched';")), []);
+  assert.deepStrictEqual(postProblems(copy(add(svc, 'var note = "reads /api/screen-x is another name";'))), []);
+  assert.notDeepStrictEqual(postProblems(page("screener-notes.txt", "reads /api/screener")), []);   // not a .js page file: the route rule still reads every file
 });
 
 check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {
