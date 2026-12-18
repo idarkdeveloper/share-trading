@@ -1,0 +1,32 @@
+/* The Replay page (home: the list of replays and New replay): dense, flat panels, fills from the tokens only. 12 px panel padding, 11 px upper-case mono labels,
+   tabular figures, rows about 32 px, every control at least 44 px with a focus ring. A return carries its arrow and sign as well as its colour. */
+.rp-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rp-page .section { padding: 12px; min-width: 0; }
+.rp-lead { margin: 0; padding: 8px 12px; font-size: 12px; line-height: 1.4; color: var(--text); border: 1px solid var(--edge-strong); border-radius: var(--radius); background: var(--panel-2); }
+.rp-line { margin: 0; padding: 6px 12px; font-size: 12px; line-height: 1.4; color: var(--text); border: 1px solid var(--tone, var(--edge)); border-radius: var(--radius); overflow-wrap: anywhere; }
+.rp-line[data-line="stopped"] { --tone: var(--warning); color: var(--warning); }
+.rp-line[data-line="running"] { --tone: var(--accent); }
+.rp-notice { display: flex; flex-direction: column; gap: 6px; }
+.rp-notice:empty { display: none; }
+.rp-note { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.rp-table { max-height: none; margin-top: 8px; }
+.rp-table table { min-width: 560px; }
+.rp-table th, .rp-table td { height: auto; min-height: 32px; padding: 4px 10px; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.rp-table th[data-align="right"], .rp-table td[data-align="right"] { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.rp-table td[data-tone] { color: var(--tone); font-family: var(--mono); }
+.rp-table td[data-tone="profit"] { --tone: var(--profit); }
+.rp-table td[data-tone="loss"] { --tone: var(--loss); }
+.rp-table td[data-tone="flat"], .rp-table td[data-tone="none"] { --tone: var(--muted); }
+.rp-table .rp-name { min-width: 160px; }
+.rp-table .rp-sub { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+.rp-table .rp-day { white-space: nowrap; }
+.rp-pill { display: inline-block; margin-left: 6px; padding: 0 6px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.rp-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 12px; margin: 8px 0 0; }
+.rp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rp-field label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rp-field input, .rp-field select { min-height: 44px; min-width: 0; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.rp-field input:focus-visible, .rp-field select:focus-visible, .rp-field input[type="date"]:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }   /* a date box has several stops inside it (day, month, year, the picker): the ring stays on all of them */
+.rp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0 0; }
+.rp-actions .ov-button { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.rp-status { font-size: 12px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.rp-open { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }

@@ -244,3 +244,25 @@ fundamentals provider whose results go through the engine's own `parse_summary`.
 | `state_tools_running` | the same three results, then a signal lab held part-way: the dashboard gives it no progress function, so its `running_jobs` message is empty. |
 
 What the engine does not supply, so the page shows "Not available" or leaves it out: a reason for an excluded screen row (`excluded` is on rows the screen drops), a deals histogram (today's page subtracts the cost in the browser; the engine's own post-charges means, medians and hit rates are shown instead), a share of resamples past a loss limit.
+
+## `replay-home.json` (the Replay page, home: the list of replays, the New replay form and the start jobs)
+
+Built by `build_home` in `tests/next_replay_answers.py` with the real replay engine (`ReplayApp`, `Trial`, `list_trials`, `App.run_background`) over fakes: invented prices for `SAMPLE-A` to `SAMPLE-E` and the three index
+symbols (`path()` of `tests/replay_fakes.py`), an invented index membership (`Sample Company A` to `E`), a fake news client and a fake deals fetcher. No real broker is built, nothing touches the network, and the
+only clock is the builder's (`ui._now` ticks one second at a time from 15 Dec 2026, 09:00 IST; the replay engine's own "today" is 9 Oct 2026), so a rebuild is the same on any day. Every answer is taken through
+`ReplayApp.route(method, path, query, body)`, the engine's own router, so the shapes, status codes and error words are the engine's. `tests/test_next_replay.py` rebuilds the file (also while the engine sees another
+year as today) and compares it, to a float tolerance, with the saved one. A failed read is written `{"__error": {"status", "message"}}`.
+
+| key | what it is |
+|---|---|
+| `meta` / `meta_ready` | `GET /replay/api/meta`: the earliest start (`2021-01-04`), the engine's today, the six universes, `claude_ready` false (no key) / true (a key set). |
+| `trials_none` | `GET /replay/api/trials` with no replay yet: `[]`. |
+| `trials` | the same with three replays, newest replay date first: `Sample replay two` (fresh, universe NIFTY50, dividends as cash), `Sample replay one` (one practice buy, then stepped a month: its three returns are fractions since the start) and a replay whose name is the markup `<img src=x onerror=alert(1)>` (the engine passes a hostile name through as text), ended. `ended` is the end day or null. |
+| `trials_failed` | the same route when the list cannot be read: 500, `OSError: ...`. |
+| `create_job` | the job route's answer for a start held part-way in the fake screen: `kind: "replay_create"`, `ok` null, the engine's own progress words. (The 202 answer of the POST is the same `Job.to_dict()`; its words depend on thread timing, so the held job is read through the job route.) |
+| `create_done` | the finished start: `ok` true, `message` "Replay Sample replay one started on 2021-03-15", `result: {slug}`. |
+| `create_failed`, `create_bad_start` | finished starts that failed, in the engine's words: "a replay called sample-replay-one already exists", "pick a start date in the past". |
+| `create_refused` | the answer a start gets, 202 with `ok: false`, `finished_at` set and "A replay step is still running (started 03:30 UTC); try again when it finishes.", while a replay step holds the one exclusive job slot. A refused attempt is never recorded, so its `id` is the id the next real job gets: `create_job` has the SAME `id` on purpose, and the page must never follow a refusal. |
+| `job_missing` | `GET /replay/api/job/999`: 404 "no such job". |
+
+What the engine does not supply, so the page shows "Not available": a return for a replay whose value is null (the list gives only the three fractions since the start, no money figures and no company names).
