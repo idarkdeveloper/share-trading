@@ -181,7 +181,7 @@ def test_a_real_stage_8b_shots_run_writes_only_screener_pictures_into_stage_8b_a
     assert r.returncode == 3 and "PARTIAL RUN" in r.stdout and "FAILED" not in r.stdout, r.stdout[-4000:] + r.stderr[-4000:]   # a narrowed run passes its states but is never the OK run
     assert {n: _digest(p) for n, p in stages.items()} == before, "a stage 8b run changed another stage's folder"
     made = sorted(p.name for p in (rebuild / "stage8b").glob("screener-*.jpg"))
-    assert made == sorted([f"screener-complete-{w}.jpg" for w in (1440, 1024, 768)] + ["screener-stale-1440.jpg"]), made
+    assert made == sorted([f"screener-complete-{w}.jpg" for w in (1440, 1024, 768, 390)] + ["screener-stale-1440.jpg"]), made
     assert (rebuild / "stage8b" / "not-a-screener-picture.jpg").exists()
     assert readme is None or keep.read_bytes() == readme
     assert not list((rebuild / "stage8b").glob("*.png"))

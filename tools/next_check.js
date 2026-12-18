@@ -65,6 +65,8 @@ let SHOTS_DIR8 = OUT8;
 let SHOTS_DIR8B = OUT8B;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
+const SIZES_8B = SIZES.concat([[390, 844], [412, 915]]);   // --stage8b also looks at two phone widths
+const PHONE_W = [390, 412];
 const QUALITY = 70;
 const QUALITY6 = 55;   // stage 6 pictures: long full pages, kept under 6.5 MB in all
 // Toasts hide part of a picture and are not part of the page: dismiss them (the button is the page's own) before a shot.
@@ -2375,7 +2377,70 @@ function stickyColumnProblems() {
   }
   return [...new Set(out)];
 }
-async function scStickyCheck(page, fail) {
+// Text that is cut off under the sticky Stock column (--stage8b). Measured from the real boxes at three sideways positions (0, the middle, as far right as it goes): the text of a cell or a
+// heading (a Range over its text nodes) never leaves its own cell on either side (so a right-aligned cell cannot spill leftwards under the Stock column), the cell does not overflow itself
+// (scrollWidth against clientWidth), and at position 0 every cell's text starts at or right of the Stock column's right edge. At any other position a cell may be under the Stock column only
+// whole or by the person's own scroll: its text must still sit inside its own box, and a partly covered cell must be one whose box really reaches under the column.
+function stickyClipProblems() {
+  const out = [], box = document.querySelector('#page .sc-table');
+  if (!box) return out;
+  const table = box.querySelector('table'), head = table.querySelector('thead th');
+  if (!head) return out;
+  const saved = box.scrollLeft, max = box.scrollWidth - box.clientWidth, name = (c) => `${c.tagName.toLowerCase()}[${c.getAttribute('data-col') || '?'}] "${(c.textContent || '').trim().slice(0, 24)}"`;
+  const textRect = (c) => {
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT), r = document.createRange();
+    let l = Infinity, rt = -Infinity, n = 0, t;
+    while ((t = w.nextNode())) { if (!t.nodeValue.trim()) continue; r.selectNodeContents(t); for (const q of r.getClientRects()) { if (q.width === 0) continue; l = Math.min(l, q.left); rt = Math.max(rt, q.right); n++; } }
+    return n ? { l: l, r: rt } : null;
+  };
+  for (const pos of [0, Math.round(max / 2), max]) {
+    box.scrollLeft = pos;
+    const edge = head.getBoundingClientRect().right;
+    for (const c of table.querySelectorAll('th, td')) {
+      const cr = c.getBoundingClientRect(), tr = textRect(c), first = c === c.parentElement.firstElementChild;
+      if (!tr) continue;
+      if (tr.l < cr.left - 0.5 || tr.r > cr.right + 0.5) out.push(`at scroll ${pos}, the text of ${name(c)} leaves its own cell (text ${Math.round(tr.l)}..${Math.round(tr.r)}, cell ${Math.round(cr.left)}..${Math.round(cr.right)})`);
+      if (c.scrollWidth > c.clientWidth + 1) out.push(`${name(c)} overflows itself (scrollWidth ${c.scrollWidth} over clientWidth ${c.clientWidth})`);
+      if (first) continue;
+      if (pos === 0 && tr.l < edge - 0.5) out.push(`at scroll 0 the text of ${name(c)} starts at ${Math.round(tr.l)}, under the Stock column that ends at ${Math.round(edge)}`);
+      if (pos !== 0 && tr.l < edge - 0.5 && tr.r > edge + 0.5 && cr.left >= edge - 0.5) out.push(`at scroll ${pos}, ${name(c)} is partly under the Stock column though its box is not`);
+    }
+  }
+  box.scrollLeft = saved;
+  return [...new Set(out)];
+}
+// The phone rules of the table (--stage8b, 600 px and narrower): the Stock column is no wider than 42% of the table's box; at scroll 0 at least two whole data columns and the start of a third are
+// beside it; and when the person scrolls sideways (the wheel here, a swipe on a phone) and lets go, the columns stop whole beside the Stock column: at 40% and 80% of the way, and again at the far end,
+// no heading or cell is partly under it (only the one column the end of the table leaves over may be, never one whose text is then unreadable: its own text stays inside its own box).
+async function scPhoneTableCheck(page, width, fail) {
+  const geo = () => page.evaluate(() => {
+    const box = document.querySelector('#page .sc-table'); if (!box) return null;
+    const table = box.querySelector('table'), ths = [...table.querySelectorAll('thead th')], br = box.getBoundingClientRect(), edge = ths[0].getBoundingClientRect().right;
+    return { box: br.width, max: box.scrollWidth - box.clientWidth, left: box.scrollLeft, stick: ths[0].getBoundingClientRect().width, edge, right: br.left + box.clientLeft + box.clientWidth,
+      cols: ths.slice(1).map((h) => { const r = h.getBoundingClientRect(); return { key: h.getAttribute('data-col'), l: r.left, r: r.right }; }) };
+  });
+  await page.evaluate(() => { const b = document.querySelector('#page .sc-table'); if (b) b.scrollLeft = 0; }); await page.waitForTimeout(300);
+  let g = await geo(); if (!g) return;
+  if (g.stick > g.box * 0.42 + 0.5) fail(`on a phone the Stock column is ${Math.round(g.stick)} px of the ${Math.round(g.box)} px table box (${Math.round(100 * g.stick / g.box)}%), over 42%`);
+  const whole = g.cols.filter((c) => c.l >= g.edge - 1 && c.r <= g.right + 1).length, started = g.cols.filter((c) => c.l >= g.edge - 1 && c.l < g.right - 8 && c.r > g.right + 1).length;
+  if (whole < 2 || started < 1) fail(`at scroll 0 on a phone ${whole} whole data columns and ${started} started ones are beside the Stock column (wanted 2 and 1)`);
+  if (g.max <= 0) return;
+  const box = page.locator('#page .sc-table'), bb = await box.boundingBox();
+  await page.mouse.move(bb.x + bb.width * 0.7, bb.y + 60);
+  for (const frac of [0.4, 0.8, 2]) {
+    const want = frac >= 1 ? g.max : Math.round(g.max * frac);
+    for (let k = 0; k < 6; k++) { const cur = (await geo()).left; if (Math.abs(cur - want) < 40 || (frac >= 1 && cur >= g.max - 1)) break; await page.mouse.wheel(Math.max(-300, Math.min(300, want - cur)), 0); await page.waitForTimeout(120); }
+    await page.waitForTimeout(500);
+    const h = await geo()
+    const under = h.cols.filter((c) => c.l < h.edge - 1 && c.r > h.edge + 1);
+    if (frac < 1 && under.length) fail(`after scrolling to ${Math.round(h.left)} of ${Math.round(h.max)} on a phone the columns ${under.map((c) => c.key).join(', ')} are partly under the Stock column`);
+    if (frac >= 1 && under.length > 1) fail(`at the far end on a phone ${under.length} columns are partly under the Stock column: ${under.map((c) => c.key).join(', ')}`);
+    if (frac >= 1 && h.cols.length && h.cols[h.cols.length - 1].r > h.right + 2) fail('at the far end the last column is not wholly in view');
+  }
+  await page.evaluate(() => { document.querySelector('#page .sc-table').scrollLeft = 0; });
+}
+async function scStickyCheck(page, fail, width) {
+  (await page.evaluate(stickyClipProblems)).slice(0, 8).forEach((p) => fail(p));
   (await page.evaluate(stickyColumnProblems)).slice(0, 6).forEach((p) => fail(p));
   const row = page.locator('#page tbody tr[data-symbol]').first();
   if (await row.count()) { await row.hover(); (await page.evaluate(stickyColumnProblems)).slice(0, 3).forEach((p) => fail(`with the pointer on a row, ${p}`)); await page.mouse.move(0, 0); }
@@ -2694,7 +2759,8 @@ async function screenerStrict(page, st, width, fail) {
   for (const bad of [/Strong\s+buy/i, /Strong\s+sell/i, /\bSummary\b/, /\btv_summary/i]) if (bad.test(html)) fail(`the page's markup holds ${bad}`);
   if (await page.locator('#page img, #page iframe, #page script, #page object, #page embed').count()) fail('markup from engine text became an element');
   await scRatingCheck(page, fail);
-  await scStickyCheck(page, fail);
+  await scStickyCheck(page, fail, width);
+  if (width <= 600) await scPhoneTableCheck(page, width, fail);
 }
 // A stock that leaves the list while its details are open: the drawer closes by itself, focus goes to the table's heading (there is no row to give it to), the page says so in its live line, and the address
 // no longer names the stock.
@@ -2766,13 +2832,13 @@ function sc8bDefs() {
   const mk = (name, shotWidths, o) => Object.assign({ name, shotWidths, stage8b: true, widths: W3 }, o);
   const list = (key, a) => ({ [key]: a });
   return [
-    mk('complete', W3, { lists: list('NIFTY50', fx.complete), flow: true }),
+    mk('complete', W3.concat([390]), { lists: list('NIFTY50', fx.complete), flow: true }),
     mk('filling', [1440], { hash: 'screener?c=all&u=NIFTY50', lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : fx.pending) }, expect: base.filling.expect, noCounts: true, timeline: 'filling' }),
     mk('typing', [1440], { late: true, hash: 'screener?u=NIFTY50', lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : fx.pending) }, timeline: 'typing', reads: 'custom', noCounts: true }),
     mk('stale', [1440], { lists: list('NIFTY50', fx.stale), expect: base.stale.expect }),
     mk('big-list', [1440], { hash: 'screener?u=NIFTY500', lists: list('NIFTY500', scFor('NIFTY500', fx.complete)), expect: base['big-list'].expect, timeline: 'big-list-before', reads: 'custom' }),
     mk('big-list-loaded', [1440], { hash: 'screener?u=NIFTY500', press: true, lists: list('NIFTY500', scFor('NIFTY500', fx.complete)) }),
-    mk('failed-refresh', [1440], { late: true, retry: 'later', allow: [{ path: '/api/screener', status: 500 }], lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : n === 0 ? fx.pending : raw.failed) }, timeline: 'failed-refresh', reads: 'custom' }),
+    mk('failed-refresh', [1440, 390], { late: true, retry: 'later', allow: [{ path: '/api/screener', status: 500 }], lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : n === 0 ? fx.pending : raw.failed) }, timeline: 'failed-refresh', reads: 'custom' }),
     mk('read-failed', [1440], { allow: [{ path: '/api/screener', status: 500 }], lists: list('NIFTY50', raw.failed), expect: base['read-failed'].expect, retry: true }),
     mk('dead', [1440], { hash: 'screener?u=NIFTY100', press: true, lists: list('NIFTY100', scFor('NIFTY100', fx.dead)), expect: base.dead.expect, retry: true, timeline: 'dead' }),
     mk('holdings', [1440], { hash: 'screener?u=HOLDINGS', lists: list('HOLDINGS', fx.holdings), expect: ['Held'] }),
@@ -2783,7 +2849,7 @@ function sc8bDefs() {
     mk('presets', [1440], { hash: 'screener?p=dividend&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
     mk('sorted', [1440], { hash: 'screener?s=ret_1y.desc&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
     mk('search', [1440], { hash: 'screener?q=sample-c&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
-    mk('drawer', [1440, 768], { late: true, drawer: 'in', answers: researchAnswers('drawer'), lists: list('NIFTY50', fx.complete) }),
+    mk('drawer', [1440, 768, 390], { late: true, drawer: 'in', answers: researchAnswers('drawer'), lists: list('NIFTY50', fx.complete) }),
     mk('drawer-us', [1440], { late: true, drawer: 'us', hash: 'screener?u=SP500_US', press: true, lists: list('SP500_US', scFor('SP500_US', fx.us)) }),
     mk('drawer-leaves', [1440], { late: true, leaves: true, hash: 'screener?u=NIFTY50', lists: { NIFTY50: (n, st) => (st.leaveNow ? without(fx.pending, 'SAMPLE-A') : fx.pending) } }),
     mk('export', [1440], { export: true, lists: list('NIFTY50', fx.complete) }),
@@ -2794,11 +2860,13 @@ function sc8bDefs() {
     mk('hostile', [1440], { widths: [1440], lists: list('NIFTY50', raw.complete), expect: ['<img src=x onerror=alert(1)>'] })
   ];
 }
+const SC_PHONE = { complete: [390, 412], filling: [390], 'failed-refresh': [390, 412], filters: [390], 'big-list': [390], drawer: [390], 'stopped-drawer': [390], typing: [390] };   // the states looked at on a phone
 async function runStage8b(browser, base, problems, shots) {
   const only = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null;
   for (const def of sc8bDefs()) {
     if (only && !only.includes(def.name)) continue;
-    for (const size of SIZES.filter((s) => def.widths.includes(s[0]))) {
+    def.widths = def.widths.concat(SC_PHONE[def.name] || []);
+    for (const size of SIZES_8B.filter((s) => def.widths.includes(s[0]))) {
       const st = scBuild(def); st.handler = scHandler(st); st.shots = shots;
       await checkOne(browser, base, 'screener', size, problems, shots, st);
     }

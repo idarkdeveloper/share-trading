@@ -247,3 +247,18 @@ def test_the_browser_checks_rating_words_catch_a_badge_a_footnote_and_a_csv_cell
         assert bad(text) == [], text
     assert _node_json("c.csvCells('\"# Nifty 50 \u00b7 x\"\\r\\nStock,Name,Note\\r\\nA,\"Sell, now\",Buy\\r\\n')") == ["# Nifty 50 \u00b7 x", "Stock", "Name", "Note", "A", "Sell, now", "Buy"]
     assert _node_json("c.ratingProblems(c.csvCells('Stock,Note\\r\\nA,Sell\\r\\n').map((x) => ({where: 'cell', text: x})))") != []
+
+
+def test_phone_rules_of_the_screener_table_are_in_the_css_and_the_browser_check_looks_at_phone_widths():
+    """Plain text checks (no browser): the 600 px rules cap the Stock column and make a swipe stop on a whole column, and --stage8b looks at 390 and 412 px."""
+    css = (HERE.parent / "trading_agent" / "ui" / "next" / "styles" / "screener.css").read_text(encoding="utf-8")
+    phone = css[css.index("@media (max-width: 600px)"):]
+    for rule in ("38cqw", "scroll-snap-type: x mandatory", "scroll-snap-align: start", "text-overflow: ellipsis"):
+        assert rule in phone, rule
+    assert "white-space: nowrap; min-width: max-content" in css
+    tool = (HERE.parent / "tools" / "next_check.js").read_text(encoding="utf-8")
+    assert "[390, 844], [412, 915]" in tool and "stickyClipProblems" in tool and "scPhoneTableCheck" in tool
+    for state in ("complete", "filling", "failed-refresh", "filters", "big-list", "drawer", "stopped-drawer", "typing"):
+        assert f"'{state}': [390" in tool.replace(f"{state}: [390", f"'{state}': [390") or f"{state}: [390" in tool, state
+    html = (HERE.parent / "trading_agent" / "ui" / "next" / "pages" / "screener-table.js").read_text(encoding="utf-8")
+    assert 'class="sc-sym" title=' in html and "sc-badges" in html
