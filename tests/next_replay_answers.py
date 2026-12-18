@@ -63,8 +63,8 @@ class _News:
 
 
 class _Deals:
-    def fetch(self, kind: str, start: Any, end: Any) -> list[Any]:
-        return []
+    def fetch(self, kind: str, start: Any, end: Any) -> tuple[list[Any], bool]:
+        return [], True
 
 
 def _market() -> FakeSource:
@@ -79,6 +79,14 @@ def _universe() -> FakeUniverse:
     u = FakeUniverse(symbols=SYMBOLS)
     u.current = [{"symbol": s, "name": f"Sample Company {s[-1]}", "industry": "Sample Industry"} for s in SYMBOLS]
     return u
+
+
+def _loads(prices: Any, symbol: str) -> bool:
+    try:
+        prices.history(symbol, "1y")
+        return True
+    except Exception:  # noqa: BLE001 - the real screen skips a symbol that fails, and the step then fails on the recorded fetch error
+        return False
 
 
 class Gate:
@@ -97,8 +105,9 @@ class Gate:
         self.release.set()
 
 
-def make(root: Path, *, key: str | None = None, gate: Gate | None = None) -> tuple[App, ReplayApp]:
-    """An App over practice settings (market "in", the state folder `root`) and the real ReplayApp over the fakes. `key` is the Anthropic key setting (None: Claude not ready)."""
+def make(root: Path, *, key: str | None = None, gate: Gate | None = None, source: Any = None, client: Any = None, fetcher: Any = None, tolerant: bool = False) -> tuple[App, ReplayApp]:
+    """An App over practice settings (market "in", the state folder `root`) and the real ReplayApp over the fakes. `key` is the Anthropic key setting (None: Claude not ready).
+    `source` is another fake price source (default `_market()`), `client` a fake Anthropic client (the engine's own client_factory is then used), `fetcher` another fake deals fetcher, `tolerant` a screen that skips a symbol whose prices cannot be loaded (as the real screen does)."""
     root = Path(root)
     settings = dataclasses.replace(_settings(root), anthropic_api_key=key, watch_investor="Sample Investor One", watch_investors=["Sample Investor One", "Sample Investor Two"])
     app = App(settings, dotenv=None)
@@ -107,9 +116,11 @@ def make(root: Path, *, key: str | None = None, gate: Gate | None = None) -> tup
         if gate is not None and gate.armed:
             gate.entered.set()
             gate.release.wait(20)
+        if tolerant:
+            members = [m for m in members if _loads(prices, m["symbol"])]
         return top_by_6m(members, prices, top)
-    r = ReplayApp(app, source=_market(), universe_factory=lambda name: _universe(), news_client=_News(), client_factory=None, today_fn=lambda: TODAY,
-                  screen_fn=screen, deals_fetcher=_Deals())
+    r = ReplayApp(app, source=source if source is not None else _market(), universe_factory=lambda name: _universe(), news_client=_News(),
+                  client_factory=(lambda: client) if client is not None else None, today_fn=lambda: TODAY, screen_fn=screen, deals_fetcher=fetcher if fetcher is not None else _Deals())
     app._replay = r
     return app, r
 
@@ -248,3 +259,264 @@ def build_home(root: Path) -> dict[str, Any]:
         _wait(held)
         assert held.ok, held.message
     return {k: out[k] for k in ("meta", "meta_ready", "trials_none", "trials", "trials_failed", "create_job", "create_done", "create_failed", "create_refused", "create_bad_start", "job_missing")}
+
+
+# ======================= the open replay (stage 8a, task 4) ==========================================================================================================
+"""`build_trial(root)` returns the contents of `tests/fixtures/next/replay-trial.json`: the snapshot of one replay at each state the engine can produce, the answers of a step and of
+End, the deals summary of an ended replay, and two cuts of the server's own state. Every answer is taken through `ReplayApp.route` over the same fakes as the home.
+
+The invented market of these builds: SAMPLE-C falls by almost half on 15 Jul 2026 (the agent's trailing stop sells it), and SAMPLE-E stops trading on 30 Jun 2026 (a holding of it is
+suspended some weeks later). Replays start on 1 Jun 2026 (the engine's "today" is 9 Oct 2026), so what happened next is a few weeks long and the fixture stays small; `ended_long`
+starts on 1 Sep 2025 and steps a year, so it spans more than 365 days.
+
+  fresh                  just created: one race point, no summary, picks set
+  stepped                two monthly steps, practice buys and a sell, a stop by the agent, a summary, one Claude entry from the fake client, a blind test read from a saved report
+                         (the replay's name carries markup, the engine passing it through as text; so does Claude's summary, and SAMPLE-D's company name in the picks)
+  stepped_suspended      a practice holding of SAMPLE-E more than 7 days after its last trade
+  ended / end_answer     stepped, then ended: the Scorecard with graded Claude rows, and what happened next (`end_answer` is what POST end answers, `ended` what a later read answers)
+  ended_offline          the same ended replay reopened by a second ReplayApp whose price source cannot be read: `next` is {error}
+  ended_long             an ended replay of more than a year (the Scorecard's a-year figure shows)
+  busy                   the snapshot read while a step holds the replay: 409 in the engine's words;  step_busy: the same words for a second step
+  step_job / step_running / step_done / step_failed / step_refused / step_ended_refused   a step: the POST's answer, the job route's answer while it runs (the engine's own progress words),
+                         when it is done, when the price load fails (nothing changed), the answer of a step refused because another job holds the engine's one exclusive slot (202, ok false,
+                         not recorded), and a step on an ended replay (a job that fails, as the engine does it: the route itself answers 202)
+  missing                the snapshot of a replay that does not exist (404)
+  followed / followed_none / followed_not_ended   the deals summary of an ended replay, with priced deals from the fake fetcher, with none public, and asked for too early (400)
+  state_running / state_halted   `App.snapshot()` cut to what the page reads (`now`, `halt`, `running_jobs`)"""
+from trading_agent import killswitch  # noqa: E402
+from trading_agent.quiver import DisclosedTrade  # noqa: E402
+
+CLIENT_SUMMARY = f"{MARKUP} The market is calm; the practice portfolio is mostly in stocks that have been rising."
+FOLLOWED_INVESTOR = "SAMPLE INVESTOR ONE"           # a bulk deal names the investor in capitals; the engine matches the followed name without regard to case
+
+
+def _trial_market(*, fail: str | None = None) -> FakeSource:
+    """The home's market, with SAMPLE-C halving-ish on 15 Jul 2026 and SAMPLE-E ending on 30 Jun 2026. `fail`: a symbol whose price download fails with a network error (not a missing symbol)."""
+    bars = {
+        "^NSEI": _path(10_000, 0.0004), "MID150BEES": _path(100, 0.0005), "NIFTYBEES": _path(150, 0.0004),
+        "SAMPLE-A": _path(100, 0.0012), "SAMPLE-B": _path(200, 0.0009), "SAMPLE-C": _path(300, 0.0006),
+        "SAMPLE-D": _path(400, 0.0003), "SAMPLE-E": _path(500, -0.0002, end="2026-06-30"),
+    }
+    bars["SAMPLE-C"] = [({**b, "close": round(b["close"] * 0.55, 4), "adj_close": round(b["adj_close"] * 0.55, 4)} if b["date"] >= "2026-07-15" else b) for b in bars["SAMPLE-C"]]
+    src = FakeSource(bars)
+    if fail:
+        inner = src.history
+
+        def history(symbol: str, range_: str = "2y") -> list[dict[str, Any]]:
+            if symbol.upper() == fail:
+                raise OSError("the price download failed (fixture)")
+            return inner(symbol, range_)
+        src.history = history  # type: ignore[method-assign]
+    return src
+
+
+class _Offline:
+    """A price source that cannot be read at all (a laptop with no connection): every call raises LookupError, the engine's word for "no history"."""
+
+    def history(self, symbol: str, range_: str = "2y") -> list[dict[str, Any]]:
+        raise LookupError(f"Yahoo returned no history for {symbol} (fixture: offline)")
+
+    def dividends(self, symbol: str, range_: str = "10y") -> list[dict[str, Any]]:
+        return []
+
+
+class _Claude:
+    """The fake Anthropic client: one forced tool call with a recommendation on SAMPLE-D that goes the way it said, and one on SAMPLE-E that does not."""
+
+    def __init__(self) -> None:
+        from types import SimpleNamespace
+        self.messages = self
+        self._ns = SimpleNamespace
+
+    def create(self, **kw: Any) -> Any:
+        return self._ns(model="claude-sample", content=[self._ns(type="tool_use", input={"summary": CLIENT_SUMMARY, "recommendations": [
+            {"action": "buy", "ticker": "SAMPLE-D", "headline": "Steady rise", "rationale": "The price has risen on most days of the last months.", "confidence": "medium"},
+            {"action": "sell", "ticker": "SAMPLE-A", "headline": "Stretched", "rationale": "It has run up faster than the market.", "confidence": "low"}]})])
+
+
+class _Followed:
+    """Bulk deals by the followed investor, public during the replays: what a fetch of NSE would return, as `(rows, complete)`."""
+
+    def __init__(self, rows: list[DisclosedTrade]) -> None:
+        self.rows = rows
+
+    def fetch(self, kind: str, start: Any, end: Any) -> tuple[list[Any], bool]:
+        return [t for t in self.rows if t.source == kind and start.isoformat() <= t.transaction_date <= end.isoformat()], True
+
+
+def _bulk(day: str, ticker: str, who: str = FOLLOWED_INVESTOR) -> DisclosedTrade:
+    return DisclosedTrade(source="bulk", investor=who, ticker=ticker, transaction="Purchase", transaction_date=day, report_date=day, size="35000 sh @ ₹1000.0", raw={"name": f"Sample Company {ticker[-1]}"})
+
+
+def _post(r: ReplayApp, slug: str, action: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
+    return _ask(r, "POST", f"/replay/api/trial/{slug}/{action}", None, body if body is not None else {})
+
+
+def _stepped(app: App, r: ReplayApp, slug: str, by: str = "month") -> dict[str, Any]:
+    st, j = _post(r, slug, "step", {"by": by})
+    assert st == 202 and j["ok"] is None, (st, j)
+    job = app.jobs[j["id"] - 1]
+    _wait(job)
+    assert job.ok, job.message
+    return json.loads(json.dumps(job.to_dict()))
+
+
+def _snapshot(r: ReplayApp, slug: str) -> dict[str, Any]:
+    st, snap = _ask(r, "GET", f"/replay/api/trial/{slug}")
+    assert st == 200, (st, snap)
+    return snap
+
+
+def _universe_marked() -> FakeUniverse:
+    u = _universe()
+    u.current[3]["name"] = MARKUP    # SAMPLE-D's company name, as a hostile name would come from a list
+    return u
+
+
+def _build_stepped(root: Path, name: str, *, claude: bool, fetcher: Any = None) -> tuple[App, ReplayApp, str]:
+    """A replay of two monthly steps with practice trades and, when `claude`, one ask."""
+    app, r = make(root, key=KEY, source=_trial_market(), client=_Claude() if claude else None, fetcher=fetcher)
+    r.universe_factory = lambda n: _universe_marked()
+    slug = _started(app, r, _body(name, "2026-06-01"))["result"]["slug"]
+    for body in ({"symbol": "SAMPLE-D", "side": "buy", "qty": 5}, {"symbol": "SAMPLE-B", "side": "buy", "notional": 20000}):
+        st, o = _post(r, slug, "order", body)
+        assert st == 200 and o["ok"] is True, (st, o)
+    _stepped(app, r, slug)
+    st, o = _post(r, slug, "order", {"symbol": "SAMPLE-D", "side": "sell", "qty": 5})
+    assert st == 200
+    if claude:
+        st, entry = _post(r, slug, "ask", {})
+        assert st == 200 and entry["hindsight"] is True, (st, entry)
+    _stepped(app, r, slug)
+    return app, r, slug
+
+
+def _blind(root: Path) -> None:
+    """A saved blind test of invented results, read by the page's snapshot (blind.latest_verdict)."""
+    from trading_agent.replay import blind
+    blind.save_report(root, {"run_at": "2026-12-14T10:00:00+05:30", "model": "claude-sample", "complete": True, "summary": {
+        "verdict": "no sign that the company's name changed the answer", "cases": 12, "stance_flips": 1, "mean_abs_confidence_gap": 4.5, "net_flips": 0, "net_gap": 1.0,
+        "noise_flips": 2, "mean_noise_gap": 5.0, "possible_hindsight": 0, "hindsight_signature_cases": 0, "scored_cases": 12}}, today="2026-12-14")
+
+
+def _cut(app: App) -> dict[str, Any]:
+    with mock.patch.object(App, "deals", lambda self: []), mock.patch.object(App, "holidays", None):
+        snap = app.snapshot()
+    return {"now": NOW.astimezone(ui_mod.timezone.utc).isoformat(timespec="seconds"), "halt": snap["halt"], "running_jobs": snap["running_jobs"]}
+
+
+def build_trial(root: Path) -> dict[str, Any]:
+    root = Path(root)
+    out: dict[str, Any] = {}
+    with _World():
+        # a replay just created
+        app, r = make(root / "fresh", source=_trial_market())
+        slug = _started(app, r, _body("Sample replay one", "2026-06-01"))["result"]["slug"]
+        out["fresh"] = _snapshot(r, slug)
+        st, body = _ask(r, "GET", "/replay/api/trial/no-such-replay")
+        assert st == 404
+        out["missing"] = _error(st, body)
+
+        # stepped twice, with practice trades, a stop by the agent, an ask and a blind test
+        _blind(root / "stepped")
+        app, r, slug = _build_stepped(root / "stepped", MARKUP, claude=True)
+        out["stepped"] = _snapshot(r, slug)
+        st, body = _ask(r, "GET", f"/replay/api/trial/{slug}/deals-summary")
+        assert st == 400
+        out["followed_not_ended"] = _error(st, body)
+
+        # a practice holding of a stock that stopped trading
+        app, r = make(root / "suspended", source=_trial_market())
+        slug = _started(app, r, _body("Sample replay one", "2026-06-01"))["result"]["slug"]
+        _post(r, slug, "order", {"symbol": "SAMPLE-E", "side": "buy", "qty": 10})
+        _stepped(app, r, slug)
+        _stepped(app, r, slug)
+        out["stepped_suspended"] = _snapshot(r, slug)
+
+        # ended, and what following the followed investor's buys would have returned
+        deals = _Followed([_bulk("2026-06-03", "SAMPLE-A"), _bulk("2026-06-10", "SAMPLE-B"), _bulk("2026-06-12", "SAMPLE-B"), _bulk("2026-06-15", "SAMPLE-C", "SAMPLE INVESTOR TWO")])
+        app, r, slug = _build_stepped(root / "ended", "Sample replay two", claude=True, fetcher=deals)
+        st, out["end_answer"] = _post(r, slug, "end")
+        assert st == 200 and out["end_answer"]["trial"]["ended"]
+        out["ended"] = _snapshot(r, slug)
+        assert out["ended"]["scorecard"] == out["end_answer"]["scorecard"] and out["ended"]["next"] and "error" not in out["ended"]["next"]
+        st, out["followed"] = _ask(r, "GET", f"/replay/api/trial/{slug}/deals-summary")
+        assert st == 200 and out["followed"]["priced"] >= 1, out["followed"]
+        st, out["step_ended_job"] = _post(r, slug, "step", {"by": "week"})
+        assert st == 202
+        _wait(app.jobs[out["step_ended_job"]["id"] - 1])
+        st, out["step_ended_refused"] = _ask(r, "GET", f"/replay/api/job/{out['step_ended_job']['id']}")
+        assert out["step_ended_refused"]["ok"] is False and out["step_ended_refused"]["message"] == "this replay has ended; it is read-only"
+        del out["step_ended_job"]
+        app2, r2 = make(root / "ended", key=KEY, source=_Offline())
+        out["ended_offline"] = _snapshot(r2, slug)
+        assert out["ended_offline"]["next"]["error"].startswith("What happened next needs price data that could not be loaded")
+
+        app, r, slug = _build_stepped(root / "ended-none", "Sample replay two", claude=False, fetcher=_Followed([]))
+        _post(r, slug, "end")
+        st, out["followed_none"] = _ask(r, "GET", f"/replay/api/trial/{slug}/deals-summary")
+        assert st == 200 and out["followed_none"]["deals"] == 0
+
+        # more than a year
+        app, r = make(root / "long", source=_trial_market())
+        slug = _started(app, r, _body("Sample replay three", "2025-09-01"))["result"]["slug"]
+        _post(r, slug, "order", {"symbol": "SAMPLE-A", "side": "buy", "qty": 20})
+        _stepped(app, r, slug, "year")
+        _post(r, slug, "end")
+        out["ended_long"] = _snapshot(r, slug)
+
+        # a step, held part-way
+        gate = Gate()
+        app, r = make(root / "steps", gate=gate, source=_trial_market())
+        slug = _started(app, r, _body("Sample replay one", "2026-06-01"))["result"]["slug"]      # job 1
+        gate.arm()
+        st, out["step_job"] = _post(r, slug, "step", {"by": "month"})                            # job 2
+        assert st == 202 and out["step_job"]["ok"] is None and gate.entered.wait(10)
+        step = app.jobs[out["step_job"]["id"] - 1]
+        _wait_message(step, "rebalancing the agent on 2026-07-01")
+        st, out["step_running"] = _ask(r, "GET", f"/replay/api/job/{step.id}")
+        st, body = _ask(r, "GET", f"/replay/api/trial/{slug}")
+        assert st == 409
+        out["busy"] = _error(st, body)
+        st, body = _post(r, slug, "step", {"by": "week"})
+        assert st == 409 and body["error"] == out["busy"]["__error"]["message"]
+        out["step_busy"] = _error(st, body)
+        gate.let_go()
+        _wait(step)
+        st, out["step_done"] = _ask(r, "GET", f"/replay/api/job/{step.id}")
+        assert out["step_done"]["ok"] is True and out["step_done"]["result"]["to"] == "2026-07-01"
+        _stepped(app, r, slug)                                                                   # to 2026-08-01; the next step crosses the August rebalance
+        gate.arm()
+        st, j = _post(r, slug, "step", {"by": "month"})
+        assert st == 202 and gate.entered.wait(10)
+        held = app.jobs[j["id"] - 1]
+        _wait_message(held, "rebalancing the agent on 2026-08-03")
+        out["state_running"] = _cut(app)
+        assert [x["kind"] for x in out["state_running"]["running_jobs"]] == ["replay_step"]
+        gate.let_go()
+        _wait(held)
+        # a start held in the screen takes the engine's one exclusive slot: a step is refused (202, ok false, not recorded)
+        gate.arm()
+        st, c = _ask(r, "POST", "/replay/api/trials", None, _body("Sample replay two", "2026-06-01"))
+        assert st == 202 and gate.entered.wait(10)
+        created = app.jobs[c["id"] - 1]
+        n_jobs = len(app.jobs)
+        st, out["step_refused"] = _post(r, slug, "step", {"by": "week"})
+        assert st == 202 and out["step_refused"]["ok"] is False and out["step_refused"]["finished_at"] and len(app.jobs) == n_jobs
+        gate.let_go()
+        _wait(created)
+
+        # a step whose price download fails: nothing changes
+        app, r = make(root / "steps", source=_trial_market(fail="SAMPLE-B"), tolerant=True)
+        st, j = _post(r, slug, "step", {"by": "week"})
+        assert st == 202
+        _wait(app.jobs[j["id"] - 1])
+        st, out["step_failed"] = _ask(r, "GET", f"/replay/api/job/{j['id']}")
+        assert out["step_failed"]["ok"] is False, out["step_failed"]
+
+        # the server's state with the kill switch engaged
+        app, r = make(root / "halted")
+        killswitch.engage(app.settings, by="sample", now=NOW - timedelta(minutes=5))
+        out["state_halted"] = _cut(app)
+        assert out["state_halted"]["halt"] and out["state_halted"]["running_jobs"] == []
+    return out

@@ -266,3 +266,27 @@ year as today) and compares it, to a float tolerance, with the saved one. A fail
 | `job_missing` | `GET /replay/api/job/999`: 404 "no such job". |
 
 What the engine does not supply, so the page shows "Not available": a return for a replay whose value is null (the list gives only the three fractions since the start, no money figures and no company names).
+
+## `replay-trial.json` (the Replay page, an open replay: controls, race, summary, Scorecard, What happened next, Deals you could have followed)
+
+Built by `build_trial` in `tests/next_replay_answers.py` with the same real engine and fakes as `replay-home.json`, over an invented market in which `SAMPLE-C` falls by almost half on 15 Jul 2026 (the agent's trailing stop sells
+it) and `SAMPLE-E` stops trading on 30 Jun 2026. Replays start on 1 Jun 2026 (the engine's today is 9 Oct 2026); `ended_long` starts on 1 Sep 2025 and steps a year. A fake Anthropic client answers one ask; a fake deals fetcher
+returns bulk deals by `SAMPLE INVESTOR ONE` and `TWO`; nothing touches the network; the clock is the builder's. A failed read is `{"__error": {"status", "message"}}`. Markup (`<img src=x onerror=alert(1)>`) is in the stepped
+replay's name, in Claude's summary and in SAMPLE-D's company name in the picks.
+
+| key | what it is |
+|---|---|
+| `fresh` | the snapshot of a replay just created: one race point, `summary` null, `picks` set. |
+| `stepped` | two monthly steps, practice buys and a sell, a stop by the agent, the engine's summary, one Claude entry, a `blind_test` read from a saved report; not ended (`scorecard` and `next` null). |
+| `stepped_suspended` | a practice holding of SAMPLE-E more than 7 days after its last trade (`suspended` true). |
+| `ended`, `end_answer` | the same kind of replay ended: the Scorecard with graded Claude rows and `next` (rupee curves after the end). `end_answer` is what `POST end` answers, `ended` what a later read answers. |
+| `ended_offline` | the ended replay reopened by a ReplayApp whose price source cannot be read: `next` is `{error}`. |
+| `ended_long` | an ended replay of more than a year (the Scorecard's a-year figure shows). |
+| `busy`, `step_busy` | 409 in the engine's words, "A step is running for this replay; try again when it finishes.", for the snapshot and for a second step. |
+| `missing` | 404 "no such replay". |
+| `step_job`, `step_running`, `step_done` | one step: the POST's answer, the job route's answer while it runs (the engine's own progress words) and when it is done. They share one id and start time. |
+| `step_failed` | the job route's answer when the price download fails: "RuntimeError: Price data could not be loaded for SAMPLE-B: ...; nothing was changed — try again". |
+| `step_refused` | a step refused while another job holds the engine's one exclusive slot: 202, `ok` false, `finished_at` set, not recorded. |
+| `step_ended_refused` | a step on an ended replay: the route answers 202 and the job fails with "this replay has ended; it is read-only" (the plan said 400; the engine does it this way). |
+| `followed`, `followed_none`, `followed_not_ended` | `GET deals-summary` of an ended replay with priced deals, with none public, and asked before the end (400). |
+| `state_running`, `state_halted` | `App.snapshot()` cut to `now`, `halt`, `running_jobs`: a replay step running, and the kill switch engaged. |

@@ -8,13 +8,13 @@ const ReplayService = require(path.join(dir, "services", "replay-service.js"));
 
 const failures = []; let n = 0;
 const pending = [];
-function check(name, fn) { n++; pending.push({name, fn}); }
+function check(name, fn, ms) { n++; pending.push({name, fn, ms}); }
 const LIMIT_MS = 5000;
 let finished = false;
 process.on("exit", () => { if (!finished) { failures.push("harness stopped before every check finished (a check never settled)"); console.log(JSON.stringify({n, failures})); process.exitCode = 1; } });
-function withLimit(p) {
+function withLimit(p, ms) {
   let timer;
-  const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + LIMIT_MS + " ms")), LIMIT_MS); });
+  const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + (ms || LIMIT_MS) + " ms")), ms || LIMIT_MS); });
   return Promise.race([p, limit]).finally(() => clearTimeout(timer));
 }
 // a client double that records every call; create(opts) records the time limit asked for and gives back the same double
@@ -643,8 +643,492 @@ check("replay page: the lead line says nothing here reaches a real order", async
   const r = pageRig(); await r.page.render(r.root); await flushN(); assert.ok(strip(r.root.innerHTML).includes("Nothing here reaches Groww, a real order, an approval or a setting.")); assert.ok(ReplayPage.LEAD.includes("a real order")); r.page.leave();
 });
 
+// ======================= task 4: an open replay (the model and the view) ===============================================================================================
+const TrialModel = require(path.join(dir, "pages", "replay-trial-model.js"));
+const TrialView = require(path.join(dir, "pages", "replay-trial.js"));
+const MetricCard = require(path.join(dir, "components", "metric-card.js"));
+const tx = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "replay-trial.json"), "utf8"));
+const rd = (v, slug) => TrialModel.read(res(v), slug || (v && v.trial ? v.trial.slug : undefined));
+const SNAPS = ["fresh", "stepped", "stepped_suspended", "ended", "end_answer", "ended_offline", "ended_long"];
+const TIMED_OUT = "The answer did not arrive in time; it may still have been done.";
+
+// ---- the model -----------------------------------------------------------------------------------------------------------------------------------------------
+check("tiles and scorecard are the engine's figures; a year figure only after 365 days", () => {
+  const s = tx.ended, t = TrialModel.tiles(s);
+  assert.strictEqual(t[0].value, Format.inr(s.tiles.you.value)); assert.strictEqual(t[1].value, Format.inr(s.tiles.agent.value)); assert.strictEqual(t[2].value, Format.inr(s.tiles.nifty.value));
+  assert.deepStrictEqual(t.map((x) => x.label), ["You", "Agent (rules)", "Nifty (MID150BEES)"]);
+  assert.strictEqual(t[0].sub, Format.signed(s.tiles.you.return, "pct").text + " · worst fall " + Format.pct(s.tiles.you.worst_fall)); assert.strictEqual(t[0].tone, Format.signed(s.tiles.you.return, "pct").tone);
+  assert.strictEqual(t[2].sub, Format.signed(s.tiles.nifty.return, "pct").text + " · no fall yet", "a worst fall of zero is said in words"); assert.strictEqual(t[1].tone, "loss");
+  assert.strictEqual(TrialModel.scorecard(s).cols[0].year, null);
+  assert.ok(TrialModel.scorecard(tx.ended_long).cols[0].year.endsWith(" a year"));
+  assert.strictEqual(TrialModel.scorecard(tx.ended_long).cols[0].year, Format.signed(tx.ended_long.scorecard.you.cagr, "pct").text + " a year");
+  assert.strictEqual(TrialModel.scorecard(s).cols[0].ret, Format.signed(s.scorecard.you.return, "pct").text); assert.strictEqual(TrialModel.scorecard(s).cols[0].final, Format.inr(s.scorecard.you.final));
+  // 364 days is not a year, 365 is (the replay's own start and end days)
+  const edge = (end) => { const c = clone(tx.ended_long); c.trial.ended = end; return TrialModel.scorecard(c).cols[0].year; };
+  assert.strictEqual(edge("2026-08-31"), null); assert.ok(edge("2026-09-01") !== null); assert.strictEqual(edge("2026-08-30"), null);
+});
+check("the head says what the replay is, in the old page's words; controls are off for an ended replay and while this page's own job runs; the days line counts rows", () => {
+  const h = TrialModel.head(tx.stepped);
+  assert.strictEqual(h.title, "<img src=x onerror=alert(1)>"); assert.strictEqual(h.line, "NIFTYMIDCAP150 vs MID150BEES · started 1 Jun 2026 · dividends reinvested"); assert.strictEqual(h.ended, false); assert.strictEqual(h.day, "2026-08-01");
+  assert.strictEqual(TrialModel.head(tx.ended).line, "NIFTYMIDCAP150 vs MID150BEES · started 1 Jun 2026 · dividends reinvested · ended 1 Aug 2026"); assert.strictEqual(TrialModel.head(tx.ended).ended, true);
+  const cash = clone(tx.stepped); cash.trial.dividends = "cash"; assert.ok(TrialModel.head(cash).line.endsWith("dividends taken as cash"));
+  const on = TrialModel.controls(tx.stepped, {ownJob: false, halted: false}); assert.strictEqual(on.show, true); assert.strictEqual(on.step.disabled, false); assert.strictEqual(on.end.disabled, false); assert.strictEqual(on.stoppedLine, null);
+  assert.strictEqual(on.daysLine, (tx.stepped.race.dates.length - 1) + " trading days since the start");
+  const own = TrialModel.controls(tx.stepped, {ownJob: true}); assert.strictEqual(own.step.disabled, true); assert.strictEqual(own.end.disabled, true); assert.ok(own.step.why);
+  const done = TrialModel.controls(tx.ended, {ownJob: false}); assert.strictEqual(done.show, false); assert.strictEqual(done.step.disabled, true); assert.strictEqual(done.end.disabled, true);
+  const halted = TrialModel.controls(tx.stepped, {halted: true}); assert.strictEqual(halted.stoppedLine, "Trading is stopped for the real account. Replay uses practice money and past prices only, so it still works."); assert.strictEqual(halted.step.disabled, false, "the halt turns nothing off");
+  assert.strictEqual(TrialModel.controls(null, {}).daysLine, "Not available");
+});
+check("the race: three named lines, You solid, Agent dashed, the benchmark dotted, over the engine's own dates and values as stored; the Start is said in words; one point is an empty chart", () => {
+  const s = tx.stepped, r = TrialModel.race(s);
+  assert.deepStrictEqual(r.lines.map((l) => [l.label, l.style]), [["You", "solid"], ["Agent", "dashed"], ["MID150BEES", "dotted"]]);
+  for (const [i, k] of ["you", "agent", "nifty"].entries()) assert.deepStrictEqual(r.lines[i].points, s.race.dates.map((d, j) => ({t: d, v: s.race[k][j]})), k);
+  assert.strictEqual(r.note, "₹1,00,000 each on 1 Jun 2026"); assert.strictEqual(r.empty, null);
+  const f = TrialModel.race(tx.fresh); assert.deepStrictEqual(f.lines, []); assert.strictEqual(f.empty, "The race chart starts after the first step."); assert.strictEqual(f.note, "₹1,00,000 each on 1 Jun 2026");
+  const hole = clone(s); hole.race.you[3] = null; hole.race.agent[4] = "x"; const h = TrialModel.race(hole); assert.strictEqual(h.lines[0].points.length, s.race.dates.length - 1); assert.ok(!JSON.stringify(h).includes("NaN"));
+  assert.strictEqual(TrialModel.race({}).empty, "The race chart starts after the first step.");
+});
+check("the engine's plain summary: title, day, lines and bottom as given, rows with qty, value and the engine's profit and percentage; an empty table says so", () => {
+  const s = tx.stepped, m = TrialModel.summary(s);
+  assert.strictEqual(m.title, s.summary.title); assert.strictEqual(m.asOf, "1 Aug 2026"); assert.deepStrictEqual(m.lines, s.summary.lines.map((l) => ({label: l.label, text: l.text}))); assert.strictEqual(m.bottom, s.summary.bottom);
+  const row = m.table[0], src = s.summary.table[0];
+  assert.strictEqual(row.symbol, "SAMPLE-B"); assert.strictEqual(row.you.qty, Format.number(src.you.qty)); assert.strictEqual(row.you.value, Format.inr(src.you.value));
+  assert.strictEqual(row.you.pl, Format.signed(src.you.pl, "inr").text + " (" + Format.signed(src.you.pl_pct, "pct").text + ")"); assert.strictEqual(m.table[1].you, null); assert.ok(m.table[1].agent);
+  assert.strictEqual(TrialModel.summary(tx.fresh), null); assert.strictEqual(TrialModel.summary(tx.ended).title, tx.ended.summary.title);
+  const none = clone(s); none.summary.table = []; assert.strictEqual(TrialModel.summary(none).emptyText, "Neither portfolio holds any stock right now."); assert.strictEqual(m.emptyText, null);
+  const nopct = clone(s); nopct.summary.table[0].you.pl_pct = null; assert.strictEqual(TrialModel.summary(nopct).table[0].you.pl, Format.signed(src.you.pl, "inr").text);
+});
+check("the Scorecard: the engine's figures per side, best and worst only for You and the agent, 'only' for one stock, the share that made money, graded rows labelled hindsight, dividends cash note", () => {
+  const s = tx.ended, c = TrialModel.scorecard(s), you = s.scorecard.you;
+  assert.strictEqual(c.period, "1 Jun 2026 to 1 Aug 2026"); assert.strictEqual(c.note, ""); assert.deepStrictEqual(c.cols.map((x) => x.who), ["You", "Agent (rules)", "Nifty (MID150BEES)"]);
+  assert.strictEqual(c.cols[0].trades, Format.number(you.trades)); assert.strictEqual(c.cols[0].charges, Format.inr(you.charges)); assert.strictEqual(c.cols[0].fall, Format.pct(you.max_drawdown)); assert.strictEqual(c.cols[2].fall, "no fall");
+  assert.strictEqual(c.cols[0].best, you.best.symbol + " " + Format.signed(you.best.pnl, "inr").text); assert.strictEqual(c.cols[0].worst, you.worst.symbol + " " + Format.signed(you.worst.pnl, "inr").text);
+  assert.strictEqual(c.cols[0].hit, Format.pctWhole(you.hit_rate) + " of stocks made money"); assert.strictEqual(c.cols[2].best, null); assert.strictEqual(c.cols[2].worst, null); assert.strictEqual(c.cols[2].hit, null); assert.strictEqual(c.cols[2].only, null);
+  assert.strictEqual(c.cols[0].dividends, null, "no dividend, nothing said");
+  const one = TrialModel.scorecard(tx.ended_long).cols[0]; assert.ok(one.only && one.best === null && one.worst === null, "one stock only: " + JSON.stringify(one)); assert.ok(one.only.startsWith("SAMPLE-A "));
+  assert.strictEqual(c.graded.length, s.scorecard.claude.length); assert.deepStrictEqual(c.graded[0], {date: "1 Jul 2026", action: "buy", ticker: "SAMPLE-D", ret: Format.signed(s.scorecard.claude[0].return, "pct").text, tone: "profit", note: "may include hindsight"});
+  const cash = clone(s); cash.trial.dividends = "cash"; cash.scorecard.you.dividends = 12.5; assert.strictEqual(TrialModel.scorecard(cash).note, " · dividends credited before tax"); assert.strictEqual(TrialModel.scorecard(cash).cols[0].dividends, Format.inr(12.5));
+  assert.strictEqual(TrialModel.scorecard(tx.stepped), null, "no Scorecard before the end"); const bare = clone(s); bare.scorecard = null; assert.strictEqual(TrialModel.scorecard(bare), null);
+  const holes = clone(s); holes.scorecard.you = {}; holes.scorecard.claude = [null, {action: "buy", ticker: "SAMPLE-D", return: null}]; const h = TrialModel.scorecard(holes);
+  assert.deepStrictEqual([h.cols[0].ret, h.cols[0].final, h.cols[0].trades, h.cols[0].charges, h.cols[0].fall], Array(5).fill("Not available")); assert.strictEqual(h.graded[0].ret, "Not available"); assert.ok(!JSON.stringify(h).includes("NaN"));
+});
+check("What happened next: the engine's series as three lines with the hindsight words; the engine's error is the whole answer; nothing before the end", () => {
+  const n = TrialModel.next(tx.ended);
+  assert.deepStrictEqual(n.lines.map((l) => [l.label, l.style]), [["You", "solid"], ["Agent", "dashed"], ["MID150BEES", "dotted"]]); assert.deepStrictEqual(n.lines[1].points, tx.ended.next.dates.map((d, j) => ({t: d, v: tx.ended.next.agent[j]})));
+  assert.strictEqual(n.note, "Each portfolio held unchanged from the end of the replay to today."); assert.ok(/hindsight/.test(n.hindsight) && /after the replay date/.test(n.hindsight));
+  assert.deepStrictEqual(TrialModel.next(tx.ended_offline), {error: tx.ended_offline.next.error}); assert.strictEqual(TrialModel.next(tx.stepped), null); assert.strictEqual(TrialModel.next(tx.fresh), null);
+  assert.ok(TrialModel.next(Object.assign(clone(tx.ended), {next: {}})).error);
+});
+check("Deals you could have followed: the engine's sentence without its lead, its errors joined; a failed read is an error state", () => {
+  const f = TrialModel.followed(res(tx.followed)); assert.strictEqual(f.state, "ready"); assert.strictEqual(f.text, tx.followed.text.replace("Deals you could have followed: ", "")); assert.strictEqual(f.errors, null);
+  const e = clone(tx.followed); e.errors = ["a <b>x</b>", "", "second"]; assert.strictEqual(TrialModel.followed(res(e)).errors, "a <b>x</b> · second");
+  assert.strictEqual(TrialModel.followed(res(tx.followed_none)).text, "none of the followed investors' buys were public during this replay.");
+  for (const bad of [null, undefined, {ok: false, status: 500, message: "x"}, res({}), res({text: ""}), res({text: 5})]) assert.strictEqual(TrialModel.followed(bad).state, "error", JSON.stringify(bad));
+});
+check("the snapshot read: a snapshot is ready; the engine's 409 and 404 words are kept; another replay's snapshot or a broken one is the generic error", () => {
+  for (const k of SNAPS) assert.strictEqual(rd(tx[k]).state, "ready", k);
+  const busy = TrialModel.read(res(tx.busy), "sample-replay-one"); assert.strictEqual(busy.state, "error"); assert.strictEqual(busy.message, "A step is running for this replay; try again when it finishes."); assert.strictEqual(busy.retry, true); assert.strictEqual(busy.status, 409);
+  const gone = TrialModel.read(res(tx.missing), "x"); assert.strictEqual(gone.message, "no such replay"); assert.strictEqual(gone.retry, false); assert.strictEqual(gone.home, true);
+  assert.strictEqual(TrialModel.read(res(tx.stepped), "another-replay").message, "Could not load this. Try again.");
+  for (const bad of [undefined, null, {ok: true, data: null}, res({}), res({trial: {}, race: {}, tiles: {}}), res(Object.assign(clone(tx.stepped), {race: {dates: "x", you: [], agent: [], nifty: []}})), {ok: false, status: 0, message: "Could not load this."}]) assert.strictEqual(TrialModel.read(bad, "img-src-x-onerror-alert-1").state, "error", JSON.stringify(bad));
+  assert.strictEqual(TrialModel.read({ok: false, status: 0, message: "The engine did not answer in time."}, "x").message, "Could not load this. Try again.");
+});
+check("every state of the fixture goes through every model function with no NaN, no undefined and no figure the browser made", () => {
+  for (const k of SNAPS) {
+    const s = tx[k], out = JSON.stringify([TrialModel.head(s), TrialModel.controls(s, {}), TrialModel.tiles(s), TrialModel.race(s), TrialModel.summary(s), TrialModel.scorecard(s), TrialModel.next(s)]);
+    assert.ok(!/NaN|undefined|Infinity/.test(out), k);
+  }
+  const src = fs.readFileSync(path.join(dir, "pages", "replay-trial-model.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.ok(!/Math\.(round|floor|ceil|pow|exp|log)\b|\*\s*100\b|\.reduce\(|\bMath\.(min|max)\b/.test(src.replace(/Math\.floor\(v\)/g, "")), "no arithmetic on a figure");
+  assert.ok(!/<form\b|\bfetch\b|localStorage|Date\.now\(|new Date\(\)/.test(src));
+});
+
+// ---- the view ------------------------------------------------------------------------------------------------------------------------------------------------
+const TSLOTS = ["rp-head", "rp-tiles", "rp-race", "rp-summary", "rp-score", "rp-next", "rp-followed", "rp-you", "rp-order", "rp-deals", "rp-picks", "rp-tools", "rp-lookup", "rp-size", "rp-cost", "rp-claude"];
+const LATER = TSLOTS.slice(7);
+function fakeTrialRoot() {
+  const root = {listeners: {}, slots: {}, writes: {}, progress: {text: ""}};
+  root.addEventListener = (t, f) => { (root.listeners[t] = root.listeners[t] || []).push(f); };
+  root.removeEventListener = (t, f) => { root.listeners[t] = (root.listeners[t] || []).filter((x) => x !== f); };
+  root.fire = (t, tg) => (root.listeners[t] || []).slice().forEach((f) => f({type: t, target: tg}));
+  let html = "";
+  const unesc = (s) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  function mk(n) {
+    let h = ""; const slot = {attrs: {}, charts: {}}; root.writes[n] = 0;
+    Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; if (n === "rp-head") { const m = /data-progress[^>]*>([^<]*)</.exec(h); root.progress.text = m ? unesc(m[1]) : ""; } }});
+    slot.querySelector = (sel) => {
+      let m = /^\[data-chart="([a-z]+)"\]$/.exec(sel); if (m) return h.includes('data-chart="' + m[1] + '"') ? (slot.charts[m[1]] = slot.charts[m[1]] || {chart: m[1], slot: n}) : null;
+      if (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h)) return {focus() {}}; return null; };
+    slot.setAttribute = (a, v) => { slot.attrs[a] = String(v); }; slot.removeAttribute = (a) => { delete slot.attrs[a]; }; slot.getAttribute = (a) => (a in slot.attrs ? slot.attrs[a] : null); slot.hasAttribute = (a) => a in slot.attrs;
+    return slot;
+  }
+  Object.defineProperty(root, "innerHTML", {get: () => html, set: (v) => { html = String(v); TSLOTS.forEach((n) => { root.slots[n] = mk(n); }); }});
+  root.querySelector = (sel) => {
+    let m = /\[data-slot="([a-z-]+)"\]/.exec(sel); if (m) return root.slots[m[1]] || null;
+    if (sel === "[data-progress]") return root.slots["rp-head"] && /data-progress/.test(root.slots["rp-head"].innerHTML) ? {set textContent(v) { root.progress.text = v; }, get textContent() { return root.progress.text; }} : null;
+    return null; };
+  root.html = (n) => root.slots[n].innerHTML;
+  root.all = () => TSLOTS.map((n) => root.slots[n].innerHTML).join("\n");
+  const attr = (o) => (a) => (a in o ? o[a] : null);
+  // a press: the button must be in the page's html; a disabled one is not pressable (a browser sends no click) unless `force`, which models a click that slipped through
+  root.press = (kind, arg, force) => {
+    const html2 = root.all(); let re, sel, a;
+    if (kind === "step") { re = new RegExp('<button[^>]*data-step="' + arg + '"[^>]*>'); sel = "button[data-step]"; a = {"data-step": arg}; }
+    else if (kind === "end") { re = /<button[^>]*data-action="end"[^>]*>/; sel = 'button[data-action="end"]'; a = {"data-action": "end"}; }
+    else if (kind === "home") { re = /<button[^>]*data-action="home"[^>]*>/; sel = 'button[data-action="home"]'; a = {"data-action": "home"}; }
+    else { re = new RegExp('<button[^>]*data-retry="' + arg + '"[^>]*>'); sel = "button[data-retry]"; a = {"data-retry": arg}; }
+    const tag = re.exec(html2); if (!tag) return false;
+    const disabled = /\sdisabled(?=[\s>=])/.test(tag[0]); if (disabled && !force) return false;
+    root.fire("click", {closest: (s) => (s === sel ? {getAttribute: attr(a), disabled: force ? false : disabled} : null)}); return true;
+  };
+  return root;
+}
+function trialRig(over) {
+  over = over || {};
+  const first = Array.isArray(over.trial) ? over.trial[0] : over.trial, slug = over.slug || (first && first.trial && first.trial.slug) || tx.stepped.trial.slug;
+  const calls = {trial: 0, step: [], end: [], job: [], followed: [], toasts: [], day: [], dialog: [], mount: [], destroyed: 0, state: 0, cancelOpen: 0}, T = fakeTimers(), win = target(), gates = {};
+  win.location = {hash: "#replay?r=" + slug};
+  let inflight = 0; const log = [], stat = {maxInflight: 0};
+  const take = (list, i) => (Array.isArray(list) ? list[Math.min(i, list.length - 1)] : list);
+  const out = (v) => (v instanceof Error ? Promise.reject(v) : v && v.__error ? Promise.reject(rejection(v)) : v && v.__reject ? Promise.reject(v.__reject) : Promise.resolve(clone(v)));
+  function svc(name, list, dflt, record) {
+    return (...args) => {
+      record(args); log.push(name); inflight++; stat.maxInflight = Math.max(stat.maxInflight, inflight);
+      const i = calls._n[name] = (calls._n[name] || 0) + 1, src = list !== undefined ? list : dflt, run = () => out(typeof src === "function" ? src(i, args) : take(src, i - 1));
+      return (gates[name] ? gates[name].p.then(run) : run()).finally(() => { inflight--; });
+    };
+  }
+  calls._n = {};
+  const gate = (name) => { let go; const p = new Promise((r) => { go = r; }); gates[name] = {p, go}; return gates[name]; };
+  const Replay = {
+    trial: svc("trial", over.trial, tx.stepped, () => { calls.trial++; }), step: svc("step", over.step, tx.step_job, (a) => calls.step.push(a)), end: svc("end", over.end, asSlug(tx.end_answer, slug), (a) => calls.end.push(a)),
+    job: svc("job", over.jobs, [tx.step_running, tx.step_done], (a) => calls.job.push(a[0])), dealsSummary: svc("followed", over.followed, tx.followed, (a) => calls.followed.push(a[0]))
+  };
+  let dialogGo = null;
+  const Dialog = {open: (o) => { calls.dialog.push(clone(o)); return new Promise((r) => { dialogGo = r; }); }, cancelOpen: () => { calls.cancelOpen++; if (dialogGo) { const g = dialogGo; dialogGo = null; g(false); } }};
+  const Chart = {mount: (el, o) => { calls.mount.push({chart: el && el.chart, o: clone(o)}); return {update() {}, destroy() { calls.destroyed++; }}; }};
+  const hist = {replaced: [], replaceState() {}};
+  const deps = {Replay, Loader, Model: TrialModel, Base: ReplayModel, Jobs: ReplayJobs, Dialog, Chart, Address, Toast: {show: (t, tone) => calls.toasts.push([t, tone])},
+    State: () => { calls.state++; return over.state === undefined ? Promise.resolve({halt: null, running_jobs: []}) : over.state instanceof Error ? Promise.reject(over.state) : Promise.resolve(clone(over.state)); },
+    setContextDay: (d) => calls.day.push(d), win, history: hist, now: () => NOW, setTimeout: T.set, clearTimeout: T.clear, Sections: () => over.sections || []};
+  const root = fakeTrialRoot(), view = TrialView.create(deps);
+  return {deps, calls, T, root, view, gate, gates, win, stat, log, slug, dialog: {answer: (v) => { if (dialogGo) { const g = dialogGo; dialogGo = null; g(v); } }, open: () => dialogGo !== null},
+    open: async () => { const p = view.render(root, slug); await flushN(12); return p; }, said: () => root.progress.text, inflight: () => inflight};
+}
+const asSlug = (snap, slug) => { const c = clone(snap); c.trial.slug = slug; return c; };
+const TF = (name) => strip(name);
+
+check("view: an open replay draws every section in the plan's order, the head with its controls, the three tiles, the race as three named lines, and sets the replay day", async () => {
+  const r = trialRig({trial: tx.stepped, slug: tx.stepped.trial.slug}); const p = r.view.render(r.root, tx.stepped.trial.slug);
+  assert.deepStrictEqual(r.root.innerHTML.match(/data-slot="([a-z-]+)"/g).map((x) => x.slice(11, -1)), TSLOTS); for (const n of ["rp-head", "rp-tiles", "rp-race"]) assert.ok(r.root.html(n).includes('data-state="loading"'), n + " loads first");
+  await p; await flushN(12);
+  const head = r.root.html("rp-head"), t = strip(head);
+  assert.ok(head.includes('data-section="rp-head"') && head.includes('data-state="ready"'));
+  assert.ok(t.includes("NIFTYMIDCAP150 vs MID150BEES · started 1 Jun 2026 · dividends reinvested")); assert.ok(t.includes("All replays"));
+  for (const w of ["+1 week", "+1 month", "+1 year", "End replay"]) assert.ok(t.includes(w), w); assert.ok(t.includes(tx.stepped.race.dates.length - 1 + " trading days since the start"));
+  assert.ok(/data-step="week"/.test(head) && /data-step="month"/.test(head) && /data-step="year"/.test(head) && /data-action="end"/.test(head) && /data-action="home"/.test(head)); assert.ok(!/\sdisabled/.test(head));
+  const tiles = strip(r.root.html("rp-tiles").replace(/<wbr>/g, "")); for (const w of ["You", "Agent (rules)", "Nifty (MID150BEES)", Format.inr(tx.stepped.tiles.you.value), Format.inr(tx.stepped.tiles.agent.value)]) assert.ok(tiles.includes(w), w);
+  assert.ok(tiles.includes("no fall yet"), "the Nifty line has not fallen"); assert.strictEqual((r.root.html("rp-tiles").match(/class="metric /g) || []).length, 3);
+  const mounts = r.calls.mount.filter((m) => m.chart === "race"); assert.strictEqual(mounts.length, 1); assert.deepStrictEqual(mounts[0].o.lines.map((l) => l.label + ":" + l.style), ["You:solid", "Agent:dashed", "MID150BEES:dotted"]);
+  assert.deepStrictEqual(mounts[0].o.lines[0].points, tx.stepped.race.dates.map((d, j) => ({t: d, v: tx.stepped.race.you[j]}))); assert.ok(strip(r.root.html("rp-race")).includes("₹1,00,000 each on 1 Jun 2026"));
+  const sm = strip(r.root.html("rp-summary")); assert.ok(sm.includes(tx.stepped.summary.title) && sm.includes("Who is ahead") && sm.includes(tx.stepped.summary.bottom) && sm.includes("Holdings: you vs agent") && sm.includes("SAMPLE-B") && sm.includes("1 Aug 2026"));
+  for (const n of ["rp-score", "rp-next", "rp-followed"]) assert.strictEqual(r.root.html(n), "", n + " is for an ended replay"); assert.deepStrictEqual(r.calls.followed, []);
+  assert.deepStrictEqual(r.calls.day, [null, "2026-08-01"]); assert.strictEqual(r.calls.trial, 1); assert.ok(r.calls.state >= 1);
+  const all = r.root.all(); assert.ok(!/<form\b/i.test(all) && !/<[a-z][^>]*\son[a-z]+\s*=/i.test(all.replace(/"[^"]*"/g, '""')), "no form, no inline handler"); assert.ok(!/Paper trading only/i.test(all));
+  r.view.leave();
+});
+check("view: a replay just created has an empty race with the old page's words, no summary yet, no Scorecard; the later sections say they are not on this page yet", async () => {
+  const r = trialRig({trial: tx.fresh}); await r.open();
+  assert.ok(r.root.html("rp-race").includes('data-state="empty"') && strip(r.root.html("rp-race")).includes("The race chart starts after the first step.")); assert.strictEqual(r.calls.mount.length, 0, "no chart is drawn for one point");
+  assert.ok(r.root.html("rp-summary").includes('data-state="empty"')); assert.ok(strip(r.root.html("rp-head")).includes("0 trading days since the start"));
+  for (const n of LATER) assert.ok(r.root.html(n).includes('data-section="' + n + '"') && strip(r.root.html(n)).includes("Not on this page yet"), n);
+  r.view.leave();
+});
+check("view: markup in the replay's name and the engine's text is shown as text, in every section", async () => {
+  const s = clone(tx.ended); s.summary.lines[0].text = "<script>alert(1)</script>"; s.scorecard.claude[0].ticker = "<b>x</b>"; s.next = {error: "<img src=x onerror=alert(1)>"};
+  const r = trialRig({trial: s, slug: s.trial.slug, followed: Object.assign(clone(tx.followed), {text: "<i>x</i>", errors: ["<u>y</u>"]})}); await r.open();
+  const h = clone(tx.ended); h.trial.universe = "<b>U</b>"; h.trial.benchmark = "<i>B</i>"; h.summary.lines[0].label = "<u>L</u>"; h.summary.bottom = "<s>bottom</s>"; h.summary.table[0].symbol = "<em>S</em>"; h.scorecard.you.best = {symbol: "<mark>M</mark>", pnl: 5};
+  const q = trialRig({trial: h, slug: h.trial.slug}); await q.open(); const qa = q.root.all(); assert.ok(!/<b>U|<i>B|<u>L|<s>bottom|<em>S|<mark>/.test(qa), "no raw markup in the head, tiles, summary, Scorecard"); assert.ok(qa.includes("&lt;b&gt;U&lt;/b&gt;") && qa.includes("&lt;i&gt;B&lt;/i&gt;") && qa.includes("&lt;mark&gt;M")); q.view.leave();
+  const all = r.root.all(); assert.ok(!/<script|<img src=x|<b>x|<i>x|<u>y/.test(all), "no raw markup"); assert.ok(all.includes("&lt;img src=x onerror=alert(1)&gt;") && all.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  for (const k of ["stepped", "ended", "stepped_suspended"]) { const q = trialRig({trial: tx[k], slug: tx[k].trial.slug}); await q.open(); assert.ok(!/<img src=x/.test(q.root.all()), k); q.view.leave(); }
+  r.view.leave();
+});
+check("view: an ended replay shows no step or End buttons, the Scorecard, What happened next with the hindsight words, and asks for the deals summary once", async () => {
+  const r = trialRig({trial: tx.ended, slug: tx.ended.trial.slug}); await r.open();
+  const head = r.root.html("rp-head"); assert.ok(!/data-step=/.test(head) && !/data-action="end"/.test(head), "no step or End on an ended replay"); assert.ok(/data-action="home"/.test(head)); assert.ok(strip(head).includes("ended 1 Aug 2026"));
+  const sc = strip(r.root.html("rp-score")); for (const w of ["Scorecard", "1 Jun 2026 to 1 Aug 2026", "You", "Agent (rules)", "Nifty (MID150BEES)", Format.inr(tx.ended.scorecard.you.final), "stocks made money", "may include hindsight", "SAMPLE-D"]) assert.ok(sc.includes(w), w);
+  assert.ok(!/ a year/.test(sc), "no year figure for a replay of two months");
+  const nx = strip(r.root.html("rp-next")); assert.ok(nx.includes("What happened next") && nx.includes("hindsight") && nx.includes("after the replay date") && nx.includes("Each portfolio held unchanged from the end of the replay to today."));
+  const m = r.calls.mount.filter((x) => x.chart === "next"); assert.strictEqual(m.length, 1); assert.deepStrictEqual(m[0].o.lines.map((l) => l.label), ["You", "Agent", "MID150BEES"]);
+  assert.deepStrictEqual(r.calls.followed, [tx.ended.trial.slug]); const fl = strip(r.root.html("rp-followed")); assert.ok(fl.includes("Deals you could have followed") && fl.includes("4 buys by followed investors became public during this replay"), fl); assert.ok(!fl.includes("Deals you could have followed: "));
+  assert.ok(!/^Deals you could have followed: /.test(fl.replace(/^.*?Deals you could have followed /, "")));
+  assert.deepStrictEqual(r.calls.step, []); assert.deepStrictEqual(r.calls.end, []);
+  const stale = (sel, attrs) => r.root.fire("click", {closest: (q) => (q === sel ? {getAttribute: (k) => attrs[k] || null, disabled: false} : null)});   // a click on a button that was drawn before the replay ended
+  stale("button[data-step]", {"data-step": "week"}); stale('button[data-action="end"]', {}); await flushN(); assert.deepStrictEqual(r.calls.step, [], "no step on an ended replay"); assert.strictEqual(r.dialog.open(), false, "no End on an ended replay");
+  r.view.leave();
+  const long = trialRig({trial: tx.ended_long, slug: tx.ended_long.trial.slug}); await long.open(); assert.ok(strip(long.root.html("rp-score")).includes(" a year")); long.view.leave();
+});
+check("view: the deals summary is asked for once per ended replay: not on a redraw, not on a re-read, not on leaving and opening it again, and no listener on the window", async () => {
+  const r = trialRig({trial: tx.ended_offline, slug: tx.ended_offline.trial.slug}); await r.open(); assert.strictEqual(r.calls.followed.length, 1); assert.strictEqual(r.win.live(), 0, "no resize or other window listener");
+  assert.ok(r.root.press("retry", "rp-next")); await flushN(12); assert.strictEqual(r.calls.trial, 2, "the replay was read and every section drawn again"); assert.strictEqual(r.calls.followed.length, 1, "a redraw never asks again");
+  r.view.leave(); await r.open(); assert.strictEqual(r.calls.followed.length, 1, "opened again: the answer already had is shown"); assert.ok(strip(r.root.html("rp-followed")).includes("4 buys by followed investors")); r.view.leave();
+  // a slow answer: leaving and opening again while it is on its way does not ask a second time
+  const s = trialRig({trial: tx.ended, slug: tx.ended.trial.slug}); const g = s.gate("followed"); await s.open(); assert.strictEqual(s.calls.followed.length, 1); assert.ok(s.root.html("rp-followed").includes('data-state="loading"'));
+  s.view.leave(); await s.open(); assert.strictEqual(s.calls.followed.length, 1, "still the one request"); g.go(); await flushN(); assert.ok(strip(s.root.html("rp-followed")).includes("4 buys by followed investors")); s.view.leave();
+  // a replay not ended is never asked about
+  const n = trialRig({trial: tx.stepped}); await n.open(); assert.deepStrictEqual(n.calls.followed, []); n.view.leave();
+});
+check("view: a failed deals summary says so in its own section with a retry, which asks once more; the rest of the page is not marked", async () => {
+  const r = trialRig({trial: tx.ended, slug: tx.ended.trial.slug, followed: [tx.step_busy, tx.followed]}); await r.open();
+  assert.ok(r.root.html("rp-followed").includes('data-state="error"') && r.root.html("rp-followed").includes('data-retry="rp-followed"')); assert.ok(r.root.html("rp-score").includes('data-state="ready"') && r.root.html("rp-next").includes('data-state="ready"'));
+  assert.strictEqual(r.calls.followed.length, 1); r.root.press("retry", "rp-followed"); await flushN(); assert.strictEqual(r.calls.followed.length, 2); assert.ok(r.root.html("rp-followed").includes('data-state="ready"')); r.root.press("retry", "rp-followed"); assert.strictEqual(r.calls.followed.length, 2);
+  r.view.leave();
+});
+check("view: What happened next with the engine's error shows the error and no chart", async () => {
+  const r = trialRig({trial: tx.ended_offline, slug: tx.ended_offline.trial.slug}); await r.open();
+  const nx = strip(r.root.html("rp-next")); assert.ok(nx.includes("What happened next needs price data that could not be loaded"), nx); assert.strictEqual(r.calls.mount.filter((x) => x.chart === "next").length, 0); assert.ok(r.root.html("rp-score").includes('data-state="ready"'));
+  r.view.leave();
+});
+check("view: the engine's 409 on the snapshot is shown in its own words with a retry; a retry reads again and never posts; a 404 offers no retry; any other failure is the generic sentence", async () => {
+  const r = trialRig({trial: [tx.busy, tx.busy, tx.stepped]}); await r.open();
+  const head = r.root.html("rp-head"); assert.ok(head.includes('data-state="error"') && strip(head).includes("A step is running for this replay; try again when it finishes.") && head.includes('data-retry="rp-head"')); assert.ok(/data-action="home"/.test(head));
+  for (const n of TSLOTS.slice(1)) assert.strictEqual(r.root.html(n), "", n + " is empty without a snapshot"); assert.ok(!/data-step=/.test(r.root.all()), "no step button without a snapshot");
+  assert.ok(r.calls.day.length >= 1 && r.calls.day.every((d) => d === null), "no replay day without a snapshot"); r.root.press("retry", "rp-head"); await flushN(); assert.strictEqual(r.calls.trial, 2); assert.ok(r.root.html("rp-head").includes('data-state="error"')); r.root.press("retry", "rp-head"); await flushN(); assert.strictEqual(r.calls.trial, 3);
+  assert.ok(r.root.html("rp-head").includes('data-state="ready"')); assert.deepStrictEqual(r.calls.step, []); assert.deepStrictEqual(r.calls.end, []); r.view.leave();
+  const m = trialRig({trial: tx.missing}); await m.open(); const mh = m.root.html("rp-head"); assert.ok(strip(mh).includes("no such replay") && !/data-retry=/.test(mh) && /data-action="home"/.test(mh)); m.view.leave();
+  const g = trialRig({trial: {__reject: {status: 0, message: "The engine did not answer in time."}}}); await g.open(); assert.ok(strip(g.root.html("rp-head")).includes("Could not load this. Try again.")); g.view.leave();
+  const w = trialRig({trial: tx.followed}); await w.open(); assert.ok(strip(w.root.html("rp-head")).includes("Could not load this. Try again."), "an answer that is not a snapshot"); w.view.leave();
+});
+check("view: while trading is stopped Replay still works: the stopped line and the practice-only words are shown and every step button stays on; a replay job running now is named", async () => {
+  const st = {halt: {at: "2026-12-15T09:00:00+05:30"}, running_jobs: [{id: 4, kind: "replay_step", started_at: "2026-12-15T03:30:19+00:00", message: "<b>rebalancing</b> the agent on 2026-08-03"}, {id: 5, kind: "backtest", started_at: "2026-12-15T03:30:19+00:00", message: "other"}]};
+  const r = trialRig({state: st}); await r.open(); const head = r.root.html("rp-head");
+  assert.ok(strip(head).includes("Trading is stopped for the real account. Replay uses practice money and past prices only, so it still works.")); assert.ok(head.includes('data-line="stopped"'));
+  assert.ok(strip(head).includes("Running now, started 09:00 IST: <b>rebalancing</b> the agent on 2026-08-03") && !head.includes("<b>rebalancing"), "the job is named, as text"); assert.ok(!/other/.test(strip(head)));
+  assert.ok(!/\sdisabled/.test(head), "the halt turns nothing off"); r.root.press("step", "week"); await flushN(); assert.strictEqual(r.calls.step.length, 1, "a step still goes"); r.view.leave();
+  const q = trialRig({}); await q.open(); assert.ok(!/stopped|Running now/.test(q.root.html("rp-head"))); q.view.leave();
+  const f = trialRig({state: new Error("x")}); await f.open(); assert.ok(f.root.html("rp-head").includes('data-state="ready"') && !/stopped/.test(f.root.html("rp-head"))); f.view.leave();
+  const busy = trialRig({trial: tx.busy, state: st}); await busy.open(); assert.ok(strip(busy.root.html("rp-head")).includes("Running now, started 09:00 IST"), "a step from another tab explains the 409"); busy.view.leave();
+});
+
+// a step
+const STEP_ID = tx.step_job.id;
+check("view: one press of a step posts once, turns every control off, follows the job with the poller, shows its progress, then reads the replay again and sets the day", async () => {
+  const done = Object.assign(clone(tx.stepped), {trial: Object.assign(clone(tx.stepped.trial), {clock: "2026-09-01"})});
+  const r = trialRig({trial: [tx.stepped, done], sections: [{id: "rp-you", title: "Your portfolio", draw: () => ({state: "ready", body: '<button type="button">Sell all</button>'})}]}); await r.open();
+  assert.deepStrictEqual(r.calls.day, [null, "2026-08-01"]); assert.ok(r.root.press("step", "month")); await flushN();
+  assert.deepStrictEqual(r.calls.step, [[r.slug, "month"]], "one press, one post"); assert.deepStrictEqual(r.calls.job, [STEP_ID], "the job is read at once");
+  const head = r.root.html("rp-head"); assert.strictEqual((head.match(/<button[^>]*disabled/g) || []).length, 4, "the three steps and End are off"); assert.ok(/data-action="home"/.test(head) && !/data-action="home"[^>]*disabled/.test(head), "All replays stays on");
+  assert.strictEqual(r.said(), tx.step_running.message, "the engine's progress words"); assert.ok("inert" in r.root.slots["rp-you"].attrs, "the other replay controls are off while the step runs");
+  assert.strictEqual(r.root.press("step", "week"), false); r.root.press("step", "week", true); r.root.press("end", null, true); r.root.press("step", "year", true); await flushN(); assert.strictEqual(r.calls.step.length, 1, "a press that slips through is ignored"); assert.strictEqual(r.dialog.open(), false);
+  assert.strictEqual(r.calls.trial, 1, "the replay is not read again until the step is done"); await r.T.next(); await flushN(12);
+  assert.strictEqual(r.calls.trial, 2, "the replay is read again"); assert.strictEqual(r.said(), tx.step_done.message); assert.deepStrictEqual(r.calls.day, [null, "2026-08-01", "2026-09-01"]);
+  assert.ok(!/\sdisabled/.test(r.root.html("rp-head")) && !("inert" in r.root.slots["rp-you"].attrs), "the controls are back"); assert.strictEqual(r.stat.maxInflight, 1, "never two requests at once"); assert.strictEqual(r.T.live().length, 0);
+  assert.ok(r.root.press("step", "year")); await flushN(); assert.strictEqual(r.calls.step.length, 2, "a new press is a new step"); r.view.leave();
+});
+check("view: a refused step is shown in the engine's words, never followed, and reads nothing more; a step that fails shows the engine's words and reads the replay again", async () => {
+  const r = trialRig({step: tx.step_refused}); await r.open(); r.root.press("step", "week"); await flushN(12);
+  assert.strictEqual(r.said(), tx.step_refused.message); assert.deepStrictEqual(r.calls.job, [], "a refusal is never polled"); assert.strictEqual(r.T.q.length, 0); assert.strictEqual(r.calls.trial, 1); assert.deepStrictEqual(r.calls.toasts, [[tx.step_refused.message, "warning"]]);
+  assert.ok(!/\sdisabled/.test(r.root.html("rp-head")), "the buttons are back"); assert.strictEqual(r.calls.step.length, 1, "not sent again"); await r.T.runAll(); assert.strictEqual(r.calls.step.length, 1); r.view.leave();
+  const f = trialRig({step: tx.step_job, jobs: [Object.assign({}, tx.step_failed, {id: STEP_ID, started_at: tx.step_job.started_at})]}); await f.open(); f.root.press("step", "month"); await flushN(12);
+  assert.strictEqual(f.said(), tx.step_failed.message); assert.ok(/^RuntimeError: Price data could not be loaded for SAMPLE-B/.test(f.said())); assert.strictEqual(f.calls.trial, 2, "the replay is read again"); assert.strictEqual(f.calls.step.length, 1); assert.ok(!/\sdisabled/.test(f.root.html("rp-head"))); f.view.leave();
+  const e = trialRig({step: tx.step_job, jobs: [Object.assign({}, tx.step_ended_refused, {id: STEP_ID, started_at: tx.step_job.started_at})]}); await e.open(); e.root.press("step", "week"); await flushN(12); assert.strictEqual(e.said(), "this replay has ended; it is read-only"); e.view.leave();
+});
+check("view: a step answered 409 shows the engine's words as written and is never sent again; a timed-out post says it may still have been done and reads the replay; nothing is resent", async () => {
+  const r = trialRig({step: tx.step_busy}); await r.open(); r.root.press("step", "week"); await flushN(12);
+  assert.strictEqual(r.said(), "A step is running for this replay; try again when it finishes."); assert.deepStrictEqual(r.calls.job, []); assert.strictEqual(r.calls.step.length, 1); await r.T.runAll(); assert.strictEqual(r.calls.step.length, 1, "no retry"); assert.ok(!/\sdisabled/.test(r.root.html("rp-head")));
+  r.root.press("step", "week"); await flushN(12); assert.strictEqual(r.calls.step.length, 2, "the person's own next press is a new request"); r.view.leave();
+  const t = trialRig({step: {__reject: {status: 0, message: "The engine did not answer in time."}}}); await t.open(); t.root.press("step", "month"); await flushN(12);
+  assert.strictEqual(t.said(), TIMED_OUT); assert.strictEqual(t.calls.trial, 2, "the replay is read again"); assert.strictEqual(t.calls.step.length, 1); await t.T.runAll(); assert.strictEqual(t.calls.step.length, 1); t.view.leave();
+  const o = trialRig({step: {__reject: {status: 0, message: "Could not reach the engine."}}}); await o.open(); o.root.press("step", "month"); await flushN(12); assert.strictEqual(o.said(), "Could not reach the engine."); o.view.leave();
+});
+check("view: the job poller's own words are shown when the job is another one or contact is lost; the replay is read again", async () => {
+  const other = Object.assign({}, tx.step_done, {id: STEP_ID, kind: "replay_tool"});
+  const r = trialRig({jobs: [other]}); await r.open(); r.root.press("step", "week"); await flushN(12); assert.strictEqual(r.said(), "The job the page was following is not this one; reload the replay."); assert.ok(!/\sdisabled/.test(r.root.html("rp-head"))); r.view.leave();
+  const l = trialRig({jobs: [new Error("x")]}); await l.open(); l.root.press("step", "week"); await flushN(12); await l.T.runAll(); await flushN(12); assert.strictEqual(l.said(), "Lost contact with the dashboard; reload the page"); l.view.leave();
+});
+check("view: leaving cancels the poll and sets the day to none; a late answer draws nothing and sends nothing", async () => {
+  const r = trialRig({jobs: [tx.step_running, tx.step_done]}); await r.open(); r.root.press("step", "month"); await flushN(12); assert.strictEqual(r.T.live().length, 1); const w = r.root.writes["rp-head"];
+  r.view.leave(); assert.strictEqual(r.T.live().length, 0); assert.strictEqual(r.calls.day[r.calls.day.length - 1], null); await r.T.runAll(); await flushN(12); assert.strictEqual(r.calls.job.length, 1, "no more reads"); assert.strictEqual(r.root.writes["rp-head"], w); assert.strictEqual(r.calls.trial, 1);
+  const g = trialRig(); const gt = g.gate("trial"); const p = g.view.render(g.root, g.slug); await flushN(); g.view.leave(); gt.go(); await p; await flushN(12); assert.strictEqual(g.root.writes["rp-head"], 1, "an answer after leave draws nothing"); assert.deepStrictEqual(g.calls.day, [null, null]);
+  const s = trialRig(); const gs = s.gate("step"); await s.open(); s.root.press("step", "week"); await flushN(); s.view.leave(); gs.go(); await flushN(12); assert.deepStrictEqual(s.calls.job, [], "an answer to a post after leave is not followed"); assert.strictEqual(s.T.q.length, 0);
+});
+check("view: leaving while a step's post has no answer, then opening the replay again, keeps the controls off and sends no second step; the late answer reads the replay", async () => {
+  const r = trialRig(); const g = r.gate("step"); await r.open(); r.root.press("step", "month"); await flushN(); assert.strictEqual(r.calls.step.length, 1); r.view.leave();
+  await r.open(); const head = r.root.html("rp-head"); assert.strictEqual((head.match(/<button[^>]*disabled/g) || []).length, 4, "still off: a request has no answer yet"); assert.ok(/waiting/.test(strip(head)), "the page says why");
+  r.root.press("step", "week", true); r.root.press("end", null, true); await flushN(); assert.strictEqual(r.calls.step.length, 1); assert.strictEqual(r.dialog.open(), false);
+  g.go(); await flushN(12); assert.ok(!/\sdisabled/.test(r.root.html("rp-head")), "the late answer lifts the hold"); assert.deepStrictEqual(r.calls.job, [], "a step answered after the page was left is not followed"); assert.ok(r.calls.trial >= 3, "the replay is read again");
+  r.root.press("step", "week"); await flushN(); assert.strictEqual(r.calls.step.length, 2); r.view.leave();
+});
+
+// End
+const ENDROWS = (s) => [{label: "Replay", value: s.trial.name}, {label: "Replay date", value: Format.day(s.trial.clock)}, {label: "Started", value: Format.day(s.trial.start)}];
+check("view: End asks first with the shell's confirmation: the old page's meaning, the replay's name, day and start; nothing is sent until Yes", async () => {
+  const r = trialRig(); await r.open(); assert.ok(r.root.press("end")); await flushN();
+  assert.strictEqual(r.calls.dialog.length, 1); assert.deepStrictEqual(r.calls.dialog[0], {title: "End this replay?", body: "It becomes read-only for good: no more steps, orders or questions. The Scorecard and What happened next are shown, using prices after the replay date.", rows: ENDROWS(tx.stepped), confirmLabel: "End replay"});
+  assert.deepStrictEqual(r.calls.end, []); assert.strictEqual(r.calls.trial, 1); assert.ok(/data-action="end"[^>]*disabled/.test(r.root.html("rp-head")) || (r.root.html("rp-head").match(/<button[^>]*disabled/g) || []).length === 4, "controls are off behind the dialog");
+  r.root.press("end", null, true); r.root.press("step", "week", true); await flushN(); assert.strictEqual(r.calls.dialog.length, 1, "no second dialog"); assert.deepStrictEqual(r.calls.step, []);
+  r.dialog.answer(false); await flushN(12); assert.deepStrictEqual(r.calls.end, [], "Cancel sends nothing"); assert.strictEqual(r.calls.trial, 1, "and reads nothing"); assert.ok(!/\sdisabled/.test(r.root.html("rp-head")));
+  r.root.press("end"); await flushN(); assert.strictEqual(r.calls.dialog.length, 2, "the dialog can be opened again"); r.view.leave();
+});
+check("view: Yes reads the replay again first, then posts end once, and draws the ended replay with the Scorecard; the deals summary is asked once", async () => {
+  const r = trialRig({trial: [tx.stepped, tx.stepped]}); await r.open(); r.root.press("end"); await flushN(); r.dialog.answer(true); await flushN(14);
+  assert.deepStrictEqual(r.log.filter((x) => x !== "job"), ["trial", "trial", "end", "followed"], "read, read again, post, then the one deals summary"); assert.deepStrictEqual(r.calls.end, [[r.slug]]);
+  assert.ok(!/data-step=/.test(r.root.html("rp-head")) && strip(r.root.html("rp-score")).includes("Scorecard")); assert.ok(strip(r.root.html("rp-next")).includes("hindsight")); assert.strictEqual(r.calls.followed.length, 1);
+  assert.strictEqual(r.stat.maxInflight, 1); assert.strictEqual(r.calls.day[r.calls.day.length - 1], tx.end_answer.trial.clock); r.root.press("end", null, true); r.root.press("step", "week", true); await flushN(); assert.strictEqual(r.calls.end.length, 1, "no end after the end"); assert.deepStrictEqual(r.calls.step, []);
+  r.view.leave();
+});
+check("view: End sends nothing when the replay has ended meanwhile, or its day moved, or it cannot be read again; the page then shows what is true", async () => {
+  const moved = Object.assign(clone(tx.stepped), {trial: Object.assign(clone(tx.stepped.trial), {clock: "2026-09-01"})});
+  for (const [name, second, words] of [["ended", asSlug(tx.ended, tx.stepped.trial.slug), "This replay has already ended"], ["moved", moved, "This replay moved to 1 Sep 2026"], ["unreadable", tx.busy, "A step is running for this replay; try again when it finishes."]]) {
+    const r = trialRig({trial: [tx.stepped, second], slug: tx.stepped.trial.slug}); await r.open(); r.root.press("end"); await flushN(); r.dialog.answer(true); await flushN(14);
+    assert.deepStrictEqual(r.calls.end, [], name + ": nothing was sent"); assert.ok(strip(r.said() + " " + r.root.html("rp-head")).includes(words), name + ": " + r.said()); assert.strictEqual(r.calls.trial, 2, name);
+    if (name === "ended") assert.ok(strip(r.root.html("rp-score")).includes("Scorecard") && !/data-action="end"/.test(r.root.html("rp-head")), "the page now shows the ended replay");
+    if (name === "moved") { assert.ok(/data-action="end"/.test(r.root.html("rp-head")) && !/\sdisabled/.test(r.root.html("rp-head")), "End is on again"); assert.strictEqual(r.calls.day[r.calls.day.length - 1], "2026-09-01"); }
+    r.view.leave();
+  }
+});
+check("view: End answered with an error shows the engine's words and sends nothing again; a timed-out end says it may still have been done and reads the replay", async () => {
+  const r = trialRig({end: {__reject: {status: 400, message: "this replay has ended; it is read-only"}}}); await r.open(); r.root.press("end"); await flushN(); r.dialog.answer(true); await flushN(14);
+  assert.strictEqual(r.said(), "this replay has ended; it is read-only"); assert.strictEqual(r.calls.end.length, 1); await r.T.runAll(); assert.strictEqual(r.calls.end.length, 1); assert.ok(!/\sdisabled/.test(r.root.html("rp-head"))); r.view.leave();
+  const t = trialRig({end: {__reject: {status: 0, message: "The engine did not answer in time."}}}); await t.open(); t.root.press("end"); await flushN(); t.dialog.answer(true); await flushN(14);
+  assert.strictEqual(t.said(), TIMED_OUT); assert.strictEqual(t.calls.end.length, 1); assert.ok(t.calls.trial >= 3, "the replay is read again"); t.view.leave();
+});
+check("view: leaving while the confirmation is open closes it and sends nothing, and a Yes that comes after leaving sends nothing", async () => {
+  const r = trialRig(); await r.open(); r.root.press("end"); await flushN(); r.view.leave(); assert.strictEqual(r.calls.cancelOpen, 1); await flushN(12); assert.deepStrictEqual(r.calls.end, []); assert.strictEqual(r.calls.trial, 1);
+  const s = trialRig(); await s.open(); s.root.press("end"); await flushN(); const answer = s.dialog; s.deps.Dialog.cancelOpen = () => {}; s.view.leave(); answer.answer(true); await flushN(14); assert.deepStrictEqual(s.calls.end, [], "a late Yes sends nothing"); assert.strictEqual(s.calls.trial, 1, "and reads nothing");
+  const u = trialRig(); await u.open(); u.root.press("end"); await flushN(); u.deps.Dialog.cancelOpen = () => {}; u.view.leave(); await u.open(); const t0 = u.calls.trial; u.dialog.answer(true); await flushN(14); assert.deepStrictEqual(u.calls.end, [], "a Yes from the dialog of a page that was left, while the replay is open again"); assert.strictEqual(u.calls.trial, t0, "reads nothing for it"); u.view.leave();
+  const t = trialRig(); await t.open(); t.root.press("end"); await flushN(); t.view.leave(); await t.open(); t.dialog.answer(true); await flushN(14); assert.deepStrictEqual(t.calls.end, [], "a Yes meant for the page that was left sends nothing on the new one");
+});
+check("view: the later sections are drawn by the registered hook with the snapshot and a context; a section that throws fails alone; the controls the later tasks draw go off while a step runs", async () => {
+  const seen = [];
+  const sections = [{id: "rp-you", title: "Your portfolio", draw: (snap, ctx) => { seen.push([snap.trial.slug, ctx.slug, ctx.ended, ctx.day, typeof ctx.busy, ctx.halted]); return {state: "ready", body: "<p>mine</p>"}; }},
+    {id: "rp-order", title: "Practice order", draw: () => { throw new Error("boom"); }}, {id: "rp-picks", title: "The agent's picks", draw: () => ({state: "empty", message: "No picks yet."})}];
+  const r = trialRig({sections, trial: tx.stepped, slug: tx.stepped.trial.slug, state: {halt: {at: "x"}, running_jobs: []}}); await r.open();
+  assert.deepStrictEqual(seen, [[tx.stepped.trial.slug, tx.stepped.trial.slug, false, "2026-08-01", "function", true]]); assert.ok(r.root.html("rp-you").includes("<p>mine</p>") && r.root.html("rp-you").includes("Your portfolio"));
+  assert.ok(r.root.html("rp-order").includes('data-state="error"') && r.root.html("rp-order").includes('data-retry="rp-order"')); assert.ok(r.root.html("rp-picks").includes('data-state="empty"') && strip(r.root.html("rp-picks")).includes("No picks yet."));
+  assert.ok(strip(r.root.html("rp-tools")).includes("Not on this page yet")); assert.ok(r.root.html("rp-head").includes('data-state="ready"'), "the head is not marked by another section failing");
+  r.root.press("step", "week"); await flushN(); for (const n of LATER) assert.ok("inert" in r.root.slots[n].attrs, n + " is off while a step runs"); r.view.leave();
+});
+check("view: the view holds no form, no storage, no network call, no inline handler, no clock of its own, and names nothing about orders, approvals, settings or the kill switch", () => {
+  for (const f of ["replay-trial.js", "replay-trial-model.js"]) {
+    const code = fs.readFileSync(path.join(dir, "pages", f), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/<form\b|\bfetch\b|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|indexedDB|\.submit\(|Paper trading only|onclick|onsubmit/.test(code), f);
+    assert.ok(!/replay\/api|replayPost|replayGet|\/api\//.test(code), f + " names no address");
+    assert.ok(!/Date\.now\(|new Date\(\)/.test(code.replace(/now:\s*function \(\) \{ return Date\.now\(\); \}/g, "")), f + " reads no clock of its own");
+    assert.ok(!/kill|halt\(|approv|settings|\.order\(|autoStop|\.ask\(|\.tool\(|groww/i.test(code.replace(/halted|halt:/g, "")), f + " reaches nothing but a step, End and reads: " + (/kill|approv|settings|groww/i.exec(code) || [""])[0]);
+  }
+  const code = fs.readFileSync(path.join(dir, "pages", "replay-trial.js"), "utf8"); assert.strictEqual((code.match(/Replay\.step\(/g) || []).length, 1); assert.strictEqual((code.match(/Replay\.end\(/g) || []).length, 1);
+  assert.strictEqual((code.match(/Jobs\.watch\(/g) || []).length, 1, "every step goes through the one poller"); assert.ok(!/setInterval|while \(true\)/.test(code), "no second poller");
+});
+check("view: replay.js hands an open replay to IDEV.ReplayTrialView, which the page registers before it", () => {
+  const html = fs.readFileSync(path.join(dir, "index.html"), "utf8"), order = ["pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js"].map((s) => html.indexOf("/next/static/" + s));
+  assert.ok(order.every((i) => i >= 0) && order.slice().sort((a, b) => a - b).join() === order.join(), "script order: " + order.join());
+  const src = fs.readFileSync(path.join(dir, "pages", "replay-trial.js"), "utf8"); assert.ok(/I\.ReplayTrialView\s*=\s*\{create:/.test(src) && /ReplaySections/.test(src));
+  assert.ok(/IDEV\.ReplayTrialView/.test(fs.readFileSync(path.join(dir, "pages", "replay.js"), "utf8")), "replay.js looks it up when it draws");
+});
+check("view: the page's own css is from the tokens only", () => {
+  const css = fs.readFileSync(path.join(dir, "styles", "replay.css"), "utf8"); assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css)); assert.ok(/rp-trial|rp-progress|rp-steps/.test(css));
+});
+
+// ---- the view's state model, fuzzed ---------------------------------------------------------------------------------------------------------------------
+// A consistent fake server (a replay that is stepped, ended or stepped from another tab), every request answered by the test in a random order, so answers come late, after
+// the page was left, or after another answer. After every event: at most one change (a step or End) is in flight; a change only comes from a press that was on, or from the
+// re-read that follows a Yes; no request is made while the page is not on the screen; nothing is posted once an ended replay has been drawn; the deals summary is asked for once
+// unless it failed (and then only by a press on its retry); an End is always preceded by a read of the replay that showed it open and unmoved.
+const micro = async () => { for (let i = 0; i < 40; i++) await null; };
+function fuzzRun(seed, steps) {
+  let s = seed; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), pick = (a) => a[Math.floor(rnd() * a.length)];
+  const DAYS = ["2026-07-01", "2026-08-03", "2026-09-01", "2026-10-01", "2026-10-08"], world = {ended: false, day: 1, jobs: {}, nextId: 7}, STARTED = "2026-12-15T03:30:35+00:00";
+  const pend = [], stat = {posts: 0, postsInFlight: 0, maxPosts: 0, followed: 0, followedFailed: 0, followedPresses: 0, drawnEnded: false, onScreen: false, bad: [], logAll: []};
+  let dialogGo = null, dialogOpen = false, lastRead = null;
+  const snapOf = () => { const x = asSlug(world.ended ? tx.ended : tx.stepped, "img-src-x-onerror-alert-1"); x.trial.clock = DAYS[world.day]; x.trial.ended = world.ended ? DAYS[world.day] : null; return x; };
+  const T = fakeTimers();
+  const req = (name, args) => new Promise((resolve, reject) => {
+    if (!stat.onScreen) stat.bad.push("a request while the page was not on the screen: " + name);
+    const p = {name, args, resolve, reject, settled: false}; pend.push(p); stat.logAll.push(name);
+    if (name === "step" || name === "end") { stat.posts++; stat.postsInFlight++; stat.maxPosts = Math.max(stat.maxPosts, stat.postsInFlight); if (stat.postsInFlight > 1) stat.bad.push("two changes in flight"); if (world.ended && stat.drawnEnded) stat.bad.push("a change after an ended replay was drawn: " + name); }
+    if (name === "followed") stat.followed++;
+    if (name === "end") { const ok = lastRead && lastRead.open && lastRead.day === DAYS[world.day]; if (!lastRead || lastRead.consumed) stat.bad.push("End posted without a read just before"); else if (lastRead.ended || lastRead.clock !== lastRead.shown) stat.bad.push("End posted after a read that showed it ended or moved: " + JSON.stringify(lastRead)); lastRead.consumed = true; }
+  });
+  const Replay = {trial: (sl) => req("trial", [sl]), step: (sl, by) => req("step", [sl, by]), end: (sl) => req("end", [sl]), job: (id) => req("job", [id]), dealsSummary: (sl) => req("followed", [sl])};
+  const Dialog = {open: () => { dialogOpen = true; return new Promise((r) => { dialogGo = r; }); }, cancelOpen: () => { dialogOpen = false; if (dialogGo) { const g = dialogGo; dialogGo = null; g(false); } }};
+  const day = [];
+  const deps = {Replay, Loader, Model: TrialModel, Base: ReplayModel, Jobs: ReplayJobs, Dialog, Chart: {mount: () => ({update() {}, destroy() {}})}, Address, Toast: {show() {}}, State: () => Promise.resolve({halt: rnd() < 0.3 ? {at: "x"} : null, running_jobs: []}),
+    setContextDay: (d) => day.push(d), win: Object.assign(target(), {location: {hash: "#replay?r=img-src-x-onerror-alert-1"}}), history: {replaceState() {}}, now: () => NOW, setTimeout: T.set, clearTimeout: T.clear, Sections: () => []};
+  const view = TrialView.create(deps), root = fakeTrialRoot(), slug = "img-src-x-onerror-alert-1";
+  const jobOf = (id, ok, extra) => Object.assign({id, kind: "replay_step", started_at: STARTED, finished_at: ok === null ? null : "2026-12-15T03:31:00+00:00", ok, message: ok === null ? "rebalancing the agent on 2026-08-03" : "x", result: null}, extra || {});
+  function settle(p) {
+    p.settled = true; pend.splice(pend.indexOf(p), 1);
+    const done = () => { if (p.name === "step" || p.name === "end") stat.postsInFlight--; };
+    if (p.name === "trial") {
+      const m = pick(["ok", "ok", "ok", "ok", "409", "500", "timeout", "garbage"]);
+      if (m === "ok") { const x = snapOf(); lastRead = {shown: view_shownClock(), ended: x.trial.ended !== null, clock: x.trial.clock, consumed: false}; p.resolve(x); }
+      else if (m === "409") { lastRead = null; p.reject({status: 409, message: tx.busy.__error.message}); } else if (m === "500") { lastRead = null; p.reject({status: 500, message: "boom"}); }
+      else if (m === "timeout") { lastRead = null; p.reject({status: 0, message: "The engine did not answer in time."}); } else { lastRead = null; p.resolve({nope: 1}); }
+    } else if (p.name === "step") {
+      const m = pick(["running", "running", "running", "refused", "409", "timeout", "junk", "failed-now"]);
+      if (m === "running") { const id = world.nextId++; world.jobs[id] = {done: false}; p.resolve(jobOf(id, null)); } else if (m === "refused") p.resolve(jobOf(world.nextId, false, {finished_at: "2026-12-15T03:30:35+00:00", message: "A replay step is still running"}));
+      else if (m === "409") p.reject({status: 409, message: "A step is running for this replay; try again when it finishes."}); else if (m === "timeout") p.reject({status: 0, message: "The engine did not answer in time."});
+      else if (m === "junk") p.resolve(pick([null, "x", {}, [], {id: 3}])); else p.resolve(jobOf(world.nextId++, false, {message: "this replay has ended; it is read-only"}));
+      done();
+    } else if (p.name === "job") {
+      const id = p.args[0], m = pick(["running", "running", "done", "failed", "other", "reject"]);
+      if (m === "running") p.resolve(jobOf(id, null)); else if (m === "done") { if (!world.ended && world.day < DAYS.length - 1) world.day++; p.resolve(jobOf(id, true, {message: "Moved to " + DAYS[world.day]})); }
+      else if (m === "failed") p.resolve(jobOf(id, false)); else if (m === "other") p.resolve(jobOf(id, true, {kind: "replay_tool"})); else p.reject({status: 404, message: "no such job"});
+    } else if (p.name === "end") {
+      const m = pick(["ok", "ok", "ok", "400", "timeout"]);
+      if (m === "ok") { world.ended = true; p.resolve(snapOf()); } else if (m === "400") p.reject({status: 400, message: "this replay has ended; it is read-only"}); else p.reject({status: 0, message: "The engine did not answer in time."});
+      done();
+    } else if (p.name === "followed") {
+      if (rnd() < 0.7) p.resolve(clone(tx.followed)); else { stat.followedFailed++; p.reject({status: 500, message: "x"}); }
+    }
+    if (p.name === "step" || p.name === "end") { /* postsInFlight lowered above */ }
+  }
+  let shownClock = null; const view_shownClock = () => shownClock;
+  const track = () => { const head = root.slots["rp-head"] ? root.slots["rp-head"].innerHTML : ""; const m = /data-day="([0-9-]+)"/.exec(head); shownClock = m ? m[1] : shownClock; stat.drawnEnded = stat.drawnEnded || /data-ended="true"/.test(head) && world.ended; };
+  const EV = ["press-step", "press-step", "press-step", "press-end", "dialog-yes", "dialog-no", "settle", "settle", "settle", "settle", "settle", "timer", "retry-head", "retry-followed", "retry-other", "leave", "render", "other-ends", "other-steps", "forced"];
+  return (async () => {
+    stat.onScreen = true; view.render(root, slug); await micro();
+    for (let i = 0; i < steps; i++) {
+      const ev = pick(EV), posts0 = stat.posts, shown = stat.onScreen;
+      if (ev === "press-step") root.press("step", pick(["week", "month", "year"]));
+      else if (ev === "press-end") root.press("end");
+      else if (ev === "dialog-yes" && dialogOpen && dialogGo) { dialogOpen = false; const g = dialogGo; dialogGo = null; g(true); }
+      else if (ev === "dialog-no" && dialogOpen && dialogGo) { dialogOpen = false; const g = dialogGo; dialogGo = null; g(false); }
+      else if (ev === "settle" && pend.length) { const p = pick(pend); settle(p); }
+      else if (ev === "timer") await T.next();
+      else if (ev === "retry-head") root.press("retry", "rp-head");
+      else if (ev === "retry-followed") { const before = stat.followed; if (root.press("retry", "rp-followed")) stat.followedPresses++; }
+      else if (ev === "retry-other") { root.press("retry", pick(["rp-next", "rp-race", "rp-score"])); }
+      else if (ev === "leave") { if (stat.onScreen) { stat.onScreen = false; view.leave(); } }
+      else if (ev === "render") { if (!stat.onScreen) { stat.onScreen = true; stat.drawnEnded = false; shownClock = null; view.render(root, slug); } }
+      else if (ev === "other-ends") world.ended = world.ended || rnd() < 0.2;
+      else if (ev === "other-steps") { if (!world.ended && world.day < DAYS.length - 1) world.day++; }
+      else if (ev === "forced") { const k = pick(["step", "end"]); root.press(k, pick(["week", "month", "year"]), true); }
+      await micro(); track();
+      if (stat.posts - posts0 > 1) stat.bad.push("two changes from one event: " + ev);
+      if (stat.bad.length) break;
+    }
+    return {stat, day, view, root, pend, world};
+  })();
+}
+check("view, fuzzed: thousands of random sequences of presses, answers, refusals, 409s, late answers, other tabs and leaving never break the rules of changing a replay", async () => {
+  let total = 0, posts = 0, ended = 0, follows = 0;
+  for (let n = 0; n < 4000; n++) {
+    const out = await fuzzRun(1000 + n * 7919, 40), st = out.stat; total++; posts += st.posts; follows += st.followed;
+    assert.deepStrictEqual(st.bad, [], "seed " + (1000 + n * 7919) + ": " + st.bad.join(" | ") + " :: " + st.logAll.join(","));
+    assert.ok(st.maxPosts <= 1, "more than one change in flight");
+    assert.ok(st.followed <= 1 + st.followedFailed, "seed " + (1000 + n * 7919) + ": the deals summary was asked for " + st.followed + " times with " + st.followedFailed + " failures (" + st.followedPresses + " retry presses)");
+    assert.ok(st.followed <= 1 + st.followedPresses || st.followedFailed === 0, "a second deals summary came from something other than its own retry");
+    if (out.world.ended) ended++;
+    if (out.root && !out.stat.onScreen) assert.strictEqual(out.day[out.day.length - 1], null, "the replay day is cleared on leaving");
+    out.view.leave();
+  }
+  assert.ok(posts > 600 && ended > 100 && follows > 100, "the fuzz exercised the rules: " + [posts, ended, follows].join(","));
+}, 90000);
+
 (async () => {
-  for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
+  for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
   console.log(JSON.stringify({n, failures}));
 })();

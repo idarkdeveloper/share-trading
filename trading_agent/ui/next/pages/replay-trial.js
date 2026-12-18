@@ -1,0 +1,402 @@
+// The Replay page, an open replay: the head with its step buttons and End, the three tiles, the race, the engine's plain summary and, once the replay has ended, the Scorecard,
+// What happened next and Deals you could have followed. replay.js looks up window.IDEV.ReplayTrialView when it draws and, since this is a factory, calls create(deps) once with its own
+// service, poller, loader, state read, clock and timers; the instance is {render(el, slug), leave()}. Replay is practice money on past prices; nothing here reaches a real order, an
+// approval, a setting or the kill switch. It changes a replay in exactly two ways, a step and End, both through IDEV.ReplayService; every step is followed by the job poller
+// (replay-jobs.js) and by nothing else. The model (replay-trial-model.js) decides every word and figure; this file draws them with the stage 1 components, escapes engine text
+// everywhere, and wires:
+//  - one Loader per read (the replay, the server's notices) with a sequence number, so a late or older answer never draws; a section that fails says "Could not load this. Try again." alone;
+//  - a step: one press sends one request. Every step and End button goes off, and so does everything the later sections draw (they are made inert), until the step is over and the replay
+//    has been read again. A refused job is never followed, a 409 is shown in the engine's words and never sent again, a request that timed out says it may still have been done;
+//  - End: it asks first, with the shell's confirmation. No sends nothing. Yes reads the replay again and sends nothing if it has ended or moved on meanwhile; only then it posts End, once;
+//  - a change request that has no answer when the page is left keeps the controls off when the replay is opened again, so a second step is never sent behind it;
+//  - the deals summary of an ended replay is asked for once per ended replay (kept for the page's life; a failure is asked again only by its own Try again), never on a redraw;
+//  - after every read the shell is told the replay day (setContextDay); leaving cancels every poll and clears it.
+// Hooks left for the later tasks (5 to 7): the slots rp-you, rp-order, rp-deals, rp-picks, rp-tools, rp-lookup, rp-size, rp-cost and rp-claude, filled by entries pushed onto
+// window.IDEV.ReplaySections: {id, title, draw(snap, ctx) -> {state, message, body}}; ctx is {slug, snap, ended, day, halted, busy(): boolean, alive(): boolean, redraw(id)}. Absent: "Not on this page yet".
+// While a step or End is under way every later slot is made inert; a later section checks ctx.busy() before it sends anything of its own.
+// No form element, no storage, no outside request, no clock of its own. create(deps) is for tests; the browser registers the factory.
+(function () {
+  "use strict";
+  var isNode = typeof module !== "undefined" && module.exports;
+  function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
+  var Sec = lib("Section", "../components/section.js"), F = lib("Format", "../components/format.js"), Card = lib("MetricCard", "../components/metric-card.js");
+
+  var SLUG = /^[a-z0-9-]{1,40}$/;
+  var TIMED_OUT = "The answer did not arrive in time; it may still have been done.";
+  var WAITING = "A request is still waiting for the dashboard's answer.";
+  var MAIN = ["rp-head", "rp-tiles", "rp-race", "rp-summary", "rp-score", "rp-next", "rp-followed"];
+  var LATER = ["rp-you", "rp-order", "rp-deals", "rp-picks", "rp-tools", "rp-lookup", "rp-size", "rp-cost", "rp-claude"];
+  var FROM_SNAPSHOT = ["rp-tiles", "rp-race", "rp-summary", "rp-score", "rp-next"];
+  var TITLES = {"rp-head": "Replay", "rp-tiles": "How each portfolio stands", "rp-race": "The race", "rp-score": "Scorecard", "rp-next": "What happened next", "rp-followed": "Deals you could have followed",
+    "rp-you": "Your portfolio", "rp-order": "Practice order", "rp-deals": "Disclosed deals", "rp-picks": "The agent's picks", "rp-tools": "Tools as of today", "rp-lookup": "Look up a stock",
+    "rp-size": "Position size", "rp-cost": "Trade cost", "rp-claude": "Ask Claude about this day"};
+  var STEPS = [["week", "+1 week"], ["month", "+1 month"], ["year", "+1 year"]];
+
+  function esc(v) { return F.esc(F.shown(v)); }
+  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  function section(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)); }
+  function words(e, dflt) { return isObj(e) && typeof e.message === "string" && e.message.trim() !== "" ? e.message : dflt; }
+  function timedOut(e) { return isObj(e) && e.status === 0 && typeof e.message === "string" && /did not answer in time/.test(e.message); }
+  function ended(snap) { return isObj(snap) && isObj(snap.trial) && typeof snap.trial.ended === "string" && snap.trial.ended !== ""; }
+  function tone(t) { return ' data-tone="' + F.esc(t) + '"'; }
+
+  // ---- drawing -----------------------------------------------------------------------------------------------------------------
+  function table(caption, head, rows) {
+    return '<div class="table-box rp-table" tabindex="0" role="region" aria-label="' + F.esc(caption) + '"><table><caption class="ov-sr">' + F.esc(caption) + "</caption><thead>" + head + "</thead><tbody>" + rows + "</tbody></table></div>";
+  }
+  function th(label, align, extra) { return '<th scope="col"' + (align ? ' data-align="' + align + '"' : "") + (extra || "") + ">" + esc(label) + "</th>"; }
+  function td(text, align, t) { return "<td" + (align ? ' data-align="' + align + '"' : "") + (t ? tone(t) : "") + ">" + (text === "" ? "" : esc(text)) + "</td>"; }
+
+  function summaryBody(m) {
+    var lines = m.lines.map(function (l) { return '<p class="rp-line-text"><b>' + esc(l.label) + ".</b> " + esc(l.text) + "</p>"; }).join("");
+    var cell = function (h) { return h ? td(h.qty, "right") + td(h.value, "right") + td(h.pl, "right", h.tone) : td("-", "right", "none") + td("-", "right", "none") + td("-", "right", "none"); };
+    var rows = m.table.map(function (r) { return '<tr data-symbol="' + F.esc(r.symbol) + '"><th scope="row">' + esc(r.symbol) + "</th>" + cell(r.you) + cell(r.agent) + "</tr>"; }).join("");
+    var head = '<tr><th scope="col" rowspan="2">Stock</th><th scope="colgroup" colspan="3" data-align="right">You</th><th scope="colgroup" colspan="3" data-align="right">Agent</th></tr><tr>' +
+      ["Qty", "Value", "P&L", "Qty", "Value", "P&L"].map(function (h) { return th(h, "right"); }).join("") + "</tr>";
+    return '<p class="rp-note">as of ' + esc(m.asOf) + '</p><div class="rp-callout"><p class="rp-line-text"><b>What this means.</b></p>' + lines + (m.bottom ? '<p class="rp-line-text"><b>' + esc(m.bottom) + "</b></p>" : "") + "</div>" +
+      (m.emptyText ? '<p class="rp-note">' + esc(m.emptyText) + "</p>" : '<h3 class="rp-sub">Holdings: you vs agent</h3>' + table("Holdings: you vs agent", head, rows));
+  }
+  function scoreBody(m) {
+    var cols = m.cols, any = function (k) { return cols.some(function (c) { return c[k]; }); };
+    var row = function (label, key, toneKey) { return '<tr><th scope="row">' + esc(label) + "</th>" + cols.map(function (c) { return td(c[key] === null || c[key] === undefined ? "" : c[key], "right", toneKey ? c[toneKey] : null); }).join("") + "</tr>"; };
+    var stocks = function (c) { return c.only ? "only " + c.only : [c.best ? "best " + c.best : "", c.worst ? "worst " + c.worst : ""].filter(Boolean).join(" · "); };
+    var rows = row("Return", "ret", "tone") + row("Final value", "final") + (any("year") ? row("A year", "year") : "") + row("Worst fall", "fall") + row("Trades", "trades") + row("Charges", "charges") +
+      (any("dividends") ? row("Dividends", "dividends") : "") + '<tr><th scope="row">Best and worst stock</th>' + cols.map(function (c) { return td(stocks(c), "right"); }).join("") + "</tr>" +
+      '<tr><th scope="row">Stocks that made money</th>' + cols.map(function (c) { return td(c.hit || "", "right"); }).join("") + "</tr>";
+    var head = "<tr>" + th("", null) + cols.map(function (c) { return th(c.who, "right"); }).join("") + "</tr>";
+    var graded = m.graded.length ? '<h3 class="rp-sub">Claude\'s calls, to the end date</h3><p class="rp-note">Each call against what the stock did from that day to the end of the replay (may include hindsight).</p>' +
+      table("Claude's calls, graded", "<tr>" + [["Day"], ["Call"], ["Stock"], ["What the stock did", "right"]].map(function (h) { return th(h[0], h[1]); }).join("") + "</tr>",
+        m.graded.map(function (g) { return "<tr>" + td(g.date) + td(g.action) + td(g.ticker) + td(g.ret, "right", g.tone) + "</tr>"; }).join("")) : "";
+    return '<p class="rp-note">' + esc(m.period) + esc(m.note) + "</p>" + table("Scorecard", head, rows) + graded;
+  }
+
+  // ---- the view ----------------------------------------------------------------------------------------------------------------
+  function create(deps) {
+    var Replay = deps.Replay, M = deps.Model, Base = deps.Base, Jobs = deps.Jobs, Dialog = deps.Dialog, Chart = deps.Chart, Address = deps.Address;
+    var alive = false, root = null, slug = null, token = 0, snap = null, seqSnap = 0, loaders = {}, charts = {}, watcher = null, focusKey = null, lastError = null;
+    var phase = "idle";   // idle | confirming (the dialog is open) | checking (End: the replay is read again) | ending (the End request is out) | stepping (the step request is out) | watching (its job) | reading (the replay is read again)
+    var outstanding = null, outstandingSlug = null;   // "step" or "end" while a change request has no answer yet; kept across leave(), so a second one is never sent behind it
+    var progress = "", notices = {stopped: null, running: []}, onClick = null;
+    var followedStore = {};   // slug -> {res, p, failed}: the deals summary of an ended replay, asked for once
+
+    function busy() { return phase !== "idle" || (outstanding !== null && outstandingSlug === slug); }
+    function slot(name) { return root && typeof root.querySelector === "function" ? root.querySelector('[data-slot="' + name + '"]') : null; }
+    function put(name, html) { var el = slot(name); if (el) el.innerHTML = html; }
+    function toast(text) { if (deps.Toast && typeof deps.Toast.show === "function") deps.Toast.show(text, "warning"); }
+    function say(text) {
+      progress = typeof text === "string" ? text : "";
+      var el = root && typeof root.querySelector === "function" ? root.querySelector("[data-progress]") : null;
+      if (el) el.textContent = progress;   // text only: an engine message is never markup
+    }
+    function unmount(k) { if (charts[k]) { try { charts[k].destroy(); } catch (e) { /* already gone */ } delete charts[k]; } }
+    function day(d) { if (typeof deps.setContextDay === "function") deps.setContextDay(d); }
+
+    // ---- the head ------------------------------------------------------------------------------------------------------------
+    function noticeLines() {
+      return (notices.stopped ? '<p class="rp-line" data-line="stopped">' + esc(notices.stopped) + "</p>" : "") +
+        notices.running.map(function (t) { return '<p class="rp-line" data-line="running">' + esc(t) + "</p>"; }).join("");
+    }
+    function homeButton() { return '<button type="button" class="ov-button" data-action="home">← All replays</button>'; }
+    function drawHead() {
+      var h = M.head(snap), c = M.controls(snap, {ownJob: busy(), halted: notices.stopped !== null}), off = c.step.disabled ? " disabled" : "";
+      var steps = c.show ? STEPS.map(function (s) { return '<button type="button" class="ov-button rp-step" data-step="' + s[0] + '"' + off + ">" + s[1] + "</button>"; }).join("") +
+        '<button type="button" class="ov-button rp-end" data-action="end"' + (c.end.disabled ? " disabled" : "") + ">End replay</button>" : "";
+      var body = '<p class="rp-headline" data-day="' + F.esc(h.day || "") + '" data-ended="' + (h.ended ? "true" : "false") + '">' + esc(h.line) + "</p>" +
+        '<div class="rp-actions">' + homeButton() + steps + "</div>" +
+        '<p class="rp-note" data-days>' + esc(c.daysLine) + "</p>" +
+        '<p class="rp-progress" data-progress role="status" aria-live="polite">' + F.esc(progress) + "</p>" + noticeLines();
+      put("rp-head", section("rp-head", {title: h.title, state: "ready", retry: false, body: body}).replace("<h2 id=", '<h2 tabindex="-1" id='));
+      if (focusKey && phase === "idle") {
+        var el = slot("rp-head"), b = el && typeof el.querySelector === "function" ? el.querySelector('button[data-step="' + focusKey + '"]') : null;
+        focusKey = null;
+        if (b && typeof b.focus === "function") { try { b.focus(); } catch (e) { /* nothing to focus */ } }
+      }
+    }
+    function drawHeadError(m) {
+      var html = section("rp-head", {state: "error", message: m.message, retry: m.retry});
+      put("rp-head", html.replace(/<\/section>$/, '<div class="rp-actions">' + homeButton() + "</div>" + noticeLines() + "</section>"));
+    }
+
+    // ---- the sections made from the snapshot ---------------------------------------------------------------------------------
+    function drawTiles() {
+      var body = '<div class="rp-tiles">' + M.tiles(snap).map(function (t) { return Card.html({label: t.label, value: t.value, sub: t.sub, tone: t.tone}); }).join("") + "</div>";
+      put("rp-tiles", section("rp-tiles", {state: "ready", retry: false, body: body}));
+    }
+    function drawRace() {
+      unmount("race");
+      var m = M.race(snap);
+      if (m.empty) { put("rp-race", section("rp-race", {state: "empty", message: m.empty, retry: false})); return; }
+      put("rp-race", section("rp-race", {state: "ready", retry: false, body: '<p class="rp-note">' + esc(m.note) + '</p><div class="rp-chart" data-chart="race"></div>'}));
+      var box = slot("rp-race") && slot("rp-race").querySelector('[data-chart="race"]');
+      if (box && Chart && typeof Chart.mount === "function") charts.race = Chart.mount(box, {title: m.title, lines: m.lines});
+    }
+    function drawSummary() {
+      var m = M.summary(snap);
+      put("rp-summary", m ? section("rp-summary", {title: m.title, state: "ready", retry: false, body: summaryBody(m)}) : section("rp-summary", {title: "Summary", state: "empty", message: "The summary starts after the first step.", retry: false}));
+    }
+    function drawScore() {
+      var m = M.scorecard(snap);
+      put("rp-score", m ? section("rp-score", {state: "ready", retry: false, body: scoreBody(m)}) : "");
+    }
+    function drawNext() {
+      unmount("next");
+      var n = M.next(snap);
+      if (!n) { put("rp-next", ""); return; }
+      if (n.error) { put("rp-next", section("rp-next", {state: "error", message: n.error, retry: true})); return; }
+      put("rp-next", section("rp-next", {state: "ready", retry: false, body: '<p class="rp-note rp-hindsight">' + esc(n.hindsight) + '</p><div class="rp-chart" data-chart="next"></div><p class="rp-note">' + esc(n.note) + "</p>"}));
+      var box = slot("rp-next") && slot("rp-next").querySelector('[data-chart="next"]');
+      if (box && Chart && typeof Chart.mount === "function") charts.next = Chart.mount(box, {title: "What each portfolio would be worth, in rupees", lines: n.lines, attribution: false});   // the licence's attribution once per page: on the race chart
+    }
+    function drawFollowed() {
+      if (!ended(snap)) { put("rp-followed", ""); return; }
+      var f = followedStore[slug];
+      if (!f || (!f.res && !f.failed)) { put("rp-followed", section("rp-followed", {state: "loading"})); return; }
+      var m = M.followed(f.res || {ok: false});
+      put("rp-followed", m.state === "ready" ? section("rp-followed", {state: "ready", retry: false, body: '<div class="rp-callout"><p class="rp-line-text">' + esc(m.text) + "</p></div>" + (m.errors ? '<p class="rp-note">' + esc(m.errors) + "</p>" : "")})
+        : section("rp-followed", {state: "error", message: m.message, retry: true}));
+    }
+
+    // ---- the later sections (tasks 5 to 7) -----------------------------------------------------------------------------------
+    function entries() { var a = typeof deps.Sections === "function" ? deps.Sections() : null; return Array.isArray(a) ? a : []; }
+    function ctxFor(mine) {
+      return {slug: slug, snap: snap, ended: ended(snap), day: snap && snap.trial ? snap.trial.clock : null, halted: notices.stopped !== null, busy: busy,
+        alive: function () { return alive && mine === token; }, redraw: drawLater};
+    }
+    function applyBusy() {
+      LATER.forEach(function (id) {
+        var el = slot(id);
+        if (!el || typeof el.setAttribute !== "function") return;
+        if (busy()) { el.setAttribute("inert", ""); el.setAttribute("aria-busy", "true"); } else { el.removeAttribute("inert"); el.removeAttribute("aria-busy"); }
+      });
+    }
+    function drawLater(id) {
+      if (!snap || LATER.indexOf(id) < 0) return;
+      var entry = null;
+      entries().forEach(function (e) { if (isObj(e) && e.id === id && typeof e.draw === "function") entry = e; });
+      var html;
+      if (!entry) html = section(id, {state: "empty", message: "Not on this page yet.", retry: false});
+      else {
+        try {
+          var r = entry.draw(snap, ctxFor(token));
+          if (!isObj(r)) throw new Error("no answer");
+          html = section(id, {title: typeof entry.title === "string" && entry.title !== "" ? entry.title : TITLES[id], state: r.state, message: r.message, body: r.body, retry: true});
+        } catch (e) { html = section(id, {state: "error", message: "Could not show this. Try again.", retry: true}); }
+      }
+      put(id, html);
+      applyBusy();
+    }
+    function drawAll() {
+      drawHead(); drawTiles(); drawRace(); drawSummary(); drawScore(); drawNext(); drawFollowed();
+      LATER.forEach(drawLater);
+      applyBusy();
+    }
+    function sync() { if (snap) drawHead(); applyBusy(); }
+
+    // ---- reading the replay --------------------------------------------------------------------------------------------------
+    function loadSnap(first) {
+      var s = ++seqSnap, mine = token;
+      if (first) { MAIN.slice(1).concat(LATER).forEach(function (n) { put(n, ""); }); put("rp-head", section("rp-head", {state: "loading"})); put("rp-tiles", section("rp-tiles", {state: "loading"})); put("rp-race", section("rp-race", {state: "loading"})); }
+      return loaders.snap.load({snap: function () { return Replay.trial(slug); }}).then(function (res) {
+        if (!alive || mine !== token || res === null || s !== seqSnap) return null;
+        return M.read(res.snap, slug);
+      });
+    }
+    function loadNotice() {
+      var mine = token;
+      return loaders.notice.load({state: function () { return deps.State(); }}).then(function (res) {
+        if (!alive || mine !== token || res === null) return;
+        if (!res.state || res.state.ok !== true) notices = {stopped: null, running: []};   // the server's state could not be read: no line, and nothing is turned off
+        else notices = Base.notices(res.state.data, deps.now());
+        if (snap) drawHead(); else if (lastError) drawHeadError(lastError);
+      });
+    }
+    function accept(r) {   // the first read, or a retry: what is read is what is drawn
+      if (r === null) return;
+      if (r.state === "ready") { lastError = null; show(r.snap); return; }
+      snap = null; lastError = r; day(null);
+      MAIN.slice(1).concat(LATER).forEach(function (n) { put(n, ""); });
+      drawHeadError(r);
+    }
+    function show(next) {
+      snap = next;
+      day(snap.trial.clock);
+      drawAll();
+      ensureFollowed();
+    }
+    // a read that follows a step, or a failed change request: the page keeps what it shows if the read fails, and says so
+    function reread(mine) {
+      phase = "reading"; sync();
+      return loadSnap(false).then(function (r) {
+        if (r === null || !alive || mine !== token) return;
+        phase = "idle";
+        if (r.state === "ready") { show(r.snap); return; }
+        say((progress ? progress + " " : "") + "The replay could not be read again: " + r.message);
+        sync();
+      });
+    }
+
+    // ---- Deals you could have followed: once per ended replay ----------------------------------------------------------------
+    function ensureFollowed() {
+      if (!ended(snap)) return;
+      var f = followedStore[slug] || (followedStore[slug] = {res: null, p: null, failed: false});
+      if (f.res || f.p || f.failed) { drawFollowed(); return; }
+      var s = slug, L = deps.Loader.create();
+      f.p = L.load({r: function () { return Replay.dealsSummary(s); }}).then(function (res) {
+        f.p = null;
+        var r = res ? res.r : null;
+        if (r && r.ok === true && M.followed(r).state === "ready") { f.res = r; f.failed = false; } else f.failed = true;
+        if (alive && slug === s && snap && ended(snap)) drawFollowed();
+      });
+      drawFollowed();
+    }
+    function retryFollowed() {
+      var f = followedStore[slug];
+      if (!alive || !snap || !ended(snap) || !f || !f.failed || f.p) return;
+      f.failed = false; f.res = null;
+      ensureFollowed();
+    }
+
+    // ---- a step ------------------------------------------------------------------------------------------------------------------
+    function late(mine) {   // a change request answered after the page was left: nothing it says is drawn; if the replay is open again its controls come back after a fresh read
+      outstanding = null;
+      if (alive && mine !== token) { progress = ""; phase = "idle"; sync(); loadSnap(false).then(function (r) { if (r !== null && alive) accept(r); }); }
+    }
+    function postFailed(e, mine) {
+      outstanding = null;
+      if (!alive || mine !== token) { late(mine); return; }
+      var text = timedOut(e) ? TIMED_OUT : words(e, "The request did not go through.");
+      say(text); toast(text);
+      if (timedOut(e)) reread(mine); else { phase = "idle"; sync(); }
+    }
+    function press(by) {
+      if (!alive || !snap || busy() || ended(snap)) return;
+      var mine = token, p;
+      phase = "stepping"; outstanding = "step"; outstandingSlug = slug; focusKey = by; notices.running = []; say("Starting the step…"); sync();
+      try { p = Promise.resolve(Replay.step(slug, by)); } catch (e) { p = Promise.reject(e); }
+      p.then(function (job) {
+        outstanding = null;
+        if (!alive || mine !== token) { late(mine); return; }
+        var refused = isObj(job) && job.ok === false;
+        phase = "watching";
+        var w = Jobs.watch({job: job, kind: "replay_step", read: function (id) { return Replay.job(id); }, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, onProgress: say});
+        watcher = w;
+        w.done.then(function (end) {
+          if (!alive || watcher !== w || mine !== token) return;
+          watcher = null;
+          var text = isObj(end) && typeof end.message === "string" && end.message.trim() !== "" ? end.message : (isObj(end) && end.ok === true ? "The step finished." : "The step did not go through.");
+          say(text);
+          if (!(isObj(end) && end.ok === true)) toast(text);
+          if (refused) { phase = "idle"; sync(); return; }   // a refusal changed nothing
+          reread(mine);
+        });
+      }, function (e) { postFailed(e, mine); });
+    }
+
+    // ---- End ---------------------------------------------------------------------------------------------------------------------
+    function dialogOptions(s) {
+      var h = M.head(s), t = s.trial, rows = [{label: "Replay", value: h.title}, {label: "Replay date", value: F.day(t.clock) || F.NA}, {label: "Started", value: F.day(t.start) || F.NA}];
+      return {title: "End this replay?", body: "It becomes read-only for good: no more steps, orders or questions. The Scorecard and What happened next are shown, using prices after the replay date.", rows: rows, confirmLabel: "End replay"};
+    }
+    function pressEnd() {
+      if (!alive || !snap || busy() || ended(snap)) return;
+      var mine = token, shown = snap, p;
+      phase = "confirming"; notices.running = []; sync();
+      try { p = Promise.resolve(Dialog.open(dialogOptions(shown))); } catch (e) { p = Promise.resolve(false); }
+      p.then(function (yes) {
+        if (!alive || mine !== token) return;   // left, or opened again: a Yes meant for the page that was left sends nothing
+        if (yes !== true) { phase = "idle"; sync(); return; }
+        phase = "checking"; sync();
+        loadSnap(false).then(function (r) {
+          if (r === null || !alive || mine !== token) return;
+          if (r.state !== "ready") { phase = "idle"; say(r.message); sync(); return; }   // it could not be read: nothing is sent
+          var now = r.snap;
+          if (ended(now) || now.trial.clock !== shown.trial.clock) {
+            phase = "idle";
+            say(ended(now) ? "This replay has already ended, so nothing was sent." : "This replay moved to " + (F.day(now.trial.clock) || F.NA) + " while you were deciding, so nothing was sent. Press End replay again if you still want to.");
+            show(now);
+            return;
+          }
+          postEnd(mine);
+        });
+      }, function () { if (alive && mine === token) { phase = "idle"; sync(); } });
+    }
+    function postEnd(mine) {
+      var p;
+      phase = "ending"; outstanding = "end"; outstandingSlug = slug; say("Ending the replay…"); sync();
+      try { p = Promise.resolve(Replay.end(slug)); } catch (e) { p = Promise.reject(e); }
+      p.then(function (data) {
+        outstanding = null;
+        if (!alive || mine !== token) { late(mine); return; }
+        var r = M.read({ok: true, data: data}, slug);
+        if (r.state === "ready" && ended(r.snap)) { phase = "idle"; say(""); show(r.snap); return; }
+        say("The replay was ended, but the dashboard's answer was not what was expected."); reread(mine);
+      }, function (e) {
+        outstanding = null;
+        if (!alive || mine !== token) { late(mine); return; }
+        var text = timedOut(e) ? TIMED_OUT : words(e, "The replay could not be ended.");
+        say(text); toast(text); reread(mine);
+      });
+    }
+
+    // ---- events ------------------------------------------------------------------------------------------------------------------
+    function retryFor(id) {
+      if (!alive) return;
+      if (id === "rp-head") { if (busy()) return; lastError = null; loadNotice(); loadSnap(true).then(accept); return; }
+      if (id === "rp-followed") { retryFollowed(); return; }
+      if (FROM_SNAPSHOT.indexOf(id) >= 0) { if (!snap || busy()) return; reread(token); return; }
+      if (LATER.indexOf(id) >= 0) drawLater(id);
+    }
+    function wire(el) {
+      onClick = function (e) {
+        var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
+        if (!t) return;
+        var retry = t.closest("button[data-retry]");
+        if (retry) { retryFor(retry.getAttribute("data-retry")); return; }
+        var step = t.closest("button[data-step]");
+        if (step) { if (step.disabled !== true) press(step.getAttribute("data-step")); return; }
+        var end = t.closest('button[data-action="end"]');
+        if (end) { if (end.disabled !== true) pressEnd(); return; }
+        var home = t.closest('button[data-action="home"]');
+        if (home && deps.win && deps.win.location) deps.win.location.hash = Address.build("replay", {});
+      };
+      el.addEventListener("click", onClick);
+    }
+
+    function teardown() {
+      var was = alive, asking = phase === "confirming";
+      alive = false; token += 1; phase = "idle"; progress = ""; focusKey = null;
+      Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
+      if (watcher) { watcher.cancel(); watcher = null; }
+      if (asking && Dialog && typeof Dialog.cancelOpen === "function") { try { Dialog.cancelOpen(); } catch (e) { /* the dialog's own failure never stops leaving */ } }
+      Object.keys(charts).forEach(unmount);
+      if (root && onClick) root.removeEventListener("click", onClick);
+      root = onClick = null;
+      if (was) day(null);
+    }
+    function render(el, want) {
+      teardown();
+      alive = true; root = el; slug = typeof want === "string" && SLUG.test(want) ? want : null; snap = null; lastError = null; seqSnap = 0; notices = {stopped: null, running: []};
+      progress = outstanding !== null && outstandingSlug === slug ? WAITING : "";
+      loaders = {snap: deps.Loader.create(), notice: deps.Loader.create()};
+      el.innerHTML = '<div class="rp-page rp-trial">' + MAIN.concat(LATER).map(function (n) { return '<div data-slot="' + n + '"></div>'; }).join("") + "</div>";
+      wire(el);
+      day(null);   // no replay day until the replay has been read
+      if (slug === null) { accept({state: "error", message: "That replay name is not one the dashboard may call.", retry: false, home: true}); return Promise.resolve(); }
+      return Promise.all([loadNotice(), loadSnap(true).then(accept)]).then(function () {});
+    }
+
+    return {render: render, leave: teardown};
+  }
+
+  var api = {create: create, TIMED_OUT: TIMED_OUT, WAITING: WAITING};
+  if (isNode) module.exports = api;
+  if (typeof window !== "undefined") {
+    window.IDEV = window.IDEV || {};
+    var I = window.IDEV;
+    I.ReplaySections = Array.isArray(I.ReplaySections) ? I.ReplaySections : [];   // the later tasks push {id, title, draw(snap, ctx)} here
+    // a factory: replay.js passes its own service, poller, loader, state read, clock, timers, address and toast; the rest is the shell's own
+    I.ReplayTrialView = {create: function (d) {
+      return create(Object.assign({Model: I.ReplayTrialModel, Base: I.ReplayModel, Dialog: I.ConfirmationDialog, Chart: I.ChartPanel, Sections: function () { return I.ReplaySections; }}, d));
+    }};
+  }
+})();

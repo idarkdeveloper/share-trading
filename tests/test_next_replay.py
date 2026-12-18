@@ -136,3 +136,136 @@ def test_the_home_fixture_holds_only_invented_names():
     assert not re.search(r"https?://|\S+@\S+\.\S+", text)
     for k in ("create_done",):
         assert SAMPLE_REPLAY.match(fx[k]["message"].split(" started")[0].replace("Replay ", ""))
+
+
+# ---- task 4: an open replay: the fixture the real replay engine builds with fakes -------------------------------------------------------------------------------
+TRIAL = HERE / "fixtures" / "next" / "replay-trial.json"
+TRIAL_KEYS = {"fresh", "stepped", "stepped_suspended", "ended", "end_answer", "ended_offline", "ended_long", "busy", "step_busy", "missing", "step_job", "step_running", "step_done", "step_failed",
+              "step_refused", "step_ended_refused", "followed", "followed_none", "followed_not_ended", "state_running", "state_halted"}
+
+
+def _trial():
+    return json.loads(TRIAL.read_text(encoding="utf-8"))
+
+
+def test_replay_trial_fixture_is_what_the_engine_builds(tmp_path):
+    """The saved file is rebuilt through ReplayApp.route over fakes (an invented market, a fake Claude client, a fake deals fetcher, a build clock), to the last digit."""
+    from tests import next_replay_answers as built
+    want = built.build_trial(tmp_path)
+    assert set(want) == TRIAL_KEYS
+    assert_same(_trial(), json.loads(json.dumps(want)))
+
+
+def test_the_trial_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_path, monkeypatch):
+    import datetime as dt
+    import sys
+    import time
+
+    class Later(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2031, 3, 3, 3, 3, 3, tzinfo=tz) if tz else cls(2031, 3, 3, 3, 3, 3)
+
+        @classmethod
+        def today(cls):
+            return cls(2031, 3, 3)
+
+    patched = 0
+    for name, mod in list(sys.modules.items()):
+        if name.startswith("trading_agent") and getattr(mod, "datetime", None) is dt.datetime:
+            monkeypatch.setattr(mod, "datetime", Later)
+            patched += 1
+    assert patched >= 10
+    monkeypatch.setattr(time, "time", lambda: 1_930_000_000.0)
+    from tests import next_replay_answers as built
+    got = built.build_trial(tmp_path)
+    assert_same(_trial(), json.loads(json.dumps(got)))
+    assert "2031" not in json.dumps(got)
+
+
+def test_replay_trial_shapes_are_the_engines(tmp_path):
+    """Each snapshot has the keys ReplayApp._snapshot writes, the Scorecard has scorecard._card's keys, a job has Job.to_dict()'s, and each state is one the engine can produce."""
+    from tests import next_replay_answers as built
+    from trading_agent.replay import scorecard as sc
+    from trading_agent.ui import Job
+    fx = _trial()
+    with built._World():
+        app, r = built.make(tmp_path / "w", source=built._trial_market())
+        slug = built._started(app, r, built._body("Sample replay one", "2026-06-01"))["result"]["slug"]
+        card = set(sc._card(r.trial(slug), "you"))
+        snap_keys = set(r.route("GET", f"/replay/api/trial/{slug}", {}, None)[1])   # the keys the engine writes (ReplayApp._snapshot), taken from the engine itself
+    for k in ("fresh", "stepped", "stepped_suspended", "ended", "end_answer", "ended_offline", "ended_long"):
+        assert set(fx[k]) == snap_keys, k
+    assert snap_keys >= {"trial", "race", "tiles", "you", "agent", "summary", "picks", "stops", "claude", "scorecard", "next", "universes", "blind_test"}
+    for k in ("ended", "ended_long", "ended_offline", "end_answer"):
+        assert all(set(fx[k]["scorecard"][w]) == card for w in ("you", "agent", "nifty")), k
+        assert set(fx[k]["scorecard"]) == {"you", "agent", "nifty", "claude"} and all(set(g) == {"date", "action", "ticker", "return"} for g in fx[k]["scorecard"]["claude"])
+    job_keys = set(Job(1, "replay_step").to_dict())
+    for k in ("step_job", "step_running", "step_done", "step_failed", "step_refused", "step_ended_refused"):
+        assert set(fx[k]) == job_keys and fx[k]["kind"] == "replay_step", k
+    # the states: what each key says it is
+    assert len(fx["fresh"]["race"]["dates"]) == 1 and fx["fresh"]["summary"] is None and fx["fresh"]["picks"] and fx["fresh"]["scorecard"] is None and fx["fresh"]["next"] is None
+    s = fx["stepped"]
+    assert len(s["race"]["dates"]) > 30 and s["summary"]["lines"] and s["summary"]["table"] and s["claude"] and s["claude_presses"] == 1 and s["blind_test"] and s["trial"]["ended"] is None
+    assert [x["who"] for x in s["stops"]] == ["agent"] and s["scorecard"] is None and s["next"] is None
+    assert any(p["suspended"] for p in fx["stepped_suspended"]["you"]["positions"]) and not any(p["suspended"] for p in s["you"]["positions"])
+    e = fx["ended"]
+    assert e["trial"]["ended"] and e["scorecard"]["claude"] and e["next"]["dates"] and e["next"]["dates"][0] > e["trial"]["ended"] and e["summary"]["ended"] is True
+    assert fx["end_answer"]["scorecard"] == e["scorecard"] and fx["end_answer"]["next"] == e["next"]
+    assert list(fx["ended_offline"]["next"]) == ["error"] and fx["ended_offline"]["next"]["error"].startswith("What happened next needs price data that could not be loaded")
+    assert (_dt(fx["ended_long"]["trial"]["ended"]) - _dt(fx["ended_long"]["trial"]["start"])).days >= 365 and (_dt(e["trial"]["ended"]) - _dt(e["trial"]["start"])).days < 365
+    assert fx["busy"] == {"__error": {"status": 409, "message": "A step is running for this replay; try again when it finishes."}} and fx["step_busy"] == fx["busy"]
+    assert fx["missing"] == {"__error": {"status": 404, "message": "no such replay"}}
+    assert fx["step_job"]["ok"] is None and fx["step_running"]["ok"] is None and fx["step_running"]["message"].startswith("rebalancing the agent on ") and fx["step_running"]["id"] == fx["step_done"]["id"] == fx["step_job"]["id"]
+    assert fx["step_done"]["ok"] is True and fx["step_done"]["message"].startswith("Moved to ")
+    assert fx["step_failed"]["ok"] is False and fx["step_failed"]["message"].startswith("RuntimeError: Price data could not be loaded for ") and fx["step_failed"]["message"].endswith("nothing was changed — try again")
+    assert fx["step_refused"]["ok"] is False and fx["step_refused"]["finished_at"] and fx["step_refused"]["message"].startswith("Starting a replay is still running (started ")
+    assert fx["step_ended_refused"]["ok"] is False and fx["step_ended_refused"]["message"] == "this replay has ended; it is read-only"
+    assert fx["followed"]["priced"] >= 1 and fx["followed"]["text"].startswith("Deals you could have followed: ") and fx["followed"]["errors"] == []
+    assert fx["followed_none"]["deals"] == 0 and fx["followed_none"]["text"].startswith("Deals you could have followed: none of") and "mean_return" not in fx["followed_none"]
+    assert fx["followed_not_ended"] == {"__error": {"status": 400, "message": "deals you could have followed are worked out when the replay ends"}}
+    assert [j["kind"] for j in fx["state_running"]["running_jobs"]] == ["replay_step"] and fx["state_running"]["halt"] is None
+    assert fx["state_halted"]["halt"]["text"].startswith("HALT is set") and fx["state_halted"]["running_jobs"] == []
+
+
+def _dt(day):
+    from datetime import date
+    return date.fromisoformat(day)
+
+
+def test_the_trial_fixture_holds_only_invented_names_and_one_markup_of_each_kind():
+    fx = _trial()
+    text = json.dumps(fx, ensure_ascii=False)
+    assert not re.search(r"https?://|\S+@\S+\.\S+", text)
+    names = {fx[k]["trial"]["name"] for k in ("fresh", "stepped", "stepped_suspended", "ended", "ended_long")}
+    assert names <= {"Sample replay one", "Sample replay two", "Sample replay three", "<img src=x onerror=alert(1)>"} and "<img src=x onerror=alert(1)>" in names
+    assert any("<img src=x onerror=alert(1)>" in c["summary"] for c in fx["stepped"]["claude"]), "Claude's summary carries markup"
+    assert any(r["name"] == "<img src=x onerror=alert(1)>" for r in fx["stepped"]["picks"]["rows"]), "a company name carries markup"
+    for k in ("stepped", "ended"):
+        for p in fx[k]["you"]["positions"]:
+            assert re.fullmatch(r"SAMPLE-[A-E]", p["symbol"])
+    assert all(re.fullmatch(r"SAMPLE-[A-E]", r["ticker"]) for r in fx["followed"]["rows"]) and all(re.fullmatch(r"SAMPLE INVESTOR (ONE|TWO)", r["who"]) for r in fx["followed"]["rows"])
+
+
+def test_the_trial_builder_never_builds_a_groww_broker_or_reads_the_network(tmp_path, monkeypatch):
+    import socket
+    import threading
+
+    def refuse(*a, **k):
+        raise AssertionError("the replay builder reached for the network")
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    from trading_agent import runner
+    import trading_agent.groww as g
+    monkeypatch.setattr(runner, "make_broker", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the replay builder made a broker")))
+    monkeypatch.setattr(g.GrowwBroker, "__init__", lambda *a, **k: (_ for _ in ()).throw(AssertionError("groww")))
+    start = threading.Thread.start
+
+    def guarded(self, *a, **k):
+        assert self.name != "replay-warm", "the replay warm-up thread was started"
+        return start(self, *a, **k)
+    monkeypatch.setattr(threading.Thread, "start", guarded)
+    monkeypatch.setenv("REPLAY_WARM", "false")
+    from tests import next_replay_answers as built
+    assert built.build_trial(tmp_path)["step_refused"]["ok"] is False
+    src = (HERE / "next_replay_answers.py").read_text(encoding="utf-8")
+    assert "groww" not in src.lower() and not re.search(r"make_broker|build_deps", src)
