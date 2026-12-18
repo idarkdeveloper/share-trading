@@ -2,8 +2,12 @@
 // reads: the one thing it asks for is a list's table through the Screener service, and nothing on it can place, offer or change anything. Rules this file keeps:
 //  - the view (list, preset, filters, search, sort, columns) lives in the page address, written with Address.replace after every change (so Back, Forward and a bookmark bring
 //    it back) and checked first by reading what was written back; nothing is kept in the browser;
-//  - one read at a time for the list on screen, through one Loader and a generation number: an answer that lands after the page was left, after another list was chosen or after a
-//    newer read draws nothing; a changed filter, sort, search, preset or column set reads nothing;
+//  - one read at a time for the list on screen, through one Loader and a generation number: an answer that lands after the page was left, after another list was chosen, after a
+//    newer read, or that names another list, draws nothing; a changed filter, sort, search, preset or column set reads nothing;
+//  - while the list on screen is still filling it is read again every 3 seconds (the shell's own poller), and only then: the poller stops when the list is whole or dead, when a read
+//    fails, when the page is left, when another list is chosen and while the tab is hidden (coming back reads once and goes on). A failed read is never repeated by the page: the
+//    last rows stay with the time of the failure and one Retry the person presses;
+//  - a list of 100 stocks or more is read only on one press of "Load this list" (one press, one read, the button off while it is out), never by choosing it or by an address;
 //  - whether a market is open is never worked out here: India's status is the header's, the other markets' is the engine's own market block, said in words;
 //  - the model (screener-model.js) decides every word and figure and holds the momentum score back until the whole list has loaded; screener-table.js draws them.
 // create(deps) is for tests; the browser registers one instance as "screener".
@@ -15,12 +19,13 @@
 
   var NAMES = ["sc-head", "sc-presets", "sc-filters", "sc-table"];
   var TITLES = {"sc-head": "Screener", "sc-presets": "Presets", "sc-filters": "Filters and search"};
+  var POLL_MS = 3000;
   var BAD_SEARCH = "The search can use letters, numbers, spaces and & . _ - only.";
   var FOCUS_KEYS = ["data-field", "data-market", "data-preset", "data-sort-key", "data-remove", "data-retry", "data-action"];
 
   function create(deps) {
     var Screener = deps.Screener, Model = deps.Model, Address = deps.Address;
-    var alive = false, root = null, view = null, answer = null, failure = null, reading = false, gen = 0, loader = null;
+    var alive = false, root = null, view = null, answer = null, failure = null, failedAt = null, reading = false, gen = 0, loader = null, poller = null, vis = null;
     var draft = null, filterMsg = null, moveNote = null, lastHtml = {}, listeners = [], offShell = null;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
@@ -36,7 +41,8 @@
       var market = answer !== null && answer.market !== null && typeof answer.market === "object" ? answer.market : null;
       var head = source !== null ? Model.head(source, now(), key) : {state: "loading", title: Model.titleOf(key), message: null, count: null, total: null, progress: null, notes: [], warning: null, fresh: null};
       var tvOn = answer !== null && answer.tv !== null && typeof answer.tv === "object" && answer.tv.state === "on";
-      return Object.freeze({view: view, answer: answer, failure: failure, reading: reading, head: head, rm: Model.rows(answer, view), cols: Model.columnsFor(answer, view),
+      var gate = answer === null && failure === null && Model.needsPress(key, null);
+      return Object.freeze({view: view, answer: answer, failure: failure, refreshFailed: answer !== null && failure !== null ? {at: failedAt} : null, reading: reading, gate: gate, loadNote: gate ? Model.loadNote(key) : null, now: now(), head: head, rm: Model.rows(answer, view), cols: Model.columnsFor(answer, view),
         presets: Model.presets(answer, marketId), markets: marketsOf(), marketId: marketId, market: market, indian: marketId === "IN", tvOn: tvOn, halted: isHalted(),
         draft: draft, filterMsg: filterMsg, moveNote: moveNote, columns: Model.COLUMNS, titleOf: Model.titleOf, labelOf: Model.labelOf, describe: Model.describeFilter,
         waiting: Model.WAITING, title: Model.titleOf(key)});
@@ -50,15 +56,17 @@
       var active = deps.doc.activeElement, mark = null;
       if (active && typeof el.contains === "function" && el.contains(active) && typeof active.getAttribute === "function") {
         for (var i = 0; i < FOCUS_KEYS.length && mark === null; i++) { var v = active.getAttribute(FOCUS_KEYS[i]); if (v !== null) mark = '[' + FOCUS_KEYS[i] + '="' + v + '"]'; }
+        if (mark === null && active.tagName === "H2") mark = "h2";
       }
       var box = typeof el.querySelector === "function" ? el.querySelector(".table-box") : null, left = box ? box.scrollLeft : 0, top = box ? box.scrollTop : 0;
       el.innerHTML = html;
       var nb = el.querySelector(".table-box");
       if (nb) { if (left) nb.scrollLeft = left; if (top) nb.scrollTop = top; }
-      if (mark !== null) { var again = el.querySelector(mark) || (name === "sc-filters" ? el.querySelector('[data-field="f-col"]') : null); if (again && typeof again.focus === "function") again.focus(); }
+      if (mark !== null) { var again = el.querySelector(mark) || (name === "sc-filters" ? el.querySelector('[data-field="f-col"]') : null) || el.querySelector("h2"); if (again && again.disabled === true) again = el.querySelector("h2");   // a button that was just switched off cannot hold focus
+        if (again && typeof again.focus === "function") again.focus(); }
       cue();
     }
-    function section(id, body) { return Sec.html({id: id, title: TITLES[id], state: "ready", body: body}); }
+    function section(id, body) { return Sec.html({id: id, title: TITLES[id], state: "ready", body: body}).replace("<h2 id=", '<h2 tabindex="-1" id='); }   // the heading takes focus when the control that had it is gone
     function draw(only) {
       if (!alive) return;
       var c = context();
@@ -77,17 +85,36 @@
     }
 
     // ---- the read -------------------------------------------------------------------------------------------------------------------
-    function startRead() {
-      var key = view.list, g = ++gen;
-      answer = null; failure = null; reading = true;
+    // The list is filling when its last answer is neither whole nor an error: only then is it read again by itself, never while hidden, after a failure or while a read is out.
+    function filling() {
+      return alive && answer !== null && failure === null && answer.universe === view.list && !Model.complete(answer) && !answer.error && deps.hidden() !== true;
+    }
+    function settle() { if (poller === null) return; if (filling()) poller.start(); else poller.stop(); }
+    function tick() { if (!reading && filling()) startRead("refresh"); }
+    // initial: a list was chosen or the page opened (nothing is on screen for it yet); refresh: the same list again (a tick, coming back to the tab, Retry): its rows stay meanwhile
+    function startRead(kind) {
+      var key = view.list, g = ++gen, initial = kind === "initial";
+      if (initial) { answer = null; failure = null; failedAt = null; if (poller) poller.stop(); }
+      reading = true;
       draw();
       return loader.load({screener: function () { return Screener.read(key); }}).then(function (res) {
         if (!alive || res === null || g !== gen || key !== view.list) return;   // another list, another read or the page was left: this answer is not for what is on screen
         reading = false;
         var r = res.screener;
-        if (r.ok === true) { answer = r.data; failure = null; } else { answer = null; failure = r; }
+        if (r.ok === true && (r.data === null || typeof r.data !== "object" || r.data.universe !== key)) {   // an answer for another list is never taken for this one
+          if (answer === null) { failure = {ok: false, status: 0, message: "The engine answered for a different list."}; failedAt = now(); }
+        } else if (r.ok === true) { answer = r.data; failure = null; failedAt = null; }
+        else { failure = r; failedAt = now(); }
+        settle();
         draw();
       });
+    }
+    // choosing a list (or opening the page on one): a list of 100 stocks or more waits for the press
+    function openList() {
+      gen++; if (loader) loader.cancel(); if (poller) poller.stop();
+      answer = null; failure = null; failedAt = null; reading = false;
+      if (Model.needsPress(view.list, null)) { draw(); return Promise.resolve(); }
+      return startRead("initial");
     }
 
     // ---- the view and the address -------------------------------------------------------------------------------------------------------
@@ -99,7 +126,7 @@
       view = Model.fromAddress(Model.toAddress(Model.normalize(next)));
       if (o.keepNote !== true) moveNote = null;
       writeAddress();
-      if (view.list !== before) { draft = newDraft(); filterMsg = null; return startRead(); }
+      if (view.list !== before) { draft = newDraft(); filterMsg = null; return openList(); }
       draw(o.only);
       return null;
     }
@@ -168,7 +195,8 @@
           return;
         }
         case "clear-filters": filterMsg = null; commit(Object.assign({}, view, {filters: []})); return;
-        case "retry": startRead(); return;
+        case "retry": if (!reading) startRead(answer === null ? "initial" : "refresh"); return;
+        case "load-list": if (!reading && answer === null && Model.needsPress(view.list, null)) startRead("initial"); return;
       }
     }
     // the values in the add-filter row as they stand on screen (a person may have typed without a change event having reached the page yet)
@@ -184,6 +212,8 @@
     function teardown() {
       alive = false; gen++;
       if (loader) loader.cancel();
+      if (poller) { poller.stop(); poller = null; }
+      vis = null;
       listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2], l[3]); });
       listeners = [];
       if (offShell) { offShell(); offShell = null; }
@@ -211,7 +241,10 @@
       if (deps.App && typeof deps.App.onShellView === "function") offShell = deps.App.onShellView(function () { draw({head: true}); });
       var want = Address.build("screener", Model.toAddress(view));
       if (String(deps.win.location.hash).indexOf("?") >= 0 && deps.win.location.hash !== want) writeAddress();   // only what was understood stays in the address
-      return startRead();
+      poller = deps.App.makePoller({tick: tick, every: POLL_MS, setInterval: deps.setInterval, clearInterval: deps.clearInterval});
+      vis = deps.App.makeVisibility({hidden: deps.hidden, refresh: function () { if (!reading && filling()) startRead("refresh"); }, start: settle, stop: function () { poller.stop(); }});
+      listen(deps.doc, "visibilitychange", vis.onVisibility);   // only a hidden or shown tab counts: a window gaining focus is not a reason to read again
+      return openList();
     }
 
     return {render: render, leave: teardown};

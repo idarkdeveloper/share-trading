@@ -367,7 +367,7 @@ check("the details of a row: position, figures, the followed investor, the stock
   assert.strictEqual(d.title, "SAMPLE-C"); assert.strictEqual(d.position, "3 of 6"); assert.strictEqual(d.price.text, "₹166.84"); assert.strictEqual(d.change.text, list[i].cells.chg_1d.text);
   assert.strictEqual(d.link, "#research?stock=SAMPLE-C"); assert.strictEqual(d.linkNote, null); assert.strictEqual(d.asOf, "Prices up to 14 Dec 2026"); assert.strictEqual(d.error, null);
   assert.ok(d.figures.some((f) => f.label === "Momentum score in this list" && /^[−\d]/.test(f.value))); assert.ok(d.figures.some((f) => f.label === "P/E" && f.value === NA));
-  assert.strictEqual(d.deal, "Bought by Sample Investor One " + MARKUP + " in a disclosed deal in the last 30 days."); assert.ok(d.spark.length === 60 && d.spark.every((x) => typeof x === "number"));
+  assert.strictEqual(d.deal, "Bought in a disclosed deal in the last 30 days by Sample Investor One " + MARKUP + ". A disclosed deal is an input to research, not a recommendation."); assert.ok(d.spark.length === 60 && d.spark.every((x) => typeof x === "number"));
   assert.strictEqual(ScreenerModel.drawer(list[0], a, list, 0).deal, null);
   const us = fx().us, ul = ScreenerModel.rows(us, {}).rows, ud = ScreenerModel.drawer(ul[0], us, ul, 0);
   assert.strictEqual(ud.link, null); assert.strictEqual(ud.linkNote, "The stock page covers NSE stocks only."); assert.ok(!ud.figures.some((f) => f.label.includes("₹")) && !ud.figures.some((f) => f.label === "Filter flags"));
@@ -479,7 +479,7 @@ function pageRig(o) {
   const reads = [], waiting = [], counts = {}, shell = {halted: o.halted === true}, shellListeners = [];
   let inflight = 0, maxInflight = 0;
   const answerFor = (key) => {
-    const a = o.answers && o.answers[key]; const n = counts[key] = (counts[key] || 0);
+    const a = typeof o.answers === "function" ? o.answers : o.answers && o.answers[key]; const n = counts[key] = (counts[key] || 0);
     counts[key] += 1;
     const v = typeof a === "function" ? a(key, n) : Array.isArray(a) ? a[Math.min(n, a.length - 1)] : a;
     return v === undefined ? fx().complete : v;
@@ -493,13 +493,28 @@ function pageRig(o) {
   }};
   const App = {makePoller: AppShell.makePoller, makeVisibility: AppShell.makeVisibility, shellView: () => ({known: true, halted: shell.halted, mode: {badge: "recommend", text: "Recommendations only: no orders"}, asOf: null, offers: 0}),
     onShellView: (f) => { shellListeners.push(f); return () => { const i = shellListeners.indexOf(f); if (i >= 0) shellListeners.splice(i, 1); }; }};
-  const opened = [];
-  const Drawer = o.Drawer || {open: (d) => { const h = {opts: d, closed: false}; opened.push(h); h.close = () => { if (!h.closed) { h.closed = true; if (d.onClose) d.onClose(); } }; return h; }, closeOpen: () => {}};
+  const opened = []; let current = null;
+  // the drawer as the shell's component behaves: one at a time (opening another closes the first, and its onClose runs), Escape closes it, focus goes back to what opened it, then onClose
+  dom.doc.addEventListener("keydown", (e) => { if (e && e.key === "Escape" && current) current.close(); });
+  const Drawer = o.Drawer || {open: (d) => {
+    if (current) current.close();
+    const opener = dom.doc.activeElement, root = dom.doc.createElement("div"), title = dom.doc.createElement("h2"), body = dom.doc.createElement("div"), close = dom.doc.createElement("button");
+    root.setAttribute("class", "drawer-root " + (d.className || "")); title.setAttribute("class", "drawer-title"); title.textContent = d.title; body.setAttribute("class", "drawer-body"); body.innerHTML = d.html;
+    close.setAttribute("class", "drawer-close"); close.textContent = "Close"; root.appendChild(title); root.appendChild(close); root.appendChild(body); dom.doc.body.appendChild(root);
+    const h = {opts: d, root, title, body, closed: false, opener};
+    h.close = () => { if (h.closed) return; h.closed = true; if (current === h) current = null; root.remove(); if (opener && opener.isConnected) opener.focus(); if (d.onClose) d.onClose(); };
+    close.addEventListener("click", h.close); current = h; opened.push(h); close.focus(); return h;
+  }, closeOpen: () => { if (current) current.close(); }};
   const deps = {Screener, Model: ScreenerModel, Loader, Address, Drawer, Toast: {show() {}}, App, doc: dom.doc, win: dom.win, history: dom.history, now: () => timers.now,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, setInterval: timers.setInterval, clearInterval: timers.clearInterval, hidden: () => dom.doc.hidden === true};
+  const urls = [], revoked = [], downloads = [];
+  dom.win.Blob = class { constructor(parts, opts) { this.parts = parts; this.type = opts && opts.type; this.text = parts.join(""); } };
+  dom.win.URL = {createObjectURL: (b) => { urls.push(b); return "blob:sample/" + urls.length; }, revokeObjectURL: (u) => { revoked.push(u); }};
+  dom.doc.addEventListener("click", (e) => { const a = e.target && e.target.tag === "a" && e.target.getAttribute("download") !== null ? e.target : null; if (a) downloads.push({name: a.getAttribute("download"), href: a.getAttribute("href"), connected: a.isConnected}); });
   const page = ScreenerPage.create(deps);
-  const r = {dom, root, timers, reads, waiting, counts, page, shell, opened, hist: dom.history, deps, maxInflight: () => maxInflight, inflight: () => inflight};
-  r.open = async (hash) => { dom.win.location.hash = hash || "#screener"; const p = page.render(root); await p; await settle(); return p; };
+  const r = {urls, revoked, downloads, dom, root, timers, reads, waiting, counts, page, shell, opened, hist: dom.history, deps, maxInflight: () => maxInflight, inflight: () => inflight};
+  r.press = async () => { const b = root.querySelector('[data-action="load-list"]'); if (b && !b.disabled) { b.click(); await settle(); } };   // a list of 100 stocks or more is read on a press
+  r.open = async (hash) => { dom.win.location.hash = hash || "#screener"; const p = page.render(root); if (!o.manual) await p; await settle(); if (!o.gate) await r.press(); return o.manual ? undefined : p; };
   r.leave = () => page.leave();
   r.nav = async (hash) => { page.leave(); return r.open(hash); };   // what the app does on a hash change: leave the page, draw it again
   r.q = (sel) => root.querySelector(sel); r.qa = (sel) => root.querySelectorAll(sel);
@@ -513,6 +528,11 @@ function pageRig(o) {
   r.symbols = () => r.qa("tbody tr[data-symbol]").map((e) => e.getAttribute("data-symbol"));
   r.rowCell = (sym, key) => { const tr = root.querySelector('tr[data-symbol="' + sym + '"]'); const td = tr && tr.querySelector('td[data-col="' + key + '"]'); return td ? squash(td.textContent) : null; };
   r.sorted = () => { const b = root.querySelector('th[aria-sort] button'); return b ? [b.getAttribute("data-sort-key"), root.querySelector("th[aria-sort]").getAttribute("aria-sort")] : null; };
+  r.drawer = () => opened.filter((h) => !h.closed).pop() || null;
+  r.dq = (sel) => { const d = r.drawer(); return d ? d.body.querySelector(sel) : null; };
+  r.dqa = (sel) => { const d = r.drawer(); return d ? d.body.querySelectorAll(sel) : []; };
+  r.dtext = () => { const d = r.drawer(); return d ? squash(d.root.textContent) : null; };
+  r.row = (sym) => root.querySelector('tr[data-symbol="' + sym + '"]');
   r.picked = (field) => { const e = root.querySelector('[data-field="' + field + '"]'); return e ? e.value : null; };
   return r;
 }
@@ -692,7 +712,7 @@ check("screener page: another market hides the Indian-only columns and presets, 
 check("screener page: a market's button picks its first list, and the filters that no longer apply are dropped with the page saying which", async () => {
   const r = pageRig({answers: {NIFTY50: fx().complete, SP500_US: fx().us}}); await r.open("#screener?f=band.is.5%2525~pe.gt.20&p=unflagged");
   assert.strictEqual(r.qa("button[data-remove]").length, 2);
-  await r.click('[data-market="US"]'); assert.deepStrictEqual(r.reads, ["NIFTY50", "SP500_US"]);
+  await r.click('[data-market="US"]'); await r.press(); assert.deepStrictEqual(r.reads, ["NIFTY50", "SP500_US"]);
   assert.strictEqual(r.qa("button[data-remove]").length, 1);
   const note = r.text('[data-role="move-note"]'); assert.ok(note.includes("Filters on Indian-only columns were removed: Price band.") && note.includes("Exclude flagged"), note);
   assert.strictEqual(r.hash(), "#screener?f=pe.gt.20&u=SP500_US");
@@ -778,6 +798,197 @@ check("screener page: it asks for nothing but the list on screen, and a failure 
   const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener"); await r.click('[data-preset="dividend"]'); await r.click('[data-action="columns"]'); r.q('[data-field="q"]').type("a");
   assert.deepStrictEqual(r.reads, ["NIFTY50"]); r.leave();
 });
+
+
+// ================ task 4: reading while the list fills: the poller, big lists on a press, failures =========================================================================================
+const forKey = (key, a) => { const x = clone(a); if (x && x.ok !== false) x.universe = key; return x; };   // an answer as the engine gives it for the list that was asked for
+const BIG = ["NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "SP500_US", "FTSE100_UK", "TOPIX100_JP"], SMALL = ["NIFTY50", "HOLDINGS", "DEALS"];
+const advance = async (r, ms) => { r.timers.advance(ms); await settle(); };
+
+check("screener poller: only the list on screen is read, every 3 seconds, and only while it fills", async () => {
+  const r = pageRig({gate: true, answers: {NIFTY50: [fx().pending, fx().pending, fx().complete]}}); await r.open("#screener?u=NIFTY50");
+  assert.deepStrictEqual(r.reads, ["NIFTY50"]); assert.strictEqual(r.timers.liveIntervals(), 1);
+  await advance(r, 2999); assert.strictEqual(r.reads.length, 1, "not before 3 seconds");
+  await advance(r, 1); assert.strictEqual(r.reads.length, 2); await advance(r, 3000); assert.deepStrictEqual(r.reads, ["NIFTY50", "NIFTY50", "NIFTY50"]);
+  assert.strictEqual(r.timers.liveIntervals(), 0, "the list is whole: the poller is stopped"); await advance(r, 30000); assert.strictEqual(r.reads.length, 3);
+  assert.strictEqual(r.rowCell("SAMPLE-A", "price"), "₹183.75"); assert.strictEqual(r.q('[data-role="progress"]'), null);
+  assert.strictEqual(r.maxInflight(), 1); r.leave();
+});
+check("screener poller: a tick while a read is still out does nothing, and a list that loads from the first answer is never polled", async () => {
+  const r = pageRig({gate: true, manual: true}); await r.open("#screener");
+  await r.answer(0, fx().pending); await advance(r, 3000); assert.strictEqual(r.reads.length, 2);
+  await advance(r, 30000); assert.strictEqual(r.reads.length, 2, "one read at a time: the ticks while it is out read nothing"); assert.strictEqual(r.maxInflight(), 1);
+  await r.answer(1, fx().complete); await advance(r, 30000); assert.strictEqual(r.reads.length, 2); r.leave();
+  const c = pageRig({gate: true, answers: {NIFTY50: fx().complete}}); await c.open("#screener"); assert.strictEqual(c.timers.liveIntervals(), 0); await advance(c, 30000); assert.strictEqual(c.reads.length, 1); c.leave();
+});
+check("screener poller: a list of 100 stocks or more waits for a press that says how many and that it takes minutes; one press, one read, the button off while it is out", async () => {
+  for (const key of BIG) {
+    const r = pageRig({gate: true, manual: true}); await r.open("#screener?u=" + key); await settle();
+    assert.deepStrictEqual(r.reads, [], key + " is not read by itself"); await advance(r, 60000); assert.deepStrictEqual(r.reads, [], key + " is not read by a tick either");
+    const box = r.text('[data-role="load"]'), n = ScreenerModel.sizeOf(key); assert.ok(box.includes("about " + n + " stocks") && /several minutes/.test(box) && box.includes("Load this list"), box);
+    assert.ok(box.includes(ScreenerModel.loadNote(key)), "the model's own words");
+    const b = r.q('[data-action="load-list"]'); assert.ok(b && !b.disabled);
+    b.click(); await settle(); b.click(); await settle(); r.q('[data-action="load-list"]').click(); await settle();
+    assert.deepStrictEqual(r.reads, [key], "one press, one read; a second press while it is out sends nothing");
+    assert.ok(r.q('[data-action="load-list"]').disabled, "the button is off, visibly, until the read answers");
+    await r.answer(0, forKey(key, fx().pending)); assert.strictEqual(r.q('[data-action="load-list"]'), null, "answered: the button is gone");
+    assert.strictEqual(r.timers.liveIntervals(), 1, "now it fills: the poller runs"); r.leave();
+  }
+  for (const key of SMALL) { const r = pageRig({gate: true, answers: (k) => forKey(k, fx().complete)}); await r.open("#screener?u=" + key); assert.deepStrictEqual(r.reads, [key]); assert.strictEqual(r.q('[data-action="load-list"]'), null); r.leave(); }
+});
+check("screener poller: choosing a big list, or a market whose list is big, reads nothing until the press, and a press that fails comes back as one Retry", async () => {
+  const r = pageRig({gate: true, answers: (k) => forKey(k, fx().complete)}); await r.open("#screener");
+  r.q('select[data-field="universe"]').choose("NIFTY500"); await settle(); assert.deepStrictEqual(r.reads, ["NIFTY50"]); assert.ok(r.q('[data-action="load-list"]'));
+  await r.click('[data-market="US"]'); assert.deepStrictEqual(r.reads, ["NIFTY50"]); assert.strictEqual(r.picked("universe"), "SP500_US"); assert.ok(r.text('[data-role="load"]').includes("S&P 500"));
+  assert.strictEqual(r.symbols().length, 0); assert.ok(!r.qa('[data-state="loading"]').length);
+  r.q('[data-action="load-list"]').focus(); await r.click('[data-action="load-list"]'); assert.deepStrictEqual(r.reads, ["NIFTY50", "SP500_US"]); assert.strictEqual(r.q('[data-action="load-list"]'), null);
+  assert.strictEqual(r.dom.doc.activeElement.tag, "h2", "the button that had focus is gone: focus goes to the section's heading, not nowhere");
+  r.leave();
+  const f = pageRig({gate: true, answers: {NIFTY500: [fx().failed, forKey("NIFTY500", fx().complete)]}}); await f.open("#screener?u=NIFTY500"); await f.click('[data-action="load-list"]');
+  assert.ok(f.text('[data-section="sc-table"]').includes("Could not load this. Try again.")); assert.strictEqual(f.qa('button[data-retry="sc-table"]').length, 1);
+  await advance(f, 120000); assert.strictEqual(f.reads.length, 1, "a failed press is never retried by the page");
+  await f.click('button[data-retry="sc-table"]'); assert.deepStrictEqual(f.reads, ["NIFTY500", "NIFTY500"]); assert.strictEqual(f.symbols().length, 6); f.leave();
+});
+check("screener poller: a failed read is never retried by the page, a failed refresh keeps the rows and says when, and one Retry makes one read", async () => {
+  const r = pageRig({gate: true, manual: true}); await r.open("#screener"); await settle(); await r.answer(0, fx().pending);
+  await advance(r, 3000); assert.strictEqual(r.reads.length, 2); await r.waiting[1].fail({status: 500, message: "The engine answered with an error (500)."}); await settle();
+  const line = r.text('[data-role="refresh-failed"]'); assert.ok(line.includes("Could not refresh at 10:30 IST. The figures are from the read before."), line);
+  assert.strictEqual(r.symbols().length, 6, "the last rows stay on screen"); assert.strictEqual(r.qa('button[data-retry="sc-table"]').length, 1); assert.ok(r.text('[data-role="refresh-failed"]').includes("The engine answered with an error (500)."));
+  assert.strictEqual(r.timers.liveIntervals(), 0, "nothing is asked again by itself"); await advance(r, 60000); assert.strictEqual(r.reads.length, 2);
+  await r.click('button[data-retry="sc-table"]'); await r.click('button[data-retry="sc-table"]'); assert.strictEqual(r.reads.length, 3, "one press, one read");
+  assert.ok(r.q('button[data-retry="sc-table"]').disabled, "the Retry is off while its read is out"); assert.strictEqual(r.symbols().length, 6);
+  await r.answer(2, fx().complete); assert.strictEqual(r.q('[data-role="refresh-failed"]'), null); assert.strictEqual(r.q('button[data-retry]'), null); assert.strictEqual(r.timers.liveIntervals(), 0); r.leave();
+  const f = pageRig({gate: true, answers: {NIFTY50: [fx().failed, fx().complete]}}); await f.open("#screener"); await advance(f, 60000); assert.deepStrictEqual(f.reads, ["NIFTY50"]); assert.strictEqual(f.timers.liveIntervals(), 0);
+  await f.click('button[data-retry="sc-table"]'); assert.deepStrictEqual(f.reads, ["NIFTY50", "NIFTY50"]); f.leave();
+});
+check("screener poller: a list that is dead stops the poller, says the engine's words and reads again only on Retry", async () => {
+  const r = pageRig({gate: true, answers: {NIFTY100: [forKey("NIFTY100", fx().dead), forKey("NIFTY100", fx().pending)]}}); await r.open("#screener?u=NIFTY100"); await r.click('[data-action="load-list"]');
+  assert.ok(r.text('[data-section="sc-table"]').includes("ConnectionError: NSE did not answer (sample)")); assert.strictEqual(r.timers.liveIntervals(), 0);
+  await advance(r, 120000); assert.strictEqual(r.reads.length, 1); await r.click('button[data-retry="sc-table"]'); assert.strictEqual(r.reads.length, 2); assert.strictEqual(r.timers.liveIntervals(), 1); r.leave();
+});
+check("screener poller: leaving, another list or market, and a hidden tab stop the reads; coming back reads once and goes on", async () => {
+  const mk = () => pageRig({gate: true, answers: (k) => forKey(k, fx().pending)});
+  let r = mk(); await r.open("#screener"); r.leave(); assert.strictEqual(r.timers.live(), 0); await advance(r, 60000); assert.deepStrictEqual(r.reads, ["NIFTY50"]); assert.strictEqual(r.dom.doc.liveListeners(), 0); assert.strictEqual(r.dom.win.liveListeners(), 0);
+  r = pageRig({gate: true, answers: (k) => forKey(k, k === "HOLDINGS" ? fx().holdings : fx().pending)}); await r.open("#screener"); await advance(r, 3000); assert.deepStrictEqual(r.reads, ["NIFTY50", "NIFTY50"]);
+  r.q('select[data-field="universe"]').choose("HOLDINGS"); await settle(); await advance(r, 60000); assert.deepStrictEqual(r.reads, ["NIFTY50", "NIFTY50", "HOLDINGS"], "the list that was left is not asked for again, and a whole list is not polled"); assert.strictEqual(r.timers.liveIntervals(), 0);
+  await r.click('[data-market="US"]'); r.leave();
+  r = mk(); await r.open("#screener"); r.dom.doc.hidden = true; r.dom.doc.fire("visibilitychange"); assert.strictEqual(r.timers.liveIntervals(), 0);
+  await advance(r, 60000); assert.strictEqual(r.reads.length, 1, "nothing is read while the tab is hidden");
+  r.dom.doc.hidden = false; r.dom.doc.fire("visibilitychange"); await settle(); assert.strictEqual(r.reads.length, 2, "back: one read at once"); assert.strictEqual(r.timers.liveIntervals(), 1);
+  await advance(r, 3000); assert.strictEqual(r.reads.length, 3); r.leave();
+  const w = pageRig({gate: true, answers: (k) => forKey(k, fx().complete)}); await w.open("#screener"); w.dom.doc.hidden = true; w.dom.doc.fire("visibilitychange"); w.dom.doc.hidden = false; w.dom.doc.fire("visibilitychange"); await settle();
+  assert.strictEqual(w.reads.length, 1, "a whole list is not read again on coming back"); w.leave();
+});
+check("screener poller: a late answer for a list that is no longer on screen draws nothing, and an answer for another list is not taken for this one", async () => {
+  const r = pageRig({gate: true, manual: true}); await r.open("#screener"); await settle(); await r.answer(0, fx().pending); await advance(r, 3000);
+  r.q('select[data-field="universe"]').choose("HOLDINGS"); await settle(); assert.deepStrictEqual(r.reads, ["NIFTY50", "NIFTY50", "HOLDINGS"]);
+  const before = r.symbols().join(); await r.answer(1, forKey("NIFTY50", fx().complete)); assert.strictEqual(r.symbols().join(), before, "the old list's answer is not drawn");
+  assert.ok(!r.pageText().includes("6 of 6 stocks match") || r.picked("universe") === "HOLDINGS");
+  await r.answer(2, forKey("HOLDINGS", fx().holdings)); assert.deepStrictEqual(r.symbols(), ["SAMPLE-A", "SAMPLE-C"]); assert.strictEqual(r.timers.liveIntervals(), 0); r.leave();
+  const m = pageRig({gate: true, answers: {NIFTY50: forKey("HOLDINGS", fx().holdings)}}); await m.open("#screener");
+  assert.strictEqual(m.symbols().length, 0, "an answer that names another list is not drawn as this one"); assert.ok(m.text('[data-section="sc-table"]').includes("The engine answered for a different list.")); m.leave();
+  const g = pageRig({gate: true, manual: true}); await g.open("#screener"); await settle(); g.leave(); const html = g.root.querySelector('[data-slot="sc-table"]').innerHTML; await g.answer(0, fx().complete);
+  assert.strictEqual(g.root.querySelector('[data-slot="sc-table"]').innerHTML, html, "an answer after leaving draws nothing"); assert.strictEqual(g.timers.live(), 0);
+});
+check("screener poller: a filter, sort, search, preset or column press reads nothing, whatever the list is doing", async () => {
+  const r = pageRig({gate: true, answers: {NIFTY50: fx().pending}}); await r.open("#screener"); await r.click('[data-preset="near-high"]'); await r.click('th button[data-sort-key="ret_1y"]'); await r.click('[data-action="columns"]'); r.q('[data-field="q"]').type("sample");
+  assert.strictEqual(r.reads.length, 1); await advance(r, 3000); assert.strictEqual(r.reads.length, 2); r.leave();
+});
+check("screener poller: the momentum score is never drawn while any stock is still pending, through every kind of read", async () => {
+  const r = pageRig({gate: true, answers: {NIFTY50: [fx().pending, fx().pending, fx().complete]}}); await r.open("#screener?c=all&s=mom_score.desc");
+  const score = () => r.qa('td[data-col="mom_score"]').map((e) => squash(e.textContent)); assert.ok(score().length > 0 && score().every((t) => t === WAIT));
+  await advance(r, 3000); assert.ok(score().every((t) => t === WAIT)); await advance(r, 3000); assert.ok(score().some((t) => /^−?\d/.test(t)), "the whole list is in: the score is shown"); r.leave();
+});
+
+
+// ---- random sequences of events: the poller and the page state hold their rules whatever happens in whatever order ---------------------------------------------------------------------
+// Each step is an event (open or return to an address, choose a list or a market, press Load or Retry, an answer arriving, late or not, whole, still filling, dead, empty or failed, time passing, the
+// tab hidden or shown, leaving, Back or Forward, a preset, a sort, a search, a filter, the columns) and after each one: only the list on screen is read; nothing is read after leaving; a list of
+// 100 stocks or more is read only after a press; a failed read is not read again unless Retry is pressed; no second read starts while a read of the same list is out; the momentum score
+// is never shown unless the last answer taken for the list on screen was whole. SCREENER_FUZZ=<n> runs n sequences (the default is a short run).
+function prng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+async function fuzzOne(seed, steps, mutate) {
+  const rnd = prng(seed), pick = (a) => a[Math.floor(rnd() * a.length)];
+  const r = pageRig({gate: true, manual: true}), meta = [], log = [], seen = ["#screener"];
+  const st = {alive: false, epoch: 0, pressed: null, accepted: null, result: null, hidden: false};
+  const onScreen = () => { const e = r.q('select[data-field="universe"]'); return e ? e.value : null; };
+  const big = (k) => (ScreenerModel.sizeOf(k) || 0) >= 100;
+  const variant = (key, v) => {
+    const foreign = ScreenerModel.marketOf(key) !== "IN", base = foreign ? fx().us : fx().complete;
+    if (v === "pending") { const x = clone(foreign ? fx().us : fx().pending); x.universe = key; if (foreign) { x.pending = 2; } return x; }
+    if (v === "first") return forKey(key, fx().first);
+    if (v === "dead") return forKey(key, fx().dead);
+    if (v === "empty") return forKey(key, fx().holdings_empty);
+    return forKey(key, base);
+  };
+  const outcome = (v) => (v === "pending" || v === "first" ? "pending" : v === "dead" ? "dead" : "done");
+  const newEpoch = () => { st.epoch++; st.pressed = null; st.accepted = null; st.result = null; };
+  const HASHES = () => ["#screener", "#screener?u=NIFTY50", "#screener?u=HOLDINGS&c=all", "#screener?u=DEALS&p=followed", "#screener?u=NIFTY500", "#screener?u=SP500_US&c=all", "#screener?u=FTSE100_UK", "#screener?u=NIFTY100&p=momentum", "#screener?c=all&s=mom_score.desc&u=NIFTY50", "#screener?f=pe.gt.20&q=sample&u=NIFTY50"].concat(seen.slice(-6));
+  const events = {
+    open: async () => { const h = pick(HASHES()); if (st.alive) r.leave(); newEpoch(); st.alive = true; log.push("open " + h); r.dom.win.location.hash = h; r.page.render(r.root).catch(() => {}); await settle(); return {change: true}; },
+    leave: async () => { if (!st.alive) return {}; r.leave(); st.alive = false; newEpoch(); return {change: true}; },
+    list: async () => { if (!st.alive) return {}; const opts = r.qa('select[data-field="universe"] option').map((o) => o.getAttribute("value")); const k = pick(opts), b = onScreen(); r.q('select[data-field="universe"]').choose(k); await settle(); if (onScreen() !== b) { newEpoch(); return {change: true, ev: "list"}; } return {}; },
+    market: async () => { if (!st.alive) return {}; const b = onScreen(); r.q('[data-market="' + pick(["IN", "US", "UK", "JP"]) + '"]').click(); await settle(); if (onScreen() !== b) { newEpoch(); return {change: true}; } return {}; },
+    load: async () => { const b = st.alive ? r.q('[data-action="load-list"]') : null; if (!b) return {}; const k = onScreen(); b.click(); await settle(); if (!b.disabled || true) st.pressed = k; return {press: "load"}; },
+    retry: async () => { const b = st.alive ? r.q('button[data-retry="sc-table"]') : null; if (!b) return {}; b.click(); await settle(); return {press: "retry"}; },
+    answer: async () => {
+      const open = meta.map((m, i) => [m, i]).filter(([m]) => !m.answered); if (!open.length) return {};
+      const [m, i] = pick(open); m.answered = true; const v = pick(["pending", "pending", "complete", "complete", "first", "dead", "empty", "fail", "fail"]);
+      if (v === "fail") await r.waiting[i].fail({status: 500, message: "The engine answered with an error (500)."}); else await r.waiting[i].resolve(variant(m.key, v)); await settle();
+      if (st.alive && m.epoch === st.epoch && m.key === onScreen()) { if (v === "fail") st.result = "fail"; else { st.result = outcome(v); st.accepted = outcome(v) === "done"; } }
+      return {};
+    },
+    advance: async () => { r.timers.advance(pick([500, 3000, 3000, 7000, 61000])); await settle(); return {tick: true}; },
+    hide: async () => { r.dom.doc.hidden = true; r.dom.doc.fire("visibilitychange"); await settle(); return {}; },
+    show: async () => { r.dom.doc.hidden = false; r.dom.doc.fire("visibilitychange"); await settle(); return {tick: true}; },
+    ui: async () => {
+      if (!st.alive) return {}; const b = onScreen(), k = pick(["preset", "sort", "q", "columns", "addf", "remove", "clear"]);
+      if (k === "preset") { const e = pick(r.qa("button[data-preset]")); e.click(); } else if (k === "sort") { const e = r.qa("th button[data-sort-key]"); if (e.length) pick(e).click(); }
+      else if (k === "q") r.q('[data-field="q"]').type(pick(["", "sample", "zz", "a'b"])); else if (k === "columns") { const e = r.q('[data-action="columns"]'); if (e) e.click(); }
+      else if (k === "addf") { r.q('[data-field="f-col"]').choose(pick(["pe", "rsi", "price", "above_200", "mom_score"])); const v = r.q('[data-field="f-val"]'); if (v) v.type(pick(["1", "abc", "20"])); r.q('[data-action="add-filter"]').click(); }
+      else if (k === "remove") { const e = r.q("button[data-remove]"); if (e) e.click(); } else { const e = r.q('[data-action="clear-filters"]'); if (e) e.click(); }
+      await settle(); if (onScreen() !== b) { newEpoch(); return {change: true}; } return {};
+    },
+    back: async () => { const h = pick(seen); if (st.alive) r.leave(); newEpoch(); st.alive = true; log.push("nav " + h); r.dom.win.location.hash = h; r.page.render(r.root).catch(() => {}); await settle(); return {change: true}; }
+  };
+  const names = Object.keys(events), weight = ["open", "list", "list", "market", "load", "load", "retry", "answer", "answer", "answer", "answer", "advance", "advance", "hide", "show", "leave", "ui", "ui", "back"];
+  for (let step = 0; step < steps; step++) {
+    const name = pick(weight), readsBefore = r.reads.length, unansweredBefore = meta.filter((m) => !m.answered && m.epoch === st.epoch).length, resultBefore = st.result, hiddenBefore = r.dom.doc.hidden;
+    const aliveBefore = st.alive, pressedBefore = st.pressed;
+    const out = await events[name]();
+    log.push(name + (out.press ? "(" + out.press + ")" : ""));
+    if (log.length > 14) log.shift();
+    const hashNow = r.dom.win.location.hash; if (hashNow && !seen.includes(hashNow)) seen.push(hashNow);
+    const fresh = r.reads.slice(readsBefore), where = () => "seed " + seed + " step " + step + " [" + log.join(", ") + "]";
+    for (let j = readsBefore; j < r.reads.length; j++) meta[j] = {key: r.reads[j], epoch: st.epoch, answered: false};
+    if (!st.alive && fresh.length) throw new Error(where() + ": a read after the page was left");
+    if (!st.alive && r.timers.live() !== 0) throw new Error(where() + ": a timer is alive after the page was left");
+    if (fresh.length > 1) throw new Error(where() + ": " + fresh.length + " reads from one event");
+    for (const k of fresh) {
+      if (k !== onScreen()) throw new Error(where() + ": read " + k + " while " + onScreen() + " is on screen");
+      if (big(k) && !(out.press || (name !== "open" && name !== "list" && name !== "market" && name !== "back" && name !== "ui" && st.pressed === k)) ) throw new Error(where() + ": read the big list " + k + " with no press");
+      if (name === "load" && !big(k)) throw new Error(where() + ": Load pressed for a small list");
+      if (out.tick) { if (resultBefore !== "pending" || hiddenBefore === true && name === "advance" || r.dom.doc.hidden === true) throw new Error(where() + ": read by itself (" + name + ") while the list was " + resultBefore + (r.dom.doc.hidden ? " and hidden" : "")); }
+      if (out.press === "retry" && resultBefore !== "fail" && resultBefore !== "dead") throw new Error(where() + ": a retry for a list whose last read was " + resultBefore);
+      if (!out.change && unansweredBefore > 0) throw new Error(where() + ": a read started while one of the same list was out");
+    }
+    if (meta.filter((m) => !m.answered && m.epoch === st.epoch).length > 1) throw new Error(where() + ": two reads of the list on screen are out at once");
+    if (st.alive) {
+      const numeric = r.qa('td[data-col="mom_score"]').map((e) => squash(e.textContent)).filter((t) => t !== WAIT && t !== NA);
+      if (numeric.length && st.accepted !== true) throw new Error(where() + ": the momentum score " + numeric[0] + " is shown before the whole list was in (" + st.accepted + ")");
+      if (r.qa("img").length) throw new Error(where() + ": an element was made from engine text");
+    }
+    if (mutate && mutate.after) mutate.after(r, st);
+  }
+  r.leave();
+  return meta.length;
+}
+check("screener page: random sequences of events keep every polling rule", async () => {
+  const n = Number(process.env.SCREENER_FUZZ) || 120, steps = Number(process.env.SCREENER_STEPS) || 40; let reads = 0;
+  for (let seed = 1; seed <= n; seed++) reads += await fuzzOne(seed, steps);
+  assert.ok(reads > n, "the sequences really read lists (" + reads + ")");
+}, 600000);
+
 
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }

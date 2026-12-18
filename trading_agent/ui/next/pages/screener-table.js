@@ -42,6 +42,11 @@
     return bits.length ? '<p class="sc-market-line" data-role="market">' + bits.join(" ") + "</p>" : "";
   }
 
+  // a list of 100 stocks or more is read only when asked for: what it costs, and one button that is off while its read is out
+  function loadHtml(c) {
+    if (!c.gate) return "";
+    return '<div class="sc-load" data-role="load"><p class="sc-note">' + esc(c.loadNote) + '</p><button type="button" class="ov-button" data-action="load-list"' + (c.reading ? ' disabled aria-disabled="true"' : "") + ">Load this list</button></div>";
+  }
   function headHtml(c) {
     var h = c.head, picked = c.markets.filter(function (m) { return m.id === c.marketId; })[0] || c.markets[0];
     var buttons = c.markets.map(function (m) {
@@ -53,7 +58,7 @@
     var count = shown && c.rm.total > 0 ? ' · <span class="sc-n">' + c.rm.matched + " of " + c.rm.total + " stocks match</span>" : "";
     var notes = h.notes && h.notes.length ? '<ul class="sc-notes" data-role="notes">' + h.notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>" : "";
     return '<div class="sc-controls"><div class="sc-markets" role="group" aria-label="Market">' + buttons + "</div>" +
-      '<label class="sc-field"><span class="sc-label">List</span><select data-field="universe">' + options + "</select></label></div>" +
+      '<label class="sc-field"><span class="sc-label">List</span><select data-field="universe">' + options + "</select></label></div>" + loadHtml(c) +
       '<p class="sc-count" data-role="count"><strong>' + esc(h.title) + "</strong>" + count + "</p>" +
       (h.progress ? '<p class="sc-progress" data-role="progress" role="status">' + esc(h.progress) + "</p>" : "") +
       (h.warning ? '<p class="sc-warning" data-role="warning" data-tone="warning">' + esc(h.warning) + "</p>" : "") +
@@ -135,11 +140,18 @@
   }
   function tableHtml(c) {
     var h = c.head, title = c.title;
-    if (c.answer === null && c.failure === null) return Sec.html({id: "sc-table", title: title, state: c.reading ? "loading" : "ready", body: ""});
+    if (c.answer === null && c.failure === null) return c.reading ? Sec.html({id: "sc-table", title: title, state: "loading"})
+      : Sec.html({id: "sc-table", title: title, state: "ready", body: '<p class="sc-empty">Nothing is loaded yet. Press "Load this list" to read it.</p>'});
     if (c.answer === null) return retrySection(c, "Could not load this. Try again.", F.shown(c.failure.message) !== NA ? c.failure.message : "");
     if (h.state === "failed") return retrySection(c, h.message, "");   // the list itself is dead: the engine's own words
     if (h.state === "sample") return Sec.html({id: "sc-table", title: title, state: "empty", message: h.message});
     if (h.state === "empty") return Sec.html({id: "sc-table", title: title, state: "empty", message: h.message});
+    var stale = "";
+    if (c.refreshFailed) {   // the last read failed: the rows of the read before stay, and one button reads again (never by itself)
+      var why = c.failure && F.shown(c.failure.message) !== NA ? '<p class="sc-reason" data-role="reason">' + esc(c.failure.message) + "</p>" : "";
+      stale = '<div class="sc-refresh" data-role="refresh-failed" role="status"><p>Could not refresh at ' + esc(F.ist(c.refreshFailed.at, c.now)) + ". The figures are from the read before.</p>" + why +
+        '<button type="button" class="section-retry" data-retry="sc-table"' + (c.reading ? ' disabled aria-disabled="true">Reading…' : ">Retry") + "</button></div>";
+    }
     var body;
     if (c.answer.rows.length === 0) body = '<p class="sc-empty">No stocks yet. The list is still being read; the table fills in as they arrive.</p>';
     else if (c.rm.rows.length === 0) body = '<p class="sc-empty">No stock matches these filters. Clear a filter or the search to see more.</p>';
@@ -147,7 +159,7 @@
     var tools = '<div class="sc-tools"><button type="button" class="ov-button" data-action="columns" aria-pressed="' + (c.view.all ? "true" : "false") + '">All columns</button>' + "</div>";
     var held = c.rm.heldNote ? '<p class="sc-note" data-role="held-note">' + esc(c.rm.heldNote) + "</p>" : "";
     var fresh = h.fresh ? '<p class="sc-fresh" data-role="fresh">' + esc(h.fresh) + "</p>" : "";
-    return Sec.html({id: "sc-table", title: title, state: "ready", body: tools + held + body + fresh + '<p class="sc-foot" data-role="footnote">' + esc(FOOTNOTE) + "</p>"});
+    return Sec.html({id: "sc-table", title: title, state: "ready", body: stale + tools + held + body + fresh + '<p class="sc-foot" data-role="footnote">' + esc(FOOTNOTE) + "</p>"});
   }
 
   // ---- what a control means ----------------------------------------------------------------------------------------------------
@@ -159,7 +171,7 @@
       if ((el = t.closest("button[data-preset]"))) return {type: "preset", value: el.getAttribute("data-preset")};
       if ((el = t.closest("button[data-sort-key]"))) return {type: "sort", value: el.getAttribute("data-sort-key")};
       if ((el = t.closest("button[data-remove]"))) return {type: "remove", value: Number(el.getAttribute("data-remove"))};
-      if ((el = t.closest("button[data-retry]"))) return el.getAttribute("data-retry") === "sc-table" ? {type: "retry"} : null;
+      if ((el = t.closest("button[data-retry]"))) return el.getAttribute("data-retry") === "sc-table" && el.disabled !== true ? {type: "retry"} : null;
       if ((el = t.closest("button[data-action]"))) return el.disabled === true ? null : {type: el.getAttribute("data-action")};
       return null;
     }

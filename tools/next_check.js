@@ -2306,11 +2306,12 @@ function scHandler(st) {
     if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
     if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${p}`); return route.abort(); }
     if (!p.startsWith('/api/')) return route.continue();
-    st.log.push({ method: r.method(), path: p, search: u.search });
+    st.log.push({ method: r.method(), path: p, search: u.search, t: Date.now() });
     let v;
     if (p === '/api/screener') {
       const k = u.searchParams.get('universe');
       v = st.lists[k];
+      if (typeof v === 'function') v = v(SC_READS(st).length - 1, st);   // the answers of a list in turn: the n-th read gets the n-th answer
       if (v === undefined) { fail(`no fixture for GET ${p}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
     } else {
       const a = st.answers[p];
@@ -2322,16 +2323,20 @@ function scHandler(st) {
   };
 }
 const SC_READS = (st) => st.log.filter((l) => l.path === '/api/screener');
+const scSeq = (...a) => (n) => a[Math.min(n, a.length - 1)];
+const scFor = (key, a) => Object.assign(JSON.parse(JSON.stringify(a)), { universe: key });
 function scDefs() {
   const fx = FX('screener'), halted = FX('replay-trial').state_halted;
   return [
     { name: 'complete', widths: [1440, 1024, 768], lists: { NIFTY50: fx.complete }, flow: true },
-    { name: 'filling', hash: 'screener?c=all&u=NIFTY50', lists: { NIFTY50: fx.pending }, expect: ['6 of 6 stocks still being fetched', 'Not available until the whole list has loaded'], noCounts: true },
+    { name: 'filling', hash: 'screener?c=all&u=NIFTY50', lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : fx.pending) }, expect: ['6 of 6 stocks still being fetched', 'Not available until the whole list has loaded'], noCounts: true, timeline: 'filling' },
     { name: 'stale', lists: { NIFTY50: fx.stale }, expect: ['These prices are from 26 Sep 2025, more than a few days old.'] },
+    { name: 'big-list', hash: 'screener?u=NIFTY500', lists: { NIFTY500: scFor('NIFTY500', fx.complete) }, expect: ['Load Nifty 500 (about 500 stocks).', 'takes several minutes', 'Load this list'], timeline: 'big-list', reads: 'custom' },
+    { name: 'failed-refresh', retry: 'later', allow: [{ path: '/api/screener', status: 500 }], lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : n === 0 ? fx.pending : fx.failed) }, timeline: 'failed-refresh', reads: 'custom' },
     { name: 'read-failed', allow: [{ path: '/api/screener', status: 500 }], lists: { NIFTY50: fx.failed }, expect: ['Could not load this. Try again.', 'The engine answered with an error (500).'], retry: true },
-    { name: 'dead', hash: 'screener?u=NIFTY100', lists: { NIFTY100: fx.dead }, expect: ['ConnectionError: NSE did not answer (sample)'], retry: true },
+    { name: 'dead', hash: 'screener?u=NIFTY100', press: true, lists: { NIFTY100: scFor('NIFTY100', fx.dead) }, expect: ['ConnectionError: NSE did not answer (sample)'], retry: true, timeline: 'dead' },
     { name: 'holdings', hash: 'screener?u=HOLDINGS', lists: { HOLDINGS: fx.holdings }, expect: ['Held'] },
-    { name: 'us', hash: 'screener?c=all&u=SP500_US', lists: { SP500_US: fx.us }, expect: ['United States market, view-only; prices delayed.', 'Closed now'], refuse: [/Price band|Mkt cap|Followed investors/] },
+    { name: 'us', hash: 'screener?c=all&u=SP500_US', press: true, lists: { SP500_US: fx.us }, expect: ['United States market, view-only; prices delayed.', 'Closed now'], refuse: [/Price band|Mkt cap|Followed investors/] },
     { name: 'filters', hash: 'screener?c=all&f=pe.gt.20&p=near-high&q=sample&s=ret_1y.desc&u=NIFTY50', lists: { NIFTY50: fx.complete } },
     { name: 'stopped', stopped: true, lists: { NIFTY50: fx.complete }, expect: ['Trading is stopped for the real account. The Screener only reads market data, so it still works.'],
       state: Object.assign(FX('overview-live').state, { now: halted.now, halt: halted.halt, running_jobs: [] }) }
@@ -2340,7 +2345,9 @@ function scDefs() {
 function scBuild(def) {
   const answers = overviewAnswers('live');
   if (def.state) answers['/api/state'] = def.state;
-  return Object.assign({ allow: [], shoot: () => false, clock: null, answers, log: [], widths: [1440], hash: 'screener' }, def, { handler: null, early: null });
+  const st = Object.assign({ allow: [], shoot: () => false, clock: null, answers, log: [], widths: [1440], hash: 'screener' }, def, { handler: null, early: null });
+  if (def.press) st.prepare = async (page, fail) => { await page.click('[data-action="load-list"]').catch(() => fail('the Load this list button is missing')); await page.waitForSelector('[data-section="sc-table"]:not([data-state="loading"])', { timeout: 8000 }).catch(() => fail('the pressed list never answered')); await page.waitForTimeout(300); await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };   // (puts the keyboard's starting point back before the first link of the page)
+  return st;
 }
 async function screenerChecks(page, st, width, fail) {
   const text = await page.evaluate(() => document.body.innerText);
@@ -2371,9 +2378,10 @@ async function screenerChecks(page, st, width, fail) {
   if (facts.rows > 0 && facts.firstCell !== 'sticky') fail(`the Stock column is not sticky (${facts.firstCell})`);
   const reads = SC_READS(st), key = (new URLSearchParams(st.hash.split('?')[1] || '')).get('u') || 'NIFTY50';
   if (st.log.some((l) => l.method !== 'GET')) fail('the request log holds a request that is not a GET');
-  if (reads.length !== 1 || reads[0].search !== `?universe=${key}`) fail(`the page made ${reads.length} screener reads (${reads.map((r) => r.search).join(' ')}), not one of ${key}`);
+  if (st.reads !== 'custom' && !st.timeline && (reads.length !== 1 || reads[0].search !== `?universe=${key}`)) fail(`the page made ${reads.length} screener reads (${reads.map((r) => r.search).join(' ')}), not one of ${key}`);
+  if (reads.some((r) => r.search !== `?universe=${key}`)) fail(`a read of a list that is not on screen: ${reads.map((r) => r.search).join(' ')}`);
   if (st.noCounts && /\(\d+\)/.test(await page.locator('[data-section="sc-presets"]').innerText())) fail('a preset shows a count while the list is still filling');
-  if (st.retry && (await page.locator('button[data-retry="sc-table"]').count()) !== 1) fail('the failed list has no single Retry button');
+  if (st.retry === true && (await page.locator('button[data-retry="sc-table"]').count()) !== 1) fail('the failed list has no single Retry button');
   if (!st.retry && (await page.locator('button[data-retry]').count())) fail('a Retry button on a list that read fine');
   const count = await page.locator('[data-role="count"]').textContent();
   if (st.name === 'complete' && (!/6 of 6 stocks match/.test(count) || facts.rows !== 6)) fail(`the complete list shows "${count}" and ${facts.rows} rows`);
@@ -2383,7 +2391,39 @@ async function screenerChecks(page, st, width, fail) {
       q: document.querySelector('#page [data-field="q"]').value, sort: (document.querySelector('#page th[aria-sort]') || { getAttribute: () => null }).getAttribute('aria-sort'), hash: location.hash }));
     if (f.chip !== 1 || f.pressed !== 'true' || f.q !== 'sample' || f.sort !== 'descending') fail(`the address did not bring the view back: ${JSON.stringify(f)}`);
   }
+  if (st.timeline) await screenerTimeline(page, st, key, fail);
   if (st.flow && width === 1440) await screenerFlow(page, st, fail);
+}
+// What the request log shows over time (the clock here is real: a poll is 3 seconds). Each state asks one question of the log.
+async function screenerTimeline(page, st, key, fail) {
+  const reads = () => SC_READS(st), wait = (ms) => page.waitForTimeout(ms), hash = () => page.evaluate(() => location.hash);
+  if (st.timeline === 'filling') {   // read again every 3 seconds while pending, none once the list is whole, none after leaving
+    await wait(3400);
+    if (reads().length < 2) fail(`the filling list was read ${reads().length} times in all; it should be read again every 3 seconds`);
+    const gaps = reads().slice(1).map((r, i) => r.t - reads()[i].t); if (gaps.some((g) => g < 2500 || g > 4500)) fail(`the filling list was not read every 3 seconds: gaps ${gaps}`);
+    st.flip = true; await wait(3600);
+    if ((await page.locator('[data-role="progress"]').count()) !== 0) fail('the whole list still says it is being fetched');
+    const n = reads().length; await wait(4500); if (reads().length !== n) fail('the whole list was read again');
+  }
+  if (st.timeline === 'big-list') {   // nothing is read until Load this list is pressed, one press makes one read
+    await wait(3300); if (reads().length !== 0) fail(`a big list was read ${reads().length} times with no press`);
+    if ((await page.locator('tbody tr').count()) !== 0) fail('rows are drawn for a big list that was not loaded');
+    await page.click('[data-action="load-list"]'); await page.waitForSelector('tr[data-symbol]', { timeout: 8000 }).catch(() => fail('the pressed big list did not draw'));
+    await wait(300); if (reads().length !== 1) fail(`one press made ${reads().length} reads`);
+    if ((await page.locator('[data-action="load-list"]').count()) !== 0) fail('the Load button is still there after the list answered');
+  }
+  if (st.timeline === 'failed-refresh') {   // pending, then a failed read: rows kept, said, no read by itself, one Retry makes one read
+    await page.waitForSelector('[data-role="refresh-failed"]', { timeout: 8000 }).catch(() => fail('a failed refresh did not say so'));
+    const text = await page.locator('[data-role="refresh-failed"]').innerText();
+    if (!/Could not refresh at .* IST\. The figures are from the read before\./.test(text)) fail(`the failed refresh says "${text}"`);
+    if ((await page.locator('tr[data-symbol]').count()) !== 6) fail('the last rows did not stay on screen after a failed refresh');
+    if ((await page.locator('button[data-retry="sc-table"]').count()) !== 1) fail('the failed refresh has no single Retry button');
+    const n = reads().length; await wait(7000); if (reads().length !== n) fail('the page read again by itself after a failed read');
+    st.flip = true; await page.click('[data-retry="sc-table"]'); await wait(500);
+    if (reads().length !== n + 1) fail(`Retry made ${reads().length - n} reads`);
+  }
+  if (st.timeline === 'dead') { const n = reads().length; await wait(5000); if (reads().length !== n) fail('a dead list was read again by itself'); }
+  if (st.timeline === 'filling') { await page.evaluate(() => { location.hash = '#overview'; }); await page.waitForFunction(() => document.getElementById('title').textContent === 'Overview', null, { timeout: 8000 }).catch(() => {}); const n = reads().length; await wait(4000); if (reads().length !== n) fail('the Screener read after the page was left'); }
 }
 // A few presses on the complete list: a preset, a filter that is added and taken away, a heading, the search and the columns. Each writes the address and none sends a read.
 async function screenerFlow(page, st, fail) {
@@ -2407,7 +2447,9 @@ async function screenerFlow(page, st, fail) {
   if (SC_READS(st).length !== before) fail(`a preset, filter, sort, search or column press sent ${SC_READS(st).length - before} screener reads`);
 }
 async function runScreener8b(browser, base, problems, shots) {
+  const only = process.env.SCREENER_ONLY ? process.env.SCREENER_ONLY.split(',') : null;   // (a way to run some states alone while working on them)
   for (const def of scDefs()) {
+    if (only && !only.includes(def.name)) continue;
     for (const size of SIZES.filter((s) => (def.widths || [1440]).includes(s[0]))) {
       const st = scBuild(def); st.handler = scHandler(st);
       await checkOne(browser, base, 'screener', size, problems, shots, st);
@@ -2431,6 +2473,7 @@ async function main() {
     else if (STAGE7) await runStage7(browser, base, problems, shots);
     else if (STAGE8) await runStage8(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
+    else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
       for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
       await checkBigFigures(browser, base, problems);
