@@ -242,6 +242,30 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
     if (stateReads > 2) fail(`${stateReads} GET /api/state requests while the page loaded: the header and the page must share one read (at most 2)`);
     if (st.prepare) await st.prepare(page, fail);
   }
+  // the Replay badge and the violet edge: present on the replay route only, in words, and the engine's own mode badge stays beside it
+  {
+    const ctx = await page.evaluate(() => ({ route: location.hash.slice(1).split('?')[0], text: (document.getElementById('context') || {}).textContent || '', edge: document.querySelector('.shell').getAttribute('data-context'), mode: (document.getElementById('mode') || {}).textContent || '' }));
+    if (ctx.route === 'replay') {
+      if (!/^\s*Replay · .*past prices · practice money · nothing here reaches Groww\s*$/.test(ctx.text)) fail(`the Replay badge is missing or wrong on the replay page: "${ctx.text}"`);
+      if (ctx.edge !== 'replay') fail(`the replay page has no data-context="replay" on .shell (it is ${JSON.stringify(ctx.edge)})`);
+      if (!ctx.mode.trim() || /Replay ·/.test(ctx.mode)) fail('the engine\'s own mode badge must stay, unchanged by the Replay badge');
+    } else {
+      if (ctx.text.trim() !== '') fail(`the Replay badge shows on "${ctx.route}": "${ctx.text}"`);
+      if (ctx.edge !== null) fail(`.shell has data-context on "${ctx.route}"`);
+    }
+    if (/Paper trading only/i.test(ctx.text + ctx.mode)) fail('the header says "Paper trading only"');
+    if (ctx.route === 'replay') {   // leaving the replay page clears the badge and the edge at once, and coming back does not keep a day from before
+      const here = await page.evaluate(() => location.hash);
+      await page.evaluate(() => { location.hash = '#overview'; });
+      await page.waitForFunction(() => document.getElementById('title').textContent === 'Overview', null, { timeout: 10000 }).catch(() => fail('could not move from the replay page to Overview'));
+      const away = await page.evaluate(() => ({ text: document.getElementById('context').textContent, edge: document.querySelector('.shell').getAttribute('data-context') }));
+      if (away.text.trim() !== '' || away.edge !== null) fail(`after leaving the replay page the badge or the edge stayed: ${JSON.stringify(away)}`);
+      await page.goto(`${base}/next${here}`, { waitUntil: 'load', timeout: 30000 });   // a fresh load: focus and the Tab start point are where the checks below expect them
+      await page.reload({ waitUntil: 'load', timeout: 30000 });
+      await page.waitForFunction(() => { const m = document.getElementById('mode'); return m && m.textContent && !/Checking the engine/.test(m.textContent) && document.getElementById('title').textContent === 'Replay'; }, null, { timeout: 20000 }).catch(() => fail('could not return to the replay page'));
+      await page.waitForTimeout(300);
+    }
+  }
   if (await page.isDisabled('#stop') && !(st && st.stopped)) fail('the Stop button is disabled on a dashboard that is not halted');
   if (!(await page.textContent('#page')).trim()) fail('the page area is empty');
 

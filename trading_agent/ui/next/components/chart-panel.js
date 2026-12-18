@@ -84,21 +84,27 @@
     return p && p.length === 3 && p.every(function (n) { return isFinite(n) && n >= 0 && n <= 255; }) ? "rgba(" + p.join(", ") + ", " + a + ")" : null;
   }
 
-  // Named lines: at most three, each {label, points, style}; a label is words (a blank one reads "Line N"), an unknown style is solid. The input is not changed.
+  // Named lines: at most three, each {label, points, style}; a label is words (a blank one reads "Line N", N being its place in the list). Each line keeps its own
+  // slot (its place in the given list) for its colour and legend sample, even when it has no usable points: such a line stays in the legend and the aria-label
+  // as "No data to chart" and is simply not drawn. No two lines share a style: a missing, unknown or repeated style takes the next unused of solid, dashed, dotted.
+  // The input is not changed.
   var MAX_LINES = 3, STYLES = ["solid", "dashed", "dotted"], LINE_TOKENS = ["--accent", "--warning", "--text"];
   function cleanLines(lines) {
     if (!Array.isArray(lines)) return null;
-    var out = [];
+    var out = [], used = [];
     lines.slice(0, MAX_LINES).forEach(function (l, i) {
       if (l === null || typeof l !== "object") return;
       var label = typeof l.label === "string" && l.label.trim() !== "" ? l.label : "Line " + (i + 1);
-      out.push({label: label, style: STYLES.indexOf(l.style) >= 0 ? l.style : "solid", token: LINE_TOKENS[i], data: series(l.points), points: l.points});
+      var data = series(l.points);
+      out.push({slot: i, label: label, style: null, want: l.style, token: LINE_TOKENS[i], data: data, points: l.points, empty: data.length === 0});
     });
-    return out.filter(function (l) { return l.data.length > 0; });
+    out.forEach(function (l) { if (STYLES.indexOf(l.want) >= 0 && used.indexOf(l.want) < 0) { l.style = l.want; used.push(l.want); } });
+    out.forEach(function (l) { if (l.style === null) { l.style = STYLES.filter(function (x) { return used.indexOf(x) < 0; })[0]; used.push(l.style); } });
+    return out;
   }
   function legendHtml(list) {
     return '<ul class="chart-legend" aria-label="Lines">' + list.map(function (l, i) {
-      return '<li class="legend-item"><span class="legend-sample" data-i="' + i + '" data-style="' + l.style + '" aria-hidden="true"></span><span class="legend-label">' + F.esc(l.label) + "</span> <span class=\"legend-style\">(" + l.style + " line)</span></li>";
+      return '<li class="legend-item"><span class="legend-sample" data-i="' + l.slot + '" data-style="' + l.style + '" aria-hidden="true"></span><span class="legend-label">' + F.esc(l.label) + "</span> <span class=\"legend-style\">(" + l.style + " line)</span></li>";
     }).join("") + "</ul>";
   }
 
@@ -117,10 +123,13 @@
     var ranges = names(o.ranges), range = ranges.indexOf(o.range) >= 0 ? o.range : null, points = o.points, compare = Array.isArray(o.compare) ? o.compare : null, chart = null, dead = false, lines = cleanLines(o.lines);   // `compare`: an optional second, dashed line (e.g. what was paid)
     var title = F.shown(o.title) === F.NA ? "" : o.title;
 
-    var buttons = ranges.map(function (r) {
-      return '<button type="button" data-range="' + F.esc(r) + '" aria-pressed="' + (r === range ? "true" : "false") + '">' + F.esc(r) + "</button>";
-    }).join("");
+    function buttonsHtml() {
+      return ranges.map(function (r) {
+        return '<button type="button" data-range="' + F.esc(r) + '" aria-pressed="' + (r === range ? "true" : "false") + '">' + F.esc(r) + "</button>";
+      }).join("");
+    }
     function frame() {
+      var buttons = buttonsHtml();
       el.innerHTML = '<section class="chart-panel glass">' +
         '<div class="chart-head">' + (title ? '<h3 class="chart-title">' + F.esc(title) + "</h3>" : "") +
         (buttons ? '<div class="chart-ranges" role="group" aria-label="Time range">' + buttons + "</div>" : "") +
@@ -155,7 +164,8 @@
       unchart();
       var box = el.querySelector(".chart-box");
       if (!box || dead) return;
-      var data = lines ? (lines.length ? lines[0].data : []) : series(points), sentence = lines ? (lines.length ? lines.map(function (l) { return l.label + " (" + l.style + " line): " + describe(l.points); }).join(" ") : NONE) : describe(points);
+      var drawn = lines ? lines.filter(function (l) { return !l.empty; }) : null;
+      var data = lines ? (drawn.length ? drawn[0].data : []) : series(points), sentence = lines ? (lines.length ? lines.map(function (l) { return l.label + " (" + l.style + " line): " + (l.empty ? NONE : describe(l.points)); }).join(" ") : NONE) : describe(points);
       box.innerHTML = ""; box.removeAttribute("data-empty");
       var LW = typeof window !== "undefined" ? window.LightweightCharts : null;
       if (!LW || typeof LW.createChart !== "function" || !LW.LineSeries) { fallback(box, "Chart not available", sentence); return; }
@@ -183,7 +193,7 @@
     function drawLines(box, sentence) {
       chart = LW_().createChart(box, chartOptions());
       var LW = LW_();
-      lines.forEach(function (l) {
+      lines.filter(function (l) { return !l.empty; }).forEach(function (l) {
         var st = LW.LineStyle ? (l.style === "dashed" ? LW.LineStyle.Dashed : l.style === "dotted" ? LW.LineStyle.Dotted : LW.LineStyle.Solid) : (l.style === "dashed" ? 2 : l.style === "dotted" ? 1 : 0);
         chart.addSeries(LW.LineSeries, {color: token(l.token), lineWidth: 2, lineStyle: st, priceLineVisible: false, lastValueVisible: false}).setData(l.data);
       });
@@ -204,10 +214,11 @@
       range = r; mark();
       if (typeof o.onRange === "function") o.onRange(r);
     }
-    // update(points, compare) as before; update(null, null, lines) replaces the named lines (the legend is redrawn too)
+    // update(points, compare) as before; update(null, null, lines) replaces the named lines, redraws the legend and keeps the pressed range button.
+    // On a panel mounted without `lines` the third argument is ignored: such a panel only ever draws points (and compare).
     function update(next, second, nextLines) {
       if (dead) return;
-      if (Array.isArray(nextLines) && lines) { lines = cleanLines(nextLines); unchart(); frame(); draw(); return; }
+      if (Array.isArray(nextLines) && lines) { lines = cleanLines(nextLines); unchart(); frame(); mark(); draw(); return; }
       points = next; compare = Array.isArray(second) ? second : null; draw();
     }
     function destroy() {

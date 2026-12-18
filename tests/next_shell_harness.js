@@ -1094,6 +1094,39 @@ acheck("shared state: `at` is when the read BEGAN, so a slow read does not look 
   const deep = A.makeSharedState({load: () => Promise.resolve({a: {b: [{c: 1}]}}), now: () => 1}); const d1 = await deep.read({maxAgeMs: 5}), d2 = await deep.read({maxAgeMs: 5}); d1.data.a.b[0].c = 9; assert.strictEqual(d2.data.a.b[0].c, 1);
 });
 
+acheck("show() wiring: on #replay the badge and .shell[data-context=replay] are set and on any other page both are cleared; the day is reset on every page change; the mode badge is never touched", async () => {
+  const mk = (id) => { const attrs = {}, ls = {}; const e = {id, innerHTML: "", textContent: "", disabled: false, attrs, style: {}, classList: {add() {}, remove() {}, contains: () => false},
+    setAttribute(k, v) { attrs[k] = String(v); }, removeAttribute(k) { delete attrs[k]; }, getAttribute(k) { return k in attrs ? attrs[k] : null; },
+    addEventListener(t, f) { (ls[t] = ls[t] || []).push(f); }, removeEventListener() {}, focus() {}, querySelector: () => null, querySelectorAll: () => [], appendChild(c) { return c; }, insertBefore(c) { return c; }, contains: () => false, closest: () => null, ls}; return e; };
+  const els = {}; ["navlist", "title", "page", "stop", "mode", "context", "market", "asof", "banner"].forEach((i) => { els[i] = mk(i); });
+  const shell = mk("shell"); const docLs = {}, winLs = {};
+  const saved = {document: global.document, window: global.window, fetch: global.fetch};
+  global.window = {location: {hash: "#replay"}, addEventListener: (t, f) => { (winLs[t] = winLs[t] || []).push(f); }, setInterval: () => 1, clearInterval() {}, IDEV: {}};
+  global.document = {hidden: true, readyState: "complete", title: "", body: mk("body"), documentElement: mk("html"), getElementById: (i) => els[i] || null,
+    querySelector: (sel) => sel === ".shell" ? shell : sel === ".skip-link" ? null : null, querySelectorAll: () => [], createElement: () => mk("x"), addEventListener: (t, f) => { (docLs[t] = docLs[t] || []).push(f); }, removeEventListener() {}, activeElement: null};
+  global.fetch = () => Promise.reject(new Error("no network in this test"));
+  try {
+    const rendered = [];
+    A.register("replay", {render: () => { rendered.push("replay"); }, leave: () => {}}); A.register("overview", {render: () => { rendered.push("overview"); }, leave: () => {}});
+    A.start();
+    assert.deepStrictEqual(rendered, ["replay"]);
+    assert.strictEqual(shell.attrs["data-context"], "replay", "the edge is on");
+    assert.ok(els.context.innerHTML.includes('data-context="replay"') && els.context.innerHTML.includes("Replay · past prices · practice money · nothing here reaches Groww"), els.context.innerHTML);
+    const modeAtReplay = els.mode.innerHTML;
+    A.setContextDay("2021-03-15");
+    assert.ok(els.context.innerHTML.includes("replay date 15 Mar 2021"), "the day is painted");
+    assert.strictEqual(shell.attrs["data-context"], "replay");
+    global.window.location.hash = "#overview"; winLs.hashchange.forEach((f) => f());
+    assert.deepStrictEqual(rendered, ["replay", "overview"]);
+    assert.strictEqual(els.context.innerHTML, "", "the badge is gone on another page"); assert.ok(!("data-context" in shell.attrs), "the edge is gone on another page");
+    global.window.location.hash = "#replay"; winLs.hashchange.forEach((f) => f());
+    assert.ok(!els.context.innerHTML.includes("replay date"), "the day was reset when the page changed: " + els.context.innerHTML);
+    assert.ok(els.context.innerHTML.includes("Replay · past prices") && shell.attrs["data-context"] === "replay");
+    assert.ok(!/Paper trading only/i.test(els.context.innerHTML + els.mode.innerHTML)); assert.ok(!els.mode.innerHTML.includes("Replay ·"), modeAtReplay);
+    global.window.location.hash = "#nope"; winLs.hashchange.forEach((f) => f()); assert.ok(!("data-context" in shell.attrs));
+  } finally { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete global[k]; else global[k] = saved[k]; } }
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

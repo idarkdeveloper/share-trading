@@ -1163,16 +1163,58 @@ check("chart mount: `lines` draws up to three named lines, each with its own sty
     m.destroy(); assert.ok(c.removed);
   });
 });
-check("chart mount: lines: a fourth line is dropped, markup in a label is escaped, an unknown style is solid, a line with no usable points is not drawn, update() keeps the lines", () => {
+check("chart mount: lines: a fourth line is dropped, markup in a label is escaped, an unknown style takes the next unused one, a line with no usable points is not drawn, update() keeps the lines", () => {
   const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
   withWindow({LightweightCharts: lw}, () => {
     const L = (label, style, pts) => ({label, style, points: pts === undefined ? pts3 : pts});
     const m = C.mount(el, {title: "t", lines: [L(EVIL, "wavy"), L("b", "solid"), L("c", "dotted"), L("fourth", "dashed")]});
     const c = lw.charts[0]; assert.strictEqual(c.series.length, 3); assert.ok(!el.innerHTML.includes("fourth"));
     assert.ok(!el.innerHTML.includes("<img") && el.innerHTML.includes("&lt;img") && el.box.attrs["aria-label"].includes(EVIL), "the label is escaped in the legend html; in the aria-label (set with setAttribute) it is plain text");
-    assert.strictEqual(c.series[0].o.lineStyle, 0, "an unknown style reads as solid");
+    assert.strictEqual(c.series[0].o.lineStyle, 2, "an unknown style takes the next unused one (solid and dotted are taken by the others, so dashed)");
     m.update(); assert.strictEqual(lw.charts[1].series.length, 3, "update() with nothing new redraws the same lines");
-    const m2 = C.mount(chartShell(), {title: "t", lines: [L("a", "solid", [{t: "x", v: NaN}]), L("b", "solid")]}); assert.strictEqual(lw.charts[2].series.length, 1); m2.destroy();
+    const e3 = chartShell(); const m2 = C.mount(e3, {title: "t", lines: [L("a", "solid", [{t: "x", v: NaN}]), L("b", "solid")]}); assert.strictEqual(lw.charts[2].series.length, 1, "the empty line is not drawn");
+    assert.strictEqual((e3.innerHTML.match(/class="legend-item"/g) || []).length, 2, "but it stays in the legend"); m2.destroy();
+  });
+});
+check("chart mount: lines: a line with no usable points stays in the legend and the aria-label as No data to chart, keeps its own colour slot and style, and is not drawn", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  withWindow({LightweightCharts: lw}, () => {
+    const empty = [{t: "x", v: NaN}];
+    C.mount(el, {title: "t", lines: [{label: "First", style: "solid", points: pts3}, {label: "Middle", style: "dashed", points: empty}, {label: "Last", style: "dotted", points: pts3}]});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 2);
+    assert.deepStrictEqual(c.series.map((x) => x.o.color), ["#7AD7EE", "#E6F0F4"], "the third line keeps the third colour, not the second");
+    assert.deepStrictEqual(c.series.map((x) => x.o.lineStyle), [0, 1]);
+    assert.deepStrictEqual([...el.innerHTML.matchAll(/data-i="(\d)" data-style="(\w+)"/g)].map((m) => m[1] + m[2]), ["0solid", "1dashed", "2dotted"]);
+    assert.ok(el.innerHTML.includes(">Middle<"));
+    assert.ok(el.box.attrs["aria-label"].includes("Middle (dashed line): No data to chart"), el.box.attrs["aria-label"]);
+    const e2 = chartShell(); C.mount(e2, {title: "t", lines: [{label: "A", points: empty}, {label: "B", points: []}]});
+    assert.strictEqual(lw.charts.length, 1, "every line empty: nothing drawn"); assert.ok("data-empty" in e2.box.attrs && e2.box.innerHTML.includes("No data to chart"));
+    assert.ok(e2.innerHTML.includes(">A<") && e2.innerHTML.includes(">B<"), "the legend still names each line");
+  });
+});
+check("chart mount: lines: no two lines share a style; a missing, unknown or repeated style takes the next unused of solid, dashed, dotted", () => {
+  const lw = fakeLW(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  const styles = (specs) => withWindow({LightweightCharts: lw}, () => { const el = chartShell(); C.mount(el, {title: "t", lines: specs.map((st, i) => ({label: "L" + i, points: pts3, style: st}))}); return [...el.innerHTML.matchAll(/data-style="(\w+)"/g)].map((m) => m[1]); });
+  assert.deepStrictEqual(styles(["solid", "solid", "solid"]), ["solid", "dashed", "dotted"]);
+  assert.deepStrictEqual(styles([undefined, undefined, undefined]), ["solid", "dashed", "dotted"]);
+  assert.deepStrictEqual(styles(["wavy", "dashed", "dashed"]), ["solid", "dashed", "dotted"]);
+  assert.deepStrictEqual(styles(["dotted", "dotted"]), ["dotted", "solid"]);
+  assert.deepStrictEqual(styles([undefined, "solid"]), ["dashed", "solid"], "an explicit style is honoured before a missing one is filled in");
+  for (const sp of [["dashed", "dashed"], ["x", "x", "x"], [null, "dotted", "dotted"]]) assert.strictEqual(new Set(styles(sp)).size, sp.length, JSON.stringify(sp));
+});
+check("chart mount: update(null, null, lines) keeps the pressed range button; on a panel mounted without lines the third argument does nothing", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  const L = (n) => ({label: n, points: pts3, style: "solid"});
+  withWindow({LightweightCharts: lw}, () => {
+    const m = C.mount(el, {title: "t", ranges: ["1W", "1M"], range: "1M", lines: [L("a")]});
+    const pressed = () => [...el.innerHTML.matchAll(/data-range="([^"]*)"[^>]*aria-pressed="(\w+)"/g)].map((x) => x[1] + ":" + x[2]);
+    assert.deepStrictEqual(pressed(), ["1W:false", "1M:true"]);
+    el.fire("click", {closest: () => ({getAttribute: () => "1W"})});
+    m.update(null, null, [L("b"), L("c")]);
+    assert.deepStrictEqual(pressed(), ["1W:true", "1M:false"], el.innerHTML);
+    assert.ok(el.innerHTML.includes(">b<") && el.innerHTML.includes(">c<") && !el.innerHTML.includes(">a<"));
+    const e2 = chartShell(), m2 = C.mount(e2, {title: "t", points: pts3}); const n = lw.charts.length;
+    m2.update(null, null, [L("z")]); assert.ok(!e2.innerHTML.includes("chart-legend"), "no lines on a panel mounted without them");
   });
 });
 check("chart mount: lines: [] reads No data to chart; without `lines` nothing changes (one legend-free line)", () => {
