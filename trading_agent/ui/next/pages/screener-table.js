@@ -125,7 +125,8 @@
   function stockCell(r) {
     var chips = r.badges.map(function (b) { return '<span class="sc-badge">' + esc(b) + "</span>"; }).join("") + (r.note ? '<span class="sc-badge sc-badge-note">' + esc(r.note) + "</span>" : "");
     var sub = [r.name, r.industry].filter(function (x) { return x !== ""; }).join(" · ");
-    return '<td class="sc-stock" data-col="symbol"><span class="sc-sym">' + esc(r.display) + "</span>" + chips + (sub ? '<span class="sc-name">' + esc(sub) + "</span>" : "") + "</td>";
+    // the symbol on its own line (the full symbol in title when a narrow screen cuts it to "..."), the badges after it (on a phone, in a line of their own inside the column's width), the name last
+    return '<td class="sc-stock" data-col="symbol"><span class="sc-sym" title="' + attr(r.display) + '">' + esc(r.display) + "</span>" + (chips ? '<span class="sc-badges">' + chips + "</span>" : "") + (sub ? '<span class="sc-name">' + esc(sub) + "</span>" : "") + "</td>";
   }
   function rowHtml(r, c) {
     var spark = r.spark.length >= 2 ? Spark.html({values: r.spark.slice(-SPARK_POINTS), label: "Last " + SPARK_POINTS + " closing prices of " + r.display}) : '<span class="spark-none">No chart</span>';

@@ -81,3 +81,27 @@
 
 /* a heading that cannot sort yet (the momentum score waits for the whole list): still readable and focusable, with its reason in the title; it says so by a dashed underline and the cursor */
 .sc-table .sort[aria-disabled="true"] { cursor: not-allowed; text-decoration: underline dashed; text-underline-offset: 4px; }
+
+/* every cell and heading keeps its text on one line inside its own box: a column is as wide as its widest text (never narrower), so a right-aligned cell cannot spill leftwards under the Stock column */
+.sc-table th, .sc-table td:not([data-wait="true"]):not(.sc-stock) { white-space: nowrap; min-width: max-content; }
+.sc-table td.sc-spark { min-width: 110px; }
+.sc-badges { display: inline; }
+
+/* a phone (600 px and narrower): the table stays a table. The Stock column is capped at 38% of the table's box (symbol on the first line, badges on a second line inside the cap), the columns after it
+   are tighter, and a sideways swipe stops with a whole column beside the Stock column instead of one cut in two under it. */
+@media (max-width: 600px) {
+  .sc-table { container-type: inline-size; scroll-snap-type: x mandatory; scroll-padding-left: 38%; }
+  .sc-table th, .sc-table td { padding: 0 6px; }
+  .sc-table tbody td { font-size: 12px; }
+  .sc-table th:first-child, .sc-table td:first-child { box-sizing: border-box; width: 38cqw; min-width: 38cqw; max-width: 38cqw; }
+  .sc-table th:not(:first-child), .sc-table td:not(:first-child) { scroll-snap-align: start; }
+  .sc-table td.sc-stock { padding-top: 4px; padding-bottom: 4px; }
+  .sc-sym { display: block; max-width: calc(38cqw - 12px); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-badges { display: flex; flex-wrap: wrap; gap: 2px 4px; max-width: calc(38cqw - 12px); margin-top: 2px; }
+  .sc-badge { margin: 0; max-width: 100%; padding: 1px 6px; font-size: 10px; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; vertical-align: baseline; }
+  .sc-table td[data-wait="true"] { min-width: 150px; max-width: 180px; }   /* narrower than what is left beside the Stock column, or the swipe could not stop on its edge */
+  .sc-table th:not(:first-child) { min-width: 0; max-width: 180px; white-space: normal; line-height: 1.25; }   /* a long heading ("in this list") goes onto a second line rather than being wider than what is left beside the Stock column */
+  .sc-table th .sort { text-align: left; }
+  .sc-table td.sc-spark { min-width: 60px; }
+  .sc-spark .sparkline { width: 48px; height: 17px; }
+}
