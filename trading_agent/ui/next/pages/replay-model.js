@@ -16,7 +16,7 @@
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
   var SLUG = /^[a-z0-9-]{1,40}$/;                    // the engine's replay name rule (replay/web.py _SLUG)
   var DAY = /^\d{4}-\d{2}-\d{2}$/;
-  var LIMITS = {nameMax: 40, cashMin: 10000, topMin: 1, topMax: 30};   // replay/trial.py Trial.create and the old page's own fields
+  var LIMITS = {nameMax: 40, cashMin: 10000, cashMax: 1e12, topMin: 1, topMax: 30};   // replay/trial.py Trial.create and the old page's own fields
   var DEFAULT_UNIVERSE = "NIFTYMIDCAP150";
   var STOPPED = "Trading is stopped for the real account. Replay uses practice money and past prices only, so it still works.";
   var REPLAY_KINDS = "replay_create replay_step replay_tool".split(" ");   // the kinds of the replay jobs (ui.py JOB_LABELS)
@@ -57,27 +57,30 @@
     if (m.earliest > last) return bad;
     return {state: "ready", earliest: m.earliest, today: m.today, lastStart: last, universes: m.universes.slice(),
       defaults: {cash: 100000, universe: m.universes.indexOf(DEFAULT_UNIVERSE) >= 0 ? DEFAULT_UNIVERSE : m.universes[0], top: 10, dividends: "reinvest"},
-      limits: {nameMax: LIMITS.nameMax, cashMin: LIMITS.cashMin, topMin: LIMITS.topMin, topMax: LIMITS.topMax},
+      limits: {nameMax: LIMITS.nameMax, cashMin: LIMITS.cashMin, cashMax: LIMITS.cashMax, topMin: LIMITS.topMin, topMax: LIMITS.topMax},
       note: "On the start date, all three get the same money: you pick stocks, the agent buys the momentum screen's top picks and rebalances monthly, and the Nifty line buys the index fund and holds. " +
         "Nothing after the replay date is shown until you end the replay. Earliest start: " + F.day(m.earliest) + ", where the record of index members begins."};
   }
 
   // The checks the engine makes when a replay starts (replay/trial.py Trial.create), made here first so a bad field sends nothing. The words are the engine's where it has them.
   function count(v) { return typeof v === "string" ? (/^[0-9]+$/.test(v) ? Number(v) : NaN) : v; }
-  function money(v) { return typeof v === "string" ? (/^[0-9]+(\.[0-9]+)?$/.test(v) ? Number(v) : NaN) : v; }
+  function money(v) { if (typeof v === "string") v = v.trim(); return typeof v === "string" ? (/^[0-9]+(\.[0-9]+)?$/.test(v) ? Number(v) : NaN) : v; }
   function createBody(fields, form) {
     var no = function (message) { return {ok: false, message: message}; };
     if (!isObj(fields)) return no("Fill in the form first.");
     if (!isObj(form) || form.state !== "ready") return no("The form is not ready yet.");
     var name = typeof fields.name === "string" ? fields.name.trim() : "";
-    if (name === "" || !/[A-Za-z0-9]/.test(name)) return no(name === "" ? "Give the replay a name" : "A name needs at least one letter or digit.");
-    if (Array.from(name).length > form.limits.nameMax) return no("The name can be up to " + form.limits.nameMax + " characters.");
+    // the engine makes the replay's address from the letters A to Z and the digits of the name (trial.py _slug), so a name with none of them is refused there
+    if (name === "") return no("Give the replay a name");
+    if (!/[A-Za-z0-9]/.test(name)) return no("A name needs at least one letter from A to Z or a digit: the replay's address is made from those.");
+    if (name.length > form.limits.nameMax) return no("The name can be up to " + form.limits.nameMax + " characters.");   // the input's maxlength counts the same units
     var start = fields.start;
     if (!realDay(start)) return no("Pick a start date.");
     if (start < form.earliest) return no("Start on or after " + F.day(form.earliest) + ": the record of index members begins there.");
     if (start > form.lastStart) return no("Pick a start date in the past");
     var cash = money(fields.cash);
     if (!isNum(cash) || cash < form.limits.cashMin) return no("Practice money must be at least ₹" + F.number(form.limits.cashMin));
+    if (cash > form.limits.cashMax) return no("Practice money can be at most ₹" + F.number(form.limits.cashMax));
     var top = count(fields.top);
     if (!isNum(top) || Math.floor(top) !== top || top < form.limits.topMin || top > form.limits.topMax) return no("The agent's number of stocks must be between " + form.limits.topMin + " and " + form.limits.topMax);
     if (typeof fields.universe !== "string" || form.universes.indexOf(fields.universe) < 0) return no("Pick one of the lists the engine offers.");

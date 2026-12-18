@@ -18,8 +18,11 @@
   var Sec = lib("Section", "../components/section.js"), F = lib("Format", "../components/format.js");
 
   var SLUG = /^[a-z0-9-]{1,40}$/;
-  var LEAD = "Replay is practice only: past prices and practice money. Nothing here reaches Groww, an order, an approval or a setting.";
-  var TIMED_OUT = "The answer did not arrive in time; it may still have been done.";
+  var LEAD = "Replay is practice only: past prices and practice money. Nothing here reaches Groww, a real order, an approval or a setting.";
+  var LOOK = " Look for it in the list before starting another.";
+  var TIMED_OUT = "The answer did not arrive in time; it may still have been done." + LOOK;
+  var NO_CONTACT = "The dashboard could not be reached, so the replay may have started." + LOOK;
+  var NOT_UNDERSTOOD = "The dashboard's answer was not understood, so the replay may have started." + LOOK;
   var TITLES = {"rp-list": "Your replays", "rp-new": "New replay", "rp-trial": "Replay"};
   var DIVIDENDS = [["reinvest", "Reinvest (prices include dividends)"], ["cash", "Take as cash"]];
 
@@ -74,6 +77,22 @@
     function busy(on) { var b = startBtn(); if (b) b.disabled = on === true; }
     function value(name) { var el = root && typeof root.querySelector === "function" ? root.querySelector('[data-field="' + name + '"]') : null; return el && typeof el.value === "string" ? el.value : ""; }
 
+    // The open replay's view is looked up when the page draws, not once at load: deps.TrialView, else IDEV.ReplayTrialView. Either is {render(el, slug), leave()}, or a factory
+    // {create(deps)} that is given this page's own service, poller, loader, state read, clock, timers, address and toast, and is made once for the page's life.
+    var made = null;
+    function trialView() {
+      var tv = deps.TrialView || (typeof window !== "undefined" && window.IDEV ? window.IDEV.ReplayTrialView : null);
+      if (!tv) return null;
+      if (typeof tv.render === "function") return tv;
+      if (typeof tv.create !== "function") return null;
+      if (!made || made.from !== tv) {
+        var inst = tv.create({Replay: Replay, Jobs: Jobs, Loader: deps.Loader, State: deps.State, now: deps.now, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
+          setContextDay: deps.setContextDay, Address: Address, Toast: deps.Toast, win: deps.win, history: deps.history});
+        made = {from: tv, inst: inst};
+      }
+      return made.inst;
+    }
+
     // ---- the sections ----------------------------------------------------------------------------------------------------------
     function load(name, parts, draw, first) {
       var s = seq[name] = (seq[name] || 0) + 1;
@@ -116,10 +135,18 @@
     }
     function failed(e) {
       var text = isObj(e) && typeof e.message === "string" && e.message.trim() !== "" ? e.message : "The start did not go through.";
-      var unknown = isObj(e) && e.status === 0 && /did not answer in time/.test(text);
-      if (unknown) text = TIMED_OUT;
+      // the request was sent: no answer, no contact, or an answer that could not be read (status 2xx) means the outcome is not known; nothing is sent again, and the list is read
+      var status = isObj(e) && typeof e.status === "number" ? e.status : -1;
+      var unknown = status === 0 || (status >= 200 && status < 300);
+      if (unknown) text = status === 0 ? (/did not answer in time/.test(text) ? TIMED_OUT : NO_CONTACT) : NOT_UNDERSTOOD;
       say(text); toast(text);
       if (unknown) loadList(false);
+    }
+    // one guard for the button and for Enter: nothing is sent while a start is out or the control is off
+    function pressStart() {
+      var b = startBtn();
+      if (b && b.disabled === true) return;
+      startReplay();
     }
     function startReplay() {
       if (!root) return;
@@ -131,7 +158,8 @@
       var mine = token, p;
       try { p = Promise.resolve(Replay.start(r.body)); } catch (e) { p = Promise.reject(e); }
       p.then(function (job) {
-        if (!alive || mine !== token) { phase = "idle"; return; }   // the page was left: the replay is being made on the server, and nothing here follows it
+        if (!alive || mine !== token) { phase = "idle"; if (alive) { busy(false); loadList(false); } return; }   // the page was left: the replay is being made on the server, and nothing here follows it; if it is open again its control comes back
+        if (!isObj(job) || typeof job.kind !== "string") { phase = "idle"; busy(false); failed({status: 200, message: "x"}); return; }   // a 2xx answer that is not a job: the outcome is not known
         phase = "watching";
         var w = Jobs.watch({job: job, kind: "replay_create", read: function (id) { return Replay.job(id); }, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, onProgress: say});
         watcher = w;
@@ -142,6 +170,7 @@
         });
       }, function (e) {
         phase = "idle";
+        if (alive && mine !== token) { busy(false); loadList(false); return; }
         if (!alive || mine !== token) return;
         busy(false);
         failed(e);
@@ -166,7 +195,7 @@
           return;
         }
         var go = t.closest('button[data-action="start"]');
-        if (go) { if (go.disabled !== true) startReplay(); return; }
+        if (go) { pressStart(); return; }
         var home = t.closest('button[data-action="home"]');
         if (home && deps.win && deps.win.location) deps.win.location.hash = Address.build("replay", {});
       };
@@ -174,7 +203,7 @@
         var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
         if (!t || e.key !== "Enter") return;
         var f = t.closest("[data-field]");
-        if (f && f.tagName === "INPUT") { if (typeof e.preventDefault === "function") e.preventDefault(); startReplay(); }   // Enter in a box presses Start
+        if (f && f.tagName === "INPUT") { if (typeof e.preventDefault === "function") e.preventDefault(); pressStart(); }   // Enter in a box presses Start
       };
       el.addEventListener("click", onClick);
       el.addEventListener("keydown", onKey);
@@ -197,7 +226,8 @@
       alive = true; root = el; seq = {}; formGood = null;
       var want = addr().r;
       if (typeof want === "string" && SLUG.test(want)) {
-        if (deps.TrialView && typeof deps.TrialView.render === "function") { trial = deps.TrialView; trial.render(el, want); return Promise.resolve(); }
+        var tv = trialView();
+        if (tv) { trial = tv; return Promise.resolve(tv.render(el, want)); }
         el.innerHTML = '<div class="rp-page">' + section("rp-trial", {state: "ready", retry: false, body: '<p class="rp-note">Not on this page yet: an open replay is shown on the current dashboard.</p><div class="rp-actions"><button type="button" class="ov-button" data-action="home">All replays</button></div>'}) + "</div>";
         wire(el);
         return Promise.resolve();
@@ -219,7 +249,7 @@
     window.IDEV.ReplayPage = api;
     var I = window.IDEV;
     if (I.App && I.ReplayService && I.Loader && I.ReplayModel && I.ReplayJobs && I.Address) {
-      I.App.register("replay", create({Replay: I.ReplayService, Loader: I.Loader, Model: I.ReplayModel, Jobs: I.ReplayJobs, Address: I.Address, Toast: I.Toast, TrialView: I.ReplayTrialView,
+      I.App.register("replay", create({Replay: I.ReplayService, Loader: I.Loader, Model: I.ReplayModel, Jobs: I.ReplayJobs, Address: I.Address, Toast: I.Toast, 
         State: function () { return I.App.stateData({maxAgeMs: 60000}); }, setContextDay: function (d) { I.App.setContextDay(d); },
         history: window.history, doc: document, win: window, now: function () { return Date.now(); },
         setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); }}));

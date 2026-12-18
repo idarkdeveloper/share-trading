@@ -368,7 +368,7 @@ check("newForm: the engine's limits, the earliest day in words, the last day a r
   const f = ReplayModel.newForm(res(hx.meta));
   assert.strictEqual(f.state, "ready"); assert.strictEqual(f.earliest, "2021-01-04"); assert.strictEqual(f.today, "2026-10-09"); assert.strictEqual(f.lastStart, "2026-10-08"); assert.deepStrictEqual(f.universes, hx.meta.universes);
   assert.deepStrictEqual(f.defaults, {cash: 100000, universe: "NIFTYMIDCAP150", top: 10, dividends: "reinvest"});
-  assert.deepStrictEqual(f.limits, {nameMax: 40, cashMin: 10000, topMin: 1, topMax: 30});
+  assert.deepStrictEqual(f.limits, {nameMax: 40, cashMin: 10000, cashMax: 1e12, topMin: 1, topMax: 30});
   assert.strictEqual(f.note, "On the start date, all three get the same money: you pick stocks, the agent buys the momentum screen's top picks and rebalances monthly, and the Nifty line buys the index fund and holds. Nothing after the replay date is shown until you end the replay. Earliest start: 4 Jan 2021, where the record of index members begins.");
   assert.strictEqual(ReplayModel.newForm(res(hx.meta_ready)).state, "ready");
   const odd = clone(hx.meta); odd.universes = ["NIFTY50"]; assert.strictEqual(ReplayModel.newForm(res(odd)).defaults.universe, "NIFTY50");
@@ -409,7 +409,7 @@ function fakeRoot() {
     SLOTS.forEach((n) => { root.slots[n] = mk(n); }); }});
   function mk(n) {
     let h = ""; const slot = {}; root.writes[n] = 0;
-    Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; if (n === "rp-new" && /data-field="name"/.test(h)) { root.fields = {}; ["name", "start", "cash", "universe", "top", "dividends"].forEach((k) => { const tag = (new RegExp('<(?:input|select)[^>]*data-field="' + k + '"[^>]*>')).exec(h), v2 = tag ? /\svalue="([^"]*)"/.exec(tag[0]) : null; root.fields[k] = {value: v2 ? v2[1] : ""}; }); root.status.text = ""; root.startBtn.disabled = false; } }});
+    Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; if (n === "rp-new" && /data-field="name"/.test(h)) { root.fields = {}; ["name", "start", "cash", "universe", "top", "dividends"].forEach((k) => { const tag = (new RegExp('<(?:input|select)[^>]*data-field="' + k + '"[^>]*>')).exec(h), v2 = tag ? /\svalue="([^"]*)"/.exec(tag[0]) : null; root.fields[k] = {value: v2 ? v2[1] : ""}; }); root.status.text = ""; root.startBtn.disabled = /data-action="start"[^>]*\sdisabled/.test(h); } }});
     slot.querySelector = (sel) => (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h) ? {focus: () => { root.focused.push(n); }} : null);
     return slot;
   }
@@ -535,8 +535,8 @@ check("replay page: a start that fails says the engine's words and leaves the fi
 });
 check("replay page: a start that timed out says so and reads the list again; it is never sent twice", async () => {
   const r = pageRig({start: {__reject: {status: 0, message: "The engine did not answer in time."}}}); await r.page.render(r.root); await flushN(); typeIn(r, GOOD); r.root.clickStart(); await flushN();
-  assert.strictEqual(r.root.status.text, "The answer did not arrive in time; it may still have been done."); assert.strictEqual(r.calls.trials, 2, "the list is read again"); assert.strictEqual(r.calls.start.length, 1); await r.T.runAll(); assert.strictEqual(r.calls.start.length, 1);
-  const o = pageRig({start: {__reject: {status: 0, message: "Could not reach the engine."}}}); await o.page.render(o.root); await flushN(); typeIn(o, GOOD); o.root.clickStart(); await flushN(); assert.strictEqual(o.root.status.text, "Could not reach the engine."); assert.strictEqual(o.calls.trials, 1);
+  assert.strictEqual(r.root.status.text, "The answer did not arrive in time; it may still have been done. Look for it in the list before starting another."); assert.strictEqual(r.calls.trials, 2, "the list is read again"); assert.strictEqual(r.calls.start.length, 1); await r.T.runAll(); assert.strictEqual(r.calls.start.length, 1);
+  const o = pageRig({start: {__reject: {status: 0, message: "Could not reach the engine."}}}); await o.page.render(o.root); await flushN(); typeIn(o, GOOD); o.root.clickStart(); await flushN(); assert.strictEqual(o.root.status.text, "The dashboard could not be reached, so the replay may have started. Look for it in the list before starting another."); assert.strictEqual(o.calls.trials, 2, "an unknown outcome reads the list");
   r.page.leave(); o.page.leave();
 });
 check("replay page: a poll answer that is another job's stops the page with the poller's words; five lost reads say so; neither opens anything", async () => {
@@ -588,6 +588,59 @@ check("replay page: the files that draw it exist under the shell's rules: css fr
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8"), order = ["pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay.js", "pages/gallery.js"].map((s) => html.indexOf("/next/static/" + s));
   assert.ok(order.every((i) => i >= 0) && order.slice().sort((a, b) => a - b).join() === order.join(), "script order: " + order.join()); assert.ok(html.includes("/next/static/styles/replay.css"));
   assert.ok(/replay-home\.json/.test(fs.readFileSync(path.join(__dirname, "fixtures", "next", "README.md"), "utf8")));
+});
+
+// ---- task 3 review follow-up: an unknown outcome, a stale answer, the messages and the hand-over ---------------------------------------------------------------
+const FOLLOW = " Look for it in the list before starting another.";
+check("replay page: a start whose outcome is not known (timeout, no contact, an unreadable 2xx, an answer that is not a job) says the replay may have started, reads the list again and sends nothing again", async () => {
+  const cases = [["timeout", {__reject: {status: 0, message: "The engine did not answer in time."}}, "The answer did not arrive in time; it may still have been done." + FOLLOW],
+    ["no contact", {__reject: {status: 0, message: "Could not reach the engine."}}, "The dashboard could not be reached, so the replay may have started." + FOLLOW],
+    ["unreadable 200", {__reject: {status: 200, message: "The engine's answer could not be read."}}, "The dashboard's answer was not understood, so the replay may have started." + FOLLOW],
+    ["unreadable 202", {__reject: {status: 202, message: "The engine's answer could not be read."}}, "The dashboard's answer was not understood, so the replay may have started." + FOLLOW],
+    ["not a job", "x", "The dashboard's answer was not understood, so the replay may have started." + FOLLOW], ["empty", {}, "The dashboard's answer was not understood, so the replay may have started." + FOLLOW]];
+  for (const [name, start, words] of cases) {
+    const r = pageRig({start: start === "x" || (start && !start.__reject) ? {__plain: start} : start});
+    if (start === "x" || (start && !start.__reject)) r.deps.Replay.start = (b) => { r.calls.start.push(clone(b)); return Promise.resolve(start); };
+    await r.page.render(r.root); await flushN(); typeIn(r, GOOD); r.root.clickStart(); await flushN();
+    assert.strictEqual(r.root.status.text, words, name); assert.strictEqual(r.calls.trials, 2, name + ": the list is read again"); assert.strictEqual(r.calls.start.length, 1); assert.deepStrictEqual(r.calls.job, [], name + ": nothing followed");
+    await r.T.runAll(); assert.strictEqual(r.calls.start.length, 1, name + ": never resent"); assert.strictEqual(r.root.startBtn.disabled, false); r.page.leave();
+  }
+  const f = pageRig({start: {__reject: {status: 400, message: "pick a start date in the past"}}}); await f.page.render(f.root); await flushN(); typeIn(f, GOOD); f.root.clickStart(); await flushN();
+  assert.strictEqual(f.root.status.text, "pick a start date in the past"); assert.strictEqual(f.calls.trials, 1, "a plain refusal is not an unknown outcome"); f.page.leave();
+});
+check("replay page: leave while the start is out, come back, the old answer lands: Start is on again, the list is read again, and Enter and the button share one guard", async () => {
+  const r = pageRig(); const g = r.gate("start"); await r.page.render(r.root); await flushN(); typeIn(r, GOOD); r.root.clickStart(); await flushN(); r.page.leave();
+  await r.page.render(r.root); await flushN(); typeIn(r, GOOD); assert.strictEqual(r.root.startBtn.disabled, true, "off while the old request has no answer");
+  r.root.press("Enter", "name"); r.root.clickStart(); await flushN(); assert.strictEqual(r.calls.start.length, 1);
+  const t0 = r.calls.trials; g.go(); await flushN(10); assert.strictEqual(r.root.startBtn.disabled, false, "the late answer lifts the hold"); assert.ok(r.calls.trials > t0, "the list is read again"); assert.strictEqual(r.calls.job.length, 0, "the old answer is not followed");
+  typeIn(r, GOOD); r.root.press("Enter", "name"); await flushN(); assert.strictEqual(r.calls.start.length, 2, "now a press is a new start"); r.page.leave();
+  // Enter on a disabled Start sends nothing, whatever the phase says
+  const d = pageRig(); await d.page.render(d.root); await flushN(); typeIn(d, GOOD); d.root.startBtn.disabled = true; d.root.press("Enter", "name"); await flushN(); assert.strictEqual(d.calls.start.length, 0); d.page.leave();
+});
+check("replay page: the amount, the name and the limits are worded as the engine and the service really have them", () => {
+  const form = ReplayModel.newForm(res(hx.meta)), good = {name: "Sample replay one", start: "2021-03-15", cash: "100000", universe: "NIFTYMIDCAP150", top: "10", dividends: "reinvest"};
+  const no = (over) => ReplayModel.createBody(Object.assign({}, good, over), form);
+  assert.strictEqual(no({cash: "2000000000000"}).message, "Practice money can be at most ₹" + Format.number(1e12)); assert.strictEqual(no({cash: 2e12}).message, "Practice money can be at most ₹" + Format.number(1e12)); assert.strictEqual(no({cash: "1000000000000"}).ok, true);
+  assert.deepStrictEqual(no({cash: " 100000 "}), {ok: true, body: Object.assign({}, no({}).body, {cash: 100000})}); assert.strictEqual(no({cash: "  "}).ok, false); assert.strictEqual(no({cash: " 9999 "}).message, "Practice money must be at least ₹10,000");
+  const m = no({name: "Äöü"}).message; assert.ok(/letter from A to Z or a digit/.test(m) && !/needs at least one letter or digit\./.test(m), m); assert.strictEqual(no({name: "Zoë é"}).ok, true); assert.strictEqual(no({name: "९९"}).ok, false);
+  assert.strictEqual(no({name: "😀".repeat(21)}).ok, false, "42 units: the input's maxlength 40 counts units, so does the check"); assert.strictEqual(no({name: "😀".repeat(20) + "a".repeat(0) + "A"}).ok, false); assert.strictEqual(no({name: "A".repeat(40)}).ok, true); assert.strictEqual(no({name: "A".repeat(41)}).ok, false);
+  assert.strictEqual(form.limits.cashMax, 1e12);
+});
+check("replay page: the open replay is looked up when the page draws, as a factory sharing the page's service, poller, loader, state, clock and timers; render's promise is returned; the instance lasts", async () => {
+  const made = [], seen = []; let release;
+  const factory = {create: (d) => { made.push(d); return {render: (el, slug) => { seen.push(["render", slug]); return new Promise((res) => { release = res; }); }, leave: () => seen.push(["leave"])}; }};
+  const r = pageRig({hash: "#replay?r=sample-replay-one"}); assert.strictEqual(r.deps.TrialView, undefined); r.deps.TrialView = factory;   // set after the page was made: looked up at draw
+  let settled = false; const p = r.page.render(r.root).then(() => { settled = true; }); await flushN(); assert.strictEqual(settled, false, "render's promise is the view's"); release(); await p; assert.strictEqual(settled, true);
+  assert.strictEqual(made.length, 1); const d = made[0];
+  for (const k of ["Replay", "Jobs", "Loader", "State", "now", "setTimeout", "clearTimeout", "setContextDay", "Address", "Toast", "win", "history"]) assert.strictEqual(d[k], r.deps[k], k + " is the page's own");
+  r.page.leave(); r.win.location.hash = "#replay?r=sample-replay-two"; const p2 = r.page.render(r.root); await flushN(); release(); await p2; assert.strictEqual(made.length, 1, "one instance for the page's life"); assert.deepStrictEqual(seen, [["render", "sample-replay-one"], ["leave"], ["render", "sample-replay-two"]]);
+  r.page.leave();
+  // the older shape still works, and nothing registered says so in words
+  const plain = []; const o = pageRig({hash: "#replay?r=sample-replay-one", TrialView: {render: (el, s) => plain.push(s), leave: () => plain.push("leave")}}); await o.page.render(o.root); assert.deepStrictEqual(plain, ["sample-replay-one"]); o.page.leave();
+  const src = fs.readFileSync(path.join(dir, "pages", "replay.js"), "utf8"); assert.ok(/IDEV\.ReplayTrialView/.test(src) && !/TrialView:\s*I\.ReplayTrialView/.test(src), "looked up at draw, not once at load");
+});
+check("replay page: the lead line says nothing here reaches a real order", async () => {
+  const r = pageRig(); await r.page.render(r.root); await flushN(); assert.ok(strip(r.root.innerHTML).includes("Nothing here reaches Groww, a real order, an approval or a setting.")); assert.ok(ReplayPage.LEAD.includes("a real order")); r.page.leave();
 });
 
 (async () => {
