@@ -41,14 +41,14 @@
 .sc-table thead th:first-child { z-index: 3; background: var(--panel-2); }
 .sc-table td[data-tone] { color: var(--tone); }
 .sc-table td[data-wait="true"] { white-space: normal; min-width: 170px; max-width: 220px; line-height: 1.25; color: var(--muted); }
-.sc-stock { overflow: hidden; text-overflow: ellipsis; }
+.sc-table td.sc-stock { white-space: normal; }   /* a badge goes to the next line whole (never cut to "..."); the symbol and the name stay readable */
 .sc-sym { font-family: var(--mono); font-weight: 600; letter-spacing: 0.04em; margin-right: 6px; }
-.sc-badge { display: inline-block; margin-right: 4px; padding: 0 6px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; border: 1px solid var(--edge-strong); border-radius: 10px; color: var(--muted); vertical-align: 1px; }
+.sc-badge { display: inline-block; margin-right: 4px; padding: 0 6px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; border: 1px solid var(--edge-strong); border-radius: 10px; color: var(--muted); vertical-align: 1px; white-space: nowrap; }
 .sc-name { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 1.2; color: var(--muted); }
 .sc-spark { min-width: 110px; color: var(--muted); }
 .sc-spark .sparkline { display: block; }
 @media (max-width: 900px) {
-  .sc-table td.sc-stock { white-space: normal; max-width: 220px; }   /* the name line gives way; the words of a badge wrap instead of being cut */
+  .sc-table td.sc-stock { max-width: 220px; }   /* the name line gives way; a badge keeps its words on one line */
   .sc-name { display: none; }
   .sc-badge { margin-top: 2px; }
 }

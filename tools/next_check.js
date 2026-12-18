@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
 //   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
@@ -25,6 +25,7 @@ const ROOT = path.join(__dirname, '..');
 const SHOTS = process.argv.includes('--shots');
 const STAGE5 = process.argv.includes('--stage5');
 const STAGE7 = process.argv.includes('--stage7');   // the Strategy lab, fixture-fed (see "Stage 7" below)
+const STAGE8B = process.argv.includes('--stage8b');   // the Screener, every state at 1440, 1024 and 768 px, fixture-fed (see "The Screener (stage 8b)" below)
 const STAGE8 = process.argv.includes('--stage8');   // Replay, every state, fixture-fed (see "Replay (stage 8a)" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
 const ARG_BASE = process.argv.slice(2).find((a) => !a.startsWith('--'));
@@ -33,22 +34,25 @@ const OUT5 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage5');
 const OUT6 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage6');
 const OUT7 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage7');
 const OUT8 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8');
+const OUT8B = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8b');
+const QUALITY8B = 32;   // stage 8b pictures: taken at twice the pixel density, kept under 6 MB in all
 const QUALITY8 = 32;   // stage 8 pictures: long full pages, kept under 6 MB in all
 const QUALITY7 = 45;   // stage 7 pictures: very long full pages, kept under 6 MB in all
 // Where --shots writes, and what it may remove. A run writes only into the folder of its own stage (stage 1 with no stage flag), clears only the .jpg files directly inside it and can never be
 // pointed at another stage's folder: STAGE7_SHOTS may name a scratch folder, not one of the four. tests/test_next_shots_guard.py runs this against a scratch copy of the tree.
 function shotsPlan(argv, env) {
-  const flags = ['--stage5', '--stage6', '--stage7', '--stage8'].filter((f) => argv.includes(f));
+  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b'].filter((f) => argv.includes(f));
   if (flags.length > 1) throw new Error('give at most one --stageN flag');
-  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8 }[flags[0]] || OUT;
-  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
+  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B }[flags[0]] || OUT;
+  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
   const dir = scratch ? path.resolve(scratch) : own;
-  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS and STAGE8_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
-  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : /\.jpg$/ };
+  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS and STAGE8B_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : /\.jpg$/ };
 }
 const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
 const STAGE8_FILES = /^replay-[^/\\]*\.jpg$/;   // so does stage 8
+const STAGE8B_FILES = /^screener-[^/\\]*\.jpg$/;   // and stage 8b
 function clearShots(dir, pattern) {
   pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
@@ -58,6 +62,7 @@ function clearShots(dir, pattern) {
 }
 let SHOTS_DIR7 = OUT7;
 let SHOTS_DIR8 = OUT8;
+let SHOTS_DIR8B = OUT8B;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const QUALITY = 70;
@@ -201,7 +206,7 @@ function focusState() {
 async function checkOne(browser, base, id, [width, height], problems, shots, st = null) {
   const label = st ? `${id}/${st.name} @${width}` : `${id} @${width}`;
   const origin = new URL(base).origin;
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: st && st.scale ? st.scale : 1 });
   const page = await ctx.newPage();
   const fail = (msg) => problems.push(`${label}: ${msg}`);
   let approvals403 = 0;
@@ -2304,13 +2309,34 @@ async function runStage8(browser, base, problems, shots) {
 const SC_ORDER_WORDS = /\b(buys?|sells?|sold|bought|order|orders|trades?|traded|practice|watch|invest|executes?|executed)\b/i;
 const SC_ALLOWED_LABELS = ["Followed investors' buys", "Followed investors' recent buys"];
 const scOrderish = (t) => SC_ORDER_WORDS.test(SC_ALLOWED_LABELS.reduce((rest, l) => rest.split(l).join(' '), String(t)));
+// The strict request rules of --stage8b (st.strict): the only requests the page may make are same-origin GETs of the shell's own files (/next and its scripts, styles and icons), the shell's own reads
+// (state, approvals, freshness, search) and /api/screener?universe=<KEY> where KEY is the list the address on screen names (the frame's own address at the moment of the request) and, for a list of
+// 100 stocks or more, only after the person pressed "Load this list" (st.pressed). While a flow has left the page on purpose (st.leaving: the stock page, Overview) the fixtures of the state answer too.
+const SC_SHELL_READS = ['/api/state', '/api/approvals', '/api/freshness', '/api/search'];
+const SC_BIG = ['NIFTY100', 'NIFTY200', 'NIFTY500', 'NIFTYMIDCAP150', 'NIFTYSMALLCAP250', 'SP500_US', 'FTSE100_UK', 'TOPIX100_JP'];
+const SC_SHELL_FILES = /^\/(next(\/[A-Za-z0-9._\/-]*)?|static\/[A-Za-z0-9._-]+|fonts\/[A-Za-z0-9._-]+|favicon[^/]*)$/;
 function scHandler(st) {
   return (origin, fail) => (route) => {
     const r = route.request(), u = new URL(r.url()), p = u.pathname;
     if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
     if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${p}`); return route.abort(); }
+    if (st.strict && !p.startsWith('/api/')) {
+      if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+      return route.continue();
+    }
     if (!p.startsWith('/api/')) return route.continue();
     st.log.push({ method: r.method(), path: p, search: u.search, t: Date.now() });
+    if (st.strict) {
+      const shell = SC_SHELL_READS.includes(p) && !u.search, mine = p === '/api/screener', away = st.leaving === true && Object.prototype.hasOwnProperty.call(st.answers, p);
+      if (!shell && !mine && !away) fail(`a request outside the allowed list: GET ${p}${u.search}`);
+      if (mine) {
+        const keys = [...u.searchParams.keys()], k = u.searchParams.get('universe');
+        if (keys.length !== 1 || keys[0] !== 'universe' || !Object.prototype.hasOwnProperty.call(st.lists, k)) fail(`a screener read that is not exactly ?universe=<a list of this state>: ${u.search}`);
+        if (SC_BIG.includes(k) && st.pressed !== true) fail(`a list of 100 or more stocks (${k}) was read before "Load this list" was pressed`);
+        let shown = null; try { const h = new URL(r.frame().url()).hash.replace(/^#/, ''); const q = new URLSearchParams(h.split('?')[1] || ''); shown = h.split('?')[0] === 'screener' ? (q.get('u') || 'NIFTY50') : null; } catch (e) { /* no frame */ }
+        if (shown !== k) fail(`a read of ${k} while the address on screen names ${shown === null ? 'another page' : shown}`);
+      }
+    }
     let v;
     if (p === '/api/screener') {
       const k = u.searchParams.get('universe');
@@ -2353,12 +2379,14 @@ function scDefs() {
 function scBuild(def) {
   const answers = def.answers || overviewAnswers('live');
   if (def.state) answers['/api/state'] = def.state;
-  const st = Object.assign({ allow: [], shoot: () => false, clock: null, answers, log: [], widths: [1440], hash: 'screener' }, def, { handler: null, early: null });
-  if (def.press) st.prepare = async (page, fail) => { await page.click('[data-action="load-list"]').catch(() => fail('the Load this list button is missing')); await page.waitForSelector('[data-section="sc-table"]:not([data-state="loading"])', { timeout: 8000 }).catch(() => fail('the pressed list never answered')); await page.waitForTimeout(300); await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };   // (puts the keyboard's starting point back before the first link of the page)
+  const st = Object.assign({ allow: [], shoot: () => false, clock: null, answers, log: [], widths: [1440], hash: 'screener', snap: async () => {} }, def, { handler: null, early: null });
+  if (def.stage8b) Object.assign(st, { strict: true, scale: 2, quality: QUALITY8B, shoot: (w) => !def.late && (def.shotWidths || []).includes(w), shotFile: (w) => path.join(SHOTS_DIR8B, `screener-${def.name}-${w}.jpg`) });
+  if (def.press) st.prepare = async (page, fail) => { st.pressed = true; await page.click('[data-action="load-list"]').catch(() => fail('the Load this list button is missing')); await page.waitForSelector('[data-section="sc-table"]:not([data-state="loading"])', { timeout: 8000 }).catch(() => fail('the pressed list never answered')); await page.waitForTimeout(300); await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };   // (puts the keyboard's starting point back before the first link of the page)
   return st;
 }
 async function screenerChecks(page, st, width, fail) {
   const text = await page.evaluate(() => document.body.innerText);
+  if (st.strict) await screenerStrict(page, st, width, fail);
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\bn\/a\b/i, /Paper trading only/, /Strong buy|Strong sell/, /\bSummary\b/, /Practice buy|Execute/, /\dNot available/, /Not available\w/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
   if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
   for (const want of st.expect || []) if (!text.includes(want)) fail(`the page does not say "${want}"`);
@@ -2368,7 +2396,7 @@ async function screenerChecks(page, st, width, fail) {
   const names = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((e) => e.getAttribute('data-section')));
   if (JSON.stringify(names) !== JSON.stringify(['sc-head', 'sc-presets', 'sc-filters', 'sc-table'])) fail(`the sections are ${JSON.stringify(names)}`);
   const facts = await page.evaluate(() => ({
-    controls: [...document.querySelectorAll('#page button, #page a, #page [role="button"], #page input, #page select')].map((e) => [e.tagName.toLowerCase(), (e.textContent || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')]),
+    controls: [...document.querySelectorAll('#page button, #page a, #page [role="button"], #page input, #page select, .detail-drawer button, .detail-drawer a')].map((e) => [e.tagName.toLowerCase(), (e.textContent || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')]),
     links: [...document.querySelectorAll('#page a[href]')].map((a) => a.getAttribute('href')),
     forms: document.querySelectorAll('#page form').length,
     cells: [...document.querySelectorAll('#page td')].map((c) => c.textContent.trim()).filter((t) => /^(buy|sell|strong buy|strong sell|neutral)$/i.test(t)),
@@ -2399,8 +2427,14 @@ async function screenerChecks(page, st, width, fail) {
       q: document.querySelector('#page [data-field="q"]').value, sort: (document.querySelector('#page th[aria-sort]') || { getAttribute: () => null }).getAttribute('aria-sort'), hash: location.hash }));
     if (f.chip !== 1 || f.pressed !== 'true' || f.q !== 'sample' || f.sort !== 'descending') fail(`the address did not bring the view back: ${JSON.stringify(f)}`);
   }
+  if (SHOTS && st.late && st.shotFile && (st.shotWidths || []).includes(width)) st.snap = async () => {   // a picture of the moment the state is about (after typing, after a failed read, with the drawer open)
+    await dismissToasts(page); const f = st.shotFile(width); fs.mkdirSync(path.dirname(f), { recursive: true });
+    await page.screenshot({ path: f, fullPage: true, type: 'jpeg', quality: st.quality }); st.shots.push(f);
+  };
   if (st.timeline) await screenerTimeline(page, st, key, fail);
   if (st.flow && width === 1440) await screenerFlow(page, st, fail);
+  if (st.leaves) await screenerLeaves(page, st, fail);
+  if (st.address) await screenerAddress(page, st, fail);
   if (st.drawer) await screenerDrawer(page, st, fail);
   if (st.export) await screenerExport(page, st, fail);
 }
@@ -2427,10 +2461,12 @@ async function screenerTimeline(page, st, key, fail) {
     if ((await val('q')) !== 'abXYcd') fail(`typing in the middle of the search while the list fills left "${await val('q')}", not "abXYcd"`);
     if (!(await hash()).includes('q=abXYcd')) fail(`the address does not hold the search typed in the middle: ${await hash()}`);
     if (reads().length - n0 < 3) fail(`only ${reads().length - n0} reads landed while typing; the list should have been read every 3 seconds`);
+    await st.snap();
   }
   if (st.timeline === 'big-list') {   // nothing is read until Load this list is pressed, one press makes one read
     await wait(3300); if (reads().length !== 0) fail(`a big list was read ${reads().length} times with no press`);
     if ((await page.locator('tbody tr').count()) !== 0) fail('rows are drawn for a big list that was not loaded');
+    st.pressed = true;
     await page.click('[data-action="load-list"]'); await page.waitForSelector('tr[data-symbol]', { timeout: 8000 }).catch(() => fail('the pressed big list did not draw'));
     await wait(300); if (reads().length !== 1) fail(`one press made ${reads().length} reads`);
     if ((await page.locator('[data-action="load-list"]').count()) !== 0) fail('the Load button is still there after the list answered');
@@ -2440,13 +2476,21 @@ async function screenerTimeline(page, st, key, fail) {
     const text = await page.locator('[data-role="refresh-failed"]').innerText();
     if (!/Could not refresh at .* IST\. The figures are from the read before\./.test(text)) fail(`the failed refresh says "${text}"`);
     if ((await page.locator('tr[data-symbol]').count()) !== 6) fail('the last rows did not stay on screen after a failed refresh');
+    await st.snap();
     if ((await page.locator('button[data-retry="sc-table"]').count()) !== 1) fail('the failed refresh has no single Retry button');
     const n = reads().length; await wait(7000); if (reads().length !== n) fail('the page read again by itself after a failed read');
     st.flip = true; await page.click('[data-retry="sc-table"]'); await wait(500);
     if (reads().length !== n + 1) fail(`Retry made ${reads().length - n} reads`);
   }
+  if (st.timeline === 'big-list-before') {   // a big list that was not pressed: nothing is read, no row, no spinner, the button stays and is not pressed here
+    await wait(3600); if (reads().length !== 0) fail(`a big list was read ${reads().length} times with no press`);
+    if ((await page.locator('tbody tr').count()) !== 0) fail('rows are drawn for a big list that was not loaded');
+    if ((await page.locator('[data-action="load-list"]').count()) !== 1) fail('the Load this list button is not there exactly once');
+    await page.reload({ waitUntil: 'load' }); await page.waitForSelector('[data-action="load-list"]', { timeout: 8000 }).catch(() => fail('the Load button is missing after a reload'));
+    await wait(1000); if (reads().length !== 0) fail('a reload of the address of a big list read it without a press');
+  }
   if (st.timeline === 'dead') { const n = reads().length; await wait(5000); if (reads().length !== n) fail('a dead list was read again by itself'); }
-  if (st.timeline === 'filling') { await page.evaluate(() => { location.hash = '#overview'; }); await page.waitForFunction(() => document.getElementById('title').textContent === 'Overview', null, { timeout: 8000 }).catch(() => {}); const n = reads().length; await wait(4000); if (reads().length !== n) fail('the Screener read after the page was left'); }
+  if (st.timeline === 'filling') { st.leaving = true; await page.evaluate(() => { location.hash = '#overview'; }); await page.waitForFunction(() => document.getElementById('title').textContent === 'Overview', null, { timeout: 8000 }).catch(() => {}); const n = reads().length; await wait(4000); if (reads().length !== n) fail('the Screener read after the page was left'); }
 }
 // A few presses on the complete list: a preset, a filter that is added and taken away, a heading, the search and the columns. Each writes the address and none sends a read.
 async function screenerFlow(page, st, fail) {
@@ -2477,11 +2521,23 @@ async function screenerDrawer(page, st, fail) {
   await page.focus(`tr[data-symbol="${sym}"]`); await page.keyboard.press('Enter');
   await page.waitForSelector('.sc-drawer .detail-drawer', { timeout: 5000 }).catch(() => fail('Enter on a row did not open the drawer'));
   const d = await page.evaluate(() => { const a = document.querySelector('.sc-drawer .detail-drawer'); if (!a) return null; const st = document.querySelector('.sc-drawer .drawer-stop'), r = st ? st.getBoundingClientRect() : null;
-    return { title: document.querySelector('.sc-drawer .drawer-title').textContent, text: a.innerText, stop: !!st && r.width >= 44 && r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight, hash: location.hash, focusIn: a.contains(document.activeElement),
+    return { title: document.querySelector('.sc-drawer .drawer-title').textContent, text: a.innerText, hasStop: !!st, stop: !!st && r.width >= 44 && r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight, hash: location.hash, focusIn: a.contains(document.activeElement),
       links: [...a.querySelectorAll('a[href]')].map((x) => [x.getAttribute('href'), x.textContent.trim()]), controls: [...a.querySelectorAll('button, a')].map((x) => x.textContent + ' ' + (x.getAttribute('aria-label') || '')).join(' | '),
       line: a.querySelector('svg.sparkline') ? a.querySelector('svg.sparkline').getAttribute('aria-label') : null, polyTone: !!a.querySelector('svg.sparkline [data-tone], svg.sparkline.profit, svg.sparkline.loss') }; });
   if (!d) return;
-  if (!d.stop) fail('Stop is not inside the drawer, fully on screen and at least 44 px');
+  await page.waitForTimeout(200); await st.snap();
+  if (st.stopped) {   // trading is already stopped: the header's Stop is there but off, and the drawer offers none (the shell's own rule: no Stop to press twice)
+    if (d.hasStop) fail('the drawer offers Stop although trading is already stopped');
+    if (!(await page.isVisible('#stop'))) fail('the header Stop is not visible while trading is stopped');
+  } else if (!d.stop) fail('Stop is not inside the drawer, fully on screen and at least 44 px');
+  if (st.strict) {   // with the drawer open: every control in it is at least 44 px, has a visible outline when Tab reaches it, and the text still has the contrast
+    const small = await page.evaluate(() => [...document.querySelectorAll('.sc-drawer button, .sc-drawer a')].map((e) => [e, e.getBoundingClientRect()]).filter(([e, r]) => r.width > 0 && (r.width < 44 || r.height < 44)).map(([e, r]) => `${e.tagName.toLowerCase()} "${(e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 24)}" ${Math.round(r.width)}x${Math.round(r.height)}`));
+    small.forEach((x) => fail(`a control in the drawer is under 44 px: ${x}`));
+    const low = await page.evaluate(contrastFailures, MIN_CONTRAST); low.slice(0, 6).forEach((l) => fail(`with the drawer open, contrast ${l.ratio}:1 under ${MIN_CONTRAST} for "${l.text}" in ${l.where}`));
+    await page.evaluate(markControls);
+    for (let k = 0; k < 8; k++) { await page.keyboard.press('Tab'); const f = await page.evaluate(focusState); if (f.none) continue; const ring = f.style !== 'none' && f.width > 0 && f.alpha > 0, shadow = f.shadow && f.shadow !== 'none' && f.shadow !== f.before; if (!ring && !shadow) fail(`with the drawer open, no visible focus outline on ${f.tag}`); }
+    if (!(await page.isVisible('#stop')) && !d.stop) fail('with the drawer open no Stop is visible');
+  }
   if (!d.focusIn) fail('focus did not move into the drawer');
   if (!d.hash.includes('sel=' + encodeURIComponent(sym))) fail(`the address does not name the stock: ${d.hash}`);
   if (scOrderish(d.controls)) fail(`a control in the drawer reads like an order: ${d.controls}`);
@@ -2501,7 +2557,7 @@ async function screenerDrawer(page, st, fail) {
     if (back.hash.includes('sel=')) fail(`closing left the stock in the address: ${back.hash}`);
     // the way on: the stock page of AI research, which reads only with GETs of its own
     await page.focus(`tr[data-symbol="SAMPLE-A"]`); await page.keyboard.press('Space'); await page.waitForSelector('.sc-drawer a[href^="#research?stock="]', { timeout: 5000 }).catch(() => fail('Space did not open the drawer'));
-    const n = st.log.length; await page.click('.sc-drawer a[href^="#research?stock="]'); await page.waitForTimeout(1500);
+    const n = st.log.length; st.leaving = true; await page.click('.sc-drawer a[href^="#research?stock="]'); await page.waitForTimeout(1500);
     const there = await page.evaluate(() => ({ hash: location.hash, title: document.getElementById('title').textContent, drawers: document.querySelectorAll('.sc-drawer').length }));
     if (there.hash !== '#research?stock=SAMPLE-A' || there.title !== 'AI research') fail(`"Open stock page" went to ${there.hash} (${there.title})`);
     if (there.drawers) fail('the Screener drawer is still open on the research page');
@@ -2537,10 +2593,134 @@ async function runScreener8b(browser, base, problems, shots) {
   }
 }
 
+// ===================== The Screener (stage 8b): --stage8b, every state at 1440, 1024 and 768 px, under the strict request rules above ==========================================
+// The same fixture and the same checks as the plain run (screenerChecks), with: the strict request log (scHandler: shell files, the shell's reads and the one list on screen, no big list before its press),
+// Stop visible in every state, no "Strong buy", "Strong sell" or Summary anywhere in the markup, every control of the page and of the open drawer free of order words (except the two labels the owner is being
+// asked about), the drawer's own controls at 44 px with an outline and readable, and more flows: a stock that leaves the list while its drawer is open, the address (reload, Back, Forward), and a
+// big list that is reloaded without a press. Pictures are taken at twice the pixel density from the engine-built fixture only (invented names; the markup that the engine fixture keeps on purpose in
+// two names is taken out of the pictures, and the `hostile` state keeps it to show it stays text).
+async function screenerStrict(page, st, width, fail) {
+  if (!(await page.isVisible('#stop'))) fail('the Stop button is not visible');
+  const html = await page.evaluate(() => ['#page', '.detail-drawer'].map((q) => { const e = document.querySelector(q); return e ? e.outerHTML : ''; }).join('\n'));
+  for (const bad of [/Strong\s+buy/i, /Strong\s+sell/i, /\bSummary\b/, /\btv_summary/i]) if (bad.test(html)) fail(`the page's markup holds ${bad}`);
+  if (await page.locator('#page img, #page iframe, #page script, #page object, #page embed').count()) fail('markup from engine text became an element');
+}
+// A stock that leaves the list while its details are open: the drawer closes by itself, focus goes to the table's heading (there is no row to give it to), the page says so in its live line, and the address
+// no longer names the stock.
+async function screenerLeaves(page, st, fail) {
+  const sym = 'SAMPLE-A';
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+  await page.focus(`tr[data-symbol="${sym}"]`); await page.keyboard.press('Enter');
+  await page.waitForSelector('.sc-drawer .detail-drawer', { timeout: 5000 }).catch(() => fail('Enter on a row did not open the drawer'));
+  if (!(await page.locator('.sc-drawer .drawer-stop').count())) fail('the drawer holds no Stop');
+  st.leaveNow = true;   // the next read (within 3 seconds) no longer holds the stock
+  const closed = await page.waitForFunction(() => !document.querySelector('.sc-drawer'), null, { timeout: 9000 }).then(() => true).catch(() => false);
+  if (!closed) { fail('the drawer of a stock that left the list stayed open'); return; }
+  await page.waitForTimeout(150);
+  const a = await page.evaluate(() => ({ live: document.querySelector('[data-role="live"]').textContent, focus: document.activeElement ? document.activeElement.tagName + ' in ' + ((document.activeElement.closest('[data-slot]') || { getAttribute: () => '' }).getAttribute('data-slot')) : null, hash: location.hash,
+    row: !!document.querySelector('tr[data-symbol="SAMPLE-A"]'), rows: document.querySelectorAll('tr[data-symbol]').length, stop: !!document.getElementById('stop') && document.getElementById('stop').getBoundingClientRect().height >= 44 }));
+  if (a.live !== `${sym} is no longer in this list.`) fail(`the live line says "${a.live}"`);
+  if (a.focus !== 'H2 in sc-table') fail(`focus is on ${a.focus}, not the table's heading`);
+  if (a.hash.includes('sel=')) fail(`the address still names the stock: ${a.hash}`);
+  if (a.row || a.rows !== 5) fail(`the table holds ${a.rows} rows and ${a.row ? 'still' : 'no longer'} the stock`);
+  if (!a.stop) fail('Stop is not visible after the drawer closed');
+  await st.snap();
+}
+// The address: a view with a preset, a filter, a search and a sort comes back after a reload, after Back and after Forward; each reads the list the address names, once; leaving for Overview and
+// coming Back brings the view back; an open stock stays in the address and its details open again after a reload.
+async function screenerAddress(page, st, fail) {
+  const home = '#' + st.hash, other = '#screener?u=HOLDINGS', hash = () => page.evaluate(() => location.hash);
+  const view = () => page.evaluate(() => ({ chips: document.querySelectorAll('#page button[data-remove]').length, pressed: (document.querySelector('#page [data-preset="near-high"]') || { getAttribute: () => null }).getAttribute('aria-pressed'), q: (document.querySelector('#page [data-field="q"]') || { value: null }).value,
+    sort: (document.querySelector('#page th[aria-sort]') || { getAttribute: () => null }).getAttribute('aria-sort'), list: (document.querySelector('#page select[data-field="universe"]') || { value: null }).value, rows: document.querySelectorAll('#page tbody tr[data-symbol]').length }));
+  const same = async (what, want) => { const got = JSON.stringify(await view()); if (got !== JSON.stringify(want)) fail(`${what}: the view is ${got}, expected ${JSON.stringify(want)}`); };
+  const rowsOf = (n) => page.waitForFunction((k) => document.querySelectorAll('#page tbody tr[data-symbol]').length === k, n, { timeout: 8000 }).catch(() => fail(`${n} rows did not come`));
+  const want = await view();
+  if (want.chips !== 1 || want.pressed !== 'true' || want.q !== 'sample' || want.sort !== 'descending' || want.list !== 'NIFTY50' || want.rows < 1) { fail(`the address did not bring the view back: ${JSON.stringify(want)}`); return; }
+  if ((await hash()) !== home) fail(`the address was rewritten: ${await hash()}`);
+  await page.reload({ waitUntil: 'load' }); await rowsOf(want.rows);
+  await same('after a reload', want); if ((await hash()) !== home) fail(`a reload changed the address: ${await hash()}`);
+  await page.evaluate((h) => { location.hash = h; }, other); await rowsOf(2);
+  if ((await view()).list !== 'HOLDINGS') fail('a new address for My holdings did not show it');
+  await page.goBack(); await rowsOf(want.rows); await same('after Back', want); if ((await hash()) !== home) fail(`Back gave ${await hash()}`);
+  await st.snap();
+  await page.goForward(); await rowsOf(2); if ((await hash()) !== other || (await view()).list !== 'HOLDINGS') fail(`Forward gave ${await hash()}`);
+  await page.goBack(); await rowsOf(want.rows);
+  const before = SC_READS(st).map((r) => r.search);
+  const expect = ['NIFTY50', 'NIFTY50', 'HOLDINGS', 'NIFTY50', 'HOLDINGS', 'NIFTY50'].map((k) => `?universe=${k}`);
+  if (JSON.stringify(before) !== JSON.stringify(expect)) fail(`the reads so far were ${before.join(' ')}, expected ${expect.join(' ')}`);
+  st.leaving = true; await page.evaluate(() => { location.hash = '#overview'; });
+  await page.waitForFunction(() => document.getElementById('title').textContent === 'Overview', null, { timeout: 8000 }).catch(() => fail('could not leave for Overview'));
+  const away = SC_READS(st).length; await page.waitForTimeout(500);
+  await page.goBack(); await rowsOf(want.rows); await same('after leaving and coming back', want);
+  if (SC_READS(st).length !== away + 1) fail(`coming back made ${SC_READS(st).length - away} reads, not one`);
+  st.leaving = false;
+  const first = await page.evaluate(() => document.querySelector('#page tbody tr[data-symbol]').getAttribute('data-symbol'));
+  await page.focus(`tr[data-symbol="${first}"]`); await page.keyboard.press('Enter');
+  await page.waitForSelector('.sc-drawer .detail-drawer', { timeout: 5000 }).catch(() => fail('Enter on a row did not open the drawer'));
+  if (!(await hash()).includes('sel=' + encodeURIComponent(first))) fail(`the open stock is not in the address: ${await hash()}`);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.sc-drawer .detail-drawer', { timeout: 8000 }).catch(() => fail('a reload with a stock in the address did not open its details'));
+  if (!(await page.locator('.sc-drawer .drawer-stop').count())) fail('the reopened drawer holds no Stop');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+  if ((await hash()).includes('sel=')) fail(`closing the details left the stock in the address: ${await hash()}`);
+  const reads = SC_READS(st).map((r) => r.search); if (reads.some((r) => !/^\?universe=(NIFTY50|HOLDINGS)$/.test(r))) fail(`a read of something else: ${reads.join(' ')}`);
+}
+function sc8bDefs() {
+  const raw = FX('screener'), halted = FX('replay-trial').state_halted, base = Object.fromEntries(scDefs().map((d) => [d.name, d]));
+  const MARK = '<img src=x onerror=alert(1)>';
+  const fx = JSON.parse(JSON.stringify(raw).split(' ' + MARK).join('').split(MARK).join(''));   // (the pictures show the plain sample names)
+  const without = (a, sym) => { const c = JSON.parse(JSON.stringify(a)); c.rows = c.rows.filter((r) => r.symbol !== sym); c.count = c.rows.length; c.total = c.rows.length; if (c.pending > 0) c.pending = c.rows.length; return c; };
+  const W3 = [1440, 1024, 768];
+  const stoppedState = Object.assign(FX('overview-live').state, { now: halted.now, halt: halted.halt, running_jobs: [] });
+  const mk = (name, shotWidths, o) => Object.assign({ name, shotWidths, stage8b: true, widths: W3 }, o);
+  const list = (key, a) => ({ [key]: a });
+  return [
+    mk('complete', W3, { lists: list('NIFTY50', fx.complete), flow: true }),
+    mk('filling', [1440], { hash: 'screener?c=all&u=NIFTY50', lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : fx.pending) }, expect: base.filling.expect, noCounts: true, timeline: 'filling' }),
+    mk('typing', [1440], { late: true, hash: 'screener?u=NIFTY50', lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : fx.pending) }, timeline: 'typing', reads: 'custom', noCounts: true }),
+    mk('stale', [1440], { lists: list('NIFTY50', fx.stale), expect: base.stale.expect }),
+    mk('big-list', [1440], { hash: 'screener?u=NIFTY500', lists: list('NIFTY500', scFor('NIFTY500', fx.complete)), expect: base['big-list'].expect, timeline: 'big-list-before', reads: 'custom' }),
+    mk('big-list-loaded', [1440], { hash: 'screener?u=NIFTY500', press: true, lists: list('NIFTY500', scFor('NIFTY500', fx.complete)) }),
+    mk('failed-refresh', [1440], { late: true, retry: 'later', allow: [{ path: '/api/screener', status: 500 }], lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : n === 0 ? fx.pending : raw.failed) }, timeline: 'failed-refresh', reads: 'custom' }),
+    mk('read-failed', [1440], { allow: [{ path: '/api/screener', status: 500 }], lists: list('NIFTY50', raw.failed), expect: base['read-failed'].expect, retry: true }),
+    mk('dead', [1440], { hash: 'screener?u=NIFTY100', press: true, lists: list('NIFTY100', scFor('NIFTY100', fx.dead)), expect: base.dead.expect, retry: true, timeline: 'dead' }),
+    mk('holdings', [1440], { hash: 'screener?u=HOLDINGS', lists: list('HOLDINGS', fx.holdings), expect: ['Held'] }),
+    mk('holdings-empty', [1440], { hash: 'screener?u=HOLDINGS', lists: list('HOLDINGS', fx.holdings_empty), expect: ['No holdings are saved, so there is nothing to list.'] }),
+    mk('deals', [1440], { hash: 'screener?u=DEALS', lists: list('DEALS', fx.deals), expect: ['Bought by a followed investor'] }),
+    mk('deals-empty', [1440], { hash: 'screener?u=DEALS', lists: list('DEALS', fx.deals_empty), expect: ['No disclosed purchase by a followed investor is known for the last 30 days.'] }),
+    mk('us', [1440], { hash: 'screener?c=all&u=SP500_US', press: true, lists: list('SP500_US', fx.us), expect: base.us.expect, refuse: base.us.refuse }),
+    mk('filters', [1440, 768], { hash: base.filters.hash, lists: list('NIFTY50', fx.complete) }),
+    mk('presets', [1440], { hash: 'screener?p=dividend&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
+    mk('presets-followed', [1440], { hash: 'screener?p=followed&u=DEALS', lists: list('DEALS', fx.deals), expect: ["Followed investors' buys"] }),
+    mk('sorted', [1440], { hash: 'screener?s=ret_1y.desc&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
+    mk('search', [1440], { hash: 'screener?q=sample-c&u=NIFTY50', lists: list('NIFTY50', fx.complete) }),
+    mk('drawer', [1440, 768], { late: true, drawer: 'in', answers: researchAnswers('drawer'), lists: list('NIFTY50', fx.complete) }),
+    mk('drawer-us', [1440], { late: true, drawer: 'us', hash: 'screener?u=SP500_US', press: true, lists: list('SP500_US', scFor('SP500_US', fx.us)) }),
+    mk('drawer-leaves', [1440], { late: true, leaves: true, hash: 'screener?u=NIFTY50', lists: { NIFTY50: (n, st) => (st.leaveNow ? without(fx.pending, 'SAMPLE-A') : fx.pending) } }),
+    mk('export', [1440], { export: true, lists: list('NIFTY50', fx.complete) }),
+    mk('stopped', [1440], { stopped: true, lists: list('NIFTY50', fx.complete), expect: base.stopped.expect, state: stoppedState }),
+    mk('stopped-drawer', [1440], { late: true, stopped: true, drawer: 'in', answers: researchAnswers('drawer'), lists: list('NIFTY50', fx.complete), state: stoppedState, expect: base.stopped.expect }),
+    mk('address', [1440], { late: true, address: true, hash: base.filters.hash, lists: { NIFTY50: fx.complete, HOLDINGS: fx.holdings } }),
+    mk('sample', [1440], { lists: list('NIFTY50', raw.sample), expect: [raw.sample.error] }),
+    mk('hostile', [1440], { widths: [1440], lists: list('NIFTY50', raw.complete), expect: ['<img src=x onerror=alert(1)>'] })
+  ];
+}
+async function runStage8b(browser, base, problems, shots) {
+  const only = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null;
+  for (const def of sc8bDefs()) {
+    if (only && !only.includes(def.name)) continue;
+    for (const size of SIZES.filter((s) => def.widths.includes(s[0]))) {
+      const st = scBuild(def); st.handler = scHandler(st); st.shots = shots;
+      await checkOne(browser, base, 'screener', size, problems, shots, st);
+    }
+  }
+}
+
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
   if (STAGE8) SHOTS_DIR8 = dir;
+  if (STAGE8B) SHOTS_DIR8B = dir;
   if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -2552,6 +2732,7 @@ async function main() {
     if (STAGE5) await runStage5(browser, base, problems, shots);
     else if (STAGE7) await runStage7(browser, base, problems, shots);
     else if (STAGE8) await runStage8(browser, base, problems, shots);
+    else if (STAGE8B) await runStage8b(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
@@ -2570,14 +2751,16 @@ async function main() {
   console.log(`expected answers (GET /api/approvals is 403 on the sample this tool started, read as approvals off): ${expected.length}`);
   const written7 = SHOTS && STAGE7 ? fs.readdirSync(dir).filter((f) => /^strategy-.*\.jpg$/.test(f)) : [];
   const written8 = SHOTS && STAGE8 ? fs.readdirSync(dir).filter((f) => STAGE8_FILES.test(f)) : [];
+  const written8b = SHOTS && STAGE8B ? fs.readdirSync(dir).filter((f) => STAGE8B_FILES.test(f)) : [];
   const total8 = written8.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
   const total7 = written7.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
-  console.log(SHOTS ? (STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
+  console.log(SHOTS ? (STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
   if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
+  if (SHOTS && STAGE8B) { const only8b = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null, want8b = sc8bDefs().filter((d) => !only8b || only8b.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8b.length !== want8b) problems.push(`expected ${want8b} stage 8b screenshots, wrote ${written8b.length}`); if (total > 6 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && !STAGE7 && !STAGE8 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE8 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE8 || STAGE8B ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   if (problems.length) {
     console.error(`FAILED: ${problems.length} problem(s)\n` + problems.join('\n'));
@@ -2597,4 +2780,4 @@ function finish(env, problems) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { finish, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, OUT, OUT5, OUT6, OUT7, OUT8 };
+else module.exports = { finish, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B };
