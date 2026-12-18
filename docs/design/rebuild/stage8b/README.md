@@ -11,20 +11,20 @@ investor's name on purpose; the pictures show plain sample names instead, except
 JPEG only (quality 32) and fails if the total is 6 MB or more (`tests/test_next_shots_guard.py` proves another stage's folder is byte-identical after a real run;
 `tests/test_next_stage8b_folder.py` that this folder holds exactly these pictures and this README).
 
-`screener-<state>-<width>.jpg`, full page. 29 files, 5.06 MB. The four to look at first: `screener-complete-1440.jpg`, `screener-filling-1440.jpg`, `screener-drawer-1440.jpg`,
+`screener-<state>-<width>.jpg`, full page. 32 files, 5.47 MB. The four to look at first: `screener-complete-1440.jpg`, `screener-filling-1440.jpg`, `screener-drawer-1440.jpg`,
 `screener-stopped-1440.jpg`. This stage is built and awaits the owner's look; nothing here has been looked at by the owner yet.
 
 ## What each picture shows
 
 | state | what it shows | widths |
 |---|---|---|
-| `complete` | Nifty 50 complete: six stocks, the list's figures, Held and Could not be read badges, presets with counts, the table with its scroll cue | 1440, 1024, 768 |
+| `complete` | Nifty 50 complete: six stocks, the list's figures, Held and Could not be read badges, presets with counts, the table with its scroll cue | 1440, 1024, 768, 390 |
 | `filling` | the list still filling: "6 of 6 stocks still being fetched", the momentum score and preset counts held back, one read every 3 seconds | 1440 |
 | `typing` | a person typing in the search box and the filter value while the list is still filling; reads land between the letters and no letter is lost | 1440 |
 | `stale` | prices from 26 Sep 2025: "These prices are from 26 Sep 2025, more than a few days old." | 1440 |
 | `big-list` | Nifty 500 chosen: "Load Nifty 500 (about 500 stocks)", "takes several minutes", the Load this list button, no row, nothing read | 1440 |
 | `big-list-loaded` | the same list after one press of Load this list: one read, rows drawn, the button gone | 1440 |
-| `failed-refresh` | a refresh that failed: the last rows stay, "Could not refresh at ... IST", one Retry, no read by itself | 1440 |
+| `failed-refresh` | a refresh that failed: the last rows stay, "Could not refresh at ... IST", one Retry, no read by itself | 1440, 390 |
 | `read-failed` | the first read failed (500): "Could not load this. Try again." and one Retry | 1440 |
 | `dead` | a list the engine could not get (Nifty 100, after the press): the engine's words, Retry, never read again by itself | 1440 |
 | `holdings` | My holdings: two stocks, both marked Held | 1440 |
@@ -34,7 +34,7 @@ JPEG only (quality 32) and fails if the total is 6 MB or more (`tests/test_next_
 | `presets` | the High dividend preset pressed on the complete list | 1440 |
 | `sorted` | sorted by one-year return, highest first, from the address | 1440 |
 | `search` | a name search from the address narrowing the rows | 1440 |
-| `drawer` | a row's details in the shell's drawer: Stop all trading and Close in its header, Previous/Next, the 60 closes line, every figure, Open stock page | 1440, 768 |
+| `drawer` | a row's details in the shell's drawer: Stop all trading and Close in its header, Previous/Next, the 60 closes line, every figure, Open stock page (at 390 the drawer is the full width of the phone) | 1440, 768, 390 |
 | `drawer-us` | details of a US stock: no stock page, "The stock page covers NSE stocks only." | 1440 |
 | `drawer-leaves` | after the stock whose details were open left the list on a new read: the drawer closed itself, focus on the table heading, the live line says so | 1440 |
 | `export` | Export CSV on the complete list (the file is read back by the check; the picture is the page the press is made on) | 1440 |
@@ -44,7 +44,7 @@ JPEG only (quality 32) and fails if the total is 6 MB or more (`tests/test_next_
 | `sample` | the offline sample dashboard's own answer: the Screener needs live market data | 1440 |
 | `hostile` | markup in an engine name and industry shown as plain text (the only picture that keeps it) | 1440 |
 
-Every state is also checked at 1024 and 768 (and 1440) even where no picture is kept at that width, to keep the folder under 6 MB. A fixed drawer is drawn in a full-page picture at the
+Every state is also checked at 1024 and 768 (and 1440) even where no picture is kept at that width, to keep the folder under 6 MB. Eight states are also checked at 390 px (a phone), and `complete` and `failed-refresh` at 412 px too: complete, filling, failed-refresh, filters, big-list, drawer, stopped-drawer and typing. A fixed drawer is drawn in a full-page picture at the
 height of the screen the tool used, so it can sit part-way down the picture.
 
 ## The owner's four decisions, as built (2026-12-18)
@@ -65,8 +65,9 @@ The followed-investors list and preset are removed from the new Screener, and no
 
 ## What the check asserts
 
-Every state at 1440, 1024 and 768 px:
+Every state at 1440, 1024 and 768 px (and the eight phone states at 390, two of them at 412):
 
+- **no text cut off:** at three sideways positions (0, the middle, the far end) no cell or heading text leaves its own cell on either side, no cell overflows itself, and at scroll 0 every cell's text starts right of the Stock column's edge; on a phone also the Stock column cap (at most 42%), two whole columns plus the start of a third at scroll 0, and a swipe ending on a whole column;
 - the checks every stage runs: no sideways page scroll, no console error or failed request, every control reachable by Tab with a visible outline, contrast at least 4.5:1, touch targets at least 44 px, no duplicate id, the Skip link first;
 - Stop is visible in every state (and offered inside the drawer, fully on screen and at least 44 px, whenever trading is not already stopped); with the drawer open every control in it is at least 44 px, shows an outline when Tab reaches it, Tab stays inside it, and the text still has the contrast;
 - no "Loading…" left, no "NaN", "undefined", "null", "n/a" or "Paper trading only", no table cell wrapped to a sliver, a scroll cue on a table wider than its box, no `<form>`, no image or script made from engine text, the four sections in order;
@@ -78,11 +79,15 @@ Every state at 1440, 1024 and 768 px:
 ## Changes this check made to the page
 
 - A badge in the Stock column ("Bought by a followed investor") was cut to "..." at 1440 and 1024 px because the cell did not wrap; it now wraps and a badge keeps its words on one line (`styles/screener.css`).
+- **Text cut off under the Stock column on a phone (owner's phone picture, 18 Dec).** The Stock column is sticky and, with its badges ("Held", "Bought by a followed investor", "Could not be read") on one line, took about two thirds of a phone's table box (220 of 340 px at 390 px). The other columns scroll under it, and a sideways swipe stopped anywhere, so a heading ("Rel. vol" read "el. vol") or a cell ("Not available" read "lable") was cut in two by the Stock column. Measured in Chromium at 390, 412, 768, 1024 and 1440 px on `complete` and `failed-refresh`, **no cell or heading text ever left its own box and nothing sat under the Stock column at scroll 0**: the earlier check at scroll 0 (commit 94c653a) could not see this, because the cut only exists after the person has scrolled. At 390 px before the fix: Stock column 65% of the box, no data column wholly beside it, and a swipe that stopped with `ret_1y` or `pe` half under it. Fix (`styles/screener.css`, `pages/screener-table.js`): every cell and heading is `nowrap` with `min-width: max-content` (a column is never narrower than its text); at 600 px and narrower the Stock column is capped at 38% of the box (symbol on the first line, cut with "..." and the full symbol in `title`; the badges on a second line inside the cap, wrapping, all words kept), the other columns are tighter, the sparkline smaller, and the table box snaps sideways (`scroll-snap-type: x mandatory`) so a swipe ends with a whole column beside the Stock column. After: 38% at 390 and 412 px, two whole columns (30 days, Price) and the start of the third beside the Stock column at scroll 0, and no column partly under it after a swipe to 40% or 80% of the way (at the very end of the table the left-over column may still be partly under it). `--stage8b` asserts all of this (`stickyClipProblems`, `scPhoneTableCheck` in `tools/next_check.js`). The wide "Not available until the whole list has loaded" cells and long headings are held below the room beside the Stock column on a phone (the heading goes onto two lines), or a swipe could not stop on their edge.
 - After a stock left the list the table heading could not take focus (a heading needs a tabindex to receive it from a script), so focus fell to the page body; the heading now gets `tabindex="-1"` first (`pages/screener.js`, with a test in the harness).
 
 ## Known limits
 
 Plain words about what this check does and does not show.
+
+- **The new dashboard is designed for the laptop; only the Screener has been checked at phone width (390 and 412 px).** At 390 px the shared shell (side menu, header, the approval banner) is not restyled by this stage: the side menu is a full-width block of eight links above everything (about 500 px tall), and the header's title, mode badge, search box and Stop wrap onto several lines, so the Screener begins well down the first screen. Nothing in the shell scrolls the page sideways and its controls pass the 44 px rule, but it is not laid out for a phone. The phone checks assert only inside the Screener's own area (plus Stop being visible and the page not scrolling sideways); the other pages have not been looked at on a phone.
+- **A swipe to the very end of the table can leave one column partly under the Stock column** (the table's end is not a column edge); the check allows exactly one there and requires the last column to be wholly in view.
 
 - **Nothing was run against real prices, real lists or TradingView.** Every answer here is from fixtures the screener built with fakes. The real answers and timings of Yahoo, NSE, Wikipedia, JPX and TradingView are not verified here: a first load of a big list takes minutes in real life and the check cannot show that, nor Yahoo's own delays, rate limits or odd answers.
 - **A read for a list you have just left cannot be cancelled at the server.** Opening a list starts a download on the server that goes on after you leave the list or the page, and there is **no overall limit** across lists: only per list (three price reads and two company-figure reads at once). Opening several big lists in a row can run several downloads at once. The page only stops asking and ignores a late answer.
@@ -103,7 +108,7 @@ Plain words about what this check does and does not show.
 - **The table starts low on the page at 1440.** The head, presets and filters come before it, so at 1440 the table's heading row sits about 800 px down the page, at the bottom of a 900 px-tall window, and the first rows need a scroll; the table has no page of its own yet.
 - **No buy or sell word is allowed in any control, and no rating word anywhere in the page's text.** Any buy or sell word in a control fails the run, and so does any rating word (buy, buys, sell, sells, hold, neutral, Strong buy, Strong sell) in any visible text, attribute, style text or CSV cell of the page and the drawer, apart from exactly one text: the engine's note "Filter data unavailable: promoter pledges (buys are held back only by the other rules)". The per-row badge "Bought by a followed investor" is not a control and holds no rating word.
 - **Trading stopped:** the Screener keeps working (the server answers reads while the stop file exists) and says so in one line; the drawer then has no Stop button of its own because the header's Stop is already off, and the check asserts that instead.
-- **The pictures are not the whole check.** They show 25 states (29 files); a long ended list, 480 px and a TradingView backoff, refusal or off state are not pictured (the model's harness covers them over the same fixture). A toast is dismissed before a picture; JPEG quality 32 blurs small type a little; the drawer sits at the screen's height in a full-page picture.
+- **The pictures are not the whole check.** They show 25 states (32 files); a long ended list, 480 px and a TradingView backoff, refusal or off state are not pictured (the model's harness covers them over the same fixture). A toast is dismissed before a picture; JPEG quality 32 blurs small type a little; the drawer sits at the screen's height in a full-page picture.
 
 ## The calls made
 
