@@ -444,7 +444,7 @@
       var cl = cells[c.key] || {text: NA};
       out.figures.push({label: labelOf(c, market), value: cl.text});
     });
-    if (Array.isArray(r.bought) && r.bought.length > 0) out.deal = "Bought by " + r.bought.join(", ") + " in a disclosed deal in the last 30 days.";
+    if (Array.isArray(r.bought) && r.bought.length > 0) out.deal = "Bought in a disclosed deal in the last 30 days by " + r.bought.join(", ") + ". A disclosed deal is an input to research, not a recommendation.";
     if (!indian) out.linkNote = STOCK_PAGE_NOTE;
     else if (typeof r.symbol === "string" && SYMBOL.test(r.symbol) && r.symbol.length <= 20 && r.symbol.indexOf("..") < 0) out.link = Address.build("research", {stock: r.symbol});
     else out.linkNote = "This stock has no stock page.";

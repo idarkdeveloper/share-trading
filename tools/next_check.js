@@ -2338,12 +2338,15 @@ function scDefs() {
     { name: 'holdings', hash: 'screener?u=HOLDINGS', lists: { HOLDINGS: fx.holdings }, expect: ['Held'] },
     { name: 'us', hash: 'screener?c=all&u=SP500_US', press: true, lists: { SP500_US: fx.us }, expect: ['United States market, view-only; prices delayed.', 'Closed now'], refuse: [/Price band|Mkt cap|Followed investors/] },
     { name: 'filters', hash: 'screener?c=all&f=pe.gt.20&p=near-high&q=sample&s=ret_1y.desc&u=NIFTY50', lists: { NIFTY50: fx.complete } },
+    { name: 'drawer', drawer: 'in', answers: researchAnswers('drawer'), lists: { NIFTY50: fx.complete } },
+    { name: 'drawer-us', drawer: 'us', hash: 'screener?u=SP500_US', press: true, lists: { SP500_US: scFor('SP500_US', fx.us) } },
+    { name: 'export', export: true, lists: { NIFTY50: fx.complete } },
     { name: 'stopped', stopped: true, lists: { NIFTY50: fx.complete }, expect: ['Trading is stopped for the real account. The Screener only reads market data, so it still works.'],
       state: Object.assign(FX('overview-live').state, { now: halted.now, halt: halted.halt, running_jobs: [] }) }
   ];
 }
 function scBuild(def) {
-  const answers = overviewAnswers('live');
+  const answers = def.answers || overviewAnswers('live');
   if (def.state) answers['/api/state'] = def.state;
   const st = Object.assign({ allow: [], shoot: () => false, clock: null, answers, log: [], widths: [1440], hash: 'screener' }, def, { handler: null, early: null });
   if (def.press) st.prepare = async (page, fail) => { await page.click('[data-action="load-list"]').catch(() => fail('the Load this list button is missing')); await page.waitForSelector('[data-section="sc-table"]:not([data-state="loading"])', { timeout: 8000 }).catch(() => fail('the pressed list never answered')); await page.waitForTimeout(300); await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); }); };   // (puts the keyboard's starting point back before the first link of the page)
@@ -2393,6 +2396,8 @@ async function screenerChecks(page, st, width, fail) {
   }
   if (st.timeline) await screenerTimeline(page, st, key, fail);
   if (st.flow && width === 1440) await screenerFlow(page, st, fail);
+  if (st.drawer) await screenerDrawer(page, st, fail);
+  if (st.export) await screenerExport(page, st, fail);
 }
 // What the request log shows over time (the clock here is real: a poll is 3 seconds). Each state asks one question of the log.
 async function screenerTimeline(page, st, key, fail) {
@@ -2445,6 +2450,63 @@ async function screenerFlow(page, st, fail) {
   await page.click('[data-action="columns"]');
   if (!(await hash()).includes('c=all')) fail('All columns did not reach the address');
   if (SC_READS(st).length !== before) fail(`a preset, filter, sort, search or column press sent ${SC_READS(st).length - before} screener reads`);
+}
+// The details drawer, by keyboard: Enter on a row opens it, it holds Stop, Tab stays inside, next walks the rows, Escape closes it and focus is on the row; the way on is the stock page.
+async function screenerDrawer(page, st, fail) {
+  const reads = () => SC_READS(st).length, before = reads(), hash = () => page.evaluate(() => location.hash);
+  const sym = st.drawer === 'us' ? 'SAMPLEUS.US' : 'SAMPLE-A';
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+  await page.focus(`tr[data-symbol="${sym}"]`); await page.keyboard.press('Enter');
+  await page.waitForSelector('.sc-drawer .detail-drawer', { timeout: 5000 }).catch(() => fail('Enter on a row did not open the drawer'));
+  const d = await page.evaluate(() => { const a = document.querySelector('.sc-drawer .detail-drawer'); if (!a) return null; const st = document.querySelector('.sc-drawer .drawer-stop'), r = st ? st.getBoundingClientRect() : null;
+    return { title: document.querySelector('.sc-drawer .drawer-title').textContent, text: a.innerText, stop: !!st && r.width >= 44 && r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight, hash: location.hash, focusIn: a.contains(document.activeElement),
+      links: [...a.querySelectorAll('a[href]')].map((x) => [x.getAttribute('href'), x.textContent.trim()]), controls: [...a.querySelectorAll('button, a')].map((x) => x.textContent + ' ' + (x.getAttribute('aria-label') || '')).join(' | '),
+      line: a.querySelector('svg.sparkline') ? a.querySelector('svg.sparkline').getAttribute('aria-label') : null, polyTone: !!a.querySelector('svg.sparkline [data-tone], svg.sparkline.profit, svg.sparkline.loss') }; });
+  if (!d) return;
+  if (!d.stop) fail('Stop is not inside the drawer, fully on screen and at least 44 px');
+  if (!d.focusIn) fail('focus did not move into the drawer');
+  if (!d.hash.includes('sel=' + encodeURIComponent(sym))) fail(`the address does not name the stock: ${d.hash}`);
+  if (SC_ORDER_WORDS.test(d.controls)) fail(`a control in the drawer reads like an order: ${d.controls}`);
+  if (!/^Last 60 closing prices/.test(d.line || '')) fail(`the drawer's line is "${d.line}"`);
+  if (/\b(low|high)\b/i.test(d.text.replace(/From 52-week high %/gi, '').replace(/vs 52w high/gi, ''))) fail('the drawer shows a low or a high');
+  if (/NaN|undefined|null|n\/a/i.test(d.text)) fail('the drawer text holds NaN, undefined, null or n/a');
+  if (st.drawer === 'in') {
+    if (JSON.stringify(d.links) !== JSON.stringify([['#research?stock=SAMPLE-A', 'Open stock page']])) fail(`the way on is ${JSON.stringify(d.links)}`);
+    for (let k = 0; k < 14; k++) { await page.keyboard.press('Tab'); if (!(await page.evaluate(() => document.querySelector('.sc-drawer .detail-drawer').contains(document.activeElement)))) { fail('Tab left the drawer'); break; } }
+    await page.click('.sc-drawer [data-step="1"]'); await page.waitForTimeout(150);
+    const next = await page.evaluate(() => ({ title: document.querySelector('.sc-drawer .drawer-title').textContent, pos: document.querySelector('.sc-drawer [data-role="position"]').textContent, hash: location.hash }));
+    if (next.title === d.title || !/^2 of 6$/.test(next.pos) || !next.hash.includes('sel=' + encodeURIComponent(next.title))) fail(`Next did not walk to the second row: ${JSON.stringify(next)}`);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+    const back = await page.evaluate(() => ({ open: !!document.querySelector('.sc-drawer'), focus: document.activeElement && document.activeElement.getAttribute('data-symbol'), hash: location.hash }));
+    if (back.open) fail('Escape did not close the drawer');
+    if (back.focus !== next.title) fail(`focus is not back on the row of ${next.title} (it is on ${back.focus})`);
+    if (back.hash.includes('sel=')) fail(`closing left the stock in the address: ${back.hash}`);
+    // the way on: the stock page of AI research, which reads only with GETs of its own
+    await page.focus(`tr[data-symbol="SAMPLE-A"]`); await page.keyboard.press('Space'); await page.waitForSelector('.sc-drawer a[href^="#research?stock="]', { timeout: 5000 }).catch(() => fail('Space did not open the drawer'));
+    const n = st.log.length; await page.click('.sc-drawer a[href^="#research?stock="]'); await page.waitForTimeout(1500);
+    const there = await page.evaluate(() => ({ hash: location.hash, title: document.getElementById('title').textContent, drawers: document.querySelectorAll('.sc-drawer').length }));
+    if (there.hash !== '#research?stock=SAMPLE-A' || there.title !== 'AI research') fail(`"Open stock page" went to ${there.hash} (${there.title})`);
+    if (there.drawers) fail('the Screener drawer is still open on the research page');
+    const after = st.log.slice(n);
+    if (after.some((l) => l.method !== 'GET') || after.some((l) => l.path === '/api/screener')) fail(`leaving for the stock page sent ${JSON.stringify(after.filter((l) => l.method !== 'GET' || l.path === '/api/screener'))}`);
+  } else {
+    if (d.links.length) fail(`another market's stock has a link: ${JSON.stringify(d.links)}`);
+    if (!/The stock page covers NSE stocks only\./.test(d.text)) fail('the drawer of another market does not say there is no stock page');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+  }
+  if (reads() !== before) fail(`the drawer caused ${reads() - before} screener reads`);
+}
+// Export CSV: a file is made in the browser (a download), its first line is one quoted cell that names the list, and nothing is sent.
+async function screenerExport(page, st, fail) {
+  const n = st.log.length;
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }).catch(() => null), page.click('[data-action="export-csv"]')]);
+  if (!download) { fail('Export CSV made no download'); return; }
+  const file = await download.path(); const text = fs.readFileSync(file, 'utf8').replace(/^\ufeff/, ''), first = text.split('\r\n')[0];
+  if (download.suggestedFilename() !== 'screener-NIFTY50-2026-12-15.csv') fail(`the file is called ${download.suggestedFilename()}`);
+  if (!/^"# Nifty 50 · .*, delayed · prices up to 2026-12-14 · updated 15 Dec 2026, 10:30 IST"$/.test(first)) fail(`the first line is ${first}`);
+  if (/Strong buy|Strong sell|Summary|\bNaN\b|undefined/.test(text)) fail('the file holds Summary words, NaN or undefined');
+  if (text.split('\r\n').filter(Boolean).length !== 8) fail(`the file holds ${text.split('\r\n').filter(Boolean).length} lines, not the comment, the heading and six stocks`);
+  if (st.log.length !== n) fail(`the download sent ${st.log.length - n} requests`);
 }
 async function runScreener8b(browser, base, problems, shots) {
   const only = process.env.SCREENER_ONLY ? process.env.SCREENER_ONLY.split(',') : null;   // (a way to run some states alone while working on them)

@@ -9,11 +9,15 @@
 //    last rows stay with the time of the failure and one Retry the person presses;
 //  - a list of 100 stocks or more is read only on one press of "Load this list" (one press, one read, the button off while it is out), never by choosing it or by an address;
 //  - whether a market is open is never worked out here: India's status is the header's, the other markets' is the engine's own market block, said in words;
+//  - a row opens that stock's details in the shell's drawer (Stop inside it): the engine's figures only, previous and next through the rows shown, and one way on, the stock page in AI
+//    research (Indian stocks only). The stock is kept in the address as sel= while it is open; closing removes it only while the address still names that stock. Export CSV makes a
+//    file in the browser of the rows shown (a Blob and a temporary anchor): nothing is sent;
 //  - the model (screener-model.js) decides every word and figure and holds the momentum score back until the whole list has loaded; screener-table.js draws them.
 // create(deps) is for tests; the browser registers one instance as "screener".
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
+  var Drawer = isNode ? require("./screener-drawer.js") : window.IDEV.ScreenerDrawer;
   var Table = isNode ? require("./screener-table.js") : window.IDEV.ScreenerTable, Sec = isNode ? require("../components/section.js") : window.IDEV.Section;
   var DataTable = isNode ? require("../components/data-table.js") : window.IDEV.DataTable;
 
@@ -21,12 +25,15 @@
   var TITLES = {"sc-head": "Screener", "sc-presets": "Presets", "sc-filters": "Filters and search"};
   var POLL_MS = 3000;
   var BAD_SEARCH = "The search can use letters, numbers, spaces and & . _ - only.";
-  var FOCUS_KEYS = ["data-field", "data-market", "data-preset", "data-sort-key", "data-remove", "data-retry", "data-action"];
+  var FOCUS_KEYS = ["data-field", "data-market", "data-preset", "data-sort-key", "data-remove", "data-retry", "data-action", "data-symbol"];
+  var SELECTED = /^[A-Za-z0-9&.^=-]{1,25}$/;   // what the address may hold as the selected stock (the stock page's own symbol shape)
+  var REVOKE_MS = 1000;
 
   function create(deps) {
     var Screener = deps.Screener, Model = deps.Model, Address = deps.Address;
     var alive = false, root = null, view = null, answer = null, failure = null, failedAt = null, reading = false, gen = 0, loader = null, poller = null, vis = null;
     var draft = null, filterMsg = null, moveNote = null, lastHtml = {}, listeners = [], offShell = null;
+    var dr = null, wantSel = null, token = 0, revokes = [];
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
     function now() { return deps.now(); }
@@ -41,8 +48,9 @@
       var market = answer !== null && answer.market !== null && typeof answer.market === "object" ? answer.market : null;
       var head = source !== null ? Model.head(source, now(), key) : {state: "loading", title: Model.titleOf(key), message: null, count: null, total: null, progress: null, notes: [], warning: null, fresh: null};
       var tvOn = answer !== null && answer.tv !== null && typeof answer.tv === "object" && answer.tv.state === "on";
+      var rm = Model.rows(answer, view);
       var gate = answer === null && failure === null && Model.needsPress(key, null);
-      return Object.freeze({view: view, answer: answer, failure: failure, refreshFailed: answer !== null && failure !== null ? {at: failedAt} : null, reading: reading, gate: gate, loadNote: gate ? Model.loadNote(key) : null, now: now(), head: head, rm: Model.rows(answer, view), cols: Model.columnsFor(answer, view),
+      return Object.freeze({view: view, answer: answer, failure: failure, refreshFailed: answer !== null && failure !== null ? {at: failedAt} : null, reading: reading, exportable: answer !== null && Model.complete(answer) && rm.rows.length > 0, gate: gate, loadNote: gate ? Model.loadNote(key) : null, now: now(), head: head, rm: rm, cols: Model.columnsFor(answer, view),
         presets: Model.presets(answer, marketId), markets: marketsOf(), marketId: marketId, market: market, indian: marketId === "IN", tvOn: tvOn, halted: isHalted(),
         draft: draft, filterMsg: filterMsg, moveNote: moveNote, columns: Model.COLUMNS, titleOf: Model.titleOf, labelOf: Model.labelOf, describe: Model.describeFilter,
         waiting: Model.WAITING, title: Model.titleOf(key)});
@@ -55,16 +63,26 @@
       lastHtml[name] = html;
       var active = deps.doc.activeElement, mark = null;
       if (active && typeof el.contains === "function" && el.contains(active) && typeof active.getAttribute === "function") {
-        for (var i = 0; i < FOCUS_KEYS.length && mark === null; i++) { var v = active.getAttribute(FOCUS_KEYS[i]); if (v !== null) mark = '[' + FOCUS_KEYS[i] + '="' + v + '"]'; }
-        if (mark === null && active.tagName === "H2") mark = "h2";
+        for (var i = 0; i < FOCUS_KEYS.length && mark === null; i++) { var v = active.getAttribute(FOCUS_KEYS[i]); if (v !== null) mark = {attr: FOCUS_KEYS[i], value: v}; }
+        if (mark === null && active.tagName === "H2") mark = {attr: "h2", value: null};
       }
       var box = typeof el.querySelector === "function" ? el.querySelector(".table-box") : null, left = box ? box.scrollLeft : 0, top = box ? box.scrollTop : 0;
       el.innerHTML = html;
       var nb = el.querySelector(".table-box");
       if (nb) { if (left) nb.scrollLeft = left; if (top) nb.scrollTop = top; }
-      if (mark !== null) { var again = el.querySelector(mark) || (name === "sc-filters" ? el.querySelector('[data-field="f-col"]') : null) || el.querySelector("h2"); if (again && again.disabled === true) again = el.querySelector("h2");   // a button that was just switched off cannot hold focus
-        if (again && typeof again.focus === "function") again.focus(); }
+      if (mark !== null) {
+        var again = mark.attr === "h2" ? el.querySelector("h2") : findBy(el, mark.attr, mark.value);   // (found by comparing, never by building a selector from engine text)
+        if (!again && name === "sc-filters") again = el.querySelector('[data-field="f-col"]');
+        if (!again) again = el.querySelector("h2");
+        if (again && again.disabled === true) again = el.querySelector("h2");   // a button that was just switched off cannot hold focus
+        if (again && typeof again.focus === "function") again.focus();
+      }
       cue();
+    }
+    function findBy(el, attr, value) {
+      var all = el.querySelectorAll("[" + attr + "]");
+      for (var i = 0; i < all.length; i++) if (all[i].getAttribute(attr) === value) return all[i];
+      return null;
     }
     function section(id, body) { return Sec.html({id: id, title: TITLES[id], state: "ready", body: body}).replace("<h2 id=", '<h2 tabindex="-1" id='); }   // the heading takes focus when the control that had it is gone
     function draw(only) {
@@ -74,6 +92,7 @@
       if (!only || only.presets) put("sc-presets", section("sc-presets", Table.presetsHtml(c)));
       if (!only || only.filters) put("sc-filters", section("sc-filters", Table.filtersHtml(c)));
       if (!only || only.table) put("sc-table", Table.tableHtml(c));
+      if (dr !== null) showDrawer(c.answer, c.rm.rows);
     }
     function cue() {
       var boxes = root ? root.querySelectorAll(".table-box") : [];
@@ -107,6 +126,7 @@
         else { failure = r; failedAt = now(); }
         settle();
         draw();
+        if (r.ok === true && answer !== null) openWanted();
       });
     }
     // choosing a list (or opening the page on one): a list of 100 stocks or more waits for the press
@@ -118,13 +138,20 @@
     }
 
     // ---- the view and the address -------------------------------------------------------------------------------------------------------
-    function writeAddress() { try { Address.replace("screener", Model.toAddress(view), deps.history); } catch (e) { /* no history to write to */ } }
+    // the address is the view, plus the stock whose details are open (or asked for by the address and not shown yet)
+    function addressParams() {
+      var p = Model.toAddress(view), sel = dr !== null ? dr.sym : wantSel;
+      if (sel !== null && SELECTED.test(sel)) p.sel = sel;
+      return p;
+    }
+    function writeAddress() { try { Address.replace("screener", addressParams(), deps.history); } catch (e) { /* no history to write to */ } }
 
     // `next` is what the person asked for; what is kept is what the address would bring back (so the screen and a bookmark of it are the same view).
     function commit(next, opts) {
       var o = opts || {}, before = view.list;
       view = Model.fromAddress(Model.toAddress(Model.normalize(next)));
       if (o.keepNote !== true) moveNote = null;
+      if (view.list !== before) wantSel = null;
       writeAddress();
       if (view.list !== before) { draft = newDraft(); filterMsg = null; return openList(); }
       draw(o.only);
@@ -195,6 +222,8 @@
           return;
         }
         case "clear-filters": filterMsg = null; commit(Object.assign({}, view, {filters: []})); return;
+        case "row": openDrawer(a.value, false, a.el); return;
+        case "export-csv": exportCsv(); return;
         case "retry": if (!reading) startRead(answer === null ? "initial" : "refresh"); return;
         case "load-list": if (!reading && answer === null && Model.needsPress(view.list, null)) startRead("initial"); return;
       }
@@ -207,10 +236,85 @@
       });
     }
 
+    // ---- the details of a row, in the shell's drawer --------------------------------------------------------------------------------------
+    function rowIndex(rows, sym) { for (var i = 0; i < rows.length; i++) if (rows[i].symbol === sym) return i; return -1; }
+    function drawerBody(i, rows) { var d = Model.drawer(rows[i], answer, rows, i); return {d: d, inner: Drawer.inner(d, {first: i === 0, last: i === rows.length - 1})}; }
+    // the open drawer follows the rows now on screen (a new read, a step); a stock that is no longer among them closes it, never showing figures the table no longer has
+    function showDrawer(ans, rows) {
+      var i = rowIndex(rows, dr.sym);
+      if (i < 0 || ans === null) { if (dr.handle) dr.handle.close(); return; }
+      var b = drawerBody(i, rows), el = deps.doc.querySelector('[data-drawer-root="screener"]'), title = deps.doc.querySelector(".sc-drawer .drawer-title");
+      if (!el || b.inner === dr.html) return;
+      var had = deps.doc.activeElement, step = had && typeof had.getAttribute === "function" ? had.getAttribute("data-step") : null;
+      dr.html = b.inner; el.innerHTML = b.inner;
+      if (title) title.textContent = b.d.title;
+      if (step !== null) {   // a step was pressed: focus stays on that button, or on the one that is left when it went off at the end
+        var again = el.querySelector('button[data-step="' + step + '"]');
+        if (again && again.disabled === true) again = el.querySelector("button[data-step]:not([disabled])") || deps.doc.querySelector(".sc-drawer .drawer-close");
+        if (again && typeof again.focus === "function") again.focus();
+      }
+    }
+    function openDrawer(sym, fromAddress, opener) {
+      var rows = Model.rows(answer, view).rows, i = rowIndex(rows, sym);
+      if (answer === null || i < 0) return false;
+      if (dr !== null) return false;
+      var b = drawerBody(i, rows), mine = ++token;
+      if (opener && typeof opener.focus === "function") opener.focus();   // the drawer hands focus back to what had it
+      dr = {sym: sym, token: mine, html: b.inner};
+      var handle = deps.Drawer.open({title: b.d.title, html: Drawer.html(b.d, {first: i === 0, last: i === rows.length - 1}), className: "sc-drawer", onClose: function () { closed(mine); }});
+      if (dr === null || dr.token !== mine) return true;   // closed at once
+      dr.handle = handle;
+      var el = deps.doc.querySelector('[data-drawer-root="screener"]');
+      if (el) {
+        el.addEventListener("click", function (e) { var a = Drawer.actionOf(e && e.target); if (a !== null) step(a.value); });
+      }
+      if (!fromAddress) writeAddress();
+      return true;
+    }
+    function step(delta) {
+      if (dr === null) return;
+      var rows = Model.rows(answer, view).rows, i = rowIndex(rows, dr.sym), n = i + delta;
+      if (i < 0 || n < 0 || n >= rows.length) return;
+      dr.sym = rows[n].symbol;
+      showDrawer(answer, rows);
+      writeAddress();
+    }
+    // the drawer is gone (its own Close, Escape, the scrim, or the page being left): the stock leaves the address only while the address still names it, and focus returns to the row
+    function closed(mine) {
+      if (dr === null || dr.token !== mine) return;
+      var sym = dr.sym; dr = null;
+      if (!alive) return;
+      var now = Address.parse(deps.win.location.hash);
+      if (now.page === "screener" && now.params.sel === sym) writeAddress();
+      var row = root ? findBy(root, "data-symbol", sym) : null;   // the row of the stock last shown (the one that opened it, unless the steps went on)
+      if (row && deps.doc.activeElement !== row) row.focus();
+    }
+    // an address that names a stock opens its details once the list is here; one the list does not hold is taken out of the address
+    function openWanted() {
+      if (wantSel === null) return;
+      var sym = wantSel; wantSel = null;
+      if (!openDrawer(sym, true, null)) writeAddress();
+    }
+
+    // ---- Export CSV: a file made in the browser of the rows shown. Nothing is sent. ----------------------------------------------------------------------
+    function exportCsv() {
+      var out = answer !== null && Model.rows(answer, view).rows.length > 0 ? Model.csv(view, answer, now()) : null;
+      if (out === null) return;
+      var W = deps.win, blob = new W.Blob(["\ufeff", out.text], {type: "text/csv;charset=utf-8"}), url = W.URL.createObjectURL(blob), a = deps.doc.createElement("a");   // (a byte-order mark, so a spreadsheet reads ₹ and · as they are)
+      a.setAttribute("href", url); a.setAttribute("download", out.name);
+      deps.doc.body.appendChild(a); a.click(); a.remove();
+      var handle = deps.setTimeout(function () { W.URL.revokeObjectURL(url); revokes = revokes.filter(function (r) { return r.url !== url; }); }, REVOKE_MS);
+      revokes.push({url: url, handle: handle});
+    }
+
     // ---- life of the page -----------------------------------------------------------------------------------------------------------
     function listen(target, type, fn, capture) { target.addEventListener(type, fn, capture === true); listeners.push([target, type, fn, capture === true]); }
     function teardown() {
       alive = false; gen++;
+      if (dr !== null && dr.handle) { var h = dr.handle; dr = null; h.close(); }
+      dr = null; wantSel = null;
+      revokes.forEach(function (r) { if (deps.clearTimeout) deps.clearTimeout(r.handle); try { deps.win.URL.revokeObjectURL(r.url); } catch (e) { /* the file is already made */ } });
+      revokes = [];
       if (loader) loader.cancel();
       if (poller) { poller.stop(); poller = null; }
       vis = null;
@@ -225,6 +329,7 @@
       loader = deps.Loader.create();
       var parsed = Address.parse(deps.win.location.hash);
       view = Model.fromAddress(parsed.page === "screener" ? parsed.params : {});
+      wantSel = parsed.page === "screener" && typeof parsed.params.sel === "string" && SELECTED.test(parsed.params.sel) ? parsed.params.sel : null;
       el.innerHTML = '<div class="sc-page">' + NAMES.map(function (n) { return '<div data-slot="' + n + '"></div>'; }).join("") + "</div>";
       var onEvent = function (kind) {
         return function (e) {
@@ -239,7 +344,7 @@
       listen(el, "scroll", cue, true);
       if (deps.win && typeof deps.win.addEventListener === "function") listen(deps.win, "resize", cue);
       if (deps.App && typeof deps.App.onShellView === "function") offShell = deps.App.onShellView(function () { draw({head: true}); });
-      var want = Address.build("screener", Model.toAddress(view));
+      var want = Address.build("screener", addressParams());
       if (String(deps.win.location.hash).indexOf("?") >= 0 && deps.win.location.hash !== want) writeAddress();   // only what was understood stays in the address
       poller = deps.App.makePoller({tick: tick, every: POLL_MS, setInterval: deps.setInterval, clearInterval: deps.clearInterval});
       vis = deps.App.makeVisibility({hidden: deps.hidden, refresh: function () { if (!reading && filling()) startRead("refresh"); }, start: settle, stop: function () { poller.stop(); }});

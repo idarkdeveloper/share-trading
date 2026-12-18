@@ -125,7 +125,7 @@
       var cell = r.cells[col.key], wait = cell.text === c.waiting;
       return '<td data-col="' + attr(col.key) + '" data-align="' + (col.type === "num" || col.type === "pct" ? "right" : "left") + '"' + (cell.tone && cell.tone !== "none" ? ' data-tone="' + attr(cell.tone) + '"' : "") + (wait ? ' data-wait="true"' : "") + ">" + esc(cell.text) + "</td>";
     }).join("");
-    return '<tr data-symbol="' + attr(r.symbol) + '"' + (r.failed ? ' data-failed="true"' : "") + ">" + stockCell(r) + '<td class="sc-spark" data-col="spark">' + spark + "</td>" + cells + "</tr>";
+    return '<tr tabindex="0" data-symbol="' + attr(r.symbol) + '"' + (r.failed ? ' data-failed="true"' : "") + ">" + stockCell(r) + '<td class="sc-spark" data-col="spark">' + spark + "</td>" + cells + "</tr>";
   }
   function tableBox(c) {
     var stockCol = c.columns[0], caption = "Stocks in " + c.head.title;
@@ -156,9 +156,10 @@
     if (c.answer.rows.length === 0) body = '<p class="sc-empty">No stocks yet. The list is still being read; the table fills in as they arrive.</p>';
     else if (c.rm.rows.length === 0) body = '<p class="sc-empty">No stock matches these filters. Clear a filter or the search to see more.</p>';
     else body = tableBox(c);
-    var tools = '<div class="sc-tools"><button type="button" class="ov-button" data-action="columns" aria-pressed="' + (c.view.all ? "true" : "false") + '">All columns</button>' + "</div>";
+    var tools = '<div class="sc-tools"><button type="button" class="ov-button" data-action="columns" aria-pressed="' + (c.view.all ? "true" : "false") + '">All columns</button>' +
+      '<button type="button" class="ov-button" data-action="export-csv"' + (c.exportable ? "" : ' disabled aria-disabled="true"') + ">Export CSV</button></div>";
     var held = c.rm.heldNote ? '<p class="sc-note" data-role="held-note">' + esc(c.rm.heldNote) + "</p>" : "";
-    var fresh = h.fresh ? '<p class="sc-fresh" data-role="fresh">' + esc(h.fresh) + "</p>" : "";
+    var fresh = h.fresh && c.answer.rows.length > 0 ? '<p class="sc-fresh" data-role="fresh">' + esc(h.fresh) + "</p>" : "";
     return Sec.html({id: "sc-table", title: title, state: "ready", body: stale + tools + held + body + fresh + '<p class="sc-foot" data-role="footnote">' + esc(FOOTNOTE) + "</p>"});
   }
 
@@ -173,6 +174,7 @@
       if ((el = t.closest("button[data-remove]"))) return {type: "remove", value: Number(el.getAttribute("data-remove"))};
       if ((el = t.closest("button[data-retry]"))) return el.getAttribute("data-retry") === "sc-table" && el.disabled !== true ? {type: "retry"} : null;
       if ((el = t.closest("button[data-action]"))) return el.disabled === true ? null : {type: el.getAttribute("data-action")};
+      if ((el = t.closest("tr[data-symbol]"))) return {type: "row", value: el.getAttribute("data-symbol"), el: el};   // a row opens the stock's details
       return null;
     }
     if (kind === "change") {
@@ -184,6 +186,7 @@
       return null;
     }
     if (kind === "keydown" && e && e.key === "Enter" && (el = t.closest("input[data-field]")) && /^f-val2?$/.test(el.getAttribute("data-field"))) return {type: "add-filter"};
+    if (kind === "keydown" && e && (e.key === "Enter" || e.key === " ") && t.tagName === "TR" && (el = t.closest("tr[data-symbol]"))) return {type: "row", value: el.getAttribute("data-symbol"), el: el};   // the row itself has focus
     return null;
   }
 

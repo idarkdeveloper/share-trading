@@ -22,7 +22,7 @@ def test_screener_service_and_model_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 75
+    assert out["n"] >= 90
 
 
 # ---- task 2: the fixtures the real screener builds with fakes, and the pure model's harness ---------------------------------------------------------------

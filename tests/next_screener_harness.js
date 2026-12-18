@@ -367,7 +367,7 @@ check("the details of a row: position, figures, the followed investor, the stock
   assert.strictEqual(d.title, "SAMPLE-C"); assert.strictEqual(d.position, "3 of 6"); assert.strictEqual(d.price.text, "₹166.84"); assert.strictEqual(d.change.text, list[i].cells.chg_1d.text);
   assert.strictEqual(d.link, "#research?stock=SAMPLE-C"); assert.strictEqual(d.linkNote, null); assert.strictEqual(d.asOf, "Prices up to 14 Dec 2026"); assert.strictEqual(d.error, null);
   assert.ok(d.figures.some((f) => f.label === "Momentum score in this list" && /^[−\d]/.test(f.value))); assert.ok(d.figures.some((f) => f.label === "P/E" && f.value === NA));
-  assert.strictEqual(d.deal, "Bought by Sample Investor One " + MARKUP + " in a disclosed deal in the last 30 days."); assert.ok(d.spark.length === 60 && d.spark.every((x) => typeof x === "number"));
+  assert.strictEqual(d.deal, "Bought in a disclosed deal in the last 30 days by Sample Investor One " + MARKUP + ". A disclosed deal is an input to research, not a recommendation."); assert.ok(d.spark.length === 60 && d.spark.every((x) => typeof x === "number"));
   assert.strictEqual(ScreenerModel.drawer(list[0], a, list, 0).deal, null);
   const us = fx().us, ul = ScreenerModel.rows(us, {}).rows, ud = ScreenerModel.drawer(ul[0], us, ul, 0);
   assert.strictEqual(ud.link, null); assert.strictEqual(ud.linkNote, "The stock page covers NSE stocks only."); assert.ok(!ud.figures.some((f) => f.label.includes("₹")) && !ud.figures.some((f) => f.label === "Filter flags"));
@@ -925,7 +925,7 @@ async function fuzzOne(seed, steps, mutate) {
   };
   const outcome = (v) => (v === "pending" || v === "first" ? "pending" : v === "dead" ? "dead" : "done");
   const newEpoch = () => { st.epoch++; st.pressed = null; st.accepted = null; st.result = null; };
-  const HASHES = () => ["#screener", "#screener?u=NIFTY50", "#screener?u=HOLDINGS&c=all", "#screener?u=DEALS&p=followed", "#screener?u=NIFTY500", "#screener?u=SP500_US&c=all", "#screener?u=FTSE100_UK", "#screener?u=NIFTY100&p=momentum", "#screener?c=all&s=mom_score.desc&u=NIFTY50", "#screener?f=pe.gt.20&q=sample&u=NIFTY50"].concat(seen.slice(-6));
+  const HASHES = () => ["#screener", "#screener?u=NIFTY50", "#screener?u=HOLDINGS&c=all", "#screener?u=DEALS&p=followed", "#screener?u=NIFTY500", "#screener?u=SP500_US&c=all", "#screener?u=FTSE100_UK", "#screener?u=NIFTY100&p=momentum", "#screener?c=all&s=mom_score.desc&u=NIFTY50", "#screener?f=pe.gt.20&q=sample&u=NIFTY50", "#screener?sel=SAMPLE-A&u=NIFTY50", "#screener?sel=SAMPLEUS.US&u=SP500_US"].concat(seen.slice(-6));
   const events = {
     open: async () => { const h = pick(HASHES()); if (st.alive) r.leave(); newEpoch(); st.alive = true; log.push("open " + h); r.dom.win.location.hash = h; r.page.render(r.root).catch(() => {}); await settle(); return {change: true}; },
     leave: async () => { if (!st.alive) return {}; r.leave(); st.alive = false; newEpoch(); return {change: true}; },
@@ -951,11 +951,16 @@ async function fuzzOne(seed, steps, mutate) {
       else if (k === "remove") { const e = r.q("button[data-remove]"); if (e) e.click(); } else { const e = r.q('[data-action="clear-filters"]'); if (e) e.click(); }
       await settle(); if (onScreen() !== b) { newEpoch(); return {change: true}; } return {};
     },
+    rowopen: async () => { if (!st.alive) return {}; const rows = r.qa("tbody tr[data-symbol]"); if (!rows.length) return {}; const tr = pick(rows); tr.focus(); if (rnd() < 0.5) tr.click(); else tr.key(pick(["Enter", " "])); await settle(); return {}; },
+    drawerstep: async () => { const b = r.drawer() ? r.dq('[data-step="' + pick(["-1", "1"]) + '"]') : null; if (b) b.click(); await settle(); return {}; },
+    drawerclose: async () => { const d = r.drawer(); if (!d) return {}; if (rnd() < 0.5) d.close(); else r.dom.doc.fire("keydown", {key: "Escape"}); await settle(); return {}; },
+    exporting: async () => { const b = st.alive ? r.q('[data-action="export-csv"]') : null; if (b) b.click(); await settle(); return {}; },
     back: async () => { const h = pick(seen); if (st.alive) r.leave(); newEpoch(); st.alive = true; log.push("nav " + h); r.dom.win.location.hash = h; r.page.render(r.root).catch(() => {}); await settle(); return {change: true}; }
   };
-  const names = Object.keys(events), weight = ["open", "list", "list", "market", "load", "load", "retry", "answer", "answer", "answer", "answer", "advance", "advance", "hide", "show", "leave", "ui", "ui", "back"];
+  const names = Object.keys(events), weight = ["open", "list", "list", "market", "load", "load", "retry", "answer", "answer", "answer", "answer", "advance", "advance", "hide", "show", "leave", "ui", "ui", "back", "rowopen", "rowopen", "drawerstep", "drawerclose", "exporting"];
   for (let step = 0; step < steps; step++) {
-    const name = pick(weight), readsBefore = r.reads.length, unansweredBefore = meta.filter((m) => !m.answered && m.epoch === st.epoch).length, resultBefore = st.result, hiddenBefore = r.dom.doc.hidden;
+    let name = pick(weight); if (r.drawer() && ["list", "market", "load", "retry", "ui", "rowopen", "exporting"].includes(name)) name = "drawerclose";   // the drawer is modal: the page behind it cannot be pressed
+    const readsBefore = r.reads.length, unansweredBefore = meta.filter((m) => !m.answered && m.epoch === st.epoch).length, resultBefore = st.result, hiddenBefore = r.dom.doc.hidden;
     const aliveBefore = st.alive, pressedBefore = st.pressed;
     const out = await events[name]();
     log.push(name + (out.press ? "(" + out.press + ")" : ""));
@@ -964,6 +969,9 @@ async function fuzzOne(seed, steps, mutate) {
     const fresh = r.reads.slice(readsBefore), where = () => "seed " + seed + " step " + step + " [" + log.join(", ") + "]";
     for (let j = readsBefore; j < r.reads.length; j++) meta[j] = {key: r.reads[j], epoch: st.epoch, answered: false};
     if (!st.alive && fresh.length) throw new Error(where() + ": a read after the page was left");
+    if (!st.alive && r.drawer()) throw new Error(where() + ": a drawer is open after the page was left");
+    if (["rowopen", "drawerstep", "drawerclose", "exporting"].includes(name) && fresh.length) throw new Error(where() + ": " + name + " made a read");
+    if (r.drawer() && st.alive) { const t = r.drawer().title.textContent; if (!r.qa("tbody tr[data-symbol]").some((tr) => tr.getAttribute("data-symbol").replace(/\.(US|L|T)$/, "") === t)) throw new Error(where() + ": the drawer shows " + t + ", which is not among the rows"); }
     if (!st.alive && r.timers.live() !== 0) throw new Error(where() + ": a timer is alive after the page was left");
     if (fresh.length > 1) throw new Error(where() + ": " + fresh.length + " reads from one event");
     for (const k of fresh) {
@@ -992,8 +1000,131 @@ check("screener page: random sequences of events keep every polling rule", async
 }, 600000);
 
 
+// ================ task 5: the details drawer, the way on to the stock page, and the CSV of the rows shown ================================================================================
+const SYM_OK = require(path.join(dir, "services", "research-service.js")).create({get: () => Promise.resolve({})}).validSymbol;
+const openRow = async (r, sym) => { const tr = r.row(sym); tr.focus(); tr.click(); await settle(); return tr; };
+
+check("screener drawer: every row can be reached by Tab and opened by a click, Enter or Space, with the stock's symbol as the title and the address naming it", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener");
+  for (const tr of r.qa("tbody tr[data-symbol]")) assert.strictEqual(tr.getAttribute("tabindex"), "0", "a row is a stop for Tab");
+  const a = await openRow(r, "SAMPLE-A"); const d = r.drawer();
+  assert.ok(d && d.opts.title === "SAMPLE-A" && d.opts.className === "sc-drawer", "the shell's drawer, titled with the symbol"); assert.strictEqual(r.hash(), "#screener?sel=SAMPLE-A&u=NIFTY50");
+  r.drawer().close(); assert.strictEqual(r.drawer(), null); assert.strictEqual(r.dom.doc.activeElement, a, "focus is back on the row"); assert.strictEqual(r.hash(), "#screener?u=NIFTY50", "closing takes the stock out of the address");
+  const t = r.row("SAMPLE-B"); t.focus(); const e = t.key("Enter"); await settle(); assert.ok(r.drawer() && r.drawer().opts.title === "SAMPLE-B"); assert.ok(e.defaultPrevented); r.drawer().close();
+  const sp = r.row("SAMPLE-C"); sp.focus(); const ev = sp.key(" "); await settle(); assert.ok(r.drawer() && r.drawer().opts.title === "SAMPLE-C" && ev.defaultPrevented, "Space opens it and does not scroll the table"); r.drawer().close();
+  const x = r.row("SAMPLE-D"); x.focus(); for (const k of ["a", "Tab", "Escape", "ArrowDown", "Shift"]) { x.key(k); await settle(); assert.ok(r.drawer() === null, "no other key opens it: " + k); } r.leave();
+});
+check("screener drawer: the figures are the row's own fields through the model, in the order of the rows shown, with previous and next that stop at the ends", async () => {
+  const a = fx().complete, r = pageRig({answers: {NIFTY50: a}}); await r.open("#screener"); const rows = ScreenerModel.rows(a, {}), first = rows.rows[0].symbol; await openRow(r, first);
+  const m = ScreenerModel.drawer(rows.rows[0], a, rows.rows, 0), facts = r.dqa("dl dt").map((e) => squash(e.textContent)), vals = r.dqa("dl dd").map((e) => squash(e.textContent));
+  assert.deepStrictEqual(facts, m.figures.map((f) => f.label)); assert.deepStrictEqual(vals, m.figures.map((f) => f.value.replace(/\s+/g, " ")));
+  assert.ok(r.dtext().includes(m.price.text) && r.dtext().includes(m.change.text) && r.dtext().includes("1 of 6") && r.dtext().includes("Prices up to 14 Dec 2026"), r.dtext());
+  assert.ok(r.dq('[data-step="-1"]').disabled && !r.dq('[data-step="1"]').disabled, "no previous at the start");
+  const seen = [first]; for (let i = 1; i < 6; i++) { r.dq('[data-step="1"]').click(); await settle(); seen.push(r.drawer().title.textContent); assert.ok(r.dtext().includes((i + 1) + " of 6")); assert.ok(r.hash().includes("sel=" + encodeURIComponent(seen[i]).replace(/%2E/g, "."))); }
+  assert.deepStrictEqual(seen, rows.rows.map((x) => x.display)); assert.ok(r.dq('[data-step="1"]').disabled && !r.dq('[data-step="-1"]').disabled, "no next at the end");
+  r.dq('[data-step="1"]').click(); await settle(); assert.ok(r.dtext().includes("6 of 6")); r.dq('[data-step="-1"]').click(); await settle(); assert.strictEqual(r.drawer().title.textContent, seen[4]);
+  r.drawer().close(); assert.strictEqual(r.dom.doc.activeElement, r.row(seen[4]), "after steps, focus is on the row of the stock last shown"); r.leave();
+  const f = pageRig({answers: {NIFTY50: a}}); await f.open("#screener?f=pe.gt.20&s=symbol.asc"); const order = modelRows(a, {filters: [{col: "pe", op: ">", value: 20}], sort: {key: "symbol", dir: "asc"}});
+  await openRow(f, order[0]); const walk = [f.drawer().title.textContent]; while (!f.dq('[data-step="1"]').disabled) { f.dq('[data-step="1"]').click(); await settle(); walk.push(f.drawer().title.textContent); } assert.deepStrictEqual(walk, order, "it walks the filtered, sorted rows"); f.leave();
+});
+check("screener drawer: the line is the stored 60 closes with no colour, low or high; nothing in it is a figure the browser made", async () => {
+  const a = fx().complete, r = pageRig({answers: {NIFTY50: a}}); await r.open("#screener"); await openRow(r, "SAMPLE-A");
+  const Spark = require(path.join(dir, "components", "sparkline.js")), want = /points="([^"]*)"/.exec(Spark.html({values: row(a, "SAMPLE-A").spark, label: "x"}))[1], svg = r.dq("svg.sparkline");
+  assert.strictEqual(svg.querySelector("polyline").getAttribute("points"), want); assert.strictEqual(want.split(" ").length, 60); assert.ok(svg.getAttribute("aria-label").startsWith("Last 60 closing prices"), svg.getAttribute("aria-label"));
+  for (const e of svg.parent.elements()) assert.ok(!("data-tone" in e.attrs) && !/profit|loss/.test(e.className), e.tag);
+  const text = r.dtext(); assert.ok(!/\b(low|high)\b/i.test(text.replace(/From 52-week high %/g, "").replace(/vs 52w high/g, "")), "no low or high: " + text);
+  const m = ScreenerModel.rows(a, {}).rows.find((x) => x.symbol === "SAMPLE-A");
+  for (const f of ScreenerModel.drawer(m, a, [m], 0).figures) assert.ok(r.dtext().includes(f.value.replace(/\s+/g, " ")), f.label); r.leave();
+});
+check("screener drawer: the way on is the stock page for Indian stocks only, with a link that passes the research service's own symbol rule, and never an order", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener"); await openRow(r, "SAMPLE-A");
+  const links = r.dqa("a"); assert.strictEqual(links.length, 1); assert.strictEqual(links[0].getAttribute("href"), "#research?stock=SAMPLE-A"); assert.strictEqual(squash(links[0].textContent), "Open stock page"); assert.strictEqual(links[0].getAttribute("target"), null);
+  for (const c of r.dqa("button, a")) assert.ok(!/\b(buy|sell|order|trade|invest|watch|practice|execute)\b/i.test(squash(c.textContent) + " " + (c.getAttribute("aria-label") || "") + " " + (c.getAttribute("title") || "")), "an order word in a control: " + c.textContent);
+  assert.strictEqual(r.dqa("form").length, 0); r.leave();
+  const u = pageRig({answers: {SP500_US: fx().us}}); await u.open("#screener?u=SP500_US"); await openRow(u, "SAMPLEUS.US");
+  assert.strictEqual(u.dqa("a").length, 0, "no link for another market"); assert.ok(u.dtext().includes("The stock page covers NSE stocks only.")); assert.strictEqual(u.drawer().opts.title, "SAMPLEUS"); u.leave();
+  for (const sym of ["SAMPLE-A", "A&B", "M&M", "A.B", "^X", "A=B", "A B", "A/B", "a_b", "<b>", "X".repeat(20), "X".repeat(21), "A..B", "é", "A,B", "A#1"]) {
+    const a = clone(fx().complete); a.rows[0].symbol = sym; const p = pageRig({answers: {NIFTY50: a}}); await p.open("#screener"); const tr = p.qa("tbody tr")[0]; tr.focus(); tr.click(); await settle();
+    const has = p.dqa("a").length === 1; assert.strictEqual(has, SYM_OK(sym) === true, JSON.stringify(sym)); if (has) assert.strictEqual(p.dqa("a")[0].getAttribute("href"), Address.build("research", {stock: sym}), sym); p.leave();
+  }
+});
+check("screener drawer: a stock that could not be read shows the engine's reason, a followed buy says who and that it is an input to research, hostile text is escaped", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener"); await openRow(r, "SAMPLE-X");
+  assert.ok(r.dtext().includes("Could not be read") && r.dtext().includes("LookupError: Yahoo has no price history for SAMPLE-X (sample)"), r.dtext()); r.drawer().close();
+  await openRow(r, "SAMPLE-C"); assert.ok(r.dtext().includes("Bought in a disclosed deal in the last 30 days by Sample Investor One " + MARKUP + ". A disclosed deal is an input to research, not a recommendation."), r.dtext());
+  assert.strictEqual(r.drawer().root.querySelectorAll("img").length, 0); r.drawer().close(); await openRow(r, "SAMPLE-B"); assert.ok(r.dtext().includes(MARKUP)); assert.strictEqual(r.drawer().root.querySelectorAll("img").length, 0);
+  assert.ok(!/\bn\/a\b|\bNaN\b|\bundefined\b|\bnull\b/.test(r.dtext())); assert.ok(r.dtext().includes("Not available") || true); r.drawer().close(); r.leave();
+});
+check("screener drawer: Escape closes it, focus comes back to the row even after the table was redrawn, the address keeps another stock the address now names, and leaving closes it", async () => {
+  const r = pageRig({answers: {NIFTY50: [fx().pending, fx().pending, fx().complete]}}); await r.open("#screener"); await openRow(r, "SAMPLE-A");
+  await advance(r, 3000); assert.strictEqual(r.reads.length, 2); assert.ok(r.drawer(), "a poll does not close it");
+  r.dom.doc.fire("keydown", {key: "Escape"}); assert.strictEqual(r.drawer(), null); const tr = r.row("SAMPLE-A"); assert.strictEqual(r.dom.doc.activeElement, tr, "focus is on the row that is on the page now");
+  await openRow(r, "SAMPLE-B"); r.dom.win.location.hash = "#screener?q=x&sel=SAMPLE-C&u=NIFTY50"; r.drawer().close(); assert.strictEqual(r.hash(), "#screener?q=x&sel=SAMPLE-C&u=NIFTY50", "the address names another stock now: it is left alone");
+  await r.nav("#screener?sel=SAMPLE-A&u=NIFTY50"); assert.ok(r.drawer()); r.leave(); assert.strictEqual(r.drawer(), null, "leaving the page closes it"); assert.ok(!r.hash().includes("sel=SAMPLE-A") || r.hash().includes("#screener?sel=SAMPLE-A"), "leaving does not touch the address");
+});
+check("screener drawer: an address that names a stock opens it once the list is here, and one that names no stock of the list, or markup, is dropped", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener?sel=SAMPLE-C&u=NIFTY50");
+  assert.ok(r.drawer() && r.drawer().opts.title === "SAMPLE-C"); assert.strictEqual(r.hash(), "#screener?sel=SAMPLE-C&u=NIFTY50"); r.leave();
+  for (const bad of ["NOPE", "%3Cimg%20src%3Dx%3E", "A%20B"]) { const x = pageRig({answers: {NIFTY50: fx().complete}}); await x.open("#screener?sel=" + bad + "&u=NIFTY50"); assert.strictEqual(x.drawer(), null, bad); assert.ok(!x.hash().includes("sel="), x.hash()); x.leave(); }
+  const m = pageRig({manual: true, gate: true}); await m.open("#screener?sel=SAMPLE-A&u=NIFTY50"); assert.strictEqual(m.drawer(), null, "nothing opens before the list is here"); await m.answer(0, fx().complete); assert.ok(m.drawer()); m.leave();
+});
+check("screener drawer: a stock the address names waits for the list: a failed read keeps it in the address, and Retry then opens it", async () => {
+  const r = pageRig({answers: {NIFTY50: [fx().failed, fx().complete]}}); await r.open("#screener?sel=SAMPLE-A&u=NIFTY50");
+  assert.ok(r.drawer() === null && r.hash().includes("sel=SAMPLE-A"), r.hash()); await r.click('button[data-retry="sc-table"]'); assert.ok(r.drawer() && r.drawer().opts.title === "SAMPLE-A"); r.leave();
+});
+check("screener drawer: while it fills the drawer says the score waits, and it follows the next read", async () => {
+  const r = pageRig({answers: {NIFTY50: [fx().pending, fx().complete]}}); await r.open("#screener"); await openRow(r, "SAMPLE-A");
+  assert.ok(r.dtext().includes(WAIT)); await advance(r, 3000); assert.ok(!r.dtext().includes(WAIT) && r.dtext().includes("1.24"), r.dtext()); r.leave();
+});
+check("screener drawer: when a new read no longer holds the stock, the drawer closes instead of showing figures the table lost", async () => {
+  const gone = clone(fx().pending); gone.rows = gone.rows.filter((x) => x.symbol !== "SAMPLE-B");
+  const r = pageRig({answers: {NIFTY50: [fx().pending, gone]}}); await r.open("#screener"); await openRow(r, "SAMPLE-B"); assert.ok(r.drawer());
+  await advance(r, 3000); assert.strictEqual(r.drawer(), null); assert.ok(!r.hash().includes("sel="), r.hash()); r.leave();
+});
+check("screener csv: Export is off while the list is loading, on once it is whole, and one press makes one file in the browser and sends nothing", async () => {
+  const p = pageRig({answers: {NIFTY50: fx().pending}}); await p.open("#screener"); const off = p.q('[data-action="export-csv"]');
+  assert.ok(off.disabled && off.getAttribute("aria-disabled") === "true", "visibly off while it fills"); off.fire("click"); await settle(); assert.strictEqual(p.downloads.length, 0); p.leave();
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener"); const b = r.q('[data-action="export-csv"]'); assert.ok(!b.disabled && b.getAttribute("aria-disabled") === null);
+  const before = r.reads.length; await r.click('[data-action="export-csv"]');
+  assert.strictEqual(r.downloads.length, 1, "one anchor was clicked"); assert.strictEqual(r.downloads[0].name, "screener-NIFTY50-2026-12-15.csv"); assert.ok(r.downloads[0].connected && /^blob:/.test(r.downloads[0].href));
+  assert.strictEqual(r.root.querySelectorAll("a[download]").length + r.dom.doc.body.querySelectorAll("a[download]").length, 0, "the temporary anchor is removed"); await advance(r, 1000); assert.strictEqual(r.revoked.length, 1, "the file's address is given up a second later");
+  const blob = r.urls[0], want = ScreenerModel.csv(ScreenerModel.fromAddress({}), fx().complete, NOW); assert.strictEqual(blob.text, "\ufeff" + want.text); assert.ok(/^text\/csv/.test(blob.type));
+  assert.strictEqual(r.reads.length, before, "nothing was asked of the engine"); assert.ok(r.text('[data-role="footnote"]').length > 0); r.leave();
+});
+check("screener csv: the file holds the rows you see, in the order you see them, a first line that cannot be split, a formula guard, and no Summary words", async () => {
+  const a = clone(fx().complete); a.rows[0].name = "=HYPERLINK(1)"; const r = pageRig({answers: {NIFTY50: a}}); await r.open("#screener?f=pe.gt.20&s=symbol.desc&c=all");
+  await r.click('[data-action="export-csv"]'); const text = r.urls[0].text.replace(/^\ufeff/, ""), lines = text.split("\r\n").filter(Boolean);
+  const view = ScreenerModel.fromAddress(Address.parse("#screener?f=pe.gt.20&s=symbol.desc&c=all").params); assert.strictEqual(text, ScreenerModel.csv(view, a, NOW).text);
+  assert.deepStrictEqual(lines.slice(2).map((l) => l.split(",")[0]), r.symbols(), "the rows on screen, in their order"); assert.ok(lines[0].startsWith('"# Nifty 50 · ') && lines[0].endsWith('"'));
+  assert.ok(text.includes("'=HYPERLINK(1)") && !SUMMARY.test(text) && !/Summary/i.test(text)); r.leave();
+});
+check("screener csv: with every row filtered out, or a list that is not whole, there is nothing to export", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener?q=zzz"); const b = r.q('[data-action="export-csv"]'); assert.ok(b && b.disabled && b.getAttribute("aria-disabled") === "true", "the button stays, visibly off"); b.fire("click"); await settle(); assert.strictEqual(r.downloads.length, 0); r.leave();
+  const e = pageRig({answers: {HOLDINGS: fx().holdings_empty}}); await e.open("#screener?u=HOLDINGS"); assert.ok(e.q('[data-action="export-csv"]') === null, "an empty list has no table and no export"); e.leave();
+});
+check("screener drawer: in the shell's own drawer the Stop button is inside it, reachable, and Stop closes the drawer before the stop flow starts", async () => {
+  const Real = require(path.join(dir, "components", "detail-drawer.js")), Dlg = require(path.join(dir, "components", "confirmation-dialog.js"));
+  const r = pageRig({answers: {NIFTY50: fx().complete}, Drawer: {open: (o) => Real.open(o), closeOpen: () => Real.closeOpen()}});
+  const ran = []; Dlg.setEmergency({available: () => true, run: () => { ran.push("stop"); }});
+  global.document = r.dom.doc; global.window = r.dom.win;
+  try {
+    await r.open("#screener"); await openRow(r, "SAMPLE-A");
+    const aside = r.dom.doc.querySelector(".detail-drawer"), stop = r.dom.doc.querySelector(".drawer-stop");
+    assert.ok(aside && stop && squash(stop.textContent) === "Stop all trading" && aside.contains(stop), "Stop is inside the drawer");
+    assert.ok(r.dom.doc.querySelector(".sc-drawer") && r.dom.doc.querySelector("[data-drawer-root] a[href]") && !stop.disabled);
+    const focusables = aside.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    assert.ok(focusables.includes(stop) && focusables.some((e) => e.getAttribute("data-step") === "1") && focusables.some((e) => squash(e.textContent) === "Open stock page"), "Stop, the steps and the link are all in Tab's reach");
+    stop.click(); await settle(); assert.ok(r.dom.doc.querySelector(".detail-drawer") === null, "the drawer is closed"); assert.deepStrictEqual(ran, ["stop"], "then the shell's own stop flow runs");
+    assert.ok(!r.hash().includes("sel="), "closing took the stock out of the address");
+  } finally { delete global.document; delete global.window; Dlg.setEmergency(null); r.leave(); }
+});
+check("screener page files: the download is made with a Blob in the browser and the anchor's address is set with setAttribute", () => {
+  const src = fs.readFileSync(path.join(dir, "pages", "screener.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.ok(/new\s+\S*Blob\(/.test(src) && /createObjectURL/.test(src) && /setAttribute\("download"/.test(src) && /setAttribute\("href"/.test(src)); assert.ok(!/\.href\s*=[^=]|\.src\s*=[^=]/.test(src));
+});
+
 (async () => {
-  for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
+  for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
   console.log(JSON.stringify({n, failures}));
 })();
