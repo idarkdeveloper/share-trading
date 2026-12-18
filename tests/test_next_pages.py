@@ -63,14 +63,39 @@ def _load(p):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+SCREENER_MARKUP = r"( <img src=x onerror=alert\(1\)>)?"
+SCREENER_SYMBOL = re.compile(r"^(SAMPLE-[A-Z]|SAMPLEUS[A-Z]?\.US)$")
+SCREENER_COMPANY = re.compile(r"^Sample Company [A-Z]" + SCREENER_MARKUP + "$")
+SCREENER_INDUSTRY = re.compile(r"^Sample (Industry|Sector) (One|Two)$|^Sample Industry <img src=x onerror=alert\(1\)>$")
+SCREENER_INVESTOR = re.compile(r"^Sample Investor One" + SCREENER_MARKUP + "$")
+
+
+def _screener_names(path, key, value):
+    """The names in tests/fixtures/next/screener.json: the symbols (SAMPLE-A to SAMPLE-F, SAMPLE-X, SAMPLEUS.US), the companies, the industries and the followed investors
+    are invented; the one markup string is the one the page must show as text. The market block's own currency sign is the engine's."""
+    if "market" in path[-1:] and key in ("symbol", "code"):   # the market block (screener_markets.market_info): the currency sign and the market's own code
+        assert value in ("$", "£", "¥", "US", "UK", "JP"), value
+    elif key in ("symbol", "code") and value not in ("", None):
+        assert isinstance(value, str) and SCREENER_SYMBOL.match(value), f"screener.json: {key}={value!r}"
+    elif key == "name" and "rows" in path:
+        assert isinstance(value, str) and SCREENER_COMPANY.match(value), f"screener.json: name={value!r}"
+    elif key in ("industry", "tv_sector", "tv_industry") and value not in ("", None):
+        assert isinstance(value, str) and SCREENER_INDUSTRY.match(value), f"screener.json: {key}={value!r}"
+    elif key == "deal_who":
+        assert all(SCREENER_INVESTOR.match(v) for v in value), f"screener.json: deal_who={value!r}"
+
+
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     from trading_agent.factor_backtest import INDEX_FUNDS
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
                                           "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json", "deals-feeds.json",
-                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json"}
+                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json", "screener.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
+            if p.name == "screener.json":
+                _screener_names(path, key, value)
+                continue
             if key == "ticker" and value == "PORTFOLIO" and p.name == "research.json" and path[:2] == ("state", "recommendations"):
                 continue   # the engine's own word for a general note (agent.py send_recommendation), allowed in a stored recommendation record only
             if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}) and not ("comparison" in path and value in set(INDEX_FUNDS.values()) | {"NIFTYBEES"}) and not ("scorecard" in path and "nifty" in path and value in set(INDEX_FUNDS.values()) | {"NIFTYBEES"}) and not (key == "investor" and value == "All followed" and path and path[-1] in ("summary", "result")):   # the engine's own label for a backtest of every followed investor (App.start_backtest), under a backtest's summary (and the job record that holds it) only   # the comparison of a luck check names the universe's own index fund (factor_backtest.INDEX_FUNDS) or NIFTYBEES, public funds of the engine's own   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding

@@ -1064,6 +1064,12 @@ check("source scan, by mutation: every way to send from the Screener fails", () 
   assert.notDeepStrictEqual(postProblems(page("screener-notes.txt", "reads /api/screener")), []);   // not a .js page file: the route rule still reads every file
 });
 
+check("shell: the Screener's service and model load after what they use and before the pages that use them", () => {
+  const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/replay-service.js", "services/screener-service.js", "state/loader.js", "state/address.js", "app.js", "pages/replay.js", "pages/screener-model.js", "pages/gallery.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b));
+  assert.strictEqual(html.split("screener-service.js").length - 1, 1); assert.strictEqual(html.split("screener-model.js").length - 1, 1);
+});
 check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {
   const html = require("fs").readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "next", "index.html"), "utf8");
   assert.ok(html.includes('<div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg></span><div class="brand-text"><strong>Trading</strong><span>Workstation</span></div></div>'));

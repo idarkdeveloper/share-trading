@@ -324,3 +324,32 @@ a fake deals fetcher and a fake Anthropic client stand in for the network; nothi
 | `ask_no_key`, `ask_ended`, `ask_busy` | the refusals of `POST ask`: no key (403 "Ask Claude needs ANTHROPIC_API_KEY in .env"), the replay has ended (400 "this replay has ended; it is read-only"), and a step holds the replay's lock (409 "A step is running for this replay; try again when it finishes."). |
 
 What the engine does not supply, so the page shows "Not available" or nothing: the company's name in a look-up (`name` is always null), a price on a deal that carries none, an ATR for a stock with too little history.
+
+## The Screener fixture (`screener.json`, stage 8b)
+
+One file, one key per answer of `GET /api/screener?universe=<KEY>` (the method the route calls is `App.screener_data`), built by `tests/next_screener_answers.py` with a real
+`ScreenerService` over fakes (invented bars, fundamentals, a price-band book and a buy-filter book in the engine's words, and the engine's own `TradingViewColumns` over a fake
+session, so `parse_scan` and `summary_label` made the TradingView columns). `generated_at` is stamped by a datetime fixed at 15 Dec 2026, 10:30 IST, every clock the service reads is
+fixed, and the list that is still filling is held on a `threading.Event` the builder sets (one worker, the held stock last, so every stock before it is stored when the read reaches
+it). `tests/test_next_screener.py` rebuilds the file and compares it to the last digit, on any date. A failed read is the `{"__error": {status, message}}` form of the other fixtures.
+
+| key | what it is |
+|---|---|
+| `first` | the first read of a list: `loading` true, `pending` 1, no rows (the list itself is not here yet) |
+| `pending` | six stocks: four priced (their `mom_score` is relative to those four), `SAMPLE-X` failed with the engine's words, `SAMPLE-E` held; no company figures yet (the fill reads them only after every price), so `pending` is 6 and every `pe` and `market_cap_cr` is null |
+| `complete` | the same list once the held stock arrived and the fill finished: `pending` 0, every `mom_score` different from `pending`'s (the fact the page's "wait for the whole list" rests on), buy filters (one ASM flag, one price band, the engine's note that pledge data is missing), and TradingView columns including the Summary words the page leaves out |
+| `stale` | the same list with the newest bar dated 26 Sep 2025 |
+| `dead` | `NIFTY100` whose list could not be read: `error` "ConnectionError: NSE did not answer (sample)", no rows |
+| `holdings`, `holdings_empty`, `deals` | the lists made from saved state: two held stocks (one from the saved account snapshot, one from the practice account), nothing saved, one followed investor's purchase (a sale and an old purchase are in the engine's input and left out of it) |
+| `us`, `uk_dead` | other markets, each with the engine's `market` block (`market_info`): three US stocks with their currency, and a UK list that could not be read |
+| `tv_off`, `tv_backoff`, `tv_refused` | the engine's three other TradingView states (`tv.state`); no `tv_*` field in any row |
+| `sample` | the offline sample dashboard's answer (`ui --demo`): no `total`, `generated_at` or `filters_note` |
+| `bad`, `failed` | the real handler's 400 for an unknown list (its own words), and the client's words for a server error |
+
+Markup (`<img src=x onerror=alert(1)>`) is in one company name, one industry and the followed investor's name: the places the engine passes text through.
+
+### What the engine does not supply (so nothing is invented)
+
+- A company figure while a price read is held: `ScreenerService._fill` reads the figures only after every price, so no P/E or market cap exists in `pending`.
+- A reason for a list that is slow to fill, a stock count other than `total`, a "last updated" per stock (only `as_of`, the day of the newest bar).
+- A TradingView Summary the page may show: the engine sends it (`tv_summary`, `tv_summary_label`) and the page drops it by design.

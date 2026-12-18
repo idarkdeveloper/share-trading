@@ -92,6 +92,323 @@ check("screener service: the Api client still refuses the sending paths, and the
   assert.strictEqual(f.calls.length, 0);
 });
 
+
+// ================ task 2: the pure model, against the fixtures the real screener built with fakes ==============================================================
+const fs = require("fs");
+const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
+const Address = require(path.join(dir, "state", "address.js"));
+const ScreenerModel = require(path.join(dir, "pages", "screener-model.js"));
+const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "screener.json"), "utf8"));
+const clone = (v) => JSON.parse(JSON.stringify(v));
+// a fixture as the page reads it: an answer as it is, or the Loader's failure for an answer that failed
+const fx = () => { const o = clone(raw); for (const k of ["bad", "failed"]) o[k] = {ok: false, status: o[k].__error.status, message: o[k].__error.message}; return o; };
+const NOW = Date.parse("2026-12-15T05:00:30Z");   // 10:30 IST, when the fixtures were made
+const NA = "Not available", WAIT = "Not available until the whole list has loaded";
+const SUMMARY = /Strong buy|Strong sell|\bBuy\b|\bSell\b|\bNeutral\b/;
+const MARKUP = "<img src=x onerror=alert(1)>";
+// every string in a value, however deep
+function strings(v, out) { out = out || []; if (typeof v === "string") out.push(v); else if (Array.isArray(v)) v.forEach((x) => strings(x, out)); else if (v && typeof v === "object") Object.keys(v).forEach((k) => { out.push(k); strings(v[k], out); }); return out; }
+const row = (a, sym) => a.rows.find((r) => r.symbol === sym);
+const viewRow = (a, sym, view) => ScreenerModel.rows(a, view || {}).rows.find((r) => r.symbol === sym);
+
+check("percent numbers are not fractions", () => {
+  const r = fx().complete.rows.find((x) => x.symbol === "SAMPLE-A");
+  assert.strictEqual(ScreenerModel.pctPoints(r.ret_1y, {signed: true}), (r.ret_1y > 0 ? "+" : "") + r.ret_1y.toFixed(2) + "%");
+  assert.strictEqual(ScreenerModel.pctPoints(null), NA);
+  assert.strictEqual(ScreenerModel.pctPoints(1.5, {signed: true}), "+1.50%"); assert.strictEqual(ScreenerModel.pctPoints(1.5), "1.50%");
+  assert.strictEqual(ScreenerModel.pctPoints(-1.5, {signed: true}), Format.pct(-1).charAt(0) + "1.50%");   // the minus sign is Format's
+  assert.strictEqual(ScreenerModel.pctPoints(0, {signed: true}), "0.00%"); assert.strictEqual(ScreenerModel.pctPoints(-0.001, {signed: true}), "0.00%");
+  assert.strictEqual(ScreenerModel.pctPoints(2.345, {dec: 1}), "2.3%");
+  for (const bad of [NaN, Infinity, -Infinity, undefined, "1.5", "NaN", {}, [], 1e12, -1e12, true]) assert.strictEqual(ScreenerModel.pctPoints(bad, {signed: true}), NA, String(bad));
+  assert.notStrictEqual(ScreenerModel.pctPoints(1.5), Format.pct(1.5), "not the fraction formatter (that would read 150.00%)");
+});
+check("the cells are the engine's figures in their own units, with the market's currency", () => {
+  const a = fx().complete, r = row(a, "SAMPLE-A"), v = viewRow(a, "SAMPLE-A");
+  assert.strictEqual(v.cells.price.text, "₹183.75"); assert.strictEqual(v.cells.market_cap_cr.text, "₹2,40,000 cr");
+  assert.strictEqual(v.cells.chg_1d.text, "+" + r.chg_1d.toFixed(2) + "%"); assert.strictEqual(v.cells.chg_1d.tone, "profit");
+  assert.strictEqual(v.cells.div_yield.text, r.div_yield.toFixed(2) + "%"); assert.strictEqual(v.cells.div_yield.tone, "none");   // a plain percent: no sign, no colour
+  assert.strictEqual(v.cells.above_200.text, "Yes"); assert.strictEqual(v.cells.pe.text, "28.4"); assert.strictEqual(v.cells.volume.text, "24,04,000");
+  assert.strictEqual(v.cells.mom_score.text, r.mom_score.toFixed(2).replace("-", Format.pct(-1).charAt(0)));
+  assert.strictEqual(v.cells.band.text, "5%"); assert.strictEqual(v.cells.filter_flags.text, "None");   // the buy-filter book answered and flagged nothing
+  assert.strictEqual(viewRow(a, "SAMPLE-D").cells.filter_flags.text, "ASM Stage 1");
+  assert.strictEqual(viewRow(a, "SAMPLE-C").cells.pe.text, NA);   // no P/E: Not available, never 0
+  const us = fx().us, u = viewRow(us, "SAMPLEUS.US");
+  assert.strictEqual(u.display, "SAMPLEUS"); assert.strictEqual(u.cells.price.text, "$" + row(us, "SAMPLEUS.US").price.toFixed(2)); assert.strictEqual(u.cells.market_cap_cr.text, NA);
+  const jp = clone(us); jp.market = Object.assign({}, jp.market, {symbol: "¥", dec: 0}); jp.rows[0].price = 12345.4;
+  assert.strictEqual(viewRow(jp, "SAMPLEUS.US").cells.price.text, "¥12,345");
+  const w = clone(a); w.rows[0].chg_1d = -0.4; assert.strictEqual(viewRow(w, "SAMPLE-A").cells.chg_1d.tone, "loss"); w.rows[0].chg_1d = 0; assert.strictEqual(viewRow(w, "SAMPLE-A").cells.chg_1d.tone, "flat");
+});
+check("the momentum score waits for the whole list", () => {
+  const m = ScreenerModel.rows(fx().pending, {});
+  assert.ok(m.rows.length === 6 && m.rows.every((r) => r.cells.mom_score.text === WAIT && r.cells.mom_eligible.text === WAIT));
+  assert.ok(ScreenerModel.presets(fx().pending, "IN").every((p) => p.count === null));
+  assert.ok(!strings(m).some((s) => /\b2\.37\b|\b1\.24\b/.test(s)), "no early score anywhere in the view model");
+  const loaded = ScreenerModel.rows(fx().complete, {}); assert.ok(loaded.rows.every((r) => r.cells.mom_score.text !== WAIT));
+  assert.strictEqual(ScreenerModel.cell(ScreenerModel.colByKey("mom_score"), row(fx().complete, "SAMPLE-A"), null).text, WAIT, "a caller that forgets to say the list is loaded gets the waiting words");
+  assert.strictEqual(ScreenerModel.cell(ScreenerModel.colByKey("mom_score"), row(fx().complete, "SAMPLE-A"), null, true).text, "1.24");
+  assert.strictEqual(ScreenerModel.COLUMNS.find((c) => c.key === "mom_score").label, "Momentum score in this list");
+});
+check("while the list loads the table is not sorted or filtered by the score, and says so", () => {
+  const a = fx().pending, byScore = ScreenerModel.rows(a, {sort: {key: "mom_score", dir: "desc"}}), plain = ScreenerModel.rows(a, {sort: {key: "price", dir: "desc"}});
+  assert.deepStrictEqual(byScore.rows.map((r) => r.symbol), a.rows.map((r) => r.symbol)); assert.strictEqual(byScore.sort, null); assert.match(byScore.heldNote, /wait until the whole list has loaded/);
+  assert.strictEqual(plain.heldNote, null);
+  const lead = ScreenerModel.rows(a, {preset: "momentum"});
+  assert.strictEqual(lead.matched, 6); assert.match(lead.heldNote, /wait/);
+  const done = ScreenerModel.rows(fx().complete, {preset: "momentum"});
+  assert.strictEqual(done.heldNote, null); assert.deepStrictEqual(done.rows.map((r) => r.symbol), ["SAMPLE-E", "SAMPLE-A", "SAMPLE-B", "SAMPLE-C"]);   // eligible only, best score first
+  const preset = ScreenerModel.presets(a, "IN").find((p) => p.id === "momentum"); assert.strictEqual(preset.waiting, true); assert.match(preset.note, /waits until the whole list has loaded/);
+});
+check("the presets: the seven of today's page, counts only once the whole list has loaded, Momentum leaders points to the Strategy lab", () => {
+  const done = ScreenerModel.presets(fx().complete, "IN");
+  assert.deepStrictEqual(done.map((p) => p.id), ["momentum", "near-high", "oversold", "dividend", "volume", "followed", "unflagged"]);
+  const by = (id) => done.find((p) => p.id === id);
+  assert.strictEqual(by("momentum").count, 4); assert.strictEqual(by("unflagged").count, 5); assert.strictEqual(by("dividend").count, 1); assert.strictEqual(by("followed").count, null); assert.strictEqual(by("followed").list, "DEALS");
+  assert.match(by("momentum").note, /not the Factor screen's own run: that is in the Strategy lab/);
+  for (const p of done) assert.ok(p.filters.length > 0 && p.sort.key);
+  const us = ScreenerModel.presets(fx().us, "US"); assert.deepStrictEqual(us.map((p) => p.id), ["momentum", "near-high", "oversold", "dividend", "volume"]);
+  assert.ok(ScreenerModel.presets(fx().dead, "IN").every((p) => p.count === null), "a dead list counts nothing");
+  assert.ok(ScreenerModel.presets(fx().first, "IN").every((p) => p.count === null));
+});
+check("no Summary (TV) anywhere, even when the engine sent it", () => {
+  assert.ok(!ScreenerModel.COLUMNS.some((c) => c.key === "tv_summary_label" || c.key === "tv_summary"));
+  assert.ok(!JSON.stringify(ScreenerModel.csv({}, fx().complete, NOW).text).match(/Strong buy|\bBuy\b|\bSell\b/));
+  const a = fx().complete; assert.ok(a.rows.some((r) => r.tv_summary_label === "Strong buy"), "the engine did send it");
+  const everything = [ScreenerModel.rows(a, {all: true}), ScreenerModel.columnsFor(a, {all: true}), ScreenerModel.csv({all: true}, a, NOW),
+    ScreenerModel.rows(a, {all: true}).rows.map((r, i, l) => ScreenerModel.drawer(r, a, l, i)), ScreenerModel.head(a, NOW), ScreenerModel.presets(a, "IN")];
+  assert.ok(!strings(everything).some((s) => SUMMARY.test(s)), "no Summary word in any view model, column, drawer or CSV");
+  assert.deepStrictEqual(ScreenerModel.columnsFor(a, {all: true}).filter((c) => c.tv).map((c) => c.key), ["tv_sector", "tv_industry", "tv_eps_growth"]);
+  assert.ok(ScreenerModel.COLUMNS.filter((c) => c.tv).every((c) => c.tip === "from TradingView, unofficial"));
+  assert.ok(ScreenerModel.rows(a, {all: true}).rows.every((r) => !("tv_summary_label" in r.values) && !("tv_summary" in r.values)));
+  assert.strictEqual(ScreenerModel.fromAddress({s: "tv_summary_label.asc"}).sort, null); assert.deepStrictEqual(ScreenerModel.fromAddress({f: "tv_summary_label.is.Buy"}).filters, []);
+});
+check("TradingView columns show only while the engine says they are on", () => {
+  const keys = (a) => ScreenerModel.columnsFor(a, {all: true}).map((c) => c.key);
+  assert.ok(keys(fx().complete).includes("tv_sector")); for (const k of ["tv_off", "tv_backoff", "tv_refused", "us"]) assert.ok(!keys(fx()[k]).some((x) => x.startsWith("tv_")), k);
+  assert.strictEqual(viewRow(fx().complete, "SAMPLE-C").cells.tv_sector.text, NA);
+  assert.strictEqual(viewRow(fx().complete, "SAMPLE-A").cells.tv_eps_growth.text, "+12.50%");
+});
+check("old prices are said", () => {
+  assert.match(ScreenerModel.head(fx().stale, NOW).warning, /more than a few days old/);
+  assert.strictEqual(ScreenerModel.head(fx().stale, NOW).warning, "These prices are from 26 Sep 2025, more than a few days old.");
+  assert.strictEqual(ScreenerModel.head(fx().complete, NOW).warning, null);
+});
+check("the old-prices warning is a date comparison: more than 4 calendar days before the day of generated_at in IST", () => {
+  const at = (asOf, gen) => ScreenerModel.head(Object.assign(clone(fx().complete), {as_of: asOf, generated_at: gen}), NOW).warning;
+  assert.strictEqual(at("2026-12-11", "2026-12-15T05:00:00+00:00"), null);   // exactly 4 days
+  assert.ok(at("2026-12-10", "2026-12-15T05:00:00+00:00"));                  // 5 days
+  assert.ok(at("2026-12-11", "2026-12-15T20:00:00+00:00"), "20:00 UTC is already 16 December in India: 5 days");
+  assert.strictEqual(at("2026-12-16", "2026-12-15T05:00:00+00:00"), null);   // a price day after the answer's day is not old
+  assert.strictEqual(at(null, "2026-12-15T05:00:00+00:00"), null); assert.strictEqual(at("2026-12-10", null), null); assert.strictEqual(at("2026-02-30", "2026-12-15T05:00:00+00:00"), null);
+});
+check("the freshness line names IST, and does not use the browser's own zone", () => {
+  const h = ScreenerModel.head(fx().complete, NOW);
+  assert.strictEqual(h.fresh, "Prices and fundamentals from Yahoo Finance, delayed; prices up to 14 Dec 2026; updated 10:30 IST");
+  assert.strictEqual(ScreenerModel.head(fx().complete, Date.parse("2026-12-17T05:00:00Z")).fresh, "Prices and fundamentals from Yahoo Finance, delayed; prices up to 14 Dec 2026; updated 15 Dec, 10:30 IST");
+  assert.throws(() => ScreenerModel.head(fx().complete), /no clock/);   // the page's own clock is always passed in
+});
+check("a missing total, generated_at, source or as_of reads Not available, never an error", () => {
+  const a = clone(fx().complete); delete a.total; delete a.generated_at; delete a.as_of; delete a.source;
+  const h = ScreenerModel.head(a, NOW);
+  assert.strictEqual(h.fresh, "Not available; prices up to Not available; updated Not available"); assert.strictEqual(h.total, null); assert.strictEqual(h.warning, null);
+  const p = clone(fx().pending); delete p.total; assert.strictEqual(ScreenerModel.head(p, NOW).progress, "6 stocks still being fetched; the table fills in as they arrive.");
+  const b = clone(fx().complete); b.generated_at = "not a time"; assert.match(ScreenerModel.head(b, NOW).fresh, /updated Not available$/);
+});
+check("honest loading: the states, the progress words and the engine's reasons", () => {
+  const h = (k) => ScreenerModel.head(fx()[k], NOW, "NIFTY50");
+  assert.strictEqual(h("first").state, "loading"); assert.strictEqual(h("first").progress, "Loading the stock list…");
+  assert.strictEqual(h("pending").state, "loading"); assert.strictEqual(h("pending").progress, "6 of 6 stocks still being fetched; the table fills in as they arrive.");
+  assert.strictEqual(h("complete").state, "ready"); assert.strictEqual(h("complete").progress, null); assert.strictEqual(h("complete").title, "Nifty 50");
+  assert.strictEqual(h("dead").state, "failed"); assert.strictEqual(h("dead").message, "ConnectionError: NSE did not answer (sample)");
+  assert.strictEqual(h("uk_dead").state, "failed"); assert.match(h("uk_dead").message, /Wikipedia did not answer/); assert.strictEqual(h("uk_dead").title, "FTSE 100");
+  assert.strictEqual(h("sample").state, "sample"); assert.strictEqual(h("sample").message, "The screener needs live market data, which the offline sample does not use.");
+  assert.strictEqual(h("holdings_empty").state, "empty"); assert.strictEqual(h("holdings_empty").message, "No holdings are saved, so there is nothing to list."); assert.strictEqual(h("holdings_empty").title, "My holdings");
+  assert.strictEqual(h("bad").state, "failed"); assert.match(h("bad").message, /^universe must be one of NIFTY50/);
+  assert.strictEqual(h("failed").state, "failed"); assert.strictEqual(h("failed").message, "The engine answered with an error (500).");
+  assert.strictEqual(ScreenerModel.head(null, NOW).message, "Could not load this. Try again.");
+  assert.strictEqual(ScreenerModel.head({ok: false, status: 0, message: ""}, NOW).message, "Could not load this. Try again.");
+  assert.ok(h("dead").notes.length === 0 && h("sample").notes.length === 0, "no side notes beside a failure");
+});
+check("the notes: filter data, TradingView in each state, the engine's error beside rows", () => {
+  const n = (k) => ScreenerModel.head(fx()[k], NOW).notes;
+  assert.deepStrictEqual(n("complete"), ["Filter data unavailable: promoter pledges (buys are held back only by the other rules)."]);
+  assert.ok(n("tv_off").includes("TradingView columns are off. They are switched on in Settings."));
+  assert.ok(n("tv_backoff").includes("TradingView columns paused until 16 Dec, 10:30 IST (TradingView said no or did not answer)."));
+  assert.ok(n("tv_refused").includes("TradingView columns are never used on the server."));
+  assert.strictEqual(n("us").length, 1); assert.match(n("us")[0], /^TradingView columns are off/);
+  const e = clone(fx().complete); e.error = "ConnectionError: x (sample)"; assert.strictEqual(ScreenerModel.head(e, NOW).notes[0], "ConnectionError: x (sample)");
+  assert.strictEqual(ScreenerModel.head(e, NOW).state, "ready");
+});
+check("complete() is exact: pending is 0, the list is here and the engine reported no error", () => {
+  const c = ScreenerModel.complete, a = fx();
+  assert.ok(c(a.complete) && c(a.holdings_empty) && c(a.us)); assert.ok(!c(a.pending) && !c(a.first) && !c(a.dead) && !c(a.sample) && !c(a.bad) && !c(null) && !c(undefined) && !c("x"));
+  const m = clone(a.complete); delete m.pending; assert.ok(!c(m), "a missing pending is not complete");
+  for (const v of ["0", null, false, -0.0001, NaN]) { const x = clone(a.complete); x.pending = v; assert.ok(!c(x), String(v)); }
+  const l = clone(a.complete); l.loading = "false"; assert.ok(!c(l)); delete l.loading; assert.ok(!c(l));
+});
+check("rows: filters and search, with an unknown figure never passing a filter", () => {
+  const a = fx().complete, at = (view) => ScreenerModel.rows(a, view).rows.map((r) => r.symbol);
+  assert.deepStrictEqual(at({filters: [{col: "pe", op: "<", value: 30}], sort: {key: "pe", dir: "asc"}}), ["SAMPLE-B", "SAMPLE-X", "SAMPLE-A"]);   // SAMPLE-C (no P/E) never passes
+  assert.deepStrictEqual(at({filters: [{col: "pe", op: "between", value: 15, value2: 30}], sort: {key: "pe", dir: "desc"}}), ["SAMPLE-A", "SAMPLE-X", "SAMPLE-B"]);
+  assert.deepStrictEqual(at({q: "sample company d"}), ["SAMPLE-D"]); assert.deepStrictEqual(at({q: "sample-c"}), ["SAMPLE-C"]); assert.deepStrictEqual(at({q: "zzz"}), []);
+  assert.deepStrictEqual(at({filters: [{col: "band", op: "is", value: "5%"}]}), ["SAMPLE-A"]); assert.deepStrictEqual(at({filters: [{col: "filter_flags", op: "contains", value: "asm"}]}), ["SAMPLE-D"]);
+  assert.deepStrictEqual(at({filters: [{col: "above_200", op: "=", value: false}]}), ["SAMPLE-D"]);   // SAMPLE-X has no price history, so no figure: it passes neither Yes nor No
+  const r = ScreenerModel.rows(a, {filters: [{col: "pe", op: ">", value: 20}]}); assert.strictEqual(r.total, 6); assert.strictEqual(r.matched, r.rows.length);
+  assert.deepStrictEqual(at({sort: {key: "price", dir: "desc"}}), ["SAMPLE-E", "SAMPLE-A", "SAMPLE-B", "SAMPLE-C", "SAMPLE-D", "SAMPLE-X"]);   // a stock with no price is last in either direction
+  assert.deepStrictEqual(at({sort: {key: "price", dir: "asc"}}), ["SAMPLE-D", "SAMPLE-C", "SAMPLE-B", "SAMPLE-A", "SAMPLE-E", "SAMPLE-X"]);
+  assert.deepStrictEqual(at({sort: {key: "symbol", dir: "asc"}}), ["SAMPLE-A", "SAMPLE-B", "SAMPLE-C", "SAMPLE-D", "SAMPLE-E", "SAMPLE-X"]);
+  assert.deepStrictEqual(at({}), ["SAMPLE-A", "SAMPLE-E", "SAMPLE-B", "SAMPLE-C", "SAMPLE-X", "SAMPLE-D"]);
+  assert.deepStrictEqual(at({}), ScreenerModel.rows(a, {sort: {key: "market_cap_cr", dir: "desc"}}).rows.map((r) => r.symbol), "India's default order is the market cap, biggest first");
+  const before = JSON.stringify(a); ScreenerModel.rows(a, {sort: {key: "price", dir: "asc"}, filters: [{col: "pe", op: ">", value: 1}]}); assert.strictEqual(JSON.stringify(a), before, "the engine's answer is never changed");
+});
+check("a failed stock says so, with the engine's own words", () => {
+  const a = fx().complete, x = viewRow(a, "SAMPLE-X");
+  assert.strictEqual(x.failed, true); assert.strictEqual(x.note, "Could not be read"); assert.strictEqual(x.reason, "LookupError: Yahoo has no price history for SAMPLE-X (sample)");
+  assert.strictEqual(x.cells.price.text, "Could not be read"); assert.strictEqual(x.cells.ret_1y.text, NA); assert.ok(!viewRow(a, "SAMPLE-A").failed && viewRow(a, "SAMPLE-A").note === null);
+  assert.strictEqual(viewRow(fx().pending, "SAMPLE-E").failed, false); assert.strictEqual(viewRow(fx().pending, "SAMPLE-E").cells.price.text, NA, "a stock still being fetched is not a failed one");
+  const d = ScreenerModel.rows(a, {}).rows, i = d.findIndex((r) => r.symbol === "SAMPLE-X");
+  assert.strictEqual(ScreenerModel.drawer(d[i], a, d, i).error, "LookupError: Yahoo has no price history for SAMPLE-X (sample)");
+});
+check("badges are words: Held, Bought by a followed investor", () => {
+  const a = fx().complete;
+  assert.deepStrictEqual(viewRow(a, "SAMPLE-A").badges, ["Held"]); assert.deepStrictEqual(viewRow(a, "SAMPLE-C").badges, ["Held", "Bought by a followed investor"]); assert.deepStrictEqual(viewRow(a, "SAMPLE-B").badges, []);
+  assert.deepStrictEqual(viewRow(fx().deals, "SAMPLE-C").bought, ["Sample Investor One " + MARKUP]);
+});
+check("hostile text in a name, an industry and an investor survives as text in every view model", () => {
+  const a = fx().complete, rws = ScreenerModel.rows(a, {all: true}).rows, b = rws.find((r) => r.symbol === "SAMPLE-B"), d = rws.find((r) => r.symbol === "SAMPLE-D");
+  assert.strictEqual(b.name, "Sample Company B " + MARKUP); assert.strictEqual(d.industry, "Sample Industry " + MARKUP); assert.strictEqual(d.cells.industry.text, "Sample Industry " + MARKUP);
+  const dl = fx().deals, v = ScreenerModel.rows(dl, {}).rows, dw = ScreenerModel.drawer(v[0], dl, v, 0);
+  assert.ok(dw.deal.includes(MARKUP)); assert.ok(ScreenerModel.csv({}, a, NOW).text.includes("Sample Company B " + MARKUP));
+  assert.ok(!strings(rws).some((s) => s.includes("&lt;")), "nothing is escaped here: the render does that");
+});
+check("the address round-trips a view and drops everything it does not know", () => {
+  const view = {list: "NIFTY500", preset: "near-high", filters: [{col: "pe", op: "<", value: 30.5}, {col: "band", op: "is", value: "5%"}, {col: "rsi", op: "between", value: 20, value2: 40}, {col: "above_200", op: "=", value: true}],
+    q: "sample", sort: {key: "pe", dir: "asc"}, all: true};
+  const p = ScreenerModel.toAddress(view);
+  assert.deepStrictEqual(Object.keys(p).sort(), ["c", "f", "p", "q", "s", "u"]); assert.ok(Object.values(p).every((x) => typeof x === "string" && x.length <= 80));
+  assert.deepStrictEqual(ScreenerModel.fromAddress(Address.parse(Address.build("screener", p)).params), view);
+  assert.deepStrictEqual(ScreenerModel.fromAddress(p), view);
+  assert.deepStrictEqual(ScreenerModel.toAddress({}), {u: "NIFTY50"}); assert.deepStrictEqual(ScreenerModel.fromAddress({}), {list: "NIFTY50", preset: "", filters: [], q: "", sort: null, all: false});
+  assert.deepStrictEqual(ScreenerModel.fromAddress(null), ScreenerModel.fromAddress({}));
+  assert.deepStrictEqual(ScreenerModel.fromAddress({f: "pe.gt.<b>x</b>"}).filters, []);
+  assert.strictEqual(ScreenerModel.fromAddress({f: "pe.gt.1~pe.gt.2~pe.gt.3~pe.gt.4~pe.gt.5"}).filters.length, 4);
+  assert.strictEqual(ScreenerModel.fromAddress({u: "SENSEX"}).list, "NIFTY50"); assert.strictEqual(ScreenerModel.fromAddress({u: "nifty500"}).list, "NIFTY50");
+  assert.strictEqual(ScreenerModel.fromAddress({s: "unknown.asc"}).sort, null); assert.strictEqual(ScreenerModel.fromAddress({s: "pe.sideways"}).sort, null); assert.strictEqual(ScreenerModel.fromAddress({p: "nope"}).preset, "");
+  assert.strictEqual(ScreenerModel.fromAddress({q: "<img src=x onerror=alert(1)>"}).q, ""); assert.strictEqual(ScreenerModel.fromAddress({c: "yes"}).all, false);
+  for (const bad of ["pe.gt.", "pe.gt", "pe.xx.5", "pe.bt.5", "pe.bt.5_x", "pe.gt.1e5", "pe.gt.-", "nothing.gt.5", "above_200.eq.2", "band.is.%3Cb%3E", "band.is.%ZZ", "pe.is.5", "symbol.ct.", ".gt.5", "pe.gt.5.6.7"])
+    assert.deepStrictEqual(ScreenerModel.fromAddress({f: bad}).filters, [], bad);
+  assert.deepStrictEqual(ScreenerModel.fromAddress({f: "pe.gt.-3.5"}).filters, [{col: "pe", op: ">", value: -3.5}]);
+  const odd = ScreenerModel.toAddress({filters: [{col: "band", op: "is", value: "a.b~c"}]}); assert.deepStrictEqual(ScreenerModel.fromAddress(odd).filters, [{col: "band", op: "is", value: "a.b~c"}], "dots and tildes in text survive");
+  assert.deepStrictEqual(ScreenerModel.toAddress({filters: [{col: "pe", op: ">", value: "x"}, {col: "nothing", op: ">", value: 1}, {col: "band", op: "is", value: "<b>"}]}), {u: "NIFTY50"}, "a filter that is not valid is never written");
+  const long = ScreenerModel.toAddress({filters: [1, 2, 3, 4].map((i) => ({col: "band", op: "contains", value: "x".repeat(30) + i}))}); assert.ok(long.f.length <= 80);
+});
+check("adding a filter: valid ones only, at most four, and it must fit in the address", () => {
+  const f = (v) => ({col: "pe", op: ">", value: v});
+  let view = ScreenerModel.fromAddress({});
+  for (let i = 1; i <= 4; i++) { const r = ScreenerModel.addFilter(view, f(i)); assert.ok(r.ok, String(i)); view = r.view; }
+  const five = ScreenerModel.addFilter(view, f(5)); assert.ok(!five.ok); assert.strictEqual(five.message, "At most 4 filters fit in the address"); assert.strictEqual(five.view.filters.length, 4);
+  const bad = ScreenerModel.addFilter(ScreenerModel.fromAddress({}), {col: "pe", op: ">", value: "abc"}); assert.ok(!bad.ok); assert.strictEqual(bad.message, "Enter a number (or text) for this filter");
+  assert.ok(!ScreenerModel.addFilter(ScreenerModel.fromAddress({u: "SP500_US"}), {col: "band", op: "is", value: "5%"}).ok);
+  assert.ok(!ScreenerModel.addFilter({}, {col: "pe", op: "between", value: 1}).ok, "between needs two numbers");
+  const wide = ScreenerModel.addFilter(ScreenerModel.fromAddress({f: "band.ct." + "x".repeat(40) + "~band.ct." + "y".repeat(20)}), {col: "band", op: "contains", value: "z".repeat(30)});
+  assert.ok(!wide.ok && /does not fit/.test(wide.message));
+});
+check("India-only columns, filters, sorts and presets are absent for another market, and a change of list says what was removed", () => {
+  const us = fx().us, cols = ScreenerModel.columnsFor(us, {all: true}).map((c) => c.key), india = ScreenerModel.COLUMNS.filter((c) => c.india).map((c) => c.key);
+  assert.ok(india.length >= 7 && india.every((k) => !cols.includes(k)), "no India-only column"); assert.ok(cols.includes("price") && cols.includes("pe") && cols.includes("mom_score"));
+  assert.ok(!ScreenerModel.columnsFor(fx().complete, {all: true}).every((c) => !c.india));
+  const v = ScreenerModel.fromAddress({u: "SP500_US", p: "unflagged", f: "market_cap_cr.gt.5~pe.lt.30", s: "band.asc"});
+  assert.deepStrictEqual(v, {list: "SP500_US", preset: "", filters: [{col: "pe", op: "<", value: 30}], q: "", sort: null, all: false});
+  assert.strictEqual(ScreenerModel.labelOf(ScreenerModel.colByKey("price"), us.market), "Price ($)"); assert.strictEqual(ScreenerModel.labelOf(ScreenerModel.colByKey("price"), null), "Price (₹)");
+  const m = ScreenerModel.forMarket({list: "NIFTY50", preset: "unflagged", filters: [{col: "market_cap_cr", op: ">", value: 5}, {col: "pe", op: "<", value: 30}], sort: {key: "band", dir: "asc"}}, "SP500_US");
+  assert.deepStrictEqual(m.view.filters, [{col: "pe", op: "<", value: 30}]); assert.strictEqual(m.view.list, "SP500_US"); assert.strictEqual(m.view.sort, null); assert.deepStrictEqual(m.removed, ["Market cap (₹ cr)"]);
+  assert.match(m.message, /^Filters on Indian-only columns were removed: Market cap \(₹ cr\)\./); assert.match(m.message, /Exclude flagged is for Indian stocks only and was removed/);
+  assert.strictEqual(ScreenerModel.forMarket({filters: [{col: "pe", op: "<", value: 30}]}, "NIFTY100").message, null);
+  assert.strictEqual(ScreenerModel.rows(us, {sort: {key: "market_cap_cr", dir: "desc"}}).sort.key, "symbol");
+});
+check("lists of 100 stocks or more need a press; the small ones do not", () => {
+  const n = ScreenerModel.needsPress;
+  for (const k of ["NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "SP500_US", "FTSE100_UK", "TOPIX100_JP"]) assert.strictEqual(n(k, null), true, k);
+  for (const k of ["NIFTY50", "HOLDINGS", "DEALS"]) assert.strictEqual(n(k, null), false, k);
+  assert.strictEqual(n("NIFTY500", undefined), true); assert.strictEqual(n("NIFTY500", {ok: false, status: 0, message: "x"}), true);
+  assert.strictEqual(n("NIFTY100", fx().dead), false, "an answer with the engine's error ends the wait for a press");
+  assert.strictEqual(n("SP500_US", fx().us), false); assert.strictEqual(n("NIFTY500", fx().complete), true, "another list's answer is no answer for this one");
+  const first = clone(fx().first); first.universe = "NIFTY500"; assert.strictEqual(n("NIFTY500", first), false, "the first answer (still loading) is an answer: the button does not come back");
+  assert.strictEqual(n("SENSEX", null), false);
+  assert.strictEqual(ScreenerModel.loadNote("NIFTY500"), "Load Nifty 500 (about 500 stocks). The first load fetches prices and company figures from Yahoo and takes several minutes; nothing is bought or sold.");
+  assert.strictEqual(ScreenerModel.loadNote("NIFTY50"), null);
+});
+check("the 100-stock line is the table's: 99 loads at once, 100 waits", () => {
+  const sizes = {NIFTY50: ScreenerModel.sizeOf("NIFTY50"), NIFTY100: ScreenerModel.sizeOf("NIFTY100")}; assert.deepStrictEqual(sizes, {NIFTY50: 50, NIFTY100: 100});
+  assert.strictEqual(ScreenerModel.sizeOf("HOLDINGS"), null);
+});
+check("CSV: the engine's figures, a first line that says what they are, the formula guard, no Summary, nothing while loading", () => {
+  const a = fx().complete, out = ScreenerModel.csv({}, a, NOW), lines = out.text.split("\r\n");
+  assert.strictEqual(lines[0], "# Nifty 50 · Prices and fundamentals from Yahoo Finance, delayed · prices up to 2026-12-14 · updated 10:30 IST");
+  assert.strictEqual(out.name, "screener-NIFTY50-2026-12-15.csv"); assert.ok(out.text.endsWith("\r\n"));
+  assert.strictEqual(lines[1], "Stock,Name,Price (₹),Change 1D %,1M %,1Y %,12-1 momentum %,Relative volume,Market cap (₹ cr),P/E,From 52-week high %,RSI (14),Filter flags,EPS growth % (TV)");
+  const r = row(a, "SAMPLE-A"); assert.ok(lines[2].startsWith("SAMPLE-A,Sample Company A," + [r.price, r.chg_1d, r.ret_1m, r.ret_1y, r.ret_12_1, r.rel_volume, r.market_cap_cr, r.pe, r.pct_from_high, r.rsi].join(",") + ","), lines[2]);   // as the engine sent them: no rounding, no sign, no grouping
+  assert.ok(!/NaN|undefined|null/.test(out.text)); assert.ok(!SUMMARY.test(out.text));
+  assert.strictEqual(ScreenerModel.csv({}, fx().pending, NOW), null); assert.strictEqual(ScreenerModel.csv({}, fx().first, NOW), null); assert.strictEqual(ScreenerModel.csv({}, fx().holdings_empty, NOW), null); assert.strictEqual(ScreenerModel.csv({}, fx().dead, NOW), null);
+  const all = ScreenerModel.csv({all: true}, a, NOW).text.split("\r\n"); assert.ok(all[1].includes("Momentum score in this list") && all[1].includes("EPS growth % (TV)") && !all[1].includes("Summary"));
+  const g = clone(a); g.rows[0].name = "=HYPERLINK(1)"; g.rows[1].name = "+1"; g.rows[2].name = 'a "quoted", name'; const t = ScreenerModel.csv({}, g, NOW).text;
+  assert.ok(t.includes(",'=HYPERLINK(1),") && t.includes(",'+1,") && t.includes(',"a ""quoted"", name",'));
+  const sorted = ScreenerModel.csv({sort: {key: "price", dir: "asc"}, filters: [{col: "pe", op: ">", value: 20}]}, a, NOW).text.split("\r\n").slice(2, -1).map((l) => l.split(",")[0]);
+  assert.deepStrictEqual(sorted, ["SAMPLE-D", "SAMPLE-A", "SAMPLE-E"], "the file holds the rows you see, in the order you see them");
+  const us = ScreenerModel.csv({list: "SP500_US"}, fx().us, NOW); assert.strictEqual(us.name, "screener-SP500_US-2026-12-15.csv"); assert.ok(us.text.split("\r\n")[1].includes("Price ($)"));
+});
+check("the CSV's file name and first line use the engine's day and zone, not the browser's", () => {
+  const a = clone(fx().complete); a.generated_at = "2026-12-15T20:00:00+00:00";   // 01:30 on the 16th in India
+  assert.strictEqual(ScreenerModel.csv({}, a, NOW).name, "screener-NIFTY50-2026-12-16.csv");
+  assert.match(ScreenerModel.csv({}, a, NOW).text.split("\r\n")[0], /updated 16 Dec, 01:30 IST$/);
+});
+check("the details of a row: position, figures, the followed investor, the stock page link for NSE stocks only", () => {
+  const a = fx().complete, list = ScreenerModel.rows(a, {sort: {key: "symbol", dir: "asc"}}).rows, i = list.findIndex((r) => r.symbol === "SAMPLE-C"), d = ScreenerModel.drawer(list[i], a, list, i);
+  assert.strictEqual(d.title, "SAMPLE-C"); assert.strictEqual(d.position, "3 of 6"); assert.strictEqual(d.price.text, "₹166.84"); assert.strictEqual(d.change.text, list[i].cells.chg_1d.text);
+  assert.strictEqual(d.link, "#research?stock=SAMPLE-C"); assert.strictEqual(d.linkNote, null); assert.strictEqual(d.asOf, "Prices up to 14 Dec 2026"); assert.strictEqual(d.error, null);
+  assert.ok(d.figures.some((f) => f.label === "Momentum score in this list" && /^[−\d]/.test(f.value))); assert.ok(d.figures.some((f) => f.label === "P/E" && f.value === NA));
+  assert.strictEqual(d.deal, "Bought by Sample Investor One " + MARKUP + " in a disclosed deal in the last 30 days."); assert.ok(d.spark.length === 60 && d.spark.every((x) => typeof x === "number"));
+  assert.strictEqual(ScreenerModel.drawer(list[0], a, list, 0).deal, null);
+  const us = fx().us, ul = ScreenerModel.rows(us, {}).rows, ud = ScreenerModel.drawer(ul[0], us, ul, 0);
+  assert.strictEqual(ud.link, null); assert.strictEqual(ud.linkNote, "The stock page covers NSE stocks only."); assert.ok(!ud.figures.some((f) => f.label.includes("₹")) && !ud.figures.some((f) => f.label === "Filter flags"));
+  const odd = clone(list[0]); odd.symbol = "../x"; assert.strictEqual(ScreenerModel.drawer(odd, a, list, 0).link, null);
+  const wait = fx().pending, wl = ScreenerModel.rows(wait, {}).rows; assert.strictEqual(ScreenerModel.drawer(wl[0], wait, wl, 0).figures.find((f) => f.label === "Momentum score in this list").value, WAIT);
+  assert.strictEqual(ScreenerModel.drawer(null, a, [], -1).position, NA);
+});
+check("a held list's rows come first or last as the engine sent them, and a tied sort keeps the engine's order", () => {
+  const a = clone(fx().complete); a.rows.forEach((r) => { r.pe = 10; });
+  assert.deepStrictEqual(ScreenerModel.rows(a, {sort: {key: "pe", dir: "asc"}}).rows.map((r) => r.symbol), a.rows.map((r) => r.symbol));
+  assert.deepStrictEqual(ScreenerModel.rows(a, {sort: {key: "pe", dir: "desc"}}).rows.map((r) => r.symbol), a.rows.map((r) => r.symbol));
+});
+check("no output of the model holds NaN, undefined, null or n/a as text, for any fixture and any view", () => {
+  const views = [{}, {all: true}, {preset: "momentum"}, {preset: "oversold", all: true}, {sort: {key: "mom_score", dir: "desc"}, all: true}, {filters: [{col: "pe", op: ">", value: 1}]}];
+  for (const [k, a] of Object.entries(fx())) {
+    const outs = [ScreenerModel.head(a, NOW, "NIFTY50"), ScreenerModel.presets(a, "IN"), ScreenerModel.presets(a, "US")];
+    for (const v of views) { const m = ScreenerModel.rows(a, v); outs.push(m, ScreenerModel.columnsFor(a, v).map((c) => c.label), ScreenerModel.csv(v, a, NOW)); m.rows.forEach((r, i) => outs.push(ScreenerModel.drawer(r, a, m.rows, i))); }
+    for (const s of strings(outs)) assert.ok(!/\bNaN\b|\bundefined\b|\bnull\b|n\/a/.test(s), k + ": " + s);
+  }
+});
+check("the model is pure: it reads no clock of its own, and the same input gives the same output in every zone", () => {
+  const a = fx().complete, one = JSON.stringify([ScreenerModel.head(a, NOW), ScreenerModel.rows(a, {all: true}), ScreenerModel.csv({}, a, NOW)]);
+  const real = Date.now; Date.now = () => { throw new Error("the model read the real clock"); };
+  try { assert.strictEqual(JSON.stringify([ScreenerModel.head(a, NOW), ScreenerModel.rows(a, {all: true}), ScreenerModel.csv({}, a, NOW)]), one); } finally { Date.now = real; }
+  assert.ok(Object.isFrozen(ScreenerModel) && Object.isFrozen(ScreenerModel.COLUMNS) && ScreenerModel.COLUMNS.every((c) => Object.isFrozen(c)) && Object.isFrozen(ScreenerModel.PRESETS));
+  assert.throws(() => { "use strict"; ScreenerModel.COLUMNS.push({}); });
+});
+check("the columns are today's, minus Summary (TV), with the honest labels", () => {
+  const keys = ScreenerModel.COLUMNS.map((c) => c.key);
+  assert.deepStrictEqual(keys, ["symbol", "industry", "price", "chg_1d", "ret_1w", "ret_1m", "ret_6m", "ret_1y", "ret_12_1", "volume", "rel_volume", "market_cap_cr", "pe", "div_yield", "pct_from_high", "rsi", "atr_pct", "band", "above_200", "held", "deal", "avg_turnover_cr", "mom_score", "mom_eligible", "filter_flags", "filter_block", "tv_sector", "tv_industry", "tv_eps_growth"]);
+  for (const c of ScreenerModel.COLUMNS) { assert.ok(["stock", "text", "num", "pct", "bool"].includes(c.type), c.key); for (const k of ["key", "label", "short", "type", "dec", "tone", "tip", "def", "india", "tv"]) assert.ok(k in c, c.key + "." + k); }
+  assert.strictEqual(ScreenerModel.COLUMNS.find((c) => c.key === "mom_eligible").label, "Passes the factor screen's rules");
+  assert.ok(!ScreenerModel.COLUMNS.some((c) => /\b(buy|sell|order|trade|invest|watch)\b/i.test(c.label + " " + c.short)), "no column heading reads like an order");
+  assert.deepStrictEqual(ScreenerModel.COLUMNS.filter((c) => c.india).map((c) => c.key), ["market_cap_cr", "band", "held", "deal", "avg_turnover_cr", "filter_flags", "filter_block"]);
+});
+check("the model's file names no storage, no network, no clock and no sending helper", () => {
+  const src = fs.readFileSync(path.join(dir, "pages", "screener-model.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  for (const bad of [/localStorage|sessionStorage|document\.|window\.location|indexedDB/, /\bfetch\b|XMLHttpRequest|sendBeacon/, /Date\.now|new Date\(\)|new Date\(NaN\)/, /\bpost\s*\(|replayPost|replayGet|\bApi\./, /\/api\//, /tv_summary/, /Strong (buy|sell)/])
+    assert.ok(!bad.test(src), String(bad));
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
