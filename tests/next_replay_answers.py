@@ -611,7 +611,10 @@ earlier answers, taken from the real router over the same fakes, in replays of t
                                            a tool's 202 answer (its thread held until the answer is taken, so it never depends on timing), a look-up while it runs (409, the engine's words), the
                                            two finished jobs, a tool while a step holds the replay (409), a tool refused because a start holds the engine's one exclusive slot (202, ok false, not recorded), the stored results of the replay day
                                            and none
-  claude_none / claude_two / blind_partial   snapshots: no earlier answer and no key, two earlier answers (one per replay day) with a complete blind test, and an interrupted blind test"""
+  claude_none / claude_two / blind_partial   snapshots: no earlier answer and no key, two earlier answers (one per replay day) with a complete blind test, and an interrupted blind test
+  ask_answer / ask_snapshot                  POST ask with the stock SAMPLE-A through the real `claude.ask` and the fake client (the entry: date, summary, recommendations, model, hindsight), and the replay read after it
+                                             (one earlier answer, `claude_presses` 1)
+  ask_no_key / ask_ended / ask_busy          the route's refusals: no key (403), the replay has ended (400), a step holds the replay (409)"""
 ANNOUNCEMENTS = [
     {"id": "1", "symbol": "SAMPLE-A", "company": "Sample Company A", "at": "2026-07-20 10:15:00", "category": "Board Meeting", "text": "Sample Company A will meet to consider the results.", "file": "https://example.invalid/files/a1.pdf"},
     {"id": "2", "symbol": "SAMPLE-A", "company": "Sample Company A", "at": "2026-07-22 11:00:00", "category": "Outcome of Board Meeting", "text": "Results approved. See the attachment.", "file": "javascript:alert(1)"},
@@ -757,4 +760,32 @@ def build_tools(root: Path) -> dict[str, Any]:
         app, r, slug = _tools_app(root / "claude-partial", key=KEY, client=_Claude())
         out["blind_partial"] = _snapshot(r, slug)
         assert out["blind_partial"]["blind_test"]["partial"] is True and "(partial, 2 of 5 cases)" in out["blind_partial"]["blind_test"]["verdict"]
+
+        # Ask Claude (task 7): one paid call, through the real `claude.ask` with the fake client; every refusal the route has for it
+        app, r, slug = _tools_app(root / "ask", key=KEY, client=_Claude())
+        _stepped(app, r, slug)
+        st, out["ask_answer"] = _post(r, slug, "ask", {"ticker": "SAMPLE-A"})
+        assert st == 200 and out["ask_answer"]["hindsight"] is True and out["ask_answer"]["date"] == "2026-07-01" and out["ask_answer"]["recommendations"], (st, out["ask_answer"])
+        st, out["ask_snapshot"] = _ask(r, "GET", f"/replay/api/trial/{slug}")
+        assert st == 200 and out["ask_snapshot"]["claude"] == [out["ask_answer"]] and out["ask_snapshot"]["claude_presses"] == 1
+        st, body = _post(r, slug, "end", {})
+        assert st == 200
+        st, body = _post(r, slug, "ask", {})
+        assert st == 400
+        out["ask_ended"] = _error(st, body)
+        app, r, slug = _tools_app(root / "ask-nokey")
+        st, body = _post(r, slug, "ask", {})
+        assert st == 403
+        out["ask_no_key"] = _error(st, body)
+        gate = Gate()
+        app, r, slug = _tools_app(root / "ask-busy", key=KEY, client=_Claude(), gate=gate)
+        gate.arm()                                                      # a replay step holds the replay: an ask for it answers 409 in the engine's words
+        st, j = _post(r, slug, "step", {"by": "month"})
+        assert st == 202 and gate.entered.wait(10)
+        st, body = _post(r, slug, "ask", {"ticker": "SAMPLE-A"})
+        assert st == 409
+        out["ask_busy"] = _error(st, body)
+        gate.let_go()
+        _wait(app.jobs[j["id"] - 1])
+        assert out["ask_busy"]["__error"]["message"].startswith("A step is running")
     return out

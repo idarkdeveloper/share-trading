@@ -1032,9 +1032,9 @@ check("view: the view holds no form, no storage, no network call, no inline hand
     assert.ok(!/<form\b|\bfetch\b|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|indexedDB|\.submit\(|Paper trading only|onclick|onsubmit/.test(code), f);
     assert.ok(!/replay\/api|replayPost|replayGet|\/api\//.test(code), f + " names no address");
     assert.ok(!/Date\.now\(|new Date\(\)/.test(code.replace(/now:\s*function \(\) \{ return Date\.now\(\); \}/g, "")), f + " reads no clock of its own");
-    const table = ['"order": {send: function (R, s, b) { return R.order(s, b); }},', '"auto-stop": {send: function (R, s, b) { return R.autoStop(s, b.on); }},', '"tool": {send: function (R, s, b) { return R.tool(s, b.kind, b.years); }, job: "replay_tool"}'];   // the one place the view names a change a section may ask for
+    const table = ['"order": {send: function (R, s, b) { return R.order(s, b); }},', '"auto-stop": {send: function (R, s, b) { return R.autoStop(s, b.on); }},', '"tool": {send: function (R, s, b) { return R.tool(s, b.kind, b.years); }, job: "replay_tool"},', '"ask": {send: function (R, s, b) { return R.ask(s, b.ticker); }}'];   // the one place the view names a change a section may ask for
     let rest = code; table.forEach((l) => { assert.strictEqual(f === "replay-trial.js" ? rest.split(l).length - 1 : 0, f === "replay-trial.js" ? 1 : 0, l); rest = rest.split(l).join(""); });
-    assert.ok(!/kill|halt\(|approv|settings|\.order\(|autoStop|\.ask\(|\.tool\(|groww/i.test(rest.replace(/halted|halt:/g, "")), f + " reaches nothing but a step, End, the three changes of the table and reads: " + (/kill|approv|settings|groww/i.exec(code) || [""])[0]);
+    assert.ok(!/kill|halt\(|approv|settings|\.order\(|autoStop|\.ask\(|\.tool\(|groww/i.test(rest.replace(/halted|halt:/g, "")), f + " reaches nothing but a step, End, the four changes of the table and reads: " + (/kill|approv|settings|groww/i.exec(code) || [""])[0]);
   }
   const code = fs.readFileSync(path.join(dir, "pages", "replay-trial.js"), "utf8"); assert.strictEqual((code.match(/Replay\.step\(/g) || []).length, 1); assert.strictEqual((code.match(/Replay\.end\(/g) || []).length, 1);
   assert.strictEqual((code.match(/Jobs\.watch\(/g) || []).length, 2, "every step and every job-backed change goes through the one poller"); assert.ok(!/setInterval|while \(true\)/.test(code), "no second poller");
@@ -1145,7 +1145,7 @@ check("hook: leaving while a change has no answer keeps the page off when it is 
 check("mechanism: a section holds no POST method: its context has no service and its api is the reads only and frozen; a disguised or aliased call cannot send", async () => {
   const r = sectionRig({trial: tx.stepped}); await r.open(); const c = r.box.ctx;
   assert.deepStrictEqual(Object.keys(c.api).sort(), ["cost", "deals", "job", "lookup", "news", "size", "tools"]); assert.ok(Object.isFrozen(c.api));
-  assert.deepStrictEqual(Object.keys(c).sort(), ["alive", "api", "busy", "change", "day", "ended", "halted", "held", "page", "read", "redraw", "slot", "slug", "snap"], "nothing else is handed to a section");
+  assert.deepStrictEqual(Object.keys(c).sort(), ["alive", "api", "busy", "change", "day", "ended", "halted", "held", "page", "read", "redraw", "sent", "slot", "slug", "snap"], "nothing else is handed to a section");
   const alias = c.api; let thrown = 0;
   for (const name of ["order", "autoStop", "tool", "step", "end", "ask", "start", "or" + "der", "auto" + "Stop", "re" + "play", "Replay", "service", "post"]) {
     assert.strictEqual(alias[name], undefined, name); assert.strictEqual(c[name], undefined, name);
@@ -1775,14 +1775,14 @@ check("tools model: the boxes are checked by the engine's own rules before anyth
 const Tools = require(path.join(dir, "pages", "replay-tools.js"));
 function toolsRig(over) {
   over = over || {};
-  const r = deskRig(over), log = {lookup: [], news: [], deals: [], size: [], cost: [], tools: [], tool: [], search: [], mount: [], destroyed: 0}, gates = {};
+  const r = deskRig(over), log = {lookup: [], news: [], deals: [], size: [], cost: [], tools: [], tool: [], ask: [], search: [], mount: [], destroyed: 0}, gates = {};
   const mk = (name, rec, dflt) => (...a) => {
     rec.push(clone(a)); r.log.push(name); const src = over[name] !== undefined ? over[name] : dflt, i = rec.length, v = typeof src === "function" ? src(i, a) : Array.isArray(src) ? src[Math.min(i - 1, src.length - 1)] : src;
     const run = () => (v instanceof Error ? Promise.reject(v) : v && v.__error ? Promise.reject(rejection(v)) : v && v.__reject ? Promise.reject(v.__reject) : Promise.resolve(clone(v)));
     return gates[name] ? gates[name].p.then(run) : run();
   };
   Object.assign(r.deps.Replay, {lookup: mk("lookup", log.lookup, tl.lookup), news: mk("news", log.news, tl.news), deals: mk("deals", log.deals, (i, a) => (a[1] && a[1].ticker ? tl.deals_stock : tx.deals)), size: mk("size", log.size, tl.size),
-    cost: mk("cost", log.cost, tl.cost), tools: mk("tools", log.tools, tl.tools_none), tool: mk("tool", log.tool, tl.tool_job)});
+    cost: mk("cost", log.cost, tl.cost), tools: mk("tools", log.tools, tl.tools_none), tool: mk("tool", log.tool, tl.tool_job), ask: mk("ask", log.ask, tl.ask_answer)});
   const Research = {search: (q) => { log.search.push(q); return Promise.resolve(clone(over.searchTools ? over.searchTools(q) : [{symbol: "SAMPLE-A", name: "Sample Company A"}, {symbol: "SAMPLE-D", name: "<img src=x onerror=alert(1)>"}])); }};
   const Chart = {mount: (el, o) => { log.mount.push(clone(o)); return {update() {}, destroy() { log.destroyed++; }}; }};
   Tools.create({Model: ToolsModel, Research, Toast: r.deps.Toast, Jobs: ReplayJobs, Chart, Sections: () => r.sections, setTimeout: r.T.set, clearTimeout: r.T.clear}).forEach((e) => r.sections.push(e));
@@ -1809,7 +1809,7 @@ check("tools sections: an open replay draws the five sections, each in its own s
   assert.ok(r.text("rp-claude").includes(HINDSIGHT)); assert.ok(r.text("rp-tools").includes("lost when") && r.text("rp-tools").includes("replay day")); assert.ok(/data-action="runsignal"/.test(r.root.html("rp-tools")) && /data-action="runfactor"/.test(r.root.html("rp-tools")));
   assert.ok(/data-action="lookup"/.test(r.root.html("rp-lookup")) && /data-action="size"/.test(r.root.html("rp-size")) && /data-action="cost"/.test(r.root.html("rp-cost")));
   assert.strictEqual(r.fieldOf("rp-tools", "years").value, "3"); assert.strictEqual(r.fieldOf("rp-size", "risk").value, "1"); assert.strictEqual(r.fieldOf("rp-size", "max").value, "10"); assert.strictEqual(r.fieldOf("rp-cost", "costamount").value, "25000");
-  const all = r.root.all(); assert.ok(!/<form\b/i.test(all) && !/<[a-z][^>]*\son[a-z]+\s*=/i.test(all.replace(/"[^"]*"/g, '""')), "no form, no inline handler"); assert.ok(!/What this means/i.test(["rp-tools", "rp-lookup", "rp-size", "rp-cost", "rp-claude"].map((id) => r.text(id)).join(" ")), "no browser-made reading"); assert.ok(!/Ask Claude|data-action="ask"/.test(r.root.html("rp-claude")), "no Ask button yet");
+  const all = r.root.all(); assert.ok(!/<form\b/i.test(all) && !/<[a-z][^>]*\son[a-z]+\s*=/i.test(all.replace(/"[^"]*"/g, '""')), "no form, no inline handler"); assert.ok(!/What this means/i.test(["rp-tools", "rp-lookup", "rp-size", "rp-cost", "rp-claude"].map((id) => r.text(id)).join(" ")), "no browser-made reading"); assert.ok(/Ask Claude/.test(r.text("rp-claude")) && /data-action="ask"/.test(r.root.html("rp-claude")), "the Ask control is in the Claude section");
   assert.deepStrictEqual(r.tlog.tool, []); assert.deepStrictEqual(r.tlog.lookup, [], "nothing is looked up until asked"); assert.deepStrictEqual(r.tlog.news, []); assert.strictEqual(r.tlog.tools.length, 1, "the day's stored results are read once"); assert.deepStrictEqual(r.trapped, []); r.view.leave();
 });
 check("tools sections: the hindsight sentence is on every view and the blind-ticker line whenever a blind test is set", async () => {
@@ -1953,9 +1953,9 @@ check("tools: the section files hold no form, no storage, no outside request, no
   for (const f of ["replay-tools.js", "replay-tools-model.js"]) {
     const code = fs.readFileSync(path.join(dir, "pages", f), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
     assert.ok(!/<form\b|\bfetch\b|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|indexedDB|\.submit\(|\bconfirm\(|\bprompt\(|\balert\(|onclick|onsubmit|oninput|onchange|Paper trading only|replayPost|replayGet|replay\/api|\/api\/|innerHTML\s*=\s*[^;]*\bnews\b/.test(code), f);
-    assert.ok(!/Date\.now\(|new Date\(/.test(code), f + " reads no clock"); assert.ok(!/\bask\b\s*[:(]|"ask"|'ask'/.test(code), f + " has no Ask");
+    assert.ok(!/Date\.now\(|new Date\(/.test(code), f + " reads no clock");
   }
-  scanSection("replay-tools.js", 1);
+  scanSection("replay-tools.js", 2);
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8"), order = ["pages/stock-model.js", "pages/replay-trial.js", "pages/replay-desk.js", "pages/replay-tools-model.js", "pages/replay-tools.js", "pages/replay.js"].map((x) => html.indexOf("/next/static/" + x));
   assert.ok(order.every((i) => i >= 0) && order.slice().sort((a, b) => a - b).join() === order.join(), "script order: " + order);
   const css = fs.readFileSync(path.join(dir, "styles", "replay.css"), "utf8"); assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css)); assert.ok(/rp-kv|rp-pre/.test(css));
@@ -2133,6 +2133,173 @@ check("review mutants: a tool press on an ended replay, a Use on order from anot
   d.press("cost"); await flushN(12); await stepOn(d); d.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => "usecost"} : null)}); await flushN(); assert.deepStrictEqual(dused, [], "no Use on order from a cost result of another day"); d.view.leave();
   const t = toolsRig({rig: {trial: [tx.stepped, next], jobs: (i, a) => (a[0] === 7 ? Object.assign(clone(tl.tool_job), {id: 7}) : tx.step_done)}, tool: Object.assign(clone(tl.tool_job), {id: 7})}); await t.open(); await flushN(12); t.press("runsignal"); await flushN(14); const reads = t.calls.job.length; t.root.press("step", "month", true); await flushN(); await t.T.runAll(5); assert.strictEqual(t.calls.step.length, 0, "a step cannot move the day behind a running tool"); assert.ok(t.calls.job.every((id) => id === 7), "only the tool's own job is read"); assert.ok(reads >= 1); t.view.leave();
 });
+
+// ======================= task 7: Ask Claude about this day (one paid call per confirmed press, never resent) ==============================================================
+function askAnswer(day, over) { return Object.assign(clone(tl.ask_answer), {date: day || "2026-08-01"}, over || {}); }
+function afterAsk(snap, entry) { const s = clone(snap); s.claude = s.claude.concat([entry]); s.claude_presses = (s.claude_presses || 0) + 1; return s; }
+const ASK_BODY = (r) => r.tlog.ask.map((a) => a[1]);
+async function askOpen(over) { const r = toolsRig(over); await r.open(); await flushN(12); return r; }
+async function pressAsk(r) { const ok = r.press("ask"); await flushN(12); return ok; }
+const askOff = (r) => /<button[^>]*data-action="ask"[^>]*\sdisabled/.test(r.root.html("rp-claude"));
+const stepOff = (r) => /<button[^>]*data-step="week"[^>]*\sdisabled/.test(r.root.html("rp-head")) && /<button[^>]*data-action="end"[^>]*\sdisabled/.test(r.root.html("rp-head"));
+
+check("ask model: the confirmation says Paid call, may use hindsight, the replay day, the exact share sent (or none), and nothing else is sent", () => {
+  const snap = tx.stepped, d = ToolsModel.askConfirmation(snap, "SAMPLE-A", {sent: 2});
+  assert.strictEqual(d.title, "Ask Claude about " + STEPPED_DAY + "?"); assert.ok(/Paid call/.test(d.body) && /may use hindsight/.test(d.body), d.body); assert.ok(/Anthropic key/.test(d.body) && /announcements and deals/.test(d.body) && /Cancel/.test(d.body));
+  assert.strictEqual(d.confirmLabel, "Ask Claude (paid call)"); assert.strictEqual(rowOf(d, "Share sent"), "SAMPLE-A"); assert.strictEqual(rowOf(d, "Replay date"), STEPPED_DAY); assert.ok(rowOf(d, "Replay")); assert.strictEqual(rowOf(d, "Asks so far in this replay"), "1"); assert.strictEqual(rowOf(d, "Asks sent from this page"), "2");
+  const n = ToolsModel.askConfirmation(snap, null, {sent: 0}); assert.strictEqual(rowOf(n, "Share sent"), "none"); assert.ok(/No share is sent/.test(n.body), "it says plainly that no share is sent");
+  assert.strictEqual(rowOf(ToolsModel.askConfirmation(snap, "SAMPLE-A"), "Asks sent from this page"), "0");
+  assert.ok(!/SAMPLE-A/.test(JSON.stringify(n)), "no share named when none is sent");
+});
+check("ask model: the stock box is checked by the engine's rule; an empty box is no share; anything odd sends nothing", () => {
+  assert.deepStrictEqual(ToolsModel.askCheck(""), {ok: true, ticker: null}); assert.deepStrictEqual(ToolsModel.askCheck("   "), {ok: true, ticker: null}); assert.deepStrictEqual(ToolsModel.askCheck(" sample-a "), {ok: true, ticker: "SAMPLE-A"}); assert.deepStrictEqual(ToolsModel.askCheck("m&m"), {ok: true, ticker: "M&M"});
+  for (const bad of ["<b>x</b>", ".X", "A B", "X".repeat(21), "a;b"]) assert.strictEqual(ToolsModel.askCheck(bad).ok, false, bad); assert.strictEqual(ToolsModel.askCheck(null).ok, true); assert.strictEqual(ToolsModel.askCheck(5).ok, false);
+});
+check("ask: the section shows the Ask control with an empty, visible stock box, the paid-call and hindsight words, the page's count of asks sent and the earlier answers with the warning and the blind-ticker line", async () => {
+  const r = await askOpen({rig: {trial: tx.stepped}}); const html = r.root.html("rp-claude"), t = strip(html);
+  assert.ok(/data-action="ask"/.test(html) && !askOff(r)); assert.strictEqual(r.fieldOf("rp-claude", "asktick").value, ""); assert.ok(/Ask Claude/.test(t) && /paid call/i.test(t) && /hindsight/.test(t)); assert.ok(t.includes(HINDSIGHT) && t.includes("Blind-ticker test ("));
+  assert.ok(/Asks sent from this page since it was opened: 0/.test(t), t); assert.ok(/Share to send: none/.test(t) || /No share is sent/.test(t), "it says plainly that no share is sent"); assert.ok(!/went the way it said|calls went/i.test(t), "no browser-made score");
+  assert.deepStrictEqual(r.tlog.ask, [], "nothing is sent until a confirmed press"); assert.deepStrictEqual(r.calls.dialog, []); assert.deepStrictEqual(r.trapped, []); r.view.leave();
+});
+check("ask: the button is off without a key and on an ended replay (with the engine's reason), and a click that slips through sends nothing and opens nothing", async () => {
+  const n = await askOpen({rig: {trial: tl.claude_none, slug: tl.claude_none.trial.slug}}); assert.ok(askOff(n), "no key: off"); assert.ok(n.text("rp-claude").includes("Needs ANTHROPIC_API_KEY in .env"));
+  n.press("ask", true); await flushN(12); assert.deepStrictEqual(n.calls.dialog, []); assert.deepStrictEqual(n.tlog.ask, []); n.view.leave();
+  const e = await askOpen({rig: {trial: tx.ended, slug: tx.ended.trial.slug}}); assert.ok(!/data-action="ask"/.test(e.root.html("rp-claude")), "ended: no button"); assert.ok(/ended/.test(e.text("rp-claude")) && /Ask Claude/.test(e.text("rp-claude")));
+  e.root.fire("click", {closest: (sel) => (sel === "button[data-action]" ? {getAttribute: () => "ask", disabled: false} : null)}); await flushN(12); assert.deepStrictEqual(e.calls.dialog, []); assert.deepStrictEqual(e.tlog.ask, []); assert.deepStrictEqual(e.trapped, []); e.view.leave();
+});
+check("ask: a press opens the confirmation (no stock: 'none'); No and Escape send nothing and the person may press again; Enter in the box never asks", async () => {
+  const r = await askOpen({rig: {trial: tx.stepped}}); assert.ok(await pressAsk(r)); assert.strictEqual(r.calls.dialog.length, 1); const d = dlgOf(r);
+  assert.ok(/Paid call/.test(d.body) && /may use hindsight/.test(d.body) && d.title === "Ask Claude about " + STEPPED_DAY + "?" && rowOf(d, "Share sent") === "none" && rowOf(d, "Replay date") === STEPPED_DAY);
+  r.dialog.answer(false); await flushN(12); assert.deepStrictEqual(r.tlog.ask, [], "No sends nothing"); assert.ok(!askOff(r), "the button is back"); assert.strictEqual(r.calls.trial, 1, "nothing was read again either");
+  assert.ok(await pressAsk(r)); r.view.leave(); assert.strictEqual(r.calls.cancelOpen, 1, "leaving closes the box (Escape's answer)"); await flushN(12); assert.deepStrictEqual(r.tlog.ask, []);
+  const e = await askOpen({rig: {trial: tx.stepped}}); e.typeAt("rp-claude", "asktick", "SAMPLE-A"); const ev = e.enter("rp-claude", "asktick"); await flushN(12); assert.strictEqual(ev.prevented, true); assert.deepStrictEqual(e.calls.dialog, [], "Enter opens no confirmation"); assert.deepStrictEqual(e.tlog.ask, []); e.view.leave();
+});
+check("ask: one confirmed press sends exactly one ask whose stock is exactly what the box and the confirmation showed, then the replay is read again and the answer is on top with the day it was asked on", async () => {
+  const entry = askAnswer("2026-08-01", {summary: "ASKSUMMARY <img src=x onerror=alert(2)>", recommendations: [{action: "buy", ticker: "SAMPLE-D", headline: "Steady", rationale: "r1", confidence: "medium"}]});
+  const r = await askOpen({rig: {trial: [tx.stepped, afterAsk(tx.stepped, entry)]}, ask: entry}); r.typeAt("rp-claude", "asktick", " sample-a "); assert.ok(await pressAsk(r)); const d = dlgOf(r); assert.strictEqual(rowOf(d, "Share sent"), "SAMPLE-A"); assert.deepStrictEqual(r.tlog.ask, [], "nothing before Yes");
+  r.dialog.answer(true); await flushN(14); assert.deepStrictEqual(r.tlog.ask, [[r.slug, "SAMPLE-A"]], "one ask, exactly the stock the confirmation named"); assert.ok(r.calls.trial >= 3, "the replay is read once more before the send and once after");
+  const html = r.root.html("rp-claude"), t = strip(html), first = t.indexOf(STEPPED_DAY + " · may include hindsight"); assert.ok(first >= 0 && t.includes("ASKSUMMARY") && t.includes("Steady")); assert.ok(!/<img src=x/.test(html) && html.includes("&lt;img src=x onerror=alert(2)&gt;"), "Claude's words are escaped");
+  assert.ok(/Asks sent from this page since it was opened: 1/.test(t), t); assert.ok(t.includes(HINDSIGHT)); assert.ok(/2 asks in this replay/.test(t), t); assert.ok(!askOff(r)); assert.deepStrictEqual(r.trapped, []); assert.strictEqual(r.stat.maxInflight, 1);
+  assert.ok(!r.press("ask") || r.calls.dialog.length === 2, "a second answer needs its own press and confirmation"); await flushN(12); assert.strictEqual(r.tlog.ask.length, 1, "no ask without Yes"); r.view.leave();
+});
+check("ask: with no stock the body says so; a stock typed while the confirmation is open does not change what is sent (the box the person confirmed wins)", async () => {
+  const r = await askOpen({rig: {trial: [tx.stepped, afterAsk(tx.stepped, askAnswer())]}}); assert.ok(await pressAsk(r)); assert.strictEqual(rowOf(dlgOf(r), "Share sent"), "none");
+  r.typeAt("rp-claude", "asktick", "SAMPLE-B"); r.dialog.answer(true); await flushN(14); assert.deepStrictEqual(r.tlog.ask, [[r.slug, null]], "the confirmed value (none) was sent, not the later edit"); r.view.leave();
+  const q = await askOpen({rig: {trial: [tx.stepped, afterAsk(tx.stepped, askAnswer())]}}); q.typeAt("rp-claude", "asktick", "SAMPLE-A"); assert.ok(await pressAsk(q)); q.typeAt("rp-claude", "asktick", ""); q.typeAt("rp-claude", "asktick", "SAMPLE-C"); q.dialog.answer(true); await flushN(14);
+  assert.deepStrictEqual(q.tlog.ask, [[q.slug, "SAMPLE-A"]], "the dialog's value wins"); assert.strictEqual(rowOf(dlgOf(q), "Share sent"), "SAMPLE-A"); q.view.leave();
+});
+check("ask: a stock that is not a ticker, or typed text that cannot be sent, opens nothing and sends nothing", async () => {
+  const r = await askOpen({rig: {trial: tx.stepped}}); for (const bad of ["<b>x</b>", ".X", "a b", "Z".repeat(30)]) { r.typeAt("rp-claude", "asktick", bad); await pressAsk(r); } assert.deepStrictEqual(r.calls.dialog, []); assert.deepStrictEqual(r.tlog.ask, []); assert.ok(/not a valid ticker/.test(r.noteOf("rp-claude")), r.noteOf("rp-claude")); r.view.leave();
+});
+check("ask: while the ask is out every other replay control is off, the page says an answer is awaited, a second press sends nothing, and the long time limit is the service's", async () => {
+  const r = await askOpen({rig: {trial: [tx.stepped, afterAsk(tx.stepped, askAnswer())]}}); const g = r.tgate("ask"); r.typeAt("rp-claude", "asktick", "SAMPLE-A"); await pressAsk(r); r.dialog.answer(true); await flushN(14); assert.strictEqual(r.tlog.ask.length, 1);
+  assert.ok(stepOff(r), "step and End are off"); assert.ok(/data-step="year"[^>]*\sdisabled/.test(r.root.html("rp-head"))); for (const id of LATER) assert.ok("inert" in r.root.slots[id].attrs, id + " is off"); assert.ok(askOff(r), "the Ask button is off");
+  assert.ok(/waiting/i.test(r.said()) && /Claude/.test(r.said()) && /nothing is sent again/i.test(r.said()), r.said()); assert.ok(/waiting/i.test(r.noteOf("rp-claude") || "") || /waiting/i.test(r.text("rp-claude")), "the Ask section says it too");
+  assert.strictEqual(r.press("ask", true), true); await flushN(12); assert.strictEqual(r.tlog.ask.length, 1, "a second press while one is out sends nothing"); assert.strictEqual(r.calls.dialog.length, 1, "and opens nothing");
+  r.root.press("step", "week", true); r.root.press("end", null, true); r.press("runsignal", true); r.press("lookup", true); r.press("size", true); r.press("cost", true); r.press("news", true); r.typeAt("rp-lookup", "lookup", "SAMPLE-A"); r.enter("rp-lookup", "lookup"); await flushN(12);
+  assert.deepStrictEqual([r.calls.step.length, r.calls.end.length, r.tlog.tool.length, r.tlog.lookup.length, r.tlog.size.length, r.tlog.cost.length, r.tlog.news.length, r.dlog.order.length, r.dlog.autoStop.length, r.calls.dialog.length], [0, 0, 0, 0, 0, 0, 0, 0, 0, 1], "nothing else is sent while the ask is out");
+  assert.ok(r.click(r.PLACE, null, true) !== undefined); await flushN(12); assert.strictEqual(r.calls.dialog.length, 1, "no order box either"); assert.strictEqual(r.stat.maxInflight, 1);
+  g.go(); await flushN(16); assert.ok(!stepOff(r) && !askOff(r)); for (const id of LATER) assert.ok(!("inert" in r.root.slots[id].attrs), id + " is back"); r.view.leave();
+});
+check("ask: the service sends the ask to the one address, with exactly the stock (or an empty body), and with the long AI time limit", async () => {
+  const c = rig({}), svc = ReplayService.create(c.Api); await svc.ask("sample-replay-one", "sample-a"); await svc.ask("sample-replay-one", null);
+  assert.deepStrictEqual(c.calls, [["POST", "/replay/api/trial/sample-replay-one/ask", {ticker: "SAMPLE-A"}], ["POST", "/replay/api/trial/sample-replay-one/ask", {}]]); assert.deepStrictEqual(c.limits, [120000, 120000], "two minutes: an AI call is slow");
+});
+check("ask: an answer that does not arrive in time, a dropped connection and an unreadable answer each say the call may have been made and may have been charged, read the replay again once and never send the ask again, not on a timer, a reload or a return", async () => {
+  const cases = [["timeout", {__reject: {status: 0, message: "The dashboard did not answer in time."}}], ["drop", {__reject: {status: 0, message: "Could not reach the engine."}}], ["unreadable", {__reject: {status: 200, message: "The engine's answer could not be read."}}], ["junk", "x"], ["wrongday", askAnswer("2026-01-01")]];
+  for (const [name, answer] of cases) {
+    const r = await askOpen({rig: {trial: tx.stepped}, ask: answer}); r.typeAt("rp-claude", "asktick", "SAMPLE-A"); await pressAsk(r); const t0 = r.calls.trial; r.dialog.answer(true); await flushN(16);
+    assert.strictEqual(r.tlog.ask.length, 1, name); const note = r.noteOf("rp-claude") + " " + r.text("rp-claude"), say = r.said(); assert.ok(/may (already )?have been made/.test(note) && /may (already )?have been charged/.test(note), name + ": " + note);
+    assert.ok(/may (already )?have been charged/.test(say) || /charged/.test(say), name + " (head): " + say); assert.ok(/not sent again|nothing was sent again/i.test(note), name); assert.strictEqual(r.calls.trial, t0 + 2, name + ": the replay is read again once after the send (the check before it is the other read)");
+    await r.T.runAll(); await flushN(12); assert.strictEqual(r.tlog.ask.length, 1, name + ": no timer sends it again"); assert.ok(!askOff(r) && !stepOff(r), name + ": the controls come back, for a new press");
+    r.view.leave(); await r.open(); await flushN(12); assert.strictEqual(r.tlog.ask.length, 1, name + ": a return to the page sends nothing"); assert.strictEqual(r.calls.dialog.length, 1); r.view.leave();
+  }
+});
+check("ask: a refusal of the engine (no key, ended, busy, an engine error) is shown in its words, nothing is sent again, and the engine's 5xx says the call may still have been charged", async () => {
+  for (const [name, answer, charged] of [["no key", tl.ask_no_key, false], ["ended", tl.ask_ended, true], ["busy", tl.ask_busy, false], ["500", {__error: {status: 500, message: "RuntimeError: Claude returned no recorded view"}}, true]]) {
+    const r = await askOpen({rig: {trial: tx.stepped}, ask: answer}); await pressAsk(r); r.dialog.answer(true); await flushN(14); const note = r.noteOf("rp-claude") || "", words = answer.__error.message;
+    assert.ok(note.includes(words), name + ": " + note); assert.strictEqual(/may (still |already )?have been charged/.test(note), charged, name + ": " + note); assert.strictEqual(r.tlog.ask.length, 1, name); await r.T.runAll(); await flushN(12); assert.strictEqual(r.tlog.ask.length, 1, name + ": never retried");
+    assert.ok(!askOff(r), name + ": the person may press again, with a new confirmation"); assert.strictEqual(r.calls.dialog.length, 1); assert.strictEqual(r.calls.trial, 2, name + ": a refusal changed nothing; only the check before the send read the replay"); r.view.leave();
+  }
+});
+check("ask: no ask is sent when the replay ended or moved while the person decided, or when it cannot be read; the check is made after Yes", async () => {
+  const ended = tx.ended, moved = nextDay(tx.stepped, "2026-09-01"), noKey = Object.assign(clone(tx.stepped), {claude_ready: false});
+  for (const [name, second] of [["ended", asSlug(ended, tx.stepped.trial.slug)], ["moved", moved], ["no key now", noKey], ["unreadable", {__error: {status: 500, message: "OSError: gone"}}]]) {
+    const r = await askOpen({rig: {trial: [tx.stepped, second]}}); await pressAsk(r); r.dialog.answer(true); await flushN(16); assert.deepStrictEqual(r.tlog.ask, [], name + ": nothing sent"); assert.ok(!askOff(r) || name === "ended" || name === "no key now", name); r.view.leave();
+  }
+});
+check("ask: the view makes the ask itself, only after a confirmation whose Share sent row it builds from the frozen body; a section cannot send one without it, show another stock, widen the body, or ask on another day", async () => {
+  const r = sectionRig({trial: [tx.stepped, tx.stepped, tx.stepped, tx.stepped]}); await r.open(); const c = r.box.ctx; let sent = []; r.deps.Replay.ask = (sl, t) => { sent.push([sl, t]); return Promise.resolve(askAnswer()); };
+  const dlg = (rows) => ({title: "Ask Claude about " + STEPPED_DAY + "?", body: "Paid call. It may use hindsight.", rows: rows || [], confirmLabel: "Ask Claude (paid call)"});
+  assert.ok((await c.change({kind: "ask", body: {ticker: "SAMPLE-A"}})).refused, "no dialog: refused"); assert.ok((await c.change({kind: "ask", body: {ticker: "<b>"}, dialog: dlg()})).refused, "not a ticker");
+  assert.ok((await c.change({kind: "ask", body: {ticker: "SAMPLE-A"}, dialog: dlg(), day: "2026-01-01"})).refused, "another day"); assert.ok((await c.change({kind: "ask", body: {ticker: "SAMPLE-A", extra: 1}, dialog: dlg()})).refused, "a body with more than the stock");
+  assert.ok((await c.change({kind: "ask", body: {}, dialog: dlg()})).refused); assert.ok((await c.change({kind: "ask", body: {ticker: "SAMPLE-A"}, dialog: dlg(), reread: false})).refused, "an ask is always read again");
+  assert.deepStrictEqual(sent, []); assert.strictEqual(r.calls.dialog.length, 0, "no dialog was opened for a refused change");
+  let p = c.change({kind: "ask", body: {ticker: "SAMPLE-A"}, dialog: dlg([{label: "Share sent", value: "SAMPLE-B"}])}); await flushN(); assert.strictEqual(r.calls.dialog.length, 1);
+  assert.deepStrictEqual(dlgOf(r).rows, [{label: "Share sent", value: "SAMPLE-A"}], "the view's row, not the section's"); r.dialog.answer(true); await flushN(14); const res = await p; assert.strictEqual(res.ok, true, JSON.stringify(res)); assert.deepStrictEqual(sent, [[r.slug, "SAMPLE-A"]]); assert.strictEqual(c.sent("ask"), 1);
+  p = c.change({kind: "ask", body: {ticker: null}, dialog: dlg()}); await flushN(); assert.strictEqual(rowOf(dlgOf(r), "Share sent"), "none", "added when the section left it out"); r.dialog.answer(false); assert.strictEqual((await p).cancelled, true); assert.strictEqual(sent.length, 1); assert.strictEqual(c.sent("ask"), 1, "a cancelled press is not counted");
+  const body = {ticker: "SAMPLE-A"}; p = c.change({kind: "ask", body, dialog: dlg()}); await flushN(); body.ticker = "SAMPLE-D"; r.dialog.answer(true); await flushN(14); await p; assert.deepStrictEqual(sent[1], [r.slug, "SAMPLE-A"], "a body changed while the box was open changes nothing"); r.view.leave();
+  assert.ok(!Object.keys(c.api).includes("ask"), "the reads-only api holds no ask");
+});
+check("ask: the page counts the asks it has sent, across replays and for the page's whole life, and the count is what the confirmation shows", async () => {
+  const r = await askOpen({rig: {trial: [tx.stepped, afterAsk(tx.stepped, askAnswer()), afterAsk(afterAsk(tx.stepped, askAnswer()), askAnswer()), afterAsk(afterAsk(tx.stepped, askAnswer()), askAnswer())]}, ask: askAnswer()});
+  for (let i = 1; i <= 2; i++) { await pressAsk(r); assert.strictEqual(rowOf(dlgOf(r), "Asks sent from this page"), String(i - 1)); r.dialog.answer(true); await flushN(16); assert.ok(strip(r.root.html("rp-claude")).includes("Asks sent from this page since it was opened: " + i)); assert.strictEqual(r.tlog.ask.length, i); assert.strictEqual(r.calls.dialog.length, i, "every ask has its own confirmation"); }
+  r.view.leave(); await r.open(); await flushN(12); assert.ok(strip(r.root.html("rp-claude")).includes("Asks sent from this page since it was opened: 2"), "the count belongs to the page, not to the replay's view of it"); r.view.leave();
+});
+check("ask: an answer for another replay day, or one that is not an answer, is not shown as one", async () => {
+  const r = await askOpen({rig: {trial: tx.stepped}, ask: askAnswer("2026-01-01", {summary: "WRONGDAY-WORDS"})}); await pressAsk(r); r.dialog.answer(true); await flushN(16); assert.ok(/may have been charged/.test(r.noteOf("rp-claude")), r.noteOf("rp-claude")); assert.ok(!r.root.all().includes("WRONGDAY-WORDS")); r.view.leave();
+});
+check("ask: the section files name no service, send nothing of their own, and the only asks for a change are the tool's and the ask's, each through ctx.change; the ask always carries its dialog", () => {
+  const code = fs.readFileSync(path.join(dir, "pages", "replay-tools.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.strictEqual((code.match(/kind: "ask"/g) || []).length, 1); assert.ok(/kind: "ask"[^)]*dialog:/.test(code), "the ask asks with its dialog"); assert.ok(!/replayPost|ReplayService|\bR\.ask|Replay\.ask/.test(code)); assert.ok(!/setInterval|requestAnimationFrame/.test(code), "nothing refreshes by itself");
+  scanSection("replay-tools.js", 2);
+});
+
+
+// ---- task 7, fuzzed: random sequences of typing, presses, Yes and No, Enter, edits while the box is open, every kind of answer, other controls, leaving and returning ------------------------------
+async function fuzzAsk(seed, steps) {
+  let sd = seed; const rnd = () => ((sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), pick = (a) => a[Math.floor(rnd() * a.length)];
+  const slug = tx.stepped.trial.slug, world = {ended: false, entries: 0, key: true}, bad = [], pend = [], confirmed = [], stat = {asks: 0, yes: 0, other: 0};
+  const snapOf = () => { const x = asSlug(world.ended ? tx.ended : tx.stepped, slug); x.claude_ready = world.key; x.claude = x.claude.slice(0, 1).concat(Array.from({length: world.entries}, () => askAnswer("2026-08-01"))); x.claude_presses = x.claude.length; return x; };
+  const r = toolsRig({rig: {trial: () => snapOf(), step: tx.step_job, slug}, tools: tl.tools_none}); const R = r.deps.Replay; let askOut = 0, on = true, last = null;
+  R.ask = (sl, t) => { stat.asks++; askOut++; if (askOut > 1) bad.push("two asks in flight"); if (!on) bad.push("an ask sent while the page was left"); const c = confirmed.shift(); if (!c) bad.push("an ask with no confirmed press"); else if (c !== (t === null ? "none" : t)) bad.push("the body (" + t + ") is not what the dialog showed (" + c + ")"); if (world.ended) bad.push("an ask on an ended replay"); return new Promise((res, rej) => pend.push({res, rej})); };
+  for (const name of ["step", "end", "order", "autoStop", "tool", "lookup", "news", "deals", "size", "cost", "tools"]) { const o = R[name]; R[name] = function () { stat.other++; if (askOut > 0) bad.push(name + " sent while an ask was out"); return o.apply(this, arguments); }; }
+  const dopen = r.deps.Dialog.open; r.deps.Dialog.open = (o) => { confirmed.length = 0; last = /^Ask Claude/.test(o.title) ? (o.rows.find((x) => x.label === "Share sent") || {}).value : null; if (/^Ask Claude/.test(o.title) && last === undefined) bad.push("an ask dialog with no Share sent row"); return dopen(o); };
+  const open = async () => { await r.open(); await micro(); };
+  await open();
+  const typed = ["SAMPLE-A", "sample-b", "", "  ", "<b>x</b>", ".X", "M&M", "Z".repeat(25), "SAMPLE-D"];
+  for (let i = 0; i < steps && !bad.length; i++) {
+    const ev = pick(["type", "type", "ask", "ask", "ask", "yes", "yes", "no", "enter", "edit", "settle", "settle", "settle", "step", "end", "order", "tool", "look", "leave", "open", "tick", "use", "clear", "key", "endelse"]);
+    if (process.env.ASK_TRACE) console.error(i, ev, "askOut", askOut, "on", on, "pend", pend.length, "dialog", r.dialog.open());
+    try {
+      if (!on && !["open", "settle", "yes", "no", "tick"].includes(ev)) continue;
+      if (ev === "type") { const e = r.root.slots["rp-claude"].querySelector('[data-field="asktick"]'); if (e) r.typeAt("rp-claude", "asktick", pick(typed)); }
+      else if (ev === "ask") r.press("ask", rnd() < 0.3);
+      else if (ev === "yes") { if (r.dialog.open()) { if (last !== null) { confirmed.push(last); stat.yes++; } r.dialog.answer(true); } }
+      else if (ev === "no") { if (r.dialog.open()) r.dialog.answer(false); }
+      else if (ev === "enter") { if (r.root.slots["rp-claude"].querySelector('[data-field="asktick"]')) r.enter("rp-claude", "asktick"); }
+      else if (ev === "edit") { const e = r.root.slots["rp-claude"].querySelector('[data-field="asktick"]'); if (e) r.typeAt("rp-claude", "asktick", pick(typed)); }
+      else if (ev === "settle") { if (pend.length) { const p = pend.splice(Math.floor(rnd() * pend.length), 1)[0]; askOut--; const k = pick(["ok", "ok", "timeout", "drop", "unreadable", "409", "403", "400", "500", "junk", "wrongday"]);
+        if (k === "ok") { world.entries++; p.res(askAnswer("2026-08-01")); } else if (k === "timeout") p.rej({status: 0, message: "The dashboard did not answer in time."}); else if (k === "drop") p.rej({status: 0, message: "Could not reach the engine."});
+        else if (k === "unreadable") p.rej({status: 200, message: "The engine's answer could not be read."}); else if (k === "junk") p.res("x"); else if (k === "wrongday") p.res(askAnswer("2026-01-01")); else p.rej({status: +k, message: "engine words " + k}); } }
+      else if (ev === "step") r.root.press("step", pick(["week", "month"]), rnd() < 0.4); else if (ev === "end") r.root.press("end", null, rnd() < 0.4);
+      else if (ev === "order") { r.click(r.PLACE, null, true); } else if (ev === "tool") r.press(pick(["runsignal", "runfactor"]), true); else if (ev === "look") r.press(pick(["lookup", "size", "cost", "news"]), true);
+      else if (ev === "leave") { if (on) { on = false; r.view.leave(); } } else if (ev === "open") { if (!on) { on = true; await open(); } }
+      else if (ev === "tick") await r.T.next(); else if (ev === "use") r.press("askuse", true); else if (ev === "clear") r.press("askclear", true);
+      else if (ev === "key") world.key = rnd() < 0.7; else if (ev === "endelse") world.ended = world.ended || rnd() < 0.05;
+    } catch (e) { bad.push("threw: " + (e && e.stack || e)); }
+    await micro();
+    if (on && askOut > 0 && !pend.length) { /* the ask is between its confirmation and its send: the view is busy */ }
+    if (stat.asks > stat.yes) bad.push("more asks (" + stat.asks + ") than confirmed presses (" + stat.yes + ")");
+  }
+  if (r.trapped.length) bad.push("a POST outside the view: " + r.trapped.join(","));
+  r.view.leave(); stat.bad = bad; return stat;
+}
+check("ask, fuzzed: thousands of random sequences of typing, presses, Yes and No, Enter, edits while the box is open, answers of every kind (timeout, drop, unreadable, 409, refusals), other controls, leaving and returning: no ask without a confirmed press, the body is what the dialog showed, at most one in flight, never a second for one confirmation, nothing else sent while it is out", async () => {
+  let asks = 0, yes = 0, other = 0; const n = Number(process.env.ASK_FUZZ_RUNS || 2500), from = Number(process.env.ASK_FROM || 0);
+  for (let i = from; i < n; i++) { const st = await fuzzAsk(9100 + i * 6151, Number(process.env.FUZZ_STEPS || 45)); asks += st.asks; yes += st.yes; other += st.other; assert.deepStrictEqual(st.bad, [], "seed " + (9100 + i * 6151) + ": " + st.bad.join(" | ")); }
+  assert.ok(asks > 300 && yes >= asks && other > 100, "the fuzz exercised the rules: " + [asks, yes, other].join(","));
+}, 280000);
 
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }

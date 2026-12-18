@@ -3296,5 +3296,343 @@
    "NIFTY500",
    "NIFTYSMALLCAP250"
   ]
+ },
+ "ask_answer": {
+  "date": "2026-07-01",
+  "summary": "<img src=x onerror=alert(1)> The market is calm; the practice portfolio is mostly in stocks that have been rising.",
+  "recommendations": [
+   {
+    "action": "buy",
+    "ticker": "SAMPLE-D",
+    "headline": "Steady rise",
+    "rationale": "The price has risen on most days of the last months.",
+    "confidence": "medium"
+   },
+   {
+    "action": "sell",
+    "ticker": "SAMPLE-A",
+    "headline": "Stretched",
+    "rationale": "It has run up faster than the market.",
+    "confidence": "low"
+   }
+  ],
+  "model": "claude-sample",
+  "hindsight": true
+ },
+ "ask_snapshot": {
+  "trial": {
+   "name": "Sample replay one",
+   "slug": "sample-replay-one",
+   "start": "2026-06-01",
+   "clock": "2026-07-01",
+   "universe": "NIFTYMIDCAP150",
+   "benchmark": "MID150BEES",
+   "top": 3,
+   "dividends": "reinvest",
+   "auto_stop": false,
+   "ended": null,
+   "cash": 100000.0
+  },
+  "race": {
+   "dates": [
+    "2026-06-01",
+    "2026-06-02",
+    "2026-06-03",
+    "2026-06-04",
+    "2026-06-05",
+    "2026-06-08",
+    "2026-06-09",
+    "2026-06-10",
+    "2026-06-11",
+    "2026-06-12",
+    "2026-06-15",
+    "2026-06-16",
+    "2026-06-17",
+    "2026-06-18",
+    "2026-06-19",
+    "2026-06-22",
+    "2026-06-23",
+    "2026-06-24",
+    "2026-06-25",
+    "2026-06-26",
+    "2026-06-29",
+    "2026-06-30",
+    "2026-07-01"
+   ],
+   "you": [
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0
+   ],
+   "agent": [
+    99812.81,
+    99901.11,
+    99989.51,
+    100077.99,
+    100166.56,
+    100255.21,
+    100343.94,
+    100432.77,
+    100521.68,
+    100610.67,
+    100699.75,
+    100788.92,
+    100878.17,
+    100967.51,
+    101056.94,
+    101146.45,
+    101236.05,
+    101325.73,
+    101415.51,
+    101505.36,
+    101595.31,
+    101685.34,
+    101775.47
+   ],
+   "nifty": [
+    99858.19,
+    99908.03,
+    99957.86,
+    100007.74,
+    100057.65,
+    100107.57,
+    100157.52,
+    100207.51,
+    100257.5,
+    100307.53,
+    100357.6,
+    100407.66,
+    100457.77,
+    100507.87,
+    100558.05,
+    100608.23,
+    100658.41,
+    100708.66,
+    100758.88,
+    100809.17,
+    100859.47,
+    100909.8,
+    100960.17
+   ]
+  },
+  "tiles": {
+   "you": {
+    "value": 100000.0,
+    "return": 0.0,
+    "worst_fall": 0.0
+   },
+   "agent": {
+    "value": 101775.47,
+    "return": 0.017754700000000012,
+    "worst_fall": 0.0
+   },
+   "nifty": {
+    "value": 100960.17,
+    "return": 0.009601699999999935,
+    "worst_fall": 0.0
+   }
+  },
+  "you": {
+   "cash": 100000.0,
+   "equity": 100000.0,
+   "positions": []
+  },
+  "agent": {
+   "holdings": [
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 32.0,
+     "value": 33412.95,
+     "weight": 0.3283006563369346
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 29.0,
+     "value": 33698.93,
+     "weight": 0.3311105691774256
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "qty": 34.0,
+     "value": 32971.24,
+     "weight": 0.3239606262687855
+    }
+   ],
+   "last_rebalance": {
+    "date": "2026-07-01",
+    "picks": [
+     "SAMPLE-A",
+     "SAMPLE-B",
+     "SAMPLE-C"
+    ],
+    "trades": []
+   },
+   "next_rebalance": "2026-08"
+  },
+  "summary": {
+   "title": "Summary so far",
+   "as_of": "2026-07-01",
+   "ended": false,
+   "lines": [
+    {
+     "label": "Who is ahead",
+     "text": "You broke even (+0.0%), the agent's rules made +1.8% (₹1,775), MID150BEES made +1.0% (₹960). You have not placed a trade yet, so your money is all cash."
+    },
+    {
+     "label": "Risk",
+     "text": "None of the three has fallen from its high yet."
+    },
+    {
+     "label": "Costs",
+     "text": "You made 0 trades with ₹0 in charges; the agent made 3 trades with ₹187 in charges (11% of the gain)."
+    },
+    {
+     "label": "Holdings compared",
+     "text": "You hold 0 stocks and the agent holds 3 stocks; only yours: none; only the agent's: SAMPLE-A, SAMPLE-B, SAMPLE-C. Yours: all cash. The agent's: best SAMPLE-A (+₹870, +2.7%), worst SAMPLE-C (+₹432, +1.3%)."
+    },
+    {
+     "label": "Stocks that made money",
+     "text": "You have not traded yet; the agent: 3 of 3 (100%) made money."
+    },
+    {
+     "label": "What differed",
+     "text": "The agent rebalanced 1 time since the start (3 trades in all); cash is 100% of your account and 2% of the agent's."
+    }
+   ],
+   "bottom": "Place a trade of your own and this will compare your picks with the agent's.",
+   "table": [
+    {
+     "symbol": "SAMPLE-B",
+     "you": null,
+     "agent": {
+      "symbol": "SAMPLE-B",
+      "qty": 29.0,
+      "value": 33698.93,
+      "pl": 660.38,
+      "pl_pct": 0.019988230961069317
+     }
+    },
+    {
+     "symbol": "SAMPLE-A",
+     "you": null,
+     "agent": {
+      "symbol": "SAMPLE-A",
+      "qty": 32.0,
+      "value": 33412.95,
+      "pl": 870.04,
+      "pl_pct": 0.026735311380647067
+     }
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "you": null,
+     "agent": {
+      "symbol": "SAMPLE-C",
+      "qty": 34.0,
+      "value": 32971.24,
+      "pl": 432.23,
+      "pl_pct": 0.013283494411563701
+     }
+    }
+   ]
+  },
+  "picks": {
+   "date": "2026-07-01",
+   "rows": [
+    {
+     "symbol": "SAMPLE-A",
+     "name": "Sample Company A",
+     "ret_6m": 0.16312387916934523
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "name": "Sample Company B",
+     "ret_6m": 0.12002272368677347
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "name": "Sample Company C",
+     "ret_6m": 0.0785066612689942
+    }
+   ],
+   "will_buy": [],
+   "will_sell": []
+  },
+  "stops": [],
+  "claude": [
+   {
+    "date": "2026-07-01",
+    "summary": "<img src=x onerror=alert(1)> The market is calm; the practice portfolio is mostly in stocks that have been rising.",
+    "recommendations": [
+     {
+      "action": "buy",
+      "ticker": "SAMPLE-D",
+      "headline": "Steady rise",
+      "rationale": "The price has risen on most days of the last months.",
+      "confidence": "medium"
+     },
+     {
+      "action": "sell",
+      "ticker": "SAMPLE-A",
+      "headline": "Stretched",
+      "rationale": "It has run up faster than the market.",
+      "confidence": "low"
+     }
+    ],
+    "model": "claude-sample",
+    "hindsight": true
+   }
+  ],
+  "claude_presses": 1,
+  "claude_ready": true,
+  "blind_test": null,
+  "scorecard": null,
+  "next": null,
+  "universes": [
+   "NIFTYMIDCAP150",
+   "NIFTY50",
+   "NIFTY100",
+   "NIFTY200",
+   "NIFTY500",
+   "NIFTYSMALLCAP250"
+  ]
+ },
+ "ask_ended": {
+  "__error": {
+   "status": 400,
+   "message": "this replay has ended; it is read-only"
+  }
+ },
+ "ask_no_key": {
+  "__error": {
+   "status": 403,
+   "message": "Ask Claude needs ANTHROPIC_API_KEY in .env"
+  }
+ },
+ "ask_busy": {
+  "__error": {
+   "status": 409,
+   "message": "A step is running for this replay; try again when it finishes."
+  }
  }
 }

@@ -7,7 +7,10 @@
 //   size(result, {ended, day})   -> {state, message?, ticker, day, warning, rows: [{label, value}], basis, useOnOrder: null | {symbol, qty}}
 //   cost(result)                 -> {state, message?, amount, rows: [{label, buy, sell}], charges, total, slippage, breakEven}
 //   tools(result, {day})         -> {state, message?, items: [{kind, title, text}], empty}      only the results made on that replay day
+//   answer(entry)                -> {heading, summary, calls}     one answer of Claude's, with the day it was asked on
 //   claude(snapshot)             -> {ready, note, warning, blind, answers: [{heading, summary, calls: [{action, ticker, confidence, line}]}], empty}
+//   askCheck(text)               -> {ok: true, ticker: null | "SAMPLE-A"} | {ok: false, message}     the Ask box: empty is no share; anything else must pass the engine's ticker rule
+//   askConfirmation(snapshot, ticker|null, {sent}) -> {title, body, rows, confirmLabel}   the words of the Ask Claude confirmation: a paid call, may use hindsight, the replay day, the exact share sent (or none)
 //   years(text), ticker(text), sizeCheck({ticker, risk, max}), costCheck(text) -> the engine's own rules, checked before anything is asked
 // Units (engine facts 13, 16, 17): atr_pct is a fraction; prices, equity, notional, stop, charges and costs are rupees; charges_bps, total_bps and slippage_bps_one_way are basis points.
 (function () {
@@ -156,20 +159,39 @@
     return "Blind-ticker test (" + run + ", " + F.number(isNum(b.cases) ? b.cases : null) + " cases): " + text(b.verdict) + ". Claude was asked the same question with the company hidden; " + flips +
       ", mean confidence gap " + F.number(isNum(b.mean_abs_confidence_gap) ? b.mean_abs_confidence_gap : null) + " points (" + F.number(isNum(b.mean_noise_gap) ? b.mean_noise_gap : null) + " from chance).";
   }
+  function oneAnswer(c) {   // one of Claude's answers: the day it was asked on, the engine's summary, each call as the engine wrote it
+    c = isObj(c) ? c : {};
+    var calls = (Array.isArray(c.recommendations) ? c.recommendations : []).filter(isObj).map(function (r) {
+      var head = optional(r.headline), why = optional(r.rationale);
+      return {action: typeof r.action === "string" ? r.action.toUpperCase() : NA, ticker: text(r.ticker), confidence: text(r.confidence), line: head ? head.replace(/[.!?]+$/, "") + (why ? ". " + why : ".") : why};
+    });
+    return {heading: (F.day(c.date) || NA) + " · may include hindsight", summary: optional(c.summary), calls: calls};
+  }
   function claude(snap) {
     var s = isObj(snap) ? snap : {}, ready = s.claude_ready === true, n = isNum(s.claude_presses) ? s.claude_presses : 0;
-    var list = (Array.isArray(s.claude) ? s.claude : []).filter(isObj).slice().reverse().map(function (c) {
-      var calls = (Array.isArray(c.recommendations) ? c.recommendations : []).filter(isObj).map(function (r) {
-        var head = optional(r.headline), why = optional(r.rationale);
-        return {action: typeof r.action === "string" ? r.action.toUpperCase() : NA, ticker: text(r.ticker), confidence: text(r.confidence), line: head ? head.replace(/[.!?]+$/, "") + (why ? ". " + why : ".") : why};
-      });
-      return {heading: (F.day(c.date) || NA) + " · may include hindsight", summary: optional(c.summary), calls: calls};
-    });
+    var list = (Array.isArray(s.claude) ? s.claude : []).filter(isObj).slice().reverse().map(oneAnswer);
     return {ready: ready, note: ready ? F.number(n) + " ask" + (n === 1 ? "" : "s") + " in this replay" : "Needs ANTHROPIC_API_KEY in .env", warning: HINDSIGHT, blind: blindLine(s.blind_test), answers: list,
       empty: list.length ? "" : "No earlier answers from Claude in this replay."};
   }
 
-  var api = {lookup: lookup, size: size, cost: cost, tools: tools, claude: claude, years: years, ticker: ticker, sizeCheck: sizeCheck, costCheck: costCheck,
+  // ---- Ask Claude: one paid call per confirmed press ------------------------------------------------------------------------------------
+  function askCheck(v) {
+    if (v === null || v === undefined || (typeof v === "string" && v.trim() === "")) return {ok: true, ticker: null};
+    var t = ticker(v);
+    return t === null ? {ok: false, message: BAD_TICKER} : {ok: true, ticker: t};
+  }
+  function askConfirmation(snap, tk, opts) {
+    var s = isObj(snap) ? snap : {}, t = isObj(s.trial) ? s.trial : {}, day = F.day(t.clock) || NA, sent = isObj(opts) && isNum(opts.sent) ? opts.sent : 0;
+    var share = typeof tk === "string" && ticker(tk) !== null ? ticker(tk) : null;
+    var named = share === null ? "No share is sent: Claude gets the day, your portfolio and the public news and deals of that day, but no one stock." : "The share sent is " + share + ": Claude also gets that stock's look-up as of that day.";
+    return {title: "Ask Claude about " + day + "?",
+      body: "Paid call: this sends one request to Claude with the server's Anthropic key, and each press is charged. Claude was trained on data after most replay dates, so its answer may use hindsight. " + named +
+        " The dashboard also downloads announcements and deals for the request. Cancel sends nothing.",
+      rows: [{label: "Replay", value: isObj(t) ? text(t.name) : NA}, {label: "Replay date", value: day}, {label: "Share sent", value: share === null ? "none" : share},
+        {label: "Asks so far in this replay", value: F.number(isNum(s.claude_presses) ? s.claude_presses : 0)}, {label: "Asks sent from this page", value: F.number(sent)}], confirmLabel: "Ask Claude (paid call)"};
+  }
+
+  var api = {lookup: lookup, size: size, cost: cost, tools: tools, claude: claude, years: years, ticker: ticker, sizeCheck: sizeCheck, costCheck: costCheck, askCheck: askCheck, askConfirmation: askConfirmation, answer: oneAnswer,
     HINDSIGHT: HINDSIGHT, TOOL_START: TOOL_START, TOOLS_EMPTY: TOOLS_EMPTY, TOOLS_NOTE: TOOLS_NOTE, NEWS_PENDING: NEWS_PENDING, BAD_TICKER: BAD_TICKER, ERROR_TEXT: ERROR_TEXT};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ReplayToolsModel = api; }

@@ -242,7 +242,7 @@
       sync(ctx);
       var D = st.deals, key = ctx.slug + "|" + ctx.day;
       if (D.key !== key) { D.key = key; D.res = null; D.pending = false; }
-      if (!D.res && !D.pending) fetchDeals(ctx, st, D, key);
+      if (!D.res && !D.pending && !ctx.busy()) fetchDeals(ctx, st, D, key);   // nothing is read while a change (an Ask Claude, a tool) holds the replay
       if (!D.res) return {state: "loading"};
       var m = M.deals(D.res, currentInv());
       if (m.state === "empty") return {state: "empty", message: m.message};

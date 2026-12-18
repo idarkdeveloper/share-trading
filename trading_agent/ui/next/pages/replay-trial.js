@@ -16,8 +16,9 @@
 // {slug, page, snap, ended, day, halted (all read live), busy(), alive(), redraw(id), slot(id), change({kind, body, ...}), read(fn), api}. A section holds NO service that can change a replay:
 // `api` is a frozen object of reads only (lookup, news, deals, size, cost, tools, job), so a section cannot send a POST however it names or aliases a call; the one way to change a replay is
 // ctx.change, and the VIEW makes that POST itself, with exactly the body given, so that one change is in flight at a time, on a replay that is open, idle and not ended, whatever the section does:
-//  - ctx.change({kind, body, dialog?, day?, valid?, reread?}) -> Promise: `kind` is one of order, auto-stop or tool (the view's own table; `ask` is not in it yet, step and End are the view's
-//    own buttons), `body` the request's fields. Refused (nothing sent, {ok: false, refused: true, message}) unless this view is alive, idle, on this slug, not ended (read now)
+//  - ctx.change({kind, body, dialog?, day?, valid?, reread?, unknown?, onProgress?}) -> Promise: `kind` is one of order, auto-stop, tool or ask (the view's own table; an ask is the one paid call: it needs a `dialog`, its body
+//    holds the stock or null and nothing else, the view builds the "Share sent" row itself, the replay is read again after Yes (nothing is sent if it ended, moved or has no key) and after the send, and it is never sent again;
+//    `unknown` is the section's own words for a send whose outcome is not known; ctx.sent(kind) counts the sends of this page since it was opened; step and End are the view's own buttons), `body` the request's fields. Refused (nothing sent, {ok: false, refused: true, message}) unless this view is alive, idle, on this slug, not ended (read now)
 //    and, when `day` is given, on that day. With `dialog` it asks first (No: {cancelled: true}), then reads the replay again and sends nothing if it ended, moved or cannot be read ({notSent: true}).
 //    Then the view makes the POST exactly once, never again, with every step, End and later slot off, and answers {ok: true, answer} (the section's own handlers run before the replay is drawn again;
 //    `reread: false` leaves it unread, for a tool, which runs as a job that holds the replay's lock),
@@ -50,8 +51,11 @@
   var CHANGES = {
     "order": {send: function (R, s, b) { return R.order(s, b); }},
     "auto-stop": {send: function (R, s, b) { return R.autoStop(s, b.on); }},
-    "tool": {send: function (R, s, b) { return R.tool(s, b.kind, b.years); }, job: "replay_tool"}   // a job-backed change: the view follows the job and holds the page until it is over
+    "tool": {send: function (R, s, b) { return R.tool(s, b.kind, b.years); }, job: "replay_tool"},   // a job-backed change: the view follows the job and holds the page until it is over
+    "ask": {send: function (R, s, b) { return R.ask(s, b.ticker); }}   // the one paid call: always confirmed, sent once, the replay read again after it, never again
   };
+  var ASK_TICKER = /^[A-Z0-9&.\-]{1,20}$/;
+  var ASK_WAIT = "Waiting for Claude's answer. This can take a minute or more, and nothing else can be changed until it arrives. If it has not come after two minutes the page stops waiting; Claude may still answer and the call may be charged, and nothing is sent again.";
   var JOB_KINDS = ["tool", "step"].map(function (k) { return "replay_" + k; });   // the server's running jobs that hold the page (the state does not say which replay they belong to, so any of them does)
   var TOOL_WAIT = "A tool is running for this replay. Step, End and the other controls wait until it finishes.";
   var NOTICE_EVERY = 5000;
@@ -109,7 +113,7 @@
     var phase = "idle";   // idle | confirming (the dialog is open) | checking (End: the replay is read again) | ending (the End request is out) | stepping (the step request is out) | watching (its job) | reading (the replay is read again)
     var outstanding = null, outstandingSlug = null;   // "step" or "end" while a change request has no answer yet; kept across leave(), so a second one is never sent behind it
     var progress = "", notices = {stopped: null, running: []}, onClick = null, onScroll = null, others = {};
-    var held = false, noticeTimer = null, toolWatch = null;   // a replay job the server's state shows running; the timer that reads it again; the follow of the tool this view sent
+    var held = false, noticeTimer = null, toolWatch = null, sentCount = {};   // ...; the changes this page has sent, by kind (the view is made once for the page's life)   // a replay job the server's state shows running; the timer that reads it again; the follow of the tool this view sent
     var readApi = Object.freeze(READS.reduce(function (o, n) { o[n] = function () { var R = deps.Replay; return R[n].apply(R, arguments); }; return o; }, {}));   // the reads a section may make: late-bound, no POST
     var followedStore = {};   // slug -> {res, p, failed}: the deals summary of an ended replay, asked for once
 
@@ -207,7 +211,8 @@
     function ctxFor(mine) {
       var mySlug = slug, c = {slug: mySlug, page: mine, busy: busy, alive: function () { return alive && mine === token; }, redraw: drawLater,
         slot: function (id) { return alive && mine === token && LATER.indexOf(id) >= 0 ? slot(id) : null; },
-        change: function (spec) { return change(mine, mySlug, spec); }, read: function (fn) { return readFor(mine, mySlug, fn); }, api: readApi};
+        change: function (spec) { return change(mine, mySlug, spec); }, read: function (fn) { return readFor(mine, mySlug, fn); }, api: readApi,
+        sent: function (kind) { return typeof kind === "string" && Object.prototype.hasOwnProperty.call(sentCount, kind) ? sentCount[kind] : 0; }};
       // what a section reads off its context is read when it asks, never as it was when it was drawn
       Object.defineProperty(c, "snap", {enumerable: true, get: function () { return alive && mine === token ? snap : null; }});
       Object.defineProperty(c, "ended", {enumerable: true, get: function () { return alive && mine === token ? ended(snap) : true; }});
@@ -417,7 +422,8 @@
       return c;
     }
     // the confirmation's key row is the view's words for the frozen body, so a section cannot show one thing and send another (the section's own row of that label is replaced)
-    var KEY_ROWS = {"order": function (b) { var verb = b.side === "sell" ? "SELL" : "BUY"; return {label: "Order", value: b.qty !== undefined ? verb + " " + F.number(b.qty) + " × " + b.symbol : verb + " " + F.inr(b.notional) + " of " + b.symbol}; }};
+    var KEY_ROWS = {"ask": function (b) { return {label: "Share sent", value: b.ticker === null ? "none" : b.ticker}; },
+      "order": function (b) { var verb = b.side === "sell" ? "SELL" : "BUY"; return {label: "Order", value: b.qty !== undefined ? verb + " " + F.number(b.qty) + " × " + b.symbol : verb + " " + F.inr(b.notional) + " of " + b.symbol}; }};
     function withKeyRow(kind, body, dialog) {
       var d = Object.assign({}, dialog);
       if (!Object.prototype.hasOwnProperty.call(KEY_ROWS, kind)) return d;
@@ -437,6 +443,11 @@
       if (spec.reread === false && !CHANGES[kind].job) return Promise.resolve(refused("That change is read again after it is sent."));
       var body = frozenCopy(spec.body);
       if (body === null) return Promise.resolve(refused("There is nothing to send."));
+      if (kind === "ask") {   // an ask carries one stock or none and nothing else, and is never sent without its confirmation
+        var t = Object.prototype.hasOwnProperty.call(body, "ticker") ? body.ticker : undefined;
+        if (Object.keys(body).length !== 1 || !(t === null || (typeof t === "string" && ASK_TICKER.test(t) && t.charAt(0) !== "."))) return Promise.resolve(refused("An ask carries one stock or none, and nothing else."));
+        if (!isObj(spec.dialog)) return Promise.resolve(refused("Ask Claude is always confirmed first; nothing was sent."));
+      }
       spec = Object.assign({}, spec, {body: body, dialog: isObj(spec.dialog) ? withKeyRow(kind, body, spec.dialog) : spec.dialog});   // from here on the view's own copy and the view's own key row
       if (busy()) return Promise.resolve(refused(WAITING_FOR));
       if (ended(snap)) return Promise.resolve(refused("This replay has ended; it is read-only."));
@@ -459,28 +470,36 @@
               var text = ended(now) ? "This replay has already ended, so nothing was sent." : "This replay moved to " + (F.day(now.trial.clock) || F.NA) + " while you were deciding, so nothing was sent.";
               phase = "idle"; say(text); show(now); resolve({ok: false, notSent: true, message: text}); return;
             }
+            if (kind === "ask" && now.claude_ready !== true) {   // the key is gone: the engine would refuse, so nothing is asked
+              var nokey = "Claude is not ready (the dashboard has no Anthropic key), so nothing was sent.";
+              phase = "idle"; say(nokey); show(now); resolve({ok: false, notSent: true, message: nokey}); return;
+            }
             transmit(mine, mySlug, kind, spec, resolve);
           });
         }, function () { if (alive && mine === token) { phase = "idle"; sync(); } resolve(STALE); });
       });
     }
     function transmit(mine, mySlug, kind, spec, resolve) {   // the one send, made by the view itself: never again, whatever the answer is
-      var p;
-      phase = "changing"; outstanding = kind; outstandingSlug = slug; sync();
+      var p, own = typeof spec.unknown === "string" && spec.unknown.trim() !== "" ? spec.unknown : null;   // the section's words for a send whose outcome is not known
+      phase = "changing"; outstanding = kind; outstandingSlug = slug;
+      if (kind === "ask") say(ASK_WAIT);
+      sentCount[kind] = (sentCount[kind] || 0) + 1;   // counted as it is sent, not as it is answered: a send with no answer was still a send
+      sync();
       try { p = Promise.resolve(CHANGES[kind].send(deps.Replay, mySlug, spec.body)); } catch (e) { p = Promise.reject(e); }
       p.then(function (answer) {
         outstanding = null;
         if (!alive || mine !== token) { resolve(STALE); late(mine); return; }
         var good = true;
         if (typeof spec.valid === "function") { try { good = spec.valid(answer) === true; } catch (e) { good = false; } }
-        if (!good) { say(NOT_UNDERSTOOD); resolve({ok: false, unknown: true, message: NOT_UNDERSTOOD}); reread(mine); return; }
+        if (!good) { say(own || NOT_UNDERSTOOD); resolve({ok: false, unknown: true, message: own || NOT_UNDERSTOOD}); reread(mine); return; }
+        if (kind === "ask") say("");
         if (spec.reread === false && CHANGES[kind].job) { holdJob(mine, CHANGES[kind].job, answer, spec, resolve); return; }
         resolve({ok: true, answer: answer});   // the section's handlers run before the replay is drawn again
         reread(mine);
       }, function (e) {
         outstanding = null;
         if (!alive || mine !== token) { resolve(STALE); late(mine); return; }
-        var unknown = unknownWords(e), status = isObj(e) && typeof e.status === "number" ? e.status : 0;
+        var unknown = unknownWords(e) && (own || unknownWords(e)), status = isObj(e) && typeof e.status === "number" ? e.status : 0;
         if (unknown) { say(unknown); resolve({ok: false, unknown: true, status: status, message: unknown}); reread(mine); return; }
         var text = words(e, "The request did not go through.");
         phase = "idle"; say(text); sync();

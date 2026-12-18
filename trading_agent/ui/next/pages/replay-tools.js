@@ -1,15 +1,21 @@
 // The Replay page's look-up, position size, trade cost, the two research tools and Claude's earlier answers: the sections rp-lookup, rp-size, rp-cost, rp-tools and rp-claude, registered into
 // window.IDEV.ReplaySections for the open replay's view (replay-trial.js). The model (replay-tools-model.js) decides every word and figure; this file draws them, escapes every piece of engine
 // text, and wires the events the view forwards (on(type, event, ctx)). It is practice money on past prices: nothing here reaches Groww, a real order, an approval, a setting or the kill switch,
-// and there is no paid AI call here at all: Claude's earlier answers are only shown (the Ask button is a later task).
+// and the one paid call is Ask Claude (rp-claude): see "Ask Claude" below.
 // A section holds no replay service. Reads go through ctx.read with ctx.api (reads only: the view drops an answer that lands after the page was left or the replay day changed); the one change this
-// file asks for, a tool, goes through ctx.change({kind: "tool", body}), and the view makes the POST itself.
+// file asks for, a tool and the ask, goes through ctx.change({kind, body, ...}), and the view makes the POST itself.
 //  - every result is for the replay day it shows; when the day changes the look-up, position size and trade cost results (and the tool results) are cleared; an answer for another day is never drawn;
 //    "Use on order" is offered only from a result of the current replay day on an open replay, and it only fills the order box (the person still presses Place).
 //  - a look-up never asks for news; "Show news" does, for the stock looked up (a newer look-up wins). Announcement files are links only when they pass the safe-link rule.
 //  - a tool is a job: one press sends one request, both buttons go off while it runs, the job is followed by the shared poller (a refused job is never followed, the kind is checked on every poll),
 //    a refusal or a 409 is shown in the server's words and never retried, and a request with no answer says the tool may be running and is never resent. The tools are off on an ended replay.
 //  - tool results live only in the dashboard's memory; the page says so and shows each only for the replay day it was run on.
+//  - Ask Claude: one paid call per confirmed press. The Ask box names the one stock to send (empty: none; a button may copy the look-up's stock into it, visibly; nothing is pre-filled). A press checks the
+//    box, opens the shell's confirmation (Paid call, may use hindsight, the replay day, "Share sent": the stock or none, built by the view from the body) and asks the view to send exactly that stock; whatever is
+//    typed after the press changes nothing. No (or Escape) sends nothing; Enter in the box never asks; a second press while one is out sends nothing (the view holds every other control too). The ask is never
+//    sent again: not after a timeout, a dropped connection, an answer that cannot be read or one for another day (those say the call may have been made and may have been charged, and the replay is read again), not by a
+//    timer, a return to the page or a reload. After every ask the button needs a fresh press and a fresh confirmation; the section shows the asks this page has sent since it was opened (the view counts them).
+//    Off without a key and on an ended replay (the engine refuses both). The answer is shown with the day it was asked on, "may include hindsight" and the blind-ticker line; no figure is computed here.
 // No form element, no browser storage, no outside request, no clock of its own. create(deps) is for tests; the browser registers one instance.
 (function () {
   "use strict";
@@ -22,6 +28,11 @@
   var OTHER_DAY = "That answer was for another replay day, so it is not shown. Check again.";
   var UNKNOWN_TOOL = "The answer did not arrive, so the tool may be running on the server. Nothing was sent again. Use Reload results to see whether it finished.";
   var HELD = "A replay job is running on the server (see the line at the top). These buttons come back when it finishes.";
+  var ASK_ENDED = "This replay has ended, so Claude cannot be asked about it: the engine refuses an ask on an ended replay. Earlier answers are shown below.";
+  var ASK_INTRO = "One press asks Claude once about this replay day. It is a paid call and the answer may use hindsight. You confirm first, and nothing is sent without your Yes. No share is sent unless one is typed here (or taken from the look-up); the confirmation names exactly what would be sent.";
+  var ASK_WAITING = "Waiting for Claude's answer (or for your Yes). Nothing else can be changed meanwhile, and nothing is sent again.";
+  var UNKNOWN_ASK = "Claude's answer did not arrive in a form the page could use. The call may have been made and may have been charged. Nothing was sent again; the earlier answers are read again below. A new ask needs a new press and a new confirmation.";
+  var CHARGED = " Claude may already have been called, and the call may have been charged. Nothing was sent again.";
   var TOOLS_OFF = "This replay has ended, so the tools are off. Results made on its last day, if any, are shown below.";
 
   function esc(v) { return F.esc(F.shown(v)); }
@@ -47,7 +58,8 @@
         lookup: {typed: "", opts: [], seq: 0, seqSearch: 0, query: null, res: null, problem: "", pending: false, news: null, deals: null, note: ""},
         size: {ticker: "", risk: "1", max: "10", opts: [], seq: 0, seqSearch: 0, res: null, problem: "", pending: false, note: ""},
         cost: {amount: "25000", seq: 0, res: null, problem: "", day: null, pending: false, note: ""},
-        tools: {years: "3", res: null, loaded: false, pending: false, seq: 0, running: null, status: "", watcher: null}};
+        tools: {years: "3", res: null, loaded: false, pending: false, seq: 0, running: null, status: "", watcher: null},
+        ask: {typed: "", pending: false, note: "", last: null, base: 0}};
     }
     function clearTimers() { Object.keys(timers).forEach(function (k) { if (timers[k] !== null) { deps.clearTimeout(timers[k]); timers[k] = null; } }); }
     function dropChart() { if (st.chart) { try { st.chart.destroy(); } catch (e) { /* already gone */ } st.chart = null; } }
@@ -334,16 +346,53 @@
       if (good) { T.loaded = false; T.res = null; loadTools(ctx); }
     }
 
-    // ---- Claude's earlier answers (read only) ----------------------------------------------------------------------------------------------------
+    // ---- Ask Claude about this day, and Claude's earlier answers ---------------------------------------------------------------------------------
+    function answerHtml(a) {
+      return '<div class="rp-ans"><p class="rp-sub">' + F.esc(a.heading) + "</p>" + (a.summary ? '<p class="rp-line-text">' + F.esc(a.summary) + "</p>" : "") +
+        a.calls.map(function (c) { return '<p class="rp-line-text"><b>' + esc(c.action) + "</b> " + esc(c.ticker) + ' <span class="rp-pill">' + esc(c.confidence) + "</span>" + (c.line ? '<span class="rp-sub">' + F.esc(c.line) + "</span>" : "") + "</p>"; }).join("") + "</div>";
+    }
+    function askBlock(m, ctx, A) {
+      if (ctx.ended) return '<p class="rp-note">' + F.esc(ASK_ENDED) + "</p>";
+      var L = st.lookup, looked = L.query !== null && L.res && L.res.ok === true ? L.query : null;
+      var off = !m.ready || A.pending || ctx.held === true, shown = M.ticker(A.typed);
+      var note = A.pending ? ASK_WAITING : !m.ready ? m.note : A.note;
+      return '<div class="rp-ask"><p class="rp-note">' + F.esc(ASK_INTRO) + "</p>" +
+        '<div class="rp-form">' + field("rp-a-ticker", "asktick", "Stock to send Claude (optional)", A.typed, 'maxlength="80" placeholder="Leave empty to send no stock"') + "</div>" +
+        '<div class="rp-actions">' + button("ask", "Ask Claude…", off ? " disabled" : "") + (looked !== null && looked !== shown ? button("askuse", "Use " + looked + " from the look-up", A.pending ? " disabled" : "") : "") +
+        (A.typed.trim() !== "" ? button("askclear", "Clear", A.pending ? " disabled" : "") : "") + '<span class="rp-status" data-note role="status" aria-live="polite">' + F.esc(note) + "</span></div>" +
+        '<p class="rp-note" data-asks>Asks sent from this page since it was opened: ' + F.esc(F.number(ctx.sent("ask"))) + "</p></div>";
+    }
     function drawClaude(snap, ctx) {
       sync(ctx);
-      var m = M.claude(snap);
-      var answers = m.answers.length ? m.answers.map(function (a) {
-        return '<div class="rp-ans"><p class="rp-sub">' + F.esc(a.heading) + "</p>" + (a.summary ? '<p class="rp-line-text">' + F.esc(a.summary) + "</p>" : "") +
-          a.calls.map(function (c) { return '<p class="rp-line-text"><b>' + esc(c.action) + "</b> " + esc(c.ticker) + ' <span class="rp-pill">' + esc(c.confidence) + "</span>" + (c.line ? '<span class="rp-sub">' + F.esc(c.line) + "</span>" : "") + "</p>"; }).join("") + "</div>";
-      }).join("") : '<p class="rp-note">' + F.esc(m.empty) + "</p>";
-      return {state: "ready", body: '<p class="rp-callout rp-line-text rp-hindsight">' + F.esc(m.warning) + "</p>" + (m.blind ? '<p class="rp-note">' + F.esc(m.blind) + "</p>" : "") +
-        '<p class="rp-note">' + F.esc(m.note) + "</p>" + answers};
+      var m = M.claude(snap), A = st.ask;
+      if (A.last && Array.isArray(snap && snap.claude) && snap.claude.length > A.base) A.last = null;   // the replay's own list holds it now
+      var answers = m.answers.length ? m.answers.map(answerHtml).join("") : '<p class="rp-note">' + F.esc(m.empty) + "</p>";
+      var fresh = A.last ? '<h3 class="rp-sub">Just received</h3>' + answerHtml(M.answer(A.last)) : "";
+      return {state: "ready", body: '<p class="rp-callout rp-line-text rp-hindsight">' + F.esc(m.warning) + "</p>" + (m.blind ? '<p class="rp-note">' + F.esc(m.blind) + "</p>" : "") + askBlock(m, ctx, A) +
+        '<p class="rp-note">' + F.esc(m.note) + "</p>" + fresh + answers};
+    }
+    function validAnswer(day) { return function (a) { return isObj(a) && a.date === day && Array.isArray(a.recommendations) && typeof a.summary === "string"; }; }
+    function doAsk(ctx) {
+      sync(ctx);
+      if (!ctx.alive() || ctx.ended || ctx.busy()) return;
+      var S = st, A = S.ask, snap = ctx.snap;
+      if (A.pending || !snap || snap.claude_ready !== true) return;
+      A.typed = value(ctx, "rp-claude", "asktick", A.typed);
+      var chk = M.askCheck(A.typed);
+      if (!chk.ok) { setNote(ctx, "rp-claude", A, chk.message); return; }
+      var dlg = M.askConfirmation(snap, chk.ticker, {sent: ctx.sent("ask")}), day = ctx.day, before = Array.isArray(snap.claude) ? snap.claude.length : 0;
+      A.pending = true; A.note = ""; ctx.redraw("rp-claude");
+      ctx.change({kind: "ask", body: {ticker: chk.ticker}, dialog: dlg, day: day, valid: validAnswer(day), unknown: UNKNOWN_ASK}).then(function (res) {
+        if (st !== S) return;   // another page, replay or replay day: this ask is not this section's any more
+        A.pending = false;
+        if (!res || res.stale === true) { ctx.redraw("rp-claude"); return; }
+        if (res.ok === true) { A.last = res.answer; A.base = before; A.note = "Claude answered for " + (F.day(day) || F.NA) + ". The replay's earlier answers are read again below."; }
+        else if (res.cancelled === true) A.note = "Nothing was sent.";
+        else if (res.unknown === true) A.note = UNKNOWN_ASK;
+        else if (res.failed === true) A.note = (typeof res.message === "string" && res.message.trim() !== "" ? res.message : "The request did not go through.") + (res.status >= 400 && res.status !== 403 && res.status !== 409 ? CHARGED : "");
+        else A.note = typeof res.message === "string" && res.message.trim() !== "" ? res.message : "Nothing was sent.";
+        ctx.redraw("rp-claude");
+      });
     }
 
     // ---- the events the view forwards ----------------------------------------------------------------------------------------------------------
@@ -362,11 +411,13 @@
         else if (name === "risk") st.size.risk = v;
         else if (name === "max") st.size.max = v;
         else if (name === "costamount") st.cost.amount = v;
+        else if (name === "asktick") st.ask.typed = v;
         return;
       }
       if (type === "keydown") {   // Enter in a box presses its own button; these boxes only ever read
         if (e.key !== "Enter" || !box) return;
-        if (name === "lookup" || name === "sizeticker" || name === "risk" || name === "max" || name === "costamount") { if (typeof e.preventDefault === "function") e.preventDefault(); }
+        if (name === "lookup" || name === "sizeticker" || name === "risk" || name === "max" || name === "costamount" || name === "asktick") { if (typeof e.preventDefault === "function") e.preventDefault(); }
+        if (name === "asktick") return;   // Enter in the Ask box never asks: only its button, and then only after a Yes
         if (name === "lookup") doLookup(ctx, value(ctx, "rp-lookup", "lookup", st.lookup.typed));
         else if (name === "sizeticker" || name === "risk" || name === "max") doSize(ctx);
         else if (name === "costamount") doCost(ctx);
@@ -386,6 +437,9 @@
         else if (a === "usecost") useCost(ctx);
         else if (a === "runsignal") runTool(ctx, "signal_lab");
         else if (a === "runfactor") runTool(ctx, "factor_backtest");
+        else if (a === "ask") doAsk(ctx);
+        else if (a === "askuse") { var A = st.ask; if (!A.pending && st.lookup.query !== null && st.lookup.res && st.lookup.res.ok === true) { A.typed = st.lookup.query; A.note = ""; ctx.redraw("rp-claude"); } }
+        else if (a === "askclear") { if (!st.ask.pending) { st.ask.typed = ""; st.ask.note = ""; ctx.redraw("rp-claude"); } }
         else if (a === "reload") { if (!ctx.busy() && st.tools.running === null) { st.tools.loaded = false; st.tools.res = null; loadTools(ctx); ctx.redraw("rp-tools"); } }
         return;
       }
@@ -396,7 +450,7 @@
     }
 
     return [{id: "rp-tools", title: "Tools as of today", draw: drawTools, on: onEvent}, {id: "rp-lookup", title: "Look up a stock", draw: drawLookup}, {id: "rp-size", title: "Position size", draw: drawSize},
-      {id: "rp-cost", title: "Trade cost", draw: drawCost}, {id: "rp-claude", title: "Claude's earlier answers", draw: drawClaude}];
+      {id: "rp-cost", title: "Trade cost", draw: drawCost}, {id: "rp-claude", title: "Ask Claude about this day", draw: drawClaude}];
   }
 
   var api = {create: create};

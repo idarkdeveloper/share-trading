@@ -331,3 +331,55 @@ def test_exactly_the_six_per_replay_actions_answer_anything_but_404_to_a_post(ri
     assert answered == [a for a in ACTIONS if a != "end"] + ["end"], answered
     assert rig.request("POST", "/replay/api/trials", {"name": "Sample replay three", "start": "2021-03-15", "cash": 100000, "universe": "NIFTYMIDCAP150",
                                                        "top": 3, "dividends": "cash"})[0] == 202
+
+
+# -- 6. Ask Claude (task 7): one paid call per ask, none for anything else, none for a refused ask --------------------
+def test_each_ask_makes_exactly_one_claude_call_and_a_refused_ask_makes_none(rig, monkeypatch):
+    """The real handler and the FAKE client: N asks are N calls (one each, with or without a stock), and an ask the engine refuses (a bad stock, an ended replay,
+    a replay that is busy) makes no call. The page sends one ask per confirmed press, so the engine's count is the page's count."""
+    counter = {"n": 0}
+    original = replay_claude.request_view
+
+    def counted(*a, **k):
+        counter["n"] += 1
+        return original(*a, **k)
+    monkeypatch.setattr(replay_claude, "request_view", counted)
+    monkeypatch.setattr(App, "resolve", lambda self, typed: (str(typed).upper(), None))
+    slug = rig.start_replay("Sample replay two")
+    for i, body in enumerate([{}, {"ticker": "D"}, {"ticker": None}, {"ticker": "d"}], start=1):
+        status, answer = rig.request("POST", f"/replay/api/trial/{slug}/ask", body)
+        assert status == 200 and answer["hindsight"] is True, (body, status, answer)
+        assert counter["n"] == i and rig.claude.calls == i, f"ask {i}: one call each"
+    status, snap = rig.request("GET", f"/replay/api/trial/{slug}")
+    assert status == 200 and snap["claude_presses"] == 4 and len(snap["claude"]) == 4
+    calls = rig.claude.calls
+    status, answer = rig.request("POST", f"/replay/api/trial/{slug}/ask", {"ticker": "bad one!"})   # a stock the engine's own check refuses
+    assert status == 400 and rig.claude.calls == calls, (status, answer)
+    lock = rig.replay._trial_lock(slug)
+    assert lock.acquire(blocking=False)
+    try:
+        status, answer = rig.request("POST", f"/replay/api/trial/{slug}/ask", {})   # the replay is busy: refused with 409, nothing called
+        assert status == 409 and rig.claude.calls == calls, (status, answer)
+    finally:
+        lock.release()
+    assert rig.request("POST", f"/replay/api/trial/{slug}/end", {})[0] == 200
+    status, answer = rig.request("POST", f"/replay/api/trial/{slug}/ask", {})   # the engine refuses an ask on an ended replay: the page offers none
+    assert status == 400 and "ended" in answer["error"] and rig.claude.calls == calls and counter["n"] == calls
+    status, snap = rig.request("GET", f"/replay/api/trial/{slug}")
+    assert snap["claude_presses"] == 4, "a refused ask is not counted"
+
+
+def test_no_other_replay_action_calls_claude_even_when_asked_many_times(rig, monkeypatch):
+    monkeypatch.setattr(App, "resolve", lambda self, typed: (str(typed).upper(), None))
+    slug = rig.start_replay()
+    for _ in range(3):
+        for path, body in [(f"/replay/api/trial/{slug}/order", {"symbol": "D", "side": "buy", "qty": 1}), (f"/replay/api/trial/{slug}/auto-stop", {"on": False}),
+                           (f"/replay/api/trial/{slug}/tool", {"kind": "signal_lab", "years": 1}), (f"/replay/api/trial/{slug}/step", {"by": "week"})]:
+            status, answer = rig.request("POST", path, body)
+            if status == 202 and answer.get("ok") is not False:
+                _wait(next(j for j in rig.app.jobs if j.id == answer["id"]))
+    for read in (f"/replay/api/trial/{slug}", f"/replay/api/trial/{slug}/lookup?ticker=D&news=0", f"/replay/api/trial/{slug}/size?ticker=D&risk_pct=1&max_pct=10",
+                 f"/replay/api/trial/{slug}/cost?amount=25000", f"/replay/api/trial/{slug}/tools", f"/replay/api/trial/{slug}/deals?days=30"):
+        assert rig.request("GET", read)[0] == 200, read
+    assert rig.request("POST", f"/replay/api/trial/{slug}/end", {})[0] == 200
+    assert rig.claude.calls == 0

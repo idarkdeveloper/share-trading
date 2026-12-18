@@ -1700,6 +1700,37 @@ function replayToolsHandler(answers, state) {
     };
   };
 }
+// The Ask Claude state: the same GET answers, plus the one POST of the ask (answered with the fixture's answer; the replay is then read with that answer in its list). `state.posts` records every body sent;
+// any other POST still fails the run.
+function replayAskHandler(answers, state) {
+  const base = replayHandler(answers), tl = REPLAY_TOOLS_FIX();
+  return (origin, fail) => {
+    const inner = base(origin, fail);
+    return (route) => {
+      const r = route.request(), u = new URL(r.url());
+      if (r.method() === 'POST' && u.origin === origin && /^\/replay\/api\/trial\/[a-z0-9-]+\/ask$/.test(u.pathname)) {
+        state.posts.push(JSON.parse(r.postData() || '{}')); state.asked = true;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.assign({}, tl.ask_answer, { date: state.day })) });
+      }
+      return inner(route);
+    };
+  };
+}
+// Runs in the browser through Playwright: type a stock, press Ask, read the confirmation, Escape (nothing sent), press again, Yes (one send), and the answer on top.
+async function askPrepare(page, fail, state) {
+  const sec = '[data-section="rp-claude"]', wait = (sel, what) => page.waitForSelector(sel, { timeout: 8000 }).catch(() => fail(`${what} did not appear`));
+  await page.fill(`${sec} input[data-field="asktick"]`, 'sample-a');
+  await page.press(`${sec} input[data-field="asktick"]`, 'Enter'); await page.waitForTimeout(150);
+  if (await page.locator('dialog[open]').count() || state.posts.length) fail('Enter in the Ask box opened a confirmation or sent an ask');
+  await page.click(`${sec} button[data-action="ask"]`); await wait('dialog[open]', 'the Ask confirmation');
+  const dlg = await page.locator('dialog[open]').innerText();
+  for (const want of ['Paid call', 'may use hindsight', 'Share sent', 'SAMPLE-A', 'Ask Claude (paid call)', 'Replay date']) if (!dlg.includes(want)) fail(`the Ask confirmation lacks "${want}": ${dlg.slice(0, 200)}`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  if (state.posts.length) fail('Escape sent an ask');
+  await page.click(`${sec} button[data-action="ask"]`); await wait('dialog[open]', 'the Ask confirmation (second press)');
+  await page.fill(`${sec} input[data-field="asktick"]`, 'SAMPLE-D').catch(() => {});   // (a stock typed behind the box changes nothing: the box is modal, so this may not be possible)
+  await page.click('dialog[open] .dialog-confirm'); await wait(`${sec} .rp-ans`, 'the answer'); await page.waitForTimeout(250);
+}
 // Runs in the browser through Playwright: a look-up with news, a position size, a trade cost and (on an open replay) a tool run, each answered from the fixture.
 async function toolsPrepare(page, fail, open) {
   const sec = (id) => `[data-section="${id}"]`, wait = (sel, what) => page.waitForSelector(sel, { timeout: 8000 }).catch(() => fail(`${what} did not appear`));
@@ -1733,7 +1764,7 @@ function narrowCellLines() {
 }
 async function replay8Checks(page, st, width, fail) {
   if (st.interact) await st.interact(page, fail);   // (after the badge check has left the page and come back: that draws the page afresh)
-  const text = await page.evaluate(() => document.body.innerText), isOpen = st.name === 'open' || st.name === 'tools-open';
+  const text = await page.evaluate(() => document.body.innerText), isOpen = st.name === 'open' || st.name === 'tools-open' || st.name === 'ask-open';
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/, /\dNot available/, /Not available\w/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
   if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
@@ -1746,6 +1777,14 @@ async function replay8Checks(page, st, width, fail) {
   for (const id of ['rp-you', 'rp-order', 'rp-deals', 'rp-picks', 'rp-tools', 'rp-lookup', 'rp-size', 'rp-cost', 'rp-claude']) if (await page.locator(`[data-section="${id}"]`).filter({ hasText: 'Not on this page yet' }).count()) fail(`${id} still says "Not on this page yet"`);
   if (!text.includes('Claude was trained on data after most replay dates, so an answer here may use hindsight. Its replay record is shown for interest only and is never a reason to trust it with real money.')) fail('the hindsight warning is missing from the replay page');
   if (/What this means/i.test(await page.locator('[data-section="rp-tools"], [data-section="rp-lookup"], [data-section="rp-size"], [data-section="rp-cost"]').allInnerTexts().then((a) => a.join(' ')))) fail('a browser-made "What this means" reading is on the page');
+  if (st.ask) {
+    if (JSON.stringify(st.ask.posts) !== JSON.stringify([{ ticker: 'SAMPLE-A' }])) fail(`the ask was not exactly one send of SAMPLE-A: ${JSON.stringify(st.ask.posts)}`);
+    const claude = await page.locator('[data-section="rp-claude"]').textContent();
+    if (!/Asks sent from this page since it was opened: 1/.test(claude)) fail('the Ask section does not count the ask');
+    if (!claude.includes('may include hindsight') || !claude.includes('Blind-ticker test (')) fail('the Ask section lacks the hindsight words or the blind-ticker line');
+    if (await page.locator('dialog[open]').count()) fail('a confirmation is still open after the ask');
+    if (await page.locator('[data-section="rp-claude"] button[data-action="ask"][disabled]').count()) fail('the Ask button is off after the answer');
+  }
   const toolBtns = await page.locator('button[data-action="runsignal"], button[data-action="runfactor"]').count();
   if (isOpen && toolBtns !== 2) fail(`the open replay shows ${toolBtns} tool buttons, not 2`);
   if (!isOpen && toolBtns !== 0) fail('the ended replay still shows tool buttons');
@@ -1779,8 +1818,16 @@ async function runReplay8(browser, base, problems, shots) {
     const st = { name, answers, allow: [], shoot: () => false, clock: null, hash: `replay?r=${slug}`, handler: replayHandler(answers) };
     for (const size of SIZES) await checkOne(browser, base, 'replay', size, problems, shots, st);
   }
-  // the tools states: an open replay and an ended one, with a look-up (and its news), a position size, a trade cost and, on the open one, a tool run
   const tl = REPLAY_TOOLS_FIX();
+  // the Ask state: an open replay, one confirmed ask of SAMPLE-A, the replay read again with the answer in it
+  for (const size of SIZES) {
+    const snap = fx.stepped, slug = snap.trial.slug, state = { asked: false, posts: [], day: snap.trial.clock };
+    const after = JSON.parse(JSON.stringify(snap)); after.claude = after.claude.concat([Object.assign({}, tl.ask_answer, { date: snap.trial.clock })]); after.claude_presses += 1;
+    const answers = { [`/replay/api/trial/${slug}`]: () => (state.asked ? after : snap), [`/replay/api/trial/${slug}/deals-summary`]: fx.followed, [`/replay/api/trial/${slug}/deals`]: fx.deals, [`/replay/api/trial/${slug}/tools`]: {} };
+    const st = { name: 'ask-open', answers, allow: [], shoot: () => false, clock: null, hash: `replay?r=${slug}`, handler: replayAskHandler(answers, state), ask: state, interact: (page, fail) => askPrepare(page, fail, state) };
+    await checkOne(browser, base, 'replay', size, problems, shots, st);
+  }
+  // the tools states: an open replay and an ended one, with a look-up (and its news), a position size, a trade cost and, on the open one, a tool run
   for (const [name, key] of [['tools-open', 'stepped'], ['tools-ended', 'ended']]) {
     const snap = fx[key], slug = snap.trial.slug;
     for (const size of SIZES) {

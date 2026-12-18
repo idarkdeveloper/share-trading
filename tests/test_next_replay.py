@@ -309,7 +309,8 @@ def test_replay_desk_answers_are_the_engines(tmp_path):
 # ---- task 6: look-up, position size, trade cost, the two tools and Claude's earlier answers: the fixture the real replay engine builds with fakes --------------------------------
 TOOLS = HERE / "fixtures" / "next" / "replay-tools.json"
 TOOLS_KEYS = {"lookup", "lookup_unlisted", "lookup_bad", "news", "news_error", "deals_stock", "size", "size_warning", "size_zero", "size_bad", "cost", "cost_bad", "tool_job", "tool_busy",
-              "tool_step_busy", "tool_done_signal", "tool_done_factor", "tool_refused", "tools", "tools_none", "claude_none", "claude_two", "blind_partial"}
+              "tool_step_busy", "tool_done_signal", "tool_done_factor", "tool_refused", "tools", "tools_none", "claude_none", "claude_two", "blind_partial",
+              "ask_answer", "ask_snapshot", "ask_no_key", "ask_ended", "ask_busy"}
 
 
 def _tools():
@@ -407,6 +408,12 @@ def test_replay_tools_shapes_are_the_engines(tmp_path):
     assert len(two["claude"]) == 2 and [e["date"] for e in two["claude"]] == ["2026-07-01", "2026-08-01"] and all(e["hindsight"] is True for e in two["claude"]) and two["claude_ready"] is True and two["claude_presses"] == 2
     assert two["blind_test"]["partial"] is False and two["blind_test"]["cases"] == 12 and fx["blind_partial"]["blind_test"]["partial"] is True
     assert fx["blind_partial"]["blind_test"]["verdict"].endswith("(partial, 2 of 5 cases)") and fx["blind_partial"]["claude"] == []
+    a = fx["ask_answer"]
+    assert set(a) == {"date", "summary", "recommendations", "model", "hindsight"} and a["hindsight"] is True and a["date"] == "2026-07-01" and a["recommendations"]
+    assert fx["ask_snapshot"]["claude"] == [a] and fx["ask_snapshot"]["claude_presses"] == 1 and fx["ask_snapshot"]["claude_ready"] is True and fx["ask_snapshot"]["trial"]["clock"] == a["date"]
+    assert fx["ask_no_key"] == {"__error": {"status": 403, "message": "Ask Claude needs ANTHROPIC_API_KEY in .env"}}
+    assert fx["ask_ended"] == {"__error": {"status": 400, "message": "this replay has ended; it is read-only"}}
+    assert fx["ask_busy"] == {"__error": {"status": 409, "message": "A step is running for this replay; try again when it finishes."}}
 
 
 def test_the_tools_fixture_holds_only_invented_names_and_one_address_of_its_own():
