@@ -82,6 +82,7 @@
   var TITLES = {"sc-head": "Screener", "sc-presets": "Presets", "sc-filters": "Filters and search"};
   var POLL_MS = 3000;
   var BAD_SEARCH = "The search can use letters, numbers, spaces and & . _ - only.";
+  var CHOOSE_COLUMN = "Choose a column first.";
   var MARK_KEYS = ["data-field", "data-market", "data-preset", "data-sort-key", "data-remove", "data-retry", "data-action", "data-symbol"];
   var SELECTED = /^[A-Za-z0-9&.^=-]{1,25}$/;   // what the address may hold as the selected stock (the stock page's own symbol shape)
 
@@ -89,7 +90,7 @@
     var Screener = deps.Screener, Model = deps.Model, Address = deps.Address;
     var alive = false, root = null, view = null, answer = null, failure = null, failedAt = null, reading = false, gen = 0, loader = null, poller = null, vis = null;
     var draft = null, filterMsg = null, moveNote = null, lastHtml = {}, listeners = [], offShell = null;
-    var dr = null, wantSel = null, token = 0, filtersSig = null, keepTyped = false;   // keepTyped: this redraw is for what the person is typing (or a read landing meanwhile), so a focused text box keeps its text and caret
+    var dr = null, wantSel = null, token = 0, filtersSig = null, keepTyped = false, clearedDraft = false;   // keepTyped: this redraw is for what the person is typing (or a read landing meanwhile), so a focused text box keeps its text and caret
 
     function say(message) { var live = root ? root.querySelector('[data-role="live"]') : null; if (live) live.textContent = message; }   // the page's one live region (outside every section, so a redraw never clears it)
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
@@ -103,7 +104,7 @@
     function context() {
       var key = view.list, marketId = Model.marketOf(key), source = answer !== null ? answer : failure;
       var market = answer !== null && answer.market !== null && typeof answer.market === "object" ? answer.market : null;
-      var head = source !== null ? Model.head(source, now(), key) : {state: "loading", title: Model.titleOf(key), message: null, count: null, total: null, progress: null, notes: [], warning: null, fresh: null};
+      var head = source !== null ? Model.head(source, now(), key, {refreshFailed: answer !== null && failure !== null}) : {state: "loading", title: Model.titleOf(key), message: null, count: null, total: null, progress: null, stopped: false, notes: [], warning: null, fresh: null};
       var tvOn = answer !== null && answer.tv !== null && typeof answer.tv === "object" && answer.tv.state === "on";
       var rm = Model.rows(answer, view);
       var gate = answer === null && failure === null && Model.needsPress(key, null);
@@ -120,7 +121,8 @@
       lastHtml[name] = html;
       var active = deps.activeElement(), mark = null, caret = null;
       if (active && typeof el.contains === "function" && el.contains(active) && typeof active.getAttribute === "function") {
-        if (keepTyped && active.tagName === "INPUT" && typeof active.selectionStart === "number") caret = {value: active.value, from: active.selectionStart, to: active.selectionEnd};   // a text box keeps what was typed and where the caret was
+        var draftBox = clearedDraft && /^f-val2?$/.test(String(active.getAttribute("data-field")));   // the draft value was cleared by the page itself: the box shows that, not what was typed
+        if (keepTyped && !draftBox && active.tagName === "INPUT" && typeof active.selectionStart === "number") caret = {value: active.value, from: active.selectionStart, to: active.selectionEnd};   // a text box keeps what was typed and where the caret was
         for (var i = 0; i < MARK_KEYS.length && mark === null; i++) { var v = active.getAttribute(MARK_KEYS[i]); if (v !== null) mark = {attr: MARK_KEYS[i], value: v}; }
         if (mark === null && active.tagName === "H2") mark = {attr: "h2", value: null};
       }
@@ -164,7 +166,13 @@
     function drawRead() {
       if (!alive) return;
       var c = context();
-      drawTyping(filtersSig !== null && filtersSig === filterSig(c) ? {head: true, presets: true, table: true} : undefined);
+      if (draft.col !== "" && !Table.filterColumns(c).some(function (x) { return x.key === draft.col; })) {   // a read took away the column being chosen: back to "Choose a column", and said which one went
+        var gone = c.columns.filter(function (x) { return x.key === draft.col; })[0];
+        draft.col = ""; draft.op = ""; draft.val = ""; draft.val2 = ""; filterMsg = null; clearedDraft = true;
+        say((gone ? c.labelOf(gone, c.market) : "The column") + " is no longer available as a filter column. Choose a column.");
+        c = context();
+      }
+      try { drawTyping(filtersSig !== null && filtersSig === filterSig(c) ? {head: true, presets: true, table: true} : undefined); } finally { clearedDraft = false; }
     }
     function cue() {
       var boxes = root ? root.querySelectorAll(".table-box") : [];
@@ -279,7 +287,9 @@
         }
         case "add-filter": {
           syncDraft();
-          var cols = Table.filterColumns(context()), col = cols.filter(function (x) { return x.key === draft.col; })[0] || cols[0], ops = Table.opsOf(col), op = ops.indexOf(draft.op) >= 0 ? draft.op : ops[0];
+          var cols = Table.filterColumns(context()), col = cols.filter(function (x) { return x.key === draft.col; })[0] || null;
+          if (col === null) { filterMsg = CHOOSE_COLUMN; draw({filters: true}); return; }   // no column is chosen (or the one chosen is gone): none is put in its place
+          var ops = Table.opsOf(col), op = ops.indexOf(draft.op) >= 0 ? draft.op : ops[0];
           f = {col: col.key, op: op};
           if (col.type === "bool") f.value = draft.bool !== "0";
           else { f.value = col.type === "text" || col.type === "stock" ? String(draft.val).trim() : draft.val; if (op === "between") f.value2 = draft.val2; }

@@ -323,6 +323,13 @@ check("adding a filter that is already there is refused, whatever way the number
   assert.ok(ScreenerModel.addFilter(one.kept, {col: "pe", op: ">", value: 31}).ok && ScreenerModel.addFilter(one.kept, {col: "pe", op: "<", value: 30}).ok, "another value or another test is another filter");
   const b = ScreenerModel.addFilter(ScreenerModel.fromAddress({}), {col: "band", op: "contains", value: "Rise"}); assert.ok(b.ok && !ScreenerModel.addFilter(b.kept, {col: "band", op: "contains", value: "Rise"}).ok);
 });
+check("the head of a list that stopped filling after a failed read says so, with the number left and that Retry continues; a list that is filling says the table fills in", () => {
+  const filling = ScreenerModel.head(fx().pending, NOW, "NIFTY50"), stopped = ScreenerModel.head(fx().pending, NOW, "NIFTY50", {refreshFailed: true});
+  assert.ok(/still being fetched; the table fills in as they arrive/.test(filling.progress), filling.progress);
+  assert.strictEqual(stopped.progress, "6 of 6 stocks are still not fetched. The list stopped filling after a failed read; Retry continues."); assert.strictEqual(stopped.stopped, true); assert.strictEqual(filling.stopped, false);
+  const loading = ScreenerModel.head(Object.assign({}, fx().pending, {loading: true}), NOW, "NIFTY50", {refreshFailed: true}); assert.ok(/stopped/.test(loading.progress) && /Retry continues/.test(loading.progress) && !/…/.test(loading.progress), loading.progress);
+  assert.strictEqual(ScreenerModel.head(fx().complete, NOW, "NIFTY50", {refreshFailed: true}).progress, null, "a whole list has nothing left to say");
+});
 check("India-only columns, filters, sorts and presets are absent for another market, and a change of list says what was removed", () => {
   const us = fx().us, cols = ScreenerModel.columnsFor(us, {all: true}).map((c) => c.key), india = ScreenerModel.COLUMNS.filter((c) => c.india).map((c) => c.key);
   assert.ok(india.length >= 7 && india.every((k) => !cols.includes(k)), "no India-only column"); assert.ok(cols.includes("price") && cols.includes("pe") && cols.includes("mom_score"));
@@ -363,6 +370,13 @@ check("CSV: the engine's figures, a first line that says what they are, the form
   const all = ScreenerModel.csv({all: true}, a, NOW).text.split("\r\n"); assert.ok(all[1].includes("Momentum score in this list") && all[1].includes("EPS growth % (TV)") && !all[1].includes("Summary"));
   const g = clone(a); g.rows[0].name = "=HYPERLINK(1)"; g.rows[1].name = "+1"; g.rows[2].name = 'a "quoted", name'; const t = ScreenerModel.csv({}, g, NOW).text;
   assert.ok(t.includes(",'=HYPERLINK(1),") && t.includes(",'+1,") && t.includes(',"a ""quoted"", name",'));
+  const lead = clone(a), names = ["  =1+1", "\n=cmd", " \n +1", "\t=x", "\r=x", "   -2"]; names.forEach((n, i) => { lead.rows[i].name = n + i; });
+  const lt = ScreenerModel.csv({}, lead, NOW).text;
+  names.forEach((n, i) => assert.ok(lt.includes("'" + n + i) || lt.includes("\"'" + n + i + "\""), "guarded: " + JSON.stringify(n)));
+  const more = clone(a); more.rows[0].name = "\n\n@SUM(A1)"; more.rows[1].name = "  \t @x"; const mt = ScreenerModel.csv({}, more, NOW).text;
+  assert.ok(mt.includes("\"'\n\n@SUM(A1)\"") && mt.includes("'  \t @x"), "a formula after blank lines or spaces is guarded: " + JSON.stringify(mt.split("\r\n")[2]));
+  const plain = clone(a); plain.rows[0].name = "a =b"; plain.rows[1].name = "x\n=y"; plain.rows[2].name = "  plain"; const pt = ScreenerModel.csv({}, plain, NOW).text;
+  assert.ok(pt.includes(",a =b,") && pt.includes(',"x\n=y",') && pt.includes(",  plain,"), "a text whose first character is not one of these is written as it is");
   const sorted = ScreenerModel.csv({sort: {key: "price", dir: "asc"}, filters: [{col: "pe", op: ">", value: 20}]}, a, NOW).text.split("\r\n").slice(2, -1).map((l) => l.split(",")[0]);
   assert.deepStrictEqual(sorted, ["SAMPLE-D", "SAMPLE-A", "SAMPLE-E"], "the file holds the rows you see, in the order you see them");
   const us = ScreenerModel.csv({list: "SP500_US"}, fx().us, NOW); assert.strictEqual(us.name, "screener-SP500_US-2026-12-15.csv"); assert.ok(us.text.split("\r\n")[1].includes("Price ($)"));
@@ -887,6 +901,9 @@ check("screener poller: a failed read is never retried by the page, a failed ref
   await advance(r, 3000); assert.strictEqual(r.reads.length, 2); await r.waiting[1].fail({status: 500, message: "The engine answered with an error (500)."}); await settle();
   const line = r.text('[data-role="refresh-failed"]'); assert.ok(line.includes("Could not refresh at 10:30 IST. The figures are from the read before."), line);
   assert.strictEqual(r.symbols().length, 6, "the last rows stay on screen"); assert.strictEqual(r.qa('button[data-retry="sc-table"]').length, 1); assert.ok(r.text('[data-role="refresh-failed"]').includes("The engine answered with an error (500)."));
+  const prog = r.text('[data-role="progress"]');   // the list is not filling any more: the head says so and does not promise rows "as they arrive"
+  assert.ok(!/still being fetched|fills in|as they arrive/.test(prog) && /stopped filling/.test(prog) && /Retry continues/.test(prog), "the head after a failed refresh: " + prog);
+  assert.ok(!/fills in|as they arrive/.test(r.text('[data-section="sc-table"]')), "nor does the table section");
   assert.strictEqual(r.timers.liveIntervals(), 0, "nothing is asked again by itself"); await advance(r, 60000); assert.strictEqual(r.reads.length, 2);
   await r.click('button[data-retry="sc-table"]'); await r.click('button[data-retry="sc-table"]'); assert.strictEqual(r.reads.length, 3, "one press, one read");
   assert.ok(r.q('button[data-retry="sc-table"]').disabled, "the Retry is off while its read is out"); assert.strictEqual(r.symbols().length, 6);
@@ -1284,6 +1301,23 @@ check("screener page: Enter in the value box adds the filter once; the box is th
   assert.strictEqual(r.qa("[data-remove]").length, 1, "the same filter again is not added"); assert.strictEqual(r.hash(), h1);
   assert.ok(/already added/.test(r.text('[data-role="filter-msg"]')), "and it says why: " + r.text('[data-role="filter-msg"]'));
   assert.strictEqual(r.q('[data-field="f-val"]').value, "100", "what was typed stays so it can be changed");
+  r.leave();
+});
+
+check("screener page: when a read takes away the column the person had chosen for a filter, the draft goes back to \"Choose a column\" with no value, and the page says which column went; nothing is switched silently", async () => {
+  const r = pageRig({answers: {NIFTY50: [fx().pending, fx().tv_off]}}); await r.open("#screener?u=NIFTY50");
+  const opts = () => r.qa('[data-field="f-col"] option').map((o) => o.getAttribute("value")), sel = () => r.q('[data-field="f-col"]');
+  assert.ok(opts().includes("tv_eps_growth"), "the TradingView column is offered while its data is on"); assert.ok(!opts().includes(""), "no placeholder while a column is chosen");
+  sel().choose("tv_eps_growth"); await settle(); r.q('[data-field="f-val"]').focus(); for (const ch of "5") r.q('[data-field="f-val"]').typeKey(ch);
+  const before = r.hash(); await advance(r, 3000);
+  assert.ok(!opts().includes("tv_eps_growth"), "the second read turned the TradingView data off");
+  assert.strictEqual(sel().value, "", "no column is chosen"); assert.ok(opts()[0] === "" && r.text('[data-field="f-col"] option').startsWith("Choose a column"), r.text('[data-field="f-col"]'));
+  assert.strictEqual(r.q('[data-field="f-val"]').value, "", "the value is cleared with the column");
+  assert.strictEqual(r.text('[data-role="live"]'), "EPS growth % (TV) is no longer available as a filter column. Choose a column.");
+  assert.strictEqual(r.hash(), before, "nothing was written to the address");
+  await r.click('[data-action="add-filter"]');
+  assert.strictEqual(r.qa("[data-remove]").length, 0, "no filter was added in the place of the missing column"); assert.strictEqual(r.text('[data-role="filter-msg"]'), "Choose a column first."); assert.strictEqual(r.hash(), before);
+  sel().choose("pe"); await settle(); assert.ok(!r.qa('[data-field="f-col"] option').some((o) => o.getAttribute("value") === ""), "a chosen column takes the placeholder away"); assert.strictEqual(sel().value, "pe");
   r.leave();
 });
 

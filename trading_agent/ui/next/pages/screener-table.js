@@ -88,14 +88,14 @@
   }
   function opsOf(col) { return OPS[col.type] || []; }
   function filtersHtml(c) {
-    var cols = filterColumns(c), d = c.draft, col = cols.filter(function (x) { return x.key === d.col; })[0] || cols[0], ops = opsOf(col);
+    var cols = filterColumns(c), d = c.draft, col = cols.filter(function (x) { return x.key === d.col; })[0] || null, ops = col === null ? [] : opsOf(col);   // no column chosen (or the chosen one is gone): none is put in its place
     var op = ops.indexOf(d.op) >= 0 ? d.op : ops[0];
-    var colOptions = cols.map(function (x) { return '<option value="' + attr(x.key) + '"' + (x.key === col.key ? " selected" : "") + ">" + esc(c.labelOf(x, c.market)) + "</option>"; }).join("");
-    var opOptions = ops.map(function (o) { return '<option value="' + attr(o) + '"' + (o === op ? " selected" : "") + ">" + esc(OP_LABEL[o]) + "</option>"; }).join("");
+    var colOptions = (col === null ? '<option value="" selected>Choose a column</option>' : "") + cols.map(function (x) { return '<option value="' + attr(x.key) + '"' + (col !== null && x.key === col.key ? " selected" : "") + ">" + esc(c.labelOf(x, c.market)) + "</option>"; }).join("");
+    var opOptions = col === null ? '<option value="" selected>Choose a column first</option>' : ops.map(function (o) { return '<option value="' + attr(o) + '"' + (o === op ? " selected" : "") + ">" + esc(OP_LABEL[o]) + "</option>"; }).join("");
     var value;
-    if (col.type === "bool") value = '<label class="sc-field"><span class="sc-label">Value</span><select data-field="f-bool"><option value="1"' + (d.bool !== "0" ? " selected" : "") + '>Yes</option><option value="0"' + (d.bool === "0" ? " selected" : "") + ">No</option></select></label>";
+    if (col !== null && col.type === "bool") value = '<label class="sc-field"><span class="sc-label">Value</span><select data-field="f-bool"><option value="1"' + (d.bool !== "0" ? " selected" : "") + '>Yes</option><option value="0"' + (d.bool === "0" ? " selected" : "") + ">No</option></select></label>";
     else {
-      var hint = col.type === "pct" ? "percent number, 5 for 5%" : col.type === "num" ? "number" : "text";
+      var hint = col === null ? "choose a column first" : col.type === "pct" ? "percent number, 5 for 5%" : col.type === "num" ? "number" : "text";
       value = '<label class="sc-field"><span class="sc-label">Value</span><input type="text" data-field="f-val" value="' + attr(d.val) + '" autocomplete="off" maxlength="40" placeholder="' + attr(hint) + '"></label>' +
         (op === "between" ? '<label class="sc-field"><span class="sc-label">and</span><input type="text" data-field="f-val2" value="' + attr(d.val2) + '" autocomplete="off" maxlength="40" placeholder="' + attr(hint) + '"></label>' : "");
     }
@@ -161,7 +161,7 @@
         '<button type="button" class="section-retry" data-retry="sc-table"' + (c.reading ? ' disabled aria-disabled="true">Reading…' : ">Retry") + "</button></div>";
     }
     var body;
-    if (c.answer.rows.length === 0) body = '<p class="sc-empty">No stocks yet. The list is still being read; the table fills in as they arrive.</p>';
+    if (c.answer.rows.length === 0) body = h.stopped ? '<p class="sc-empty">No stocks yet. The list stopped filling after a failed read; Retry continues.</p>' : '<p class="sc-empty">No stocks yet. The list is still being read; the table fills in as they arrive.</p>';
     else if (c.rm.rows.length === 0) body = '<p class="sc-empty">No stock matches these filters. Clear a filter or the search to see more.</p>';
     else body = tableBox(c);
     var tools = '<div class="sc-tools"><button type="button" class="ov-button" data-action="columns" aria-pressed="' + (c.spec.all ? "true" : "false") + '">All columns</button>' +

@@ -178,8 +178,10 @@
   function sentence(s) { var t = String(s).trim(); t = t.charAt(0).toUpperCase() + t.slice(1); return /[.!?]$/.test(t) ? t : t + "."; }
   var EMPTY = {HOLDINGS: "No holdings are saved, so there is nothing to list.", DEALS: "No disclosed purchase by a followed investor is known for the last 30 days."};
 
-  function head(answer, now, key) {
-    var out = {state: "failed", title: titleOf(key), message: ERROR_TEXT, count: null, total: null, progress: null, notes: [], warning: null, fresh: null};
+  // opts.refreshFailed: the last read failed, so the list is not filling any more (nothing is read again by itself); the head says that, and that Retry continues
+  function head(answer, now, key, opts) {
+    var out = {state: "failed", title: titleOf(key), message: ERROR_TEXT, count: null, total: null, progress: null, stopped: false, notes: [], warning: null, fresh: null};
+    var halted = isObj(opts) && opts.refreshFailed === true;
     if (isObj(answer) && answer.ok === false) { out.message = text(answer.message) || ERROR_TEXT; return out; }
     if (!isObj(answer)) return out;
     var list = typeof answer.universe === "string" ? answer.universe : key;
@@ -191,7 +193,11 @@
     if (err !== null && rows.length === 0) { out.message = err; return out; }   // a dead list: the engine's own words
     out.message = null;
     var filling = answer.loading === true || (isNum(answer.pending) && answer.pending > 0);
-    if (answer.loading === true) out.progress = "Loading the stock list…";
+    if (filling && halted) {
+      out.stopped = true;
+      out.progress = answer.loading === true ? "The list stopped loading after a failed read; Retry continues."
+        : (isNum(answer.total) ? answer.pending + " of " + answer.total : String(answer.pending)) + " stocks are still not fetched. The list stopped filling after a failed read; Retry continues.";
+    } else if (answer.loading === true) out.progress = "Loading the stock list…";
     else if (filling) out.progress = isNum(answer.total) ? answer.pending + " of " + answer.total + " stocks still being fetched; the table fills in as they arrive."
       : answer.pending + " stocks still being fetched; the table fills in as they arrive.";
     out.state = filling ? "loading" : rows.length === 0 ? "empty" : "ready";
@@ -423,7 +429,7 @@
     if (typeof v === "number") return isFinite(v) ? String(v) : "";
     if (typeof v === "boolean") return v ? "yes" : "no";
     if (typeof v !== "string") return "";
-    var s = /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
+    var s = /^[\t\r]|^\s*[=+\-@]/.test(v) ? "'" + v : v;   // a formula starts the cell, or follows spaces or blank lines (a spreadsheet may skip them), or the cell starts with a tab or CR
     return /[",\n\r]/.test(s) ? csvQuote(s) : s;
   }
   function csvQuote(s) { return '"' + String(s).replace(/"/g, '""') + '"'; }
