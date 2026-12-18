@@ -304,3 +304,150 @@ def test_replay_desk_answers_are_the_engines(tmp_path):
     assert fx["deals_failed"]["__error"]["status"] == 500 and fx["deals_failed"]["__error"]["message"].startswith("OSError: ")
     lp = fx["lookup_price"]
     assert lp["ticker"] == "SAMPLE-A" and isinstance(lp["price"], float) and lp["today"] == fx["stepped"]["trial"]["clock"] and lp["announcements_pending"] is True and lp["announcements"] == []
+
+
+# ---- task 6: look-up, position size, trade cost, the two tools and Claude's earlier answers: the fixture the real replay engine builds with fakes --------------------------------
+TOOLS = HERE / "fixtures" / "next" / "replay-tools.json"
+TOOLS_KEYS = {"lookup", "lookup_unlisted", "lookup_bad", "news", "news_error", "deals_stock", "size", "size_warning", "size_zero", "size_bad", "cost", "cost_bad", "tool_job", "tool_busy",
+              "tool_step_busy", "tool_done_signal", "tool_done_factor", "tool_refused", "tools", "tools_none", "claude_none", "claude_two", "blind_partial"}
+
+
+def _tools():
+    return json.loads(TOOLS.read_text(encoding="utf-8"))
+
+
+def test_replay_tools_fixture_is_what_the_engine_builds(tmp_path):
+    """The saved file is rebuilt through ReplayApp.route over fakes (an invented market, a fake NSE announcements client, a fake deals fetcher, a fake Claude client, a build clock), to the last digit."""
+    from tests import next_replay_answers as built
+    want = built.build_tools(tmp_path)
+    assert set(want) == TOOLS_KEYS
+    assert_same(_tools(), json.loads(json.dumps(want)))
+
+
+def test_the_tools_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_path, monkeypatch):
+    import datetime as dt
+    import sys
+    import time
+
+    class Later(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2031, 3, 3, 3, 3, 3, tzinfo=tz) if tz else cls(2031, 3, 3, 3, 3, 3)
+
+        @classmethod
+        def today(cls):
+            return cls(2031, 3, 3)
+
+    patched = 0
+    for name, mod in list(sys.modules.items()):
+        if name.startswith("trading_agent") and getattr(mod, "datetime", None) is dt.datetime:
+            monkeypatch.setattr(mod, "datetime", Later)
+            patched += 1
+    assert patched >= 10
+    monkeypatch.setattr(time, "time", lambda: 1_930_000_000.0)
+    from tests import next_replay_answers as built
+    got = built.build_tools(tmp_path)
+    assert_same(_tools(), json.loads(json.dumps(got)))
+    assert not re.search(r"2031-\d\d", json.dumps(got))   # (a bare "2031" is found inside prices)
+
+
+def test_replay_tools_shapes_are_the_engines(tmp_path):
+    """Each answer has the keys the engine writes, each state is one the engine can produce, and what the page must not take for granted is in the fixture."""
+    from tests import next_replay_answers as built
+    from trading_agent.costs import cost_quote_for
+    from trading_agent.risk import position_size
+    from trading_agent.ui import Job
+    fx = _tools()
+    with built._World():
+        app, r, slug = built._tools_app(tmp_path / "w")
+        built._stepped(app, r, slug)
+        stored_keys = None
+        built._wait(app.jobs[built._post(r, slug, "tool", {"kind": "signal_lab", "years": 1})[1]["id"] - 1])
+        stored_keys = set(r._tool_results[slug]["signal_lab"])
+        quote_keys = set(cost_quote_for("in", 25000))
+    lk = fx["lookup"]
+    assert set(lk) == {"ticker", "name", "today", "announcements", "announcements_error", "history", "price", "momentum", "momentum_summary", "announcements_pending", "position"}
+    assert lk["announcements"] == [] and lk["announcements_pending"] is True and set(lk["position"]) == {"qty", "avg_entry_price", "stop"} and set(lk["history"][-1]) == {"d", "c", "ma200"}
+    assert lk["history"][-1]["d"] <= lk["today"] and lk["history"][0]["ma200"] is not None and len(lk["history"]) == 252
+    un = fx["lookup_unlisted"]
+    assert un["history"] == [] and un["price"] is None and un["momentum"] == {"error": un["momentum_summary"]} and "not listed until" in un["momentum_summary"] and "position" not in un
+    assert fx["lookup_bad"]["__error"]["status"] == 400 and "is not a valid ticker" in fx["lookup_bad"]["__error"]["message"]
+    n = fx["news"]
+    assert set(n) == {"ticker", "today", "announcements", "announcements_error"} and n["announcements_error"] is None and len(n["announcements"]) == 3
+    assert {a["file"] for a in n["announcements"]} == {"https://example.invalid/files/a1.pdf", "javascript:alert(1)", ""} and "<img src=x" in n["announcements"][2]["text"]
+    assert fx["news_error"]["announcements"] == [] and fx["news_error"]["announcements_error"].startswith("news unavailable for this period (")
+    d = fx["deals_stock"]
+    assert d["ticker"] == "SAMPLE-A" and d["days"] == 90 and len(d["deals"]) == 3 and all(x["ticker"] == "SAMPLE-A" and x["reported"] <= d["today"] for x in d["deals"])
+    assert any(x["price"] is None for x in d["deals"]) and any(x["followed"] == [] for x in d["deals"]), "a deal with no price, and a deal by an investor that is not followed"
+    for k in ("size", "size_warning"):
+        assert fx[k]["qty"] > 0 and fx[k]["today"] == lk["today"] and set(fx[k]["round_trip_cost"]) == quote_keys, k
+    assert fx["size"]["name_today"] == "Sample Company B" and "warning" not in fx["size"] and fx["size_warning"]["warning"].endswith("so this size cannot be bought.")
+    z = fx["size_zero"]
+    assert z["qty"] == 0 and z["notional"] == 0.0 and z["basis"] and "reason" not in z and "round_trip_cost" not in z
+    assert position_size(0.0, 100.0, None) == {"qty": 0, "notional": 0.0, "reason": "no price or equity"}, "the engine's reason shape, used by the model test"
+    assert fx["size_bad"] == {"__error": {"status": 400, "message": "risk % and max position % must be between 0 and 100"}}
+    c = fx["cost"]
+    assert set(c) == quote_keys and set(c["buy"]) == set(c["sell"]) >= {"brokerage", "stt", "exchange", "sebi", "stamp_duty", "dp_charge", "gst"} and c["amount"] == 25000.0
+    assert fx["cost_bad"] == {"__error": {"status": 400, "message": "amount must be a positive number"}}
+    job_keys = set(Job(1, "replay_tool").to_dict())
+    for k in ("tool_job", "tool_done_signal", "tool_done_factor", "tool_refused"):
+        assert set(fx[k]) == job_keys and fx[k]["kind"] == "replay_tool", k
+    assert fx["tool_job"]["ok"] is None and fx["tool_job"]["finished_at"] is None and fx["tool_job"]["message"] == ""
+    assert fx["tool_done_signal"]["id"] == fx["tool_job"]["id"] and fx["tool_done_signal"]["ok"] is True and fx["tool_done_signal"]["message"] == "signal lab as of 2026-08-01 finished"
+    assert fx["tool_done_factor"]["ok"] is True and fx["tool_done_factor"]["message"] == "factor backtest as of 2026-08-01 finished"
+    assert fx["tool_refused"]["ok"] is False and fx["tool_refused"]["finished_at"] and fx["tool_refused"]["message"].startswith("Starting a replay is still running (started ")
+    assert fx["tool_busy"] == {"__error": {"status": 409, "message": "A tool is running for this replay; try again when it finishes."}}
+    assert fx["tool_step_busy"] == {"__error": {"status": 409, "message": "A step is running for this replay; try again when it finishes."}}
+    assert set(fx["tools"]) == {"signal_lab", "factor_backtest"} and fx["tools_none"] == {}
+    for k, v in fx["tools"].items():
+        assert set(v) == stored_keys == {"date", "years", "text", "result"} and v["date"] == lk["today"] and v["years"] == 3 and v["text"].strip(), k
+    assert fx["tools"]["signal_lab"]["text"].startswith("Signal lab: ") and fx["tools"]["factor_backtest"]["text"].startswith("Factor portfolio: ")
+    assert fx["claude_none"]["claude"] == [] and fx["claude_none"]["claude_ready"] is False and fx["claude_none"]["claude_presses"] == 0 and fx["claude_none"]["blind_test"] is None
+    two = fx["claude_two"]
+    assert len(two["claude"]) == 2 and [e["date"] for e in two["claude"]] == ["2026-07-01", "2026-08-01"] and all(e["hindsight"] is True for e in two["claude"]) and two["claude_ready"] is True and two["claude_presses"] == 2
+    assert two["blind_test"]["partial"] is False and two["blind_test"]["cases"] == 12 and fx["blind_partial"]["blind_test"]["partial"] is True
+    assert fx["blind_partial"]["blind_test"]["verdict"].endswith("(partial, 2 of 5 cases)") and fx["blind_partial"]["claude"] == []
+
+
+def test_the_tools_fixture_holds_only_invented_names_and_one_address_of_its_own():
+    fx = _tools()
+    text = json.dumps(fx, ensure_ascii=False)
+    assert set(re.findall(r"https?://[^\"\\ ]+", text)) == {"https://example.invalid/files/a1.pdf"} and not re.search(r"\S+@\S+\.\S+", text)
+    for sym in set(re.findall(r"\bSAMPLE-[A-Z]\b", text)):
+        assert re.fullmatch(r"SAMPLE-[A-F]", sym), sym
+    assert all(re.fullmatch(r"SAMPLE INVESTOR (ONE|TWO|THREE)", x["who"]) for x in fx["deals_stock"]["deals"])
+    assert fx["lookup"]["name"] is None and fx["size"]["name_today"] == "Sample Company B"
+    for k in ("claude_none", "claude_two", "blind_partial"):
+        assert fx[k]["trial"]["name"] == "Sample replay one"
+    assert any("<img src=x onerror=alert(1)>" in e["summary"] for e in fx["claude_two"]["claude"])
+
+
+def test_the_tools_builder_never_builds_a_groww_broker_or_reads_the_network(tmp_path, monkeypatch):
+    import socket
+    import threading
+
+    def refuse(*a, **k):
+        raise AssertionError("the replay builder reached for the network")
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    from trading_agent import runner
+    import trading_agent.groww as g
+    monkeypatch.setattr(runner, "make_broker", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the replay builder made a broker")))
+    monkeypatch.setattr(g.GrowwBroker, "__init__", lambda *a, **k: (_ for _ in ()).throw(AssertionError("groww")))
+    start = threading.Thread.start
+
+    def guarded(self, *a, **k):
+        assert self.name != "replay-warm", "the replay warm-up thread was started"
+        return start(self, *a, **k)
+    monkeypatch.setattr(threading.Thread, "start", guarded)
+    monkeypatch.setenv("REPLAY_WARM", "false")
+    from tests import next_replay_answers as built
+    assert built.build_tools(tmp_path)["tool_refused"]["ok"] is False
+    src = (HERE / "next_replay_answers.py").read_text(encoding="utf-8")
+    assert "groww" not in src.lower() and not re.search(r"make_broker|build_deps", src)
+
+
+def test_the_readme_describes_every_tools_key():
+    readme = (HERE / "fixtures" / "next" / "README.md").read_text(encoding="utf-8")
+    assert "replay-tools.json" in readme
+    for k in TOOLS_KEYS:
+        assert f"`{k}`" in readme, k

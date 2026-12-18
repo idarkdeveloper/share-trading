@@ -1,0 +1,427 @@
+// The Replay page's look-up, position size, trade cost, the two research tools and Claude's earlier answers: the sections rp-lookup, rp-size, rp-cost, rp-tools and rp-claude, registered into
+// window.IDEV.ReplaySections for the open replay's view (replay-trial.js). The model (replay-tools-model.js) decides every word and figure; this file draws them, escapes every piece of engine
+// text, and wires the events the view forwards (on(type, event, ctx)). It is practice money on past prices: nothing here reaches Groww, a real order, an approval, a setting or the kill switch,
+// and there is no paid AI call here at all: Claude's earlier answers are only shown (the Ask button is a later task).
+// A section holds no replay service. Reads go through ctx.read with ctx.api (reads only: the view drops an answer that lands after the page was left or the replay day changed); the one change this
+// file asks for, a tool, goes through ctx.change({kind: "tool", body}), and the view makes the POST itself.
+//  - every result is for the replay day it shows; when the day changes the look-up, position size and trade cost results (and the tool results) are cleared; an answer for another day is never drawn;
+//    "Use on order" is offered only from a result of the current replay day on an open replay, and it only fills the order box (the person still presses Place).
+//  - a look-up never asks for news; "Show news" does, for the stock looked up (a newer look-up wins). Announcement files are links only when they pass the safe-link rule.
+//  - a tool is a job: one press sends one request, both buttons go off while it runs, the job is followed by the shared poller (a refused job is never followed, the kind is checked on every poll),
+//    a refusal or a 409 is shown in the server's words and never retried, and a request with no answer says the tool may be running and is never resent. The tools are off on an ended replay.
+//  - tool results live only in the dashboard's memory; the page says so and shows each only for the replay day it was run on.
+// No form element, no browser storage, no outside request, no clock of its own. create(deps) is for tests; the browser registers one instance.
+(function () {
+  "use strict";
+  var isNode = typeof module !== "undefined" && module.exports;
+  function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
+  var F = lib("Format", "../components/format.js");
+
+  var SEARCH_MS = 250, MIN_CHARS = 2, MAX_OPTIONS = 8;
+  var WAIT = "Wait for the current action to finish.";
+  var OTHER_DAY = "That answer was for another replay day, so it is not shown. Check again.";
+  var UNKNOWN_TOOL = "The answer did not arrive, so the tool may be running on the server. Nothing was sent again. Use Reload results to see whether it finished.";
+  var TOOLS_OFF = "This replay has ended, so the tools are off. Results made on its last day, if any, are shown below.";
+
+  function esc(v) { return F.esc(F.shown(v)); }
+  function plain(v) { return typeof v === "string" ? F.esc(v) : ""; }
+  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  function failText(res) { return isObj(res) && typeof res.message === "string" && res.message.trim() !== "" ? res.message : "Could not load this. Try again."; }
+  function table(caption, head, rows) {
+    return '<div class="table-box rp-table" tabindex="0" role="region" aria-label="' + F.esc(caption) + '"><table><caption class="ov-sr">' + F.esc(caption) + "</caption><thead><tr>" + head + "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+  }
+  function th(label, align) { return '<th scope="col"' + (align ? ' data-align="' + align + '"' : "") + ">" + esc(label) + "</th>"; }
+  function td(text, align) { return "<td" + (align ? ' data-align="' + align + '"' : "") + ">" + esc(text) + "</td>"; }
+  function field(id, name, label, value, extra) {
+    return '<div class="rp-field"><label for="' + id + '">' + F.esc(label) + '</label><input id="' + id + '" data-field="' + name + '" value="' + F.esc(value) + '" autocomplete="off" spellcheck="false" ' + extra + "></div>";
+  }
+  function button(action, label, extra) { return '<button type="button" class="ov-button" data-action="' + action + '"' + (extra || "") + ">" + F.esc(label) + "</button>"; }
+
+  function create(deps) {
+    var M = deps.Model, Research = deps.Research, Toast = deps.Toast, Jobs = deps.Jobs, Chart = deps.Chart;
+    var st = fresh(null, null), timers = {lookup: null, size: null};
+
+    function fresh(page, slug) {
+      return {page: page, slug: slug, day: null, gen: 0, chart: null,
+        lookup: {typed: "", opts: [], seq: 0, seqSearch: 0, query: null, res: null, problem: "", pending: false, news: null, deals: null, note: ""},
+        size: {ticker: "", risk: "1", max: "10", opts: [], seq: 0, seqSearch: 0, res: null, problem: "", pending: false, note: ""},
+        cost: {amount: "25000", seq: 0, res: null, problem: "", day: null, pending: false, note: ""},
+        tools: {years: "3", res: null, loaded: false, pending: false, seq: 0, running: null, status: "", watcher: null}};
+    }
+    function clearTimers() { Object.keys(timers).forEach(function (k) { if (timers[k] !== null) { deps.clearTimeout(timers[k]); timers[k] = null; } }); }
+    function dropChart() { if (st.chart) { try { st.chart.destroy(); } catch (e) { /* already gone */ } st.chart = null; } }
+    // one state per page and replay day: a new page, another replay or a new day starts clean (results, typed text and a running tool's job belong to the day they were made on)
+    function sync(ctx) {
+      if (st.page === ctx.page && st.slug === ctx.slug && st.day === ctx.day) return;
+      clearTimers(); dropChart();
+      if (st.tools.watcher) { st.tools.watcher.cancel(); }
+      st = fresh(ctx.page, ctx.slug); st.day = ctx.day;
+    }
+    function toast(text) { if (Toast && typeof Toast.show === "function") Toast.show(text, "warning"); }
+    function part(ctx, id, sel) { var el = ctx.slot(id); return el && typeof el.querySelector === "function" ? el.querySelector(sel) : null; }
+    function value(ctx, id, name, dflt) { var el = part(ctx, id, '[data-field="' + name + '"]'); return el && typeof el.value === "string" ? el.value : dflt; }
+    function focusAction(ctx, id, name) { var el = part(ctx, id, 'button[data-action="' + name + '"]'); if (el && typeof el.focus === "function") { try { el.focus(); } catch (e) { /* nothing to focus */ } } }
+    function setNote(ctx, id, B, text) { B.note = typeof text === "string" ? text : ""; var el = part(ctx, id, "[data-note]"); if (el) el.textContent = B.note; }
+    function afterDraw(ctx, fn) { var S = st, g = ++S.gen; Promise.resolve().then(function () { if (st === S && g === S.gen && ctx.alive()) fn(); }); }
+
+    // ---- suggestions (the same search as the order box) ---------------------------------------------------------------------------------
+    function suggestHtml(B, attr) {
+      if (!B.opts.length) return "";
+      return '<ul class="rp-options" aria-label="Matching companies">' + B.opts.map(function (o) {
+        return '<li><button type="button" class="rp-option" data-' + attr + '="' + F.esc(o.symbol) + '"><span class="rp-opt-name">' + plain(o.name) + '</span> <span class="rp-opt-sym">' + F.esc(o.symbol) + "</span></button></li>";
+      }).join("") + "</ul>";
+    }
+    var BOX = {lookup: {id: "rp-lookup", attr: "lpick"}, size: {id: "rp-size", attr: "spick"}};
+    function paintSuggest(ctx, which) { var el = part(ctx, BOX[which].id, "[data-suggest]"); if (el) el.innerHTML = suggestHtml(st[which], BOX[which].attr); }
+    function typedBox(ctx, which, v) {
+      var S = st, B = S[which];
+      if (timers[which] !== null) { deps.clearTimeout(timers[which]); timers[which] = null; }
+      B.seqSearch++; B.opts = []; paintSuggest(ctx, which);
+      var text = typeof v === "string" ? v.trim() : "";
+      if (Array.from(text).length >= MIN_CHARS) timers[which] = deps.setTimeout(function () { timers[which] = null; runSearch(ctx, S, which, text); }, SEARCH_MS);
+    }
+    function runSearch(ctx, S, which, text) {
+      if (st !== S || !ctx.alive()) return;
+      var B = S[which], seq = ++B.seqSearch;
+      ctx.read(function () { return Research.search(text); }).then(function (res) {
+        if (res === null || st !== S || seq !== B.seqSearch) return;
+        var list = res.ok === true && Array.isArray(res.data) ? res.data : [];
+        B.opts = list.filter(function (o) { return isObj(o) && M.ticker(o.symbol) !== null; }).map(function (o) { return {symbol: M.ticker(o.symbol), name: typeof o.name === "string" ? o.name : ""}; }).slice(0, MAX_OPTIONS);
+        paintSuggest(ctx, which);
+      });
+    }
+
+    // ---- the look-up -----------------------------------------------------------------------------------------------------------------
+    function newsHtml(L) {
+      var m = L.res && L.res.ok === true ? M.lookup(L.res, L.news, null).news : null;
+      if (!m) return "";
+      var ask = '<button type="button" class="ov-button" data-action="news">Show news</button>';
+      if (m.state === "off") return ask + '<span class="rp-note"> The announcements of the 60 days before the replay date are fetched only when you ask; a company\'s first download can take up to half a minute.</span>';
+      if (m.state === "loading") return '<p class="rp-note" role="status">' + F.esc(m.note) + "</p>";
+      if (m.state === "error") return '<p class="rp-note">' + F.esc(failText(L.news)) + "</p>" + ask;
+      if (!m.items.length) return '<p class="rp-note">' + F.esc(m.note) + "</p>";
+      return '<ul class="rp-ann">' + m.items.map(function (a) {
+        var label = a.text || a.category || "Open the announcement";
+        return '<li><span class="rp-sub">' + esc(a.at) + (a.category ? " · " + plain(a.category) : "") + "</span><div>" + (a.link ? '<a href="' + F.esc(a.link) + '" target="_blank" rel="noopener noreferrer">' + F.esc(label) + "</a>" : plain(a.text || a.category)) + "</div></li>";
+      }).join("") + "</ul>";
+    }
+    function dealsHtml(L) {
+      var m = L.res && L.res.ok === true ? M.lookup(L.res, null, L.deals).deals : null;
+      if (!m || m.state === "off") return "";
+      if (m.state === "error") return '<p class="rp-note">' + F.esc(failText(L.deals)) + "</p>";
+      if (m.state !== "ready") return '<p class="rp-note">' + F.esc(m.note) + "</p>";
+      var head = [["Reported"], ["Side"], ["Shares", "right"], ["Price", "right"], ["Value", "right"], ["Who"]].map(function (h) { return th(h[0], h[1]); }).join("");
+      var rows = m.rows.map(function (r) { return "<tr>" + td(r.reported) + "<td><b>" + esc(r.side) + "</b></td>" + td(r.qty, "right") + td(r.price, "right") + td(r.value, "right") + td(r.who) + "</tr>"; }).join("");
+      return table("Disclosed deals in this stock", head, rows) + '<p class="rp-note">' + F.esc(m.note) + "</p>";
+    }
+    function paintNews(ctx) { var el = part(ctx, "rp-lookup", "[data-news]"); if (el) el.innerHTML = newsHtml(st.lookup); }
+    function paintDeals(ctx) { var el = part(ctx, "rp-lookup", "[data-deals]"); if (el) el.innerHTML = dealsHtml(st.lookup); }
+    function lookupResult(L, ctx) {
+      if (L.pending) return '<p class="rp-note" role="status">Looking up ' + F.esc(L.query) + " as of " + esc(F.day(ctx.day)) + "…</p>";
+      if (L.problem) return '<p class="section-error">' + F.esc(L.problem) + "</p>";
+      if (!L.res) return "";
+      if (L.res.ok !== true) return '<p class="section-error">' + F.esc(failText(L.res)) + "</p>";
+      var m = M.lookup(L.res, null, null);
+      if (m.state !== "ready") return '<p class="section-error">' + F.esc(m.message) + "</p>";
+      var held = m.position ? '<p class="rp-line-text">Your holding: ' + esc(m.position.qty) + " shares, bought at " + esc(m.position.cost) + ", trailing stop " + esc(m.position.stop) + ".</p>" : "";
+      return '<div class="rp-lk"><p class="rp-line-text"><b>' + esc(m.ticker) + "</b> · " + esc(m.price) + " · as of " + esc(m.day) + (m.verdict ? ' · <span class="rp-pill" data-tone="' + F.esc(m.verdictTone) + '">' + F.esc(m.verdict) + "</span>" : "") + "</p>" +
+        (m.summary ? '<p class="rp-line-text">' + F.esc(m.summary) + "</p>" : "") + held + '<div class="rp-actions">' + button("sizeof", "Position size") + "</div>" +
+        '<div class="rp-chart" data-chart="lookup"></div>' +
+        '<h3 class="rp-sub">NSE announcements, last 60 days</h3><div data-news></div><h3 class="rp-sub">Disclosed deals in this stock</h3><div data-deals></div></div>';
+    }
+    function drawLookup(snap, ctx) {
+      sync(ctx);
+      var L = st.lookup, shown = L.res && L.res.ok === true && !L.pending && !L.problem ? M.lookup(L.res, null, null) : null;
+      afterDraw(ctx, function () {
+        paintNews(ctx); paintDeals(ctx);
+        dropChart();
+        var box = part(ctx, "rp-lookup", '[data-chart="lookup"]');
+        if (shown && shown.state === "ready" && box && Chart && typeof Chart.mount === "function") st.chart = Chart.mount(box, {title: shown.chart.title, lines: shown.chart.lines, attribution: false});
+      });
+      return {state: "ready", body: '<p class="rp-note">Look up a stock as it stood on ' + esc(F.day(ctx.day)) + ": its price, momentum, your holding and what was public by then. Nothing after that day is shown.</p>" +
+        '<div class="rp-form">' + field("rp-l-ticker", "lookup", "Stock", L.typed, 'maxlength="80" placeholder="Ticker or company name"') + "</div>" +
+        '<div class="rp-suggest" data-suggest>' + suggestHtml(L, "lpick") + "</div>" +
+        '<div class="rp-actions">' + button("lookup", "Check") + '<span class="rp-status" data-note role="status" aria-live="polite">' + F.esc(L.note) + "</span></div>" + lookupResult(L, ctx)};
+    }
+    function doLookup(ctx, raw) {
+      sync(ctx);
+      if (!ctx.alive()) return;
+      var S = st, L = S.lookup, sym = M.ticker(raw);
+      L.typed = typeof raw === "string" ? raw : "";
+      if (sym === null) { setNote(ctx, "rp-lookup", L, M.BAD_TICKER); return; }
+      if (ctx.busy()) { setNote(ctx, "rp-lookup", L, WAIT); return; }
+      if (timers.lookup !== null) { deps.clearTimeout(timers.lookup); timers.lookup = null; }
+      var seq = ++L.seq; L.typed = sym; L.query = sym; L.res = null; L.problem = ""; L.news = null; L.deals = null; L.pending = true; L.note = ""; L.opts = [];
+      ctx.redraw("rp-lookup"); focusAction(ctx, "rp-lookup", "lookup");
+      ctx.read(function () { return ctx.api.lookup(ctx.slug, sym, {news: false}); }).then(function (res) {
+        if (res === null || st !== S || seq !== L.seq) return;
+        L.pending = false;
+        var d = res.ok === true && isObj(res.data) ? res.data : null, mine = !d || d.today === ctx.day;
+        if (!mine) { L.res = null; L.problem = OTHER_DAY; } else L.res = res;
+        ctx.redraw("rp-lookup");
+        if (d && mine && !ctx.busy()) loadDeals(ctx, S, sym, seq);
+      });
+    }
+    function loadDeals(ctx, S, sym, seq) {
+      var L = S.lookup; L.deals = {pending: true}; paintDeals(ctx);
+      ctx.read(function () { return ctx.api.deals(ctx.slug, {days: 90, ticker: sym}); }).then(function (res) {
+        if (res === null || st !== S || seq !== L.seq) return;
+        var d = res.ok === true && isObj(res.data) ? res.data : null;
+        L.deals = d && d.today !== ctx.day ? {ok: false, status: 0, message: OTHER_DAY} : res; paintDeals(ctx);
+      });
+    }
+    function doNews(ctx) {
+      sync(ctx);
+      var S = st, L = S.lookup;
+      if (!ctx.alive() || ctx.busy() || L.pending || !L.res || L.res.ok !== true || L.query === null) return;
+      if (L.news && (L.news.pending === true || L.news.ok === true)) return;
+      var seq = L.seq, sym = L.query; L.news = {pending: true}; paintNews(ctx);
+      ctx.read(function () { return ctx.api.news(ctx.slug, sym); }).then(function (res) {
+        if (res === null || st !== S || seq !== L.seq) return;   // a newer look-up won
+        var d = res.ok === true && isObj(res.data) ? res.data : null;
+        L.news = d && (d.today !== ctx.day || d.ticker !== sym) ? {ok: false, status: 0, message: OTHER_DAY} : res; paintNews(ctx);
+      });
+    }
+
+    // ---- position size -----------------------------------------------------------------------------------------------------------------
+    function sizeResult(Z, ctx) {
+      if (Z.pending) return '<p class="rp-note" role="status">Sizing ' + F.esc(Z.ticker) + "…</p>";
+      if (Z.problem) return '<p class="section-error">' + F.esc(Z.problem) + "</p>";
+      if (!Z.res) return "";
+      if (Z.res.ok !== true) return '<p class="section-error">' + F.esc(failText(Z.res)) + "</p>";
+      var m = M.size(Z.res, {ended: ctx.ended, day: ctx.day});
+      if (m.state !== "ready") return '<p class="section-error">' + F.esc(m.message) + "</p>";
+      return (m.warning ? '<p class="rp-callout rp-line-text">' + F.esc(m.warning) + "</p>" : "") + '<p class="rp-line-text"><b>' + esc(m.ticker) + "</b> · for " + esc(m.day) + "</p>" +
+        '<dl class="rp-kv">' + m.rows.map(function (r) { return "<div><dt>" + F.esc(r.label) + "</dt><dd>" + esc(r.value) + "</dd></div>"; }).join("") + "</dl>" +
+        '<p class="rp-note">' + F.esc(m.basis) + "</p>" + (m.useOnOrder ? '<div class="rp-actions">' + button("usesize", "Use on order") + "</div>" : "");
+    }
+    function drawSize(snap, ctx) {
+      sync(ctx);
+      var Z = st.size;
+      return {state: "ready", body: '<p class="rp-note">How many shares your practice account could buy on ' + esc(F.day(ctx.day)) + ", from your equity then and prices up to that day.</p>" +
+        '<div class="rp-form">' + field("rp-z-ticker", "sizeticker", "Stock", Z.ticker, 'maxlength="80" placeholder="Ticker or company name"') +
+        field("rp-z-risk", "risk", "Risk % of equity", Z.risk, 'inputmode="decimal"') + field("rp-z-max", "max", "Max position %", Z.max, 'inputmode="decimal"') + "</div>" +
+        '<div class="rp-suggest" data-suggest>' + suggestHtml(Z, "spick") + "</div>" +
+        '<div class="rp-actions">' + button("size", "Size it") + '<span class="rp-status" data-note role="status" aria-live="polite">' + F.esc(Z.note) + "</span></div>" + sizeResult(Z, ctx)};
+    }
+    function doSize(ctx, fromSym) {
+      sync(ctx);
+      if (!ctx.alive()) return;
+      var S = st, Z = S.size;
+      if (typeof fromSym === "string") Z.ticker = fromSym; else Z.ticker = value(ctx, "rp-size", "sizeticker", Z.ticker);
+      Z.risk = value(ctx, "rp-size", "risk", Z.risk); Z.max = value(ctx, "rp-size", "max", Z.max);
+      var chk = M.sizeCheck({ticker: Z.ticker, risk: Z.risk, max: Z.max});
+      if (!chk.ok) { if (typeof fromSym === "string") { ctx.redraw("rp-size"); } setNote(ctx, "rp-size", Z, chk.message); return; }
+      if (ctx.busy()) { setNote(ctx, "rp-size", Z, WAIT); return; }
+      if (timers.size !== null) { deps.clearTimeout(timers.size); timers.size = null; }
+      var seq = ++Z.seq; Z.ticker = chk.ticker; Z.res = null; Z.problem = ""; Z.pending = true; Z.note = ""; Z.opts = [];
+      ctx.redraw("rp-size"); focusAction(ctx, "rp-size", "size");
+      ctx.read(function () { return ctx.api.size(ctx.slug, chk.ticker, chk.risk, chk.max); }).then(function (res) {
+        if (res === null || st !== S || seq !== Z.seq) return;
+        Z.pending = false;
+        var d = res.ok === true && isObj(res.data) ? res.data : null;
+        if (d && d.today !== ctx.day) { Z.res = null; Z.problem = OTHER_DAY; } else Z.res = res;
+        ctx.redraw("rp-size");
+      });
+    }
+
+    // ---- trade cost --------------------------------------------------------------------------------------------------------------------
+    function costResult(C, ctx) {
+      if (C.pending) return '<p class="rp-note" role="status">Calculating…</p>';
+      if (!C.res) return "";
+      if (C.res.ok !== true) return '<p class="section-error">' + F.esc(failText(C.res)) + "</p>";
+      var m = M.cost(C.res);
+      if (m.state !== "ready") return '<p class="section-error">' + F.esc(m.message) + "</p>";
+      var head = [["Charge"], ["Buy", "right"], ["Sell", "right"]].map(function (h) { return th(h[0], h[1]); }).join("");
+      var rows = m.rows.map(function (r) { return '<tr><th scope="row">' + F.esc(r.label) + "</th>" + td(r.buy, "right") + td(r.sell, "right") + "</tr>"; }).join("");
+      return '<p class="rp-line-text">For ' + esc(m.amount) + " on " + esc(F.day(C.day)) + "</p>" + table("Charges for one buy and one sell", head, rows) +
+        '<dl class="rp-kv"><div><dt>Charges, round trip</dt><dd>' + esc(m.charges) + "</dd></div><div><dt>" + F.esc(m.slippage) + "</dt><dd>" + esc(m.total) + "</dd></div></dl>" +
+        '<p class="rp-note">' + F.esc(m.breakEven) + "</p>" + (!ctx.ended && C.day === ctx.day ? '<div class="rp-actions">' + button("usecost", "Use on order") + "</div>" : "");
+    }
+    function drawCost(snap, ctx) {
+      sync(ctx);
+      var C = st.cost;
+      return {state: "ready", body: '<p class="rp-note">What one buy and one sell of an amount cost under the Indian delivery charges the replay deducts.</p>' +
+        '<div class="rp-form">' + field("rp-c-amount", "costamount", "Amount (₹)", C.amount, 'inputmode="decimal"') + "</div>" +
+        '<div class="rp-actions">' + button("cost", "Calculate") + '<span class="rp-status" data-note role="status" aria-live="polite">' + F.esc(C.note) + "</span></div>" + costResult(C, ctx)};
+    }
+    function doCost(ctx) {
+      sync(ctx);
+      if (!ctx.alive()) return;
+      var S = st, C = S.cost;
+      C.amount = value(ctx, "rp-cost", "costamount", C.amount);
+      var chk = M.costCheck(C.amount);
+      if (!chk.ok) { setNote(ctx, "rp-cost", C, chk.message); return; }
+      if (ctx.busy()) { setNote(ctx, "rp-cost", C, WAIT); return; }
+      var seq = ++C.seq; C.res = null; C.problem = ""; C.pending = true; C.note = ""; C.day = ctx.day;
+      ctx.redraw("rp-cost"); focusAction(ctx, "rp-cost", "cost");
+      ctx.read(function () { return ctx.api.cost(ctx.slug, chk.amount); }).then(function (res) {
+        if (res === null || st !== S || seq !== C.seq) return;
+        C.pending = false; C.res = res; ctx.redraw("rp-cost");
+      });
+    }
+
+    // ---- Use on order: fills the order box, sends nothing -----------------------------------------------------------------------------------
+    function orderEntry() {
+      var list = typeof deps.Sections === "function" ? deps.Sections() : null, found = null;
+      (Array.isArray(list) ? list : []).forEach(function (e) { if (isObj(e) && e.id === "rp-order" && typeof e.use === "function") found = e; });
+      return found;
+    }
+    function useOnOrder(ctx, spec, B, id) {
+      var entry = orderEntry();
+      if (!entry || entry.use(ctx, spec) !== true) setNote(ctx, id, B, "The order box is not available right now.");
+    }
+    function useSize(ctx) {
+      var Z = st.size, m = Z.res ? M.size(Z.res, {ended: ctx.ended, day: ctx.day}) : null;
+      if (!ctx.alive() || !m || m.state !== "ready" || !m.useOnOrder) return;
+      useOnOrder(ctx, {symbol: m.useOnOrder.symbol, side: "buy", qty: m.useOnOrder.qty}, Z, "rp-size");
+    }
+    function useCost(ctx) {
+      var C = st.cost, m = C.res ? M.cost(C.res) : null, chk = M.costCheck(C.amount);
+      if (!ctx.alive() || ctx.ended || !m || m.state !== "ready" || C.day !== ctx.day || !chk.ok) return;
+      useOnOrder(ctx, {amount: chk.amount}, C, "rp-cost");
+    }
+
+    // ---- the two research tools --------------------------------------------------------------------------------------------------------------
+    function loadTools(ctx) {
+      var S = st, T = S.tools, seq = ++T.seq;
+      T.pending = true;
+      ctx.read(function () { return ctx.api.tools(ctx.slug); }).then(function (res) {
+        if (res === null || st !== S || seq !== T.seq) return;
+        T.pending = false; T.loaded = true; T.res = res; ctx.redraw("rp-tools");
+      });
+    }
+    function drawTools(snap, ctx) {
+      sync(ctx);
+      var T = st.tools, ended = ctx.ended;
+      if (!T.loaded && !T.pending && !ctx.busy()) loadTools(ctx);
+      var m = T.res && T.res.ok === true ? M.tools(T.res, {day: ctx.day}) : null, running = T.running !== null;
+      var results = !T.res ? '<p class="rp-note" role="status">Reading what was run on this replay day…</p>' : T.res.ok !== true ? '<p class="section-error">' + F.esc(failText(T.res)) + "</p>" :
+        m.items.length ? m.items.map(function (i) { return '<h3 class="rp-sub">' + F.esc(i.title) + '</h3><pre class="rp-pre" tabindex="0" role="region" aria-label="' + F.esc(i.title) + '">' + F.esc(i.text) + "</pre>"; }).join("") : '<p class="rp-note">' + F.esc(m.empty) + "</p>";
+      var controls = ended ? '<p class="rp-note">' + F.esc(TOOLS_OFF) + "</p>" :
+        '<div class="rp-form">' + field("rp-t-years", "years", "Years of history (1 to 5)", T.years, 'inputmode="numeric"') + "</div>" +
+        '<div class="rp-actions">' + button("runsignal", "Run signal lab", running ? " disabled" : "") + button("runfactor", "Run factor backtest", running ? " disabled" : "") + button("reload", "Reload results", running ? " disabled" : "") +
+        '<span class="rp-status" data-note role="status" aria-live="polite">' + F.esc(T.status) + "</span></div>";
+      return {state: "ready", body: '<p class="rp-note">Both tools use the stocks and prices known on ' + esc(F.day(ctx.day)) + " only. Neither uses AI; each can take a while.</p>" + controls + results + '<p class="rp-note">' + F.esc(M.TOOLS_NOTE) + "</p>"};
+    }
+    function validJob(a) { return isObj(a) && a.kind === "replay_tool" && typeof a.id === "number" && isFinite(a.id); }
+    function toolStatus(ctx, S, text) { var T = S.tools; T.status = typeof text === "string" ? text : ""; if (st === S) { var el = part(ctx, "rp-tools", "[data-note]"); if (el) el.textContent = T.status; } }
+    function runTool(ctx, kind) {
+      sync(ctx);
+      if (!ctx.alive() || ctx.ended || ctx.busy()) return;
+      var S = st, T = S.tools;
+      if (T.running !== null) return;
+      T.years = value(ctx, "rp-tools", "years", T.years);
+      var chk = M.years(T.years);
+      if (!chk.ok) { toolStatus(ctx, S, chk.message); return; }
+      T.running = kind; T.status = M.TOOL_START; ctx.redraw("rp-tools");
+      ctx.change({kind: "tool", body: {kind: kind, years: chk.years}, day: ctx.day, valid: validJob, reread: false}).then(function (res) {
+        if (st !== S || !res || res.stale === true) return;
+        if (res.ok === true) { follow(ctx, S, res.answer); return; }
+        T.running = null;
+        if (res.unknown === true) T.status = UNKNOWN_TOOL;
+        else { T.status = typeof res.message === "string" && res.message.trim() !== "" ? res.message : "The request did not go through."; if (res.failed === true) toast(T.status); }
+        ctx.redraw("rp-tools");
+      });
+    }
+    function follow(ctx, S, job) {
+      var T = S.tools, day = ctx.day, w = null;
+      var read = function (id) {
+        if (st !== S || !ctx.alive() || ctx.day !== day) { if (w) w.cancel(); return new Promise(function () {}); }   // another page or another replay day: this job is not followed any more
+        return ctx.read(function () { return ctx.api.job(id); }).then(function (r) {
+          if (r === null) { if (w) w.cancel(); return new Promise(function () {}); }
+          if (r.ok === true) return r.data;
+          throw r;
+        });
+      };
+      w = Jobs.watch({job: job, kind: "replay_tool", read: read, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, onProgress: function (text) { if (st === S && T.watcher === w) toolStatus(ctx, S, text); }});
+      T.watcher = w;
+      w.done.then(function (end) {
+        if (st !== S || T.watcher !== w) return;
+        T.watcher = null; T.running = null;
+        var good = isObj(end) && end.ok === true, text = isObj(end) && typeof end.message === "string" && end.message.trim() !== "" ? end.message : (good ? "The tool finished." : "The tool did not go through.");
+        T.status = text;
+        if (!good) toast(text);
+        ctx.redraw("rp-tools");
+        if (good) { T.loaded = false; T.res = null; loadTools(ctx); }
+      });
+    }
+
+    // ---- Claude's earlier answers (read only) ----------------------------------------------------------------------------------------------------
+    function drawClaude(snap, ctx) {
+      sync(ctx);
+      var m = M.claude(snap);
+      var answers = m.answers.length ? m.answers.map(function (a) {
+        return '<div class="rp-ans"><p class="rp-sub">' + F.esc(a.heading) + "</p>" + (a.summary ? '<p class="rp-line-text">' + F.esc(a.summary) + "</p>" : "") +
+          a.calls.map(function (c) { return '<p class="rp-line-text"><b>' + esc(c.action) + "</b> " + esc(c.ticker) + ' <span class="rp-pill">' + esc(c.confidence) + "</span>" + (c.line ? '<span class="rp-sub">' + F.esc(c.line) + "</span>" : "") + "</p>"; }).join("") + "</div>";
+      }).join("") : '<p class="rp-note">' + F.esc(m.empty) + "</p>";
+      return {state: "ready", body: '<p class="rp-callout rp-line-text rp-hindsight">' + F.esc(m.warning) + "</p>" + (m.blind ? '<p class="rp-note">' + F.esc(m.blind) + "</p>" : "") +
+        '<p class="rp-note">' + F.esc(m.note) + "</p>" + answers};
+    }
+
+    // ---- the events the view forwards ----------------------------------------------------------------------------------------------------------
+    function onEvent(type, e, ctx) {
+      if (!e || !ctx || !ctx.alive()) return;
+      var t = e.target && typeof e.target.closest === "function" ? e.target : null;
+      if (!t) return;
+      sync(ctx);
+      var box = t.closest("[data-field]"), name = box && typeof box.getAttribute === "function" ? box.getAttribute("data-field") : null;
+      if (type === "input" || type === "change") {
+        if (!box || typeof box.value !== "string") return;
+        var v = box.value;
+        if (name === "years") st.tools.years = v;
+        else if (name === "lookup") { st.lookup.typed = v; if (type === "input") typedBox(ctx, "lookup", v); }
+        else if (name === "sizeticker") { st.size.ticker = v; if (type === "input") typedBox(ctx, "size", v); }
+        else if (name === "risk") st.size.risk = v;
+        else if (name === "max") st.size.max = v;
+        else if (name === "costamount") st.cost.amount = v;
+        return;
+      }
+      if (type === "keydown") {   // Enter in a box presses its own button; these boxes only ever read
+        if (e.key !== "Enter" || !box) return;
+        if (name === "lookup" || name === "sizeticker" || name === "risk" || name === "max" || name === "costamount") { if (typeof e.preventDefault === "function") e.preventDefault(); }
+        if (name === "lookup") doLookup(ctx, value(ctx, "rp-lookup", "lookup", st.lookup.typed));
+        else if (name === "sizeticker" || name === "risk" || name === "max") doSize(ctx);
+        else if (name === "costamount") doCost(ctx);
+        return;
+      }
+      if (type !== "click") return;
+      var b = t.closest("button[data-action]");
+      if (b) {
+        if (b.disabled === true) return;
+        var a = typeof b.getAttribute === "function" ? b.getAttribute("data-action") : null;
+        if (a === "lookup") doLookup(ctx, value(ctx, "rp-lookup", "lookup", st.lookup.typed));
+        else if (a === "news") doNews(ctx);
+        else if (a === "sizeof") { if (st.lookup.query !== null && st.lookup.res && st.lookup.res.ok === true) doSize(ctx, st.lookup.query); }
+        else if (a === "size") doSize(ctx);
+        else if (a === "usesize") useSize(ctx);
+        else if (a === "cost") doCost(ctx);
+        else if (a === "usecost") useCost(ctx);
+        else if (a === "runsignal") runTool(ctx, "signal_lab");
+        else if (a === "runfactor") runTool(ctx, "factor_backtest");
+        else if (a === "reload") { if (!ctx.busy() && st.tools.running === null) { st.tools.loaded = false; st.tools.res = null; loadTools(ctx); ctx.redraw("rp-tools"); } }
+        return;
+      }
+      b = t.closest("button[data-lpick]");
+      if (b) { var s1 = M.ticker(b.getAttribute("data-lpick")); if (s1 !== null) { st.lookup.typed = s1; doLookup(ctx, s1); } return; }
+      b = t.closest("button[data-spick]");
+      if (b) { var s2 = M.ticker(b.getAttribute("data-spick")); if (s2 !== null) { st.size.ticker = s2; st.size.opts = []; ctx.redraw("rp-size"); } }
+    }
+
+    return [{id: "rp-tools", title: "Tools as of today", draw: drawTools, on: onEvent}, {id: "rp-lookup", title: "Look up a stock", draw: drawLookup}, {id: "rp-size", title: "Position size", draw: drawSize},
+      {id: "rp-cost", title: "Trade cost", draw: drawCost}, {id: "rp-claude", title: "Claude's earlier answers", draw: drawClaude}];
+  }
+
+  var api = {create: create};
+  if (isNode) module.exports = api;
+  if (typeof window !== "undefined") {
+    window.IDEV = window.IDEV || {};
+    var I = window.IDEV;
+    I.ReplayTools = api;
+    I.ReplaySections = Array.isArray(I.ReplaySections) ? I.ReplaySections : [];
+    if (I.ReplayToolsModel && I.ReplayJobs && I.ResearchService) {
+      create({Model: I.ReplayToolsModel, Research: {search: function (q) { return I.ResearchService.search(q); }}, Toast: I.Toast, Jobs: I.ReplayJobs, Chart: I.ChartPanel,
+        Sections: function () { return I.ReplaySections; }, setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); }}).forEach(function (e) { I.ReplaySections.push(e); });
+    }
+  }
+})();

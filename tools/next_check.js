@@ -1670,6 +1670,7 @@ async function runStage7(browser, base, problems, shots) {
 // fixture fails the run, and every POST fails the run and is aborted; the sample dashboard answers only the shell's own /api/ reads. Besides the checks every page gets (sideways scroll, contrast,
 // Tab, outlines, touch targets), a table cell whose text is wrapped to fewer than 3 characters on a line fails, and so does a table that scrolls inside its box with no cue.
 const REPLAY_FIX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'replay-trial.json'), 'utf8'));
+const REPLAY_TOOLS_FIX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'replay-tools.json'), 'utf8'));
 function replayHandler(answers) {
   return (origin, fail) => (route) => {
     const r = route.request(), u = new URL(r.url());
@@ -1683,6 +1684,34 @@ function replayHandler(answers) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
   };
 }
+// The tools states: the same GET answers, plus the one POST a person can make there, the tool's (answered with the fixture's job), and the job route. Any other POST still fails the run.
+// `state.ran` is set by the POST, after which the stored results are answered; `state.posts` records every body that was sent.
+function replayToolsHandler(answers, state) {
+  const base = replayHandler(answers), tl = REPLAY_TOOLS_FIX();
+  return (origin, fail) => {
+    const inner = base(origin, fail);
+    return (route) => {
+      const r = route.request(), u = new URL(r.url());
+      if (r.method() === 'POST' && u.origin === origin && /^\/replay\/api\/trial\/[a-z0-9-]+\/tool$/.test(u.pathname)) {
+        state.posts.push(JSON.parse(r.postData() || '{}')); state.ran = true;
+        return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify(tl.tool_job) });
+      }
+      return inner(route);
+    };
+  };
+}
+// Runs in the browser through Playwright: a look-up with news, a position size, a trade cost and (on an open replay) a tool run, each answered from the fixture.
+async function toolsPrepare(page, fail, open) {
+  const sec = (id) => `[data-section="${id}"]`, wait = (sel, what) => page.waitForSelector(sel, { timeout: 8000 }).catch(() => fail(`${what} did not appear`));
+  await page.fill(`${sec('rp-lookup')} input[data-field="lookup"]`, 'SAMPLE-A'); await page.click(`${sec('rp-lookup')} button[data-action="lookup"]`);
+  await wait(`${sec('rp-lookup')} .rp-lk`, 'the look-up result'); await wait(`${sec('rp-lookup')} [data-deals] table`, 'the stock\'s deals');
+  await page.click(`${sec('rp-lookup')} button[data-action="news"]`); await wait(`${sec('rp-lookup')} .rp-ann`, 'the announcements');
+  await page.fill(`${sec('rp-size')} input[data-field="sizeticker"]`, 'SAMPLE-B'); await page.click(`${sec('rp-size')} button[data-action="size"]`); await wait(`${sec('rp-size')} .rp-kv`, 'the position size');
+  await page.click(`${sec('rp-cost')} button[data-action="cost"]`); await wait(`${sec('rp-cost')} table`, 'the trade cost');
+  if (open) { await page.click(`${sec('rp-tools')} button[data-action="runsignal"]`); await wait(`${sec('rp-tools')} pre.rp-pre`, 'the tool result'); }
+  await page.waitForTimeout(200);
+}
+
 // Runs inside the page: a table cell (td or th) whose text has more than one line, one of them under 3 characters, in a cell with at least 6 characters in all.
 function narrowCellLines() {
   const out = [];
@@ -1703,7 +1732,8 @@ function narrowCellLines() {
   return out;
 }
 async function replay8Checks(page, st, width, fail) {
-  const text = await page.evaluate(() => document.body.innerText);
+  if (st.interact) await st.interact(page, fail);   // (after the badge check has left the page and come back: that draws the page afresh)
+  const text = await page.evaluate(() => document.body.innerText), isOpen = st.name === 'open' || st.name === 'tools-open';
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/, /\dNot available/, /Not available\w/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
   if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
   (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
@@ -1711,17 +1741,33 @@ async function replay8Checks(page, st, width, fail) {
   const sections = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((e) => [e.getAttribute('data-section'), e.getAttribute('data-state')]));
   const names = sections.map((x) => x[0]);
   for (const want of ['rp-head', 'rp-tiles', 'rp-race', 'rp-summary']) if (!names.includes(want)) fail(`the open replay has no ${want} section`);
-  if (st.name !== 'open') for (const want of ['rp-score', 'rp-next', 'rp-followed']) if (!names.includes(want)) fail(`the ended replay has no ${want} section`);
-  for (const want of ['rp-you', 'rp-order', 'rp-deals', 'rp-picks']) if (!names.includes(want)) fail(`the open replay has no ${want} section`);
-  for (const id of ['rp-you', 'rp-order', 'rp-deals', 'rp-picks']) if (await page.locator(`[data-section="${id}"]`).filter({ hasText: 'Not on this page yet' }).count()) fail(`${id} still says "Not on this page yet"`);
+  if (!isOpen) for (const want of ['rp-score', 'rp-next', 'rp-followed']) if (!names.includes(want)) fail(`the ended replay has no ${want} section`);
+  for (const want of ['rp-you', 'rp-order', 'rp-deals', 'rp-picks', 'rp-tools', 'rp-lookup', 'rp-size', 'rp-cost', 'rp-claude']) if (!names.includes(want)) fail(`the open replay has no ${want} section`);
+  for (const id of ['rp-you', 'rp-order', 'rp-deals', 'rp-picks', 'rp-tools', 'rp-lookup', 'rp-size', 'rp-cost', 'rp-claude']) if (await page.locator(`[data-section="${id}"]`).filter({ hasText: 'Not on this page yet' }).count()) fail(`${id} still says "Not on this page yet"`);
+  if (!text.includes('Claude was trained on data after most replay dates, so an answer here may use hindsight. Its replay record is shown for interest only and is never a reason to trust it with real money.')) fail('the hindsight warning is missing from the replay page');
+  if (/What this means/i.test(await page.locator('[data-section="rp-tools"], [data-section="rp-lookup"], [data-section="rp-size"], [data-section="rp-cost"]').allInnerTexts().then((a) => a.join(' ')))) fail('a browser-made "What this means" reading is on the page');
+  const toolBtns = await page.locator('button[data-action="runsignal"], button[data-action="runfactor"]').count();
+  if (isOpen && toolBtns !== 2) fail(`the open replay shows ${toolBtns} tool buttons, not 2`);
+  if (!isOpen && toolBtns !== 0) fail('the ended replay still shows tool buttons');
+  if (st.tools) {
+    const sel = (css) => page.locator(css).count();
+    if ((await sel('[data-section="rp-lookup"] .rp-lk')) !== 1 || (await sel('[data-section="rp-lookup"] .rp-ann li')) !== 3 || (await sel('[data-section="rp-size"] .rp-kv')) !== 1 || (await sel('[data-section="rp-cost"] table')) !== 1) fail('a look-up, its news, a size or a cost result is missing');
+    const links = await page.locator('[data-section="rp-lookup"] .rp-ann a').evaluateAll((a) => a.map((x) => [x.getAttribute('href'), x.getAttribute('rel')]));
+    if (links.length !== 1 || links[0][0] !== 'https://example.invalid/files/a1.pdf' || links[0][1] !== 'noopener noreferrer') fail(`announcement links are not exactly the one safe file: ${JSON.stringify(links)}`);
+    if (isOpen) {
+      if ((await sel('[data-section="rp-tools"] pre.rp-pre')) !== 2) fail('the open replay shows no result for each tool after a run');
+      if (JSON.stringify(st.tools.posts) !== JSON.stringify([{ kind: 'signal_lab', years: 3 }])) fail(`the tool request was not exactly one signal lab of 3 years: ${JSON.stringify(st.tools.posts)}`);
+      if ((await sel('button[data-action="usesize"]')) !== 1 || (await sel('button[data-action="usecost"]')) !== 1) fail('Use on order is missing from the size or cost result of an open replay');
+    } else if ((await sel('button[data-action="usesize"]')) !== 0 || (await sel('button[data-action="usecost"]')) !== 0 || st.tools.posts.length) fail('the ended replay offers Use on order or sent a tool request');
+  }
   const placeBtns = await page.locator('button[data-action="place"]').count(), sellBtns = await page.locator('button[data-sell-all]').count();
-  if (st.name === 'open' && (placeBtns !== 1 || !/Place practice order/i.test(text))) fail('the open replay has no "Place practice order" button');
-  if (st.name === 'open' && sellBtns < 1) fail('the open replay shows no "Sell all…" for a holding');
-  if (st.name !== 'open' && (placeBtns !== 0 || sellBtns !== 0 || (await page.locator('[data-section="rp-order"] input').count()) !== 0)) fail('the ended replay still shows an order control');
+  if (isOpen && (placeBtns !== 1 || !/Place practice order/i.test(text))) fail('the open replay has no "Place practice order" button');
+  if (isOpen && sellBtns < 1) fail('the open replay shows no "Sell all…" for a holding');
+  if (!isOpen && (placeBtns !== 0 || sellBtns !== 0 || (await page.locator('[data-section="rp-order"] input').count()) !== 0)) fail('the ended replay still shows an order control');
   if (/\bBuy\b\s*\n?\s*\bExecute\b|\bExecute\b/.test(text)) fail('wording that could be mistaken for a real order: "Execute"');
   const stepBtns = await page.locator('button[data-step]').count();
-  if (st.name === 'open' && stepBtns !== 3) fail(`the open replay shows ${stepBtns} step buttons, not 3`);
-  if (st.name !== 'open' && stepBtns !== 0) fail('the ended replay still shows step buttons');
+  if (isOpen && stepBtns !== 3) fail(`the open replay shows ${stepBtns} step buttons, not 3`);
+  if (!isOpen && stepBtns !== 0) fail('the ended replay still shows step buttons');
   const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
   if (store.local.some((k) => k !== 'liveSeen') || store.session.length || store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(store)}`);
 }
@@ -1729,9 +1775,23 @@ async function runReplay8(browser, base, problems, shots) {
   const fx = REPLAY_FIX();
   for (const [name, key] of [['open', 'stepped'], ['ended', 'ended'], ['ended-long', 'ended_long']]) {
     const snap = fx[key], slug = snap.trial.slug;
-    const answers = { [`/replay/api/trial/${slug}`]: snap, [`/replay/api/trial/${slug}/deals-summary`]: fx.followed, [`/replay/api/trial/${slug}/deals`]: fx.deals };
+    const answers = { [`/replay/api/trial/${slug}`]: snap, [`/replay/api/trial/${slug}/deals-summary`]: fx.followed, [`/replay/api/trial/${slug}/deals`]: fx.deals, [`/replay/api/trial/${slug}/tools`]: {} };
     const st = { name, answers, allow: [], shoot: () => false, clock: null, hash: `replay?r=${slug}`, handler: replayHandler(answers) };
     for (const size of SIZES) await checkOne(browser, base, 'replay', size, problems, shots, st);
+  }
+  // the tools states: an open replay and an ended one, with a look-up (and its news), a position size, a trade cost and, on the open one, a tool run
+  const tl = REPLAY_TOOLS_FIX();
+  for (const [name, key] of [['tools-open', 'stepped'], ['tools-ended', 'ended']]) {
+    const snap = fx[key], slug = snap.trial.slug;
+    for (const size of SIZES) {
+      const state = { ran: false, posts: [] };
+      const answers = {
+        [`/replay/api/trial/${slug}`]: snap, [`/replay/api/trial/${slug}/deals-summary`]: fx.followed, [`/replay/api/trial/${slug}/deals`]: (u) => (u.searchParams.get('ticker') ? tl.deals_stock : fx.deals),
+        [`/replay/api/trial/${slug}/tools`]: () => (state.ran ? tl.tools : tl.tools_none), [`/replay/api/trial/${slug}/lookup`]: tl.lookup, [`/replay/api/trial/${slug}/news`]: tl.news,
+        [`/replay/api/trial/${slug}/size`]: tl.size, [`/replay/api/trial/${slug}/cost`]: tl.cost, [`/replay/api/job/${tl.tool_job.id}`]: tl.tool_done_signal };
+      const st = { name, answers, allow: [], shoot: () => false, clock: null, hash: `replay?r=${slug}`, handler: replayToolsHandler(answers, state), tools: state, interact: (page, fail) => toolsPrepare(page, fail, name === 'tools-open') };
+      await checkOne(browser, base, 'replay', size, problems, shots, st);
+    }
   }
 }
 

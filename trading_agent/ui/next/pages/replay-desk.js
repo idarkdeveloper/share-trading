@@ -115,6 +115,24 @@
       ctx.redraw("rp-order"); focusField(ctx, "amount"); lookupPrice(ctx, sym);
     }
 
+    // another section's "Use on order" (position size, trade cost): it fills the box and sends nothing; the person still presses Place. Refused on an ended replay and while a change is out.
+    function use(ctx, spec) {
+      if (!ctx || typeof ctx.alive !== "function" || !ctx.alive() || ctx.ended || ctx.busy() || !isObj(spec)) return false;
+      sync(ctx);
+      var sym = spec.symbol === undefined ? null : M.validSymbol(spec.symbol);
+      if (spec.symbol !== undefined && sym === null) return false;
+      var qty = isNum(spec.qty) && spec.qty > 0 ? String(spec.qty) : "", amount = isNum(spec.amount) && spec.amount > 0 ? String(spec.amount) : "";
+      if ((qty === "") === (amount === "")) return false;
+      clearTimers(); st.seqSearch++; st.opts = [];
+      if (sym !== null) { st.form.symbol = sym; st.price = null; st.seqPrice++; }
+      st.form.qty = qty; st.form.amount = amount; st.note = "";
+      if (spec.side === "buy" || spec.side === "sell") st.form.side = spec.side;
+      ctx.redraw("rp-order");
+      if (sym !== null) lookupPrice(ctx, sym);
+      focusField(ctx, sym !== null ? "qty" : "symbol");
+      return true;
+    }
+
     // ---- the order and Sell all --------------------------------------------------------------------------------------------------------
     function fields(ctx) {
       var out = {side: st.form.side};
@@ -291,7 +309,7 @@
       if (b) { st.deals.res = null; st.deals.pending = false; ctx.redraw("rp-deals"); }
     }
 
-    return [{id: "rp-you", title: "Your portfolio", draw: drawYou}, {id: "rp-order", title: "Practice order", draw: drawOrder, on: onEvent},
+    return [{id: "rp-you", title: "Your portfolio", draw: drawYou}, {id: "rp-order", title: "Practice order", draw: drawOrder, on: onEvent, use: use},
       {id: "rp-deals", title: "Disclosed deals", draw: drawDeals}, {id: "rp-picks", title: "The agent's picks", draw: drawPicks}];
   }
 

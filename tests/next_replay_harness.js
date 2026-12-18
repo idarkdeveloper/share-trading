@@ -760,7 +760,7 @@ function fakeTrialRoot() {
     slot.querySelector = (sel) => {
       let m = /^\[data-chart="([a-z]+)"\]$/.exec(sel); if (m) return h.includes('data-chart="' + m[1] + '"') ? (slot.charts[m[1]] = slot.charts[m[1]] || {chart: m[1], slot: n}) : null;
       m = /^\[data-field="([a-z]+)"\]$/.exec(sel); if (m) { if (!h.includes('data-field="' + m[1] + '"')) return null; const v = new RegExp('data-field="' + m[1] + '"[^>]*value="([^"]*)"').exec(h); return (slot.fields[m[1]] = slot.fields[m[1]] || {value: v ? unesc(v[1]) : "", focus() { root.focused.push("field:" + m[1]); }, getAttribute: (a) => (a === "data-field" ? m[1] : null)}); }
-      m = /^\[data-(price|suggest|note)\]$/.exec(sel); if (m) { if (!h.includes("data-" + m[1])) return null; const t0 = new RegExp("data-" + m[1] + "[^>]*>([^<]*)<").exec(h); return (slot.live[m[1]] = slot.live[m[1]] || {textContent: t0 ? unesc(t0[1]) : "", innerHTML: ""}); }
+      m = /^\[data-(price|suggest|note|news|deals)\]$/.exec(sel); if (m) { if (!h.includes("data-" + m[1])) return null; const t0 = new RegExp("data-" + m[1] + "[^>]*>([^<]*)<").exec(h); return (slot.live[m[1]] = slot.live[m[1]] || {textContent: t0 ? unesc(t0[1]) : "", innerHTML: ""}); }
       const b = /^button\[data-(step|action)="([a-z]+)"\]$/.exec(sel); if (b && new RegExp("<button[^>]*data-" + b[1] + '="' + b[2] + '"').test(h)) return {focus() { root.focused.push(b[2]); }};
       if (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h)) return {focus() { root.focused.push("h2"); }}; return null; };
     slot.setAttribute = (a, v) => { slot.attrs[a] = String(v); }; slot.removeAttribute = (a) => { delete slot.attrs[a]; }; slot.getAttribute = (a) => (a in slot.attrs ? slot.attrs[a] : null); slot.hasAttribute = (a) => a in slot.attrs;
@@ -1656,6 +1656,415 @@ check("desk: guards: a look-up answer for another day is dropped; a fill on an e
   const r = sectionRig({trial: tx.stepped}); await r.open(); const n = mkSend(r); r.deps.Dialog.cancelOpen = () => {}; const p = chg(r.box.ctx, {dialog: {title: "t", body: "b", confirmLabel: "c"}, send: n.send}); await flushN(); r.view.leave(); await r.open(); const t0 = r.calls.trial; r.dialog.answer(true); const res = await p; await flushN(14);
   assert.ok(res.ok === false && res.stale === true && n.sent === 0, JSON.stringify(res)); assert.strictEqual(r.calls.trial, t0, "nothing is read for it"); r.view.leave();
 });
+
+// ======================= task 6: look-up, position size, trade cost, the two tools and Claude's earlier answers ==================================================
+const ToolsModel = require(path.join(dir, "pages", "replay-tools-model.js"));
+const tl = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "replay-tools.json"), "utf8"));
+const okr = (v) => ({ok: true, data: v}), bad = (status, message) => ({ok: false, status, message});
+const HINDSIGHT = "Claude was trained on data after most replay dates, so an answer here may use hindsight. Its replay record is shown for interest only and is never a reason to trust it with real money.";
+const DAY1 = Format.day("2026-08-01");
+
+check("tools model: the look-up is the engine's price, momentum word and own summary; the chart has the price solid and the 200-day average dashed as stored; your cost and stop are the engine's", () => {
+  const m = ToolsModel.lookup(okr(tl.lookup), null, null), d = tl.lookup;
+  assert.strictEqual(m.state, "ready"); assert.strictEqual(m.ticker, "SAMPLE-A"); assert.strictEqual(m.today, "2026-08-01"); assert.strictEqual(m.day, DAY1);
+  assert.strictEqual(m.price, Format.inr(d.price)); assert.strictEqual(m.verdict, "strong momentum"); assert.strictEqual(m.verdictTone, "profit"); assert.strictEqual(m.summary, d.momentum_summary);
+  assert.strictEqual(m.chart.title, "SAMPLE-A price, the year before the replay date"); assert.deepStrictEqual(m.chart.lines.map((l) => [l.label, l.style]), [["Price", "solid"], ["200-day average", "dashed"]]);
+  assert.deepStrictEqual(m.chart.lines[0].points, d.history.map((h) => ({t: h.d, v: h.c}))); assert.deepStrictEqual(m.chart.lines[1].points, d.history.filter((h) => h.ma200 !== null).map((h) => ({t: h.d, v: h.ma200})));
+  assert.ok(m.chart.lines[1].points.length < m.chart.lines[0].points.length || d.history.every((h) => h.ma200 !== null));
+  assert.deepStrictEqual(m.position, {qty: Format.number(d.position.qty), cost: Format.inr(d.position.avg_entry_price), stop: Format.inr(d.position.stop)});
+  assert.deepStrictEqual(m.news, {state: "off", items: [], note: ""}); assert.deepStrictEqual(m.deals, {state: "off", rows: [], note: ""});
+  const noPos = clone(d); delete noPos.position; assert.strictEqual(ToolsModel.lookup(okr(noPos), null, null).position, null);
+  const weak = clone(d); weak.momentum.verdict = "weak"; assert.strictEqual(ToolsModel.lookup(okr(weak), null, null).verdictTone, "loss"); weak.momentum.verdict = "neutral"; assert.strictEqual(ToolsModel.lookup(okr(weak), null, null).verdictTone, "none");
+  const odd = clone(d); odd.price = NaN; assert.strictEqual(ToolsModel.lookup(okr(odd), null, null).price, NAv); odd.price = null; assert.strictEqual(ToolsModel.lookup(okr(odd), null, null).price, NAv);
+  odd.momentum_summary = ""; assert.strictEqual(ToolsModel.lookup(okr(odd), null, null).summary, "", "an empty optional text is nothing, not Not available"); odd.momentum = null; assert.strictEqual(ToolsModel.lookup(okr(odd), null, null).verdict, "");
+});
+check("tools model: a stock before its listing shows the engine's words, no price, and an empty chart; a bad ticker, a 409 and a broken answer are the engine's words or the generic sentence", () => {
+  const m = ToolsModel.lookup(okr(tl.lookup_unlisted), null, null);
+  assert.strictEqual(m.state, "ready"); assert.strictEqual(m.summary, tl.lookup_unlisted.momentum_summary); assert.ok(m.summary.includes("not listed until")); assert.strictEqual(m.price, NAv); assert.strictEqual(m.verdict, ""); assert.deepStrictEqual(m.chart.lines.map((l) => l.points.length), [0, 0]); assert.strictEqual(m.position, null);
+  const e = ToolsModel.lookup(bad(400, tl.lookup_bad.__error.message), null, null); assert.deepStrictEqual([e.state, e.message], ["error", tl.lookup_bad.__error.message]);
+  assert.strictEqual(ToolsModel.lookup(bad(409, tl.tool_busy.__error.message), null, null).message, tl.tool_busy.__error.message);
+  for (const x of [bad(0, "The engine did not answer in time."), bad(0, ""), okr({}), okr(null), okr([]), okr({ticker: 5}), null]) { const r = ToolsModel.lookup(x, null, null); assert.deepStrictEqual([r.state, r.message], ["error", "Could not load this. Try again."], JSON.stringify(x)); }
+});
+check("tools model: news is off until asked; pending says the first look-up takes up to half a minute; links pass the safe-link rule; markup stays text; the engine's words for none and for a failure", () => {
+  const L = (n) => ToolsModel.lookup(okr(tl.lookup), n, null).news;
+  assert.deepStrictEqual(L({pending: true}), {state: "loading", items: [], note: "Loading NSE announcements… the first look-up of a company takes up to half a minute."});
+  const n = L(okr(tl.news)); assert.strictEqual(n.state, "ready"); assert.strictEqual(n.items.length, 3); assert.strictEqual(n.note, "");
+  assert.deepStrictEqual(n.items[0], {at: Format.day("2026-07-20") + " 10:15", category: "Board Meeting", text: "Sample Company A will meet to consider the results.", link: "https://example.invalid/files/a1.pdf"});
+  assert.strictEqual(n.items[1].link, null, "a javascript: address is never a link"); assert.strictEqual(n.items[1].text, "Results approved. See the attachment."); assert.strictEqual(n.items[2].link, null); assert.strictEqual(n.items[2].category, "<img src=x onerror=alert(1)>");
+  for (const f of ["data:text/html,x", "//evil.example/x", "/x/y", "https://", "http://exa mple.com", "ftp://x.invalid/a", "https://ok.invalid/\"onmouseover=x"]) { const x = clone(tl.news); x.announcements[0].file = f; assert.strictEqual(L(okr(x)).items[0].link, null, f); }
+  const none = L(okr({ticker: "SAMPLE-A", today: "2026-08-01", announcements: [], announcements_error: null})); assert.deepStrictEqual([none.state, none.items, none.note], ["ready", [], "none in the 60 days before the replay date"]);
+  const fail = L(okr(tl.news_error)); assert.deepStrictEqual([fail.state, fail.items, fail.note], ["ready", [], tl.news_error.announcements_error]);
+  const e = L(bad(409, "A tool is running for this replay; try again when it finishes.")); assert.deepStrictEqual([e.state, e.note], ["error", "A tool is running for this replay; try again when it finishes."]); assert.strictEqual(L(bad(0, "")).note, "Could not load this. Try again.");
+  const odd = clone(tl.news); odd.announcements[0].at = "soon"; odd.announcements[0].text = ""; assert.strictEqual(L(okr(odd)).items[0].at, NAv); assert.strictEqual(L(okr(odd)).items[0].text, "");
+});
+check("tools model: the deals in one stock are the engine's rows with BUY, SELL and TRADE, Not available for a missing price, and say they are public by the replay day only", () => {
+  const D = (x) => ToolsModel.lookup(okr(tl.lookup), null, x).deals;
+  assert.deepStrictEqual(D({pending: true}), {state: "loading", rows: [], note: "Loading disclosed deals…"});
+  const d = D(okr(tl.deals_stock)); assert.strictEqual(d.state, "ready"); assert.strictEqual(d.rows.length, 3); assert.strictEqual(d.note, "Public by " + DAY1 + " only: nothing reported later.");
+  const byWho = Object.fromEntries(d.rows.map((r) => [r.who, r])); assert.strictEqual(byWho["SAMPLE INVESTOR ONE"].side, "BUY"); assert.strictEqual(byWho["SAMPLE INVESTOR TWO"].side, "SELL"); assert.strictEqual(byWho["SAMPLE INVESTOR THREE"].price, NAv); assert.strictEqual(byWho["SAMPLE INVESTOR THREE"].value, NAv);
+  assert.strictEqual(byWho["SAMPLE INVESTOR ONE"].reported, Format.day("2026-07-06")); assert.strictEqual(byWho["SAMPLE INVESTOR ONE"].price, Format.inr(1000)); assert.strictEqual(byWho["SAMPLE INVESTOR ONE"].qty, Format.number(35000));
+  const none = D(okr(Object.assign(clone(tl.deals_stock), {deals: []}))); assert.deepStrictEqual([none.state, none.note], ["empty", "No deals in this stock were public in the 90 days before the replay date."]);
+  const off = D(okr({today: "2026-08-01", days: 90, ticker: "SAMPLE-A", investors: [], available: false, deals: [], errors: [], note: "Disclosed deals in Replay cover the Indian market (bulk, block and insider filings)."})); assert.deepStrictEqual([off.state, off.note], ["empty", "Disclosed deals in Replay cover the Indian market (bulk, block and insider filings)."]);
+  const errs = D(okr(Object.assign(clone(tl.deals_stock), {errors: ["bulk deals for Jul 2026 could not be loaded (OSError: x)"]}))); assert.ok(errs.note.includes("bulk deals for Jul 2026 could not be loaded (OSError: x)") && errs.note.includes("Public by "));
+  assert.deepStrictEqual([D(bad(500, "OSError: x")).state, D(bad(500, "OSError: x")).note], ["error", "OSError: x"]); assert.strictEqual(D(okr({deals: 5})).state, "error"); assert.strictEqual(D(okr({deals: 5})).note, "Could not load this. Try again.");
+});
+check("tools model: position size is the engine's rows in the engine's units; the engine's name, warning and basis; Use on order only for whole shares of the current day on an open replay, never beside a warning", () => {
+  const S = (x, o) => ToolsModel.size(x, o), d = tl.size, m = S(okr(d), {ended: false, day: "2026-08-01"});
+  assert.strictEqual(m.state, "ready"); assert.strictEqual(m.warning, ""); assert.strictEqual(m.ticker, "SAMPLE-B"); assert.strictEqual(m.day, DAY1);
+  assert.deepStrictEqual(m.rows, [{label: "Name today", value: "Sample Company B"}, {label: "Your equity", value: Format.inr(d.equity)}, {label: "Price", value: Format.inr(d.price)}, {label: "ATR(14)", value: Format.inr(d.atr) + " (" + Format.pct(d.atr_pct) + ")"},
+    {label: "Shares", value: Format.number(d.qty)}, {label: "Position", value: Format.inr(d.notional)}, {label: "Stop", value: Format.inr(d.stop)}, {label: "Max position", value: Format.inr(d.max_notional)},
+    {label: "Round-trip cost", value: Format.inr(d.round_trip_cost.total) + " (" + Format.number(d.round_trip_cost.total_bps) + " bps)"}]);
+  assert.strictEqual(m.basis, d.basis + " · as of " + DAY1); assert.deepStrictEqual(m.useOnOrder, {symbol: "SAMPLE-B", qty: d.qty});
+  assert.strictEqual(S(okr(d), {ended: true, day: "2026-08-01"}).useOnOrder, null, "ended: no Use on order"); assert.strictEqual(S(okr(d), {ended: false, day: "2026-09-01"}).useOnOrder, null, "another day"); assert.strictEqual(S(okr(d), {}).useOnOrder, null, "no day known: not offered");
+  const w = S(okr(tl.size_warning), {ended: false, day: "2026-08-01"}); assert.strictEqual(w.warning, tl.size_warning.warning); assert.strictEqual(w.useOnOrder, null, "a warning: nothing to buy");
+  const z = S(okr(tl.size_zero), {ended: false, day: "2026-08-01"}); assert.strictEqual(z.state, "ready"); assert.strictEqual(z.useOnOrder, null); assert.strictEqual(z.rows.find((r) => r.label === "Shares").value, "0"); assert.ok(!z.rows.some((r) => r.label === "Round-trip cost")); assert.strictEqual(z.basis, tl.size_zero.basis + " · as of " + DAY1);
+  const noEquity = {qty: 0, notional: 0.0, reason: "no price or equity", ticker: "SAMPLE-A", name_today: null, equity: 0, today: "2026-08-01"}, r0 = S(okr(noEquity), {ended: false, day: "2026-08-01"});
+  assert.strictEqual(r0.basis, "no price or equity · as of " + DAY1); assert.strictEqual(r0.useOnOrder, null); assert.strictEqual(r0.rows.find((r) => r.label === "Price").value, NAv); assert.strictEqual(r0.rows.find((r) => r.label === "ATR(14)").value, NAv); assert.ok(!r0.rows.some((r) => r.label === "Name today"));
+  const noAtr = clone(d); noAtr.atr = null; noAtr.atr_pct = null; assert.strictEqual(S(okr(noAtr), {ended: false, day: "2026-08-01"}).rows.find((r) => r.label === "ATR(14)").value, NAv);
+  const e = S(bad(400, tl.size_bad.__error.message), {}); assert.deepStrictEqual([e.state, e.message], ["error", tl.size_bad.__error.message]); assert.strictEqual(S(okr({}), {}).state, "error"); assert.strictEqual(S(okr({qty: "x", today: "2026-08-01"}), {}).state, "error");
+});
+check("tools model: trade cost is the engine's buy and sell figures, charges and total with their basis points, slippage, and the break-even line from the engine's total", () => {
+  const c = ToolsModel.cost(okr(tl.cost)), d = tl.cost;
+  assert.strictEqual(c.state, "ready"); assert.strictEqual(c.amount, Format.inr(25000));
+  assert.deepStrictEqual(c.rows.map((r) => r.label), ["Brokerage", "STT", "Exchange", "SEBI fee", "Stamp duty", "DP charge", "GST"]);
+  assert.deepStrictEqual(c.rows.map((r) => [r.buy, r.sell]), ["brokerage", "stt", "exchange", "sebi", "stamp_duty", "dp_charge", "gst"].map((k) => [Format.inr(d.buy[k]), Format.inr(d.sell[k])]));
+  assert.strictEqual(c.charges, Format.inr(d.charges) + " (" + Format.number(d.charges_bps) + " bps)"); assert.strictEqual(c.total, Format.inr(d.total) + " (" + Format.number(d.total_bps) + " bps)");
+  assert.strictEqual(c.slippage, "+ slippage " + Format.number(d.slippage_bps_one_way) + " bps a side"); assert.strictEqual(c.breakEven, "A trade must gain at least " + (d.total_bps / 100).toFixed(2) + "% just to break even.");
+  const gap = clone(d); delete gap.buy.gst; gap.total_bps = null; gap.slippage_bps_one_way = NaN; const g = ToolsModel.cost(okr(gap)); assert.strictEqual(g.rows[6].buy, NAv); assert.strictEqual(g.total, Format.inr(d.total) + " (" + NAv + ")"); assert.strictEqual(g.breakEven, NAv); assert.strictEqual(g.slippage, NAv);
+  assert.deepStrictEqual([ToolsModel.cost(bad(400, tl.cost_bad.__error.message)).state, ToolsModel.cost(bad(400, tl.cost_bad.__error.message)).message], ["error", tl.cost_bad.__error.message]); assert.strictEqual(ToolsModel.cost(okr({})).state, "error"); assert.strictEqual(ToolsModel.cost(okr({buy: 1, sell: 2})).state, "error");
+});
+check("tools model: the two tools' results show only for the replay day they ran on, with the engine's text; none says what to do; a failed read is the engine's words", () => {
+  const T = (x, o) => ToolsModel.tools(x, o), m = T(okr(tl.tools), {day: "2026-08-01"});
+  assert.strictEqual(m.state, "ready"); assert.deepStrictEqual(m.items.map((i) => i.title), ["Signal lab as of " + DAY1 + ", 3 years", "Factor backtest as of " + DAY1 + ", 3 years"]);
+  assert.strictEqual(m.items[0].text, tl.tools.signal_lab.text); assert.strictEqual(m.items[1].text, tl.tools.factor_backtest.text); assert.strictEqual(m.empty, "");
+  assert.deepStrictEqual(T(okr(tl.tools), {day: "2026-09-01"}).items, [], "another day's results are never shown"); assert.strictEqual(T(okr(tl.tools), {day: "2026-09-01"}).empty, "Run a tool to see how the strategies looked with the data available on the replay date.");
+  const one = clone(tl.tools); one.signal_lab.date = "2026-06-01"; one.factor_backtest.years = 1; const o = T(okr(one), {day: "2026-08-01"}); assert.deepStrictEqual(o.items.map((i) => i.title), ["Factor backtest as of " + DAY1 + ", 1 year"]);
+  assert.strictEqual(T(okr(tl.tools_none), {day: "2026-08-01"}).empty, "Run a tool to see how the strategies looked with the data available on the replay date."); assert.deepStrictEqual(T(okr(tl.tools_none), {day: "2026-08-01"}).items, []);
+  const e = T(bad(409, tl.tool_busy.__error.message), {day: "2026-08-01"}); assert.deepStrictEqual([e.state, e.message], ["error", tl.tool_busy.__error.message]); assert.strictEqual(T(okr([1]), {day: "2026-08-01"}).state, "error"); assert.strictEqual(T(null, {day: "2026-08-01"}).state, "error");
+  const markup = clone(tl.tools); markup.signal_lab.text = "<b>x</b>"; assert.strictEqual(T(okr(markup), {day: "2026-08-01"}).items[0].text, "<b>x</b>", "kept as given; the page escapes it");
+  assert.ok(ToolsModel.TOOLS_NOTE.includes("memory") && ToolsModel.TOOLS_NOTE.includes("restart") && ToolsModel.TOOLS_NOTE.includes("replay day")); assert.strictEqual(ToolsModel.TOOL_START, "Loading up to five years of prices before the replay date…");
+});
+check("tools model: Claude's earlier answers carry the hindsight warning on every view and the blind-ticker line in the old page's two wordings, each number as the engine wrote it", () => {
+  const C = (s) => ToolsModel.claude(s);
+  for (const k of ["fresh", "stepped", "ended", "ended_long", "stepped_suspended", "ended_offline"]) { assert.strictEqual(C(tx[k]).warning, HINDSIGHT, k); }
+  for (const k of ["claude_none", "claude_two", "blind_partial"]) assert.strictEqual(C(tl[k]).warning, HINDSIGHT, k); assert.strictEqual(ToolsModel.HINDSIGHT, HINDSIGHT); assert.strictEqual(C({}).warning, HINDSIGHT); assert.strictEqual(C(null).warning, HINDSIGHT);
+  const none = C(tl.claude_none); assert.deepStrictEqual([none.ready, none.note, none.blind, none.answers], [false, "Needs ANTHROPIC_API_KEY in .env", null, []]); assert.strictEqual(none.empty, "No earlier answers from Claude in this replay.");
+  const two = C(tl.claude_two); assert.deepStrictEqual([two.ready, two.note], [true, "2 asks in this replay"]); assert.strictEqual(two.answers.length, 2); assert.deepStrictEqual(two.answers.map((a) => a.heading), [Format.day("2026-08-01") + " · may include hindsight", Format.day("2026-07-01") + " · may include hindsight"], "newest first");
+  assert.strictEqual(two.answers[0].summary, tl.claude_two.claude[1].summary); assert.ok(two.answers[0].summary.includes("<img src=x onerror=alert(1)>"));
+  const rec = tl.claude_two.claude[1].recommendations; assert.deepStrictEqual(two.answers[0].calls.map((c) => [c.action, c.ticker, c.confidence]), rec.map((r) => [r.action.toUpperCase(), r.ticker, r.confidence]));
+  assert.strictEqual(two.answers[0].calls[0].line, rec[0].headline + ". " + rec[0].rationale);
+  const one = clone(tl.claude_two); one.claude_presses = 1; assert.strictEqual(C(one).note, "1 ask in this replay"); one.claude_ready = true; one.claude_presses = 0; assert.strictEqual(C(one).note, "0 asks in this replay");
+  const b = tl.claude_two.blind_test; assert.strictEqual(two.blind, "Blind-ticker test (" + Format.day("2026-12-14") + ", 12 cases): " + b.verdict + ". Claude was asked the same question with the company hidden; " + "fewer stance changes than chance alone would give" + ", mean confidence gap 4.5 points (5 from chance).");
+  const more = clone(tl.claude_two); more.blind_test.stance_flips = 3; more.blind_test.noise_flips = 2; assert.strictEqual(C(more).blind, "Blind-ticker test (" + Format.day("2026-12-14") + ", 12 cases): " + b.verdict + ". Claude was asked the same question with the company hidden; 3 stance changes (2 expected from chance), mean confidence gap 4.5 points (5 from chance).");
+  more.blind_test.stance_flips = 1; more.blind_test.noise_flips = 1; assert.ok(C(more).blind.includes("1 stance change (1 expected from chance)"));
+  assert.ok(C(tl.blind_partial).blind.includes("(partial, 2 of 5 cases)")); const odd = clone(tl.claude_two); odd.blind_test.cases = null; odd.blind_test.run_at = "x"; assert.ok(C(odd).blind.startsWith("Blind-ticker test (" + NAv + ", " + NAv + " cases)")); odd.blind_test = "x"; assert.strictEqual(C(odd).blind, null);
+  const odd2 = clone(tl.claude_two); odd2.claude[0].summary = ""; odd2.claude[0].recommendations = null; odd2.claude[1].recommendations[0].confidence = null; const c2 = C(odd2); assert.strictEqual(c2.answers[1].summary, ""); assert.deepStrictEqual(c2.answers[1].calls, []); assert.strictEqual(c2.answers[0].calls[0].confidence, NAv);
+});
+check("tools model: the boxes are checked by the engine's own rules before anything is sent: years 1 to 5, a ticker, risk and maximum position, an amount", () => {
+  const Y = ToolsModel.years; assert.deepStrictEqual(Y("3"), {ok: true, years: 3}); assert.deepStrictEqual(Y(" 5 "), {ok: true, years: 5}); assert.deepStrictEqual(Y("1"), {ok: true, years: 1});
+  for (const x of ["0", "6", "2.5", "-1", "", "abc", "1e1", "3 years", null, undefined]) { const r = Y(x); assert.strictEqual(r.ok, false, String(x)); assert.strictEqual(r.message, "Years must be a whole number from 1 to 5."); }
+  assert.strictEqual(ToolsModel.ticker(" sample-a "), "SAMPLE-A"); assert.strictEqual(ToolsModel.ticker("M&M"), "M&M"); for (const x of ["", ".X", "<b>", "A".repeat(21), "a b", null, 5]) assert.strictEqual(ToolsModel.ticker(x), null, String(x));
+  const S = ToolsModel.sizeCheck; assert.deepStrictEqual(S({ticker: "sample-a", risk: "1", max: "10"}), {ok: true, ticker: "SAMPLE-A", risk: 1, max: 10}); assert.deepStrictEqual(S({ticker: "SAMPLE-A", risk: "0.1", max: "50"}), {ok: true, ticker: "SAMPLE-A", risk: 0.1, max: 50});
+  assert.strictEqual(S({ticker: "", risk: "1", max: "10"}).message, "That is not a valid ticker (letters, digits, & . - only, up to 20)."); assert.strictEqual(S({ticker: "SAMPLE-A", risk: "0", max: "10"}).message, "Risk must be between 0.1 and 5 percent.");
+  for (const r of ["5.1", "-1", "x", "", "1e0"]) assert.strictEqual(S({ticker: "SAMPLE-A", risk: r, max: "10"}).ok, false, r); assert.strictEqual(S({ticker: "SAMPLE-A", risk: "1", max: "0.5"}).message, "Maximum position must be between 1 and 50 percent."); for (const r of ["51", "0", "x", ""]) assert.strictEqual(S({ticker: "SAMPLE-A", risk: "1", max: r}).ok, false, r);
+  const C = ToolsModel.costCheck; assert.deepStrictEqual(C("25000"), {ok: true, amount: 25000}); assert.deepStrictEqual(C(" 1500.5 "), {ok: true, amount: 1500.5}); for (const x of ["0", "-5", "", "abc", "1e3", "Infinity", "1e11", "99999999999", null]) assert.strictEqual(C(x).ok, false, String(x)); assert.strictEqual(C("0").message, "The amount must be a number above 0.");
+});
+
+// ---- task 6: the sections in the view -----------------------------------------------------------------------------------------------------------------------
+const Tools = require(path.join(dir, "pages", "replay-tools.js"));
+function toolsRig(over) {
+  over = over || {};
+  const r = deskRig(over), log = {lookup: [], news: [], deals: [], size: [], cost: [], tools: [], tool: [], search: [], mount: [], destroyed: 0}, gates = {};
+  const mk = (name, rec, dflt) => (...a) => {
+    rec.push(clone(a)); r.log.push(name); const src = over[name] !== undefined ? over[name] : dflt, i = rec.length, v = typeof src === "function" ? src(i, a) : Array.isArray(src) ? src[Math.min(i - 1, src.length - 1)] : src;
+    const run = () => (v instanceof Error ? Promise.reject(v) : v && v.__error ? Promise.reject(rejection(v)) : v && v.__reject ? Promise.reject(v.__reject) : Promise.resolve(clone(v)));
+    return gates[name] ? gates[name].p.then(run) : run();
+  };
+  Object.assign(r.deps.Replay, {lookup: mk("lookup", log.lookup, tl.lookup), news: mk("news", log.news, tl.news), deals: mk("deals", log.deals, (i, a) => (a[1] && a[1].ticker ? tl.deals_stock : tx.deals)), size: mk("size", log.size, tl.size),
+    cost: mk("cost", log.cost, tl.cost), tools: mk("tools", log.tools, tl.tools_none), tool: mk("tool", log.tool, tl.tool_job)});
+  const Research = {search: (q) => { log.search.push(q); return Promise.resolve(clone(over.searchTools ? over.searchTools(q) : [{symbol: "SAMPLE-A", name: "Sample Company A"}, {symbol: "SAMPLE-D", name: "<img src=x onerror=alert(1)>"}])); }};
+  const Chart = {mount: (el, o) => { log.mount.push(clone(o)); return {update() {}, destroy() { log.destroyed++; }}; }};
+  Tools.create({Model: ToolsModel, Research, Toast: r.deps.Toast, Jobs: ReplayJobs, Chart, Sections: () => r.sections, setTimeout: r.T.set, clearTimeout: r.T.clear}).forEach((e) => r.sections.push(e));
+  const gate = (name) => { let go; const p = new Promise((rs) => { go = rs; }); gates[name] = {p, go}; return gates[name]; };
+  // what a section paints into a live part of its slot without drawing the slot again is part of what the page shows
+  const baseHtml = r.root.html, live = (n) => Object.values(r.root.slots[n].live || {}).map((l) => (typeof l.innerHTML === "string" ? l.innerHTML : "")).join("");
+  r.root.html = (n) => baseHtml(n) + live(n); r.root.all = () => TSLOTS.map((n) => r.root.html(n)).join("\n");
+  const slotOf = (id) => r.root.slots[id], fieldOf = (id, name) => slotOf(id).querySelector('[data-field="' + name + '"]');
+  const typeAt = (id, name, val) => { const e = fieldOf(id, name); assert.ok(e, id + ": no " + name + " box"); e.value = val; r.root.fire("input", {value: val, closest: (sel) => (sel === "[data-field]" ? e : null)}); };
+  const press = (name, force) => r.click("button[data-action]", {"data-action": name}, force);
+  const pickFrom = (kind, symbol) => r.click("button[data-" + kind + "]", {["data-" + kind]: symbol});
+  const noteOf = (id) => { const e = slotOf(id).querySelector("[data-note]"); return e ? e.textContent : null; };
+  const enter = (id, name) => { const e = fieldOf(id, name), ev = {type: "keydown", key: "Enter", prevented: false, preventDefault() { this.prevented = true; }, target: {closest: (sel) => (sel === "[data-field]" ? e : null)}}; (r.root.listeners.keydown || []).slice().forEach((f) => f(ev)); return ev; };
+  const text = (id) => strip(r.root.html(id));
+  const off = (name) => new RegExp('<button[^>]*data-action="' + name + '"[^>]*\\sdisabled').test(r.root.all());
+  return Object.assign(r, {tlog: log, tgate: gate, slotOf, fieldOf, typeAt, press, pickFrom, noteOf, enter, text, off});
+}
+async function stepOn(r) { r.root.press("step", "month"); await flushN(); await r.T.runAll(); await flushN(14); }   // the replay moves a month: its jobs are the step's
+async function lookupOf(r, sym) { r.typeAt("rp-lookup", "lookup", sym); r.press("lookup"); await flushN(12); }
+const dealsOf = (r) => r.tlog.deals.filter((d) => d[1] && d[1].ticker);
+check("tools sections: an open replay draws the five sections, each in its own slot, with the hindsight warning, the tools' memory note and no 'Not on this page yet'", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); await flushN(12);
+  for (const id of ["rp-tools", "rp-lookup", "rp-size", "rp-cost", "rp-claude"]) { assert.ok(r.root.html(id).includes('data-section="' + id + '"') && r.root.html(id).includes('data-state="ready"'), id); assert.ok(!/Not on this page yet/.test(r.text(id)), id); }
+  assert.ok(r.text("rp-claude").includes(HINDSIGHT)); assert.ok(r.text("rp-tools").includes("lost when") && r.text("rp-tools").includes("replay day")); assert.ok(/data-action="runsignal"/.test(r.root.html("rp-tools")) && /data-action="runfactor"/.test(r.root.html("rp-tools")));
+  assert.ok(/data-action="lookup"/.test(r.root.html("rp-lookup")) && /data-action="size"/.test(r.root.html("rp-size")) && /data-action="cost"/.test(r.root.html("rp-cost")));
+  assert.strictEqual(r.fieldOf("rp-tools", "years").value, "3"); assert.strictEqual(r.fieldOf("rp-size", "risk").value, "1"); assert.strictEqual(r.fieldOf("rp-size", "max").value, "10"); assert.strictEqual(r.fieldOf("rp-cost", "costamount").value, "25000");
+  const all = r.root.all(); assert.ok(!/<form\b/i.test(all) && !/<[a-z][^>]*\son[a-z]+\s*=/i.test(all.replace(/"[^"]*"/g, '""')), "no form, no inline handler"); assert.ok(!/What this means/i.test(["rp-tools", "rp-lookup", "rp-size", "rp-cost", "rp-claude"].map((id) => r.text(id)).join(" ")), "no browser-made reading"); assert.ok(!/Ask Claude|data-action="ask"/.test(r.root.html("rp-claude")), "no Ask button yet");
+  assert.deepStrictEqual(r.tlog.tool, []); assert.deepStrictEqual(r.tlog.lookup, [], "nothing is looked up until asked"); assert.deepStrictEqual(r.tlog.news, []); assert.strictEqual(r.tlog.tools.length, 1, "the day's stored results are read once"); assert.deepStrictEqual(r.trapped, []); r.view.leave();
+});
+check("tools sections: the hindsight sentence is on every view and the blind-ticker line whenever a blind test is set", async () => {
+  for (const [name, snap] of [["fresh", tx.fresh], ["stepped", tx.stepped], ["ended", tx.ended], ["claude_none", tl.claude_none], ["claude_two", tl.claude_two], ["blind_partial", tl.blind_partial]]) {
+    const r = toolsRig({rig: {trial: snap, slug: snap.trial.slug}}); await r.open(); await flushN(12); const t = r.text("rp-claude");
+    assert.ok(t.includes(HINDSIGHT), name); assert.strictEqual(t.includes("Blind-ticker test ("), snap.blind_test !== null, name); assert.strictEqual(t.includes("Needs ANTHROPIC_API_KEY in .env"), snap.claude_ready === false, name);
+    if (snap.blind_test) assert.ok(t.includes(ToolsModel.claude(snap).blind), name);
+    r.view.leave();
+  }
+  const r = toolsRig({rig: {trial: tl.claude_two, slug: tl.claude_two.trial.slug}}); await r.open(); await flushN(12); const c = r.root.html("rp-claude"), t = strip(c);
+  assert.ok(t.includes("2 asks in this replay") && t.includes(Format.day("2026-08-01") + " · may include hindsight") && t.includes("BUY") && t.includes("SAMPLE-D")); assert.ok(!/<img src=x/.test(c) && c.includes("&lt;img src=x onerror=alert(1)&gt;"), "Claude's words are escaped");
+  assert.ok(t.indexOf(Format.day("2026-08-01")) < t.indexOf(Format.day("2026-07-01")), "newest first"); assert.deepStrictEqual(r.tlog.tool, []); r.view.leave();
+  const n = toolsRig({rig: {trial: tl.claude_none, slug: tl.claude_none.trial.slug}}); await n.open(); await flushN(12); assert.ok(n.text("rp-claude").includes("No earlier answers from Claude in this replay.")); n.view.leave();
+});
+check("tools look-up: one press sends one look-up with no news; the result shows the replay day, the engine's price and words, your holding, a chart of two lines and the stock's deals; nothing about news yet", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); await lookupOf(r, " sample-a ");
+  assert.deepStrictEqual(r.tlog.lookup, [[r.slug, "SAMPLE-A", {news: false}]]); const t = r.text("rp-lookup");
+  assert.ok(t.includes("SAMPLE-A") && t.includes(STEPPED_DAY) && t.includes(Format.inr(tl.lookup.price)) && t.includes(tl.lookup.momentum_summary) && t.includes("strong momentum"), t);
+  assert.ok(t.includes("10 shares") && t.includes(Format.inr(tl.lookup.position.avg_entry_price)) && t.includes(Format.inr(tl.lookup.position.stop)), "your cost and stop are figures beside the chart");
+  assert.strictEqual(r.tlog.mount.length, 1); assert.deepStrictEqual(r.tlog.mount[0].lines.map((l) => [l.label, l.style]), [["Price", "solid"], ["200-day average", "dashed"]]); assert.strictEqual(r.tlog.mount[0].attribution, false);
+  assert.strictEqual(dealsOf(r).length, 1); assert.deepStrictEqual(dealsOf(r)[0], [r.slug, {days: 90, ticker: "SAMPLE-A"}]); assert.ok(t.includes("Public by " + STEPPED_DAY + " only"), "the deals say they are public by the replay day only"); assert.ok(t.includes("SAMPLE INVESTOR ONE"));
+  assert.deepStrictEqual(r.tlog.news, [], "no news until asked"); assert.ok(/data-action="news"/.test(r.root.html("rp-lookup")) && t.includes("Show news"));
+  assert.ok(/data-action="sizeof"/.test(r.root.html("rp-lookup"))); assert.ok(!/What this means/i.test(t)); assert.deepStrictEqual(r.trapped, []); r.view.leave();
+});
+check("tools look-up: Show news asks once, for the stock looked up, after the look-up answered; links pass the safe-link rule and carry rel noopener noreferrer; markup is text", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); await lookupOf(r, "SAMPLE-A"); const g = r.tgate("news"); assert.ok(r.press("news")); await flushN(); assert.deepStrictEqual(r.tlog.news, [[r.slug, "SAMPLE-A"]]);
+  assert.ok(r.text("rp-lookup").includes("Loading NSE announcements… the first look-up of a company takes up to half a minute.")); assert.strictEqual(r.press("news"), false, "no second press while it loads"); g.go(); await flushN(12);
+  const html = r.root.html("rp-lookup"), t = strip(html); assert.strictEqual(r.tlog.news.length, 1);
+  assert.ok(t.includes("Board Meeting") && t.includes("Sample Company A will meet to consider the results.") && t.includes(Format.day("2026-07-20") + " 10:15"));
+  const links = html.match(/<a [^>]*>/g) || []; assert.strictEqual(links.length, 1, "only the https file is a link"); assert.ok(links[0].includes('href="https://example.invalid/files/a1.pdf"') && links[0].includes('rel="noopener noreferrer"') && links[0].includes('target="_blank"'));
+  assert.ok(!/javascript:/i.test(html), "a javascript: file gives text with no link"); assert.ok(t.includes("Results approved. See the attachment.")); assert.ok(!/<img src=x/.test(html) && html.includes("&lt;img src=x onerror=alert(1)&gt;"));
+  assert.ok(!/data-action="news"/.test(html), "the button goes once the news is shown"); r.view.leave();
+  const e = toolsRig({rig: {trial: tx.stepped}, news: tl.news_error}); await e.open(); await lookupOf(e, "SAMPLE-A"); e.press("news"); await flushN(12); assert.ok(e.text("rp-lookup").includes(tl.news_error.announcements_error)); e.view.leave();
+  const n = toolsRig({rig: {trial: tx.stepped}, news: {ticker: "SAMPLE-A", today: "2026-08-01", announcements: [], announcements_error: null}}); await n.open(); await lookupOf(n, "SAMPLE-A"); n.press("news"); await flushN(12); assert.ok(n.text("rp-lookup").includes("none in the 60 days before the replay date")); n.view.leave();
+  const f = toolsRig({rig: {trial: tx.stepped}, news: {__error: {status: 409, message: tl.tool_busy.__error.message}}}); await f.open(); await lookupOf(f, "SAMPLE-A"); f.press("news"); await flushN(12); assert.ok(f.text("rp-lookup").includes(tl.tool_busy.__error.message)); assert.strictEqual(f.tlog.news.length, 1, "never retried"); assert.ok(/data-action="news"/.test(f.root.html("rp-lookup")), "the person may ask again"); f.view.leave();
+});
+check("tools look-up: a newer look-up wins: an older look-up's answer, its deals and its news are never shown", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}, lookup: (i, a) => (a[1] === "SAMPLE-A" ? tl.lookup : Object.assign(clone(tl.lookup), {ticker: "SAMPLE-D", price: 777.77, momentum_summary: "second stock words"}))}); await r.open();
+  const g = r.tgate("lookup"); r.typeAt("rp-lookup", "lookup", "SAMPLE-A"); r.press("lookup"); await flushN(); r.typeAt("rp-lookup", "lookup", "SAMPLE-D"); r.press("lookup"); await flushN(); assert.strictEqual(r.tlog.lookup.length, 2); g.go(); await flushN(14);
+  const t = r.text("rp-lookup"); assert.ok(t.includes("SAMPLE-D") && t.includes(Format.inr(777.77)) && t.includes("second stock words") && !t.includes(Format.inr(tl.lookup.price)), "the second stock only"); assert.deepStrictEqual(dealsOf(r).map((d) => d[1].ticker), ["SAMPLE-D"]);
+  const gn = r.tgate("news"); r.press("news"); await flushN(); assert.deepStrictEqual(r.tlog.news, [[r.slug, "SAMPLE-D"]]); r.typeAt("rp-lookup", "lookup", "SAMPLE-A"); r.press("lookup"); await flushN(14); gn.go(); await flushN(14);
+  assert.ok(!r.text("rp-lookup").includes("Board Meeting"), "the old stock's news is dropped"); assert.ok(r.text("rp-lookup").includes("SAMPLE-A")); r.view.leave();
+});
+check("tools look-up: a stock before its listing shows the engine's words and an empty chart; the engine's refusal of a bad ticker, a 409, and an answer for another day are shown, never retried", async () => {
+  const u = toolsRig({rig: {trial: tx.stepped}, lookup: tl.lookup_unlisted}); await u.open(); await lookupOf(u, "SAMPLE-F");
+  assert.ok(u.text("rp-lookup").includes(tl.lookup_unlisted.momentum_summary) && u.text("rp-lookup").includes("Not available")); assert.deepStrictEqual(u.tlog.mount[0].lines.map((l) => l.points.length), [0, 0]); u.view.leave();
+  const b = toolsRig({rig: {trial: tx.stepped}, lookup: tl.lookup_bad}); await b.open(); await lookupOf(b, "SAMPLE-A"); assert.ok(b.text("rp-lookup").includes(tl.lookup_bad.__error.message)); assert.strictEqual(b.tlog.lookup.length, 1); assert.strictEqual(b.tlog.mount.length, 0); b.view.leave();
+  const c = toolsRig({rig: {trial: tx.stepped}, lookup: tl.tool_busy}); await c.open(); await lookupOf(c, "SAMPLE-A"); assert.ok(c.text("rp-lookup").includes(tl.tool_busy.__error.message)); assert.strictEqual(c.tlog.lookup.length, 1); await c.T.runAll(); assert.strictEqual(c.tlog.lookup.length, 1, "nothing retries by itself"); c.view.leave();
+  const o = toolsRig({rig: {trial: tx.stepped}, lookup: Object.assign(clone(tl.lookup), {today: "2026-07-01"})}); await o.open(); await lookupOf(o, "SAMPLE-A"); assert.ok(!o.text("rp-lookup").includes(Format.inr(tl.lookup.price)), "another day's look-up is never shown"); assert.ok(/another replay day/.test(o.text("rp-lookup"))); o.view.leave();
+  const t = toolsRig({rig: {trial: tx.stepped}, lookup: {__reject: {status: 0, message: "The dashboard did not answer in time."}}}); await t.open(); await lookupOf(t, "SAMPLE-A"); assert.ok(t.text("rp-lookup").includes("The dashboard did not answer in time.")); assert.strictEqual(t.tlog.lookup.length, 1); t.view.leave();
+});
+check("tools look-up: a bad ticker sends nothing, Enter in the box presses Check once, and a press while another change is out sends nothing", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); r.typeAt("rp-lookup", "lookup", "<b>x</b>"); r.press("lookup"); await flushN(); assert.deepStrictEqual(r.tlog.lookup, []); assert.ok(r.noteOf("rp-lookup").startsWith("That is not a valid ticker")); r.typeAt("rp-lookup", "lookup", ""); r.press("lookup"); await flushN(); assert.deepStrictEqual(r.tlog.lookup, []);
+  r.typeAt("rp-lookup", "lookup", "SAMPLE-A"); const ev = r.enter("rp-lookup", "lookup"); await flushN(12); assert.strictEqual(r.tlog.lookup.length, 1, "Enter presses Check"); assert.strictEqual(ev.prevented, true); r.view.leave();
+  const b = toolsRig({rig: {trial: [tx.stepped, tx.stepped, tx.stepped]}}); const g = b.gate("order"); await b.open(); await typeOrder(b, {symbol: "SAMPLE-A", qty: "3"}); b.click(b.PLACE); await flushN(); b.dialog.answer(true); await flushN(14); assert.ok("inert" in b.slotOf("rp-lookup").attrs, "the slot is off while an order is out");
+  const n0 = b.tlog.lookup.length; b.typeAt("rp-lookup", "lookup", "SAMPLE-A"); b.press("lookup", true); await flushN(); assert.strictEqual(b.tlog.lookup.length, n0, "nothing sent while another change is under way"); g.go(); await flushN(14); b.view.leave();
+});
+check("tools look-up: suggestions come from the search, a chosen one fills the box and looks it up", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); r.typeAt("rp-lookup", "lookup", "sam"); await r.T.runAll(); assert.deepStrictEqual(r.tlog.search, ["sam"]);
+  const live = r.slotOf("rp-lookup").querySelector("[data-suggest]"); assert.ok(live && /data-lpick="SAMPLE-A"/.test(live.innerHTML) && /data-lpick="SAMPLE-D"/.test(live.innerHTML)); assert.ok(!/<img src=x/.test(live.innerHTML) && live.innerHTML.includes("&lt;img src=x onerror=alert(1)&gt;"));
+  assert.ok(r.pickFrom("lpick", "SAMPLE-D")); await flushN(12); assert.deepStrictEqual(r.tlog.lookup[0].slice(0, 2), [r.slug, "SAMPLE-D"]); assert.strictEqual(r.fieldOf("rp-lookup", "lookup").value, "SAMPLE-D"); r.view.leave();
+});
+check("tools look-up: Position size from a look-up sizes that stock with the risk and maximum typed, and sends nothing else", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); await lookupOf(r, "SAMPLE-A"); r.typeAt("rp-size", "risk", "2"); r.typeAt("rp-size", "max", "20"); assert.ok(r.press("sizeof")); await flushN(12);
+  assert.deepStrictEqual(r.tlog.size, [[r.slug, "SAMPLE-A", 2, 20]]); assert.strictEqual(r.fieldOf("rp-size", "sizeticker").value, "SAMPLE-A"); assert.ok(r.text("rp-size").includes("Shares")); assert.deepStrictEqual(r.tlog.tool, []); assert.deepStrictEqual(r.dlog.order, []); r.view.leave();
+});
+check("tools size: one press sends one size request after the boxes are checked; the result shows the engine's rows, basis and day; a bad box sends nothing; the engine's refusal is shown", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); r.typeAt("rp-size", "sizeticker", "sample-b"); assert.ok(r.press("size")); await flushN(12); assert.deepStrictEqual(r.tlog.size, [[r.slug, "SAMPLE-B", 1, 10]]);
+  const t = r.text("rp-size"), d = tl.size; for (const w of ["Name today", "Sample Company B", Format.inr(d.equity), Format.inr(d.price), Format.number(d.qty), Format.inr(d.notional), Format.inr(d.stop), Format.inr(d.max_notional), "Round-trip cost", d.basis, "as of " + STEPPED_DAY]) assert.ok(t.includes(w), w);
+  assert.ok(!/What this means/i.test(t)); assert.ok(/data-action="usesize"/.test(r.root.html("rp-size")));
+  r.typeAt("rp-size", "risk", "0"); r.press("size"); await flushN(); assert.strictEqual(r.tlog.size.length, 1); assert.strictEqual(r.noteOf("rp-size"), "Risk must be between 0.1 and 5 percent."); r.typeAt("rp-size", "risk", "1"); r.typeAt("rp-size", "max", "99"); r.press("size"); await flushN(); assert.strictEqual(r.tlog.size.length, 1);
+  r.typeAt("rp-size", "max", "10"); r.typeAt("rp-size", "sizeticker", ""); r.press("size"); await flushN(); assert.strictEqual(r.tlog.size.length, 1); r.view.leave();
+  const e = toolsRig({rig: {trial: tx.stepped}, size: tl.size_bad}); await e.open(); e.typeAt("rp-size", "sizeticker", "SAMPLE-B"); e.press("size"); await flushN(12); assert.ok(e.text("rp-size").includes(tl.size_bad.__error.message)); assert.ok(!/data-action="usesize"/.test(e.root.html("rp-size"))); assert.strictEqual(e.tlog.size.length, 1); e.view.leave();
+  const z = toolsRig({rig: {trial: tx.stepped}, size: tl.size_zero}); await z.open(); z.typeAt("rp-size", "sizeticker", "SAMPLE-D"); z.press("size"); await flushN(12); assert.ok(z.text("rp-size").includes(tl.size_zero.basis) && z.text("rp-size").includes("Shares")); assert.ok(!/data-action="usesize"/.test(z.root.html("rp-size")), "no shares, no Use on order"); z.view.leave();
+  const w = toolsRig({rig: {trial: tx.stepped}, size: tl.size_warning}); await w.open(); w.typeAt("rp-size", "sizeticker", "SAMPLE-E"); w.press("size"); await flushN(12); assert.ok(w.text("rp-size").includes(tl.size_warning.warning)); assert.ok(!/data-action="usesize"/.test(w.root.html("rp-size")), "a warning: nothing to use"); w.view.leave();
+});
+check("tools size and cost: Use on order fills the order box (symbol and shares, Buy; the amount) and sends nothing; it is offered only on an open replay and only from a result of the replay day", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); r.typeAt("rp-size", "sizeticker", "SAMPLE-B"); r.press("size"); await flushN(12); const calls = r.tlog.tool.length + r.dlog.order.length + r.calls.dialog.length;
+  assert.ok(r.press("usesize")); await flushN(12); assert.strictEqual(r.el("symbol").value, "SAMPLE-B"); assert.strictEqual(r.el("qty").value, String(tl.size.qty)); assert.strictEqual(r.el("amount").value, ""); assert.ok(/data-side="buy"[^>]*aria-pressed="true"/.test(r.root.html("rp-order")), "Buy is chosen");
+  assert.strictEqual(r.tlog.tool.length + r.dlog.order.length + r.calls.dialog.length, calls, "nothing is sent, nothing is confirmed"); assert.deepStrictEqual(r.dlog.order, []);
+  r.typeAt("rp-cost", "costamount", "40000"); assert.ok(r.press("cost")); await flushN(12); assert.deepStrictEqual(r.tlog.cost, [[r.slug, 40000]]); assert.ok(r.press("usecost")); await flushN(12); assert.strictEqual(r.el("amount").value, "40000"); assert.strictEqual(r.el("qty").value, ""); assert.strictEqual(r.el("symbol").value, "SAMPLE-B", "the stock stays"); assert.deepStrictEqual(r.dlog.order, []); r.view.leave();
+  const e = toolsRig({rig: {trial: tx.ended, slug: tx.ended.trial.slug}, size: Object.assign(clone(tl.size), {today: tx.ended.trial.clock}), cost: tl.cost}); await e.open(); e.typeAt("rp-size", "sizeticker", "SAMPLE-B"); e.press("size"); await flushN(12); assert.ok(e.text("rp-size").includes("Shares")); assert.ok(!/data-action="usesize"/.test(e.root.html("rp-size")), "ended: no Use on order");
+  e.typeAt("rp-cost", "costamount", "40000"); e.press("cost"); await flushN(12); assert.ok(e.text("rp-cost").includes(Format.inr(tl.cost.total))); assert.ok(!/data-action="usecost"/.test(e.root.html("rp-cost")), "ended: no Use on order"); e.view.leave();
+});
+check("tools cost: one press sends one cost request; the result shows the engine's charges for the day; bad amounts send nothing; the engine's refusal is shown", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); assert.ok(r.press("cost")); await flushN(12); assert.deepStrictEqual(r.tlog.cost, [[r.slug, 25000]]); const t = r.text("rp-cost"), d = tl.cost;
+  for (const w of ["Brokerage", "STT", "Exchange", "SEBI fee", "Stamp duty", "DP charge", "GST", Format.inr(d.buy.brokerage), Format.inr(d.sell.dp_charge), Format.inr(d.charges), Format.inr(d.total), "bps", "+ slippage " + Format.number(d.slippage_bps_one_way) + " bps a side", "A trade must gain at least " + (d.total_bps / 100).toFixed(2) + "% just to break even.", STEPPED_DAY]) assert.ok(t.includes(w), w);
+  for (const bad of ["0", "-5", "abc", "", "1e3"]) { r.typeAt("rp-cost", "costamount", bad); r.press("cost"); await flushN(); } assert.strictEqual(r.tlog.cost.length, 1); assert.strictEqual(r.noteOf("rp-cost"), "The amount must be a number above 0."); r.typeAt("rp-cost", "costamount", "25000"); r.enter("rp-cost", "costamount"); await flushN(12); assert.strictEqual(r.tlog.cost.length, 2); r.view.leave();
+  const e = toolsRig({rig: {trial: tx.stepped}, cost: tl.cost_bad}); await e.open(); e.press("cost"); await flushN(12); assert.ok(e.text("rp-cost").includes(tl.cost_bad.__error.message)); assert.strictEqual(e.tlog.cost.length, 1); e.view.leave();
+});
+function nextDay(snap, day) { const n = clone(snap); n.trial.clock = day; n.race.dates[n.race.dates.length - 1] = day; return n; }
+check("tools: when the replay day changes the look-up, position size and trade cost results and their Use on order go, and the old day's tool results are not shown", async () => {
+  const next = nextDay(tx.stepped, "2026-09-01");
+  const r = toolsRig({rig: {trial: [tx.stepped, next], jobs: [tx.step_running, tx.step_done]}, tools: [tl.tools, tl.tools_none]}); await r.open(); await flushN(12); assert.ok(r.text("rp-tools").includes("Signal lab as of " + STEPPED_DAY));
+  await lookupOf(r, "SAMPLE-A"); r.typeAt("rp-size", "sizeticker", "SAMPLE-B"); r.press("size"); r.press("cost"); await flushN(12);
+  assert.ok(r.text("rp-lookup").includes(STEPPED_DAY) && r.text("rp-size").includes(STEPPED_DAY) && r.text("rp-cost").includes(STEPPED_DAY) && /data-action="usesize"/.test(r.root.html("rp-size")) && /data-action="usecost"/.test(r.root.html("rp-cost")));
+  await stepOn(r);   // the replay moves on
+  for (const id of ["rp-lookup", "rp-size", "rp-cost"]) assert.ok(!/Brokerage|Shares|strong momentum|Your equity/.test(r.text(id)), id + " is cleared: " + r.text(id).slice(0, 200));
+  assert.ok(!/data-action="usesize"|data-action="usecost"/.test(r.root.all()), "no Use on order from a result of another day"); assert.ok(!r.text("rp-tools").includes("Signal lab as of"), "the old day's tool results are gone"); assert.ok(r.text("rp-tools").includes("Run a tool to see how the strategies looked")); r.view.leave();
+});
+check("tools: a result that comes back after the replay day changed draws nothing; an answer for another day is not shown and gives no Use on order", async () => {
+  const next = nextDay(tx.stepped, "2026-09-01"); const r = toolsRig({rig: {trial: [tx.stepped, next], jobs: [tx.step_running, tx.step_done]}}); await r.open(); const g = r.tgate("size"); r.typeAt("rp-size", "sizeticker", "SAMPLE-B"); r.press("size"); await flushN();
+  await stepOn(r); g.go(); await flushN(14); assert.ok(!r.text("rp-size").includes(Format.inr(tl.size.equity)) && !/data-action="usesize"/.test(r.root.all()), "an answer for the day before is dropped"); r.view.leave();
+  const stale = Object.assign(clone(tl.size), {today: "2026-07-01"}); const w = toolsRig({rig: {trial: tx.stepped}, size: stale}); await w.open(); w.typeAt("rp-size", "sizeticker", "SAMPLE-B"); w.press("size"); await flushN(12); assert.ok(!/data-action="usesize"/.test(w.root.all()) && !w.text("rp-size").includes(Format.inr(tl.size.equity)), "an answer for another day is not shown"); assert.ok(/another replay day/.test(w.text("rp-size"))); w.view.leave();
+});
+const TOOL_DONE = [tl.tool_job, tl.tool_done_signal];
+check("tools: one press of Run signal lab sends one request through the view, both buttons go off while the job runs, the job is followed (its kind checked on every poll), then the results are read and shown", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped, jobs: TOOL_DONE}, tools: [tl.tools_none, tl.tools]}); await r.open(); await flushN(12); assert.ok(r.press("runsignal")); await flushN(12);
+  assert.deepStrictEqual(r.tlog.tool, [[r.slug, "signal_lab", 3]]); assert.ok(r.off("runsignal") && r.off("runfactor"), "both off while it runs"); assert.ok(r.noteOf("rp-tools").length > 0);
+  assert.strictEqual(r.press("runsignal", true), true, "a click that slips through"); assert.strictEqual(r.press("runfactor", true), true); await flushN(); assert.strictEqual(r.tlog.tool.length, 1, "nothing more is sent while it runs");
+  assert.deepStrictEqual(r.calls.job, [tl.tool_job.id], "the first read is at once"); assert.ok(r.noteOf("rp-tools").includes("Working"), r.noteOf("rp-tools")); assert.strictEqual(r.calls.trial, 1, "a tool changes nothing in the replay: no re-read of it");
+  assert.ok(await r.T.next()); await flushN(12); assert.deepStrictEqual(r.calls.job, [tl.tool_job.id, tl.tool_job.id]); assert.strictEqual(r.tlog.tools.length, 2, "the results are read again"); assert.ok(!r.off("runsignal") && !r.off("runfactor"));
+  const t = r.text("rp-tools"); assert.ok(t.includes("Signal lab as of " + STEPPED_DAY + ", 3 years") && t.includes("Factor backtest as of " + STEPPED_DAY + ", 3 years") && t.includes(tl.tools.signal_lab.text.split("\n")[0]) && /<pre/.test(r.root.html("rp-tools")));
+  assert.ok(r.noteOf("rp-tools").includes("signal lab as of 2026-08-01 finished") || r.text("rp-tools").includes("signal lab as of 2026-08-01 finished")); assert.deepStrictEqual(r.trapped, []); r.view.leave();
+  const f = toolsRig({rig: {trial: tx.stepped, jobs: [tl.tool_job, tl.tool_done_factor]}, tools: [tl.tools_none, tl.tools]}); await f.open(); f.typeAt("rp-tools", "years", "5"); assert.ok(f.press("runfactor")); await flushN(12); assert.deepStrictEqual(f.tlog.tool, [[f.slug, "factor_backtest", 5]]); f.view.leave();
+});
+check("tools: a refused tool is shown in the server's words and never followed; a 409 is shown and never retried; nothing retries by itself", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}, tool: tl.tool_refused, tools: tl.tools_none}); await r.open(); await flushN(12); r.press("runsignal"); await flushN(12);
+  assert.ok(r.noteOf("rp-tools").includes(tl.tool_refused.message), r.noteOf("rp-tools")); assert.deepStrictEqual(r.calls.job, [], "a refusal is never polled"); assert.strictEqual(r.T.live().length, 0, "no timer"); assert.ok(!r.off("runsignal") && !r.off("runfactor"), "the buttons come back"); assert.strictEqual(r.tlog.tool.length, 1); await r.T.runAll(); assert.strictEqual(r.tlog.tool.length, 1); assert.strictEqual(r.tlog.tools.length, 1, "no results read for a refusal"); r.view.leave();
+  const b = toolsRig({rig: {trial: tx.stepped}, tool: tl.tool_step_busy}); await b.open(); await flushN(12); b.press("runfactor"); await flushN(12); assert.ok(b.noteOf("rp-tools").includes(tl.tool_step_busy.__error.message)); assert.strictEqual(b.tlog.tool.length, 1); assert.deepStrictEqual(b.calls.job, []); await b.T.runAll(); assert.strictEqual(b.tlog.tool.length, 1, "never retried"); assert.ok(!b.off("runfactor")); b.view.leave();
+});
+check("tools: an unknown outcome (no answer) says the tool may be running, sends nothing again and offers to read the results; a poll that answers with another kind of job ends the watch and its content is not shown", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}, tool: {__reject: {status: 0, message: "The engine did not answer in time."}}}); await r.open(); await flushN(12); r.press("runsignal"); await flushN(12);
+  assert.ok(/may be running/.test(r.noteOf("rp-tools")), r.noteOf("rp-tools")); assert.strictEqual(r.tlog.tool.length, 1); assert.deepStrictEqual(r.calls.job, []); await r.T.runAll(); assert.strictEqual(r.tlog.tool.length, 1, "never resent"); assert.ok(!r.off("runsignal"));
+  assert.ok(r.press("reload")); await flushN(12); assert.strictEqual(r.tlog.tools.length, 2, "the person may read the results again"); assert.strictEqual(r.tlog.tool.length, 1); r.view.leave();
+  const other = Object.assign(clone(tl.tool_job), {kind: "replay_step", message: "SECRET-OTHER-JOB-WORDS"}), o = toolsRig({rig: {trial: tx.stepped, jobs: [other]}}); await o.open(); await flushN(12); o.press("runsignal"); await flushN(12);
+  assert.ok(o.noteOf("rp-tools").includes(ReplayJobs.AWAY), o.noteOf("rp-tools")); assert.ok(!o.root.all().includes("SECRET-OTHER-JOB-WORDS")); assert.strictEqual(o.tlog.tools.length, 1, "no results are read for a job that was not ours"); assert.strictEqual(o.T.live().length, 0); assert.ok(!o.off("runsignal")); o.view.leave();
+  const failed = Object.assign(clone(tl.tool_done_signal), {ok: false, message: "ValueError words from the engine"}), q = toolsRig({rig: {trial: tx.stepped, jobs: [tl.tool_job, failed]}}); await q.open(); await flushN(12); q.press("runsignal"); await flushN(12); await q.T.next(); await flushN(12);
+  assert.ok(q.noteOf("rp-tools").includes("ValueError words from the engine")); assert.strictEqual(q.tlog.tools.length, 1); assert.ok(!q.off("runsignal")); q.view.leave();
+});
+check("tools: a bad years box sends nothing; the tools are off on an ended replay (no button, and a click that slips through sends nothing); nothing is sent while another change or a step is out", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); for (const y of ["0", "6", "2.5", ""]) { r.typeAt("rp-tools", "years", y); r.press("runsignal"); await flushN(); } assert.deepStrictEqual(r.tlog.tool, []); assert.strictEqual(r.noteOf("rp-tools"), "Years must be a whole number from 1 to 5."); r.view.leave();
+  const e = toolsRig({rig: {trial: tx.ended, slug: tx.ended.trial.slug}, tools: Object.assign(clone(tl.tools), {})}); await e.open(); await flushN(12); assert.ok(!/data-action="runsignal"|data-action="runfactor"/.test(e.root.all()), "no tool button"); assert.ok(e.text("rp-tools").includes("the tools are off")); assert.strictEqual(e.fieldOf("rp-tools", "years"), null);
+  e.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => "runsignal"} : null)}); e.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => "runfactor"} : null)}); await flushN(); assert.deepStrictEqual(e.tlog.tool, []); assert.deepStrictEqual(e.trapped, []); e.view.leave();
+  const s = toolsRig({rig: {trial: tx.stepped}}); await s.open(); const g = s.gate("step"); s.root.press("step", "week"); await flushN(); s.press("runsignal", true); await flushN(); assert.deepStrictEqual(s.tlog.tool, [], "nothing behind a step"); g.go(); await flushN(14); s.view.leave();
+});
+check("tools: if the replay day changes while a tool is running the job is not followed any more and nothing of it is shown", async () => {
+  const next = nextDay(tx.stepped, "2026-09-01"), tool50 = Object.assign(clone(tl.tool_job), {id: 50}); let stepReads = 0;
+  const r = toolsRig({rig: {trial: [tx.stepped, next], jobs: (i, a) => (a[0] === 50 ? tool50 : stepReads++ === 0 ? tx.step_running : tx.step_done)}, tool: tool50, tools: [tl.tools_none, tl.tools]}); await r.open(); await flushN(12); r.press("runsignal"); await flushN(12); const toolReads = () => r.calls.job.filter((id) => id === 50).length; assert.strictEqual(toolReads(), 1);
+  await stepOn(r); const after = toolReads(); await r.T.runAll(); await flushN(12); assert.strictEqual(toolReads(), after, "no more reads of a job once the replay day changed"); assert.ok(r.text("rp-head") !== "" && r.root.html("rp-head").includes('data-day="2026-09-01"')); assert.ok(!r.off("runsignal") && !r.off("runfactor")); assert.ok(!r.text("rp-tools").includes("Signal lab as of")); assert.strictEqual(r.tlog.tool.length, 1); r.view.leave();
+});
+check("tools: leaving the page stops following the job: no more reads, no timer", async () => {
+  const r = toolsRig({rig: {trial: tx.stepped, jobs: TOOL_DONE}}); await r.open(); await flushN(12); r.press("runsignal"); await flushN(12); assert.strictEqual(r.calls.job.length, 1); r.view.leave(); await r.T.runAll(); await flushN(12); assert.strictEqual(r.calls.job.length, 1, "no read after leaving");
+});
+check("tools: the section files hold no form, no storage, no outside request, no clock, no service and no POST; every read is a ctx.read of the reads-only api; one place asks for a change; they are loaded after the desk", () => {
+  for (const f of ["replay-tools.js", "replay-tools-model.js"]) {
+    const code = fs.readFileSync(path.join(dir, "pages", f), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/<form\b|\bfetch\b|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|indexedDB|\.submit\(|\bconfirm\(|\bprompt\(|\balert\(|onclick|onsubmit|oninput|onchange|Paper trading only|replayPost|replayGet|replay\/api|\/api\/|innerHTML\s*=\s*[^;]*\bnews\b/.test(code), f);
+    assert.ok(!/Date\.now\(|new Date\(/.test(code), f + " reads no clock"); assert.ok(!/\bask\b\s*[:(]|"ask"|'ask'/.test(code), f + " has no Ask");
+  }
+  scanSection("replay-tools.js", 1);
+  const html = fs.readFileSync(path.join(dir, "index.html"), "utf8"), order = ["pages/stock-model.js", "pages/replay-trial.js", "pages/replay-desk.js", "pages/replay-tools-model.js", "pages/replay-tools.js", "pages/replay.js"].map((x) => html.indexOf("/next/static/" + x));
+  assert.ok(order.every((i) => i >= 0) && order.slice().sort((a, b) => a - b).join() === order.join(), "script order: " + order);
+  const css = fs.readFileSync(path.join(dir, "styles", "replay.css"), "utf8"); assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css)); assert.ok(/rp-kv|rp-pre/.test(css));
+});
+
+
+// ---- task 6, fuzzed: thousands of random sequences over the look-up, size, cost and tools sections ----------------------------------------------------------------------------
+function fuzzTools(seed, steps) {
+  let s = seed; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), pick = (a) => a[Math.floor(rnd() * a.length)];
+  const DAYS = ["2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01", "2026-10-08"], world = {day: 1, ended: false, jobId: 3000, refId: 9000, stepId: 100, seq: 0}, stat = {bad: [], posts: 0, postsOut: 0, maxPosts: 0, tools: 0, seen: 0};
+  const reqDay = {}, jobs = {}, pend = [];
+  const slug = tx.stepped.trial.slug, T = fakeTimers();
+  const snapOf = () => { const x = asSlug(world.ended ? tx.ended : tx.stepped, slug); x.trial.clock = DAYS[world.day]; x.trial.ended = world.ended ? DAYS[world.day] : null; return x; };
+  const r = deskRig({rig: {trial: [tx.stepped], slug}}); const box = {ctx: null};
+  const tools = r.sections.filter((e) => e.id === "rp-claude")[0]; // (replaced below: the tools entries are made with fuzz services)
+  const sections = r.sections; sections.length = 0;
+  const mark = (name) => `${name}${++world.seq}`;
+  const req = (name, args, make) => new Promise((resolve, reject) => {
+    const p = {name, args, resolve, reject, make, day: DAYS[world.day]}; pend.push(p);
+    const isPost = ["tool", "step", "end", "order", "autoStop"].includes(name);
+    if (isPost) { stat.posts++; stat.postsOut++; stat.maxPosts = Math.max(stat.maxPosts, stat.postsOut); if (stat.postsOut > 1) stat.bad.push("two changes in flight: " + name); if (box.ctx && box.ctx.ended && name !== "end") stat.bad.push("a change on an ended replay: " + name); }
+    if (name === "tool") { stat.tools++; if (box.ctx && (box.ctx.ended)) stat.bad.push("a tool on an ended replay"); }
+    if (["size", "cost", "news", "tool"].includes(name) && box.ctx && box.ctx.busy() && name !== "tool") stat.bad.push(name + " asked while another change was out");
+    if (name === "job" && args[0] >= 9000) stat.bad.push("a refused job was followed: " + args[0]);
+  });
+  const R = r.deps.Replay;
+  Object.assign(R, {
+    trial: (sl) => req("trial", [sl], () => snapOf()),
+    lookup: (sl, t) => { const n = ++world.seq, day = DAYS[world.day]; reqDay[n] = day; return req("lookup", [sl, t], () => Object.assign(clone(tl.lookup), {ticker: t, today: day, price: 100000 + n})); },
+    news: (sl, t) => req("news", [sl, t], () => Object.assign(clone(tl.news), {ticker: t, today: DAYS[world.day]})),
+    deals: (sl, o) => req("deals", [sl, o], () => (o && o.ticker ? Object.assign(clone(tl.deals_stock), {today: DAYS[world.day]}) : tx.deals)),
+    size: (sl, t) => { const n = ++world.seq, day = DAYS[world.day]; reqDay[n] = day; return req("size", [sl, t], () => Object.assign(clone(tl.size), {ticker: t, today: day, equity: 200000 + n})); },
+    cost: (sl, a) => { const n = ++world.seq; reqDay[n] = box.ctx ? box.ctx.day : null; /* the engine's quote has no day of its own: the day it shows is the page's own, when it was asked */ return req("cost", [sl, a], () => Object.assign(clone(tl.cost), {total: 300000 + n})); },
+    tools: (sl) => { const n = ++world.seq, entryDay = rnd() < 0.3 ? DAYS[Math.max(0, world.day - 1)] : DAYS[world.day]; reqDay[n] = entryDay; return req("tools", [sl], () => ({signal_lab: {date: entryDay, years: 3, text: "TOOLTEXT-" + n, result: {}}})); },
+    job: (id) => req("job", [id], () => { const j = jobs[id]; const k = pick(["running", "running", "done", "failed", "other"]); const base = Object.assign({}, j); if (k === "running") return base; if (k === "done") return Object.assign(base, {ok: true, finished_at: "2026-12-15T03:31:00+00:00", message: "signal lab finished"}); if (k === "failed") return Object.assign(base, {ok: false, finished_at: "2026-12-15T03:31:00+00:00", message: "FAILWORDS"}); return Object.assign(base, {kind: "replay_step", message: "OTHER-JOB-WORDS"}); }),
+    tool: (sl, kind, years) => { const refused = rnd() < 0.2, id = refused ? world.refId++ : world.jobId++; const job = {id, kind: "replay_tool", started_at: "2026-12-15T03:30:11+00:00", finished_at: refused ? "2026-12-15T03:30:11+00:00" : null, ok: refused ? false : null, message: refused ? "REFUSED-WORDS" : "", result: null}; jobs[id] = job; return req("tool", [sl, kind, years], () => job); },
+    step: (sl, by) => { world.day = Math.min(DAYS.length - 1, world.day + 1); const id = world.stepId++; return req("step", [sl, by], () => ({id, kind: "replay_step", started_at: "2026-12-15T03:30:11+00:00", finished_at: "2026-12-15T03:31:00+00:00", ok: true, message: "Moved", result: null})); },
+    end: (sl) => { world.ended = true; return req("end", [sl], () => asSlug(Object.assign(clone(tx.ended), {}), slug)); },
+    order: (sl, b) => req("order", [sl, b], () => tx.order_buy), autoStop: (sl, on) => req("autoStop", [sl, on], () => ({ok: true, auto_stop: on})),
+    ask: () => { stat.bad.push("ask was sent"); return Promise.reject({status: 0, message: "no"}); }
+  });
+  // the tools sections, over the fuzz services (the rig's own stubs are replaced)
+  const Research = {search: () => Promise.resolve([{symbol: "SAMPLE-A", name: "Sample Company A"}])};
+  Desk.create({Model: DeskModel, Research, Toast: r.deps.Toast, Address, win: r.win, history: r.deps.history, setTimeout: T.set, clearTimeout: T.clear}).forEach((e) => sections.push(e));
+  Tools.create({Model: ToolsModel, Research, Toast: r.deps.Toast, Jobs: ReplayJobs, Chart: {mount: () => ({update() {}, destroy() {}})}, Sections: () => sections, setTimeout: T.set, clearTimeout: T.clear}).forEach((e) => sections.push(e));
+  const claude = sections.find((e) => e.id === "rp-claude"), d0 = claude.draw; claude.draw = (snap, ctx) => { box.ctx = ctx; return d0(snap, ctx); };
+  // the view's timers are this run's own
+  const view = r.view, root = r.root, slotText = (id) => strip(root.html(id));
+  const baseHtml = root.html, live = (n) => Object.values(root.slots[n].live || {}).map((l) => (typeof l.innerHTML === "string" ? l.innerHTML : "")).join("");
+  root.html = (n) => baseHtml(n) + live(n); root.all = () => TSLOTS.map((n) => root.html(n)).join("\n");
+  r.deps.Replay.__proto__ && 0;
+  function settle(p) {
+    pend.splice(pend.indexOf(p), 1);
+    const isPost = ["tool", "step", "end", "order", "autoStop"].includes(p.name), done = () => { if (isPost) stat.postsOut--; };
+    const k = pick(["ok", "ok", "ok", "ok", "ok", "409", "timeout", "junk"]);
+    done();
+    if (k === "ok") p.resolve(p.make()); else if (k === "409") p.reject({status: 409, message: "A tool is running for this replay; try again when it finishes."}); else if (k === "timeout") p.reject({status: 0, message: "The engine did not answer in time."}); else p.resolve("x");
+  }
+  const press = (name) => r.click("button[data-action]", {"data-action": name}, rnd() < 0.15);
+  const typeAt = (id, name, vals) => { const slot = root.slots[id]; const e = slot && slot.querySelector('[data-field="' + name + '"]'); if (!e) return; e.value = pick(vals); root.fire("input", {value: e.value, closest: (sel) => (sel === "[data-field]" ? e : null)}); };
+  let on = true;
+  function check_() {
+    if (!on || !box.ctx) return;
+    const day = box.ctx.day, ended = box.ctx.ended, html = (id) => root.html(id), text = (id) => strip(html(id)).replace(/,/g, "");
+    const shown = (id, re) => { const m = re.exec(text(id)); return m ? Number(m[1]) : null; };
+    const lk = shown("rp-lookup", /₹(1\d{5})\b/), sz = shown("rp-size", /₹(2\d{5})\b/), co = shown("rp-cost", /₹(3\d{5})\b/);
+    for (const [name, n, base] of [["look-up", lk, 100000], ["size", sz, 200000], ["cost", co, 300000]]) { if (n === null) continue; stat.seen++; const d = reqDay[n - base]; if (d !== day) stat.bad.push(name + " shows a result of " + d + " on " + day); }
+    for (const m of text("rp-tools").matchAll(/TOOLTEXT-(\d+)/g)) { stat.seen++; if (reqDay[+m[1]] !== day) stat.bad.push("a tool result of " + reqDay[+m[1]] + " shown on " + day); }
+    if (/data-action="usesize"/.test(html("rp-size")) && (ended || sz === null || reqDay[sz - 200000] !== day)) stat.bad.push("Use on order offered from a result that is stale or on an ended replay");
+    if (/data-action="usecost"/.test(html("rp-cost")) && (ended || co === null)) stat.bad.push("Use on order offered from a cost result on an ended replay or with none");
+    if (ended && /data-action="(runsignal|runfactor)"/.test(root.all())) stat.bad.push("a tool button on an ended replay");
+    if (/OTHER-JOB-WORDS/.test(root.all())) stat.bad.push("another kind of job's words were shown");
+  }
+  return (async () => {
+    const open = async () => { const p = view.render(root, slug); let done = false; p.then(() => { done = true; }); for (let i = 0; i < 40 && !done; i++) { await flushN(2); pend.filter((x) => x.name === "trial").forEach((x) => { pend.splice(pend.indexOf(x), 1); x.resolve(x.make()); }); } };   // the first read of the replay is always answered
+    await open(); await flushN(10); const E = ["typeL", "typeS", "typeC", "typeY", "lookup", "news", "sizeof", "size", "usesize", "cost", "usecost", "runsignal", "runfactor", "reload", "step", "end", "yes", "no", "answer", "answer", "answer", "answer", "tick", "leave", "enter", "pick"];
+    for (let i = 0; i < steps && !stat.bad.length; i++) {
+      const e = pick(E);
+      try {
+        if (e === "typeL") typeAt("rp-lookup", "lookup", ["SAMPLE-A", "SAMPLE-D", "<b>", "", "sam"]); else if (e === "typeS") typeAt("rp-size", "sizeticker", ["SAMPLE-B", "", "x y"]); else if (e === "typeC") typeAt("rp-cost", "costamount", ["25000", "0", "abc", "1500.5"]);
+        else if (e === "typeY") typeAt("rp-tools", "years", ["3", "5", "0", "9", ""]);
+        else if (["lookup", "news", "sizeof", "size", "usesize", "cost", "usecost", "runsignal", "runfactor", "reload"].includes(e)) { if (on) press(e); }
+        else if (e === "step") { if (on) root.press("step", pick(["week", "month"]), rnd() < 0.15); } else if (e === "end") { if (on) root.press("end", null, rnd() < 0.15); }
+        else if (e === "yes") r.dialog.answer(true); else if (e === "no") r.dialog.answer(false);
+        else if (e === "answer") { if (pend.length) settle(pend[Math.floor(rnd() * pend.length)]); } else if (e === "tick") await T.next();
+        else if (e === "leave") { if (on) { on = false; view.leave(); } else { on = true; await open(); } }
+        else if (e === "enter") { const e2 = root.slots["rp-lookup"] && root.slots["rp-lookup"].querySelector('[data-field="lookup"]'); if (on && e2) { const ev = {type: "keydown", key: "Enter", preventDefault() {}, target: {closest: (sel) => (sel === "[data-field]" ? e2 : null)}}; (root.listeners.keydown || []).slice().forEach((f) => f(ev)); } }
+        else if (e === "pick") { if (on) r.click("button[data-lpick]", {"data-lpick": "SAMPLE-A"}, true); }
+      } catch (err) { stat.bad.push("threw: " + (err && err.stack || err)); }
+      await flushN(3); check_(); if (R.__t) 0;
+    }
+    if (r.trapped.length) stat.bad.push("a POST outside the view: " + r.trapped.join(","));
+    view.leave(); return stat;
+  })();
+}
+const FUZZ_RUNS = Number(process.env.FUZZ_RUNS || 2500);
+check("tools, fuzzed: thousands of random sequences of typing, presses, answers of every kind, day changes, steps, End and leaving: at most one change in flight, no tool on an ended replay or behind another change, no result of another day shown, no Use on order from a stale result, no refused job followed, no other job's words, no ask ever sent", async () => {
+  let posts = 0, tools = 0, seen = 0;
+  for (let n = 0; n < FUZZ_RUNS; n++) {
+    const st = await fuzzTools(4242 + n * 7919, Number(process.env.FUZZ_STEPS || 40)); posts += st.posts; tools += st.tools; seen += st.seen;
+    assert.deepStrictEqual(st.bad, [], "seed " + (4242 + n * 7919) + ": " + st.bad.join(" | "));
+    assert.ok(st.maxPosts <= 1, "more than one change in flight");
+  }
+  assert.ok(tools > 200 && seen > 1000 && posts > 1000, "the fuzz exercised the rules: " + [tools, seen, posts].join(","));
+}, 240000);
 
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }

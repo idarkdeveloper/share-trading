@@ -1,0 +1,3300 @@
+{
+ "lookup": {
+  "ticker": "SAMPLE-A",
+  "name": null,
+  "today": "2026-08-01",
+  "announcements": [],
+  "announcements_error": null,
+  "history": [
+   {
+    "d": "2025-08-14",
+    "c": 793.4,
+    "ma200": 705.84
+   },
+   {
+    "d": "2025-08-15",
+    "c": 794.35,
+    "ma200": 706.69
+   },
+   {
+    "d": "2025-08-18",
+    "c": 795.31,
+    "ma200": 707.54
+   },
+   {
+    "d": "2025-08-19",
+    "c": 796.26,
+    "ma200": 708.39
+   },
+   {
+    "d": "2025-08-20",
+    "c": 797.22,
+    "ma200": 709.24
+   },
+   {
+    "d": "2025-08-21",
+    "c": 798.17,
+    "ma200": 710.09
+   },
+   {
+    "d": "2025-08-22",
+    "c": 799.13,
+    "ma200": 710.94
+   },
+   {
+    "d": "2025-08-25",
+    "c": 800.09,
+    "ma200": 711.8
+   },
+   {
+    "d": "2025-08-26",
+    "c": 801.05,
+    "ma200": 712.65
+   },
+   {
+    "d": "2025-08-27",
+    "c": 802.01,
+    "ma200": 713.5
+   },
+   {
+    "d": "2025-08-28",
+    "c": 802.97,
+    "ma200": 714.36
+   },
+   {
+    "d": "2025-08-29",
+    "c": 803.94,
+    "ma200": 715.22
+   },
+   {
+    "d": "2025-09-01",
+    "c": 804.9,
+    "ma200": 716.08
+   },
+   {
+    "d": "2025-09-02",
+    "c": 805.87,
+    "ma200": 716.94
+   },
+   {
+    "d": "2025-09-03",
+    "c": 806.83,
+    "ma200": 717.8
+   },
+   {
+    "d": "2025-09-04",
+    "c": 807.8,
+    "ma200": 718.66
+   },
+   {
+    "d": "2025-09-05",
+    "c": 808.77,
+    "ma200": 719.52
+   },
+   {
+    "d": "2025-09-08",
+    "c": 809.74,
+    "ma200": 720.38
+   },
+   {
+    "d": "2025-09-09",
+    "c": 810.71,
+    "ma200": 721.25
+   },
+   {
+    "d": "2025-09-10",
+    "c": 811.69,
+    "ma200": 722.11
+   },
+   {
+    "d": "2025-09-11",
+    "c": 812.66,
+    "ma200": 722.98
+   },
+   {
+    "d": "2025-09-12",
+    "c": 813.64,
+    "ma200": 723.85
+   },
+   {
+    "d": "2025-09-15",
+    "c": 814.61,
+    "ma200": 724.72
+   },
+   {
+    "d": "2025-09-16",
+    "c": 815.59,
+    "ma200": 725.59
+   },
+   {
+    "d": "2025-09-17",
+    "c": 816.57,
+    "ma200": 726.46
+   },
+   {
+    "d": "2025-09-18",
+    "c": 817.55,
+    "ma200": 727.33
+   },
+   {
+    "d": "2025-09-19",
+    "c": 818.53,
+    "ma200": 728.2
+   },
+   {
+    "d": "2025-09-22",
+    "c": 819.51,
+    "ma200": 729.07
+   },
+   {
+    "d": "2025-09-23",
+    "c": 820.49,
+    "ma200": 729.95
+   },
+   {
+    "d": "2025-09-24",
+    "c": 821.48,
+    "ma200": 730.83
+   },
+   {
+    "d": "2025-09-25",
+    "c": 822.47,
+    "ma200": 731.7
+   },
+   {
+    "d": "2025-09-26",
+    "c": 823.45,
+    "ma200": 732.58
+   },
+   {
+    "d": "2025-09-29",
+    "c": 824.44,
+    "ma200": 733.46
+   },
+   {
+    "d": "2025-09-30",
+    "c": 825.43,
+    "ma200": 734.34
+   },
+   {
+    "d": "2025-10-01",
+    "c": 826.42,
+    "ma200": 735.22
+   },
+   {
+    "d": "2025-10-02",
+    "c": 827.41,
+    "ma200": 736.1
+   },
+   {
+    "d": "2025-10-03",
+    "c": 828.4,
+    "ma200": 736.99
+   },
+   {
+    "d": "2025-10-06",
+    "c": 829.4,
+    "ma200": 737.87
+   },
+   {
+    "d": "2025-10-07",
+    "c": 830.39,
+    "ma200": 738.76
+   },
+   {
+    "d": "2025-10-08",
+    "c": 831.39,
+    "ma200": 739.64
+   },
+   {
+    "d": "2025-10-09",
+    "c": 832.39,
+    "ma200": 740.53
+   },
+   {
+    "d": "2025-10-10",
+    "c": 833.39,
+    "ma200": 741.42
+   },
+   {
+    "d": "2025-10-13",
+    "c": 834.39,
+    "ma200": 742.31
+   },
+   {
+    "d": "2025-10-14",
+    "c": 835.39,
+    "ma200": 743.2
+   },
+   {
+    "d": "2025-10-15",
+    "c": 836.39,
+    "ma200": 744.09
+   },
+   {
+    "d": "2025-10-16",
+    "c": 837.39,
+    "ma200": 744.98
+   },
+   {
+    "d": "2025-10-17",
+    "c": 838.4,
+    "ma200": 745.88
+   },
+   {
+    "d": "2025-10-20",
+    "c": 839.41,
+    "ma200": 746.77
+   },
+   {
+    "d": "2025-10-21",
+    "c": 840.41,
+    "ma200": 747.67
+   },
+   {
+    "d": "2025-10-22",
+    "c": 841.42,
+    "ma200": 748.57
+   },
+   {
+    "d": "2025-10-23",
+    "c": 842.43,
+    "ma200": 749.46
+   },
+   {
+    "d": "2025-10-24",
+    "c": 843.44,
+    "ma200": 750.36
+   },
+   {
+    "d": "2025-10-27",
+    "c": 844.45,
+    "ma200": 751.26
+   },
+   {
+    "d": "2025-10-28",
+    "c": 845.47,
+    "ma200": 752.17
+   },
+   {
+    "d": "2025-10-29",
+    "c": 846.48,
+    "ma200": 753.07
+   },
+   {
+    "d": "2025-10-30",
+    "c": 847.5,
+    "ma200": 753.97
+   },
+   {
+    "d": "2025-10-31",
+    "c": 848.51,
+    "ma200": 754.88
+   },
+   {
+    "d": "2025-11-03",
+    "c": 849.53,
+    "ma200": 755.78
+   },
+   {
+    "d": "2025-11-04",
+    "c": 850.55,
+    "ma200": 756.69
+   },
+   {
+    "d": "2025-11-05",
+    "c": 851.57,
+    "ma200": 757.6
+   },
+   {
+    "d": "2025-11-06",
+    "c": 852.59,
+    "ma200": 758.51
+   },
+   {
+    "d": "2025-11-07",
+    "c": 853.62,
+    "ma200": 759.42
+   },
+   {
+    "d": "2025-11-10",
+    "c": 854.64,
+    "ma200": 760.33
+   },
+   {
+    "d": "2025-11-11",
+    "c": 855.67,
+    "ma200": 761.24
+   },
+   {
+    "d": "2025-11-12",
+    "c": 856.69,
+    "ma200": 762.15
+   },
+   {
+    "d": "2025-11-13",
+    "c": 857.72,
+    "ma200": 763.07
+   },
+   {
+    "d": "2025-11-14",
+    "c": 858.75,
+    "ma200": 763.98
+   },
+   {
+    "d": "2025-11-17",
+    "c": 859.78,
+    "ma200": 764.9
+   },
+   {
+    "d": "2025-11-18",
+    "c": 860.81,
+    "ma200": 765.82
+   },
+   {
+    "d": "2025-11-19",
+    "c": 861.85,
+    "ma200": 766.74
+   },
+   {
+    "d": "2025-11-20",
+    "c": 862.88,
+    "ma200": 767.66
+   },
+   {
+    "d": "2025-11-21",
+    "c": 863.92,
+    "ma200": 768.58
+   },
+   {
+    "d": "2025-11-24",
+    "c": 864.95,
+    "ma200": 769.5
+   },
+   {
+    "d": "2025-11-25",
+    "c": 865.99,
+    "ma200": 770.43
+   },
+   {
+    "d": "2025-11-26",
+    "c": 867.03,
+    "ma200": 771.35
+   },
+   {
+    "d": "2025-11-27",
+    "c": 868.07,
+    "ma200": 772.28
+   },
+   {
+    "d": "2025-11-28",
+    "c": 869.11,
+    "ma200": 773.2
+   },
+   {
+    "d": "2025-12-01",
+    "c": 870.16,
+    "ma200": 774.13
+   },
+   {
+    "d": "2025-12-02",
+    "c": 871.2,
+    "ma200": 775.06
+   },
+   {
+    "d": "2025-12-03",
+    "c": 872.25,
+    "ma200": 775.99
+   },
+   {
+    "d": "2025-12-04",
+    "c": 873.29,
+    "ma200": 776.92
+   },
+   {
+    "d": "2025-12-05",
+    "c": 874.34,
+    "ma200": 777.85
+   },
+   {
+    "d": "2025-12-08",
+    "c": 875.39,
+    "ma200": 778.79
+   },
+   {
+    "d": "2025-12-09",
+    "c": 876.44,
+    "ma200": 779.72
+   },
+   {
+    "d": "2025-12-10",
+    "c": 877.49,
+    "ma200": 780.66
+   },
+   {
+    "d": "2025-12-11",
+    "c": 878.54,
+    "ma200": 781.59
+   },
+   {
+    "d": "2025-12-12",
+    "c": 879.6,
+    "ma200": 782.53
+   },
+   {
+    "d": "2025-12-15",
+    "c": 880.65,
+    "ma200": 783.47
+   },
+   {
+    "d": "2025-12-16",
+    "c": 881.71,
+    "ma200": 784.41
+   },
+   {
+    "d": "2025-12-17",
+    "c": 882.77,
+    "ma200": 785.35
+   },
+   {
+    "d": "2025-12-18",
+    "c": 883.83,
+    "ma200": 786.29
+   },
+   {
+    "d": "2025-12-19",
+    "c": 884.89,
+    "ma200": 787.24
+   },
+   {
+    "d": "2025-12-22",
+    "c": 885.95,
+    "ma200": 788.18
+   },
+   {
+    "d": "2025-12-23",
+    "c": 887.01,
+    "ma200": 789.13
+   },
+   {
+    "d": "2025-12-24",
+    "c": 888.08,
+    "ma200": 790.07
+   },
+   {
+    "d": "2025-12-25",
+    "c": 889.14,
+    "ma200": 791.02
+   },
+   {
+    "d": "2025-12-26",
+    "c": 890.21,
+    "ma200": 791.97
+   },
+   {
+    "d": "2025-12-29",
+    "c": 891.28,
+    "ma200": 792.92
+   },
+   {
+    "d": "2025-12-30",
+    "c": 892.35,
+    "ma200": 793.87
+   },
+   {
+    "d": "2025-12-31",
+    "c": 893.42,
+    "ma200": 794.83
+   },
+   {
+    "d": "2026-01-01",
+    "c": 894.49,
+    "ma200": 795.78
+   },
+   {
+    "d": "2026-01-02",
+    "c": 895.57,
+    "ma200": 796.74
+   },
+   {
+    "d": "2026-01-05",
+    "c": 896.64,
+    "ma200": 797.69
+   },
+   {
+    "d": "2026-01-06",
+    "c": 897.72,
+    "ma200": 798.65
+   },
+   {
+    "d": "2026-01-07",
+    "c": 898.79,
+    "ma200": 799.61
+   },
+   {
+    "d": "2026-01-08",
+    "c": 899.87,
+    "ma200": 800.57
+   },
+   {
+    "d": "2026-01-09",
+    "c": 900.95,
+    "ma200": 801.53
+   },
+   {
+    "d": "2026-01-12",
+    "c": 902.03,
+    "ma200": 802.49
+   },
+   {
+    "d": "2026-01-13",
+    "c": 903.12,
+    "ma200": 803.45
+   },
+   {
+    "d": "2026-01-14",
+    "c": 904.2,
+    "ma200": 804.42
+   },
+   {
+    "d": "2026-01-15",
+    "c": 905.28,
+    "ma200": 805.38
+   },
+   {
+    "d": "2026-01-16",
+    "c": 906.37,
+    "ma200": 806.35
+   },
+   {
+    "d": "2026-01-19",
+    "c": 907.46,
+    "ma200": 807.32
+   },
+   {
+    "d": "2026-01-20",
+    "c": 908.55,
+    "ma200": 808.28
+   },
+   {
+    "d": "2026-01-21",
+    "c": 909.64,
+    "ma200": 809.25
+   },
+   {
+    "d": "2026-01-22",
+    "c": 910.73,
+    "ma200": 810.23
+   },
+   {
+    "d": "2026-01-23",
+    "c": 911.82,
+    "ma200": 811.2
+   },
+   {
+    "d": "2026-01-26",
+    "c": 912.92,
+    "ma200": 812.17
+   },
+   {
+    "d": "2026-01-27",
+    "c": 914.01,
+    "ma200": 813.15
+   },
+   {
+    "d": "2026-01-28",
+    "c": 915.11,
+    "ma200": 814.12
+   },
+   {
+    "d": "2026-01-29",
+    "c": 916.21,
+    "ma200": 815.1
+   },
+   {
+    "d": "2026-01-30",
+    "c": 917.31,
+    "ma200": 816.08
+   },
+   {
+    "d": "2026-02-02",
+    "c": 918.41,
+    "ma200": 817.06
+   },
+   {
+    "d": "2026-02-03",
+    "c": 919.51,
+    "ma200": 818.04
+   },
+   {
+    "d": "2026-02-04",
+    "c": 920.61,
+    "ma200": 819.02
+   },
+   {
+    "d": "2026-02-05",
+    "c": 921.72,
+    "ma200": 820.0
+   },
+   {
+    "d": "2026-02-06",
+    "c": 922.82,
+    "ma200": 820.98
+   },
+   {
+    "d": "2026-02-09",
+    "c": 923.93,
+    "ma200": 821.97
+   },
+   {
+    "d": "2026-02-10",
+    "c": 925.04,
+    "ma200": 822.96
+   },
+   {
+    "d": "2026-02-11",
+    "c": 926.15,
+    "ma200": 823.94
+   },
+   {
+    "d": "2026-02-12",
+    "c": 927.26,
+    "ma200": 824.93
+   },
+   {
+    "d": "2026-02-13",
+    "c": 928.37,
+    "ma200": 825.92
+   },
+   {
+    "d": "2026-02-16",
+    "c": 929.49,
+    "ma200": 826.91
+   },
+   {
+    "d": "2026-02-17",
+    "c": 930.6,
+    "ma200": 827.91
+   },
+   {
+    "d": "2026-02-18",
+    "c": 931.72,
+    "ma200": 828.9
+   },
+   {
+    "d": "2026-02-19",
+    "c": 932.84,
+    "ma200": 829.89
+   },
+   {
+    "d": "2026-02-20",
+    "c": 933.96,
+    "ma200": 830.89
+   },
+   {
+    "d": "2026-02-23",
+    "c": 935.08,
+    "ma200": 831.89
+   },
+   {
+    "d": "2026-02-24",
+    "c": 936.2,
+    "ma200": 832.89
+   },
+   {
+    "d": "2026-02-25",
+    "c": 937.32,
+    "ma200": 833.88
+   },
+   {
+    "d": "2026-02-26",
+    "c": 938.45,
+    "ma200": 834.89
+   },
+   {
+    "d": "2026-02-27",
+    "c": 939.57,
+    "ma200": 835.89
+   },
+   {
+    "d": "2026-03-02",
+    "c": 940.7,
+    "ma200": 836.89
+   },
+   {
+    "d": "2026-03-03",
+    "c": 941.83,
+    "ma200": 837.89
+   },
+   {
+    "d": "2026-03-04",
+    "c": 942.96,
+    "ma200": 838.9
+   },
+   {
+    "d": "2026-03-05",
+    "c": 944.09,
+    "ma200": 839.91
+   },
+   {
+    "d": "2026-03-06",
+    "c": 945.22,
+    "ma200": 840.91
+   },
+   {
+    "d": "2026-03-09",
+    "c": 946.36,
+    "ma200": 841.92
+   },
+   {
+    "d": "2026-03-10",
+    "c": 947.49,
+    "ma200": 842.93
+   },
+   {
+    "d": "2026-03-11",
+    "c": 948.63,
+    "ma200": 843.95
+   },
+   {
+    "d": "2026-03-12",
+    "c": 949.77,
+    "ma200": 844.96
+   },
+   {
+    "d": "2026-03-13",
+    "c": 950.91,
+    "ma200": 845.97
+   },
+   {
+    "d": "2026-03-16",
+    "c": 952.05,
+    "ma200": 846.99
+   },
+   {
+    "d": "2026-03-17",
+    "c": 953.19,
+    "ma200": 848.0
+   },
+   {
+    "d": "2026-03-18",
+    "c": 954.34,
+    "ma200": 849.02
+   },
+   {
+    "d": "2026-03-19",
+    "c": 955.48,
+    "ma200": 850.04
+   },
+   {
+    "d": "2026-03-20",
+    "c": 956.63,
+    "ma200": 851.06
+   },
+   {
+    "d": "2026-03-23",
+    "c": 957.78,
+    "ma200": 852.08
+   },
+   {
+    "d": "2026-03-24",
+    "c": 958.93,
+    "ma200": 853.1
+   },
+   {
+    "d": "2026-03-25",
+    "c": 960.08,
+    "ma200": 854.13
+   },
+   {
+    "d": "2026-03-26",
+    "c": 961.23,
+    "ma200": 855.15
+   },
+   {
+    "d": "2026-03-27",
+    "c": 962.38,
+    "ma200": 856.18
+   },
+   {
+    "d": "2026-03-30",
+    "c": 963.54,
+    "ma200": 857.21
+   },
+   {
+    "d": "2026-03-31",
+    "c": 964.69,
+    "ma200": 858.24
+   },
+   {
+    "d": "2026-04-01",
+    "c": 965.85,
+    "ma200": 859.26
+   },
+   {
+    "d": "2026-04-02",
+    "c": 967.01,
+    "ma200": 860.3
+   },
+   {
+    "d": "2026-04-03",
+    "c": 968.17,
+    "ma200": 861.33
+   },
+   {
+    "d": "2026-04-06",
+    "c": 969.33,
+    "ma200": 862.36
+   },
+   {
+    "d": "2026-04-07",
+    "c": 970.5,
+    "ma200": 863.4
+   },
+   {
+    "d": "2026-04-08",
+    "c": 971.66,
+    "ma200": 864.43
+   },
+   {
+    "d": "2026-04-09",
+    "c": 972.83,
+    "ma200": 865.47
+   },
+   {
+    "d": "2026-04-10",
+    "c": 973.99,
+    "ma200": 866.51
+   },
+   {
+    "d": "2026-04-13",
+    "c": 975.16,
+    "ma200": 867.55
+   },
+   {
+    "d": "2026-04-14",
+    "c": 976.33,
+    "ma200": 868.59
+   },
+   {
+    "d": "2026-04-15",
+    "c": 977.5,
+    "ma200": 869.63
+   },
+   {
+    "d": "2026-04-16",
+    "c": 978.68,
+    "ma200": 870.68
+   },
+   {
+    "d": "2026-04-17",
+    "c": 979.85,
+    "ma200": 871.72
+   },
+   {
+    "d": "2026-04-20",
+    "c": 981.03,
+    "ma200": 872.77
+   },
+   {
+    "d": "2026-04-21",
+    "c": 982.2,
+    "ma200": 873.81
+   },
+   {
+    "d": "2026-04-22",
+    "c": 983.38,
+    "ma200": 874.86
+   },
+   {
+    "d": "2026-04-23",
+    "c": 984.56,
+    "ma200": 875.91
+   },
+   {
+    "d": "2026-04-24",
+    "c": 985.74,
+    "ma200": 876.96
+   },
+   {
+    "d": "2026-04-27",
+    "c": 986.93,
+    "ma200": 878.02
+   },
+   {
+    "d": "2026-04-28",
+    "c": 988.11,
+    "ma200": 879.07
+   },
+   {
+    "d": "2026-04-29",
+    "c": 989.3,
+    "ma200": 880.12
+   },
+   {
+    "d": "2026-04-30",
+    "c": 990.48,
+    "ma200": 881.18
+   },
+   {
+    "d": "2026-05-01",
+    "c": 991.67,
+    "ma200": 882.24
+   },
+   {
+    "d": "2026-05-04",
+    "c": 992.86,
+    "ma200": 883.3
+   },
+   {
+    "d": "2026-05-05",
+    "c": 994.05,
+    "ma200": 884.36
+   },
+   {
+    "d": "2026-05-06",
+    "c": 995.25,
+    "ma200": 885.42
+   },
+   {
+    "d": "2026-05-07",
+    "c": 996.44,
+    "ma200": 886.48
+   },
+   {
+    "d": "2026-05-08",
+    "c": 997.64,
+    "ma200": 887.54
+   },
+   {
+    "d": "2026-05-11",
+    "c": 998.84,
+    "ma200": 888.61
+   },
+   {
+    "d": "2026-05-12",
+    "c": 1000.03,
+    "ma200": 889.68
+   },
+   {
+    "d": "2026-05-13",
+    "c": 1001.23,
+    "ma200": 890.74
+   },
+   {
+    "d": "2026-05-14",
+    "c": 1002.44,
+    "ma200": 891.81
+   },
+   {
+    "d": "2026-05-15",
+    "c": 1003.64,
+    "ma200": 892.88
+   },
+   {
+    "d": "2026-05-18",
+    "c": 1004.84,
+    "ma200": 893.95
+   },
+   {
+    "d": "2026-05-19",
+    "c": 1006.05,
+    "ma200": 895.03
+   },
+   {
+    "d": "2026-05-20",
+    "c": 1007.26,
+    "ma200": 896.1
+   },
+   {
+    "d": "2026-05-21",
+    "c": 1008.46,
+    "ma200": 897.18
+   },
+   {
+    "d": "2026-05-22",
+    "c": 1009.67,
+    "ma200": 898.25
+   },
+   {
+    "d": "2026-05-25",
+    "c": 1010.89,
+    "ma200": 899.33
+   },
+   {
+    "d": "2026-05-26",
+    "c": 1012.1,
+    "ma200": 900.41
+   },
+   {
+    "d": "2026-05-27",
+    "c": 1013.31,
+    "ma200": 901.49
+   },
+   {
+    "d": "2026-05-28",
+    "c": 1014.53,
+    "ma200": 902.57
+   },
+   {
+    "d": "2026-05-29",
+    "c": 1015.75,
+    "ma200": 903.65
+   },
+   {
+    "d": "2026-06-01",
+    "c": 1016.97,
+    "ma200": 904.74
+   },
+   {
+    "d": "2026-06-02",
+    "c": 1018.19,
+    "ma200": 905.82
+   },
+   {
+    "d": "2026-06-03",
+    "c": 1019.41,
+    "ma200": 906.91
+   },
+   {
+    "d": "2026-06-04",
+    "c": 1020.63,
+    "ma200": 908.0
+   },
+   {
+    "d": "2026-06-05",
+    "c": 1021.86,
+    "ma200": 909.09
+   },
+   {
+    "d": "2026-06-08",
+    "c": 1023.08,
+    "ma200": 910.18
+   },
+   {
+    "d": "2026-06-09",
+    "c": 1024.31,
+    "ma200": 911.27
+   },
+   {
+    "d": "2026-06-10",
+    "c": 1025.54,
+    "ma200": 912.37
+   },
+   {
+    "d": "2026-06-11",
+    "c": 1026.77,
+    "ma200": 913.46
+   },
+   {
+    "d": "2026-06-12",
+    "c": 1028.0,
+    "ma200": 914.56
+   },
+   {
+    "d": "2026-06-15",
+    "c": 1029.24,
+    "ma200": 915.65
+   },
+   {
+    "d": "2026-06-16",
+    "c": 1030.47,
+    "ma200": 916.75
+   },
+   {
+    "d": "2026-06-17",
+    "c": 1031.71,
+    "ma200": 917.85
+   },
+   {
+    "d": "2026-06-18",
+    "c": 1032.95,
+    "ma200": 918.95
+   },
+   {
+    "d": "2026-06-19",
+    "c": 1034.18,
+    "ma200": 920.06
+   },
+   {
+    "d": "2026-06-22",
+    "c": 1035.43,
+    "ma200": 921.16
+   },
+   {
+    "d": "2026-06-23",
+    "c": 1036.67,
+    "ma200": 922.27
+   },
+   {
+    "d": "2026-06-24",
+    "c": 1037.91,
+    "ma200": 923.37
+   },
+   {
+    "d": "2026-06-25",
+    "c": 1039.16,
+    "ma200": 924.48
+   },
+   {
+    "d": "2026-06-26",
+    "c": 1040.4,
+    "ma200": 925.59
+   },
+   {
+    "d": "2026-06-29",
+    "c": 1041.65,
+    "ma200": 926.7
+   },
+   {
+    "d": "2026-06-30",
+    "c": 1042.9,
+    "ma200": 927.81
+   },
+   {
+    "d": "2026-07-01",
+    "c": 1044.15,
+    "ma200": 928.93
+   },
+   {
+    "d": "2026-07-02",
+    "c": 1045.41,
+    "ma200": 930.04
+   },
+   {
+    "d": "2026-07-03",
+    "c": 1046.66,
+    "ma200": 931.16
+   },
+   {
+    "d": "2026-07-06",
+    "c": 1047.92,
+    "ma200": 932.28
+   },
+   {
+    "d": "2026-07-07",
+    "c": 1049.18,
+    "ma200": 933.39
+   },
+   {
+    "d": "2026-07-08",
+    "c": 1050.43,
+    "ma200": 934.51
+   },
+   {
+    "d": "2026-07-09",
+    "c": 1051.7,
+    "ma200": 935.64
+   },
+   {
+    "d": "2026-07-10",
+    "c": 1052.96,
+    "ma200": 936.76
+   },
+   {
+    "d": "2026-07-13",
+    "c": 1054.22,
+    "ma200": 937.88
+   },
+   {
+    "d": "2026-07-14",
+    "c": 1055.49,
+    "ma200": 939.01
+   },
+   {
+    "d": "2026-07-15",
+    "c": 1056.75,
+    "ma200": 940.13
+   },
+   {
+    "d": "2026-07-16",
+    "c": 1058.02,
+    "ma200": 941.26
+   },
+   {
+    "d": "2026-07-17",
+    "c": 1059.29,
+    "ma200": 942.39
+   },
+   {
+    "d": "2026-07-20",
+    "c": 1060.56,
+    "ma200": 943.52
+   },
+   {
+    "d": "2026-07-21",
+    "c": 1061.83,
+    "ma200": 944.66
+   },
+   {
+    "d": "2026-07-22",
+    "c": 1063.11,
+    "ma200": 945.79
+   },
+   {
+    "d": "2026-07-23",
+    "c": 1064.38,
+    "ma200": 946.92
+   },
+   {
+    "d": "2026-07-24",
+    "c": 1065.66,
+    "ma200": 948.06
+   },
+   {
+    "d": "2026-07-27",
+    "c": 1066.94,
+    "ma200": 949.2
+   },
+   {
+    "d": "2026-07-28",
+    "c": 1068.22,
+    "ma200": 950.34
+   },
+   {
+    "d": "2026-07-29",
+    "c": 1069.5,
+    "ma200": 951.48
+   },
+   {
+    "d": "2026-07-30",
+    "c": 1070.79,
+    "ma200": 952.62
+   },
+   {
+    "d": "2026-07-31",
+    "c": 1072.07,
+    "ma200": 953.76
+   }
+  ],
+  "price": 1072.0706,
+  "momentum": {
+   "last_close": 1072.0706,
+   "as_of": "2026-07-31",
+   "bars": 504,
+   "ret_1m": 0.02550478631446862,
+   "ret_3m": 0.0784821765395276,
+   "ret_6m": 0.1631238929623271,
+   "ret_12m": 0.35285719261247284,
+   "ret_12_1": 0.3192109980046669,
+   "ma200": 953.7624755,
+   "above_200dma": true,
+   "avg_turnover_60d": 5175141541.666667,
+   "pct_from_52w_high": 0.0,
+   "verdict": "strong"
+  },
+  "momentum_summary": "strong momentum: 1m +2.6%, 3m +7.8%, 6m +16.3%, 12-1 +31.9%, above 200-day MA, +0.0% from 52w high",
+  "announcements_pending": true,
+  "position": {
+   "qty": 10.0,
+   "avg_entry_price": 1016.9658999999999,
+   "stop": 1068.25
+  }
+ },
+ "lookup_unlisted": {
+  "ticker": "SAMPLE-F",
+  "name": null,
+  "today": "2026-08-01",
+  "announcements": [],
+  "announcements_error": null,
+  "history": [],
+  "price": null,
+  "momentum": {
+   "error": "SAMPLE-F has no price on 2026-08-01 (not listed until 2026-09-01)"
+  },
+  "momentum_summary": "SAMPLE-F has no price on 2026-08-01 (not listed until 2026-09-01)",
+  "announcements_pending": true
+ },
+ "lookup_bad": {
+  "__error": {
+   "status": 400,
+   "message": "'bad one!' is not a valid ticker (letters, digits, & . - only, up to 20)"
+  }
+ },
+ "news": {
+  "ticker": "SAMPLE-A",
+  "today": "2026-08-01",
+  "announcements": [
+   {
+    "id": "1",
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "at": "2026-07-20 10:15:00",
+    "category": "Board Meeting",
+    "text": "Sample Company A will meet to consider the results.",
+    "file": "https://example.invalid/files/a1.pdf"
+   },
+   {
+    "id": "2",
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "at": "2026-07-22 11:00:00",
+    "category": "Outcome of Board Meeting",
+    "text": "Results approved. See the attachment.",
+    "file": "javascript:alert(1)"
+   },
+   {
+    "id": "3",
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "at": "2026-07-25 09:30:00",
+    "category": "<img src=x onerror=alert(1)>",
+    "text": "<img src=x onerror=alert(1)> A change in the board.",
+    "file": ""
+   }
+  ],
+  "announcements_error": null
+ },
+ "news_error": {
+  "ticker": "SAMPLE-A",
+  "today": "2026-08-01",
+  "announcements": [],
+  "announcements_error": "news unavailable for this period (NSE did not answer (fixture))"
+ },
+ "deals_stock": {
+  "today": "2026-08-01",
+  "days": 90,
+  "ticker": "SAMPLE-A",
+  "investors": [
+   "Sample Investor One",
+   "Sample Investor Two"
+  ],
+  "available": true,
+  "deals": [
+   {
+    "key": "601251c0ecaf9ece",
+    "reported": "2026-07-21",
+    "traded": "2026-07-21",
+    "side": "buy",
+    "ticker": "SAMPLE-A",
+    "name": "Sample Company A",
+    "exchange": "NSE",
+    "kind": "bulk",
+    "who": "SAMPLE INVESTOR THREE",
+    "client_type": "individual",
+    "followed": [],
+    "qty": 9000.0,
+    "price": null,
+    "value": null
+   },
+   {
+    "key": "1eb5c46b6e85ff06",
+    "reported": "2026-07-14",
+    "traded": "2026-07-14",
+    "side": "sell",
+    "ticker": "SAMPLE-A",
+    "name": "Sample Company A",
+    "exchange": "NSE",
+    "kind": "bulk",
+    "who": "SAMPLE INVESTOR TWO",
+    "client_type": "individual",
+    "followed": [
+     "Sample Investor Two"
+    ],
+    "qty": 12000.0,
+    "price": 2000.0,
+    "value": 24000000.0
+   },
+   {
+    "key": "87e575588807dbae",
+    "reported": "2026-07-06",
+    "traded": "2026-07-06",
+    "side": "buy",
+    "ticker": "SAMPLE-A",
+    "name": "Sample Company A",
+    "exchange": "NSE",
+    "kind": "bulk",
+    "who": "SAMPLE INVESTOR ONE",
+    "client_type": "individual",
+    "followed": [
+     "Sample Investor One"
+    ],
+    "qty": 35000.0,
+    "price": 1000.0,
+    "value": 35000000.0
+   }
+  ],
+  "errors": [],
+  "note": null
+ },
+ "size": {
+  "qty": 8,
+  "notional": 9482.07,
+  "price": 1185.2592,
+  "atr": 1.0595642857142755,
+  "atr_pct": 0.000893951538797822,
+  "max_notional": 10052.7,
+  "stop": 1182.08,
+  "basis": "risk 1.0% of equity on a 2x ATR move",
+  "ticker": "SAMPLE-B",
+  "name_today": "Sample Company B",
+  "equity": 100526.98,
+  "today": "2026-08-01",
+  "round_trip_cost": {
+   "amount": 9482.07,
+   "model": "india_delivery",
+   "buy": {
+    "brokerage": 9.48207,
+    "stt": 9.48207,
+    "exchange": 0.281617479,
+    "sebi": 0.009482069999999999,
+    "stamp_duty": 1.4223104999999998,
+    "dp_charge": 0.0,
+    "gst": 1.75917051882,
+    "charges": 22.43672056782,
+    "slippage": 14.223104999999999,
+    "total": 36.65982556782
+   },
+   "sell": {
+    "brokerage": 9.48207,
+    "stt": 9.48207,
+    "exchange": 0.281617479,
+    "sebi": 0.009482069999999999,
+    "stamp_duty": 0.0,
+    "dp_charge": 20.0,
+    "gst": 5.35917051882,
+    "charges": 44.61441006782,
+    "slippage": 14.223104999999999,
+    "total": 58.83751506782
+   },
+   "charges": 67.05113063564,
+   "charges_bps": 70.7136001270187,
+   "total": 95.49734063564,
+   "total_bps": 100.7136001270187,
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "size_warning": {
+  "qty": 29,
+  "notional": 9807.13,
+  "price": 338.1769,
+  "atr": 0.06773571428571554,
+  "atr_pct": 0.00020029669171878843,
+  "max_notional": 10052.7,
+  "stop": 337.97,
+  "basis": "risk 1.0% of equity on a 2x ATR move",
+  "ticker": "SAMPLE-E",
+  "name_today": "Sample Company E",
+  "equity": 100526.98,
+  "today": "2026-08-01",
+  "warning": "SAMPLE-E last traded 2026-06-30: it is suspended or delisted on the replay date, so this size cannot be bought.",
+  "round_trip_cost": {
+   "amount": 9807.13,
+   "model": "india_delivery",
+   "buy": {
+    "brokerage": 9.807129999999999,
+    "stt": 9.807129999999999,
+    "exchange": 0.29127176099999996,
+    "sebi": 0.009807129999999999,
+    "stamp_duty": 1.4710694999999998,
+    "dp_charge": 0.0,
+    "gst": 1.8194776003799997,
+    "charges": 23.205885991379997,
+    "slippage": 14.710694999999998,
+    "total": 37.916580991379995
+   },
+   "sell": {
+    "brokerage": 9.807129999999999,
+    "stt": 9.807129999999999,
+    "exchange": 0.29127176099999996,
+    "sebi": 0.009807129999999999,
+    "stamp_duty": 0.0,
+    "dp_charge": 20.0,
+    "gst": 5.41947760038,
+    "charges": 45.334816491379996,
+    "slippage": 14.710694999999998,
+    "total": 60.04551149138
+   },
+   "charges": 68.54070248276,
+   "charges_bps": 69.8886447745263,
+   "total": 97.96209248276,
+   "total_bps": 99.8886447745263,
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "size_zero": {
+  "qty": 0,
+  "notional": 0.0,
+  "price": 723.9885,
+  "atr": 0.21670714285714407,
+  "atr_pct": 0.00029932401254597837,
+  "max_notional": 100.53,
+  "stop": 723.34,
+  "basis": "risk 1.0% of equity on a 2x ATR move",
+  "ticker": "SAMPLE-D",
+  "name_today": "Sample Company D",
+  "equity": 100526.98,
+  "today": "2026-08-01"
+ },
+ "size_bad": {
+  "__error": {
+   "status": 400,
+   "message": "risk % and max position % must be between 0 and 100"
+  }
+ },
+ "cost": {
+  "amount": 25000.0,
+  "model": "india_delivery",
+  "buy": {
+   "brokerage": 20.0,
+   "stt": 25.0,
+   "exchange": 0.7425,
+   "sebi": 0.024999999999999998,
+   "stamp_duty": 3.7499999999999996,
+   "dp_charge": 0.0,
+   "gst": 3.7381499999999996,
+   "charges": 53.255649999999996,
+   "slippage": 37.5,
+   "total": 90.75565
+  },
+  "sell": {
+   "brokerage": 20.0,
+   "stt": 25.0,
+   "exchange": 0.7425,
+   "sebi": 0.024999999999999998,
+   "stamp_duty": 0.0,
+   "dp_charge": 20.0,
+   "gst": 7.33815,
+   "charges": 73.10565,
+   "slippage": 37.5,
+   "total": 110.60565
+  },
+  "charges": 126.3613,
+  "charges_bps": 50.54452,
+  "total": 201.3613,
+  "total_bps": 80.54452,
+  "slippage_bps_one_way": 15.0
+ },
+ "cost_bad": {
+  "__error": {
+   "status": 400,
+   "message": "amount must be a positive number"
+  }
+ },
+ "tools_none": {},
+ "tool_job": {
+  "id": 4,
+  "kind": "replay_tool",
+  "started_at": "2026-12-15T03:30:13+00:00",
+  "finished_at": null,
+  "ok": null,
+  "message": "",
+  "result": null
+ },
+ "tool_busy": {
+  "__error": {
+   "status": 409,
+   "message": "A tool is running for this replay; try again when it finishes."
+  }
+ },
+ "tool_done_signal": {
+  "id": 4,
+  "kind": "replay_tool",
+  "started_at": "2026-12-15T03:30:13+00:00",
+  "finished_at": "2026-12-15T03:30:14+00:00",
+  "ok": true,
+  "message": "signal lab as of 2026-08-01 finished",
+  "result": null
+ },
+ "tool_done_factor": {
+  "id": 5,
+  "kind": "replay_tool",
+  "started_at": "2026-12-15T03:30:15+00:00",
+  "finished_at": "2026-12-15T03:30:16+00:00",
+  "ok": true,
+  "message": "factor backtest as of 2026-08-01 finished",
+  "result": null
+ },
+ "tools": {
+  "signal_lab": {
+   "date": "2026-08-01",
+   "years": 3,
+   "text": "Signal lab: 5/5 stocks, 2023-09-08 to 2026-07-31 (today's members: survivorship-biased)\nRound-trip charges 0.81% per trade; the top-minus-bottom gap must beat that.\n\nNext 5 trading days                   IC      t   IC>0  top-bot  verdict\n  12-1 momentum                                                 not enough data\n  6-month return                                                not enough data\n  Above 200-day average                                         not enough data\n  50/200-day cross                                              not enough data\n  MACD histogram                                                not enough data\n  Near 52-week high                                             not enough data\n  1-month reversal                                              not enough data\n  RSI oversold                                                  not enough data\n  Bollinger reversion                                           not enough data\n  Low volatility                                                not enough data\n  Volume surge                                                  not enough data\n  Factor screen score                                           not enough data\n  Walk-forward model                                            not enough data\n\nNext 20 trading days                   IC      t   IC>0  top-bot  verdict\n  12-1 momentum                                                 not enough data\n  6-month return                                                not enough data\n  Above 200-day average                                         not enough data\n  50/200-day cross                                              not enough data\n  MACD histogram                                                not enough data\n  Near 52-week high                                             not enough data\n  1-month reversal                                              not enough data\n  RSI oversold                                                  not enough data\n  Bollinger reversion                                           not enough data\n  Low volatility                                                not enough data\n  Volume surge                                                  not enough data\n  Factor screen score                                           not enough data\n  Walk-forward model                                            not enough data\n\nNext 60 trading days                   IC      t   IC>0  top-bot  verdict\n  12-1 momentum                                                 not enough data\n  6-month return                                                not enough data\n  Above 200-day average                                         not enough data\n  50/200-day cross                                              not enough data\n  MACD histogram                                                not enough data\n  Near 52-week high                                             not enough data\n  1-month reversal                                              not enough data\n  RSI oversold                                                  not enough data\n  Bollinger reversion                                           not enough data\n  Low volatility                                                not enough data\n  Volume surge                                                  not enough data\n  Factor screen score                                           not enough data\n  Walk-forward model                                            not enough data\n\nNo signal predicted returns well enough to beat trading costs. Ranking stocks on these rules was close to a coin toss over this period. Today's members only, which flatters trend signals.",
+   "result": {
+    "trials": 0,
+    "universe_size": 5,
+    "with_history": 5,
+    "start": "2023-09-08",
+    "end": "2026-07-31",
+    "horizons": [
+     5,
+     20,
+     60
+    ],
+    "benchmark_symbol": "NIFTYBEES",
+    "round_trip_cost": 0.008054452,
+    "point_in_time": false,
+    "signals": {
+     "momentum_12_1": {
+      "label": "12-1 momentum",
+      "family": "trend",
+      "about": "Return from 12 months to 1 month ago; the classic momentum factor."
+     },
+     "return_6m": {
+      "label": "6-month return",
+      "family": "trend",
+      "about": "Return over the last 6 months."
+     },
+     "trend_200dma": {
+      "label": "Above 200-day average",
+      "family": "trend",
+      "about": "How far the price is above its 200-day moving average."
+     },
+     "golden_cross": {
+      "label": "50/200-day cross",
+      "family": "trend",
+      "about": "50-day average relative to the 200-day; a golden cross is when it turns positive."
+     },
+     "macd": {
+      "label": "MACD histogram",
+      "family": "trend",
+      "about": "MACD (12, 26) minus its 9-day signal line, as a share of price."
+     },
+     "near_52w_high": {
+      "label": "Near 52-week high",
+      "family": "trend",
+      "about": "Closeness to the 52-week high; stocks near highs tend to keep going."
+     },
+     "reversal_1m": {
+      "label": "1-month reversal",
+      "family": "mean reversion",
+      "about": "Last month's losers bounce: minus the 1-month return."
+     },
+     "rsi_oversold": {
+      "label": "RSI oversold",
+      "family": "mean reversion",
+      "about": "Minus the 14-day RSI, so oversold stocks rank highest."
+     },
+     "bollinger_reversion": {
+      "label": "Bollinger reversion",
+      "family": "mean reversion",
+      "about": "Below the lower 20-day band ranks highest."
+     },
+     "low_volatility": {
+      "label": "Low volatility",
+      "family": "risk",
+      "about": "Minus 60-day volatility; calmer stocks rank highest."
+     },
+     "volume_surge": {
+      "label": "Volume surge",
+      "family": "attention",
+      "about": "20-day average volume relative to the 120-day."
+     },
+     "composite": {
+      "label": "Factor screen score",
+      "family": "combined",
+      "about": "The screen's ranking: momentum + half 6-month return − half volatility."
+     },
+     "walk_forward_model": {
+      "label": "Walk-forward model",
+      "family": "machine learning",
+      "about": "Ridge regression on all signals, retrained each period on past periods only."
+     }
+    },
+    "results": {
+     "5": {
+      "momentum_12_1": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "return_6m": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "trend_200dma": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "golden_cross": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "macd": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "near_52w_high": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "reversal_1m": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "rsi_oversold": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "bollinger_reversion": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "low_volatility": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "volume_surge": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "composite": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "walk_forward_model": {
+       "periods": 0,
+       "verdict": "not enough data"
+      }
+     },
+     "20": {
+      "momentum_12_1": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "return_6m": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "trend_200dma": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "golden_cross": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "macd": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "near_52w_high": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "reversal_1m": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "rsi_oversold": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "bollinger_reversion": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "low_volatility": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "volume_surge": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "composite": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "walk_forward_model": {
+       "periods": 0,
+       "verdict": "not enough data"
+      }
+     },
+     "60": {
+      "momentum_12_1": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "return_6m": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "trend_200dma": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "golden_cross": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "macd": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "near_52w_high": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "reversal_1m": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "rsi_oversold": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "bollinger_reversion": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "low_volatility": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "volume_surge": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "composite": {
+       "periods": 0,
+       "verdict": "not enough data"
+      },
+      "walk_forward_model": {
+       "periods": 0,
+       "verdict": "not enough data"
+      }
+     }
+    },
+    "model_weights": {},
+    "index_timing": {
+     "5": {
+      "above": {
+       "n": 150,
+       "mean": 0.002001598784172205,
+       "up_share": 1.0
+      },
+      "below": {
+       "n": 0,
+       "mean": null,
+       "up_share": null
+      },
+      "difference": null,
+      "t_stat": null
+     },
+     "20": {
+      "above": {
+       "n": 37,
+       "mean": 0.00803046536436901,
+       "up_share": 1.0
+      },
+      "below": {
+       "n": 0,
+       "mean": null,
+       "up_share": null
+      },
+      "difference": null,
+      "t_stat": null
+     },
+     "60": {
+      "above": {
+       "n": 12,
+       "mean": 0.024285386625745826,
+       "up_share": 1.0
+      },
+      "below": {
+       "n": 0,
+       "mean": null,
+       "up_share": null
+      },
+      "difference": null,
+      "t_stat": null
+     }
+    },
+    "summary": "No signal predicted returns well enough to beat trading costs. Ranking stocks on these rules was close to a coin toss over this period. Today's members only, which flatters trend signals.",
+    "membership_source": null,
+    "membership_warnings": [],
+    "universe": "NIFTYMIDCAP150",
+    "years": 3
+   }
+  },
+  "factor_backtest": {
+   "date": "2026-08-01",
+   "years": 3,
+   "text": "Factor portfolio: top 3 of 5/5 stocks, 36 monthly rebalances 2023-07-03 to 2026-07-01\n                        total     CAGR   max DD     vol\nStrategy             +99.5% +25.9%  +0.0%  +0.4%\nNIFTYBEES            +36.7% +11.0%  +0.0%  +0.1%\nEqual weight*        +55.2% +15.8%  +0.0%  +0.2%\nMID150BEES (fund)    +47.8% +13.9%  +0.0%  +0.2%\n^NSEI (no div)       +36.7% +11.0%  +0.0%  +0.1%\nCharges paid ₹1,718 over 87 trades; avg 3.0 names held; 0 months fully in cash.\n* equal weight of that month's index members, rebalanced monthly, no costs.\nCaveat: Universe is today's constituents: stocks that left the index are missing, which flatters both the strategy and the equal-weight curve. Point-in-time membership is built in for NIFTY 50 and rebuilt from NSE press releases for the broad indices (index-history); for others pass a change log. NIFTY 50 is the NIFTYBEES ETF, which includes dividends, like the stock returns.",
+   "result": {
+    "dates": [
+     "2023-07-03",
+     "2023-08-01",
+     "2023-09-01",
+     "2023-10-02",
+     "2023-11-01",
+     "2023-12-01",
+     "2024-01-01",
+     "2024-02-01",
+     "2024-03-01",
+     "2024-04-01",
+     "2024-05-01",
+     "2024-06-03",
+     "2024-07-01",
+     "2024-08-01",
+     "2024-09-02",
+     "2024-10-01",
+     "2024-11-01",
+     "2024-12-02",
+     "2025-01-01",
+     "2025-02-03",
+     "2025-03-03",
+     "2025-04-01",
+     "2025-05-01",
+     "2025-06-02",
+     "2025-07-01",
+     "2025-08-01",
+     "2025-09-01",
+     "2025-10-01",
+     "2025-11-03",
+     "2025-12-01",
+     "2026-01-01",
+     "2026-02-02",
+     "2026-03-02",
+     "2026-04-01",
+     "2026-05-01",
+     "2026-06-01",
+     "2026-07-01"
+    ],
+    "strategy": [
+     100000.0,
+     101562.48,
+     103650.07,
+     105590.78,
+     107665.55,
+     109775.73,
+     111833.31,
+     114135.67,
+     116270.33,
+     118451.84,
+     120783.73,
+     123267.15,
+     125468.91,
+     128056.45,
+     130574.19,
+     133028.45,
+     135774.0,
+     138321.35,
+     141050.44,
+     143957.64,
+     146535.01,
+     149287.82,
+     152236.15,
+     155237.33,
+     158161.96,
+     161427.04,
+     164469.65,
+     167715.46,
+     171186.25,
+     174251.93,
+     177859.58,
+     181372.88,
+     184629.59,
+     188278.52,
+     192006.22,
+     195626.12,
+     199500.8
+    ],
+    "benchmark": [
+     100000.0,
+     100843.38,
+     101775.22,
+     102633.56,
+     103540.55,
+     104455.55,
+     105336.49,
+     106309.85,
+     107206.46,
+     108110.58,
+     109065.97,
+     110073.8,
+     110957.74,
+     111983.04,
+     112972.66,
+     113925.43,
+     114978.16,
+     115947.85,
+     116972.53,
+     118053.4,
+     119001.41,
+     120005.04,
+     121065.52,
+     122135.39,
+     123165.44,
+     124303.59,
+     125351.9,
+     126459.66,
+     127628.2,
+     128653.13,
+     129841.97,
+     130989.38,
+     132041.27,
+     133208.15,
+     134385.32,
+     135518.67,
+     136716.27
+    ],
+    "equal_weight": [
+     100000.0,
+     101187.57,
+     102505.0,
+     103722.33,
+     105013.41,
+     106320.55,
+     107583.19,
+     108983.89,
+     110278.16,
+     111587.8,
+     112976.78,
+     114447.69,
+     115741.49,
+     117248.4,
+     118707.84,
+     120117.59,
+     121681.47,
+     123126.54,
+     124659.15,
+     126282.16,
+     127709.74,
+     129226.4,
+     130834.93,
+     132463.5,
+     134036.6,
+     135781.71,
+     137394.23,
+     139104.43,
+     140915.51,
+     142508.52,
+     144363.93,
+     146160.89,
+     147813.2,
+     149653.09,
+     151515.89,
+     153315.26,
+     155229.75
+    ],
+    "index_fund": [
+     100000.0,
+     101055.26,
+     102223.8,
+     103302.52,
+     104444.87,
+     105599.78,
+     106714.15,
+     107948.14,
+     109087.25,
+     110238.44,
+     111457.47,
+     112746.28,
+     113879.11,
+     115195.95,
+     116469.81,
+     117698.84,
+     119059.89,
+     120316.28,
+     121646.69,
+     123053.39,
+     124289.77,
+     125601.38,
+     126990.23,
+     128394.49,
+     129749.42,
+     131249.76,
+     132634.77,
+     134101.48,
+     135652.14,
+     137015.14,
+     138599.5,
+     140132.1,
+     141540.14,
+     143105.26,
+     144687.68,
+     146214.55,
+     147831.39
+    ],
+    "index_fund_symbol": "MID150BEES",
+    "stats": {
+     "strategy": {
+      "total_return": 0.9950079999999999,
+      "cagr": 0.25887192222237765,
+      "max_drawdown": 0.0,
+      "volatility": 0.0037313933386565945,
+      "start": "2023-07-03",
+      "end": "2026-07-01"
+     },
+     "benchmark": {
+      "total_return": 0.36716269999999995,
+      "cagr": 0.10987329127466583,
+      "max_drawdown": 0.0,
+      "volatility": 0.0013424123614255586,
+      "start": "2023-07-03",
+      "end": "2026-07-01"
+     },
+     "equal_weight": {
+      "total_return": 0.5522975000000001,
+      "cagr": 0.15786604802414872,
+      "max_drawdown": 0.0,
+      "volatility": 0.0019037740825565987,
+      "start": "2023-07-03",
+      "end": "2026-07-01"
+     },
+     "price_index": {
+      "total_return": 0.367162545400082,
+      "cagr": 0.10987324943952648,
+      "max_drawdown": 0.0,
+      "volatility": 0.0013424105025850583,
+      "start": "2023-07-03",
+      "end": "2026-07-01"
+     },
+     "index_fund": {
+      "total_return": 0.47831390000000007,
+      "cagr": 0.13917091148654848,
+      "max_drawdown": 0.0,
+      "volatility": 0.0016815344648091262,
+      "start": "2023-07-03",
+      "end": "2026-07-01"
+     }
+    },
+    "costs_paid": 1718.02,
+    "trades": 87,
+    "months": 36,
+    "avg_names_held": 3.0,
+    "months_all_cash": 0,
+    "universe_size": 5,
+    "with_history": 5,
+    "top": 3,
+    "capital": 100000.0,
+    "benchmark_symbol": "NIFTYBEES",
+    "price_index_symbol": "^NSEI",
+    "picks": [
+     {
+      "date": "2026-04-01",
+      "picks": [
+       "SAMPLE-A",
+       "SAMPLE-B",
+       "SAMPLE-C"
+      ],
+      "eligible": 4
+     },
+     {
+      "date": "2026-05-01",
+      "picks": [
+       "SAMPLE-A",
+       "SAMPLE-B",
+       "SAMPLE-C"
+      ],
+      "eligible": 4
+     },
+     {
+      "date": "2026-06-01",
+      "picks": [
+       "SAMPLE-A",
+       "SAMPLE-B",
+       "SAMPLE-C"
+      ],
+      "eligible": 4
+     }
+    ],
+    "point_in_time": false,
+    "former_members": [],
+    "missing_history": [],
+    "index_changes": [],
+    "caveat": "Universe is today's constituents: stocks that left the index are missing, which flatters both the strategy and the equal-weight curve. Point-in-time membership is built in for NIFTY 50 and rebuilt from NSE press releases for the broad indices (index-history); for others pass a change log. NIFTY 50 is the NIFTYBEES ETF, which includes dividends, like the stock returns.",
+    "until": null,
+    "diagnostics": {
+     "months": [
+      {
+       "start": "2023-07-03",
+       "end": "2023-08-01",
+       "invested": 1.0,
+       "picks_ret": 0.01908383342733666,
+       "cost_frac": 0.00339423
+      },
+      {
+       "start": "2023-08-01",
+       "end": "2023-09-01",
+       "invested": 1.0,
+       "picks_ret": 0.0209217805621984,
+       "cost_frac": 0.00035951
+      },
+      {
+       "start": "2023-09-01",
+       "end": "2023-10-02",
+       "invested": 1.0,
+       "picks_ret": 0.019083864854761767,
+       "cost_frac": 0.00035353
+      },
+      {
+       "start": "2023-10-02",
+       "end": "2023-11-01",
+       "invested": 1.0,
+       "picks_ret": 0.02000237115003678,
+       "cost_frac": 0.00034621
+      },
+      {
+       "start": "2023-11-01",
+       "end": "2023-12-01",
+       "invested": 1.0,
+       "picks_ret": 0.020002336290916745,
+       "cost_frac": 0.0003951
+      },
+      {
+       "start": "2023-12-01",
+       "end": "2024-01-01",
+       "invested": 1.0,
+       "picks_ret": 0.01908388900672975,
+       "cost_frac": 0.00033395
+      },
+      {
+       "start": "2024-01-01",
+       "end": "2024-02-01",
+       "invested": 1.0,
+       "picks_ret": 0.02092173158364674,
+       "cost_frac": 0.0003275
+      },
+      {
+       "start": "2024-02-01",
+       "end": "2024-03-01",
+       "invested": 1.0,
+       "picks_ret": 0.01908384930899687,
+       "cost_frac": 0.00037388
+      },
+      {
+       "start": "2024-03-01",
+       "end": "2024-04-01",
+       "invested": 1.0,
+       "picks_ret": 0.01908386081113167,
+       "cost_frac": 0.00031542
+      },
+      {
+       "start": "2024-04-01",
+       "end": "2024-05-01",
+       "invested": 1.0,
+       "picks_ret": 0.020002371217455295,
+       "cost_frac": 0.00030981
+      },
+      {
+       "start": "2024-05-01",
+       "end": "2024-06-03",
+       "invested": 1.0,
+       "picks_ret": 0.020921714109811917,
+       "cost_frac": 0.00035344
+      },
+      {
+       "start": "2024-06-03",
+       "end": "2024-07-01",
+       "invested": 1.0,
+       "picks_ret": 0.01816630616378756,
+       "cost_frac": 0.00029918
+      },
+      {
+       "start": "2024-07-01",
+       "end": "2024-08-01",
+       "invested": 1.0,
+       "picks_ret": 0.020921664821914154,
+       "cost_frac": 0.00029258
+      },
+      {
+       "start": "2024-08-01",
+       "end": "2024-09-02",
+       "invested": 1.0,
+       "picks_ret": 0.020002400056771563,
+       "cost_frac": 0.00033454
+      },
+      {
+       "start": "2024-09-02",
+       "end": "2024-10-01",
+       "invested": 1.0,
+       "picks_ret": 0.019083910731529485,
+       "cost_frac": 0.00028259
+      },
+      {
+       "start": "2024-10-01",
+       "end": "2024-11-01",
+       "invested": 1.0,
+       "picks_ret": 0.02092165841428195,
+       "cost_frac": 0.00027707
+      },
+      {
+       "start": "2024-11-01",
+       "end": "2024-12-02",
+       "invested": 1.0,
+       "picks_ret": 0.019083912224205024,
+       "cost_frac": 0.00031621
+      },
+      {
+       "start": "2024-12-02",
+       "end": "2025-01-01",
+       "invested": 1.0,
+       "picks_ret": 0.020002308032737393,
+       "cost_frac": 0.00026688
+      },
+      {
+       "start": "2025-01-01",
+       "end": "2025-02-03",
+       "invested": 1.0,
+       "picks_ret": 0.020921723296259298,
+       "cost_frac": 0.0003043
+      },
+      {
+       "start": "2025-02-03",
+       "end": "2025-03-03",
+       "invested": 1.0,
+       "picks_ret": 0.018166285737200916,
+       "cost_frac": 0.00025791
+      },
+      {
+       "start": "2025-03-03",
+       "end": "2025-04-01",
+       "invested": 1.0,
+       "picks_ret": 0.019083901213804433,
+       "cost_frac": 0.0002923
+      },
+      {
+       "start": "2025-04-01",
+       "end": "2025-05-01",
+       "invested": 1.0,
+       "picks_ret": 0.020002348599888364,
+       "cost_frac": 0.00024808
+      },
+      {
+       "start": "2025-05-01",
+       "end": "2025-06-02",
+       "invested": 1.0,
+       "picks_ret": 0.02000238382685282,
+       "cost_frac": 0.00028279
+      },
+      {
+       "start": "2025-06-02",
+       "end": "2025-07-01",
+       "invested": 1.0,
+       "picks_ret": 0.01908385981920757,
+       "cost_frac": 0.00023952
+      },
+      {
+       "start": "2025-07-01",
+       "end": "2025-08-01",
+       "invested": 1.0,
+       "picks_ret": 0.020921715289137888,
+       "cost_frac": 0.0002721
+      },
+      {
+       "start": "2025-08-01",
+       "end": "2025-09-01",
+       "invested": 1.0,
+       "picks_ret": 0.019083899975877783,
+       "cost_frac": 0.00023129
+      },
+      {
+       "start": "2025-09-01",
+       "end": "2025-10-01",
+       "invested": 1.0,
+       "picks_ret": 0.020002303964111068,
+       "cost_frac": 0.00026209
+      },
+      {
+       "start": "2025-10-01",
+       "end": "2025-11-03",
+       "invested": 1.0,
+       "picks_ret": 0.020921769305423554,
+       "cost_frac": 0.00022255
+      },
+      {
+       "start": "2025-11-03",
+       "end": "2025-12-01",
+       "invested": 1.0,
+       "picks_ret": 0.01816629001336101,
+       "cost_frac": 0.00025328
+      },
+      {
+       "start": "2025-12-01",
+       "end": "2026-01-01",
+       "invested": 1.0,
+       "picks_ret": 0.020921732192699327,
+       "cost_frac": 0.00021359
+      },
+      {
+       "start": "2026-01-01",
+       "end": "2026-02-02",
+       "invested": 1.0,
+       "picks_ret": 0.020002313604259525,
+       "cost_frac": 0.00024423
+      },
+      {
+       "start": "2026-02-02",
+       "end": "2026-03-02",
+       "invested": 1.0,
+       "picks_ret": 0.018166292577342702,
+       "cost_frac": 0.00020666
+      },
+      {
+       "start": "2026-03-02",
+       "end": "2026-04-01",
+       "invested": 1.0,
+       "picks_ret": 0.02000236067359218,
+       "cost_frac": 0.00023414
+      },
+      {
+       "start": "2026-04-01",
+       "end": "2026-05-01",
+       "invested": 1.0,
+       "picks_ret": 0.02000234970795245,
+       "cost_frac": 0.0001995
+      },
+      {
+       "start": "2026-05-01",
+       "end": "2026-06-01",
+       "invested": 1.0,
+       "picks_ret": 0.01908392023325578,
+       "cost_frac": 0.0002266
+      },
+      {
+       "start": "2026-06-01",
+       "end": "2026-07-01",
+       "invested": 1.0,
+       "picks_ret": 0.02000234564381076,
+       "cost_frac": 0.00019191
+      }
+     ],
+     "traded_value": 121828.18,
+     "holding_months": [],
+     "open_holding_months": [
+      36,
+      36,
+      36
+     ]
+    },
+    "fundamentals": null,
+    "universe": "NIFTYMIDCAP150",
+    "years": 3
+   }
+  }
+ },
+ "tool_step_busy": {
+  "__error": {
+   "status": 409,
+   "message": "A step is running for this replay; try again when it finishes."
+  }
+ },
+ "tool_refused": {
+  "id": 8,
+  "kind": "replay_tool",
+  "started_at": "2026-12-15T03:30:20+00:00",
+  "finished_at": "2026-12-15T03:30:20+00:00",
+  "ok": false,
+  "message": "Starting a replay is still running (started 03:30 UTC); try again when it finishes.",
+  "result": null
+ },
+ "claude_none": {
+  "trial": {
+   "name": "Sample replay one",
+   "slug": "sample-replay-one",
+   "start": "2026-06-01",
+   "clock": "2026-06-01",
+   "universe": "NIFTYMIDCAP150",
+   "benchmark": "MID150BEES",
+   "top": 3,
+   "dividends": "reinvest",
+   "auto_stop": false,
+   "ended": null,
+   "cash": 100000.0
+  },
+  "race": {
+   "dates": [
+    "2026-06-01"
+   ],
+   "you": [
+    100000.0
+   ],
+   "agent": [
+    99812.81
+   ],
+   "nifty": [
+    99858.19
+   ]
+  },
+  "tiles": {
+   "you": {
+    "value": 100000.0,
+    "return": 0.0,
+    "worst_fall": 0.0
+   },
+   "agent": {
+    "value": 99812.81,
+    "return": -0.0018719000000000374,
+    "worst_fall": 0.0
+   },
+   "nifty": {
+    "value": 99858.19,
+    "return": -0.0014180999999999777,
+    "worst_fall": 0.0
+   }
+  },
+  "you": {
+   "cash": 100000.0,
+   "equity": 100000.0,
+   "positions": []
+  },
+  "agent": {
+   "holdings": [
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 32.0,
+     "value": 32542.91,
+     "weight": 0.3260394011550221
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 29.0,
+     "value": 33038.55,
+     "weight": 0.33100512449253755
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "qty": 34.0,
+     "value": 32539.01,
+     "weight": 0.3260003720965275
+    }
+   ],
+   "last_rebalance": {
+    "date": "2026-06-01",
+    "picks": [
+     "SAMPLE-A",
+     "SAMPLE-B",
+     "SAMPLE-C"
+    ],
+    "trades": [
+     {
+      "symbol": "SAMPLE-A",
+      "side": "buy",
+      "qty": 32.0,
+      "price": 1016.9659
+     },
+     {
+      "symbol": "SAMPLE-B",
+      "side": "buy",
+      "qty": 29.0,
+      "price": 1139.2604
+     },
+     {
+      "symbol": "SAMPLE-C",
+      "side": "buy",
+      "qty": 34.0,
+      "price": 957.0298
+     }
+    ]
+   },
+   "next_rebalance": "2026-07"
+  },
+  "summary": null,
+  "picks": {
+   "date": "2026-06-01",
+   "rows": [
+    {
+     "symbol": "SAMPLE-A",
+     "name": "Sample Company A",
+     "ret_6m": 0.16312393769884292
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "name": "Sample Company B",
+     "ret_6m": 0.12002277678368567
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "name": "Sample Company C",
+     "ret_6m": 0.07850664049782408
+    }
+   ],
+   "will_buy": [],
+   "will_sell": []
+  },
+  "stops": [],
+  "claude": [],
+  "claude_presses": 0,
+  "claude_ready": false,
+  "blind_test": null,
+  "scorecard": null,
+  "next": null,
+  "universes": [
+   "NIFTYMIDCAP150",
+   "NIFTY50",
+   "NIFTY100",
+   "NIFTY200",
+   "NIFTY500",
+   "NIFTYSMALLCAP250"
+  ]
+ },
+ "claude_two": {
+  "trial": {
+   "name": "Sample replay one",
+   "slug": "sample-replay-one",
+   "start": "2026-06-01",
+   "clock": "2026-09-01",
+   "universe": "NIFTYMIDCAP150",
+   "benchmark": "MID150BEES",
+   "top": 3,
+   "dividends": "reinvest",
+   "auto_stop": false,
+   "ended": null,
+   "cash": 100000.0
+  },
+  "race": {
+   "dates": [
+    "2026-06-01",
+    "2026-06-02",
+    "2026-06-03",
+    "2026-06-04",
+    "2026-06-05",
+    "2026-06-08",
+    "2026-06-09",
+    "2026-06-10",
+    "2026-06-11",
+    "2026-06-12",
+    "2026-06-15",
+    "2026-06-16",
+    "2026-06-17",
+    "2026-06-18",
+    "2026-06-19",
+    "2026-06-22",
+    "2026-06-23",
+    "2026-06-24",
+    "2026-06-25",
+    "2026-06-26",
+    "2026-06-29",
+    "2026-06-30",
+    "2026-07-01",
+    "2026-07-02",
+    "2026-07-03",
+    "2026-07-06",
+    "2026-07-07",
+    "2026-07-08",
+    "2026-07-09",
+    "2026-07-10",
+    "2026-07-13",
+    "2026-07-14",
+    "2026-07-15",
+    "2026-07-16",
+    "2026-07-17",
+    "2026-07-20",
+    "2026-07-21",
+    "2026-07-22",
+    "2026-07-23",
+    "2026-07-24",
+    "2026-07-27",
+    "2026-07-28",
+    "2026-07-29",
+    "2026-07-30",
+    "2026-07-31",
+    "2026-08-03",
+    "2026-08-04",
+    "2026-08-05",
+    "2026-08-06",
+    "2026-08-07",
+    "2026-08-10",
+    "2026-08-11",
+    "2026-08-12",
+    "2026-08-13",
+    "2026-08-14",
+    "2026-08-17",
+    "2026-08-18",
+    "2026-08-19",
+    "2026-08-20",
+    "2026-08-21",
+    "2026-08-24",
+    "2026-08-25",
+    "2026-08-26",
+    "2026-08-27",
+    "2026-08-28",
+    "2026-08-31",
+    "2026-09-01"
+   ],
+   "you": [
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0,
+    100000.0
+   ],
+   "agent": [
+    99812.81,
+    99901.11,
+    99989.51,
+    100077.99,
+    100166.56,
+    100255.21,
+    100343.94,
+    100432.77,
+    100521.68,
+    100610.67,
+    100699.75,
+    100788.92,
+    100878.17,
+    100967.51,
+    101056.94,
+    101146.45,
+    101236.05,
+    101325.73,
+    101415.51,
+    101505.36,
+    101595.31,
+    101685.34,
+    101775.47,
+    101865.67,
+    101955.96,
+    102046.34,
+    102136.82,
+    102227.37,
+    102318.02,
+    102408.75,
+    102499.57,
+    102590.48,
+    87691.12,
+    87762.3,
+    87833.56,
+    87904.9,
+    87976.31,
+    88047.8,
+    88119.36,
+    88191.0,
+    88262.72,
+    88334.52,
+    88406.39,
+    88478.33,
+    88550.36,
+    88576.19,
+    88654.24,
+    88732.37,
+    88810.57,
+    88888.86,
+    88967.22,
+    89045.66,
+    89124.18,
+    89202.79,
+    89281.46,
+    89360.23,
+    89439.07,
+    89517.99,
+    89596.99,
+    89676.07,
+    89755.23,
+    89834.47,
+    89913.8,
+    89993.2,
+    90072.68,
+    90152.24,
+    90231.88
+   ],
+   "nifty": [
+    99858.19,
+    99908.03,
+    99957.86,
+    100007.74,
+    100057.65,
+    100107.57,
+    100157.52,
+    100207.51,
+    100257.5,
+    100307.53,
+    100357.6,
+    100407.66,
+    100457.77,
+    100507.87,
+    100558.05,
+    100608.23,
+    100658.41,
+    100708.66,
+    100758.88,
+    100809.17,
+    100859.47,
+    100909.8,
+    100960.17,
+    101010.54,
+    101060.94,
+    101111.39,
+    101161.83,
+    101212.32,
+    101262.8,
+    101313.32,
+    101363.88,
+    101414.47,
+    101465.07,
+    101515.71,
+    101566.38,
+    101617.05,
+    101667.76,
+    101718.47,
+    101769.26,
+    101820.04,
+    101870.83,
+    101921.65,
+    101972.51,
+    102023.41,
+    102074.31,
+    102125.25,
+    102176.23,
+    102227.2,
+    102278.22,
+    102329.27,
+    102380.32,
+    102431.41,
+    102482.5,
+    102533.66,
+    102584.83,
+    102635.99,
+    102687.23,
+    102738.47,
+    102789.75,
+    102841.03,
+    102892.35,
+    102943.7,
+    102995.06,
+    103046.45,
+    103097.88,
+    103149.31,
+    103200.82
+   ]
+  },
+  "tiles": {
+   "you": {
+    "value": 100000.0,
+    "return": 0.0,
+    "worst_fall": 0.0
+   },
+   "agent": {
+    "value": 90231.88,
+    "return": -0.09768119999999991,
+    "worst_fall": -0.1452314093861341
+   },
+   "nifty": {
+    "value": 103200.82,
+    "return": 0.03200820000000015,
+    "worst_fall": 0.0
+   }
+  },
+  "you": {
+   "cash": 100000.0,
+   "equity": 100000.0,
+   "positions": []
+  },
+  "agent": {
+   "holdings": [
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 32.0,
+     "value": 35223.45,
+     "weight": 0.3903658706878323
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 29.0,
+     "value": 35059.56,
+     "weight": 0.3885496079656104
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "qty": 27.0,
+     "value": 19677.11,
+     "weight": 0.21807271775784784
+    }
+   ],
+   "last_rebalance": {
+    "date": "2026-09-01",
+    "picks": [
+     "SAMPLE-A",
+     "SAMPLE-B",
+     "SAMPLE-D"
+    ],
+    "trades": []
+   },
+   "next_rebalance": "2026-10"
+  },
+  "summary": {
+   "title": "Summary so far",
+   "as_of": "2026-09-01",
+   "ended": false,
+   "lines": [
+    {
+     "label": "Who is ahead",
+     "text": "You broke even (+0.0%), the agent's rules lost 9.8% (₹9,768), MID150BEES made +3.2% (₹3,201). You have not placed a trade yet, so your money is all cash."
+    },
+    {
+     "label": "Risk",
+     "text": "Worst fall from a high: you none, the agent's rules 14.5%, MID150BEES none. The agent's rules had the bumpiest ride."
+    },
+    {
+     "label": "Costs",
+     "text": "You made 0 trades with ₹0 in charges; the agent made 5 trades with ₹297 in charges, which added to the loss."
+    },
+    {
+     "label": "Holdings compared",
+     "text": "You hold 0 stocks and the agent holds 3 stocks; only yours: none; only the agent's: SAMPLE-A, SAMPLE-B, SAMPLE-D. Yours: all cash. The agent's: best SAMPLE-A (+₹2,681, +8.2%), worst SAMPLE-D (+₹124, +0.6%)."
+    },
+    {
+     "label": "Stocks that made money",
+     "text": "You have not traded yet; the agent: 3 of 4 (75%) made money."
+    },
+    {
+     "label": "What differed",
+     "text": "The agent rebalanced 3 times since the start (5 trades in all); its trailing stop sold 1 position; cash is 100% of your account and 0% of the agent's."
+    }
+   ],
+   "bottom": "Place a trade of your own and this will compare your picks with the agent's.",
+   "table": [
+    {
+     "symbol": "SAMPLE-A",
+     "you": null,
+     "agent": {
+      "symbol": "SAMPLE-A",
+      "qty": 32.0,
+      "value": 35223.45,
+      "pl": 2680.54,
+      "pl_pct": 0.0823693301810808
+     }
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "you": null,
+     "agent": {
+      "symbol": "SAMPLE-B",
+      "qty": 29.0,
+      "value": 35059.56,
+      "pl": 2021.01,
+      "pl_pct": 0.06117126514710777
+     }
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "you": null,
+     "agent": {
+      "symbol": "SAMPLE-D",
+      "qty": 27.0,
+      "value": 19677.11,
+      "pl": 123.56,
+      "pl_pct": 0.006318922924798813
+     }
+    }
+   ]
+  },
+  "picks": {
+   "date": "2026-09-01",
+   "rows": [
+    {
+     "symbol": "SAMPLE-A",
+     "name": "Sample Company A",
+     "ret_6m": 0.16312382510231327
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "name": "Sample Company B",
+     "ret_6m": 0.12002272377540768
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "name": "Sample Company D",
+     "ret_6m": 0.038517590471050855
+    }
+   ],
+   "will_buy": [],
+   "will_sell": []
+  },
+  "stops": [
+   {
+    "date": "2026-07-15",
+    "who": "agent",
+    "symbol": "SAMPLE-C",
+    "qty": 34.0,
+    "price": 536.5672,
+    "stop": 879.42
+   }
+  ],
+  "claude": [
+   {
+    "date": "2026-07-01",
+    "summary": "<img src=x onerror=alert(1)> The market is calm; the practice portfolio is mostly in stocks that have been rising.",
+    "recommendations": [
+     {
+      "action": "buy",
+      "ticker": "SAMPLE-D",
+      "headline": "Steady rise",
+      "rationale": "The price has risen on most days of the last months.",
+      "confidence": "medium"
+     },
+     {
+      "action": "sell",
+      "ticker": "SAMPLE-A",
+      "headline": "Stretched",
+      "rationale": "It has run up faster than the market.",
+      "confidence": "low"
+     }
+    ],
+    "model": "claude-sample",
+    "hindsight": true
+   },
+   {
+    "date": "2026-08-01",
+    "summary": "<img src=x onerror=alert(1)> The market is calm; the practice portfolio is mostly in stocks that have been rising.",
+    "recommendations": [
+     {
+      "action": "buy",
+      "ticker": "SAMPLE-D",
+      "headline": "Steady rise",
+      "rationale": "The price has risen on most days of the last months.",
+      "confidence": "medium"
+     },
+     {
+      "action": "sell",
+      "ticker": "SAMPLE-A",
+      "headline": "Stretched",
+      "rationale": "It has run up faster than the market.",
+      "confidence": "low"
+     }
+    ],
+    "model": "claude-sample",
+    "hindsight": true
+   }
+  ],
+  "claude_presses": 2,
+  "claude_ready": true,
+  "blind_test": {
+   "file": "blind_test_2026-12-14.json",
+   "run_at": "2026-12-14T10:00:00+05:30",
+   "model": "claude-sample",
+   "verdict": "no sign that the company's name changed the answer",
+   "cases": 12,
+   "stance_flips": 1,
+   "mean_abs_confidence_gap": 4.5,
+   "net_flips": 0,
+   "net_gap": 1.0,
+   "noise_flips": 2,
+   "mean_noise_gap": 5.0,
+   "possible_hindsight": 0,
+   "hindsight_signature_cases": 0,
+   "scored_cases": 12,
+   "partial": false
+  },
+  "scorecard": null,
+  "next": null,
+  "universes": [
+   "NIFTYMIDCAP150",
+   "NIFTY50",
+   "NIFTY100",
+   "NIFTY200",
+   "NIFTY500",
+   "NIFTYSMALLCAP250"
+  ]
+ },
+ "blind_partial": {
+  "trial": {
+   "name": "Sample replay one",
+   "slug": "sample-replay-one",
+   "start": "2026-06-01",
+   "clock": "2026-06-01",
+   "universe": "NIFTYMIDCAP150",
+   "benchmark": "MID150BEES",
+   "top": 3,
+   "dividends": "reinvest",
+   "auto_stop": false,
+   "ended": null,
+   "cash": 100000.0
+  },
+  "race": {
+   "dates": [
+    "2026-06-01"
+   ],
+   "you": [
+    100000.0
+   ],
+   "agent": [
+    99812.81
+   ],
+   "nifty": [
+    99858.19
+   ]
+  },
+  "tiles": {
+   "you": {
+    "value": 100000.0,
+    "return": 0.0,
+    "worst_fall": 0.0
+   },
+   "agent": {
+    "value": 99812.81,
+    "return": -0.0018719000000000374,
+    "worst_fall": 0.0
+   },
+   "nifty": {
+    "value": 99858.19,
+    "return": -0.0014180999999999777,
+    "worst_fall": 0.0
+   }
+  },
+  "you": {
+   "cash": 100000.0,
+   "equity": 100000.0,
+   "positions": []
+  },
+  "agent": {
+   "holdings": [
+    {
+     "symbol": "SAMPLE-A",
+     "qty": 32.0,
+     "value": 32542.91,
+     "weight": 0.3260394011550221
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "qty": 29.0,
+     "value": 33038.55,
+     "weight": 0.33100512449253755
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "qty": 34.0,
+     "value": 32539.01,
+     "weight": 0.3260003720965275
+    }
+   ],
+   "last_rebalance": {
+    "date": "2026-06-01",
+    "picks": [
+     "SAMPLE-A",
+     "SAMPLE-B",
+     "SAMPLE-C"
+    ],
+    "trades": [
+     {
+      "symbol": "SAMPLE-A",
+      "side": "buy",
+      "qty": 32.0,
+      "price": 1016.9659
+     },
+     {
+      "symbol": "SAMPLE-B",
+      "side": "buy",
+      "qty": 29.0,
+      "price": 1139.2604
+     },
+     {
+      "symbol": "SAMPLE-C",
+      "side": "buy",
+      "qty": 34.0,
+      "price": 957.0298
+     }
+    ]
+   },
+   "next_rebalance": "2026-07"
+  },
+  "summary": null,
+  "picks": {
+   "date": "2026-06-01",
+   "rows": [
+    {
+     "symbol": "SAMPLE-A",
+     "name": "Sample Company A",
+     "ret_6m": 0.16312393769884292
+    },
+    {
+     "symbol": "SAMPLE-B",
+     "name": "Sample Company B",
+     "ret_6m": 0.12002277678368567
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "name": "Sample Company C",
+     "ret_6m": 0.07850664049782408
+    }
+   ],
+   "will_buy": [],
+   "will_sell": []
+  },
+  "stops": [],
+  "claude": [],
+  "claude_presses": 0,
+  "claude_ready": true,
+  "blind_test": {
+   "file": "blind_test_2026-12-14.json",
+   "run_at": "2026-12-14T10:00:00+05:30",
+   "model": "claude-sample",
+   "verdict": "no sign that the company's name changed the answer (partial, 2 of 5 cases)",
+   "cases": 2,
+   "stance_flips": 0,
+   "mean_abs_confidence_gap": 0.0,
+   "net_flips": 0,
+   "net_gap": 0.0,
+   "noise_flips": 1,
+   "mean_noise_gap": 2.0,
+   "possible_hindsight": 0,
+   "hindsight_signature_cases": 0,
+   "scored_cases": 2,
+   "partial": true
+  },
+  "scorecard": null,
+  "next": null,
+  "universes": [
+   "NIFTYMIDCAP150",
+   "NIFTY50",
+   "NIFTY100",
+   "NIFTY200",
+   "NIFTY500",
+   "NIFTYSMALLCAP250"
+  ]
+ }
+}

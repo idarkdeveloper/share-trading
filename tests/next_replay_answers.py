@@ -593,3 +593,168 @@ def _build_desk(root: Path) -> dict[str, Any]:
     assert st == 500
     out["deals_failed"] = _error(st, body)
     return out
+
+
+# ======================= look-up, position size, trade cost, the two tools and Claude's earlier answers (stage 8a, task 6) ===============================================
+"""`build_tools(root)` returns the contents of `tests/fixtures/next/replay-tools.json`: each answer the page reads for the look-up, position size, trade cost, the two research tools and Claude's
+earlier answers, taken from the real router over the same fakes, in replays of their own (after everything above), so no snapshot of the other fixtures changes. The market is the open replay's
+(`_trial_market`) with SAMPLE-F, which lists on 1 Sep 2026, a month after the replay day.
+
+  lookup / lookup_unlisted / lookup_bad    `lookup?ticker=SAMPLE-A&news=0` for a stock held in the replay (`position` set), for SAMPLE-F before its listing (the engine's clocked words in
+                                           `momentum_summary`, an empty `history`, no price), and for text that is not a ticker (400, `check_ticker`'s words)
+  news / news_error                        `news?ticker=SAMPLE-A`: three announcements from the fake NSE client (one with a file under https://example.invalid/, one whose file is a javascript: address,
+                                           one that carries markup), and a client that fails (the engine's words in `announcements_error`)
+  deals_stock                              `deals?days=90&ticker=SAMPLE-A`: every investor's deals in the one stock that were public on the replay day
+  size / size_warning / size_zero / size_bad   `size`: a share count, a stock that stopped trading (the engine's warning), a limit too small for one share (`qty` 0 with the engine's basis; its `reason` key exists only for a replay with no equity, which a replay cannot reach), and a risk of 0 (400)
+  cost / cost_bad                          `cost?amount=25000`, and an amount of 0 (400)
+  tool_job / tool_busy / tool_step_busy / tool_done_signal / tool_done_factor / tool_refused / tools / tools_none
+                                           a tool's 202 answer (its thread held until the answer is taken, so it never depends on timing), a look-up while it runs (409, the engine's words), the
+                                           two finished jobs, a tool while a step holds the replay (409), a tool refused because a start holds the engine's one exclusive slot (202, ok false, not recorded), the stored results of the replay day
+                                           and none
+  claude_none / claude_two / blind_partial   snapshots: no earlier answer and no key, two earlier answers (one per replay day) with a complete blind test, and an interrupted blind test"""
+ANNOUNCEMENTS = [
+    {"id": "1", "symbol": "SAMPLE-A", "company": "Sample Company A", "at": "2026-07-20 10:15:00", "category": "Board Meeting", "text": "Sample Company A will meet to consider the results.", "file": "https://example.invalid/files/a1.pdf"},
+    {"id": "2", "symbol": "SAMPLE-A", "company": "Sample Company A", "at": "2026-07-22 11:00:00", "category": "Outcome of Board Meeting", "text": "Results approved. See the attachment.", "file": "javascript:alert(1)"},
+    {"id": "3", "symbol": "SAMPLE-A", "company": "Sample Company A", "at": "2026-07-25 09:30:00", "category": MARKUP, "text": f"{MARKUP} A change in the board.", "file": ""},
+]
+
+
+class _NewsRows:
+    def __init__(self, rows: list[dict[str, Any]] | None = None, error: str | None = None) -> None:
+        self.rows, self.error = rows or [], error
+
+    def announcement_history(self, symbol: str) -> list[dict[str, Any]]:
+        if self.error:
+            raise OSError(self.error)
+        return [dict(r) for r in self.rows]
+
+
+def _tools_market() -> FakeSource:
+    src = _trial_market()
+    src.bars["SAMPLE-F"] = _path(60, 0.001, start="2026-09-01")
+    return src
+
+
+def _tools_app(root: Path, **kw: Any) -> tuple[App, ReplayApp, str]:
+    from tests.next_research_answers import _names as names
+    app, r = make(root, source=_tools_market(), **kw)
+    app._names = names()
+    slug = _started(app, r, _body("Sample replay one", "2026-06-01"))["result"]["slug"]
+    return app, r, slug
+
+
+def build_tools(root: Path) -> dict[str, Any]:
+    root = Path(root)
+    out: dict[str, Any] = {}
+    deals = _Followed([_deal("2026-07-06", "SAMPLE-A", FOLLOWED_INVESTOR, "Purchase", "35000 sh @ ₹1000.0"), _deal("2026-07-14", "SAMPLE-A", "SAMPLE INVESTOR TWO", "Sale", "12000 sh @ ₹2000.0"),
+                       _deal("2026-07-21", "SAMPLE-A", "SAMPLE INVESTOR THREE", "Purchase", "9000 sh")])
+    with _World():
+        # the look-up, the news, the deals in one stock, position size and trade cost: a replay of two steps that holds SAMPLE-A and reaches 1 Aug 2026
+        app, r, slug = _tools_app(root / "reads", fetcher=deals)
+        _post(r, slug, "order", {"symbol": "SAMPLE-A", "side": "buy", "qty": 10})
+        _stepped(app, r, slug)
+        _stepped(app, r, slug)
+        q = f"/replay/api/trial/{slug}"
+        st, out["lookup"] = _ask(r, "GET", f"{q}/lookup", {"ticker": "SAMPLE-A", "news": "0"})
+        assert st == 200 and out["lookup"]["position"] and out["lookup"]["announcements_pending"] is True and out["lookup"]["history"]
+        st, out["lookup_unlisted"] = _ask(r, "GET", f"{q}/lookup", {"ticker": "SAMPLE-F", "news": "0"})
+        assert st == 200 and out["lookup_unlisted"]["history"] == [] and out["lookup_unlisted"]["price"] is None and out["lookup_unlisted"]["momentum_summary"]
+        st, body = _ask(r, "GET", f"{q}/lookup", {"ticker": "bad one!", "news": "0"})
+        assert st == 400
+        out["lookup_bad"] = _error(st, body)
+        r.news_client = _NewsRows(ANNOUNCEMENTS)
+        st, out["news"] = _ask(r, "GET", f"{q}/news", {"ticker": "SAMPLE-A"})
+        assert st == 200 and len(out["news"]["announcements"]) == 3
+        r.news_client = _NewsRows(error="NSE did not answer (fixture)")
+        st, out["news_error"] = _ask(r, "GET", f"{q}/news", {"ticker": "SAMPLE-A"})
+        assert st == 200 and out["news_error"]["announcements"] == [] and out["news_error"]["announcements_error"]
+        st, out["deals_stock"] = _ask(r, "GET", f"{q}/deals", {"days": "90", "ticker": "SAMPLE-A"})
+        assert st == 200 and len(out["deals_stock"]["deals"]) == 3 and out["deals_stock"]["ticker"] == "SAMPLE-A"
+        st, out["size"] = _ask(r, "GET", f"{q}/size", {"ticker": "SAMPLE-B", "risk_pct": "1", "max_pct": "10"})
+        assert st == 200 and out["size"]["qty"] > 0 and out["size"]["name_today"] == "Sample Company B" and out["size"]["round_trip_cost"]
+        st, out["size_warning"] = _ask(r, "GET", f"{q}/size", {"ticker": "SAMPLE-E", "risk_pct": "1", "max_pct": "10"})
+        assert st == 200 and out["size_warning"]["warning"]
+        st, out["size_zero"] = _ask(r, "GET", f"{q}/size", {"ticker": "SAMPLE-D", "risk_pct": "1", "max_pct": "0.1"})
+        assert st == 200 and out["size_zero"]["qty"] == 0 and out["size_zero"]["basis"] and "reason" not in out["size_zero"]
+        st, body = _ask(r, "GET", f"{q}/size", {"ticker": "SAMPLE-B", "risk_pct": "0", "max_pct": "10"})
+        assert st == 400
+        out["size_bad"] = _error(st, body)
+        st, out["cost"] = _ask(r, "GET", f"{q}/cost", {"amount": "25000"})
+        assert st == 200 and out["cost"]["total_bps"] > 0
+        st, body = _ask(r, "GET", f"{q}/cost", {"amount": "0"})
+        assert st == 400
+        out["cost_bad"] = _error(st, body)
+
+        # the two tools: a replay on the same day as the look-ups above (1 Aug 2026); a tool's thread is held until its 202 answer is taken
+        gate = Gate()
+        app, r, slug = _tools_app(root / "tools", gate=gate)
+        _stepped(app, r, slug)
+        _stepped(app, r, slug)
+        q = f"/replay/api/trial/{slug}"
+        st, out["tools_none"] = _ask(r, "GET", f"{q}/tools")
+        assert st == 200 and out["tools_none"] == {}
+        begin = threading.Event()
+        real_run = app.run_background
+        app.run_background = lambda kind, fn: real_run(kind, lambda job: (begin.wait(20), fn(job))[1])   # type: ignore[method-assign]
+        try:
+            st, out["tool_job"] = _post(r, slug, "tool", {"kind": "signal_lab", "years": 3})
+        finally:
+            del app.run_background
+        assert st == 202 and out["tool_job"]["kind"] == "replay_tool" and out["tool_job"]["ok"] is None and out["tool_job"]["message"] == ""
+        st, body = _ask(r, "GET", f"{q}/lookup", {"ticker": "SAMPLE-A", "news": "0"})   # the tool holds the replay's lock for as long as it runs
+        assert st == 409
+        out["tool_busy"] = _error(st, body)
+        begin.set()
+        job = app.jobs[out["tool_job"]["id"] - 1]
+        _wait(job)
+        assert job.ok, job.message
+        st, out["tool_done_signal"] = _ask(r, "GET", f"/replay/api/job/{job.id}")
+        assert st == 200 and out["tool_done_signal"]["ok"] is True
+        st, j = _post(r, slug, "tool", {"kind": "factor_backtest", "years": 3})
+        assert st == 202
+        _wait(app.jobs[j["id"] - 1])
+        st, out["tool_done_factor"] = _ask(r, "GET", f"/replay/api/job/{j['id']}")
+        assert out["tool_done_factor"]["ok"] is True, out["tool_done_factor"]
+        st, out["tools"] = _ask(r, "GET", f"{q}/tools")
+        assert st == 200 and set(out["tools"]) == {"signal_lab", "factor_backtest"} and all(v["date"] == out["lookup"]["today"] for v in out["tools"].values())
+        gate.arm()                                                      # a replay step holds the replay: a tool for it answers 409 in the engine's words
+        st, j = _post(r, slug, "step", {"by": "month"})
+        assert st == 202 and gate.entered.wait(10)
+        held = app.jobs[j["id"] - 1]
+        st, body = _post(r, slug, "tool", {"kind": "signal_lab", "years": 3})
+        assert st == 409
+        out["tool_step_busy"] = _error(st, body)
+        gate.let_go()
+        _wait(held)
+        assert held.ok, held.message
+        gate.arm()                                                      # a start held in the screen takes the engine's one exclusive slot: a tool is refused (202, ok false, not recorded)
+        st, c = _ask(r, "POST", "/replay/api/trials", None, _body("Sample replay two", "2026-06-01"))
+        assert st == 202 and gate.entered.wait(10)
+        created = app.jobs[c["id"] - 1]
+        n_jobs = len(app.jobs)
+        st, out["tool_refused"] = _post(r, slug, "tool", {"kind": "signal_lab", "years": 3})
+        assert st == 202 and out["tool_refused"]["ok"] is False and out["tool_refused"]["finished_at"] and len(app.jobs) == n_jobs
+        gate.let_go()
+        _wait(created)
+
+        # Claude's earlier answers: none (no key), two (one on each of two replay days) with a complete blind test, and an interrupted blind test
+        app, r, slug = _tools_app(root / "claude-none")
+        out["claude_none"] = _snapshot(r, slug)
+        assert out["claude_none"]["claude"] == [] and out["claude_none"]["claude_ready"] is False and out["claude_none"]["blind_test"] is None
+        _blind(root / "claude-two")
+        app, r, slug = _tools_app(root / "claude-two", key=KEY, client=_Claude())
+        _stepped(app, r, slug)
+        for _ in range(2):
+            st, entry = _post(r, slug, "ask", {})
+            assert st == 200 and entry["hindsight"] is True, (st, entry)
+            _stepped(app, r, slug)
+        out["claude_two"] = _snapshot(r, slug)
+        assert len(out["claude_two"]["claude"]) == 2 and out["claude_two"]["claude_presses"] == 2 and out["claude_two"]["blind_test"]["partial"] is False
+        from trading_agent.replay import blind
+        blind.save_report(root / "claude-partial", {"run_at": "2026-12-14T10:00:00+05:30", "model": "claude-sample", "complete": False, "planned": [{}, {}, {}, {}, {}], "summary": {
+            "verdict": "no sign that the company's name changed the answer", "cases": 2, "stance_flips": 0, "mean_abs_confidence_gap": 0.0, "net_flips": 0, "net_gap": 0.0,
+            "noise_flips": 1, "mean_noise_gap": 2.0, "possible_hindsight": 0, "hindsight_signature_cases": 0, "scored_cases": 2}}, today="2026-12-14")
+        app, r, slug = _tools_app(root / "claude-partial", key=KEY, client=_Claude())
+        out["blind_partial"] = _snapshot(r, slug)
+        assert out["blind_partial"]["blind_test"]["partial"] is True and "(partial, 2 of 5 cases)" in out["blind_partial"]["blind_test"]["verdict"]
+    return out

@@ -298,3 +298,27 @@ replay's name, in Claude's summary and in SAMPLE-D's company name in the picks.
 | `lookup_price` | `GET lookup?ticker=SAMPLE-A&news=0` on 1 Aug 2026: the order box reads `price` (and checks `today` is the replay day). |
 
 The deals and orders of task 5 are built in replays of their own (after everything above), with a fake fetcher that returns three bulk deals; the 202 answer of a step is taken with its job's thread held, so it never depends on thread timing.
+
+## `replay-tools.json` (the Replay page: look-up, position size, trade cost, the two research tools, Claude's earlier answers)
+
+Built by `build_tools` in `tests/next_replay_answers.py` with the same real engine and fakes as `replay-trial.json`, in replays of their own over the open replay's invented market plus `SAMPLE-F`, which lists on 1 Sep 2026, a month
+after the replay day. Every answer is taken through `ReplayApp.route`. The replay day of the reads is 1 Aug 2026 (two monthly steps from 1 Jun 2026); the replay holds 10 shares of `SAMPLE-A`. A fake NSE announcements client,
+a fake deals fetcher and a fake Anthropic client stand in for the network; nothing else is invented by hand. `tests/test_next_replay.py` rebuilds the file (also while the engine sees another date) and compares it to the last digit.
+
+| Key | What it is |
+|---|---|
+| `lookup` | `GET lookup?ticker=SAMPLE-A&news=0`: `price`, `momentum` and the engine's own `momentum_summary`, 252 days of `history` (`d`, `c`, `ma200`), `announcements_pending: true`, and `position` (`qty`, `avg_entry_price`, `stop`) because the replay holds the stock. |
+| `lookup_unlisted` | the same for `SAMPLE-F` before its listing: `history` empty, `price` null, no `position`, and the engine's clocked words ("... not listed until 2026-09-01") in `momentum` and `momentum_summary`. |
+| `lookup_bad` | text that is not a ticker: 400 in `check_ticker`'s words. |
+| `news` | `GET news?ticker=SAMPLE-A`: three announcements (`at`, `category`, `text`, `file`): a file under `https://example.invalid/`, a `javascript:` file (never a link) and one whose words carry markup. `news_error` is the engine's `announcements_error` when the NSE client fails. |
+| `deals_stock` | `GET deals?days=90&ticker=SAMPLE-A`: every investor's deals in the one stock that were public on the replay day, one with no price and one by an investor that is not followed. |
+| `size`, `size_warning`, `size_zero`, `size_bad` | `GET size`: a share count (with `name_today`, `round_trip_cost`), a stock that stopped trading (the engine's `warning`), a limit too small for one share (`qty` 0 with the engine's `basis`; the engine's `reason` key exists only for a replay with no equity, which a replay cannot reach, so the model test builds that shape by hand and a Python test ties it to `position_size`), and a risk of 0 (400). |
+| `cost`, `cost_bad` | `GET cost?amount=25000` (every charge on the buy and the sell, `charges`, `charges_bps`, `total`, `total_bps`, `slippage_bps_one_way`), and an amount of 0 (400). |
+| `tool_job` | the 202 answer of `POST tool`: kind `replay_tool`, `ok` null, message "". The job's thread is held until this answer is taken, so it never depends on timing. |
+| `tool_busy`, `tool_step_busy` | 409 in the engine's words: a look-up while a tool holds the replay's lock, and a tool while a step holds it. |
+| `tool_done_signal`, `tool_done_factor` | the job route's answers when each tool is done ("signal lab as of 2026-08-01 finished"). |
+| `tool_refused` | a tool while a replay start holds the engine's one exclusive slot: 202 with `ok: false` and a finish time, not recorded, so its `id` is the id the next real job gets. The page never follows it. |
+| `tools`, `tools_none` | `GET tools`: both results (`date`, `years`, `text`, `result`) made on the replay day, and none (`{}`). Memory only, lost when the dashboard restarts. |
+| `claude_none`, `claude_two`, `blind_partial` | snapshots: no earlier answer and no key, two earlier answers (one per replay day, both `hindsight: true`) with a complete blind test, and an interrupted blind test whose verdict ends "(partial, 2 of 5 cases)". |
+
+What the engine does not supply, so the page shows "Not available" or nothing: the company's name in a look-up (`name` is always null), a price on a deal that carries none, an ATR for a stock with too little history.
