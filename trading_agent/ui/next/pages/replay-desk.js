@@ -3,7 +3,7 @@
 // file draws them, escapes every piece of engine text, and wires the events the view forwards (on(type, event, ctx)).
 // It is practice money on past prices: nothing here reaches Groww, a real order, an approval, a setting or the kill switch. Every change it asks for goes through ctx.change of the view, which
 // holds the rule that one change is in flight at a time, on a replay that is open, idle and not ended; every read goes through ctx.read, which drops an answer that lands after the page was left
-// or the replay day changed. This file calls the replay service only inside those two, and never holds a dialog of its own.
+// or the replay day changed. This file holds no replay service: reads go through ctx.read with ctx.api (reads only), a change is asked for with ctx.change({kind, body, ...}) which the view makes itself, and it never holds a dialog of its own.
 //  - a practice order and Sell all: Place opens the shell's confirmation (practice money, the replay day, the day's close, "nothing reaches Groww", the exact symbol, side and amount or quantity);
 //    No sends nothing; Yes makes the view read the replay again and send nothing if it ended or its day moved; then exactly one request, never resent. Enter in any box never places an order.
 //    An unknown outcome (no answer, no contact, an unreadable answer) says the order may have gone through and the replay is read again; a refusal or a 409 is shown in the engine's words.
@@ -17,7 +17,7 @@
   function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
   var F = lib("Format", "../components/format.js");
 
-  var SEARCH_MS = 250, PRICE_MS = 350, MIN_CHARS = 2, MAX_OPTIONS = 8;
+  var SEARCH_MS = 250, PRICE_MS = 350, MIN_CHARS = 2, MIN_LOOKUP = 3, MAX_OPTIONS = 8;
   var MAY = "The order may have gone through. Check Your portfolio below; nothing was sent again.";
 
   function esc(v) { return F.esc(F.shown(v)); }
@@ -31,7 +31,7 @@
   function td(text, align, tone) { return "<td" + (align ? ' data-align="' + align + '"' : "") + (tone ? ' data-tone="' + F.esc(tone) + '"' : "") + ">" + esc(text) + "</td>"; }
 
   function create(deps) {
-    var Replay = deps.Replay, M = deps.Model, Research = deps.Research, Toast = deps.Toast, Address = deps.Address, win = deps.win, hist = deps.history;
+    var M = deps.Model, Research = deps.Research, Toast = deps.Toast, Address = deps.Address, win = deps.win, hist = deps.history;
     var st = fresh(null, null), timers = {search: null, price: null};
 
     function fresh(page, slug) {
@@ -54,10 +54,9 @@
     function priceText() {
       var p = st.price;
       if (!p) return "";
-      var day = F.day(p.day) || F.NA;
-      if (p.state === "loading") return "Looking up the close on " + day + "…";
+      if (p.state === "loading") return "Looking up the latest close as of " + (F.day(p.day) || F.NA) + "…";
       if (p.state === "error") return p.message;
-      return "Close on " + day + ": " + F.inr(isNum(p.price) ? p.price : null);
+      return M.closeLabel(p.closeDay) + ": " + F.inr(isNum(p.price) ? p.price : null);
     }
     function paintPrice(ctx) { var el = part(ctx, "[data-price]"); if (el) el.textContent = priceText(); }
     function paintNote(ctx) { var el = part(ctx, "[data-note]"); if (el) el.textContent = st.note; }
@@ -73,13 +72,13 @@
     // ---- the day's close under the box ---------------------------------------------------------------------------------------------
     function lookupPrice(ctx, sym) {
       var S = st, seq = ++S.seqPrice, day = ctx.day;
-      S.price = {symbol: sym, day: day, state: "loading", price: null, message: ""}; paintPrice(ctx);
-      ctx.read(function () { return Replay.lookup(ctx.slug, sym, {news: false}); }).then(function (res) {
+      S.price = {symbol: sym, day: day, state: "loading", price: null, closeDay: null, message: ""}; paintPrice(ctx);
+      ctx.read(function () { return ctx.api.lookup(ctx.slug, sym, {news: false}); }).then(function (res) {
         if (res === null || st !== S || seq !== S.seqPrice) return;
         var d = res.ok === true && isObj(res.data) ? res.data : null;
         if (d && d.today !== day) { S.price = null; paintPrice(ctx); return; }   // another day's price is never shown
-        if (d) S.price = {symbol: sym, day: day, state: "ready", price: isNum(d.price) ? d.price : null, message: ""};
-        else S.price = {symbol: sym, day: day, state: "error", price: null, message: res.ok === false && typeof res.message === "string" && res.message.trim() !== "" ? res.message : "The price could not be read."};
+        if (d) S.price = {symbol: sym, day: day, state: "ready", price: isNum(d.price) ? d.price : null, closeDay: M.lastCloseDay(d), message: ""};
+        else S.price = {symbol: sym, day: day, state: "error", price: null, closeDay: null, message: res.ok === false && typeof res.message === "string" && res.message.trim() !== "" ? res.message : "The price could not be read."};
         paintPrice(ctx);
       });
     }
@@ -94,20 +93,25 @@
         paintSuggest(ctx);
       });
     }
+    function known(ctx, S, sym) {
+      var held = ((ctx.snap && ctx.snap.you && ctx.snap.you.positions) || []).some(function (p) { return isObj(p) && p.symbol === sym; });
+      return held || S.opts.some(function (o) { return o.symbol === sym; });
+    }
     function onSymbolTyped(ctx, value) {
       var S = st;
       clearTimers(); S.seqSearch++; S.seqPrice++; S.opts = []; S.price = null; paintSuggest(ctx); paintPrice(ctx);
       var text = typeof value === "string" ? value.trim() : "";
       if (Array.from(text).length >= MIN_CHARS) timers.search = deps.setTimeout(function () { runSearch(ctx, S, text); }, SEARCH_MS);
       var sym = M.validSymbol(text);
-      if (sym !== null && sym.length >= MIN_CHARS) timers.price = deps.setTimeout(function () { timers.price = null; if (st === S && ctx.alive()) lookupPrice(ctx, sym); }, PRICE_MS);
+      // a price is asked for only when what is typed is a whole ticker: at least 3 characters, or exactly one the page itself offered (a suggestion) or a stock you hold
+      if (sym !== null && sym.length >= MIN_CHARS) timers.price = deps.setTimeout(function () { timers.price = null; if (st === S && ctx.alive() && (sym.length >= MIN_LOOKUP || known(ctx, S, sym))) lookupPrice(ctx, sym); }, PRICE_MS);
     }
     // a stock chosen from a suggestion, a deal or a pick: it fills the box (never an order) and asks for the day's close
     function fill(ctx, symbol, side) {
       var sym = M.validSymbol(symbol);
       if (sym === null || !ctx.alive() || ctx.ended || ctx.busy()) return;
       clearTimers(); st.seqSearch++; st.opts = [];
-      st.form.symbol = sym; st.form.amount = ""; st.form.qty = ""; if (side === "buy" || side === "sell") st.form.side = side;
+      st.form.symbol = sym; st.form.amount = ""; st.form.qty = ""; st.note = ""; if (side === "buy" || side === "sell") st.form.side = side;
       ctx.redraw("rp-order"); focusField(ctx, "amount"); lookupPrice(ctx, sym);
     }
 
@@ -126,9 +130,9 @@
       var text = typeof res.message === "string" && res.message.trim() !== "" ? res.message : "The request did not go through.";
       setNote(ctx, text); if (res.failed === true) toast(text);
     }
-    function change(ctx, kind, spec, ok) {   // the one place a change is asked for: the view holds the rules, this holds what to say about the answer
+    function change(ctx, spec, ok) {   // the one place a change is asked for: the view holds the rules and makes the POST, this holds what to say about the answer
       var S = st;
-      ctx.change(kind, spec).then(function (res) { done(ctx, S, res, ok); });
+      ctx.change(spec).then(function (res) { done(ctx, S, res, ok); });
     }
     function sendOrder(ctx, body, dialog) {
       var ok = function (answer) {
@@ -136,14 +140,14 @@
         cleared(ctx); setNote(ctx, text); info(text);
       };
       ok.clear = function () { cleared(ctx); };
-      change(ctx, "order", {dialog: dialog, day: ctx.day, valid: validOrder, send: function () { return Replay.order(ctx.slug, body); }}, ok);
+      change(ctx, {kind: "order", body: body, dialog: dialog, day: ctx.day, valid: validOrder}, ok);
     }
     function place(ctx) {
       if (!ctx.alive() || ctx.ended || ctx.busy()) return;
       var chk = M.orderCheck(fields(ctx), ctx.snap);
       if (!chk.ok) { setNote(ctx, chk.message); return; }
       setNote(ctx, "");
-      var p = st.price, price = p && p.state === "ready" ? {symbol: p.symbol, day: p.day, price: p.price} : null;
+      var p = st.price, price = p && p.state === "ready" ? {symbol: p.symbol, day: p.day, price: p.price, closeDay: p.closeDay} : null;
       sendOrder(ctx, chk.body, M.orderConfirmation(chk.body, ctx.snap, price));
     }
     function sellAll(ctx, symbol) {
@@ -154,7 +158,7 @@
       if (!row || !raw) return;
       var body = {symbol: symbol, side: "sell", qty: row.sellQty};
       setNote(ctx, "");
-      sendOrder(ctx, body, M.orderConfirmation(body, ctx.snap, {symbol: symbol, day: ctx.day, price: raw.current_price}, {sellAll: true}));
+      sendOrder(ctx, body, M.orderConfirmation(body, ctx.snap, {symbol: symbol, day: ctx.day, price: raw.current_price, closeDay: raw.last_trade}, {sellAll: true}));
     }
 
     // ---- auto-sell ----------------------------------------------------------------------------------------------------------------------
@@ -164,7 +168,7 @@
       var turn = !(ctx.snap && ctx.snap.trial && ctx.snap.trial.auto_stop === true);
       var ok = function (answer) { var text = "Auto-sell is now " + (answer.auto_stop ? "on" : "off") + "."; setNote(ctx, text); info(text); };
       ok.unknown = "The answer did not arrive, so auto-sell may or may not have changed. The switch shows what the dashboard has.";
-      change(ctx, "autosell", {dialog: turn ? M.autoSellConfirmation(ctx.snap) : null, valid: validAuto, send: function () { return Replay.autoStop(ctx.slug, turn); }}, ok);
+      change(ctx, {kind: "auto-stop", body: {on: turn}, dialog: turn ? M.autoSellConfirmation(ctx.snap) : null, valid: validAuto}, ok);
     }
 
     // ---- drawing -------------------------------------------------------------------------------------------------------------------------
@@ -180,7 +184,7 @@
         var stop = r.stop + (r.stopHit ? " · reached" : "");
         return '<tr data-symbol="' + F.esc(r.symbol) + '"><th scope="row">' + esc(r.symbol) + (r.suspended ? ' <span class="rp-pill">' + F.esc(r.suspended) + "</span>" : "") + "</th>" + td(r.qty, "right") + td(r.buy, "right") + td(r.price, "right") + td(r.value, "right") +
           td(r.pl, "right", r.plTone) + td(r.plPct, "right", r.plPctTone) + td(stop, "right", r.stopHit ? "loss" : null) +
-          "<td>" + (r.sellable ? '<button type="button" class="ov-button rp-sellall" data-sell-all="' + F.esc(r.symbol) + '" aria-label="Sell all ' + F.esc(r.symbol) + ' in this replay">Sell all…</button>' : "") + "</td></tr>";
+          "<td>" + (r.sellable ? '<button type="button" class="ov-button rp-sellall" data-sell-all="' + F.esc(r.symbol) + '" aria-label="Sell all ' + F.esc(r.symbol) + ' in this replay">Sell all…</button>' : r.noSell ? '<span class="rp-sub">' + F.esc(r.noSell) + "</span>" : "") + "</td></tr>";
       }).join("");
       return {state: "ready", body: body + table("Your portfolio", head, rows)};
     }
@@ -210,7 +214,7 @@
     }
     function fetchDeals(ctx, S, D, key) {
       D.pending = true;
-      ctx.read(function () { return Replay.deals(ctx.slug, {days: 30}); }).then(function (res) {
+      ctx.read(function () { return ctx.api.deals(ctx.slug, {days: 30}); }).then(function (res) {
         if (res === null || st !== S || D.key !== key) { if (st === S && D.key === key) D.pending = false; return; }
         D.pending = false; D.res = res;
         ctx.redraw("rp-deals");
@@ -298,8 +302,8 @@
     var I = window.IDEV;
     I.ReplayDesk = api;
     I.ReplaySections = Array.isArray(I.ReplaySections) ? I.ReplaySections : [];
-    if (I.ReplayService && I.ReplayDeskModel && I.ResearchService && I.Address) {
-      create({Replay: I.ReplayService, Model: I.ReplayDeskModel, Research: I.ResearchService, Toast: I.Toast, Address: I.Address, win: window, history: window.history,
+    if (I.ReplayDeskModel && I.ResearchService && I.Address) {
+      create({Research: {search: function (q) { return I.ResearchService.search(q); }}, Model: I.ReplayDeskModel, Research: I.ResearchService, Toast: I.Toast, Address: I.Address, win: window, history: window.history,
         setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); }}).forEach(function (e) { I.ReplaySections.push(e); });
     }
   }

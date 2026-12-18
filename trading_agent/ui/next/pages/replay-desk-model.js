@@ -39,11 +39,12 @@
       var pl = sg(p.unrealized_pl, "inr"), mine = null;
       table.forEach(function (r) { if (isObj(r) && r.symbol === p.symbol && isObj(r.you)) mine = r.you; });
       var pp = mine && isNum(mine.pl_pct) ? sg(mine.pl_pct, "pct") : {text: NA, tone: "none"};
-      var qty = isNum(p.qty) && p.qty > 0 ? p.qty : null;
+      var qty = isNum(p.qty) && p.qty > 0 ? p.qty : null, sold = isNum(p.sellable_qty) ? (p.sellable_qty > 0 ? p.sellable_qty : null) : qty, susp = p.suspended === true;   // the engine's own sellable quantity when it gives one
       return {symbol: text(p.symbol), suspended: p.suspended === true ? (F.day(p.last_trade) ? "suspended: last traded " + F.day(p.last_trade) : "suspended") : null,
         qty: F.number(isNum(p.qty) ? p.qty : null), buy: F.inr(isNum(p.avg_entry_price) ? p.avg_entry_price : null), price: F.inr(isNum(p.current_price) ? p.current_price : null),
         value: F.inr(isNum(p.market_value) ? p.market_value : null), pl: pl.text, plTone: pl.tone, plPct: pp.text, plPctTone: pp.tone,
-        stop: F.inr(isNum(p.stop) ? p.stop : null), stopHit: isNum(p.stop) && isNum(p.current_price) && p.current_price <= p.stop, sellable: !e && qty !== null && typeof p.symbol === "string", sellQty: qty};
+        stop: F.inr(isNum(p.stop) ? p.stop : null), stopHit: isNum(p.stop) && isNum(p.current_price) && p.current_price <= p.stop, sellable: !e && !susp && sold !== null && typeof p.symbol === "string", sellQty: sold,
+        noSell: !e && susp ? "Cannot be sold: " + (F.day(p.last_trade) ? "last traded " + F.day(p.last_trade) + ", suspended or delisted on the replay date" : "suspended or delisted on the replay date") : ""};
     });
     return {state: "ready", account: {total: F.inr(isNum(y.equity) ? y.equity : null), cash: F.inr(isNum(y.cash) ? y.cash : null)}, rows: rows, empty: rows.length ? null : NO_STOCKS, day: F.day(dayOf(snap)) || NA};
   }
@@ -74,14 +75,17 @@
     return body.qty !== undefined ? verb + " " + F.number(body.qty) + " × " + body.symbol : verb + " " + F.inr(body.notional) + " of " + body.symbol;
   }
   function replayRows(snap) { return [{label: "Replay", value: text(snap.trial.name)}, {label: "Replay date", value: F.day(dayOf(snap)) || NA}]; }
+  // the label of a price: the day the engine says it is the close of (a stock's last trade day, or the last bar of its look-up), never the replay day by assumption
+  function closeLabel(closeDay) { return typeof closeDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(closeDay) && F.day(closeDay) !== closeDay ? "Close on " + F.day(closeDay) : "Latest close"; }
+  function lastCloseDay(d) { var a = isObj(d) && isObj(d.momentum) ? d.momentum.as_of : null; return typeof a === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a) && F.day(a) !== a ? a : null; }
   function orderConfirmation(body, snap, price, opts) {
     var day = F.day(dayOf(snap)) || NA, usable = isObj(price) && price.symbol === body.symbol && price.day === dayOf(snap) && isNum(price.price);
-    var rows = replayRows(snap).concat([{label: "Order", value: orderWords(body)}, {label: "Close on " + day, value: F.inr(usable ? price.price : null)},
+    var rows = replayRows(snap).concat([{label: "Order", value: orderWords(body)}, {label: usable ? closeLabel(price.closeDay) : "Latest close", value: F.inr(usable ? price.price : null)},
       {label: "Your cash in this replay", value: F.inr(isNum(snap.you && snap.you.cash) ? snap.you.cash : null)}]);
     var sellAll = isObj(opts) && opts.sellAll === true;
     return {title: sellAll ? "Sell all " + F.number(body.qty) + " " + body.symbol + " in this replay?" : "Place a practice order in this replay?",
-      body: "Practice money · replay day " + day + " · fills at that day's close · nothing reaches Groww. It fills at the close of " + day + ", whole shares, with Indian delivery charges taken. Practice money inside this replay only: it is never sent to Groww.",
-      rows: rows, confirmLabel: "Place practice order"};
+      body: "Practice money inside this replay only · replay day " + day + " · fills at that day's close, whole shares, with Indian delivery charges taken · nothing reaches Groww.",
+      rows: rows, confirmLabel: sellAll ? "Sell all (practice)" : "Place practice order"};
   }
   function autoSellConfirmation(snap) {
     return {title: "Auto-sell at your trailing stops?", body: "During each step, any position of yours at or below its trailing stop is sold at that day's close. Practice money inside this replay only.", rows: replayRows(snap), confirmLabel: "Turn on"};
@@ -130,7 +134,7 @@
       empty: rows.length ? null : all.length ? "No deals by the selected investor in the window." : "No deals by " + names.join(", ") + " were public in the " + days + " days before this date."};
   }
 
-  var api = {you: you, validSymbol: validSymbol, orderCheck: orderCheck, orderConfirmation: orderConfirmation, autoSellConfirmation: autoSellConfirmation, picks: picks, deals: deals,
+  var api = {closeLabel: closeLabel, lastCloseDay: lastCloseDay, you: you, validSymbol: validSymbol, orderCheck: orderCheck, orderConfirmation: orderConfirmation, autoSellConfirmation: autoSellConfirmation, picks: picks, deals: deals,
     NO_STOCKS: NO_STOCKS, DEALS_NOTE: DEALS_NOTE, BAD_TICKER: BAD_TICKER, ENDED: ENDED};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ReplayDeskModel = api; }

@@ -13,11 +13,14 @@
 //  - after every read the shell is told the replay day (setContextDay); leaving cancels every poll and clears it.
 // Hooks for the later tasks (5 to 7): the slots rp-you, rp-order, rp-deals, rp-picks, rp-tools, rp-lookup, rp-size, rp-cost and rp-claude, filled by entries pushed onto
 // window.IDEV.ReplaySections: {id, title, draw(snap, ctx) -> {state, message, body}, on(type, event, ctx)?}; absent: "Not on this page yet". The ctx of a draw is
-// {slug, page, snap, ended, day, halted (all read live), busy(), alive(), redraw(id), slot(id), change(kind, spec), read(fn)}. A section never sends a change of its own and never reads
-// on its own: it goes through the view so that one change is in flight at a time, on a replay that is open, idle and not ended, whatever the section does:
-//  - ctx.change(kind, {dialog?, day?, send, valid?}) -> Promise: refused (nothing sent, {ok: false, refused: true, message}) unless this view is alive, idle, on this slug, not ended (read now)
+// {slug, page, snap, ended, day, halted (all read live), busy(), alive(), redraw(id), slot(id), change({kind, body, ...}), read(fn), api}. A section holds NO service that can change a replay:
+// `api` is a frozen object of reads only (lookup, news, deals, size, cost, tools, job), so a section cannot send a POST however it names or aliases a call; the one way to change a replay is
+// ctx.change, and the VIEW makes that POST itself, with exactly the body given, so that one change is in flight at a time, on a replay that is open, idle and not ended, whatever the section does:
+//  - ctx.change({kind, body, dialog?, day?, valid?, reread?}) -> Promise: `kind` is one of order, auto-stop or tool (the view's own table; `ask` is not in it yet, step and End are the view's
+//    own buttons), `body` the request's fields. Refused (nothing sent, {ok: false, refused: true, message}) unless this view is alive, idle, on this slug, not ended (read now)
 //    and, when `day` is given, on that day. With `dialog` it asks first (No: {cancelled: true}), then reads the replay again and sends nothing if it ended, moved or cannot be read ({notSent: true}).
-//    Then it runs send() exactly once, never again, with every step, End and later slot off, and answers {ok: true, answer} (the section's own handlers run before the replay is drawn again),
+//    Then the view makes the POST exactly once, never again, with every step, End and later slot off, and answers {ok: true, answer} (the section's own handlers run before the replay is drawn again;
+//    `reread: false` leaves it unread, for a tool, which runs as a job that holds the replay's lock),
 //    {ok: false, failed: true, status, message} (the engine's words; nothing known to have changed), {ok: false, unknown: true, message} (no answer, no contact, an unreadable 2xx, or an
 //    answer `valid(answer)` refuses: it may have been done; the replay is read again) or {ok: false, stale: true} (the page was left: the answer is not given to the section).
 //  - ctx.read(fn) -> Promise of {ok, data} or {ok: false, status, message}, or null when the view was left or the slug or day changed meanwhile.
@@ -43,6 +46,13 @@
     "rp-size": "Position size", "rp-cost": "Trade cost", "rp-claude": "Ask Claude about this day"};
   var WAITING_FOR = "Wait for the current action to finish.";
   var STEPS = [["week", "+1 week"], ["month", "+1 month"], ["year", "+1 year"]];
+  // the changes a section may ask for, and what the view sends for each: the service's own POST, with the body's fields (an ask is not here yet; a step and End are the view's own buttons)
+  var CHANGES = {
+    "order": function (R, s, b) { return R.order(s, b); },
+    "auto-stop": function (R, s, b) { return R.autoStop(s, b.on); },
+    "tool": function (R, s, b) { return R.tool(s, b.kind, b.years); }
+  };
+  var READS = ["lookup", "news", "deals", "size", "cost", "tools", "job"];
 
   function esc(v) { return F.esc(F.shown(v)); }   // a figure or a name the engine should have given: nothing there reads Not available
   function plain(v) { return typeof v === "string" ? F.esc(v) : ""; }   // an optional text: nothing there renders nothing
@@ -96,6 +106,7 @@
     var phase = "idle";   // idle | confirming (the dialog is open) | checking (End: the replay is read again) | ending (the End request is out) | stepping (the step request is out) | watching (its job) | reading (the replay is read again)
     var outstanding = null, outstandingSlug = null;   // "step" or "end" while a change request has no answer yet; kept across leave(), so a second one is never sent behind it
     var progress = "", notices = {stopped: null, running: []}, onClick = null, onScroll = null, others = {};
+    var readApi = Object.freeze(READS.reduce(function (o, n) { o[n] = function () { var R = deps.Replay; return R[n].apply(R, arguments); }; return o; }, {}));   // the reads a section may make: late-bound, no POST
     var followedStore = {};   // slug -> {res, p, failed}: the deals summary of an ended replay, asked for once
 
     function busy() { return phase !== "idle" || (outstanding !== null && outstandingSlug === slug); }
@@ -191,7 +202,7 @@
     function ctxFor(mine) {
       var mySlug = slug, c = {slug: mySlug, page: mine, busy: busy, alive: function () { return alive && mine === token; }, redraw: drawLater,
         slot: function (id) { return alive && mine === token && LATER.indexOf(id) >= 0 ? slot(id) : null; },
-        change: function (kind, spec) { return change(mine, mySlug, kind, spec); }, read: function (fn) { return readFor(mine, mySlug, fn); }};
+        change: function (spec) { return change(mine, mySlug, spec); }, read: function (fn) { return readFor(mine, mySlug, fn); }, api: readApi};
       // what a section reads off its context is read when it asks, never as it was when it was drawn
       Object.defineProperty(c, "snap", {enumerable: true, get: function () { return alive && mine === token ? snap : null; }});
       Object.defineProperty(c, "ended", {enumerable: true, get: function () { return alive && mine === token ? ended(snap) : true; }});
@@ -378,15 +389,17 @@
     // ---- a change a later section asks for -------------------------------------------------------------------------------------------
     var STALE = {ok: false, stale: true};
     function refused(text) { return {ok: false, refused: true, message: text}; }
-    function change(mine, mySlug, kind, spec) {
+    function change(mine, mySlug, spec) {
       spec = isObj(spec) ? spec : {};
       if (!alive || mine !== token || mySlug !== slug || !snap) return Promise.resolve(STALE);
-      if (typeof spec.send !== "function") return Promise.resolve(refused("There is nothing to send."));
+      var kind = spec.kind;
+      if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(CHANGES, kind)) return Promise.resolve(refused("That is not a change a section may ask for."));
+      if (!isObj(spec.body)) return Promise.resolve(refused("There is nothing to send."));
       if (busy()) return Promise.resolve(refused(WAITING_FOR));
       if (ended(snap)) return Promise.resolve(refused("This replay has ended; it is read-only."));
       if (spec.day !== undefined && spec.day !== null && spec.day !== snap.trial.clock) return Promise.resolve(refused("This replay moved to " + (F.day(snap.trial.clock) || F.NA) + "; nothing was sent."));
       var shown = snap, p;
-      if (!isObj(spec.dialog)) return new Promise(function (resolve) { transmit(mine, kind, spec, resolve); });
+      if (!isObj(spec.dialog)) return new Promise(function (resolve) { transmit(mine, mySlug, kind, spec, resolve); });
       phase = "confirming"; notices.running = []; sync();
       try { p = Promise.resolve(Dialog.open(spec.dialog)); } catch (e) { p = Promise.resolve(false); }
       return new Promise(function (resolve) {
@@ -403,15 +416,15 @@
               var text = ended(now) ? "This replay has already ended, so nothing was sent." : "This replay moved to " + (F.day(now.trial.clock) || F.NA) + " while you were deciding, so nothing was sent.";
               phase = "idle"; say(text); show(now); resolve({ok: false, notSent: true, message: text}); return;
             }
-            transmit(mine, kind, spec, resolve);
+            transmit(mine, mySlug, kind, spec, resolve);
           });
         }, function () { if (alive && mine === token) { phase = "idle"; sync(); } resolve(STALE); });
       });
     }
-    function transmit(mine, kind, spec, resolve) {   // the one send: never again, whatever the answer is
+    function transmit(mine, mySlug, kind, spec, resolve) {   // the one send, made by the view itself: never again, whatever the answer is
       var p;
       phase = "changing"; outstanding = kind; outstandingSlug = slug; sync();
-      try { p = Promise.resolve(spec.send()); } catch (e) { p = Promise.reject(e); }
+      try { p = Promise.resolve(CHANGES[kind](deps.Replay, mySlug, spec.body)); } catch (e) { p = Promise.reject(e); }
       p.then(function (answer) {
         outstanding = null;
         if (!alive || mine !== token) { resolve(STALE); late(mine); return; }
@@ -419,6 +432,7 @@
         if (typeof spec.valid === "function") { try { good = spec.valid(answer) === true; } catch (e) { good = false; } }
         if (!good) { say(NOT_UNDERSTOOD); resolve({ok: false, unknown: true, message: NOT_UNDERSTOOD}); reread(mine); return; }
         resolve({ok: true, answer: answer});   // the section's handlers run before the replay is drawn again
+        if (spec.reread === false) { phase = "idle"; sync(); return; }
         reread(mine);
       }, function (e) {
         outstanding = null;
