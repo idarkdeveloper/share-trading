@@ -21,6 +21,7 @@
   var WAIT = "Wait for the current action to finish.";
   var OTHER_DAY = "That answer was for another replay day, so it is not shown. Check again.";
   var UNKNOWN_TOOL = "The answer did not arrive, so the tool may be running on the server. Nothing was sent again. Use Reload results to see whether it finished.";
+  var HELD = "A replay job is running on the server (see the line at the top). These buttons come back when it finishes.";
   var TOOLS_OFF = "This replay has ended, so the tools are off. Results made on its last day, if any, are shown below.";
 
   function esc(v) { return F.esc(F.shown(v)); }
@@ -54,7 +55,6 @@
     function sync(ctx) {
       if (st.page === ctx.page && st.slug === ctx.slug && st.day === ctx.day) return;
       clearTimers(); dropChart();
-      if (st.tools.watcher) { st.tools.watcher.cancel(); }
       st = fresh(ctx.page, ctx.slug); st.day = ctx.day;
     }
     function toast(text) { if (Toast && typeof Toast.show === "function") Toast.show(text, "warning"); }
@@ -124,7 +124,7 @@
       var m = M.lookup(L.res, null, null);
       if (m.state !== "ready") return '<p class="section-error">' + F.esc(m.message) + "</p>";
       var held = m.position ? '<p class="rp-line-text">Your holding: ' + esc(m.position.qty) + " shares, bought at " + esc(m.position.cost) + ", trailing stop " + esc(m.position.stop) + ".</p>" : "";
-      return '<div class="rp-lk"><p class="rp-line-text"><b>' + esc(m.ticker) + "</b> · " + esc(m.price) + " · as of " + esc(m.day) + (m.verdict ? ' · <span class="rp-pill" data-tone="' + F.esc(m.verdictTone) + '">' + F.esc(m.verdict) + "</span>" : "") + "</p>" +
+      return '<div class="rp-lk"><p class="rp-line-text"><b>' + esc(m.ticker) + "</b> · " + esc(m.price) + " · " + (m.closeDay ? "close on " + esc(F.day(m.closeDay)) : "latest close") + (m.verdict ? ' · <span class="rp-pill" data-tone="' + F.esc(m.verdictTone) + '">' + F.esc(m.verdict) + "</span>" : "") + "</p>" +
         (m.summary ? '<p class="rp-line-text">' + F.esc(m.summary) + "</p>" : "") + held + '<div class="rp-actions">' + button("sizeof", "Position size") + "</div>" +
         '<div class="rp-chart" data-chart="lookup"></div>' +
         '<h3 class="rp-sub">NSE announcements, last 60 days</h3><div data-news></div><h3 class="rp-sub">Disclosed deals in this stock</h3><div data-deals></div></div>';
@@ -234,7 +234,7 @@
       if (m.state !== "ready") return '<p class="section-error">' + F.esc(m.message) + "</p>";
       var head = [["Charge"], ["Buy", "right"], ["Sell", "right"]].map(function (h) { return th(h[0], h[1]); }).join("");
       var rows = m.rows.map(function (r) { return '<tr><th scope="row">' + F.esc(r.label) + "</th>" + td(r.buy, "right") + td(r.sell, "right") + "</tr>"; }).join("");
-      return '<p class="rp-line-text">For ' + esc(m.amount) + " on " + esc(F.day(C.day)) + "</p>" + table("Charges for one buy and one sell", head, rows) +
+      return '<p class="rp-line-text">For ' + esc(m.amount) + ", under the replay's delivery charges (the same on every day)</p>" + table("Charges for one buy and one sell", head, rows) +
         '<dl class="rp-kv"><div><dt>Charges, round trip</dt><dd>' + esc(m.charges) + "</dd></div><div><dt>" + F.esc(m.slippage) + "</dt><dd>" + esc(m.total) + "</dd></div></dl>" +
         '<p class="rp-note">' + F.esc(m.breakEven) + "</p>" + (!ctx.ended && C.day === ctx.day ? '<div class="rp-actions">' + button("usecost", "Use on order") + "</div>" : "");
     }
@@ -295,13 +295,13 @@
       sync(ctx);
       var T = st.tools, ended = ctx.ended;
       if (!T.loaded && !T.pending && !ctx.busy()) loadTools(ctx);
-      var m = T.res && T.res.ok === true ? M.tools(T.res, {day: ctx.day}) : null, running = T.running !== null;
+      var m = T.res && T.res.ok === true ? M.tools(T.res, {day: ctx.day}) : null, elsewhere = ctx.held === true, running = T.running !== null || elsewhere;
       var results = !T.res ? '<p class="rp-note" role="status">Reading what was run on this replay day…</p>' : T.res.ok !== true ? '<p class="section-error">' + F.esc(failText(T.res)) + "</p>" :
         m.items.length ? m.items.map(function (i) { return '<h3 class="rp-sub">' + F.esc(i.title) + '</h3><pre class="rp-pre" tabindex="0" role="region" aria-label="' + F.esc(i.title) + '">' + F.esc(i.text) + "</pre>"; }).join("") : '<p class="rp-note">' + F.esc(m.empty) + "</p>";
       var controls = ended ? '<p class="rp-note">' + F.esc(TOOLS_OFF) + "</p>" :
         '<div class="rp-form">' + field("rp-t-years", "years", "Years of history (1 to 5)", T.years, 'inputmode="numeric"') + "</div>" +
         '<div class="rp-actions">' + button("runsignal", "Run signal lab", running ? " disabled" : "") + button("runfactor", "Run factor backtest", running ? " disabled" : "") + button("reload", "Reload results", running ? " disabled" : "") +
-        '<span class="rp-status" data-note role="status" aria-live="polite">' + F.esc(T.status) + "</span></div>";
+        '<span class="rp-status" data-note role="status" aria-live="polite">' + F.esc(elsewhere && T.running === null ? HELD : T.status) + "</span></div>";
       return {state: "ready", body: '<p class="rp-note">Both tools use the stocks and prices known on ' + esc(F.day(ctx.day)) + " only. Neither uses AI; each can take a while.</p>" + controls + results + '<p class="rp-note">' + F.esc(M.TOOLS_NOTE) + "</p>"};
     }
     function validJob(a) { return isObj(a) && a.kind === "replay_tool" && typeof a.id === "number" && isFinite(a.id); }
@@ -315,36 +315,23 @@
       var chk = M.years(T.years);
       if (!chk.ok) { toolStatus(ctx, S, chk.message); return; }
       T.running = kind; T.status = M.TOOL_START; ctx.redraw("rp-tools");
-      ctx.change({kind: "tool", body: {kind: kind, years: chk.years}, day: ctx.day, valid: validJob, reread: false}).then(function (res) {
+      ctx.change({kind: "tool", body: {kind: kind, years: chk.years}, day: ctx.day, valid: validJob, reread: false, onProgress: function (text) { if (st === S && T.running !== null) toolStatus(ctx, S, text); }}).then(function (res) {
         if (st !== S || !res || res.stale === true) return;
-        if (res.ok === true) { follow(ctx, S, res.answer); return; }
+        if (res.ok === true) { finished(ctx, S, res.answer); return; }
         T.running = null;
         if (res.unknown === true) T.status = UNKNOWN_TOOL;
         else { T.status = typeof res.message === "string" && res.message.trim() !== "" ? res.message : "The request did not go through."; if (res.failed === true) toast(T.status); }
         ctx.redraw("rp-tools");
       });
     }
-    function follow(ctx, S, job) {
-      var T = S.tools, day = ctx.day, w = null;
-      var read = function (id) {
-        if (st !== S || !ctx.alive() || ctx.day !== day) { if (w) w.cancel(); return new Promise(function () {}); }   // another page or another replay day: this job is not followed any more
-        return ctx.read(function () { return ctx.api.job(id); }).then(function (r) {
-          if (r === null) { if (w) w.cancel(); return new Promise(function () {}); }
-          if (r.ok === true) return r.data;
-          throw r;
-        });
-      };
-      w = Jobs.watch({job: job, kind: "replay_tool", read: read, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, onProgress: function (text) { if (st === S && T.watcher === w) toolStatus(ctx, S, text); }});
-      T.watcher = w;
-      w.done.then(function (end) {
-        if (st !== S || T.watcher !== w) return;
-        T.watcher = null; T.running = null;
-        var good = isObj(end) && end.ok === true, text = isObj(end) && typeof end.message === "string" && end.message.trim() !== "" ? end.message : (good ? "The tool finished." : "The tool did not go through.");
-        T.status = text;
-        if (!good) toast(text);
-        ctx.redraw("rp-tools");
-        if (good) { T.loaded = false; T.res = null; loadTools(ctx); }
-      });
+    function finished(ctx, S, end) {   // the view followed the job and hands over its last answer
+      var T = S.tools;
+      T.running = null;
+      var good = isObj(end) && end.ok === true, text = isObj(end) && typeof end.message === "string" && end.message.trim() !== "" ? end.message : (good ? "The tool finished." : "The tool did not go through.");
+      T.status = text;
+      if (!good) toast(text);
+      ctx.redraw("rp-tools");
+      if (good) { T.loaded = false; T.res = null; loadTools(ctx); }
     }
 
     // ---- Claude's earlier answers (read only) ----------------------------------------------------------------------------------------------------

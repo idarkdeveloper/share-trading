@@ -321,7 +321,7 @@
     I.ReplayDesk = api;
     I.ReplaySections = Array.isArray(I.ReplaySections) ? I.ReplaySections : [];
     if (I.ReplayDeskModel && I.ResearchService && I.Address) {
-      create({Research: {search: function (q) { return I.ResearchService.search(q); }}, Model: I.ReplayDeskModel, Research: I.ResearchService, Toast: I.Toast, Address: I.Address, win: window, history: window.history,
+      create({Research: {search: function (q) { return I.ResearchService.search(q); }}, Model: I.ReplayDeskModel, Toast: I.Toast, Address: I.Address, win: window, history: window.history,
         setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); }}).forEach(function (e) { I.ReplaySections.push(e); });
     }
   }

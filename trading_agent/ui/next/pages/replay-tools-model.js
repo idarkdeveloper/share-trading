@@ -97,7 +97,7 @@
     if (!d || typeof d.ticker !== "string" || F.shown(d.ticker) === NA) return failure(res);
     var m = isObj(d.momentum) ? d.momentum : {}, word = typeof m.verdict === "string" && F.shown(m.verdict) !== NA ? m.verdict : "";
     var history = Array.isArray(d.history) ? d.history : [], p = isObj(d.position) ? d.position : null;
-    return {state: "ready", ticker: d.ticker, today: typeof d.today === "string" ? d.today : "", day: F.day(d.today) || NA, price: F.inr(isNum(d.price) ? d.price : null),
+    return {state: "ready", ticker: d.ticker, today: typeof d.today === "string" ? d.today : "", day: F.day(d.today) || NA, closeDay: realDay(m.as_of), price: F.inr(isNum(d.price) ? d.price : null),
       verdict: word ? word + " momentum" : "", verdictTone: word === "strong" ? "profit" : word === "weak" ? "loss" : "none", summary: optional(d.momentum_summary),
       chart: {title: d.ticker + " price, the year before the replay date", lines: [{label: "Price", points: points(history, "c"), style: "solid"}, {label: "200-day average", points: points(history, "ma200"), style: "dashed"}]},
       position: p ? {qty: F.number(isNum(p.qty) ? p.qty : null), cost: F.inr(isNum(p.avg_entry_price) ? p.avg_entry_price : null), stop: F.inr(isNum(p.stop) ? p.stop : null)} : null,

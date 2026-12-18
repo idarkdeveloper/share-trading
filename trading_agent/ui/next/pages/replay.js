@@ -249,7 +249,9 @@
     window.IDEV.ReplayPage = api;
     var I = window.IDEV;
     if (I.App && I.ReplayService && I.Loader && I.ReplayModel && I.ReplayJobs && I.Address) {
-      I.App.register("replay", create({Replay: I.ReplayService, Loader: I.Loader, Model: I.ReplayModel, Jobs: I.ReplayJobs, Address: I.Address, Toast: I.Toast, 
+      var service = I.ReplayService;
+      delete I.ReplayService;   // the page holds the one reference and hands it to its view only: no other script on the page can reach a POST by name
+      I.App.register("replay", create({Replay: service, Loader: I.Loader, Model: I.ReplayModel, Jobs: I.ReplayJobs, Address: I.Address, Toast: I.Toast, 
         State: function () { return I.App.stateData({maxAgeMs: 60000}); }, setContextDay: function (d) { I.App.setContextDay(d); },
         history: window.history, doc: document, win: window, now: function () { return Date.now(); },
         setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); }}));

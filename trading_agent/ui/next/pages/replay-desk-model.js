@@ -84,7 +84,7 @@
       {label: "Your cash in this replay", value: F.inr(isNum(snap.you && snap.you.cash) ? snap.you.cash : null)}]);
     var sellAll = isObj(opts) && opts.sellAll === true;
     return {title: sellAll ? "Sell all " + F.number(body.qty) + " " + body.symbol + " in this replay?" : "Place a practice order in this replay?",
-      body: "Practice money inside this replay only · replay day " + day + " · fills at that day's close, whole shares, with Indian delivery charges taken · nothing reaches Groww.",
+      body: "Practice money inside this replay only · replay day " + day + " · fills at the latest close on or before that day, whole shares, with Indian delivery charges taken · nothing reaches Groww.",
       rows: rows, confirmLabel: sellAll ? "Sell all (practice)" : "Place practice order"};
   }
   function autoSellConfirmation(snap) {

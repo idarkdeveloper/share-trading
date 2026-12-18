@@ -920,7 +920,8 @@ check("view: while trading is stopped Replay still works: the stopped line and t
   const r = trialRig({state: st}); await r.open(); const head = r.root.html("rp-head");
   assert.ok(strip(head).includes("Trading is stopped for the real account. Replay uses practice money and past prices only, so it still works.")); assert.ok(head.includes('data-line="stopped"'));
   assert.ok(strip(head).includes("Running now, started 09:00 IST: <b>rebalancing</b> the agent on 2026-08-03") && !head.includes("<b>rebalancing"), "the job is named, as text"); assert.ok(!/other/.test(strip(head)));
-  assert.ok(!/\sdisabled/.test(head), "the halt turns nothing off"); r.root.press("step", "week"); await flushN(); assert.strictEqual(r.calls.step.length, 1, "a step still goes"); r.view.leave();
+  assert.ok(/\sdisabled/.test(head), "a replay job the server shows running holds the page (the halt does not)"); r.root.press("step", "week", true); await flushN(); assert.strictEqual(r.calls.step.length, 0); r.view.leave();
+  const h = trialRig({state: {halt: st.halt, running_jobs: []}}); await h.open(); assert.ok(!/\sdisabled/.test(h.root.html("rp-head")), "the halt turns nothing off"); h.root.press("step", "week"); await flushN(); assert.strictEqual(h.calls.step.length, 1, "a step still goes"); h.view.leave();
   const q = trialRig({}); await q.open(); assert.ok(!/stopped|Running now/.test(q.root.html("rp-head"))); q.view.leave();
   const f = trialRig({state: new Error("x")}); await f.open(); assert.ok(f.root.html("rp-head").includes('data-state="ready"') && !/stopped/.test(f.root.html("rp-head"))); f.view.leave();
   const busy = trialRig({trial: tx.busy, state: st}); await busy.open(); assert.ok(strip(busy.root.html("rp-head")).includes("Running now, started 09:00 IST"), "a step from another tab explains the 409"); busy.view.leave();
@@ -1031,12 +1032,12 @@ check("view: the view holds no form, no storage, no network call, no inline hand
     assert.ok(!/<form\b|\bfetch\b|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|indexedDB|\.submit\(|Paper trading only|onclick|onsubmit/.test(code), f);
     assert.ok(!/replay\/api|replayPost|replayGet|\/api\//.test(code), f + " names no address");
     assert.ok(!/Date\.now\(|new Date\(\)/.test(code.replace(/now:\s*function \(\) \{ return Date\.now\(\); \}/g, "")), f + " reads no clock of its own");
-    const table = ['"order": function (R, s, b) { return R.order(s, b); },', '"auto-stop": function (R, s, b) { return R.autoStop(s, b.on); },', '"tool": function (R, s, b) { return R.tool(s, b.kind, b.years); }'];   // the one place the view names a change a section may ask for
+    const table = ['"order": {send: function (R, s, b) { return R.order(s, b); }},', '"auto-stop": {send: function (R, s, b) { return R.autoStop(s, b.on); }},', '"tool": {send: function (R, s, b) { return R.tool(s, b.kind, b.years); }, job: "replay_tool"}'];   // the one place the view names a change a section may ask for
     let rest = code; table.forEach((l) => { assert.strictEqual(f === "replay-trial.js" ? rest.split(l).length - 1 : 0, f === "replay-trial.js" ? 1 : 0, l); rest = rest.split(l).join(""); });
     assert.ok(!/kill|halt\(|approv|settings|\.order\(|autoStop|\.ask\(|\.tool\(|groww/i.test(rest.replace(/halted|halt:/g, "")), f + " reaches nothing but a step, End, the three changes of the table and reads: " + (/kill|approv|settings|groww/i.exec(code) || [""])[0]);
   }
   const code = fs.readFileSync(path.join(dir, "pages", "replay-trial.js"), "utf8"); assert.strictEqual((code.match(/Replay\.step\(/g) || []).length, 1); assert.strictEqual((code.match(/Replay\.end\(/g) || []).length, 1);
-  assert.strictEqual((code.match(/Jobs\.watch\(/g) || []).length, 1, "every step goes through the one poller"); assert.ok(!/setInterval|while \(true\)/.test(code), "no second poller");
+  assert.strictEqual((code.match(/Jobs\.watch\(/g) || []).length, 2, "every step and every job-backed change goes through the one poller"); assert.ok(!/setInterval|while \(true\)/.test(code), "no second poller");
 });
 check("view: replay.js hands an open replay to IDEV.ReplayTrialView, which the page registers before it", () => {
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8"), order = ["pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js"].map((s) => html.indexOf("/next/static/" + s));
@@ -1123,7 +1124,7 @@ check("hook: a refusal is the engine's words and nothing is read; an unknown out
 });
 check("hook: with a dialog, No sends nothing; Yes reads the replay first and sends nothing if it ended or its day moved or it cannot be read; a Yes after leaving sends nothing", async () => {
   const DLG = {title: "Place a practice order in this replay?", body: "b", rows: [{label: "a", value: "b"}], confirmLabel: "Place practice order"};
-  let r = sectionRig({trial: tx.stepped}); await r.open(); let n = mkSend(r), p = chg(r.box.ctx, {dialog: DLG, send: n.send}); await flushN(); assert.deepStrictEqual(r.calls.dialog, [DLG]); assert.strictEqual(r.box.ctx.busy(), true, "off behind the dialog");
+  let r = sectionRig({trial: tx.stepped}); await r.open(); let n = mkSend(r), p = chg(r.box.ctx, {dialog: DLG, send: n.send}); await flushN(); assert.deepStrictEqual(r.calls.dialog, [Object.assign({}, DLG, {rows: [{label: "a", value: "b"}, {label: "Order", value: "BUY 1 × SAMPLE-A"}]})], "the view adds its own Order row"); assert.strictEqual(r.box.ctx.busy(), true, "off behind the dialog");
   r.dialog.answer(false); let res = await p; assert.deepStrictEqual(res, {ok: false, cancelled: true}); assert.strictEqual(n.sent, 0); assert.strictEqual(r.box.ctx.busy(), false); assert.strictEqual(r.calls.trial, 1); r.view.leave();
   r = sectionRig({trial: [tx.stepped, tx.stepped]}); await r.open(); n = mkSend(r); p = chg(r.box.ctx, {dialog: DLG, send: n.send}); await flushN(); r.dialog.answer(true); res = await p; await flushN(12);
   assert.strictEqual(res.ok, true); assert.deepStrictEqual(r.log.filter((x) => x !== "job"), ["trial", "trial", "post", "trial"], "read, read again, the one post, read"); r.view.leave();
@@ -1144,7 +1145,7 @@ check("hook: leaving while a change has no answer keeps the page off when it is 
 check("mechanism: a section holds no POST method: its context has no service and its api is the reads only and frozen; a disguised or aliased call cannot send", async () => {
   const r = sectionRig({trial: tx.stepped}); await r.open(); const c = r.box.ctx;
   assert.deepStrictEqual(Object.keys(c.api).sort(), ["cost", "deals", "job", "lookup", "news", "size", "tools"]); assert.ok(Object.isFrozen(c.api));
-  assert.deepStrictEqual(Object.keys(c).sort(), ["alive", "api", "busy", "change", "day", "ended", "halted", "page", "read", "redraw", "slot", "slug", "snap"], "nothing else is handed to a section");
+  assert.deepStrictEqual(Object.keys(c).sort(), ["alive", "api", "busy", "change", "day", "ended", "halted", "held", "page", "read", "redraw", "slot", "slug", "snap"], "nothing else is handed to a section");
   const alias = c.api; let thrown = 0;
   for (const name of ["order", "autoStop", "tool", "step", "end", "ask", "start", "or" + "der", "auto" + "Stop", "re" + "play", "Replay", "service", "post"]) {
     assert.strictEqual(alias[name], undefined, name); assert.strictEqual(c[name], undefined, name);
@@ -1214,7 +1215,7 @@ check("hook, fuzzed: sections that misbehave (change during a step, twice, after
 check("replay page: a start answered after the open replay was reopened sends no read of the list; and a late step answer clears the stale Running now line", async () => {
   const stub = {render: () => Promise.resolve(), leave() {}}, r = pageRig({TrialView: stub}); const g = r.gate("start"); await r.page.render(r.root); await flushN(); typeIn(r, GOOD); r.root.clickStart(); await flushN();
   r.win.location.hash = "#replay?r=sample-replay-one"; await r.page.render(r.root); await flushN(); const t0 = r.calls.trials; g.go(); await flushN(12); assert.strictEqual(r.calls.trials, t0, "no stray read of the list from the open replay"); r.page.leave();
-  const v = trialRig({state: tx.state_running}); const gs = v.gate("step"); await v.open(); assert.ok(/data-line="running"/.test(v.root.html("rp-head"))); v.root.press("step", "week"); await flushN(); v.view.leave(); await v.open(); assert.ok(/data-line="running"/.test(v.root.html("rp-head")));
+  const vs = {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: []}, v = trialRig({state: vs}); const gs = v.gate("step"); await v.open(); v.root.press("step", "week"); await flushN(); v.view.leave(); vs.running_jobs = clone(tx.state_running.running_jobs); await v.open(); assert.ok(/data-line="running"/.test(v.root.html("rp-head")));
   gs.go(); await flushN(14); assert.ok(!/data-line="running"/.test(v.root.html("rp-head")), "the stale Running now line is gone after the late answer"); v.view.leave();
 });
 
@@ -1249,7 +1250,7 @@ check("desk model: the confirmation says what is sent: practice money, the repla
   const snap = tx.stepped, price = {symbol: "SAMPLE-A", day: "2026-08-01", price: 1072.0706, closeDay: "2026-07-31"}, day = Format.day("2026-08-01");
   const c = DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", qty: 12}, snap, price);
   assert.strictEqual(c.title, "Place a practice order in this replay?"); assert.strictEqual(c.confirmLabel, "Place practice order");
-  assert.strictEqual(c.body, "Practice money inside this replay only · replay day " + day + " · fills at that day's close, whole shares, with Indian delivery charges taken · nothing reaches Groww.");
+  assert.strictEqual(c.body, "Practice money inside this replay only · replay day " + day + " · fills at the latest close on or before that day, whole shares, with Indian delivery charges taken · nothing reaches Groww.");
   assert.strictEqual((c.body.match(/Groww/g) || []).length, 1, "the Groww sentence once");
   assert.deepStrictEqual(c.rows, [{label: "Replay", value: snap.trial.name}, {label: "Replay date", value: day}, {label: "Order", value: "BUY 12 × SAMPLE-A"}, {label: "Close on " + Format.day("2026-07-31"), value: Format.inr(1072.0706)}, {label: "Your cash in this replay", value: Format.inr(snap.you.cash)}]);
   assert.strictEqual(DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", notional: 25000}, snap, price).rows[2].value, "BUY ₹25,000 of SAMPLE-A"); assert.strictEqual(DeskModel.orderConfirmation({symbol: "M&M", side: "sell", qty: 1}, snap, null).rows[2].value, "SELL 1 × M&M");
@@ -1895,7 +1896,7 @@ check("tools size and cost: Use on order fills the order box (symbol and shares,
 });
 check("tools cost: one press sends one cost request; the result shows the engine's charges for the day; bad amounts send nothing; the engine's refusal is shown", async () => {
   const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); assert.ok(r.press("cost")); await flushN(12); assert.deepStrictEqual(r.tlog.cost, [[r.slug, 25000]]); const t = r.text("rp-cost"), d = tl.cost;
-  for (const w of ["Brokerage", "STT", "Exchange", "SEBI fee", "Stamp duty", "DP charge", "GST", Format.inr(d.buy.brokerage), Format.inr(d.sell.dp_charge), Format.inr(d.charges), Format.inr(d.total), "bps", "+ slippage " + Format.number(d.slippage_bps_one_way) + " bps a side", "A trade must gain at least " + (d.total_bps / 100).toFixed(2) + "% just to break even.", STEPPED_DAY]) assert.ok(t.includes(w), w);
+  for (const w of ["Brokerage", "STT", "Exchange", "SEBI fee", "Stamp duty", "DP charge", "GST", Format.inr(d.buy.brokerage), Format.inr(d.sell.dp_charge), Format.inr(d.charges), Format.inr(d.total), "bps", "+ slippage " + Format.number(d.slippage_bps_one_way) + " bps a side", "A trade must gain at least " + (d.total_bps / 100).toFixed(2) + "% just to break even.", "the same on every day"]) assert.ok(t.includes(w), w);
   for (const bad of ["0", "-5", "abc", "", "1e3"]) { r.typeAt("rp-cost", "costamount", bad); r.press("cost"); await flushN(); } assert.strictEqual(r.tlog.cost.length, 1); assert.strictEqual(r.noteOf("rp-cost"), "The amount must be a number above 0."); r.typeAt("rp-cost", "costamount", "25000"); r.enter("rp-cost", "costamount"); await flushN(12); assert.strictEqual(r.tlog.cost.length, 2); r.view.leave();
   const e = toolsRig({rig: {trial: tx.stepped}, cost: tl.cost_bad}); await e.open(); e.press("cost"); await flushN(12); assert.ok(e.text("rp-cost").includes(tl.cost_bad.__error.message)); assert.strictEqual(e.tlog.cost.length, 1); e.view.leave();
 });
@@ -1904,7 +1905,7 @@ check("tools: when the replay day changes the look-up, position size and trade c
   const next = nextDay(tx.stepped, "2026-09-01");
   const r = toolsRig({rig: {trial: [tx.stepped, next], jobs: [tx.step_running, tx.step_done]}, tools: [tl.tools, tl.tools_none]}); await r.open(); await flushN(12); assert.ok(r.text("rp-tools").includes("Signal lab as of " + STEPPED_DAY));
   await lookupOf(r, "SAMPLE-A"); r.typeAt("rp-size", "sizeticker", "SAMPLE-B"); r.press("size"); r.press("cost"); await flushN(12);
-  assert.ok(r.text("rp-lookup").includes(STEPPED_DAY) && r.text("rp-size").includes(STEPPED_DAY) && r.text("rp-cost").includes(STEPPED_DAY) && /data-action="usesize"/.test(r.root.html("rp-size")) && /data-action="usecost"/.test(r.root.html("rp-cost")));
+  assert.ok(r.text("rp-lookup").includes(STEPPED_DAY) && r.text("rp-size").includes(STEPPED_DAY) && r.text("rp-cost").includes("the same on every day") && /data-action="usesize"/.test(r.root.html("rp-size")) && /data-action="usecost"/.test(r.root.html("rp-cost")));
   await stepOn(r);   // the replay moves on
   for (const id of ["rp-lookup", "rp-size", "rp-cost"]) assert.ok(!/Brokerage|Shares|strong momentum|Your equity/.test(r.text(id)), id + " is cleared: " + r.text(id).slice(0, 200));
   assert.ok(!/data-action="usesize"|data-action="usecost"/.test(r.root.all()), "no Use on order from a result of another day"); assert.ok(!r.text("rp-tools").includes("Signal lab as of"), "the old day's tool results are gone"); assert.ok(r.text("rp-tools").includes("Run a tool to see how the strategies looked")); r.view.leave();
@@ -1944,11 +1945,6 @@ check("tools: a bad years box sends nothing; the tools are off on an ended repla
   const e = toolsRig({rig: {trial: tx.ended, slug: tx.ended.trial.slug}, tools: Object.assign(clone(tl.tools), {})}); await e.open(); await flushN(12); assert.ok(!/data-action="runsignal"|data-action="runfactor"/.test(e.root.all()), "no tool button"); assert.ok(e.text("rp-tools").includes("the tools are off")); assert.strictEqual(e.fieldOf("rp-tools", "years"), null);
   e.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => "runsignal"} : null)}); e.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => "runfactor"} : null)}); await flushN(); assert.deepStrictEqual(e.tlog.tool, []); assert.deepStrictEqual(e.trapped, []); e.view.leave();
   const s = toolsRig({rig: {trial: tx.stepped}}); await s.open(); const g = s.gate("step"); s.root.press("step", "week"); await flushN(); s.press("runsignal", true); await flushN(); assert.deepStrictEqual(s.tlog.tool, [], "nothing behind a step"); g.go(); await flushN(14); s.view.leave();
-});
-check("tools: if the replay day changes while a tool is running the job is not followed any more and nothing of it is shown", async () => {
-  const next = nextDay(tx.stepped, "2026-09-01"), tool50 = Object.assign(clone(tl.tool_job), {id: 50}); let stepReads = 0;
-  const r = toolsRig({rig: {trial: [tx.stepped, next], jobs: (i, a) => (a[0] === 50 ? tool50 : stepReads++ === 0 ? tx.step_running : tx.step_done)}, tool: tool50, tools: [tl.tools_none, tl.tools]}); await r.open(); await flushN(12); r.press("runsignal"); await flushN(12); const toolReads = () => r.calls.job.filter((id) => id === 50).length; assert.strictEqual(toolReads(), 1);
-  await stepOn(r); const after = toolReads(); await r.T.runAll(); await flushN(12); assert.strictEqual(toolReads(), after, "no more reads of a job once the replay day changed"); assert.ok(r.text("rp-head") !== "" && r.root.html("rp-head").includes('data-day="2026-09-01"')); assert.ok(!r.off("runsignal") && !r.off("runfactor")); assert.ok(!r.text("rp-tools").includes("Signal lab as of")); assert.strictEqual(r.tlog.tool.length, 1); r.view.leave();
 });
 check("tools: leaving the page stops following the job: no more reads, no timer", async () => {
   const r = toolsRig({rig: {trial: tx.stepped, jobs: TOOL_DONE}}); await r.open(); await flushN(12); r.press("runsignal"); await flushN(12); assert.strictEqual(r.calls.job.length, 1); r.view.leave(); await r.T.runAll(); await flushN(12); assert.strictEqual(r.calls.job.length, 1, "no read after leaving");
@@ -2065,6 +2061,78 @@ check("tools, fuzzed: thousands of random sequences of typing, presses, answers 
   }
   assert.ok(tools > 200 && seen > 1000 && posts > 1000, "the fuzz exercised the rules: " + [tools, seen, posts].join(","));
 }, 240000);
+
+
+// ======================= review of task 6: a tool holds the page, the view owns every body and key row, the service is not on window, the words, and three mutants ==============================
+const dlgOf = (r) => r.calls.dialog[r.calls.dialog.length - 1], rowOf = (d, label) => { const x = (d.rows || []).find((q) => q.label === label); return x ? x.value : undefined; };
+const headOff = (r) => /<button[^>]*data-step="week"[^>]*\sdisabled/.test(r.root.html("rp-head")) && /<button[^>]*data-action="end"[^>]*\sdisabled/.test(r.root.html("rp-head"));
+const TOOL_RUN = {id: 7, kind: "replay_tool", label: "A replay tool", started_at: "2026-12-15T03:30:39+00:00", message: "signal lab: loading prices"};
+check("review: a tool the view sent holds the page like a step: Step, End, a confirmed practice order and every slot stay off until the job has finished, then the result is handed to the section and the page goes idle", async () => {
+  const r = toolsRig({rig: {trial: [tx.stepped, tx.stepped], jobs: TOOL_DONE}, tools: [tl.tools_none, tl.tools]}); await r.open(); await flushN(12); const t0 = r.calls.trial; assert.ok(r.press("runsignal")); await flushN(14);
+  assert.ok(headOff(r), "step and End are off"); for (const id of LATER) assert.ok("inert" in r.root.slots[id].attrs, id + " is off"); assert.ok(/tool/i.test(r.said()), r.said());
+  r.root.press("step", "week", true); r.root.press("end", null, true); await typeOrder(r, {symbol: "SAMPLE-A", qty: "3"}).catch(() => {}); r.click(r.PLACE, null, true); r.press("lookup", true); await flushN(12);
+  assert.deepStrictEqual([r.calls.step.length, r.calls.end.length, r.calls.dialog.length, r.dlog.order.length, r.tlog.lookup.length, r.tlog.tool.length], [0, 0, 0, 0, 0, 1], "nothing else is sent while the tool runs");
+  const c = await (async () => { let ctx; r.sections.forEach((e) => { if (e.id === "rp-you") ctx = null; }); return ctx; })(); assert.strictEqual(c, null);
+  assert.deepStrictEqual(r.calls.job, [tl.tool_job.id], "the one poller reads the job once, at once"); assert.strictEqual(r.calls.trial, t0, "no read of the replay until it is over");
+  assert.ok(await r.T.next()); await flushN(16); assert.ok(!headOff(r), "the head is back when the job ends"); for (const id of LATER) assert.ok(!("inert" in r.root.slots[id].attrs), id + " is back"); assert.strictEqual(r.tlog.tools.length, 2, "the section read the results"); assert.ok(r.text("rp-tools").includes("Signal lab as of")); assert.deepStrictEqual(r.calls.job, [tl.tool_job.id, tl.tool_job.id]); assert.deepStrictEqual(r.trapped, []); r.view.leave();
+  const f = toolsRig({rig: {trial: tx.stepped, jobs: [tl.tool_job, Object.assign(clone(tl.tool_done_signal), {ok: false, message: "FAILWORDS"})]}}); await f.open(); await flushN(12); f.press("runsignal"); await flushN(14); assert.ok(headOff(f)); await f.T.next(); await flushN(14); assert.ok(!headOff(f), "a failed tool frees the page"); assert.ok(f.noteOf("rp-tools").includes("FAILWORDS")); f.view.leave();
+  const u = toolsRig({rig: {trial: tx.stepped}, tool: tl.tool_refused}); await u.open(); await flushN(12); u.press("runsignal"); await flushN(14); assert.ok(!headOff(u), "a refused tool holds nothing and is never followed"); assert.deepStrictEqual(u.calls.job, []); assert.ok(u.noteOf("rp-tools").includes(tl.tool_refused.message)); u.view.leave();
+  const l = toolsRig({rig: {trial: tx.stepped, jobs: TOOL_DONE}}); await l.open(); await flushN(12); l.press("runsignal"); await flushN(14); const reads = l.calls.job.length; l.view.leave(); await l.T.runAll(); await flushN(12); assert.strictEqual(l.calls.job.length, reads, "leaving stops the poll");
+});
+check("review: after a reload in the middle of a tool or a step the page is held from the server's running jobs: the engine's running line, tool buttons, Step and End off, until the state says the job is over", async () => {
+  for (const job of [TOOL_RUN, {id: 8, kind: "replay_step", label: "A replay step", started_at: "2026-12-15T03:30:39+00:00", message: "rebalancing"}]) {
+    const state = {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [job]}, r = toolsRig({rig: {trial: tx.stepped, state}, tools: tl.tools}); await r.open(); await flushN(14);
+    assert.ok(/data-line="running"/.test(r.root.html("rp-head")) && strip(r.root.html("rp-head")).includes("Running now, started"), job.kind); assert.ok(headOff(r), job.kind + ": step and End off"); assert.ok(r.off("runsignal") && r.off("runfactor") && r.off("reload"), job.kind + ": tool buttons off");
+    r.press("runsignal", true); r.root.press("step", "week", true); r.press("lookup", true); await flushN(12); assert.deepStrictEqual([r.tlog.tool.length, r.calls.step.length, r.tlog.lookup.length], [0, 0, 0], "a slipped click sends nothing");
+    state.running_jobs = []; assert.ok(await r.T.next()); await flushN(16); assert.ok(!headOff(r) && !r.off("runsignal"), job.kind + ": back"); assert.ok(!/data-line="running"/.test(r.root.html("rp-head"))); r.view.leave(); assert.strictEqual(r.T.live().length, 0);
+  }
+});
+check("review: reread:false is for a tool only; any other kind passing it is refused and nothing is sent", async () => {
+  const r = sectionRig({trial: tx.stepped}); await r.open(); const c = r.box.ctx, n = mkSend(r); r.deps.Replay.order = n.send; r.deps.Replay.autoStop = n.send;
+  assert.ok((await c.change({kind: "order", body: {symbol: "SAMPLE-A", side: "buy", qty: 1}, reread: false})).refused); assert.ok((await c.change({kind: "auto-stop", body: {on: false}, reread: false})).refused); assert.strictEqual(n.sent, 0); r.view.leave();
+});
+check("review: the view copies and freezes the body on entry and sends that copy; a section that changes its body while the confirmation is open changes nothing", async () => {
+  const r = sectionRig({trial: [tx.stepped, tx.stepped, tx.stepped]}); await r.open(); const c = r.box.ctx, sent = []; r.deps.Replay.order = (sl, b) => { sent.push([sl, clone(b), Object.isFrozen(b)]); return Promise.resolve(SEND_OK); };
+  const body = {symbol: "SAMPLE-A", side: "buy", qty: 1}; const p = c.change({kind: "order", body, dialog: {title: "Place", body: "x", rows: [{label: "Order", value: "BUY 1 × SAMPLE-A"}], confirmLabel: "Yes"}}); await flushN();
+  body.qty = 999; body.symbol = "SAMPLE-D"; body.side = "sell"; r.dialog.answer(true); await flushN(14); await p; assert.deepStrictEqual(sent, [[r.slug, {symbol: "SAMPLE-A", side: "buy", qty: 1}, true]], "the copy made on entry, frozen");
+  const nested = {symbol: "SAMPLE-A", side: "buy", qty: 2}; sent.length = 0; const q = c.change({kind: "order", body: nested}); nested.qty = 50; await q; assert.strictEqual(sent[0][1].qty, 2, "also without a dialog"); r.view.leave();
+});
+check("review: the dialog's key row (Order, Share sent) is built by the view from the frozen body; a section cannot show one order and send another", async () => {
+  const r = sectionRig({trial: [tx.stepped, tx.stepped, tx.stepped]}); await r.open(); const c = r.box.ctx; r.deps.Replay.order = () => Promise.resolve(SEND_OK);
+  const lie = (rows) => ({title: "Place", body: "x", rows, confirmLabel: "Yes"});
+  let p = c.change({kind: "order", body: {symbol: "SAMPLE-A", side: "buy", qty: 3}, dialog: lie([{label: "Replay", value: "R"}, {label: "Order", value: "SELL 1 × OTHER"}])}); await flushN(); let d = dlgOf(r);
+  assert.strictEqual(d.rows.filter((x) => x.label === "Order").length, 1); assert.strictEqual(rowOf(d, "Order"), "BUY 3 × SAMPLE-A", "the view's words, not the section's"); assert.strictEqual(rowOf(d, "Replay"), "R"); r.dialog.answer(false); await p;
+  p = c.change({kind: "order", body: {symbol: "SAMPLE-A", side: "sell", notional: 5000}, dialog: lie([])}); await flushN(); d = dlgOf(r); assert.strictEqual(rowOf(d, "Order"), "SELL " + Format.inr(5000) + " of SAMPLE-A", "added when the section left it out"); r.dialog.answer(false); await p;
+  assert.strictEqual(DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", qty: 3}, tx.stepped, null).rows.find((x) => x.label === "Order").value, "BUY 3 × SAMPLE-A", "the desk's words are the view's");
+  r.view.leave();
+});
+check("review: the service is captured by the page and taken off window, so same-page code cannot reach a POST by name", () => {
+  const saved = global.window, regs = []; let got = null; const svc = ReplayService.create({replayGet: () => Promise.resolve({}), replayPost: () => Promise.resolve({})});
+  global.window = {IDEV: {App: {register: (id, v) => regs.push([id, v])}, ReplayService: svc, Loader, ReplayModel, ReplayJobs, Address, Toast: {}}, history: {}, setTimeout, clearTimeout}; global.document = {};
+  const file = path.join(dir, "pages", "replay.js"); delete require.cache[file]; const orig = ReplayPage.create;
+  try { require(file); } finally { delete require.cache[file]; }
+  try { assert.strictEqual(regs.length, 1); assert.strictEqual(global.window.IDEV.ReplayService, undefined, "no ReplayService on window"); assert.strictEqual(global.window.IDEV["Replay" + "Service"], undefined); } finally { global.window = saved; delete global.document; }
+  const src = fs.readFileSync(path.join(dir, "pages", "replay.js"), "utf8"); assert.ok(/delete I\.ReplayService/.test(src));
+});
+check("review: the words: the order says it fills at the latest close on or before the replay day; the cost does not depend on the day; the look-up's price is labelled with the close it is", async () => {
+  const c = DeskModel.orderConfirmation({symbol: "SAMPLE-A", side: "buy", qty: 3}, tx.stepped, {symbol: "SAMPLE-A", day: tx.stepped.trial.clock, price: 100, closeDay: "2026-07-31"});
+  assert.ok(c.body.includes("fills at the latest close on or before that day"), c.body); assert.ok(!/fills at that day's close/.test(c.body)); assert.strictEqual(c.rows[3].label, "Close on " + LAST_BAR_DAY);
+  const r = toolsRig({rig: {trial: tx.stepped}}); await r.open(); r.press("cost"); await flushN(12); const t = r.text("rp-cost"); assert.ok(t.includes("under the replay's delivery charges (the same on every day)"), t); assert.ok(!/ on 1 Aug 2026$| on \d+ \w+ 2026\b/.test(t.split("Charge")[0]), "no day beside the amount: " + t.slice(0, 120)); r.view.leave();
+  const l = toolsRig({rig: {trial: tx.stepped}}); await l.open(); await lookupOf(l, "SAMPLE-A"); const lt = l.text("rp-lookup"); assert.ok(lt.includes("close on " + LAST_BAR_DAY) || lt.includes("Close on " + LAST_BAR_DAY), lt); assert.ok(!lt.includes("· as of " + STEPPED_DAY), "not the replay day"); l.view.leave();
+});
+check("review: the desk is made with the search only: one Research key in its registration", () => {
+  const code = fs.readFileSync(path.join(dir, "pages", "replay-desk.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n"); const tail = code.slice(code.lastIndexOf("create({")); assert.strictEqual((tail.match(/\bResearch:/g) || []).length, 1); assert.ok(!/Research: I\.ResearchService/.test(tail));
+});
+check("review mutants: a tool press on an ended replay, a Use on order from another day or an ended replay, and a tool job across a day change are stopped by the section itself, not only by the view", async () => {
+  const spy = (r) => { const calls = []; r.sections.forEach((e) => { const on = e.on; if (typeof on === "function") e.on = (t, ev, ctx) => { const ch = ctx.change; const w = Object.create(ctx, {change: {value: (sp) => (calls.push(sp.kind), ch(sp))}}); return on(t, ev, w); }; }); return calls; };
+  const e = toolsRig({rig: {trial: tx.ended, slug: tx.ended.trial.slug}}); const ec = spy(e); await e.open(); await flushN(12);
+  for (const a of ["runsignal", "runfactor"]) e.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => a} : null)}); await flushN(); assert.deepStrictEqual(ec, [], "no tool is even asked for on an ended replay"); e.view.leave();
+  const u = toolsRig({rig: {trial: tx.ended, slug: tx.ended.trial.slug}, size: Object.assign(clone(tl.size), {today: tx.ended.trial.clock}), cost: tl.cost}); const used = []; await u.open(); u.sections.forEach((x) => { if (x.id === "rp-order") { const o = x.use; x.use = (c, sp) => (used.push(sp), o(c, sp)); } });
+  u.typeAt("rp-cost", "costamount", "40000"); u.press("cost"); await flushN(12); u.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => "usecost"} : null)}); u.typeAt("rp-size", "sizeticker", "SAMPLE-B"); u.press("size"); await flushN(12); u.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => "usesize"} : null)}); await flushN(); assert.deepStrictEqual(used, [], "no Use on order on an ended replay"); u.view.leave();
+  const next = nextDay(tx.stepped, "2026-09-01"), d = toolsRig({rig: {trial: [tx.stepped, next], jobs: [tx.step_running, tx.step_done]}}); const dused = []; await d.open(); d.sections.forEach((x) => { if (x.id === "rp-order") { const o = x.use; x.use = (c, sp) => (dused.push(sp), o(c, sp)); } });
+  d.press("cost"); await flushN(12); await stepOn(d); d.root.fire("click", {closest: (s) => (s === "button[data-action]" ? {getAttribute: () => "usecost"} : null)}); await flushN(); assert.deepStrictEqual(dused, [], "no Use on order from a cost result of another day"); d.view.leave();
+  const t = toolsRig({rig: {trial: [tx.stepped, next], jobs: (i, a) => (a[0] === 7 ? Object.assign(clone(tl.tool_job), {id: 7}) : tx.step_done)}, tool: Object.assign(clone(tl.tool_job), {id: 7})}); await t.open(); await flushN(12); t.press("runsignal"); await flushN(14); const reads = t.calls.job.length; t.root.press("step", "month", true); await flushN(); await t.T.runAll(5); assert.strictEqual(t.calls.step.length, 0, "a step cannot move the day behind a running tool"); assert.ok(t.calls.job.every((id) => id === 7), "only the tool's own job is read"); assert.ok(reads >= 1); t.view.leave();
+});
 
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }

@@ -48,10 +48,13 @@
   var STEPS = [["week", "+1 week"], ["month", "+1 month"], ["year", "+1 year"]];
   // the changes a section may ask for, and what the view sends for each: the service's own POST, with the body's fields (an ask is not here yet; a step and End are the view's own buttons)
   var CHANGES = {
-    "order": function (R, s, b) { return R.order(s, b); },
-    "auto-stop": function (R, s, b) { return R.autoStop(s, b.on); },
-    "tool": function (R, s, b) { return R.tool(s, b.kind, b.years); }
+    "order": {send: function (R, s, b) { return R.order(s, b); }},
+    "auto-stop": {send: function (R, s, b) { return R.autoStop(s, b.on); }},
+    "tool": {send: function (R, s, b) { return R.tool(s, b.kind, b.years); }, job: "replay_tool"}   // a job-backed change: the view follows the job and holds the page until it is over
   };
+  var JOB_KINDS = ["tool", "step"].map(function (k) { return "replay_" + k; });   // the server's running jobs that hold the page (the state does not say which replay they belong to, so any of them does)
+  var TOOL_WAIT = "A tool is running for this replay. Step, End and the other controls wait until it finishes.";
+  var NOTICE_EVERY = 5000;
   var READS = ["lookup", "news", "deals", "size", "cost", "tools", "job"];
 
   function esc(v) { return F.esc(F.shown(v)); }   // a figure or a name the engine should have given: nothing there reads Not available
@@ -106,10 +109,12 @@
     var phase = "idle";   // idle | confirming (the dialog is open) | checking (End: the replay is read again) | ending (the End request is out) | stepping (the step request is out) | watching (its job) | reading (the replay is read again)
     var outstanding = null, outstandingSlug = null;   // "step" or "end" while a change request has no answer yet; kept across leave(), so a second one is never sent behind it
     var progress = "", notices = {stopped: null, running: []}, onClick = null, onScroll = null, others = {};
+    var held = false, noticeTimer = null, toolWatch = null;   // a replay job the server's state shows running; the timer that reads it again; the follow of the tool this view sent
     var readApi = Object.freeze(READS.reduce(function (o, n) { o[n] = function () { var R = deps.Replay; return R[n].apply(R, arguments); }; return o; }, {}));   // the reads a section may make: late-bound, no POST
     var followedStore = {};   // slug -> {res, p, failed}: the deals summary of an ended replay, asked for once
 
-    function busy() { return phase !== "idle" || (outstanding !== null && outstandingSlug === slug); }
+    function busyOwn() { return phase !== "idle" || (outstanding !== null && outstandingSlug === slug); }
+    function busy() { return busyOwn() || held; }
     function slot(name) { return root && typeof root.querySelector === "function" ? root.querySelector('[data-slot="' + name + '"]') : null; }
     function cue(box) {   // a table that is wider than its box says so at the edge, as the shell's tables do; it is set again when the box is scrolled
       if (!box || typeof box.setAttribute !== "function") return;
@@ -208,6 +213,7 @@
       Object.defineProperty(c, "ended", {enumerable: true, get: function () { return alive && mine === token ? ended(snap) : true; }});
       Object.defineProperty(c, "day", {enumerable: true, get: function () { return alive && mine === token && snap && snap.trial ? snap.trial.clock : null; }});
       Object.defineProperty(c, "halted", {enumerable: true, get: function () { return notices.stopped !== null; }});
+      Object.defineProperty(c, "held", {enumerable: true, get: function () { return alive && mine === token && held; }});
       return c;
     }
     function applyBusy() {
@@ -253,10 +259,23 @@
       var mine = token;
       return loaders.notice.load({state: function () { return deps.State(); }}).then(function (res) {
         if (!alive || mine !== token || res === null) return;
-        if (!res.state || res.state.ok !== true) notices = {stopped: null, running: []};   // the server's state could not be read: no line, and nothing is turned off
-        else notices = Base.notices(res.state.data, deps.now());
+        var was = held;
+        if (!res.state || res.state.ok !== true) { notices = {stopped: null, running: []}; held = false; }   // the server's state could not be read: no line, and nothing is turned off
+        else { notices = Base.notices(res.state.data, deps.now()); held = hasJob(res.state.data); }
         if (snap) drawHead(); else if (lastError) drawHeadError(lastError);
+        if (snap && held !== was) { drawLater("rp-tools"); applyBusy(); }   // the tool buttons come back (or go off) with the server's word
+        watchNotice(mine);
       });
+    }
+    // a replay job the server shows running holds this page off (a reload in the middle of a step or a tool); the state is read again every few seconds until it is over (a read, never a send)
+    function hasJob(state) {
+      return isObj(state) && Array.isArray(state.running_jobs) && state.running_jobs.some(function (j) { return isObj(j) && JOB_KINDS.indexOf(j.kind) >= 0; });
+    }
+    function stopNotice() { if (noticeTimer !== null) { if (typeof deps.clearTimeout === "function") deps.clearTimeout(noticeTimer); noticeTimer = null; } }
+    function watchNotice(mine) {
+      stopNotice();
+      if (!held || !alive || mine !== token || typeof deps.setTimeout !== "function") return;
+      noticeTimer = deps.setTimeout(function () { noticeTimer = null; if (alive && mine === token && held) loadNotice(); }, NOTICE_EVERY);
     }
     function accept(r) {   // the first read, or a retry: what is read is what is drawn
       if (r === null) return;
@@ -307,7 +326,7 @@
     // ---- a step ------------------------------------------------------------------------------------------------------------------
     function late(mine) {   // a change request answered after the page was left: nothing it says is drawn; if the replay is open again its controls come back after a fresh read
       outstanding = null;
-      if (alive && mine !== token) { progress = ""; phase = "idle"; notices.running = []; sync(); loadSnap(false).then(function (r) { if (r !== null && alive) accept(r); }); }
+      if (alive && mine !== token) { progress = ""; phase = "idle"; notices.running = []; held = false; stopNotice(); sync(); loadSnap(false).then(function (r) { if (r !== null && alive) accept(r); }); }
     }
     function postFailed(e, mine) {
       outstanding = null;
@@ -389,12 +408,36 @@
     // ---- a change a later section asks for -------------------------------------------------------------------------------------------
     var STALE = {ok: false, stale: true};
     function refused(text) { return {ok: false, refused: true, message: text}; }
+    // the body a section hands over is copied and frozen on entry: what is confirmed and what is sent is this copy, whatever the section does with its own object afterwards
+    function frozenCopy(b) {
+      var c;
+      try { c = JSON.parse(JSON.stringify(b)); } catch (e) { return null; }
+      if (!isObj(c)) return null;
+      (function freeze(o) { if (o !== null && typeof o === "object") { Object.keys(o).forEach(function (k) { freeze(o[k]); }); Object.freeze(o); } })(c);
+      return c;
+    }
+    // the confirmation's key row is the view's words for the frozen body, so a section cannot show one thing and send another (the section's own row of that label is replaced)
+    var KEY_ROWS = {"order": function (b) { var verb = b.side === "sell" ? "SELL" : "BUY"; return {label: "Order", value: b.qty !== undefined ? verb + " " + F.number(b.qty) + " × " + b.symbol : verb + " " + F.inr(b.notional) + " of " + b.symbol}; }};
+    function withKeyRow(kind, body, dialog) {
+      var d = Object.assign({}, dialog);
+      if (!Object.prototype.hasOwnProperty.call(KEY_ROWS, kind)) return d;
+      var row = KEY_ROWS[kind](body), rows = Array.isArray(dialog.rows) ? dialog.rows.slice() : [], at = -1;
+      rows.forEach(function (r, i) { if (isObj(r) && r.label === row.label) { if (at < 0) at = i; } });
+      rows = rows.filter(function (r) { return !(isObj(r) && r.label === row.label); });
+      rows.splice(at < 0 ? rows.length : at, 0, row);
+      d.rows = rows;
+      return d;
+    }
     function change(mine, mySlug, spec) {
       spec = isObj(spec) ? spec : {};
       if (!alive || mine !== token || mySlug !== slug || !snap) return Promise.resolve(STALE);
       var kind = spec.kind;
       if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(CHANGES, kind)) return Promise.resolve(refused("That is not a change a section may ask for."));
       if (!isObj(spec.body)) return Promise.resolve(refused("There is nothing to send."));
+      if (spec.reread === false && !CHANGES[kind].job) return Promise.resolve(refused("That change is read again after it is sent."));
+      var body = frozenCopy(spec.body);
+      if (body === null) return Promise.resolve(refused("There is nothing to send."));
+      spec = Object.assign({}, spec, {body: body, dialog: isObj(spec.dialog) ? withKeyRow(kind, body, spec.dialog) : spec.dialog});   // from here on the view's own copy and the view's own key row
       if (busy()) return Promise.resolve(refused(WAITING_FOR));
       if (ended(snap)) return Promise.resolve(refused("This replay has ended; it is read-only."));
       if (spec.day !== undefined && spec.day !== null && spec.day !== snap.trial.clock) return Promise.resolve(refused("This replay moved to " + (F.day(snap.trial.clock) || F.NA) + "; nothing was sent."));
@@ -424,15 +467,15 @@
     function transmit(mine, mySlug, kind, spec, resolve) {   // the one send, made by the view itself: never again, whatever the answer is
       var p;
       phase = "changing"; outstanding = kind; outstandingSlug = slug; sync();
-      try { p = Promise.resolve(CHANGES[kind](deps.Replay, mySlug, spec.body)); } catch (e) { p = Promise.reject(e); }
+      try { p = Promise.resolve(CHANGES[kind].send(deps.Replay, mySlug, spec.body)); } catch (e) { p = Promise.reject(e); }
       p.then(function (answer) {
         outstanding = null;
         if (!alive || mine !== token) { resolve(STALE); late(mine); return; }
         var good = true;
         if (typeof spec.valid === "function") { try { good = spec.valid(answer) === true; } catch (e) { good = false; } }
         if (!good) { say(NOT_UNDERSTOOD); resolve({ok: false, unknown: true, message: NOT_UNDERSTOOD}); reread(mine); return; }
+        if (spec.reread === false && CHANGES[kind].job) { holdJob(mine, CHANGES[kind].job, answer, spec, resolve); return; }
         resolve({ok: true, answer: answer});   // the section's handlers run before the replay is drawn again
-        if (spec.reread === false) { phase = "idle"; sync(); return; }
         reread(mine);
       }, function (e) {
         outstanding = null;
@@ -442,6 +485,21 @@
         var text = words(e, "The request did not go through.");
         phase = "idle"; say(text); sync();
         resolve({ok: false, failed: true, status: status, message: text});
+      });
+    }
+    // a job-backed change (a tool): the job holds the replay's lock, so the view follows it with the one poller and keeps everything off until it has finished; then the section gets the job's last answer. A refused
+    // job (ok false, a finish time) is never followed and holds nothing. Nothing is sent. If the page is left the poll is cancelled and the section hears nothing.
+    function holdJob(mine, kind, job, spec, resolve) {
+      var live = isObj(job) && job.kind === kind && job.ok !== false && !job.finished_at;
+      if (!live) { phase = "idle"; sync(); resolve({ok: true, answer: job}); return; }
+      phase = "watching"; say(TOOL_WAIT); sync();
+      var w = Jobs.watch({job: job, kind: kind, read: function (id) { return Replay.job(id); }, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
+        onProgress: function (t) { if (alive && mine === token && typeof spec.onProgress === "function") { try { spec.onProgress(t); } catch (e) { /* the section's own failure */ } } }});
+      toolWatch = w;
+      w.done.then(function (end) {
+        if (!alive || toolWatch !== w || mine !== token) return;
+        toolWatch = null; phase = "idle"; say(""); sync();
+        resolve({ok: true, answer: end});
       });
     }
     function readFor(mine, mySlug, fn) {
@@ -460,7 +518,7 @@
     }
     function retryFor(id) {
       if (!alive) return;
-      if (id === "rp-head") { if (busy()) return; lastError = null; loadNotice(); loadSnap(true).then(accept); return; }
+      if (id === "rp-head") { if (busyOwn()) return; lastError = null; loadNotice(); loadSnap(true).then(accept); return; }
       if (id === "rp-followed") { retryFollowed(); return; }
       if (FROM_SNAPSHOT.indexOf(id) >= 0) { if (!snap || busy()) return; reread(token); return; }
       if (LATER.indexOf(id) >= 0) drawLater(id);
@@ -490,6 +548,8 @@
       alive = false; token += 1; phase = "idle"; progress = ""; focusKey = null;
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       if (watcher) { watcher.cancel(); watcher = null; }
+      if (toolWatch) { toolWatch.cancel(); toolWatch = null; }
+      stopNotice(); held = false;
       if (asking && Dialog && typeof Dialog.cancelOpen === "function") { try { Dialog.cancelOpen(); } catch (e) { /* the dialog's own failure never stops leaving */ } }
       Object.keys(charts).forEach(unmount);
       if (root && onClick) root.removeEventListener("click", onClick);
