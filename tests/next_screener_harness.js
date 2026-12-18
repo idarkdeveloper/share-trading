@@ -11,6 +11,8 @@ const pending = [];
 function check(name, fn, ms) { n++; pending.push({name, fn, ms}); }
 const LIMIT_MS = 5000;
 let finished = false;
+// a page that throws inside a read (the document model throws on an element made from text that was not escaped, and on anything that sends) is a failure with its words, not a silent stop
+process.on("unhandledRejection", (e) => { failures.push("a page promise was rejected: " + (e && e.message || e)); });
 process.on("exit", () => { if (!finished) { failures.push("harness stopped before every check finished (a check never settled)"); console.log(JSON.stringify({n, failures})); process.exitCode = 1; } });
 function withLimit(p, ms) {
   let timer;
@@ -1138,6 +1140,41 @@ check("screener page files: the download is made with a Blob in the browser and 
   assert.ok(/new\s+\S*Blob\(/.test(src) && /createObjectURL/.test(src) && /setAttribute\("download"/.test(src) && /setAttribute\("href"/.test(src)); assert.ok(!/\.href\s*=[^=]|\.src\s*=[^=]/.test(src));
 });
 
+
+// ================ review round: hostile markup in every engine text the page shows ====================================================================================================
+// Markup that would make an image, a script and a bold element with an id if it were ever written as HTML. The document model also throws on an <img> or <script> made by markup, so a page
+// that forgot to escape fails twice: once by throwing, once by the elements the checks count.
+const HOSTILE = '<img src=x onerror="alert(1)"><script>alert(2)</script><b id="pwn">x</b>';
+const made = (root) => root.querySelectorAll("img, script, b[id]").length + root.querySelectorAll("[onerror]").length;
+const hostileRows = (a) => {
+  const x = clone(a);
+  x.rows.forEach((r, i) => { r.industry = HOSTILE + i; r.filter_flags = HOSTILE + "flags" + i; r.band = HOSTILE + "band" + i; r.tv_sector = HOSTILE + "sector" + i; r.tv_industry = HOSTILE + "tvind" + i; if (r.error) r.error = HOSTILE + "error" + i; });
+  return x;
+};
+check("screener page: hostile markup in a row's error, industry, flags, band and TradingView sector and industry is shown as text in the table and the drawer, and makes no element", async () => {
+  const a = hostileRows(fx().complete), bad = a.rows.find((r) => r.error), r = pageRig({answers: {NIFTY50: a}}); await r.open("#screener?c=all&u=NIFTY50");
+  assert.strictEqual(made(r.root), 0, "no element was made from a row's text"); assert.ok(r.qa("tbody tr[data-symbol]").length === a.rows.length);
+  const text = r.pageText();
+  for (const f of ["industry", "filter_flags", "tv_sector", "tv_industry", "error"]) { const i = a.rows.findIndex((x) => x[f] && String(x[f]).includes(HOSTILE)); assert.ok(i >= 0, f + " is hostile in the answer"); }
+  assert.ok(text.includes(HOSTILE + "0"), "an industry is read as text: " + text.slice(0, 200));
+  assert.ok(text.includes(HOSTILE + "flags0") || text.includes(HOSTILE + "flags1"), "the flags are text"); assert.ok(text.includes(HOSTILE + "sector0") && text.includes(HOSTILE + "tvind0"), "the TradingView sector and industry are text");
+  const failedCell = r.qa('tr[data-failed="true"]'); assert.ok(failedCell.length >= 1, "a stock that could not be read is drawn");
+  // the drawer: the figures (value), the failed stock's reason (error), the industry and the flags
+  await openRow(r, a.rows[0].symbol); assert.strictEqual(made(r.drawer().root), 0, "no element in the drawer of a stock with hostile figures"); assert.ok(r.dtext().includes(HOSTILE + "0") || r.dtext().includes(HOSTILE + "flags0") || r.dtext().includes(HOSTILE + "sector0"), r.dtext().slice(0, 300));
+  const figs = r.dtext(); assert.ok(figs.includes(HOSTILE + "flags0") && figs.includes(HOSTILE + "sector0"), "the drawer's figures are the engine's words as text"); r.drawer().close(); await settle();
+  await openRow(r, bad.symbol); assert.strictEqual(made(r.drawer().root), 0, "no element from the reason a stock could not be read"); assert.ok(r.dtext().includes("Could not be read") && r.dtext().includes(HOSTILE + "error"), r.dtext().slice(0, 300));
+  assert.strictEqual(made(r.dom.doc.body), 0, "no element anywhere in the document"); r.drawer().close(); r.leave();
+});
+check("screener page: hostile markup in a market's local time and benchmark, a failed answer's error, a failed read and the reason of a failed refresh is text, in the head, the table and the refresh line", async () => {
+  const u = clone(fx().us); u.market.local = HOSTILE + "local"; u.market.benchmark = HOSTILE + "bench"; u.market.tz = "America/" + HOSTILE; u.market.ist = HOSTILE + "ist"; u.market.note = HOSTILE + "note"; u.market.pence_note = HOSTILE + "pence"; u.market.open = true;
+  const m = pageRig({answers: {SP500_US: u}}); await m.open("#screener?u=SP500_US"); assert.strictEqual(made(m.root), 0, "no element from the market block");
+  for (const w of ["local", "bench", "note", "pence"]) assert.ok(m.pageText().includes(HOSTILE + w), "the market's " + w + " is text: " + m.text('[data-role="market"]')); m.leave();
+  const d = clone(fx().dead); d.error = HOSTILE + "dead"; const e = pageRig({answers: {NIFTY100: d}}); await e.open("#screener?u=NIFTY100"); assert.strictEqual(made(e.root), 0, "no element from a failed answer's error"); assert.ok(e.pageText().includes(HOSTILE + "dead")); e.leave();
+  const f = pageRig({answers: {NIFTY50: {ok: false, status: 500, message: HOSTILE + "read"}}}); await f.open("#screener"); assert.strictEqual(made(f.root), 0, "no element from the reason a read failed"); assert.ok(f.pageText().includes(HOSTILE + "read")); f.leave();
+  const g = pageRig({gate: true, answers: {NIFTY50: [fx().pending, {ok: false, status: 500, message: HOSTILE + "refresh"}]}}); await g.open("#screener?u=NIFTY50"); await advance(g, 3000);
+  assert.ok(g.q('[data-role="refresh-failed"]'), "the failed refresh is said"); assert.strictEqual(made(g.root), 0, "no element from the reason a refresh failed"); assert.ok(g.text('[data-role="refresh-failed"]').includes(HOSTILE + "refresh"), g.text('[data-role="refresh-failed"]')); g.leave();
+  const n = clone(fx().pending); n.source = HOSTILE + "source"; n.filters_note = HOSTILE + "filters"; n.error = null; const h = pageRig({answers: {NIFTY50: n}}); await h.open("#screener?u=NIFTY50"); assert.strictEqual(made(h.root), 0); h.leave();
+});
 
 // ================ review round: typing while a list fills, and a redraw that must happen keeps the caret =============================================================================
 check("screener page: typing in the search and the filter value while the list fills keeps every letter, the same fields and the caret", async () => {
