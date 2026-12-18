@@ -11,9 +11,18 @@
 //  - a change request that has no answer when the page is left keeps the controls off when the replay is opened again, so a second step is never sent behind it;
 //  - the deals summary of an ended replay is asked for once per ended replay (kept for the page's life; a failure is asked again only by its own Try again), never on a redraw;
 //  - after every read the shell is told the replay day (setContextDay); leaving cancels every poll and clears it.
-// Hooks left for the later tasks (5 to 7): the slots rp-you, rp-order, rp-deals, rp-picks, rp-tools, rp-lookup, rp-size, rp-cost and rp-claude, filled by entries pushed onto
-// window.IDEV.ReplaySections: {id, title, draw(snap, ctx) -> {state, message, body}}; ctx is {slug, snap, ended, day, halted, busy(): boolean, alive(): boolean, redraw(id)}. Absent: "Not on this page yet".
-// While a step or End is under way every later slot is made inert; a later section checks ctx.busy() before it sends anything of its own.
+// Hooks for the later tasks (5 to 7): the slots rp-you, rp-order, rp-deals, rp-picks, rp-tools, rp-lookup, rp-size, rp-cost and rp-claude, filled by entries pushed onto
+// window.IDEV.ReplaySections: {id, title, draw(snap, ctx) -> {state, message, body}, on(type, event, ctx)?}; absent: "Not on this page yet". The ctx of a draw is
+// {slug, page, snap, ended, day, halted (all read live), busy(), alive(), redraw(id), slot(id), change(kind, spec), read(fn)}. A section never sends a change of its own and never reads
+// on its own: it goes through the view so that one change is in flight at a time, on a replay that is open, idle and not ended, whatever the section does:
+//  - ctx.change(kind, {dialog?, day?, send, valid?}) -> Promise: refused (nothing sent, {ok: false, refused: true, message}) unless this view is alive, idle, on this slug, not ended (read now)
+//    and, when `day` is given, on that day. With `dialog` it asks first (No: {cancelled: true}), then reads the replay again and sends nothing if it ended, moved or cannot be read ({notSent: true}).
+//    Then it runs send() exactly once, never again, with every step, End and later slot off, and answers {ok: true, answer} (the section's own handlers run before the replay is drawn again),
+//    {ok: false, failed: true, status, message} (the engine's words; nothing known to have changed), {ok: false, unknown: true, message} (no answer, no contact, an unreadable 2xx, or an
+//    answer `valid(answer)` refuses: it may have been done; the replay is read again) or {ok: false, stale: true} (the page was left: the answer is not given to the section).
+//  - ctx.read(fn) -> Promise of {ok, data} or {ok: false, status, message}, or null when the view was left or the slug or day changed meanwhile.
+//  - on(type, event, ctx): the click, keydown, input and change events the view did not use itself.
+// While a step, End or change is under way every later slot is made inert.
 // No form element, no storage, no outside request, no clock of its own. create(deps) is for tests; the browser registers the factory.
 (function () {
   "use strict";
@@ -23,6 +32,8 @@
 
   var SLUG = /^[a-z0-9-]{1,40}$/;
   var TIMED_OUT = "The answer did not arrive in time; it may still have been done.";
+  var NO_CONTACT = "The dashboard could not be reached, so this may have been done.";
+  var NOT_UNDERSTOOD = "The dashboard's answer was not understood, so this may have been done.";
   var WAITING = "A request is still waiting for the dashboard's answer.";
   var MAIN = ["rp-head", "rp-tiles", "rp-race", "rp-summary", "rp-score", "rp-next", "rp-followed"];
   var LATER = ["rp-you", "rp-order", "rp-deals", "rp-picks", "rp-tools", "rp-lookup", "rp-size", "rp-cost", "rp-claude"];
@@ -30,13 +41,21 @@
   var TITLES = {"rp-head": "Replay", "rp-tiles": "How each portfolio stands", "rp-race": "The race", "rp-score": "Scorecard", "rp-next": "What happened next", "rp-followed": "Deals you could have followed",
     "rp-you": "Your portfolio", "rp-order": "Practice order", "rp-deals": "Disclosed deals", "rp-picks": "The agent's picks", "rp-tools": "Tools as of today", "rp-lookup": "Look up a stock",
     "rp-size": "Position size", "rp-cost": "Trade cost", "rp-claude": "Ask Claude about this day"};
+  var WAITING_FOR = "Wait for the current action to finish.";
   var STEPS = [["week", "+1 week"], ["month", "+1 month"], ["year", "+1 year"]];
 
-  function esc(v) { return F.esc(F.shown(v)); }
+  function esc(v) { return F.esc(F.shown(v)); }   // a figure or a name the engine should have given: nothing there reads Not available
+  function plain(v) { return typeof v === "string" ? F.esc(v) : ""; }   // an optional text: nothing there renders nothing
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function section(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)); }
   function words(e, dflt) { return isObj(e) && typeof e.message === "string" && e.message.trim() !== "" ? e.message : dflt; }
   function timedOut(e) { return isObj(e) && e.status === 0 && typeof e.message === "string" && /did not answer in time/.test(e.message); }
+  // the words for a sent request whose outcome is not known (no answer, no contact, an answer that could not be read), or null for a refusal the engine gave or one made before sending
+  function unknownWords(e) {
+    if (!isObj(e) || typeof e.status !== "number") return null;
+    if (e.status === 0 && typeof e.message === "string") return /did not answer in time/.test(e.message) ? TIMED_OUT : /Could not reach the engine/.test(e.message) ? NO_CONTACT : /answer could not be read/.test(e.message) ? NOT_UNDERSTOOD : null;
+    return e.status >= 200 && e.status < 300 ? NOT_UNDERSTOOD : null;
+  }
   function ended(snap) { return isObj(snap) && isObj(snap.trial) && typeof snap.trial.ended === "string" && snap.trial.ended !== ""; }
   function tone(t) { return ' data-tone="' + F.esc(t) + '"'; }
 
@@ -44,7 +63,7 @@
   function table(caption, head, rows) {
     return '<div class="table-box rp-table" tabindex="0" role="region" aria-label="' + F.esc(caption) + '"><table><caption class="ov-sr">' + F.esc(caption) + "</caption><thead>" + head + "</thead><tbody>" + rows + "</tbody></table></div>";
   }
-  function th(label, align, extra) { return '<th scope="col"' + (align ? ' data-align="' + align + '"' : "") + (extra || "") + ">" + esc(label) + "</th>"; }
+  function th(label, align, extra) { return '<th scope="col"' + (align ? ' data-align="' + align + '"' : "") + (extra || "") + ">" + (label === "" ? '<span class="ov-sr">Measure</span>' : esc(label)) + "</th>"; }
   function td(text, align, t) { return "<td" + (align ? ' data-align="' + align + '"' : "") + (t ? tone(t) : "") + ">" + (text === "" ? "" : esc(text)) + "</td>"; }
 
   function summaryBody(m) {
@@ -59,15 +78,15 @@
   function scoreBody(m) {
     var cols = m.cols, any = function (k) { return cols.some(function (c) { return c[k]; }); };
     var row = function (label, key, toneKey) { return '<tr><th scope="row">' + esc(label) + "</th>" + cols.map(function (c) { return td(c[key] === null || c[key] === undefined ? "" : c[key], "right", toneKey ? c[toneKey] : null); }).join("") + "</tr>"; };
-    var stocks = function (c) { return c.only ? "only " + c.only : [c.best ? "best " + c.best : "", c.worst ? "worst " + c.worst : ""].filter(Boolean).join(" · "); };
+    var stocks = function (c) { return c.only ? ["only " + c.only] : [c.best ? "best " + c.best : "", c.worst ? "worst " + c.worst : ""].filter(Boolean); };
     var rows = row("Return", "ret", "tone") + row("Final value", "final") + (any("year") ? row("A year", "year") : "") + row("Worst fall", "fall") + row("Trades", "trades") + row("Charges", "charges") +
-      (any("dividends") ? row("Dividends", "dividends") : "") + '<tr><th scope="row">Best and worst stock</th>' + cols.map(function (c) { return td(stocks(c), "right"); }).join("") + "</tr>" +
+      (any("dividends") ? row("Dividends", "dividends") : "") + '<tr><th scope="row">Best and worst stock</th>' + cols.map(function (c) { return '<td data-align="right" class="rp-stk">' + stocks(c).map(esc).join("<br>") + "</td>"; }).join("") + "</tr>" +
       '<tr><th scope="row">Stocks that made money</th>' + cols.map(function (c) { return td(c.hit || "", "right"); }).join("") + "</tr>";
     var head = "<tr>" + th("", null) + cols.map(function (c) { return th(c.who, "right"); }).join("") + "</tr>";
     var graded = m.graded.length ? '<h3 class="rp-sub">Claude\'s calls, to the end date</h3><p class="rp-note">Each call against what the stock did from that day to the end of the replay (may include hindsight).</p>' +
       table("Claude's calls, graded", "<tr>" + [["Day"], ["Call"], ["Stock"], ["What the stock did", "right"]].map(function (h) { return th(h[0], h[1]); }).join("") + "</tr>",
         m.graded.map(function (g) { return "<tr>" + td(g.date) + td(g.action) + td(g.ticker) + td(g.ret, "right", g.tone) + "</tr>"; }).join("")) : "";
-    return '<p class="rp-note">' + esc(m.period) + esc(m.note) + "</p>" + table("Scorecard", head, rows) + graded;
+    return '<p class="rp-note">' + esc(m.period) + plain(m.note) + "</p>" + table("Scorecard", head, rows) + graded;
   }
 
   // ---- the view ----------------------------------------------------------------------------------------------------------------
@@ -76,12 +95,23 @@
     var alive = false, root = null, slug = null, token = 0, snap = null, seqSnap = 0, loaders = {}, charts = {}, watcher = null, focusKey = null, lastError = null;
     var phase = "idle";   // idle | confirming (the dialog is open) | checking (End: the replay is read again) | ending (the End request is out) | stepping (the step request is out) | watching (its job) | reading (the replay is read again)
     var outstanding = null, outstandingSlug = null;   // "step" or "end" while a change request has no answer yet; kept across leave(), so a second one is never sent behind it
-    var progress = "", notices = {stopped: null, running: []}, onClick = null;
+    var progress = "", notices = {stopped: null, running: []}, onClick = null, onScroll = null, others = {};
     var followedStore = {};   // slug -> {res, p, failed}: the deals summary of an ended replay, asked for once
 
     function busy() { return phase !== "idle" || (outstanding !== null && outstandingSlug === slug); }
     function slot(name) { return root && typeof root.querySelector === "function" ? root.querySelector('[data-slot="' + name + '"]') : null; }
-    function put(name, html) { var el = slot(name); if (el) el.innerHTML = html; }
+    function cue(box) {   // a table that is wider than its box says so at the edge, as the shell's tables do; it is set again when the box is scrolled
+      if (!box || typeof box.setAttribute !== "function") return;
+      var more = typeof box.scrollWidth === "number" && typeof box.clientWidth === "number" && typeof box.scrollLeft === "number" && box.scrollWidth - box.clientWidth - box.scrollLeft > 1;
+      if (more) box.setAttribute("data-more", "right"); else if (typeof box.removeAttribute === "function") box.removeAttribute("data-more");
+    }
+    function put(name, html) {
+      var el = slot(name);
+      if (!el) return;
+      el.innerHTML = html;
+      var boxes = typeof el.querySelectorAll === "function" ? el.querySelectorAll(".table-box") : [];
+      for (var i = 0; i < boxes.length; i++) cue(boxes[i]);
+    }
     function toast(text) { if (deps.Toast && typeof deps.Toast.show === "function") deps.Toast.show(text, "warning"); }
     function say(text) {
       progress = typeof text === "string" ? text : "";
@@ -107,7 +137,7 @@
         '<p class="rp-progress" data-progress role="status" aria-live="polite">' + F.esc(progress) + "</p>" + noticeLines();
       put("rp-head", section("rp-head", {title: h.title, state: "ready", retry: false, body: body}).replace("<h2 id=", '<h2 tabindex="-1" id='));
       if (focusKey && phase === "idle") {
-        var el = slot("rp-head"), b = el && typeof el.querySelector === "function" ? el.querySelector('button[data-step="' + focusKey + '"]') : null;
+        var el = slot("rp-head"), b = el && typeof el.querySelector === "function" ? el.querySelector(focusKey === "head" ? "h2" : focusKey === "end" ? 'button[data-action="end"]' : 'button[data-step="' + focusKey + '"]') : null;
         focusKey = null;
         if (b && typeof b.focus === "function") { try { b.focus(); } catch (e) { /* nothing to focus */ } }
       }
@@ -159,8 +189,15 @@
     // ---- the later sections (tasks 5 to 7) -----------------------------------------------------------------------------------
     function entries() { var a = typeof deps.Sections === "function" ? deps.Sections() : null; return Array.isArray(a) ? a : []; }
     function ctxFor(mine) {
-      return {slug: slug, snap: snap, ended: ended(snap), day: snap && snap.trial ? snap.trial.clock : null, halted: notices.stopped !== null, busy: busy,
-        alive: function () { return alive && mine === token; }, redraw: drawLater};
+      var mySlug = slug, c = {slug: mySlug, page: mine, busy: busy, alive: function () { return alive && mine === token; }, redraw: drawLater,
+        slot: function (id) { return alive && mine === token && LATER.indexOf(id) >= 0 ? slot(id) : null; },
+        change: function (kind, spec) { return change(mine, mySlug, kind, spec); }, read: function (fn) { return readFor(mine, mySlug, fn); }};
+      // what a section reads off its context is read when it asks, never as it was when it was drawn
+      Object.defineProperty(c, "snap", {enumerable: true, get: function () { return alive && mine === token ? snap : null; }});
+      Object.defineProperty(c, "ended", {enumerable: true, get: function () { return alive && mine === token ? ended(snap) : true; }});
+      Object.defineProperty(c, "day", {enumerable: true, get: function () { return alive && mine === token && snap && snap.trial ? snap.trial.clock : null; }});
+      Object.defineProperty(c, "halted", {enumerable: true, get: function () { return notices.stopped !== null; }});
+      return c;
     }
     function applyBusy() {
       LATER.forEach(function (id) {
@@ -259,14 +296,14 @@
     // ---- a step ------------------------------------------------------------------------------------------------------------------
     function late(mine) {   // a change request answered after the page was left: nothing it says is drawn; if the replay is open again its controls come back after a fresh read
       outstanding = null;
-      if (alive && mine !== token) { progress = ""; phase = "idle"; sync(); loadSnap(false).then(function (r) { if (r !== null && alive) accept(r); }); }
+      if (alive && mine !== token) { progress = ""; phase = "idle"; notices.running = []; sync(); loadSnap(false).then(function (r) { if (r !== null && alive) accept(r); }); }
     }
     function postFailed(e, mine) {
       outstanding = null;
       if (!alive || mine !== token) { late(mine); return; }
-      var text = timedOut(e) ? TIMED_OUT : words(e, "The request did not go through.");
+      var unknown = unknownWords(e), text = unknown || words(e, "The request did not go through.");
       say(text); toast(text);
-      if (timedOut(e)) reread(mine); else { phase = "idle"; sync(); }
+      if (unknown) reread(mine); else { phase = "idle"; sync(); }
     }
     function press(by) {
       if (!alive || !snap || busy() || ended(snap)) return;
@@ -300,11 +337,11 @@
     function pressEnd() {
       if (!alive || !snap || busy() || ended(snap)) return;
       var mine = token, shown = snap, p;
-      phase = "confirming"; notices.running = []; sync();
+      phase = "confirming"; notices.running = []; sync();   // (the dialog remembers the focused control when it opens; the head is drawn again, so focus is put back by hand)
       try { p = Promise.resolve(Dialog.open(dialogOptions(shown))); } catch (e) { p = Promise.resolve(false); }
       p.then(function (yes) {
         if (!alive || mine !== token) return;   // left, or opened again: a Yes meant for the page that was left sends nothing
-        if (yes !== true) { phase = "idle"; sync(); return; }
+        if (yes !== true) { phase = "idle"; focusKey = "end"; sync(); return; }
         phase = "checking"; sync();
         loadSnap(false).then(function (r) {
           if (r === null || !alive || mine !== token) return;
@@ -313,7 +350,7 @@
           if (ended(now) || now.trial.clock !== shown.trial.clock) {
             phase = "idle";
             say(ended(now) ? "This replay has already ended, so nothing was sent." : "This replay moved to " + (F.day(now.trial.clock) || F.NA) + " while you were deciding, so nothing was sent. Press End replay again if you still want to.");
-            show(now);
+            focusKey = "head"; show(now);
             return;
           }
           postEnd(mine);
@@ -328,17 +365,85 @@
         outstanding = null;
         if (!alive || mine !== token) { late(mine); return; }
         var r = M.read({ok: true, data: data}, slug);
-        if (r.state === "ready" && ended(r.snap)) { phase = "idle"; say(""); show(r.snap); return; }
+        if (r.state === "ready" && ended(r.snap)) { phase = "idle"; say(""); focusKey = "head"; show(r.snap); return; }
         say("The replay was ended, but the dashboard's answer was not what was expected."); reread(mine);
       }, function (e) {
         outstanding = null;
         if (!alive || mine !== token) { late(mine); return; }
-        var text = timedOut(e) ? TIMED_OUT : words(e, "The replay could not be ended.");
+        var text = unknownWords(e) || words(e, "The replay could not be ended.");
         say(text); toast(text); reread(mine);
       });
     }
 
+    // ---- a change a later section asks for -------------------------------------------------------------------------------------------
+    var STALE = {ok: false, stale: true};
+    function refused(text) { return {ok: false, refused: true, message: text}; }
+    function change(mine, mySlug, kind, spec) {
+      spec = isObj(spec) ? spec : {};
+      if (!alive || mine !== token || mySlug !== slug || !snap) return Promise.resolve(STALE);
+      if (typeof spec.send !== "function") return Promise.resolve(refused("There is nothing to send."));
+      if (busy()) return Promise.resolve(refused(WAITING_FOR));
+      if (ended(snap)) return Promise.resolve(refused("This replay has ended; it is read-only."));
+      if (spec.day !== undefined && spec.day !== null && spec.day !== snap.trial.clock) return Promise.resolve(refused("This replay moved to " + (F.day(snap.trial.clock) || F.NA) + "; nothing was sent."));
+      var shown = snap, p;
+      if (!isObj(spec.dialog)) return new Promise(function (resolve) { transmit(mine, kind, spec, resolve); });
+      phase = "confirming"; notices.running = []; sync();
+      try { p = Promise.resolve(Dialog.open(spec.dialog)); } catch (e) { p = Promise.resolve(false); }
+      return new Promise(function (resolve) {
+        p.then(function (yes) {
+          if (!alive || mine !== token) { resolve(STALE); return; }   // left, or opened again: a Yes meant for the page that was left sends nothing
+          if (yes !== true) { phase = "idle"; sync(); resolve({ok: false, cancelled: true}); return; }
+          phase = "checking"; sync();
+          loadSnap(false).then(function (r) {
+            if (!alive || mine !== token) { resolve(STALE); return; }
+            if (r === null) { phase = "idle"; sync(); resolve({ok: false, notSent: true, message: "The replay could not be read again, so nothing was sent."}); return; }
+            if (r.state !== "ready") { phase = "idle"; say(r.message); sync(); resolve({ok: false, notSent: true, message: r.message}); return; }
+            var now = r.snap;
+            if (ended(now) || now.trial.clock !== shown.trial.clock || (spec.day && now.trial.clock !== spec.day)) {
+              var text = ended(now) ? "This replay has already ended, so nothing was sent." : "This replay moved to " + (F.day(now.trial.clock) || F.NA) + " while you were deciding, so nothing was sent.";
+              phase = "idle"; say(text); show(now); resolve({ok: false, notSent: true, message: text}); return;
+            }
+            transmit(mine, kind, spec, resolve);
+          });
+        }, function () { if (alive && mine === token) { phase = "idle"; sync(); } resolve(STALE); });
+      });
+    }
+    function transmit(mine, kind, spec, resolve) {   // the one send: never again, whatever the answer is
+      var p;
+      phase = "changing"; outstanding = kind; outstandingSlug = slug; sync();
+      try { p = Promise.resolve(spec.send()); } catch (e) { p = Promise.reject(e); }
+      p.then(function (answer) {
+        outstanding = null;
+        if (!alive || mine !== token) { resolve(STALE); late(mine); return; }
+        var good = true;
+        if (typeof spec.valid === "function") { try { good = spec.valid(answer) === true; } catch (e) { good = false; } }
+        if (!good) { say(NOT_UNDERSTOOD); resolve({ok: false, unknown: true, message: NOT_UNDERSTOOD}); reread(mine); return; }
+        resolve({ok: true, answer: answer});   // the section's handlers run before the replay is drawn again
+        reread(mine);
+      }, function (e) {
+        outstanding = null;
+        if (!alive || mine !== token) { resolve(STALE); late(mine); return; }
+        var unknown = unknownWords(e), status = isObj(e) && typeof e.status === "number" ? e.status : 0;
+        if (unknown) { say(unknown); resolve({ok: false, unknown: true, status: status, message: unknown}); reread(mine); return; }
+        var text = words(e, "The request did not go through.");
+        phase = "idle"; say(text); sync();
+        resolve({ok: false, failed: true, status: status, message: text});
+      });
+    }
+    function readFor(mine, mySlug, fn) {
+      if (!alive || mine !== token || mySlug !== slug || !snap || snap.trial.clock === undefined) return Promise.resolve(null);
+      var day0 = snap.trial.clock, p;
+      var current = function () { return alive && mine === token && mySlug === slug && snap && snap.trial.clock === day0; };
+      try { p = Promise.resolve(fn()); } catch (e) { p = Promise.reject(e); }
+      return p.then(function (data) { return current() ? {ok: true, data: data} : null; },
+        function (e) { return current() ? {ok: false, status: isObj(e) && typeof e.status === "number" ? e.status : 0, message: words(e, "Could not load this.")} : null; });
+    }
+
     // ---- events ------------------------------------------------------------------------------------------------------------------
+    function forward(type, e) {   // what the view did not use, for the later sections; a section's own failure never stops the others
+      if (!alive) return;
+      entries().forEach(function (en) { if (isObj(en) && typeof en.on === "function") { try { en.on(type, e, ctxFor(token)); } catch (x) { /* that section's own failure */ } } });
+    }
     function retryFor(id) {
       if (!alive) return;
       if (id === "rp-head") { if (busy()) return; lastError = null; loadNotice(); loadSnap(true).then(accept); return; }
@@ -357,9 +462,13 @@
         var end = t.closest('button[data-action="end"]');
         if (end) { if (end.disabled !== true) pressEnd(); return; }
         var home = t.closest('button[data-action="home"]');
-        if (home && deps.win && deps.win.location) deps.win.location.hash = Address.build("replay", {});
+        if (home) { if (deps.win && deps.win.location) deps.win.location.hash = Address.build("replay", {}); return; }
+        forward("click", e);
       };
       el.addEventListener("click", onClick);
+      onScroll = function (e) { var b = e && e.target && typeof e.target.closest === "function" ? e.target.closest(".table-box") : null; if (b) cue(b); };
+      el.addEventListener("scroll", onScroll, true);
+      ["keydown", "input", "change"].forEach(function (type) { var f = function (e) { forward(type, e); }; others[type] = f; el.addEventListener(type, f); });
     }
 
     function teardown() {
@@ -370,7 +479,9 @@
       if (asking && Dialog && typeof Dialog.cancelOpen === "function") { try { Dialog.cancelOpen(); } catch (e) { /* the dialog's own failure never stops leaving */ } }
       Object.keys(charts).forEach(unmount);
       if (root && onClick) root.removeEventListener("click", onClick);
-      root = onClick = null;
+      if (root) Object.keys(others).forEach(function (t) { root.removeEventListener(t, others[t]); });
+      if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
+      root = onClick = onScroll = null; others = {};
       if (was) day(null);
     }
     function render(el, want) {

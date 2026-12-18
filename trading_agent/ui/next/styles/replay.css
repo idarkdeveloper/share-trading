@@ -43,4 +43,6 @@
 .rp-sub { margin: 12px 0 0; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .rp-hindsight { color: var(--warning); }
 .rp-trial [inert] { opacity: 0.55; }
-.rp-trial .rp-table th[scope="row"] { text-align: left; font-weight: 500; white-space: normal; }
+.rp-trial .rp-table th[scope="row"] { min-width: 9.5rem; text-align: left; font-weight: 500; white-space: nowrap; overflow-wrap: normal; }   /* a row label is never broken letter by letter: the table scrolls in its own box instead */
+.rp-trial .rp-table td[data-align="right"], .rp-trial .rp-table th[data-align="right"] { min-width: 6.5rem; }
+.rp-trial .rp-table td.rp-stk { min-width: 9.5rem; white-space: normal; overflow-wrap: normal; }

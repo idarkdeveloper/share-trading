@@ -158,7 +158,7 @@
       var mine = token, p;
       try { p = Promise.resolve(Replay.start(r.body)); } catch (e) { p = Promise.reject(e); }
       p.then(function (job) {
-        if (!alive || mine !== token) { phase = "idle"; if (alive) { busy(false); loadList(false); } return; }   // the page was left: the replay is being made on the server, and nothing here follows it; if it is open again its control comes back
+        if (!alive || mine !== token) { phase = "idle"; if (alive && !trial) { busy(false); loadList(false); } return; }   // the page was left: the replay is being made on the server, and nothing here follows it; if it is open again its control comes back
         if (!isObj(job) || typeof job.kind !== "string") { phase = "idle"; busy(false); failed({status: 200, message: "x"}); return; }   // a 2xx answer that is not a job: the outcome is not known
         phase = "watching";
         var w = Jobs.watch({job: job, kind: "replay_create", read: function (id) { return Replay.job(id); }, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, onProgress: say});
@@ -170,7 +170,7 @@
         });
       }, function (e) {
         phase = "idle";
-        if (alive && mine !== token) { busy(false); loadList(false); return; }
+        if (alive && mine !== token) { if (!trial) { busy(false); loadList(false); } return; }
         if (!alive || mine !== token) return;
         busy(false);
         failed(e);

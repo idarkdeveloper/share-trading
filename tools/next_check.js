@@ -220,7 +220,8 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   });
   page.on('requestfailed', (r) => { if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
   // read-only guard: nothing but a same-origin GET leaves the page
-  if (st) await page.route('**/*', fixtureHandler(st.answers, origin, fail, st.post));
+  if (st && st.handler) await page.route('**/*', st.handler(origin, fail));
+  else if (st) await page.route('**/*', fixtureHandler(st.answers, origin, fail, st.post));
   else await page.route('**/*', (route) => {
     const r = route.request(), u = new URL(r.url());
     if (r.method() !== 'GET' || u.origin !== origin) { fail(`blocked ${r.method()} ${r.url()}`); route.abort(); } else route.continue();
@@ -616,6 +617,7 @@ function shortFigureLines() {
 }
 
 async function stage5Checks(page, id, st, width, fail) {
+  if (id === 'replay') return replay8Checks(page, st, width, fail);
   if (id === 'deals') return deals6Checks(page, st, width, fail);
   if (id === 'research') return research6Checks(page, st, width, fail);
   if (id === 'strategy') return strategy7Checks(page, st, width, fail);
@@ -1663,6 +1665,69 @@ async function runStage7(browser, base, problems, shots) {
   }
 }
 
+// ===================== Replay (stage 8a): an open replay and an ended replay, fed from the engine-built fixture =================================================
+// The plain run opens a replay and an ended replay at 1440, 1024 and 768 px from tests/fixtures/next/replay-trial.json. Every /replay/api/ GET is answered by this tool (page.route), a GET with no
+// fixture fails the run, and every POST fails the run and is aborted; the sample dashboard answers only the shell's own /api/ reads. Besides the checks every page gets (sideways scroll, contrast,
+// Tab, outlines, touch targets), a table cell whose text is wrapped to fewer than 3 characters on a line fails, and so does a table that scrolls inside its box with no cue.
+const REPLAY_FIX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'replay-trial.json'), 'utf8'));
+function replayHandler(answers) {
+  return (origin, fail) => (route) => {
+    const r = route.request(), u = new URL(r.url());
+    if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
+    if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${u.pathname}`); return route.abort(); }
+    if (!u.pathname.startsWith('/replay/api/')) return route.continue();
+    const a = answers[u.pathname];
+    if (a === undefined) { fail(`no fixture for GET ${u.pathname}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
+    const v = typeof a === 'function' ? a(u) : a;
+    if (v && v.__error) return route.fulfill({ status: v.__error.status, contentType: 'application/json', body: JSON.stringify({ error: v.__error.message }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
+  };
+}
+// Runs inside the page: a table cell (td or th) whose text has more than one line, one of them under 3 characters, in a cell with at least 6 characters in all.
+function narrowCellLines() {
+  const out = [];
+  document.querySelectorAll('#page td, #page th').forEach((c) => {
+    const text = c.textContent.replace(/\s+/g, ' ').trim();
+    if (text.length < 6 || c.getClientRects().length === 0) return;
+    const lines = new Map(), walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      for (let k = 0; k < n.data.length; k++) {
+        if (/\s/.test(n.data[k])) continue;
+        const rg = document.createRange(); rg.setStart(n, k); rg.setEnd(n, k + 1);
+        const rc = rg.getClientRects()[0]; if (!rc) continue;
+        const key = Math.round(rc.top); lines.set(key, (lines.get(key) || '') + n.data[k]);
+      }
+    }
+    if (lines.size > 1) [...lines.values()].forEach((t) => { if (t.length < 3) out.push(`"${text.slice(0, 40)}" wraps to a line of "${t}"`); });
+  });
+  return out;
+}
+async function replay8Checks(page, st, width, fail) {
+  const text = await page.evaluate(() => document.body.innerText);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/, /\dNot available/, /Not available\w/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
+  (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
+  (await page.evaluate(narrowCellLines)).slice(0, 8).forEach((t) => fail(`a table cell is wrapped to a sliver: ${t}`));
+  const sections = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((e) => [e.getAttribute('data-section'), e.getAttribute('data-state')]));
+  const names = sections.map((x) => x[0]);
+  for (const want of ['rp-head', 'rp-tiles', 'rp-race', 'rp-summary']) if (!names.includes(want)) fail(`the open replay has no ${want} section`);
+  if (st.name !== 'open') for (const want of ['rp-score', 'rp-next', 'rp-followed']) if (!names.includes(want)) fail(`the ended replay has no ${want} section`);
+  const stepBtns = await page.locator('button[data-step]').count();
+  if (st.name === 'open' && stepBtns !== 3) fail(`the open replay shows ${stepBtns} step buttons, not 3`);
+  if (st.name !== 'open' && stepBtns !== 0) fail('the ended replay still shows step buttons');
+  const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (store.local.some((k) => k !== 'liveSeen') || store.session.length || store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(store)}`);
+}
+async function runReplay8(browser, base, problems, shots) {
+  const fx = REPLAY_FIX();
+  for (const [name, key] of [['open', 'stepped'], ['ended', 'ended'], ['ended-long', 'ended_long']]) {
+    const snap = fx[key], slug = snap.trial.slug;
+    const answers = { [`/replay/api/trial/${slug}`]: snap, [`/replay/api/trial/${slug}/deals-summary`]: fx.followed };
+    const st = { name, answers, allow: [], shoot: () => false, clock: null, hash: `replay?r=${slug}`, handler: replayHandler(answers) };
+    for (const size of SIZES) await checkOne(browser, base, 'replay', size, problems, shots, st);
+  }
+}
+
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
@@ -1682,6 +1747,7 @@ async function main() {
       await checkBigFigures(browser, base, problems);
       await checkPortfolioStopColumn(browser, base, problems);
       await checkPortfolioBigFigures(browser, base, problems);
+      await runReplay8(browser, base, problems, shots);
     }
   } finally {
     if (browser) await browser.close();
