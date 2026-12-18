@@ -1190,7 +1190,7 @@ check("a stock that left the list closes the drawer, says so in the page's live 
   assert.strictEqual(r.text('[data-role="live"]'), "", "nothing is said while the stock is in the list");
   await advance(r, 3000); assert.strictEqual(r.drawer(), null);
   assert.strictEqual(r.text('[data-role="live"]'), "SAMPLE-B is no longer in this list."); assert.ok(r.q('[data-role="live"]').getAttribute("role") === "status" || r.q('[data-role="live"]').getAttribute("aria-live") === "polite");
-  const h2 = r.q('[data-section="sc-table"] h2'); assert.ok(h2 && r.dom.doc.activeElement === h2, "focus is on the table's heading, not lost");
+  const h2 = r.q('[data-section="sc-table"] h2'); assert.ok(h2 && r.dom.doc.activeElement === h2, "focus is on the table's heading, not lost"); assert.strictEqual(h2.getAttribute("tabindex"), "-1", "a heading takes focus from a script only with a tabindex (found in a real browser)");
   // a drawer closed by the person (Escape, Close) says nothing and gives focus back to the row
   const k = pageRig({answers: {NIFTY50: fx().complete}}); await k.open("#screener"); await openRow(k, "SAMPLE-A"); k.drawer().close(); await settle();
   assert.strictEqual(k.text('[data-role="live"]'), ""); assert.ok(k.dom.doc.activeElement === k.row("SAMPLE-A")); k.leave(); r.leave();

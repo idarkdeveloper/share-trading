@@ -340,7 +340,7 @@ it). `tests/test_next_screener.py` rebuilds the file and compares it to the last
 | `complete` | the same list once the held stock arrived and the fill finished: `pending` 0, every `mom_score` different from `pending`'s (the fact the page's "wait for the whole list" rests on), buy filters (one ASM flag, one price band, the engine's note that pledge data is missing), and TradingView columns including the Summary words the page leaves out |
 | `stale` | the same list with the newest bar dated 26 Sep 2025 |
 | `dead` | `NIFTY100` whose list could not be read: `error` "ConnectionError: NSE did not answer (sample)", no rows |
-| `holdings`, `holdings_empty`, `deals` | the lists made from saved state: two held stocks (one from the saved account snapshot, one from the practice account), nothing saved, one followed investor's purchase (a sale and an old purchase are in the engine's input and left out of it) |
+| `holdings`, `holdings_empty`, `deals`, `deals_empty` | the lists made from saved state: two held stocks (one from the saved account snapshot, one from the practice account), nothing saved, one followed investor's purchase (a sale and an old purchase are in the engine's input and left out of it), and the dashboard holding no disclosed deal at all |
 | `us`, `uk_dead` | other markets, each with the engine's `market` block (`market_info`): three US stocks with their currency, and a UK list that could not be read |
 | `tv_off`, `tv_backoff`, `tv_refused` | the engine's three other TradingView states (`tv.state`); no `tv_*` field in any row |
 | `sample` | the offline sample dashboard's answer (`ui --demo`): no `total`, `generated_at` or `filters_note` |

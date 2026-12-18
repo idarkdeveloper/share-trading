@@ -358,6 +358,7 @@
       if (now.page === "screener" && now.params.sel === sym) writeAddress();
       if (gone) {   // the stock is no longer among the rows: there is no row to give focus to, so it goes to the table's heading, and the page says so
         var heading = root ? root.querySelector('[data-slot="sc-table"] h2') : null;
+        if (heading && typeof heading.setAttribute === "function") heading.setAttribute("tabindex", "-1");   // (a heading takes focus from a script only with a tabindex)
         if (heading && typeof heading.focus === "function") heading.focus();
         say(shown + " is no longer in this list.");
         return;

@@ -1997,6 +1997,23 @@
   ],
   "filters_note": "filter data unavailable: promoter pledges (buys are held back only by the other rules)"
  },
+ "deals_empty": {
+  "universe": "DEALS",
+  "count": 0,
+  "total": 0,
+  "pending": 0,
+  "loading": false,
+  "error": null,
+  "as_of": null,
+  "generated_at": "2026-12-15T05:00:00+00:00",
+  "source": "Prices and fundamentals from Yahoo Finance, delayed",
+  "tv": {
+   "state": "on",
+   "until": null
+  },
+  "rows": [],
+  "filters_note": "filter data unavailable: promoter pledges (buys are held back only by the other rules)"
+ },
  "tv_backoff": {
   "universe": "NIFTY50",
   "count": 6,
@@ -3940,7 +3957,7 @@
    "code": "UK",
    "name": "United Kingdom",
    "index": "FTSE 100",
-   "symbol": "£",
+   "symbol": "\u00a3",
    "locale": "en-GB",
    "dec": 2,
    "open": false,

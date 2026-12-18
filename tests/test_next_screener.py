@@ -32,7 +32,7 @@ import socket
 from tests.next_fixture_compare import assert_same
 
 FIXTURE = HERE / "fixtures" / "next" / "screener.json"
-KEYS = {"first", "pending", "complete", "stale", "dead", "holdings", "holdings_empty", "deals", "us", "uk_dead", "tv_backoff", "tv_refused", "tv_off", "sample", "bad", "failed"}
+KEYS = {"first", "pending", "complete", "stale", "dead", "holdings", "holdings_empty", "deals", "deals_empty", "us", "uk_dead", "tv_backoff", "tv_refused", "tv_off", "sample", "bad", "failed"}
 PAYLOAD_KEYS = {"universe", "count", "total", "pending", "loading", "error", "as_of", "generated_at", "source", "tv", "rows", "filters_note"}
 
 
@@ -86,7 +86,7 @@ def test_screener_shapes_are_the_engines(tmp_path):
     saved = _saved()
     src = inspect.getsource(sc.ScreenerService._payload)
     assert set(re.findall(r'"([a-z_]+)":', src)) >= PAYLOAD_KEYS - {"rows", "filters_note"} and "filters_note" in src
-    for k in ("first", "pending", "complete", "stale", "dead", "holdings", "holdings_empty", "deals", "tv_backoff", "tv_refused", "tv_off"):
+    for k in ("first", "pending", "complete", "stale", "dead", "holdings", "holdings_empty", "deals", "deals_empty", "tv_backoff", "tv_refused", "tv_off"):
         assert set(saved[k]) == PAYLOAD_KEYS, k
     for k in ("us", "uk_dead"):
         assert set(saved[k]) == PAYLOAD_KEYS | {"market"}, k
@@ -135,6 +135,7 @@ def test_the_fixture_holds_every_state_it_names():
     assert [r["symbol"] for r in saved["holdings"]["rows"]] == ["SAMPLE-A", "SAMPLE-C"] and all(r["held"] for r in saved["holdings"]["rows"])
     assert saved["holdings_empty"]["rows"] == [] and saved["holdings_empty"]["error"] is None and saved["holdings_empty"]["pending"] == 0
     assert [r["symbol"] for r in saved["deals"]["rows"]] == ["SAMPLE-C"] and saved["deals"]["rows"][0]["deal"] is True
+    assert saved["deals_empty"]["rows"] == [] and saved["deals_empty"]["universe"] == "DEALS" and saved["deals_empty"]["error"] is None and saved["deals_empty"]["pending"] == 0
     assert saved["us"]["market"]["code"] == "US" and saved["us"]["rows"] and all("band" in r for r in saved["us"]["rows"])
     assert saved["uk_dead"]["error"].startswith("ConnectionError:") and saved["uk_dead"]["rows"] == [] and saved["uk_dead"]["market"]["code"] == "UK"
     assert saved["tv_backoff"]["tv"]["state"] == "backoff" and saved["tv_backoff"]["tv"]["until"] == "2026-12-16T05:00:00+00:00"

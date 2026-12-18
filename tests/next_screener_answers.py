@@ -249,6 +249,9 @@ def build(root: Path) -> dict[str, Any]:
         out["holdings"] = World(root / "holdings").filled("HOLDINGS")
         out["holdings_empty"] = World(root / "empty", files=False).filled("HOLDINGS")
         out["deals"] = World(root / "deals").filled("DEALS")
+        nobody = World(root / "nodeals", files=False)
+        nobody.app._deals = []   # no disclosed deal at all (the dashboard already holds an empty list, so nothing is fetched)
+        out["deals_empty"] = nobody.filled("DEALS")
         # the TradingView columns in each state the engine reports them
         out["tv_backoff"] = World(root / "tvb", tv="backoff").filled("NIFTY50")
         out["tv_refused"] = World(root / "tvr", tv="refused").filled("NIFTY50")
