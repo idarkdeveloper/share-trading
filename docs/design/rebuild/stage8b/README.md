@@ -11,7 +11,7 @@ investor's name on purpose; the pictures show plain sample names instead, except
 JPEG only (quality 32) and fails if the total is 6 MB or more (`tests/test_next_shots_guard.py` proves another stage's folder is byte-identical after a real run;
 `tests/test_next_stage8b_folder.py` that this folder holds exactly these pictures and this README).
 
-`screener-<state>-<width>.jpg`, full page. 32 files, 5.65 MB. The four to look at first: `screener-complete-1440.jpg`, `screener-filling-1440.jpg`, `screener-drawer-1440.jpg`,
+`screener-<state>-<width>.jpg`, full page. 29 files, 5.06 MB. The four to look at first: `screener-complete-1440.jpg`, `screener-filling-1440.jpg`, `screener-drawer-1440.jpg`,
 `screener-stopped-1440.jpg`. This stage is built and awaits the owner's look; nothing here has been looked at by the owner yet.
 
 ## What each picture shows
@@ -29,12 +29,9 @@ JPEG only (quality 32) and fails if the total is 6 MB or more (`tests/test_next_
 | `dead` | a list the engine could not get (Nifty 100, after the press): the engine's words, Retry, never read again by itself | 1440 |
 | `holdings` | My holdings: two stocks, both marked Held | 1440 |
 | `holdings-empty` | My holdings with nothing saved: "No holdings are saved, so there is nothing to list." | 1440 |
-| `deals` | Followed investors' recent buys: one stock with its Bought by a followed investor badge | 1440 |
-| `deals-empty` | the same list with no disclosed deal: the engine's empty sentence | 1440 |
 | `us` | S&P 500 after the press: view-only, prices delayed, "Closed now", no India-only columns | 1440 |
 | `filters` | a view from the address: a preset, a filter, a search and a sort, with All columns (TradingView sector, industry, EPS growth; no Summary) | 1440, 768 |
 | `presets` | the High dividend preset pressed on the complete list | 1440 |
-| `presets-followed` | the preset "Followed investors' buys" on its own list | 1440 |
 | `sorted` | sorted by one-year return, highest first, from the address | 1440 |
 | `search` | a name search from the address narrowing the rows | 1440 |
 | `drawer` | a row's details in the shell's drawer: Stop all trading and Close in its header, Previous/Next, the 60 closes line, every figure, Open stock page | 1440, 768 |
@@ -62,6 +59,10 @@ height of the screen the tool used, so it can sit part-way down the picture.
 4. **A row leads to the details, and from there only to "Open stock page".** No link to an order, a practice order or the old dashboard; the check lists every link and control and fails on
    any other. US, UK and Japan stocks have no way on and say why.
 
+## The owner's later decision (2026-12-18)
+
+The followed-investors list and preset are removed from the new Screener, and nothing is added in their place. The List control has ten lists (no "Followed investors' recent buys"), there are six presets (no "Followed investors' buys"), and an address naming `DEALS` or that preset (for example `#screener?u=DEALS`) falls back to the default list like any unknown one, with no read of `DEALS` (the service refuses the key and sends nothing). The engine still supports the `DEALS` list and the old dashboard is unchanged. The per-row badge "Bought by a followed investor", the hidden "Deal" column and the drawer's line naming who bought are kept as they were: they are engine data about a stock, and the owner was asked only about the list and the preset. The check has one state with no picture for this, `deals-address` (it opens `#screener?p=followed&u=DEALS`, fails the run if anything but the Nifty 50 is read or if the address still names `DEALS`), and every state fails if the List control or the presets still offer a followed-investors choice.
+
 ## What the check asserts
 
 Every state at 1440, 1024 and 768 px:
@@ -70,7 +71,7 @@ Every state at 1440, 1024 and 768 px:
 - Stop is visible in every state (and offered inside the drawer, fully on screen and at least 44 px, whenever trading is not already stopped); with the drawer open every control in it is at least 44 px, shows an outline when Tab reaches it, Tab stays inside it, and the text still has the contrast;
 - no "Loading…" left, no "NaN", "undefined", "null", "n/a" or "Paper trading only", no table cell wrapped to a sliver, a scroll cue on a table wider than its box, no `<form>`, no image or script made from engine text, the four sections in order;
 - **the request log**: any request that is not a GET fails the run; so does any GET other than the shell's own files, the shell's own reads (state, approvals, freshness, search) and `/api/screener?universe=<KEY>` with exactly that one parameter, where KEY is the list the address on screen names at that moment and (for a list of 100 or more stocks) only after the press. While a flow has left the page on purpose (the stock page, Overview) only that page's fixtures answer, and a GET with no fixture fails;
-- no control text that reads like an order: buy, sell, trade, execute, order, practice, watch, invest (any form) fails, except exactly the preset "Followed investors' buys" and the list title "Followed investors' recent buys". This covers every button, link, field, select and title in the page and in the open drawer;
+- no control text that reads like an order: buy, sell, trade, execute, order, practice, watch, invest (any form) fails, with no exception (the two followed-investors labels that were allowed are gone). This covers every button, link, field, select and title in the page and in the open drawer;
 - request counts over time: a filling list is read every 3 seconds and never after it is whole or after the page is left; a failed refresh keeps its rows and makes no read until Retry, then exactly one; a dead list is not read again by itself; a preset, filter, sort, search, column change and the drawer send no read;
 - flows: a preset, a bad and a good filter, a heading pressed twice, the search; Enter and Space on a row open the drawer, Next walks the rows, Escape closes it and gives focus back to the row, "Open stock page" lands on `#research?stock=SAMPLE-A` and the Screener reads nothing more; a stock that leaves the list while its drawer is open closes it, focus goes to the table heading and the live line says so; the address survives a reload, Back, Forward, leaving for Overview and coming back, and reopens the details of the stock it names; typing in the search box and the filter value while the list is still filling loses no letter; Export CSV downloads a file whose first line names the list and sends nothing.
 
@@ -93,20 +94,19 @@ Plain words about what this check does and does not show.
   - **The Node backstop only catches what the tests run.** The document model's window throws on sending, but only code a test actually reaches is covered.
   - **The browser check's request log is the real backstop, and only on the paths it drives.** Every state it opens is held to same-origin GETs of the shell's files, the shell's own reads and the one list on screen; a send on a path no state drives would not be seen.
   - **Partial-run switches never print OK.** `SCREENER_ONLY`, `STAGE8_ONLY` and `STAGE8B_ONLY` end in a loud `PARTIAL RUN` line and exit 3, never the normal OK line; a test reads the tool for every `*_ONLY` it uses.
-- **A fact about the existing engine, recorded for the owner and not changed here:** the server reads a same-origin form post with a `text/plain` body as JSON, so any code on the same page could reach Stop that way. Stop only stops trading; it cannot place an order. The engine was not touched in this stage.
+- **A fact about the existing engine, recorded for the owner:** a web form cannot reach Stop. The server refuses every POST whose Content-Type is not `application/json` (a form post sent as `text/plain` or form-encoded gets 415) before any handler runs, so a plain web form cannot reach Stop or any other POST route (`tests/test_safety.py` proves it for the kill switch). Script on the same page that sets the JSON content type still can, which is why the page scans and the browser request log exist. Stop only stops trading; it cannot place an order. The engine was not touched in this stage.
 - **The momentum score is relative to the list** and waits for the whole list to load; it is shown as "Not available until the whole list has loaded" while stocks arrive, and the preset counts wait the same way.
 - **TradingView columns come from an unofficial source.** They are off unless switched on in Settings (stage 9), never used on the server, and back off for a day after any error. Their Summary is left out. The pictures show the columns as the engine built them with a fake source.
 - **Other markets' open or closed status knows weekdays only, no holidays** (the engine's own limit); India's status is the header's, which does know holidays.
 - **The stock page covers NSE stocks only,** so US, UK and Japan rows have no way on.
 - **A dead list is asked again only when Retry is pressed;** and no read is repeated by the page after a failure (today's page retried after 10 seconds).
 - **The table starts low on the page at 1440.** The head, presets and filters come before it, so at 1440 the table's heading row sits about 800 px down the page, at the bottom of a 900 px-tall window, and the first rows need a scroll; the table has no page of its own yet.
-- **The two labels with "buys" await the owner's word.** The preset "Followed investors' buys" and the list title "Followed investors' recent buys" are kept as today's page words them, and the check allows exactly those two; any other buy or sell word in a control fails the run, and so does any rating word (buy, buys, sell, sells, hold, neutral, Strong buy, Strong sell) in any visible text, attribute, style text or CSV cell of the page and the drawer, apart from exactly three texts: those two labels and the engine's note "Filter data unavailable: promoter pledges (buys are held back only by the other rules)". If the owner prefers other words they change in one place each.
+- **No buy or sell word is allowed in any control, and no rating word anywhere in the page's text.** Any buy or sell word in a control fails the run, and so does any rating word (buy, buys, sell, sells, hold, neutral, Strong buy, Strong sell) in any visible text, attribute, style text or CSV cell of the page and the drawer, apart from exactly one text: the engine's note "Filter data unavailable: promoter pledges (buys are held back only by the other rules)". The per-row badge "Bought by a followed investor" is not a control and holds no rating word.
 - **Trading stopped:** the Screener keeps working (the server answers reads while the stop file exists) and says so in one line; the drawer then has no Stop button of its own because the header's Stop is already off, and the check asserts that instead.
-- **The pictures are not the whole check.** They show 28 states (32 files); a long ended list, 480 px and a TradingView backoff, refusal or off state are not pictured (the model's harness covers them over the same fixture). A toast is dismissed before a picture; JPEG quality 32 blurs small type a little; the drawer sits at the screen's height in a full-page picture.
-- **The fixture adds one engine-built answer for this stage** (`deals_empty`, the dashboard holding no disclosed deal), so a picture of that empty list is the engine's own sentence.
+- **The pictures are not the whole check.** They show 25 states (29 files); a long ended list, 480 px and a TradingView backoff, refusal or off state are not pictured (the model's harness covers them over the same fixture). A toast is dismissed before a picture; JPEG quality 32 blurs small type a little; the drawer sits at the screen's height in a full-page picture.
 
 ## The calls made
 
-The page makes one kind of request: `GET /api/screener?universe=<KEY>`, through `IDEV.ScreenerService` (the only file that names the route), with `KEY` one of eleven lists: `NIFTY50`, `NIFTY100`,
-`NIFTY200`, `NIFTY500`, `NIFTYMIDCAP150`, `NIFTYSMALLCAP250`, `HOLDINGS`, `DEALS`, `SP500_US`, `FTSE100_UK`, `TOPIX100_JP`. It sends nothing: no new sending address, and the six-address
+The page makes one kind of request: `GET /api/screener?universe=<KEY>`, through `IDEV.ScreenerService` (the only file that names the route), with `KEY` one of ten lists (the engine still has an eleventh, `DEALS`; the page does not offer or read it, and the service refuses it): `NIFTY50`, `NIFTY100`,
+`NIFTY200`, `NIFTY500`, `NIFTYMIDCAP150`, `NIFTYSMALLCAP250`, `HOLDINGS`, `SP500_US`, `FTSE100_UK`, `TOPIX100_JP`. It sends nothing: no new sending address, and the six-address
 and Replay lists are unchanged. It uses no AI and no paid service. It never reads Groww: the lists made from saved state read only the saved files.

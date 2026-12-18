@@ -419,3 +419,5 @@ working while trading is stopped with Stop and the mode badge visible; market st
 a warning when prices are more than 4 days old; the engine's reason shown for a stock that failed to load; the momentum
 score hidden until the whole list has loaded and labelled "Momentum score in this list"; both the Screener and the Strategy
 lab's Factor screen are kept and the Screener points to the Strategy lab; the CSV keeps the engine's figures only.
+
+- 2026-12-18: the followed-investors list and preset are removed from the new Screener; nothing added in their place.
