@@ -1123,6 +1123,37 @@ check("screener page files: the download is made with a Blob in the browser and 
   assert.ok(/new\s+\S*Blob\(/.test(src) && /createObjectURL/.test(src) && /setAttribute\("download"/.test(src) && /setAttribute\("href"/.test(src)); assert.ok(!/\.href\s*=[^=]|\.src\s*=[^=]/.test(src));
 });
 
+
+// ================ review round: typing while a list fills, and a redraw that must happen keeps the caret =============================================================================
+check("screener page: typing in the search and the filter value while the list fills keeps every letter, the same fields and the caret", async () => {
+  const filling = fx().pending, r = pageRig({gate: true, answers: {NIFTY50: [filling, filling, filling, filling, filling, filling, filling, filling, filling, fx().complete]}}); await r.open("#screener?u=NIFTY50");
+  const q = r.q('[data-field="q"]'); q.focus();
+  for (const ch of "sample") { q.typeKey(ch); await settle(); await advance(r, 3000); }   // a poll lands between every two letters
+  assert.ok(r.reads.length >= 6, "the list really was read again and again: " + r.reads.length);
+  assert.ok(r.q('[data-field="q"]') === q, "a read does not replace the search box"); assert.strictEqual(q.value, "sample"); assert.strictEqual(q.selectionStart, 6);
+  assert.ok(r.dom.doc.activeElement === q && r.hash().includes("q=sample"), r.hash());
+  const f = r.q('[data-field="f-val"]'); f.focus();
+  for (const ch of "123456") { f.typeKey(ch); await settle(); await advance(r, 3000); }
+  assert.ok(r.q('[data-field="f-val"]') === f, "nor the filter value box"); assert.strictEqual(f.value, "123456"); assert.strictEqual(f.selectionStart, 6);
+  await advance(r, 30000); assert.ok(r.q('[data-field="q"]') === q, "nor does the last read, the one that makes the list whole"); assert.strictEqual(q.value, "sample");
+  r.leave();
+});
+check("screener page: the filters are redrawn by a read only when the filter columns changed (the market's own columns or labels)", async () => {
+  const r = pageRig({gate: true, answers: {NIFTY50: [fx().pending, fx().complete], SP500_US: fx().us}}); await r.open("#screener?u=NIFTY50");
+  const sel = r.q('[data-field="f-col"]'); await advance(r, 3000); assert.ok(r.q('[data-field="f-col"]') === sel, "the same list read again: the same filter fields");
+  await r.click('[data-market="US"]'); const after = r.q('[data-field="f-col"]');
+  assert.ok(after !== sel && !r.qa('[data-field="f-col"] option').some((o) => o.getAttribute("value") === "band"), "another market: its own filter columns"); r.leave();
+});
+check("screener page: when a section holding a focused text field must be redrawn, the caret and the typed text stay", async () => {
+  const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener?u=NIFTY50");
+  const q = r.q('[data-field="q"]'); q.focus(); q.typeKey("s"); q.typeKey("a"); q.typeKey("m"); q.setSelectionRange(1, 1);
+  q.typeKey("!"); await settle();   // "s!am": a search the address cannot hold, said in the filters section, which is redrawn around the box
+  assert.ok(r.text('[data-role="filter-msg"]').length > 0, "the message was drawn");
+  const now = r.q('[data-field="q"]'); assert.ok(r.dom.doc.activeElement === now, "focus is back on the search box");
+  assert.strictEqual(now.value, "s!am"); assert.deepStrictEqual([now.selectionStart, now.selectionEnd], [2, 2], "the caret is where the person left it");
+  r.leave();
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

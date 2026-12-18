@@ -33,7 +33,7 @@
     var Screener = deps.Screener, Model = deps.Model, Address = deps.Address;
     var alive = false, root = null, view = null, answer = null, failure = null, failedAt = null, reading = false, gen = 0, loader = null, poller = null, vis = null;
     var draft = null, filterMsg = null, moveNote = null, lastHtml = {}, listeners = [], offShell = null;
-    var dr = null, wantSel = null, token = 0, revokes = [];
+    var dr = null, wantSel = null, token = 0, revokes = [], filtersSig = null;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
     function now() { return deps.now(); }
@@ -61,8 +61,9 @@
       var el = slot(name);
       if (!el || lastHtml[name] === html) return;
       lastHtml[name] = html;
-      var active = deps.doc.activeElement, mark = null;
+      var active = deps.doc.activeElement, mark = null, caret = null;
       if (active && typeof el.contains === "function" && el.contains(active) && typeof active.getAttribute === "function") {
+        if (active.tagName === "INPUT" && typeof active.selectionStart === "number") caret = {value: active.value, from: active.selectionStart, to: active.selectionEnd};   // a text box keeps what was typed and where the caret was
         for (var i = 0; i < FOCUS_KEYS.length && mark === null; i++) { var v = active.getAttribute(FOCUS_KEYS[i]); if (v !== null) mark = {attr: FOCUS_KEYS[i], value: v}; }
         if (mark === null && active.tagName === "H2") mark = {attr: "h2", value: null};
       }
@@ -76,6 +77,10 @@
         if (!again) again = el.querySelector("h2");
         if (again && again.disabled === true) again = el.querySelector("h2");   // a button that was just switched off cannot hold focus
         if (again && typeof again.focus === "function") again.focus();
+        if (again && caret !== null && again.tagName === "INPUT" && typeof again.setSelectionRange === "function") {
+          if (again.value !== caret.value) again.value = caret.value;
+          again.setSelectionRange(caret.from, caret.to);
+        }
       }
       cue();
     }
@@ -90,9 +95,17 @@
       var c = context();
       if (!only || only.head) put("sc-head", section("sc-head", Table.headHtml(c)));
       if (!only || only.presets) put("sc-presets", section("sc-presets", Table.presetsHtml(c)));
-      if (!only || only.filters) put("sc-filters", section("sc-filters", Table.filtersHtml(c)));
+      if (!only || only.filters) { filtersSig = filterSig(c); put("sc-filters", section("sc-filters", Table.filtersHtml(c))); }
       if (!only || only.table) put("sc-table", Table.tableHtml(c));
       if (dr !== null) showDrawer(c.answer, c.rm.rows);
+    }
+    // what only a read can change in the filters section: the columns it offers and their labels (the market's own). A read draws it only when this changed, so a person typing in the search
+    // or the filter value is never interrupted by a read landing; every other change of that section comes from a person's own action, which asks for it.
+    function filterSig(c) { return JSON.stringify([c.marketId, c.tvOn, Table.filterColumns(c).map(function (x) { return [x.key, c.labelOf(x, c.market)]; })]); }
+    function drawRead() {
+      if (!alive) return;
+      var c = context();
+      draw(filtersSig !== null && filtersSig === filterSig(c) ? {head: true, presets: true, table: true} : undefined);
     }
     function cue() {
       var boxes = root ? root.querySelectorAll(".table-box") : [];
@@ -115,7 +128,7 @@
       var key = view.list, g = ++gen, initial = kind === "initial";
       if (initial) { answer = null; failure = null; failedAt = null; if (poller) poller.stop(); }
       reading = true;
-      draw();
+      drawRead();
       return loader.load({screener: function () { return Screener.read(key); }}).then(function (res) {
         if (!alive || res === null || g !== gen || key !== view.list) return;   // another list, another read or the page was left: this answer is not for what is on screen
         reading = false;
@@ -125,7 +138,7 @@
         } else if (r.ok === true) { answer = r.data; failure = null; failedAt = null; }
         else { failure = r; failedAt = now(); }
         settle();
-        draw();
+        drawRead();
         if (r.ok === true && answer !== null) openWanted();
       });
     }
@@ -133,7 +146,7 @@
     function openList() {
       gen++; if (loader) loader.cancel(); if (poller) poller.stop();
       answer = null; failure = null; failedAt = null; reading = false;
-      if (Model.needsPress(view.list, null)) { draw(); return Promise.resolve(); }
+      if (Model.needsPress(view.list, null)) { drawRead(); return Promise.resolve(); }
       return startRead("initial");
     }
 
@@ -325,7 +338,7 @@
     }
     function render(el) {
       teardown();
-      alive = true; root = el; lastHtml = {}; answer = null; failure = null; draft = newDraft(); filterMsg = null; moveNote = null;
+      alive = true; root = el; lastHtml = {}; filtersSig = null; answer = null; failure = null; draft = newDraft(); filterMsg = null; moveNote = null;
       loader = deps.Loader.create();
       var parsed = Address.parse(deps.win.location.hash);
       view = Model.fromAddress(parsed.page === "screener" ? parsed.params : {});

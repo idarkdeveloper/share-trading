@@ -75,7 +75,13 @@ class El {
     if (this.tag === "select") { const opts = this.querySelectorAll("option"); const s = opts.find((o) => "selected" in o.attrs) || opts[0]; return s ? (s.attrs.value !== undefined ? s.attrs.value : s.textContent) : ""; }
     return this.attrs.value !== undefined ? this.attrs.value : "";
   }
-  set value(v) { this._value = String(v); }
+  set value(v) { this._value = String(v); this._selS = this._selE = this._value.length; }   // (a script that sets the value puts the caret at its end, as a browser does)
+  // the caret of a text field: a field made by the page's HTML starts with its caret at 0 (so a redraw that replaced it shows as a moved caret); setSelectionRange moves it
+  get selectionStart() { return this.tag === "input" ? (this._selS === undefined ? 0 : this._selS) : null; }
+  get selectionEnd() { return this.tag === "input" ? (this._selE === undefined ? 0 : this._selE) : null; }
+  setSelectionRange(s, e) { const n = this.value.length; this._selS = Math.max(0, Math.min(s, n)); this._selE = Math.max(this._selS, Math.min(e, n)); }
+  // one key of text typed at the caret (the selection is replaced), then the input event
+  typeKey(ch) { const v = this.value, s = this.selectionStart, e = this.selectionEnd; this._value = v.slice(0, s) + ch + v.slice(e); this._selS = this._selE = s + ch.length; return this.fire("input"); }
   get checked() { return "checked" in this.attrs; }
   elements() { const out = []; (function walk(e) { for (const c of e.children) if (c.tag !== "#text") { out.push(c); walk(c); } })(this); return out; }
   matchCompound(c) {
