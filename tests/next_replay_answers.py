@@ -354,7 +354,7 @@ def _post(r: ReplayApp, slug: str, action: str, body: dict[str, Any] | None = No
 
 def _stepped(app: App, r: ReplayApp, slug: str, by: str = "month") -> dict[str, Any]:
     st, j = _post(r, slug, "step", {"by": by})
-    assert st == 202 and j["ok"] is None, (st, j)
+    assert st == 202, (st, j)   # not `ok is None`: a short step can already be done when the answer is read, and nothing is taken from this answer
     job = app.jobs[j["id"] - 1]
     _wait(job)
     assert job.ok, job.message
@@ -470,8 +470,17 @@ def build_trial(root: Path) -> dict[str, Any]:
         app, r = make(root / "steps", gate=gate, source=_trial_market())
         slug = _started(app, r, _body("Sample replay one", "2026-06-01"))["result"]["slug"]      # job 1
         gate.arm()
-        st, out["step_job"] = _post(r, slug, "step", {"by": "month"})                            # job 2
-        assert st == 202 and out["step_job"]["ok"] is None and gate.entered.wait(10)
+        # The 202 answer is the job as it was made. The job's thread starts at once and writes progress words, so what the answer holds would depend on thread timing; the
+        # thread is therefore held (an Event, set after the answer is taken) before it runs anything, and the answer is always the job just made: message "", ok null.
+        begin = threading.Event()
+        real_run = app.run_background
+        app.run_background = lambda kind, fn: real_run(kind, lambda job: (begin.wait(20), fn(job))[1])   # type: ignore[method-assign]
+        try:
+            st, out["step_job"] = _post(r, slug, "step", {"by": "month"})                        # job 2
+        finally:
+            del app.run_background    # the class's own method again
+        begin.set()
+        assert st == 202 and out["step_job"]["ok"] is None and out["step_job"]["message"] == "" and gate.entered.wait(10)
         step = app.jobs[out["step_job"]["id"] - 1]
         _wait_message(step, "rebalancing the agent on 2026-07-01")
         st, out["step_running"] = _ask(r, "GET", f"/replay/api/job/{step.id}")
