@@ -458,3 +458,13 @@ def test_the_readme_describes_every_tools_key():
     assert "replay-tools.json" in readme
     for k in TOOLS_KEYS:
         assert f"`{k}`" in readme, k
+
+
+def test_the_page_tells_the_engines_no_key_refusal_by_the_engines_own_words():
+    """Only the 403 with the engine's no-key words is 'refused before Claude was called'; the page matches the same words the engine raises."""
+    root = Path(__file__).resolve().parent.parent
+    engine = (root / "trading_agent" / "replay" / "web.py").read_text(encoding="utf-8")
+    page = (root / "trading_agent" / "ui" / "next" / "pages" / "replay-tools.js").read_text(encoding="utf-8")
+    fixture = json.loads((root / "tests" / "fixtures" / "next" / "replay-tools.json").read_text(encoding="utf-8"))
+    assert 'raise PermissionError("Ask Claude needs ANTHROPIC_API_KEY in .env")' in engine
+    assert "needs ANTHROPIC_API_KEY" in page and fixture["ask_no_key"]["__error"] == {"status": 403, "message": "Ask Claude needs ANTHROPIC_API_KEY in .env"}

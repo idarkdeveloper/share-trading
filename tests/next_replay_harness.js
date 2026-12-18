@@ -764,6 +764,15 @@ function fakeTrialRoot() {
       const b = /^button\[data-(step|action)="([a-z]+)"\]$/.exec(sel); if (b && new RegExp("<button[^>]*data-" + b[1] + '="' + b[2] + '"').test(h)) return {focus() { root.focused.push(b[2]); }};
       if (sel === "[data-ans-head]" && /data-ans-head/.test(h)) return {focus() { root.focused.push("answer"); }};
       if (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h)) return {focus() { root.focused.push("h2"); }}; return null; };
+    let nodesFor = null, nodes = [];
+    slot.querySelectorAll = (sel) => {   // the buttons and boxes of the slot, as objects that live until the slot is drawn again (a new draw makes new ones, as a real DOM does)
+      if (sel !== "button, input, select, textarea") return [];
+      if (nodesFor !== h) {
+        nodesFor = h; nodes = [];
+        (h.match(/<(button|input|select|textarea)\b[^>]*>/g) || []).forEach((tag) => { const a = {}; tag.replace(/\s([a-z-]+)(?:="([^"]*)")?/g, (m, k, v) => { a[k] = v === undefined ? "" : v; return m; }); const nd = {tag, disabled: "disabled" in a, attrs: {}, getAttribute: (k) => (k in nd.attrs ? nd.attrs[k] : null), setAttribute: (k, v) => { nd.attrs[k] = String(v); }, removeAttribute: (k) => { delete nd.attrs[k]; }}; nodes.push(nd); });
+      }
+      return nodes;
+    };
     slot.setAttribute = (a, v) => { slot.attrs[a] = String(v); }; slot.removeAttribute = (a) => { delete slot.attrs[a]; }; slot.getAttribute = (a) => (a in slot.attrs ? slot.attrs[a] : null); slot.hasAttribute = (a) => a in slot.attrs;
     return slot;
   }
@@ -2228,7 +2237,7 @@ check("ask: an answer that does not arrive in time, a dropped connection and an 
 check("ask: a refusal of the engine (no key, ended, busy, an engine error) is shown in its words, nothing is sent again, and the engine's 5xx says the call may still have been charged", async () => {
   // refused BEFORE Claude is called (no charge): 403 no key, 409 busy, 404, and the two 400s the engine raises before the call (an ended replay, a stock that is not a ticker). Everything else is ambiguous.
   for (const [name, answer, charged] of [["no key", tl.ask_no_key, false], ["ended", tl.ask_ended, false], ["busy", tl.ask_busy, false], ["not found", {__error: {status: 404, message: "no such replay"}}, false], ["bad ticker", {__error: {status: 400, message: "'X Y' is not a valid ticker (letters, digits, & . - only, up to 20)"}}, false],
-    ["400 from inside the call", {__error: {status: 400, message: "Claude returned no recorded view (stop reason: max_tokens)"}}, true], ["500", {__error: {status: 500, message: "RuntimeError: Claude returned no recorded view"}}, true], ["502", {__error: {status: 502, message: "bad gateway"}}, true]]) {
+    ["403 from after the call (a PermissionError while saving)", {__error: {status: 403, message: "[Errno 13] Permission denied: 'state/replay/x.json'"}}, true], ["400 from inside the call", {__error: {status: 400, message: "Claude returned no recorded view (stop reason: max_tokens)"}}, true], ["500", {__error: {status: 500, message: "RuntimeError: Claude returned no recorded view"}}, true], ["502", {__error: {status: 502, message: "bad gateway"}}, true]]) {
     const r = await askOpen({rig: {trial: tx.stepped}, ask: answer}); await pressAsk(r); r.dialog.answer(true); await flushN(14); const note = r.noteOf("rp-claude") || "", words = answer.__error.message;
     assert.ok(note.includes(words), name + ": " + note); assert.strictEqual(/may (still |already )?have been charged/.test(note), charged, name + ": " + note); assert.strictEqual(r.tlog.ask.length, 1, name); await r.T.runAll(); await flushN(12); assert.strictEqual(r.tlog.ask.length, 1, name + ": never retried");
     assert.ok(!askOff(r), name + ": the person may press again, with a new confirmation"); assert.strictEqual(r.calls.dialog.length, 1); assert.strictEqual(r.calls.trial, 2, name + ": a refusal changed nothing; only the check before the send read the replay"); r.view.leave();
@@ -2329,6 +2338,38 @@ check("review: Just received names the stock that was sent (from the frozen body
   const u = toolsRig({rig: {trial: tx.stepped}}); await u.open(); await flushN(12); assert.ok(!/Use SAMPLE-A from the look-up/.test(u.text("rp-claude")));
   const gl = u.tgate("lookup"); u.typeAt("rp-lookup", "lookup", "SAMPLE-A"); u.press("lookup"); await flushN(12); assert.ok(!/Use SAMPLE-A from the look-up/.test(u.text("rp-claude")), "nothing to use while the look-up is out"); gl.go(); await flushN(14);
   assert.ok(/Use SAMPLE-A from the look-up/.test(u.text("rp-claude")), "the look-up's stock is offered in the Ask section as soon as it is answered"); u.view.leave();
+});
+check("final review: a reload during the replay's OWN job (the replay answers 409 while the job holds it): the page shows the running line, and when the job ends it reads the replay again by itself (a GET, no press) and shows it; a job number answered by a different kind releases the hold", async () => {
+  const busy = {__error: {status: 409, message: "A step is running for this replay; try again when it finishes."}}, job = {id: 8, kind: "replay_step", label: "A replay step", started_at: "2026-12-15T03:30:39+00:00", message: "rebalancing"};
+  const state = {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [job]}, fin = {done: false};
+  const jobs = () => (fin.done ? Object.assign({}, job, {finished_at: "2026-12-15T03:31:00+00:00", ok: true}) : Object.assign({}, job, {finished_at: null, ok: null}));
+  const r = toolsRig({rig: {trial: [busy, nextDay(tx.stepped, "2026-09-01")], state, jobs}, tools: tl.tools}); await r.open(); await flushN(14);
+  let head = strip(r.root.html("rp-head")); assert.ok(/A replay job is running on the dashboard/.test(head) && /read|A step is running/.test(head), "the error and the running line: " + head);
+  assert.ok(await r.T.next()); await flushN(16); head = strip(r.root.html("rp-head")); assert.ok(/A replay job is running/.test(head), "still held while the job runs");
+  const reads = r.calls.trial; fin.done = true; assert.ok(await r.T.next()); await flushN(20);
+  assert.ok(r.calls.trial > reads, "the replay is read again once the hold is over"); head = strip(r.root.html("rp-head")); assert.ok(!/A replay job is running/.test(head) && !/A step is running for this replay/.test(head), "the page shows the replay by itself: " + head);
+  assert.ok(r.root.html("rp-tiles").includes('data-state="ready"'), "the replay is drawn"); assert.deepStrictEqual([r.calls.step.length, r.calls.end.length], [0, 0], "nothing was sent"); r.view.leave();
+  // the replay was readable (another replay's job) and the day moved while a step held it: the day is read again when the hold ends
+  const f2 = {done: false}, jobs2 = () => (f2.done ? Object.assign({}, job, {finished_at: "2026-12-15T03:31:00+00:00", ok: true}) : Object.assign({}, job, {finished_at: null, ok: null}));
+  const q = toolsRig({rig: {trial: [tx.stepped, nextDay(tx.stepped, "2026-09-01")], state: {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [job]}, jobs: jobs2}, tools: tl.tools}); await q.open(); await flushN(14);
+  assert.ok(q.root.html("rp-head").includes('data-day="2026-08-01"')); f2.done = true; assert.ok(await q.T.next()); await flushN(20); assert.ok(q.root.html("rp-head").includes('data-day="2026-09-01"'), "the new day is shown after the hold"); q.view.leave();
+  // ids start again at 1 after a restart: the same number answered by a different kind is another job, so the hold is released
+  const k = toolsRig({rig: {trial: tx.stepped, state: {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [job]}, jobs: () => Object.assign({}, job, {kind: "replay_create", finished_at: null, ok: null})}, tools: tl.tools}); await k.open(); await flushN(14); assert.ok(headOff(k));
+  assert.ok(await k.T.next()); await flushN(16); assert.ok(!headOff(k), "a job number that now answers with another kind holds nothing"); k.view.leave();
+});
+check("final review: Just received · Share sent stays after the replay is read again with the answer in its list, until the day changes; the answer is not drawn twice", async () => {
+  const entry = askAnswer("2026-08-01", {summary: "ONCEONLY"});
+  const r = await askOpen({rig: {trial: [tx.stepped, afterAsk(tx.stepped, entry), afterAsk(tx.stepped, entry), nextDay(afterAsk(tx.stepped, entry), "2026-09-01")]}, ask: entry}); r.typeAt("rp-claude", "asktick", "SAMPLE-A"); assert.ok(await pressAsk(r)); r.dialog.answer(true); await flushN(18);
+  let t = strip(r.root.html("rp-claude")); assert.ok(t.includes("Just received · Share sent: SAMPLE-A"), t); assert.strictEqual(t.split("ONCEONLY").length - 1, 1, "the answer is drawn once"); r.view.leave();
+});
+check("final review: while the page is held or busy every control in the later sections is disabled (not only inert) and comes back as it was when the hold is over", async () => {
+  const state = {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [TOOL_RUN]}, fin = {done: false};
+  const r = toolsRig({rig: {trial: tx.stepped, state, jobs: () => Object.assign({}, TOOL_RUN, fin.done ? {finished_at: "2026-12-15T03:31:00+00:00", ok: true} : {finished_at: null, ok: null})}, tools: tl.tools}); await r.open(); await flushN(14);
+  const all = () => LATER.flatMap((id) => r.root.slots[id].querySelectorAll("button, input, select, textarea"));
+  assert.ok(all().length > 10 && all().every((n) => n.disabled), "every button and box of the later sections is off: " + all().filter((n) => !n.disabled).map((n) => n.tag).join(" | "));
+  const wasOff = []; 
+  fin.done = true; assert.ok(await r.T.next()); await flushN(20);
+  const on = all(); assert.ok(on.some((n) => !n.disabled) && on.filter((n) => n.disabled).every((n) => !n.getAttribute("data-held-off")), "released: what was off because of the hold is on again"); assert.ok(on.filter((n) => !n.disabled && /data-action="place"/.test(n.tag)).length === 1, "Place is back"); void wasOff; r.view.leave();
 });
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }

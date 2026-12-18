@@ -365,9 +365,9 @@
     function drawClaude(snap, ctx) {
       sync(ctx);
       var m = M.claude(snap), A = st.ask;
-      if (A.last && Array.isArray(snap && snap.claude) && snap.claude.length > A.base) A.last = null;   // the replay's own list holds it now
+      var inList = !!A.last && Array.isArray(snap && snap.claude) && snap.claude.length > A.base;   // the replay's own list holds it now (newest first): the heading stays, the answer is not drawn twice
       var answers = m.answers.length ? m.answers.map(answerHtml).join("") : '<p class="rp-note">' + F.esc(m.empty) + "</p>";
-      var fresh = A.last ? '<h3 class="rp-sub">Just received · Share sent: ' + F.esc(A.sent === null || A.sent === undefined ? "none" : A.sent) + "</h3>" + answerHtml(M.answer(A.last)) : "";   // the stock the confirmed body carried, not what the box holds now
+      var fresh = A.last ? '<h3 class="rp-sub">Just received · Share sent: ' + F.esc(A.sent === null || A.sent === undefined ? "none" : A.sent) + "</h3>" + (inList ? '<p class="rp-note">This is the first answer below.</p>' : answerHtml(M.answer(A.last))) : "";   // kept until the next ask or a day change   // the stock the confirmed body carried, not what the box holds now
       if (A.focus) focusLater(ctx, A);
       return {state: "ready", body: '<p class="rp-callout rp-line-text rp-hindsight">' + F.esc(m.warning) + "</p>" + (m.blind ? '<p class="rp-note">' + F.esc(m.blind) + "</p>" : "") + askBlock(m, ctx, A) +
         '<p class="rp-note">' + F.esc(m.note) + "</p>" + fresh + answers};
@@ -382,10 +382,11 @@
         if (el && typeof el.focus === "function") { try { el.focus(); } catch (e) { /* nothing to focus */ } }
       });
     }
-    // Refused BEFORE Claude was called, so nothing was charged: no key (403), another job holding the replay (409), no such replay (404), and the two 400s the engine raises before the call (the replay has ended; the stock is not a ticker).
+    // Refused BEFORE Claude was called, so nothing was charged: no key (the 403 with the engine's no-key words), another job holding the replay (409), no such replay (404), and the two 400s the engine raises before the call (the replay has ended; the stock is not a ticker).
     // Every other failure (a timeout, a 500, any other 400 such as an error from inside the call) may have been made and charged, so it says so.
     function refusedBeforeTheCall(status, message) {
-      if (status === 403 || status === 409 || status === 404) return true;
+      if (status === 403) return typeof message === "string" && /needs ANTHROPIC_API_KEY/.test(message);   // the engine's own no-key refusal (web.py _ask); any other 403 (a PermissionError raised while saving AFTER the call) is ambiguous
+      if (status === 409 || status === 404) return true;
       return status === 400 && typeof message === "string" && (/^this replay has ended; it is read-only/.test(message) || /is not a valid ticker/.test(message));
     }
     function validAnswer(day) { return function (a) { return isObj(a) && a.date === day && Array.isArray(a.recommendations) && typeof a.summary === "string"; }; }

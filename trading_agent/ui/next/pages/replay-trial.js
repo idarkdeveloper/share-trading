@@ -227,7 +227,19 @@
         var el = slot(id);
         if (!el || typeof el.setAttribute !== "function") return;
         if (busy()) { el.setAttribute("inert", ""); el.setAttribute("aria-busy", "true"); } else { el.removeAttribute("inert"); el.removeAttribute("aria-busy"); }
+        controlsOff(el, busy());
       });
+    }
+    // an inert slot cannot be used, but its buttons would still LOOK usable: while the page is busy or held every control in a later section is disabled as well, and only those this function disabled are enabled again
+    // when it ends (typed text stays where it is: nothing is drawn again for this)
+    function controlsOff(el, on) {
+      if (typeof el.querySelectorAll !== "function") return;
+      var nodes = el.querySelectorAll("button, input, select, textarea");
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (on) { if (!n.disabled) { n.disabled = true; n.setAttribute("data-held-off", "1"); } }
+        else if (n.getAttribute("data-held-off") === "1") { n.disabled = false; n.removeAttribute("data-held-off"); }
+      }
     }
     function drawLater(id) {
       if (!snap || LATER.indexOf(id) < 0) return;
@@ -282,13 +294,14 @@
       ["rp-tools", "rp-claude", "rp-deals"].forEach(drawLater); applyBusy();
     }
     // the shared state is cached for a minute, so it cannot say when the job is over: the job itself is read, by the id the state named, and checked for its kind, its id and its start time
-    // (a job number the server hands out again after a restart belongs to another job and holds nothing). A failed read keeps the hold and tries again; a 404 means the server does not know the job any more.
+    // (a job number the server hands out again after a restart, or that now answers with another kind, belongs to another job and holds nothing). A failed read or an answer that is not a job keeps the hold and tries
+    // again; a 404 means the server does not know the job any more.
     function stillRunning(j) {
       var p;
       try { p = Promise.resolve(Replay.job(j.id)); } catch (e) { p = Promise.reject(e); }
       return p.then(function (a) {
-        if (!isObj(a) || a.kind !== j.kind || a.id !== j.id) return true;
-        if (a.started_at !== j.started_at) return false;
+        if (!isObj(a)) return true;
+        if (a.kind !== j.kind || a.id !== j.id || a.started_at !== j.started_at) return false;
         return a.finished_at === null || a.finished_at === undefined;
       }, function (e) { return !(isObj(e) && e.status === 404); });
     }
@@ -301,8 +314,11 @@
           var was = held;
           heldJobs = still; held = still.length > 0;
           if (!held) notices.running = [];
-          if (snap) drawHead();
+          if (snap) drawHead(); else if (lastError) drawHeadError(lastError);
           if (snap && held !== was) heldChanged();
+          if (!held && was && phase === "idle") {   // the hold is over: the replay is read again once, by itself (a GET): a page opened during its own job has no replay yet, and a step moved the day
+            if (snap) reread(mine); else loadSnap(true).then(function (r) { if (r !== null && alive && mine === token) accept(r); });
+          }
         }
         watchNotice(mine);
       });
