@@ -19,7 +19,7 @@ const os = require('os');
 const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
-const { chromium } = require('playwright');
+// (playwright is required only where the browser is launched, so this file can be loaded, and finish() and shotsPlan() used, on a machine without it)
 
 const ROOT = path.join(__dirname, '..');
 const SHOTS = process.argv.includes('--shots');
@@ -2548,7 +2548,7 @@ async function main() {
   const problems = [], shots = [];
   let browser;
   try {
-    browser = await chromium.launch();
+    browser = await require('playwright').chromium.launch();
     if (STAGE5) await runStage5(browser, base, problems, shots);
     else if (STAGE7) await runStage7(browser, base, problems, shots);
     else if (STAGE8) await runStage8(browser, base, problems, shots);
