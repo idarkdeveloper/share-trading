@@ -17,10 +17,15 @@
 // `answer` is the engine's answer (or a Loader failure {ok: false, status, message}); `now` is the page's clock in milliseconds.
 (function () {
   "use strict";
+  //#region registration
+  // The only code in this file that touches the browser's window: it finds the scripts this file uses and puts this file where the others find it.
   var isNode = typeof module !== "undefined" && module.exports;
-  var F = isNode ? require("../components/format.js") : window.IDEV.Format;
-  var Address = isNode ? require("../state/address.js") : window.IDEV.Address;
-  var Svc = isNode ? require("../services/screener-service.js") : window.IDEV.ScreenerService;
+  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
+  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
+  //#endregion registration
+  var F = link("Format", "../components/format.js");
+  var Address = link("Address", "../state/address.js");
+  var Svc = link("ScreenerService", "../services/screener-service.js");
 
   var NA = F.NA, MINUS = F.pct(-1).charAt(0), ERROR_TEXT = "Could not load this. Try again.";
   var WAITING = "Not available until the whole list has loaded";
@@ -462,6 +467,5 @@
     var l = c.label.replace(/ %$/, "");
     return x.op === "between" ? l + " between " + val(x.value) + " and " + val(x.value2) : l + " " + OP_TEXT[x.op] + " " + val(x.value);
   }
-  if (isNode) module.exports = api;
-  if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ScreenerModel = api; }
+  publish("ScreenerModel", api);
 })();

@@ -9,9 +9,14 @@
 // button[data-retry="sc-table"].
 (function () {
   "use strict";
+  //#region registration
+  // The only code in this file that touches the browser's window: it finds the scripts this file uses and puts this file where the others find it.
   var isNode = typeof module !== "undefined" && module.exports;
-  var F = isNode ? require("../components/format.js") : window.IDEV.Format, Sec = isNode ? require("../components/section.js") : window.IDEV.Section;
-  var Spark = isNode ? require("../components/sparkline.js") : window.IDEV.Sparkline;
+  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
+  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
+  //#endregion registration
+  var F = link("Format", "../components/format.js"), Sec = link("Section", "../components/section.js");
+  var Spark = link("Sparkline", "../components/sparkline.js");
 
   var NA = F.NA, SPARK_POINTS = 30;
   var FOOTNOTE = "Returns include dividends. A figure Yahoo has not given shows Not available and never matches a filter. This page only reads market data: nothing here places an order.";
@@ -191,6 +196,5 @@
   }
 
   var api = {headHtml: headHtml, presetsHtml: presetsHtml, filtersHtml: filtersHtml, tableHtml: tableHtml, actionOf: actionOf, opsOf: opsOf, filterColumns: filterColumns, STOPPED: STOPPED, FOOTNOTE: FOOTNOTE};
-  if (isNode) module.exports = api;
-  if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ScreenerTable = api; }
+  publish("ScreenerTable", api);
 })();

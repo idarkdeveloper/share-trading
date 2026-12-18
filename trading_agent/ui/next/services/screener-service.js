@@ -2,10 +2,15 @@
 // arithmetic. The page sends nothing: the server has no sending address for the Screener, and this service has no method that sends. A list that
 // is not exactly one of the eleven keys below is refused before any request goes out. The first read of a dynamic list (My holdings, Followed
 // investors' recent buys) may collect the followed investors' deals inside the request, so a read has its own 30-second limit (a client made here,
-// same rules, GET only); a test double without create() is used as it is. create(Api) is for tests; the default instance uses IDEV.Api.
+// same rules, GET only); a test double without create() is used as it is. create(client) is for tests; the default instance uses the shell's own client.
 (function () {
   "use strict";
-  var node = typeof module !== "undefined" && module.exports;
+  //#region registration
+  // The only code in this file that touches the browser's window: it finds the scripts this file uses and puts this file where the others find it.
+  var isNode = typeof module !== "undefined" && module.exports;
+  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
+  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
+  //#endregion registration
   var LIMIT_MS = 30000;
   var REFUSED = "That is not a list the Screener knows.";
 
@@ -19,8 +24,13 @@
     market("JP", "Japan", "Tokyo", ["TOPIX100_JP"])
   ]);
 
+  // the client this service reads through: a new one with its own time limit, or (a test double that cannot be made again) the given one as it is
+  function clientOf(Base) {
+    if (Base && typeof Base.create === "function") return Base.create({timeoutMs: LIMIT_MS});
+    return Base;
+  }
   function create(Base) {
-    var Api = Base && typeof Base.create === "function" ? Base.create({timeoutMs: LIMIT_MS}) : Base;
+    var Api = clientOf(Base);
     return Object.freeze({
       UNIVERSES: UNIVERSES,
       MARKETS: MARKETS,
@@ -32,8 +42,6 @@
     });
   }
 
-  var api = create(node ? require("./api-client.js") : (typeof window !== "undefined" && window.IDEV ? window.IDEV.Api : undefined));
-  var service = Object.freeze({UNIVERSES: api.UNIVERSES, MARKETS: api.MARKETS, read: api.read, create: create});
-  if (node) module.exports = service;
-  if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ScreenerService = service; }
+  var api = create(link("Api", "./api-client.js"));
+  publish("ScreenerService", Object.freeze({UNIVERSES: api.UNIVERSES, MARKETS: api.MARKETS, read: api.read, create: create}));
 })();

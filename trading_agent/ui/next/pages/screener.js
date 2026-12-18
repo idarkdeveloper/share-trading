@@ -13,13 +13,70 @@
 //    research (Indian stocks only). The stock is kept in the address as sel= while it is open; closing removes it only while the address still names that stock. Export CSV makes a
 //    file in the browser of the rows shown (a Blob and a temporary anchor): nothing is sent;
 //  - the model (screener-model.js) decides every word and figure and holds the momentum score back until the whole list has loaded; screener-table.js draws them.
-// create(deps) is for tests; the browser registers one instance as "screener".
+// create(deps) is for tests; the browser registers one instance as "screener". The page code below never touches the browser itself: it is handed `deps`, a small frozen
+// object that browserDeps (the registration block at the top, the only code here that reaches the browser's own objects) builds. Each part of deps, and why it is there:
+//   Screener, Model, Loader, Address  the service (the one read), the model, the shell's Loader, and the address helper (parse and build only)
+//   hash()                    the address as it is now (to read the view and the stock back)       replaceAddress(page, params)   rewrites it without a new entry for Back
+//   activeElement()           the element holding focus (to give it back after a redraw)           hidden()    whether the tab is hidden
+//   onVisibility(fn), onResize(fn)  one listener each, each returning the function that takes it off
+//   drawerPart(name)          "body", "title" or "close" of the Screener's own drawer (or null)     openDrawer(options)   the shell's drawer, with its own Stop
+//   halted(), onShellView(fn) the shell's stop state, and a listener for its changes (returning its off function)
+//   makePoller(opts), makeVisibility(opts)   the shell's own helpers, timers included              now()   the clock
+//   download(name, text), releaseDownloads()   the one place a file is made in the browser (a Blob, a temporary anchor): nothing is sent
 (function () {
   "use strict";
+  //#region registration
+  // The only code in this file that touches the browser's own objects: it finds the scripts this file uses, builds deps, and registers the page.
   var isNode = typeof module !== "undefined" && module.exports;
-  var Drawer = isNode ? require("./screener-drawer.js") : window.IDEV.ScreenerDrawer;
-  var Table = isNode ? require("./screener-table.js") : window.IDEV.ScreenerTable, Sec = isNode ? require("../components/section.js") : window.IDEV.Section;
-  var DataTable = isNode ? require("../components/data-table.js") : window.IDEV.DataTable;
+  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
+  var REVOKE_MS = 1000;
+  function browserDeps(w, d, parts) {
+    var downloads = [], App = parts.App;
+    function drawerPart(name) {
+      var sel = name === "body" ? '[data-drawer-root="screener"]' : name === "title" ? ".sc-drawer .drawer-title" : name === "close" ? ".sc-drawer .drawer-close" : null;
+      return sel === null ? null : d.querySelector(sel);
+    }
+    function onTarget(target, type, fn) { target.addEventListener(type, fn, false); return function () { target.removeEventListener(type, fn, false); }; }
+    function download(name, text) {   // a file made in the browser: a Blob with a byte-order mark first (so a spreadsheet reads the rupee sign as it is), a temporary anchor, clicked once
+      var blob = new w.Blob(["\ufeff", text], {type: "text/csv;charset=utf-8"}), url = w.URL.createObjectURL(blob), a = d.createElement("a");
+      a.setAttribute("href", url); a.setAttribute("download", name);
+      d.body.appendChild(a); a.click(); a.remove();
+      var handle = w.setTimeout(function () { w.URL.revokeObjectURL(url); downloads = downloads.filter(function (x) { return x.url !== url; }); }, REVOKE_MS);
+      downloads.push({url: url, handle: handle});
+    }
+    function releaseDownloads() {
+      downloads.forEach(function (x) { w.clearTimeout(x.handle); try { w.URL.revokeObjectURL(x.url); } catch (e) { /* the file is already made */ } });
+      downloads = [];
+    }
+    return Object.freeze({
+      Screener: parts.Screener, Model: parts.Model, Loader: parts.Loader, Address: parts.Address,
+      now: function () { return Date.now(); },
+      hash: function () { return String(w.location.hash); },
+      replaceAddress: function (page, params) { parts.Address.replace(page, params, w.history); },
+      activeElement: function () { return d.activeElement; },
+      hidden: function () { return d.hidden === true; },
+      onVisibility: function (fn) { return onTarget(d, "visibilitychange", fn); },
+      onResize: function (fn) { return onTarget(w, "resize", fn); },
+      drawerPart: drawerPart,
+      openDrawer: function (options) { return parts.DetailDrawer.open(options); },
+      halted: function () { var v = typeof App.shellView === "function" ? App.shellView() : null; return v !== null && typeof v === "object" && v.halted === true; },
+      onShellView: function (fn) { return typeof App.onShellView === "function" ? App.onShellView(fn) : function () {}; },
+      makePoller: function (o) { return App.makePoller({tick: o.tick, every: o.every, setInterval: function (f, ms) { return w.setInterval(f, ms); }, clearInterval: function (h) { w.clearInterval(h); }}); },
+      makeVisibility: function (o) { return App.makeVisibility(o); },
+      download: download, releaseDownloads: releaseDownloads
+    });
+  }
+  var NEEDED = ["App", "ScreenerService", "ScreenerModel", "ScreenerTable", "Loader", "Address", "DetailDrawer", "Section", "DataTable"];
+  function register(create) {
+    if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return;
+    window.IDEV.App.register("screener", create(browserDeps(window, document, {Screener: window.IDEV.ScreenerService, Model: window.IDEV.ScreenerModel, Loader: window.IDEV.Loader,
+      Address: window.IDEV.Address, DetailDrawer: window.IDEV.DetailDrawer, App: window.IDEV.App})));
+  }
+  function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ScreenerPage = api; } }
+  //#endregion registration
+  var Drawer = link("ScreenerDrawer", "./screener-drawer.js");
+  var Table = link("ScreenerTable", "./screener-table.js"), Sec = link("Section", "../components/section.js");
+  var DataTable = link("DataTable", "../components/data-table.js");
 
   var NAMES = ["sc-head", "sc-presets", "sc-filters", "sc-table"];
   var TITLES = {"sc-head": "Screener", "sc-presets": "Presets", "sc-filters": "Filters and search"};
@@ -27,17 +84,16 @@
   var BAD_SEARCH = "The search can use letters, numbers, spaces and & . _ - only.";
   var FOCUS_KEYS = ["data-field", "data-market", "data-preset", "data-sort-key", "data-remove", "data-retry", "data-action", "data-symbol"];
   var SELECTED = /^[A-Za-z0-9&.^=-]{1,25}$/;   // what the address may hold as the selected stock (the stock page's own symbol shape)
-  var REVOKE_MS = 1000;
 
   function create(deps) {
     var Screener = deps.Screener, Model = deps.Model, Address = deps.Address;
     var alive = false, root = null, view = null, answer = null, failure = null, failedAt = null, reading = false, gen = 0, loader = null, poller = null, vis = null;
     var draft = null, filterMsg = null, moveNote = null, lastHtml = {}, listeners = [], offShell = null;
-    var dr = null, wantSel = null, token = 0, revokes = [], filtersSig = null;
+    var dr = null, wantSel = null, token = 0, filtersSig = null;
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
     function now() { return deps.now(); }
-    function isHalted() { var v = deps.App && typeof deps.App.shellView === "function" ? deps.App.shellView() : null; return v !== null && typeof v === "object" && v.halted === true; }
+    function isHalted() { return deps.halted() === true; }
     function marketsOf() { return Screener.MARKETS; }
 
     // ---- what is on screen -----------------------------------------------------------------------------------------------------
@@ -61,7 +117,7 @@
       var el = slot(name);
       if (!el || lastHtml[name] === html) return;
       lastHtml[name] = html;
-      var active = deps.doc.activeElement, mark = null, caret = null;
+      var active = deps.activeElement(), mark = null, caret = null;
       if (active && typeof el.contains === "function" && el.contains(active) && typeof active.getAttribute === "function") {
         if (active.tagName === "INPUT" && typeof active.selectionStart === "number") caret = {value: active.value, from: active.selectionStart, to: active.selectionEnd};   // a text box keeps what was typed and where the caret was
         for (var i = 0; i < FOCUS_KEYS.length && mark === null; i++) { var v = active.getAttribute(FOCUS_KEYS[i]); if (v !== null) mark = {attr: FOCUS_KEYS[i], value: v}; }
@@ -151,13 +207,13 @@
     }
 
     // ---- the view and the address -------------------------------------------------------------------------------------------------------
-    // the address is the view, plus the stock whose details are open (or asked for by the address and not shown yet)
+    // the address is the view, plus the stock whose details are showing, or that the address asked for and is not shown yet
     function addressParams() {
       var p = Model.toAddress(view), sel = dr !== null ? dr.sym : wantSel;
       if (sel !== null && SELECTED.test(sel)) p.sel = sel;
       return p;
     }
-    function writeAddress() { try { Address.replace("screener", addressParams(), deps.history); } catch (e) { /* no history to write to */ } }
+    function writeAddress() { try { deps.replaceAddress("screener", addressParams()); } catch (e) { /* no address to write to */ } }
 
     // `next` is what the person asked for; what is kept is what the address would bring back (so the screen and a bookmark of it are the same view).
     function commit(next, opts) {
@@ -256,14 +312,14 @@
     function showDrawer(ans, rows) {
       var i = rowIndex(rows, dr.sym);
       if (i < 0 || ans === null) { if (dr.handle) dr.handle.close(); return; }
-      var b = drawerBody(i, rows), el = deps.doc.querySelector('[data-drawer-root="screener"]'), title = deps.doc.querySelector(".sc-drawer .drawer-title");
+      var b = drawerBody(i, rows), el = deps.drawerPart("body"), title = deps.drawerPart("title");
       if (!el || b.inner === dr.html) return;
-      var had = deps.doc.activeElement, step = had && typeof had.getAttribute === "function" ? had.getAttribute("data-step") : null;
+      var had = deps.activeElement(), step = had && typeof had.getAttribute === "function" ? had.getAttribute("data-step") : null;
       dr.html = b.inner; el.innerHTML = b.inner;
       if (title) title.textContent = b.d.title;
       if (step !== null) {   // a step was pressed: focus stays on that button, or on the one that is left when it went off at the end
         var again = el.querySelector('button[data-step="' + step + '"]');
-        if (again && again.disabled === true) again = el.querySelector("button[data-step]:not([disabled])") || deps.doc.querySelector(".sc-drawer .drawer-close");
+        if (again && again.disabled === true) again = el.querySelector("button[data-step]:not([disabled])") || deps.drawerPart("close");
         if (again && typeof again.focus === "function") again.focus();
       }
     }
@@ -274,10 +330,10 @@
       var b = drawerBody(i, rows), mine = ++token;
       if (opener && typeof opener.focus === "function") opener.focus();   // the drawer hands focus back to what had it
       dr = {sym: sym, token: mine, html: b.inner};
-      var handle = deps.Drawer.open({title: b.d.title, html: Drawer.html(b.d, {first: i === 0, last: i === rows.length - 1}), className: "sc-drawer", onClose: function () { closed(mine); }});
+      var handle = deps.openDrawer({title: b.d.title, html: Drawer.html(b.d, {first: i === 0, last: i === rows.length - 1}), className: "sc-drawer", onClose: function () { closed(mine); }});
       if (dr === null || dr.token !== mine) return true;   // closed at once
       dr.handle = handle;
-      var el = deps.doc.querySelector('[data-drawer-root="screener"]');
+      var el = deps.drawerPart("body");
       if (el) {
         el.addEventListener("click", function (e) { var a = Drawer.actionOf(e && e.target); if (a !== null) step(a.value); });
       }
@@ -297,10 +353,10 @@
       if (dr === null || dr.token !== mine) return;
       var sym = dr.sym; dr = null;
       if (!alive) return;
-      var now = Address.parse(deps.win.location.hash);
+      var now = Address.parse(deps.hash());
       if (now.page === "screener" && now.params.sel === sym) writeAddress();
       var row = root ? findBy(root, "data-symbol", sym) : null;   // the row of the stock last shown (the one that opened it, unless the steps went on)
-      if (row && deps.doc.activeElement !== row) row.focus();
+      if (row && deps.activeElement() !== row) row.focus();
     }
     // an address that names a stock opens its details once the list is here; one the list does not hold is taken out of the address
     function openWanted() {
@@ -313,25 +369,21 @@
     function exportCsv() {
       var out = answer !== null && Model.rows(answer, view).rows.length > 0 ? Model.csv(view, answer, now()) : null;
       if (out === null) return;
-      var W = deps.win, blob = new W.Blob(["\ufeff", out.text], {type: "text/csv;charset=utf-8"}), url = W.URL.createObjectURL(blob), a = deps.doc.createElement("a");   // (a byte-order mark, so a spreadsheet reads ₹ and · as they are)
-      a.setAttribute("href", url); a.setAttribute("download", out.name);
-      deps.doc.body.appendChild(a); a.click(); a.remove();
-      var handle = deps.setTimeout(function () { W.URL.revokeObjectURL(url); revokes = revokes.filter(function (r) { return r.url !== url; }); }, REVOKE_MS);
-      revokes.push({url: url, handle: handle});
+      deps.download(out.name, out.text);
     }
 
     // ---- life of the page -----------------------------------------------------------------------------------------------------------
-    function listen(target, type, fn, capture) { target.addEventListener(type, fn, capture === true); listeners.push([target, type, fn, capture === true]); }
+    function listen(target, type, fn, capture) { target.addEventListener(type, fn, capture === true); listeners.push(function () { target.removeEventListener(type, fn, capture === true); }); }
+    function listenOff(off) { listeners.push(off); }
     function teardown() {
       alive = false; gen++;
       if (dr !== null && dr.handle) { var h = dr.handle; dr = null; h.close(); }
       dr = null; wantSel = null;
-      revokes.forEach(function (r) { if (deps.clearTimeout) deps.clearTimeout(r.handle); try { deps.win.URL.revokeObjectURL(r.url); } catch (e) { /* the file is already made */ } });
-      revokes = [];
+      deps.releaseDownloads();
       if (loader) loader.cancel();
       if (poller) { poller.stop(); poller = null; }
       vis = null;
-      listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2], l[3]); });
+      listeners.forEach(function (off) { off(); });
       listeners = [];
       if (offShell) { offShell(); offShell = null; }
       root = null; reading = false;
@@ -340,7 +392,7 @@
       teardown();
       alive = true; root = el; lastHtml = {}; filtersSig = null; answer = null; failure = null; draft = newDraft(); filterMsg = null; moveNote = null;
       loader = deps.Loader.create();
-      var parsed = Address.parse(deps.win.location.hash);
+      var parsed = Address.parse(deps.hash());
       view = Model.fromAddress(parsed.page === "screener" ? parsed.params : {});
       wantSel = parsed.page === "screener" && typeof parsed.params.sel === "string" && SELECTED.test(parsed.params.sel) ? parsed.params.sel : null;
       el.innerHTML = '<div class="sc-page">' + NAMES.map(function (n) { return '<div data-slot="' + n + '"></div>'; }).join("") + "</div>";
@@ -355,30 +407,20 @@
       };
       listen(el, "click", onEvent("click")); listen(el, "change", onEvent("change")); listen(el, "input", onEvent("input")); listen(el, "keydown", onEvent("keydown"));
       listen(el, "scroll", cue, true);
-      if (deps.win && typeof deps.win.addEventListener === "function") listen(deps.win, "resize", cue);
-      if (deps.App && typeof deps.App.onShellView === "function") offShell = deps.App.onShellView(function () { draw({head: true}); });
-      var want = Address.build("screener", addressParams());
-      if (String(deps.win.location.hash).indexOf("?") >= 0 && deps.win.location.hash !== want) writeAddress();   // only what was understood stays in the address
-      poller = deps.App.makePoller({tick: tick, every: POLL_MS, setInterval: deps.setInterval, clearInterval: deps.clearInterval});
-      vis = deps.App.makeVisibility({hidden: deps.hidden, refresh: function () { if (!reading && filling()) startRead("refresh"); }, start: settle, stop: function () { poller.stop(); }});
-      listen(deps.doc, "visibilitychange", vis.onVisibility);   // only a hidden or shown tab counts: a window gaining focus is not a reason to read again
+      listenOff(deps.onResize(cue));
+      offShell = deps.onShellView(function () { draw({head: true}); });
+      var want = Address.build("screener", addressParams()), at = deps.hash();
+      if (at.indexOf("?") >= 0 && at !== want) writeAddress();   // only what was understood stays in the address
+      poller = deps.makePoller({tick: tick, every: POLL_MS});
+      vis = deps.makeVisibility({hidden: deps.hidden, refresh: function () { if (!reading && filling()) startRead("refresh"); }, start: settle, stop: function () { poller.stop(); }});
+      listenOff(deps.onVisibility(vis.onVisibility));   // only a hidden or shown tab counts: the page gaining focus is not a reason to read again
       return openList();
     }
 
     return {render: render, leave: teardown};
   }
 
-  var api = {create: create, SECTIONS: NAMES};
-  if (isNode) module.exports = api;
-  if (typeof window !== "undefined") {
-    window.IDEV = window.IDEV || {};
-    window.IDEV.ScreenerPage = api;
-    if (window.IDEV.App && window.IDEV.ScreenerService && window.IDEV.ScreenerModel && window.IDEV.ScreenerTable && window.IDEV.Loader && window.IDEV.Address && window.IDEV.DetailDrawer && window.IDEV.Toast && window.IDEV.Section && window.IDEV.DataTable) {
-      window.IDEV.App.register("screener", create({Screener: window.IDEV.ScreenerService, Model: window.IDEV.ScreenerModel, Loader: window.IDEV.Loader, Address: window.IDEV.Address, Drawer: window.IDEV.DetailDrawer, Toast: window.IDEV.Toast, App: window.IDEV.App,
-        doc: document, win: window, history: window.history, now: function () { return Date.now(); },
-        setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); },
-        setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); },
-        hidden: function () { return document.hidden === true; }}));
-    }
-  }
+  var api = {create: create, browserDeps: browserDeps, SECTIONS: NAMES};
+  publish(api);
+  register(create);
 })();

@@ -678,6 +678,57 @@ const SCREENER_PAGE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bApi\.|\bfetch\b
 // Round the names rules (review of stage 8b, tasks 1 and 2): only ScreenerService is named, IDEV and window are never indexed by a computed name, IDEV is never copied into a
 // variable, no Image, no assignment to the address (location, .href, .src: a download names its blob address with setAttribute; the hash is read through state/address.js).
 const SCREENER_PAGE_BANNED_MORE = /\b(?!ScreenerService\b)\w+Service\b|IDEV\s*\[|window\s*\[|\bImage\s*\(|\blocation\s*\.\s*\w+\s*=(?!=)|\blocation\s*=(?!=)|\blocation\s*\.\s*(?:assign|replace)\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|=\s*(?:window\s*\.\s*)?IDEV\s*(?:;|,|\)|\n|$)/;
+// Round 2 (structure), the same rules as tests/test_next_shell.py: each of the five Screener files holds ONE registration block between two marker lines. Only that block may name
+// window or document (it finds the other scripts, and in screener.js builds the page's small frozen `deps` and makes the download). Everything outside it is scanned with
+// SCREENER_OUTSIDE (no window, document, win, doc., no bracket access by a text, no createElement, no eval, Function(, import(, open(, pushState, WebSocket, sendBeacon,
+// XMLHttpRequest, no aliasing of Api, Base or IDEV, no writes to the address, no src/action/href, ...); the block itself is scanned with SCREENER_INSIDE (no sending word of any kind,
+// no bracket access by a text, no element made or attribute set but the exact texts of SCREENER_ALLOWED, each of which must occur exactly once in the one file named).
+const SCREENER_BLOCK_BEGIN = "//#region registration", SCREENER_BLOCK_END = "//#endregion registration";
+const ci = (w) => w.split("").map((c) => (/[a-z]/i.test(c) ? "[" + c.toLowerCase() + c.toUpperCase() + "]" : c)).join("");
+const BRACKET_BY_TEXT = "(?:\\b(?!(?:return|case|in|of|typeof|else|do|void|throw|new|delete|yield|var|let|const)\\b)\\w+|[)\\]])\\s*\\[\\s*[\"'`]";
+const BAD_HTML = "<\\s*(?:" + ["img", "script", "iframe", "link", "meta", "object", "embed", "base", "video", "audio", "source", "form"].map(ci).join("|") + ")\\b";
+const ATTR_ADDRESS = "(?<![\\w-])(?:href|src|action|formaction|srcset|poster|ping)\\s*=\\s*\\\\?[\"']";
+const SCREENER_OUTSIDE = new RegExp([
+  "\\b(?:win|window|document)\\b", "\\bdoc\\s*\\.", "\\bglobalThis\\b", "\\bself\\s*\\.", "\\bReflect\\b", "\\bnavigator\\b", "\\blocation\\b", "\\bhistory\\b", "\\bIDEV\\b",
+  "\\brequire\\s*\\(", "\\bimport\\s*\\(", "\\bFunction\\s*\\(", "\\beval\\b", "\\bopen\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bcreateElement\\s*\\(", "\\bsubmit\\b",
+  "WebSocket", "EventSource", "sendBeacon", "XMLHttpRequest", "\\bApp\\s*\\.", "\\bsetAttribute\\s*\\(\\s*[\"'`]?\\s*(?:src|action|href|formaction|srcset|data|poster|ping)(?![\\w-])",
+  "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Api|Base|IDEV)\\b", "\\bApi\\s*\\[", BRACKET_BY_TEXT, BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].join("|"));
+const SCREENER_INSIDE = new RegExp([
+  "\\bpost\\s*\\(", "replayPost", "replayGet", "\\bApi\\.", "\\bfetch\\b", "/api/", "localStorage", "sessionStorage", "\\bcookie\\b", ci("<form"), "\\bsubmit\\b", "WebSocket",
+  "EventSource", "sendBeacon", "XMLHttpRequest", "\\beval\\b", "\\bFunction\\s*\\(", "\\bimport\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bnavigator\\b", "\\bReflect\\b",
+  "\\bglobalThis\\b", "\\bself\\s*\\.", "\\bImage\\s*\\(", "\\bopen\\b", "\\blocation\\b", "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Base|IDEV)\\b", "=\\s*window\\s*\\.\\s*IDEV\\s*(?:;|,|\\)|\\n|$)",
+  "\\.href\\s*=(?!=)", "\\.src\\s*=(?!=)", "\\bcreateElement\\b", "\\bsetAttribute\\b", "\\bApi\\b", BRACKET_BY_TEXT, BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].join("|"));
+// the exact texts that may stand: file -> [where, text]. Each must occur exactly once in its place ("block" or "outside"); it is taken out before the place is scanned.
+const SCREENER_ALLOWED = {
+  "pages/screener.js": [["block", 'a = d.createElement("a")'], ["block", 'a.setAttribute("href", url)'], ["block", 'a.setAttribute("download", name)'],
+    ["block", "openDrawer: function (options) { return parts.DetailDrawer.open(options); }"], ["block", "hash: function () { return String(w.location.hash); }"]],
+  "pages/screener-drawer.js": [["outside", "'<a class=\"sc-open\" href=\"' + F.esc(d.link) + '\">Open stock page</a>'"]],
+  [SCREENER_SERVICE]: [["outside", "function create(Base) {"], ["outside", "var Api = clientOf(Base);"], ["outside", 'return Api.get("/api/screener?universe=" + key);'],
+    ["outside", 'function clientOf(Base) {\n    if (Base && typeof Base.create === "function") return Base.create({timeoutMs: LIMIT_MS});\n    return Base;\n  }'], ["outside", 'var api = create(link("Api", "./api-client.js"));']]
+};
+const SCREENER_LINK = /\blink\s*\(\s*("[^"]*"|[^"\s)][^,)]*)\s*,/g;
+const SCREENER_LINK_NAMES = ["Format", "Section", "Sparkline", "Address", "ScreenerService", "ScreenerModel", "ScreenerTable", "ScreenerDrawer", "DataTable"];
+function screenerBlock(rel, text) {   // [outside, inside, problems]
+  const lines = text.split("\n"), at = (mark) => lines.reduce((a, l, i) => (l.trim() === mark ? a.concat([i]) : a), []);
+  const begin = at(SCREENER_BLOCK_BEGIN), end = at(SCREENER_BLOCK_END);
+  if (begin.length !== 1 || end.length !== 1 || begin[0] >= end[0] || text.split("#region registration").length !== 2 || text.split("#endregion registration").length !== 2) return [text, "", [rel + ": needs exactly one registration block between its two marker lines"]];
+  return [lines.slice(0, begin[0]).concat(lines.slice(end[0] + 1)).join("\n"), lines.slice(begin[0] + 1, end[0]).join("\n"), []];
+}
+function screenerScan(rel, text) {
+  let [outside, inside, problems] = screenerBlock(rel, text);
+  if (problems.length) return problems;
+  for (const [where, exact] of SCREENER_ALLOWED[rel] || []) {
+    const target = where === "outside" ? outside : inside;
+    if (target.split(exact).length !== 2) { problems.push(rel + ": the allowed text " + JSON.stringify(exact.slice(0, 40)) + " must stand exactly once " + (where === "outside" ? "outside" : "in") + " the block"); continue; }
+    if (where === "outside") outside = outside.split(exact).join(" "); else inside = inside.split(exact).join(" ");
+  }
+  let m;
+  SCREENER_LINK.lastIndex = 0;
+  while ((m = SCREENER_LINK.exec(outside)) !== null) if (!SCREENER_LINK_NAMES.includes(m[1].replace(/"/g, ""))) problems.push(rel + ": link(" + m[1] + ") is not one of the scripts this file may use");
+  if ((m = SCREENER_OUTSIDE.exec(outside))) problems.push(rel + ": outside the registration block it names " + JSON.stringify(m[0]));
+  if ((m = SCREENER_INSIDE.exec(inside))) problems.push(rel + ": the registration block names " + JSON.stringify(m[0]));
+  return problems;
+}
 function screenerProblems(files) {
   const problems = [];
   for (const rel of Object.keys(files).sort()) {
@@ -687,10 +738,15 @@ function screenerProblems(files) {
       if (rel === API_CLIENT && line.trim().startsWith("//")) return;
       problems.push(rel + ":" + (i + 1) + ": names " + SCREENER_ROUTE + " outside the screener service");
     });
-    if (SCREENER_PAGE.test(rel)) { const m = SCREENER_PAGE_BANNED.exec(text) || SCREENER_PAGE_BANNED_MORE.exec(text); if (m) problems.push(rel + ": a screener page file names " + m[0]); }
+    if (SCREENER_PAGE.test(rel)) {
+      const m = SCREENER_PAGE_BANNED.exec(text) || SCREENER_PAGE_BANNED_MORE.exec(screenerBlock(rel, text)[0]);
+      if (m) problems.push(rel + ": a screener page file names " + m[0]);
+      problems.push(...screenerScan(rel, text));
+    }
   }
   const svc = files[SCREENER_SERVICE];
   if (svc === undefined) return problems.concat([SCREENER_SERVICE + ": missing"]);
+  problems.push(...screenerScan(SCREENER_SERVICE, svc));
   const banned = SCREENER_SERVICE_BANNED.exec(svc);
   if (banned) problems.push(SCREENER_SERVICE + ": names " + banned[0]);
   let calls = 0;
@@ -1006,10 +1062,110 @@ check("source scan: the screener route is named in the screener service alone, a
   assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS"]);   // two frozen lists, no third
   assert.ok(!/screener/i.test(api), "the Api client names no screener address");
 });
+// Round 2: every way the review found to send from the Screener with the page's own words in pieces (the same list as _BYPASS_PAGE and _BYPASS_SERVICE in tests/test_next_shell.py).
+// Each is added after the block of pages/screener.js (outside), again inside that block where it makes sense, and to the model; the service's own cases go after the service. All must fail.
+const BYPASS_PAGE = {
+  "fetch via win bracket": "deps.win[\"fe\"+\"tch\"](\"/ap\"+\"i/kill-switch\", {method: \"PO\"+\"ST\", body: \"{}\"});",
+  "XHR via bracket": "var x = new deps.win[\"XMLHttp\"+\"Request\"](); x.open(\"PO\"+\"ST\", \"/ap\"+\"i/kill-switch\"); x.send(\"{}\");",
+  "sendBeacon via bracket": "deps.win.navigator[\"send\"+\"Beacon\"](\"/ap\"+\"i/kill-switch\", \"{}\");",
+  "Api.post through IDEV bracket": "deps.win.IDEV.Api[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {confirm: \"HALT\"});",
+  "Api aliased in an object": "var A = {Api: window.IDEV.Api}; A.Api[\"post\"](\"/ap\" + \"i/kill-switch\", {});",
+  "destructure IDEV": "var {Api: A} = window.IDEV || {}; A[\"post\"](\"/ap\"+\"i/kill-switch\", {});",
+  "Reflect.get IDEV": "Reflect.get(Reflect.get(window, \"IDEV\"), \"Api\")[\"post\"](\"/ap\"+\"i/kill-switch\", {});",
+  "globalThis IDEV Api": "globalThis.IDEV.Api[\"post\"](\"/ap\"+\"i/kill-switch\", {});",
+  "form made and clicked": "var f = deps.doc.createElement(\"form\"); f.setAttribute(\"method\", \"post\"); f.setAttribute(\"action\", \"/ap\"+\"i/kill-switch\"); var b = deps.doc.createElement(\"button\"); f.appendChild(b); deps.doc.body.appendChild(f); b.click();",
+  "form submit through the prototype": "HTMLFormElement.prototype[\"sub\"+\"mit\"].call(f);",
+  "a script made": "var s = deps.doc.createElement(\"script\"); s.setAttribute(\"src\", \"/x.js\"); deps.doc.head.appendChild(s);",
+  "an image made with an address": "deps.doc.createElement(\"img\").setAttribute(\"src\", \"/ap\"+\"i/screen\");",
+  "location assigned through a bracket": "deps.win.location[\"href\"] = \"/ap\"+\"i/x\";",
+  "location assigned through Object.assign": "Object.assign(deps.win.location, {href: '/x'});",
+  "window.open": "deps.win.open(\"/ap\"+\"i/x\");",
+  "WebSocket through a bracket": "new deps.win[\"Web\"+\"Socket\"](\"ws://x\");",
+  "dynamic import through Function": "Function(\"return imp\"+\"ort('/x.js')\")();",
+  "eval through a bracket": "deps.win[\"ev\"+\"al\"](\"fet\"+\"ch('/x')\");",
+  "self.IDEV.Api": "self.IDEV.Api[\"post\"](\"/ap\"+\"i/kill-switch\", {});",
+  "history.pushState": "deps.history.pushState(null, \"\", \"/ap\"+\"i/x\");",
+  "the shell's App reached": "deps.App.register(\"x\", {});",
+  "deps swapped for Api": "var r = create({Screener: window.IDEV.Api});",
+  "an anchor with an address, clicked": "var a = deps.doc.createElement(\"a\"); a.setAttribute(\"href\", \"/ap\"+\"i/x\"); a.click();",
+  "a meta refresh inserted": "deps.doc.head.insertAdjacentHTML(\"beforeend\", \"<meta http-equiv=refresh content='0;url=/x'>\");",
+  "an img with onerror in innerHTML": "root.innerHTML = \"<img src=x onerror=1>\";",
+  "a css url background": "el.style.backgroundImage = \"url(/ap\"+\"i/x)\";",
+  "Api taken from IDEV by a variable": "var I = deps.win.IDEV, A = I[\"A\"+\"pi\"]; A[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {confirm: \"HALT\"});",
+  "Api from deps.win.IDEV dotted": "var A = deps.win.IDEV.Api; A[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {confirm: \"HALT\"});",
+  "a form with its method in pieces": "var f = deps.doc.createElement(\"form\"); f.setAttribute(\"method\", \"PO\"+\"ST\"); f.setAttribute(\"action\", \"/ap\"+\"i/kill-switch\"); var b = deps.doc.createElement(\"button\"); f.appendChild(b); deps.doc.body.appendChild(f); b.click();",
+  "an inserted form clicked": "root.insertAdjacentHTML(\"beforeend\", \"<fo\"+\"rm method=PO\"+\"ST action=/ap\"+\"i/kill-switch><button id=zz></button></fo\"+\"rm>\"); deps.doc.getElementById(\"zz\").click();",
+  "a bracket with a text": "var f = o[\"fetch\"];",
+  "a bracket with a template": "var f = o[`fetch`];",
+  "a bracket with a single-quoted text": "var f = o['fe' + 'tch'];",
+  "a bracket after a call": "var f = g()[\"x\"];",
+  "a bracket after a bracket": "var f = o[k][\"x\"];",
+  "an element made": "var e = deps.createElement(\"a\");",
+  "insertAdjacentHTML": "root.insertAdjacentHTML(\"beforeend\", \"<b>x</b>\");",
+  "navigator": "var n = navigator;",
+  "Reflect": "var r = Reflect.ownKeys(o);",
+  "globalThis": "var g = globalThis;",
+  "self": "var s = self.location;",
+  "Function": "var f = Function(code);",
+  "eval": "eval(code);",
+  "pushState": "o.pushState(1, 2, 3);",
+  "open": "o.open(u);",
+  "import": "import(u);",
+  "WebSocket": "var w = WebSocket;",
+  "EventSource": "var w = new EventSource(u);",
+  "sendBeacon": "o.sendBeacon(u);",
+  "XMLHttpRequest": "var x = new XMLHttpRequest();",
+  "fetch": "var f = fetch;",
+  "submit": "form.submit();",
+  "Api aliased": "var A = Api;",
+  "Base aliased": "var B = Base;",
+  "IDEV aliased": "var I = IDEV;",
+  "a dotted IDEV": "var A = o.IDEV.Api;",
+  "location assigned": "location = u;",
+  "location.href assigned": "location.href = u;",
+  "a source set with setAttribute": "e.setAttribute(\"src\", u);",
+  "an action set with setAttribute": "e.setAttribute(\"action\", u);",
+  "an address set with setAttribute": "e.setAttribute(\"href\", u);",
+  "an address set by property": "e.href = u;",
+  "a link in markup": "var h = '<a href=\"/x\">x</a>';",
+  "a source in markup": "var h = '<video src=\"/x\">';",
+  "a handler in markup": "var h = '<b onclick=\"go()\">x</b>';",
+  "window": "var w = window;",
+  "document": "var d = document;",
+  "win": "var w = win;",
+  "doc.": "var d = doc.body;",
+  "a second block": "//#region registration\nvar z = 1;\n//#endregion registration"
+};
+// not tried inside the block: it registers the page with the shell's App, and the window and the document are the block's to use (the words alone are not a send)
+const BYPASS_INSIDE_SKIPPED = ["doc.", "document", "the shell's App reached", "win", "window"];
+const BYPASS_SERVICE = {
+  "Api aliased, then a bracket": "var A = Api; A[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {});",
+  "fetch through globalThis": "globalThis[\"fe\"+\"tch\"](\"/ap\"+\"i/kill-switch\", {method: \"PO\"+\"ST\"});",
+  "Base passed on": "var B2 = Base; B2[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {});",
+  "a read with a key appended": "function r2(k) { return Api.get(\"/api/screener?universe=\" + k + \"&x=1\"); }",
+  "the client reached through the window": "var A = window.IDEV.Api;",
+  "the client linked again": "var A2 = link(\"Api\", \"./api-client.js\");",
+  "a second client made": "var A3 = clientOf(Base);"
+};
+function screenerBypassCases(base) {
+  const cases = {}, page = base["pages/screener.js"], svc = base[SCREENER_SERVICE];
+  for (const [name, code] of Object.entries(BYPASS_PAGE)) {
+    cases[name + " (page, outside the block)"] = Object.assign({}, base, {"pages/screener.js": page + "\n" + code + "\n"});
+    if (!BYPASS_INSIDE_SKIPPED.includes(name)) cases[name + " (page, inside the block)"] = Object.assign({}, base, {"pages/screener.js": page.replace("  //#endregion registration", () => "  " + code + "\n  //#endregion registration")});
+    cases[name + " (model)"] = Object.assign({}, base, {"pages/screener-model.js": base["pages/screener-model.js"] + "\n" + code + "\n"});
+  }
+  for (const [name, code] of Object.entries(BYPASS_SERVICE)) cases[name + " (service)"] = Object.assign({}, base, {[SCREENER_SERVICE]: svc + "\n" + code + "\n"});
+  const table = base["pages/screener-table.js"];
+  cases["a page file whose block markers are gone"] = Object.assign({}, base, {"pages/screener-table.js": table.replace("//#region registration", "//").replace("//#endregion registration", "//")});
+  cases["a page file whose markers are the wrong way round"] = Object.assign({}, base, {"pages/screener-table.js": table.replace("//#region registration", "//#X").replace("//#endregion registration", "//#region registration").replace("//#X", "//#endregion registration")});
+  cases["the service without its block"] = Object.assign({}, base, {[SCREENER_SERVICE]: svc.replace("//#region registration", "//").replace("//#endregion registration", "//")});
+  cases["the download's allowed text twice"] = Object.assign({}, base, {"pages/screener.js": page.replace("  //#endregion registration", () => '  var again = a.setAttribute("href", url);\n  //#endregion registration')});
+  return cases;
+}
 check("source scan, by mutation: every way to send from the Screener fails", () => {
   const base = nextFiles(), copy = (f) => Object.assign({}, base, f), svc = SCREENER_SERVICE;
   assert.deepStrictEqual(postProblems(base), []);
-  const add = (rel, line) => ({[rel]: (base[rel] || "") + "\n" + line + "\n"}), page = (name, line) => copy({["pages/" + name]: line});
+  const add = (rel, line) => ({[rel]: (base[rel] || "") + "\n" + line + "\n"}), page = (name, line) => copy({["pages/" + name]: (base["pages/" + name] || base["pages/screener-table.js"]) + "\n" + line + "\n"});   // the page file as it is, with one more line after its block
   const bads = {
     "a post to the screener route in the service": copy(add(svc, 'Api.post("/api/screener", {});')),
     "a post to the screener route with a query": copy(add(svc, 'Api.post("/api/screener?universe=NIFTY50", {});')),
@@ -1075,11 +1231,12 @@ check("source scan, by mutation: every way to send from the Screener fails", () 
     "a second Api.get call with the allowed shape": copy(add(svc, 'Api.get("/api/screener?universe=" + "NIFTY50");'))
   };
   for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  for (const [name, files] of Object.entries(screenerBypassCases(base))) assert.notDeepStrictEqual(postProblems(files), [], name);
   // what must pass: the route in a comment of the Api client, the service as it is, a screener page that names none of the banned words
   assert.deepStrictEqual(postProblems(copy(add(API_CLIENT, "// the Screener's read, GET /api/screener, is made by services/screener-service.js"))), []);
-  assert.deepStrictEqual(postProblems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched, posted, Api is not named; no storage';")), []);
+  assert.deepStrictEqual(postProblems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched and posted; the word Api is not named; no storage';")), []);
   assert.deepStrictEqual(postProblems(page("screener-model.js", "var pending = 3; var label = 'still being fetched';")), []);
-  assert.deepStrictEqual(postProblems(page("screener.js", "window.IDEV = window.IDEV || {};\nwindow.IDEV.ScreenerPage = api;\nvar h = String(win.location.hash); if (win.location.hash !== h) { a.setAttribute('href', u); }\nvar same = a.href === b;")), []);
+  assert.deepStrictEqual(postProblems(page("screener.js", "var h = String(deps.hash()); if (deps.hash() !== h) { var same = a.href === b; }")), []);
   assert.deepStrictEqual(postProblems(copy(add(svc, 'var note = "reads /api/screen-x is another name";'))), []);
   assert.notDeepStrictEqual(postProblems(page("screener-notes.txt", "reads /api/screener")), []);   // not a .js page file: the route rule still reads every file
 });

@@ -3,6 +3,11 @@
 // focus, and offers fake timers and a fake window address. It is test scaffolding: invented names only, no network, no real clock.
 "use strict";
 
+// The runtime backstop: nothing in this document or its window can send, and no element that loads or submits anything can be made, whatever the page's words are. Each of these throws,
+// so a page that got around the source scans still fails every check that touches it.
+const NO_SEND = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"];
+const NO_ELEMENT = new Set(["form", "script", "img", "iframe", "link", "meta"]);
+const refuse = (what) => { throw new Error("the Screener page tried to " + what); };
 const VOID = new Set(["br", "img", "input", "hr", "meta", "link", "wbr"]);
 const ENT = {"&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'"};
 const unent = (s) => s.replace(/&(amp|lt|gt|quot|#39);/g, (m) => ENT[m]);
@@ -59,7 +64,8 @@ class El {
   get innerText() { return this.textContent; }
   get innerHTML() { return this._html; }
   set innerHTML(html) {
-    html = String(html); this._html = html; this._text = null; this.children.forEach((c) => { c.parent = null; c.removed = true; });
+    html = String(html); this._html = html;
+    for (const t of tokens(html)) if (t.tag !== undefined && !t.close && NO_ELEMENT.has(t.tag)) refuse("make a <" + t.tag + "> element by markup"); this._text = null; this.children.forEach((c) => { c.parent = null; c.removed = true; });
     this.children = []; const stack = [this];
     for (const t of tokens(html)) {
       const top = stack[stack.length - 1];
@@ -137,7 +143,7 @@ function createDom() {
   const html = new El(doc, "html", {}), body = new El(doc, "body", {});
   html.parent = null; body.parent = html; html.children.push(body);
   doc.documentElement = html; doc.body = body; doc.activeElement = body;
-  doc.createElement = (tag) => new El(doc, tag.toLowerCase(), {});
+  doc.createElement = (tag) => { if (NO_ELEMENT.has(String(tag).toLowerCase())) refuse("make a <" + tag + "> element"); return new El(doc, tag.toLowerCase(), {}); };
   doc.querySelector = (sel) => html.querySelector(sel);
   doc.querySelectorAll = (sel) => html.querySelectorAll(sel);
   doc.addEventListener = (t, f) => { (doc.listeners[t] = doc.listeners[t] || []).push(f); };
@@ -145,6 +151,9 @@ function createDom() {
   doc.fire = (t, init) => (doc.listeners[t] || []).slice().forEach((f) => f(Object.assign({type: t}, init || {})));
   doc.liveListeners = () => Object.values(doc.listeners).reduce((a, l) => a + l.length, 0);
   const win = {listeners: {}, location: {hash: ""}};
+  for (const k of NO_SEND) win[k] = function () { refuse("use " + k); };
+  win.navigator = {sendBeacon() { refuse("use sendBeacon"); }};
+  win.open = function () { refuse("use window.open"); };
   win.addEventListener = (t, f) => { (win.listeners[t] = win.listeners[t] || []).push(f); };
   win.removeEventListener = (t, f) => { win.listeners[t] = (win.listeners[t] || []).filter((x) => x !== f); };
   win.fire = (t) => (win.listeners[t] || []).slice().forEach((f) => f({type: t}));
@@ -176,4 +185,4 @@ function createTimers(start) {
   return t;
 }
 
-module.exports = {createDom, createTimers, El, parseSelector};
+module.exports = {createDom, createTimers, El, parseSelector, NO_SEND, refuse};

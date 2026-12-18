@@ -6,8 +6,13 @@
 //   actionOf(target) {type: "step", value: -1|1} for a button[data-step], else null
 (function () {
   "use strict";
+  //#region registration
+  // The only code in this file that touches the browser's window: it finds the scripts this file uses and puts this file where the others find it.
   var isNode = typeof module !== "undefined" && module.exports;
-  var F = isNode ? require("../components/format.js") : window.IDEV.Format, Spark = isNode ? require("../components/sparkline.js") : window.IDEV.Sparkline;
+  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
+  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
+  //#endregion registration
+  var F = link("Format", "../components/format.js"), Spark = link("Sparkline", "../components/sparkline.js");
   var NA = F.NA;
 
   function esc(v) { return F.esc(F.shown(v)); }
@@ -38,6 +43,5 @@
   }
 
   var api = {html: html, inner: inner, actionOf: actionOf};
-  if (isNode) module.exports = api;
-  if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ScreenerDrawer = api; }
+  publish("ScreenerDrawer", api);
 })();

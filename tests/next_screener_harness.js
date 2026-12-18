@@ -464,7 +464,9 @@ check("market cap is a whole number of crore and the model has no dead branch", 
 });
 
 // ================ task 3: the page, drawn into a small document model (tests/next_screener_dom.js) over the same fixtures =========================================================
-const {createDom, createTimers} = require("./next_screener_dom.js");
+const {createDom, createTimers, NO_SEND} = require("./next_screener_dom.js");
+// From here on (the page, the drawer, the fuzz) nothing may send: the document's window double and Node's own globals throw if used, as do the elements that load or submit
+for (const k of NO_SEND) Object.defineProperty(globalThis, k, {configurable: true, writable: true, value: function () { throw new Error("the Screener page tried to use " + k); }});
 const Loader = require(path.join(dir, "state", "loader.js"));
 const AppShell = require(path.join(dir, "app.js"));
 const ScreenerPage = require(path.join(dir, "pages", "screener.js"));
@@ -506,11 +508,12 @@ function pageRig(o) {
     h.close = () => { if (h.closed) return; h.closed = true; if (current === h) { current = null; dom.doc.removeEventListener("keydown", onEscape); } root.remove(); if (opener && opener.isConnected) opener.focus(); if (d.onClose) d.onClose(); };
     close.addEventListener("click", h.close); current = h; opened.push(h); close.focus(); return h;
   }, closeOpen: () => { if (current) current.close(); }};
-  const deps = {Screener, Model: ScreenerModel, Loader, Address, Drawer, Toast: {show() {}}, App, doc: dom.doc, win: dom.win, history: dom.history, now: () => timers.now,
-    setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, setInterval: timers.setInterval, clearInterval: timers.clearInterval, hidden: () => dom.doc.hidden === true};
   const urls = [], revoked = [], downloads = [];
   dom.win.Blob = class { constructor(parts, opts) { this.parts = parts; this.type = opts && opts.type; this.text = parts.join(""); } };
   dom.win.URL = {createObjectURL: (b) => { urls.push(b); return "blob:sample/" + urls.length; }, revokeObjectURL: (u) => { revoked.push(u); }};
+  Object.assign(dom.win, {setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, setInterval: timers.setInterval, clearInterval: timers.clearInterval, history: dom.history});
+  // deps exactly as the registration block of the page builds them (the page itself never sees window or document), over the document model; the clock is the fake one
+  const deps = Object.assign({}, ScreenerPage.browserDeps(dom.win, dom.doc, {Screener, Model: ScreenerModel, Loader, Address, DetailDrawer: Drawer, App}), {now: () => timers.now});
   const makeEl = dom.doc.createElement;   // an anchor made by the page records what it is when it is clicked
   dom.doc.createElement = (tag) => { const e = makeEl(tag); if (String(tag).toLowerCase() === "a") { const click = e.click.bind(e); e.click = () => { downloads.push({name: e.getAttribute("download"), href: e.getAttribute("href"), connected: e.isConnected}); return click(); }; } return e; };
   const page = ScreenerPage.create(deps);
@@ -540,6 +543,18 @@ function pageRig(o) {
 }
 const modelRows = (a, view) => ScreenerModel.rows(a, view || {}).rows.map((x) => x.symbol);
 
+check("the runtime backstop: nothing in the page's document can send or make an element that loads or submits", () => {
+  const dom = createDom();
+  for (const k of NO_SEND) assert.throws(() => dom.win[k]("/x"), /tried to use/, k);
+  assert.throws(() => dom.win.navigator.sendBeacon("/x", "{}"), /sendBeacon/); assert.throws(() => dom.win.open("/x"), /window\.open/);
+  for (const t of ["form", "script", "img", "iframe", "link", "meta", "FORM", "Img"]) { assert.throws(() => dom.doc.createElement(t), /tried to make/, t); assert.throws(() => { dom.doc.body.innerHTML = "<p>a</p><" + t + " src=x>"; }, /tried to make/, t + " by markup"); }
+  for (const t of ["a", "div", "button", "input", "svg"]) dom.doc.createElement(t);
+  dom.doc.body.innerHTML = '<p>&lt;img src=x onerror=1&gt;</p>'; assert.strictEqual(dom.doc.body.querySelectorAll("img").length, 0);   // escaped text is text
+  for (const k of NO_SEND) assert.throws(() => globalThis[k]("/x"), /tried to use/, "global " + k);
+  const deps = ScreenerPage.browserDeps(dom.win, dom.doc, {Screener: {}, Model: {}, Loader: {}, Address, DetailDrawer: {open() {}}, App: {}});
+  assert.ok(Object.isFrozen(deps), "the page's deps are frozen"); assert.deepStrictEqual(Object.keys(deps).sort(), ["Address", "Loader", "Model", "Screener", "activeElement", "download", "drawerPart", "halted", "hash", "hidden", "makePoller", "makeVisibility", "now", "onResize", "onShellView", "onVisibility", "openDrawer", "releaseDownloads", "replaceAddress"]);
+  for (const k of ["win", "doc", "window", "document", "history", "App", "fetch"]) assert.ok(!(k in deps), k + " is not handed to the page");
+});
 check("screener page: draws the complete list in four sections, in order, with the engine's figures", async () => {
   const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener");
   assert.deepStrictEqual(r.qa("[data-section]").map((e) => e.getAttribute("data-section")), ["sc-head", "sc-presets", "sc-filters", "sc-table"]);
