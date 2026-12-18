@@ -367,7 +367,7 @@ check("the details of a row: position, figures, the followed investor, the stock
   assert.strictEqual(d.title, "SAMPLE-C"); assert.strictEqual(d.position, "3 of 6"); assert.strictEqual(d.price.text, "₹166.84"); assert.strictEqual(d.change.text, list[i].cells.chg_1d.text);
   assert.strictEqual(d.link, "#research?stock=SAMPLE-C"); assert.strictEqual(d.linkNote, null); assert.strictEqual(d.asOf, "Prices up to 14 Dec 2026"); assert.strictEqual(d.error, null);
   assert.ok(d.figures.some((f) => f.label === "Momentum score in this list" && /^[−\d]/.test(f.value))); assert.ok(d.figures.some((f) => f.label === "P/E" && f.value === NA));
-  assert.strictEqual(d.deal, "Bought in a disclosed deal in the last 30 days by Sample Investor One " + MARKUP + ". A disclosed deal is an input to research, not a recommendation."); assert.ok(d.spark.length === 60 && d.spark.every((x) => typeof x === "number"));
+  assert.strictEqual(d.deal, "Bought by Sample Investor One " + MARKUP + " in a disclosed deal in the last 30 days."); assert.ok(d.spark.length === 60 && d.spark.every((x) => typeof x === "number"));
   assert.strictEqual(ScreenerModel.drawer(list[0], a, list, 0).deal, null);
   const us = fx().us, ul = ScreenerModel.rows(us, {}).rows, ud = ScreenerModel.drawer(ul[0], us, ul, 0);
   assert.strictEqual(ud.link, null); assert.strictEqual(ud.linkNote, "The stock page covers NSE stocks only."); assert.ok(!ud.figures.some((f) => f.label.includes("₹")) && !ud.figures.some((f) => f.label === "Filter flags"));
@@ -495,14 +495,15 @@ function pageRig(o) {
     onShellView: (f) => { shellListeners.push(f); return () => { const i = shellListeners.indexOf(f); if (i >= 0) shellListeners.splice(i, 1); }; }};
   const opened = []; let current = null;
   // the drawer as the shell's component behaves: one at a time (opening another closes the first, and its onClose runs), Escape closes it, focus goes back to what opened it, then onClose
-  dom.doc.addEventListener("keydown", (e) => { if (e && e.key === "Escape" && current) current.close(); });
+  const onEscape = (e) => { if (e && e.key === "Escape" && current) current.close(); };
   const Drawer = o.Drawer || {open: (d) => {
     if (current) current.close();
+    dom.doc.addEventListener("keydown", onEscape);
     const opener = dom.doc.activeElement, root = dom.doc.createElement("div"), title = dom.doc.createElement("h2"), body = dom.doc.createElement("div"), close = dom.doc.createElement("button");
     root.setAttribute("class", "drawer-root " + (d.className || "")); title.setAttribute("class", "drawer-title"); title.textContent = d.title; body.setAttribute("class", "drawer-body"); body.innerHTML = d.html;
     close.setAttribute("class", "drawer-close"); close.textContent = "Close"; root.appendChild(title); root.appendChild(close); root.appendChild(body); dom.doc.body.appendChild(root);
     const h = {opts: d, root, title, body, closed: false, opener};
-    h.close = () => { if (h.closed) return; h.closed = true; if (current === h) current = null; root.remove(); if (opener && opener.isConnected) opener.focus(); if (d.onClose) d.onClose(); };
+    h.close = () => { if (h.closed) return; h.closed = true; if (current === h) { current = null; dom.doc.removeEventListener("keydown", onEscape); } root.remove(); if (opener && opener.isConnected) opener.focus(); if (d.onClose) d.onClose(); };
     close.addEventListener("click", h.close); current = h; opened.push(h); close.focus(); return h;
   }, closeOpen: () => { if (current) current.close(); }};
   const deps = {Screener, Model: ScreenerModel, Loader, Address, Drawer, Toast: {show() {}}, App, doc: dom.doc, win: dom.win, history: dom.history, now: () => timers.now,
@@ -510,7 +511,8 @@ function pageRig(o) {
   const urls = [], revoked = [], downloads = [];
   dom.win.Blob = class { constructor(parts, opts) { this.parts = parts; this.type = opts && opts.type; this.text = parts.join(""); } };
   dom.win.URL = {createObjectURL: (b) => { urls.push(b); return "blob:sample/" + urls.length; }, revokeObjectURL: (u) => { revoked.push(u); }};
-  dom.doc.addEventListener("click", (e) => { const a = e.target && e.target.tag === "a" && e.target.getAttribute("download") !== null ? e.target : null; if (a) downloads.push({name: a.getAttribute("download"), href: a.getAttribute("href"), connected: a.isConnected}); });
+  const makeEl = dom.doc.createElement;   // an anchor made by the page records what it is when it is clicked
+  dom.doc.createElement = (tag) => { const e = makeEl(tag); if (String(tag).toLowerCase() === "a") { const click = e.click.bind(e); e.click = () => { downloads.push({name: e.getAttribute("download"), href: e.getAttribute("href"), connected: e.isConnected}); return click(); }; } return e; };
   const page = ScreenerPage.create(deps);
   const r = {urls, revoked, downloads, dom, root, timers, reads, waiting, counts, page, shell, opened, hist: dom.history, deps, maxInflight: () => maxInflight, inflight: () => inflight};
   r.press = async () => { const b = root.querySelector('[data-action="load-list"]'); if (b && !b.disabled) { b.click(); await settle(); } };   // a list of 100 stocks or more is read on a press
