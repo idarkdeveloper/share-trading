@@ -87,7 +87,7 @@
       },
 
       // ---- the seven changes (each goes through the Api client's replay list) --------------------------------------------------
-      create: function (body) {
+      start: function (body) {
         var b = body && typeof body === "object" && !Array.isArray(body) ? body : null;
         if (!b) return refuse("The new replay needs a name, a start date, practice money, a universe, a number of stocks and a dividend choice.");
         if (typeof b.name !== "string" || typeof b.start !== "string" || typeof b.universe !== "string" || b.universe === "") return refuse("The replay name, start date and universe must be text.");
@@ -159,10 +159,8 @@
   }
 
   var dflt = create(node ? require("./api-client.js") : (typeof window !== "undefined" && window.IDEV ? window.IDEV.Api : undefined));
-  // create(Api) builds an instance for tests; given anything else it is the default instance's create(body) that starts a replay
-  var api = Object.assign({}, dflt, {
-    create: function (arg) { return arg && typeof arg === "object" && typeof arg.replayGet === "function" ? create(arg) : dflt.create(arg); }
-  });
+  // create(Api) is only the factory (tests); the call that starts a replay is start(body)
+  var api = Object.assign({}, dflt, {create: create});
   if (node) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ReplayService = api; }
 })();

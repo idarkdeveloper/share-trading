@@ -269,6 +269,17 @@ def _replay_problems(files):
         for m in re.finditer("replayPost", line):
             if not (line[max(m.start() - 4, 0):m.start()] == "Api." and REPLAY_CALL.match(line, m.start() - 4)):
                 problems.append(f"{REPLAY_SERVICE}:{n}: replayPost is not one of the seven allowed calls")
+    # no bracket access to the replay methods or to Api anywhere under next/ (comment lines aside); replayGet is a literal dotted call in the service
+    for rel in sorted(files):
+        if rel.endswith(".js"):
+            problems += [f"{rel}:{n}: bracket access to a replay method or to Api" for n, line in enumerate(files[rel].split("\n"), 1)
+                         if not line.strip().startswith("//") and re.search(r"\[\s*[\"'`]replay|\bApi\s*\[|\bclient\([^)]*\)\s*\[", line)]
+    for n, line in enumerate(files.get(REPLAY_SERVICE, "").split("\n"), 1):
+        if line.strip().startswith("//"):
+            continue
+        for m in re.finditer("replayGet", line):
+            if not re.match(r"(?:client\([^)]*\)|Api)\.replayGet\(", line[line.rfind(" ", 0, m.start()) + 1:]):
+                problems.append(f"{REPLAY_SERVICE}:{n}: replayGet is not a dotted call")
     return problems
 
 
@@ -716,6 +727,11 @@ def test_the_replay_scan_fails_on_every_way_round_the_replay_list():
         "the create path changed": put(API_CLIENT, base[API_CLIENT].replace(REPLAY_CREATE_DEF, 'var REPLAY_CREATE = "/replay/api/trials/";')),
         "a second create path in the client": add(API_CLIENT, 'var REPLAY_CREATE = "/replay/api/trials";'),
         "no actions list": put(API_CLIENT, base[API_CLIENT].replace(words, "")),
+        "the reviewer's escape in the service (bracket and pieces)": add(svc, 'client()["replay" + "Post"]("/replay/api/trial/" + slug + "/" + w, {});'),
+        "the reviewer's escape in a page": put("pages/overview.js", 'A["replay"+"Get"]("/re"+"play/api/meta");'),
+        "a bracket on Api in a page": put("pages/overview.js", "var f = Api[name];"),
+        "a bracket on a replay method in the service, single quotes": add(svc, "x['replayGet']('/replay/api/meta');"),
+        "replayGet through another variable in the service": add(svc, 'other.replayGet("/replay/api/meta");'),
     }
     for name, files in bads.items():
         assert _post_problems(files) != [], name

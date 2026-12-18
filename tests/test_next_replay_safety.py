@@ -23,6 +23,7 @@ from .replay_fakes import FakeUniverse, market, top_by_6m
 
 ROOT = Path(__file__).resolve().parents[1]
 API_CLIENT = ROOT / "trading_agent" / "ui" / "next" / "services" / "api-client.js"
+ROUTE_SOURCE = inspect.getsource(ReplayApp.route)   # read before any test wraps the method
 ACTIONS = ["step", "order", "auto-stop", "end", "ask", "tool"]
 
 # Every App method that `ui.py`'s `_post` dispatches to (read from `_post`, ui.py, "elif path == ..."), plus the HALT check and the kill switch's own
@@ -247,6 +248,7 @@ def test_only_ask_calls_claude(rig, monkeypatch):
         counter["n"] += 1
         return original(*a, **k)
     monkeypatch.setattr(replay_claude, "request_view", counted)
+    # the position-size read looks a company name up on NSE; a fake keeps this test off the network
     monkeypatch.setattr(App, "resolve", lambda self, typed: (str(typed).upper(), None))   # no company-name look-up over the network
     slug = rig.start_replay()
     sends = [(f"/replay/api/trial/{slug}/order", {"symbol": "D", "side": "buy", "qty": 1}), (f"/replay/api/trial/{slug}/auto-stop", {"on": True}),
@@ -294,3 +296,38 @@ def test_replay_actions_are_accepted_while_trading_is_stopped_and_place_no_real_
     assert (state / "HALT").exists(), "a replay request never releases the kill switch"
     assert killswitch.status(state)["by"] == "test"
     assert json.loads((state / "pb.json").read_text(encoding="utf-8"))["positions"] == {}, "the practice account was not touched"
+
+
+# -- 5. the same fact, asked of the running router instead of its source ------------------------------------------------
+EXTRA_WORDS = ["reset", "delete", "remove", "settings", "kill", "kill-switch", "approve", "reject", "review", "order-real", "close", "cancel", "stop", "halt",
+               "release", "dismiss", "restore", "budget", "enable", "copy", "sell", "buy", "practice", "groww", "refresh", "run", "screen", "backtest",
+               "rename", "export", "import", "save", "start", "create", "update", "undo", "reopen", "restart"]
+
+
+def test_exactly_the_six_per_replay_actions_answer_anything_but_404_to_a_post(rig, monkeypatch):
+    """Every word the router's source names as an action, and a list of plausible extras, is POSTed to the real handler. Only the six
+    the client lists answer; any other route, written in any style, would answer something other than 404 and fail this."""
+    slug = rig.start_replay()
+    src_words = set(re.findall(r'"([a-z][a-z-]*)"', ROUTE_SOURCE))
+    words = sorted((src_words | set(EXTRA_WORDS)) - set(ACTIONS))
+    assert {"lookup", "news", "deals", "reset", "kill-switch"} <= set(words)
+    _forbid(monkeypatch)
+    before = _digest(rig.settings.state_dir)
+    for w in words:
+        status, answer = rig.request("POST", f"/replay/api/trial/{slug}/{w}", {"confirm": "HALT"})
+        assert status == 404, (w, status, answer)
+        status, _ = rig.request("POST", f"/replay/api/{w}", {})
+        assert status == 404, ("/replay/api/" + w, status)
+    for path in ("/replay/api/meta", "/replay/api/job/1", f"/replay/api/trial/{slug}", f"/replay/api/trial/{slug}/", "/replay/api/trials/", "/replay/api/trial"):
+        assert rig.request("POST", path, {})[0] == 404, path
+    assert _digest(rig.settings.state_dir) == before
+    answered = []
+    for w in [a for a in ACTIONS if a != "end"] + ["end"]:
+        status, answer = rig.request("POST", f"/replay/api/trial/{slug}/{w}", {"by": "week", "kind": "signal_lab", "years": 1, "symbol": "D", "side": "buy", "qty": 1})
+        if status != 404:
+            answered.append(w)
+        if status == 202:
+            _wait(next(j for j in rig.app.jobs if j.id == answer["id"]))
+    assert answered == [a for a in ACTIONS if a != "end"] + ["end"], answered
+    assert rig.request("POST", "/replay/api/trials", {"name": "Sample replay three", "start": "2021-03-15", "cash": 100000, "universe": "NIFTYMIDCAP150",
+                                                       "top": 3, "dividends": "cash"})[0] == 202

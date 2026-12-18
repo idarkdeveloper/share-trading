@@ -610,6 +610,19 @@ function replayProblems(files) {
       if (!(start >= 0 && REPLAY_CALL.test(line.slice(start)))) problems.push(REPLAY_SERVICE + ":" + (i + 1) + ": replayPost is not one of the seven allowed calls");
     }
   });
+  // no bracket access to the replay methods or to Api anywhere under next/ (comment lines aside), and replayGet is a literal dotted call in the service
+  for (const rel of Object.keys(files).sort()) {
+    if (!rel.endsWith(".js")) continue;
+    files[rel].split("\n").forEach((line, i) => {
+      if (line.trim().startsWith("//")) return;
+      if (/\[\s*["'`]replay|\bApi\s*\[|\bclient\([^)]*\)\s*\[/.test(line)) problems.push(rel + ":" + (i + 1) + ": bracket access to a replay method or to Api");
+    });
+  }
+  (files[REPLAY_SERVICE] || "").split("\n").forEach((line, i) => {
+    if (line.trim().startsWith("//")) return;
+    const re = /replayGet/g; let m;
+    while ((m = re.exec(line)) !== null) if (!/^(?:client\([^)]*\)|Api)\.replayGet\(/.test(line.slice(Math.max(0, line.lastIndexOf(" ", m.index) + 1)))) problems.push(REPLAY_SERVICE + ":" + (i + 1) + ": replayGet is not a dotted call");
+  });
   return problems;
 }
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
@@ -881,7 +894,12 @@ check("source scan, by mutation: every way round the replay list fails", () => {
     "the actions list pushed to": copy(add(API_CLIENT, 'REPLAY_ACTIONS.push("settings");')),
     "the create path changed": copy({[API_CLIENT]: base[API_CLIENT].replace(REPLAY_CREATE_DEF, 'var REPLAY_CREATE = "/replay/api/trials/";')}),
     "a second create path in the client": copy(add(API_CLIENT, 'var REPLAY_CREATE = "/replay/api/trials";')),
-    "no actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, "")})
+    "no actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, "")}),
+    "the reviewer's escape in the service (bracket and pieces)": copy(add(svc, 'client()["replay" + "Post"]("/replay/api/trial/" + slug + "/" + w, {});')),
+    "the reviewer's escape in a page": copy({"pages/overview.js": 'A["replay"+"Get"]("/re"+"play/api/meta");'}),
+    "a bracket on Api in a page": copy({"pages/overview.js": "var f = Api[name];"}),
+    "a bracket on a replay method in the service, single quotes": copy(add(svc, "x['replayGet']('/replay/api/meta');")),
+    "replayGet through another variable in the service": copy(add(svc, 'other.replayGet("/replay/api/meta");'))
   };
   for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
   // a comment in the service may name the create address; the six-path scan is not weakened by any of this

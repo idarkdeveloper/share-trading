@@ -119,7 +119,7 @@ check("replay service: exact literals, arguments checked before any request", as
 });
 check("replay service: the seven sends, each with the named fields only", async () => {
   const r = rig({id: 1}), S = ReplayService.create(r.Api);
-  await S.create({name: "Sample replay one", start: "2021-03-15", cash: 100000, universe: "NIFTYMIDCAP150", top: 10, dividends: "reinvest", extra: "x", __proto__: {y: 1}});
+  await S.start({name: "Sample replay one", start: "2021-03-15", cash: 100000, universe: "NIFTYMIDCAP150", top: 10, dividends: "reinvest", extra: "x", __proto__: {y: 1}});
   await S.step("sample-one", "week"); await S.step("sample-one", "year");
   await S.order("sample-one", {symbol: "sample-a", side: "buy", notional: 5000, price: 1, extra: 1});
   await S.order("sample-one", {symbol: "SAMPLE-B", side: "sell", qty: 3});
@@ -151,8 +151,8 @@ check("replay service: every bad argument is refused with {status: 0, message} a
     () => S.ask("sample-one", "a/b"), () => S.ask("sample-one", ".."), () => S.ask("sample-one", "x".repeat(21)), () => S.ask("sample-one", 5),
     () => S.tool("sample-one", "signal_lab", 0), () => S.tool("sample-one", "signal_lab", 6), () => S.tool("sample-one", "signal_lab", 2.5), () => S.tool("sample-one", "signal_lab", "3"), () => S.tool("sample-one", "signal_lab", NaN),
     () => S.tool("sample-one", "Signal_Lab", 3), () => S.tool("sample-one", undefined, 3),
-    () => S.create(null), () => S.create({name: 1, start: "2021-03-15", cash: 1, universe: "X", top: 1, dividends: "cash"}), () => S.create({name: "a", start: "2021-03-15", cash: NaN, universe: "X", top: 1, dividends: "cash"}),
-    () => S.create({name: "a", start: "2021-03-15", cash: 1, universe: "X", top: 1.5, dividends: "cash"}), () => S.create({name: "a", start: "2021-03-15", cash: 1, universe: "X", top: 1, dividends: "all"}),
+    () => S.start(null), () => S.start({name: 1, start: "2021-03-15", cash: 1, universe: "X", top: 1, dividends: "cash"}), () => S.start({name: "a", start: "2021-03-15", cash: NaN, universe: "X", top: 1, dividends: "cash"}),
+    () => S.start({name: "a", start: "2021-03-15", cash: 1, universe: "X", top: 1.5, dividends: "cash"}), () => S.start({name: "a", start: "2021-03-15", cash: 1, universe: "X", top: 1, dividends: "all"}),
     () => S.end("Sample"), () => S.end(null),
     () => S.trial("Sample"), () => S.trial("a/b"), () => S.tools("../x"), () => S.dealsSummary("x y"),
     () => S.job(0), () => S.job(-1), () => S.job(1.5), () => S.job("1"), () => S.job(1e10), () => S.job(NaN),
@@ -195,12 +195,12 @@ check("replay service: the time limits are 30 s for trial, lookup, order, auto-s
   assert.deepStrictEqual(await at(() => S.end("sample-one")), [30000]);
   assert.deepStrictEqual(await at(() => S.ask("sample-one", null)), [120000]);
   for (const fn of [() => S.meta(), () => S.trials(), () => S.job(1), () => S.size("sample-one", "SAMPLE-A", 1, 10), () => S.cost("sample-one", 5), () => S.tools("sample-one"),
-                    () => S.create({name: "a", start: "2021-03-15", cash: 1, universe: "X", top: 1, dividends: "cash"}), () => S.step("sample-one", "week"), () => S.tool("sample-one", "signal_lab", 3)])
+                    () => S.start({name: "a", start: "2021-03-15", cash: 1, universe: "X", top: 1, dividends: "cash"}), () => S.step("sample-one", "week"), () => S.tool("sample-one", "signal_lab", 3)])
     assert.deepStrictEqual(await at(fn), [], "the client's own 15 s: no other client is made");
 });
 check("replay service: it offers exactly these calls and the answer comes back as it is, with no retry", async () => {
   const S = ReplayService.create(rig().Api);
-  assert.deepStrictEqual(Object.keys(S).sort(), ["ask", "autoStop", "cost", "create", "deals", "dealsSummary", "end", "job", "lookup", "meta", "news", "order", "size", "step", "tool", "tools", "trial", "trials"]);
+  assert.deepStrictEqual(Object.keys(S).sort(), ["ask", "autoStop", "cost", "deals", "dealsSummary", "end", "job", "lookup", "meta", "news", "order", "size", "start", "step", "tool", "tools", "trial", "trials"]);
   const answer = {id: 4, ok: null}, r = rig(answer), T = ReplayService.create(r.Api);
   assert.strictEqual(await T.step("sample-one", "week"), answer); assert.strictEqual(r.calls.length, 1);
   let calls = 0; const err = {status: 409, message: "A replay step is running for this replay; try again when it finishes."};
@@ -209,7 +209,8 @@ check("replay service: it offers exactly these calls and the answer comes back a
   assert.strictEqual(calls, 2, "no retry");
 });
 check("replay service: the default instance uses the shell's own client", async () => {
-  assert.strictEqual(typeof ReplayService.step, "function"); assert.strictEqual(typeof ReplayService.create, "function");
+  assert.strictEqual(typeof ReplayService.step, "function"); assert.strictEqual(typeof ReplayService.start, "function"); assert.strictEqual(typeof ReplayService.create, "function");
+  assert.strictEqual(ReplayService.create(rig().Api).create, undefined, "create is the factory only");
   await assert.rejects(() => ReplayService.step("Sample", "week"), refused);
 });
 
