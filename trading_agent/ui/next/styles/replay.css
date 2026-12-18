@@ -80,7 +80,7 @@
 .rp-pre { margin: 6px 0 0; padding: 8px 12px; max-width: 100%; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge); border-radius: var(--radius-sm); }
 .rp-pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rp-ann { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.rp-ann a { color: var(--accent); overflow-wrap: anywhere; }
+.rp-ann a { color: var(--accent); overflow-wrap: anywhere; display: inline-flex; align-items: center; min-height: 44px; }   /* a file link is a touch target like every other link (the browser check found it 16 px tall) */
 .rp-ann div { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .rp-lk .rp-sub, .rp-ans .rp-sub { margin-top: 10px; }
 .rp-ans { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--edge); }

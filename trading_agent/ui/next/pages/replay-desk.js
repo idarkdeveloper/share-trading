@@ -243,6 +243,7 @@
       var D = st.deals, key = ctx.slug + "|" + ctx.day;
       if (D.key !== key) { D.key = key; D.res = null; D.pending = false; }
       if (!D.res && !D.pending && !ctx.busy()) fetchDeals(ctx, st, D, key);   // nothing is read while a change (an Ask Claude, a tool) holds the replay
+      if (!D.res && !D.pending && ctx.busy()) return {state: "ready", body: '<p class="rp-note">The deals are read when the job or request that holds this replay has finished.</p>'};   // not a "Loading…" that has no end in sight
       if (!D.res) return {state: "loading"};
       var m = M.deals(D.res, currentInv());
       if (m.state === "empty") return {state: "empty", message: m.message};

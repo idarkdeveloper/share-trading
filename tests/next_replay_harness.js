@@ -2313,6 +2313,13 @@ check("ask, fuzzed: thousands of random sequences of typing, presses, Yes and No
   assert.ok(asks > 300 && yes >= asks && other > 100, "the fuzz exercised the rules: " + [asks, yes, other].join(","));
 }, 280000);
 
+check("browser check: a replay opened while a job runs says the deals wait for it (never a Loading that does not end) and reads them at once when the hold is over", async () => {
+  const state = {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [TOOL_RUN]}, fin = {done: false}, r = deskRig({rig: {trial: tx.stepped, state, jobs: () => Object.assign({}, TOOL_RUN, fin.done ? {finished_at: "2026-12-15T03:31:00+00:00", ok: true} : {finished_at: null, ok: null})}}); await r.open(); await flushN(14);
+  assert.strictEqual(r.dlog.deals.length, 0, "no deals read while the job holds the replay");
+  const held = strip(r.root.html("rp-deals")); assert.ok(!/Loading/.test(held) && /holds this replay/.test(held), "the held section says why it is empty: " + held);
+  fin.done = true; assert.ok(await r.T.next()); await flushN(16);
+  assert.strictEqual(r.dlog.deals.length, 1, "the deals are read once the hold is over"); assert.ok(/Sample Company/.test(strip(r.root.html("rp-deals"))), "and drawn"); r.view.leave();
+});
 check("review: Just received names the stock that was sent (from the frozen body), not what the box holds now; the look-up's Use button appears and goes with the look-up; focus returns to the Ask button after No and to the answer after an answer", async () => {
   const entry = askAnswer("2026-08-01", {summary: "FOCUSSUMMARY"});
   const r = await askOpen({rig: {trial: tx.stepped}, ask: entry}); r.typeAt("rp-claude", "asktick", "SAMPLE-A"); assert.ok(await pressAsk(r)); r.typeAt("rp-claude", "asktick", "SAMPLE-C"); r.dialog.answer(true); await flushN(16);
