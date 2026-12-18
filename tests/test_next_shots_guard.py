@@ -158,7 +158,7 @@ def test_a_real_stage_8_shots_run_writes_only_replay_pictures_into_stage_8_and_l
     readme = keep.read_bytes() if keep.exists() else None
     (rebuild / "stage8" / "not-a-replay-picture.jpg").write_bytes(b"x")   # survives: only replay-*.jpg is cleared
     r = _run_shots(copy, "--stage8", {"STAGE8_ONLY": "open-stepped,ended"})
-    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    assert r.returncode == 3 and "PARTIAL RUN" in r.stdout and "FAILED" not in r.stdout, r.stdout[-4000:] + r.stderr[-4000:]   # a narrowed run passes its states but is never the OK run
     assert {n: _digest(p) for n, p in stages.items()} == before, "a stage 8 run changed another stage's folder"
     made = sorted(p.name for p in (rebuild / "stage8").glob("replay-*.jpg"))
     assert made == sorted(f"replay-{n}-{w}.jpg" for n in ("open-stepped", "ended") for w in (1440, 1024, 768)), made
@@ -178,7 +178,7 @@ def test_a_real_stage_8b_shots_run_writes_only_screener_pictures_into_stage_8b_a
     readme = keep.read_bytes() if keep.exists() else None
     (rebuild / "stage8b" / "not-a-screener-picture.jpg").write_bytes(b"x")   # survives: only screener-*.jpg is cleared
     r = _run_shots(copy, "--stage8b", {"STAGE8B_ONLY": "complete,stale"})
-    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    assert r.returncode == 3 and "PARTIAL RUN" in r.stdout and "FAILED" not in r.stdout, r.stdout[-4000:] + r.stderr[-4000:]   # a narrowed run passes its states but is never the OK run
     assert {n: _digest(p) for n, p in stages.items()} == before, "a stage 8b run changed another stage's folder"
     made = sorted(p.name for p in (rebuild / "stage8b").glob("screener-*.jpg"))
     assert made == sorted([f"screener-complete-{w}.jpg" for w in (1440, 1024, 768)] + ["screener-stale-1440.jpg"]), made
