@@ -762,6 +762,7 @@ function fakeTrialRoot() {
       m = /^\[data-field="([a-z]+)"\]$/.exec(sel); if (m) { if (!h.includes('data-field="' + m[1] + '"')) return null; const v = new RegExp('data-field="' + m[1] + '"[^>]*value="([^"]*)"').exec(h); return (slot.fields[m[1]] = slot.fields[m[1]] || {value: v ? unesc(v[1]) : "", focus() { root.focused.push("field:" + m[1]); }, getAttribute: (a) => (a === "data-field" ? m[1] : null)}); }
       m = /^\[data-(price|suggest|note|news|deals)\]$/.exec(sel); if (m) { if (!h.includes("data-" + m[1])) return null; const t0 = new RegExp("data-" + m[1] + "[^>]*>([^<]*)<").exec(h); return (slot.live[m[1]] = slot.live[m[1]] || {textContent: t0 ? unesc(t0[1]) : "", innerHTML: ""}); }
       const b = /^button\[data-(step|action)="([a-z]+)"\]$/.exec(sel); if (b && new RegExp("<button[^>]*data-" + b[1] + '="' + b[2] + '"').test(h)) return {focus() { root.focused.push(b[2]); }};
+      if (sel === "[data-ans-head]" && /data-ans-head/.test(h)) return {focus() { root.focused.push("answer"); }};
       if (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h)) return {focus() { root.focused.push("h2"); }}; return null; };
     slot.setAttribute = (a, v) => { slot.attrs[a] = String(v); }; slot.removeAttribute = (a) => { delete slot.attrs[a]; }; slot.getAttribute = (a) => (a in slot.attrs ? slot.attrs[a] : null); slot.hasAttribute = (a) => a in slot.attrs;
     return slot;
@@ -919,7 +920,7 @@ check("view: while trading is stopped Replay still works: the stopped line and t
   const st = {halt: {at: "2026-12-15T09:00:00+05:30"}, running_jobs: [{id: 4, kind: "replay_step", started_at: "2026-12-15T03:30:19+00:00", message: "<b>rebalancing</b> the agent on 2026-08-03"}, {id: 5, kind: "backtest", started_at: "2026-12-15T03:30:19+00:00", message: "other"}]};
   const r = trialRig({state: st}); await r.open(); const head = r.root.html("rp-head");
   assert.ok(strip(head).includes("Trading is stopped for the real account. Replay uses practice money and past prices only, so it still works.")); assert.ok(head.includes('data-line="stopped"'));
-  assert.ok(strip(head).includes("Running now, started 09:00 IST: <b>rebalancing</b> the agent on 2026-08-03") && !head.includes("<b>rebalancing"), "the job is named, as text"); assert.ok(!/other/.test(strip(head)));
+  assert.ok(strip(head).includes("Running now, started 09:00 IST: <b>rebalancing</b> the agent on 2026-08-03") && !head.includes("<b>rebalancing"), "the job is named, as text"); assert.ok(!/\bother\b/.test(strip(head)));
   assert.ok(/\sdisabled/.test(head), "a replay job the server shows running holds the page (the halt does not)"); r.root.press("step", "week", true); await flushN(); assert.strictEqual(r.calls.step.length, 0); r.view.leave();
   const h = trialRig({state: {halt: st.halt, running_jobs: []}}); await h.open(); assert.ok(!/\sdisabled/.test(h.root.html("rp-head")), "the halt turns nothing off"); h.root.press("step", "week"); await flushN(); assert.strictEqual(h.calls.step.length, 1, "a step still goes"); h.view.leave();
   const q = trialRig({}); await q.open(); assert.ok(!/stopped|Running now/.test(q.root.html("rp-head"))); q.view.leave();
@@ -1100,7 +1101,7 @@ check("hook: ctx.change sends exactly once, turns step, End and every slot off w
   assert.strictEqual((r.root.html("rp-head").match(/<button[^>]*disabled/g) || []).length, 4, "step and End are off"); for (const id of LATER) assert.ok("inert" in r.root.slots[id].attrs, id + " is off");
   assert.strictEqual(r.root.press("step", "week", true) && r.calls.step.length, 0, "no step behind it"); r.root.press("end", null, true); await flushN(); assert.strictEqual(r.calls.dialog.length, 0);
   const again = await chg(c, {send: n.send}); assert.strictEqual(again.ok, false); assert.strictEqual(again.refused, true); assert.strictEqual(n.sent, 1, "a second call while one is out sends nothing");
-  assert.strictEqual(r.calls.trial, t0, "no read until the answer"); n.go(); const res = await p; assert.deepStrictEqual(res, {ok: true, answer: SEND_OK}); await flushN(12);
+  assert.strictEqual(r.calls.trial, t0, "no read until the answer"); n.go(); const res = await p; assert.deepStrictEqual(res, {ok: true, answer: SEND_OK, body: {symbol: "SAMPLE-A", side: "buy", qty: 1}}, "the answer and the frozen body that was sent"); await flushN(12);
   assert.strictEqual(r.calls.trial, t0 + 1, "the replay is read again once"); assert.strictEqual(c.busy(), false); assert.ok(!/\sdisabled/.test(r.root.html("rp-head"))); assert.strictEqual(n.sent, 1); assert.strictEqual(r.stat.maxInflight, 1); r.view.leave();
 });
 check("hook: ctx.change refuses, and sends nothing, during a step, on an ended replay (read live), for another day, and when its context is of a page that was left", async () => {
@@ -2079,13 +2080,22 @@ check("review: a tool the view sent holds the page like a step: Step, End, a con
   const u = toolsRig({rig: {trial: tx.stepped}, tool: tl.tool_refused}); await u.open(); await flushN(12); u.press("runsignal"); await flushN(14); assert.ok(!headOff(u), "a refused tool holds nothing and is never followed"); assert.deepStrictEqual(u.calls.job, []); assert.ok(u.noteOf("rp-tools").includes(tl.tool_refused.message)); u.view.leave();
   const l = toolsRig({rig: {trial: tx.stepped, jobs: TOOL_DONE}}); await l.open(); await flushN(12); l.press("runsignal"); await flushN(14); const reads = l.calls.job.length; l.view.leave(); await l.T.runAll(); await flushN(12); assert.strictEqual(l.calls.job.length, reads, "leaving stops the poll");
 });
-check("review: after a reload in the middle of a tool or a step the page is held from the server's running jobs: the engine's running line, tool buttons, Step and End off, until the state says the job is over", async () => {
+check("review: after a reload in the middle of a tool or a step the page is held from the server's running jobs and the line says the job may be another replay's; the job is polled itself, so the hold ends within one poll of the job finishing, even while the cached state still lists it", async () => {
   for (const job of [TOOL_RUN, {id: 8, kind: "replay_step", label: "A replay step", started_at: "2026-12-15T03:30:39+00:00", message: "rebalancing"}]) {
-    const state = {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [job]}, r = toolsRig({rig: {trial: tx.stepped, state}, tools: tl.tools}); await r.open(); await flushN(14);
-    assert.ok(/data-line="running"/.test(r.root.html("rp-head")) && strip(r.root.html("rp-head")).includes("Running now, started"), job.kind); assert.ok(headOff(r), job.kind + ": step and End off"); assert.ok(r.off("runsignal") && r.off("runfactor") && r.off("reload"), job.kind + ": tool buttons off");
+    const state = {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [job]}, fin = {done: false};
+    const jobs = () => (fin.done ? Object.assign({}, job, {finished_at: "2026-12-15T03:31:00+00:00", ok: true, message: "done"}) : Object.assign({}, job, {finished_at: null, ok: null}));
+    const r = toolsRig({rig: {trial: tx.stepped, state, jobs}, tools: tl.tools}); await r.open(); await flushN(14);
+    assert.ok(/data-line="running"/.test(r.root.html("rp-head")) && strip(r.root.html("rp-head")).includes("A replay job is running on the dashboard (it may be for another replay): Running now, started"), job.kind + ": " + strip(r.root.html("rp-head"))); assert.ok(headOff(r), job.kind + ": step and End off"); assert.ok(r.off("runsignal") && r.off("runfactor") && r.off("reload"), job.kind + ": tool buttons off");
+    assert.ok(askOff(r), job.kind + ": the Ask button itself is disabled while the page is held");
     r.press("runsignal", true); r.root.press("step", "week", true); r.press("lookup", true); await flushN(12); assert.deepStrictEqual([r.tlog.tool.length, r.calls.step.length, r.tlog.lookup.length], [0, 0, 0], "a slipped click sends nothing");
-    state.running_jobs = []; assert.ok(await r.T.next()); await flushN(16); assert.ok(!headOff(r) && !r.off("runsignal"), job.kind + ": back"); assert.ok(!/data-line="running"/.test(r.root.html("rp-head"))); r.view.leave(); assert.strictEqual(r.T.live().length, 0);
+    assert.ok(await r.T.next()); await flushN(16); assert.ok(headOff(r), job.kind + ": still held while the job runs"); assert.deepStrictEqual(r.calls.job.slice(-1), [job.id], "the job itself is read");
+    fin.done = true; assert.ok(await r.T.next()); await flushN(16); assert.ok(!headOff(r) && !r.off("runsignal"), job.kind + ": back"); assert.ok(!askOff(r), job.kind + ": Ask is back"); assert.ok(!/data-line="running"/.test(r.root.html("rp-head")));
+    assert.strictEqual(r.T.live().length, 0, "nothing is polled once the hold is over"); r.view.leave();
   }
+  const other = {id: 7, kind: "replay_tool", label: "A replay tool", started_at: "2026-12-15T03:40:00+00:00", message: "x"};   // the job number came back for another job (the server restarted): the held one is gone
+  const st2 = {now: "2026-12-15T05:00:00+00:00", halt: null, running_jobs: [TOOL_RUN]}, g = toolsRig({rig: {trial: tx.stepped, state: st2, jobs: () => other}, tools: tl.tools}); await g.open(); await flushN(14); assert.ok(headOff(g)); assert.ok(await g.T.next()); await flushN(16); assert.ok(!headOff(g), "a job number answered by another job is not this job"); g.view.leave();
+  const nf = toolsRig({rig: {trial: tx.stepped, state: st2, jobs: {__error: {status: 404, message: "no such job"}}}, tools: tl.tools}); await nf.open(); await flushN(14); assert.ok(await nf.T.next()); await flushN(16); assert.ok(!headOff(nf), "a job the server does not know any more holds nothing"); nf.view.leave();
+  const bad = toolsRig({rig: {trial: tx.stepped, state: st2, jobs: {__error: {status: 500, message: "boom"}}}, tools: tl.tools}); await bad.open(); await flushN(14); assert.ok(await bad.T.next()); await flushN(16); assert.ok(headOff(bad), "a read that failed keeps the hold and tries again"); assert.ok(bad.T.live().length > 0); bad.view.leave();
 });
 check("review: reread:false is for a tool only; any other kind passing it is refused and nothing is sent", async () => {
   const r = sectionRig({trial: tx.stepped}); await r.open(); const c = r.box.ctx, n = mkSend(r); r.deps.Replay.order = n.send; r.deps.Replay.autoStop = n.send;
@@ -2216,7 +2226,9 @@ check("ask: an answer that does not arrive in time, a dropped connection and an 
   }
 });
 check("ask: a refusal of the engine (no key, ended, busy, an engine error) is shown in its words, nothing is sent again, and the engine's 5xx says the call may still have been charged", async () => {
-  for (const [name, answer, charged] of [["no key", tl.ask_no_key, false], ["ended", tl.ask_ended, true], ["busy", tl.ask_busy, false], ["500", {__error: {status: 500, message: "RuntimeError: Claude returned no recorded view"}}, true]]) {
+  // refused BEFORE Claude is called (no charge): 403 no key, 409 busy, 404, and the two 400s the engine raises before the call (an ended replay, a stock that is not a ticker). Everything else is ambiguous.
+  for (const [name, answer, charged] of [["no key", tl.ask_no_key, false], ["ended", tl.ask_ended, false], ["busy", tl.ask_busy, false], ["not found", {__error: {status: 404, message: "no such replay"}}, false], ["bad ticker", {__error: {status: 400, message: "'X Y' is not a valid ticker (letters, digits, & . - only, up to 20)"}}, false],
+    ["400 from inside the call", {__error: {status: 400, message: "Claude returned no recorded view (stop reason: max_tokens)"}}, true], ["500", {__error: {status: 500, message: "RuntimeError: Claude returned no recorded view"}}, true], ["502", {__error: {status: 502, message: "bad gateway"}}, true]]) {
     const r = await askOpen({rig: {trial: tx.stepped}, ask: answer}); await pressAsk(r); r.dialog.answer(true); await flushN(14); const note = r.noteOf("rp-claude") || "", words = answer.__error.message;
     assert.ok(note.includes(words), name + ": " + note); assert.strictEqual(/may (still |already )?have been charged/.test(note), charged, name + ": " + note); assert.strictEqual(r.tlog.ask.length, 1, name); await r.T.runAll(); await flushN(12); assert.strictEqual(r.tlog.ask.length, 1, name + ": never retried");
     assert.ok(!askOff(r), name + ": the person may press again, with a new confirmation"); assert.strictEqual(r.calls.dialog.length, 1); assert.strictEqual(r.calls.trial, 2, name + ": a refusal changed nothing; only the check before the send read the replay"); r.view.leave();
@@ -2301,6 +2313,16 @@ check("ask, fuzzed: thousands of random sequences of typing, presses, Yes and No
   assert.ok(asks > 300 && yes >= asks && other > 100, "the fuzz exercised the rules: " + [asks, yes, other].join(","));
 }, 280000);
 
+check("review: Just received names the stock that was sent (from the frozen body), not what the box holds now; the look-up's Use button appears and goes with the look-up; focus returns to the Ask button after No and to the answer after an answer", async () => {
+  const entry = askAnswer("2026-08-01", {summary: "FOCUSSUMMARY"});
+  const r = await askOpen({rig: {trial: tx.stepped}, ask: entry}); r.typeAt("rp-claude", "asktick", "SAMPLE-A"); assert.ok(await pressAsk(r)); r.typeAt("rp-claude", "asktick", "SAMPLE-C"); r.dialog.answer(true); await flushN(16);
+  let t = strip(r.root.html("rp-claude")); assert.ok(t.includes("Just received") && t.includes("Share sent: SAMPLE-A") && !t.includes("Share sent: SAMPLE-C"), t); assert.strictEqual(r.root.focused[r.root.focused.length - 1], "answer", "focus goes to the answer's heading"); r.view.leave();
+  const q = await askOpen({rig: {trial: tx.stepped}, ask: entry}); assert.ok(await pressAsk(q)); q.dialog.answer(true); await flushN(16); t = strip(q.root.html("rp-claude")); assert.ok(t.includes("Share sent: none"), t); q.view.leave();
+  const c = await askOpen({rig: {trial: tx.stepped}}); assert.ok(await pressAsk(c)); c.root.focused.length = 0; c.dialog.answer(false); await flushN(14); await c.T.runAll(); assert.strictEqual(c.root.focused[c.root.focused.length - 1], "ask", "after No or Escape: the Ask button"); c.view.leave();
+  const u = toolsRig({rig: {trial: tx.stepped}}); await u.open(); await flushN(12); assert.ok(!/Use SAMPLE-A from the look-up/.test(u.text("rp-claude")));
+  const gl = u.tgate("lookup"); u.typeAt("rp-lookup", "lookup", "SAMPLE-A"); u.press("lookup"); await flushN(12); assert.ok(!/Use SAMPLE-A from the look-up/.test(u.text("rp-claude")), "nothing to use while the look-up is out"); gl.go(); await flushN(14);
+  assert.ok(/Use SAMPLE-A from the look-up/.test(u.text("rp-claude")), "the look-up's stock is offered in the Ask section as soon as it is answered"); u.view.leave();
+});
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

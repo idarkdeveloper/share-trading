@@ -59,6 +59,7 @@
   var JOB_KINDS = ["tool", "step"].map(function (k) { return "replay_" + k; });   // the server's running jobs that hold the page (the state does not say which replay they belong to, so any of them does)
   var TOOL_WAIT = "A tool is running for this replay. Step, End and the other controls wait until it finishes.";
   var NOTICE_EVERY = 5000;
+  var RUNNING_ELSEWHERE = "A replay job is running on the dashboard (it may be for another replay): ";
   var READS = ["lookup", "news", "deals", "size", "cost", "tools", "job"];
 
   function esc(v) { return F.esc(F.shown(v)); }   // a figure or a name the engine should have given: nothing there reads Not available
@@ -113,7 +114,7 @@
     var phase = "idle";   // idle | confirming (the dialog is open) | checking (End: the replay is read again) | ending (the End request is out) | stepping (the step request is out) | watching (its job) | reading (the replay is read again)
     var outstanding = null, outstandingSlug = null;   // "step" or "end" while a change request has no answer yet; kept across leave(), so a second one is never sent behind it
     var progress = "", notices = {stopped: null, running: []}, onClick = null, onScroll = null, others = {};
-    var held = false, noticeTimer = null, toolWatch = null, sentCount = {};   // ...; the changes this page has sent, by kind (the view is made once for the page's life)   // a replay job the server's state shows running; the timer that reads it again; the follow of the tool this view sent
+    var held = false, heldJobs = [], noticeTimer = null, toolWatch = null, sentCount = {};   // ...; the changes this page has sent, by kind (the view is made once for the page's life)   // a replay job the server's state shows running; the timer that reads it again; the follow of the tool this view sent
     var readApi = Object.freeze(READS.reduce(function (o, n) { o[n] = function () { var R = deps.Replay; return R[n].apply(R, arguments); }; return o; }, {}));   // the reads a section may make: late-bound, no POST
     var followedStore = {};   // slug -> {res, p, failed}: the deals summary of an ended replay, asked for once
 
@@ -144,7 +145,7 @@
     // ---- the head ------------------------------------------------------------------------------------------------------------
     function noticeLines() {
       return (notices.stopped ? '<p class="rp-line" data-line="stopped">' + esc(notices.stopped) + "</p>" : "") +
-        notices.running.map(function (t) { return '<p class="rp-line" data-line="running">' + esc(t) + "</p>"; }).join("");
+        notices.running.map(function (t) { return '<p class="rp-line" data-line="running">' + esc(RUNNING_ELSEWHERE + t) + "</p>"; }).join("");   // the state names no replay: the job may be another replay's
     }
     function homeButton() { return '<button type="button" class="ov-button" data-action="home">← All replays</button>'; }
     function drawHead() {
@@ -265,22 +266,52 @@
       return loaders.notice.load({state: function () { return deps.State(); }}).then(function (res) {
         if (!alive || mine !== token || res === null) return;
         var was = held;
-        if (!res.state || res.state.ok !== true) { notices = {stopped: null, running: []}; held = false; }   // the server's state could not be read: no line, and nothing is turned off
-        else { notices = Base.notices(res.state.data, deps.now()); held = hasJob(res.state.data); }
+        if (!res.state || res.state.ok !== true) { notices = {stopped: null, running: []}; heldJobs = []; }   // the server's state could not be read: no line, and nothing is turned off
+        else { notices = Base.notices(res.state.data, deps.now()); heldJobs = runningJobs(res.state.data); }
+        held = heldJobs.length > 0;
         if (snap) drawHead(); else if (lastError) drawHeadError(lastError);
-        if (snap && held !== was) { drawLater("rp-tools"); applyBusy(); }   // the tool buttons come back (or go off) with the server's word
+        if (snap && held !== was) heldChanged();
         watchNotice(mine);
       });
     }
     // a replay job the server shows running holds this page off (a reload in the middle of a step or a tool); the state is read again every few seconds until it is over (a read, never a send)
-    function hasJob(state) {
-      return isObj(state) && Array.isArray(state.running_jobs) && state.running_jobs.some(function (j) { return isObj(j) && JOB_KINDS.indexOf(j.kind) >= 0; });
+    function runningJobs(state) {
+      return isObj(state) && Array.isArray(state.running_jobs) ? state.running_jobs.filter(function (j) { return isObj(j) && JOB_KINDS.indexOf(j.kind) >= 0 && typeof j.id === "number"; }).map(function (j) { return {id: j.id, kind: j.kind, started_at: j.started_at}; }) : [];
+    }
+    function heldChanged() {   // the buttons of the sections that depend on the hold come back (or go off) with it, and the deals are read once it is over
+      ["rp-tools", "rp-claude", "rp-deals"].forEach(drawLater); applyBusy();
+    }
+    // the shared state is cached for a minute, so it cannot say when the job is over: the job itself is read, by the id the state named, and checked for its kind, its id and its start time
+    // (a job number the server hands out again after a restart belongs to another job and holds nothing). A failed read keeps the hold and tries again; a 404 means the server does not know the job any more.
+    function stillRunning(j) {
+      var p;
+      try { p = Promise.resolve(Replay.job(j.id)); } catch (e) { p = Promise.reject(e); }
+      return p.then(function (a) {
+        if (!isObj(a) || a.kind !== j.kind || a.id !== j.id) return true;
+        if (a.started_at !== j.started_at) return false;
+        return a.finished_at === null || a.finished_at === undefined;
+      }, function (e) { return !(isObj(e) && e.status === 404); });
+    }
+    function pollHeld(mine) {
+      var jobs = heldJobs.slice();
+      Promise.all(jobs.map(stillRunning)).then(function (flags) {
+        if (!alive || mine !== token) return;
+        var still = jobs.filter(function (j, i) { return flags[i]; });
+        if (still.length !== jobs.length) {
+          var was = held;
+          heldJobs = still; held = still.length > 0;
+          if (!held) notices.running = [];
+          if (snap) drawHead();
+          if (snap && held !== was) heldChanged();
+        }
+        watchNotice(mine);
+      });
     }
     function stopNotice() { if (noticeTimer !== null) { if (typeof deps.clearTimeout === "function") deps.clearTimeout(noticeTimer); noticeTimer = null; } }
     function watchNotice(mine) {
       stopNotice();
       if (!held || !alive || mine !== token || typeof deps.setTimeout !== "function") return;
-      noticeTimer = deps.setTimeout(function () { noticeTimer = null; if (alive && mine === token && held) loadNotice(); }, NOTICE_EVERY);
+      noticeTimer = deps.setTimeout(function () { noticeTimer = null; if (alive && mine === token && held) pollHeld(mine); }, NOTICE_EVERY);
     }
     function accept(r) {   // the first read, or a retry: what is read is what is drawn
       if (r === null) return;
@@ -331,7 +362,7 @@
     // ---- a step ------------------------------------------------------------------------------------------------------------------
     function late(mine) {   // a change request answered after the page was left: nothing it says is drawn; if the replay is open again its controls come back after a fresh read
       outstanding = null;
-      if (alive && mine !== token) { progress = ""; phase = "idle"; notices.running = []; held = false; stopNotice(); sync(); loadSnap(false).then(function (r) { if (r !== null && alive) accept(r); }); }
+      if (alive && mine !== token) { progress = ""; phase = "idle"; notices.running = []; held = false; heldJobs = []; stopNotice(); sync(); loadSnap(false).then(function (r) { if (r !== null && alive) accept(r); }); }
     }
     function postFailed(e, mine) {
       outstanding = null;
@@ -494,7 +525,7 @@
         if (!good) { say(own || NOT_UNDERSTOOD); resolve({ok: false, unknown: true, message: own || NOT_UNDERSTOOD}); reread(mine); return; }
         if (kind === "ask") say("");
         if (spec.reread === false && CHANGES[kind].job) { holdJob(mine, CHANGES[kind].job, answer, spec, resolve); return; }
-        resolve({ok: true, answer: answer});   // the section's handlers run before the replay is drawn again
+        resolve({ok: true, answer: answer, body: spec.body});   // (the frozen body: what was sent, for the section's words) the section's handlers run before the replay is drawn again
         reread(mine);
       }, function (e) {
         outstanding = null;
@@ -568,7 +599,7 @@
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       if (watcher) { watcher.cancel(); watcher = null; }
       if (toolWatch) { toolWatch.cancel(); toolWatch = null; }
-      stopNotice(); held = false;
+      stopNotice(); held = false; heldJobs = [];
       if (asking && Dialog && typeof Dialog.cancelOpen === "function") { try { Dialog.cancelOpen(); } catch (e) { /* the dialog's own failure never stops leaving */ } }
       Object.keys(charts).forEach(unmount);
       if (root && onClick) root.removeEventListener("click", onClick);

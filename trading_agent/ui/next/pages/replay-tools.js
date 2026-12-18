@@ -59,7 +59,7 @@
         size: {ticker: "", risk: "1", max: "10", opts: [], seq: 0, seqSearch: 0, res: null, problem: "", pending: false, note: ""},
         cost: {amount: "25000", seq: 0, res: null, problem: "", day: null, pending: false, note: ""},
         tools: {years: "3", res: null, loaded: false, pending: false, seq: 0, running: null, status: "", watcher: null},
-        ask: {typed: "", pending: false, note: "", last: null, base: 0}};
+        ask: {typed: "", pending: false, note: "", last: null, base: 0, sent: null, focus: null}};
     }
     function clearTimers() { Object.keys(timers).forEach(function (k) { if (timers[k] !== null) { deps.clearTimeout(timers[k]); timers[k] = null; } }); }
     function dropChart() { if (st.chart) { try { st.chart.destroy(); } catch (e) { /* already gone */ } st.chart = null; } }
@@ -164,13 +164,13 @@
       if (ctx.busy()) { setNote(ctx, "rp-lookup", L, WAIT); return; }
       if (timers.lookup !== null) { deps.clearTimeout(timers.lookup); timers.lookup = null; }
       var seq = ++L.seq; L.typed = sym; L.query = sym; L.res = null; L.problem = ""; L.news = null; L.deals = null; L.pending = true; L.note = ""; L.opts = [];
-      ctx.redraw("rp-lookup"); focusAction(ctx, "rp-lookup", "lookup");
+      ctx.redraw("rp-lookup"); ctx.redraw("rp-claude"); focusAction(ctx, "rp-lookup", "lookup");   // (the Ask section offers the look-up's stock, so it follows the look-up)
       ctx.read(function () { return ctx.api.lookup(ctx.slug, sym, {news: false}); }).then(function (res) {
         if (res === null || st !== S || seq !== L.seq) return;
         L.pending = false;
         var d = res.ok === true && isObj(res.data) ? res.data : null, mine = !d || d.today === ctx.day;
         if (!mine) { L.res = null; L.problem = OTHER_DAY; } else L.res = res;
-        ctx.redraw("rp-lookup");
+        ctx.redraw("rp-lookup"); ctx.redraw("rp-claude");
         if (d && mine && !ctx.busy()) loadDeals(ctx, S, sym, seq);
       });
     }
@@ -348,7 +348,7 @@
 
     // ---- Ask Claude about this day, and Claude's earlier answers ---------------------------------------------------------------------------------
     function answerHtml(a) {
-      return '<div class="rp-ans"><p class="rp-sub">' + F.esc(a.heading) + "</p>" + (a.summary ? '<p class="rp-line-text">' + F.esc(a.summary) + "</p>" : "") +
+      return '<div class="rp-ans"><p class="rp-sub" data-ans-head tabindex="-1">' + F.esc(a.heading) + "</p>" + (a.summary ? '<p class="rp-line-text">' + F.esc(a.summary) + "</p>" : "") +
         a.calls.map(function (c) { return '<p class="rp-line-text"><b>' + esc(c.action) + "</b> " + esc(c.ticker) + ' <span class="rp-pill">' + esc(c.confidence) + "</span>" + (c.line ? '<span class="rp-sub">' + F.esc(c.line) + "</span>" : "") + "</p>"; }).join("") + "</div>";
     }
     function askBlock(m, ctx, A) {
@@ -367,9 +367,26 @@
       var m = M.claude(snap), A = st.ask;
       if (A.last && Array.isArray(snap && snap.claude) && snap.claude.length > A.base) A.last = null;   // the replay's own list holds it now
       var answers = m.answers.length ? m.answers.map(answerHtml).join("") : '<p class="rp-note">' + F.esc(m.empty) + "</p>";
-      var fresh = A.last ? '<h3 class="rp-sub">Just received</h3>' + answerHtml(M.answer(A.last)) : "";
+      var fresh = A.last ? '<h3 class="rp-sub">Just received · Share sent: ' + F.esc(A.sent === null || A.sent === undefined ? "none" : A.sent) + "</h3>" + answerHtml(M.answer(A.last)) : "";   // the stock the confirmed body carried, not what the box holds now
+      if (A.focus) focusLater(ctx, A);
       return {state: "ready", body: '<p class="rp-callout rp-line-text rp-hindsight">' + F.esc(m.warning) + "</p>" + (m.blind ? '<p class="rp-note">' + F.esc(m.blind) + "</p>" : "") + askBlock(m, ctx, A) +
         '<p class="rp-note">' + F.esc(m.note) + "</p>" + fresh + answers};
+    }
+    // the section is drawn again around the confirmation and again after the replay is read, so focus is put back after the draw that is on the screen: the Ask button after a No, the answer's heading after an answer;
+    // it is asked for until the person does something else (an input or a click anywhere on the page)
+    function focusLater(ctx, A) {
+      var want = A.focus, S = st;
+      Promise.resolve().then(function () {
+        if (st !== S || A.focus !== want || !ctx.alive()) return;
+        var el = part(ctx, "rp-claude", want === "answer" ? "[data-ans-head]" : 'button[data-action="ask"]');
+        if (el && typeof el.focus === "function") { try { el.focus(); } catch (e) { /* nothing to focus */ } }
+      });
+    }
+    // Refused BEFORE Claude was called, so nothing was charged: no key (403), another job holding the replay (409), no such replay (404), and the two 400s the engine raises before the call (the replay has ended; the stock is not a ticker).
+    // Every other failure (a timeout, a 500, any other 400 such as an error from inside the call) may have been made and charged, so it says so.
+    function refusedBeforeTheCall(status, message) {
+      if (status === 403 || status === 409 || status === 404) return true;
+      return status === 400 && typeof message === "string" && (/^this replay has ended; it is read-only/.test(message) || /is not a valid ticker/.test(message));
     }
     function validAnswer(day) { return function (a) { return isObj(a) && a.date === day && Array.isArray(a.recommendations) && typeof a.summary === "string"; }; }
     function doAsk(ctx) {
@@ -386,11 +403,14 @@
         if (st !== S) return;   // another page, replay or replay day: this ask is not this section's any more
         A.pending = false;
         if (!res || res.stale === true) { ctx.redraw("rp-claude"); return; }
-        if (res.ok === true) { A.last = res.answer; A.base = before; A.note = "Claude answered for " + (F.day(day) || F.NA) + ". The replay's earlier answers are read again below."; }
-        else if (res.cancelled === true) A.note = "Nothing was sent.";
-        else if (res.unknown === true) A.note = UNKNOWN_ASK;
-        else if (res.failed === true) A.note = (typeof res.message === "string" && res.message.trim() !== "" ? res.message : "The request did not go through.") + (res.status >= 400 && res.status !== 403 && res.status !== 409 ? CHARGED : "");
-        else A.note = typeof res.message === "string" && res.message.trim() !== "" ? res.message : "Nothing was sent.";
+        if (res.ok === true) { A.last = res.answer; A.base = before; A.sent = res.body && Object.prototype.hasOwnProperty.call(res.body, "ticker") && res.body.ticker !== null ? res.body.ticker : "none"; A.focus = "answer"; A.note = "Claude answered for " + (F.day(day) || F.NA) + ". The replay's earlier answers are read again below."; }
+        else {
+          if (res.cancelled === true) A.note = "Nothing was sent.";
+          else if (res.unknown === true) A.note = UNKNOWN_ASK;
+          else if (res.failed === true) A.note = (typeof res.message === "string" && res.message.trim() !== "" ? res.message : "The request did not go through.") + (res.status >= 400 && !refusedBeforeTheCall(res.status, res.message) ? CHARGED : "");
+          else A.note = typeof res.message === "string" && res.message.trim() !== "" ? res.message : "Nothing was sent.";
+          A.focus = "ask";   // the button was drawn again around the confirmation: focus goes back to it
+        }
         ctx.redraw("rp-claude");
       });
     }
@@ -401,6 +421,7 @@
       var t = e.target && typeof e.target.closest === "function" ? e.target : null;
       if (!t) return;
       sync(ctx);
+      if (type === "click" || type === "input" || type === "keydown" || type === "change") st.ask.focus = null;   // the person did something else: focus is theirs
       var box = t.closest("[data-field]"), name = box && typeof box.getAttribute === "function" ? box.getAttribute("data-field") : null;
       if (type === "input" || type === "change") {
         if (!box || typeof box.value !== "string") return;
