@@ -2330,6 +2330,7 @@ function scDefs() {
   return [
     { name: 'complete', widths: [1440, 1024, 768], lists: { NIFTY50: fx.complete }, flow: true },
     { name: 'filling', hash: 'screener?c=all&u=NIFTY50', lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : fx.pending) }, expect: ['6 of 6 stocks still being fetched', 'Not available until the whole list has loaded'], noCounts: true, timeline: 'filling' },
+    { name: 'typing', hash: 'screener?u=NIFTY50', lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : fx.pending) }, timeline: 'typing', reads: 'custom', noCounts: true },
     { name: 'stale', lists: { NIFTY50: fx.stale }, expect: ['These prices are from 26 Sep 2025, more than a few days old.'] },
     { name: 'big-list', hash: 'screener?u=NIFTY500', lists: { NIFTY500: scFor('NIFTY500', fx.complete) }, expect: ['Load Nifty 500 (about 500 stocks).', 'takes several minutes', 'Load this list'], timeline: 'big-list', reads: 'custom' },
     { name: 'failed-refresh', retry: 'later', allow: [{ path: '/api/screener', status: 500 }], lists: { NIFTY50: (n, st) => (st.flip ? fx.complete : n === 0 ? fx.pending : fx.failed) }, timeline: 'failed-refresh', reads: 'custom' },
@@ -2409,6 +2410,19 @@ async function screenerTimeline(page, st, key, fail) {
     st.flip = true; await wait(3600);
     if ((await page.locator('[data-role="progress"]').count()) !== 0) fail('the whole list still says it is being fetched');
     const n = reads().length; await wait(4500); if (reads().length !== n) fail('the whole list was read again');
+  }
+  if (st.timeline === 'typing') {   // a person types in the search box and the filter value while the list is still filling: a read lands between letters, and no letter is lost or moved
+    const field = (k) => `[data-field="${k}"]`, val = (k) => page.evaluate((sel) => document.querySelector(sel).value, field(k)), n0 = reads().length;
+    await page.click(field('q')); await page.keyboard.type('sample', { delay: 900 });   // about 5.4 s: at least one poll lands in it
+    if ((await val('q')) !== 'sample') fail(`typing "sample" in the search box while the list fills left "${await val('q')}"`);
+    if (!(await hash()).includes('q=sample')) fail(`the address does not hold the search: ${await hash()}`);
+    await page.click(field('f-val')); await page.keyboard.type('123456', { delay: 900 });
+    if ((await val('f-val')) !== '123456') fail(`typing "123456" in the filter value while the list fills left "${await val('f-val')}"`);
+    if ((await page.evaluate(() => document.activeElement.getAttribute('data-field'))) !== 'f-val') fail('focus left the filter value box while typing');
+    await page.click(field('q')); await page.fill(field('q'), ''); await page.keyboard.type('abcd', { delay: 800 }); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); await page.keyboard.type('XY', { delay: 800 });
+    if ((await val('q')) !== 'abXYcd') fail(`typing in the middle of the search while the list fills left "${await val('q')}", not "abXYcd"`);
+    if (!(await hash()).includes('q=abXYcd')) fail(`the address does not hold the search typed in the middle: ${await hash()}`);
+    if (reads().length - n0 < 3) fail(`only ${reads().length - n0} reads landed while typing; the list should have been read every 3 seconds`);
   }
   if (st.timeline === 'big-list') {   // nothing is read until Load this list is pressed, one press makes one read
     await wait(3300); if (reads().length !== 0) fail(`a big list was read ${reads().length} times with no press`);
