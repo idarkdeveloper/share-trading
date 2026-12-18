@@ -2105,9 +2105,12 @@ class _CountingData(_FakeData):
     def __init__(self, trades):
         super().__init__(trades)
         self.calls, self.fail = 0, False
+        self.hold = None   # an Event: while it is set up and not set, a fetch waits (so a test can look at the stale list before the refresh lands)
 
     def trades_for_investor(self, investor, source, **kw):
         self.calls += 1
+        if self.hold is not None:
+            self.hold.wait(10)
         if self.fail:
             raise RuntimeError("BSE refused")
         return self.trades
@@ -2134,8 +2137,9 @@ def test_stale_deals_are_served_at_once_and_refreshed_behind_the_page(settings, 
 
     data.trades = trades[:1]
     app._deals_at = time.time() - ui_mod.DEALS_TTL_SECONDS - 1                      # stale
-    t0 = time.time()
-    assert len(app.deals()) == 3 and time.time() - t0 < 1.0                          # the old list, at once
+    data.hold = threading.Event()                                                    # the refresh runs behind the page but cannot land before the stale list has been looked at
+    assert len(app.deals()) == 3                                                     # the old list, at once (the refresh is held back, so this does not depend on timing)
+    data.hold.set()
     _settle(app)
     assert data.calls > first and len(app.deals()) == 1                             # the background fetch landed
 
