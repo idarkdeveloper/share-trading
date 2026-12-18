@@ -1919,6 +1919,12 @@ const r8Wait = (page, fail, sel, what, ms) => page.waitForSelector(sel, { timeou
 const r8Post = (st, re, answer) => { st.postAnswers.push({ re, answer }); };
 const R8_STEP = /^\/replay\/api\/trial\/[a-z0-9-]+\/step$/, R8_ORDER = /\/order$/, R8_AUTO = /\/auto-stop$/, R8_END = /\/end$/, R8_TOOL = /\/tool$/, R8_ASK = /\/ask$/, R8_START = /^\/replay\/api\/trials$/;
 const R8_SEC = (id) => `[data-section="${id}"]`;
+const R8_LATER_IDS = ['rp-you', 'rp-order', 'rp-deals', 'rp-picks', 'rp-tools', 'rp-lookup', 'rp-size', 'rp-cost', 'rp-claude'];
+// While a job or a request holds the replay every control of the later sections must be visibly disabled, not only inert.
+async function r8AllOff(page, fail, what) {
+  const on = await page.evaluate((ids) => ids.flatMap((id) => [...document.querySelectorAll(`[data-section="${id}"] button:not([disabled]), [data-section="${id}"] input:not([disabled]), [data-section="${id}"] select:not([disabled]), [data-section="${id}"] textarea:not([disabled])`)].map((e) => id + ' ' + e.tagName.toLowerCase() + ' "' + (e.textContent || e.getAttribute('data-field') || '').trim().slice(0, 24) + '"')), R8_LATER_IDS);
+  if (on.length) fail(`${what}: controls that look live while the page is held: ${on.slice(0, 6).join(', ')}`);
+}
 
 // Builds one state. `def.make(st, fixtures)` fills in st.snap, st.hash, st.kind and the flows (early: before the pictures and the generic checks; after: once they are done).
 function r8Build(def, size) {
@@ -2076,6 +2082,7 @@ function r8Defs() {
       await page.waitForFunction(() => /rebalancing the agent on 2026-07-01/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => fail('the progress line of the running step never showed'));
       if ((await page.locator('button[data-step]:not([disabled])').count()) !== 0) fail('a step button is still on while a step runs');
       if (!(await page.locator('button[data-action="end"][disabled]').count())) fail('End is still on while a step runs');
+      await r8AllOff(page, fail, 'a step is running');
     };
     st.afterFlow = async (page, fail) => {
       st.release = true;
@@ -2104,8 +2111,24 @@ function r8Defs() {
       if ((await page.locator('button[data-step]:not([disabled])').count()) !== 0) fail('a step button is on while a job holds the page');
       if ((await page.locator('button[data-action="end"]:not([disabled])').count()) !== 0) fail('End is on while a job holds the page');
       if ((await page.locator('button[data-action="runsignal"]:not([disabled])').count()) !== 0) fail('a tool button is on while a job holds the page');
+      await r8AllOff(page, fail, 'a job holds the page');
     };
   });
+  def('open-reload-own-step', R8_ALL, [], 'open', (st, f) => {   // the page is reloaded in the middle of this replay's own step: the replay answers 409 while the job holds it; when the job ends the page reads the replay by itself
+    const stepped = r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'), jobs = f.fx.step_running;
+    r8Open(st, stepped); st.release = false;
+    st.stateOver = { running_jobs: [{ id: jobs.id, kind: 'replay_step', label: 'A replay step', started_at: jobs.started_at, message: jobs.message }] };
+    const extra = { '/replay/api/trial/sample-replay-one': () => (st.release ? stepped : { __error: f.fx.busy.__error }), [`/replay/api/job/${jobs.id}`]: () => (st.release ? f.fx.step_done : jobs) };
+    st.afterFlow = async (page, fail) => {
+      const before = await page.evaluate(() => document.body.innerText);
+      if (!/A replay job is running on the dashboard/.test(before) || !/A step is running for this replay/.test(before)) fail('the reloaded page does not show the running line with the replay\'s own 409 words');
+      st.release = true;
+      await page.waitForFunction(() => document.querySelector('[data-day="2026-08-01"]'), null, { timeout: 15000 }).catch(() => fail('the page did not show the replay by itself after its own job ended'));
+      await page.waitForTimeout(300);
+      if (/A replay job is running/.test(await page.evaluate(() => document.body.innerText))) fail('the running line stayed after the job ended');
+    };
+    return { extra };
+  }, { allow: [{ path: '/replay/api/trial/sample-replay-one', status: 409 }] });
   def('open-stopped', R8_ALL, [1440], 'open', (st, f) => {   // trading is stopped: the header says so, Replay keeps working, a line says Replay is practice only
     r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
     st.stateOver = { halt: f.fx.state_halted.halt };
@@ -2230,6 +2253,7 @@ function r8Defs() {
       const claude = await page.locator(R8_SEC('rp-claude')).textContent();
       if (!/Asks sent from this page since it was opened: 1/.test(claude)) fail('the Ask section does not count the ask');
       if (!claude.includes('may include hindsight') || !claude.includes('Blind-ticker test (')) fail('the Ask section lacks the hindsight words or the blind-ticker line');
+      if (!claude.includes('Just received · Share sent: SAMPLE-A')) fail('"Just received · Share sent" did not stay after the replay was read again');
       if (await page.locator('dialog[open]').count()) fail('a confirmation is still open after the ask');
       if (await page.locator(`${R8_SEC('rp-claude')} button[data-action="ask"][disabled]`).count()) fail('the Ask button is off after the answer');
     };
