@@ -57,11 +57,12 @@ EXPECTED = {
     "--profit": "#5FE0AC",
     "--loss": "#FF9A9A",
     "--warning": "#F8C257",
+    "--replay": "#C3B1FF",             # the Replay page's violet: the edge and the badge word (2026-12-16)
     "--radius": "6px",
     "--radius-sm": "4px",
 }
 MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace'
-INKS = ("--text", "--muted", "--accent", "--profit", "--loss", "--warning")
+INKS = ("--text", "--muted", "--accent", "--profit", "--loss", "--warning", "--replay")
 SURFACES = ("--ground", "--panel", "--panel-2")
 
 
@@ -106,6 +107,13 @@ def test_every_ink_is_readable_on_the_ground_the_panel_and_the_raised_panel():
         for ink in INKS:
             ratio = _contrast(_rgba(_resolve(t, ink)), _rgba(_resolve(t, surface)))
             assert ratio >= 4.5, (ink, surface, round(ratio, 2))
+
+
+def test_the_replay_colour_is_measured_not_assumed_at_least_4_5_to_1_on_every_panel_colour():
+    t = _tokens()
+    assert t["--replay"].upper() == "#C3B1FF"
+    ratios = {surface: _contrast(_rgba(t["--replay"]), _rgba(_resolve(t, surface))) for surface in SURFACES}
+    assert all(r >= 4.5 for r in ratios.values()), {k: round(v, 2) for k, v in ratios.items()}
 
 
 def test_action_buttons_and_the_kept_panel_names_are_readable():

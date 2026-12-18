@@ -137,7 +137,27 @@ def test_the_stop_button_is_reachable_from_the_first_paint(shell_server):
     assert re.search(r'<div id="mode"', body)                 # the mode banner (a role=status block) goes here
 
 
-def test_search_has_no_handler_yet_so_it_is_disabled_and_says_so(shell_server):
+def test_the_replay_context_badge_has_its_own_place_after_the_mode_and_the_stop_button_is_unchanged(shell_server):
+    import re
+    body = _get(shell_server, "/next")[2]
+    assert body.count('id="context"') == 1
+    mode = re.search(r'<div id="mode">.*?</div>', body, flags=re.S).group(0)
+    assert 'id="context"' not in mode, "the Replay badge is never inside the engine's mode badge"
+    assert body.index('id="mode"') < body.index('id="context"') < body.index('id="market"')
+    assert re.search(r'<div class="head-left">.*id="context".*</div>\s*<div class="head-right">', body, flags=re.S)
+    assert re.search(r'<button id="stop" type="button">Stop</button>', body), "the Stop button's tag is exactly as it was"
+    assert "Paper trading only" not in body
+
+
+def test_the_replay_edge_and_badge_are_styled_by_the_replay_token_only():
+    import re
+    css = (Path(__file__).parent.parent / "trading_agent/ui/next/styles/layout.css").read_text(encoding="utf-8")
+    assert re.search(r'\.shell\[data-context="replay"\]\s+\.content\s*\{[^}]*border-left:\s*4px solid var\(--replay\)', css)
+    assert re.search(r'\.context-badge[^{]*\{[^}]*color:\s*var\(--replay\)', css)
+    assert not re.search(r"#[0-9a-fA-F]{6}", css.split("context-badge")[1].split("}")[0]), "no hard-coded colour in the badge rule"
+
+
+def test_the_search_has_no_handler_yet_so_it_is_disabled_and_says_so(shell_server):
     import re
     body = _get(shell_server, "/next")[2]
     tag = re.search(r'<button[^>]*id="search"[^>]*>', body).group(0)

@@ -1144,6 +1144,44 @@ check("chart mount: an optional second line is drawn dashed in the muted colour,
     m.update(pts3, [{t: "x", v: 1}]); assert.strictEqual(lw.charts[4].series.length, 1);   // nothing usable in it: no second line
   });
 });
+check("chart mount: `lines` draws up to three named lines, each with its own style; points and compare are then ignored; the legend and the aria-label name each line in words", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  const mk = (v) => [{t: "2026-12-10", v}, {t: "2026-12-11", v: v + 1}, {t: "2026-12-12", v: v + 2}];
+  withWindow({LightweightCharts: lw}, () => {
+    const lines = [{label: "Sample start", points: mk(10), style: "dashed"}, {label: "Sample one", points: mk(11), style: "solid"}, {label: "Sample two", points: mk(12), style: "dotted"}];
+    const m = C.mount(el, {title: "Race", points: pts3, compare: pts3, lines});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 3, "three series, the points and compare ignored");
+    assert.deepStrictEqual(c.series.map((s) => s.data), lines.map((l) => C.series(l.points)));
+    assert.deepStrictEqual(c.series.map((s) => s.o.lineStyle), [2, 0, 1]);
+    const colours = c.series.map((s) => s.o.color); assert.strictEqual(new Set(colours).size, 3, "three different colours");
+    assert.ok(el.innerHTML.includes("chart-legend"), el.innerHTML);
+    for (const l of lines) assert.ok(el.innerHTML.includes(">" + l.label + "<"), "the legend names " + l.label);
+    assert.strictEqual((el.innerHTML.match(/class="legend-item"/g) || []).length, 3);
+    for (const [i, l] of lines.entries()) assert.ok(el.innerHTML.includes('data-style="' + l.style + '"'), "the legend says the style of line " + i);
+    for (const l of lines) assert.ok(el.box.attrs["aria-label"].includes(l.label), el.box.attrs["aria-label"]);
+    assert.ok(/dashed/.test(el.box.attrs["aria-label"]) && /dotted/.test(el.box.attrs["aria-label"]) && /solid/.test(el.box.attrs["aria-label"]));
+    m.destroy(); assert.ok(c.removed);
+  });
+});
+check("chart mount: lines: a fourth line is dropped, markup in a label is escaped, an unknown style is solid, a line with no usable points is not drawn, update() keeps the lines", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  withWindow({LightweightCharts: lw}, () => {
+    const L = (label, style, pts) => ({label, style, points: pts === undefined ? pts3 : pts});
+    const m = C.mount(el, {title: "t", lines: [L(EVIL, "wavy"), L("b", "solid"), L("c", "dotted"), L("fourth", "dashed")]});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 3); assert.ok(!el.innerHTML.includes("fourth"));
+    assert.ok(!el.innerHTML.includes("<img") && el.innerHTML.includes("&lt;img") && el.box.attrs["aria-label"].includes(EVIL), "the label is escaped in the legend html; in the aria-label (set with setAttribute) it is plain text");
+    assert.strictEqual(c.series[0].o.lineStyle, 0, "an unknown style reads as solid");
+    m.update(); assert.strictEqual(lw.charts[1].series.length, 3, "update() with nothing new redraws the same lines");
+    const m2 = C.mount(chartShell(), {title: "t", lines: [L("a", "solid", [{t: "x", v: NaN}]), L("b", "solid")]}); assert.strictEqual(lw.charts[2].series.length, 1); m2.destroy();
+  });
+});
+check("chart mount: lines: [] reads No data to chart; without `lines` nothing changes (one legend-free line)", () => {
+  const lw = fakeLW(), el = chartShell();
+  withWindow({LightweightCharts: lw}, () => {
+    C.mount(el, {title: "t", lines: [], points: pts3}); assert.ok("data-empty" in el.box.attrs); assert.ok(el.box.innerHTML.includes("No data to chart")); assert.strictEqual(lw.charts.length, 0);
+    const e2 = chartShell(); C.mount(e2, {title: "t", points: pts3}); assert.ok(!e2.innerHTML.includes("chart-legend")); assert.strictEqual(lw.charts[0].series.length, 1);
+  });
+});
 check("chart mount: an empty chart is a compact message (data-empty), a drawn one is not", () => {
   const lw = fakeLW(), el = chartShell();
   withWindow({LightweightCharts: lw}, () => {

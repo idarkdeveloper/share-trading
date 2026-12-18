@@ -31,6 +31,7 @@
   --profit: #5FE0AC;
   --loss: #FF9A9A;
   --warning: #F8C257;
+  --replay: #C3B1FF;   /* the Replay page: the edge line and the badge word (at least 4.5:1 on the ground, the panel and the raised panel; measured in tests/test_next_tokens.py) */
   --radius: 6px;
   --radius-sm: 4px;
   --font: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;

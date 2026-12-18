@@ -454,6 +454,45 @@ check("paint: the mode block and the offer banner are rewritten only when their 
   paint({known: false, halted: false, mode: {badge: "", text: "x"}, asOf: null, offers: 0}, false);
   assert.ok(els.asof.textContent.includes("As of") && !els.asof.textContent.includes("not available"), "the last good time is kept");
 });
+check("context: contextFor is null on every page but replay; replay says so in words, with the day only when it is a real YYYY-MM-DD", () => {
+  const base = "Replay · past prices · practice money · nothing here reaches Groww";
+  assert.deepStrictEqual(A.contextFor("replay", null), {id: "replay", text: base});
+  assert.deepStrictEqual(A.contextFor("replay"), {id: "replay", text: base});
+  for (const d of A.DESTINATIONS.filter((x) => x.id !== "replay").map((x) => x.id).concat(["gallery", "nope", "", null, undefined, 5, "__proto__"])) assert.strictEqual(A.contextFor(d, "2021-03-15"), null, String(d));
+  assert.strictEqual(A.contextFor("replay", "2021-03-15").text, "Replay · replay date 15 Mar 2021 · past prices · practice money · nothing here reaches Groww");
+  for (const bad of ["<b>x</b>", "2021-02-30", "2021-3-5", "15 Mar 2021", "2021-03-15T10:00:00", "", 5, {}, [], "2021-13-01"]) assert.strictEqual(A.contextFor("replay", bad).text, base, JSON.stringify(bad));
+  assert.ok(!/Paper trading only/i.test(JSON.stringify(A.contextFor("replay", "2021-03-15"))));
+});
+check("context: the header on #replay holds the engine's own mode text and the Replay words; STOPPED stays; the Stop button text is untouched; never Paper trading only", () => {
+  const cell = () => ({n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }});
+  for (const mode of [{badge: "approve", text: "Real orders: you approve each"}, {badge: "stopped", text: "Trading is stopped"}, {badge: "", text: "Could not read the state"}]) {
+    const els = {mode: cell(), context: cell(), banner: cell(), asof: {textContent: ""}, stop: {disabled: false, textContent: ""}};
+    const paint = A.makePainter(els);
+    paint({known: true, halted: mode.badge === "stopped", mode, asOf: null, offers: 0}, false);
+    assert.strictEqual(els.context.v, "", "no context before one is given");
+    paint.context(A.contextFor("replay", "2021-03-15"));
+    const header = els.mode.v + els.context.v;
+    assert.ok(header.includes(mode.text) || header.includes("STOPPED"), header);
+    assert.ok(header.includes("Replay · replay date 15 Mar 2021 · past prices · practice money · nothing here reaches Groww"));
+    assert.ok(/data-context="replay"/.test(els.context.v) && /class="chip context-badge"/.test(els.context.v));
+    assert.ok(!els.context.v.includes('class="mode-banner"') && !els.mode.v.includes("Replay ·"), "the Replay badge is separate from the engine's mode badge");
+    assert.ok(!/Paper trading only/i.test(header));
+    assert.strictEqual(els.mode.n, 1, "the mode badge is not rewritten by the context");
+    if (mode.badge === "stopped") assert.ok(els.mode.v.includes("STOPPED"));
+    assert.deepStrictEqual([els.stop.disabled, els.stop.textContent], mode.badge === "stopped" ? [true, "Stopped"] : [false, "Stop"]);
+    const before = els.context.v; paint({known: true, halted: mode.badge === "stopped", mode: {badge: mode.badge, text: mode.text + " (changed)"}, asOf: null, offers: 1}, false);
+    assert.strictEqual(els.context.v, before, "a later header paint (a new mode, an offer) leaves the Replay badge as it was");
+    const n = els.context.n; paint.context(A.contextFor("replay", "2021-03-15")); assert.strictEqual(els.context.n, n, "the same badge is written once");
+    paint.context(A.contextFor("health", null)); assert.strictEqual(els.context.v, ""); paint.context(null); assert.strictEqual(els.context.v, "");
+  }
+  const bare = A.makePainter({}); assert.doesNotThrow(() => bare.context(A.contextFor("replay", null)));   // no #context element: nothing to write, nothing thrown
+});
+check("context: a day in a context is escaped when painted, and setContextDay exists", () => {
+  assert.strictEqual(typeof A.setContextDay, "function");
+  const els = {context: {v: "", set innerHTML(x) { this.v = x; }, get innerHTML() { return this.v; }}};
+  A.makePainter(els).context({id: "replay", text: "<img src=x> & more"});
+  assert.ok(!els.context.v.includes("<img") && els.context.v.includes("&lt;img"));
+});
 check("leaving a page: the open drawer is closed, the open dialog is cancelled (not confirmed), the page's own leave() runs; one failure stops none", () => {
   const calls = [], page = {leave: () => calls.push("page")};
   const leave = A.makeLeaver({closeDrawer: () => calls.push("drawer"), cancelDialog: () => calls.push("dialog")});

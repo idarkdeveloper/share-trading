@@ -77,3 +77,18 @@ main { min-width: 0; max-width: 100%; }
 .mkt-dot[data-open="true"] { background: var(--profit); }
 .mkt-dot[data-open="false"] { background: var(--warning); }
 #market:empty { display: none; }
+
+/* the Replay page: a second badge in words beside the engine's mode badge, and a violet line down the page's left edge */
+#context:empty { display: none; }
+.context-badge { color: var(--replay); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; padding: 4px 12px; border: 1px solid var(--replay); border-radius: var(--radius-sm); }
+.shell[data-context="replay"] .content { border-left: 4px solid var(--replay); padding-left: 8px; }
+
+/* the legend of a chart with named lines: a sample of each line and its name and style in words, so the colour never carries the meaning alone */
+.chart-legend { list-style: none; margin: 0; padding: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text); }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.legend-style { color: var(--muted); }
+.legend-sample { display: inline-block; width: 28px; height: 0; border-top: 2px solid var(--accent); flex: none; }
+.legend-sample[data-i="1"] { border-top-color: var(--warning); }
+.legend-sample[data-i="2"] { border-top-color: var(--text); }
+.legend-sample[data-style="dashed"] { border-top-style: dashed; }
+.legend-sample[data-style="dotted"] { border-top-style: dotted; }

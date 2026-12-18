@@ -52,6 +52,22 @@
     return "<ul>" + items.join("") + "</ul>";
   }
 
+  // ---- the page's own context (the Replay page) ---------------------------------------------------------------------------
+  // A second badge beside the engine's mode badge, in words. It never replaces or changes the mode badge (the agent may be trading for real elsewhere).
+  var CONTEXT_REPLAY = "Replay · past prices · practice money · nothing here reaches Groww";
+  function contextFor(routeId, day) {
+    if (routeId !== "replay") return null;
+    var shown = typeof day === "string" ? F.day(day) : null;   // F.day accepts only a real calendar day; a longer date-time is cut to its day, so the exact YYYY-MM-DD shape is checked here
+    if (shown === null || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return {id: "replay", text: CONTEXT_REPLAY};
+    return {id: "replay", text: "Replay · replay date " + shown + " · past prices · practice money · nothing here reaches Groww"};
+  }
+  function contextHtml(ctx) {
+    return isObj(ctx) && ctx.id === "replay" && typeof ctx.text === "string" ? '<span class="chip context-badge" data-context="replay">' + F.esc(ctx.text) + "</span>" : "";
+  }
+  var contextDay = null, repaintContext = null;
+  // The replay page tells the header which day is open (null: none). Only the Replay badge is repainted.
+  function setContextDay(day) { contextDay = typeof day === "string" ? day : null; if (typeof repaintContext === "function") repaintContext(); }
+
   var started = false, current = "overview", redraw = null;
   // The view the header shows now (kept for the pages: the Deals page asks whether trading is stopped or the mode is not known).
   var latestView = null;
@@ -252,7 +268,8 @@
     var bannerOnce = makeRenderOnce(function (html) { if (els.banner) els.banner.innerHTML = html; });
     var lastAsOf = null;
     var marketOnce = makeRenderOnce(function (html) { if (els.market) els.market.innerHTML = html; });
-    return function (view, busy, market) {
+    var contextOnce = makeRenderOnce(function (html) { if (els.context) els.context.innerHTML = html; });
+    var paint = function (view, busy, market) {
       if (typeof market === "string") marketOnce(market);
       if (view.asOf !== null) lastAsOf = view.asOf;
       modeOnce(ModeBanner.html(view.mode));
@@ -261,6 +278,8 @@
       var sv = stopView(view, busy);
       if (els.stop) { els.stop.disabled = sv.disabled; els.stop.textContent = sv.label; }
     };
+    paint.context = function (ctx) { contextOnce(contextHtml(ctx)); };   // the Replay badge only; the mode block is not touched
+    return paint;
   }
 
   // What happens when the person moves to another page: an open drawer is closed, an open confirmation is cancelled (it is never
@@ -414,7 +433,7 @@
     var title = document.getElementById("title");
     var main = document.getElementById("page");
     var stopBtn = document.getElementById("stop");
-    var painter = makePainter({mode: document.getElementById("mode"), market: document.getElementById("market"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
+    var painter = makePainter({mode: document.getElementById("mode"), market: document.getElementById("market"), context: document.getElementById("context"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
     var core = null;
     var leave = makeLeaver({closeDrawer: function () { drawer().closeOpen(); }, cancelDialog: function () { dialog().cancelOpen(); }});
     var Toast = toast();
@@ -448,11 +467,20 @@
 
     var shown = null;   // the page now drawn
     function leaveCurrent() { leave(shown !== null ? pages[shown] : null); }
+    function paintContext() {
+      var shell = document.querySelector(".shell");
+      var ctx = shown === null ? null : contextFor(shown, contextDay);
+      if (shell) { if (ctx) shell.setAttribute("data-context", ctx.id); else shell.removeAttribute("data-context"); }
+      painter.context(ctx);
+    }
+    repaintContext = paintContext;
     function show(moveFocus) {
       var id = route(window.location.hash);
       current = id; shown = id;
       var name = label(id);
       lastNav = null; paintNav();
+      contextDay = null;   // a new page starts with no day; the Replay page sets it again after its first snapshot
+      paintContext();
       title.textContent = name;
       document.title = name + " · Trading";
       var page = pages[id];
@@ -474,7 +502,7 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, forgetState: forgetState, makeHeaderCore: makeHeaderCore, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver};
+    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, forgetState: forgetState, makeHeaderCore: makeHeaderCore, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver, contextFor: contextFor, contextHtml: contextHtml, setContextDay: setContextDay};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};
