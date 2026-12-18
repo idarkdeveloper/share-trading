@@ -675,6 +675,9 @@ const SCREENER_CALL = /Api\.get\("\/api\/screener\?universe=" \+ /;
 const SCREENER_PAGE = /^pages\/screener[^/]*\.js$/;
 const SCREENER_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b/;
 const SCREENER_PAGE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form/i;
+// Round the names rules (review of stage 8b, tasks 1 and 2): only ScreenerService is named, IDEV and window are never indexed by a computed name, IDEV is never copied into a
+// variable, no Image, no assignment to the address (location, .href, .src: a download names its blob address with setAttribute; the hash is read through state/address.js).
+const SCREENER_PAGE_BANNED_MORE = /\b(?!ScreenerService\b)\w+Service\b|IDEV\s*\[|window\s*\[|\bImage\s*\(|\blocation\s*\.\s*\w+\s*=(?!=)|\blocation\s*=(?!=)|\blocation\s*\.\s*(?:assign|replace)\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|=\s*(?:window\s*\.\s*)?IDEV\s*(?:;|,|\)|\n|$)/;
 function screenerProblems(files) {
   const problems = [];
   for (const rel of Object.keys(files).sort()) {
@@ -684,7 +687,7 @@ function screenerProblems(files) {
       if (rel === API_CLIENT && line.trim().startsWith("//")) return;
       problems.push(rel + ":" + (i + 1) + ": names " + SCREENER_ROUTE + " outside the screener service");
     });
-    if (SCREENER_PAGE.test(rel)) { const m = SCREENER_PAGE_BANNED.exec(text); if (m) problems.push(rel + ": a screener page file names " + m[0]); }
+    if (SCREENER_PAGE.test(rel)) { const m = SCREENER_PAGE_BANNED.exec(text) || SCREENER_PAGE_BANNED_MORE.exec(text); if (m) problems.push(rel + ": a screener page file names " + m[0]); }
   }
   const svc = files[SCREENER_SERVICE];
   if (svc === undefined) return problems.concat([SCREENER_SERVICE + ": missing"]);
@@ -1052,6 +1055,22 @@ check("source scan, by mutation: every way to send from the Screener fails", () 
     "an upper-case form in a screener page": page("screener.js", 'var h = "<FORM>";'),
     "the pieces rule on the screener route": copy(add(svc, 'var u = "/api/" + "screener";')),
     "the pieces rule on the screener route in a page": page("screener.js", 'var u = "/api/" + "screener";'),
+    "another service named in a screener page": page("screener.js", "IDEV.ApprovalsService.approve(1);"),
+    "the portfolio service in a screener page": page("screener-table.js", "var s = IDEV.PortfolioService;"),
+    "the replay service in a screener page": page("screener.js", "IDEV.ReplayService.create();"),
+    "a service named in a screener page comment": page("screener.js", "// IDEV.StrategyService"),
+    "bracket access to the Api through IDEV": page("screener.js", 'window.IDEV["A"+"pi"]["g"+"et"]("/x");'),
+    "IDEV copied into a variable": page("screener.js", "var X = IDEV;\nX.Api;"),
+    "window.IDEV copied into a variable": page("screener-table.js", "var I = window.IDEV;"),
+    "bracket access to window for fetch": page("screener.js", 'window["fe"+"tch"]("/x");'),
+    "bracket access to window for storage": page("screener.js", 'window["local"+"Storage"];'),
+    "an Image request": page("screener.js", "new Image().src = u;"),
+    "an assignment to location.href": page("screener.js", 'location.href = "/x";'),
+    "an assignment to the location": page("screener.js", 'location = "/x";'),
+    "a call to location.assign": page("screener.js", 'window.location.assign("/x");'),
+    "an assignment to an element's href": page("screener-table.js", "a.href = u;"),
+    "an assignment to an element's src": page("screener-table.js", "img.src = u;"),
+    "the model assigning the hash": page("screener-model.js", 'win.location.hash = "#x";'),
     "the screener service missing": (() => { const o = Object.assign({}, base); delete o[svc]; return o; })(),
     "a second Api.get call with the allowed shape": copy(add(svc, 'Api.get("/api/screener?universe=" + "NIFTY50");'))
   };
@@ -1060,6 +1079,7 @@ check("source scan, by mutation: every way to send from the Screener fails", () 
   assert.deepStrictEqual(postProblems(copy(add(API_CLIENT, "// the Screener's read, GET /api/screener, is made by services/screener-service.js"))), []);
   assert.deepStrictEqual(postProblems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched, posted, Api is not named; no storage';")), []);
   assert.deepStrictEqual(postProblems(page("screener-model.js", "var pending = 3; var label = 'still being fetched';")), []);
+  assert.deepStrictEqual(postProblems(page("screener.js", "window.IDEV = window.IDEV || {};\nwindow.IDEV.ScreenerPage = api;\nvar h = String(win.location.hash); if (win.location.hash !== h) { a.setAttribute('href', u); }\nvar same = a.href === b;")), []);
   assert.deepStrictEqual(postProblems(copy(add(svc, 'var note = "reads /api/screen-x is another name";'))), []);
   assert.notDeepStrictEqual(postProblems(page("screener-notes.txt", "reads /api/screener")), []);   // not a .js page file: the route rule still reads every file
 });

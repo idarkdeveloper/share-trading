@@ -344,9 +344,9 @@ check("the 100-stock line is the table's: 99 loads at once, 100 waits", () => {
 });
 check("CSV: the engine's figures, a first line that says what they are, the formula guard, no Summary, nothing while loading", () => {
   const a = fx().complete, out = ScreenerModel.csv({}, a, NOW), lines = out.text.split("\r\n");
-  assert.strictEqual(lines[0], "# Nifty 50 · Prices and fundamentals from Yahoo Finance, delayed · prices up to 2026-12-14 · updated 10:30 IST");
+  assert.strictEqual(lines[0], '"# Nifty 50 · Prices and fundamentals from Yahoo Finance, delayed · prices up to 2026-12-14 · updated 15 Dec 2026, 10:30 IST"');   // one quoted cell, the whole date (review of tasks 1 and 2)
   assert.strictEqual(out.name, "screener-NIFTY50-2026-12-15.csv"); assert.ok(out.text.endsWith("\r\n"));
-  assert.strictEqual(lines[1], "Stock,Name,Price (₹),Change 1D %,1M %,1Y %,12-1 momentum %,Relative volume,Market cap (₹ cr),P/E,From 52-week high %,RSI (14),Filter flags,EPS growth % (TV)");
+  assert.strictEqual(lines[1], "Stock,Name,Price (₹),Change 1D %,1M %,1Y %,12-1 momentum %,Relative volume,Market cap (₹ cr),P/E,From 52-week high %,RSI (14),Filter flags,EPS growth % (TV),Note");
   const r = row(a, "SAMPLE-A"); assert.ok(lines[2].startsWith("SAMPLE-A,Sample Company A," + [r.price, r.chg_1d, r.ret_1m, r.ret_1y, r.ret_12_1, r.rel_volume, r.market_cap_cr, r.pe, r.pct_from_high, r.rsi].join(",") + ","), lines[2]);   // as the engine sent them: no rounding, no sign, no grouping
   assert.ok(!/NaN|undefined|null/.test(out.text)); assert.ok(!SUMMARY.test(out.text));
   assert.strictEqual(ScreenerModel.csv({}, fx().pending, NOW), null); assert.strictEqual(ScreenerModel.csv({}, fx().first, NOW), null); assert.strictEqual(ScreenerModel.csv({}, fx().holdings_empty, NOW), null); assert.strictEqual(ScreenerModel.csv({}, fx().dead, NOW), null);
@@ -360,7 +360,7 @@ check("CSV: the engine's figures, a first line that says what they are, the form
 check("the CSV's file name and first line use the engine's day and zone, not the browser's", () => {
   const a = clone(fx().complete); a.generated_at = "2026-12-15T20:00:00+00:00";   // 01:30 on the 16th in India
   assert.strictEqual(ScreenerModel.csv({}, a, NOW).name, "screener-NIFTY50-2026-12-16.csv");
-  assert.match(ScreenerModel.csv({}, a, NOW).text.split("\r\n")[0], /updated 16 Dec, 01:30 IST$/);
+  assert.match(ScreenerModel.csv({}, a, NOW).text.split("\r\n")[0], /updated 16 Dec 2026, 01:30 IST"$/);
 });
 check("the details of a row: position, figures, the followed investor, the stock page link for NSE stocks only", () => {
   const a = fx().complete, list = ScreenerModel.rows(a, {sort: {key: "symbol", dir: "asc"}}).rows, i = list.findIndex((r) => r.symbol === "SAMPLE-C"), d = ScreenerModel.drawer(list[i], a, list, i);
@@ -407,6 +407,60 @@ check("the model's file names no storage, no network, no clock and no sending he
   const src = fs.readFileSync(path.join(dir, "pages", "screener-model.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
   for (const bad of [/localStorage|sessionStorage|document\.|window\.location|indexedDB/, /\bfetch\b|XMLHttpRequest|sendBeacon/, /Date\.now|new Date\(\)|new Date\(NaN\)/, /\bpost\s*\(|replayPost|replayGet|\bApi\./, /\/api\//, /tv_summary/, /Strong (buy|sell)/])
     assert.ok(!bad.test(src), String(bad));
+});
+
+
+// ---- the review of tasks 1 and 2 (the CSV's first line and every cell, honest heads for a garbled answer, presets of another market, whole-number market cap) ---------------------------------------------
+function csvLines(text) { return text.split("\r\n").filter((l) => l !== ""); }
+// one CSV record's cells, quotes undone
+function csvCells(line) { const out = []; let cur = "", q = false; for (let i = 0; i < line.length; i++) { const ch = line[i]; if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ",") { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; }
+check("csv: the first line is one quoted cell, with the whole IST date and time of the engine's answer", () => {
+  const out = ScreenerModel.csv({}, fx().complete, NOW), first = csvLines(out.text)[0];
+  assert.ok(first.startsWith('"# Nifty 50 · ') && first.endsWith('"'), first);
+  const cells = csvCells(first); assert.strictEqual(cells.length, 1, "a spreadsheet must not split it");
+  assert.ok(cells[0].includes("Prices and fundamentals from Yahoo Finance, delayed") && cells[0].includes("prices up to 2026-12-14") && cells[0].includes("updated 15 Dec 2026, 10:30 IST"), cells[0]);
+  const later = ScreenerModel.csv({}, fx().complete, Date.parse("2027-02-01T05:00:00Z")).text; assert.strictEqual(csvLines(later)[0], first, "the same file whenever it is made");
+  const x = clone(fx().complete); x.source = 'A "quoted", source'; assert.strictEqual(csvCells(csvLines(ScreenerModel.csv({}, x, NOW).text)[0])[0].includes('A "quoted", source'), true);
+});
+check("csv: a stock that could not be read says so with the engine's reason, and every cell is guarded against being run as a formula", () => {
+  const a = clone(fx().complete), lines = csvLines(ScreenerModel.csv({all: true}, a, NOW).text), head = csvCells(lines[1]);
+  const ix = lines.slice(2).find((l) => l.startsWith("SAMPLE-X,")); const cells = csvCells(ix);
+  assert.ok(ix.includes("Could not be read") && ix.includes("LookupError: Yahoo has no price history for SAMPLE-X (sample)"), ix); assert.strictEqual(cells.length, head.length);
+  assert.strictEqual(head[head.length - 1], "Note");
+  const h = clone(fx().complete); const r0 = h.rows[0];
+  r0.name = "=HYPERLINK(1)"; r0.industry = "+cmd"; r0.band = "-1"; r0.filter_flags = "@x"; r0.pe = "-5"; r0.rsi = "\t5"; r0.price = "=1+1"; r0.ret_1y = -3.5; r0.volume = "\r2";
+  const rows = csvLines(ScreenerModel.csv({all: true}, h, NOW).text).slice(2).map(csvCells);
+  const mine = rows.find((c) => c[0] === "SAMPLE-A"), heads = csvCells(csvLines(ScreenerModel.csv({all: true}, h, NOW).text)[1]);
+  const cell = (name) => mine[heads.indexOf(name)];
+  assert.strictEqual(mine[1], "'=HYPERLINK(1)");
+  assert.strictEqual(cell("Price band"), "'-1"); assert.strictEqual(cell("Filter flags"), "'@x"); assert.strictEqual(cell("P/E"), "'-5"); assert.strictEqual(cell("RSI (14)"), "'\t5");
+  assert.strictEqual(cell("Price (₹)"), "'=1+1"); assert.strictEqual(cell("1Y %"), "-3.5", "a real negative number is a number, not text"); assert.strictEqual(cell("Volume"), "'\r2");
+  for (const l of csvLines(ScreenerModel.csv({all: true}, h, NOW).text).slice(2)) for (const c of csvCells(l)) assert.ok(!/^[=+@\t\r]/.test(c) && !/^-[^\d.]/.test(c), "unguarded: " + c);
+});
+check("presets: with no market named the answer's own market is used, as rows() does", () => {
+  const ids = (a, m) => ScreenerModel.presets(a, m).map((p) => p.id);
+  assert.deepStrictEqual(ids(fx().us), ids(fx().us, "US")); assert.ok(!ids(fx().us).includes("followed") && !ids(fx().us).includes("unflagged"));
+  assert.deepStrictEqual(ids(fx().complete), ids(fx().complete, "IN")); assert.deepStrictEqual(ids(null), ids(null, "IN"));
+});
+check("head: a missing or garbled pending, or a missing price date, is said in words and never reported ready in silence", () => {
+  const LOADING = "The engine did not say how many stocks are still loading.", DATE = "The price date is not available.";
+  for (const bad of [undefined, "3", -1, NaN, null, 1.5]) {
+    const a = clone(fx().complete); if (bad === undefined) delete a.pending; else a.pending = bad;
+    const h = ScreenerModel.head(a, NOW, "NIFTY50"); assert.ok(h.notes.includes(LOADING), String(bad) + " " + JSON.stringify(h.notes)); assert.strictEqual(ScreenerModel.complete(a), false);
+  }
+  for (const bad of [undefined, null, "", "tomorrow", 5]) {
+    const a = clone(fx().complete); if (bad === undefined) delete a.as_of; else a.as_of = bad;
+    const h = ScreenerModel.head(a, NOW, "NIFTY50"); assert.ok(h.notes.includes(DATE), String(bad) + " " + JSON.stringify(h.notes));
+  }
+  const ok = ScreenerModel.head(fx().complete, NOW, "NIFTY50"); assert.ok(!ok.notes.includes(LOADING) && !ok.notes.includes(DATE));
+  assert.ok(!ScreenerModel.head(fx().holdings_empty, NOW, "HOLDINGS").notes.includes(DATE), "an empty list has no price date to miss");
+  assert.ok(!ScreenerModel.head(fx().first, NOW, "NIFTY50").notes.includes(DATE));
+});
+check("market cap is a whole number of crore and the model has no dead branch", () => {
+  const a = clone(fx().complete); a.rows[0].market_cap_cr = 240000.6; a.rows[1].market_cap_cr = 1234567.4;
+  const cells = ScreenerModel.rows(a, {}).rows; const cap = (s) => cells.find((r) => r.symbol === s).cells.market_cap_cr.text;
+  assert.strictEqual(cap("SAMPLE-A"), "₹2,40,001 cr"); assert.strictEqual(cap("SAMPLE-B"), "₹12,34,567 cr");
+  assert.ok(!/loaded \? NA : NA/.test(fs.readFileSync(path.join(dir, "pages", "screener-model.js"), "utf8")));
 });
 
 (async () => {

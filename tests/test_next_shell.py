@@ -314,6 +314,11 @@ SCREENER_CALL = re.compile(r'Api\.get\("/api/screener\?universe=" \+ ')
 SCREENER_PAGE = re.compile(r"^pages/screener[^/]*\.js$")
 SCREENER_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b")
 SCREENER_PAGE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)")
+# Round the names rules (review of stage 8b, tasks 1 and 2): a page file reaches the engine only through ScreenerService, so no other `*Service` is named; IDEV and window are never
+# indexed by a computed name; IDEV is never copied into a variable; no Image, no assignment to the address (location, .href, .src: a download names its blob address with
+# setAttribute, and reading the hash goes through state/address.js).
+SCREENER_PAGE_BANNED_MORE = re.compile(r"\b(?!ScreenerService\b)\w+Service\b|IDEV\s*\[|window\s*\[|\bImage\s*\(|\blocation\s*\.\s*\w+\s*=(?!=)|\blocation\s*=(?!=)"
+                                       r"|\blocation\s*\.\s*(?:assign|replace)\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|=\s*(?:window\s*\.\s*)?IDEV\s*(?:;|,|\)|\n|$)")
 
 
 def _screener_problems(files):
@@ -327,7 +332,7 @@ def _screener_problems(files):
                 continue
             problems.append(f"{rel}:{n}: names {SCREENER_ROUTE} outside the screener service")
         if SCREENER_PAGE.match(rel):
-            problems += [f"{rel}: a screener page file names {m.group(0)}" for m in [SCREENER_PAGE_BANNED.search(text)] if m]
+            problems += [f"{rel}: a screener page file names {m.group(0)}" for m in [SCREENER_PAGE_BANNED.search(text) or SCREENER_PAGE_BANNED_MORE.search(text)] if m]
     svc = files.get(SCREENER_SERVICE)
     if svc is None:
         return problems + [f"{SCREENER_SERVICE}: missing"]
@@ -885,6 +890,22 @@ def test_the_screener_scan_fails_on_every_way_to_send_from_the_screener():
         "an upper-case form in a screener page": page("screener.js", 'var h = "<FORM>";'),
         "the pieces rule on the screener route": add(svc, 'var u = "/api/" + "screener";'),
         "the pieces rule on the screener route in a page": page("screener.js", 'var u = "/api/" + "screener";'),
+        "another service named in a screener page": page("screener.js", "IDEV.ApprovalsService.approve(1);"),
+        "the portfolio service in a screener page": page("screener-table.js", "var s = IDEV.PortfolioService;"),
+        "the replay service in a screener page": page("screener.js", "IDEV.ReplayService.create();"),
+        "a service named in a screener page comment": page("screener.js", "// IDEV.StrategyService"),
+        "bracket access to the Api through IDEV": page("screener.js", 'window.IDEV["A"+"pi"]["g"+"et"]("/x");'),
+        "IDEV copied into a variable": page("screener.js", "var X = IDEV;\nX.Api;"),
+        "window.IDEV copied into a variable": page("screener-table.js", "var I = window.IDEV;"),
+        "bracket access to window for fetch": page("screener.js", 'window["fe"+"tch"]("/x");'),
+        "bracket access to window for storage": page("screener.js", 'window["local"+"Storage"];'),
+        "an Image request": page("screener.js", "new Image().src = u;"),
+        "an assignment to location.href": page("screener.js", 'location.href = "/x";'),
+        "an assignment to the location": page("screener.js", 'location = "/x";'),
+        "a call to location.assign": page("screener.js", 'window.location.assign("/x");'),
+        "an assignment to an element's href": page("screener-table.js", "a.href = u;"),
+        "an assignment to an element's src": page("screener-table.js", "img.src = u;"),
+        "the model assigning the hash": page("screener-model.js", 'win.location.hash = "#x";'),
         "the screener service missing": {k: v for k, v in base.items() if k != svc},
         "a second Api.get call with the allowed shape": add(svc, 'Api.get("/api/screener?universe=" + "NIFTY50");'),
     }
@@ -894,5 +915,6 @@ def test_the_screener_scan_fails_on_every_way_to_send_from_the_screener():
     assert _post_problems(add(API_CLIENT, "// the Screener's read, GET /api/screener, is made by services/screener-service.js")) == []
     assert _post_problems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched, posted, Api is not named; no storage';")) == []
     assert _post_problems(page("screener-model.js", "var pending = 3; var label = 'still being fetched';")) == []
+    assert _post_problems(page("screener.js", "window.IDEV = window.IDEV || {};\nwindow.IDEV.ScreenerPage = api;\nvar h = String(win.location.hash); if (win.location.hash !== h) { a.setAttribute('href', u); }\nvar same = a.href === b;")) == []
     assert _post_problems(add(svc, 'var note = "reads /api/screen-x is another name";')) == []
     assert _post_problems(put("pages/screener-notes.txt", "reads /api/screener")) != []   # not a .js page file: the route rule still reads every file

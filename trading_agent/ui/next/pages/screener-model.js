@@ -138,7 +138,7 @@
       var body = fixed(v, isObj(market) && isNum(market.dec) ? market.dec : 2, indian);
       return {text: body === NA ? NA : (isObj(market) && text(market.symbol) ? market.symbol : "₹") + body, tone: "none"};
     }
-    if (c.key === "market_cap_cr") { var n = F.number(v); return {text: n === NA ? NA : "₹" + n + " cr", tone: "none"}; }
+    if (c.key === "market_cap_cr") { var n = fixed(v, c.dec === null ? 0 : c.dec, true); return {text: n === NA ? NA : "₹" + n + " cr", tone: "none"}; }
     return {text: fixed(v, c.dec === null ? 2 : c.dec, indian), tone: "none"};
   }
   function displaySymbol(s, market) {
@@ -189,6 +189,8 @@
     out.state = filling ? "loading" : rows.length === 0 ? "empty" : "ready";
     if (out.state === "empty") out.message = has(EMPTY, list) ? EMPTY[list] : "This list has no stocks.";
     if (err !== null) out.notes.push(err);
+    if (!(isNum(answer.pending) && answer.pending >= 0 && Math.floor(answer.pending) === answer.pending)) out.notes.push("The engine did not say how many stocks are still loading.");
+    if (rows.length > 0 && !(text(answer.as_of) !== null && F.day(answer.as_of) !== null)) out.notes.push("The price date is not available.");
     if (text(answer.filters_note) !== null) out.notes.push(sentence(answer.filters_note));
     var tv = tvLine(answer.tv, now);
     if (tv !== null) out.notes.push(tv);
@@ -262,7 +264,9 @@
   ]);
   function presetById(id) { return typeof id === "string" ? PRESETS.filter(function (p) { return p.id === id; })[0] || null : null; }
   function presets(answer, market) {
-    var loaded = complete(answer), data = isObj(answer) && Array.isArray(answer.rows) ? answer.rows : [], indian = market === undefined || market === null || market === "IN";
+    var loaded = complete(answer), data = isObj(answer) && Array.isArray(answer.rows) ? answer.rows : [];
+    if (market === undefined || market === null) market = isObj(answer) && isObj(answer.market) && typeof answer.market.code === "string" ? answer.market.code : "IN";
+    var indian = market === "IN";
     return PRESETS.filter(function (p) { return indian || !p.india; }).map(function (p) {
       var waiting = !loaded && p.filters.some(function (x) { return HELD.indexOf(x.col) >= 0; });
       var o = {id: p.id, label: p.label, note: waiting ? p.waits : p.note, count: null, waiting: waiting, filters: p.filters, sort: p.sort};
@@ -403,38 +407,41 @@
     var n = sizeOf(key);
     return n === null || n < BIG ? null : "Load " + titleOf(key) + " (about " + n + " stocks). The first load fetches prices and company figures from Yahoo and takes several minutes; nothing is bought or sold.";
   }
-  function csvCell(v, c) {
+  // Any text the engine sent, whatever the column, is guarded: a spreadsheet never runs a cell as a formula. A real number is written as the engine sent it (a minus sign is part of it).
+  function csvCell(v) {
     if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "";
     var s = typeof v === "boolean" ? (v ? "yes" : "no") : String(v);
-    if ((c.type === "text" || c.type === "stock") && /^[=+\-@\t\r]/.test(s)) s = "'" + s;   // a spreadsheet never runs a text cell as a formula
-    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? csvQuote(s) : s;
   }
+  function csvQuote(s) { return '"' + String(s).replace(/"/g, '""') + '"'; }
   function csvHead(c, market) { var l = labelOf(c, market); return c.type === "pct" && l.indexOf("%") < 0 ? l + " %" : l; }
   function csv(view, answer, now) {
     var data = isObj(answer) && Array.isArray(answer.rows) ? answer.rows : [];
     if (!complete(answer) || data.length === 0) return null;
     var v = normalize(view), market = isObj(answer.market) ? answer.market : null, shown = rows(answer, v).rows, cols = columnsFor(answer, v);
-    var day = istDay(answer.generated_at), plain = {type: "num"};
-    var first = "# " + (titleOf(typeof answer.universe === "string" ? answer.universe : v.list)) + " · " + (text(answer.source) || NA) + " · prices up to " + (text(answer.as_of) && F.day(answer.as_of) ? answer.as_of : NA)
-      + " · updated " + (F.isTime(answer.generated_at) ? F.ist(answer.generated_at, now) : NA);
-    var lines = [first.replace(/[\r\n]+/g, " ")];   // a comment line: what the rows are, where they come from and when
-    lines.push([csvCell("Stock", plain), csvCell("Name", plain)].concat(cols.map(function (c) { return csvCell(csvHead(c, market), plain); })).join(","));
+    var day = istDay(answer.generated_at);
+    // the first line is one quoted cell (the source has a comma in it): which list, from where, how old the prices are, and when the engine made the answer (the whole date, in IST, whenever the file is saved)
+    var first = titleOf(typeof answer.universe === "string" ? answer.universe : v.list) + " · " + (text(answer.source) || NA) + " · prices up to " + (text(answer.as_of) && F.day(answer.as_of) ? answer.as_of : NA)
+      + " · updated " + (F.isTime(answer.generated_at) ? F.ist(answer.generated_at, null) : NA);
+    var lines = [csvQuote("# " + first.replace(/[\r\n]+/g, " "))];
+    lines.push(["Stock", "Name"].concat(cols.map(function (c) { return csvHead(c, market); }), ["Note"]).map(csvCell).join(","));
     shown.forEach(function (r) {
-      lines.push([csvCell(r.symbol, COLUMNS[0]), csvCell(r.name, {type: "text"})].concat(cols.map(function (c) { return csvCell(r.values[c.key], c); })).join(","));
+      lines.push([r.symbol, r.name].concat(cols.map(function (c) { return r.values[c.key]; }), [r.failed ? UNREAD + ": " + r.reason : ""]).map(csvCell).join(","));
     });
     var stamp = day === null ? "not-known" : day.y + "-" + String(day.m).padStart(2, "0") + "-" + String(day.d).padStart(2, "0");
     return {name: "screener-" + (typeof answer.universe === "string" ? answer.universe : v.list) + "-" + stamp + ".csv", text: lines.join("\r\n") + "\r\n"};   // the engine's day, not the browser's
   }
   var SYMBOL = /^[A-Z0-9&.^=-]{1,25}$/;   // the stock page's own symbol rule (the research service's)
   function drawer(row, answer, list, index) {
-    var market = isObj(answer) && isObj(answer.market) ? answer.market : null, indian = marketIndian(market), loaded = complete(answer);
+    var market = isObj(answer) && isObj(answer.market) ? answer.market : null, indian = marketIndian(market);
     var r = isObj(row) ? row : {cells: {}}, cells = r.cells || {}, n = Array.isArray(list) ? list.length : 0;
     var tvOn = isObj(answer) && isObj(answer.tv) && answer.tv.state === "on";
     var out = {title: text(r.display) || NA, name: text(r.name), position: isNum(index) && n > 0 ? (index + 1) + " of " + n : NA, price: cells.price || {text: NA, tone: "none"}, change: cells.chg_1d || {text: NA, tone: "none"},
       figures: [], deal: null, asOf: "Prices up to " + (text(r.asOf) || NA), error: text(r.reason), spark: Array.isArray(r.spark) ? r.spark.filter(isNum) : [], link: null, linkNote: null};
     COLUMNS.forEach(function (c) {
       if (c.key === "symbol" || c.key === "price" || c.key === "chg_1d" || (c.india && !indian) || (c.tv && !tvOn)) return;
-      var cl = cells[c.key] || {text: loaded ? NA : NA};
+      var cl = cells[c.key] || {text: NA};
       out.figures.push({label: labelOf(c, market), value: cl.text});
     });
     if (Array.isArray(r.bought) && r.bought.length > 0) out.deal = "Bought by " + r.bought.join(", ") + " in a disclosed deal in the last 30 days.";
