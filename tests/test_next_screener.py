@@ -224,3 +224,25 @@ def test_every_switch_that_narrows_the_browser_check_makes_a_loud_partial_run_an
         assert _finish({name: "complete"}, ["a problem"])["code"] == 1, name   # a problem is a failure whatever the run
         assert _finish({name: ""}, [])["code"] == 0, name   # a switch that is set to nothing narrows nothing
     assert _finish({"UNRELATED_ONLY": "x"}, [])["code"] == 0   # only the switches this tool reads count
+
+
+def _node_json(expr: str):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    r = subprocess.run([node, "-e", f"const c = require('./tools/next_check.js'); console.log(JSON.stringify({expr}));"], capture_output=True, text=True, encoding="utf-8", cwd=HERE.parent)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_the_browser_checks_rating_words_catch_a_badge_a_footnote_and_a_csv_cell_and_pass_the_three_honest_texts():
+    def bad(text):
+        return _node_json(f"c.ratingProblems([{{where: 'x', text: {json.dumps(text)}}}])")
+    for text in ["Sell", "Buy", "Strong buy", "Strong sell", "Neutral", "sell", " BUY ", "Hold", "TradingView says Buy for most of these. Returns include dividends.",
+                 "Rated sell by the screen", "Followed investors' buys and a Buy", "Followed investors' sells"]:
+        assert bad(text), text
+    for text in ["Followed investors' buys", "Followed investors' recent buys", "Filter data unavailable: promoter pledges (buys are held back only by the other rules)",
+                 "Bought by a followed investor", "Held", "My holdings", "nothing is bought or sold", "Returns include dividends. This page only reads market data: nothing here places an order."]:
+        assert bad(text) == [], text
+    assert _node_json("c.csvCells('\"# Nifty 50 \u00b7 x\"\\r\\nStock,Name,Note\\r\\nA,\"Sell, now\",Buy\\r\\n')") == ["# Nifty 50 \u00b7 x", "Stock", "Name", "Note", "A", "Sell, now", "Buy"]
+    assert _node_json("c.ratingProblems(c.csvCells('Stock,Note\\r\\nA,Sell\\r\\n').map((x) => ({where: 'cell', text: x})))") != []

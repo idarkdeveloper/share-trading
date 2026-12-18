@@ -2309,6 +2309,79 @@ async function runStage8(browser, base, problems, shots) {
 const SC_ORDER_WORDS = /\b(buys?|sells?|sold|bought|order|orders|trades?|traded|practice|watch|invest|executes?|executed)\b/i;
 const SC_ALLOWED_LABELS = ["Followed investors' buys", "Followed investors' recent buys"];
 const scOrderish = (t) => SC_ORDER_WORDS.test(SC_ALLOWED_LABELS.reduce((rest, l) => rest.split(l).join(' '), String(t)));
+// Rating words (--stage8b): the engine's TradingView summary word (Buy, Sell, Strong buy, Strong sell, Neutral) is never shown, so no piece of visible text, no attribute and no cell of the exported file
+// may hold buy, buys, sell, sells, hold or neutral as a word of its own (a badge, a cell, a footnote that "says Buy", a title), except what is listed here, each exactly as it is written (it is taken
+// out of the text before the rest is tested). The first two are the labels the owner is being asked about; the third is the engine's own note when the pledges feed is down (the engine says buys are held
+// back only by the other rules: it names buys, it does not rate a stock).
+const SC_RATING = /\b(?:strong\s+)?(?:buy|buys|sell|sells|hold|neutral)\b/i;
+const SC_RATING_ALLOWED = ["Followed investors' buys", "Followed investors' recent buys", 'Filter data unavailable: promoter pledges (buys are held back only by the other rules)'];
+function ratingProblems(units) {   // units: [{where, text}]; returns one line for each that holds a rating word outside the listed texts
+  const out = [];
+  for (const u of units) {
+    const rest = SC_RATING_ALLOWED.reduce((s, a) => s.split(a).join(' '), String(u.text));
+    const m = SC_RATING.exec(rest);
+    if (m) out.push(`${u.where} holds the rating word "${m[0]}": "${String(u.text).trim().slice(0, 80)}"`);
+  }
+  return out;
+}
+function csvCells(text) {   // a small reader for the exported file: quoted cells with "" inside, lines ending in CRLF
+  const cells = []; let cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',' || c === '\n') { cells.push(cur.replace(/\r$/, '')); cur = ''; }
+    else cur += c;
+  }
+  if (cur !== '') cells.push(cur.replace(/\r$/, ''));
+  return cells;
+}
+// Every piece of visible text (each element's own text), every attribute that is not styling or an address, and the text a style gives (::before, ::after) inside the page and the open drawer.
+async function scRatingUnits(page) {
+  return page.evaluate(() => {
+    const out = [], skip = new Set(['class', 'id', 'style', 'href', 'd', 'points', 'viewBox', 'fill', 'stroke', 'stroke-width', 'x', 'y', 'width', 'height', 'transform']);
+    for (const root of [document.querySelector('#page'), document.querySelector('.detail-drawer')]) {
+      if (!root) continue;
+      const where = root.id === 'page' ? 'the page' : 'the drawer';
+      for (const e of [root, ...root.querySelectorAll('*')]) {
+        const tag = e.tagName.toLowerCase();
+        for (const n of e.childNodes) if (n.nodeType === 3 && n.textContent.trim()) out.push({ where: `${where}, <${tag}> text`, text: n.textContent });
+        for (const a of e.attributes) if (!skip.has(a.name) && a.value.trim()) out.push({ where: `${where}, <${tag}> ${a.name}`, text: a.value });
+        for (const pe of ['::before', '::after']) { const c = getComputedStyle(e, pe).content; if (c && c !== 'none' && c !== 'normal' && c !== '""') out.push({ where: `${where}, <${tag}>${pe}`, text: c }); }
+      }
+    }
+    return out;
+  });
+}
+// The sticky Stock column: at scroll position 0 no other cell's text sits under it (a wide "Not available" must not read "vailable"), and its cells are opaque, in every state of the pointer too (a cell
+// that scrolls sideways passes under it, so a see-through cell would show it).
+function stickyColumnProblems() {
+  const out = [], opaque = (c) => { const m = /rgba?\(([^)]*)\)/.exec(c); if (!m) return false; const p = m[1].split(/[,\/\s]+/).filter(Boolean); return p.length < 4 || Number(p[3]) === 1; };
+  for (const box of document.querySelectorAll('#page .table-box')) {
+    const table = box.querySelector('table'); if (!table) continue;
+    const saved = box.scrollLeft; box.scrollLeft = 0;
+    for (const row of table.rows) {
+      const first = row.cells[0]; if (!first) continue;
+      const edge = first.getBoundingClientRect().right;
+      for (const cell of [...row.cells].slice(1)) {
+        const r = document.createRange(); r.selectNodeContents(cell);
+        for (const b of r.getClientRects()) if (b.width > 0 && b.left < edge - 0.5) out.push(`text of "${cell.textContent.trim().slice(0, 30)}" starts ${(edge - b.left).toFixed(1)} px under the sticky column`);
+      }
+    }
+    box.scrollLeft = box.scrollWidth;   // as far right as it goes: whatever is under the Stock column, the Stock column is what is seen there
+    for (const cell of table.querySelectorAll('tr > :first-child')) { const r = cell.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (top && !cell.contains(top) && !(top.closest && top.closest('td, th') === cell)) out.push(`scrolled right, something is painted over a sticky cell (${top.tagName.toLowerCase()})`); }
+    box.scrollLeft = 0;
+    for (const cell of table.querySelectorAll('tr > :first-child')) { const bg = getComputedStyle(cell).backgroundColor; if (!opaque(bg)) out.push(`a sticky cell is see-through (${bg})`); }
+    box.scrollLeft = saved;
+  }
+  return [...new Set(out)];
+}
+async function scStickyCheck(page, fail) {
+  (await page.evaluate(stickyColumnProblems)).slice(0, 6).forEach((p) => fail(p));
+  const row = page.locator('#page tbody tr[data-symbol]').first();
+  if (await row.count()) { await row.hover(); (await page.evaluate(stickyColumnProblems)).slice(0, 3).forEach((p) => fail(`with the pointer on a row, ${p}`)); await page.mouse.move(0, 0); }
+}
+async function scRatingCheck(page, fail) { ratingProblems(await scRatingUnits(page)).forEach((p) => fail(p)); }
 // The strict request rules of --stage8b (st.strict): the only requests the page may make are same-origin GETs of the shell's own files (/next and its scripts, styles and icons), the shell's own reads
 // (state, approvals, freshness, search) and /api/screener?universe=<KEY> where KEY is the list the address on screen names (the frame's own address at the moment of the request) and, for a list of
 // 100 stocks or more, only after the person pressed "Load this list" (st.pressed). While a flow has left the page on purpose (st.leaving: the stock page, Overview) the fixtures of the state answer too.
@@ -2536,6 +2609,7 @@ async function screenerDrawer(page, st, fail) {
       line: a.querySelector('svg.sparkline') ? a.querySelector('svg.sparkline').getAttribute('aria-label') : null, polyTone: !!a.querySelector('svg.sparkline [data-tone], svg.sparkline.profit, svg.sparkline.loss') }; });
   if (!d) return;
   await page.waitForTimeout(200); await st.snap();
+  if (st.strict) await scRatingCheck(page, fail);   // the open drawer: the same rating words are never there
   if (st.stopped) {   // trading is already stopped: the header's Stop is there but off, and the drawer offers none (the shell's own rule: no Stop to press twice)
     if (d.hasStop) fail('the drawer offers Stop although trading is already stopped');
     if (!(await page.isVisible('#stop'))) fail('the header Stop is not visible while trading is stopped');
@@ -2589,6 +2663,7 @@ async function screenerExport(page, st, fail) {
   if (download.suggestedFilename() !== 'screener-NIFTY50-2026-12-15.csv') fail(`the file is called ${download.suggestedFilename()}`);
   if (!/^"# Nifty 50 · .*, delayed · prices up to 2026-12-14 · updated 15 Dec 2026, 10:30 IST"$/.test(first)) fail(`the first line is ${first}`);
   if (/Strong buy|Strong sell|Summary|\bNaN\b|undefined/.test(text)) fail('the file holds Summary words, NaN or undefined');
+  if (st.strict) ratingProblems(csvCells(text).map((c) => ({ where: 'a cell of the exported file', text: c }))).forEach((p) => fail(p));
   if (text.split('\r\n').filter(Boolean).length !== 8) fail(`the file holds ${text.split('\r\n').filter(Boolean).length} lines, not the comment, the heading and six stocks`);
   if (st.log.length !== n) fail(`the download sent ${st.log.length - n} requests`);
 }
@@ -2614,6 +2689,8 @@ async function screenerStrict(page, st, width, fail) {
   const html = await page.evaluate(() => ['#page', '.detail-drawer'].map((q) => { const e = document.querySelector(q); return e ? e.outerHTML : ''; }).join('\n'));
   for (const bad of [/Strong\s+buy/i, /Strong\s+sell/i, /\bSummary\b/, /\btv_summary/i]) if (bad.test(html)) fail(`the page's markup holds ${bad}`);
   if (await page.locator('#page img, #page iframe, #page script, #page object, #page embed').count()) fail('markup from engine text became an element');
+  await scRatingCheck(page, fail);
+  await scStickyCheck(page, fail);
 }
 // A stock that leaves the list while its details are open: the drawer closes by itself, focus goes to the table's heading (there is no row to give it to), the page says so in its live line, and the address
 // no longer names the stock.
@@ -2793,4 +2870,4 @@ function finish(env, problems) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { finish, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B };
+else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B };
