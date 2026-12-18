@@ -35,12 +35,16 @@ def test_each_stage_writes_only_into_its_own_folder_and_cannot_be_pointed_at_ano
 const c = require('./tools/next_check.js'), path = require('path');
 const rel = (p) => path.relative(process.cwd(), p).split(path.sep).join('/');
 const out = {};
-for (const flags of [[], ['--stage5'], ['--stage6'], ['--stage7']]) out[flags.join(' ') || 'none'] = rel(c.shotsPlan(['--shots', ...flags], {}).dir);
+for (const flags of [[], ['--stage5'], ['--stage6'], ['--stage7'], ['--stage8']]) out[flags.join(' ') || 'none'] = rel(c.shotsPlan(['--shots', ...flags], {}).dir);
 const bad = {};
 for (const [name, argv, env] of [['two stages', ['--stage5', '--stage7'], {}], ['stage 7 into stage 6', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage6'}], ['stage 7 into stage 1', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage1'}],
   ['stage 7 into a subfolder of stage 5', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage5/x'}], ['stage 7 into ../stage6', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage7/../stage6'}],
   ['stage 7 into the baseline folder', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/baseline'}], ['stage 7 into docs/design/rebuild', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild'}],
-  ['stage 7 into the repository root', ['--stage7'], {STAGE7_SHOTS: '.'}], ['stage 7 into docs', ['--stage7'], {STAGE7_SHOTS: 'docs'}], ['stage 7 into a new folder in the repository', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/mine'}]]) {
+  ['stage 7 into the repository root', ['--stage7'], {STAGE7_SHOTS: '.'}], ['stage 7 into docs', ['--stage7'], {STAGE7_SHOTS: 'docs'}], ['stage 7 into a new folder in the repository', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/mine'}], ['stage 7 into stage 8', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage8'}],
+  ['stage 8 into stage 7', ['--stage8'], {STAGE8_SHOTS: 'docs/design/rebuild/stage7'}], ['stage 8 into stage 6', ['--stage8'], {STAGE8_SHOTS: 'docs/design/rebuild/stage6'}], ['stage 8 into stage 5', ['--stage8'], {STAGE8_SHOTS: 'docs/design/rebuild/stage5'}],
+  ['stage 8 into stage 1', ['--stage8'], {STAGE8_SHOTS: 'docs/design/rebuild/stage1'}], ['stage 8 into ../stage7', ['--stage8'], {STAGE8_SHOTS: 'docs/design/rebuild/stage8/../stage7'}], ['stage 8 into a subfolder of stage 6', ['--stage8'], {STAGE8_SHOTS: 'docs/design/rebuild/stage6/x'}],
+  ['stage 8 into docs/design/rebuild', ['--stage8'], {STAGE8_SHOTS: 'docs/design/rebuild'}], ['stage 8 into the repository root', ['--stage8'], {STAGE8_SHOTS: '.'}], ['stage 8 into a new folder in the repository', ['--stage8'], {STAGE8_SHOTS: 'docs/design/rebuild/mine'}],
+  ['stage 8 with stage 7', ['--stage8', '--stage7'], {}]]) {
   try { c.shotsPlan(argv, env); bad[name] = 'allowed'; } catch (e) { bad[name] = 'refused'; }
 }
 let scratch;
@@ -50,9 +54,9 @@ console.log(JSON.stringify({out, bad, scratch}));
     r = _node(script)
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
-    assert got["out"] == {"none": "docs/design/rebuild/stage1", "--stage5": "docs/design/rebuild/stage5", "--stage6": "docs/design/rebuild/stage6", "--stage7": "docs/design/rebuild/stage7"}
+    assert got["out"] == {"none": "docs/design/rebuild/stage1", "--stage5": "docs/design/rebuild/stage5", "--stage6": "docs/design/rebuild/stage6", "--stage7": "docs/design/rebuild/stage7", "--stage8": "docs/design/rebuild/stage8"}
     assert set(got["bad"].values()) == {"refused"}, got["bad"]
-    assert got["scratch"].endswith("some-scratch-folder"), got["scratch"]   # a scratch folder outside the four is allowed
+    assert got["scratch"].endswith("some-scratch-folder"), got["scratch"]   # a scratch folder outside the five is allowed
 
 
 @needs_node
@@ -78,26 +82,46 @@ def test_stage_7_clears_only_the_strategy_pictures_it_makes(tmp_path):
     assert r.stdout.strip() == "2" and sorted(p.name for p in d.iterdir()) == ["README.md", "gallery-1440.jpg", "mystrategy-1.jpg", "overview-1440.jpg", "strategy-x.png"]
 
 
+@needs_node
+def test_stage_8_clears_only_the_replay_pictures_it_makes(tmp_path):
+    d = tmp_path / "shots"
+    d.mkdir()
+    for name in ("replay-open-stepped-1440.jpg", "replay-ended-768.jpg", "replay-1440.jpg.bak", "overview-1440.jpg", "strategy-full-1440.jpg", "replay-x.png", "myreplay-1.jpg", "README.md"):
+        (d / name).write_text(name)
+    r = _node(f"const c = require('./tools/next_check.js'); console.log(c.clearShots({json.dumps(str(d))}, c.STAGE8_FILES));")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "2" and sorted(p.name for p in d.iterdir()) == ["README.md", "myreplay-1.jpg", "overview-1440.jpg", "replay-1440.jpg.bak", "replay-x.png", "strategy-full-1440.jpg"]
+
+
 def _digest(folder: Path):
     return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
-@needs_node
-def test_a_real_stage_7_shots_run_leaves_the_other_stages_folders_byte_identical(tmp_path):
-    """The run is made on a scratch copy of the tree (its own sample dashboard, its own state folder)."""
+def _tree_copy(tmp_path):
+    """A scratch copy of the tree (its own sample dashboard, its own state folder)."""
     copy = tmp_path / "tree"
     skip = shutil.ignore_patterns(".git", "__pycache__", ".superpowers", "node_modules", ".venv", "*.pyc", ".pytest_cache", ".mypy_cache", ".ruff_cache")
 
     def ignore(folder, names):   # the top-level state folder only: trading_agent/ui/next/state/ is code
         return set(skip(folder, names)) | ({"state"} if Path(folder) == ROOT and "state" in names else set())
     shutil.copytree(ROOT, copy, ignore=ignore)
-    rebuild = copy / "docs" / "design" / "rebuild"
-    stages = {n: rebuild / n for n in ("stage1", "stage5", "stage6")}
+    return copy, copy / "docs" / "design" / "rebuild"
+
+
+def _run_shots(copy, flag, extra_env=None):
+    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    env.update(extra_env or {})
+    return subprocess.run([NODE, "tools/next_check.js", flag, "--shots"], capture_output=True, text=True, cwd=copy, env=env, timeout=900)
+
+
+@needs_node
+def test_a_real_stage_7_shots_run_leaves_the_other_stages_folders_byte_identical(tmp_path):
+    copy, rebuild = _tree_copy(tmp_path)
+    stages = {n: rebuild / n for n in ("stage1", "stage5", "stage6", "stage8")}
     assert all(p.is_dir() and any(p.glob("*.jpg")) for p in stages.values())
     before = {n: _digest(p) for n, p in stages.items()}
     shutil.rmtree(rebuild / "stage7", ignore_errors=True)
-    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
-    r = subprocess.run([NODE, "tools/next_check.js", "--stage7", "--shots"], capture_output=True, text=True, cwd=copy, env=env, timeout=900)
+    r = _run_shots(copy, "--stage7")
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
     after = {n: _digest(p) for n, p in stages.items()}
     assert after == before, "a stage 7 run changed another stage's folder"
@@ -105,3 +129,22 @@ def test_a_real_stage_7_shots_run_leaves_the_other_stages_folders_byte_identical
     assert len(made) == 16 and all(n.startswith("strategy-") for n in made) and sum((rebuild / "stage7" / n).stat().st_size for n in made) < 6 * 1024 * 1024
     assert not list((rebuild / "stage7").glob("*.png"))
 
+
+@needs_node
+def test_a_real_stage_8_shots_run_writes_only_replay_pictures_into_stage_8_and_leaves_every_other_folder_byte_identical(tmp_path):
+    """A narrow run (two states, through STAGE8_ONLY): the whole run takes ten minutes and the plan of what it may touch is the same."""
+    copy, rebuild = _tree_copy(tmp_path)
+    stages = {n: rebuild / n for n in ("stage1", "stage5", "stage6", "stage7")}
+    assert all(p.is_dir() and any(p.glob("*.jpg")) for p in stages.values())
+    before = {n: _digest(p) for n, p in stages.items()}
+    keep = rebuild / "stage8" / "README.md"
+    readme = keep.read_bytes() if keep.exists() else None
+    (rebuild / "stage8" / "not-a-replay-picture.jpg").write_bytes(b"x")   # survives: only replay-*.jpg is cleared
+    r = _run_shots(copy, "--stage8", {"STAGE8_ONLY": "open-stepped,ended"})
+    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    assert {n: _digest(p) for n, p in stages.items()} == before, "a stage 8 run changed another stage's folder"
+    made = sorted(p.name for p in (rebuild / "stage8").glob("replay-*.jpg"))
+    assert made == sorted(f"replay-{n}-{w}.jpg" for n in ("open-stepped", "ended") for w in (1440, 1024, 768)), made
+    assert (rebuild / "stage8" / "not-a-replay-picture.jpg").exists()
+    assert readme is None or keep.read_bytes() == readme
+    assert not list((rebuild / "stage8").glob("*.png"))

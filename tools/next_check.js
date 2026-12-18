@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
 //   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
@@ -25,25 +25,30 @@ const ROOT = path.join(__dirname, '..');
 const SHOTS = process.argv.includes('--shots');
 const STAGE5 = process.argv.includes('--stage5');
 const STAGE7 = process.argv.includes('--stage7');   // the Strategy lab, fixture-fed (see "Stage 7" below)
+const STAGE8 = process.argv.includes('--stage8');   // Replay, every state, fixture-fed (see "Replay (stage 8a)" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
 const ARG_BASE = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const OUT = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage1');
 const OUT5 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage5');
 const OUT6 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage6');
 const OUT7 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage7');
+const OUT8 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8');
+const QUALITY8 = 32;   // stage 8 pictures: long full pages, kept under 6 MB in all
 const QUALITY7 = 45;   // stage 7 pictures: very long full pages, kept under 6 MB in all
 // Where --shots writes, and what it may remove. A run writes only into the folder of its own stage (stage 1 with no stage flag), clears only the .jpg files directly inside it and can never be
 // pointed at another stage's folder: STAGE7_SHOTS may name a scratch folder, not one of the four. tests/test_next_shots_guard.py runs this against a scratch copy of the tree.
 function shotsPlan(argv, env) {
-  const flags = ['--stage5', '--stage6', '--stage7'].filter((f) => argv.includes(f));
+  const flags = ['--stage5', '--stage6', '--stage7', '--stage8'].filter((f) => argv.includes(f));
   if (flags.length > 1) throw new Error('give at most one --stageN flag');
-  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7 }[flags[0]] || OUT;
-  const dir = flags[0] === '--stage7' && env.STAGE7_SHOTS ? path.resolve(env.STAGE7_SHOTS) : own;
-  if (dir !== own && [OUT, OUT5, OUT6, OUT7].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
-  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : /\.jpg$/ };
+  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8 }[flags[0]] || OUT;
+  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
+  const dir = scratch ? path.resolve(scratch) : own;
+  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS and STAGE8_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : /\.jpg$/ };
 }
 const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
+const STAGE8_FILES = /^replay-[^/\\]*\.jpg$/;   // so does stage 8
 function clearShots(dir, pattern) {
   pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
@@ -52,6 +57,7 @@ function clearShots(dir, pattern) {
   return n;
 }
 let SHOTS_DIR7 = OUT7;
+let SHOTS_DIR8 = OUT8;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const QUALITY = 70;
@@ -176,7 +182,7 @@ function markControls() {
   const sel = 'a[href], button, input, select, textarea, [tabindex]';
   const els = Array.from(document.querySelectorAll(sel)).filter((e) => {
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
-    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !e.disabled && e.getAttribute('tabindex') !== '-1' && !e.closest('[hidden]') && !(e.closest('details:not([open])') && !e.closest('summary'));
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !e.disabled && e.getAttribute('tabindex') !== '-1' && !e.closest('[hidden]') && !e.closest('[inert]') && !(e.closest('details:not([open])') && !e.closest('summary'));
   });
   window.__shadow = {};
   els.forEach((e, i) => { e.setAttribute('data-chk', String(i)); window.__shadow[i] = getComputedStyle(e).boxShadow; });
@@ -270,9 +276,11 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   if (await page.isDisabled('#stop') && !(st && st.stopped)) fail('the Stop button is disabled on a dashboard that is not halted');
   if (!(await page.textContent('#page')).trim()) fail('the page area is empty');
 
-  const file = st ? path.join(OUT5, `${id}-${st.name}-${width}.jpg`) : path.join(OUT, `${id}-${width}.jpg`);
+  if (st && st.early) await st.early(page, fail);   // stage 8: the flow of the state (a form filled, a box opened, a step running) runs before the picture and the checks below
+  const file = st && st.shotFile ? st.shotFile(width) : st ? path.join(OUT5, `${id}-${st.name}-${width}.jpg`) : path.join(OUT, `${id}-${width}.jpg`);
   if (SHOTS && (!st || st.shoot(width))) {
-    await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: QUALITY });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: st && st.quality ? st.quality : QUALITY });
     shots.push(file);
   }
 
@@ -292,32 +300,37 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); window.scrollTo(0, 0); });
   const reached = new Set();
   let firstStop = null, skipBox = null;
-  for (let k = 0; k < controls.length * 2 + 12; k++) {
-    await page.keyboard.press('Tab');
-    const f = await page.evaluate(focusState);
-    if (f.none) { if (reached.size >= controls.length) break; continue; }
-    if (firstStop === null) {
-      firstStop = f;
-      skipBox = await page.evaluate(() => { const l = document.querySelector('.skip-link'); if (!l || document.activeElement !== l) return null; const r = l.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: window.innerWidth }; });
+  if (st && st.dialog) {   // stage 8: a confirmation is open and the page behind it cannot be reached; the box's own buttons are checked instead
+    await r8DialogChecks(page, fail, st);
+    if (st.dialogChecks) await st.dialogChecks(page, fail);
+  } else {
+    for (let k = 0; k < controls.length * 2 + 12; k++) {
+      await page.keyboard.press('Tab');
+      const f = await page.evaluate(focusState);
+      if (f.none) { if (reached.size >= controls.length) break; continue; }
+      if (firstStop === null) {
+        firstStop = f;
+        skipBox = await page.evaluate(() => { const l = document.querySelector('.skip-link'); if (!l || document.activeElement !== l) return null; const r = l.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: window.innerWidth }; });
+      }
+      if (f.i !== null) reached.add(f.i);
+      // a visible outline, or a box-shadow that is different from the one the control had before it was focused
+      const ring = f.style !== 'none' && f.width > 0 && f.alpha > 0;
+      const shadow = f.shadow && f.shadow !== 'none' && f.shadow !== f.before;
+      if (!ring && !shadow) fail(`no visible focus outline on ${f.tag}`);
     }
-    if (f.i !== null) reached.add(f.i);
-    // a visible outline, or a box-shadow that is different from the one the control had before it was focused
-    const ring = f.style !== 'none' && f.width > 0 && f.alpha > 0;
-    const shadow = f.shadow && f.shadow !== 'none' && f.shadow !== f.before;
-    if (!ring && !shadow) fail(`no visible focus outline on ${f.tag}`);
-  }
-  controls.forEach((c) => { if (!reached.has(c.i)) fail(`Tab never reached ${c.what}`); });
-  if (!firstStop || firstStop.tag !== 'a' || !firstStop.skip) fail(`the first thing Tab reaches is ${firstStop ? firstStop.tag : 'nothing'}, not the "Skip to content" link`);
-  else {
-    // it is visible once focused, and using it moves focus to the page area without changing the address
-    const box = skipBox;
-    if (!box || box.top < 0 || box.bottom <= 0 || box.left < 0 || box.right > box.w) fail('the skip link is not visible on screen while it has focus');
-    const before = await page.evaluate(() => location.hash);
-    await page.focus('.skip-link'); await page.keyboard.press('Enter');
-    const after = await page.evaluate(() => ({ hash: location.hash, id: document.activeElement && document.activeElement.id, title: document.getElementById('title').textContent }));
-    if (after.hash !== before) fail(`the skip link changed the address from "${before}" to "${after.hash}"`);
-    if (after.id !== 'page') fail(`the skip link did not move focus to the page area (focus is on "${after.id}")`);
-    if (after.title !== title) fail(`the skip link changed the page ("${title}" to "${after.title}")`);
+    controls.forEach((c) => { if (!reached.has(c.i)) fail(`Tab never reached ${c.what}`); });
+    if (!firstStop || firstStop.tag !== 'a' || !firstStop.skip) fail(`the first thing Tab reaches is ${firstStop ? firstStop.tag : 'nothing'}, not the "Skip to content" link`);
+    else {
+      // it is visible once focused, and using it moves focus to the page area without changing the address
+      const box = skipBox;
+      if (!box || box.top < 0 || box.bottom <= 0 || box.left < 0 || box.right > box.w) fail('the skip link is not visible on screen while it has focus');
+      const before = await page.evaluate(() => location.hash);
+      await page.focus('.skip-link'); await page.keyboard.press('Enter');
+      const after = await page.evaluate(() => ({ hash: location.hash, id: document.activeElement && document.activeElement.id, title: document.getElementById('title').textContent }));
+      if (after.hash !== before) fail(`the skip link changed the address from "${before}" to "${after.hash}"`);
+      if (after.id !== 'page') fail(`the skip link did not move focus to the page area (focus is on "${after.id}")`);
+      if (after.title !== title) fail(`the skip link changed the page ("${title}" to "${after.title}")`);
+    }
   }
   const shotNote = SHOTS && (!st || st.shoot(width)) ? path.basename(file) + ' ' + (fs.statSync(file).size / 1024).toFixed(0) + ' KB' : 'no screenshot';
   if (st) {
@@ -1763,6 +1776,7 @@ function narrowCellLines() {
   return out;
 }
 async function replay8Checks(page, st, width, fail) {
+  if (st.stage8) { if (st.after) await st.after(page, fail); return stage8Checks(page, st, width, fail); }
   if (st.interact) await st.interact(page, fail);   // (after the badge check has left the page and come back: that draws the page afresh)
   const text = await page.evaluate(() => document.body.innerText), isOpen = st.name === 'open' || st.name === 'tools-open' || st.name === 'ask-open';
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/, /\dNot available/, /Not available\w/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
@@ -1842,9 +1856,422 @@ async function runReplay8(browser, base, problems, shots) {
   }
 }
 
+// ===================== Replay (stage 8a): --stage8, every Replay state at 1440, 1024 and 768 px from the engine-built fixtures ==========================================================
+// Every GET the page makes is answered by this tool (page.route) from tests/fixtures/next/replay-home.json, replay-trial.json, replay-tools.json and the overview fixture's state; a GET with no
+// fixture fails the run, so does any request to another origin. A POST is answered only when the state lists it (the Start of a replay, a step, an order, Sell all, auto-sell, End, a tool, an Ask):
+// the answer comes from the fixtures, the body is recorded, and the state says exactly which POSTs it expects. Any other POST fails the run and is aborted. The Stop button is never pressed.
+// Besides the checks every page gets (sideways scroll, contrast, Tab, outlines, touch targets, duplicate ids) each state checks: no "Loading…" left, no NaN/undefined/null, no table cell wrapped to a
+// sliver, a scroll cue on a table wider than its box, the Replay badge beside the engine's own mode badge, the Stop button, nothing in browser storage, and the request log (see r8Verify).
+// With --shots the pictures go ONLY to docs/design/rebuild/stage8 (replay-<state>-<width>.jpg); the other stages' folders are never opened for writing (see shotsPlan).
+const HOME_FIX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'replay-home.json'), 'utf8'));
+const R8_READ = /^\/replay\/api\/(?:meta|trials|job\/[1-9][0-9]{0,8}|trial\/[a-z0-9-]{1,40}(?:\/(?:lookup|news|deals|deals-summary|size|cost|tools))?)$/;   // the page's own read list (services/api-client.js)
+const R8_SHELL_READS = ['/api/state', '/api/approvals', '/api/freshness', '/api/search'];
+const R8_HOSTILE_NAME = '<img src=x onerror=alert(1)>';
+// A copy of a fixture answer for the PICTURES: the engine fixtures keep one hostile replay name and one hostile Claude summary on purpose (the plain run and the harness test them); a picture shows the plain sample names.
+function r8Clean(obj, name, slug) {
+  return JSON.parse(JSON.stringify(obj).split(R8_HOSTILE_NAME + ' ').join('').split('img-src-x-onerror-alert-1').join(slug).split(R8_HOSTILE_NAME).join(name));
+}
+const R8_NOW = '2026-12-15T05:00:00+00:00';
+function r8State(over) {
+  const s = FX('overview-live').state;
+  return Object.assign(s, { now: R8_NOW, halt: null, running_jobs: [] }, over || {});
+}
+const r8Json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) });
+function r8Gate() { let go; const wait = new Promise((r) => { go = r; }); return { wait, go }; }
+function r8Handler(st) {
+  return (origin, fail) => async (route) => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname;
+    if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
+    const api = p.startsWith('/api/') || p.startsWith('/replay/api/');
+    if (!api) { if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${p}`); return route.abort(); } return route.continue(); }
+    let body = null;
+    if (r.method() === 'POST') { try { body = JSON.parse(r.postData() || '{}'); } catch (e) { body = { unreadable: r.postData() }; } }
+    st.log.push({ method: r.method(), path: p, search: u.search, body });
+    if (r.method() === 'POST') {
+      const h = (st.postAnswers || []).find((x) => x.re.test(p));
+      if (!h) { fail(`blocked POST ${p} ${JSON.stringify(body)}`); return route.abort(); }
+      return h.answer(route, body, u);
+    }
+    if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${p}`); return route.abort(); }
+    const a = st.answers[p];
+    if (a === undefined) { fail(`no fixture for GET ${p}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
+    const v = typeof a === 'function' ? a(u) : a;
+    if (v && v.__error) return r8Json(route, v.__error.status, { error: v.__error.message });
+    return r8Json(route, 200, v);
+  };
+}
+// The GET answers of one replay (or of the home when `snap` is null). `st.snap` may be changed by a flow (a step moves the day, an ask adds an answer).
+function r8Answers(st, o) {
+  const fx = REPLAY_FIX(), tl = REPLAY_TOOLS_FIX(), hm = HOME_FIX();
+  const A = { ...overviewAnswers('live'), '/api/state': () => r8State(st.stateOver),   // (the shell's own reads, and the Overview's for the badge check, which leaves the page and comes back)
+    '/api/search': () => [{ symbol: 'SAMPLE-A', name: 'Sample Company A' }, { symbol: 'SAMPLE-B', name: 'Sample Company B' }],
+    '/replay/api/meta': o.meta || hm.meta_ready, '/replay/api/trials': () => (o.trials ? o.trials : hm.trials) };
+  if (st.snap) {
+    const slug = st.snap.trial.slug;
+    Object.assign(A, { [`/replay/api/trial/${slug}`]: () => st.snap, [`/replay/api/trial/${slug}/deals-summary`]: o.followed || fx.followed,
+      [`/replay/api/trial/${slug}/deals`]: (u) => (u.searchParams.get('ticker') ? tl.deals_stock : fx.deals), [`/replay/api/trial/${slug}/tools`]: () => (st.toolsRan ? tl.tools : tl.tools_none),
+      [`/replay/api/trial/${slug}/lookup`]: () => (o.tools ? tl.lookup : fx.lookup_price), [`/replay/api/trial/${slug}/news`]: tl.news, [`/replay/api/trial/${slug}/size`]: tl.size, [`/replay/api/trial/${slug}/cost`]: tl.cost });
+  }
+  Object.assign(A, o.extra || {});
+  return A;
+}
+const r8Wait = (page, fail, sel, what, ms) => page.waitForSelector(sel, { timeout: ms || 8000 }).then(() => true).catch(() => { fail(`${what} did not appear`); return false; });
+const r8Post = (st, re, answer) => { st.postAnswers.push({ re, answer }); };
+const R8_STEP = /^\/replay\/api\/trial\/[a-z0-9-]+\/step$/, R8_ORDER = /\/order$/, R8_AUTO = /\/auto-stop$/, R8_END = /\/end$/, R8_TOOL = /\/tool$/, R8_ASK = /\/ask$/, R8_START = /^\/replay\/api\/trials$/;
+const R8_SEC = (id) => `[data-section="${id}"]`;
+
+// Builds one state. `def.make(st, fixtures)` fills in st.snap, st.hash, st.kind and the flows (early: before the pictures and the generic checks; after: once they are done).
+function r8Build(def, size) {
+  const fx = REPLAY_FIX(), tl = REPLAY_TOOLS_FIX(), hm = HOME_FIX();
+  const st = { name: def.name, stage8: true, kind: def.kind || 'open', answers: null, allow: def.allow || [], clock: null, log: [], postAnswers: [], expectPosts: [], expectAsk: 0, hash: 'replay', stopped: !!def.stopped, dialog: !!def.dialog,
+    quality: QUALITY8, shoot: (w) => (def.shotWidths || []).includes(w), shotFile: (w) => path.join(SHOTS_DIR8, `replay-${def.name}-${w}.jpg`) };
+  const o = def.make(st, { fx, tl, hm, size }) || {};
+  st.answers = r8Answers(st, o);
+  st.handler = r8Handler(st);
+  const early = st.flow, after = st.afterFlow;
+  st.early = async (page, fail) => {
+    st.log.length = 0;   // the page was drawn afresh by the badge check: what counts is what happens from here
+    if (early) await early(page, fail);
+    await dismissToasts(page);
+    await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); window.scrollTo(0, 0); });   // Tab starts from the top of the page again
+  };
+  st.after = after;
+  return st;
+}
+// The request log: only the shell's own reads, the replay reads on the page's own list, and exactly the POSTs the state expects. Never more than one ask, and one only where the state is the confirmed Ask.
+function r8Verify(st, fail) {
+  const posts = st.log.filter((e) => e.method === 'POST');
+  for (const e of st.log) {
+    if (e.method === 'GET' && (R8_SHELL_READS.includes(e.path) || R8_READ.test(e.path))) continue;
+    if (e.method === 'POST') continue;
+    fail(`a request outside the allowed list: ${e.method} ${e.path}`);
+  }
+  const got = posts.map((e) => [e.path.replace(/^\/replay\/api\//, ''), e.body]);
+  if (JSON.stringify(got) !== JSON.stringify(st.expectPosts)) fail(`the POSTs of this state were ${JSON.stringify(got)}, expected ${JSON.stringify(st.expectPosts)}`);
+  const asks = posts.filter((e) => /\/ask$/.test(e.path)).length;
+  if (asks !== st.expectAsk) fail(`${asks} ask POST(s) in a state that expects ${st.expectAsk}`);
+  if (st.noJobRead && st.log.some((e) => /\/replay\/api\/job\//.test(e.path))) fail('a job was read after a refusal (a refused job is never followed)');
+}
+
+// Common checks of every stage 8 state (called from replay8Checks).
+async function stage8Checks(page, st, width, fail) {
+  const text = await page.evaluate(() => document.body.innerText);
+  if (process.env.STAGE8_DUMP && width === 1440) fs.writeFileSync(path.join(process.env.STAGE8_DUMP, `${st.name}.txt`), text);   // (for the person writing the checks: what each state says)
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/, /\dNot available/, /Not available\w/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
+  (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
+  (await page.evaluate(narrowCellLines)).slice(0, 8).forEach((t) => fail(`a table cell is wrapped to a sliver: ${t}`));
+  if (!(await page.isVisible('#stop'))) fail('the Stop button is not visible');
+  if (!(await page.textContent('#mode')).trim()) fail('the engine\'s mode badge is empty');
+  if (await page.locator('form').count()) fail('a <form> is on the page');
+  if (await page.locator('#page img, #page iframe, #page script').count()) fail('markup from engine text became an element');
+  const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (store.local.some((k) => k !== 'liveSeen') || store.session.length || store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(store)}`);
+  if (/\bExecute\b/.test(text)) fail('wording that could be mistaken for a real order: "Execute"');
+  const names = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((e) => e.getAttribute('data-section')));
+  if (st.kind === 'open' || st.kind === 'ended') {
+    for (const want of ['rp-head', 'rp-tiles', 'rp-race', 'rp-summary', 'rp-you', 'rp-order', 'rp-deals', 'rp-picks', 'rp-tools', 'rp-lookup', 'rp-size', 'rp-cost', 'rp-claude']) if (!names.includes(want)) fail(`the replay view has no ${want} section`);
+    if (!text.includes('Claude was trained on data after most replay dates, so an answer here may use hindsight. Its replay record is shown for interest only and is never a reason to trust it with real money.')) fail('the hindsight warning is missing');
+    if (st.kind === 'ended') {
+      for (const want of ['rp-score', 'rp-next', 'rp-followed']) if (!names.includes(want)) fail(`the ended replay has no ${want} section`);
+      const ctl = await page.locator('button[data-step], button[data-action="end"], button[data-action="place"], button[data-sell-all], button[data-action="autosell"], button[data-action="runsignal"], button[data-action="runfactor"], button[data-action="ask"]:not([disabled])').count();
+      if (ctl) fail(`the ended replay still shows ${ctl} control(s) that change a replay`);
+      if (await page.locator('[data-section="rp-order"] input').count()) fail('the ended replay still shows an order box');
+    }
+  }
+  if (st.kind === 'home' && (await page.locator('button[data-action="start"]').count()) !== 1) fail('the home has no Start replay button');
+  if (st.verify) await st.verify(page, fail, text);
+  r8Verify(st, fail);
+}
+// The confirmation box itself: its rows, its two buttons, the Stop button beside them, Tab staying inside it; nothing is sent by looking at it.
+async function r8DialogChecks(page, fail, st) {
+  const d = page.locator('dialog[open]');
+  if ((await d.count()) !== 1) { fail('expected exactly one open confirmation'); return; }
+  const info = await page.evaluate(() => { const e = document.querySelector('dialog[open]'); const r = e.getBoundingClientRect(); return { sw: e.scrollWidth, cw: e.clientWidth, left: r.left, right: r.right, win: window.innerWidth, confirm: !!e.querySelector('.dialog-confirm'), cancel: !!e.querySelector('.dialog-cancel'), stop: !!e.querySelector('.dialog-stop'), disabled: e.querySelector('.dialog-confirm') ? e.querySelector('.dialog-confirm').disabled : null }; });
+  if (!info.confirm || !info.cancel) fail('the confirmation lacks its Confirm or Cancel button');
+  if (!info.stop) fail('the confirmation has no Stop button');
+  if (info.sw > info.cw + 1 || info.left < 0 || info.right > info.win) fail(`the confirmation overflows (scroll ${info.sw}/${info.cw}, box ${Math.round(info.left)}..${Math.round(info.right)} of ${info.win})`);
+  const seen = new Set();
+  for (let k = 0; k < 12; k++) {
+    await page.keyboard.press('Tab');
+    const f = await page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return null; const cs = getComputedStyle(a); return { inside: !!a.closest('dialog[open]'), cls: a.className, ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0, shadow: cs.boxShadow !== 'none' }; });
+    if (!f) continue;
+    if (!f.inside) fail(`Tab left the confirmation (on ${f.cls})`);
+    if (!f.ring && !f.shadow) fail(`no visible focus outline inside the confirmation on ${f.cls}`);
+    seen.add(String(f.cls).split(/\s+/).find((c) => /^dialog-/.test(c)) || f.cls);
+  }
+  for (const want of ['dialog-confirm', 'dialog-cancel', 'dialog-stop']) if (!seen.has(want) && !(want === 'dialog-confirm' && info.disabled)) fail(`Tab never reached ${want} in the confirmation`);
+  return info;
+}
+
+// ---- the states ----
+const R8_ALL = [1440, 1024, 768];
+const r8Open = (st, snap) => { st.snap = snap; st.hash = `replay?r=${snap.trial.slug}`; };
+const r8Fill = async (page, id, value) => { await page.fill(id, value); };
+const R8_NEW = { name: 'Sample replay four', start: '2021-03-15', cash: '250000' };
+async function r8FillNew(page) {
+  await page.fill('#rp-n-name', R8_NEW.name); await page.fill('#rp-n-start', R8_NEW.start); await page.fill('#rp-n-cash', R8_NEW.cash);
+  await page.waitForTimeout(150);
+}
+const R8_NEW_BODY = { name: R8_NEW.name, start: R8_NEW.start, cash: 250000, universe: 'NIFTYMIDCAP150', top: 10, dividends: 'reinvest' };   // (the form's own defaults for the rest)
+async function r8TypeOrder(page, fail, qty) {
+  const sec = R8_SEC('rp-order');
+  await page.fill(`${sec} #rp-o-symbol`, 'SAMPLE-A');
+  await page.waitForTimeout(700);   // the price under the box (350 ms) and the search (250 ms)
+  await page.fill(`${sec} #rp-o-qty`, String(qty));
+}
+async function r8Place(page, fail) { await page.click(`${R8_SEC('rp-order')} button[data-action="place"]`); await r8Wait(page, fail, 'dialog[open]', 'the order confirmation'); }
+const r8Cancel = async (page) => { await page.click('dialog[open] .dialog-cancel'); await page.waitForTimeout(250); };
+
+function r8Defs() {
+  const D = [];
+  const def = (name, widths, shot, kind, make, extra) => D.push(Object.assign({ name, widths, shotWidths: shot, kind, make }, extra || {}));
+  // ---------------- the home ----------------
+  def('home-empty', R8_ALL, [1440], 'home', (st, f) => ({ trials: [] }));
+  def('home-list', R8_ALL, [1440], 'home', (st, f) => ({ trials: r8Clean(f.hm.trials, 'Sample replay three', 'sample-replay-three') }));
+  def('home-new-filled', R8_ALL, [1440], 'home', (st, f) => {
+    st.flow = async (page, fail) => { await r8FillNew(page); };
+    st.verify = async (page, fail) => { if ((await page.inputValue('#rp-n-name')) !== R8_NEW.name) fail('the typed name is not in the box'); };
+    return { trials: r8Clean(f.hm.trials, 'Sample replay three', 'sample-replay-three') };
+  });
+  def('home-start-refused', R8_ALL, [1440], 'home', (st, f) => {   // the engine refuses the start (a step is running): the answer is a finished job with ok false; the page says so and never reads the job
+    st.noJobRead = true;
+    r8Post(st, R8_START, (route) => r8Json(route, 202, f.hm.create_refused));
+    st.expectPosts = [['trials', R8_NEW_BODY]];
+    st.flow = async (page, fail) => { await r8FillNew(page); await page.click('button[data-action="start"]'); await page.waitForFunction(() => /still running/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => fail('the refusal was not shown')); };
+    st.verify = async (page, fail, text) => { if (!/A replay step is still running/.test(text)) fail('the engine\'s refusal words are not shown'); if (await page.locator('button[data-action="start"][disabled]').count()) fail('Start stays off after a refusal'); };
+    return { trials: r8Clean(f.hm.trials, 'Sample replay three', 'sample-replay-three') };
+  });
+  def('home-start-unknown', R8_ALL, [1440], 'home', (st, f) => {   // the answer arrives but cannot be read: the page does not know whether it started, says so, reads the list again and never resends
+    r8Post(st, R8_START, (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'not json' }));
+    st.expectPosts = [['trials', R8_NEW_BODY]];
+    st.flow = async (page, fail) => { await r8FillNew(page); await page.click('button[data-action="start"]'); await page.waitForFunction(() => /may have started/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => fail('the unknown-outcome words were not shown')); await page.waitForTimeout(300); };
+    st.verify = async (page, fail, text) => { if (!/Look for it in the list before starting another/.test(text)) fail('the unknown-outcome line does not send the person to the list'); };
+    return { trials: r8Clean(f.hm.trials, 'Sample replay three', 'sample-replay-three') };
+  });
+  def('home-start-ok', R8_ALL, [], 'any', (st, f) => {   // the start job is polled to done and the new replay opens
+    const job = Object.assign({}, f.hm.create_done, { id: f.hm.create_job.id, started_at: f.hm.create_job.started_at });
+    r8Post(st, R8_START, (route) => r8Json(route, 202, f.hm.create_job));
+    const fresh = r8Clean(f.fx.fresh, 'Sample replay one', 'sample-replay-one');
+    st.expectPosts = [['trials', R8_NEW_BODY]];
+    st.flow = async (page, fail) => { await r8FillNew(page); await page.click('button[data-action="start"]'); await page.waitForFunction(() => /^#replay\?r=sample-replay-one/.test(location.hash), null, { timeout: 12000 }).catch(() => fail('the finished start did not open the new replay')); await r8Wait(page, fail, R8_SEC('rp-head'), 'the new replay'); st.snap = fresh; };
+    st.verify = async (page, fail) => { if (!/sample-replay-one/.test(await page.evaluate(() => location.hash))) fail('the address does not name the new replay'); };
+    return { trials: [], extra: { '/replay/api/trial/sample-replay-one': () => fresh, '/replay/api/trial/sample-replay-one/deals-summary': f.fx.followed_none, '/replay/api/trial/sample-replay-one/deals': f.fx.deals, '/replay/api/trial/sample-replay-one/tools': {}, [`/replay/api/job/${job.id}`]: job } };
+  });
+  // ---------------- an open replay ----------------
+  def('open-fresh', R8_ALL, [1440], 'open', (st, f) => { r8Open(st, r8Clean(f.fx.fresh, 'Sample replay one', 'sample-replay-one')); });
+  def('open-stepped', R8_ALL, R8_ALL, 'open', (st, f) => { r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one')); });
+  def('open-hostile', R8_ALL, [], 'open', (st, f) => { r8Open(st, f.fx.stepped); });   // engine text with markup in the replay name, a holding... shown as text (no picture: the markup is on the page)
+  def('open-step-running', R8_ALL, [1440], 'open', (st, f) => {   // +1 month pressed: the buttons go off, the progress line shows, the job is polled; then the new day
+    const fresh = r8Clean(f.fx.fresh, 'Sample replay one', 'sample-replay-one'), stepped = r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one');
+    r8Open(st, fresh);
+    r8Post(st, R8_STEP, (route) => r8Json(route, 202, f.fx.step_job));
+    st.expectPosts = [['trial/sample-replay-one/step', { by: 'month' }]];
+    const jobId = f.fx.step_job.id;
+    const done = Object.assign({}, f.fx.step_done), running = Object.assign({}, f.fx.step_running);
+    st.release = false;
+    const extra = { [`/replay/api/job/${jobId}`]: () => { if (st.release) { st.snap = stepped; return done; } return running; } };
+    st.flow = async (page, fail) => {
+      await page.click('button[data-step="month"]');
+      await page.waitForFunction(() => /rebalancing the agent on 2026-07-01/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => fail('the progress line of the running step never showed'));
+      if ((await page.locator('button[data-step]:not([disabled])').count()) !== 0) fail('a step button is still on while a step runs');
+      if (!(await page.locator('button[data-action="end"][disabled]').count())) fail('End is still on while a step runs');
+    };
+    st.afterFlow = async (page, fail) => {
+      st.release = true;
+      await page.waitForFunction(() => document.querySelector('[data-day="2026-08-01"]'), null, { timeout: 12000 }).catch(() => fail('the page never moved to the new day'));
+      await page.waitForTimeout(300);
+      if ((await page.locator('button[data-step]:not([disabled])').count()) !== 3) fail('the step buttons did not come back after the step');
+    };
+    return { extra };
+  });
+  def('open-409', R8_ALL, [1440], 'open', (st, f) => {   // the server says a step is already running (409): its words are shown and the press is not retried
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
+    r8Post(st, R8_STEP, (route) => r8Json(route, 409, { error: f.fx.busy.__error.message }));
+    st.expectPosts = [['trial/sample-replay-one/step', { by: 'week' }]];
+    st.flow = async (page, fail) => {
+      await page.click('button[data-step="week"]');
+      await page.waitForFunction((m) => document.body.innerText.includes(m), f.fx.busy.__error.message, { timeout: 8000 }).catch(() => fail('the 409 words of the server were not shown'));
+      await page.waitForTimeout(1500);   // a retry would show up in the log
+    };
+  }, { allow: [{ path: '/replay/api/trial/sample-replay-one/step', status: 409 }] });
+  def('open-held', R8_ALL, [1440], 'open', (st, f) => {   // a research tool job is running on the server: every change on this page is held
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
+    st.stateOver = { running_jobs: [Object.assign({}, f.fx.state_running.running_jobs[0], { kind: 'replay_tool', label: 'A replay tool', message: 'running the signal lab' })] };
+    st.verify = async (page, fail, text) => {
+      if (!/A replay job is running on the dashboard \(it may be for another replay\): Running now/.test(text)) fail('the held page does not say a replay job is running, maybe another replay\'s');
+      if (await page.locator(`${R8_SEC('rp-claude')} button[data-action="ask"]:not([disabled])`).count()) fail('the Ask button is on while a job holds the page');
+      if ((await page.locator('button[data-step]:not([disabled])').count()) !== 0) fail('a step button is on while a job holds the page');
+      if ((await page.locator('button[data-action="end"]:not([disabled])').count()) !== 0) fail('End is on while a job holds the page');
+      if ((await page.locator('button[data-action="runsignal"]:not([disabled])').count()) !== 0) fail('a tool button is on while a job holds the page');
+    };
+  });
+  def('open-stopped', R8_ALL, [1440], 'open', (st, f) => {   // trading is stopped: the header says so, Replay keeps working, a line says Replay is practice only
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
+    st.stateOver = { halt: f.fx.state_halted.halt };
+    st.stopped = true;
+    st.verify = async (page, fail, text) => {
+      if (!/STOPPED|stopped/.test(await page.textContent('#mode'))) fail(`the header does not say trading is stopped: "${await page.textContent('#mode')}"`);
+      if (!/Replay uses practice money and past prices only/.test(text)) fail('the stopped page does not say Replay is practice only');
+      if ((await page.locator('button[data-step]:not([disabled])').count()) !== 3) fail('Replay stopped working while trading is stopped');
+    };
+  });
+  // ---------------- the desk ----------------
+  def('desk-suspended', R8_ALL, [1440], 'open', (st, f) => {
+    r8Open(st, r8Clean(f.fx.stepped_suspended, 'Sample replay one', 'sample-replay-one'));
+    st.verify = async (page, fail, text) => { if (!/suspended or delisted/i.test(text)) fail('the suspended holding is not marked'); if (await page.locator('button[data-sell-all]').count()) fail('Sell all is offered for a suspended holding'); };
+  });
+  def('order-confirm', R8_ALL, [1440], 'open', (st, f) => {   // Place with shares typed: the box lists what will happen; Cancel sends nothing
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one')); st.dialog = true;
+    st.flow = async (page, fail) => { await r8TypeOrder(page, fail, 3); await r8Place(page, fail); };
+    st.dialogChecks = async (page, fail) => {
+      const t = await page.locator('dialog[open]').innerText();
+      for (const want of ['SAMPLE-A', 'nothing reaches Groww', 'Replay date']) if (!t.includes(want)) fail(`the order confirmation lacks "${want}": ${t.slice(0, 300)}`);
+    };
+    st.afterFlow = async (page, fail) => { await r8Cancel(page); if (await page.locator('dialog[open]').count()) fail('Cancel did not close the confirmation'); };
+  });
+  def('order-placed', R8_ALL, [], 'open', (st, f) => {   // Confirm sends exactly one order
+    const snap = r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one');
+    r8Open(st, snap);
+    r8Post(st, R8_ORDER, (route) => r8Json(route, 200, f.fx.order_buy));
+    st.expectPosts = [['trial/sample-replay-one/order', { symbol: 'SAMPLE-A', side: 'buy', qty: 3 }]];
+    st.flow = async (page, fail) => {
+      await r8TypeOrder(page, fail, 3); await r8Place(page, fail);
+      await page.click('dialog[open] .dialog-confirm');
+      await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 8000 }).catch(() => fail('the confirmation did not close after Confirm'));
+      await page.waitForTimeout(500);
+    };
+  });
+  def('sellall-confirm', R8_ALL, [1440], 'open', (st, f) => {
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one')); st.dialog = true;
+    st.flow = async (page, fail) => { await page.click('button[data-sell-all]'); await r8Wait(page, fail, 'dialog[open]', 'the Sell all confirmation'); };
+    st.dialogChecks = async (page, fail) => { const t = await page.locator('dialog[open]').innerText(); for (const want of ['SAMPLE-B', 'nothing reaches Groww']) if (!t.includes(want)) fail(`the Sell all confirmation lacks "${want}": ${t.replace(/\s+/g, ' ').slice(0, 500)}`); };
+    st.afterFlow = r8CancelAfter;
+  });
+  def('autosell-confirm', R8_ALL, [1440], 'open', (st, f) => {
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one')); st.dialog = true;
+    st.flow = async (page, fail) => { await page.click('button[data-action="autosell"]'); await r8Wait(page, fail, 'dialog[open]', 'the auto-sell confirmation'); };
+    st.dialogChecks = async (page, fail) => { const t = await page.locator('dialog[open]').innerText(); if (!/auto-sell/i.test(t)) fail('the auto-sell confirmation does not say what it turns on'); };
+    st.afterFlow = r8CancelAfter;
+  });
+  def('deals-filtered', R8_ALL, [1440], 'open', (st, f) => {   // the investor filter lives in the address
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
+    st.hash += '&inv=' + encodeURIComponent('Sample Investor One');
+    st.verify = async (page, fail) => {
+      const on = await page.locator('button[data-inv][aria-pressed="true"]').allInnerTexts();
+      if (on.length !== 1 || !/Sample Investor One/i.test(on[0])) fail(`the investor filter is not on from the address: ${JSON.stringify(on)}`);
+      const rows = await page.locator(`${R8_SEC('rp-deals')} tbody tr`).allInnerTexts();
+      if (rows.some((r) => /SAMPLE INVESTOR TWO/i.test(r))) fail('a deal of another investor is shown under the filter');
+    };
+  });
+  // ---------------- the tools ----------------
+  def('tools-open', R8_ALL, [1440], 'open', (st, f) => {   // look-up with its news, a position size, a trade cost and one tool run
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
+    r8Post(st, R8_TOOL, (route) => { st.toolsRan = true; return r8Json(route, 202, f.tl.tool_job); });
+    st.expectPosts = [['trial/sample-replay-one/tool', { kind: 'signal_lab', years: 3 }]];
+    st.flow = async (page, fail) => { await toolsPrepare(page, fail, true); };
+    st.verify = async (page, fail) => { const u = await page.locator(`${R8_SEC('rp-claude')} button[data-action="askuse"]`).allInnerTexts(); if (u.length !== 1 || !/Use SAMPLE-A from the look-up/i.test(u[0])) fail(`the Ask section does not offer the look-up's stock after a look-up: ${JSON.stringify(u)}`); };
+    return { tools: true, extra: { [`/replay/api/job/${f.tl.tool_job.id}`]: f.tl.tool_done_signal } };
+  });
+  def('tools-refused', R8_ALL, [1440], 'open', (st, f) => {   // the engine refuses a tool (a start is running): the finished, not-ok job is shown and never followed
+    r8Open(st, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one')); st.noJobRead = true;
+    r8Post(st, R8_TOOL, (route) => r8Json(route, 202, f.tl.tool_refused));
+    st.expectPosts = [['trial/sample-replay-one/tool', { kind: 'signal_lab', years: 3 }]];
+    st.flow = async (page, fail) => { await page.click(`${R8_SEC('rp-tools')} button[data-action="runsignal"]`); await page.waitForFunction(() => /still running/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => fail('the refusal of the tool was not shown')); await page.waitForTimeout(300); };
+    st.verify = async (page, fail, text) => { if (!/Starting a replay is still running/.test(text)) fail('the engine\'s words for the refused tool are not shown'); };
+    return { tools: true };
+  });
+  // ---------------- Ask Claude ----------------
+  const askBase = (st, f, snap) => {
+    r8Open(st, snap); st.asked = false;
+    const answer = r8Clean(Object.assign({}, f.tl.ask_answer, { date: snap.trial.clock }), 'Sample replay one', 'sample-replay-one');
+    const after = JSON.parse(JSON.stringify(snap)); after.claude = after.claude.concat([answer]); after.claude_presses += 1;
+    st.afterSnap = after; st.askAnswer = answer;
+    return answer;
+  };
+  const askOpen = async (page, fail) => {
+    const sec = R8_SEC('rp-claude');
+    await page.fill(`${sec} input[data-field="asktick"]`, 'sample-a');
+    await page.press(`${sec} input[data-field="asktick"]`, 'Enter'); await page.waitForTimeout(200);
+    if (await page.locator('dialog[open]').count()) fail('Enter in the Ask box opened a confirmation');
+    await page.click(`${sec} button[data-action="ask"]`); await r8Wait(page, fail, 'dialog[open]', 'the Ask confirmation');
+  };
+  def('ask-confirm', R8_ALL, [1440], 'open', (st, f) => {   // the confirmation says "Paid call", "may use hindsight" and "Share sent: SAMPLE-A"; Cancel sends nothing
+    askBase(st, f, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one')); st.dialog = true;
+    st.flow = askOpen;
+    st.dialogChecks = async (page, fail) => { const t = await page.locator('dialog[open]').innerText(); for (const want of ['Paid call', 'may use hindsight', 'Share sent', 'SAMPLE-A', 'Ask Claude (paid call)', 'Replay date']) if (!t.includes(want)) fail(`the Ask confirmation lacks "${want}"`); };
+    st.afterFlow = async (page, fail) => {
+      await r8CancelAfter(page, fail); await page.waitForTimeout(200);
+      if (!(await page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('[data-section="rp-claude"] button[data-action="ask"]'); }))) fail('after Cancel focus is not on the Ask button');
+    };
+  });
+  const askPost = (st, f, mode, gate) => r8Post(st, R8_ASK, async (route) => {
+    if (gate) await gate.wait;
+    if (mode === 'unknown') return route.fulfill({ status: 200, contentType: 'text/plain', body: '<html>gateway</html>' });
+    st.asked = true; st.snap = st.afterSnap; return r8Json(route, 200, st.askAnswer);
+  });
+  def('ask-awaiting', R8_ALL, [1440], 'open', (st, f) => {   // confirmed: the answer is awaited (the replay's other controls are off)
+    askBase(st, f, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
+    const gate = r8Gate(); askPost(st, f, 'ok', gate); st.expectAsk = 1; st.expectPosts = [['trial/sample-replay-one/ask', { ticker: 'SAMPLE-A' }]];
+    st.flow = async (page, fail) => {
+      await askOpen(page, fail); await page.click('dialog[open] .dialog-confirm');
+      await page.waitForFunction(() => /awaited|waiting|Waiting|answer is/i.test(document.querySelector('[data-section="rp-head"]').innerText + document.querySelector('[data-section="rp-claude"]').innerText), null, { timeout: 8000 }).catch(() => fail('no "answer awaited" line while the ask is out'));
+      if ((await page.locator('button[data-step]:not([disabled])').count()) !== 0) fail('a step button is on while an ask is out');
+      if ((await page.locator(`${R8_SEC('rp-claude')} button[data-action="ask"]:not([disabled])`).count()) !== 0) fail('the Ask button is on while an ask is out');
+    };
+    st.afterFlow = async (page, fail) => { gate.go(); await r8Wait(page, fail, `${R8_SEC('rp-claude')} .rp-ans`, 'the answer'); await page.waitForTimeout(300); };
+  });
+  def('ask-answer', R8_ALL, [1440], 'open', (st, f) => {   // exactly one ask, the answer on top with the hindsight words and the blind-ticker line
+    askBase(st, f, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
+    askPost(st, f, 'ok'); st.expectAsk = 1; st.expectPosts = [['trial/sample-replay-one/ask', { ticker: 'SAMPLE-A' }]];
+    st.flow = async (page, fail) => { await askOpen(page, fail); await page.click('dialog[open] .dialog-confirm'); await r8Wait(page, fail, `${R8_SEC('rp-claude')} .rp-ans`, 'the answer'); await page.waitForTimeout(400);
+      if (!(await page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('[data-section="rp-claude"] [data-ans-head]'); }))) fail('after the answer focus is not on the answer\'s heading'); };
+    st.verify = async (page, fail) => {
+      const claude = await page.locator(R8_SEC('rp-claude')).textContent();
+      if (!/Asks sent from this page since it was opened: 1/.test(claude)) fail('the Ask section does not count the ask');
+      if (!claude.includes('may include hindsight') || !claude.includes('Blind-ticker test (')) fail('the Ask section lacks the hindsight words or the blind-ticker line');
+      if (await page.locator('dialog[open]').count()) fail('a confirmation is still open after the ask');
+      if (await page.locator(`${R8_SEC('rp-claude')} button[data-action="ask"][disabled]`).count()) fail('the Ask button is off after the answer');
+    };
+  });
+  def('ask-unknown', R8_ALL, [1440], 'open', (st, f) => {   // the answer cannot be read: it may have been made and charged; the page reads once and never resends
+    askBase(st, f, r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'));
+    askPost(st, f, 'unknown'); st.expectAsk = 1; st.expectPosts = [['trial/sample-replay-one/ask', { ticker: 'SAMPLE-A' }]];
+    st.flow = async (page, fail) => { await askOpen(page, fail); await page.click('dialog[open] .dialog-confirm'); await page.waitForFunction(() => /may have been (made|charged)/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => fail('the unknown-outcome words of the Ask were not shown')); await page.waitForTimeout(1500); };
+    st.verify = async (page, fail, text) => { if (!/charged/.test(text)) fail('the unknown ask does not say it may have been charged'); };
+  });
+  def('ask-nokey', R8_ALL, [], 'open', (st, f) => {   // no key on the server: Ask is off and says why
+    const snap = r8Clean(f.fx.stepped, 'Sample replay one', 'sample-replay-one'); snap.claude_ready = false; r8Open(st, snap);
+    st.verify = async (page, fail, text) => { if (!/ANTHROPIC_API_KEY/.test(text)) fail('Ask is off without saying a key is needed'); if (await page.locator(`${R8_SEC('rp-claude')} button[data-action="ask"]:not([disabled])`).count()) fail('Ask is on without a key'); };
+  });
+  // ---------------- an ended replay ----------------
+  def('ended', R8_ALL, R8_ALL, 'ended', (st, f) => { r8Open(st, r8Clean(f.fx.ended, 'Sample replay two', 'sample-replay-two')); });
+  def('ended-offline', R8_ALL, [], 'ended', (st, f) => { r8Open(st, r8Clean(f.fx.ended_offline, 'Sample replay two', 'sample-replay-two')); });
+  def('ended-long', R8_ALL, [], 'ended', (st, f) => { r8Open(st, r8Clean(f.fx.ended_long, 'Sample replay two', 'sample-replay-two')); });
+  def('ended-tools', R8_ALL, [], 'ended', (st, f) => {   // reads still work on an ended replay (look-up, size, cost); nothing that changes it is offered
+    r8Open(st, r8Clean(f.fx.ended, 'Sample replay two', 'sample-replay-two'));
+    st.flow = async (page, fail) => { await toolsPrepare(page, fail, false); };
+    return { tools: true };
+  });
+  return D;
+}
+async function r8CancelAfter(page, fail) { await r8Cancel(page); if (await page.locator('dialog[open]').count()) fail('Cancel did not close the confirmation'); }
+
+async function runStage8(browser, base, problems, shots) {
+  const only = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null;
+  for (const def of r8Defs()) {
+    if (only && !only.includes(def.name)) continue;
+    for (const size of SIZES.filter((s) => def.widths.includes(s[0]))) {
+      const st = r8Build(def, size);
+      await checkOne(browser, base, 'replay', size, problems, shots, st);
+    }
+  }
+}
+
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
+  if (STAGE8) SHOTS_DIR8 = dir;
   if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -1855,6 +2282,7 @@ async function main() {
     browser = await chromium.launch();
     if (STAGE5) await runStage5(browser, base, problems, shots);
     else if (STAGE7) await runStage7(browser, base, problems, shots);
+    else if (STAGE8) await runStage8(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else {
       for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
@@ -1870,12 +2298,15 @@ async function main() {
   const total = shots.reduce((n, f) => n + fs.statSync(f).size, 0);
   console.log(`expected answers (GET /api/approvals is 403 on the sample this tool started, read as approvals off): ${expected.length}`);
   const written7 = SHOTS && STAGE7 ? fs.readdirSync(dir).filter((f) => /^strategy-.*\.jpg$/.test(f)) : [];
+  const written8 = SHOTS && STAGE8 ? fs.readdirSync(dir).filter((f) => STAGE8_FILES.test(f)) : [];
+  const total8 = written8.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
   const total7 = written7.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
-  console.log(SHOTS ? (STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
+  console.log(SHOTS ? (STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
   if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
+  if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && !STAGE7 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && !STAGE7 && !STAGE8 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE8 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   if (problems.length) {
     console.error(`FAILED: ${problems.length} problem(s)\n` + problems.join('\n'));
@@ -1885,4 +2316,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { shotsPlan, clearShots, STAGE7_FILES, OUT, OUT5, OUT6, OUT7 };
+else module.exports = { shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, OUT, OUT5, OUT6, OUT7, OUT8 };
