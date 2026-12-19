@@ -307,6 +307,45 @@ def parse_heartbeat_url(value: object) -> str | None:
     return text
 
 
+NOTIFY_EMAIL_TEXT = "NOTIFY_EMAIL_TO must be one email address, for example you@example.com"
+NOTIFY_WEBHOOK_TEXT = "NOTIFY_WEBHOOK_URL must be an https address (the path is kept secret, so it is not repeated here)"
+
+
+def parse_notify_email(value: object) -> str | None:
+    """NOTIFY_EMAIL_TO: one plausible email address; empty (or only spaces) clears it. A check for slips, not a full mail parser."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    local, at, domain = text.partition("@")
+    labels = domain.split(".")
+    ok = (len(text) <= 254 and at == "@" and "@" not in domain and bool(local)
+          and not any(c.isspace() or c in ',;<>"\'' for c in local)
+          and not any(c.isspace() or c in ',;<>"\'@' for c in domain)
+          and len(labels) >= 2 and all(labels) and len(labels[-1]) >= 2 and labels[-1].isalpha() and labels[-1].isascii())
+    if not ok:
+        raise ValueError(NOTIFY_EMAIL_TEXT)
+    return text
+
+
+def parse_notify_webhook(value: object) -> str | None:
+    """NOTIFY_WEBHOOK_URL: an https address with a host, no spaces and no user or password in it; empty clears it. The error
+    never repeats the value (the path is a secret)."""
+    from urllib.parse import urlparse
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        u = urlparse(text)
+        _ = u.port    # a port that is not a number raises here
+        ok = (u.scheme == "https" and bool(u.hostname) and u.username is None and u.password is None and "@" not in u.netloc
+              and not any(c.isspace() for c in text))
+    except ValueError:
+        ok = False
+    if not ok:
+        raise ValueError(NOTIFY_WEBHOOK_TEXT)
+    return text
+
+
 def parse_forward_start(value: object) -> str | None:
     """FORWARD_START: the YYYY-MM-DD the paper forward test started on (empty means unset)."""
     from datetime import datetime

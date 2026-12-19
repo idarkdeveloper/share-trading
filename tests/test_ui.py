@@ -2478,9 +2478,9 @@ def test_a_value_longer_than_4000_characters_is_refused(server):
     base, app = server
     env = _live_env(app)
     data = env.read_bytes()
-    status, j = _post(base + "/api/settings", {"notify_email_to": "a" * 4001})
-    assert status == 400 and "NOTIFY_EMAIL_TO" in j["error"] and "4000" in j["error"] and env.read_bytes() == data
-    status, j = _post(base + "/api/settings", {"notify_email_to": "a" * 4000})
+    status, j = _post(base + "/api/settings", {"watch_investors": "a" * 4001})   # (was the alert email, which now has its own check)
+    assert status == 400 and "INVESTORS" in j["error"] and "4000" in j["error"] and env.read_bytes() == data
+    status, j = _post(base + "/api/settings", {"watch_investors": "a" * 4000})
     assert status == 200
 
 

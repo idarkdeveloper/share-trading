@@ -34,7 +34,7 @@ from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
 from .config import (DIGEST_WRITERS, SAFEGUARDS, MARKET_GUARD, Judged, judge_memory, judge_save, safeguard_states,
                      decode_dotenv, persisted_flags, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
-                     parse_forward_start, parse_telegram_chat, parse_telegram_token)
+                     parse_forward_start, parse_notify_email, parse_notify_webhook, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
 from .momentum import MomentumScreen, momentum_summary
@@ -2343,6 +2343,11 @@ class App:
                 parse = {"telegram_bot_token": parse_telegram_token, "telegram_chat_id": parse_telegram_chat,
                          "heartbeat_url": parse_heartbeat_url}[key]
                 value = parse(value) or ""
+                ops.append(lambda k=key, v=value: setattr(st, k, v or None))
+            elif key in ("notify_email_to", "notify_webhook_url"):
+                value = "" if value is None else str(value).strip()
+                if value != (getattr(st, key) or ""):   # a value already saved is never judged again (an old bad one still saves)
+                    value = (parse_notify_email if key == "notify_email_to" else parse_notify_webhook)(value) or ""
                 ops.append(lambda k=key, v=value: setattr(st, k, v or None))
             elif key in ("auto_trade", "groww_gtt_stops", "groww_ddpi_confirmed", "groww_sell_t1", "bse_deals", "flows_breadth", "price_band_filter", "asm_gsm_filter", "results_blackout_filter", "pledge_filter", "tradingview_screener", "digest_morning_on", "digest_evening_on", "digest_bulletin", "digest_charts",
                          "telegram_alerts", "telegram_commands", "integration_check", "integration_claude"):

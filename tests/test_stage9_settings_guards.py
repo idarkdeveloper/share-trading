@@ -799,3 +799,154 @@ def test_the_offline_sample_is_refused_while_stopped(offline_app):
     assert status == 403 and app.settings.auto_trade is False
     status, j = _save(base, {"bse_deals": False})
     assert status == 200
+
+
+# =====================================================================================================================
+# Task 4: the alert addresses are checked by the server. A value already saved is never judged again.
+# =====================================================================================================================
+from trading_agent.config import parse_notify_email, parse_notify_webhook  # noqa: E402
+
+BAD_EMAILS = ["not-an-email", "a@b", "a@@b.com", "a b@c.com", "x@y.c", "@example.com", "a@", "a@example.", "a@.example.com",
+              "a@exa mple.com", "a@example..com", "a,b@example.com", "a;b@example.com", "<a@example.com>", "a<b@example.com",
+              '"a"@example.com', "a'b@example.com", "a@example.c0m", "a@example.123", "a@b@example.com", "a@example.com b",
+              "a@example.com,b@example.com", "a@example.com;b@example.com", "a@example.com\nb@example.com", "a\tb@example.com",
+              ("a" * 250) + "@example.com", "a@" + ("b" * 60 + ".") * 5 + "com", "Name <a@example.com>"]
+GOOD_EMAILS = ["you@example.com", "first.last+tag@mail.example.org", "A@Example.COM", "x@y.co", "a_b-c@sub.domain.example.net"]
+
+
+@pytest.mark.parametrize("value", BAD_EMAILS)
+def test_a_bad_email_is_refused_by_the_parser(value):
+    with pytest.raises(ValueError, match="NOTIFY_EMAIL_TO must be one email address, for example you@example.com"):
+        parse_notify_email(value)
+
+
+@pytest.mark.parametrize("value", GOOD_EMAILS)
+def test_a_plausible_email_is_accepted_and_kept_as_typed(value):
+    assert parse_notify_email(value) == value
+    assert parse_notify_email("  " + value + "  ") == value
+
+
+@pytest.mark.parametrize("value", ["", "   ", None, "\t\n"])
+def test_an_empty_email_clears_it(value):
+    assert parse_notify_email(value) is None
+
+
+BAD_HOOKS = ["http://hooks.example.invalid/x", "ftp://hooks.example.invalid/x", "https://user:pw@hooks.example.invalid/x",
+             "https://user@hooks.example.invalid/x", "https://hooks.example.invalid/a b", "https://", "https:///x", "hooks.example.invalid/x",
+             "//hooks.example.invalid/x", "javascript:alert(1)", "file:///etc/passwd", "https://hooks.example.invalid/x\nhttps://b.example.invalid",
+             "https://hooks.example.invalid:notaport/x", " https://hooks.example.invalid/\tx", "https://:pw@hooks.example.invalid/x",
+             "https://[::1/x"]
+
+
+@pytest.mark.parametrize("value", BAD_HOOKS)
+def test_a_bad_webhook_is_refused_and_the_error_never_shows_it(value):
+    with pytest.raises(ValueError) as e:
+        parse_notify_webhook(value)
+    assert str(e.value) == ("NOTIFY_WEBHOOK_URL must be an https address (the path is kept secret, so it is not repeated here)")
+    assert value.strip() not in str(e.value)
+
+
+@pytest.mark.parametrize("value", ["https://hooks.example.invalid/x", "HTTPS://hooks.example.invalid/x", "https://hooks.example.invalid",
+                                   "https://hooks.example.invalid:8443/a/b?c=d#e"])
+def test_an_https_webhook_is_accepted(value):
+    assert parse_notify_webhook(value) == value
+    assert parse_notify_webhook(" " + value + " ") == value
+
+
+@pytest.mark.parametrize("value", ["", "  ", None])
+def test_an_empty_webhook_clears_it(value):
+    assert parse_notify_webhook(value) is None
+
+
+@pytest.mark.parametrize("value", BAD_EMAILS[:6] + ["a@b"])
+def test_a_bad_email_over_the_server_is_a_400_and_saves_nothing(server, value):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    data = env.read_bytes()
+    status, j = _save(base, {"notify_email_to": value})
+    assert status == 400 and "NOTIFY_EMAIL_TO must be one email address" in j["error"]
+    assert env.read_bytes() == data and "NOTIFY_EMAIL_TO" not in env.read_text()
+
+
+@pytest.mark.parametrize("value", ["http://hooks.example.invalid/x", "ftp://hooks.example.invalid/x",
+                                   "https://user:pw@hooks.example.invalid/x", "https://hooks.example.invalid/a b"])
+def test_a_bad_webhook_over_the_server_is_a_400_that_never_repeats_it_and_saves_nothing(server, value):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    data = env.read_bytes()
+    status, j = _save(base, {"notify_webhook_url": value})
+    assert status == 400 and "NOTIFY_WEBHOOK_URL must be an https address" in j["error"]
+    assert "hooks.example.invalid" not in json.dumps(j) and "pw" not in j["error"].split("secret")[0]
+    assert env.read_bytes() == data
+
+
+def test_good_values_are_saved_and_empty_clears_both(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    status, j = _save(base, {"notify_email_to": " you@example.com ", "notify_webhook_url": "https://hooks.example.invalid/x"})
+    assert status == 200 and j["applied"]["NOTIFY_EMAIL_TO"] == "you@example.com"
+    assert app.settings.notify_email_to == "you@example.com" and app.settings.notify_webhook_url == "https://hooks.example.invalid/x"
+    assert "NOTIFY_EMAIL_TO=you@example.com" in env.read_text()
+    status, j = _save(base, {"notify_email_to": "", "notify_webhook_url": "   "})
+    assert status == 200 and app.settings.notify_email_to is None and app.settings.notify_webhook_url is None
+
+
+def test_an_old_bad_value_still_loads_and_an_unrelated_save_that_resends_it_works(server, monkeypatch):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\nNOTIFY_EMAIL_TO=not-an-email\nNOTIFY_WEBHOOK_URL=http://old.example.invalid/x\n")
+    app.settings.notify_email_to, app.settings.notify_webhook_url = "not-an-email", "http://old.example.invalid/x"
+    for k in ("NOTIFY_EMAIL_TO", "NOTIFY_WEBHOOK_URL"):
+        monkeypatch.delenv(k, raising=False)
+    status, st = _get(base + "/api/state")                      # the dashboard still loads
+    assert status == 200 and st["settings"]["notify_email_to"] == "not-an-email"
+    s = st["settings"]
+    status, j = _save(base, {"notify_email_to": s["notify_email_to"], "notify_webhook_url": s["notify_webhook_url"],
+                             "digest_morning": "07:45"})        # the old page's whole save re-sends them unchanged
+    assert status == 200, j
+    assert "NOTIFY_EMAIL_TO=not-an-email" in env.read_text() and "DIGEST_MORNING=07:45" in env.read_text()
+    status, j = _save(base, {"notify_email_to": " not-an-email "})      # the same value, spaces only
+    assert status == 200
+    monkeypatch.setenv("NOTIFY_EMAIL_TO", "not-an-email")
+    monkeypatch.setenv("NOTIFY_WEBHOOK_URL", "http://old.example.invalid/x")
+    loaded = config.load_settings()                                     # the loader never judges either value
+    assert loaded.notify_email_to == "not-an-email" and loaded.notify_webhook_url == "http://old.example.invalid/x"
+
+
+def test_changing_an_old_bad_value_to_another_bad_one_is_refused(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\nNOTIFY_EMAIL_TO=not-an-email\nNOTIFY_WEBHOOK_URL=http://old.example.invalid/x\n")
+    app.settings.notify_email_to, app.settings.notify_webhook_url = "not-an-email", "http://old.example.invalid/x"
+    data = env.read_bytes()
+    assert _save(base, {"notify_email_to": "also-not"})[0] == 400
+    assert _save(base, {"notify_email_to": "not-an-email2"})[0] == 400
+    assert _save(base, {"notify_webhook_url": "http://other.example.invalid/x"})[0] == 400
+    assert _save(base, {"notify_webhook_url": "http://old.example.invalid/x2"})[0] == 400
+    assert env.read_bytes() == data
+    status, j = _save(base, {"notify_email_to": "me@example.com", "notify_webhook_url": ""})   # fixing it works
+    assert status == 200 and app.settings.notify_email_to == "me@example.com" and app.settings.notify_webhook_url is None
+
+
+def test_the_unchanged_rule_compares_with_memory_not_with_what_the_request_claims(server):
+    """A bad value is accepted only when it IS what is in memory now; with nothing in memory it is judged."""
+    base, app = server
+    _live_env(app, text="MARKET=in\n")
+    app.settings.notify_email_to = None
+    assert _save(base, {"notify_email_to": "not-an-email"})[0] == 400
+    app.settings.notify_email_to = "other@example.com"
+    assert _save(base, {"notify_email_to": "not-an-email"})[0] == 400
+
+
+def test_a_value_that_is_not_text_is_still_refused(server):
+    base, app = server
+    _live_env(app, text="MARKET=in\n")
+    for body in ({"notify_email_to": 5}, {"notify_email_to": ["a@example.com"]}, {"notify_webhook_url": {"a": 1}},
+                 {"notify_webhook_url": True}):
+        assert _save(base, body)[0] == 400
+    assert _save(base, {"notify_email_to": None})[0] == 200
+
+
+def test_the_demo_page_cannot_save_settings_at_all(offline_app):
+    base, app = offline_app
+    before = (app.settings.notify_email_to, app.settings.notify_webhook_url)
+    assert _post(base + "/demo/api/settings", {"notify_email_to": "me@example.com"})[0] == 403
+    assert (app.settings.notify_email_to, app.settings.notify_webhook_url) == before
