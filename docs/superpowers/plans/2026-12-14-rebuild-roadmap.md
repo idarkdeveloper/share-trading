@@ -18,7 +18,7 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 9b | Laptop: the practice side, the Ask bar, dismiss and restore, the rest of the stock page | Not written | Stages 6 and 9 | Cloud session |
 | 10 | Swap, then remove the old dashboard | Not written | Stages 5 to 9 | Cloud session; the owner runs the server steps |
 
-Stage 9, open owner decisions (not decided; the engine does today what is written in the plan's "Found while planning" and in safety rule S63): (1) whether pressing Stop should also cancel a raise of the approvals budget or per-order limit that is already waiting its 10 minutes (today it does not: the raise still takes effect when its wait ends); (2) whether a pre-market failure file that cannot be read should block buys (today it does not).
+Stage 9, decided by the owner on 2026-12-19 (plan decisions D8, D9, D10; safety rules S51, S63, S65): Stop cancels a waiting raise of the approvals budget or per-order limit; a pre-market failure file that cannot be read blocks buys; a Groww login log that cannot be read stops token requests. One question about stage 9 is still open: a pre-market run whose steps were all skipped still counts as a pass for the buy block.
 
 The phone's system feed now carries the health statuses `unknown` and `unreadable` and the engine's `needs_you` count (stage 9 Part A; a test shows they pass through the feed's scrubber). The Android app is not in this repository, so how it shows them has not been checked.
 

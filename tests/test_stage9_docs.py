@@ -55,12 +55,18 @@ def test_the_needs_you_statuses_are_the_four_the_documents_name():
     assert health.NEEDS_YOU == ("failing", "unreadable", "unknown", "late")
 
 
-def test_the_documents_say_the_two_open_decisions_without_promising_either_way():
+def test_the_documents_say_the_three_decided_behaviours_and_the_one_decision_still_open():
+    """Round 2 (D8, D9, D10 decided on 2026-12-19): this test used to pin the two open decisions ("is deciding", a raise already waiting is
+    not cancelled, a damaged failure file does not block buys). Now: Stop cancels a waiting raise, a damaged failure file blocks buys, an
+    unreadable login log stops requests; only the skipped-steps question is still open."""
+    assert "A raise that is already waiting when Stop is pressed is cancelled" in RUNBOOK
+    assert "waiting is cancelled" in GUIDE and "does** block buys" in GUIDE and "stops every token request" in GUIDE
+    assert "**does** block buys" in RUNBOOK and "no token request is sent" in RUNBOOK
     for text in (RUNBOOK, GUIDE):
-        assert "is deciding" in text
-        assert "already waiting when Stop is pressed" in text or "already waiting when Stop was pressed" in text
-        assert not re.search(r"Stop (cancels|will cancel) a waiting", text)
-    assert "does **not** block buys" in RUNBOOK or "does not block buys" in GUIDE
+        assert "does not block buys" not in text and "does **not** block buys" not in text
+        assert "still takes effect when its 10 minutes end" not in text
+    assert "is deciding about that one" in RUNBOOK or "The owner is deciding about that one" in RUNBOOK
+    assert "owner is deciding" not in GUIDE
 
 
 def test_the_one_time_windows_step_is_in_both_documents():

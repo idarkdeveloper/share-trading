@@ -108,8 +108,8 @@ exact steps.
   enabling real orders, raising the approvals budget, raising the per-order limit, switching automatic trading on and moving a
   safeguard to its less safe position. No word lifts it. Disabling real orders, lowering a limit, cancelling a waiting raise,
   rejecting an offer and any Settings save that adds no risk still work. Only `python -m trading_agent kill-switch --release` on the
-  server lifts a stop. A raise that was already waiting when Stop was pressed still takes effect when its 10 minutes end; the owner
-  is deciding whether Stop should cancel it, so nothing is promised either way.
+  server lifts a stop. A raise that was already waiting when Stop was pressed is cancelled (a note on the Approvals card says so),
+  never applied while stopped; nothing is restored on release, so ask again if you still want it.
 - **The per-order limit** now works like the budget: lowering is at once; raising needs the word `RAISE` and takes effect after 10
   minutes, with a waiting notice and a Cancel button on the Approvals card. It is never above 20 % of the budget.
 - **Health says what it does not know.** A source is `failing`, `unreadable` (its status file cannot be read), `unknown` (nothing is
@@ -117,7 +117,9 @@ exact steps.
   **needs you**; that count is on the Health tab, its badge and "What needs you today". The watch service stays on the page after the
   market closes, as "last seen". Pre-market steps that had nothing to check are shown and counted as **skipped**, never as passed
   ("2 passed, 5 skipped"); a run with only skipped steps still lifts the pre-market buy block (current behaviour). A pre-market failure
-  file that cannot be read does not block buys (current behaviour; the owner is deciding).
+  file that cannot be read **does** block buys, live and paper (never sells), until a check passes or you repair the file. While trading is
+  stopped, a raise of the budget or of the per-order limit that was waiting is cancelled (a note says so), not applied. A Groww login log
+  that cannot be read stops every token request, with a plain reason, until it is repaired.
   A pre-market RESULT file that is damaged counts as no result, so with real orders on, after 09:10 on a trading day, buys stay off until a good check runs (on purpose).
 - **Alert addresses are checked** (see the configuration table): one plausible email address, an `https` webhook that is not this
   computer or a private network.

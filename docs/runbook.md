@@ -326,6 +326,10 @@ Only port 22 (SSH) is open to the internet. Unit files: `deploy/systemd/*.servic
 - When Groww is unavailable the dashboard and emails use the **saved holdings** (`state/groww_holdings.json`),
   priced from Yahoo and marked "saved".
 - TOTP login (`GROWW_API_KEY` + `GROWW_TOTP_SECRET`) needs no daily Approve; keep the server clock synced (it is).
+- Every token request is counted in `state/groww_logins.jsonl` before more are allowed. If that file cannot be read (a folder in its place,
+  no permission, not text) or a request could not be written down, **no token request is sent** and the dashboard and emails use the saved
+  holdings, with a sentence saying why. Repair or remove the file (and restart the watch if it said a request could not be written down).
+  A missing file just means no requests yet.
 
 ---
 
@@ -659,10 +663,13 @@ sentence ("HALT is set since ...: refusing to ... Release with: `python -m tradi
   Telegram cannot do it.
 - A stop file that cannot be read still counts as a stop.
 
-**A raise that is already waiting when Stop is pressed** still takes effect when its 10 minutes end (reading the budget applies it,
-also while trading is stopped). That is what the engine does today. The owner is deciding whether Stop should cancel it instead; this
-runbook does not promise either way. Until it is decided, cancel a waiting raise yourself (below) before or just after you stop, if
-you do not want it. Orders themselves still stop, because every order path refuses while stopped.
+**A raise that is already waiting when Stop is pressed is cancelled.** While trading is stopped, a waiting raise of the budget or of the
+per-order limit is never applied: the engine cancels it (when Stop is engaged, when it is released, and at every read of the budget while
+stopped) and leaves a plain note on the approvals card ("A waiting raise to ₹X was cancelled at <time> IST because trading was stopped. Ask
+again after release."). Stop never raises or lowers a limit, and after release nothing is restored: ask again if you still want it. One rare
+exception: if the budget file is damaged or locked both when Stop is pressed and when it is released, and nothing read the budget in between,
+the raise can still be waiting; look at the approvals card after releasing. Orders themselves stop too, because every order path refuses
+while stopped.
 
 ### The approvals limits: RAISE and the 10-minute wait
 
@@ -699,8 +706,11 @@ tab, its badge and the "What needs you today" chip. Notes:
   A damaged result file counts as **no result** for the buy block: with real orders on, after 09:10 on a trading day, new buys stay off
   ("pre-market check has not passed today") and the failure file is written, until a good check runs. This is on purpose (it fails closed).
 - **Current behaviour, not changed:** a run whose steps were *all* skipped still counts as a pass for the buy block, so it lifts a
-  pre-market buy block (it now reads "0 passed, 5 skipped"). And a pre-market failure file that cannot be read does **not** block buys
-  (the health row says it is unreadable). The owner is deciding about the second; nothing here promises it either way.
+  pre-market buy block (it now reads "0 passed, 5 skipped"). The owner is deciding about that one.
+- A pre-market failure file that cannot be read **does** block buys
+  (live, paper and practice; never sells): "the pre-market failure record could not be read; buys are held until the pre-market check passes
+  again or the file is repaired". A passing check removes it; if it is a folder or cannot be removed, the reason says to repair it by hand
+  (`rm -r state/canary_failed.json` or rename it). The health row says it is unreadable.
 - The Groww panel says only what the saved token's times show. Nothing on this page calls Groww to ask whether the token works.
 - The phone's system feed carries the same words.
 

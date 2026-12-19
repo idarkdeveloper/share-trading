@@ -65,7 +65,7 @@ Test covers only part, as each row says:
 - S47: only the sell confirm text, not the two resets.
 - S53: the test uses a stand-in for the buy blocks, so the real wiring is untested.
 - S54: the Windows reading of a file is covered by the pure judge's tests, not by running a watch on Windows.
-- S64, S65, S66: see their rows (text checks only; two current behaviours awaiting your decision; the phone scan proves absence of names only).
+- S64, S65, S66: see their rows (text checks only; one current behaviour awaiting your decision (skipped steps count as a pass); the phone scan proves absence of names only).
 - S56: covers the response headers and the font list, not the other fixed file lists.
 - S60: checks the state the practice page reports, not an attempted order.
 
