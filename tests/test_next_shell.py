@@ -557,7 +557,8 @@ def _health_problems(files):
 # page file, only as the `typed:` option of a dialog. No Settings file names the real-orders setting. POST_PATHS and REPLAY_ACTIONS are untouched.
 SETTINGS_PAGE = re.compile(r"^pages/settings[^/]*\.js$")
 SETTINGS_CALL = re.compile(r'Api\.settingsPost\("(/api/settings|/api/approvals/enable|/api/approvals/budget|/api/approvals/max-order|/api/integration/run|/api/digest/preview|/api/reset)", body\)')
-SETTINGS_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b")
+# (beyond the health service's list: no .then/.catch/.finally, because nothing is retried or recovered here, and no `+` between two quoted texts, because a word or an address built from pieces cannot be read as a name)
+SETTINGS_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|[\"']\s*\+\s*[\"']")
 SETTINGS_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)")
 SETTINGS_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"))
 SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView"}
@@ -1519,23 +1520,30 @@ SETTINGS_TEXT_API = {
 }
 
 
+def _settings_variant(stub, target, line):
+    """The stub files with one line added to the file the case names: the service, a page file, the model, the Api client, or `file:<path>`."""
+    if target == "service":
+        return {**stub, SETTINGS_SERVICE: stub[SETTINGS_SERVICE] + "\n" + line + "\n"}
+    if target == "page":
+        return {**stub, "pages/settings.js": HEALTH_STUB + "\n" + line + "\n"}
+    if target == "model":
+        return {**stub, "pages/settings-model.js": HEALTH_STUB + "\n" + line + "\n"}
+    rel = API_CLIENT if target == "api-client" else target.split(":", 1)[1]
+    return {**stub, rel: stub[rel] + "\n" + line + "\n"}
+
+
 def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
     base = _next_texts()
     assert _post_problems(base) == []
     stub = {**base, "pages/settings.js": HEALTH_STUB, "pages/settings-model.js": HEALTH_STUB}
     assert _post_problems(stub) == [], "the stub page files are clean, so every case below fails on its own line"
 
-    def variant(target, line):
-        if target == "service":
-            return {**stub, SETTINGS_SERVICE: stub[SETTINGS_SERVICE] + "\n" + line + "\n"}
-        if target == "page":
-            return {**stub, "pages/settings.js": HEALTH_STUB + "\n" + line + "\n"}
-        if target == "model":
-            return {**stub, "pages/settings-model.js": HEALTH_STUB + "\n" + line + "\n"}
-        rel = API_CLIENT if target == "api-client" else target.split(":", 1)[1]
-        return {**stub, rel: stub[rel] + "\n" + line + "\n"}
-    bads = {name: variant(target, line) for name, target, line in SETTINGS_CASES}
+    bads = {c[0]: _settings_variant(stub, c[1], c[2]) for c in SETTINGS_CASES}
     assert len(bads) == len(SETTINGS_CASES) >= 100
+    for c in SETTINGS_CASES:   # a case that names its rule (a fourth item) must fail on that rule and not only on some other
+        if len(c) > 3:
+            assert any(c[3] in p for p in _post_problems(bads[c[0]])), (c[0], c[3], _post_problems(bads[c[0]])[:3])
+    assert sum(1 for c in SETTINGS_CASES if len(c) > 3) == len(SETTINGS_CASES), "every settings case names the rule it must fail on"
     for name, edit in SETTINGS_TEXT_API.items():
         edited = edit(base[API_CLIENT])
         assert edited != base[API_CLIENT], name

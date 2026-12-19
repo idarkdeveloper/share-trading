@@ -5,8 +5,9 @@
    "body[keys[i]]",
    "changes[keys[i]]",
    "keys[i]",
-   "list[i]",
+   "opts[k]",
    "out[k]",
+   "value[j]",
    "words[k]"
   ],
   "block": [

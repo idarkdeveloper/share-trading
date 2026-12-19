@@ -33,37 +33,49 @@
 
   function refuse() { return Promise.reject({status: 0, message: REFUSED, needsWord: null}); }
   function isPlain(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
-  function textsOnly(list) {
-    for (var i = 0; i < list.length; i++) if (typeof list[i] !== "string") return false;
-    return true;
+  // only a property the object itself holds counts (a property it inherits never does)
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  // the value to send for a key, read ONCE from what the caller gave, or undefined when it does not fit: a switch, a text, or (names) a text or a fresh list of texts copied element by element
+  function fitted(key, value) {
+    if (TEXT_KEYS.indexOf(key) >= 0) return typeof value === "string" ? value : undefined;
+    if (NAME_KEYS.indexOf(key) >= 0) {
+      if (typeof value === "string") return value;
+      if (!Array.isArray(value)) return undefined;
+      var count = value.length, copy = [];
+      for (var j = 0; j < count; j++) {
+        var item = value[j];
+        if (typeof item !== "string") return undefined;
+        copy.push(item);
+      }
+      return copy;
+    }
+    return typeof value === "boolean" ? value : undefined;
   }
-  function valueFits(key, value) {
-    if (TEXT_KEYS.indexOf(key) >= 0) return typeof value === "string";
-    if (NAME_KEYS.indexOf(key) >= 0) return typeof value === "string" || (Array.isArray(value) && textsOnly(value));
-    return typeof value === "boolean";
-  }
-  // the typed words the caller says were typed: nothing, or only {real: true} and/or {off: true}; any other key or value is refused. Returns {real, off} or null.
+  // the typed words the caller says were typed: nothing, or only {real: true} and/or {off: true}, as the object's own properties; any other key or value is refused. Returns {real, off} or null.
   function wordsOf(words) {
     var out = {real: false, off: false};
     if (words === undefined || words === null) return out;
     if (!isPlain(words)) return null;
     for (var k in words) {
       if (k !== "real" && k !== "off") return null;
-      if (words[k] !== true) return null;
+      if (!own(words, k)) return null;
+      var said = words[k];
+      if (said !== true) return null;
       out[k] = true;
     }
     return out;
   }
-  // the body of one save: the card's own keys as given (in the card's order), plus the words. null when anything is wrong.
+  // the body of one save: the card's own keys as given (in the card's order), each value read once, plus the words. null when anything is wrong.
   function saveBody(card, changes, words) {
     if (typeof card !== "string" || CARDS.indexOf(card) < 0 || !isPlain(changes)) return null;
     var keys = CARD_KEYS[card], said = wordsOf(words), body = {}, count = 0, k;
     if (said === null) return null;
-    for (k in changes) if (keys.indexOf(k) < 0) return null;
+    for (k in changes) if (keys.indexOf(k) < 0 || !own(changes, k)) return null;
     for (var i = 0; i < keys.length; i++) {
-      if (!Object.prototype.hasOwnProperty.call(changes, keys[i])) continue;
-      if (!valueFits(keys[i], changes[keys[i]])) return null;
-      body[keys[i]] = changes[keys[i]];
+      if (!own(changes, keys[i])) continue;
+      var one = changes[keys[i]], value = fitted(keys[i], one);
+      if (value === undefined) return null;
+      body[keys[i]] = value;
       count++;
     }
     if (count === 0) return null;
@@ -73,12 +85,30 @@
   }
   function wholeAmount(v) { return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= 1 && v <= 9007199254740991; }
   function percent(v) { return typeof v === "number" && isFinite(v) && v > 0 && v <= 20; }
-  // {raise: true} adds the word RAISE (a raise of a limit); nothing or {raise: false} adds none; anything else is refused. Returns true, false or null.
+  // {raise: true} adds the word RAISE (a raise of a limit); nothing or {raise: false} adds none; anything else (another key, a property that is not its own) is refused. Returns true, false or null.
   function raising(opts) {
     if (opts === undefined) return false;
-    if (!isPlain(opts) || (opts.raise !== undefined && typeof opts.raise !== "boolean")) return null;
-    for (var k in opts) if (k !== "raise") return null;
-    return opts.raise === true;
+    if (!isPlain(opts)) return null;
+    var up = false;
+    for (var k in opts) {
+      if (k !== "raise" || !own(opts, k)) return null;
+      var said = opts[k];
+      if (typeof said !== "boolean") return null;
+      up = said;
+    }
+    return up;
+  }
+  // the one option enable takes: {typed: true} as its own property, and nothing else
+  function typedOnly(opts) {
+    if (!isPlain(opts)) return false;
+    var seen = false;
+    for (var k in opts) {
+      if (k !== "typed" || !own(opts, k)) return false;
+      var said = opts[k];
+      if (said !== true) return false;
+      seen = true;
+    }
+    return seen;
   }
 
   // the client this service sends the sample email preview through: a new one with its own time limit, or (a test double that cannot be made again) the given one as it is
@@ -118,7 +148,7 @@
       },
       // enable needs the caller to say the person typed the word; disable needs nothing
       enable: function (opts) {
-        if (!isPlain(opts) || opts.typed !== true) return refuse();
+        if (!typedOnly(opts)) return refuse();
         return sendEnable({enabled: true, confirm: WORD_ENABLE});
       },
       disable: function () { return sendEnable({enabled: false}); },

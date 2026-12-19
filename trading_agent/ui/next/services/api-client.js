@@ -52,6 +52,12 @@
 
   function okPath(p) { return typeof p === "string" && SAFE.test(p) && !BAD.test(p); }
   function okPost(p) { return typeof p === "string" && POST_PATHS.indexOf(p) >= 0; }
+  // a plain object: its prototype is Object's own or none, and it has no toJSON of its own (so what is written is what the caller holds)
+  function plainBody(b) {
+    if (b === null || typeof b !== "object" || Array.isArray(b)) return false;
+    var proto = Object.getPrototypeOf(b);
+    return (proto === Object.prototype || proto === null) && !Object.prototype.hasOwnProperty.call(b, "toJSON");
+  }
   function okSettingsPost(p) { return typeof p === "string" && SETTINGS_POSTS.indexOf(p) >= 0; }
   function okReplayRead(p) { return typeof p === "string" && REPLAY_READ.test(p) && !BAD.test(p); }
   // the start address exactly, or the trial prefix, then a slug, one slash and a listed action, and nothing after it
@@ -139,7 +145,7 @@
       settingsPost: function (path, body) {
         var refused = {status: 0, message: REFUSED, needsWord: null};
         if (!okSettingsPost(path) || !okPath(path)) return Promise.reject(refused);
-        if (body === null || typeof body !== "object" || Array.isArray(body)) return Promise.reject({status: 0, message: "The request body must be an object.", needsWord: null});
+        if (!plainBody(body)) return Promise.reject({status: 0, message: "The request body must be an object.", needsWord: null});
         var text;
         try { text = JSON.stringify(body); } catch (e) { return Promise.reject({status: 0, message: "The request body could not be written.", needsWord: null}); }
         return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, true);

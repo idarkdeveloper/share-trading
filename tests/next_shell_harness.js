@@ -868,7 +868,7 @@ function healthProblems(files) {
 const SETTINGS_PAGE = /^pages\/settings[^/]*\.js$/;
 const SETTINGS_CALL_SRC = 'Api\\.settingsPost\\("(' + SETTINGS_PATHS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')", body\\)';
 const SETTINGS_CALL = new RegExp("^" + SETTINGS_CALL_SRC), SETTINGS_CALL_G = new RegExp(SETTINGS_CALL_SRC, "g");
-const SETTINGS_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b/;
+const SETTINGS_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|["']\s*\+\s*["']/;
 const SETTINGS_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe/i;
 const SETTINGS_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"));
 const SETTINGS_LINK_NAMES = ["Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView"];
@@ -1759,6 +1759,8 @@ check("source scan, by mutation: every way round the settings list fails", () =>
   const bads = {};
   for (const [name, target, line] of SETTINGS_CASES) bads[name] = variant(target, line);
   assert.ok(SETTINGS_CASES.length >= 100 && Object.keys(bads).length === SETTINGS_CASES.length);
+  const wrong = SETTINGS_CASES.filter((c) => !postProblems(bads[c[0]]).some((p) => p.includes(c[3]))).map((c) => c[0] + " (" + c[3] + ")");   // a case must fail on the rule it names
+  assert.deepStrictEqual(wrong, []); assert.ok(SETTINGS_CASES.every((c) => c.length > 3), "every settings case names its rule");
   for (const [name, edit] of Object.entries(SETTINGS_TEXT_API)) { const edited = edit(base[API_CLIENT]); assert.notStrictEqual(edited, base[API_CLIENT], name); bads[name] = put(API_CLIENT, edited); }
   const svc = base[SETTINGS_SERVICE], one = 'return Api.settingsPost("/api/reset", body);';
   assert.ok(svc.includes(one));

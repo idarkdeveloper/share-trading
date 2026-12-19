@@ -64,6 +64,13 @@ check("api: a body that is not a plain object sends nothing", async () => {
   const cyc = {}; cyc.me = cyc; const f2 = fakeFetch(200, {});
   assert.strictEqual((await refusal(Api.create({fetch: f2}).settingsPost("/api/settings", cyc))).status, 0); assert.strictEqual(f2.calls.length, 0);
 });
+check("api: a body with another prototype or an own toJSON is refused and sends nothing", async () => {
+  for (const b of [new Date(), Object.create({a: 1}), {toJSON: () => ({evil: 1})}, new (class X { constructor() { this.a = 1; } })(), new Map(), Object.assign(Object.create(null), {toJSON: () => 1})]) {
+    const f = fakeFetch(200, {}), c = Api.create({fetch: f});
+    const e = await refusal(c.settingsPost("/api/settings", b)); assert.strictEqual(e.status, 0); assert.strictEqual(e.needsWord, null); assert.strictEqual(f.calls.length, 0);
+  }
+  const f = fakeFetch(200, {}), c = Api.create({fetch: f}); await c.settingsPost("/api/settings", Object.assign(Object.create(null), {a: 1})); assert.strictEqual(f.calls[0].init.body, '{"a":1}');
+});
 check("api: post() and replayPost() and replayGet() refuse all seven (none is on the six-path or replay list), nothing sent", async () => {
   for (const p of SEVEN) {
     const f = fakeFetch(200, {}), c = Api.create({fetch: f});
@@ -297,6 +304,73 @@ check("service: a stale page cannot skip a word: the service never remembers one
   const r = rig(), S = SettingsService.create(r.base);
   await S.save("order", {auto_trade: true}, {real: true}); await S.save("order", {auto_trade: true});
   assert.deepStrictEqual(r.calls.map((c) => c[1]), [{auto_trade: true, confirm_real: "REAL"}, {auto_trade: true}]);
+});
+
+check("service: a value is read once: a getter that changes after the check cannot change what is sent", async () => {
+  const r = rig(), S = SettingsService.create(r.base);
+  let reads = 0; const sneaky = {}; Object.defineProperty(sneaky, "auto_trade", {enumerable: true, get() { reads++; return reads === 1 ? true : {evil: 1}; }});
+  await S.save("order", sneaky).catch(() => {});
+  assert.ok(r.calls.length === 0 || r.calls[0][1].auto_trade === true, JSON.stringify(r.calls));
+  const e = {}; let n2 = 0; Object.defineProperty(e, "digest_charts", {enumerable: true, get() { n2++; return n2 === 1 ? {x: 1} : true; }});
+  await S.save("emails", e).catch(() => {});
+  assert.ok(r.calls.every((c) => c[1].auto_trade === true || c[1].digest_charts === true), "never an object: " + JSON.stringify(r.calls));
+  assert.strictEqual(n2, 1, "read once");
+  const g = {}; let k = 0; Object.defineProperty(g, "watch_investors", {enumerable: true, get() { k++; return k === 1 ? ["Sample Investor One"] : [{x: 1}]; }});
+  await S.save("watch", g).catch(() => {});
+  assert.ok(r.calls.every((c) => !("watch_investors" in c[1]) || (Array.isArray(c[1].watch_investors) && c[1].watch_investors.every((x) => typeof x === "string"))));
+});
+check("service: a list is copied into a fresh list of texts: an own toJSON or a getter cannot change what is sent", async () => {
+  const r = rig(), S = SettingsService.create(r.base);
+  const list = ["Sample Investor One", "Sample Investor Two"]; Object.defineProperty(list, "toJSON", {enumerable: false, value: () => [{evil: 1}]});
+  await S.save("watch", {watch_investors: list});
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.calls[0][1])), {watch_investors: ["Sample Investor One", "Sample Investor Two"]});
+  assert.ok(r.calls[0][1].watch_investors !== list && !("toJSON" in r.calls[0][1].watch_investors));
+  const el = ["Sample Investor One"]; let m = 0; Object.defineProperty(el, 0, {get() { m++; return m === 1 ? "Sample Investor One" : {evil: 1}; }});
+  await S.save("watch", {watch_investors: el});
+  assert.deepStrictEqual(r.calls[1][1].watch_investors, ["Sample Investor One"]);
+});
+check("service: only OWN properties count for words, raise options and enable", async () => {
+  const r = rig(), S = SettingsService.create(r.base);
+  const heir = (o) => Object.create(o);
+  assert.strictEqual((await refusal(S.save("order", {auto_trade: true}, heir({real: true})))).status, 0);
+  assert.strictEqual((await refusal(S.save("safeguards", {price_band_filter: false}, heir({off: true})))).status, 0);
+  assert.strictEqual((await refusal(S.budget(5000, heir({raise: true})))).status, 0);
+  assert.strictEqual((await refusal(S.maxOrder(5, heir({raise: true})))).status, 0);
+  assert.strictEqual((await refusal(S.enable(heir({typed: true})))).status, 0);
+  assert.strictEqual((await refusal(S.save("order", heir({auto_trade: true})))).status, 0);
+  assert.strictEqual(r.calls.length, 0);
+  const bare = Object.create(null); bare.real = true; await S.save("order", {auto_trade: true}, bare);   // a plain object without a prototype is fine
+  assert.deepStrictEqual(r.calls[0][1], {auto_trade: true, confirm_real: "REAL"});
+});
+check("service: enable refuses extra keys, like the words and the raise option", async () => {
+  const r = rig(), S = SettingsService.create(r.base);
+  for (const o of [{typed: true, extra: 1}, {typed: true, enabled: false}, {typed: true, confirm: "ENABLE"}]) assert.strictEqual((await refusal(S.enable(o))).status, 0, JSON.stringify(o));
+  assert.strictEqual(r.calls.length, 0);
+  await S.enable({typed: true}); assert.strictEqual(r.calls.length, 1);
+});
+check("service: every method sends exactly ONE request when it fails (nothing is retried)", async () => {
+  const calls = []; const client = {settingsPost: (p, b) => (calls.push(p), Promise.reject({status: 500, message: "x", needsWord: null}))};
+  const S = SettingsService.create(client);
+  const each = [() => S.save("order", {auto_trade: false}), () => S.save("emails", {digest_charts: true}, {off: true}), () => S.enable({typed: true}), () => S.disable(), () => S.budget(5000), () => S.budget(9000, {raise: true}),
+    () => S.maxOrder(5), () => S.maxOrder(7, {raise: true}), () => S.runCheck(), () => S.preview("morning"), () => S.forget()];
+  for (let i = 0; i < each.length; i++) { calls.length = 0; await refusal(each[i]()); await tick_(); assert.strictEqual(calls.length, 1, "method " + i); }
+});
+function tick_() { return new Promise((r) => setImmediate(r)); }
+check("service: with no words passed, no body carries a confirm field or a typed word, for every card and every key", async () => {
+  const r = rig(), S = SettingsService.create(r.base);
+  for (const card of Object.keys(CARD_KEYS)) for (const key of CARD_KEYS[card]) {
+    for (const value of (TEXT_KEYS.includes(key) ? ["sample text"] : key === "watch_investors" ? ["a", ["a", "b"]] : [true, false])) {
+      r.calls.length = 0; await S.save(card, {[key]: value});
+      assert.strictEqual(r.calls.length, 1, card + "." + key);
+      const body = r.calls[0][1], text = JSON.stringify(body);
+      assert.deepStrictEqual(Object.keys(body), [key], card + "." + key);
+      assert.ok(!/"confirm(_\w+)?"/.test(text) && !/\b(REAL|OFF|ENABLE|RAISE)\b/.test(text.replace(/sample text/, "")), text);
+    }
+  }
+  for (const [fn, label] of [[() => S.enable({typed: true}), "enable"], [() => S.budget(5000), "budget"], [() => S.maxOrder(5), "maxOrder"], [() => S.disable(), "disable"]]) {
+    r.calls.length = 0; await fn(); const text = JSON.stringify(r.calls[0][1]);
+    if (label === "enable") assert.ok(text.includes('"ENABLE"')); else assert.ok(!/"confirm|RAISE|REAL|OFF/.test(text), label + " " + text);
+  }
 });
 
 (async () => {

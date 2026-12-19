@@ -179,6 +179,7 @@ def test_the_clients_settings_list_is_exactly_seven_engine_routes():
     listed = _client_list()
     assert sorted(listed) == sorted(SEVEN) and len(listed) == 7
     src = inspect.getsource(ui_mod.make_handler)
+    src = src[src.index("def _post(self"):]   # the POST handler's branches only (the GET handler has branches of its own)
     branches = set(re.findall(r'(?:if|elif) path == "([^"]+)":', src)) | set(re.findall(r'elif path\.startswith\("([^"]+)"\)', src))
     for path in listed:   # each is a branch of the engine's `_post` (the approvals actions are the one startswith branch, answered by App.approvals)
         assert path in branches or (path.startswith("/api/approvals/") and "/api/approvals/" in branches), path
@@ -253,18 +254,21 @@ def test_while_stopped_the_settings_paths_refuse_exactly_what_the_owner_decided(
         assert status == 403 and "HALT" in json.dumps(answer), (path, body, status, answer)
     assert _digest(rig.state, skip="cache") == before, "a refusal changed a file"
     assert rig.integration_runs == 0
-    allowed = [
-        ("/api/approvals/enable", {"enabled": False}),
-        ("/api/approvals/budget", {"budget": 10000}),
-        ("/api/approvals/max-order", {"pct": 2}),
-        ("/api/settings", {"telegram_alerts": True}),
-        ("/api/settings", {"price_band_filter": True}),
-        ("/api/digest/preview", {"kind": "morning", "summary": False}),
+    allowed = [   # (path, body, the files it must really change: an allowed request is carried out, not just answered)
+        ("/api/approvals/enable", {"enabled": False}, {"live_approval.json"}),
+        ("/api/approvals/budget", {"budget": 10000}, {lo.BUDGET_FILE}),
+        ("/api/approvals/max-order", {"pct": 2}, {lo.BUDGET_FILE}),
+        ("/api/settings", {"telegram_alerts": True}, {".env"}),
+        ("/api/settings", {"price_band_filter": True}, {".env"}),
+        ("/api/digest/preview", {"kind": "morning", "summary": False}, set()),
     ]
-    for path, body in allowed:
-        method, action, _ = SEVEN[path]
+    for path, body, want in allowed:
+        before = _digest(rig.state, skip="cache")
         status, answer = rig.post(path, body)
         assert status == 200, (path, body, status, answer)
+        after = _digest(rig.state, skip="cache")
+        changed = {k for k in set(before) | set(after) if before.get(k) != after.get(k)}
+        assert changed == want, (path, body, changed)
     assert (rig.state / "HALT").exists(), "a settings path never releases the kill switch"
 
 
