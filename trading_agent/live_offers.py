@@ -253,12 +253,13 @@ def _ist_text(now: datetime) -> str:
     return now.astimezone(IST).strftime("%d %b %H:%M IST")
 
 
-def _cancel_waiting_raises_if_stopped(path: Path, d: dict[str, Any], now: datetime) -> bool:
+def _cancel_waiting_raises_if_stopped(path: Path, d: dict[str, Any], now: datetime, saved: list[bool] | None = None) -> bool:
     """While trading is stopped (HALT present; a stop file that cannot be read counts as on) any waiting raise of the budget or of the
     per-order limit, due or not, is cancelled: removed from ``d`` and from the file, with a plain note for each saying so and when. The
     caller holds the budget file's lock, so the cancel is one atomic step with the read. Nothing else in the file changes (a stop never
     raises or lowers a limit), the file never becomes unreadable because of it, and if the file cannot be written the cancel still holds
-    in the answer (and is made again at the next read). True when something was cancelled."""
+    in the answer (and is made again at the next read). True when something was cancelled; ``saved`` (if given) gets one True when the
+    cancelled state reached the disk and one False when it did not."""
     from . import killswitch
     pr, pm = d.get("pending_raise"), d.get("pending_max_order_raise")
     if not (isinstance(pr, dict) or isinstance(pm, dict)) or killswitch.status(path.parent) is None:
@@ -274,26 +275,38 @@ def _cancel_waiting_raises_if_stopped(path: Path, d: dict[str, Any], now: dateti
         d["pending_max_order_raise"] = None
     try:
         atomic_write(path, json.dumps(d))
+        if saved is not None:
+            saved.append(True)
     except OSError as e:
+        if saved is not None:
+            saved.append(False)
         log.warning("could not save the cancelled waiting raise (%s); it is cancelled in the answer and again at the next read", type(e).__name__)
     return True
 
 
+CANCEL_WAIT_S = 1.0   # the most the kill switch's hook waits for the budget file's locks, in total (the thread lock and the lock file together)
+
+
 def cancel_waiting_raises(state_dir: Path, now: datetime) -> bool:
-    """Called by the kill switch when it engages and when it is released (best effort, after the stop is recorded): cancel any waiting
-    raise now, under the budget file's lock, if trading is stopped. Never raises: a damaged, locked or missing budget file leaves
-    everything as it was (the read-time cancel in ``read_budget`` is the guarantee). True when something was cancelled."""
+    """Called by the kill switch after every one of its stop steps, and when it is released (best effort): cancel any waiting raise
+    now, under the budget file's lock, if trading is stopped. Never raises: a damaged, locked or missing budget file leaves everything
+    as it was (the read-time cancel in ``read_budget`` is the guarantee). True only when something was cancelled AND the cancelled
+    state was saved; False when nothing was waiting, the file could not be used, or the save failed (the read cancels it then).
+    It waits ``CANCEL_WAIT_S`` at most in total for the locks (plus the time of one small write)."""
     from .news import _file_lock
     path = Path(state_dir) / BUDGET_FILE
-    if not _LOCAL.acquire(timeout=1.0):                  # the kill switch must stay fast: it waits a second at most for this lock
+    deadline = time.monotonic() + CANCEL_WAIT_S
+    if not _LOCAL.acquire(timeout=CANCEL_WAIT_S):        # the hook must stay short: it waits CANCEL_WAIT_S at most for both locks together
         log.warning("kill switch: the budget file is busy; waiting raises are cancelled at the next read instead")
         return False
     try:
-        with _file_lock(path.with_name(path.name + ".lock"), wait=1.0, stale=60.0, what=path.name):
+        with _file_lock(path.with_name(path.name + ".lock"), wait=max(0.05, deadline - time.monotonic()), stale=60.0, what=path.name):
             d = _read(path, strict=True)
             if not d or not _valid_budget_file(d):
                 return False
-            return _cancel_waiting_raises_if_stopped(path, d, now)
+            saved: list[bool] = []
+            cancelled = _cancel_waiting_raises_if_stopped(path, d, now, saved)
+            return bool(cancelled and saved and saved[0])
     except Exception as e:  # noqa: BLE001 - the kill switch never fails because of the budget file
         log.warning("kill switch: could not cancel waiting raises (%s)", type(e).__name__)
         return False

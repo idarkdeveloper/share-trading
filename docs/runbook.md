@@ -665,7 +665,7 @@ sentence ("HALT is set since ...: refusing to ... Release with: `python -m tradi
 
 **A raise that is already waiting when Stop is pressed is cancelled.** While trading is stopped, a waiting raise of the budget or of the
 per-order limit is never applied: the engine cancels it (when Stop is engaged, when it is released, and at every read of the budget while
-stopped) and leaves a plain note on the approvals card ("A waiting raise to ₹X was cancelled at <time> IST because trading was stopped. Ask
+stopped). On Stop the cancel runs last, after everything that stops trading (the file, the watch, the Groww orders, the token, the alert), and waits at most one second for the budget file; if it cannot, the next read of the budget cancels the raise and leaves a plain note on the approvals card ("A waiting raise to ₹X was cancelled at <time> IST because trading was stopped. Ask
 again after release."). Stop never raises or lowers a limit, and after release nothing is restored: ask again if you still want it. One rare
 exception: if the budget file is damaged or locked both when Stop is pressed and when it is released, and nothing read the budget in between,
 the raise can still be waiting; look at the approvals card after releasing. Orders themselves stop too, because every order path refuses

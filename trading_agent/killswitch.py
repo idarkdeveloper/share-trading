@@ -182,7 +182,7 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     report: dict[str, Any] = {"halted_at": rec["at"], "by": rec["by"], "already": prev is not None}
     _log(state_dir, {"event": "engage", "at": at.isoformat(timespec="seconds"), "by": by, "cancel_gtt": bool(cancel_gtt)})
 
-    report["raises_cancelled"] = _cancel_waiting_raises(state_dir, at)  # best effort: the read of the budget cancels them too
+    report["raises_cancelled"] = False                                  # filled in after every stop step (the hook never delays a stop)
     report["watch"] = _stop_watch(stop_watch)                           # 2
     late: dict[str, Any] = {}
     report.update(_cancel_at_groww(settings, broker_fn, cancel_gtt, late))   # 3
@@ -197,6 +197,7 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
         else:
             _settle_unknown(late["broker"], late["pending"], report)
             _alert(notifier, "[HALT] orders of unknown outcome looked up", summary(report))
+    report["raises_cancelled"] = _cancel_waiting_raises(state_dir, at)  # LAST, after every stop step: best effort; the read of the budget cancels them too
     return report
 
 
@@ -249,7 +250,7 @@ def release(settings: Any, *, by: str, notifier: Any | None = None, now: datetim
     prev = status(state_dir)
     if prev is None:
         return False
-    _cancel_waiting_raises(state_dir, (now or datetime.now(IST)).astimezone(IST))   # a raise still waiting is cancelled before the stop ends
+    _cancel_waiting_raises(state_dir, (now or datetime.now(IST)).astimezone(IST))   # release is not a stop: it needs HALT still on, so it runs first
     try:
         path(state_dir).unlink()
     except FileNotFoundError:
@@ -266,8 +267,8 @@ def release(settings: Any, *, by: str, notifier: Any | None = None, now: datetim
 
 
 def _cancel_waiting_raises(state_dir: Path, at: datetime) -> bool:
-    """Cancel a waiting budget or per-order raise now (S63). Best effort and after the stop is recorded: a damaged, locked or missing
-    budget file, or any error, leaves the stop exactly as it was. The read of the budget during the stop is the guarantee."""
+    """Cancel a waiting budget or per-order raise now (S63). Best effort, and engage calls it after every stop step: a damaged, locked or
+    missing budget file, or any error, leaves the stop exactly as it was. The read of the budget during the stop is the guarantee."""
     try:
         from .live_offers import cancel_waiting_raises
         return bool(cancel_waiting_raises(state_dir, at))
