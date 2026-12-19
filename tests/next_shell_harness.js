@@ -673,7 +673,7 @@ const SCREENER_ROUTE = "/api/screener";
 const SCREENER_CALL_OPEN = 'Api.get("';
 const SCREENER_CALL = /Api\.get\("\/api\/screener\?universe=" \+ /;
 const SCREENER_PAGE = /^pages\/screener[^/]*\.js$/;
-const SCREENER_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b/;
+const SCREENER_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\binnerHTML\b|\bouterHTML\b/;
 const SCREENER_PAGE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form/i;
 // Round the names rules (review of stage 8b, tasks 1 and 2): only ScreenerService is named, IDEV and window are never indexed by a computed name, IDEV is never copied into a
 // variable, no Image, no assignment to the address (location, .href, .src: a download names its blob address with setAttribute; the hash is read through state/address.js).
@@ -704,16 +704,21 @@ function bracketsOf(code) {   // every bracket access in code as a text with no 
 }
 const BAD_HTML = "<\\s*(?:" + ["img", "script", "iframe", "link", "meta", "object", "embed", "base", "video", "audio", "source", "form"].map(ci).join("|") + ")\\b";
 const ATTR_ADDRESS = "(?<![\\w-])(?:href|src|action|formaction|srcset|poster|ping)\\s*=\\s*\\\\?[\"']";
+// Fix round B1 (the final review's cases N1 to N8), the same rules as tests/test_next_shell.py: the identifier Api stands nowhere in these files but in the exact allowed texts of a service; no click or
+// dispatched event outside the registration block; an element's markup is set only on a variable named el (a service sets none); no address that names another host. Text scans cannot be complete: the
+// Content-Security-Policy of /next is the run-time backstop for the named classes.
+const HOSTS = ["https?:", "(?<![:\\w/])//[\\w-]+\\.[A-Za-z]", "=\\s*//"];
+const FINAL = ["\\bApi\\b", "\\.\\s*click\\s*\\(", "\\bdispatchEvent\\b", "(?<!\\bel)\\.\\s*innerHTML\\b", "\\bouterHTML\\b"].concat(HOSTS);
 const SCREENER_OUTSIDE = new RegExp([
   "\\b(?:win|window|document)\\b", "\\bdoc\\s*\\.", "\\bglobalThis\\b", "\\bself\\s*\\.", "\\bReflect\\b", "\\bnavigator\\b", "\\blocation\\b", "\\bhistory\\b", "\\bIDEV\\b",
-  "\\brequire\\s*\\(", "\\bimport\\s*\\(", "\\bFunction\\s*\\(", "\\beval\\b", "\\bopen\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bcreateElement\\s*\\(", "\\bsubmit\\b",
+  "\\brequire\\s*\\(", "\\bimport\\s*\\(", "\\bFunction\\b", "\\beval\\b", "\\bopen\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bcreateElement\\s*\\(", "\\bsubmit\\b",
   "WebSocket", "EventSource", "sendBeacon", "XMLHttpRequest", "\\bApp\\s*\\.", "\\bsetAttribute\\s*\\(\\s*[\"'`]?\\s*(?:src|action|href|formaction|srcset|data|poster|ping)(?![\\w-])",
-  "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Api|Base|IDEV)\\b", "\\bApi\\s*\\[", BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].concat(REACH).join("|"));
+  "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Api|Base|IDEV)\\b", "\\bApi\\s*\\[", BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].concat(REACH, FINAL).join("|"));
 const SCREENER_INSIDE = new RegExp([
   "\\bpost\\s*\\(", "replayPost", "replayGet", "\\bApi\\.", "\\bfetch\\b", "/api/", "localStorage", "sessionStorage", "\\bcookie\\b", ci("<form"), "\\bsubmit\\b", "WebSocket",
-  "EventSource", "sendBeacon", "XMLHttpRequest", "\\beval\\b", "\\bFunction\\s*\\(", "\\bimport\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bnavigator\\b", "\\bReflect\\b",
+  "EventSource", "sendBeacon", "XMLHttpRequest", "\\beval\\b", "\\bFunction\\b", "\\bimport\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bnavigator\\b", "\\bReflect\\b",
   "\\bglobalThis\\b", "\\bself\\s*\\.", "\\bImage\\s*\\(", "\\bopen\\b", "\\blocation\\b", "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Base|IDEV)\\b", "=\\s*window\\s*\\.\\s*IDEV\\s*(?:;|,|\\)|\\n|$)",
-  "\\.href\\s*=(?!=)", "\\.src\\s*=(?!=)", "\\bcreateElement\\b", "\\bsetAttribute\\b", "\\bApi\\b", BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].concat(REACH).join("|"));
+  "\\.href\\s*=(?!=)", "\\.src\\s*=(?!=)", "\\bcreateElement\\b", "\\bsetAttribute\\b", "\\bApi\\b", BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].concat(REACH, HOSTS, ["\\binnerHTML\\b"]).join("|"));
 // the exact texts that may stand: file -> [where, text]. Each must occur exactly once in its place ("block" or "outside"); it is taken out before the place is scanned.
 const SCREENER_ALLOWED = {
   "pages/screener.js": [["block", 'a = d.createElement("a")'], ["block", 'a.setAttribute("href", url)'], ["block", 'a.setAttribute("download", name)'],
@@ -794,7 +799,7 @@ const HEALTH_SERVICE = "services/health-service.js";
 const HEALTH_PATHS = ["/api/health", "/api/freshness", "/api/integration", "/api/approvals"];
 const HEALTH_CALL = /Api\.get\("(\/api\/health|\/api\/freshness|\/api\/integration|\/api\/approvals)"\)/;
 const HEALTH_PAGE = /^pages\/health[^/]*\.js$/;
-const HEALTH_SERVICE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)/;
+const HEALTH_SERVICE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b/;
 const HEALTH_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe/i;
 const HEALTH_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!HealthService\\b)"));
 const HEALTH_LINK_NAMES = ["Format", "Section", "Address", "HealthService", "HealthModel", "HealthView"];
@@ -1361,7 +1366,7 @@ check("source scan, by mutation: every way to send from the Screener fails", () 
   for (const [name, files] of Object.entries(screenerBypassCases(base))) assert.notDeepStrictEqual(postProblems(files), [], name);
   // what must pass: the route in a comment of the Api client, the service as it is, a screener page that names none of the banned words
   assert.deepStrictEqual(postProblems(copy(add(API_CLIENT, "// the Screener's read, GET /api/screener, is made by services/screener-service.js"))), []);
-  assert.deepStrictEqual(postProblems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched and posted; the word Api is not named; no storage';")), []);
+  assert.deepStrictEqual(postProblems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched and posted; the client is not named; no storage';")), []);
   assert.deepStrictEqual(postProblems(page("screener-model.js", "var pending = 3; var label = 'still being fetched';")), []);
   assert.deepStrictEqual(postProblems(page("screener.js", "var h = String(deps.hash()); if (deps.hash() !== h) { var same = a.href === b; }")), []);
   assert.deepStrictEqual(postProblems(copy(add(svc, 'var note = "reads /api/screen-x is another name";'))), []);
@@ -1415,7 +1420,7 @@ check("source scan, by mutation: every way to send from the System health page f
     assert.notDeepStrictEqual(postProblems(add(svc, code)), [], name + " (service)");
     if (!BYPASS_INSIDE_SKIPPED.includes(name)) assert.notDeepStrictEqual(postProblems(put("pages/health.js", HEALTH_STUB.replace("  //#endregion registration", () => "  " + code + "\n  //#endregion registration"))), [], name + " (page, inside the block)");
   }
-  assert.deepStrictEqual(postProblems(add("pages/health.js", "// the health page draws what the service reads\nvar words = 'fetched and posted; the word Api is not named; no storage';")), []);
+  assert.deepStrictEqual(postProblems(add("pages/health.js", "// the health page draws what the service reads\nvar words = 'fetched and posted; the client is not named; no storage';")), []);
   assert.deepStrictEqual(postProblems(put("pages/health-model.js", HEALTH_STUB + "\nvar pending = 3; var label = 'still being fetched';\n")), []);
   assert.notDeepStrictEqual(postProblems(add(svc, 'var note = "reads /api/screen-x is another name";')), [], "a health service names no other address");
   assert.deepStrictEqual(postProblems(add(API_CLIENT, "// the health page's reads are made by services/health-service.js")), []);
@@ -1612,7 +1617,7 @@ acheck("show() wiring: on #replay the badge and .shell[data-context=replay] are 
 });
 
 const HARD_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "hard_scan_cases.json"), "utf8"));
-const HARD_REQUIRED = ["S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b"];
+const HARD_REQUIRED = ["S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8"];
 check("shell: the review's bypasses fail on the health service, on a health page file and on a Screener page file (the same cases as the Python scan)", () => {
   const base = nextFiles(), svc = HEALTH_SERVICE, mark = "  function create(Api) {\n";
   assert.deepStrictEqual(postProblems(base), []);

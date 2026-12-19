@@ -319,7 +319,7 @@ SCREENER_ROUTE = "/api/screener"
 SCREENER_CALL_OPEN = 'Api.get("'
 SCREENER_CALL = re.compile(r'Api\.get\("/api/screener\?universe=" \+ ')
 SCREENER_PAGE = re.compile(r"^pages/screener[^/]*\.js$")
-SCREENER_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b")
+SCREENER_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b|\binnerHTML\b|\bouterHTML\b")
 SCREENER_PAGE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)")
 # Round the names rules (review of stage 8b, tasks 1 and 2): a page file reaches the engine only through ScreenerService, so no other `*Service` is named; IDEV and window are never
 # indexed by a computed name; IDEV is never copied into a variable; no Image, no assignment to the address (location, .href, .src: a download names its blob address with
@@ -337,6 +337,12 @@ _REACH = [
     r"\bset(?:Timeout|Interval)\s*\(\s*(?!function\b|f\s*,)", r"(?i:<\s*fo)", r"(?i:\bform\b)", r"\bmethod\b", r"(?<![\w-])method\s*=", r"(?<![\w-])action\s*=", r"\benctype\b",
     r"\bformaction\b", r"\brequestSubmit\b", r"\b__proto__\b", r"\b(?:getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptors?|getOwnPropertyNames|getOwnPropertySymbols|defineProperty|defineProperties|__defineGetter__|__lookupGetter__)\b",
 ]
+# Fix round B1 (the final review's cases N1 to N8): the identifier Api stands nowhere in these files but in the exact allowed texts of a service (a page file has no Api in its scope, and an alias such
+# as `1 && Api`, `[Api]` or `void 0 || Api` is a way to hold the client); no click or dispatched event outside the registration block (a form or a link made from pieces and clicked); an element's
+# markup is set only on a variable named el (a service sets none); no address that names another host (`http:`, `https:`, `//host.tld`, `=//`). These close the named cases; they are text scans and
+# cannot be complete: the Content-Security-Policy of /next (form-action, img-src, connect-src, script-src without eval) is the run-time backstop for the named classes.
+_FINAL = [r"\bApi\b", r"\.\s*click\s*\(", r"\bdispatchEvent\b", r"(?<!\bel)\.\s*innerHTML\b", r"\bouterHTML\b"] + [r"https?:", r"(?<![:\w/])//[\w-]+\.[A-Za-z]", r"=\s*//"]
+_HOSTS = [r"https?:", r"(?<![:\w/])//[\w-]+\.[A-Za-z]", r"=\s*//"]
 # Bracket access (`name[index]`, `)[index]`, `][index]`) is allowed only for the pairs listed in tests/screener_scan_brackets.json, per file and place ("outside" the block or "block"), every
 # one a pair used today; anything else (a variable key, a text, a pair not listed) fails. The same file is read by the Node harness.
 SCREENER_BRACKETS = {**json.loads((Path(__file__).parent / "screener_scan_brackets.json").read_text(encoding="utf-8")),
@@ -357,16 +363,16 @@ def _brackets(code):
 # outside the block (comments included): nothing that can reach the browser or build a send
 SCREENER_OUTSIDE = re.compile("|".join([
     r"\b(?:win|window|document)\b", r"\bdoc\s*\.", r"\bglobalThis\b", r"\bself\s*\.", r"\bReflect\b", r"\bnavigator\b", r"\blocation\b", r"\bhistory\b", r"\bIDEV\b",
-    r"\brequire\s*\(", r"\bimport\s*\(", r"\bFunction\s*\(", r"\beval\b", r"\bopen\s*\(", r"\bpushState\b", r"\binsertAdjacentHTML\b", r"\bcreateElement\s*\(", r"\bsubmit\b",
+    r"\brequire\s*\(", r"\bimport\s*\(", r"\bFunction\b", r"\beval\b", r"\bopen\s*\(", r"\bpushState\b", r"\binsertAdjacentHTML\b", r"\bcreateElement\s*\(", r"\bsubmit\b",
     r"WebSocket", r"EventSource", r"sendBeacon", r"XMLHttpRequest", r"\bApp\s*\.", r"\bsetAttribute\s*\(\s*[\"'`]?\s*(?:src|action|href|formaction|srcset|data|poster|ping)(?![\w-])",
     r"(?:=|:|\(|,|\breturn|\?)\s*(?:Api|Base|IDEV)\b", r"\bApi\s*\[", r"(?i:" + SCREENER_BAD_HTML + ")", r"\bon[a-z]{3,}\s*=(?!=)",
-    r"\burl\s*\(", r"(?<![\w-])(?:href|src|action|formaction|srcset|poster|ping)\s*=\s*\\?[\"']"] + _REACH))
+    r"\burl\s*\(", r"(?<![\w-])(?:href|src|action|formaction|srcset|poster|ping)\s*=\s*\\?[\"']"] + _REACH + _FINAL))
 # inside the block: every word that could send, and no bracket access by a text; the window and the document themselves are the block's to use
 SCREENER_INSIDE = re.compile("|".join([
     r"\bpost\s*\(", r"replayPost", r"replayGet", r"\bApi\.", r"\bfetch\b", r"/api/", r"localStorage", r"sessionStorage", r"\bcookie\b", r"(?i:<form)", r"\bsubmit\b", r"WebSocket",
-    r"EventSource", r"sendBeacon", r"XMLHttpRequest", r"\beval\b", r"\bFunction\s*\(", r"\bimport\s*\(", r"\bpushState\b", r"\binsertAdjacentHTML\b", r"\bnavigator\b", r"\bReflect\b",
+    r"EventSource", r"sendBeacon", r"XMLHttpRequest", r"\beval\b", r"\bFunction\b", r"\bimport\s*\(", r"\bpushState\b", r"\binsertAdjacentHTML\b", r"\bnavigator\b", r"\bReflect\b",
     r"\bglobalThis\b", r"\bself\s*\.", r"\bImage\s*\(", r"\bopen\b", r"\blocation\b", r"(?:=|:|\(|,|\breturn|\?)\s*(?:Base|IDEV)\b", r"=\s*window\s*\.\s*IDEV\s*(?:;|,|\)|\n|$)", r"\.href\s*=(?!=)", r"\.src\s*=(?!=)", r"\bcreateElement\b", r"\bsetAttribute\b", r"\bApi\b", r"(?i:" + SCREENER_BAD_HTML + ")", r"\bon[a-z]{3,}\s*=(?!=)", r"\burl\s*\(",
-    r"(?<![\w-])(?:href|src|action|formaction|srcset|poster|ping)\s*=\s*\\?[\"']"] + _REACH))
+    r"(?<![\w-])(?:href|src|action|formaction|srcset|poster|ping)\s*=\s*\\?[\"']"] + _REACH + _HOSTS + [r"\binnerHTML\b"]))
 # the exact texts that may stand: file -> (where, text). Each must occur exactly once in its place ("block" or "outside"); it is taken out before the place is scanned.
 SCREENER_ALLOWED = {
     "pages/screener.js": [("block", 'a = d.createElement("a")'), ("block", 'a.setAttribute("href", url)'), ("block", 'a.setAttribute("download", name)'), ("block", "openDrawer: function (options) { return parts.DetailDrawer.open(options); }"),
@@ -467,7 +473,7 @@ HEALTH_SERVICE = "services/health-service.js"
 HEALTH_PATHS = ["/api/health", "/api/freshness", "/api/integration", "/api/approvals"]
 HEALTH_CALL = re.compile(r'Api\.get\("(/api/health|/api/freshness|/api/integration|/api/approvals)"\)')
 HEALTH_PAGE = re.compile(r"^pages/health[^/]*\.js$")
-HEALTH_SERVICE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)")
+HEALTH_SERVICE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b")
 HEALTH_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)")
 HEALTH_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!HealthService\\b)"))
 HEALTH_LINK_NAMES = {"Format", "Section", "Address", "HealthService", "HealthModel", "HealthView"}
@@ -1256,7 +1262,7 @@ def test_the_screener_scan_fails_on_every_way_to_send_from_the_screener():
         assert _post_problems(files) != [], name
     # what must pass: the route in a comment of the Api client, the service as it is, a screener page that names none of the banned words
     assert _post_problems(add(API_CLIENT, "// the Screener's read, GET /api/screener, is made by services/screener-service.js")) == []
-    assert _post_problems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched and posted; the word Api is not named; no storage';")) == []
+    assert _post_problems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched and posted; the client is not named; no storage';")) == []
     assert _post_problems(page("screener-model.js", "var pending = 3; var label = 'still being fetched';")) == []
     assert _post_problems(page("screener.js", "var h = String(deps.hash()); if (deps.hash() !== h) { var same = a.href === b; }")) == []
     assert _post_problems(add(svc, 'var note = "reads /api/screen-x is another name";')) == []
@@ -1346,7 +1352,7 @@ def test_the_health_scan_fails_on_every_way_to_send_from_the_health_page():
             assert _post_problems(inside) != [], name + " (page, inside the block)"
     # what must pass: the stub, the service as it is, a page file that names none of the banned words, the routes in the market service
     assert _post_problems(stub) == []
-    assert _post_problems(page("// the health page draws what the service reads\nvar words = 'fetched and posted; the word Api is not named; no storage';")) == []
+    assert _post_problems(page("// the health page draws what the service reads\nvar words = 'fetched and posted; the client is not named; no storage';")) == []
     assert _post_problems(put("pages/health-model.js", HEALTH_STUB + "\nvar pending = 3; var label = 'still being fetched';\n")) == []
     assert _post_problems(add(svc, 'var note = "reads /api/screen-x is another name";')) != [], "a health service names no other address"
     assert _post_problems(add(API_CLIENT, "// the health page's reads are made by services/health-service.js")) == []
@@ -1355,7 +1361,7 @@ def test_the_health_scan_fails_on_every_way_to_send_from_the_health_page():
 
 # ---- the review's bypasses (tests/hard_scan_cases.json: [name, kind, code], read by the Node harness too): each must fail on the health service, on a health page file and on a Screener page file ----
 HARD_CASES = json.loads((Path(__file__).parent / "hard_scan_cases.json").read_text(encoding="utf-8"))
-HARD_REQUIRED = ("S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b")   # the nine the review named; the others are tried too and reported
+HARD_REQUIRED = ("S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8")   # the nine the review named and the eight of the final review; the others are tried too and reported
 
 
 def _hard_variants(base, kind, code):

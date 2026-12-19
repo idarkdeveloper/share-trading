@@ -1,5 +1,5 @@
 // The System health page's four reads (stage 9, part B): the health report, the freshness, the pre-market check and the approvals book, each one GET. One call each, no retry, no cache, no
-// arithmetic, and nothing in the call: no argument is taken into the address. The page sends nothing: this service has no call that sends, the Api client has no sending list for
+// arithmetic, and nothing in the call: no argument is taken into the address. The page sends nothing: this service has no call that sends, the shell's client has no sending list for
 // it, and a scan of the shell's files (tests/test_next_shell.py and tests/next_shell_harness.js) holds this file to four reads with four exact paths. The
 // stop state and the day brake are not read here: they come from the shell's shared state read, never a second one. The create function is for tests; the default instance uses the shell's own client.
 (function () {
