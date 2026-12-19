@@ -10,8 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 _B = "bro" + "ker"
 _G = "gro" + "ww"
-# `broker="groww"`, `"broker": "groww"`, `broker = 'groww'`, `linked.broker = "groww"` (any quote) and the .env text `BROKER=groww`.
-PATTERN = re.compile(rf"(?i)\b{_B}\b[\"']?\s*[=:]\s*[\"']{_G}[\"']|{_B}={_G}\b")
+# `broker="groww"`, `"broker": "groww"`, `broker = 'groww'`, `linked.broker = "groww"` (any quote) and the .env text `BROKER=groww`; and (fix round B1) the forms that name
+# the setting as a text: `monkeypatch.setenv("BROKER", "groww")`, `setattr(settings, "broker", "groww")`, `os.environ["BROKER"] = "groww"`.
+PATTERN = re.compile(rf"(?i)\b{_B}\b[\"']?\s*[=:]\s*[\"']{_G}[\"']|{_B}={_G}\b|setenv\(\s*[\"']{_B}[\"']\s*,\s*[\"']{_G}|setattr\w*\([^)]*[\"']{_B}[\"']\s*,\s*[\"']{_G}|[\"']{_B}[\"']\s*\]\s*=\s*[\"']{_G}")
 SUFFIXES = {".py", ".js", ".json", ".ps1", ".md", ".txt", ".env"}
 
 # file (relative to the repository) -> (number of matching lines, why it is allowed)
@@ -60,7 +61,9 @@ def test_every_allowance_has_a_reason() -> None:
 
 
 def test_the_rule_catches_the_forms_it_is_for() -> None:
-    for line in (f'Settings(x, {_B}="{_G}")', f'{{"{_B}": "{_G}"}}', f"{_B} = '{_G}'", f"s.{_B} = \"{_G}\"", f"{_B.upper()}={_G}\\n", f'replace(s, {_B}="{_G}", y=1)'):
+    for line in (f'Settings(x, {_B}="{_G}")', f'{{"{_B}": "{_G}"}}', f"{_B} = '{_G}'", f"s.{_B} = \"{_G}\"", f"{_B.upper()}={_G}\\n", f'replace(s, {_B}="{_G}", y=1)',
+                 f'monkeypatch.setenv("{_B.upper()}", "{_G}")', f"monkeypatch.setenv('{_B}',  '{_G}')", f'setattr(s, "{_B}", "{_G}")', f"setattr(settings, '{_B}', '{_G}')", f'object.__setattr__(s, "{_B}", "{_G}")',
+                 f'os.environ["{_B.upper()}"] = "{_G}"', f"mock.patch.dict(os.environ, {{'{_B.upper()}': '{_G}'}})"):
         assert PATTERN.search(line), line
-    for line in (f'{_B}="local"', f"{_G.title()}{_B.title()}(x)", f"{_B}_name = '{_G}'", f"live_orders={_G}"):
+    for line in (f'{_B}="local"', f"{_G.title()}{_B.title()}(x)", f"{_B}_name = '{_G}'", f"live_orders={_G}", f'monkeypatch.setenv("{_B.upper()}", "local")', f'setattr(s, "{_B}", "local")', f'setenv("{_B.upper()}_x", "{_G}")'):
         assert not PATTERN.search(line), line
