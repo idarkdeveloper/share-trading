@@ -12,6 +12,7 @@ from __future__ import annotations
 import http.client
 import inspect
 import json
+import os
 import re
 import threading
 from datetime import datetime
@@ -31,7 +32,7 @@ NEXT = ROOT / "trading_agent" / "ui" / "next"
 NOW = datetime(2026, 12, 15, 11, 0, tzinfo=IST)   # a Tuesday, market open
 PATHS = {"health": "/api/health", "freshness": "/api/freshness", "integration": "/api/integration", "approvals": "/api/approvals"}
 # What each read may touch on the App: its own method, the clock, the holiday list from disk, and the approvals page guard.
-READ_ALLOWED = {"health", "freshness", "integration", "approvals", "_now_dt", "_safe_holidays", "_live_orders_on", "_approvals_page"}
+READ_ALLOWED = {"health", "freshness", "integration", "approvals", "_now_dt", "_safe_holidays", "_report_calendar", "_live_orders_on", "_approvals_page"}
 GREEN = {"green": True, "criteria": [{"name": "Sample check", "ok": True, "text": "fine (invented)"}]}
 
 
@@ -215,21 +216,47 @@ def test_a_health_read_makes_no_network_connection(rig, no_real_network):
     assert [a for a in no_real_network.attempted if a[1] != rig.port] == []
 
 
-def test_without_a_saved_holiday_list_the_freshness_read_asks_nse_for_it_and_nothing_else(settings, monkeypatch, no_real_network):
-    """A fact about the engine found while building this page, pinned so nobody assumes the freshness read is offline: with no saved NSE holiday list
-    (or one older than seven days) `GET /api/freshness` asks NSE's public holiday address for it (a read, no key, no account) and, when that fails,
-    counts weekdays as trading days. The health, integration and approvals reads never do. The guard of these tests refuses the connection, so the read is
-    still answered 200. (Reported for the engine; the page cannot avoid it, and the owner's machine has the list saved after its first day.)"""
-    r = Rig(settings, monkeypatch, holiday_cache=False)
-    try:
-        for key in ("health", "integration", "approvals"):
-            assert r.request("GET", PATHS[key])[0] == 200
-        assert [a for a in no_real_network.attempted if a[1] != r.port] == [], "only the freshness read may ask"
-        assert r.request("GET", PATHS["freshness"])[0] == 200
-        hosts = {a[0] for a in no_real_network.attempted if a[1] != r.port}
-        assert hosts <= {"www.nseindia.com"}, hosts
-    finally:
-        r.close()
+def test_no_health_read_asks_nse_for_its_holiday_list_missing_stale_or_damaged(settings, monkeypatch, no_real_network):
+    """The four reads use the holiday list already on disk and never fetch it (the freshness read used to ask NSE when the saved list was missing or over seven days old: the
+    reporting calendar of `App._report_calendar` is the saved list only). A missing list counts weekdays; a damaged one (null, a number, a list, text) must not make a read answer
+    500 either. The guard of these tests refuses any connection, so a fetch would be seen as an attempt."""
+    for n, content in enumerate((None, "null", "7", '["x"]', '"text"', "{not json", "stale")):
+        import dataclasses
+        s2 = dataclasses.replace(settings, state_dir=settings.state_dir / f"c{n}")
+        r = Rig(s2, monkeypatch, holiday_cache=False)
+        try:
+            if content is not None:
+                cache = r.state / "cache"
+                cache.mkdir(exist_ok=True)
+                f = cache / "nse_holidays.json"
+                f.write_text(json.dumps({"2026-12-25": "Sample holiday"}) if content == "stale" else content, encoding="utf-8")
+                if content == "stale":
+                    os.utime(f, (NOW.timestamp() - 30 * 86400, NOW.timestamp() - 30 * 86400))
+            for key in ("health", "freshness", "integration", "approvals"):
+                status, answer = r.request("GET", PATHS[key])
+                assert status == 200, (content, key, status, answer)
+            assert [a for a in no_real_network.attempted if a[0] not in ("127.0.0.1", "::1")] == [], f"a health read asked another machine (saved list: {content!r})"
+            assert r.request("GET", PATHS["integration"])[1]["line"]["text"], content
+            assert r.request("GET", PATHS["freshness"])[1]["market_open"] in (True, False)
+        finally:
+            r.close()
+
+
+def test_the_health_reads_use_their_own_reporting_calendar_and_the_trading_code_keeps_its_own():
+    """Only reporting changed: `buy_block`, `mark_overdue`, the watch tick and the scheduler take their calendar exactly as before, and nothing but ui.py names the new one."""
+    import inspect
+    import pathlib
+
+    from trading_agent import integration, ui as ui_mod
+    assert list(inspect.signature(integration.buy_block).parameters) == ["settings", "now"]
+    assert list(inspect.signature(integration.mark_overdue).parameters) == ["settings", "notifier", "now", "holidays"]
+    assert list(inspect.signature(integration.status_line).parameters) == ["state_dir", "now", "holidays"]
+    root = pathlib.Path(ui_mod.__file__).parent
+    named = sorted(p.name for p in root.rglob("*.py") if "_ReportCalendar" in p.read_text(encoding="utf-8") or "_report_calendar" in p.read_text(encoding="utf-8"))
+    assert named == ["ui.py"], named
+    src = inspect.getsource(ui_mod.App)
+    assert src.count("_report_calendar()") == 3, "the integration line, the freshness and the watch status"
+    assert "holidays=self._safe_holidays()" in inspect.getsource(ui_mod.App.run_integration), "the check that runs keeps its own calendar"
 
 
 # -- 3. while trading is stopped ----------------------------------------------------------------------------------

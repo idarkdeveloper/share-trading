@@ -225,6 +225,19 @@ class Job:
         return self.__dict__.copy()
 
 
+class _ReportCalendar:
+    """A calendar for reports: answers from the wrapped one and, when its saved list cannot be used (a damaged cache file), counts weekdays instead of failing the read."""
+
+    def __init__(self, calendar: Any):
+        self._c = calendar
+
+    def is_trading_day(self, day: Any) -> bool:
+        try:
+            return bool(self._c.is_trading_day(day))
+        except (TypeError, ValueError, AttributeError, KeyError, OSError):
+            return bool(day.weekday() < 5)
+
+
 class App:
     """Everything the HTTP handler needs, shared across requests."""
 
@@ -1105,6 +1118,12 @@ class App:
         except Exception:  # noqa: BLE001
             return None
 
+    def _report_calendar(self) -> Any:
+        """The holiday list for the health reads (the integration line and the freshness): only what is already saved on disk, never a fetch from NSE. A saved list that is
+        damaged counts weekdays, as when nothing is known. The watch tick, the buy block and the overdue note keep their own calendar (this is for reporting only)."""
+        from .groww_hours import CachedCalendar
+        return _ReportCalendar(CachedCalendar(self._safe_holidays()))
+
     def note_bar(self, lookup: dict[str, Any] | None) -> None:
         """Remember the newest price-bar date a stock lookup returned."""
         try:
@@ -1123,7 +1142,7 @@ class App:
         last, state = integration.load_result_state(root.settings.state_dir)
         return {"enabled": root.settings.integration_check, "running": root._integration_busy,
                 "canary": buy_block(root.settings),
-                "line": integration.status_line(root.settings.state_dir, self._now_dt(), holidays=self._safe_holidays()),
+                "line": integration.status_line(root.settings.state_dir, self._now_dt(), holidays=self._report_calendar()),
                 "last": last, "counts": integration.step_counts(last) if last else None, "unreadable": state == "unreadable"}
 
     def run_integration(self) -> dict[str, Any]:
@@ -1150,13 +1169,12 @@ class App:
 
     def freshness(self) -> dict[str, Any]:
         root = self._parent or self
-        out = safety.freshness(self.settings.state_dir, self._now_dt(), holidays=self._safe_holidays(),
+        out = safety.freshness(self.settings.state_dir, self._now_dt(), holidays=self._report_calendar(),
                                live_orders=self._live_orders_on(), bar_at=root._bar_seen,
                                deals_at=root._deals_at or None)
         # the watch service in the engine's own words (unknown / unreadable / last seen after the close); ``watch`` is unchanged
         from .health import watch_status
-        from .groww_hours import CachedCalendar
-        out["watch_status"] = watch_status(self.settings, self._now_dt(), CachedCalendar(self._safe_holidays()))   # disk only: no fetch
+        out["watch_status"] = watch_status(self.settings, self._now_dt(), self._report_calendar())   # disk only: no fetch
         return out
 
     def health(self) -> dict[str, Any]:
