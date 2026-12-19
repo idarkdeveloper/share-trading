@@ -85,9 +85,11 @@ _NEXT_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; chars
 _next_allowed: dict[str, Path] | None = None
 # The Content-Security-Policy of everything the server answers under /next (the new dashboard's page and files, and its not-found and refusal answers): scripts and styles only from
 # this server's own files, no inline script, no eval, nothing sent anywhere but back to this server (no form, no other host for a picture, a font or a request), no frame, no plug-in.
+# Two things the shell provably needs and nothing more: the hash is of the one <style> element the chart library makes for its attribution logo (tests/test_next_csp.py checks it against the
+# vendored file); style-src-attr allows the style="width:NN%" attributes of the shared bar list (a style attribute cannot run script, and every address in it is held by img-src and font-src).
 # Not sent on the old dashboard, /demo, /replay, /screener or the API.
-NEXT_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
-            "form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
+NEXT_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; style-src-attr 'unsafe-inline'; "
+            "img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
 
 
 def _next_allow_list(folder: Path) -> dict[str, Path]:

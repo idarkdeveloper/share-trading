@@ -4,16 +4,20 @@ service worker are as they were. The browser side (no violation in any stage's c
 and `tools/next_csp_check.js` (they need Playwright, so no test here does). Real handler over a real `App`; fakes only, no network."""
 from __future__ import annotations
 
+import base64
+import hashlib
 import http.client
+import re
 import threading
+from pathlib import Path
 
 import pytest
 
 from trading_agent import ui as ui_mod
 from trading_agent.ui import App, make_server
 
-EXPECTED = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
-            "form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
+EXPECTED = ("default-src 'none'; script-src 'self'; style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; style-src-attr 'unsafe-inline'; "
+            "img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
 
 
 @pytest.fixture
@@ -38,7 +42,18 @@ def _ask(port, method, path, body=None):
 
 def test_the_policy_is_exactly_this_text():
     assert ui_mod.NEXT_CSP == EXPECTED
-    assert "unsafe-eval" not in EXPECTED and "unsafe-inline" not in EXPECTED and "*" not in EXPECTED
+    assert "unsafe-eval" not in EXPECTED and "*" not in EXPECTED
+    assert re.findall(r"[\w-]+-src(?:-\w+)? [^;]*'unsafe-inline'", EXPECTED) == ["style-src-attr 'unsafe-inline'"], "no unsafe-inline anywhere but for style attributes"
+    assert not re.search(r"script-src[^;]*(unsafe|data:|blob:|https?:|\*)", EXPECTED)
+
+
+def test_the_one_style_hash_is_that_of_the_chart_library_attribution_style():
+    """The chart library builds one <style> element (for its attribution logo); the policy allows exactly that text by hash. A new vendored library with another text fails here."""
+    text = (Path(ui_mod.__file__).parent / "ui" / "vendor" / "lightweight-charts.standalone.production.js").read_text(encoding="utf-8")
+    styles = re.findall(r'\.innerText="(a#tv-attr-logo\{[^"]*)"', text)
+    assert len(styles) == 1, styles
+    digest = base64.b64encode(hashlib.sha256(styles[0].encode("utf-8")).digest()).decode()
+    assert f"'sha256-{digest}'" in EXPECTED and EXPECTED.count("sha256-") == 1
 
 
 def test_every_answer_under_next_carries_exactly_one_policy(server):

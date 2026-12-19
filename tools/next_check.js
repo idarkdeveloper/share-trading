@@ -3078,6 +3078,14 @@ async function health9Strict(page, st, width, fail) {
   const engineRows = a.health && Array.isArray(a.health.sources) ? a.health.sources.length : 0;
   const rows = await page.evaluate(() => document.querySelectorAll('#page li.hl-row').length);
   if (rows !== engineRows) fail(`the page lists ${rows} sources, the engine sent ${engineRows}`);
+  // nothing that needs attention is ever inside a closed fold: a fold holds only OK and Not configured sources, none of them with a back-off line (a source with one keeps its group open)
+  const closed = await page.evaluate(() => [...document.querySelectorAll('#page details')].filter((d) => !d.open).map((d) => ({ group: d.getAttribute('data-fold-group'), chips: [...d.querySelectorAll('li.hl-row .hl-state .hl-word')].map((x) => x.textContent.trim()), backoff: /Back-off:/.test(d.textContent), rows: d.querySelectorAll('li.hl-row').length })));
+  closed.forEach((d) => {
+    if (d.group !== 'ok' && d.group !== 'off') fail(`a fold of the "${d.group}" group is closed (only OK and Not configured may be folded)`);
+    d.chips.filter((c) => c !== 'OK' && c !== 'Not configured').forEach((c) => fail(`a closed fold holds a source that reads "${c}"`));
+    if (d.chips.length !== d.rows) fail(`a closed fold has ${d.rows} sources and ${d.chips.length} status words`);
+    if (d.backoff) fail('a closed fold holds a source with a back-off line');
+  });
   const first = await page.evaluate(() => { const g = [...document.querySelectorAll('#page .hl-group')]; return g.map((e) => e.tagName.toLowerCase()); });
   const seenFold = first.indexOf('details'); if (seenFold >= 0 && first.slice(seenFold).some((x) => x !== 'details')) fail(`a group that needs attention comes after a folded one: ${first.join(',')}`);
   if (sums.length) {
@@ -3121,10 +3129,10 @@ async function h9Open(browser, base, problems, flow, o) {
   const st = { name: o.state || 'healthy', answers: healthAnswers(o.state || 'healthy'), log: [], allow: o.allow || [] };
   const allowed = (url, status) => { try { return st.allow.some((x) => x.path === new URL(url).pathname && (status === undefined || x.status === status)); } catch (e) { return false; } };
   const seen = new Set();
-  page.on('console', (m) => { if (m.type() !== 'error') return; const url = m.location().url || ''; if (allowed(url) && /\b([45]\d\d)\b/.test(m.text())) return; if (isFavicon(url)) return; fail(`console error: ${m.text()} (${url})`); });
+  page.on('console', (m) => { if (m.type() !== 'error') return; const url = m.location().url || ''; if (o.policy && /Content Security Policy/.test(m.text())) return; if (allowed(url) && /\b([45]\d\d)\b/.test(m.text())) return; if (isFavicon(url)) return; fail(`console error: ${m.text()} (${url})`); });   // (o.policy: the policy flow breaks the policy on purpose and sees the browser refuse)
   page.on('pageerror', (e) => fail(`page error: ${e.message}`));
   page.on('response', (r) => { if (r.status() < 400 || new URL(r.url()).origin !== origin || isFavicon(r.url())) return; if (allowed(r.url(), r.status())) { seen.add(new URL(r.url()).pathname + ':' + r.status()); return; } fail(`HTTP ${r.status()} ${r.url()}`); });
-  page.on('requestfailed', (r) => { if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
+  page.on('requestfailed', (r) => { if (o.policy && r.failure() && r.failure().errorText === 'csp') return; if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
   await page.route('**/*', h9Handler(st)(origin, fail));
   if (o.patch) o.patch(st.answers);   // (the answers of the very first read: nothing here reloads a page, so a flow that needs a failing read starts with it)
   await h9Cov.start(page);
@@ -3261,6 +3269,66 @@ async function h9FlowStateFails(browser, base, problems) {
   if (await f.page.locator('#page .hl-banner[data-kind="halt_unknown"]').count()) f.fail('the "not known" banner stayed after the state could be read');
   await f.close();
 }
+
+// a read that fails AFTER a good one: the last good number stays, is marked, and is never clear; the page says what is not known since when (each of the five reads)
+async function h9FlowLaterFailure(browser, base, problems) {
+  const bad = { __error: { status: 500, message: 'The engine could not answer (sample).' } };
+  const reads = [['state', '/api/state', 'Whether trading is stopped is not known since', 'hl-summary'], ['approvals', '/api/approvals', 'Whether buys are off is not known since', 'hl-summary'], ['integration', '/api/integration', 'Whether buys are held by the pre-market check is not known since', 'hl-canary'],
+    ['freshness', '/api/freshness', 'Whether the watch service is running is not known since', 'hl-watch'], ['health', '/api/health', 'The health report could not be read since', 'hl-summary']];
+  for (const [name, route, line, home] of reads) {
+    const f = await h9Open(browser, base, problems, `later-${name}`, { allow: [{ path: route, status: 500 }], noHeader: false });
+    const box = () => f.page.evaluate(() => { const e = document.querySelector('.hl-needs'); return e && { state: e.getAttribute('data-state'), tone: e.getAttribute('data-tone'), glyph: e.querySelector('.hl-glyph').textContent.trim(), needs: document.querySelector('[data-role="needs"]').textContent.trim(), nc: [...document.querySelectorAll('[data-role="not-counted"] li')].map((l) => l.textContent.replace(/\s+/g, ' ').trim()), age: (document.querySelector('[data-role="needs-age"]') || {}).textContent || null }; });
+    const first = await box(); if (!first || first.state !== 'clear') f.fail(`${name}: the page does not start clear (${JSON.stringify(first)})`);
+    f.st.answers[route] = bad; await f.run(60000); await f.run(60000);
+    const after = await box();
+    if (!after) f.fail(`${name}: the top line is gone`);
+    else {
+      if (after.needs !== 'Needs you: 0') f.fail(`${name}: the last good number did not stay (${after.needs})`);
+      if (after.state === 'clear' || after.tone === 'profit' || after.glyph === '✓') f.fail(`${name}: the top line still has the clear look after the read failed (${after.state}/${after.tone}/${after.glyph})`);
+      if (!after.nc.some((t) => t.replace(/^⚠\s*/, '').startsWith(line) && /since \d{1,2}:\d{2} IST[.:]/.test(t))) f.fail(`${name}: no line "${line} <time> IST." in ${JSON.stringify(after.nc)}`);
+      if (name === 'health' && !/^Last good read: \d{1,2}:\d{2} IST \(\d+ min ago\)$/.test(after.age || '')) f.fail(`health: the number is not marked with its age ("${after.age}")`);
+    }
+    if (!/Could not read/.test(await f.text(`[data-section="${home}"]`) || '')) f.fail(`${name}: ${home} does not say why`);
+    f.st.answers[route] = h9Raw().healthy[name]; await f.page.click(`#page button[data-retry="${home}"]`); await f.pause(700);
+    const back = await box(); if (!back || back.state !== 'clear') f.fail(`${name}: the clear look did not return once every read worked (${JSON.stringify(back)})`);
+    await f.close();
+  }
+}
+// the policy: the page's own document carries it, and three attacks of the final review are blocked at run time (Function built code, a form posted from pieces, a picture from another host)
+async function h9FlowPolicy(browser, base, problems) {
+  const f = await h9Open(browser, base, problems, 'policy', { policy: true });
+  f.page.__cspExpected = true;   // (this page breaks the policy on purpose)
+  const shell = await f.page.request.get(`${base}/next`), files = await f.page.request.get(`${base}/next/static/pages/health.js`), api = await f.page.request.get(`${base}/api/state`);
+  if (shell.headers()['content-security-policy'] !== NEXT_CSP) f.fail(`the shell is served with the policy "${shell.headers()['content-security-policy']}"`);
+  if (files.headers()['content-security-policy'] !== NEXT_CSP) f.fail('a /next file is served without the policy');
+  if (api.headers()['content-security-policy'] !== undefined) f.fail('the API answer carries the policy');
+  // The attacks run as the page's own code (a script file of this server's own origin, which the policy allows to run): DevTools evaluation is exempt from the eval rule, so page.evaluate could not show it.
+  // N2: code built at run time (Function, Function.call, eval); N5: a form made from pieces and sent; N6: a picture from another host, by script and by markup; and markup with an inline handler.
+  const attack = `
+    window.__viol = []; window.__img = 'pending'; window.__res = {};
+    document.addEventListener('securitypolicyviolation', function (e) { window.__viol.push(e.violatedDirective + ' | ' + e.blockedURI); }, true);
+    try { window.__res.fn = String(new Function('return 40 + 2')()); } catch (e) { window.__res.fn = 'blocked: ' + e.name; }
+    try { window.__res.ev = String(eval('40 + 2')); } catch (e) { window.__res.ev = 'blocked: ' + e.name; }
+    try { window.__res.fn2 = String(Function.call(null, 'return 1')()); } catch (e) { window.__res.fn2 = 'blocked: ' + e.name; }
+    var holder = document.createElement('div');
+    holder.innerHTML = '<' + 'form method=post action=/api/kill-switch><button>x</button></' + 'form>'; document.body.appendChild(holder);
+    try { holder.firstChild.requestSubmit(); window.__res.form = 'submitted'; } catch (e) { window.__res.form = 'blocked: ' + e.name; }
+    var im = new Image(); im.onload = function () { window.__img = 'loaded'; }; im.onerror = function () { window.__img = 'blocked'; }; im.src = 'http://example.invalid/p.png';
+    var h2 = document.createElement('div'); h2.innerHTML = '<' + 'img src=//example.invalid/q.png>'; document.body.appendChild(h2);
+    var h3 = document.createElement('div'); h3.innerHTML = '<' + 'img src=data:image/gif;base64,R0lGODlhAQABAAAAACw= onload="window.__inline = 1" onerror="window.__inline = 1">'; document.body.appendChild(h3);
+    window.__done = true;`;
+  await f.page.route('**/next/static/attack-check.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: attack }));
+  await f.page.evaluate(() => { const s = document.createElement('script'); s.src = '/next/static/attack-check.js'; document.head.appendChild(s); });
+  await f.page.waitForFunction(() => window.__done === true, null, { timeout: 8000 }).catch(() => f.fail('the attack script never ran (the page cannot show the policy)'));
+  await f.pause(600);
+  const got = await f.page.evaluate(() => ({ viol: window.__viol || [], img: window.__img, res: window.__res || {}, inline: window.__inline === 1, still: location.pathname }));
+  if (!/^blocked: EvalError/.test(got.res.fn || '') || !/^blocked: EvalError/.test(got.res.ev || '') || !/^blocked: EvalError/.test(got.res.fn2 || '')) f.fail(`code built at run time was not blocked: ${JSON.stringify(got.res)}`);
+  if (!got.viol.some((v) => /^script-src/.test(v))) f.fail(`no script-src violation was reported: ${JSON.stringify(got.viol)}`);
+  if (!got.viol.some((v) => /^form-action/.test(v)) || got.still !== '/next') f.fail(`the posted form was not blocked (${JSON.stringify(got.viol)}, now at ${got.still})`);
+  if (got.img !== 'blocked' || !got.viol.some((v) => /^img-src.*example\.invalid\/p/.test(v)) || !got.viol.some((v) => /^img-src.*example\.invalid\/q/.test(v))) f.fail(`a picture from another host was not blocked (${got.img}, ${JSON.stringify(got.viol)})`);
+  if (got.inline || !got.viol.some((v) => /^script-src-attr/.test(v))) f.fail(`an inline handler ran or was not reported (${got.inline}, ${JSON.stringify(got.viol)})`);
+  await f.close();
+}
 // a fold the person opened (and the keyboard's place on it) survive a poll that redraws the sources; one they shut stays shut
 async function h9FlowFold(browser, base, problems, shots, width) {
   const f = await h9Open(browser, base, problems, 'fold', { width, state: 'healthy' });
@@ -3302,7 +3370,7 @@ async function runStage9(browser, base, problems, shots) {
     for (const w of widths) await checkOne(browser, base, 'health', H9_SIZES[w], problems, shots, h9Build(name, h9Cov));
   }
   if (!only || only.includes('flows')) {
-    for (const fl of [h9FlowPoll, h9FlowHidden, h9FlowLeave, h9FlowFailed, h9FlowRefresh, h9FlowApprovalsOff, h9FlowStateFails]) await fl(browser, base, problems);
+    for (const fl of [h9FlowPoll, h9FlowHidden, h9FlowLeave, h9FlowFailed, h9FlowRefresh, h9FlowApprovalsOff, h9FlowStateFails, h9FlowLaterFailure, h9FlowPolicy]) await fl(browser, base, problems);
     for (const w of [1440, 390]) await h9FlowFold(browser, base, problems, shots, w);
   }
   const rep = h9Cov.report();
@@ -3311,6 +3379,29 @@ async function runStage9(browser, base, problems, shots) {
     rep.never.forEach((n) => problems.push(`a function of the health page was never called during the run: ${n}`));
     rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
   }
+}
+
+// ---- the Content-Security-Policy of /next, for every stage: no page of any run may break it -------------------------------------------------------------------------------------------------------------
+// Every browser context any stage makes is given a listener for the browser's own `securitypolicyviolation` event (reported through the console, before any script of the page runs) and its pages are
+// watched for Chromium's own "Refused to ..." console lines; any one fails the run. The attack flow of --stage9 marks its own page as expected (it breaks the policy on purpose, to see it hold).
+const NEXT_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'";   // (the exact text tests/test_next_csp.py pins)
+const CSP_HITS = [];
+let cspPages = 0;
+function watchPolicy(browser) {
+  const make = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const ctx = await make(...args);
+    await ctx.addInitScript(() => { document.addEventListener('securitypolicyviolation', (e) => { console.log('__CSP__ ' + e.violatedDirective + ' | ' + e.blockedURI + ' | ' + e.sourceFile + ':' + e.lineNumber); }, true); });
+    ctx.on('page', (p) => {
+      cspPages += 1;
+      p.on('console', (m) => {
+        if (p.__cspExpected === true) return;
+        const t = m.text();
+        if (t.startsWith('__CSP__') || /Content[- ]Security[- ]Policy|Refused to (?:load|execute|apply|connect|frame|create|send|evaluate|run|navigate)/i.test(t)) CSP_HITS.push(`${t} (${m.location().url || ''})`);
+      });
+    });
+    return ctx;
+  };
 }
 
 async function main() {
@@ -3327,6 +3418,7 @@ async function main() {
   let browser;
   try {
     browser = await require('playwright').chromium.launch();
+    watchPolicy(browser);
     if (STAGE5) await runStage5(browser, base, problems, shots);
     else if (STAGE7) await runStage7(browser, base, problems, shots);
     else if (STAGE8) await runStage8(browser, base, problems, shots);
@@ -3368,6 +3460,8 @@ async function main() {
   if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
   const limitMb = STAGE8 || STAGE8B || STAGE9 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
+  CSP_HITS.forEach((h) => problems.push(`Content-Security-Policy violation: ${h}`));
+  console.log(`Content-Security-Policy: ${CSP_HITS.length} violation(s) in ${cspPages} page(s)`);
   if (problems.length) {
     console.error(`FAILED: ${problems.length} problem(s)\n` + problems.join('\n'));
     process.exit(1);
