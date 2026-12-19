@@ -221,3 +221,17 @@ def test_the_health_fixture_holds_no_machine_path_and_no_key():
     assert not re.search(r"\S+@\S+\.\S+", text) and not re.search(r"https?://", text)
     for m in re.finditer(r"SAMPLE-[A-Z0-9]+|Sample [A-Z][a-z]+( [A-Z][a-z]+)?", text):
         pass   # (invented names only; the shared names test in tests/test_next_pages.py walks every fixture)
+
+
+def test_a_trip_wire_that_fires_fails_the_build_and_is_never_an_answer():
+    """`_read` turns an engine error into the page's failed-read shape, but an AssertionError (a trip-wire) is raised; the `python -m` build installs the same guards."""
+    import pytest
+
+    from tests import next_health_answers as built
+
+    def trip():
+        raise AssertionError("the health fixture builder reached something it must not")
+    with pytest.raises(AssertionError):
+        built._read(trip)
+    assert built._read(lambda: 1 / 0)["__error"]["status"] == 500
+    assert callable(built.guarded)

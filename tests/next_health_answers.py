@@ -201,6 +201,8 @@ def _step(name: str, *, ok: bool = True, skipped: bool = False, detail: str | No
 def _read(fn: Any) -> Any:
     try:
         return json.loads(json.dumps(fn()))
+    except AssertionError:   # a trip-wire that fired (a Groww client, the AI, the kill switch ...) fails the build; it is never turned into an answer
+        raise
     except Exception as e:   # noqa: BLE001 - the page's Loader shape for a read that failed
         return {"__error": {"status": 500, "message": f"{type(e).__name__}: {e}"}}
 
@@ -413,9 +415,54 @@ def _variants(out: dict[str, Any]) -> dict[str, Any]:
 
 
 
+@contextlib.contextmanager
+def guarded() -> Any:
+    """The trip-wires and the network guard of the pytest build, for `python -m tests.next_health_answers`: no Groww client, no AI client, no kill switch, no order path, and no
+    connection or name look-up that leaves this machine (every `*_proxy` variable is dropped first)."""
+    import socket
+
+    import anthropic
+
+    import trading_agent.agent as agent
+    import trading_agent.groww as groww
+    import trading_agent.killswitch as killswitch
+    import trading_agent.runner as runner
+
+    def boom(name: str) -> Any:
+        def f(*a: Any, **k: Any) -> Any:
+            raise AssertionError(f"the health fixture builder reached {name}")
+        return f
+
+    def local(address: Any) -> bool:
+        return isinstance(address, tuple) and bool(address) and str(address[0]) in ("127.0.0.1", "::1", "localhost")
+
+    real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+
+    def connect(self: Any, address: Any) -> Any:
+        if not local(address):
+            raise AssertionError(f"the health fixture builder tried to connect to {address!r}")
+        return real_connect(self, address)
+
+    def connect_ex(self: Any, address: Any) -> Any:
+        if not local(address):
+            raise AssertionError(f"the health fixture builder tried to connect to {address!r}")
+        return real_connect_ex(self, address)
+
+    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
+        for target, attr, name in ((groww.GrowwBroker, "__init__", "GrowwBroker.__init__"), (runner, "make_groww", "runner.make_groww"), (runner, "read_groww_portfolio", "runner.read_groww_portfolio"),
+                                   (killswitch, "engage", "killswitch.engage"), (killswitch, "release", "killswitch.release"), (agent, "make_client", "agent.make_client"),
+                                   (anthropic.Anthropic, "__init__", "anthropic.Anthropic.__init__"), (socket, "getaddrinfo", "a name look-up")):
+            stack.enter_context(mock.patch.object(target, attr, boom(name)))
+        stack.enter_context(mock.patch.object(socket.socket, "connect", connect))
+        stack.enter_context(mock.patch.object(socket.socket, "connect_ex", connect_ex))
+        yield
+
+
 if __name__ == "__main__":   # python -m tests.next_health_answers: rebuild tests/fixtures/next/health.json (only when the engine's words changed on purpose)
     import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, guarded():
         text = json.dumps(build(Path(tmp)), indent=1, ensure_ascii=False) + "\n"
     (Path(__file__).parent / "fixtures" / "next" / "health.json").write_text(text, encoding="utf-8")
     print("wrote tests/fixtures/next/health.json")
