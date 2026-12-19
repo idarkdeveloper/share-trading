@@ -84,7 +84,8 @@ P&L, Claude's recommendations with a one-click paper order, and the run log. Che
 `python -m trading_agent check` on the server); the dashboard has no Run check button. **Settings**
 edits the followed investors (one name per line, up to 10), disclosure source, order mode and notification targets and writes
 them to `.env`; API keys stay in `.env` by hand, and live Groww orders can never be
-switched on from the page.
+switched on from the page. Switching a safeguard to its less safe position asks you to type `OFF`, and Settings that add risk are
+refused while trading is stopped (see "Stopping, the word OFF and the Health words" below).
 
 ### The new shell at `/next`
 
@@ -92,6 +93,35 @@ The new shell is served at `/next`, beside the current dashboard, which is uncha
 Stop is the real kill switch: it asks you to type HALT, then stops all trading by the agent. Stop-losses already placed at the
 broker stay in place. The shell cannot undo a stop. The only way to release it is `python -m trading_agent kill-switch --release`,
 run on the server.
+
+### Stopping, the word OFF and the Health words
+
+Part of stage 9 is built in the server, so it holds on every page that talks to it. The runbook (section 16c) has the same text with the
+exact steps.
+
+- **The typed word `OFF`.** Moving a safeguard to its less safe position needs the word `OFF`, typed in capitals, checked by the
+  server. The safeguards: the four buy filters (price band, ASM/GSM, results blackout, pledges), the pre-market check and the GTT
+  stop-losses at Groww are less safe **off**; the T1 guard (`GROWW_SELL_T1`) and the DDPI warning (`GROWW_DDPI_CONFIRMED`) are less safe
+  **on**; and switching the market to the US counts too. Moving one to its safe position needs nothing, and a save that leaves them where
+  the saved file already has them needs nothing. The word is separate from `REAL` (automatic real trading) and never replaces it.
+- **While trading is stopped** (the kill switch is on) the server refuses every change that would let more money be traded:
+  enabling real orders, raising the approvals budget, raising the per-order limit, switching automatic trading on and moving a
+  safeguard to its less safe position. No word lifts it. Disabling real orders, lowering a limit, cancelling a waiting raise,
+  rejecting an offer and any Settings save that adds no risk still work. Only `python -m trading_agent kill-switch --release` on the
+  server lifts a stop. A raise that was already waiting when Stop was pressed still takes effect when its 10 minutes end; the owner
+  is deciding whether Stop should cancel it, so nothing is promised either way.
+- **The per-order limit** now works like the budget: lowering is at once; raising needs the word `RAISE` and takes effect after 10
+  minutes, with a waiting notice and a Cancel button on the Approvals card. It is never above 20 % of the budget.
+- **Health says what it does not know.** A source is `failing`, `unreadable` (its status file cannot be read), `unknown` (nothing is
+  known, such as a watch service that never wrote a heartbeat), `late`, `ok` or `not configured`. The engine counts the first four as
+  **needs you**; that count is on the Health tab, its badge and "What needs you today". The watch service stays on the page after the
+  market closes, as "last seen". Pre-market steps that had nothing to check are shown and counted as **skipped**, never as passed
+  ("2 passed, 5 skipped"); a run with only skipped steps still lifts the pre-market buy block (current behaviour). A pre-market failure
+  file that cannot be read does not block buys (current behaviour; the owner is deciding).
+- **Alert addresses are checked** (see the configuration table): one plausible email address, an `https` webhook that is not this
+  computer or a private network.
+- **Windows scripts.** Run `setx TRADING_SERVER_IP "<server-ip>"` once in PowerShell (your real address in place of `<server-ip>`); the
+  two scripts in `deploy\windows` read it and stop with a sentence when it is missing.
 
 ### The phone: Stop and Approve
 
@@ -307,7 +337,9 @@ alerts "only T1 shares; not sold until they settle". Paper and practice accounts
   writes `state/HALT`, stops the watch, cancels the agent's open orders at Groww, deletes the cached token and
   alerts you. GTT stop-losses stay unless you add `--cancel-gtt` (or tick the box). While `state/HALT` exists every
   order path refuses, no Groww token is used, the watch idles and the CLI exits 1 (`kill-switch`, `ui`, `watch` and
-  offline commands aside). Only `kill-switch --release` removes it; `kill-switch --status` says whether it is set.
+  offline commands aside). The dashboard also refuses to enable real orders, raise the approvals budget or the per-order limit,
+  switch automatic trading on or move a safeguard to its less safe position (see above). Only `kill-switch --release` removes it;
+  `kill-switch --status` says whether it is set.
 - **Opening collar.** No buy before `OPEN_COLLAR_START` (09:17 IST). Until `OPEN_COLLAR_END` (09:45) a live buy's
   limit is the lower of the `MAX_SLIPPAGE_PCT` cap and today's opening price + `OPEN_COLLAR_BPS` (30 bps), rounded
   down to the tick (with no opening price from Groww or Yahoo the buy is refused); after 09:45 the `MAX_SLIPPAGE_PCT`
@@ -1120,7 +1152,7 @@ heartbeat in market hours: see `docs/runbook.md` section 16.
 
 The server's watch service runs it at 08:30 IST on trading days (one run per day, claim-file guarded like the forward
 job) and stores `state/integration_check.json` (`{at, steps: [{name, ok, ms, detail}], ok}`). A failure sends one alert a
-day through the notifier; a clean run sends nothing. The dashboard shows `Integration: ok 08:30 · 8/8` beside the
+day through the notifier; a clean run sends nothing. The dashboard shows `Integration: ok 08:30 · 8 passed` (steps with nothing to check read `· 2 passed, 5 skipped`) beside the
 freshness chip (red when the last run failed or is more than two trading days old) and Settings has a *Run integration
 check* button. `INTEGRATION_CHECK=true` (default) and `INTEGRATION_CLAUDE=false` are in Settings and `.env`.
 

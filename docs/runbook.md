@@ -103,6 +103,9 @@ If the phone bridge is installed (section 18), add `trading-agent-app-bridge` to
 
 ### Safety switches (keep as shown until the live test)
 
+Switching a safeguard to its less safe position (the four buy filters, the pre-market check and the GTT stop-losses off; the T1 guard and the DDPI
+warning on; the market to US) needs the typed word `OFF`, and is refused while trading is stopped: section 16c.
+
 | Setting | Value | Meaning |
 |---|---|---|
 | `GROWW_LIVE_ORDERS` | `false` | `true` = orders go to Groww with real money |
@@ -119,7 +122,7 @@ If the phone bridge is installed (section 18), add `trading-agent-app-bridge` to
 | `INVESTORS` | `ASHISH KACHOLIA, VIJAY KEDIA` | up to 10 names, comma separated |
 | `WATCH_SOURCE` | `deals` | `deals` (bulk + block), `bulk`, `block`, `insider` (instead of deals), `all` (deals + insider filings) |
 | `PAPER_STARTING_CASH` | `100000` | practice account size |
-| `NOTIFY_EMAIL_TO` / `NOTIFY_EMAIL_FROM` | `you@example.com` / `Trading Agent <you@example.com>` | with Resend's test sender, mail only reaches your Resend account address; verify a domain at resend.com/domains to use any address |
+| `NOTIFY_EMAIL_TO` / `NOTIFY_EMAIL_FROM` | `you@example.com` / `Trading Agent <you@example.com>` | with Resend's test sender, mail only reaches your Resend account address; verify a domain at resend.com/domains to use any address. Settings saves one plausible address for `NOTIFY_EMAIL_TO`; `NOTIFY_WEBHOOK_URL` must be an `https` address that is not this computer or a private network (section 16c) |
 | `NEWS_TAGGER` | `auto` | Ollama if running, else none (Claude only if set to `claude`) |
 | `NEWS_ALERT_CHANNELS` | empty | Where each news alert goes: `telegram` (push only, no email), `email`, or `both`. Empty = Telegram when `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `TELEGRAM_ALERTS` are set, else email. A Telegram failure sends that one alert by email. By email at most one alert per stock per 30 min; all of them are in the digests' "News today". To stop the news emails: `NEWS_ALERT_CHANNELS=telegram` (or leave it empty with Telegram set up), then restart the watch service. |
 | `OLLAMA_URL` / `OLLAMA_MODEL` | `http://127.0.0.1:11434` / `qwen2.5:3b` | local language model for news tags and email summaries |
@@ -557,8 +560,9 @@ refused too (`Sec-Fetch-Site`).
 **Pre-market check (the canary).** At 08:30 IST on trading days the watch service reads NSE, BSE, Yahoo, NSE's archive
 files, the server clock, and (with an already cached token only) your Groww holdings, order list and available cash. It
 never places an order and never asks Groww for a new token. The result is `state/integration_check.json`; the dashboard
-shows `Integration: ok 08:30 · 9/9` beside the freshness chip, and the morning email carries `Pre-market check: ok 9/9`
-or `FAILED: ...`. If a step fails, or the check has not run by 09:10, `state/canary_failed.json` is written: **automated
+shows `Integration: ok 08:30 · 9 passed` beside the freshness chip (steps with nothing to check are said as skipped, for example
+`· 2 passed, 5 skipped`, and never counted as passed), and the morning email carries `Pre-market check: ok: 9 passed, 3 skipped`
+or `FAILED: ...` (a result file that cannot be read says so; section 16c). If a step fails, or the check has not run by 09:10, `state/canary_failed.json` is written: **automated
 buys are refused** (the agent's paper and live buys and any live Groww buy) with the reason `pre-market check failed:
 <steps>`, an amber banner shows on the dashboard, and one alert goes out by email, webhook and Telegram. Sells and stop
 exits are never blocked. It clears on the next passing run. To clear it after fixing the cause:
@@ -602,6 +606,123 @@ The new shell is served at `/next`, beside the current dashboard, which is uncha
 Stop is the real kill switch: it asks you to type HALT, then stops all trading by the agent. Stop-losses already placed at the
 broker stay in place. The shell cannot undo a stop. The only way to release it is `python -m trading_agent kill-switch --release`,
 run on the server.
+
+---
+
+## 16c. Stopping, the word OFF and what Health says (stage 9, part A)
+
+This section says in plain words what the engine now does. It is built in the server, so it holds on the current dashboard and
+will hold on the new one too. Nothing here switches anything on: after you update, the settings you had are the settings you have.
+
+### The typed word OFF
+
+Some settings guard you against a loss. Moving one of them to its less safe position needs the typed word **`OFF`** (capitals, no
+spaces; `off`, ` OFF` and `Off` are refused). The server checks it, not the page. The eight safeguards, and the market switch:
+
+| Safeguard (setting) | Less safe position, which needs `OFF` |
+|---|---|
+| Price-band filter (`PRICE_BAND_FILTER`) | switched **off** |
+| ASM/GSM filter (`ASM_GSM_FILTER`) | switched **off** |
+| Results blackout (`RESULTS_BLACKOUT_FILTER`) | switched **off** |
+| Pledge filter (`PLEDGE_FILTER`) | switched **off** |
+| Pre-market check and its buy block (`INTEGRATION_CHECK`) | switched **off** |
+| GTT stop-losses at Groww (`GROWW_GTT_STOPS`) | switched **off** |
+| T1 guard (`GROWW_SELL_T1`) | switched **on** (live sells may then include T1 shares: short-delivery risk) |
+| DDPI warning (`GROWW_DDPI_CONFIRMED`) | switched **on** (it silences the daily "sells may be rejected" warning) |
+| Market (`MARKET`) | changed from India to US (that drops the price-band list, the four Indian filters and the pre-market block) |
+
+Two of these are risky **when ON**, not when off: the T1 guard and the DDPI warning. Moving a safeguard to its safe position needs
+no word. In the dashboard's Settings, press Save; if a word is needed, a box "Type OFF to switch a safeguard off" appears with the
+server's sentence ("This save switches off ... Type OFF to confirm, or leave them on."); type the word and press Save again. The box
+is emptied every time it closes or a save fails, so an old word is never reused.
+
+How the server decides: from the saved `.env` file, not from what the page sent. A save that leaves every safeguard where the file
+already has it needs no word, so an unrelated save (a new email time) never asks. A file already in a less safe position is not
+"switched off again". The file is read the two ways the watch may read it (exactly, as on Linux; and with names in any case, as on
+Windows), and a change counts if either reading shows it. If real orders are on by themselves (section 3, the word `REAL`), `REAL` is
+asked for first and then `OFF`; one does not stand in for the other. `GROWW_LIVE_ORDERS` still cannot be changed from any dashboard.
+
+### While trading is stopped (the kill switch)
+
+When Stop (the kill switch) is on, the server refuses everything that would let more money be traded. The answer is the stop's own
+sentence ("HALT is set since ...: refusing to ... Release with: `python -m trading_agent kill-switch --release`"), and **no word lifts it**:
+
+- **Refused:** enabling real orders on the Approvals card (even with `ENABLE`); raising the approvals budget (even with `RAISE`);
+  raising the per-order limit; a Settings save that switches automatic trading on; a Settings save that moves any safeguard above (or
+  the market to US) to its less safe position (even with `OFF`). On top of this, as before: placing or approving an order, closing or
+  selling a practice position, copying or resetting the practice account, the Groww connection test, a Groww refresh, resetting the
+  seen deals, and starting the pre-market check.
+- **Still works:** the Stop button itself; disabling real orders (back to the practice run); lowering the budget or the per-order limit;
+  posting the current value to cancel a waiting raise; rejecting an offer; and every Settings save that does not add risk: switching
+  automatic trading off, moving a safeguard to its safe position, alerts, Telegram, the investors, the daily emails.
+- **Releasing a stop** is still only `python -m trading_agent kill-switch --release` on the server. The dashboard, the phone and
+  Telegram cannot do it.
+- A stop file that cannot be read still counts as a stop.
+
+**A raise that is already waiting when Stop is pressed** still takes effect when its 10 minutes end (reading the budget applies it,
+also while trading is stopped). That is what the engine does today. The owner is deciding whether Stop should cancel it instead; this
+runbook does not promise either way. Until it is decided, cancel a waiting raise yourself (below) before or just after you stop, if
+you do not want it. Orders themselves still stop, because every order path refuses while stopped.
+
+### The approvals limits: RAISE and the 10-minute wait
+
+On the Approvals card (section 8): **lowering** the budget or the per-order limit is at once and needs no word. **Raising** either needs the
+typed word `RAISE` (the budget's word, and now the per-order limit's too) and takes effect only after **10 minutes**. While it waits the
+card says so ("raise to ... at ... IST" for the budget, "per-order raise to ...% (...) at ... IST" for the limit) and shows **Cancel the waiting per-order raise**; to cancel a waiting budget raise
+save the current budget. The per-order limit is never above 20 % of the budget: a raise that is above it when its wait ends lands at
+the cap, and the card says so. A damaged waiting raise (for example one with no time zone) makes the budget file unreadable: new buys
+are off and sells stay allowed, as for any damaged budget file.
+
+### What the Health page says now
+
+Health no longer looks fine because something is missing or broken. Each source has one of these words (the engine decides, the page
+only shows it):
+
+| Word | Meaning |
+|---|---|
+| failing | the last run failed, or the watch heartbeat is far too old while the market is open |
+| **unreadable** ("file unreadable") | a status file exists but cannot be read (damaged, not text, a folder). The row names the file |
+| **unknown** | nothing is known: for example the watch service has never written a heartbeat on this machine, or its heartbeat is dated more than 2 minutes in the future so its age cannot be told |
+| **late** | it ran, but not as recently as it should |
+| ok | fine |
+| not configured | switched off by you |
+
+The count of things **that need you** is `failing + unreadable + unknown + late`, worked out by the engine and shown on the Health
+tab, its badge and the "What needs you today" chip. Notes:
+
+- The **watch service** stays on the page after the market closes, as "Market closed. Last seen 19:58 IST (2 min ago)." It turns **late**
+  when its heartbeat is older than the red line (at least 15 minutes) even outside market hours, because it also runs the emails and
+  the evening data.
+- The **pre-market check** shows what it did: "2 passed, 5 skipped" (and "1 failed, 1 passed, 5 skipped"). Skipped steps (for example Groww
+  with no cached token, BSE off, the Claude step off) are shown as skipped and never counted as passed. A result file that cannot be
+  read shows "result file unreadable", never "not run yet".
+- **Current behaviour, not changed:** a run whose steps were *all* skipped still counts as a pass for the buy block, so it lifts a
+  pre-market buy block (it now reads "0 passed, 5 skipped"). And a pre-market failure file that cannot be read does **not** block buys
+  (the health row says it is unreadable). The owner is deciding about the second; nothing here promises it either way.
+- The Groww panel says only what the saved token's times show. Nothing on this page calls Groww to ask whether the token works.
+- The phone's system feed carries the same words.
+
+### Alert addresses are checked
+
+Settings saves one plausible email address for `NOTIFY_EMAIL_TO` and an `https` address for `NOTIFY_WEBHOOK_URL`. Both refuse hidden
+characters (control characters, zero-width marks, direction marks). The webhook also refuses a user name or password in the address and a
+host that is this computer or a private network (`localhost`, names ending `.localhost`, `.local`, `.internal`, loopback, private,
+link-local, unspecified and multicast addresses, IPv6 too). These are text checks: a public name that points at a private address is **not**
+caught. A value already saved is accepted unchanged, so a file with an old odd value still loads and saves.
+
+### After merging this
+
+1. Let the server take it (section 5: the self-update runs every 15 minutes and waits out market hours), or run the update by hand
+   (the update script, or the one-line `git pull` and restart in section 5). Restart `trading-agent-watch` and `trading-agent-dashboard`, and
+   `trading-agent-app-bridge` too if the phone bridge is installed (section 18).
+2. **Once, on the Windows laptop:** the two scripts in `deploy\windows` need your server address. In PowerShell run
+   `setx TRADING_SERVER_IP "<server-ip>"` (your real address in place of `<server-ip>`), then close that window and open a new one.
+   Without it they stop and say so.
+3. Open the Health tab. Rows may now read **unknown** or **unreadable** where they used to look fine (for example a watch service that
+   has not written a heartbeat). That is the honest state; fix the cause, do not ignore it.
+4. In Settings, switching a filter off now asks for `OFF`. Nothing you saved earlier changes.
+5. Before real approvals are ever relied on, the section 8 checklist **"Before relying on this: place one tiny real order and record
+   Groww's real answers"** still applies, and trading must not be stopped while you do it (a stop refuses the order).
 
 ---
 
