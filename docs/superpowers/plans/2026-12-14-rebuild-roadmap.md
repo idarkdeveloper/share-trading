@@ -14,9 +14,13 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 7 | [Laptop: Strategy lab](2026-12-16-rebuild-7-strategy-lab.md) | Built; the owner approved the page (2026-12-16). Read-only: the Run buttons for the four research tools are a separate step to build before stage 10 (the owner's decision, 2026-12-16) | Stages 0 and 1 | Cloud session |
 | 8a | [Laptop: Replay in the new shell](2026-12-16-rebuild-8-replay.md) | Built; awaiting the owner's look. Replay POSTs on their own frozen list of seven (owner decision D1, 2026-12-16); Ask Claude behind a paid-call confirmation (D3); browser check `--stage8`, 27 pictures in `docs/design/rebuild/stage8/` | Stages 0 and 1 | Cloud session |
 | 8b | [Laptop: Screener in the new shell](2026-12-18-rebuild-8b-screener.md) | Built; the owner approved the page (2026-12-19), after the followed-investors list and preset were removed and the phone layout fixed. Read only: no new sending addresses (owner decision D1, 2026-12-18); big lists on a press (D2); browser check --stage8b, 32 pictures in docs/design/rebuild/stage8b/ | Stages 0, 1, 8a | Cloud session |
-| 9 | [Laptop: System health and Settings](2026-12-19-rebuild-9-health-settings.md) | Plan written; the owner decided (2026-12-19); being built in three parts (engine guards, System health, Settings) | Stages 0 and 1 | Cloud session |
+| 9 | [Laptop: System health and Settings](2026-12-19-rebuild-9-health-settings.md) | Part A (engine guards and honest health) built and reviewed in parts; Part B and C not started | Stages 0 and 1 | Cloud session |
 | 9b | Laptop: the practice side, the Ask bar, dismiss and restore, the rest of the stock page | Not written | Stages 6 and 9 | Cloud session |
 | 10 | Swap, then remove the old dashboard | Not written | Stages 5 to 9 | Cloud session; the owner runs the server steps |
+
+Stage 9, open owner decisions (not decided; the engine does today what is written in the plan's "Found while planning" and in safety rule S63): (1) whether pressing Stop should also cancel a raise of the approvals budget or per-order limit that is already waiting its 10 minutes (today it does not: the raise still takes effect when its wait ends); (2) whether a pre-market failure file that cannot be read should block buys (today it does not).
+
+The phone's system feed now carries the health statuses `unknown` and `unreadable` and the engine's `needs_you` count (stage 9 Part A; a test shows they pass through the feed's scrubber). The Android app is not in this repository, so how it shows them has not been checked.
 
 ## Why stages 5 to 10 have no plan yet
 
