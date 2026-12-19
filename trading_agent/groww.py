@@ -36,7 +36,7 @@ from typing import Any, Callable
 
 import requests
 
-from .broker import Account, Position, refuse_bse_only
+from .broker import Account, OrderOutcomeUnknown, Position, refuse_bse_only
 from .timezones import IST
 
 log = logging.getLogger(__name__)
@@ -60,8 +60,24 @@ class GrowwAuthorisationError(RuntimeError):
     """Groww rejected a sell because the demat account lacks DDPI / e-DIS authorisation."""
 
 
+def may_have_reached_groww(e: BaseException) -> bool:
+    """True when an error from the FIRST ``order/create`` request does not prove that Groww refused it, so the order
+    may exist (the outcome is not known). False only for a clear refusal. When in doubt: True."""
+    if isinstance(e, GrowwAuthorisationError):
+        return False                       # a refusal of a sell (DDPI / e-DIS)
+    if isinstance(e, GrowwAPIError):       # Groww answered FAILURE: a refusal, unless a server error, a timeout or a conflict
+        return e.http_status is not None and (e.http_status >= 500 or e.http_status in (408, 409))
+    if isinstance(e, requests.HTTPError):
+        code = getattr(getattr(e, "response", None), "status_code", None)
+        if isinstance(code, int) and 400 <= code <= 499 and code not in (408, 409):
+            return False                   # refused before it was processed
+        return True                        # 5xx, 408, 409, a status that is not a number, no answer at all
+    return True                            # a non-JSON success, a broken stream, a network error, anything else
+
+
 AUTH_MESSAGE = ("Groww rejected the sell: demat authorisation (DDPI/e-DIS) is missing. "
                 "Enable DDPI in the Groww app.")
+UNKNOWN_AUTH_MESSAGE = "The sell may have been rejected for DDPI/e-DIS authorisation; its outcome is not known."
 _AUTH_RE = re.compile(
     r"\bTPIN\b|\be-?DIS\b|\bDDPI\b|\bCDSL\b"
     r"|\b(demat|holdings?|sell|DP)\b.{0,30}\bauthori[sz]\w*"
@@ -190,9 +206,10 @@ class GrowwAPIError(RuntimeError):
     """Groww answered ``status: FAILURE``. ``status`` is the HTTP status (or Groww's numeric error code), so a caller
     can tell a refusal (401 / 403) from other failures."""
 
-    def __init__(self, message: str, status: int | None = None):
+    def __init__(self, message: str, status: int | None = None, *, http_status: int | None = None):
         super().__init__(message)
         self.status = status
+        self.http_status = http_status   # the HTTP status of the answer itself, whatever ``status`` holds
 
 
 class TokenRequestError(requests.HTTPError):
@@ -536,7 +553,16 @@ def cached_access_token(api_key: str, cache: TokenCache, *, secret: str | None =
             if blk:
                 raise _block_error(blk, now)
         logins = cache.path.parent / groww_logins.LOG_FILE
-        if groww_logins.hard_stop(logins, now):   # the daily budget is nearly spent: never send the 146th
+        try:
+            groww_logins.check_countable(logins)          # a request that cannot be counted is not sent
+            stopped = groww_logins.hard_stop(logins, now)
+        except (OSError, ValueError) as e:                # the log cannot be read or written (a folder, no permission, not UTF-8, ...)
+            raise GrowwTokenUnavailable(
+                f"The Groww login log ({groww_logins.LOG_FILE}) could not be {'written' if isinstance(e, groww_logins.LoginLogUnwritable) else 'read'}, "
+                "so no Groww login token request is sent (a request that cannot be counted is not sent; Groww allows "
+                f"{groww_logins.LIMIT} a day). The agent keeps working without Groww data. Repair or remove that file, then restart if a "
+                "request could not be written down.", None, None) from None
+        if stopped:   # the daily budget is nearly spent: never send the 146th
             until = next_token_expiry(now)
             raise GrowwTokenUnavailable(
                 f"{groww_logins.STOP_AT} Groww login token requests were already sent since 06:00 IST (Groww allows "
@@ -682,22 +708,31 @@ class GrowwBroker:
         self.confirm_backoff = confirm_backoff
 
     def _req(self, method: str, path: str, **kw: Any) -> dict[str, Any]:
+        timeout = kw.pop("timeout", None) or self.timeout   # one request may ask for a shorter wait; the client's own stays as it is
         resp = self.session.request(method, f"{self.base_url}/{path.lstrip('/')}",
-                                    headers=_headers(self.token), timeout=self.timeout, **kw)
+                                    headers=_headers(self.token), timeout=timeout, **kw)
         try:
             data = resp.json() if resp.content else {}
         except ValueError:   # not JSON (a plain "404 page not found"): the status says what went wrong
-            resp.raise_for_status()
+            try:
+                resp.raise_for_status()
+            except requests.HTTPError as e:
+                if e.response is None:   # ``requests`` always sets it; a stand-in may not: the status must stay readable
+                    e.response = resp
+                raise
             raise RuntimeError(f"Groww answered {path} with a non-JSON body: {str(getattr(resp, 'text', ''))[:120]!r}")
         if isinstance(data, dict) and data.get("status") == "FAILURE":
             err = data.get("error") or {}
             code = str(err.get("code") or "")
             http = getattr(resp, "status_code", None)
             status = http if isinstance(http, int) and http >= 400 else (int(code) if code.isdigit() else None)
-            raise GrowwAPIError(f"Groww {err.get('code')}: {err.get('message')}", status)
+            raise GrowwAPIError(f"Groww {err.get('code')}: {err.get('message')}", status,
+                                http_status=http if isinstance(http, int) else None)
         try:
             resp.raise_for_status()
         except requests.HTTPError as e:
+            if e.response is None:
+                e.response = resp
             e.body = str(getattr(resp, "text", ""))[:500]  # type: ignore[attr-defined]  # kept so a sell's authorisation text can be recognised
             raise
         return data.get("payload", data) if isinstance(data, dict) else data
@@ -725,7 +760,11 @@ class GrowwBroker:
                         "DDPI not confirmed: sells may be rejected. Confirm DDPI in the Groww app, then set "
                         f"GROWW_DDPI_CONFIRMED=true.{(' First affected sell: ' + symbol) if symbol else ''}")
 
-    def alert_authorisation(self, symbol: str, detail: str = "") -> None:
+    def alert_authorisation(self, symbol: str, detail: str = "", *, outcome_unknown: bool = False) -> None:
+        if outcome_unknown:   # the sell may or may not have been refused: do not say Groww rejected it
+            self._alert(f"auth-{symbol.upper()}", f"[DDPI/e-DIS] sell may have been rejected: {symbol.upper()}",
+                        UNKNOWN_AUTH_MESSAGE + (f"\nGroww said: {detail}" if detail else ""))
+            return
         self._alert(f"auth-{symbol.upper()}", f"[DDPI/e-DIS] sell rejected: {symbol.upper()}",
                     AUTH_MESSAGE + (f"\nGroww said: {detail}" if detail else ""))
 
@@ -930,8 +969,8 @@ class GrowwBroker:
     def order_status(self, groww_order_id: str) -> dict[str, Any]:
         return self._req("GET", f"order/status/{groww_order_id}", params={"segment": SEGMENT})
 
-    def order_status_by_reference(self, reference_id: str) -> dict[str, Any]:
-        return self._req("GET", f"order/status/reference/{reference_id}", params={"segment": SEGMENT})
+    def order_status_by_reference(self, reference_id: str, *, timeout: float | None = None) -> dict[str, Any]:
+        return self._req("GET", f"order/status/reference/{reference_id}", params={"segment": SEGMENT}, timeout=timeout)
 
     def order_detail(self, groww_order_id: str) -> dict[str, Any]:
         return self._req("GET", f"order/detail/{groww_order_id}", params={"segment": SEGMENT})
@@ -960,6 +999,7 @@ class GrowwBroker:
             "groww_order_id": groww_order_id,
             "order_status": st.get("order_status"),
             "filled_quantity": float(st.get("filled_quantity") or 0),
+            "filled_quantity_missing": st.get("filled_quantity") is None,   # the read gave no figure (0.0 above is then only a default)
             "average_fill_price": None,
             "remark": st.get("remark") or st.get("error"),
             "status": classify_status(st.get("order_status")),
@@ -1034,36 +1074,47 @@ class GrowwBroker:
             self.warn_sell_without_ddpi(symbol)
         try:
             payload = self._place(body)
+        except OrderOutcomeUnknown as unknown:
+            # never turned into a refusal below: the order may exist. A sell whose cause is the DDPI / e-DIS text still
+            # raises the same alert a plain refusal raises (an alert never raises or sends anything to Groww).
+            cause = unknown.__cause__
+            if side == "sell" and cause is not None and self._as_authorisation(cause) is not None:
+                self.alert_authorisation(symbol, str(cause), outcome_unknown=True)
+            raise
         except (RuntimeError, requests.HTTPError) as e:
             auth = self._as_authorisation(e) if side == "sell" else None  # a buy never becomes an authorisation error
             if auth is None:
                 raise
             self.alert_authorisation(symbol, str(e))
             raise auth from e
-        order: dict[str, Any] = {
-            "id": payload.get("groww_order_id"), "groww_order_id": payload.get("groww_order_id"),
-            "order_reference_id": payload.get("order_reference_id") or ref,
-            "symbol": symbol, "side": side, "qty": qty, "order_type": order_type,
-            "limit_price": price or None, "ltp": ltp, "tick_size": tick,
-            "order_status": payload.get("order_status"), "remark": payload.get("remark"),
-            "filled_quantity": 0.0, "average_fill_price": None,
-            "status": classify_status(payload.get("order_status")),
-            "placed_at": datetime.now(IST).isoformat(timespec="seconds"),
-            "broker": "groww", "live": True, "exchange": self.exchange, "product": self.product,
-        }
-        if opening is not None:
-            order["opening_price"] = opening
-        placed = self.clock()
-        if confirm and order["groww_order_id"]:
-            order.update(self.confirm_order(order["groww_order_id"]))
-        if confirm and side == "buy" and self.buy_timeout_s and order["groww_order_id"] and order["status"] == "open":
-            order.update(self._cancel_if_unfilled(order["groww_order_id"], qty, placed + float(self.buy_timeout_s)))
-        if side == "sell" and order["status"] == "failed" and (
-                is_authorisation_problem(order.get("remark")) or is_authorisation_problem(payload.get("remark"))):
-            order["remark"] = AUTH_MESSAGE
-            order["authorisation_error"] = True
-            self.alert_authorisation(symbol, str(payload.get("remark") or ""))
-        return order
+        try:   # Groww has accepted the order from here on: anything that fails now says "outcome not known"
+            order: dict[str, Any] = {
+                "id": payload.get("groww_order_id"), "groww_order_id": payload.get("groww_order_id"),
+                "order_reference_id": payload.get("order_reference_id") or ref,
+                "symbol": symbol, "side": side, "qty": qty, "order_type": order_type,
+                "limit_price": price or None, "ltp": ltp, "tick_size": tick,
+                "order_status": payload.get("order_status"), "remark": payload.get("remark"),
+                "filled_quantity": 0.0, "average_fill_price": None,
+                "status": classify_status(payload.get("order_status")),
+                "placed_at": datetime.now(IST).isoformat(timespec="seconds"),
+                "broker": "groww", "live": True, "exchange": self.exchange, "product": self.product,
+            }
+            if opening is not None:
+                order["opening_price"] = opening
+            placed = self.clock()
+            if confirm and order["groww_order_id"]:
+                order.update(self.confirm_order(order["groww_order_id"]))
+            if confirm and side == "buy" and self.buy_timeout_s and order["groww_order_id"] and order["status"] == "open":
+                order.update(self._cancel_if_unfilled(order["groww_order_id"], qty, placed + float(self.buy_timeout_s)))
+            if side == "sell" and order["status"] == "failed" and (
+                    is_authorisation_problem(order.get("remark")) or is_authorisation_problem(payload.get("remark"))):
+                order["remark"] = AUTH_MESSAGE
+                order["authorisation_error"] = True
+                self.alert_authorisation(symbol, str(payload.get("remark") or ""))
+            return order
+        except Exception as e:  # noqa: BLE001 - the order exists; do not let this look like a failure to place
+            raise OrderOutcomeUnknown(ref, e, groww_order_id=payload.get("groww_order_id")
+                                      if isinstance(payload, dict) else None) from e
 
     def _cancel_if_unfilled(self, groww_order_id: str, qty: int, deadline: float) -> dict[str, Any]:
         """Wait for a buy to fill until ``deadline`` (clock seconds); still open then: cancel it. Returns the fields to
@@ -1097,11 +1148,14 @@ class GrowwBroker:
 
     def _place(self, body: dict[str, Any]) -> dict[str, Any]:
         """POST order/create; on a network failure look the order up by its reference
-        before retrying once with the *same* reference, so it cannot be placed twice."""
+        before retrying once with the *same* reference, so it cannot be placed twice.
+
+        Raises ``OrderOutcomeUnknown`` when the request may have reached Groww and did not end in a clear refusal
+        (see ``may_have_reached_groww``); a clear refusal is raised as it always was."""
+        ref = body["order_reference_id"]
         try:
             return self._req("POST", "order/create", json=body)
         except (requests.ConnectionError, requests.Timeout) as e:
-            ref = body["order_reference_id"]
             log.warning("order/create for %s failed (%s); checking reference %s", body["trading_symbol"], e, ref)
             try:
                 found = self.order_status_by_reference(ref)
@@ -1109,7 +1163,14 @@ class GrowwBroker:
                     return found
             except Exception:  # noqa: BLE001 - not found / still unreachable
                 pass
-            return self._req("POST", "order/create", json=body)
+            try:
+                return self._req("POST", "order/create", json=body)
+            except Exception as retry_error:  # noqa: BLE001 - even a refusal: the first attempt may have got through
+                raise OrderOutcomeUnknown(ref, retry_error) from retry_error
+        except Exception as e:  # noqa: BLE001
+            if may_have_reached_groww(e):
+                raise OrderOutcomeUnknown(ref, e) from e
+            raise
 
     def modify_order(self, groww_order_id: str, price: float, qty: int, order_type: str = "LIMIT") -> dict[str, Any]:
         """Change the price of an open order (POST order/modify, as in the growwapi SDK)."""

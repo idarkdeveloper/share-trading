@@ -70,11 +70,17 @@ def _unavail(title: str, sec: dict[str, Any]) -> dict[str, Any]:
     return _block(title, [f"Unavailable: {sec['unavailable']}"], tone="warn")
 
 
+def _premarket_is_a_problem(line: Any) -> bool:
+    """A pre-market line that says FAILED, or that the result file is unreadable (so the result is not known), is a problem."""
+    text = str(line)
+    return "FAILED" in text or "unreadable" in text
+
+
 def _morning_blocks(d: dict[str, Any]) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     pm = (d.get("gauges") or {}).get("premarket_line") if isinstance(d.get("gauges"), dict) else None
     if pm:   # the pre-market canary result, first thing in the email
-        blocks.append(_block(None, [str(pm)], tone="bad" if "FAILED" in str(pm) else None))
+        blocks.append(_block(None, [str(pm)], tone="bad" if _premarket_is_a_problem(pm) else None))
     mood = d["mood"]
     if "unavailable" in mood:
         blocks.append(_unavail("Market mood", mood))

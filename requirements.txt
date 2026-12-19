@@ -5,3 +5,5 @@ pytest>=8
 pypdf>=4
 tzdata; sys_platform == "win32"
 matplotlib>=3.8,<4
+cryptography>=42,<51
+segno>=1.6,<2

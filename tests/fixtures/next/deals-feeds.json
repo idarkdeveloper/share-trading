@@ -1,0 +1,2674 @@
+{
+ "state": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ]
+  },
+  "halt": null,
+  "deals": [
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-15",
+    "report_date": "2026-12-15",
+    "size": "120000 sh @ ₹101.5",
+    "exchange": "NSE",
+    "key": "06774acb9709cf3d",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-15",
+    "report_date": "2026-12-15",
+    "size": "45000 sh @ ₹99.2",
+    "exchange": "NSE",
+    "key": "74e22ae7d3ae6ec0",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Pledge",
+    "transaction_date": "2026-12-14",
+    "report_date": "2026-12-14",
+    "size": "30000 sh",
+    "exchange": "NSE",
+    "key": "80092ecd39c487f2",
+    "status": "new",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-14",
+    "report_date": "2026-12-14",
+    "size": "5000 sh (₹510000)",
+    "exchange": "NSE",
+    "key": "42280e6267a33fd9",
+    "status": "analysed",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-D",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-14",
+    "report_date": "2026-12-14",
+    "size": "9000 sh @ ₹76.4",
+    "exchange": "BSE",
+    "key": "47700bf2101247f2",
+    "status": "analysed",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-E",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-13",
+    "report_date": "2026-12-13",
+    "size": "250000 sh @ ₹61.0 <i>big</i>",
+    "exchange": "NSE",
+    "key": "86050fed49be3cf7",
+    "status": "analysed",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "congress",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-F",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-12",
+    "report_date": "2026-12-13",
+    "size": "",
+    "exchange": "NSE",
+    "key": "5fba65219e693264",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-12",
+    "report_date": "2026-12-12",
+    "size": "80000 sh @ ₹98.0",
+    "exchange": "NSE",
+    "key": "c792ef0600b33236",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-10",
+    "report_date": "2026-12-10",
+    "size": "15000 sh @ ₹99.9",
+    "exchange": "BSE",
+    "key": "f828aecd83c4863b",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-09",
+    "report_date": "2026-12-09",
+    "size": "7000 sh @ ₹195.0",
+    "exchange": "NSE",
+    "key": "a832a8412a926bd0",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-D",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-08",
+    "report_date": "2026-12-08",
+    "size": "30000 sh @ ₹74.0",
+    "exchange": "NSE",
+    "key": "7723abbfad876b7c",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Sale",
+    "transaction_date": "2026-11-28",
+    "report_date": "2026-11-28",
+    "size": "10000 sh @ ₹50.0",
+    "exchange": "NSE",
+    "key": "429b5ed75ef6effc",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-27",
+    "report_date": "2026-11-27",
+    "size": "10500 sh @ ₹51.0",
+    "exchange": "NSE",
+    "key": "fc2b9cb5fbb29f87",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-26",
+    "report_date": "2026-11-26",
+    "size": "11000 sh @ ₹52.0",
+    "exchange": "NSE",
+    "key": "c4d9e7f815006aa2",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-D",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-25",
+    "report_date": "2026-11-25",
+    "size": "11500 sh @ ₹53.0",
+    "exchange": "NSE",
+    "key": "6c3b0dd710eddd31",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-E",
+    "transaction": "Sale",
+    "transaction_date": "2026-11-24",
+    "report_date": "2026-11-24",
+    "size": "12000 sh @ ₹54.0",
+    "exchange": "NSE",
+    "key": "c3d863c49db6c7ba",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-F",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-23",
+    "report_date": "2026-11-23",
+    "size": "12500 sh @ ₹55.0",
+    "exchange": "NSE",
+    "key": "294b070f41820032",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-22",
+    "report_date": "2026-11-22",
+    "size": "13000 sh @ ₹56.0",
+    "exchange": "NSE",
+    "key": "799bca3c49635421",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-21",
+    "report_date": "2026-11-21",
+    "size": "13500 sh @ ₹57.0",
+    "exchange": "NSE",
+    "key": "ba192c8e4547eac6",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Sale",
+    "transaction_date": "2026-11-20",
+    "report_date": "2026-11-20",
+    "size": "14000 sh @ ₹58.0",
+    "exchange": "NSE",
+    "key": "776f9c495b388cd4",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-D",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-19",
+    "report_date": "2026-11-19",
+    "size": "14500 sh @ ₹59.0",
+    "exchange": "NSE",
+    "key": "bd80132ee8c7adc6",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-E",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-18",
+    "report_date": "2026-11-18",
+    "size": "15000 sh @ ₹60.0",
+    "exchange": "NSE",
+    "key": "23125b552d6b3332",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-F",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-17",
+    "report_date": "2026-11-17",
+    "size": "15500 sh @ ₹61.0",
+    "exchange": "NSE",
+    "key": "443614e1d413ed7c",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Sale",
+    "transaction_date": "2026-11-16",
+    "report_date": "2026-11-16",
+    "size": "16000 sh @ ₹62.0",
+    "exchange": "NSE",
+    "key": "7630f4089016eb47",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-15",
+    "report_date": "2026-11-15",
+    "size": "16500 sh @ ₹63.0",
+    "exchange": "NSE",
+    "key": "be7dd38f4b4d771b",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-14",
+    "report_date": "2026-11-14",
+    "size": "17000 sh @ ₹64.0",
+    "exchange": "NSE",
+    "key": "cb935c4c87fcfd7e",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-D",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-13",
+    "report_date": "2026-11-13",
+    "size": "17500 sh @ ₹65.0",
+    "exchange": "NSE",
+    "key": "f4dbc90e3df9c671",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   }
+  ],
+  "deals_error": null,
+  "orders": [
+   {
+    "order_reference_id": "err-103000000000",
+    "symbol": "SAMPLE-A",
+    "side": "buy",
+    "qty": 2,
+    "order_status": "NOT_PLACED",
+    "status": "failed",
+    "placed_at": "2026-12-15T10:30:00+05:30",
+    "error": "the Groww API refused the call (invented)",
+    "live": true,
+    "at": "2026-12-15T10:30:00+05:30",
+    "filled_avg_price": null,
+    "notional": 0.0
+   },
+   {
+    "id": "g1",
+    "groww_order_id": "GSAMPLEg1",
+    "order_reference_id": "AP-G1",
+    "symbol": "SAMPLE-B",
+    "side": "sell",
+    "qty": 3,
+    "order_type": "LIMIT",
+    "limit_price": 99.0,
+    "order_status": "REJECTED",
+    "filled_quantity": 0,
+    "remark": "Order rejected by the exchange: price outside the circuit limit <img src=x onerror=alert(1)>",
+    "status": "failed",
+    "placed_at": "2026-12-15T10:10:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-15T10:10:00+05:30",
+    "filled_avg_price": 99.0,
+    "notional": 297.0
+   },
+   {
+    "id": "f1",
+    "groww_order_id": "GSAMPLEf1",
+    "order_reference_id": "AP-F1",
+    "symbol": "SAMPLE-F",
+    "side": "buy",
+    "qty": 10,
+    "order_type": "LIMIT",
+    "limit_price": 50.0,
+    "order_status": "CANCELLED",
+    "filled_quantity": 6,
+    "average_fill_price": 50.0,
+    "status": "partial",
+    "placed_at": "2026-12-15T10:00:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-15T10:00:00+05:30",
+    "filled_avg_price": 50.0,
+    "notional": 300.0
+   },
+   {
+    "id": "e1",
+    "groww_order_id": "GSAMPLEe1",
+    "order_reference_id": "AP-E1",
+    "symbol": "SAMPLE-E",
+    "side": "buy",
+    "qty": 8,
+    "order_type": "LIMIT",
+    "limit_price": 60.0,
+    "order_status": "OPEN",
+    "filled_quantity": 0,
+    "status": "open",
+    "placed_at": "2026-12-15T09:50:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-15T09:50:00+05:30",
+    "filled_avg_price": 60.0,
+    "notional": 480.0
+   },
+   {
+    "id": "d1",
+    "groww_order_id": "GSAMPLEd1",
+    "order_reference_id": "AP-D1",
+    "symbol": "SAMPLE-D",
+    "side": "buy",
+    "qty": 4,
+    "order_type": "LIMIT",
+    "limit_price": 75.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 4,
+    "average_fill_price": 75.0,
+    "status": "filled",
+    "placed_at": "2026-12-14T14:05:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-14T14:05:00+05:30",
+    "filled_avg_price": 75.0,
+    "notional": 300.0
+   },
+   {
+    "id": "c2",
+    "groww_order_id": "GSAMPLEc2",
+    "order_reference_id": "AP-C2",
+    "symbol": "SAMPLE-C",
+    "side": "sell",
+    "qty": 5,
+    "order_type": "LIMIT",
+    "limit_price": 190.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 5,
+    "average_fill_price": 190.0,
+    "status": "filled",
+    "placed_at": "2026-12-14T10:10:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-14T10:10:00+05:30",
+    "filled_avg_price": 190.0,
+    "notional": 950.0
+   },
+   {
+    "id": "a2",
+    "groww_order_id": "GSAMPLEa2",
+    "order_reference_id": "AP-A2",
+    "symbol": "SAMPLE-A",
+    "side": "sell",
+    "qty": 10,
+    "order_type": "LIMIT",
+    "limit_price": 112.5,
+    "order_status": "COMPLETE",
+    "filled_quantity": 10,
+    "average_fill_price": 112.5,
+    "status": "filled",
+    "placed_at": "2026-12-12T13:15:00+05:30",
+    "source": "agent",
+    "live": true,
+    "at": "2026-12-12T13:15:00+05:30",
+    "filled_avg_price": 112.5,
+    "notional": 1125.0
+   },
+   {
+    "id": "b1",
+    "groww_order_id": "GSAMPLEb1",
+    "order_reference_id": "AP-B1",
+    "symbol": "SAMPLE-B",
+    "side": "buy",
+    "qty": 20,
+    "order_type": "LIMIT",
+    "limit_price": 100.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 20,
+    "average_fill_price": 100.0,
+    "status": "filled",
+    "placed_at": "2026-12-11T09:40:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-11T09:40:00+05:30",
+    "filled_avg_price": 100.0,
+    "notional": 2000.0
+   },
+   {
+    "id": "c1",
+    "groww_order_id": "GSAMPLEc1",
+    "order_reference_id": "AP-C1",
+    "symbol": "SAMPLE-C",
+    "side": "buy",
+    "qty": 5,
+    "order_type": "LIMIT",
+    "limit_price": 200.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 5,
+    "average_fill_price": 200.0,
+    "status": "filled",
+    "placed_at": "2026-12-10T11:20:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-10T11:20:00+05:30",
+    "filled_avg_price": 200.0,
+    "notional": 1000.0
+   },
+   {
+    "id": "a1",
+    "groww_order_id": "GSAMPLEa1",
+    "order_reference_id": "AP-A1",
+    "symbol": "SAMPLE-A",
+    "side": "buy",
+    "qty": 10,
+    "order_type": "LIMIT",
+    "limit_price": 100.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 10,
+    "average_fill_price": 100.0,
+    "status": "filled",
+    "placed_at": "2026-12-10T10:05:00+05:30",
+    "source": "agent",
+    "live": true,
+    "at": "2026-12-10T10:05:00+05:30",
+    "filled_avg_price": 100.0,
+    "notional": 1000.0
+   }
+  ],
+  "trade_view": {
+   "trades": [
+    {
+     "kind": "open",
+     "symbol": "SAMPLE-F",
+     "qty": 6.0,
+     "buy_at": "2026-12-15T10:00:00+05:30",
+     "buy_px": 50.0,
+     "sell_at": null,
+     "sell_px": null,
+     "now_px": null,
+     "gross": null,
+     "fees": null,
+     "net": null,
+     "pct": null,
+     "reason": null,
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-15T10:00:00+05:30",
+     "ids": [
+      "f1"
+     ],
+     "key": "open:f1",
+     "why": {
+      "kind": "unknown",
+      "text": "Reason not recorded"
+     },
+     "exit": null
+    },
+    {
+     "kind": "open",
+     "symbol": "SAMPLE-D",
+     "qty": 4.0,
+     "buy_at": "2026-12-14T14:05:00+05:30",
+     "buy_px": 75.0,
+     "sell_at": null,
+     "sell_px": null,
+     "now_px": null,
+     "gross": null,
+     "fees": null,
+     "net": null,
+     "pct": null,
+     "reason": null,
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-14T14:05:00+05:30",
+     "ids": [
+      "d1"
+     ],
+     "key": "open:d1",
+     "why": {
+      "kind": "unknown",
+      "text": "Reason not recorded"
+     },
+     "exit": null
+    },
+    {
+     "kind": "closed",
+     "symbol": "SAMPLE-C",
+     "qty": 5.0,
+     "buy_at": "2026-12-10T11:20:00+05:30",
+     "buy_px": 200.0,
+     "sell_at": "2026-12-14T10:10:00+05:30",
+     "sell_px": 190.0,
+     "now_px": null,
+     "gross": -50.0,
+     "fees": null,
+     "net": -50.0,
+     "pct": -5.0,
+     "reason": "manual",
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-14T10:10:00+05:30",
+     "ids": [
+      "c2"
+     ],
+     "key": "closed:c2",
+     "why": {
+      "kind": "recommendation",
+      "text": "Recommended 9 Dec: Sample Investor Two bought SAMPLE-C <b>again</b>",
+      "at": "2026-12-09T04:00:00+00:00",
+      "rationale": "An invented reason.",
+      "confidence": "medium",
+      "investor": "Sample Investor Two"
+     },
+     "exit": {
+      "kind": "unknown",
+      "text": "Reason not recorded"
+     }
+    },
+    {
+     "kind": "closed",
+     "symbol": "SAMPLE-A",
+     "qty": 10.0,
+     "buy_at": "2026-12-10T10:05:00+05:30",
+     "buy_px": 100.0,
+     "sell_at": "2026-12-12T13:15:00+05:30",
+     "sell_px": 112.5,
+     "now_px": null,
+     "gross": 125.0,
+     "fees": null,
+     "net": 125.0,
+     "pct": 12.5,
+     "reason": "manual",
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-12T13:15:00+05:30",
+     "ids": [
+      "a2"
+     ],
+     "key": "closed:a2",
+     "why": {
+      "kind": "agent",
+      "text": "Placed by the agent"
+     },
+     "exit": {
+      "kind": "agent",
+      "text": "Sold by the agent"
+     }
+    },
+    {
+     "kind": "open",
+     "symbol": "SAMPLE-B",
+     "qty": 20.0,
+     "buy_at": "2026-12-11T09:40:00+05:30",
+     "buy_px": 100.0,
+     "sell_at": null,
+     "sell_px": null,
+     "now_px": 104.0,
+     "gross": 80.0,
+     "fees": null,
+     "net": 80.0,
+     "pct": 4.0,
+     "reason": null,
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-11T09:40:00+05:30",
+     "ids": [
+      "b1"
+     ],
+     "key": "open:b1",
+     "why": {
+      "kind": "unknown",
+      "text": "Reason not recorded"
+     },
+     "exit": null
+    }
+   ],
+   "summary": {
+    "realised": 75.0,
+    "unrealised": 80.0,
+    "unrealised_known": false,
+    "charges": null,
+    "orders": 7,
+    "closed": 2,
+    "open": 3
+   }
+  }
+ },
+ "worst": {
+  "worst": {
+   "open:f1": {
+    "ok": false,
+    "why": "no price history for this stock"
+   },
+   "open:d1": {
+    "ok": false,
+    "why": "no price history for this stock"
+   },
+   "closed:c2": {
+    "ok": true,
+    "px": 188.0,
+    "pct": -6.0,
+    "on": "2026-12-11",
+    "never": false
+   },
+   "closed:a2": {
+    "ok": true,
+    "px": 100.0,
+    "pct": 0.0,
+    "on": null,
+    "never": true
+   },
+   "open:b1": {
+    "ok": false,
+    "why": "no price history for this stock"
+   }
+  },
+  "as_of": "2026-12-15T05:00:00+00:00"
+ },
+ "state_priced": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ]
+  },
+  "halt": null,
+  "deals": [
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-15",
+    "report_date": "2026-12-15",
+    "size": "120000 sh @ ₹101.5",
+    "exchange": "NSE",
+    "key": "06774acb9709cf3d",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-15",
+    "report_date": "2026-12-15",
+    "size": "45000 sh @ ₹99.2",
+    "exchange": "NSE",
+    "key": "74e22ae7d3ae6ec0",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Pledge",
+    "transaction_date": "2026-12-14",
+    "report_date": "2026-12-14",
+    "size": "30000 sh",
+    "exchange": "NSE",
+    "key": "80092ecd39c487f2",
+    "status": "new",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-14",
+    "report_date": "2026-12-14",
+    "size": "5000 sh (₹510000)",
+    "exchange": "NSE",
+    "key": "42280e6267a33fd9",
+    "status": "analysed",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-D",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-14",
+    "report_date": "2026-12-14",
+    "size": "9000 sh @ ₹76.4",
+    "exchange": "BSE",
+    "key": "47700bf2101247f2",
+    "status": "analysed",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-E",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-13",
+    "report_date": "2026-12-13",
+    "size": "250000 sh @ ₹61.0 <i>big</i>",
+    "exchange": "NSE",
+    "key": "86050fed49be3cf7",
+    "status": "analysed",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "congress",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-F",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-12",
+    "report_date": "2026-12-13",
+    "size": "",
+    "exchange": "NSE",
+    "key": "5fba65219e693264",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-12",
+    "report_date": "2026-12-12",
+    "size": "80000 sh @ ₹98.0",
+    "exchange": "NSE",
+    "key": "c792ef0600b33236",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-10",
+    "report_date": "2026-12-10",
+    "size": "15000 sh @ ₹99.9",
+    "exchange": "BSE",
+    "key": "f828aecd83c4863b",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-09",
+    "report_date": "2026-12-09",
+    "size": "7000 sh @ ₹195.0",
+    "exchange": "NSE",
+    "key": "a832a8412a926bd0",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-D",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-08",
+    "report_date": "2026-12-08",
+    "size": "30000 sh @ ₹74.0",
+    "exchange": "NSE",
+    "key": "7723abbfad876b7c",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Sale",
+    "transaction_date": "2026-11-28",
+    "report_date": "2026-11-28",
+    "size": "10000 sh @ ₹50.0",
+    "exchange": "NSE",
+    "key": "429b5ed75ef6effc",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-27",
+    "report_date": "2026-11-27",
+    "size": "10500 sh @ ₹51.0",
+    "exchange": "NSE",
+    "key": "fc2b9cb5fbb29f87",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-26",
+    "report_date": "2026-11-26",
+    "size": "11000 sh @ ₹52.0",
+    "exchange": "NSE",
+    "key": "c4d9e7f815006aa2",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-D",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-25",
+    "report_date": "2026-11-25",
+    "size": "11500 sh @ ₹53.0",
+    "exchange": "NSE",
+    "key": "6c3b0dd710eddd31",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-E",
+    "transaction": "Sale",
+    "transaction_date": "2026-11-24",
+    "report_date": "2026-11-24",
+    "size": "12000 sh @ ₹54.0",
+    "exchange": "NSE",
+    "key": "c3d863c49db6c7ba",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-F",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-23",
+    "report_date": "2026-11-23",
+    "size": "12500 sh @ ₹55.0",
+    "exchange": "NSE",
+    "key": "294b070f41820032",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-22",
+    "report_date": "2026-11-22",
+    "size": "13000 sh @ ₹56.0",
+    "exchange": "NSE",
+    "key": "799bca3c49635421",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-21",
+    "report_date": "2026-11-21",
+    "size": "13500 sh @ ₹57.0",
+    "exchange": "NSE",
+    "key": "ba192c8e4547eac6",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Sale",
+    "transaction_date": "2026-11-20",
+    "report_date": "2026-11-20",
+    "size": "14000 sh @ ₹58.0",
+    "exchange": "NSE",
+    "key": "776f9c495b388cd4",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-D",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-19",
+    "report_date": "2026-11-19",
+    "size": "14500 sh @ ₹59.0",
+    "exchange": "NSE",
+    "key": "bd80132ee8c7adc6",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-E",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-18",
+    "report_date": "2026-11-18",
+    "size": "15000 sh @ ₹60.0",
+    "exchange": "NSE",
+    "key": "23125b552d6b3332",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-F",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-17",
+    "report_date": "2026-11-17",
+    "size": "15500 sh @ ₹61.0",
+    "exchange": "NSE",
+    "key": "443614e1d413ed7c",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Sale",
+    "transaction_date": "2026-11-16",
+    "report_date": "2026-11-16",
+    "size": "16000 sh @ ₹62.0",
+    "exchange": "NSE",
+    "key": "7630f4089016eb47",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-15",
+    "report_date": "2026-11-15",
+    "size": "16500 sh @ ₹63.0",
+    "exchange": "NSE",
+    "key": "be7dd38f4b4d771b",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-14",
+    "report_date": "2026-11-14",
+    "size": "17000 sh @ ₹64.0",
+    "exchange": "NSE",
+    "key": "cb935c4c87fcfd7e",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-D",
+    "transaction": "Purchase",
+    "transaction_date": "2026-11-13",
+    "report_date": "2026-11-13",
+    "size": "17500 sh @ ₹65.0",
+    "exchange": "NSE",
+    "key": "f4dbc90e3df9c671",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   }
+  ],
+  "deals_error": null,
+  "orders": [
+   {
+    "order_reference_id": "err-103000000000",
+    "symbol": "SAMPLE-A",
+    "side": "buy",
+    "qty": 2,
+    "order_status": "NOT_PLACED",
+    "status": "failed",
+    "placed_at": "2026-12-15T10:30:00+05:30",
+    "error": "the Groww API refused the call (invented)",
+    "live": true,
+    "at": "2026-12-15T10:30:00+05:30",
+    "filled_avg_price": null,
+    "notional": 0.0
+   },
+   {
+    "id": "g1",
+    "groww_order_id": "GSAMPLEg1",
+    "order_reference_id": "AP-G1",
+    "symbol": "SAMPLE-B",
+    "side": "sell",
+    "qty": 3,
+    "order_type": "LIMIT",
+    "limit_price": 99.0,
+    "order_status": "REJECTED",
+    "filled_quantity": 0,
+    "remark": "Order rejected by the exchange: price outside the circuit limit <img src=x onerror=alert(1)>",
+    "status": "failed",
+    "placed_at": "2026-12-15T10:10:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-15T10:10:00+05:30",
+    "filled_avg_price": 99.0,
+    "notional": 297.0
+   },
+   {
+    "id": "f1",
+    "groww_order_id": "GSAMPLEf1",
+    "order_reference_id": "AP-F1",
+    "symbol": "SAMPLE-F",
+    "side": "buy",
+    "qty": 10,
+    "order_type": "LIMIT",
+    "limit_price": 50.0,
+    "order_status": "CANCELLED",
+    "filled_quantity": 6,
+    "average_fill_price": 50.0,
+    "status": "partial",
+    "placed_at": "2026-12-15T10:00:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-15T10:00:00+05:30",
+    "filled_avg_price": 50.0,
+    "notional": 300.0
+   },
+   {
+    "id": "e1",
+    "groww_order_id": "GSAMPLEe1",
+    "order_reference_id": "AP-E1",
+    "symbol": "SAMPLE-E",
+    "side": "buy",
+    "qty": 8,
+    "order_type": "LIMIT",
+    "limit_price": 60.0,
+    "order_status": "OPEN",
+    "filled_quantity": 0,
+    "status": "open",
+    "placed_at": "2026-12-15T09:50:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-15T09:50:00+05:30",
+    "filled_avg_price": 60.0,
+    "notional": 480.0
+   },
+   {
+    "id": "d1",
+    "groww_order_id": "GSAMPLEd1",
+    "order_reference_id": "AP-D1",
+    "symbol": "SAMPLE-D",
+    "side": "buy",
+    "qty": 4,
+    "order_type": "LIMIT",
+    "limit_price": 75.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 4,
+    "average_fill_price": 75.0,
+    "status": "filled",
+    "placed_at": "2026-12-14T14:05:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-14T14:05:00+05:30",
+    "filled_avg_price": 75.0,
+    "notional": 300.0
+   },
+   {
+    "id": "c2",
+    "groww_order_id": "GSAMPLEc2",
+    "order_reference_id": "AP-C2",
+    "symbol": "SAMPLE-C",
+    "side": "sell",
+    "qty": 5,
+    "order_type": "LIMIT",
+    "limit_price": 190.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 5,
+    "average_fill_price": 190.0,
+    "status": "filled",
+    "placed_at": "2026-12-14T10:10:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-14T10:10:00+05:30",
+    "filled_avg_price": 190.0,
+    "notional": 950.0
+   },
+   {
+    "id": "a2",
+    "groww_order_id": "GSAMPLEa2",
+    "order_reference_id": "AP-A2",
+    "symbol": "SAMPLE-A",
+    "side": "sell",
+    "qty": 10,
+    "order_type": "LIMIT",
+    "limit_price": 112.5,
+    "order_status": "COMPLETE",
+    "filled_quantity": 10,
+    "average_fill_price": 112.5,
+    "status": "filled",
+    "placed_at": "2026-12-12T13:15:00+05:30",
+    "source": "agent",
+    "live": true,
+    "at": "2026-12-12T13:15:00+05:30",
+    "filled_avg_price": 112.5,
+    "notional": 1125.0
+   },
+   {
+    "id": "b1",
+    "groww_order_id": "GSAMPLEb1",
+    "order_reference_id": "AP-B1",
+    "symbol": "SAMPLE-B",
+    "side": "buy",
+    "qty": 20,
+    "order_type": "LIMIT",
+    "limit_price": 100.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 20,
+    "average_fill_price": 100.0,
+    "status": "filled",
+    "placed_at": "2026-12-11T09:40:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-11T09:40:00+05:30",
+    "filled_avg_price": 100.0,
+    "notional": 2000.0
+   },
+   {
+    "id": "c1",
+    "groww_order_id": "GSAMPLEc1",
+    "order_reference_id": "AP-C1",
+    "symbol": "SAMPLE-C",
+    "side": "buy",
+    "qty": 5,
+    "order_type": "LIMIT",
+    "limit_price": 200.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 5,
+    "average_fill_price": 200.0,
+    "status": "filled",
+    "placed_at": "2026-12-10T11:20:00+05:30",
+    "source": "approvals",
+    "live": true,
+    "at": "2026-12-10T11:20:00+05:30",
+    "filled_avg_price": 200.0,
+    "notional": 1000.0
+   },
+   {
+    "id": "a1",
+    "groww_order_id": "GSAMPLEa1",
+    "order_reference_id": "AP-A1",
+    "symbol": "SAMPLE-A",
+    "side": "buy",
+    "qty": 10,
+    "order_type": "LIMIT",
+    "limit_price": 100.0,
+    "order_status": "COMPLETE",
+    "filled_quantity": 10,
+    "average_fill_price": 100.0,
+    "status": "filled",
+    "placed_at": "2026-12-10T10:05:00+05:30",
+    "source": "agent",
+    "live": true,
+    "at": "2026-12-10T10:05:00+05:30",
+    "filled_avg_price": 100.0,
+    "notional": 1000.0
+   }
+  ],
+  "trade_view": {
+   "trades": [
+    {
+     "kind": "open",
+     "symbol": "SAMPLE-F",
+     "qty": 6.0,
+     "buy_at": "2026-12-15T10:00:00+05:30",
+     "buy_px": 50.0,
+     "sell_at": null,
+     "sell_px": null,
+     "now_px": 49.0,
+     "gross": -6.0,
+     "fees": null,
+     "net": -6.0,
+     "pct": -2.0,
+     "reason": null,
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-15T10:00:00+05:30",
+     "ids": [
+      "f1"
+     ],
+     "key": "open:f1",
+     "why": {
+      "kind": "unknown",
+      "text": "Reason not recorded"
+     },
+     "exit": null
+    },
+    {
+     "kind": "open",
+     "symbol": "SAMPLE-D",
+     "qty": 4.0,
+     "buy_at": "2026-12-14T14:05:00+05:30",
+     "buy_px": 75.0,
+     "sell_at": null,
+     "sell_px": null,
+     "now_px": 78.0,
+     "gross": 12.0,
+     "fees": null,
+     "net": 12.0,
+     "pct": 4.0,
+     "reason": null,
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-14T14:05:00+05:30",
+     "ids": [
+      "d1"
+     ],
+     "key": "open:d1",
+     "why": {
+      "kind": "unknown",
+      "text": "Reason not recorded"
+     },
+     "exit": null
+    },
+    {
+     "kind": "closed",
+     "symbol": "SAMPLE-C",
+     "qty": 5.0,
+     "buy_at": "2026-12-10T11:20:00+05:30",
+     "buy_px": 200.0,
+     "sell_at": "2026-12-14T10:10:00+05:30",
+     "sell_px": 190.0,
+     "now_px": null,
+     "gross": -50.0,
+     "fees": null,
+     "net": -50.0,
+     "pct": -5.0,
+     "reason": "manual",
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-14T10:10:00+05:30",
+     "ids": [
+      "c2"
+     ],
+     "key": "closed:c2",
+     "why": {
+      "kind": "recommendation",
+      "text": "Recommended 9 Dec: Sample Investor Two bought SAMPLE-C <b>again</b>",
+      "at": "2026-12-09T04:00:00+00:00",
+      "rationale": "An invented reason.",
+      "confidence": "medium",
+      "investor": "Sample Investor Two"
+     },
+     "exit": {
+      "kind": "unknown",
+      "text": "Reason not recorded"
+     }
+    },
+    {
+     "kind": "closed",
+     "symbol": "SAMPLE-A",
+     "qty": 10.0,
+     "buy_at": "2026-12-10T10:05:00+05:30",
+     "buy_px": 100.0,
+     "sell_at": "2026-12-12T13:15:00+05:30",
+     "sell_px": 112.5,
+     "now_px": null,
+     "gross": 125.0,
+     "fees": null,
+     "net": 125.0,
+     "pct": 12.5,
+     "reason": "manual",
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-12T13:15:00+05:30",
+     "ids": [
+      "a2"
+     ],
+     "key": "closed:a2",
+     "why": {
+      "kind": "agent",
+      "text": "Placed by the agent"
+     },
+     "exit": {
+      "kind": "agent",
+      "text": "Sold by the agent"
+     }
+    },
+    {
+     "kind": "open",
+     "symbol": "SAMPLE-B",
+     "qty": 20.0,
+     "buy_at": "2026-12-11T09:40:00+05:30",
+     "buy_px": 100.0,
+     "sell_at": null,
+     "sell_px": null,
+     "now_px": 104.0,
+     "gross": 80.0,
+     "fees": null,
+     "net": 80.0,
+     "pct": 4.0,
+     "reason": null,
+     "stop_type": null,
+     "live": true,
+     "paired": true,
+     "broker_pl": null,
+     "at": "2026-12-11T09:40:00+05:30",
+     "ids": [
+      "b1"
+     ],
+     "key": "open:b1",
+     "why": {
+      "kind": "unknown",
+      "text": "Reason not recorded"
+     },
+     "exit": null
+    }
+   ],
+   "summary": {
+    "realised": 75.0,
+    "unrealised": 86.0,
+    "unrealised_known": true,
+    "charges": null,
+    "orders": 7,
+    "closed": 2,
+    "open": 3
+   }
+  }
+ },
+ "state_empty": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ]
+  },
+  "halt": null,
+  "deals": [],
+  "deals_error": null,
+  "orders": [],
+  "trade_view": {
+   "trades": [],
+   "summary": {
+    "realised": 0,
+    "unrealised": 0,
+    "unrealised_known": true,
+    "charges": 0,
+    "orders": 0,
+    "closed": 0,
+    "open": 0
+   }
+  }
+ },
+ "state_deals_failed": {
+  "now": "2026-12-15T05:00:00+00:00",
+  "page": "live",
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ]
+  },
+  "halt": null,
+  "deals": [
+   {
+    "source": "bulk",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-A",
+    "transaction": "Purchase",
+    "transaction_date": "2026-12-15",
+    "report_date": "2026-12-15",
+    "size": "120000 sh @ ₹101.5",
+    "exchange": "NSE",
+    "key": "06774acb9709cf3d",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor One"
+    ]
+   },
+   {
+    "source": "block",
+    "investor": "Sample Investor Two",
+    "ticker": "SAMPLE-B",
+    "transaction": "Sale",
+    "transaction_date": "2026-12-15",
+    "report_date": "2026-12-15",
+    "size": "45000 sh @ ₹99.2",
+    "exchange": "NSE",
+    "key": "74e22ae7d3ae6ec0",
+    "status": "new",
+    "client_type": "individual",
+    "who": [
+     "Sample Investor Two"
+    ]
+   },
+   {
+    "source": "insider",
+    "investor": "Sample Investor One",
+    "ticker": "SAMPLE-C",
+    "transaction": "Pledge",
+    "transaction_date": "2026-12-14",
+    "report_date": "2026-12-14",
+    "size": "30000 sh",
+    "exchange": "NSE",
+    "key": "80092ecd39c487f2",
+    "status": "new",
+    "client_type": "promoter_insider",
+    "who": [
+     "Sample Investor One"
+    ]
+   }
+  ],
+  "deals_error": "NSE did not answer in time (invented)",
+  "orders": [],
+  "trade_view": {
+   "trades": [],
+   "summary": {
+    "realised": 0,
+    "unrealised": 0,
+    "unrealised_known": true,
+    "charges": 0,
+    "orders": 0,
+    "closed": 0,
+    "open": 0
+   }
+  }
+ },
+ "insider": {
+  "updated": "2026-12-15T10:15:00+05:30",
+  "days": 30,
+  "error": null,
+  "min_value": 10000000.0,
+  "notable": [
+   {
+    "symbol": "SAMPLE-D",
+    "company": "Sample Company D",
+    "person": "Sample Insider Ten",
+    "who": "Director",
+    "value": 74002000.0,
+    "qty": 326000.0,
+    "trades": 2,
+    "first": "2026-12-04",
+    "last": "2026-12-05",
+    "avg_price": 227.0
+   },
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "person": "Sample Insider Seven",
+    "who": "Promoter",
+    "value": 61912000.0,
+    "qty": 284000.0,
+    "trades": 2,
+    "first": "2026-12-07",
+    "last": "2026-12-08",
+    "avg_price": 218.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "company": "Sample Company D",
+    "person": "Sample Insider Four",
+    "who": "Director",
+    "value": 50578000.0,
+    "qty": 242000.0,
+    "trades": 2,
+    "first": "2026-12-10",
+    "last": "2026-12-11",
+    "avg_price": 209.0
+   },
+   {
+    "symbol": "SAMPLE-F",
+    "company": "Sample Company F",
+    "person": "Sample Insider Twelve",
+    "who": "Director",
+    "value": 41241000.0,
+    "qty": 177000.0,
+    "trades": 1,
+    "first": "2026-12-03",
+    "last": "2026-12-03",
+    "avg_price": 233.0
+   },
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "person": "Sample Insider One",
+    "who": "Promoter",
+    "value": 40000000.0,
+    "qty": 200000.0,
+    "trades": 2,
+    "first": "2026-12-13",
+    "last": "2026-12-14",
+    "avg_price": 200.0
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "company": "Sample Company E",
+    "person": "Sample Insider Eleven",
+    "who": "Promoter",
+    "value": 39100000.0,
+    "qty": 170000.0,
+    "trades": 1,
+    "first": "2026-12-04",
+    "last": "2026-12-04",
+    "avg_price": 230.0
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "company": "Sample Company C",
+    "person": "Sample Insider Nine",
+    "who": "Promoter",
+    "value": 34944000.0,
+    "qty": 156000.0,
+    "trades": 1,
+    "first": "2026-12-06",
+    "last": "2026-12-06",
+    "avg_price": 224.0
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "company": "Sample Company B",
+    "person": "Sample Insider Eight",
+    "who": "Director",
+    "value": 32929000.0,
+    "qty": 149000.0,
+    "trades": 1,
+    "first": "2026-12-07",
+    "last": "2026-12-07",
+    "avg_price": 221.0
+   },
+   {
+    "symbol": "SAMPLE-F",
+    "company": "Sample Company F",
+    "person": "Sample Insider Six",
+    "who": "Director",
+    "value": 29025000.0,
+    "qty": 135000.0,
+    "trades": 1,
+    "first": "2026-12-09",
+    "last": "2026-12-09",
+    "avg_price": 215.0
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "company": "Sample Company E",
+    "person": "Sample Insider Five",
+    "who": "Promoter",
+    "value": 27136000.0,
+    "qty": 128000.0,
+    "trades": 1,
+    "first": "2026-12-10",
+    "last": "2026-12-10",
+    "avg_price": 212.0
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "company": "Sample Company C",
+    "person": "Sample Insider <b>Three</b>",
+    "who": "Promoter",
+    "value": 23484000.0,
+    "qty": 114000.0,
+    "trades": 1,
+    "first": "2026-12-12",
+    "last": "2026-12-12",
+    "avg_price": 206.0
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "company": "Sample Company B",
+    "person": "Sample Insider Two",
+    "who": "Director",
+    "value": 21721000.0,
+    "qty": 107000.0,
+    "trades": 1,
+    "first": "2026-12-13",
+    "last": "2026-12-13",
+    "avg_price": 203.0
+   }
+  ],
+  "summary": {
+   "SAMPLE-A": {
+    "buys": 4,
+    "sells": 1,
+    "buy_value": 101912000.0,
+    "sell_value": 1000.0,
+    "market_buys": 4
+   },
+   "SAMPLE-B": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 54650000.0,
+    "sell_value": 0.0,
+    "market_buys": 2
+   },
+   "SAMPLE-C": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 58428000.0,
+    "sell_value": 0.0,
+    "market_buys": 2
+   },
+   "SAMPLE-D": {
+    "buys": 4,
+    "sells": 0,
+    "buy_value": 124580000.0,
+    "sell_value": 0.0,
+    "market_buys": 4
+   },
+   "SAMPLE-E": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 66236000.0,
+    "sell_value": 0.0,
+    "market_buys": 2
+   },
+   "SAMPLE-F": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 70266000.0,
+    "sell_value": 0.0,
+    "market_buys": 2
+   }
+  }
+ },
+ "insider_failed": {
+  "updated": "2026-12-15T10:15:00+05:30",
+  "days": 30,
+  "error": "ConnectionError: NSE did not answer (invented)",
+  "min_value": 10000000.0,
+  "notable": [
+   {
+    "symbol": "SAMPLE-D",
+    "company": "Sample Company D",
+    "person": "Sample Insider Ten",
+    "who": "Director",
+    "value": 74002000.0,
+    "qty": 326000.0,
+    "trades": 2,
+    "first": "2026-12-04",
+    "last": "2026-12-05",
+    "avg_price": 227.0
+   },
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "person": "Sample Insider Seven",
+    "who": "Promoter",
+    "value": 61912000.0,
+    "qty": 284000.0,
+    "trades": 2,
+    "first": "2026-12-07",
+    "last": "2026-12-08",
+    "avg_price": 218.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "company": "Sample Company D",
+    "person": "Sample Insider Four",
+    "who": "Director",
+    "value": 50578000.0,
+    "qty": 242000.0,
+    "trades": 2,
+    "first": "2026-12-10",
+    "last": "2026-12-11",
+    "avg_price": 209.0
+   },
+   {
+    "symbol": "SAMPLE-F",
+    "company": "Sample Company F",
+    "person": "Sample Insider Twelve",
+    "who": "Director",
+    "value": 41241000.0,
+    "qty": 177000.0,
+    "trades": 1,
+    "first": "2026-12-03",
+    "last": "2026-12-03",
+    "avg_price": 233.0
+   },
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "person": "Sample Insider One",
+    "who": "Promoter",
+    "value": 40000000.0,
+    "qty": 200000.0,
+    "trades": 2,
+    "first": "2026-12-13",
+    "last": "2026-12-14",
+    "avg_price": 200.0
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "company": "Sample Company E",
+    "person": "Sample Insider Eleven",
+    "who": "Promoter",
+    "value": 39100000.0,
+    "qty": 170000.0,
+    "trades": 1,
+    "first": "2026-12-04",
+    "last": "2026-12-04",
+    "avg_price": 230.0
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "company": "Sample Company C",
+    "person": "Sample Insider Nine",
+    "who": "Promoter",
+    "value": 34944000.0,
+    "qty": 156000.0,
+    "trades": 1,
+    "first": "2026-12-06",
+    "last": "2026-12-06",
+    "avg_price": 224.0
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "company": "Sample Company B",
+    "person": "Sample Insider Eight",
+    "who": "Director",
+    "value": 32929000.0,
+    "qty": 149000.0,
+    "trades": 1,
+    "first": "2026-12-07",
+    "last": "2026-12-07",
+    "avg_price": 221.0
+   },
+   {
+    "symbol": "SAMPLE-F",
+    "company": "Sample Company F",
+    "person": "Sample Insider Six",
+    "who": "Director",
+    "value": 29025000.0,
+    "qty": 135000.0,
+    "trades": 1,
+    "first": "2026-12-09",
+    "last": "2026-12-09",
+    "avg_price": 215.0
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "company": "Sample Company E",
+    "person": "Sample Insider Five",
+    "who": "Promoter",
+    "value": 27136000.0,
+    "qty": 128000.0,
+    "trades": 1,
+    "first": "2026-12-10",
+    "last": "2026-12-10",
+    "avg_price": 212.0
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "company": "Sample Company C",
+    "person": "Sample Insider <b>Three</b>",
+    "who": "Promoter",
+    "value": 23484000.0,
+    "qty": 114000.0,
+    "trades": 1,
+    "first": "2026-12-12",
+    "last": "2026-12-12",
+    "avg_price": 206.0
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "company": "Sample Company B",
+    "person": "Sample Insider Two",
+    "who": "Director",
+    "value": 21721000.0,
+    "qty": 107000.0,
+    "trades": 1,
+    "first": "2026-12-13",
+    "last": "2026-12-13",
+    "avg_price": 203.0
+   }
+  ],
+  "summary": {
+   "SAMPLE-A": {
+    "buys": 4,
+    "sells": 1,
+    "buy_value": 101912000.0,
+    "sell_value": 1000.0,
+    "market_buys": 4
+   },
+   "SAMPLE-B": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 54650000.0,
+    "sell_value": 0.0,
+    "market_buys": 2
+   },
+   "SAMPLE-C": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 58428000.0,
+    "sell_value": 0.0,
+    "market_buys": 2
+   },
+   "SAMPLE-D": {
+    "buys": 4,
+    "sells": 0,
+    "buy_value": 124580000.0,
+    "sell_value": 0.0,
+    "market_buys": 4
+   },
+   "SAMPLE-E": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 66236000.0,
+    "sell_value": 0.0,
+    "market_buys": 2
+   },
+   "SAMPLE-F": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 70266000.0,
+    "sell_value": 0.0,
+    "market_buys": 2
+   }
+  }
+ },
+ "insider_nodata": {
+  "updated": null,
+  "days": 30,
+  "error": null,
+  "min_value": 10000000.0,
+  "notable": [],
+  "summary": {}
+ },
+ "insider_error_only": {
+  "updated": null,
+  "days": 30,
+  "error": "ConnectionError: NSE did not answer (invented)",
+  "min_value": 10000000.0,
+  "notable": [],
+  "summary": {}
+ },
+ "insider_quiet": {
+  "updated": "2026-12-15T10:15:00+05:30",
+  "days": 30,
+  "error": null,
+  "min_value": 10000000.0,
+  "notable": [],
+  "summary": {
+   "SAMPLE-A": {
+    "buys": 0,
+    "sells": 1,
+    "buy_value": 0.0,
+    "sell_value": 1000.0,
+    "market_buys": 0
+   }
+  }
+ },
+ "funds": {
+  "updated": "2026-12-15T10:15:00+05:30",
+  "days": 30,
+  "error": null,
+  "min_value": 100000000.0,
+  "notable": [
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "client": "Sample Mutual Fund Thirteen",
+    "side": "buy",
+    "value": 397440000.0,
+    "qty": 2760000.0,
+    "deals": 2,
+    "first": "2026-12-13",
+    "last": "2026-12-14",
+    "exchanges": [
+     "BSE",
+     "NSE"
+    ],
+    "avg_price": 144.0
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "company": "Sample Company C",
+    "client": "Sample Mutual Fund Nine",
+    "side": "buy",
+    "value": 331840000.0,
+    "qty": 2440000.0,
+    "deals": 2,
+    "first": "2026-12-05",
+    "last": "2026-12-06",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 136.0
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "company": "Sample Company E",
+    "client": "Sample Pension Fund Five",
+    "side": "sell",
+    "value": 271360000.0,
+    "qty": 2120000.0,
+    "deals": 2,
+    "first": "2026-12-09",
+    "last": "2026-12-10",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 128.0
+   },
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "client": "Sample Mutual Fund One",
+    "side": "buy",
+    "value": 216000000.0,
+    "qty": 1800000.0,
+    "deals": 2,
+    "first": "2026-12-13",
+    "last": "2026-12-14",
+    "exchanges": [
+     "BSE",
+     "NSE"
+    ],
+    "avg_price": 120.0
+   },
+   {
+    "symbol": "SAMPLE-F",
+    "company": "Sample Company F",
+    "client": "Sample Insurance Company Twelve",
+    "side": "buy",
+    "value": 190280000.0,
+    "qty": 1340000.0,
+    "deals": 1,
+    "first": "2026-12-03",
+    "last": "2026-12-03",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 142.0
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "company": "Sample Company E",
+    "client": "Sample Mutual Fund Eleven",
+    "side": "buy",
+    "value": 182000000.0,
+    "qty": 1300000.0,
+    "deals": 1,
+    "first": "2026-12-04",
+    "last": "2026-12-04",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 140.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "company": "Sample Company D",
+    "client": "Sample Pension Fund Ten",
+    "side": "sell",
+    "value": 173880000.0,
+    "qty": 1260000.0,
+    "deals": 1,
+    "first": "2026-12-05",
+    "last": "2026-12-05",
+    "exchanges": [
+     "BSE"
+    ],
+    "avg_price": 138.0
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "company": "Sample Company B",
+    "client": "Sample Insurance Company Eight",
+    "side": "buy",
+    "value": 158120000.0,
+    "qty": 1180000.0,
+    "deals": 1,
+    "first": "2026-12-07",
+    "last": "2026-12-07",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 134.0
+   },
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "client": "Sample Mutual Fund Seven",
+    "side": "buy",
+    "value": 150480000.0,
+    "qty": 1140000.0,
+    "deals": 1,
+    "first": "2026-12-08",
+    "last": "2026-12-08",
+    "exchanges": [
+     "BSE"
+    ],
+    "avg_price": 132.0
+   },
+   {
+    "symbol": "SAMPLE-F",
+    "company": "Sample Company F",
+    "client": "Sample Mutual Fund Six",
+    "side": "buy",
+    "value": 143000000.0,
+    "qty": 1100000.0,
+    "deals": 1,
+    "first": "2026-12-09",
+    "last": "2026-12-09",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 130.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "company": "Sample Company D",
+    "client": "Sample Mutual Fund Four",
+    "side": "buy",
+    "value": 128520000.0,
+    "qty": 1020000.0,
+    "deals": 1,
+    "first": "2026-12-11",
+    "last": "2026-12-11",
+    "exchanges": [
+     "BSE"
+    ],
+    "avg_price": 126.0
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "company": "Sample Company C",
+    "client": "Sample Insurance Company Three",
+    "side": "buy",
+    "value": 121520000.0,
+    "qty": 980000.0,
+    "deals": 1,
+    "first": "2026-12-12",
+    "last": "2026-12-12",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 124.0
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "company": "Sample Company B",
+    "client": "Sample Mutual Fund <b>Two</b>",
+    "side": "buy",
+    "value": 114680000.0,
+    "qty": 940000.0,
+    "deals": 1,
+    "first": "2026-12-13",
+    "last": "2026-12-13",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 122.0
+   }
+  ],
+  "summary": {
+   "SAMPLE-A": {
+    "buys": 5,
+    "sells": 0,
+    "buy_value": 763920000.0,
+    "sell_value": 0.0
+   },
+   "SAMPLE-B": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 272800000.0,
+    "sell_value": 0.0
+   },
+   "SAMPLE-C": {
+    "buys": 3,
+    "sells": 0,
+    "buy_value": 453360000.0,
+    "sell_value": 0.0
+   },
+   "SAMPLE-D": {
+    "buys": 1,
+    "sells": 1,
+    "buy_value": 128520000.0,
+    "sell_value": 173880000.0
+   },
+   "SAMPLE-E": {
+    "buys": 1,
+    "sells": 2,
+    "buy_value": 182000000.0,
+    "sell_value": 271360000.0
+   },
+   "SAMPLE-F": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 333280000.0,
+    "sell_value": 0.0
+   }
+  }
+ },
+ "funds_failed": {
+  "updated": "2026-12-15T10:15:00+05:30",
+  "days": 30,
+  "error": "ConnectionError: NSE did not answer (invented)",
+  "min_value": 100000000.0,
+  "notable": [
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "client": "Sample Mutual Fund Thirteen",
+    "side": "buy",
+    "value": 397440000.0,
+    "qty": 2760000.0,
+    "deals": 2,
+    "first": "2026-12-13",
+    "last": "2026-12-14",
+    "exchanges": [
+     "BSE",
+     "NSE"
+    ],
+    "avg_price": 144.0
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "company": "Sample Company C",
+    "client": "Sample Mutual Fund Nine",
+    "side": "buy",
+    "value": 331840000.0,
+    "qty": 2440000.0,
+    "deals": 2,
+    "first": "2026-12-05",
+    "last": "2026-12-06",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 136.0
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "company": "Sample Company E",
+    "client": "Sample Pension Fund Five",
+    "side": "sell",
+    "value": 271360000.0,
+    "qty": 2120000.0,
+    "deals": 2,
+    "first": "2026-12-09",
+    "last": "2026-12-10",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 128.0
+   },
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "client": "Sample Mutual Fund One",
+    "side": "buy",
+    "value": 216000000.0,
+    "qty": 1800000.0,
+    "deals": 2,
+    "first": "2026-12-13",
+    "last": "2026-12-14",
+    "exchanges": [
+     "BSE",
+     "NSE"
+    ],
+    "avg_price": 120.0
+   },
+   {
+    "symbol": "SAMPLE-F",
+    "company": "Sample Company F",
+    "client": "Sample Insurance Company Twelve",
+    "side": "buy",
+    "value": 190280000.0,
+    "qty": 1340000.0,
+    "deals": 1,
+    "first": "2026-12-03",
+    "last": "2026-12-03",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 142.0
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "company": "Sample Company E",
+    "client": "Sample Mutual Fund Eleven",
+    "side": "buy",
+    "value": 182000000.0,
+    "qty": 1300000.0,
+    "deals": 1,
+    "first": "2026-12-04",
+    "last": "2026-12-04",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 140.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "company": "Sample Company D",
+    "client": "Sample Pension Fund Ten",
+    "side": "sell",
+    "value": 173880000.0,
+    "qty": 1260000.0,
+    "deals": 1,
+    "first": "2026-12-05",
+    "last": "2026-12-05",
+    "exchanges": [
+     "BSE"
+    ],
+    "avg_price": 138.0
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "company": "Sample Company B",
+    "client": "Sample Insurance Company Eight",
+    "side": "buy",
+    "value": 158120000.0,
+    "qty": 1180000.0,
+    "deals": 1,
+    "first": "2026-12-07",
+    "last": "2026-12-07",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 134.0
+   },
+   {
+    "symbol": "SAMPLE-A",
+    "company": "Sample Company A",
+    "client": "Sample Mutual Fund Seven",
+    "side": "buy",
+    "value": 150480000.0,
+    "qty": 1140000.0,
+    "deals": 1,
+    "first": "2026-12-08",
+    "last": "2026-12-08",
+    "exchanges": [
+     "BSE"
+    ],
+    "avg_price": 132.0
+   },
+   {
+    "symbol": "SAMPLE-F",
+    "company": "Sample Company F",
+    "client": "Sample Mutual Fund Six",
+    "side": "buy",
+    "value": 143000000.0,
+    "qty": 1100000.0,
+    "deals": 1,
+    "first": "2026-12-09",
+    "last": "2026-12-09",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 130.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "company": "Sample Company D",
+    "client": "Sample Mutual Fund Four",
+    "side": "buy",
+    "value": 128520000.0,
+    "qty": 1020000.0,
+    "deals": 1,
+    "first": "2026-12-11",
+    "last": "2026-12-11",
+    "exchanges": [
+     "BSE"
+    ],
+    "avg_price": 126.0
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "company": "Sample Company C",
+    "client": "Sample Insurance Company Three",
+    "side": "buy",
+    "value": 121520000.0,
+    "qty": 980000.0,
+    "deals": 1,
+    "first": "2026-12-12",
+    "last": "2026-12-12",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 124.0
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "company": "Sample Company B",
+    "client": "Sample Mutual Fund <b>Two</b>",
+    "side": "buy",
+    "value": 114680000.0,
+    "qty": 940000.0,
+    "deals": 1,
+    "first": "2026-12-13",
+    "last": "2026-12-13",
+    "exchanges": [
+     "NSE"
+    ],
+    "avg_price": 122.0
+   }
+  ],
+  "summary": {
+   "SAMPLE-A": {
+    "buys": 5,
+    "sells": 0,
+    "buy_value": 763920000.0,
+    "sell_value": 0.0
+   },
+   "SAMPLE-B": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 272800000.0,
+    "sell_value": 0.0
+   },
+   "SAMPLE-C": {
+    "buys": 3,
+    "sells": 0,
+    "buy_value": 453360000.0,
+    "sell_value": 0.0
+   },
+   "SAMPLE-D": {
+    "buys": 1,
+    "sells": 1,
+    "buy_value": 128520000.0,
+    "sell_value": 173880000.0
+   },
+   "SAMPLE-E": {
+    "buys": 1,
+    "sells": 2,
+    "buy_value": 182000000.0,
+    "sell_value": 271360000.0
+   },
+   "SAMPLE-F": {
+    "buys": 2,
+    "sells": 0,
+    "buy_value": 333280000.0,
+    "sell_value": 0.0
+   }
+  }
+ }
+}

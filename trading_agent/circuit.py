@@ -95,11 +95,15 @@ def read_degraded(state_file: Path, now: float | None = None) -> dict[str, Any] 
     """The breaker's state file when it says degraded and was written recently, else None."""
     try:
         data = json.loads(Path(state_file).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):      # a file nested too deeply to read is an unreadable file
         return None
     if not isinstance(data, dict) or not data.get("degraded"):
         return None
-    if (now if now is not None else time.time()) - float(data.get("written") or 0) > STALE_AFTER_S:
+    try:
+        written = float(data.get("written") or 0)
+    except (TypeError, ValueError, OverflowError):     # a time that is not a number: not a recent one
+        return None
+    if (now if now is not None else time.time()) - written > STALE_AFTER_S:
         return None
     return data
 

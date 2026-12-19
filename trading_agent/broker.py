@@ -37,6 +37,18 @@ class AlreadyCopied(Exception):
         self.last_copy_at = last_copy_at
 
 
+class OrderOutcomeUnknown(RuntimeError):
+    """An order request may have reached the broker and did not end in a clear answer, so it is NOT KNOWN whether the
+    order exists. It is not a refusal and not a success: never treat it as "not placed", never send the order again.
+    A RuntimeError, so every caller that already catches a failed place call still catches it."""
+
+    def __init__(self, reference: str, cause: BaseException | None = None, *, groww_order_id: str | None = None):
+        self.reference = reference
+        self.groww_order_id = str(groww_order_id) if groww_order_id else None   # set when Groww had answered with an id
+        self.cause_type = type(cause).__name__ if cause is not None else "unknown"
+        super().__init__(f"order {reference} may have reached Groww; its outcome is not known ({self.cause_type})")
+
+
 @dataclass
 class Position:
     symbol: str

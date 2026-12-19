@@ -1,0 +1,63 @@
+[Unit]
+Description=Trading Agent phone app bridge (carries out the phone's requests through the engine; listens on no port)
+After=network-online.target
+Wants=network-online.target
+# No start limit. When it sees .env change it ends itself on purpose (status 75) and comes back after two seconds; several .env
+# saves within a few seconds must never leave it "failed" and the phone's Stop path down.
+StartLimitIntervalSec=0
+
+[Service]
+User=agent
+# Needs the project folder as its working directory: it reads the engine's settings and the real .env from here, read-only, and
+# writes the view files and results in state/.
+WorkingDirectory=/opt/trading-agent
+Environment=TZ=Asia/Kolkata
+Environment=PYTHONDONTWRITEBYTECODE=1
+LimitNOFILE=65536
+ExecStart=/opt/trading-agent/.venv/bin/python -m trading_agent app-bridge
+Restart=on-failure
+# Two seconds, not thirty: when it sees .env change it ends itself with status 75 on purpose (the settings it was started with
+# are stale), and must come back at once with the new ones. 75 is deliberately NOT in SuccessExitStatus=, so on-failure restarts it.
+RestartSec=2
+# --- stopping: this is deliberate, read before changing ---------------------------------------------------------------------
+# Approving a real order can take minutes (it waits for the order to fill). When this service is told to stop, the bridge
+# finishes an approval that is already in flight, writes its answer, and only then exits; a Stop from the phone is still carried
+# out during that wait. Its own wait is SHUTDOWN_WAIT_S = buy_timeout_s + 120 = 240 seconds, so TimeoutStopSec is that plus 30
+# (that is, buy_timeout_s + 150). If the buy timeout in .env is raised, raise this to match, or systemd kills the bridge in the
+# middle of an order.
+# Only SIGTERM, only to the main process (KillMode=mixed sends SIGKILL to anything left only after the timeout). Never send it
+# SIGHUP and never `kill -9` it. There is no ExecReload on purpose: nothing here can ask it to reload.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=270
+# It does not need to listen anywhere, but it must reach Groww, Yahoo, NSE and Telegram, outbound. It runs under the kill switch
+# too (stop and reject still work then; the engine refuses an approval).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+# It may change only state/. The project folder (the code, and .env) is read-only to it: a bug or an attack in the bridge cannot
+# rewrite the settings or the code. It writes nowhere else: the price, holiday and company caches, the token cache, the offers and
+# the view files are all under state/ (STATE_DIR in .env must stay inside /opt/trading-agent/state, or add its folder below).
+ReadOnlyPaths=/opt/trading-agent
+ReadWritePaths=/opt/trading-agent/state
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+# Further hardening that costs it nothing: it writes only under state/ (nothing under any home folder: every cache of the engine is
+# in state/, and the interpreter is only read), so /home is read-only; no devices, kernel settings, control groups or new
+# namespaces; no setuid files; no core file (it holds Groww credentials in memory); files it makes are owner-only; and a cap on memory.
+ProtectHome=read-only
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+UMask=0077
+LimitCORE=0
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

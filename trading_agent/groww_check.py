@@ -29,7 +29,7 @@ from .groww import (IST, GrowwBroker, TokenCache, classify_status, limit_price, 
                     sellable_quantity)
 
 DEFAULT_LIVE_TEST_SYMBOL = "ITC"  # liquid large cap, 0.05 tick
-AGENT_REFERENCE_PREFIXES = ("TA-", "VT-", "SL-")  # make_reference_id prefixes used by this agent
+AGENT_REFERENCE_PREFIXES = ("TA-", "VT-", "SL-", "AP-")  # make_reference_id prefixes used by this agent
 ORDER_PAGE_SIZE = 100  # Groww's maximum
 ORDER_PAGES = 5
 MODIFY_UP_PCT = 0.5

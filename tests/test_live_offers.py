@@ -29,6 +29,9 @@ class World:
         self.order_status = "filled"
         self.fail_with = None
         self.statuses = {}
+        self.lookups = {}         # offer id -> what Groww answers for its reference (a dict with status), else {}
+        self.lookup_calls = []
+        self.lookup_error = None
         self.gate = threading.Event()   # lets a test hold the order inside place()
         self.gate.set()
 
@@ -45,7 +48,22 @@ class World:
                     sellable=lambda s: self.sellable.get(s, 0.0), buy_block=lambda s: self.block.get(s),
                     halted=lambda: self.halt, market_open=lambda n: self.market, place=place,
                     record=lambda o, order: self.recorded.append((o["code"], order.get("status"))),
-                    send=self.sent.append, status=lambda oid: self.statuses[oid])
+                    send=self.sent.append, status=self._status, lookup=self._lookup)
+
+    def _status(self, order_id):
+        """Groww's status read: what a test set, else the same order as the reference look-up answers (one Groww)."""
+        if order_id in self.statuses:
+            return self.statuses[order_id]
+        for v in self.lookups.values():
+            if v.get("groww_order_id") == order_id:
+                return dict(v)
+        raise KeyError(order_id)
+
+    def _lookup(self, offer_id):
+        self.lookup_calls.append(offer_id)
+        if self.lookup_error:
+            raise self.lookup_error
+        return self.lookups.get(offer_id, {})
 
 
 def make(tmp_path, world=None, mode="live", **kw):
@@ -307,10 +325,10 @@ def test_an_order_still_open_is_reconciled_later(tmp_path):
     w.order_status = "open"
     o = a.make_offer(rec(notional=7_600))
     assert a.approve(o["id"], "app")["status"] == "placed" and a.book.ledger("live") == {}
-    w.statuses["G1"] = {"status": "filled", "filled_quantity": 18, "average_fill_price": 419.5}
-    assert a.reconcile() == 1
+    w.statuses["G1"] = {"status": "filled", "order_status": "EXECUTED", "filled_quantity": 18, "average_fill_price": 419.5}
+    assert a.reconcile_placed(force=True) == 1
     assert a.book.get(o["id"])["status"] == "done" and a.book.ledger("live")["ITC"]["qty"] == 18
-    assert a.reconcile() == 0
+    assert a.reconcile_placed(force=True) == 0
 
 
 def test_reject_and_expire(tmp_path):
@@ -408,5 +426,73 @@ def test_two_buys_approved_at_once_cannot_both_take_the_last_of_the_budget(tmp_p
     t2.join(5)
     w.gate.set()
     t1.join(5)
-    assert out["one"] == "done" and "does not fit this buy with the orders being placed right now" in out["two"]
+    # the review's own budget check now counts the buy being placed, so the second press is refused there, with its sentence
+    assert out["one"] == "done" and "being placed, unfilled or not known" in out["two"] and "against a budget of" in out["two"]
     assert len(w.placed) == 5 and a.book.used("live") == 90_000.0 and a.book.get(y["id"])["status"] == "pending"
+
+
+def test_two_approvals_that_both_pass_the_checks_still_cannot_both_take_the_last_of_the_budget(tmp_path):
+    """A true race: both approvals pass checks() before either claims; the claim (under the lock) refuses the second."""
+    w, a = make(tmp_path)
+    for sym in ("AAA", "BBB", "CCC", "DDD", "FFF", "GGG"):
+        w.prices[sym] = 1000.0
+    for sym, amount in (("AAA", 20_000), ("BBB", 20_000), ("CCC", 20_000), ("DDD", 10_000)):
+        a.approve(a.make_offer(rec(ticker=sym, notional=amount))["id"], "app")
+    x = a.make_offer(rec(ticker="FFF", notional=20_000))
+    y = a.make_offer(rec(ticker="GGG", notional=20_000))
+    barrier = threading.Barrier(2, timeout=5)
+    real_claim = a.book.claim
+
+    def claim(*args, **kw):
+        barrier.wait()                        # both are past checks() and about to claim
+        return real_claim(*args, **kw)
+    a.book.claim = claim                      # type: ignore[method-assign]
+    out = {}
+
+    def press(name, offer):
+        try:
+            out[name] = a.approve(offer["id"], name)["status"]
+        except Refused as r:
+            out[name] = f"refused: {r}"
+    ts = [threading.Thread(target=press, args=(n, o)) for n, o in (("one", x), ("two", y))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    results = sorted(out.values())
+    assert results[0] == "done" and "does not fit this buy with the orders being placed right now" in results[1]
+    assert len(w.placed) == 5 and a.book.used("live") == 90_000.0
+
+
+# ------------------------------------------------------------------ an offer is only approved in the mode it was made in
+PRACTICE_TO_REAL = "This offer was made in practice mode and approvals are now real. Wait for a new offer."
+REAL_TO_PRACTICE = "This offer was made with real orders and approvals are now practice. Wait for a new offer."
+
+
+@pytest.mark.parametrize("made,now,sentence", [("dry", "live", PRACTICE_TO_REAL), ("live", "dry", REAL_TO_PRACTICE)])
+def test_an_offer_is_refused_when_the_mode_changed_since_it_was_made(tmp_path, made, now, sentence):
+    w, first = make(tmp_path, mode=made)
+    o = first.make_offer(rec())
+    second = Approvals(tmp_path, w.deps(), mode=now, live_orders=True, require_review=False)
+    r = second.review(o["id"])
+    assert r["ok"] is False and [c for c in r["checks"] if c[0] == "mode"] == [("mode", False, sentence)]
+    with pytest.raises(Refused) as e:
+        second.approve(o["id"], "phone")
+    assert str(e.value) == sentence
+    assert w.placed == [] and second.book.get(o["id"])["status"] == "pending" and second.book.used(now) == 0
+
+
+def test_an_offer_in_the_same_mode_passes_the_mode_check(tmp_path):
+    w, a = make(tmp_path)
+    o = a.make_offer(rec())
+    assert [c for c in a.review(o["id"])["checks"] if c[0] == "mode"][0][1] is True
+    assert a.approve(o["id"], "phone")["status"] == "done" and len(w.placed) == 1
+
+
+def test_an_offer_with_no_mode_is_not_approved(tmp_path):
+    w, a = make(tmp_path)
+    o = a.make_offer(rec())
+    a.book.update(o["id"], mode=None)
+    with pytest.raises(Refused, match="Wait for a new offer"):
+        a.approve(o["id"], "phone")
+    assert w.placed == []

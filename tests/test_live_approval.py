@@ -202,3 +202,82 @@ def test_placing_in_telegram_without_a_review_is_refused(tmp_path, monkeypatch):
     b.handle(tap(f"lo:{o['id']}:rv", uid=51))
     b.handle(tap(f"lo:{o['id']}:pl", uid=52))
     assert len(w.placed) == 1
+
+
+def test_an_order_that_may_have_reached_groww_is_never_called_not_placed_in_telegram(bot):
+    from trading_agent.broker import OrderOutcomeUnknown
+    o = bot.a.make_offer(rec(notional=7_600))
+    bot.w.fail_with = OrderOutcomeUnknown("AP-ABCDEF123456", TimeoutError("x"))
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    assert bot.a.book.get(o["id"])["status"] == "unknown"
+    assert len(bot.w.sent) == 1 and "outcome NOT KNOWN" in bot.w.sent[0]       # the one message is the engine's
+    assert not any("Not placed" in t for t in bot.api.texts())
+    bot.w.fail_with = None
+    bot.bot.handle(tap(f"lo:{o['id']}:pl", uid=51))                             # a second press
+    assert bot.w.placed == [] and len(bot.w.sent) == 1
+    last = bot.api.texts()[-1]
+    assert "outcome is not known" in last and "Not placed" not in last
+    bot.bot.handle(tap(f"lo:{o['id']}:rj", uid=52))                              # reject says the same
+    assert bot.a.book.get(o["id"])["status"] == "unknown"
+
+
+def test_an_ordinary_refusal_that_mentions_groww_is_still_not_placed_in_telegram(bot):
+    o = bot.a.make_offer(rec())
+    bot.w.halt = "Groww is not reachable: HALT is set"
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    last = bot.api.texts()[-1]
+    assert last.startswith("Not placed: ") and "Groww is not reachable" in last
+    from trading_agent.live_offers import UNKNOWN_SENTENCE
+    assert last != UNKNOWN_SENTENCE and bot.w.placed == []
+
+
+def _raising_after(bot, status):
+    o = bot.a.make_offer(rec(notional=7_600))
+
+    def approve(oid, via):
+        if status is not None:
+            bot.a.book.update(oid, ("pending",), status=status, reference="AP-" + oid.upper())
+        raise TimeoutError("the offers file is locked")
+    bot.a.approve = approve                           # type: ignore[method-assign]
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    return o
+
+
+@pytest.mark.parametrize("status", ["executing", "unknown", "placed", "done"])
+def test_an_exception_after_the_claim_is_not_worded_not_placed(bot, status):
+    o = _raising_after(bot, status)
+    last = bot.api.texts()[-1]
+    assert "Not placed" not in last and "Check Groww now" in last, last
+    if status == "executing":   # the order was sent and the engine could not write the result: counted, with its reference
+        assert "could not record it" in last and "still counted" in last and "AP-" + o["id"].upper() in last
+    else:
+        assert f"Outcome not known for offer #{o['code']} (TimeoutError). The order may have reached Groww." in last
+
+
+def test_an_exception_before_the_claim_keeps_not_placed(bot):
+    _raising_after(bot, None)
+    last = bot.api.texts()[-1]
+    assert last.startswith("Not placed: TimeoutError: ") and "locked" in last
+
+
+def test_an_exception_when_the_offer_cannot_even_be_read_is_not_worded_not_placed(bot):
+    o = bot.a.make_offer(rec())
+
+    def approve(oid, via):
+        raise TimeoutError("x")
+
+    def get(oid):
+        raise OSError("unreadable")
+    bot.a.approve = approve                           # type: ignore[method-assign]
+    bot.a.book.get = get                              # type: ignore[method-assign]
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    assert "Not placed" not in bot.api.texts()[-1] and "Check Groww now" in bot.api.texts()[-1]
+
+
+@pytest.mark.parametrize("status, words", [("executing", "being placed right now"), ("placed", "placed and open at Groww")])
+def test_a_second_press_on_an_order_that_is_being_placed_or_is_open_is_not_worded_not_placed(bot, status, words):
+    o = bot.a.make_offer(rec(notional=7_600))
+    bot.a.book.update(o["id"], ("pending",), status=status)
+    bot.bot.handle(tap(f"lo:{o['id']}:pl"))
+    last = bot.api.texts()[-1]
+    assert words in last and "Not placed" not in last and bot.w.placed == []

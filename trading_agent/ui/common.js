@@ -552,6 +552,14 @@ window.TA = (function(){
     return out.join(" ");
   }
 
+  // ---- Order mode: the words for the "automatic trading" choice, and when the page asks for the word REAL ----
+  const orderModeText = (mode) => mode === "live"
+    ? {label: "Automatic trading", pill: true, sub: "Claude places real Groww orders by itself, max 10% of equity each, whole shares. No approval step."}
+    : {label: "Paper trading", pill: false, sub: "Claude places simulated orders, max 10% of equity each, whole shares."};
+  // the box shows whenever the saved file has real orders on and automatic trading is chosen, whether or not it was on
+  // before (every save that leaves it on needs the word). The server decides; this only shows the box.
+  const needsRealWord = (mode, nowOn) => mode === "live" && !!nowOn;
+
   // ---- safety and freshness: mode strip, freshness chip, protection line, URL state (pure functions + small painters) ----
   const safety = (function(){
     const P = {
@@ -597,12 +605,17 @@ window.TA = (function(){
 
     const ageText = (s) => s >= 7200 ? Math.floor(s / 3600) + " h" : s >= 90 ? Math.round(s / 60) + " min" : Math.max(0, Math.round(s)) + " s";
     const closeText = (iso) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(iso || "")); return m ? `${day(m[1])} ${m[2]}` : ""; };
+    const WS_LEVEL = {ok: "ok", late: "warn", failing: "bad", unknown: "warn", unreadable: "bad", off: "idle"};   // the engine's watch statuses -> the chip's colours
     // The freshness chip from the /api/freshness pieces: {level: "ok" | "warn" | "bad" | "idle", text, title}.
     function freshnessChip(f){
       if(!f) return {level: "idle", text: "Freshness unknown", title: ""};
       const w = f.watch || {}, p = f.prices || {}, d = f.deals || {};
+      const ws = f.watch_status && f.watch_status.status ? f.watch_status : null;   // the engine's own words for the watch service (unknown, unreadable, late, failing, ok)
       let level, text;
-      if(!f.market_open){
+      if(ws){
+        level = WS_LEVEL[ws.status] || "warn"; text = String(ws.text || ws.status_text || ws.status);
+        if(ws.status === "ok" && !f.market_open) level = "idle";   // a quiet watch after the close is normal: the engine's sentence, in the quiet colour
+      } else if(!f.market_open){
         level = "idle"; text = p.last_close ? `Prices from ${closeText(p.last_close)} close` : "Market closed";
       } else if(!w.seen){
         level = f.live_orders ? "warn" : "idle"; text = "Watch service: not seen";
@@ -613,7 +626,7 @@ window.TA = (function(){
       if(f.nse_degraded){ text += " · NSE degraded"; if(level === "ok" || level === "idle") level = "warn"; }
       const bits = [];
       bits.push(f.market_open ? "NSE open (09:15 to 15:30 IST)" : "NSE closed");
-      bits.push(w.seen ? `watch service last seen ${ageText(w.age_s)} ago` + (w.every ? ` (ticks every ${w.every} s)` : "") : "watch service: not seen");
+      bits.push(ws ? String(ws.text || "") : w.seen ? `watch service last seen ${ageText(w.age_s)} ago` + (w.every ? ` (ticks every ${w.every} s)` : "") : "watch service: not seen");
       if(w.last_error) bits.push("watch error: " + w.last_error);
       if(p.bar_at) bits.push("newest price bar " + p.bar_at);
       if(d.age_s != null) bits.push(`deals fetched ${ageText(d.age_s)} ago`);
@@ -1230,7 +1243,7 @@ window.TA = (function(){
 
   return {$, esc, priceMove, priceLine, setCurrency: (fn) => { currencyFn = fn; }, currency, sym, money, signed, pct, when, cap, toast, api, tile,
           C, NS, niceTicks, shortDate, lineChart, histogram, ddHistogram, rupeesShort, inr, px, bigMoney, foreignMarket, qualifyTicker, MARKET_SUFFIX, sinr, spct, quoteHtml, rangePos, quoteAge,
-          dayLabel, groupRuns, isQuietRun, daysAgo, shortDay, clip, lookupTakeaway, factorTakeaway, signalTakeaway, signalRows, sizeTakeaway, attachSuggest, annChip, newsNeedsLabels, newsPollNext, NEWS_POLL_MS, theme, safety, stockChart, valueChart, loader};
+          dayLabel, groupRuns, isQuietRun, daysAgo, shortDay, clip, lookupTakeaway, factorTakeaway, signalTakeaway, signalRows, sizeTakeaway, orderModeText, needsRealWord, attachSuggest, annChip, newsNeedsLabels, newsPollNext, NEWS_POLL_MS, theme, safety, stockChart, valueChart, loader};
 })();
 window.TA.theme.init();
 // Installable app: the service worker (sw.js) only on https or this machine; it never stores API answers. Quiet when it cannot.

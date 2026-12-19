@@ -536,6 +536,12 @@ class Watcher:
             out["gtt"] = locked_gtt_sync(self.settings, self._broker, bars_fn=bars_fn, notifier=self._notifier)
         except TimeoutError as e:   # another process is syncing: the next tick tries again
             out["gtt"] = [{"action": "error", "error": str(e)}]
+        # last: the stop-loss sync never waits for this; and after the save above, which must not undo what a found order writes
+        try:   # real orders whose outcome is not known: look them up (read-only, this watch's own client)
+            from .live_approval import resolve_outstanding
+            out["approvals"] = resolve_outstanding(self.settings, self._broker)
+        except Exception as e:  # noqa: BLE001
+            out["approvals_error"] = type(e).__name__
         return out
 
     def _fd_alert(self, subject: str, body: str) -> None:
@@ -822,6 +828,13 @@ class Watcher:
         info["negative_news"] = self.poll_news()
         self._mark("trailing stops")
         info["stop_hits"] = self.check_trailing_stops()
+        self._mark("money files")
+        try:   # a damaged approvals, budget or day-brake file: said once, not every tick
+            from . import live_approval
+            if getattr(self.settings, "live_approval", False):
+                live_approval.alert_damaged_files(self.settings, self._notifier)
+        except Exception:  # noqa: BLE001 - never stops the watch
+            log.exception("money file check failed")
         self._mark("live sync")
         live = self.sync_live()
         self._mark("idle")

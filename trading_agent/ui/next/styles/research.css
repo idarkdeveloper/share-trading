@@ -1,0 +1,36 @@
+/* ---- the AI research page, part 2: the stock look-up and the stock drawer. Flat panels, fills from the tokens only; every control is at least 44 px. ---- */
+.rs-label { display: block; margin: 0 0 4px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rs-combo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rs-input { flex: 1 1 260px; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.rs-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rs-combo .ov-button { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.rs-options { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); background: var(--panel-2); max-width: 520px; }
+.rs-option { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-height: 44px; padding: 4px 10px; cursor: pointer; border-top: 1px solid var(--edge); }
+.rs-option:first-child { border-top: 0; }
+.rs-option:hover { background: var(--panel); }
+.rs-option[aria-selected="true"] { background: var(--panel); outline: 2px solid var(--accent); outline-offset: -2px; }
+.rs-opt-sym { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; color: var(--muted); }
+.rs-stock-card { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--panel-2); min-width: 0; }
+.rs-stock-card h3 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
+.rs-sym { font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; color: var(--muted); }
+.rs-summary, .rs-held { margin: 8px 0 0; line-height: 1.4; overflow-wrap: anywhere; }
+.rs-reasons { margin: 6px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.rs-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; margin: 8px 0 0; }
+.rs-facts > div { min-width: 0; }
+.rs-facts dt { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rs-facts dd { margin: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; color: var(--tone, var(--text)); }
+.rs-news { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rs-news li { padding: 8px 0; border-top: 1px solid var(--edge); min-width: 0; overflow-wrap: anywhere; }
+.rs-news li:first-child { border-top: 0; }
+.rs-news a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); text-decoration: underline; }
+.rs-news a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rs-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.rs-ann { margin-top: 2px; line-height: 1.4; white-space: pre-wrap; }
+
+/* the drawer: below the header (its top is set from the header when it opens), so the Stop button stays in view and clickable; wide enough for the deal tables */
+.drawer-root.rs-drawer .detail-drawer { width: min(640px, 100vw); }
+.rs-drawer [data-drawer-root] { display: flex; flex-direction: column; gap: 10px; }
+.rs-drawer .section { padding: 10px 12px; }
+.rs-drawer .chart-box { height: 220px; }
+.rs-drawer .chart-panel { padding: 0; border: 0; }
+.rs-drawer .chart-box[data-empty] { height: auto; }

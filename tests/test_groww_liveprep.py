@@ -355,6 +355,8 @@ def test_settings_post_writes_both_env_lines(server):
     base, app = server
     from .test_ui import _post
     status, j = _post(base + "/api/settings", {"groww_ddpi_confirmed": True, "groww_sell_t1": True})
+    assert status == 400 and j["needs_word"] == "OFF"   # both are weakenings when switched on (stage 9)
+    status, j = _post(base + "/api/settings", {"groww_ddpi_confirmed": True, "groww_sell_t1": True, "confirm_off": "OFF"})
     assert status == 200 and j["applied"]["GROWW_DDPI_CONFIRMED"] == "true" and j["applied"]["GROWW_SELL_T1"] == "true"
     env = (app.settings.state_dir / ".env").read_text()
     assert "GROWW_DDPI_CONFIRMED=true" in env and "GROWW_SELL_T1=true" in env

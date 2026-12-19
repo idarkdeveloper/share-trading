@@ -1,0 +1,91 @@
+/* The Replay page (home: the list of replays and New replay): dense, flat panels, fills from the tokens only. 12 px panel padding, 11 px upper-case mono labels,
+   tabular figures, rows about 32 px, every control at least 44 px with a focus ring. A return carries its arrow and sign as well as its colour. */
+.rp-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rp-page .section { padding: 12px; min-width: 0; }
+.rp-lead { margin: 0; padding: 8px 12px; font-size: 12px; line-height: 1.4; color: var(--text); border: 1px solid var(--edge-strong); border-radius: var(--radius); background: var(--panel-2); }
+.rp-line { margin: 0; padding: 6px 12px; font-size: 12px; line-height: 1.4; color: var(--text); border: 1px solid var(--tone, var(--edge)); border-radius: var(--radius); overflow-wrap: anywhere; }
+.rp-line[data-line="stopped"] { --tone: var(--warning); color: var(--warning); }
+.rp-line[data-line="running"] { --tone: var(--accent); }
+.rp-notice { display: flex; flex-direction: column; gap: 6px; }
+.rp-notice:empty { display: none; }
+.rp-note { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.rp-table { max-height: none; margin-top: 8px; }
+.rp-table table { min-width: 560px; }
+.rp-table th, .rp-table td { height: auto; min-height: 32px; padding: 4px 10px; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.rp-table th[data-align="right"], .rp-table td[data-align="right"] { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.rp-table td[data-tone] { color: var(--tone); font-family: var(--mono); }
+.rp-table td[data-tone="profit"] { --tone: var(--profit); }
+.rp-table td[data-tone="loss"] { --tone: var(--loss); }
+.rp-table td[data-tone="flat"], .rp-table td[data-tone="none"] { --tone: var(--muted); }
+.rp-table .rp-name { min-width: 160px; }
+.rp-table .rp-sub { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+.rp-table .rp-day { white-space: nowrap; }
+.rp-pill { display: inline-block; margin-left: 6px; padding: 0 6px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.rp-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 12px; margin: 8px 0 0; }
+.rp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rp-field label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rp-field input, .rp-field select { min-height: 44px; min-width: 0; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.rp-field input:focus-visible, .rp-field select:focus-visible, .rp-field input[type="date"]:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }   /* a date box has several stops inside it (day, month, year, the picker): the ring stays on all of them */
+.rp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0 0; }
+.rp-actions .ov-button { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.rp-status { font-size: 12px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.rp-open { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* An open replay: the head, the step buttons, the tiles, the race, the summary and the Scorecard. Fills from the tokens only. */
+.rp-trial { gap: 12px; }
+.rp-headline { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.rp-trial .rp-actions .ov-button[disabled] { opacity: 0.5; cursor: not-allowed; }
+.rp-progress { margin: 6px 0 0; min-height: 1.4em; font-size: 12px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.rp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-top: 8px; }
+.rp-chart { min-height: 240px; margin-top: 8px; }
+.rp-callout { margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--edge-strong); border-radius: var(--radius); background: var(--panel-2); }
+.rp-line-text { margin: 4px 0 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.rp-sub { margin: 12px 0 0; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rp-hindsight { color: var(--warning); }
+.rp-trial [inert] { opacity: 0.55; }
+.rp-trial .rp-table th[scope="row"] { min-width: 9.5rem; text-align: left; font-weight: 500; white-space: nowrap; overflow-wrap: normal; }   /* a row label is never broken letter by letter: the table scrolls in its own box instead */
+.rp-trial .rp-table td[data-align="right"], .rp-trial .rp-table th[data-align="right"] { min-width: 6.5rem; }
+.rp-trial .rp-table td.rp-stk { min-width: 9.5rem; white-space: normal; overflow-wrap: normal; }
+
+/* The practice desk: your portfolio, the practice order, the deals and the agent's picks. Fills from the tokens only. */
+.rp-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 8px 0 0; }
+.rp-stat { display: flex; flex-direction: column; gap: 2px; }
+.rp-stat-k { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rp-stat-v { font-family: var(--mono); font-size: 16px; font-variant-numeric: tabular-nums; }
+.rp-sellall, .rp-place, .rp-switch, .rp-side, .rp-chip { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.rp-order-form { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.rp-seg { display: flex; gap: 4px; }
+.rp-side[aria-pressed="true"], .rp-chip[aria-pressed="true"], .rp-switch[aria-checked="true"] { border-color: var(--accent); color: var(--accent); }
+.rp-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rp-suggest:empty { display: none; }
+.rp-options { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); background: var(--panel-2); }
+.rp-option { display: flex; gap: 8px; width: 100%; min-height: 44px; padding: 0 10px; align-items: center; text-align: left; font: inherit; font-size: 13px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--edge); cursor: pointer; }
+.rp-option:focus-visible, .rp-linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rp-opt-sym { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.rp-px { margin: 6px 0 0; min-height: 1.4em; font-family: var(--mono); font-size: 12px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.rp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.rp-linkbtn { min-height: 44px; padding: 0 4px; font: inherit; font-weight: 600; color: var(--accent); background: none; border: 0; cursor: pointer; text-decoration: underline; }
+.rp-trial [data-section="rp-order"] .rp-actions { margin-top: 8px; }
+.rp-table .ov-button, .rp-table .rp-linkbtn { white-space: nowrap; }
+.rp-table td .rp-sub { margin: 0; }
+/* the desk's tables keep each cell on one line and scroll inside their own box (the edge cue says so), so no cell is broken into slivers */
+[data-section="rp-you"] .rp-table th, [data-section="rp-you"] .rp-table td, [data-section="rp-deals"] .rp-table th, [data-section="rp-deals"] .rp-table td,
+[data-section="rp-picks"] .rp-table th, [data-section="rp-picks"] .rp-table td { white-space: nowrap; overflow-wrap: normal; }
+
+/* Look-up, position size, trade cost, the two research tools and Claude's earlier answers. Fills from the tokens only. */
+.rp-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 24px; margin: 8px 0 0; }
+.rp-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--edge); }
+.rp-kv dt { margin: 0; font-size: 12px; color: var(--muted); }
+.rp-kv dd { margin: 0; font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.rp-pre { margin: 6px 0 0; padding: 8px 12px; max-width: 100%; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+.rp-pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rp-ann { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rp-ann a { color: var(--accent); overflow-wrap: anywhere; display: inline-flex; align-items: center; min-height: 44px; }   /* a file link is a touch target like every other link (the browser check found it 16 px tall) */
+.rp-ann div { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.rp-lk .rp-sub, .rp-ans .rp-sub { margin-top: 10px; }
+.rp-ans { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--edge); }
+.rp-ans .rp-line-text .rp-sub { display: block; margin: 2px 0 0; text-transform: none; letter-spacing: 0; }
+.rp-pill[data-tone="profit"] { color: var(--profit); }
+.rp-pill[data-tone="loss"] { color: var(--loss); }
+.rp-trial .ov-button[disabled] { opacity: 0.5; cursor: not-allowed; }
+[data-section="rp-cost"] .rp-table th, [data-section="rp-cost"] .rp-table td, [data-section="rp-lookup"] .rp-table th, [data-section="rp-lookup"] .rp-table td { white-space: nowrap; overflow-wrap: normal; }

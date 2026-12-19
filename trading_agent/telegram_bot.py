@@ -945,13 +945,40 @@ class CommandBot:
                 try:
                     ap.approve(oid, "telegram")   # the result (placed, filled, refused by the broker) is sent by the approvals
                 except Refused as r:
-                    self.reply(f"Not placed: {e(r)}")
+                    from .live_offers import UNKNOWN_SENTENCE
+                    # a second press on an offer whose outcome is not known: say that, never "Not placed"
+                    if str(r) == UNKNOWN_SENTENCE:
+                        self.reply(e(r))
+                    elif str(r).startswith("This offer is already executing"):   # a second press while the first is being placed
+                        self.reply("This offer is being placed right now. Wait for its result; nothing more was sent.")
+                    elif str(r).startswith("This offer is already placed"):
+                        self.reply("This offer's order is placed and open at Groww; nothing more was sent.")
+                    else:
+                        self.reply(f"Not placed: {e(r)}")
                 except Exception as ex:  # noqa: BLE001
                     log.exception("approved order failed")
-                    self.reply(f"Not placed: {e(type(ex).__name__)}: {e(str(ex)[:200])}")
+                    self.reply(self._after_exception(ap, oid, ex))
             self.spawn(run)
             return
         self._answer(cid, "Unknown button.")
+
+    @staticmethod
+    def _after_exception(ap: Any, oid: str, ex: Exception) -> str:
+        """What to say when ``approve`` raised something that is not a refusal. Only an offer still ``pending`` was never claimed, so only
+        then is "Not placed" true. Once it was claimed the order may have reached Groww: say that, never "Not placed"."""
+        name = e(type(ex).__name__)
+        try:
+            offer = ap.book.get(oid)
+        except Exception:  # noqa: BLE001 - not even readable: not known either
+            offer = {"status": "unknown", "code": oid[:4].upper()}
+        if offer is None or offer.get("status") == "pending":
+            return f"Not placed: {name}: {e(str(ex)[:200])}"
+        code = e(offer.get("code") or oid[:4].upper())
+        if offer.get("status") == "executing":   # the order was sent and the engine then could not write the result
+            ref = e(offer.get("reference") or "AP-" + str(oid).upper())
+            return (f"Offer #{code} ({name}): the order was sent to Groww but the engine could not record it. It is still counted. "
+                    f"Check Groww now (reference {ref}).")
+        return f"Outcome not known for offer #{code} ({name}). The order may have reached Groww. Check Groww now."
 
     @staticmethod
     def _review_text(r: dict[str, Any]) -> str:
