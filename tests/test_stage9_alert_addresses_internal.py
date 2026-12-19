@@ -49,7 +49,8 @@ def test_a_percent_sign_anywhere_in_the_host_part_is_refused_outright(host):
 
 MORE_BAD_HOSTS = ["[64:ff9b::" + LOOPBACK + "]", "[::" + LOOPBACK + "]", "[64:ff9b::" + PRIVATE_A + "]", "[::" + PRIVATE_C + "]", "[2002:7f00:1::]",
                   _ip(100, 64, 0, 1), _ip(100, 127, 255, 254), "[::ffff:" + _ip(100, 64, 0, 1) + "]", "router", "intranet", "printer.lan", "nas.home.arpa",
-                  "home.arpa", "a.b.lan", "printer.lan."]
+                  "home.arpa", "a.b.lan", "printer.lan.",
+                  "[fec0::1]", "[feff::1]", "[::ffff:0:7f00:1]", "[::ffff:0:a01:203]", "[::ffff:0:" + "c0a8:101]", "[::ffff:0:6440:1]"]    # site-local; SIIT (loopback, private, carrier)
 
 
 @pytest.mark.parametrize("host", MORE_BAD_HOSTS)
@@ -137,3 +138,7 @@ def test_an_already_saved_private_webhook_still_saves_unchanged_and_a_new_one_do
     assert _save(base, {"notify_webhook_url": "https://" + LOOPBACK + "/x"})[0] == 400
     assert _save(base, {"notify_webhook_url": "https://hooks.example.invalid/x"})[0] == 200
     assert _get(base + "/api/state")[1]["settings"]["notify_webhook_url"] == "https://hooks.example.invalid/x"
+
+
+def test_a_public_address_inside_the_siit_form_is_not_refused_just_for_its_shape():
+    assert parse_notify_webhook("https://[::ffff:0:808:808]/x") == "https://[::ffff:0:808:808]/x"

@@ -332,8 +332,8 @@ def _bad_ipv4(ip: Any) -> bool:
 def _internal_host(host: str) -> bool:
     """True for a host the alert must never be sent to: ``localhost``, names ending .localhost, .local, .internal, .lan or .home.arpa,
     a single-label name (no dot: a name on the local network), an IP address in a loopback, private, link-local, unspecified,
-    multicast or carrier (100.64.0.0/10) range (IPv6 too, and an IPv4 address written inside an IPv6 one: mapped, NAT64, 6to4 or
-    IPv4-compatible), and the old whole-number or hex spellings of an IPv4 address. Text only: nothing is looked up, so a public name
+    multicast or carrier (100.64.0.0/10) range (IPv6 too, and an IPv4 address written inside an IPv6 one: mapped, NAT64, 6to4,
+    SIIT or IPv4-compatible), the deprecated site-local IPv6 range (fec0::/10), and the old whole-number or hex spellings of an IPv4 address. Text only: nothing is looked up, so a public name
     that points at a private address is NOT caught here."""
     import ipaddress
     h = host.strip().lower().rstrip(".")
@@ -353,7 +353,10 @@ def _internal_host(host: str) -> bool:
         embedded.append(ipaddress.IPv4Address(packed[12:]))
     if packed[:2] == b"\x20\x02":                                                                      # 6to4 2002::/16
         embedded.append(ipaddress.IPv4Address(packed[2:6]))
+    if packed[:12] == bytes(8) + bytes.fromhex("ffff0000"):                                            # SIIT ::ffff:0:0:0/96 (RFC 6145)
+        embedded.append(ipaddress.IPv4Address(packed[12:]))
     return bool(ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+                or ip.is_site_local                                                                    # fec0::/10, deprecated site-local
                 or any(_bad_ipv4(v4) for v4 in embedded))
 
 
