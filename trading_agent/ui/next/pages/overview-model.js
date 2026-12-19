@@ -150,7 +150,7 @@
     var d = dataOf(r), n = d ? d.needs_you : null, c = d && isObj(d.counts) ? d.counts : {};
     if (!isNum(n) || n < 0 || Math.floor(n) !== n) return {label: "Data sources", text: NA, tone: "none"};
     if (n === 0) return {label: "Data sources", text: "None need you", tone: "profit"};
-    return {label: "Data sources", text: n + " need you", tone: (isNum(c.failing) && c.failing > 0) || (isNum(c.unreadable) && c.unreadable > 0) ? "loss" : "warning"};
+    return {label: "Data sources", text: n + (n === 1 ? " needs you" : " need you"), tone: (isNum(c.failing) && c.failing > 0) || (isNum(c.unreadable) && c.unreadable > 0) ? "loss" : "warning"};
   }
 
   // ---- what needs you ----------------------------------------------------------------------------------------------------------

@@ -185,8 +185,8 @@ check("health model: the watch service is the engine's own sentence, and 'last s
   assert.strictEqual(dead.title, "Watch service"); assert.strictEqual(dead.status, "Late"); assert.strictEqual(dead.tone, "warning"); assert.strictEqual(dead.needsYou, true);
   assert.ok(dead.lines.some((l) => l.startsWith("No heartbeat since 14:00 IST (6 h ago).")), JSON.stringify(dead.lines)); assert.ok(dead.lines.includes("Last seen 14:00 IST (6 h ago)"), JSON.stringify(dead.lines));
   const seen = w("closed_seen"); assert.strictEqual(seen.status, "OK"); assert.strictEqual(seen.tone, "profit"); assert.strictEqual(seen.needsYou, false);
-  assert.ok(seen.lines.includes("Market closed. Last seen 19:58 IST (2 min ago).") && seen.lines.includes("Last seen 19:58 IST (2 min ago)"), JSON.stringify(seen.lines));
-  const open = w("healthy"); assert.ok(open.lines.includes("Watch service seen 10:59 IST (0 min ago).") && open.lines.includes("Last seen 10:59 IST (0 min ago)"), JSON.stringify(open.lines));
+  assert.deepStrictEqual(seen.lines.filter((l) => /seen/.test(l)), ["Market closed. Last seen 19:58 IST (2 min ago)."], "the engine's sentence already says when it was seen: no second 'Last seen' with the same time");
+  const open = w("healthy"); assert.deepStrictEqual(open.lines.filter((l) => /seen/.test(l)), ["Watch service seen 10:59 IST (0 min ago)."], JSON.stringify(open.lines));
   const unk = w("unknown"); assert.strictEqual(unk.status, "Unknown"); assert.strictEqual(unk.tone, "warning"); assert.strictEqual(unk.needsYou, true);
   assert.ok(unk.lines.includes("No heartbeat from the watch service on this machine: it has not run here, or its file is gone.")); assert.ok(!unk.lines.some((l) => /^Last seen \d/.test(l)), "no time is made up for a service nobody saw");
   const bad = w("unreadable"); assert.strictEqual(bad.status, "File unreadable"); assert.strictEqual(bad.tone, "loss"); assert.ok(bad.lines.includes("watch_alive.json could not be read."));
@@ -301,7 +301,7 @@ check("health model: engine text stays text: hostile markup comes through unchan
   assert.strictEqual(Format.esc(h.banners[0].text).includes("<img"), false, "and the shell's escape makes it text");
 });
 check("health model: every time is shown in IST by the page's own clock, whatever the browser's zone", () => {
-  const w = M.watch(raw.healthy.health, raw.healthy.freshness, NOW); assert.ok(w.lines.includes("Last seen 10:59 IST (0 min ago)"));
+  const w = M.watch(raw.healthy.health, raw.healthy.freshness, NOW); assert.ok(w.lines.includes("Watch service seen 10:59 IST (0 min ago)."));
   assert.strictEqual(M.asOf(raw.healthy.health, NOW), "As of 11:00 IST"); assert.strictEqual(M.asOf(raw.healthy.health, EVENING), "As of 11:00 IST"); assert.strictEqual(M.asOf(raw.healthy.health, Date.parse("2026-12-16T11:00:00+05:30")), "As of 15 Dec, 11:00 IST");
   assert.strictEqual(M.asOf({at: "garbage"}, NOW), NA); assert.strictEqual(M.asOf({at: "2026-12-15T11:00:00"}, NOW), NA, "a time with no zone is never read in the browser's zone");
   assert.strictEqual(M.canary(raw.healthy.integration, raw.healthy.health, NOW).ranAt, "Ran 08:35 IST"); assert.strictEqual(M.canary(raw.healthy.integration, raw.healthy.health, Date.parse("2026-12-18T11:00:00+05:30")).ranAt, "Ran 15 Dec, 08:35 IST");
@@ -321,9 +321,9 @@ check("health model: 'Needs you' is the engine's number as given, and it is neve
     day_brake: ["Not counted in this number: the day brake is on."],
     day_brake_unknown: ["Not counted in this number: the day brake cannot be measured today, so it counts as on."],
     damaged_money: ["Not counted in this number: buys are off because a money file is damaged."],
-    logins_red: ["Not counted in this number: Groww token requests are at Red."],
-    logins_stopped: ["Not counted in this number: Groww token requests are at Stopped."],
-    logins_amber: ["Not counted in this number: Groww token requests are at Amber."],
+    logins_red: ["Not counted in this number: Groww token requests are at the red level."],
+    logins_stopped: ["Not counted in this number: Groww token requests have stopped for today."],
+    logins_amber: ["Not counted in this number: Groww token requests are at the amber level."],
     logins_this_process: ["Not counted in this number: this process could not write its Groww token requests down."]
   };
   for (const [k, lines] of Object.entries(want)) {
@@ -336,7 +336,7 @@ check("health model: 'Needs you' is the engine's number as given, and it is neve
   // token_expired: the saved token is the one the agent logs in again for when it needs one; the engine's own Groww row is ok, so it is not counted outside the number, and the page says so in the token line
   assert.deepStrictEqual([sumOf("token_expired").state, sumOf("token_expired").notCounted], ["clear", []]); assert.ok(M.groww(raw.token_expired.health, NOW).tokenExpired === true);
   // an unknown Groww level word is not ok
-  assert.deepStrictEqual(sumOf("healthy", (a) => { a.health.groww.logins.level = "frozen"; }).notCounted, ["Not counted in this number: Groww token requests are at Unknown (frozen)."]);
+  assert.deepStrictEqual(sumOf("healthy", (a) => { a.health.groww.logins.level = "frozen"; }).notCounted, ["Not counted in this number: Groww token requests are at an unknown level (frozen)."]);
   // a state or an approvals read that failed is said, never taken for 'no stop' and 'no money notes'
   const bad = M.summary(raw.healthy.health, raw.healthy.freshness, null, null);
   assert.deepStrictEqual([bad.state, bad.notCounted], ["caution", ["Not counted in this number: whether trading is stopped is not known.", "Not counted in this number: the approvals book could not be read."]]);
@@ -355,6 +355,7 @@ check("health model: 'Needs you' is the engine's number as given, and it is neve
   // NSE is said open only when the engine says exactly true
   for (const v of [undefined, null, "true", 1, "yes"]) { const x = sumOf("healthy", (a) => { if (v === undefined) delete a.freshness.market_open; else a.freshness.market_open = v; }); assert.ok(!x.lines.some((l) => /NSE/.test(l)), String(v)); }
   assert.ok(sumOf("healthy").lines.includes("NSE is open.") && sumOf("closed_seen").lines.includes("NSE is closed."));
+  assert.ok(!/Stopped\.|at Red|at Amber/.test(JSON.stringify([sumOf("logins_stopped").notCounted, sumOf("logins_red").notCounted])), "plain words for a level, not the chip's label");
 });
 check("health model: the groww answer that is not there says Not available, and an unreadable token file is never 'not found'", () => {
   for (const v of [{}, {note: "x"}, {groww: null}, {groww: "x"}, {groww: []}]) { const g = M.groww(v, NOW); assert.deepStrictEqual([g.available, g.token, g.level, g.meter, g.levelLabel], [false, [NA], null, null, NA], JSON.stringify(v)); assert.ok(!/No saved token/.test(JSON.stringify(g))); }
@@ -395,6 +396,102 @@ check("health model: the approvals book off is not an error, and what the look-u
   assert.deepStrictEqual(b.map((x) => x.kind), ["halt", "note", "kill_lookups"]); assert.strictEqual(b[2].text, "After the stop, the look-ups of orders of unknown outcome found: 2 orders of unknown outcome: 1 filled, 1 cancelled (invented) (10:36 IST)");
   a.approvals.kill_lookups = {summary: "x"}; assert.strictEqual(M.banners(a.state, a.approvals, a.health, NOW)[2].text, "After the stop, the look-ups of orders of unknown outcome found: x");
   a.approvals.kill_lookups = {summary: ""}; assert.strictEqual(M.banners(a.state, a.approvals, a.health, NOW).length, 2); a.approvals.kill_lookups = "x"; assert.strictEqual(M.banners(a.state, a.approvals, a.health, NOW).length, 2);
+});
+
+
+// ---- fix round B1: buys held outside the number, reads that fail after a good one, the holiday list, and the small wording fixes ---------------------------------------------------------
+const sum5 = (k, mut, stale) => { const a = fx(k); if (mut) mut(a); return M.summary(a.health, a.freshness, a.state, a.approvals, a.integration, stale); };
+const HELD = "Not counted in this number: buys are held (pre-market check).";
+check("health model (F1): buys held by the pre-market failure record are said outside the number, in the loss tone, and never look clear (the engine's canary row reads ok and needs_you is 0)", () => {
+  const x = sum5("flag_left");
+  assert.deepStrictEqual([x.needsYou, x.state, x.tone, x.notCounted], ["Needs you: 0", "caution", "loss", [HELD]], JSON.stringify(x));
+  assert.ok(raw.flag_left.health.sources.find((r) => r.id === "canary").status === "ok" && raw.flag_left.integration.canary, "the real engine state: row ok, buys held");
+  // not said twice when the engine's own number already counts it (failing or unreadable pre-market row), and not said when nothing is held
+  for (const k of ["canary_failed", "damaged_flag", "healthy", "canary_skipped", "canary_unreadable"]) assert.ok(!sum5(k).notCounted.includes(HELD), k);
+  assert.strictEqual(sum5("canary_failed").state, "needs"); assert.strictEqual(sum5("healthy").state, "clear");
+  // with other things outside the number, the held buys are one more line, in order
+  const both = sum5("halted", (a) => { a.integration.canary = "pre-market check failed: x"; });
+  assert.deepStrictEqual(both.notCounted, ["Not counted in this number: trading is stopped.", HELD]);
+  // a held-buys text in the answer and no canary row at all is still said
+  assert.ok(sum5("flag_left", (a) => { a.health.sources = a.health.sources.filter((r) => r.id !== "canary"); }).notCounted.includes(HELD));
+  // a late or unknown canary row is counted by the engine's number; a status word the page does not know is not one of the four, so the line is said
+  assert.ok(!sum5("flag_left", (a) => { a.health.sources.find((r) => r.id === "canary").status = "late"; }).notCounted.includes(HELD));
+  assert.ok(sum5("flag_left", (a) => { a.health.sources.find((r) => r.id === "canary").status = "quarantined"; }).notCounted.includes(HELD));
+  // an integration read that failed is said, one that was never asked for (argument not given) is not judged
+  assert.deepStrictEqual(M.summary(raw.healthy.health, raw.healthy.freshness, raw.healthy.state, raw.healthy.approvals, null).notCounted, ["Not counted in this number: whether buys are held by the pre-market check is not known."]);
+  assert.strictEqual(M.summary(raw.healthy.health, raw.healthy.freshness, raw.healthy.state, raw.healthy.approvals).state, "clear");
+  for (const bad of [true, "x", 3, []]) assert.strictEqual(M.summary(raw.healthy.health, raw.healthy.freshness, raw.healthy.state, raw.healthy.approvals, bad).state, "caution", String(bad));
+  for (const empty of ["", "  ", null, 0]) assert.ok(!sum5("flag_left", (a) => { a.integration.canary = empty; }).notCounted.includes(HELD), "an empty text holds nothing: " + JSON.stringify(empty));
+});
+check("health model (F1): a source with a back-off keeps its group open whatever its status word; the others stay folded", () => {
+  const g = (k) => M.sources(raw[k].health, NOW).groups;
+  const okFlag = g("flag_left").find((x) => x.status === "ok");
+  assert.strictEqual(okFlag.held, true, "the OK group holds the pre-market row with its back-off line");
+  assert.ok(okFlag.rows.find((r) => r.id === "canary").lines.includes("Back-off: new buys paused until a check passes"));
+  assert.ok(g("healthy").every((x) => x.held === false), "nothing paused: the OK and Not configured groups stay folded");
+  for (const k of Object.keys(raw)) for (const grp of g(k)) {
+    const backoff = raw[k].health.sources.some((r) => r.status === grp.status && typeof r.backoff === "string" && r.backoff.trim() !== "");
+    assert.strictEqual(grp.held, backoff, k + " / " + grp.status);
+  }
+  const off = fx("healthy").health; off.sources.find((r) => r.status === "off").backoff = "paused by the engine";
+  assert.strictEqual(M.sources(off, NOW).groups.find((x) => x.status === "off").held, true, "a Not configured row with a back-off is not folded away either");
+  const word = fx("healthy").health; word.sources[0].status = "quarantined"; word.sources[0].backoff = "";
+  assert.strictEqual(M.sources(word, NOW).groups.find((x) => x.status === "quarantined").held, false, "no back-off text: the engine's own word still decides the group is not folded (the view)");
+});
+check("health model (F2): a read that failed after a good one keeps the last number, marks it, is never clear, and says what is not known since when", () => {
+  const stale = (name, since) => { const o = {}; o[name] = {since: since || "10:58 IST", age: "4 min ago"}; return o; };
+  const st = sum5("healthy", null, stale("state"));
+  assert.deepStrictEqual([st.needsYou, st.state, st.tone, st.notCounted], ["Needs you: 0", "caution", "warning", ["Whether trading is stopped is not known since 10:58 IST."]]);
+  const ap = sum5("healthy", null, stale("approvals"));
+  assert.deepStrictEqual([ap.state, ap.tone, ap.notCounted], ["caution", "warning", ["Whether buys are off is not known since 10:58 IST."]]);
+  const it = sum5("healthy", null, stale("integration"));
+  assert.deepStrictEqual([it.state, it.tone, it.notCounted], ["caution", "warning", ["Whether buys are held by the pre-market check is not known since 10:58 IST."]]);
+  const fr = sum5("healthy", null, stale("freshness"));
+  assert.deepStrictEqual([fr.state, fr.tone, fr.notCounted], ["caution", "warning", ["Whether the watch service is running is not known since 10:58 IST."]]);
+  const hl = sum5("healthy", null, stale("health"));
+  assert.deepStrictEqual([hl.needsYou, hl.state, hl.tone, hl.notCounted, hl.needsAge], ["Needs you: 0", "caution", "warning", ["The health report could not be read since 10:58 IST: the number is the last one it gave."], "Last good read: 10:58 IST (4 min ago)"]);
+  assert.strictEqual(sum5("healthy").needsAge, null, "nothing failed: no mark");
+  // with a number above nothing the answer says it needs you, and the marks are still said
+  const late = sum5("late", null, Object.assign(stale("state"), stale("approvals"))); assert.strictEqual(late.state, "needs"); assert.strictEqual(late.notCounted.length, 2);
+  // all four at once, a stop that was known before the failure, and a loss line beside it
+  const all = sum5("halted", null, Object.assign(stale("state"), stale("approvals"), stale("integration"), stale("health")));
+  assert.deepStrictEqual([all.state, all.tone], ["caution", "loss"]); assert.strictEqual(all.notCounted.length, 5); assert.strictEqual(all.notCounted[0], "Not counted in this number: trading is stopped.");
+  // never the clear look for any one of them, in any fixture whose number is 0
+  for (const k of Object.keys(raw)) { const a = raw[k]; if (!a.health || a.health.needs_you !== 0) continue; for (const n of ["state", "approvals", "integration", "health", "freshness"]) { const x = sum5(k, null, stale(n)); assert.ok(x.state !== "clear" && x.tone !== "profit", k + " " + n); } }
+  // a mark with no time is not a mark (nothing is made up); a stale time is the engine-independent page's own, so the line carries it as given
+  for (const bad of [null, undefined, "", {}, {since: ""}, {since: 5}, "x"]) assert.strictEqual(sum5("healthy", null, {state: bad}).state, "clear", JSON.stringify(bad));
+  assert.strictEqual(sum5("healthy", null, {health: {since: "10:58 IST"}}).needsAge, "Last good read: 10:58 IST", "no age: no brackets");
+});
+check("health model (F3): 'NSE is open.' is said only when the engine says its holiday list was read; otherwise the engine's own sentence follows, in words that say weekdays only", () => {
+  const line = (k, mut) => sum5(k, mut).lines.filter((l) => /^NSE/.test(l));
+  assert.deepStrictEqual(line("healthy"), ["NSE is open."]); assert.deepStrictEqual(line("closed_seen"), ["NSE is closed."]);
+  assert.deepStrictEqual(line("calendar_missing"), ["NSE open (weekdays only: the saved NSE holiday list is missing or could not be read)."]);
+  assert.deepStrictEqual(line("calendar_missing", (a) => { a.freshness.market_open = false; }), ["NSE closed (weekdays only: the saved NSE holiday list is missing or could not be read)."]);
+  const plain = (k, mut) => line(k, mut).some((l) => /^NSE is (open|closed)\.$/.test(l));
+  for (const bad of [undefined, null, "x", 1, [], {}, {known: false}, {known: "true"}, {known: 1}, {known: null, text: "x"}, {text: "the list is fine"}, {known: undefined}]) {
+    assert.ok(!plain("healthy", (a) => { if (bad === undefined) delete a.freshness.calendar; else a.freshness.calendar = bad; }), "freshness.calendar = " + JSON.stringify(bad));
+    assert.ok(!plain("healthy", (a) => { if (bad === undefined) delete a.health.calendar; else a.health.calendar = bad; }) || bad === undefined, "health.calendar = " + JSON.stringify(bad));
+  }
+  assert.deepStrictEqual(line("healthy", (a) => { delete a.freshness.calendar; }), ["NSE open (whether the holiday list could be read is not known)."], "an engine that does not say is not taken to have read the list");
+  assert.deepStrictEqual(line("healthy", (a) => { a.health.calendar = {known: false, text: "weekdays only: the list could not be read."}; }), ["NSE open (weekdays only: the list could not be read)."], "the health report's own word counts too");
+  assert.deepStrictEqual(line("healthy", (a) => { a.freshness.calendar = {known: false}; }), ["NSE open (the holiday list could not be read)."]);
+  assert.deepStrictEqual(line("healthy", (a) => { delete a.health.calendar; }), ["NSE is open."], "a report that does not carry the field leaves the freshness's word");
+  assert.ok(!line("healthy", (a) => { a.freshness.market_open = "true"; }).length, "still only a true or false from the engine");
+  assert.ok(!JSON.stringify(everything("fields_missing")).includes('"NSE is open."') || raw.fields_missing.freshness.calendar.known === true);
+  assert.strictEqual(sum5("calendar_missing").state, "clear", "weekdays only is said in words; the engine's number and the look are unchanged by it");
+});
+check("health model (nits): a bare 'halt: true' is a stop; the watch service needing you while the number says 0 is the counts-do-not-agree line", () => {
+  for (const yes of [true, {text: "x"}, 1, "yes", {}]) {
+    const x = sum5("healthy", (a) => { a.state.halt = yes; }); assert.deepStrictEqual([x.state, x.tone, x.notCounted], ["caution", "loss", ["Not counted in this number: trading is stopped."]], JSON.stringify(yes));
+    const a = fx("healthy"); a.state.halt = yes; const b = M.banners(a.state, a.approvals, a.health, NOW); assert.strictEqual(b[0].kind, "halt", JSON.stringify(yes));
+  }
+  const a = fx("healthy"); a.state.halt = true; const b = M.banners(a.state, a.approvals, a.health, NOW);
+  assert.strictEqual(b[0].text, "Trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this.");
+  for (const no of [null, false]) assert.strictEqual(sum5("healthy", (x) => { x.state.halt = no; }).state, "clear", JSON.stringify(no));
+  const w = sum5("healthy", (x) => { x.freshness.watch_status.needs_you = true; });
+  assert.deepStrictEqual([w.state, w.tone, w.notCounted], ["caution", "warning", ["The engine's counts do not agree."]]);
+  const both = sum5("late", (x) => { x.health.needs_you = 0; x.freshness.watch_status.needs_you = true; }); assert.deepStrictEqual(both.notCounted, ["The engine's counts do not agree."], "said once");
+  assert.strictEqual(sum5("late", (x) => { x.freshness.watch_status.needs_you = true; }).state, "needs");
 });
 
 (async () => {

@@ -169,7 +169,7 @@ check("health page: the healthy state says what it knows, with no banner and eve
   const r = pageRig({state: "healthy"}); await r.render();
   assert.strictEqual(r.text('[data-role="needs"]'), "Needs you: 0");
   assert.strictEqual(r.qa(".hl-banner").length, 0);
-  assert.ok(r.text('[data-role="watch-status"]').includes("OK"), r.text('[data-role="watch-status"]')); assert.ok(r.secText("hl-watch").includes("Last seen 10:59 IST"));
+  assert.ok(r.text('[data-role="watch-status"]').includes("OK"), r.text('[data-role="watch-status"]')); assert.ok(r.secText("hl-watch").includes("seen 10:59 IST") && !/Last seen 10:59 IST/.test(r.secText("hl-watch").replace("Watch service seen", "")) , r.secText("hl-watch"));
   const groups = r.qa(".hl-group").map((g) => squash((g.querySelector("h3") || g.querySelector("summary")).textContent));
   const counts = raw.healthy.health.counts; assert.ok(groups.length >= 2);
   const model = HealthModel.sources(raw.healthy.health, NOW);
@@ -268,7 +268,7 @@ check("health page: sources that need attention are always open and first, in th
   for (const key of STATES) {
     const a = raw[key]; if (rejected(a.health) || !Array.isArray(a.health.sources)) continue;
     const r = pageRig({state: key}); await r.render();
-    const model = HealthModel.sources(a.health, NOW), attention = model.groups.filter((g) => g.status !== "ok" && g.status !== "off"), quiet = model.groups.filter((g) => g.status === "ok" || g.status === "off");
+    const model = HealthModel.sources(a.health, NOW), quietOf = (g) => (g.status === "ok" || g.status === "off") && g.held !== true, attention = model.groups.filter((g) => !quietOf(g)), quiet = model.groups.filter(quietOf);   // (a group with a source that has a back-off is not folded either)
     const all = r.qa('[data-section="hl-sources"] .hl-group');
     assert.deepStrictEqual(all.map((g) => g.tag), attention.map(() => "div").concat(quiet.map(() => "details")), key + ": attention groups first (open, never folded), then the folded ones");
     assert.deepStrictEqual(all.slice(0, attention.length).map((g) => squash(g.querySelector(".hl-word").textContent)), attention.map((g) => g.display || g.title), key + ": the groups that need attention, in the engine's order");
@@ -297,7 +297,7 @@ check("health page: the fold's summary is a native summary at least 44 px high w
 });
 check("health page: a fold the person opened stays open (and one left shut stays shut) when a poll redraws the sources; focus on its summary stays on it", async () => {
   let k = 0;
-  const r = pageRig({state: "failing", answer: (p) => { if (p !== PATHS.health) return null; k++; const h = clone(raw.failing.health); h.sources.forEach((s) => { if (s.status === "ok") s.detail = "poll " + k; }); return {status: 200, body: h}; }});
+  const r = pageRig({state: "healthy", answer: (p) => { if (p !== PATHS.health) return null; k++; const h = clone(raw.healthy.health); h.sources.forEach((s) => { if (s.status === "ok") s.detail = "poll " + k; }); return {status: 200, body: h}; }});
   await r.render();
   const ok = () => r.q('details[data-fold-group="ok"]'), off = () => r.q('details[data-fold-group="off"]');
   assert.ok(ok() && off() && !ok().hasAttribute("open") && !off().hasAttribute("open"));
@@ -310,7 +310,7 @@ check("health page: a fold the person opened stays open (and one left shut stays
   ok().removeAttribute("open"); await r.advance(60000); assert.ok(!ok().hasAttribute("open"), "a fold the person shut stays shut");
   await r.click('[data-action="refresh"]'); assert.ok(!ok().hasAttribute("open") && !off().hasAttribute("open"));
   r.leave();
-  const again = pageRig({state: "failing"}); await again.render(); assert.ok(!again.q('details[data-fold-group="ok"]').hasAttribute("open"), "a new visit starts shut"); again.leave();
+  const again = pageRig({state: "healthy"}); await again.render(); assert.ok(!again.q('details[data-fold-group="ok"]').hasAttribute("open"), "a new visit starts shut"); again.leave();
 });
 check("health page: a status word the page has never seen is never folded: its group is open and first", async () => {
   const r = pageRig({state: "unknown_status"}); await r.render();
@@ -356,7 +356,7 @@ check("health page: headings are in order (h2 for each section, h3 under it), ea
 // ---- times in IST, whatever the browser's zone (the harness runs under two zones) ----------------------------------------------------------------------------------------------------------------------------
 check("health page: every time on the page is IST, by the page's own clock, whatever the browser's zone", async () => {
   const r = pageRig({state: "healthy"}); await r.render();
-  assert.ok(r.secText("hl-watch").includes("Last seen 10:59 IST (0 min ago)")); assert.ok(r.secText("hl-canary").includes("Ran 08:35 IST")); assert.ok(r.text('[data-role="asof"]') === "As of 11:00 IST", r.text('[data-role="asof"]'));
+  assert.ok(r.secText("hl-watch").includes("seen 10:59 IST (0 min ago)")); assert.ok(r.secText("hl-canary").includes("Ran 08:35 IST")); assert.ok(r.text('[data-role="asof"]') === "As of 11:00 IST", r.text('[data-role="asof"]'));
   assert.strictEqual(r.text('[data-role="readat"]'), "Last read 11:00 IST");
   assert.ok(!/\b(AM|PM|GMT|UTC|EST|EDT)\b/.test(r.pageText())); r.leave();
   const later = pageRig({state: "healthy", start: NOW + 3 * 86400000}); await later.render();
@@ -492,7 +492,7 @@ check("health page: no money moves from here: the page holds no button but Refre
 // ---- the review's page requirements: what the number does not count, what is not known, approvals off, the look-ups after a stop ------------------------------------------------------------------------
 check("health page: under 'Needs you' the page says what that number does not count, for every state that has something", async () => {
   const want = {halted: "trading is stopped.", day_brake: "the day brake is on.", day_brake_unknown: "the day brake cannot be measured today, so it counts as on.", damaged_money: "buys are off because a money file is damaged.",
-    logins_red: "Groww token requests are at Red.", logins_stopped: "Groww token requests are at Stopped.", logins_this_process: "this process could not write its Groww token requests down."};
+    logins_red: "Groww token requests are at the red level.", logins_stopped: "Groww token requests have stopped for today.", logins_this_process: "this process could not write its Groww token requests down."};
   for (const [key, line] of Object.entries(want)) {
     const r = pageRig({state: key}); await r.render();
     assert.ok(r.text('[data-role="not-counted"]').includes("Not counted in this number: " + line), key + ": " + r.text('[data-role="not-counted"]'));
@@ -597,6 +597,7 @@ check("health page: the live region says 'Not available' when the engine's numbe
 });
 check("health page: groups that need attention come first and open whatever order the engine's list is in; the folded ones keep the engine's order after them", async () => {
   const h = clone(raw.failing.health); const okFirst = h.sources.filter((x) => x.status === "ok"), offs = h.sources.filter((x) => x.status === "off"), bad = h.sources.filter((x) => x.status !== "ok" && x.status !== "off");
+  offs.forEach((x) => { x.backoff = null; });   // (an NSE back-off on a Not configured row keeps its group open: that is the next check)
   h.sources = offs.concat(okFirst, bad);
   const r = pageRig({state: "failing", answer: (p) => p === PATHS.health ? {status: 200, body: h} : null}); await r.render();
   const g = r.qa('[data-section="hl-sources"] .hl-group');
@@ -607,7 +608,7 @@ check("health page: every 'not counted' line shows at once when several things h
   const hh = clone(raw.logins_red.health), ap = clone(raw.damaged_money.approvals);
   const r = pageRig({state: "halted", answer: (p) => p === PATHS.health ? {status: 200, body: hh} : p === PATHS.approvals ? {status: 200, body: ap} : null}); await r.render();
   const lines = r.qa('[data-role="not-counted"] li').map((e) => squash(e.textContent));
-  assert.ok(lines.length >= 3 && lines.some((l) => /stopped/.test(l)) && lines.some((l) => /money file/.test(l)) && lines.some((l) => /Red/.test(l)), JSON.stringify(lines)); r.leave();
+  assert.ok(lines.length >= 3 && lines.some((l) => /stopped/.test(l)) && lines.some((l) => /money file/.test(l)) && lines.some((l) => /red level/.test(l)), JSON.stringify(lines)); r.leave();
 });
 check("health page: the top box's symbol, state and tone agree in every state: a tick only when it is clear; 'Not available' is never the profit look", async () => {
   for (const key of STATES) {
@@ -680,6 +681,81 @@ check("health page: seeded fuzz of page events: only the four GETs, none hidden,
   for (let seed = 1; seed <= runs; seed++) reads += await fuzzOne(seed, steps);
   assert.ok(reads > runs * 4, "the runs did read: " + reads);
 }, 120000);
+
+
+// ---- fix round B1: buys held, a read that fails after a good one, the holiday list, and nothing that needs attention inside a closed fold ---------------------------------------------------------
+check("health page (F1): buys held by the pre-market failure record: the top box is not clear, says so in the loss tone, and the OK group that holds the back-off stays open", async () => {
+  const r = pageRig({state: "flag_left"}); await r.render();
+  assert.strictEqual(r.text('[data-role="needs"]'), "Needs you: 0");
+  const box = r.q(".hl-needs"); assert.deepStrictEqual([box.getAttribute("data-state"), box.getAttribute("data-tone")], ["caution", "loss"]);
+  assert.deepStrictEqual(r.qa('[data-role="not-counted"] li').map((e) => squash(e.textContent)), ["⚠Not counted in this number: buys are held (pre-market check)."]);
+  assert.ok(r.text('[data-role="buy-hold"]').includes("Buys are held") && r.text('[data-role="buy-hold"]').includes("pre-market check failed: NSE deals"), "the pre-market section says it too");
+  const okGroup = r.qa('[data-section="hl-sources"] .hl-group').find((g) => g.querySelector(".hl-word") && squash(g.querySelector(".hl-word").textContent) === "OK");
+  assert.ok(okGroup && okGroup.tag === "div", "the OK group that holds the paused source is a plain open group, not a fold");
+  assert.deepStrictEqual(r.qa("details").map((d) => d.getAttribute("data-fold-group")), ["off"], "only the group with nothing paused is folded");
+  assert.ok(r.secText("hl-sources").includes("Back-off: new buys paused until a check passes"));
+  r.leave();
+  const ok = pageRig({state: "healthy"}); await ok.render(); assert.strictEqual(ok.q(".hl-needs").getAttribute("data-state"), "clear"); assert.ok(!ok.q('[data-role="buy-hold"]')); ok.leave();
+});
+check("health page (F1): nothing that needs attention is ever inside a closed fold, in any state (a closed fold holds only OK and Not configured sources, none with a back-off)", async () => {
+  for (const key of STATES) {
+    const a = raw[key]; if (rejected(a.health) || !Array.isArray(a.health.sources)) continue;
+    const r = pageRig({state: key}); await r.render();
+    for (const d of r.qa("details")) {
+      assert.ok(!d.hasAttribute("open"), key);
+      const t = squash(d.textContent);
+      assert.ok(["ok", "off"].includes(d.getAttribute("data-fold-group")), key + ": a fold that is not OK or Not configured");
+      assert.ok(!/Back-off:|Failing|File unreadable|Unknown|Late/.test(t.replace(/Not configured/g, "")), key + ": something that needs attention is folded away: " + t.slice(0, 160));
+      for (const row of d.querySelectorAll("li.hl-row")) assert.ok(/^\S?\s*(OK|Not configured)$/.test(squash(row.querySelector(".hl-state").textContent)), key + ": " + squash(row.textContent).slice(0, 100));
+    }
+    r.leave();
+  }
+});
+check("health page (F2): each of the five reads failing AFTER a good one keeps the last good number, marks it, is never clear, and says what is not known since when", async () => {
+  const cases = [
+    ["state", (r) => r.failState(true), "Whether trading is stopped is not known since 11:00 IST."],
+    ["approvals", (r) => r.failing.add(PATHS.approvals), "Whether buys are off is not known since 11:00 IST."],
+    ["integration", (r) => r.failing.add(PATHS.integration), "Whether buys are held by the pre-market check is not known since 11:00 IST."],
+    ["freshness", (r) => r.failing.add(PATHS.freshness), "Whether the watch service is running is not known since 11:00 IST."],
+    ["health", (r) => r.failing.add(PATHS.health), "The health report could not be read since 11:00 IST: the number is the last one it gave."]
+  ];
+  for (const [name, fail, line] of cases) {
+    const r = pageRig({state: "healthy"}); await r.render();
+    assert.strictEqual(r.q(".hl-needs").getAttribute("data-state"), "clear", name + ": clear before");
+    fail(r); await r.advance(60000);
+    const box = r.q(".hl-needs");
+    assert.strictEqual(r.text('[data-role="needs"]'), "Needs you: 0", name + ": the last good number stays");
+    assert.notStrictEqual(box.getAttribute("data-state"), "clear", name); assert.notStrictEqual(box.getAttribute("data-tone"), "profit", name); assert.notStrictEqual(squash(box.querySelector(".hl-glyph").textContent), "✓", name);
+    assert.ok(r.qa('[data-role="not-counted"] li').map((e) => squash(e.textContent)).some((t) => t.endsWith(line)), name + ": " + JSON.stringify(r.qa('[data-role="not-counted"] li').map((e) => squash(e.textContent))));
+    if (name === "health") assert.strictEqual(r.text('[data-role="needs-age"]'), "Last good read: 11:00 IST (1 min ago)", "the number is marked with when it was read and how long ago");
+    else assert.ok(!r.q('[data-role="needs-age"]'), name + ": the number itself is still current");
+    const home = name === "integration" ? "hl-canary" : name === "freshness" ? "hl-watch" : "hl-summary";   // (the section the read is drawn into says why, with its own Try again)
+    assert.ok(r.secText(home).includes("Could not read"), name + ": " + home + " also says why"); assert.ok(r.q('[data-section="' + home + '"] button[data-retry="' + home + '"]'));
+    // a read that works again takes the marks away
+    r.failState(false); r.failing.clear(); await r.click('button[data-retry="' + home + '"]');
+    if (name === "freshness") assert.ok(!r.secText("hl-watch").includes("Could not read"));
+    assert.strictEqual(r.q(".hl-needs").getAttribute("data-state"), "clear", name + ": clear again once every read works"); assert.ok(!r.q('[data-role="not-counted"]'), name);
+    r.leave();
+  }
+  // a health report that fails after a good one with a number above nothing keeps saying it needs you
+  const r = pageRig({state: "late"}); await r.render(); r.failing.add(PATHS.health); await r.advance(60000);
+  assert.strictEqual(r.text('[data-role="needs"]'), "Needs you: 2"); assert.strictEqual(r.q(".hl-needs").getAttribute("data-state"), "needs"); assert.ok(r.text('[data-role="needs-age"]').startsWith("Last good read: 11:00 IST")); r.leave();
+});
+check("health page (F3): 'NSE is open.' is not said when the engine's holiday list was not read: the engine's sentence is, in its place", async () => {
+  const r = pageRig({state: "calendar_missing"}); await r.render();
+  const t = r.secText("hl-summary");
+  assert.ok(t.includes("NSE open (weekdays only: the saved NSE holiday list is missing or could not be read)."), t); assert.ok(!/NSE is (open|closed)\./.test(t), t);
+  r.leave();
+  const ok = pageRig({state: "healthy"}); await ok.render(); assert.ok(ok.secText("hl-summary").includes("NSE is open.")); ok.leave();
+  const gone = pageRig({state: "healthy", answer: (p) => { if (p !== PATHS.freshness) return null; const f = clone(raw.healthy.freshness); delete f.calendar; return {status: 200, body: f}; }}); await gone.render();
+  assert.ok(!/NSE is (open|closed)\./.test(gone.secText("hl-summary")) && gone.secText("hl-summary").includes("NSE open (whether the holiday list could be read is not known)."), gone.secText("hl-summary")); gone.leave();
+});
+check("health page (nits): a stop given as a bare yes is shown as a stop, and the watch card says 'seen' once", async () => {
+  const r = pageRig({state: "healthy", stateBody: {now: "2026-12-15T11:00:00+05:30", halt: true, day_brake: null, live_orders: false, settings: {}}}); await r.render();
+  assert.ok(r.q('.hl-banner[data-kind="halt"]') && r.text('.hl-banner[data-kind="halt"]').includes("Trading is stopped."), r.secText("hl-summary"));
+  assert.ok(r.text('[data-role="not-counted"]').includes("trading is stopped.")); assert.strictEqual(r.q(".hl-needs").getAttribute("data-tone"), "loss"); r.leave();
+  for (const key of ["healthy", "closed_seen"]) { const w = pageRig({state: key}); await w.render(); const t = w.secText("hl-watch"); assert.ok(((t.match(/\bseen\b/gi) || []).length) === 1, key + ": " + t); w.leave(); }
+});
 
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.stack ? e.stack.split("\n").slice(0, 4).join(" | ") : e)); } }

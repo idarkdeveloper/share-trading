@@ -460,7 +460,7 @@ check("overview model: the status strip", () => {
   assert.deepStrictEqual(m.status.map((s) => s.label), ["Market data", "Integration check", "Data sources"]);
   assert.ok(/watch/i.test(by["Market data"].text)); assert.strictEqual(by["Market data"].tone, "profit");
   assert.strictEqual(by["Integration check"].text, "Integration: ok 08:35 · 2 passed"); assert.strictEqual(by["Integration check"].tone, "profit");
-  assert.strictEqual(by["Data sources"].text, "1 need you"); assert.strictEqual(by["Data sources"].tone, "loss");   // the engine's needs_you
+  assert.strictEqual(by["Data sources"].text, "1 needs you"); assert.strictEqual(by["Data sources"].tone, "loss");   // the engine's needs_you
   const src = (mut) => { const x = live(); mut(x.health.data); return build(x).status[2]; };
   assert.deepStrictEqual(src((h) => { h.needs_you = 0; }), {label: "Data sources", text: "None need you", tone: "profit"});
   assert.deepStrictEqual(src((h) => { h.needs_you = 3; h.counts = {failing: 0, unreadable: 0, unknown: 2, late: 1, ok: 4, off: 0}; }), {label: "Data sources", text: "3 need you", tone: "warning"}, "unknown and late alone: warning, never 'none'");
@@ -624,7 +624,7 @@ check("overview page: first paint is loading everywhere, then every section sett
   assert.ok(r.root.html("needs").includes('href="#research"') && r.root.html("needs").includes("1 holding is down 10% or more"));
   assert.ok(r.root.html("regime").includes("Risk on") && r.root.html("regime").includes('data-action="regime-refresh"'));
   assert.ok(r.root.html("latest").includes("SAMPLE-A") && r.root.html("latest").includes("No order linked") && r.root.html("latest").includes("Needs your approval"));
-  assert.ok(r.root.html("status").includes("1 need you") && r.root.html("investors").includes("Sample Investor One"));
+  assert.ok(r.root.html("status").includes("1 needs you") && r.root.html("investors").includes("Sample Investor One"));
   assert.strictEqual(r.chart.mounts, 1); assert.deepStrictEqual(r.chart.last.points.length, 5);
   assert.deepStrictEqual(Object.fromEntries(Object.entries(r.counts)), {state: 1, holdings: 1, equity: 1, regime: 1, freshness: 1, integration: 1, health: 1, approvals: 1});
   r.page.leave();

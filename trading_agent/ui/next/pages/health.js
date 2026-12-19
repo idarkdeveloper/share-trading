@@ -121,6 +121,11 @@
     // what the model is told of a read: its answer; null when it failed and nothing was ever read (a read that failed is not "no stop" and "no notes"); never undefined here, because the summary is
     // drawn only once each of its reads has finished once
     function judged(name) { return ep(name).data; }
+    // the reads that failed AFTER a good one (all five): the time of the last good answer and its age (the summary keeps that answer, marks it, and is never clear for it)
+    function staleOf() {
+      function mark(name) { var e = ep(name); return e.failure !== null && e.okAt !== null ? {since: when(e.okAt), age: View.ageWords(now() - e.okAt)} : undefined; }
+      return {health: mark("health"), freshness: mark("freshness"), state: mark("state"), approvals: mark("approvals"), integration: mark("integration")};
+    }
     function settled(name) { var e = ep(name); return e.data !== null || e.failure !== null; }
     function hasPrimary(id) { return id === "hl-summary" ? NEEDS[id].every(settled) : PRIMARY[id].some(function (n) { return ep(n).data !== null; }); }
     function waiting(id) { return NEEDS[id].some(function (n) { return ep(n).reading; }); }
@@ -128,7 +133,7 @@
     function bodyOf(id) {
       var h = dataOf("health"), f = dataOf("freshness"), t = now();
       switch (id) {
-        case "hl-summary": return View.summaryHtml({sum: Model.summary(h, f, judged("state"), judged("approvals")), banners: Model.banners(judged("state"), judged("approvals"), h, t),
+        case "hl-summary": return View.summaryHtml({sum: Model.summary(h, f, judged("state"), judged("approvals"), settled("integration") ? judged("integration") : undefined, staleOf()), banners: Model.banners(judged("state"), judged("approvals"), h, t),
           approvalsOff: Model.approvalsOff(dataOf("approvals")) ? Model.OFF_LINE : null, asOf: h !== null ? Model.asOf(h, t) : null});
         case "hl-watch": return View.watchHtml(Model.watch(h, f, t));
         case "hl-canary": return View.canaryHtml(Model.canary(dataOf("integration"), h, t));

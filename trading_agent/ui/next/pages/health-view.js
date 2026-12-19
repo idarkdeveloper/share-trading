@@ -66,6 +66,7 @@
   function summaryHtml(c) {
     var sum = c.sum, glyph = sum.state === "clear" ? "✓" : sum.state === "needs" || sum.state === "caution" ? "⚠" : "?";
     var out = '<div class="hl-needs" data-state="' + esc(sum.state) + '" data-tone="' + tone(sum.tone) + '"><span class="hl-glyph" aria-hidden="true">' + glyph + '</span><strong class="hl-needs-text" data-role="needs">' + esc(sum.needsYou) + "</strong></div>";
+    if (present(sum.needsAge)) out += '<p class="hl-line" data-role="needs-age" data-tone="warning">' + esc(sum.needsAge) + "</p>";
     out += lines(sum.lines, "hl-counts");
     if (sum.notCounted.length) out += '<ul class="hl-notcounted" data-role="not-counted">' + sum.notCounted.map(function (l) { return '<li><span class="hl-glyph" aria-hidden="true">⚠</span>' + esc(l) + "</li>"; }).join("") + "</ul>";
     if (c.banners.length) {
@@ -107,10 +108,10 @@
   }
 
   // ---- every source, grouped by status ----------------------------------------------------------------------------------------------------------------------------------------------
-  // A group that needs attention (failing, unreadable, unknown, late, and any status word this page does not know) is always open and is shown first, in the engine's order. The groups "OK" and
+  // A group that needs attention (failing, unreadable, unknown, late, any status word this page does not know, or any group with a source that has a back-off) is always open and is shown first, in the engine's order. The groups "OK" and
   // "Not configured" are folded by default into a native <details>: that is display only (every source is in the page, the summary says the group's word and its full count, and a fold the
   // person opened is kept open by the page when it redraws). The groups' own order is the model's, which is the engine's.
-  function foldable(g) { return g.status === "ok" || g.status === "off"; }
+  function foldable(g) { return (g.status === "ok" || g.status === "off") && g.held !== true; }
   function rowsHtml(g) {
     return '<ul class="hl-rows">' + g.rows.map(function (r) {
       return '<li class="hl-row" data-tone="' + tone(r.tone) + '"><span class="hl-name">' + esc(r.name) + '</span><span class="hl-state">' + statusChip(r.word) + "</span>" + lines(r.lines, "hl-lines hl-row-lines") + "</li>";

@@ -5,7 +5,7 @@
 // 'now' it is given, in IST), no storage, no network.
 //   STATUS                          the fixed table: failing, unreadable, unknown, late, ok, off -> {label, tone}
 //   statusOf(word)                  {word, label, tone, known, display}
-//   summary(health, freshness, state, approvals)   {state: clear | caution | needs | unavailable, needsYou, tone, lines, notCounted}
+//   summary(health, freshness, state, approvals, integration, stale)   {state: clear | caution | needs | unavailable, needsYou, tone, lines, notCounted, needsAge}
 //   banners(state, approvals, health)   a list of {kind, tone, text}: the stop, the day brake, damaged money files, the engine's cancelled-raise notes
 //   sources(health, now)            {available, groups}: each group {status, title, tone, count, rows}, each row {id, name, status, word, known, tone, display, lines}, in the engine's order
 //   watch(health, freshness, now)   {title, status, word, tone, needsYou, lines}
@@ -41,6 +41,12 @@
     var t = when(iso, now);
     return t === null ? null : label + " " + t + (text(age) ? " (" + age + ")" : "");
   }
+  // the "Last seen" line, unless a line already shown says "seen" with that same time (the engine's own sentence does: "Watch service seen 10:59 IST", "Market closed. Last seen 19:58 IST")
+  function seenOnce(shown, iso, age, now) {
+    var t = when(iso, now);
+    if (t !== null && shown.some(function (l) { return l.indexOf("seen " + t) >= 0; })) return null;
+    return seen("Last seen", iso, age, now);
+  }
 
   // ---- statuses ----------------------------------------------------------------------------------------------------------------------
   function st(label, tone) { return freeze({label: label, tone: tone}); }
@@ -52,28 +58,71 @@
   }
 
   // ---- the summary -------------------------------------------------------------------------------------------------------------------
-  // The engine's 'needs_you' is kept exactly as given and never recounted. What it does not count (the stop, the day brake, damaged money files, a Groww login level that is not ok, a
-  // login this process could not write down, a state that could not be read) is said in fixed lines under it, and while any of those holds the answer is never "clear" and never in the
-  // profit tone. A 'state' or 'approvals' argument that is not given at all (undefined) is not judged; one that is null or not an object is a read that failed, which is said.
+  // The engine's 'needs_you' is kept exactly as given and never recounted. What it does not count (the stop, the day brake, damaged money files, buys held by the pre-market check
+  // while its own row is fine, a Groww login level that is not ok, a login this process could not write down, a state that could not be read) is said in fixed lines under it, and while
+  // any of those holds the answer is never "clear" and never in the profit tone. A 'state', 'approvals' or 'integration' argument that is not given at all (undefined) is not judged;
+  // one that is null or not an object is a read that failed, which is said. 'stale' says which reads failed AFTER a good one ({health, freshness, state, approvals, integration}: each
+  // {since: "10:58 IST", age: "4 min ago"} or absent): the last good answer is still the one given, it is marked with its time, and the answer is never clear for it.
   var ABSURD = 1000;
+  var NEEDS_STATUS = ["failing", "unreadable", "unknown", "late"];   // the four statuses the engine's needs_you counts
   function notCounted(sentence) { return "Not counted in this number: " + sentence; }
   function growwLevelOf(health) { var g = isObj(health) && isObj(health.groww) ? health.groww : null; return g !== null && isObj(g.logins) && typeof g.logins.level === "string" ? g.logins.level : null; }
-  function outsideNumber(health, state, approvals) {
-    var h = isObj(health) ? health : {}, out = [];   // [{text, tone}]
-    var halt = isObj(state) && isObj(state.halt) ? true : isObj(h.halt);
+  // a stop is a record (an object) or a bare yes; only null, nothing or false is "not stopped"
+  function stopped(v) { return v !== null && v !== undefined && v !== false; }
+  function sinceOf(r) { return isObj(r) && text(r.since) ? r.since : null; }
+  function levelWords(level) {
+    if (level === "stopped") return "Groww token requests have stopped for today.";
+    if (has(LEVEL, level)) return "Groww token requests are at the " + LEVEL[level].label.toLowerCase() + " level.";
+    return "Groww token requests are at an unknown level (" + level + ").";
+  }
+  function buysHeld(integration, health) {
+    if (!isObj(integration) || !text(integration.canary)) return false;
+    var row = rowOf(health, "canary");   // a failing, unreadable, unknown or late pre-market row is already in the engine's number
+    return !(row !== null && NEEDS_STATUS.indexOf(row.status) >= 0);
+  }
+  function outsideNumber(health, state, approvals, integration, stale) {
+    var h = isObj(health) ? health : {}, out = [], late = isObj(stale) ? stale : {};   // [{text, tone}]; late: the reads that failed after a good one
+    var halt = isObj(state) && stopped(state.halt) ? true : stopped(h.halt);
     if (halt) out.push({text: notCounted("trading is stopped."), tone: "loss"});
     else if (state !== undefined && (!isObj(state) || !has(state, "halt"))) out.push({text: notCounted("whether trading is stopped is not known."), tone: "warning"});
+    var since = sinceOf(late.state);
+    if (since !== null) out.push({text: "Whether trading is stopped is not known since " + since + ".", tone: "warning"});
     var brake = isObj(state) && isObj(state.day_brake) ? state.day_brake : null;
     if (brake !== null) out.push({text: notCounted(brake.unknown === true ? "the day brake cannot be measured today, so it counts as on." : "the day brake is on."), tone: "warning"});
     if (approvals !== undefined && !isObj(approvals)) out.push({text: notCounted("the approvals book could not be read."), tone: "warning"});
+    since = sinceOf(late.approvals);
+    if (since !== null) out.push({text: "Whether buys are off is not known since " + since + ".", tone: "warning"});
     if (isObj(approvals) && text(approvals.buys_off)) out.push({text: notCounted("buys are off because a money file is damaged."), tone: "loss"});
     if (isObj(approvals) && text(approvals.approvals_error)) out.push({text: notCounted("the approvals book reports an error."), tone: "loss"});
+    if (integration !== undefined && !isObj(integration)) out.push({text: notCounted("whether buys are held by the pre-market check is not known."), tone: "warning"});
+    since = sinceOf(late.integration);
+    if (since !== null) out.push({text: "Whether buys are held by the pre-market check is not known since " + since + ".", tone: "warning"});
+    since = sinceOf(late.freshness);
+    if (since !== null) out.push({text: "Whether the watch service is running is not known since " + since + ".", tone: "warning"});
+    if (buysHeld(integration, health)) out.push({text: notCounted("buys are held (pre-market check)."), tone: "loss"});
     var level = growwLevelOf(h);
-    if (level !== null && level !== "ok") out.push({text: notCounted("Groww token requests are at " + (has(LEVEL, level) ? LEVEL[level].label : "Unknown (" + level + ")") + "."), tone: has(LEVEL, level) ? LEVEL[level].tone : "warning"});
+    if (level !== null && level !== "ok") out.push({text: notCounted(levelWords(level)), tone: has(LEVEL, level) ? LEVEL[level].tone : "warning"});
     if (isObj(h.groww) && isObj(h.groww.this_process) && h.groww.this_process.uncounted === true) out.push({text: notCounted("this process could not write its Groww token requests down."), tone: "loss"});
     return out;
   }
-  function summary(health, freshness, state, approvals) {
+  // "NSE is open." is said only when the engine says the holiday list it used was read; otherwise the engine's own sentence about it follows (weekdays only)
+  function calendarFact(freshness, health) {
+    var list = [isObj(freshness) ? freshness.calendar : undefined, isObj(health) ? health.calendar : undefined];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (i === 0 || c !== undefined) {   // the freshness is the read the open/closed answer comes from: no field there is not known; the health report's field counts when it is sent
+        if (!isObj(c)) return {known: false, text: "whether the holiday list could be read is not known"};
+        if (c.known !== true) return {known: false, text: text(c.text) ? c.text.replace(/\.$/, "") : "the holiday list could not be read"};
+      }
+    }
+    return {known: true, text: ""};
+  }
+  function nseLine(freshness, health) {
+    if (!isObj(freshness) || typeof freshness.market_open !== "boolean") return null;
+    var c = calendarFact(freshness, health), word = freshness.market_open === true ? "open" : "closed";
+    return c.known ? "NSE is " + word + "." : "NSE " + word + " (" + c.text + ").";
+  }
+  function summary(health, freshness, state, approvals, integration, stale) {
     var h = isObj(health) ? health : {}, c = isObj(h.counts) ? h.counts : null;
     var given = has(h, "needs_you") && h.needs_you !== null && h.needs_you !== undefined;
     var needs = isCount(h.needs_you) && h.needs_you <= ABSURD ? h.needs_you : null;
@@ -86,18 +135,23 @@
     if (needs === null) tone = given ? "warning" : "none";
     else if (needs > 0) { state2 = "needs"; tone = c !== null && ((isNum(c.failing) && c.failing > 0) || (isNum(c.unreadable) && c.unreadable > 0)) ? "loss" : "warning"; }
     else { state2 = "clear"; tone = "profit"; }
-    var extra = outsideNumber(health, state, approvals);
-    if (needs === 0 && c !== null && ["failing", "unreadable", "unknown", "late"].some(function (k) { return isNum(c[k]) && c[k] > 0; })) extra.push({text: "The engine's counts do not agree.", tone: "warning"});
+    var extra = outsideNumber(health, state, approvals, integration, stale);
+    var disagree = needs === 0 && ((c !== null && NEEDS_STATUS.some(function (k) { return isNum(c[k]) && c[k] > 0; })) || (isObj(freshness) && isObj(freshness.watch_status) && freshness.watch_status.needs_you === true));
+    if (disagree) extra.push({text: "The engine's counts do not agree.", tone: "warning"});
+    var sinceHealth = sinceOf(isObj(stale) ? stale.health : null);
+    if (sinceHealth !== null) extra.push({text: "The health report could not be read since " + sinceHealth + ": the number is the last one it gave.", tone: "warning"});
     if (needs === 0 && extra.length) { state2 = "caution"; tone = extra.some(function (x) { return x.tone === "loss"; }) ? "loss" : "warning"; }
-    if (isObj(freshness) && typeof freshness.market_open === "boolean") lines.push(freshness.market_open === true ? "NSE is open." : "NSE is closed.");
-    return freeze({state: state2, needsYou: "Needs you: " + (needs === null ? NA : F.number(needs)), tone: tone, lines: lines, notCounted: extra.map(function (x) { return x.text; })});
+    var open = nseLine(freshness, health);
+    if (open !== null) lines.push(open);
+    var age = sinceHealth === null ? null : "Last good read: " + sinceHealth + (text(stale.health.age) ? " (" + stale.health.age + ")" : "");
+    return freeze({state: state2, needsYou: "Needs you: " + (needs === null ? NA : F.number(needs)), tone: tone, lines: lines, notCounted: extra.map(function (x) { return x.text; }), needsAge: age});
   }
 
   // ---- banners -----------------------------------------------------------------------------------------------------------------------
   // "Not stopped" and "not known" are different: a state that could not be read (or has no 'halt' field) and a report with no stop record of its own is said as not known.
   function banners(state, approvals, health, now) {
     var out = [], s = isObj(state) ? state : {}, h = isObj(health) ? health : {};
-    var halt = isObj(s.halt) ? s.halt : isObj(h.halt) ? h.halt : null;
+    var halt = isObj(s.halt) ? s.halt : isObj(h.halt) ? h.halt : stopped(s.halt) || stopped(h.halt) ? {} : null;   // (a bare yes is a stop with no sentence of its own)
     if (halt !== null) {
       var said = text(halt.text) || STOPPED;
       // The engine's own stop sentence already ends with the release line ("Release with: python -m trading_agent kill-switch --release"): it is shown as given, so the line appears
@@ -146,9 +200,10 @@
     list.forEach(function (r) {
       if (!isObj(r)) return;
       var s = statusOf(r.status), key = s.word === null ? "" : s.word;
-      if (!has(by, key)) { by[key] = {status: s.word, title: s.display, tone: s.tone, count: 0, rows: []}; groups.push(by[key]); }
+      if (!has(by, key)) { by[key] = {status: s.word, title: s.display, tone: s.tone, count: 0, held: false, rows: []}; groups.push(by[key]); }
       by[key].rows.push({id: text(r.id), name: text(r.name) || text(r.id) || NA, status: s.label, word: s.word, known: s.known, tone: s.tone, display: s.display, lines: rowLines(r, now)});
       by[key].count = by[key].rows.length;
+      if (text(r.backoff)) by[key].held = true;   // a source that says something is paused (a back-off) keeps its group open: it is never folded away, whatever its status word
     });
     return freeze({available: true, groups: groups});
   }
@@ -165,7 +220,7 @@
       word = ws.status;
       needs = typeof ws.needs_you === "boolean" ? ws.needs_you : null;
       if (text(ws.text)) lines.push(ws.text);
-      var s1 = seen("Last seen", ws.last_seen, ws.age, now);
+      var s1 = seenOnce(lines.concat(row !== null && text(row.detail) ? [row.detail] : []), ws.last_seen, ws.age, now);
       if (s1 !== null) lines.push(s1);
       if (row !== null && text(row.detail) && row.detail !== ws.text) lines.push(row.detail);
       if (row !== null && text(row.error) && word !== "unreadable") lines.push("Last error: " + row.error);
@@ -174,7 +229,7 @@
       if (text(row.delay)) lines.push(row.delay);
       if (text(row.error)) lines.push(word === "unreadable" ? row.error + "." : "Last error: " + row.error);
       if (text(row.detail)) lines.push(row.detail);
-      var s2 = seen("Last seen", row.last_success, row.age, now);
+      var s2 = seenOnce(lines, row.last_success, row.age, now);
       if (s2 !== null) lines.push(s2);
     }
     if (word === null) return freeze({title: "Watch service", status: NA, word: null, tone: "none", needsYou: null, lines: [NA]});
