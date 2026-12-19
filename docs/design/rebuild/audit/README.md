@@ -6,8 +6,8 @@ This page summarises four lists in this folder: `api.md` (the routes), `features
 
 - Routes: 61 rows in `api.md`.
 - Features: 107 rows in `features.md`, covering 103 different names (four features, such as Look up a stock, appear once for the main page and once for Replay). Each has a destination; nothing is dropped.
-- Controls in the three page files: 191 have an `id` (a name the page can find them by): 142 on the main page, 27 on Replay, 22 on Screener. 100 have no `id`: 84, 11 and 5. That is 291. Separately, `controls.md` lists 31 more that scripts create while the page runs (such as the search palette, the Ask bar, the stock page, and some on Replay and Screener).
-- Safety rules: 60 in `safety.md`, S1 to S60.
+- Controls in the three page files: 193 have an `id` (a name the page can find them by): 144 on the main page, 27 on Replay, 22 on Screener. 101 have no `id`: 85, 11 and 5. That is 294 (stage 9 added the main page's `f-off-word` and `apr-confirm-pct`, and one more control without an `id`). Separately, `controls.md` lists 31 more that scripts create while the page runs (such as the search palette, the Ask bar, the stock page, and some on Replay and Screener).
+- Safety rules: 66 in `safety.md`, S1 to S66 (stage 9 added S61 to S66: stopped means no new risk, the word `OFF`, the approvals while stopped, the alert address checks, honest health, and the phone side gaining no settings power).
 - Screenshots: 18, which is nine views at two widths: the main page's seven tabs, Replay and Screener.
 
 ## Things the design's table does not name
@@ -42,12 +42,15 @@ Nothing is dropped without you. These look little used or duplicated.
 
 ## Rules that only the browser enforces
 
-For these four, the server would accept the action if a different screen sent it. If the new screens forgot the rule:
+For these three, the server would accept the action if a different screen sent it. If the new screens forgot the rule (S54, which used to be on this list, is now guarded by the server: see the next section):
 
 - S45, the command palette never sends an order. A new search bar could post a practice order to `/demo` (the Live page refuses). The harm is a surprise practice order, never a real one.
 - S46, browser confirms. A stray click would place a practice order or close a whole practice position. "Forget seen deals" would erase the seen deals, recommendation history and Live account curve with no way back. A Replay sell-all would sell everything at the day's close. Ending a Replay would make it read-only for good. None touches real money.
 - S47, in-page confirm panels. One click would sell the practice position, wipe the practice account and copy your Groww holdings over it, or reset it to starting cash and delete its saved orders. Practice only.
-- S54, safeguards that Settings can change with one save and no server check. Turning off these would remove a safeguard on real orders (since stage 9 the server asks for the typed word `OFF` for each of these moves, and refuses them while trading is stopped: S61, S62): the four buy filters (price band; ASM/GSM, the exchange's extra-surveillance lists; results blackout, no buying just before results; pledges, shares pledged by promoters), the integration check (a daily test that Groww and the data work) and the two Groww stop and sell settings (`GROWW_GTT_STOPS`, `GROWW_SELL_T1`). Switching the market to US removes all the Indian filters and the integration check. Ticking `GROWW_DDPI_CONFIRMED` (you have given Groww the sell authority, DDPI) removes the check before a real sell. The server needs the word `REAL` for any save that leaves automatic real trading on, which includes the save that switches it on; the word `OFF` is now also needed for the safeguard moves above (S62). The word `REAL` is the one rule here that can touch real money.
+
+## Safeguards the server now guards (S54)
+
+- S54, safeguards that Settings can change with one save. Moving one to its less safe position would remove a safeguard on real orders. Before stage 9 the server did not check this; now it asks for the typed word `OFF` for each of these moves and refuses them while trading is stopped (S61, S62): the four buy filters (price band; ASM/GSM, the exchange's extra-surveillance lists; results blackout, no buying just before results; pledges, shares pledged by promoters), the integration check (a daily test that Groww and the data work) and the two Groww stop and sell settings (`GROWW_GTT_STOPS`, `GROWW_SELL_T1`). Switching the market to US removes all the Indian filters and the integration check. Ticking `GROWW_DDPI_CONFIRMED` (you have given Groww the sell authority, DDPI) removes the check before a real sell. The server needs the word `REAL` for any save that leaves automatic real trading on, which includes the save that switches it on; the word `OFF` is now also needed for the safeguard moves above (S62). The word `REAL` is the one rule here that can touch real money.
 
 ## Safety rules with no test, or a test that covers only part
 
@@ -61,7 +64,8 @@ Test covers only part, as each row says:
 - S32: the budget cut-down at offer time has no test of its own.
 - S47: only the sell confirm text, not the two resets.
 - S53: the test uses a stand-in for the buy blocks, so the real wiring is untested.
-- S54: shows only that one Groww setting can be written and the live-orders switch cannot.
+- S54: the Windows reading of a file is covered by the pure judge's tests, not by running a watch on Windows.
+- S64, S65, S66: see their rows (text checks only; two current behaviours awaiting your decision; the phone scan proves absence of names only).
 - S56: covers the response headers and the font list, not the other fixed file lists.
 - S60: checks the state the practice page reports, not an attempted order.
 
@@ -85,7 +89,7 @@ These are gaps, not contradictions.
 
 ## Changed during the audit
 
-One product change was made: you approved fixing the Order mode setting in Settings (`safety.md` row S52; `docs/runbook.md` line 104). As built, the rule is stricter than first described, and this was reported to you.
+One product change was made: you approved fixing the Order mode setting in Settings (`safety.md` row S52; `docs/runbook.md`, section 3, the safety switches table). As built, the rule is stricter than first described, and this was reported to you.
 
 - Any Settings save that leaves automatic real trading on needs you to type `REAL`: turning it on, and every other change while it stays on. A save that changes nothing, or turns it off, needs no word. Without the word nothing is saved.
 - A failed or refused save can no longer erase the settings file. The new file is written aside and swapped in whole, so on failure the old one stays as it was.
