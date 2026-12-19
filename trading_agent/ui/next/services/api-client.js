@@ -9,6 +9,8 @@
 // below (replayPost); a replay read goes only to the exact read patterns (replayGet). The match is exact there too: nothing is trimmed,
 // lower-cased or decoded, so a longer path, a slash on the end, a query on a change, a full URL or an encoded spelling sends nothing.
 // post() and get() still refuse every replay address, because they accept "/api/" paths and the six only.
+// Settings (stage 9) has a third frozen list, apart from both: a change to a setting goes only to one of seven exact addresses (settingsPost), the match is exact there
+// too, and only the settings service asks for it. post(), replayPost() and replayGet() refuse all seven, because none is in the six or the replay words.
 // Nothing is kept in the browser (no storage, no cookies are written here).
 (function () {
   "use strict";
@@ -34,10 +36,23 @@
   var REPLAY_TRIAL = "/replay/api/trial/";
   var REPLAY_READ = /^\/replay\/api\/(?:meta|trials|job\/[1-9][0-9]{0,8}|trial\/[a-z0-9-]{1,40}(?:\/(?:lookup|news|deals|deals-summary|size|cost|tools))?)(?:\?[A-Za-z0-9_\-.=&%,]*)?$/;
 
+  // Settings (stage 9): its own frozen list, apart from the six and from Replay's. A settings change goes only to one of these
+  // seven exact paths (exact match: no trimming, no case change, no decoding, no query). Only services/settings-service.js calls it.
+  var SETTINGS_POSTS = Object.freeze([
+    "/api/settings",
+    "/api/approvals/enable",
+    "/api/approvals/budget",
+    "/api/approvals/max-order",
+    "/api/integration/run",
+    "/api/digest/preview",
+    "/api/reset"
+  ]);
+
   function fail(status, message) { return {status: status, message: message}; }
 
   function okPath(p) { return typeof p === "string" && SAFE.test(p) && !BAD.test(p); }
   function okPost(p) { return typeof p === "string" && POST_PATHS.indexOf(p) >= 0; }
+  function okSettingsPost(p) { return typeof p === "string" && SETTINGS_POSTS.indexOf(p) >= 0; }
   function okReplayRead(p) { return typeof p === "string" && REPLAY_READ.test(p) && !BAD.test(p); }
   // the start address exactly, or the trial prefix, then a slug, one slash and a listed action, and nothing after it
   function okReplayPost(p) {
@@ -46,6 +61,15 @@
     if (p.indexOf(REPLAY_TRIAL) !== 0) return false;
     var parts = p.slice(REPLAY_TRIAL.length).split("/");
     return parts.length === 2 && REPLAY_SLUG.test(parts[0]) && REPLAY_ACTIONS.indexOf(parts[1]) >= 0;
+  }
+
+  // The word the engine says a save still needs, from its JSON {"needs_word": "..."}: exactly "REAL" or "OFF", else null (never another text).
+  function needsWordOf(text) {
+    try {
+      var j = JSON.parse(text);
+      if (j !== null && typeof j === "object" && !Array.isArray(j) && (j.needs_word === "REAL" || j.needs_word === "OFF")) return j.needs_word;
+    } catch (e) { /* not JSON */ }
+    return null;
   }
 
   // The server's own words from its JSON {"error": "..."} when it sent some, else a plain sentence. Never "undefined" or markup.
@@ -67,9 +91,9 @@
       return sendChecked(path, init);
     }
     // the same request for every kind of address; the caller has already checked the path against its own rule
-    function sendChecked(path, init) {
+    function sendChecked(path, init, withWord) {
       var f = "fetch" in opts ? opts.fetch : typeof fetch === "function" ? fetch : undefined;
-      if (typeof f !== "function") return Promise.reject(fail(0, "This browser cannot reach the engine."));
+      if (typeof f !== "function") return Promise.reject(withWord ? {status: 0, message: "This browser cannot reach the engine.", needsWord: null} : fail(0, "This browser cannot reach the engine."));
       var ctl = typeof AbortController === "function" ? new AbortController() : null, timedOut = false, timer = null;
       init.credentials = "same-origin";
       init.redirect = "error";
@@ -84,13 +108,22 @@
         return Promise.resolve(res.text()).then(function (text) { return {ok: res.ok === true, status: status, text: typeof text === "string" ? text : ""}; },
           function () { return {ok: res.ok === true, status: status, text: ""}; });
       }).then(function (r) {
-        if (!r.ok) throw fail(r.status, messageOf(r.text, r.status));
+        if (!r.ok) {
+          var failure = fail(r.status, messageOf(r.text, r.status));
+          if (withWord) failure.needsWord = needsWordOf(r.text);
+          throw failure;
+        }
         try { return JSON.parse(r.text); } catch (e) { throw fail(r.status, "The engine's answer could not be read."); }
       }).catch(function (e) {
-        if (e && typeof e === "object" && typeof e.status === "number" && typeof e.message === "string") throw e;   // already {status, message}
-        throw fail(0, timedOut ? "The engine did not answer in time." : "Could not reach the engine.");
+        var failed = e && typeof e === "object" && typeof e.status === "number" && typeof e.message === "string" ? e : fail(0, timedOut ? "The engine did not answer in time." : "Could not reach the engine.");
+        if (withWord && !("needsWord" in failed)) failed.needsWord = null;
+        throw failed;
       });
-      return Promise.race([request, limit]).then(function (v) { clearTimeout(timer); return v; }, function (e) { clearTimeout(timer); throw e; });
+      return Promise.race([request, limit]).then(function (v) { clearTimeout(timer); return v; }, function (e) {
+        clearTimeout(timer);
+        if (withWord && e && typeof e === "object" && !("needsWord" in e)) e.needsWord = null;
+        throw e;
+      });
     }
 
     return Object.freeze({
@@ -101,6 +134,15 @@
         var text;
         try { text = JSON.stringify(body); } catch (e) { return Promise.reject(fail(0, "The request body could not be written.")); }
         return send(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text});
+      },
+      // a settings change: one of the seven exact paths, a plain-object body; a failure is {status, message, needsWord} with needsWord "REAL", "OFF" or null
+      settingsPost: function (path, body) {
+        var refused = {status: 0, message: REFUSED, needsWord: null};
+        if (!okSettingsPost(path) || !okPath(path)) return Promise.reject(refused);
+        if (body === null || typeof body !== "object" || Array.isArray(body)) return Promise.reject({status: 0, message: "The request body must be an object.", needsWord: null});
+        var text;
+        try { text = JSON.stringify(body); } catch (e) { return Promise.reject({status: 0, message: "The request body could not be written.", needsWord: null}); }
+        return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, true);
       },
       replayGet: function (path) {
         if (!okReplayRead(path)) return Promise.reject(fail(0, REFUSED));
@@ -117,7 +159,7 @@
   }
 
   var base = create();
-  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, create: create, TIMEOUT_MS: TIMEOUT_MS});
+  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, create: create, TIMEOUT_MS: TIMEOUT_MS});
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Api = api; }
 })();

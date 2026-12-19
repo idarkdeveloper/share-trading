@@ -252,9 +252,9 @@ acheck("api client: any other POST path is refused with the plain message and se
 check("api client: the module and its clients cannot be re-configured from outside", () => {
   const Api = A_api(), c = Api.create({});
   assert.ok(Object.isFrozen(Api) && Object.isFrozen(c));
-  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "create", "get", "post", "replayGet", "replayPost"]);   // stage 8: the two replay methods are the only additions
+  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "create", "get", "post", "replayGet", "replayPost", "settingsPost"]);   // stage 8: the two replay methods; stage 9: settingsPost
   for (const o of [Api, c]) { const before = o.post; try { o.post = () => 0; o.extra = 1; delete o.get; } catch (e) { /* frozen */ } assert.strictEqual(o.post, before); assert.ok(!("extra" in o) && typeof o.get === "function"); }
-  assert.ok(!("POST_PATHS" in Api) && !("allow" in Api) && !("paths" in Api) && !("REPLAY_ACTIONS" in Api) && !("REPLAY_CREATE" in Api));
+  assert.ok(!("POST_PATHS" in Api) && !("allow" in Api) && !("paths" in Api) && !("REPLAY_ACTIONS" in Api) && !("REPLAY_CREATE" in Api) && !("SETTINGS_POSTS" in Api));
 });
 acheck("api client: GET and POST send what the server requires, and nothing is stored in the browser", async () => {
   const Api = A_api(), f = fakeFetch(reply(200, {ok: true, n: 1})), c = Api.create({fetch: f});
@@ -575,7 +575,7 @@ const POST_ALLOW = {"app.js": ["/api/kill-switch"], "services/portfolio-service.
 // "_" or "-" (so "/api/orders" and "/api/order-x" are other names).
 const BANNED = ["/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
   "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api",
-  "/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run"];
+  "/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run", "/api/digest/preview"];
 const BANNED_ORDER = /\/api\/order(?![A-Za-z0-9_\-])/;
 // Stage 7 (the Strategy lab is read-only): the four research POSTs, the jobs list and the integration run (the last five in BANNED) are named nowhere either. "/api/screen" counts
 // whatever follows it unless that is a letter, digit, "_" or "-" (so "/api/screener" and "/api/screen-x" are other names). The paper accounts read
@@ -584,7 +584,12 @@ const BANNED_SCREEN = /\/api\/screen(?![A-Za-z0-9_\-])/;
 // a route built from pieces ("/api/" + "backtest", "/api" + "/jobs", "/api/${x}") cannot be read as a name, so "/api/" or "/api" ending a literal is refused
 // on every line that is not a comment (the Api client's own comment explains its rule in words)
 const BANNED_JOIN = /\/api\/?(?=["'`]|\$\{)/;
-const bannedIn = (text) => BANNED.filter((b) => text.includes(b)).concat(BANNED_ORDER.test(text) ? ["/api/order"] : [], BANNED_SCREEN.test(text) ? ["/api/screen"] : [],
+// Settings (stage 9, part C): seven of the names above are the seven sending addresses of the third frozen list; two files may write them (the Api client, in its list, and the settings service,
+// in its seven calls) and every rule about where and how is in the Settings section below. Nowhere else.
+const SETTINGS_PATHS = ["/api/settings", "/api/approvals/enable", "/api/approvals/budget", "/api/approvals/max-order", "/api/integration/run", "/api/digest/preview", "/api/reset"];
+const SETTINGS_SERVICE = "services/settings-service.js";
+const SETTINGS_FILES = ["services/api-client.js", SETTINGS_SERVICE];
+const bannedIn = (text, rel) => BANNED.filter((b) => text.includes(b) && !(SETTINGS_FILES.includes(rel) && SETTINGS_PATHS.includes(b))).concat(BANNED_ORDER.test(text) ? ["/api/order"] : [], BANNED_SCREEN.test(text) ? ["/api/screen"] : [],
   text.split("\n").some((l) => !l.trim().startsWith("//") && BANNED_JOIN.test(l)) ? ["a route built from pieces"] : []);
 // The one place the six POST paths may be written in services/api-client.js: a single frozen list, each path once, nothing else in it.
 // Everywhere else in that file the paths (and "/api/approvals/") must not appear; this is the only allowed location for them.
@@ -601,10 +606,31 @@ function apiListProblems(text) {
   if (lits === null) problems.push(API_CLIENT + ": the POST_PATHS list holds something other than plain string literals");
   else if (lits.slice().sort().join("|") !== POST_PATHS.slice().sort().join("|")) problems.push(API_CLIENT + ": the POST_PATHS list is not exactly the six allowed paths: " + lits.join(", "));
   for (const lit of POST_PATHS) if (rest.includes(lit)) problems.push(API_CLIENT + ": names " + lit + " outside the POST_PATHS list");
-  return {problems, rest};
+  return {problems: problems.concat(settingsListProblems(text)), rest: rest.replace(SETTINGS_LIST, "")};
 }
-// the text the generic rules read for a file: api-client.js without its list
-const scanText = (rel, text) => (rel === API_CLIENT ? text.replace(POST_LIST, "") : text);
+// the third list: one frozen SETTINGS_POSTS of exactly the seven paths, written once, used only as .indexOf(, and the seven written nowhere else in the file
+const SETTINGS_LIST = /var SETTINGS_POSTS = Object\.freeze\(\[([^\]]*)\]\);/g;
+function settingsListProblems(api) {
+  const found = Array.from(api.matchAll(SETTINGS_LIST));
+  if (found.length !== 1 || countOf(api, "var SETTINGS_POSTS") !== 1) return [API_CLIENT + ": needs exactly one `var SETTINGS_POSTS = Object.freeze([...]);` (found " + found.length + ")"];
+  const problems = [], body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
+  if (lits === null) problems.push(API_CLIENT + ": the SETTINGS_POSTS list holds something other than plain string literals");
+  else if (lits.length !== 7 || lits.slice().sort().join("|") !== SETTINGS_PATHS.slice().sort().join("|")) problems.push(API_CLIENT + ": the SETTINGS_POSTS list is not exactly the seven allowed paths: " + body.trim());
+  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "");
+  for (const line of rest.split("\n")) {
+    if (line.trim().startsWith("//")) continue;
+    const re = /SETTINGS_POSTS/g; let m;
+    while ((m = re.exec(line)) !== null) if (!line.slice(re.lastIndex).startsWith(".indexOf(")) problems.push(API_CLIENT + ": SETTINGS_POSTS used other than as .indexOf(");
+  }
+  for (const lit of SETTINGS_PATHS) if (rest.includes(lit)) problems.push(API_CLIENT + ": names " + lit + " outside the SETTINGS_POSTS list");
+  rest.split("\n").forEach((line, i) => {   // the method is defined once and exported once, and held in no variable
+    if (!line.trim().startsWith("//") && line.replace("settingsPost: function (path, body) {", "").replace("settingsPost: base.settingsPost", "").includes("settingsPost")) problems.push(API_CLIENT + ":" + (i + 1) + ": settingsPost is used other than as its definition and its export");
+  });
+  if (countOf(rest, "settingsPost: function (path, body) {") !== 1 || countOf(rest, "settingsPost: base.settingsPost") !== 1) problems.push(API_CLIENT + ": settingsPost must be defined once and exported once");
+  return problems;
+}
+// the text the generic rules read for a file: api-client.js without its two lists
+const scanText = (rel, text) => (rel === SETTINGS_SERVICE ? text.replace(SETTINGS_CALL_G, "") : rel === API_CLIENT ? text.replace(POST_LIST, "").replace(SETTINGS_LIST, "") : text);
 const APPROVALS_ROOT = "/api/approvals/";
 const ALLOWED_CALL = new RegExp('post\\("(' + APPROVAL_LITERALS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')"\\s*[,)]', "g");
 const WRAPPER_KEY = "post: function (path, body)";
@@ -691,7 +717,8 @@ const REACH = ["\\bownerDocument\\b", "\\bdefaultView\\b", "\\bgetRootNode\\b", 
   "\\bset(?:Timeout|Interval)\\s*\\(\\s*(?!function\\b|f\\s*,)", "(?:<\\s*[fF][oO])", "\\b[fF][oO][rR][mM]\\b", "\\bmethod\\b", "(?<![\\w-])method\\s*=", "(?<![\\w-])action\\s*=", "\\benctype\\b",
   "\\bformaction\\b", "\\brequestSubmit\\b", "\\b__proto__\\b", "\\b(?:getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptors?|getOwnPropertyNames|getOwnPropertySymbols|defineProperty|defineProperties|__defineGetter__|__lookupGetter__)\\b"];
 const SCREENER_BRACKETS = Object.assign(JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "screener_scan_brackets.json"), "utf8")),
-  JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "health_scan_brackets.json"), "utf8")));   // System health's pairs are in their own file
+  JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "health_scan_brackets.json"), "utf8")),   // System health's pairs are in their own file
+  JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "settings_scan_brackets.json"), "utf8")));   // and so are Settings'
 const BRACKET_OPEN = /(\b(?!(?:return|case|in|of|typeof|else|do|void|throw|new|delete|yield|var|let|const)\b)\w+|[)\]])\s*\[/g;
 function bracketsOf(code) {   // every bracket access in code as a text with no spaces (`rows[i]`), or null for one that never closes
   const found = []; let m; BRACKET_OPEN.lastIndex = 0;
@@ -739,7 +766,7 @@ function screenerScan(rel, text, linkNames) {
   linkNames = linkNames || SCREENER_LINK_NAMES;
   let [outside, inside, problems] = screenerBlock(rel, text);
   if (problems.length) return problems;
-  for (const [where, exact] of SCREENER_ALLOWED[rel] || HEALTH_ALLOWED[rel] || []) {
+  for (const [where, exact] of SCREENER_ALLOWED[rel] || HEALTH_ALLOWED[rel] || SETTINGS_ALLOWED[rel] || []) {
     const target = where === "outside" ? outside : inside;
     if (target.split(exact).length !== 2) { problems.push(rel + ": the allowed text " + JSON.stringify(exact.slice(0, 40)) + " must stand exactly once " + (where === "outside" ? "outside" : "in") + " the block"); continue; }
     if (where === "outside") outside = outside.split(exact).join(" "); else inside = inside.split(exact).join(" ");
@@ -833,10 +860,71 @@ function healthProblems(files) {
   return problems;
 }
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
+// Settings (stage 9, part C), the same rules as tests/test_next_shell.py: the third frozen list of sending addresses. The Api client holds one frozen SETTINGS_POSTS of exactly the seven paths, used only as
+// .indexOf(; settingsPost, SETTINGS_POSTS and the seven paths are named in no file but the Api client and services/settings-service.js (comments included); in the service every Api call is
+// Api.settingsPost("<one of the seven>", body), each once, and nothing in it reads or names another address; SettingsService is named only in the service, pages/settings*.js and pages/health.js;
+// a settings page file holds none of post(, settingsPost, replayPost, replayGet, Api., fetch, /api/, storage, <form, <iframe, names no service but SettingsService, goes through the long scan, and writes
+// a typed word only as the `typed:` option of a dialog; the four typed words are written once each, as the service's four constants; no Settings file names the real-orders setting.
+const SETTINGS_PAGE = /^pages\/settings[^/]*\.js$/;
+const SETTINGS_CALL_SRC = 'Api\\.settingsPost\\("(' + SETTINGS_PATHS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')", body\\)';
+const SETTINGS_CALL = new RegExp("^" + SETTINGS_CALL_SRC), SETTINGS_CALL_G = new RegExp(SETTINGS_CALL_SRC, "g");
+const SETTINGS_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b/;
+const SETTINGS_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe/i;
+const SETTINGS_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"));
+const SETTINGS_LINK_NAMES = ["Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView"];
+const SETTINGS_NAMES = ["settingsPost", "SETTINGS_POSTS"].concat(SETTINGS_PATHS);
+const SETTINGS_REAL_ORDERS = /groww_live_orders/i;
+const SETTINGS_WORDS_LINE = 'var WORD_REAL = "REAL", WORD_OFF = "OFF", WORD_ENABLE = "ENABLE", WORD_RAISE = "RAISE";';
+const SETTINGS_NAME_OK = /^(?:services\/settings-service\.js|pages\/settings[^/]*\.js|pages\/health\.js)$/;
+const settingsWords = (text) => Array.from(text.matchAll(/(["'])(REAL|OFF|ENABLE|RAISE)\1/g));
+const SETTINGS_ALLOWED = {
+  [SETTINGS_SERVICE]: [["outside", "function create(Base) {"], ["outside", "var Api = Base;"], ["outside", "var Slow = clientOf(Base);"],
+    ["outside", 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }']]
+    .concat(SETTINGS_PATHS.filter((p) => p !== "/api/digest/preview").map((p) => ["outside", 'return Api.settingsPost("' + p + '", body);']),
+      [["outside", 'function clientOf(Base) {\n    if (Base && typeof Base.create === "function") return Base.create({timeoutMs: LIMIT_MS});\n    return Base;\n  }'], ["outside", 'var api = create(link("Api", "./api-client.js"));']])
+};
+const SETTINGS_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "settings_scan_cases.json"), "utf8"));
+function settingsProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    const text = files[rel];
+    if (!SETTINGS_FILES.includes(rel)) for (const name of SETTINGS_NAMES) if (text.includes(name)) problems.push(rel + ": names " + name);
+    if (!SETTINGS_NAME_OK.test(rel) && text.includes("SettingsService")) problems.push(rel + ": names SettingsService");
+    if (rel === SETTINGS_SERVICE || SETTINGS_PAGE.test(rel)) { const m = SETTINGS_REAL_ORDERS.exec(text); if (m) problems.push(rel + ": names " + m[0]); }
+    if (SETTINGS_PAGE.test(rel)) {
+      const m = SETTINGS_PAGE_BANNED.exec(text) || SETTINGS_PAGE_BANNED_MORE.exec(screenerBlock(rel, text)[0]);
+      if (m) problems.push(rel + ": a settings page file names " + m[0]);
+      problems.push(...screenerScan(rel, text, SETTINGS_LINK_NAMES));
+      text.split("\n").forEach((line, i) => {   // a typed word is written only as the `typed:` option of a dialog
+        for (const w of settingsWords(line)) if (!/\btyped\s*:\s*$/.test(line.slice(0, w.index))) problems.push(rel + ":" + (i + 1) + ": the word " + w[2] + " outside a `typed:` option");
+      });
+    }
+  }
+  const svc = files[SETTINGS_SERVICE];
+  if (svc === undefined) return problems.concat([SETTINGS_SERVICE + ": missing"]);
+  problems.push(...screenerScan(SETTINGS_SERVICE, svc, []));
+  const banned = SETTINGS_SERVICE_BANNED.exec(svc);
+  if (banned) problems.push(SETTINGS_SERVICE + ": names " + banned[0]);
+  const seen = [];
+  svc.split("\n").forEach((line, i) => {   // (every line, comment lines included)
+    const re = /\bApi\s*\.\s*(\w+)/g; let m;
+    while ((m = re.exec(line)) !== null) {
+      const call = SETTINGS_CALL.exec(line.slice(m.index));
+      if (m[1] !== "settingsPost" || call === null) problems.push(SETTINGS_SERVICE + ":" + (i + 1) + ': an Api call that is not Api.settingsPost("<one of the seven>", body)');
+      else seen.push(call[1]);
+    }
+    const sp = /settingsPost/g;
+    while ((m = sp.exec(line)) !== null) if (!(line.slice(Math.max(m.index - 4, 0), m.index) === "Api." && SETTINGS_CALL.test(line.slice(m.index - 4)))) problems.push(SETTINGS_SERVICE + ":" + (i + 1) + ": settingsPost is not one of the seven allowed calls");
+    if (line.replace(SETTINGS_CALL_G, "").includes("/api/")) problems.push(SETTINGS_SERVICE + ":" + (i + 1) + ": names an address other than as one of the seven calls");
+  });
+  if (JSON.stringify(seen.slice().sort()) !== JSON.stringify(SETTINGS_PATHS.slice().sort())) problems.push(SETTINGS_SERVICE + ": needs exactly one Api.settingsPost of each of the seven paths (found " + JSON.stringify(seen.slice().sort()) + ")");
+  if (JSON.stringify(settingsWords(svc).map((w) => w[2]).sort()) !== JSON.stringify(["ENABLE", "OFF", "RAISE", "REAL"]) || countOf(svc, SETTINGS_WORDS_LINE) !== 1) problems.push(SETTINGS_SERVICE + ": the four typed words must each be written once, as the four constants");
+  return problems;
+}
 // Review of tasks 9 and 10 (the same rules as tests/test_next_shell.py): text scans cannot be complete, so these close the bypasses the review found, in the two services and in every page file
 // of the Screener and of System health, on EVERY line (comment lines included): no backtick, no backslash-u or backslash-x escape; services: no arguments, spread or rest, Object enumeration,
 // Array.from, .find( or .filter(; pages: no arguments, spread, Object enumeration, Object.assign onto a linked script, and inside the registration block the word IDEV only on exact lines.
-const HARD_SERVICE = /^services\/(?:screener|health)-service\.js$/, HARD_PAGE = /^pages\/(?:screener|health)[^/]*\.js$/;
+const HARD_SERVICE = /^services\/(?:screener|health|settings)-service\.js$/, HARD_PAGE = /^pages\/(?:screener|health|settings)[^/]*\.js$/;
 const HARD_ANY = /`|\\[ux][0-9A-Fa-f{]/;
 const HARD_SERVICE_BANNED = /\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(/;
 const HARD_PAGE_BANNED = /\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bObject\s*\.\s*assign\s*\(\s*link\b/;
@@ -865,7 +953,7 @@ function postProblems(files) {
   const problems = [];
   for (const rel of Object.keys(files).sort()) {
     const raw = files[rel];
-    for (const b of bannedIn(raw)) problems.push(rel + ": names " + b);   // read on the whole file, the list included
+    for (const b of bannedIn(raw, rel)) problems.push(rel + ": names " + b);   // read on the whole file, the lists included
     let text = raw;
     if (rel === API_CLIENT) { const r = apiListProblems(raw); problems.push(...r.problems); text = r.rest; }
     if (rel.endsWith(".html")) {   // the same network rule as the scripts, and no script of its own and no inline handler
@@ -873,6 +961,7 @@ function postProblems(files) {
       for (const t of raw.match(SCRIPT_TAG) || []) if (!/\bsrc\s*=/i.test(t)) problems.push(rel + ": a <script> without src");
       if (INLINE_HANDLER.test(raw)) problems.push(rel + ": an on<event>= attribute");
     }
+    if (rel === SETTINGS_SERVICE) text = scanText(rel, raw);   // its seven calls are rules of the Settings section; what is left once they are taken out must not name the approvals root
     if (text.includes(APPROVALS_ROOT)) {
       if (rel !== APPROVALS) problems.push(rel + ": names " + APPROVALS_ROOT);
       else text.split("\n").forEach((line, i) => {   // what is left once the three allowed calls are taken out must not name it
@@ -895,7 +984,7 @@ function postProblems(files) {
       }
     });
   }
-  return problems.concat(replayProblems(files), screenerProblems(files), healthProblems(files), hardProblems(files));
+  return problems.concat(replayProblems(files), screenerProblems(files), healthProblems(files), settingsProblems(files), hardProblems(files));
 }
 function postLiterals(text) {
   const out = new Set(), re = /\bpost\("([^"\\]+)"/g; let m;
@@ -917,7 +1006,7 @@ check("source scan: the only POST literals under next/ are the allow-list, per f
   assert.deepStrictEqual(postLiterals(files[APPROVALS]), APPROVAL_LITERALS.slice().sort());
   assert.deepStrictEqual(APPROVAL_LITERALS.map((l) => files[APPROVALS].split('post("' + l + '"').length - 1), [1, 1, 1]);   // one call each
   assert.deepStrictEqual(Object.keys(files).filter((k) => scanText(k, files[k]).includes(APPROVALS_ROOT)), [APPROVALS]);
-  assert.deepStrictEqual(Object.keys(files).filter((k) => bannedIn(files[k]).length > 0), []);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => bannedIn(files[k], k).length > 0), []);
   // the six paths: each once, in the one frozen list of the Api client, and the list holds exactly them
   assert.deepStrictEqual(apiListProblems(files[API_CLIENT]).problems, []);
   assert.deepStrictEqual(POST_PATHS.map((l) => files[API_CLIENT].split('"' + l + '"').length - 1), [1, 1, 1, 1, 1, 1]);
@@ -1152,7 +1241,7 @@ check("source scan: the screener route is named in the screener service alone, a
   assert.strictEqual(code.split(SCREENER_ROUTE).length - 1, 1); assert.strictEqual(code.match(new RegExp(SCREENER_CALL.source, "g")).length, 1);
   const api = files[API_CLIENT];
   assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);
-  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS"]);   // two frozen lists, no third
+  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS"]);   // three frozen lists (the third is Settings', stage 9), no fourth
   assert.ok(!/screener/i.test(api), "the Api client names no screener address");
 });
 // Round 2: every way the review found to send from the Screener with the page's own words in pieces (the same list as _BYPASS_PAGE and _BYPASS_SERVICE in tests/test_next_shell.py).
@@ -1386,7 +1475,7 @@ check("source scan: the health service is four gets and nothing else, and no hea
   assert.deepStrictEqual((code.match(new RegExp(HEALTH_CALL.source, "g")) || []).map((s) => HEALTH_CALL.exec(s)[1]).sort(), HEALTH_PATHS.slice().sort());
   assert.strictEqual((code.match(/\bApi\s*\./g) || []).length, 4); assert.deepStrictEqual(code.match(/"(\/api\/[^"]*)"/g).map((s) => s.slice(1, -1)), HEALTH_PATHS);
   const api = files[API_CLIENT];
-  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS"]);
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS"]);
   assert.ok(!/health/i.test(api.replace(/\/\/ /g, "")), "the Api client names no health address");
   assert.deepStrictEqual(Object.keys(files).filter((k) => HEALTH_PAGE.test(k) && files[k].includes("/api/")), []);
 });
@@ -1616,19 +1705,115 @@ acheck("show() wiring: on #replay the badge and .shell[data-context=replay] are 
   } finally { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete global[k]; else global[k] = saved[k]; } }
 });
 
+// ---- Settings (stage 9, part C): the third list of sending addresses (the same cases as tests/test_next_shell.py; the one-line cases are read from tests/settings_scan_cases.json, the same file) ----
+check("source scan: the settings sends are exactly the seven, and only the Api client and the settings service name them", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(settingsProblems(files), []); assert.deepStrictEqual(postProblems(files), []);
+  const api = files[API_CLIENT], found = Array.from(api.matchAll(SETTINGS_LIST));
+  assert.deepStrictEqual(settingsListProblems(api), []); assert.strictEqual(found.length, 1); assert.strictEqual(countOf(api, "var SETTINGS_POSTS"), 1);
+  assert.deepStrictEqual(Array.from(found[0][1].matchAll(/"([^"]+)"/g)).map((m) => m[1]), SETTINGS_PATHS);
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);
+  assert.deepStrictEqual(Array.from(api.matchAll(REPLAY_DEF))[0][1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1)), REPLAY_WORDS);
+  assert.deepStrictEqual(SETTINGS_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1, 1]);
+  for (const name of ["settingsPost"].concat(SETTINGS_PATHS)) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), SETTINGS_FILES.slice().sort(), name);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SETTINGS_POSTS")), [API_CLIENT]);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SettingsService")), [SETTINGS_SERVICE]);
+  assert.ok(!api.includes("/api/groww-test") && !files[SETTINGS_SERVICE].includes("/api/groww-test"));
+  const svc = files[SETTINGS_SERVICE], code = svc.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.deepStrictEqual((code.match(/Api\.settingsPost\([^)]*\)/g) || []).map((c) => SETTINGS_CALL.exec(c)[1]).sort(), SETTINGS_PATHS.slice().sort());
+  assert.strictEqual((code.match(/\bApi\s*\./g) || []).length, 7); assert.strictEqual(countOf(code, "settingsPost"), 7);
+  assert.deepStrictEqual((code.match(/"(\/api\/[^"]*)"/g) || []).map((x) => x.slice(1, -1)).sort(), SETTINGS_PATHS.slice().sort());
+  assert.strictEqual(countOf(svc, SETTINGS_WORDS_LINE), 1); assert.strictEqual(settingsWords(svc).length, 4);
+  assert.ok(!/\b(?:get|post|replayPost|replayGet)\s*\(/.test(code) && !svc.includes("fetch"));
+});
+const SETTINGS_TEXT_API = {
+  "an eighth path in the list": (a) => a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/groww-test"\n'),
+  "an eighth path, the kill switch": (a) => a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/kill-switch"\n'),
+  "an eighth path, an approvals action": (a) => a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/approvals/approve"\n'),
+  "a path dropped": (a) => a.replace('    "/api/digest/preview",\n', ""),
+  "a path changed": (a) => a.replace('"/api/reset"', '"/api/resets"'),
+  "a path changed to a longer one": (a) => a.replace('"/api/settings"', '"/api/settings/"'),
+  "a path changed in case": (a) => a.replace('"/api/settings"', '"/api/Settings"'),
+  "a path twice, another dropped": (a) => a.replace('    "/api/digest/preview",\n', '    "/api/reset",\n'),
+  "a path swapped for a query": (a) => a.replace('"/api/settings"', '"/api/settings?x=1"'),
+  "an expression in the list": (a) => a.replace('"/api/reset"', '"/api/re" + "set"'),
+  "a single-quoted path": (a) => a.replace('"/api/reset"', "'/api/reset'"),
+  "the list not frozen": (a) => a.replace("var SETTINGS_POSTS = Object.freeze([", "var SETTINGS_POSTS = (["),
+  "the list written twice": (a) => a + '\nvar SETTINGS_POSTS = Object.freeze(["/api/settings"]);\n',
+  "the list gone": (a) => a.replace(SETTINGS_LIST, ""),
+  "the list used other than as indexOf": (a) => a.replace("SETTINGS_POSTS.indexOf(p) >= 0", "SETTINGS_POSTS.slice().indexOf(p) >= 0"),
+  "the list used as a whole": (a) => a.replace("SETTINGS_POSTS.indexOf(p) >= 0", "SETTINGS_POSTS.length > 0"),
+  "the six-path list given a settings path": (a) => a.replace('    "/api/approvals/reject"\n', '    "/api/approvals/reject",\n    "/api/settings"\n')
+};
+check("source scan, by mutation: every way round the settings list fails", () => {
+  const base = nextFiles(), stub0 = Object.assign({}, base, {"pages/settings.js": HEALTH_STUB, "pages/settings-model.js": HEALTH_STUB});
+  assert.deepStrictEqual(postProblems(base), []); assert.deepStrictEqual(postProblems(stub0), [], "the stub page files are clean, so every case fails on its own line");
+  const put = (rel, text) => Object.assign({}, stub0, {[rel]: text});
+  const variant = (target, line) => {
+    if (target === "service") return put(SETTINGS_SERVICE, stub0[SETTINGS_SERVICE] + "\n" + line + "\n");
+    if (target === "page") return put("pages/settings.js", HEALTH_STUB + "\n" + line + "\n");
+    if (target === "model") return put("pages/settings-model.js", HEALTH_STUB + "\n" + line + "\n");
+    const rel = target === "api-client" ? API_CLIENT : target.slice(target.indexOf(":") + 1);
+    return put(rel, stub0[rel] + "\n" + line + "\n");
+  };
+  const bads = {};
+  for (const [name, target, line] of SETTINGS_CASES) bads[name] = variant(target, line);
+  assert.ok(SETTINGS_CASES.length >= 100 && Object.keys(bads).length === SETTINGS_CASES.length);
+  for (const [name, edit] of Object.entries(SETTINGS_TEXT_API)) { const edited = edit(base[API_CLIENT]); assert.notStrictEqual(edited, base[API_CLIENT], name); bads[name] = put(API_CLIENT, edited); }
+  const svc = base[SETTINGS_SERVICE], one = 'return Api.settingsPost("/api/reset", body);';
+  assert.ok(svc.includes(one));
+  Object.assign(bads, {
+    "a call taken out of the service": put(SETTINGS_SERVICE, svc.replace(one, () => "return Promise.resolve({});")),
+    "a call to another path in the service": put(SETTINGS_SERVICE, svc.replace(one, () => 'return Api.settingsPost("/api/groww-test", body);')),
+    "a call with a computed path in the service": put(SETTINGS_SERVICE, svc.replace(one, () => "return Api.settingsPost(path, body);")),
+    "a call whose body is not the variable": put(SETTINGS_SERVICE, svc.replace(one, () => 'return Api.settingsPost("/api/reset", {x: 1});')),
+    "the preview call changed": put(SETTINGS_SERVICE, svc.replace('function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }', () => 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body, 1); }')),
+    "the service without its block": put(SETTINGS_SERVICE, svc.replace("//#region registration", "//").replace("//#endregion registration", "//")),
+    "the service missing": (() => { const o = Object.assign({}, stub0); delete o[SETTINGS_SERVICE]; return o; })(),
+    "a typed word dropped from the constants": put(SETTINGS_SERVICE, svc.replace('WORD_OFF = "OFF", ', "")),
+    "a typed word changed": put(SETTINGS_SERVICE, svc.replace('"RAISE"', '"raise"')),
+    "a settings page file whose block markers are gone": put("pages/settings-x.js", HEALTH_STUB.replace("//#region registration", "//").replace("//#endregion registration", "//")),
+    "a settings page file with a second block": put("pages/settings-x.js", HEALTH_STUB + "\n//#region registration\nvar z = 1;\n//#endregion registration\n"),
+    "the settings address built from pieces in another page": put("pages/overview.js", base["pages/overview.js"] + '\nvar u = "/api/" + "settings";\n'),
+    "the reset address built from pieces in the overview": put("pages/overview.js", base["pages/overview.js"] + '\nvar u = "/api/" + "reset";\n')
+  });
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  for (const rel of Object.keys(base).filter((r) => SETTINGS_PAGE.test(r))) {
+    assert.deepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel]})), [], rel);
+    for (const [name, target, line] of SETTINGS_CASES) if (target === "page" || target === "model") assert.notDeepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"})), [], name + " (the real " + rel + ")");
+  }
+  assert.deepStrictEqual(postProblems(put("pages/settings.js", HEALTH_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n')), []);
+  assert.deepStrictEqual(postProblems(put("pages/settings-model.js", HEALTH_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n")), []);
+  assert.deepStrictEqual(postProblems(put(SETTINGS_SERVICE, svc + "\n// a comment about the six cards\n")), []);
+  assert.deepStrictEqual(postProblems(put(API_CLIENT, base[API_CLIENT] + "\n// the third list is for the settings service alone\n")), []);
+  assert.deepStrictEqual(postProblems(put("pages/health.js", base["pages/health.js"])), []);
+  assert.deepStrictEqual(postProblems(put("pages/overview.js", base["pages/overview.js"] + '\nvar a = "/api/orders";\n')), []);
+  assert.deepStrictEqual(apiListProblems(base[API_CLIENT]).problems, []);
+  assert.notDeepStrictEqual(postProblems(put("pages/overview.js", 'IDEV.Api.post("/api/settings", {});')), []);
+  assert.notDeepStrictEqual(postProblems(put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/other"\n'))), []);
+});
+check("shell: the settings service loads after the client, before the state scripts and the shell, once", () => {
+  const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/health-service.js", "services/settings-service.js", "state/loader.js", "app.js", "pages/gallery.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/settings-service.js\"").length - 1, 1);
+});
+
 const HARD_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "hard_scan_cases.json"), "utf8"));
 const HARD_REQUIRED = ["S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8"];
-check("shell: the review's bypasses fail on the health service, on a health page file and on a Screener page file (the same cases as the Python scan)", () => {
-  const base = nextFiles(), svc = HEALTH_SERVICE, mark = "  function create(Api) {\n";
+check("shell: the review's bypasses fail on the health service, the settings service and a page of each kind (the same cases as the Python scan)", () => {
+  const base = nextFiles();
   assert.deepStrictEqual(postProblems(base), []);
-  assert.deepStrictEqual(postProblems(Object.assign({}, base, {"pages/health.js": HEALTH_STUB, "pages/screener-x.js": HEALTH_STUB})), [], "the clean stubs are clean");
+  assert.deepStrictEqual(postProblems(Object.assign({}, base, {"pages/health.js": HEALTH_STUB, "pages/screener-x.js": HEALTH_STUB, "pages/settings-x.js": HEALTH_STUB})), [], "the clean stubs are clean");
   assert.ok(HARD_REQUIRED.every((k) => HARD_CASES.some((c) => c[0].split(" ")[0] === k)));
   const missed = [];
   for (const [name, kind, code] of HARD_CASES) {
     const [blk, out] = kind === "page-block+outside" ? code : ["", code];
-    assert.ok(base[svc].includes(mark));
-    const variants = {"the health service": Object.assign({}, base, {[svc]: base[svc].replace(mark, () => mark + (blk ? blk + "\n" : "") + out + "\n")})};
-    for (const [where, rel] of [["a health page file", "pages/health.js"], ["a Screener page file", "pages/screener-x.js"]]) {
+    const variants = {};
+    for (const [where, svc, mark] of [["the health service", HEALTH_SERVICE, "  function create(Api) {\n"], ["the settings service", SETTINGS_SERVICE, "  function create(Base) {\n"]]) {
+      assert.ok(base[svc].includes(mark));
+      variants[where] = Object.assign({}, base, {[svc]: base[svc].replace(mark, () => mark + (blk ? blk + "\n" : "") + out + "\n")});
+    }
+    for (const [where, rel] of [["a health page file", "pages/health.js"], ["a Settings page file", "pages/settings-x.js"], ["a Screener page file", "pages/screener-x.js"]]) {
       const stub = HEALTH_STUB.replace("  //#endregion registration", () => (blk ? blk + "\n" : "") + "  //#endregion registration").replace('  publish("HealthStub"', () => out + '\n  publish("HealthStub"');
       variants[where] = Object.assign({}, base, {"pages/health.js": HEALTH_STUB}, {[rel]: stub});
     }

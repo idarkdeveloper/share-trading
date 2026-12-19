@@ -199,7 +199,12 @@ POST_ALLOW = {"app.js": {"/api/kill-switch"}, "services/portfolio-service.js": {
 # (so "/api/orders" and "/api/order-x" are other names)
 BANNED = ("/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
           "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api",
-          "/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run")
+          "/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run", "/api/digest/preview")
+# Settings (stage 9, part C): seven of the banned names above are the seven sending addresses of the third frozen list. They may be written in two files only, the Api client
+# (once, in the list) and the settings service (once each, in its seven calls); every rule about where and how is in the Settings section below. Nowhere else.
+SETTINGS_PATHS = ["/api/settings", "/api/approvals/enable", "/api/approvals/budget", "/api/approvals/max-order", "/api/integration/run", "/api/digest/preview", "/api/reset"]
+SETTINGS_SERVICE = "services/settings-service.js"
+SETTINGS_FILES = ("services/api-client.js", SETTINGS_SERVICE)
 BANNED_ORDER = re.compile(r"/api/order(?![A-Za-z0-9_\-])")
 # Stage 7 (the Strategy lab is read-only): the four research POSTs, the jobs list and the integration run (last five in BANNED) are named nowhere either. "/api/screen" counts whatever
 # follows it unless that is a letter, digit, "_" or "-" (so "/api/screener" and "/api/screen-x" are other names). The paper accounts read
@@ -210,8 +215,9 @@ BANNED_SCREEN = re.compile(r"/api/screen(?![A-Za-z0-9_\-])")
 BANNED_JOIN = re.compile(r"/api/?(?=[\"'`]|\$\{)")
 
 
-def _banned_in(text):
-    out = [b for b in BANNED if b in text] + (["/api/order"] if BANNED_ORDER.search(text) else []) + (["/api/screen"] if BANNED_SCREEN.search(text) else [])
+def _banned_in(text, rel=""):
+    """The banned names in a file's text. The seven settings addresses are banned too, except in the two files that may name them (rules for those are in the Settings section)."""
+    out = [b for b in BANNED if b in text and not (rel in SETTINGS_FILES and b in SETTINGS_PATHS)] + (["/api/order"] if BANNED_ORDER.search(text) else []) + (["/api/screen"] if BANNED_SCREEN.search(text) else [])
     if any(BANNED_JOIN.search(line) for line in text.split("\n") if not line.strip().startswith("//")):
         out.append("a route built from pieces")
     return out
@@ -225,8 +231,11 @@ POST_LIST = re.compile(r"var POST_PATHS = Object\.freeze\(\[([^\]]*)\]\);")
 LIST_BODY = re.compile(r'\s*"[^"\n]+"(\s*,\s*"[^"\n]+")*\s*')
 
 
+SETTINGS_LIST = re.compile(r"var SETTINGS_POSTS = Object\.freeze\(\[([^\]]*)\]\);")
+
+
 def _api_list_problems(text):
-    """Returns (problems, rest): rest is the file text with the list taken out, which is what the other rules then read."""
+    """Returns (problems, rest): rest is the file text with the six-path list and the settings list taken out, which is what the other rules then read."""
     found = POST_LIST.findall(text)
     if len(found) != 1:
         return [f"{API_CLIENT}: needs exactly one `var POST_PATHS = Object.freeze([...]);` (found {len(found)})"], text
@@ -236,12 +245,38 @@ def _api_list_problems(text):
     elif sorted(re.findall(r'"([^"]+)"', body)) != sorted(POST_PATHS):
         problems.append(f"{API_CLIENT}: the POST_PATHS list is not exactly the six allowed paths: {body.strip()}")
     problems += [f"{API_CLIENT}: names {lit} outside the POST_PATHS list" for lit in POST_PATHS if lit in rest]
-    return problems, rest
+    return problems + _settings_list_problems(text), SETTINGS_LIST.sub("", rest)
+
+
+def _settings_list_problems(api):
+    """The third list: one frozen `SETTINGS_POSTS` of exactly the seven paths, written once, used only as `.indexOf(`, and the seven written nowhere else in the file."""
+    found = SETTINGS_LIST.findall(api)
+    if len(found) != 1 or api.count("var SETTINGS_POSTS") != 1:
+        return [f"{API_CLIENT}: needs exactly one `var SETTINGS_POSTS = Object.freeze([...]);` (found {len(found)})"]
+    problems = []
+    if not LIST_BODY.fullmatch(found[0]):
+        problems.append(f"{API_CLIENT}: the SETTINGS_POSTS list holds something other than plain string literals")
+    elif sorted(re.findall(r'"([^"]+)"', found[0])) != sorted(SETTINGS_PATHS) or len(re.findall(r'"([^"]+)"', found[0])) != 7:
+        problems.append(f"{API_CLIENT}: the SETTINGS_POSTS list is not exactly the seven allowed paths: {found[0].strip()}")
+    rest = SETTINGS_LIST.sub("", POST_LIST.sub("", api))
+    for line in rest.split("\n"):
+        if line.strip().startswith("//"):
+            continue
+        problems += [f"{API_CLIENT}: SETTINGS_POSTS used other than as .indexOf(" for m in re.finditer("SETTINGS_POSTS", line) if not line[m.end():].startswith(".indexOf(")]
+    problems += [f"{API_CLIENT}: names {lit} outside the SETTINGS_POSTS list" for lit in SETTINGS_PATHS if lit in rest]
+    for n, line in enumerate(rest.split("\n"), 1):   # the method is defined once and exported once, and held in no variable
+        if not line.strip().startswith("//") and "settingsPost" in line.replace("settingsPost: function (path, body) {", "").replace("settingsPost: base.settingsPost", ""):
+            problems.append(f"{API_CLIENT}:{n}: settingsPost is used other than as its definition and its export")
+    if rest.count("settingsPost: function (path, body) {") != 1 or rest.count("settingsPost: base.settingsPost") != 1:
+        problems.append(f"{API_CLIENT}: settingsPost must be defined once and exported once")
+    return problems
 
 
 def _scan_text(rel, text):
-    """The text the generic rules read for a file: api-client.js without its list."""
-    return POST_LIST.sub("", text) if rel == API_CLIENT else text
+    """The text the generic rules read for a file: api-client.js without its two lists, the settings service without its seven calls."""
+    if rel == SETTINGS_SERVICE:
+        return SETTINGS_CALL.sub("", text)
+    return SETTINGS_LIST.sub("", POST_LIST.sub("", text)) if rel == API_CLIENT else text
 APPROVALS_ROOT = "/api/approvals/"
 ALLOWED_CALL = re.compile(r'post\("(' + "|".join(re.escape(x) for x in sorted(APPROVAL_LITERALS)) + r')"\s*[,)]')
 WRAPPER_KEY = "post: function (path, body)"
@@ -346,7 +381,9 @@ _HOSTS = [r"https?:", r"(?<![:\w/])//[\w-]+\.[A-Za-z]", r"=\s*//"]
 # Bracket access (`name[index]`, `)[index]`, `][index]`) is allowed only for the pairs listed in tests/screener_scan_brackets.json, per file and place ("outside" the block or "block"), every
 # one a pair used today; anything else (a variable key, a text, a pair not listed) fails. The same file is read by the Node harness.
 SCREENER_BRACKETS = {**json.loads((Path(__file__).parent / "screener_scan_brackets.json").read_text(encoding="utf-8")),
-                     **json.loads((Path(__file__).parent / "health_scan_brackets.json").read_text(encoding="utf-8"))}   # System health's pairs are in their own file
+                     **json.loads((Path(__file__).parent / "health_scan_brackets.json").read_text(encoding="utf-8")),   # System health's pairs are in their own file
+                     **json.loads((Path(__file__).parent / "settings_scan_brackets.json").read_text(encoding="utf-8"))}   # and so are Settings'
+
 _BRACKET_OPEN = re.compile(r"(\b(?!(?:return|case|in|of|typeof|else|do|void|throw|new|delete|yield|var|let|const)\b)\w+|[)\]])\s*\[")
 
 
@@ -402,7 +439,7 @@ def _screener_scan(rel, text, link_names=SCREENER_LINK_NAMES):
     outside, inside, problems = _screener_block(rel, text)
     if problems:
         return problems
-    for where, exact in {**SCREENER_ALLOWED, **HEALTH_ALLOWED}.get(rel, []):
+    for where, exact in {**SCREENER_ALLOWED, **HEALTH_ALLOWED, **SETTINGS_ALLOWED}.get(rel, []):
         target = outside if where == "outside" else inside
         if target.count(exact) != 1:
             problems.append(f"{rel}: the allowed text {exact[:40]!r} must stand exactly once {'outside' if where == 'outside' else 'in'} the block")
@@ -510,6 +547,77 @@ def _health_problems(files):
     return problems
 
 
+# Settings (stage 9, part C): the third frozen list of sending addresses. The Api client holds `var SETTINGS_POSTS = Object.freeze([...]);` with exactly the seven paths of
+# SETTINGS_PATHS, written once and used only as `.indexOf(`; `settingsPost`, `SETTINGS_POSTS` and the seven paths are named in no file but services/api-client.js and
+# services/settings-service.js (comments included). In the service every Api call is `Api.settingsPost("<one of the seven>", body)`, each of the seven once, and nothing in it
+# reads (no Api.get), posts through another list, or names another address; the file is scanned with the Screener's long rules and the hard rules like the other two
+# services. The word `SettingsService` is named in no file but the service, `pages/settings*.js` and `pages/health.js` (which may only pass it on). A page file
+# `pages/settings*.js` holds none of post(, settingsPost, replayPost, replayGet, Api., fetch, /api/, storage, <form, <iframe (comments included), names no service but
+# SettingsService, and goes through the long scan too. The four typed words are written as quoted texts only in the service (its four constants, once each) and, in a Settings
+# page file, only as the `typed:` option of a dialog. No Settings file names the real-orders setting. POST_PATHS and REPLAY_ACTIONS are untouched.
+SETTINGS_PAGE = re.compile(r"^pages/settings[^/]*\.js$")
+SETTINGS_CALL = re.compile(r'Api\.settingsPost\("(/api/settings|/api/approvals/enable|/api/approvals/budget|/api/approvals/max-order|/api/integration/run|/api/digest/preview|/api/reset)", body\)')
+SETTINGS_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b")
+SETTINGS_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)")
+SETTINGS_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"))
+SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView"}
+SETTINGS_NAMES = ("settingsPost", "SETTINGS_POSTS", *SETTINGS_PATHS)
+SETTINGS_REAL_ORDERS = re.compile(r"(?i)groww_live_orders")
+SETTINGS_WORD_LITERAL = re.compile(r"""(["'])(REAL|OFF|ENABLE|RAISE)\1""")
+SETTINGS_WORDS_LINE = 'var WORD_REAL = "REAL", WORD_OFF = "OFF", WORD_ENABLE = "ENABLE", WORD_RAISE = "RAISE";'
+SETTINGS_NAME_OK = re.compile(r"^(?:services/settings-service\.js|pages/settings[^/]*\.js|pages/health\.js)$")
+SETTINGS_ALLOWED = {
+    SETTINGS_SERVICE: [("outside", "function create(Base) {"), ("outside", "var Api = Base;"), ("outside", "var Slow = clientOf(Base);"),
+                       ("outside", 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }')]
+                      + [("outside", f'return Api.settingsPost("{p}", body);') for p in SETTINGS_PATHS if p != "/api/digest/preview"]
+                      + [("outside", 'function clientOf(Base) {\n    if (Base && typeof Base.create === "function") return Base.create({timeoutMs: LIMIT_MS});\n    return Base;\n  }'),
+                         ("outside", 'var api = create(link("Api", "./api-client.js"));')],
+}
+SETTINGS_CASES = json.loads((Path(__file__).parent / "settings_scan_cases.json").read_text(encoding="utf-8"))   # [name, target, one line added]; the Node harness reads the same file
+
+
+def _settings_problems(files):
+    problems = []
+    for rel in sorted(files):
+        text = files[rel]
+        if rel not in SETTINGS_FILES:
+            problems += [f"{rel}: names {name}" for name in SETTINGS_NAMES if name in text]
+        if not SETTINGS_NAME_OK.match(rel) and "SettingsService" in text:
+            problems.append(f"{rel}: names SettingsService")
+        if rel == SETTINGS_SERVICE or SETTINGS_PAGE.match(rel):
+            problems += [f"{rel}: names {m.group(0)}" for m in [SETTINGS_REAL_ORDERS.search(text)] if m]
+        if SETTINGS_PAGE.match(rel):
+            problems += [f"{rel}: a settings page file names {m.group(0)}" for m in [SETTINGS_PAGE_BANNED.search(text) or SETTINGS_PAGE_BANNED_MORE.search(_screener_block(rel, text)[0])] if m]
+            problems += _screener_scan(rel, text, SETTINGS_LINK_NAMES)
+            for n, line in enumerate(text.split("\n"), 1):   # a typed word is written only as the `typed:` option of a dialog
+                for m in SETTINGS_WORD_LITERAL.finditer(line):
+                    if not re.search(r"\btyped\s*:\s*$", line[:m.start()]):
+                        problems.append(f"{rel}:{n}: the word {m.group(2)} outside a `typed:` option")
+    svc = files.get(SETTINGS_SERVICE)
+    if svc is None:
+        return problems + [f"{SETTINGS_SERVICE}: missing"]
+    problems += _screener_scan(SETTINGS_SERVICE, svc, set())
+    problems += [f"{SETTINGS_SERVICE}: names {m.group(0)}" for m in [SETTINGS_SERVICE_BANNED.search(svc)] if m]
+    seen = []
+    for n, line in enumerate(svc.split("\n"), 1):   # (every line, comment lines included)
+        for m in re.finditer(r"\bApi\s*\.\s*(\w+)", line):
+            call = SETTINGS_CALL.match(line, m.start())
+            if m.group(1) != "settingsPost" or call is None:
+                problems.append(f"{SETTINGS_SERVICE}:{n}: an Api call that is not Api.settingsPost(\"<one of the seven>\", body)")
+            else:
+                seen.append(call.group(1))
+        for m in re.finditer("settingsPost", line):
+            if not (line[max(m.start() - 4, 0):m.start()] == "Api." and SETTINGS_CALL.match(line, m.start() - 4)):
+                problems.append(f"{SETTINGS_SERVICE}:{n}: settingsPost is not one of the seven allowed calls")
+        if "/api/" in SETTINGS_CALL.sub("", line):
+            problems.append(f"{SETTINGS_SERVICE}:{n}: names an address other than as one of the seven calls")
+    if sorted(seen) != sorted(SETTINGS_PATHS):
+        problems.append(f"{SETTINGS_SERVICE}: needs exactly one Api.settingsPost of each of the seven paths (found {sorted(seen)})")
+    if sorted(m.group(2) for m in SETTINGS_WORD_LITERAL.finditer(svc)) != ["ENABLE", "OFF", "RAISE", "REAL"] or svc.count(SETTINGS_WORDS_LINE) != 1:
+        problems.append(f"{SETTINGS_SERVICE}: the four typed words must each be written once, as the four constants")
+    return problems
+
+
 # Review of tasks 9 and 10: text scans cannot be complete (the browser request log of the --stage checks is the real backstop), so these rules close the bypasses the review found, in
 # the two services and in every page file of the Screener and of System health, on EVERY line (comment lines included):
 #  - no backtick (a template text can hold a line that looks like a comment, or a call written across lines) and no backslash-u or backslash-x escape (a name spelled with escapes);
@@ -518,8 +626,8 @@ def _health_problems(files):
 #  - page files: no `arguments`, no `...`, no Object.values/entries/getOwnPropertyNames/getOwnPropertyDescriptors, no Object.assign onto a linked script; inside the registration block the word IDEV only on the exact lines of
 #    HARD_IDEV_LINES (finding the shell's own scripts, registering the page, publishing it), so the block cannot enumerate what the shell published.
 # A legitimate line that trips a rule is restructured; an exception is one exact text with its reason.
-HARD_SERVICE = re.compile(r"^services/(?:screener|health)-service\.js$")
-HARD_PAGE = re.compile(r"^pages/(?:screener|health)[^/]*\.js$")
+HARD_SERVICE = re.compile(r"^services/(?:screener|health|settings)-service\.js$")
+HARD_PAGE = re.compile(r"^pages/(?:screener|health|settings)[^/]*\.js$")
 HARD_ANY = re.compile(r"`|\\[ux][0-9A-Fa-f{]")
 HARD_SERVICE_BANNED = re.compile(r"\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(")
 HARD_PAGE_BANNED = re.compile(r"\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bObject\s*\.\s*assign\s*\(\s*link\b")
@@ -562,7 +670,7 @@ def _post_problems(files):
     problems = []
     for rel in sorted(files):
         raw = text = files[rel]
-        problems += [f"{rel}: names {b}" for b in _banned_in(raw)]   # read on the whole file, the list included
+        problems += [f"{rel}: names {b}" for b in _banned_in(raw, rel)]   # read on the whole file, the lists included
         if rel == API_CLIENT:
             list_problems, text = _api_list_problems(raw)
             problems += list_problems
@@ -573,6 +681,8 @@ def _post_problems(files):
             problems += [f"{rel}: a <script> without src" for t in SCRIPT_TAG.findall(raw) if not re.search(r"\bsrc\s*=", t, re.I)]
             if INLINE_HANDLER.search(raw):
                 problems.append(f"{rel}: an on<event>= attribute")
+        if rel == SETTINGS_SERVICE:   # its seven calls are rules of the Settings section; what is left once they are taken out must not name the approvals root
+            text = _scan_text(rel, raw)
         if APPROVALS_ROOT in text:
             if rel != APPROVALS:
                 problems.append(f"{rel}: names {APPROVALS_ROOT}")
@@ -595,7 +705,7 @@ def _post_problems(files):
                 if (lit and lit.group(1) in allowed) or (rel == "app.js" and rest.startswith(WRAPPER_KEY)):
                     continue
                 problems.append(f"{rel}:{n}: `post` is not a call with an allowed literal path")
-    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _hard_problems(files)
+    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _settings_problems(files) + _hard_problems(files)
 
 
 def _post_literals(text):
@@ -614,7 +724,7 @@ def test_the_only_posts_under_next_are_the_allow_list_per_file():
     assert _post_literals(texts[APPROVALS]) == APPROVAL_LITERALS
     assert [texts[APPROVALS].count(f'post("{lit}"') for lit in sorted(APPROVAL_LITERALS)] == [1, 1, 1]   # one call each
     assert [k for k, t in texts.items() if APPROVALS_ROOT in _scan_text(k, t)] == [APPROVALS]
-    assert not [k for k, t in texts.items() if _banned_in(t)]
+    assert not [k for k, t in texts.items() if _banned_in(t, k)]
     assert [k for k, t in texts.items() if "/api/kill-switch" in _scan_text(k, t)] == ["app.js"]
     assert _api_list_problems(texts[API_CLIENT])[0] == []   # the six paths: each once, in the one frozen list of the Api client
     assert [texts[API_CLIENT].count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6
@@ -1028,7 +1138,7 @@ def test_the_screener_route_is_named_in_the_screener_service_alone():
     api = texts[API_CLIENT]
     assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6
     assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1
-    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS"]   # two frozen lists, no third
+    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS"]   # three frozen lists (the third is Settings', stage 9), no fourth
     assert "screener" not in api.lower().replace("// ", ""), "the Api client names no screener address in code"
 
 
@@ -1295,7 +1405,7 @@ def test_the_health_service_is_four_gets_and_nothing_else():
     assert not [k for k, t in texts.items() if k.endswith(".js") and HEALTH_PAGE.match(k) and _health_problems({**texts, k: t}) != []]
     # no new sending list and no sending call in the service: the Api client is as it was
     api = texts[API_CLIENT]
-    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS"]
+    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS"]
     assert "health" not in api.lower().replace("// ", ""), "the Api client names no health address in code"
     # the four routes are read by the Overview's market service too; no health page file names any of them
     assert [k for k, t in texts.items() if HEALTH_PAGE.match(k) and "/api/" in t] == []
@@ -1359,29 +1469,139 @@ def test_the_health_scan_fails_on_every_way_to_send_from_the_health_page():
     assert _post_problems(put("services/market-service.js", base["services/market-service.js"])) == []
 
 
+# ---- Settings (stage 9, part C): the third list of sending addresses --------------------------------------------------------------
+def test_the_settings_sends_under_next_are_exactly_the_seven_and_only_the_api_client_and_the_settings_service_name_them():
+    texts = _next_texts()
+    assert _settings_problems(texts) == [] and _post_problems(texts) == []
+    api = texts[API_CLIENT]
+    assert _settings_list_problems(api) == [] and len(SETTINGS_LIST.findall(api)) == 1 and api.count("var SETTINGS_POSTS") == 1
+    assert re.findall(r'"([^"]+)"', SETTINGS_LIST.findall(api)[0]) == SETTINGS_PATHS
+    assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6   # the six-path list is as it was
+    assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1   # and so is the replay list
+    assert [api.count(f'"{lit}"') for lit in SETTINGS_PATHS] == [1] * 7   # each path once, in the one frozen list
+    for name in ("settingsPost", *SETTINGS_PATHS):
+        assert sorted(k for k, t in texts.items() if name in t) == sorted(SETTINGS_FILES), name
+    assert [k for k, t in texts.items() if "SETTINGS_POSTS" in t] == [API_CLIENT]
+    assert [k for k, t in texts.items() if "SettingsService" in t] == [SETTINGS_SERVICE]
+    assert "/api/groww-test" not in api and "/api/groww-test" not in texts[SETTINGS_SERVICE]
+    assert not [k for k, t in texts.items() if SETTINGS_REAL_ORDERS.search(t) and (k == SETTINGS_SERVICE or SETTINGS_PAGE.match(k))]
+
+
+def test_the_settings_service_is_seven_calls_and_nothing_else():
+    texts = _next_texts()
+    svc = texts[SETTINGS_SERVICE]
+    code = "\n".join(line for line in svc.split("\n") if not line.strip().startswith("//"))
+    assert sorted(SETTINGS_CALL.search(m.group(0)).group(1) for m in re.finditer(r'Api\.settingsPost\([^)]*\)', code)) == sorted(SETTINGS_PATHS)
+    assert len(re.findall(r"\bApi\s*\.", code)) == 7 and code.count("settingsPost") == 7
+    assert sorted(re.findall(r'"(/api/[^"]*)"', code)) == sorted(SETTINGS_PATHS)
+    assert svc.count(SETTINGS_WORDS_LINE) == 1 and len(SETTINGS_WORD_LITERAL.findall(svc)) == 4
+    assert re.findall(r"\b(?:get|post|replayPost|replayGet)\s*\(", code) == [] and "fetch" not in svc
+
+
+SETTINGS_TEXT_API = {
+    "an eighth path in the list": lambda a: a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/groww-test"\n'),
+    "an eighth path, the kill switch": lambda a: a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/kill-switch"\n'),
+    "an eighth path, an approvals action": lambda a: a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/approvals/approve"\n'),
+    "a path dropped": lambda a: a.replace('    "/api/digest/preview",\n', ""),
+    "a path changed": lambda a: a.replace('"/api/reset"', '"/api/resets"'),
+    "a path changed to a longer one": lambda a: a.replace('"/api/settings"', '"/api/settings/"'),
+    "a path changed in case": lambda a: a.replace('"/api/settings"', '"/api/Settings"'),
+    "a path twice, another dropped": lambda a: a.replace('    "/api/digest/preview",\n', '    "/api/reset",\n'),
+    "a path swapped for a query": lambda a: a.replace('"/api/settings"', '"/api/settings?x=1"'),
+    "an expression in the list": lambda a: a.replace('"/api/reset"', '"/api/re" + "set"'),
+    "a single-quoted path": lambda a: a.replace('"/api/reset"', "'/api/reset'"),
+    "the list not frozen": lambda a: a.replace("var SETTINGS_POSTS = Object.freeze([", "var SETTINGS_POSTS = (["),
+    "the list written twice": lambda a: a + '\nvar SETTINGS_POSTS = Object.freeze(["/api/settings"]);\n',
+    "the list gone": lambda a: SETTINGS_LIST.sub("", a),
+    "the list used other than as indexOf": lambda a: a.replace("SETTINGS_POSTS.indexOf(p) >= 0", "SETTINGS_POSTS.slice().indexOf(p) >= 0"),
+    "the list used as a whole": lambda a: a.replace("SETTINGS_POSTS.indexOf(p) >= 0", "SETTINGS_POSTS.length > 0"),
+    "the six-path list given a settings path": lambda a: a.replace('    "/api/approvals/reject"\n', '    "/api/approvals/reject",\n    "/api/settings"\n'),
+}
+
+
+def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
+    base = _next_texts()
+    assert _post_problems(base) == []
+    stub = {**base, "pages/settings.js": HEALTH_STUB, "pages/settings-model.js": HEALTH_STUB}
+    assert _post_problems(stub) == [], "the stub page files are clean, so every case below fails on its own line"
+
+    def variant(target, line):
+        if target == "service":
+            return {**stub, SETTINGS_SERVICE: stub[SETTINGS_SERVICE] + "\n" + line + "\n"}
+        if target == "page":
+            return {**stub, "pages/settings.js": HEALTH_STUB + "\n" + line + "\n"}
+        if target == "model":
+            return {**stub, "pages/settings-model.js": HEALTH_STUB + "\n" + line + "\n"}
+        rel = API_CLIENT if target == "api-client" else target.split(":", 1)[1]
+        return {**stub, rel: stub[rel] + "\n" + line + "\n"}
+    bads = {name: variant(target, line) for name, target, line in SETTINGS_CASES}
+    assert len(bads) == len(SETTINGS_CASES) >= 100
+    for name, edit in SETTINGS_TEXT_API.items():
+        edited = edit(base[API_CLIENT])
+        assert edited != base[API_CLIENT], name
+        bads[name] = {**stub, API_CLIENT: edited}
+    svc = base[SETTINGS_SERVICE]
+    one = 'return Api.settingsPost("/api/reset", body);'
+    assert one in svc
+    bads.update({
+        "a call taken out of the service": {**stub, SETTINGS_SERVICE: svc.replace(one, "return Promise.resolve({});")},
+        "a call to another path in the service": {**stub, SETTINGS_SERVICE: svc.replace(one, 'return Api.settingsPost("/api/groww-test", body);')},
+        "a call with a computed path in the service": {**stub, SETTINGS_SERVICE: svc.replace(one, "return Api.settingsPost(path, body);")},
+        "a call whose body is not the variable": {**stub, SETTINGS_SERVICE: svc.replace(one, 'return Api.settingsPost("/api/reset", {x: 1});')},
+        "the preview call taken out of its exact function": {**stub, SETTINGS_SERVICE: svc.replace('function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }', "function sendPreview(Api, body) { return Api.settingsPost(\"/api/digest/preview\", body, 1); }")},
+        "the service without its block": {**stub, SETTINGS_SERVICE: svc.replace("//#region registration", "//").replace("//#endregion registration", "//")},
+        "the service missing": {k: v for k, v in stub.items() if k != SETTINGS_SERVICE},
+        "a typed word dropped from the constants": {**stub, SETTINGS_SERVICE: svc.replace('WORD_OFF = "OFF", ', "")},
+        "a typed word changed": {**stub, SETTINGS_SERVICE: svc.replace('"RAISE"', '"raise"')},
+        "a settings page file whose block markers are gone": {**stub, "pages/settings-x.js": HEALTH_STUB.replace("//#region registration", "//").replace("//#endregion registration", "//")},
+        "a settings page file with a second block": {**stub, "pages/settings-x.js": HEALTH_STUB + "\n//#region registration\nvar z = 1;\n//#endregion registration\n"},
+        "the settings address built from pieces in another page": {**stub, "pages/overview.js": base["pages/overview.js"] + '\nvar u = "/api/" + "settings";\n'},
+        "the reset address built from pieces in the overview": {**stub, "pages/overview.js": base["pages/overview.js"] + '\nvar u = "/api/" + "reset";\n'},
+    })
+    for name, files in bads.items():
+        assert _post_problems(files) != [], name
+    # the same one-line page and model cases added to the real settings page files, when they exist (none do yet: a later task adds them)
+    for rel in [r for r in base if SETTINGS_PAGE.match(r)]:
+        assert _post_problems({**base, rel: base[rel]}) == [], rel
+        for name, target, line in SETTINGS_CASES:
+            if target in ("page", "model"):
+                assert _post_problems({**base, rel: base[rel] + "\n" + line + "\n"}) != [], name + f" (the real {rel})"
+    # what must pass: the stubs, the service as it is, a typed word as the option of a dialog, comments that name none of the banned words, the other services as they are
+    assert _post_problems(stub) == []
+    assert _post_problems({**stub, "pages/settings.js": HEALTH_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n'}) == []
+    assert _post_problems({**stub, "pages/settings-model.js": HEALTH_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n"}) == []
+    assert _post_problems({**stub, SETTINGS_SERVICE: svc + "\n// a comment about the six cards\n"}) == []
+    assert _post_problems({**stub, API_CLIENT: base[API_CLIENT] + "\n// the third list is for the settings service alone\n"}) == []
+    assert _post_problems({**stub, "pages/health.js": base["pages/health.js"]}) == []
+    assert _post_problems({**stub, "pages/overview.js": base["pages/overview.js"] + '\nvar a = "/api/orders";\n'}) == []
+    assert _api_list_problems(base[API_CLIENT])[0] == []
+    # none of the earlier lists moved: the six-path and replay scans still fail on their own mutations
+    assert _post_problems({**stub, "pages/overview.js": 'IDEV.Api.post("/api/settings", {});'}) != []
+    assert _post_problems({**stub, API_CLIENT: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/other"\n')}) != []
+
+
 # ---- the review's bypasses (tests/hard_scan_cases.json: [name, kind, code], read by the Node harness too): each must fail on the health service, on a health page file and on a Screener page file ----
 HARD_CASES = json.loads((Path(__file__).parent / "hard_scan_cases.json").read_text(encoding="utf-8"))
 HARD_REQUIRED = ("S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8")   # the nine the review named and the eight of the final review; the others are tried too and reported
 
 
 def _hard_variants(base, kind, code):
-    """The same bypass applied to: the health service, a health page file and a Screener page file (each a clean stub, so a case can only fail on its own lines)."""
-    svc = HEALTH_SERVICE
+    """The same bypass applied to: the health service, the settings service, a health page file, a Settings page file and a Screener page file (each a clean stub, so a case can only fail on its own lines)."""
     blk, out = (code if kind == "page-block+outside" else ("", code))
-    mark = "  function create(Api) {\n"
-    assert mark in base[svc]
-    service = {**base, svc: base[svc].replace(mark, mark + (blk + "\n" if blk else "") + out + "\n", 1)}
-    out_files = {"the health service": service}
-    for name, rel in (("a health page file", "pages/health.js"), ("a Screener page file", "pages/screener-x.js")):
+    out_files = {}
+    for name, svc, mark in (("the health service", HEALTH_SERVICE, "  function create(Api) {\n"), ("the settings service", SETTINGS_SERVICE, "  function create(Base) {\n")):
+        assert mark in base[svc]
+        out_files[name] = {**base, svc: base[svc].replace(mark, mark + (blk + "\n" if blk else "") + out + "\n", 1)}
+    for name, rel in (("a health page file", "pages/health.js"), ("a Settings page file", "pages/settings-x.js"), ("a Screener page file", "pages/screener-x.js")):
         stub = HEALTH_STUB.replace("  //#endregion registration", (blk + "\n" if blk else "") + "  //#endregion registration").replace('  publish("HealthStub"', out + '\n  publish("HealthStub"')
         out_files[name] = {**base, "pages/health.js": HEALTH_STUB, rel: stub}
     return out_files
 
 
-def test_the_reviews_bypasses_fail_on_the_health_service_a_health_page_and_a_screener_page():
+def test_the_reviews_bypasses_fail_on_the_health_service_the_settings_service_and_a_page_of_each():
     base = _next_texts()
     assert _post_problems(base) == []
-    assert _post_problems({**base, "pages/health.js": HEALTH_STUB, "pages/screener-x.js": HEALTH_STUB}) == [], "the clean stubs are clean"
+    assert _post_problems({**base, "pages/health.js": HEALTH_STUB, "pages/screener-x.js": HEALTH_STUB, "pages/settings-x.js": HEALTH_STUB}) == [], "the clean stubs are clean"
     named = {c[0].split(" ")[0]: c for c in HARD_CASES}
     assert all(k in named for k in HARD_REQUIRED)
     missed = []

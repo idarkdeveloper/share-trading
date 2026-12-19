@@ -1,0 +1,34 @@
+{
+ "services/settings-service.js": {
+  "outside": [
+   "CARD_KEYS[card]",
+   "body[keys[i]]",
+   "changes[keys[i]]",
+   "keys[i]",
+   "list[i]",
+   "out[k]",
+   "words[k]"
+  ],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-model.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-x.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ }
+}

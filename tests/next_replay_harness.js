@@ -105,9 +105,9 @@ check("the six-path list is untouched: the six still send, a seventh does not, a
   await assert.rejects(() => A.get("/replay/api/meta"), refused);
   assert.strictEqual(f.calls.length, 6);
   assert.ok(Object.isFrozen(Api) && Object.isFrozen(A));
-  assert.deepStrictEqual(Object.keys(A).sort(), ["get", "post", "replayGet", "replayPost"]);
-  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "create", "get", "post", "replayGet", "replayPost"]);
-  assert.strictEqual(Api.REPLAY_ACTIONS, undefined); assert.strictEqual(Api.POST_PATHS, undefined); assert.strictEqual(Api.REPLAY_CREATE, undefined);
+  assert.deepStrictEqual(Object.keys(A).sort(), ["get", "post", "replayGet", "replayPost", "settingsPost"]);   // stage 9: settingsPost (its own third list, tested in next_settings_harness.js)
+  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "create", "get", "post", "replayGet", "replayPost", "settingsPost"]);
+  assert.strictEqual(Api.REPLAY_ACTIONS, undefined); assert.strictEqual(Api.POST_PATHS, undefined); assert.strictEqual(Api.REPLAY_CREATE, undefined); assert.strictEqual(Api.SETTINGS_POSTS, undefined);
 });
 check("replay service: exact literals, arguments checked before any request", async () => {
   const r = rig(), S = ReplayService.create(r.Api);
