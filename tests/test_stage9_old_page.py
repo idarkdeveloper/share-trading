@@ -134,6 +134,20 @@ REVERTS: list[tuple[str, str]] = [
       toast(r1.applied ? "Saved." : "Saved. The higher budget takes effect after 10 minutes.");'''),
     ('''
       if(act === "cancel-max"){ await api("/api/approvals/max-order", {pct: APR.budget.max_order_pct}); toast("The waiting per-order raise is cancelled."); }''', ""),
+    # fix round 1: the Health summary, the tab badge and the "What needs you today" chip use the engine's needs_you count (not failing only)
+    ('''      const need = Number.isFinite(h.needs_you) ? h.needs_you : (c.failing || 0);   // the engine's own count (failing, late, unknown and unreadable)
+      $("hl-sub").textContent = `${need} need${need === 1 ? "s" : ""} you · ${c.failing || 0} failing${c.unreadable ? ` · ${c.unreadable} unreadable` : ""}${c.unknown ? ` · ${c.unknown} unknown` : ""} · ${c.late || 0} late · ${c.ok || 0} ok · ${c.off || 0} not configured · ${hlTime(h.at)}`;
+      HEALTH_NEEDS_YOU = need; renderNeeds();
+      const badge = $("ws-health-count"); badge.hidden = !need; badge.textContent = need ? String(need) : "";
+      badge.title = need ? `${need} data source${need === 1 ? "" : "s"} need${need === 1 ? "s" : ""} you` : "";
+      $("wst-health").setAttribute("aria-label", need ? `Health, ${need} need you` : "Health");''', '''      $("hl-sub").textContent = `${c.failing || 0} failing · ${c.late || 0} late · ${c.ok || 0} ok · ${c.off || 0} not configured · ${hlTime(h.at)}`;
+      HEALTH_FAILING = c.failing || 0; renderNeeds();
+      const badge = $("ws-health-count"); badge.hidden = !c.failing; badge.textContent = c.failing ? String(c.failing) : "";
+      badge.title = c.failing ? `${c.failing} data source${c.failing === 1 ? "" : "s"} failing` : "";
+      $("wst-health").setAttribute("aria-label", c.failing ? `Health, ${c.failing} failing` : "Health");'''),
+    ("let HEALTH_NEEDS_YOU = 0, FRICTION_TRIPPED = false;", "let HEALTH_FAILING = 0, FRICTION_TRIPPED = false;"),
+    ('''    if(HEALTH_NEEDS_YOU) out.push({n: HEALTH_NEEDS_YOU, label: HEALTH_NEEDS_YOU === 1 ? "data source needs you" : "data sources need you", go: "health"});''', '''    if(HEALTH_FAILING) out.push({n: HEALTH_FAILING, label: HEALTH_FAILING === 1 ? "data source failing" : "data sources failing", go: "health"});'''),
+    ("// the tab badge counts the sources that need you (the engine's figure)", "// the tab badge counts failing sources"),
     ('const HL_PILL = {ok: "ok", late: "warn", failing: "bad", unknown: "warn", unreadable: "bad", off: ""};', 'const HL_PILL = {ok: "ok", late: "warn", failing: "bad", off: ""};'),
     ('last ? "Last run " + last.at.replace("T", " ").slice(0, 16) : j && j.unreadable ? "Result file unreadable" : "Not run yet";', 'last ? "Last run " + last.at.replace("T", " ").slice(0, 16) : "Not run yet";'),
 ]

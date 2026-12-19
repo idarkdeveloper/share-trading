@@ -25,6 +25,20 @@ const result = (steps, ok) => JSON.stringify({ at: iso(new Date()), last_trading
   const text = (sel) => page.textContent(sel).then((s) => (s || '').trim());
   const api = async (p) => page.evaluate(async (u) => (await fetch(u)).json(), p);
 
+  // The engine's own count and words, shown as sent: the tab badge, the summary line, the "What needs you today" chip, the header chip.
+  const engineWords = async (label) => {
+    const h = await api('/api/health'), f = await api('/api/freshness'), n = h.needs_you, ws = f.watch_status;
+    const badgeHidden = await page.isHidden('#ws-health-count'), badge = await text('#ws-health-count'), sub = await text('#hl-sub'), chips = await text('#needs-chips');
+    check(label + ': the tab badge shows the engine\'s needs_you (' + n + ')', n === 0 ? badgeHidden : (!badgeHidden && badge === String(n)), { n, badge, badgeHidden });
+    check(label + ': the Health summary line starts with the engine\'s count', sub.startsWith(n + ' need' + (n === 1 ? 's' : '') + ' you'), sub);
+    check(label + ': "What needs you today" ' + (n ? 'lists them' : 'is clear only when the engine counts none'), n ? (new RegExp('^' + n + ' data sources? needs? you').test(chips.replace(/\s+/g, ' ').replace(/^(\d+)\s*/, '$1 ')) || chips.includes(n + ' data source')) && !/Nothing needs you right now/.test(chips) : /Nothing needs you right now/.test(chips) || /data source/.test(chips) === false, { n, chips });
+    const chipText = await text('#fresh-text'), cls = await page.getAttribute('#freshness', 'class');
+    check(label + ': the header chip says the engine\'s sentence for the watch (' + ws.status + ')', chipText.startsWith(ws.text), { chipText, ws });
+    const want = { ok: ws.status === 'ok' ? (f.market_open ? 'ok' : 'idle') : '', late: 'warn', failing: 'bad', unknown: 'warn', unreadable: 'bad' }[ws.status];
+    check(label + ': ...in the colour of that status', new RegExp('\\b' + want + '\\b').test(cls), { cls, status: ws.status });
+    return { h, f };
+  };
+
   // ---------- 1. nothing on disk: the watch service is "unknown", the pre-market check is "not run yet"
   await load();
   let p = await pill('Watch service');
@@ -38,7 +52,8 @@ const result = (steps, ok) => JSON.stringify({ at: iso(new Date()), last_trading
   let f = await api('/api/freshness');
   check('/api/freshness: the watch status is unknown and needs the owner', f.watch_status.status === 'unknown' && f.watch_status.needs_you === true && f.watch.level === 'unseen', f.watch_status);
   check('the header freshness chip still renders a sentence', (await text('#fresh-text')).length > 3, await text('#fresh-text'));
-  check('the old page keeps counting failing only in the tab badge and the needs-you chips (unchanged)', await page.isHidden('#ws-health-count') && /Nothing needs you right now|data source/.test(await text('#needs-chips')));
+  check('the unknown watch is counted: the badge is shown and the page does not say "Nothing needs you right now"', !(await page.isHidden('#ws-health-count')) && !/Nothing needs you right now/.test(await text('#needs-chips')), await text('#needs-chips'));
+  await engineWords('no heartbeat');
   await shot('1-nothing-on-disk');
 
   // ---------- 2. unreadable files of every kind
@@ -66,6 +81,7 @@ const result = (steps, ok) => JSON.stringify({ at: iso(new Date()), last_trading
   check('/api/freshness: the heartbeat is unreadable (the old watch object still says unseen)', f.watch_status.status === 'unreadable' && f.watch_status.text === 'watch_alive.json could not be read.' && f.watch.level === 'unseen', f.watch_status);
   let j = await api('/api/integration');
   check('/api/integration: unreadable true, no result, no counts', j.unreadable === true && j.last === null && j.counts === null, j);
+  await engineWords('unreadable files');
   await shot('2-unreadable');
   for (const n of ['watch_alive.json', 'integration_check.json', 'source_runs.json', 'groww_logins.jsonl', 'flows.json', 'price_bands.json']) rm(n);
 
@@ -92,6 +108,12 @@ const result = (steps, ok) => JSON.stringify({ at: iso(new Date()), last_trading
   await load();
   p = await pill('Watch service');
   check('a heartbeat dated an hour ahead is unknown', p.text === 'unknown' && /cannot be told/.test(await row('Watch service').textContent()), p);
+  await engineWords('future-dated heartbeat');
+  // a good heartbeat: the engine says ok, and whatever it counts is what the page shows
+  fs.writeFileSync(F('watch_alive.json'), JSON.stringify({ at: iso(new Date()), every: 60 }));
+  await load();
+  const good = await engineWords('good heartbeat');
+  check('...the watch row is ok and the header sentence is the engine\'s', good.f.watch_status.status === 'ok' && good.f.watch_status.needs_you === false, good.f.watch_status);
   rm('watch_alive.json');
   check('no script error or console error in the whole run', errors.length === 0, errors);
   await browser.close();

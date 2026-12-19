@@ -746,11 +746,12 @@
     try {
       const h = await api("/api/health"), c = h.counts || {};
       $("hl-list").innerHTML = h.sources.map(healthItem).join("");
-      $("hl-sub").textContent = `${c.failing || 0} failing · ${c.late || 0} late · ${c.ok || 0} ok · ${c.off || 0} not configured · ${hlTime(h.at)}`;
-      HEALTH_FAILING = c.failing || 0; renderNeeds();
-      const badge = $("ws-health-count"); badge.hidden = !c.failing; badge.textContent = c.failing ? String(c.failing) : "";
-      badge.title = c.failing ? `${c.failing} data source${c.failing === 1 ? "" : "s"} failing` : "";
-      $("wst-health").setAttribute("aria-label", c.failing ? `Health, ${c.failing} failing` : "Health");
+      const need = Number.isFinite(h.needs_you) ? h.needs_you : (c.failing || 0);   // the engine's own count (failing, late, unknown and unreadable)
+      $("hl-sub").textContent = `${need} need${need === 1 ? "s" : ""} you · ${c.failing || 0} failing${c.unreadable ? ` · ${c.unreadable} unreadable` : ""}${c.unknown ? ` · ${c.unknown} unknown` : ""} · ${c.late || 0} late · ${c.ok || 0} ok · ${c.off || 0} not configured · ${hlTime(h.at)}`;
+      HEALTH_NEEDS_YOU = need; renderNeeds();
+      const badge = $("ws-health-count"); badge.hidden = !need; badge.textContent = need ? String(need) : "";
+      badge.title = need ? `${need} data source${need === 1 ? "" : "s"} need${need === 1 ? "s" : ""} you` : "";
+      $("wst-health").setAttribute("aria-label", need ? `Health, ${need} need you` : "Health");
       paintGrowwLogins(h.groww);
       paintHalt(h.halt);
       pollNote("health");
@@ -828,7 +829,7 @@
             {n: ns, label: ns === 1 ? "practice stop hit" : "practice stops hit", go: "practice"}].filter(x => x.n);
   }
   // "What needs you today": what is true now (not what changed since a visit): open recommendations, big losers, failing sources, a tripped friction gate.
-  let HEALTH_FAILING = 0, FRICTION_TRIPPED = false;
+  let HEALTH_NEEDS_YOU = 0, FRICTION_TRIPPED = false;
   let APR = null;   // /api/approvals (live_approval.py): offers of real buys and sells you approve yourself
   function needsItems(){
     const out = [], day = 864e5;
@@ -838,7 +839,7 @@
     if(down) out.push({n: down, label: down === 1 ? "holding is down 10% or more" : "holdings are down 10% or more", go: "portfolio"});
     const waiting = APR && APR.on ? (APR.open || []).length : 0;
     if(waiting) out.push({n: waiting, label: waiting === 1 ? "offer waiting for your approval" : "offers waiting for your approval", go: "approvals"});
-    if(HEALTH_FAILING) out.push({n: HEALTH_FAILING, label: HEALTH_FAILING === 1 ? "data source failing" : "data sources failing", go: "health"});
+    if(HEALTH_NEEDS_YOU) out.push({n: HEALTH_NEEDS_YOU, label: HEALTH_NEEDS_YOU === 1 ? "data source needs you" : "data sources need you", go: "health"});
     if(FRICTION_TRIPPED) out.push({n: "!", label: "friction gate tripped", go: "forward"});
     return out;
   }
@@ -2724,7 +2725,7 @@
     hiddenAt = 0;
   });
   setInterval(() => { if(!document.hidden){ loadFreshness(); loadIntegration(); } }, 60000);
-  setInterval(() => { if(!document.hidden) loadHealth(); }, 120000);   // the tab badge counts failing sources
+  setInterval(() => { if(!document.hidden) loadHealth(); }, 120000);   // the tab badge counts the sources that need you (the engine's figure)
   document.addEventListener("visibilitychange", () => { if(!document.hidden){ loadFreshness(); refresh(); } });
 })();
 </script>

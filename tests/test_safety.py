@@ -351,6 +351,20 @@ def test_freshness_chip_states():
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_freshness_chip_uses_the_engines_watch_status_when_it_is_there():
+    """The engine's words and status for the watch service are shown as they come; the page works out nothing of its own then."""
+    c = _node(str(HARNESS))["chip"]
+    assert c["ws_unknown"] == {"level": "warn", "text": "No heartbeat from the watch service on this machine."}   # even with the market closed
+    assert c["ws_unreadable"] == {"level": "bad", "text": "watch_alive.json could not be read."}
+    assert c["ws_failing"] == {"level": "bad", "text": "No heartbeat since 10:00 IST (16 min ago)."}
+    assert c["ws_late"] == {"level": "warn", "text": "No heartbeat since 10:00 IST (7 min ago)."}
+    assert c["ws_ok_open"] == {"level": "ok", "text": "Watch service seen 10:00 IST (40 s ago)."}
+    assert c["ws_ok_closed"] == {"level": "idle", "text": "Market closed. Last seen 15:40 IST (1 h ago)."}
+    assert c["ws_degraded"] == {"level": "warn", "text": "Watch service seen 10:00 IST (40 s ago). · NSE degraded"}
+    assert "No heartbeat from the watch service on this machine." in c["ws_unknown_title"] and "not seen" not in c["ws_unknown_title"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
 def test_url_state_parse_and_serialise():
     u = _node(str(HARNESS))["url"]
     assert u["slug"] == "dolly-khanna"
