@@ -40,7 +40,7 @@ from tests.next_fixture_compare import assert_same
 FIXTURE = HERE / "fixtures" / "next" / "health.json"
 READS = ("health", "freshness", "integration", "approvals", "state")
 KEYS = {"healthy", "late", "failing", "unknown", "never_run", "unreadable", "runs_unreadable", "closed_seen", "closed_dead", "halted", "day_brake", "day_brake_unknown",
-        "damaged_money", "canary_failed", "canary_skipped", "canary_unreadable", "damaged_flag", "token_times", "token_expired", "logins_amber", "logins_red", "logins_stopped",
+        "damaged_money", "canary_failed", "flag_left", "calendar_missing", "canary_skipped", "canary_unreadable", "damaged_flag", "token_times", "token_expired", "logins_amber", "logins_red", "logins_stopped",
         "logins_unreadable", "logins_skipped_lines", "logins_this_process", "cooldown", "nothing_recorded", "hostile", "failed_reads", "unknown_status", "fields_missing"}
 VARIANTS = {"failed_reads", "unknown_status", "fields_missing"}   # the three that are not read from the engine (each says so in `__variant`)
 
@@ -50,11 +50,9 @@ def _saved():
 
 
 def _trip(monkeypatch):
-    """The trip-wires of task 9, on while the builder runs: no Groww client, no AI client, no kill switch, nothing that trades."""
-    def boom(name):
-        def f(*a, **k):
-            raise AssertionError(f"the health fixture builder reached {name}")
-        return f
+    """The trip-wires of task 9, on while the builder runs: no Groww client, no AI client, no kill switch, nothing that trades. Each hit is also written to the builder's own
+    list (`built.TRIPS`) before it raises, so an `except Exception` in the engine cannot swallow it (fix round B1)."""
+    from tests.next_health_answers import boom
     import anthropic
 
     import trading_agent.agent as agent
@@ -76,6 +74,7 @@ def test_health_fixture_is_what_the_engine_builds(tmp_path, monkeypatch, no_real
     from tests import next_health_answers as built
     _trip(monkeypatch)
     want = built.build(tmp_path)
+    assert built.TRIPS == [], built.TRIPS
     assert set(want) == KEYS
     assert_same(_saved(), json.loads(json.dumps(want)))
     assert no_real_network.attempted == [], no_real_network.attempted
@@ -121,7 +120,7 @@ def test_health_shapes_are_the_engines(tmp_path):
     from trading_agent.timezones import IST
     saved = _saved()
     row_keys = set(health._row("x", "X", [], now=datetime(2026, 12, 15, 11, 0, tzinfo=IST)))
-    report_keys = {"at", "sources", "counts", "needs_you", "groww", "halt", "note"}
+    report_keys = {"at", "sources", "counts", "needs_you", "groww", "halt", "note", "calendar"}
     for key, state in _engine_states(saved).items():
         assert set(state) == set(READS), key
         h = state["health"]
@@ -134,6 +133,7 @@ def test_health_shapes_are_the_engines(tmp_path):
         assert h["needs_you"] == sum(h["counts"][s] for s in health.NEEDS_YOU), key
         assert [r["status"] for r in h["sources"]] == sorted((r["status"] for r in h["sources"]), key=health.STATUS_ORDER.__getitem__), key   # the engine's own order
         assert {"status", "status_text", "text", "last_seen", "age", "age_s", "needs_you"} == set(state["freshness"]["watch_status"]), key
+        assert set(h["calendar"]) == set(state["freshness"]["calendar"]) == {"known", "text"} and h["calendar"] == state["freshness"]["calendar"], key
         assert {"enabled", "running", "canary", "line", "last", "counts", "unreadable"} == set(state["integration"]), key
         assert state["approvals"]["on"] is True and set(state["state"]) == {"now", "halt", "day_brake", "live_orders", "settings"}, key
         assert set(h["groww"]) == {"configured", "logins", "note", "token", "cooldown", "unreadable", "this_process"}, key
@@ -182,6 +182,13 @@ def test_each_state_holds_what_its_name_says():
     assert s["damaged_flag"]["integration"]["canary"].startswith("the pre-market failure record could not be read; buys are held until") and row("damaged_flag", "canary")["status"] == "unreadable"
     assert s["damaged_flag"]["integration"]["unreadable"] is False and s["damaged_flag"]["integration"]["counts"] == {"passed": 11, "failed": 0, "skipped": 1}
     assert s["healthy"]["integration"]["counts"] == {"passed": 11, "failed": 0, "skipped": 1}
+    # a failure record that could not be removed: the pre-market row reads ok and the engine's number does not count the held buys; the integration read does say so
+    assert s["flag_left"]["health"]["needs_you"] == 0 and row("flag_left", "canary")["status"] == "ok" and row("flag_left", "canary")["backoff"] == "new buys paused until a check passes"
+    assert s["flag_left"]["integration"]["canary"] == "pre-market check failed: NSE deals" and s["flag_left"]["integration"]["counts"] == {"passed": 11, "failed": 0, "skipped": 1}
+    # the holiday list: every state but one has it saved and read; the one without says weekdays only, in the engine's words
+    assert all(v["freshness"]["calendar"] == {"known": True, "text": "the saved NSE holiday list was read."} for k, v in s.items() if k not in VARIANTS | {"calendar_missing"})
+    assert s["calendar_missing"]["freshness"]["calendar"] == s["calendar_missing"]["health"]["calendar"] == {"known": False, "text": "weekdays only: the saved NSE holiday list is missing or could not be read."}
+    assert s["calendar_missing"]["freshness"]["market_open"] is True and s["calendar_missing"]["health"]["needs_you"] == 0
     # stopped, the day brake, the money files
     halt = s["halted"]["health"]["halt"]
     assert halt["text"].startswith("HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard).") and s["halted"]["state"]["halt"] == halt
@@ -221,6 +228,26 @@ def test_the_health_fixture_holds_no_machine_path_and_no_key():
     assert not re.search(r"\S+@\S+\.\S+", text) and not re.search(r"https?://", text)
     for m in re.finditer(r"SAMPLE-[A-Z0-9]+|Sample [A-Z][a-z]+( [A-Z][a-z]+)?", text):
         pass   # (invented names only; the shared names test in tests/test_next_pages.py walks every fixture)
+
+
+def test_a_swallowed_trip_wire_is_still_found_after_the_build():
+    """An `except Exception` in the engine can swallow the AssertionError a trip-wire raises, but the hit is recorded first and `build()` ends by asserting the list is empty
+    (the same under `python -m tests.next_health_answers`)."""
+    from tests import next_health_answers as built
+    built.TRIPS.clear()
+    try:
+        built.boom("a Groww client")()
+    except Exception:   # noqa: BLE001 - what an engine's broad except does
+        pass
+    assert built.TRIPS == ["a Groww client"]
+    with pytest.raises(AssertionError, match="a Groww client"):
+        built.assert_no_trips()
+    built.TRIPS.clear()
+    built.assert_no_trips()
+    src = (HERE / "next_health_answers.py").read_text(encoding="utf-8")
+    assert "assert_no_trips()" in src.split("def build(", 1)[1], "build() ends with the assertion"
+    assert src.count("TRIPS.append") >= 3 and "def boom(" in src and 'raise AssertionError(f"the health fixture builder reached {name}")' in src
+    assert "def boom(name" not in src.split("def guarded(", 1)[1], "the python -m guard uses the same recording trip-wire"
 
 
 def test_a_trip_wire_that_fires_fails_the_build_and_is_never_an_answer():

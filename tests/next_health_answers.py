@@ -61,6 +61,24 @@ DETAILS = {"NSE deals": "37 deals read (invented)", "NSE announcements": "12 ann
            "Groww cash": "available cash read (the margin fields the code uses are present)", "Resend": "filled", "Telegram": "filled"}
 
 
+# Every trip-wire hit is written here BEFORE it raises, so an `except Exception` somewhere in the engine can never swallow one: `build()` ends by asserting the list is empty
+# (under pytest and under `python -m tests.next_health_answers` alike).
+TRIPS: list[str] = []
+
+
+def boom(name: str) -> Any:
+    """A trip-wire: reaching it is recorded and raises."""
+    def f(*a: Any, **k: Any) -> Any:
+        TRIPS.append(name)
+        raise AssertionError(f"the health fixture builder reached {name}")
+    return f
+
+
+def assert_no_trips() -> None:
+    if TRIPS:
+        raise AssertionError(f"the health fixture builder reached a trip-wire (swallowed or not): {sorted(set(TRIPS))}")
+
+
 def _iso(d: datetime) -> str:
     return d.astimezone(IST).isoformat(timespec="seconds")
 
@@ -94,7 +112,7 @@ def _touch(path: Path, at: datetime) -> None:
 class World:
     """One state folder, one `App`, one fixed clock. Methods write what a healthy machine has; each state then breaks, ages or removes some of it."""
 
-    def __init__(self, root: Path, name: str, now: datetime = NOW, *, live_orders: bool = False, groww_configured: bool = False, **settings: Any):
+    def __init__(self, root: Path, name: str, now: datetime = NOW, *, live_orders: bool = False, groww_configured: bool = False, holiday_list: bool = True, **settings: Any):
         self.dir = root / name
         self.now = now
         # The broker is always the practice one (never "groww", and no Groww client of any kind exists here). What a state needs from "real orders are on"
@@ -110,7 +128,11 @@ class World:
         self.app.demo_trades = None   # the Live page
         self.app.clock = lambda: now
         hol = NSEHolidays(cache_dir=self.sd / "cache")
-        hol._days = {}               # the list is loaded and empty: weekdays trade, and nothing is ever fetched
+        if holiday_list:             # the saved NSE list, as a machine that has fetched it once has it: on disk and loaded (nothing is ever fetched here)
+            hol._days = {"2026-12-25": "Sample holiday (invented)"}
+            _write(self.sd / "cache" / "nse_holidays.json", hol._days)
+        else:                        # no saved list: what the engine holds after NSE could not be asked (an empty list: weekdays trade, and it says it does not know)
+            hol._days = {}
         self.app._holidays = hol
         self.variant: str | None = None
 
@@ -230,6 +252,7 @@ def _healthy(root: Path, name: str, now: datetime = NOW, **kw: Any) -> World:
 
 
 def build(root: Path) -> dict[str, Any]:
+    TRIPS.clear()
     root.mkdir(parents=True, exist_ok=True)
     out: dict[str, Any] = {}
 
@@ -303,6 +326,13 @@ def build(root: Path) -> dict[str, Any]:
     res = w.premarket(steps)
     integration.set_flag(w.sd, [s["name"] for s in res["steps"] if not s["ok"]], PREMARKET_AT)
     done("canary_failed", w)
+
+    w = _healthy(root, "flag_left")   # a passing result today, but the failure record of an earlier check could not be removed: new buys stay held (the pre-market row itself reads ok)
+    integration.set_flag(w.sd, ["NSE deals"], PREMARKET_AT - timedelta(days=1))
+    done("flag_left", w)
+
+    w = _healthy(root, "calendar_missing", holiday_list=False)   # the saved NSE holiday list is missing: the engine counts weekdays and says so
+    done("calendar_missing", w)
 
     w = _healthy(root, "canary_skipped")   # a passing run: seven steps passed and five had nothing to check
     w.premarket([_step(n, skipped=True) if n in SKIPPED else _step(n) for n in STEP_NAMES])
@@ -383,7 +413,9 @@ def build(root: Path) -> dict[str, Any]:
     failed = {"__error": {"status": 500, "message": "The engine answered with an error (500)."}}
     out["failed_reads"] = {"health": failed, "freshness": copy.deepcopy(failed), "integration": copy.deepcopy(failed), "approvals": copy.deepcopy(failed),
                            "state": copy.deepcopy(failed), "__variant": "hand-made: every read failed, in the shell's own failed-read shape (nothing here comes from the engine)"}
-    return _variants(out)
+    result = _variants(out)
+    assert_no_trips()
+    return result
 
 
 def _variants(out: dict[str, Any]) -> dict[str, Any]:
@@ -428,11 +460,6 @@ def guarded() -> Any:
     import trading_agent.killswitch as killswitch
     import trading_agent.runner as runner
 
-    def boom(name: str) -> Any:
-        def f(*a: Any, **k: Any) -> Any:
-            raise AssertionError(f"the health fixture builder reached {name}")
-        return f
-
     def local(address: Any) -> bool:
         return isinstance(address, tuple) and bool(address) and str(address[0]) in ("127.0.0.1", "::1", "localhost")
 
@@ -440,11 +467,13 @@ def guarded() -> Any:
 
     def connect(self: Any, address: Any) -> Any:
         if not local(address):
+            TRIPS.append(f"a connection to {address!r}")
             raise AssertionError(f"the health fixture builder tried to connect to {address!r}")
         return real_connect(self, address)
 
     def connect_ex(self: Any, address: Any) -> Any:
         if not local(address):
+            TRIPS.append(f"a connection to {address!r}")
             raise AssertionError(f"the health fixture builder tried to connect to {address!r}")
         return real_connect_ex(self, address)
 

@@ -42,6 +42,7 @@ from .groww import GrowwTokenUnavailable
 from .runner import (free_prices, make_broker, equity_key, make_data_source, make_notifier,
                      make_practice_broker, read_groww_portfolio)
 from . import safety
+from .holidays import list_known
 from .state import STATE_LOCK, State
 from .trades import trade_view
 from .stops import FILLS_KEY, PracticeStopChecker
@@ -1180,9 +1181,12 @@ class App:
     def health(self) -> dict[str, Any]:
         """GET /api/health: every data source's last success, rows, delay, back-off and redacted last error (failing
         first; "unknown" and "unreadable" are statuses of their own and count under ``needs_you``), and the Groww login
+        out["calendar"] = list_known(self._safe_holidays())   # reporting only: was the saved holiday list readable
         counter. Read-only: from files on this machine, no network, never a Groww login."""
         from .health import report
-        return report(self.settings, self._now_dt())   # the cached holiday list: never a network call
+        out = report(self.settings, self._now_dt())   # the cached holiday list: never a network call
+        out["calendar"] = list_known(None, self.settings.state_dir / "cache")   # reporting only: was the saved holiday list readable (report reads the saved file itself)
+        return out
 
     # -- actions --------------------------------------------------------------
     @property
