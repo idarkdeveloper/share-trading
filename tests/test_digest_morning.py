@@ -139,3 +139,21 @@ def test_the_text_part_and_subject_stay_the_shared_ones():
     m = digest_render.render(sample())
     assert m["text"].startswith("Today: what to buy and what to watch, Mon 12 Oct 2026") and "BUY IDEAS" in m["text"]
     assert m["subject"] == "Today: risk-on · 3 buy ideas · 2 to watch"
+
+
+def test_an_unreadable_premarket_line_is_coloured_as_a_problem_in_both_the_brief_and_the_blocks():
+    """Fix round 2 (L4): "result file unreadable" means the check's result is not known, so it is shown like a failure, not neutral."""
+    from trading_agent import digest_render
+    from trading_agent.digest_morning import BAD
+    line = "Pre-market check: result file unreadable, so the check's result is not known."
+    d = sample()
+    d["gauges"]["premarket_line"] = line
+    h = html(d)
+    start = h.index("Pre-market check: result file unreadable")
+    assert f"color:{BAD}" in h[start - 200:start] and "#fbeaea" in h[start - 200:start]
+    blocks = digest_render._morning_blocks(d)
+    assert blocks[0]["tone"] == "bad"
+    d["gauges"]["premarket_line"] = "Pre-market check: ok: 2 passed, 5 skipped"      # a good line stays neutral
+    h2 = html(d)
+    s2 = h2.index("Pre-market check: ok")
+    assert "#fbeaea" not in h2[s2 - 200:s2] and digest_render._morning_blocks(d)[0]["tone"] is None
