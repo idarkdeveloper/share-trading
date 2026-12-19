@@ -88,6 +88,11 @@ def test_the_page_helpers_run_as_they_stand():
 # (A later edit to this page must add its own pair here, so that it is listed and reviewed.)
 BEFORE_SHA256 = "4a4549996071f4d8a5ab5d652ff31fb8a4cfce15c640339922c63a70ecb8e17e"
 REVERTS: list[tuple[str, str]] = [
+    ('''    const quiet = !open.length && !b.pending_raise && !b.pending_max_order_raise && !b.raise_cancelled_note && !b.max_order_raise_cancelled_note;   // nothing to decide or to read: one line, the rest opens with a tap''', '''    const quiet = !open.length && !b.pending_raise && !b.pending_max_order_raise;   // nothing to decide: one line, the rest opens with a tap'''),
+    # D8 (2026-12-19): the two notes saying a stop cancelled a waiting raise, shown under the waiting-raise line
+    ('''        ${b.max_order_raise_note ? `<div class="sub" role="status">${esc(b.max_order_raise_note)}</div>` : ""}
+        ${b.raise_cancelled_note ? `<div class="sub" role="status">${esc(b.raise_cancelled_note)}</div>` : ""}
+        ${b.max_order_raise_cancelled_note ? `<div class="sub" role="status">${esc(b.max_order_raise_cancelled_note)}</div>` : ""}</div>''', '''        ${b.max_order_raise_note ? `<div class="sub" role="status">${esc(b.max_order_raise_note)}</div>` : ""}</div>'''),
     ('''    <div class="field" id="off-field" hidden><label for="f-off-word">Type OFF to switch a safeguard off</label><input id="f-off-word" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="sub" id="off-note"></div></div>
     <div class="sub pl-loss" id="set-stop-note" role="alert" hidden></div>
 ''', ""),

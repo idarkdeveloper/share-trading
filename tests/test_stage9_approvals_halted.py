@@ -186,13 +186,15 @@ def test_after_the_release_everything_works_again(armed):
     assert _post(base + "/api/approvals/budget", {"budget": 200_000, "confirm": "RAISE"})[0] == 200
 
 
-def test_a_waiting_raise_that_comes_due_is_not_a_new_request_so_the_stop_does_not_block_reading(armed):
-    """Reading the state while stopped never fails and never writes a raise that is not yet due."""
+def test_reading_the_state_while_stopped_cancels_a_waiting_raise_and_says_so(armed):
+    """D8 (owner, 2026-12-19): this used to check that the raise stayed waiting during a stop. Now a stop cancels it: the read never
+    fails, the budget is unchanged, nothing is raised or lowered, and the state carries the plain note."""
     base, app, settings, w, ap = armed
     _post(base + "/api/approvals/budget", {"budget": 200_000, "confirm": "RAISE"})
     _halt(settings)
     code, st = _get(base + "/api/approvals")
-    assert code == 200 and st["budget"]["pending_raise"]["amount"] == 200_000 and st["budget"]["budget"] == 100_000
+    assert code == 200 and st["budget"]["pending_raise"] is None and st["budget"]["budget"] == 100_000
+    assert "cancelled" in st["budget"]["raise_cancelled_note"] and "Ask again after release." in st["budget"]["raise_cancelled_note"]
 
 
 def test_nothing_changes_when_not_stopped(armed):

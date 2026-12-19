@@ -182,6 +182,7 @@ def engage(settings: Any, *, by: str, cancel_gtt: bool = False, broker_fn: Calla
     report: dict[str, Any] = {"halted_at": rec["at"], "by": rec["by"], "already": prev is not None}
     _log(state_dir, {"event": "engage", "at": at.isoformat(timespec="seconds"), "by": by, "cancel_gtt": bool(cancel_gtt)})
 
+    report["raises_cancelled"] = _cancel_waiting_raises(state_dir, at)  # best effort: the read of the budget cancels them too
     report["watch"] = _stop_watch(stop_watch)                           # 2
     late: dict[str, Any] = {}
     report.update(_cancel_at_groww(settings, broker_fn, cancel_gtt, late))   # 3
@@ -248,6 +249,7 @@ def release(settings: Any, *, by: str, notifier: Any | None = None, now: datetim
     prev = status(state_dir)
     if prev is None:
         return False
+    _cancel_waiting_raises(state_dir, (now or datetime.now(IST)).astimezone(IST))   # a raise still waiting is cancelled before the stop ends
     try:
         path(state_dir).unlink()
     except FileNotFoundError:
@@ -261,6 +263,17 @@ def release(settings: Any, *, by: str, notifier: Any | None = None, now: datetim
            "Order paths, the watch and the CLI work again. GTT stop-losses cancelled by the switch are re-created "
            "by the next GTT sync; a new Groww token is requested when one is next needed.")
     return True
+
+
+def _cancel_waiting_raises(state_dir: Path, at: datetime) -> bool:
+    """Cancel a waiting budget or per-order raise now (S63). Best effort and after the stop is recorded: a damaged, locked or missing
+    budget file, or any error, leaves the stop exactly as it was. The read of the budget during the stop is the guarantee."""
+    try:
+        from .live_offers import cancel_waiting_raises
+        return bool(cancel_waiting_raises(state_dir, at))
+    except Exception as e:  # noqa: BLE001 - the switch must never fail to stop because of the budget file
+        log.warning("kill switch: waiting raises were not cancelled here (%s)", type(e).__name__)
+        return False
 
 
 def _stop_watch(stop_watch: Callable[[], Any] | None) -> str:

@@ -49,7 +49,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 2000.0,
   "remaining": 98000.0,
@@ -232,7 +234,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 2000.0,
   "remaining": 98000.0,
@@ -457,7 +461,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "review_blocked": {
@@ -543,7 +549,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "review_auto": {
@@ -629,7 +637,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "review_gone": {
@@ -670,7 +680,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "live": {
@@ -686,7 +698,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 0,
   "remaining": 100000.0,
@@ -822,7 +836,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "approve_done": {
@@ -865,7 +881,9 @@
    "max_order": 20000.0,
    "pending_raise": null,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 0,
   "remaining": 100000.0,
@@ -1151,7 +1169,9 @@
    },
    "max_order": 20000.0,
    "pending_max_order_raise": null,
-   "max_order_raise_note": null
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 2000.0,
   "remaining": 98000.0,

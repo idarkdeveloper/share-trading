@@ -883,7 +883,7 @@
     $("apr-mode").textContent = live ? "LIVE · real money" : "PRACTICE RUN";
     $("apr-mode").className = "pill " + (live ? "bad" : "ok");
     const open = APR.open || [];
-    const quiet = !open.length && !b.pending_raise && !b.pending_max_order_raise;   // nothing to decide: one line, the rest opens with a tap
+    const quiet = !open.length && !b.pending_raise && !b.pending_max_order_raise && !b.raise_cancelled_note && !b.max_order_raise_cancelled_note;   // nothing to decide or to read: one line, the rest opens with a tap
     card.classList.toggle("apr-quiet", quiet);
     $("apr-toggle").hidden = !quiet;
     $("apr-sub").textContent = quiet ? `no offer waiting · ${inr(APR.used)} of ${inr(b.budget)} at work`
@@ -894,7 +894,9 @@
       <div class="apr-budget"><div class="apr-meter" role="img" aria-label="${pctUsed.toFixed(0)}% of the budget is at work"><span style="width:${pctUsed.toFixed(1)}%"></span></div>
         <div class="sub">At work ${inr(APR.used)} of a ${inr(b.budget)} budget · ${inr(APR.remaining)} free · one order at most ${inr(b.max_order)} (${esc(b.max_order_pct)}%) · approved today ${esc(APR.approved_today)}${b.pending_raise ? ` · raise to ${inr(b.pending_raise.amount)} at ${esc(aprTime(b.pending_raise.effective_at))} IST` : ""}${pendingMaxRaiseText(b)}</div>
         ${b.pending_max_order_raise ? '<div class="row" style="margin-top:6px"><button type="button" class="small" data-apr="cancel-max">Cancel the waiting per-order raise</button></div>' : ""}
-        ${b.max_order_raise_note ? `<div class="sub" role="status">${esc(b.max_order_raise_note)}</div>` : ""}</div>
+        ${b.max_order_raise_note ? `<div class="sub" role="status">${esc(b.max_order_raise_note)}</div>` : ""}
+        ${b.raise_cancelled_note ? `<div class="sub" role="status">${esc(b.raise_cancelled_note)}</div>` : ""}
+        ${b.max_order_raise_cancelled_note ? `<div class="sub" role="status">${esc(b.max_order_raise_cancelled_note)}</div>` : ""}</div>
       <div class="apr-list">${open.length ? open.map(aprOfferRow).join("") : '<div class="sub">No offer is waiting. When the agent recommends a buy or sell that passes the rules, it appears here and in Telegram and email.</div>'}</div>
       ${Object.keys(APR.positions || {}).length ? `<div class="sub" style="margin-top:8px">Held through offers: ${Object.entries(APR.positions).map(([s, r]) => esc(s) + " " + esc(r.qty) + " (cost " + inr(r.cost) + ")").join(" · ")}</div>` : ""}
       ${(APR.recent || []).length ? `<details class="apr-recent"><summary>Recent offers</summary>${APR.recent.slice(0, 8).map(o => `<div class="sub">${esc(aprTime(o.created_at))} · ${esc(o.side)} ${esc(o.qty)} × ${esc(o.symbol)} #${esc(o.code)}: <b>${esc(aprStatus[o.status] || o.status)}</b>${o.error ? " · " + esc(o.error) : ""}${o.status === "done" && o.filled ? ` · ${esc(o.filled)} × ${inr(o.fill_price, 2)}` : ""}</div>`).join("")}</details>` : ""}

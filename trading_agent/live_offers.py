@@ -234,13 +234,71 @@ def _valid_budget_file(d: dict[str, Any]) -> bool:
 
 def read_budget(state_dir: Path, now: datetime, default: float = DEFAULT_BUDGET) -> dict[str, Any]:
     """{"budget", "max_order_pct", "max_order", "pending_raise": {"amount", "effective_at"} | None, "pending_max_order_raise":
-    {"pct", "effective_at", "max_order"} | None, "max_order_raise_note": text | None}. A raise (of the budget, of the per-order
+    {"pct", "effective_at", "max_order"} | None, "max_order_raise_note": text | None, "raise_cancelled_note": text | None,
+    "max_order_raise_cancelled_note": text | None}. While trading is stopped (HALT; unreadable counts) a waiting raise is never applied:
+    it is cancelled and the note says so (cleared when that limit is next set). A raise (of the budget, of the per-order
     limit) whose time has come is applied (and saved) here; a per-order raise is checked against the cap of HARD_MAX_ORDER_PCT
     again at that moment and is applied at the cap, with the note saying so, if it is above it. A missing file gives the starting
     budget; one that cannot be read, or holds impossible values, raises ``BudgetUnreadable`` (and is left alone)."""
     path = Path(state_dir) / BUDGET_FILE
     with _locked(path):
         return _read_budget_locked(path, now, default)
+
+
+STOP_NOTE_BUDGET = "raise_cancelled_note"
+STOP_NOTE_MAX_ORDER = "max_order_raise_cancelled_note"
+
+
+def _ist_text(now: datetime) -> str:
+    return now.astimezone(IST).strftime("%d %b %H:%M IST")
+
+
+def _cancel_waiting_raises_if_stopped(path: Path, d: dict[str, Any], now: datetime) -> bool:
+    """While trading is stopped (HALT present; a stop file that cannot be read counts as on) any waiting raise of the budget or of the
+    per-order limit, due or not, is cancelled: removed from ``d`` and from the file, with a plain note for each saying so and when. The
+    caller holds the budget file's lock, so the cancel is one atomic step with the read. Nothing else in the file changes (a stop never
+    raises or lowers a limit), the file never becomes unreadable because of it, and if the file cannot be written the cancel still holds
+    in the answer (and is made again at the next read). True when something was cancelled."""
+    from . import killswitch
+    pr, pm = d.get("pending_raise"), d.get("pending_max_order_raise")
+    if not (isinstance(pr, dict) or isinstance(pm, dict)) or killswitch.status(path.parent) is None:
+        return False
+    when = _ist_text(now)
+    if isinstance(pr, dict):
+        d[STOP_NOTE_BUDGET] = (f"A waiting raise to ₹{float(pr['amount']):,.0f} was cancelled at {when} because trading was stopped. "
+                               "Ask again after release.")
+        d["pending_raise"] = None
+    if isinstance(pm, dict):
+        d[STOP_NOTE_MAX_ORDER] = (f"A waiting raise of the per-order limit to {float(pm['pct']):g}% was cancelled at {when} because trading "
+                                  "was stopped. Ask again after release.")
+        d["pending_max_order_raise"] = None
+    try:
+        atomic_write(path, json.dumps(d))
+    except OSError as e:
+        log.warning("could not save the cancelled waiting raise (%s); it is cancelled in the answer and again at the next read", type(e).__name__)
+    return True
+
+
+def cancel_waiting_raises(state_dir: Path, now: datetime) -> bool:
+    """Called by the kill switch when it engages and when it is released (best effort, after the stop is recorded): cancel any waiting
+    raise now, under the budget file's lock, if trading is stopped. Never raises: a damaged, locked or missing budget file leaves
+    everything as it was (the read-time cancel in ``read_budget`` is the guarantee). True when something was cancelled."""
+    from .news import _file_lock
+    path = Path(state_dir) / BUDGET_FILE
+    if not _LOCAL.acquire(timeout=1.0):                  # the kill switch must stay fast: it waits a second at most for this lock
+        log.warning("kill switch: the budget file is busy; waiting raises are cancelled at the next read instead")
+        return False
+    try:
+        with _file_lock(path.with_name(path.name + ".lock"), wait=1.0, stale=60.0, what=path.name):
+            d = _read(path, strict=True)
+            if not d or not _valid_budget_file(d):
+                return False
+            return _cancel_waiting_raises_if_stopped(path, d, now)
+    except Exception as e:  # noqa: BLE001 - the kill switch never fails because of the budget file
+        log.warning("kill switch: could not cancel waiting raises (%s)", type(e).__name__)
+        return False
+    finally:
+        _LOCAL.release()
 
 
 def _read_budget_locked(path: Path, now: datetime, default: float) -> dict[str, Any]:
@@ -253,6 +311,7 @@ def _read_budget_locked(path: Path, now: datetime, default: float) -> dict[str, 
         raise BudgetUnreadable(path)
     d.setdefault("budget", float(default))
     d.setdefault("max_order_pct", HARD_MAX_ORDER_PCT)
+    _cancel_waiting_raises_if_stopped(path, d, now)     # while trading is stopped no waiting raise is ever applied
     pr = d.get("pending_raise")
     if isinstance(pr, dict):
         at = _parse_aware(pr.get("effective_at"))
@@ -281,6 +340,8 @@ def _read_budget_locked(path: Path, now: datetime, default: float) -> dict[str, 
         "pct": float(pm["pct"]), "effective_at": pm["effective_at"],
         "max_order": round(d["budget"] * min(float(pm["pct"]), HARD_MAX_ORDER_PCT) / 100.0, 2)}
     d.setdefault("max_order_raise_note", None)
+    d.setdefault(STOP_NOTE_BUDGET, None)
+    d.setdefault(STOP_NOTE_MAX_ORDER, None)
     return d
 
 
@@ -304,6 +365,7 @@ def set_budget(state_dir: Path, amount: float, now: datetime, default: float = D
             on_raise()
         d = _read(path)
         d.setdefault("max_order_pct", HARD_MAX_ORDER_PCT)
+        d.pop(STOP_NOTE_BUDGET, None)               # the owner is setting this limit again: the "cancelled" note has done its job
         if not raising:
             d["budget"], d["pending_raise"] = amount, None
             atomic_write(path, json.dumps(d))
@@ -332,6 +394,7 @@ def set_max_order_pct(state_dir: Path, pct: float, now: datetime, default: float
         d = _read(path)
         d.setdefault("budget", float(default))
         d.pop("max_order_raise_note", None)
+        d.pop(STOP_NOTE_MAX_ORDER, None)            # the owner is setting this limit again: the "cancelled" note has done its job
         if not raising:
             d["max_order_pct"], d["pending_max_order_raise"] = pct, None
             atomic_write(path, json.dumps(d))
@@ -686,7 +749,8 @@ class Approvals:
             return read_budget(self.dir, self.deps.now(), self.default_budget)
         except BudgetUnreadable as e:
             return {"budget": 0.0, "max_order_pct": 0.0, "max_order": 0.0, "pending_raise": None,
-                    "pending_max_order_raise": None, "max_order_raise_note": None, "unreadable": str(e)}
+                    "pending_max_order_raise": None, "max_order_raise_note": None, STOP_NOTE_BUDGET: None,
+                    STOP_NOTE_MAX_ORDER: None, "unreadable": str(e)}
 
     def _gate(self) -> None:
         if self.auto_trade:
