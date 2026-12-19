@@ -213,7 +213,7 @@ check("overview model: live read", () => {
   assert.deepStrictEqual(m.tiles.map((t) => t.icon), ["value", "change", "cash", "holdings", "deals", "practice"]); assert.strictEqual(m.tiles[4].sub, "Inputs to research"); assert.strictEqual(m.tiles[1].tone, "loss");
   assert.strictEqual(m.tiles[0].freshness.state, "fresh"); assert.ok(!JSON.stringify(m).includes("Today"));
   assert.deepStrictEqual(m.needsYou.map((n) => n.href), ["#research", "#portfolio", "#deals", "#health"]);
-  assert.deepStrictEqual(m.needsYou.map((n) => n.text), ["1 recommendation to look at", "1 holding is down 10% or more", "1 order is waiting for your approval", "1 data source is failing"]);
+  assert.deepStrictEqual(m.needsYou.map((n) => n.text), ["1 recommendation to look at", "1 holding is down 10% or more", "1 order is waiting for your approval", "1 data source needs you"]);   // the engine's own needs_you (the Task 11 change: it was a recount of the failing rows)
   assert.strictEqual(m.needsNote, null);
   assert.strictEqual(m.latest.length, 1);
   const c = m.latest[0];
@@ -278,12 +278,14 @@ check("overview model: down 10 percent or more is a comparison on the engine's o
   const sv = asResults(fx("overview-saved")); assert.ok(/saved figures/.test(build(sv).needsYou.find((x) => x.href === "#portfolio").text));
 });
 check("overview model: the chips are honest about what could not be checked, and hidden only when all is read and clear", () => {
-  const clear = live(); clear.state.data.recommendations = []; clear.holdings.data.holdings.forEach((h) => { h.pl_pct = 0; }); clear.approvals.data.open = []; clear.health.data.counts.failing = 0; clear.health.data.sources[0].status = "ok";
+  const clear = live(); clear.state.data.recommendations = []; clear.holdings.data.holdings.forEach((h) => { h.pl_pct = 0; }); clear.approvals.data.open = []; clear.health.data.counts.failing = 0; clear.health.data.needs_you = 0; clear.health.data.sources[0].status = "ok";
   const m = build(clear); assert.deepStrictEqual(m.needsYou, []); assert.strictEqual(m.needsNote, null); assert.strictEqual(m.states.needs, "hidden");
   clear.health = {ok: false, status: 500, message: "x"}; clear.approvals = {ok: false, status: 500, message: "x"};
   const n = build(clear); assert.strictEqual(n.states.needs, "ready"); assert.strictEqual(n.needsNote, "Could not check: approvals, data sources");
   const g = live(); g.state.data.forward.telemetry.gate.tripped = true; assert.strictEqual(build(g).needsYou.at(-1).text, "The friction gate has tripped"); assert.strictEqual(build(g).needsYou.at(-1).href, "#strategy");
   const old = live(); old.state.data.recommendations[0].at = "2026-12-01T05:00:00+00:00"; assert.ok(build(old).needsYou.every((x) => x.href !== "#research"));
+  const un = live(); un.health.data.needs_you = 2; un.health.data.counts.failing = 0; un.health.data.counts.unknown = 2; assert.strictEqual(build(un).needsYou.at(-1).text, "2 data sources need you", "unknown rows need you too: the engine's count, not a recount of the failing ones");
+  const gone = live(); delete gone.health.data.needs_you; assert.ok(build(gone).needsYou.every((x) => x.href !== "#health") && build(gone).needsNote === "Could not check: data sources", "no needs_you in the answer: nothing is worked out from the counts");
   const w = live(); w.state.data.recommendations.push({...w.state.data.recommendations[0], index: 7, action: "watch"}, {...w.state.data.recommendations[0], index: 8}); assert.strictEqual(build(w).needsYou[0].text, "2 recommendations to look at");
 });
 check("overview model: the regime panel", () => {
@@ -458,9 +460,22 @@ check("overview model: the status strip", () => {
   assert.deepStrictEqual(m.status.map((s) => s.label), ["Market data", "Integration check", "Data sources"]);
   assert.ok(/watch/i.test(by["Market data"].text)); assert.strictEqual(by["Market data"].tone, "profit");
   assert.strictEqual(by["Integration check"].text, "Integration: ok 08:35 · 2 passed"); assert.strictEqual(by["Integration check"].tone, "profit");
-  assert.strictEqual(by["Data sources"].text, "1 failing"); assert.strictEqual(by["Data sources"].tone, "loss");
-  const r = live(); r.freshness.data.market_open = false; assert.ok(/close/i.test(build(r).status[0].text)); assert.strictEqual(build(r).status[0].tone, "none");
-  const w = live(); w.freshness.data.watch.level = "bad"; w.freshness.data.watch.age_s = 900; assert.strictEqual(build(w).status[0].tone, "loss"); assert.ok(/15 min/.test(build(w).status[0].text));
+  assert.strictEqual(by["Data sources"].text, "1 need you"); assert.strictEqual(by["Data sources"].tone, "loss");   // the engine's needs_you
+  const src = (mut) => { const x = live(); mut(x.health.data); return build(x).status[2]; };
+  assert.deepStrictEqual(src((h) => { h.needs_you = 0; }), {label: "Data sources", text: "None need you", tone: "profit"});
+  assert.deepStrictEqual(src((h) => { h.needs_you = 3; h.counts = {failing: 0, unreadable: 0, unknown: 2, late: 1, ok: 4, off: 0}; }), {label: "Data sources", text: "3 need you", tone: "warning"}, "unknown and late alone: warning, never 'none'");
+  assert.strictEqual(src((h) => { h.needs_you = 2; h.counts = {failing: 0, unreadable: 2, unknown: 0, late: 0, ok: 4, off: 0}; }).tone, "loss", "unreadable is as serious as failing");
+  for (const bad of [undefined, null, "0", -1, 1.5, NaN]) assert.deepStrictEqual(src((h) => { if (bad === undefined) delete h.needs_you; else h.needs_you = bad; }), {label: "Data sources", text: "Not available", tone: "none"}, "needs_you " + String(bad) + ": 'None need you' is never said");
+  const r = live(); r.freshness.data.market_open = false; assert.ok(/close/i.test(build(r).status[0].text)); assert.strictEqual(build(r).status[0].tone, "profit");   // the watch service was seen: the engine's sentence, plus the last close
+  const wsx = (mut, open) => { const x = live(); x.freshness.data.market_open = open !== false; mut(x.freshness.data); return build(x).status[0]; };
+  assert.deepStrictEqual(wsx((f) => { f.watch_status = {status: "unknown", status_text: "unknown", text: "No heartbeat from the watch service on this machine: it has not run here, or its file is gone.", last_seen: null, age: null, age_s: null, needs_you: true}; }), {label: "Market data", text: "No heartbeat from the watch service on this machine: it has not run here, or its file is gone.", tone: "warning"}, "a missing heartbeat is unknown, never 'not seen' and never fine");
+  assert.strictEqual(wsx((f) => { f.watch_status = {status: "unreadable", status_text: "file unreadable", text: "watch_alive.json could not be read.", needs_you: true}; }).tone, "loss");
+  assert.strictEqual(wsx((f) => { f.watch_status = {status: "late", text: "No heartbeat since 14:00 IST (6 h ago).", needs_you: true}; }, false).tone, "warning", "after the close the watch service is still judged by the engine (the old chip showed only the close)");
+  assert.ok(/^No heartbeat since 14:00 IST \(6 h ago\)\. Prices from .* close\.$/.test(wsx((f) => { f.watch_status = {status: "late", text: "No heartbeat since 14:00 IST (6 h ago).", needs_you: true}; }, false).text));
+  assert.deepStrictEqual(wsx((f) => { f.watch_status = {status: "paused", text: "Watch service paused by the engine.", needs_you: true}; }), {label: "Market data", text: "Watch service paused by the engine.", tone: "warning"}, "a status word the page has never seen is a warning");
+  assert.deepStrictEqual(wsx((f) => { delete f.watch_status; }), {label: "Market data", text: "Watch service: Not available", tone: "none"}, "no watch_status in the answer: nothing is said about the watch service");
+  assert.strictEqual(wsx((f) => { f.nse_degraded = true; }).tone, "warning");
+  const w = live(); w.freshness.data.watch_status = {status: "failing", text: "No heartbeat since 10:14 IST (15 min ago).", needs_you: true}; assert.strictEqual(build(w).status[0].tone, "loss"); assert.ok(/15 min/.test(build(w).status[0].text));
   const f = live(); f.integration = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(f).status[1].text, "Not available"); assert.strictEqual(build(f).states.status, "ready");
   const all = live(); for (const k of ["freshness", "integration", "health"]) all[k] = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(all).states.status, "error");
 });
@@ -609,7 +624,7 @@ check("overview page: first paint is loading everywhere, then every section sett
   assert.ok(r.root.html("needs").includes('href="#research"') && r.root.html("needs").includes("1 holding is down 10% or more"));
   assert.ok(r.root.html("regime").includes("Risk on") && r.root.html("regime").includes('data-action="regime-refresh"'));
   assert.ok(r.root.html("latest").includes("SAMPLE-A") && r.root.html("latest").includes("No order linked") && r.root.html("latest").includes("Needs your approval"));
-  assert.ok(r.root.html("status").includes("1 failing") && r.root.html("investors").includes("Sample Investor One"));
+  assert.ok(r.root.html("status").includes("1 need you") && r.root.html("investors").includes("Sample Investor One"));
   assert.strictEqual(r.chart.mounts, 1); assert.deepStrictEqual(r.chart.last.points.length, 5);
   assert.deepStrictEqual(Object.fromEntries(Object.entries(r.counts)), {state: 1, holdings: 1, equity: 1, regime: 1, freshness: 1, integration: 1, health: 1, approvals: 1});
   r.page.leave();
@@ -1500,7 +1515,7 @@ check("metric tiles: a figure may break only after its sign and at its group com
 check("clock: the overview's market chip, the portfolio's news and reports and the allocation are made from the page's clock (a short time today, the day on another day)", async () => {
   const raw = live(); raw.freshness.data.market_open = false;
   const chip = (now) => OverviewModel.build(raw, now, null).status[0].text;
-  assert.strictEqual(chip(NOW), "Market closed · prices from 14 Dec, 15:30 IST close"); assert.strictEqual(chip(Date.parse("2026-12-14T12:00:00Z")), "Market closed · prices from 15:30 IST close");
+  assert.strictEqual(chip(NOW), "Watch service seen 10:29 IST (0 min ago). Prices from 14 Dec, 15:30 IST close."); assert.strictEqual(chip(Date.parse("2026-12-14T12:00:00Z")), "Watch service seen 10:29 IST (0 min ago). Prices from 15:30 IST close.");   // the engine's own sentence, then the last close, both from the page's clock
   const n = (now) => PortfolioModel.news({news: res(FA.news)}, now).items[0].time, first = FA.news.items[0].published;
   assert.strictEqual(n(NOW), Format.ist(first, NOW)); assert.notStrictEqual(n(NOW), n(NOW + 3 * 86400000), "the clock decides");
   assert.strictEqual(n(Date.parse(first)), Format.ist(first, Date.parse(first)));

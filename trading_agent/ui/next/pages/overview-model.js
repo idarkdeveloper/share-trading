@@ -120,19 +120,21 @@
 
   // ---- the status strip --------------------------------------------------------------------------------------------------------
   var LEVEL_TONE = {ok: "profit", warn: "warning", bad: "loss", idle: "none"};
-  function ageText(s) { return s >= 7200 ? Math.floor(s / 3600) + " h" : s >= 90 ? Math.round(s / 60) + " min" : Math.max(0, Math.round(s)) + " s"; }
 
+  // The watch service's state is the engine's own (freshness.watch_status: a status word, its sentence, and whether it needs you); this page only picks the chip's tone for it from a fixed table.
+  // A word the table does not know is a warning, never fine. With no watch_status in the answer nothing is said about the watch service.
+  var WATCH_TONE = {ok: "ok", late: "warn", failing: "bad", unknown: "warn", unreadable: "bad", off: "idle"};
   function dataChip(r, now) {
     var f = dataOf(r);
     if (!f) return {label: "Market data", text: NA, tone: "none"};
-    var w = isObj(f.watch) ? f.watch : {}, p = isObj(f.prices) ? f.prices : {}, level, t;
-    if (f.market_open !== true) { level = "idle"; t = F.isTime(p.last_close) ? "Market closed · prices from " + F.ist(p.last_close, now) + " close" : "Market closed"; }
-    else if (w.seen !== true) { level = f.live_orders === true ? "warn" : "idle"; t = "Watch service: not seen"; }
-    else if (!isNum(w.age_s)) { level = "idle"; t = "Watch service: age not known"; }
-    else if (w.level === "bad" || w.level === "warn") { level = w.level; t = "Watch not seen for " + ageText(w.age_s); }
-    else if (w.level === "ok") { level = "ok"; t = "Data live · watch " + ageText(w.age_s) + " ago"; }
-    else { level = "idle"; t = "Watch state not known"; }
-    if (f.market_open === true && w.seen === true && text(w.last_error)) t += " · last tick had an error";
+    var ws = isObj(f.watch_status) && typeof f.watch_status.status === "string" ? f.watch_status : null, p = isObj(f.prices) ? f.prices : {}, w = isObj(f.watch) ? f.watch : {};
+    var closed = f.market_open !== true, close = F.isTime(p.last_close) ? "prices from " + F.ist(p.last_close, now) + " close" : null, level, t;
+    if (ws === null) { level = "idle"; t = closed ? (close ? "Market closed · " + close : "Market closed") : "Watch service: " + NA; }
+    else {
+      level = Object.prototype.hasOwnProperty.call(WATCH_TONE, ws.status) ? WATCH_TONE[ws.status] : "warn";
+      t = (text(ws.text) || "Watch service: " + (ws.status === "ok" ? "OK" : "Unknown (" + ws.status + ")")) + (closed && close ? " Prices from " + F.ist(p.last_close, now) + " close." : "");
+    }
+    if (!closed && ws !== null && ws.status === "ok" && text(w.last_error)) t += " · last tick had an error";
     if (f.nse_degraded === true) { t += " · NSE degraded"; if (level === "ok" || level === "idle") level = "warn"; }
     return {label: "Market data", text: t, tone: LEVEL_TONE[level]};
   }
@@ -143,13 +145,12 @@
     return {label: "Integration check", text: l.text, tone: Object.prototype.hasOwnProperty.call(LEVEL_TONE, l.level) ? LEVEL_TONE[l.level] : "none"};
   }
 
+  // The count is the engine's own `needs_you` (failing, unreadable, unknown and late rows together); nothing is added up or worked out here, and "None need you" only when it is exactly 0.
   function sourcesChip(r) {
-    var d = dataOf(r), c = d && isObj(d.counts) ? d.counts : null;
-    if (!c || !isNum(c.failing)) return {label: "Data sources", text: NA, tone: "none"};
-    var bits = [];
-    if (c.failing > 0) bits.push(c.failing + " failing");
-    if (isNum(c.late) && c.late > 0) bits.push(c.late + " late");
-    return {label: "Data sources", text: bits.length ? bits.join(", ") : "None failing", tone: c.failing > 0 ? "loss" : bits.length ? "warning" : "profit"};
+    var d = dataOf(r), n = d ? d.needs_you : null, c = d && isObj(d.counts) ? d.counts : {};
+    if (!isNum(n) || n < 0 || Math.floor(n) !== n) return {label: "Data sources", text: NA, tone: "none"};
+    if (n === 0) return {label: "Data sources", text: "None need you", tone: "profit"};
+    return {label: "Data sources", text: n + " need you", tone: (isNum(c.failing) && c.failing > 0) || (isNum(c.unreadable) && c.unreadable > 0) ? "loss" : "warning"};
   }
 
   // ---- what needs you ----------------------------------------------------------------------------------------------------------
@@ -174,8 +175,8 @@
       var open = ap.on === true && Array.isArray(ap.open) ? ap.open.length : 0;
       if (open) chips.push({text: open === 1 ? "1 order is waiting for your approval" : open + " orders are waiting for your approval", href: "#deals"});
     } else if (!(isObj(raw.approvals) && raw.approvals.ok === false && raw.approvals.status === 403 && page === "demo")) missed.push("approvals");
-    if (hl && isObj(hl.counts) && isNum(hl.counts.failing)) {
-      if (hl.counts.failing > 0) chips.push({text: hl.counts.failing === 1 ? "1 data source is failing" : hl.counts.failing + " data sources are failing", href: "#health"});
+    if (hl && isNum(hl.needs_you) && hl.needs_you >= 0 && Math.floor(hl.needs_you) === hl.needs_you) {   // the engine's own count of what needs you, as given
+      if (hl.needs_you > 0) chips.push({text: hl.needs_you === 1 ? "1 data source needs you" : hl.needs_you + " data sources need you", href: "#health"});
     } else missed.push("data sources");
     if (st && isObj(st.forward) && Object.prototype.hasOwnProperty.call(st.forward, "error")) missed.push("friction gate");
     var gate = st && isObj(st.forward) && isObj(st.forward.telemetry) && isObj(st.forward.telemetry.gate) ? st.forward.telemetry.gate : null;
