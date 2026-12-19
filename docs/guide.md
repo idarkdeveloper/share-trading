@@ -118,6 +118,7 @@ exact steps.
   market closes, as "last seen". Pre-market steps that had nothing to check are shown and counted as **skipped**, never as passed
   ("2 passed, 5 skipped"); a run with only skipped steps still lifts the pre-market buy block (current behaviour). A pre-market failure
   file that cannot be read does not block buys (current behaviour; the owner is deciding).
+  A pre-market RESULT file that is damaged counts as no result, so with real orders on, after 09:10 on a trading day, buys stay off until a good check runs (on purpose).
 - **Alert addresses are checked** (see the configuration table): one plausible email address, an `https` webhook that is not this
   computer or a private network.
 - **Windows scripts.** Run `setx TRADING_SERVER_IP "<server-ip>"` once in PowerShell (your real address in place of `<server-ip>`); the

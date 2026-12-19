@@ -696,6 +696,8 @@ tab, its badge and the "What needs you today" chip. Notes:
 - The **pre-market check** shows what it did: "2 passed, 5 skipped" (and "1 failed, 1 passed, 5 skipped"). Skipped steps (for example Groww
   with no cached token, BSE off, the Claude step off) are shown as skipped and never counted as passed. A result file that cannot be
   read shows "result file unreadable", never "not run yet".
+  A damaged result file counts as **no result** for the buy block: with real orders on, after 09:10 on a trading day, new buys stay off
+  ("pre-market check has not passed today") and the failure file is written, until a good check runs. This is on purpose (it fails closed).
 - **Current behaviour, not changed:** a run whose steps were *all* skipped still counts as a pass for the buy block, so it lifts a
   pre-market buy block (it now reads "0 passed, 5 skipped"). And a pre-market failure file that cannot be read does **not** block buys
   (the health row says it is unreadable). The owner is deciding about the second; nothing here promises it either way.
