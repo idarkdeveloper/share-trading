@@ -83,6 +83,11 @@ NEXT_DIR = Path(__file__).resolve().parent / "ui" / "next"
 _NEXT_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                ".html": "text/html; charset=utf-8"}
 _next_allowed: dict[str, Path] | None = None
+# The Content-Security-Policy of everything the server answers under /next (the new dashboard's page and files, and its not-found and refusal answers): scripts and styles only from
+# this server's own files, no inline script, no eval, nothing sent anywhere but back to this server (no form, no other host for a picture, a font or a request), no frame, no plug-in.
+# Not sent on the old dashboard, /demo, /replay, /screener or the API.
+NEXT_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+            "form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
 
 
 def _next_allow_list(folder: Path) -> dict[str, Path]:
@@ -1176,12 +1181,12 @@ class App:
         # the watch service in the engine's own words (unknown / unreadable / last seen after the close); ``watch`` is unchanged
         from .health import watch_status
         out["watch_status"] = watch_status(self.settings, self._now_dt(), self._report_calendar())   # disk only: no fetch
+        out["calendar"] = list_known(self._safe_holidays())   # reporting only: was the saved holiday list readable
         return out
 
     def health(self) -> dict[str, Any]:
         """GET /api/health: every data source's last success, rows, delay, back-off and redacted last error (failing
         first; "unknown" and "unreadable" are statuses of their own and count under ``needs_you``), and the Groww login
-        out["calendar"] = list_known(self._safe_holidays())   # reporting only: was the saved holiday list readable
         counter. Read-only: from files on this machine, no network, never a Groww login."""
         from .health import report
         out = report(self.settings, self._now_dt())   # the cached holiday list: never a network call
@@ -3184,6 +3189,9 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "same-origin")
+            under_next = urlparse(getattr(self, "path", "") or "").path
+            if under_next == "/next" or under_next.startswith("/next/"):   # the new dashboard only (a request line that never parsed has no path)
+                self.send_header("Content-Security-Policy", NEXT_CSP)
             super().end_headers()
 
         # helpers
