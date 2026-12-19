@@ -458,6 +458,8 @@
       <div class="row"><button type="button" class="small" id="btn-integ">Run integration check</button><span class="sub" id="integ-note"></span></div>
       <div id="integ-steps" class="sub" style="display:flex;flex-direction:column;gap:2px;margin-top:6px"></div>
     </section>
+    <div class="field" id="off-field" hidden><label for="f-off-word">Type OFF to switch a safeguard off</label><input id="f-off-word" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="sub" id="off-note"></div></div>
+    <div class="sub pl-loss" id="set-stop-note" role="alert" hidden></div>
     <div class="row set-foot"><button type="button" class="danger small" id="btn-reset">Forget seen deals</button><button type="submit" class="primary" style="margin-left:auto">Save changes</button></div>
     </div>
     <p class="sub" id="set-demo-note" hidden>The agent's own settings are on the Live page.</p>
@@ -880,7 +882,7 @@
     $("apr-mode").textContent = live ? "LIVE · real money" : "PRACTICE RUN";
     $("apr-mode").className = "pill " + (live ? "bad" : "ok");
     const open = APR.open || [];
-    const quiet = !open.length && !b.pending_raise;   // nothing to decide: one line, the rest opens with a tap
+    const quiet = !open.length && !b.pending_raise && !b.pending_max_order_raise;   // nothing to decide: one line, the rest opens with a tap
     card.classList.toggle("apr-quiet", quiet);
     $("apr-toggle").hidden = !quiet;
     $("apr-sub").textContent = quiet ? `no offer waiting · ${inr(APR.used)} of ${inr(b.budget)} at work`
@@ -889,7 +891,9 @@
       ${APR.approvals_error ? `<div class="sub pl-loss" role="alert">${esc(APR.approvals_error)}</div>` : ""}
       ${APR.buys_off ? `<div class="sub pl-loss" role="alert">${esc(APR.buys_off)}</div>` : ""}
       <div class="apr-budget"><div class="apr-meter" role="img" aria-label="${pctUsed.toFixed(0)}% of the budget is at work"><span style="width:${pctUsed.toFixed(1)}%"></span></div>
-        <div class="sub">At work ${inr(APR.used)} of a ${inr(b.budget)} budget · ${inr(APR.remaining)} free · one order at most ${inr(b.max_order)} (${esc(b.max_order_pct)}%) · approved today ${esc(APR.approved_today)}${b.pending_raise ? ` · raise to ${inr(b.pending_raise.amount)} at ${esc(aprTime(b.pending_raise.effective_at))} IST` : ""}</div></div>
+        <div class="sub">At work ${inr(APR.used)} of a ${inr(b.budget)} budget · ${inr(APR.remaining)} free · one order at most ${inr(b.max_order)} (${esc(b.max_order_pct)}%) · approved today ${esc(APR.approved_today)}${b.pending_raise ? ` · raise to ${inr(b.pending_raise.amount)} at ${esc(aprTime(b.pending_raise.effective_at))} IST` : ""}${pendingMaxRaiseText(b)}</div>
+        ${b.pending_max_order_raise ? '<div class="row" style="margin-top:6px"><button type="button" class="small" data-apr="cancel-max">Cancel the waiting per-order raise</button></div>' : ""}
+        ${b.max_order_raise_note ? `<div class="sub" role="status">${esc(b.max_order_raise_note)}</div>` : ""}</div>
       <div class="apr-list">${open.length ? open.map(aprOfferRow).join("") : '<div class="sub">No offer is waiting. When the agent recommends a buy or sell that passes the rules, it appears here and in Telegram and email.</div>'}</div>
       ${Object.keys(APR.positions || {}).length ? `<div class="sub" style="margin-top:8px">Held through offers: ${Object.entries(APR.positions).map(([s, r]) => esc(s) + " " + esc(r.qty) + " (cost " + inr(r.cost) + ")").join(" · ")}</div>` : ""}
       ${(APR.recent || []).length ? `<details class="apr-recent"><summary>Recent offers</summary>${APR.recent.slice(0, 8).map(o => `<div class="sub">${esc(aprTime(o.created_at))} · ${esc(o.side)} ${esc(o.qty)} × ${esc(o.symbol)} #${esc(o.code)}: <b>${esc(aprStatus[o.status] || o.status)}</b>${o.error ? " · " + esc(o.error) : ""}${o.status === "done" && o.filled ? ` · ${esc(o.filled)} × ${inr(o.fill_price, 2)}` : ""}</div>`).join("")}</details>` : ""}
@@ -902,12 +906,13 @@
       ${live ? '<div class="row" style="margin-top:8px"><button type="button" class="small" data-apr="disable">Back to the practice run</button></div>' : ""}
       <details class="apr-settings"><summary>Budget and limits</summary>
         <form id="apr-form" class="row" style="gap:8px;margin-top:8px">
-          <label class="field" style="margin:0">Budget (₹)<input id="apr-budget" type="number" min="1" step="1000" value="${esc(Math.round(b.budget))}" inputmode="numeric"></label>
+          <label class="field" style="margin:0">Budget (₹)<input id="apr-budget" type="number" min="1" step="1" value="${esc(Math.round(b.budget))}" inputmode="numeric"></label>
           <label class="field" style="margin:0">To raise it, type RAISE<input id="apr-confirm" autocomplete="off" placeholder="only when raising"></label>
           <label class="field" style="margin:0">One order at most (% of budget, up to 20)<input id="apr-pct" type="number" min="1" max="20" step="1" value="${esc(b.max_order_pct)}" inputmode="numeric"></label>
+          <label class="field" style="margin:0">To raise it, type RAISE<input id="apr-confirm-pct" autocomplete="off" placeholder="only when raising"></label>
           <button type="submit" class="small">Save</button>
         </form>
-        <div class="sub">Lowering takes effect at once; raising waits 10 minutes (a notice shows above). Sells are possible only for what was bought through an offer.</div>
+        <div class="sub">Lowering takes effect at once; raising the budget or the one-order limit needs RAISE and waits 10 minutes (a notice shows above). Sells are possible only for what was bought through an offer.</div>
       </details>`;
   }
   document.addEventListener("submit", async (ev) => {
@@ -915,8 +920,9 @@
     ev.preventDefault();
     try {
       const r1 = await api("/api/approvals/budget", {budget: $("apr-budget").value, confirm: $("apr-confirm").value});
-      await api("/api/approvals/max-order", {pct: $("apr-pct").value});
-      toast(r1.applied ? "Saved." : "Saved. The higher budget takes effect after 10 minutes.");
+      // the per-order limit is sent only when its box was changed: a Save that left it alone must not cancel a waiting raise of it
+      const r2 = Number($("apr-pct").value) !== Number(APR.budget.max_order_pct) ? await api("/api/approvals/max-order", {pct: $("apr-pct").value, confirm: $("apr-confirm-pct").value}) : null;
+      toast(savedLimitsText(r1, r2));
     } catch(e){ toast(e.message); }
     loadApprovals();
   });
@@ -932,6 +938,7 @@
     b.disabled = true;
     try {
       if(act === "disable"){ await api("/api/approvals/enable", {enabled: false}); toast("Back to the practice run."); }
+      if(act === "cancel-max"){ await api("/api/approvals/max-order", {pct: APR.budget.max_order_pct}); toast("The waiting per-order raise is cancelled."); }
       if(act === "review"){ APR_REVIEW[id] = await api("/api/approvals/review", {id}); renderApprovals(); return; }
       if(act === "reject"){ await api("/api/approvals/reject", {id}); delete APR_REVIEW[id]; toast("Rejected. Nothing was placed."); }
       if(act === "approve"){
@@ -2470,6 +2477,17 @@
   // "live" when the saved .env would make Automatic trading place real Groww orders (what the watch will do), whatever this page's own mode says
   const realMode = () => S.settings.real_orders_persisted ? "live" : S.settings.mode;
   const syncRealWord = () => { $("m-real-field").hidden = !needsRealWord(realMode(), $("m-paper").checked); $("m-real-note").hidden = !S.settings.auto_trade_persisted; };
+  // stage9-helpers-begin (tested in tests/stage9_old_page_harness.js: the code between these two markers is run as it stands)
+  const askedWord = (e) => (e && e.data && typeof e.data.needs_word === "string") ? e.data.needs_word : "";   // the word the server asks for (REAL or OFF)
+  const stoppedSentence = (e) => (e && e.status === 403 && String(e.message || "").startsWith("HALT is set")) ? String(e.message) : "";   // the kill switch refused this save
+  const STOPPED_ADVICE = " — Nothing was saved. While trading is stopped, automatic trading cannot be switched on and a safeguard cannot be switched off; untick that change to save the rest.";
+  const pendingMaxRaiseText = (b) => b && b.pending_max_order_raise ? ` · per-order raise to ${esc(b.pending_max_order_raise.pct)}% (${inr(b.pending_max_order_raise.max_order)}) at ${esc(aprTime(b.pending_max_order_raise.effective_at))} IST` : "";
+  const savedLimitsText = (r1, r2) => { const b = !r1.applied, o = !!r2 && r2.applied === false;
+    return b && o ? "Saved. The higher budget and the higher per-order limit take effect after 10 minutes." : b ? "Saved. The higher budget takes effect after 10 minutes." : o ? "Saved. The higher per-order limit takes effect after 10 minutes." : "Saved."; };
+  // stage9-helpers-end
+  function askForOffWord(sentence){   // the server asked for OFF: show the box (it is hidden until then), say what it is for, and focus it
+    $("off-field").hidden = false; $("off-note").textContent = sentence || ""; $("f-off-word").focus();
+  }
   function askForRealWord(){   // the server asked for the word while the box was hidden (a file the page did not foresee)
     $("m-real-field").hidden = false; $("m-real-note").hidden = !S.settings.auto_trade_persisted; $("m-real-word").focus();
   }
@@ -2489,6 +2507,7 @@
     $("f-source").innerHTML = SOURCES[s.market].map(([v,l]) => `<option value="${v}" ${v===s.watch_source?"selected":""}>${l}</option>`).join("");
     $("f-email").value = s.notify_email_to; $("f-webhook").value = s.notify_webhook_url; $("f-tg-chat").value = ""; $("f-tg-chat").placeholder = s.telegram_chat_set ? "saved: leave blank to keep, type clear to remove" : "123456789 or @channel"; $("f-tg-on").checked = s.telegram_alerts !== false; $("f-tg-cmd").checked = !!s.telegram_commands; $("f-tg-token").value = ""; $("f-hb").value = ""; $("f-tg-token").placeholder = s.telegram_token_set ? "saved: leave blank to keep, type clear to remove" : "123456:ABC… from @BotFather"; $("f-hb").placeholder = s.heartbeat_set ? "saved: leave blank to keep, type clear to remove" : "https://hc-ping.com/…";
     (s.auto_trade ? $("m-paper") : $("m-reco")).checked = true;
+    $("f-off-word").value = ""; $("off-field").hidden = true; $("off-note").textContent = ""; $("set-stop-note").hidden = true;   // the typed word is never pre-filled or kept
     $("m-real-word").value = ""; paintOrderMode();   // with real Groww orders on, this choice is real money: say so, and ask for the word
     $("f-market").value = s.market; $("f-cash").value = s.paper_starting_cash;
     $("f-gtt").checked = !!s.groww_gtt_stops; $("f-ddpi").checked = !!s.groww_ddpi_confirmed; $("f-t1").checked = !!s.groww_sell_t1; $("f-bse").checked = s.bse_deals !== false; $("f-flows").checked = s.flows_breadth !== false; $("f-bands").checked = s.price_band_filter !== false; $("f-asm").checked = s.asm_gsm_filter !== false; $("f-results").checked = s.results_blackout_filter !== false; $("f-pledge").checked = s.pledge_filter !== false; $("f-tv").checked = !!s.tradingview_screener; $("f-tv").disabled = s.tradingview_allowed === false; if(s.tradingview_allowed === false) $("f-tv-note").textContent = "Not available here: this copy is set as the server (TA_ROLE=server), which never calls TradingView.";
@@ -2519,6 +2538,7 @@
   $("btn-dg-evening").addEventListener("click", () => digestPreview("evening"));
   $("dg-close").addEventListener("click", () => $("dg-dlg").close());
   $("btn-close").addEventListener("click", () => $("dlg").close());
+  $("dlg").addEventListener("close", () => { $("f-off-word").value = ""; $("m-real-word").value = ""; });   // however it closed, no typed word stays
   $("settings-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target); const body = Object.fromEntries(f.entries()); body.auto_trade = body.auto_trade === "true"; body.watch_investors = String(body.watch_investors || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean).join(",");  /* one name per line in the box, one comma list on the wire */ body.groww_gtt_stops = $("f-gtt").checked; body.groww_ddpi_confirmed = $("f-ddpi").checked; body.groww_sell_t1 = $("f-t1").checked; body.bse_deals = $("f-bse").checked; body.flows_breadth = $("f-flows").checked; body.price_band_filter = $("f-bands").checked; body.asm_gsm_filter = $("f-asm").checked; body.results_blackout_filter = $("f-results").checked; body.pledge_filter = $("f-pledge").checked; if(!$("f-tv").disabled) body.tradingview_screener = $("f-tv").checked; body.digest_morning_on = $("f-dg-am").checked; body.digest_evening_on = $("f-dg-pm").checked; body.digest_bulletin = $("f-dg-bul").checked; body.digest_charts = $("f-dg-chart").checked; body.telegram_alerts = $("f-tg-on").checked; body.telegram_commands = $("f-tg-cmd").checked; body.integration_check = $("f-integ").checked; body.integration_claude = $("f-integ-claude").checked; if($("f-tg-token").value.trim()) body.telegram_bot_token = $("f-tg-token").value.trim().toLowerCase() === "clear" ? "" : $("f-tg-token").value.trim(); if($("f-tg-chat").value.trim()) body.telegram_chat_id = $("f-tg-chat").value.trim().toLowerCase() === "clear" ? "" : $("f-tg-chat").value.trim(); if($("f-hb").value.trim()) body.heartbeat_url = $("f-hb").value.trim().toLowerCase() === "clear" ? "" : $("f-hb").value.trim();
@@ -2529,9 +2549,15 @@
         const w = $("m-real-word").value; if(!w) throw new Error("Type REAL to let the agent place real orders by itself, or choose Recommendations only.");
         body.confirm_real = w;
       }
+      $("set-stop-note").hidden = true;
+      if($("f-off-word").value) body.confirm_off = $("f-off-word").value;   // sent as typed, only when something is typed; the server compares it exactly
       const j = await api("/api/settings", body);
       $("dlg").close(); toast((j && j.warning) || (marketChanged ? "Saved; market switched" : "Saved to .env")); btKey = ""; await refresh(); }
-    catch(e){ toast(e.message); if(String(e.message || "").startsWith("Real Groww orders are switched on")) askForRealWord(); }
+    catch(e){
+      toast(e.message); if(String(e.message || "").startsWith("Real Groww orders are switched on")) askForRealWord();
+      if(askedWord(e) === "OFF") askForOffWord(e.message);
+      const stopped = stoppedSentence(e); if(stopped){ $("set-stop-note").textContent = stopped + STOPPED_ADVICE; $("set-stop-note").hidden = false; }
+    }
   });
   $("btn-reset").addEventListener("click", async () => {
     if(!confirm("Forget seen deals? This clears the seen deals, the recommendations history and the Live account curve. The practice account and its curve are not touched.")) return;
