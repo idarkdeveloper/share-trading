@@ -2,7 +2,7 @@
 // engine supplies, and it never recounts. A status word is looked up in a fixed table of label and tone; a word the table does not know is shown as "Unknown" with the engine's
 // own word kept (the page escapes it), in the warning tone, and never as fine. A missing or damaged field reads Not available. Engine text (source names, errors, delays, the stop
 // sentence, step details, notes) is kept exactly as given: every render escapes it, and this file builds no markup of its own. No DOM, no clock of its own (a time is shown with the
-// `now` it is given, in IST), no storage, no network.
+// 'now' it is given, in IST), no storage, no network.
 //   STATUS                          the fixed table: failing, unreadable, unknown, late, ok, off -> {label, tone}
 //   statusOf(word)                  {word, label, tone, known, display}
 //   summary(health, freshness, state, approvals)   {state: clear | caution | needs | unavailable, needsYou, tone, lines, notCounted}
@@ -12,7 +12,7 @@
 //   canary(integration, health, now)    {line, lineTone, counts, steps, block, status, word, tone, lines, ranAt, running, off, unreadable}
 //   groww(health, now)              the login meter, level, token lines, cool-down, last requests, notes
 //   note(health) / asOf(health, now)    the engine's own note, and "As of <time>"
-// `now` is the page's clock in milliseconds (or null for the full date and time).
+// 'now' is the page's clock in milliseconds (or null for the full date and time).
 (function () {
   "use strict";
   //#region registration
@@ -52,9 +52,9 @@
   }
 
   // ---- the summary -------------------------------------------------------------------------------------------------------------------
-  // The engine's `needs_you` is kept exactly as given and never recounted. What it does not count (the stop, the day brake, damaged money files, a Groww login level that is not ok, a
+  // The engine's 'needs_you' is kept exactly as given and never recounted. What it does not count (the stop, the day brake, damaged money files, a Groww login level that is not ok, a
   // login this process could not write down, a state that could not be read) is said in fixed lines under it, and while any of those holds the answer is never "clear" and never in the
-  // profit tone. A `state` or `approvals` argument that is not given at all (undefined) is not judged; one that is null or not an object is a read that failed, which is said.
+  // profit tone. A 'state' or 'approvals' argument that is not given at all (undefined) is not judged; one that is null or not an object is a read that failed, which is said.
   var ABSURD = 1000;
   function notCounted(sentence) { return "Not counted in this number: " + sentence; }
   function growwLevelOf(health) { var g = isObj(health) && isObj(health.groww) ? health.groww : null; return g !== null && isObj(g.logins) && typeof g.logins.level === "string" ? g.logins.level : null; }
@@ -94,7 +94,7 @@
   }
 
   // ---- banners -----------------------------------------------------------------------------------------------------------------------
-  // "Not stopped" and "not known" are different: a state that could not be read (or has no `halt` field) and a report with no stop record of its own is said as not known.
+  // "Not stopped" and "not known" are different: a state that could not be read (or has no 'halt' field) and a report with no stop record of its own is said as not known.
   function banners(state, approvals, health, now) {
     var out = [], s = isObj(state) ? state : {}, h = isObj(health) ? health : {};
     var halt = isObj(s.halt) ? s.halt : isObj(h.halt) ? h.halt : null;
@@ -117,7 +117,7 @@
     if (k !== null && text(k.summary)) out.push({kind: "kill_lookups", tone: "warning", text: "After the stop, the look-ups of orders of unknown outcome found: " + k.summary + (when(k.at, now) !== null ? " (" + when(k.at, now) + ")" : "")});
     return out;
   }
-  // The approvals book is off (the engine's `{on: false}`: the feature is off, or this page has no approvals): not an error, and no money note can be shown from it.
+  // The approvals book is off (the engine's '{on: false}': the feature is off, or this page has no approvals): not an error, and no money note can be shown from it.
   function approvalsOff(approvals) { return isObj(approvals) && approvals.on === false; }
   var OFF_LINE = "Approvals are off, so there are no money-file or waiting-raise notes to show.";
 

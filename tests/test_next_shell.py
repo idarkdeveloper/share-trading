@@ -182,7 +182,7 @@ def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
              "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js",
-             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/gallery.js"]
+             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -441,9 +441,7 @@ def _screener_problems(files):
     problems += _screener_scan(SCREENER_SERVICE, svc)
     problems += [f"{SCREENER_SERVICE}: names {m.group(0)}" for m in [SCREENER_SERVICE_BANNED.search(svc)] if m]
     calls = 0
-    for n, line in enumerate(svc.split("\n"), 1):
-        if line.strip().startswith("//"):
-            continue
+    for n, line in enumerate(svc.split("\n"), 1):   # (every line, comment lines included)
         for m in re.finditer(r"\bApi\s*\.\s*(\w+)", line):
             call = SCREENER_CALL.match(line, m.start())
             if m.group(1) != "get" or call is None:
@@ -472,7 +470,7 @@ HEALTH_PAGE = re.compile(r"^pages/health[^/]*\.js$")
 HEALTH_SERVICE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)")
 HEALTH_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)")
 HEALTH_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!HealthService\\b)"))
-HEALTH_LINK_NAMES = {"Format", "Section", "Address", "HealthService", "HealthModel"}
+HEALTH_LINK_NAMES = {"Format", "Section", "Address", "HealthService", "HealthModel", "HealthView"}
 HEALTH_CASES = json.loads((Path(__file__).parent / "health_scan_cases.json").read_text(encoding="utf-8"))   # [name, "service" | "page" | "model", one line added]; the Node harness reads the same file
 HEALTH_ALLOWED = {
     HEALTH_SERVICE: [("outside", "function create(Api) {")] + [("outside", f'return Api.get("{p}");') for p in HEALTH_PATHS] + [("outside", 'var api = create(link("Api", "./api-client.js"));')],
@@ -492,9 +490,7 @@ def _health_problems(files):
     problems += _screener_scan(HEALTH_SERVICE, svc, HEALTH_LINK_NAMES)
     problems += [f"{HEALTH_SERVICE}: names {m.group(0)}" for m in [HEALTH_SERVICE_BANNED.search(svc)] if m]
     seen = []
-    for n, line in enumerate(svc.split("\n"), 1):
-        if line.strip().startswith("//"):
-            continue
+    for n, line in enumerate(svc.split("\n"), 1):   # (every line, comment lines included: a comment line can be the inside of a template text or a block comment)
         for m in re.finditer(r"\bApi\s*\.\s*(\w+)", line):
             call = HEALTH_CALL.match(line, m.start())
             if m.group(1) != "get" or call is None:
@@ -505,6 +501,51 @@ def _health_problems(files):
             problems.append(f"{HEALTH_SERVICE}:{n}: names an address other than as one of the four reads")
     if sorted(seen) != sorted(HEALTH_PATHS):
         problems.append(f"{HEALTH_SERVICE}: needs exactly one Api.get of each of the four paths (found {sorted(seen)})")
+    return problems
+
+
+# Review of tasks 9 and 10: text scans cannot be complete (the browser request log of the --stage checks is the real backstop), so these rules close the bypasses the review found, in
+# the two services and in every page file of the Screener and of System health, on EVERY line (comment lines included):
+#  - no backtick (a template text can hold a line that looks like a comment, or a call written across lines) and no backslash-u or backslash-x escape (a name spelled with escapes);
+#  - services: no `arguments`, no `...` (rest or spread), no Object.values/entries/assign/keys/getOwnPropertyNames, no Array.from, no .find( or .filter( (nothing is looked up
+#    among what the injected client holds);
+#  - page files: no `arguments`, no `...`, no Object.values/entries/getOwnPropertyNames/getOwnPropertyDescriptors, no Object.assign onto a linked script; inside the registration block the word IDEV only on the exact lines of
+#    HARD_IDEV_LINES (finding the shell's own scripts, registering the page, publishing it), so the block cannot enumerate what the shell published.
+# A legitimate line that trips a rule is restructured; an exception is one exact text with its reason.
+HARD_SERVICE = re.compile(r"^services/(?:screener|health)-service\.js$")
+HARD_PAGE = re.compile(r"^pages/(?:screener|health)[^/]*\.js$")
+HARD_ANY = re.compile(r"`|\\[ux][0-9A-Fa-f{]")
+HARD_SERVICE_BANNED = re.compile(r"\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(")
+HARD_PAGE_BANNED = re.compile(r"\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bObject\s*\.\s*assign\s*\(\s*link\b")
+HARD_IDEV_LINES = {
+    'function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }',
+    'function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }',
+    'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ScreenerPage = api; } }',
+    'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.HealthPage = api; } }',
+    'if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return;',
+    'window.IDEV.App.register("screener", create(browserDeps(window, document, {Screener: window.IDEV.ScreenerService, Model: window.IDEV.ScreenerModel, Loader: window.IDEV.Loader,',
+    'Address: window.IDEV.Address, DetailDrawer: window.IDEV.DetailDrawer, App: window.IDEV.App})));',
+    'window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App})));',
+}
+
+
+def _hard_problems(files):
+    problems = []
+    for rel in sorted(files):
+        service, page = bool(HARD_SERVICE.match(rel)), bool(HARD_PAGE.match(rel))
+        if not (service or page):
+            continue
+        text = files[rel]
+        banned = HARD_SERVICE_BANNED if service else HARD_PAGE_BANNED
+        for n, line in enumerate(text.split("\n"), 1):
+            for m in (HARD_ANY.search(line), banned.search(line)):
+                if m:
+                    problems.append(f"{rel}:{n}: names {m.group(0)!r}")
+        if page:
+            _, inside, bad = _screener_block(rel, text)
+            for line in inside.split("\n"):
+                if "IDEV" in line and line.strip() not in HARD_IDEV_LINES:
+                    problems.append(f"{rel}: the registration block names IDEV in a line that is not one of the exact allowed lines: {line.strip()[:70]!r}")
     return problems
 
 
@@ -548,7 +589,7 @@ def _post_problems(files):
                 if (lit and lit.group(1) in allowed) or (rel == "app.js" and rest.startswith(WRAPPER_KEY)):
                     continue
                 problems.append(f"{rel}:{n}: `post` is not a call with an allowed literal path")
-    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files)
+    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _hard_problems(files)
 
 
 def _post_literals(text):
@@ -1290,6 +1331,12 @@ def test_the_health_scan_fails_on_every_way_to_send_from_the_health_page():
         if target in ("page", "model"):
             assert _post_problems(put("pages/health-model.js", real + "\n" + line + "\n")) != [], name + " (the real model file)"
     assert _post_problems(put("pages/health-model.js", real)) == []
+    # the same one-line cases added to the real page file and the real view file (the cases that name a service, a link or a bracket are scanned there as well)
+    for rel in ("pages/health.js", "pages/health-view.js"):
+        assert _post_problems({**base, rel: base[rel]}) == [], rel
+        for name, target, line in HEALTH_CASES:
+            if target in ("page", "model"):
+                assert _post_problems({**base, rel: base[rel] + "\n" + line + "\n"}) != [], name + f" (the real {rel})"
     # every bypass the Screener's review found, tried on a health page file (outside the block, and inside it where it makes sense) and on the health service
     for name, code in _BYPASS_PAGE.items():
         assert _post_problems(add("pages/health.js", code)) != [], name + " (page, outside the block)"
@@ -1304,3 +1351,54 @@ def test_the_health_scan_fails_on_every_way_to_send_from_the_health_page():
     assert _post_problems(add(svc, 'var note = "reads /api/screen-x is another name";')) != [], "a health service names no other address"
     assert _post_problems(add(API_CLIENT, "// the health page's reads are made by services/health-service.js")) == []
     assert _post_problems(put("services/market-service.js", base["services/market-service.js"])) == []
+
+
+# ---- the review's bypasses (tests/hard_scan_cases.json: [name, kind, code], read by the Node harness too): each must fail on the health service, on a health page file and on a Screener page file ----
+HARD_CASES = json.loads((Path(__file__).parent / "hard_scan_cases.json").read_text(encoding="utf-8"))
+HARD_REQUIRED = ("S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b")   # the nine the review named; the others are tried too and reported
+
+
+def _hard_variants(base, kind, code):
+    """The same bypass applied to: the health service, a health page file and a Screener page file (each a clean stub, so a case can only fail on its own lines)."""
+    svc = HEALTH_SERVICE
+    blk, out = (code if kind == "page-block+outside" else ("", code))
+    mark = "  function create(Api) {\n"
+    assert mark in base[svc]
+    service = {**base, svc: base[svc].replace(mark, mark + (blk + "\n" if blk else "") + out + "\n", 1)}
+    out_files = {"the health service": service}
+    for name, rel in (("a health page file", "pages/health.js"), ("a Screener page file", "pages/screener-x.js")):
+        stub = HEALTH_STUB.replace("  //#endregion registration", (blk + "\n" if blk else "") + "  //#endregion registration").replace('  publish("HealthStub"', out + '\n  publish("HealthStub"')
+        out_files[name] = {**base, "pages/health.js": HEALTH_STUB, rel: stub}
+    return out_files
+
+
+def test_the_reviews_bypasses_fail_on_the_health_service_a_health_page_and_a_screener_page():
+    base = _next_texts()
+    assert _post_problems(base) == []
+    assert _post_problems({**base, "pages/health.js": HEALTH_STUB, "pages/screener-x.js": HEALTH_STUB}) == [], "the clean stubs are clean"
+    named = {c[0].split(" ")[0]: c for c in HARD_CASES}
+    assert all(k in named for k in HARD_REQUIRED)
+    missed = []
+    for name, kind, code in HARD_CASES:
+        for where, files in _hard_variants(base, kind, code).items():
+            if _post_problems(files) == []:
+                missed.append(f"{name} on {where}")
+    assert [m for m in missed if m.split(" ")[0] in HARD_REQUIRED] == [], missed
+    assert missed == [], f"not every bypass fails: {missed}"
+
+
+def test_the_hard_rules_name_what_they_ban_and_leave_ordinary_code_alone():
+    base = _next_texts()
+    stub = {**base, "pages/health.js": HEALTH_STUB}
+
+    def page(line):
+        return {**stub, "pages/health.js": HEALTH_STUB.replace('  publish("HealthStub"', line + '\n  publish("HealthStub"')}
+    for bad in ("var t = `x`;", "// a comment with a backtick ` in it", "var n = \"\\u0061\";", "var n = \"\\x61\";", "var a = arguments;", "var v = Object.values(x);", "var v = Object.entries(x);", "var v = Object.getOwnPropertyNames(x);"):
+        assert _post_problems(page(bad)) != [], bad
+    for bad in ("var v = Object.keys(x);", "var f = Array.from(x);", "var f = x.find(function () {});", "var f = x.filter(function () {});", "var g = [...x];", "function f(...a) {}"):
+        assert _post_problems({**stub, HEALTH_SERVICE: base[HEALTH_SERVICE] + "\n" + bad + "\n"}) != [], bad + " (service)"
+    for ok in ("var v = Object.keys(x);", "var f = Array.from(x);", "var s = 'a unicode word: u0061';", "var r = x.filter(function (y) { return y; });", "// a comment about Object keys"):
+        assert _post_problems(page(ok)) == [], ok
+    # in the block, the word IDEV only on the exact lines of the registration
+    blocky = HEALTH_STUB.replace("  //#endregion registration", "    var z = window.IDEV;\n  //#endregion registration")
+    assert _post_problems({**stub, "pages/health.js": blocky}) != []

@@ -1,4 +1,4 @@
-// The Screener's one read (stage 8b): the engine's stock table for one list, GET /api/screener?universe=<KEY>. One call, no retry, no cache, no
+// The Screener's one read (stage 8b): the engine's stock table for one list, one GET with the list's key. One call, no retry, no cache, no
 // arithmetic. The page sends nothing: the server has no sending address for the Screener, and this service has no call that sends. A list that
 // is not exactly one of the ten keys below is refused before any request goes out. (The engine still has an eleventh, DEALS; the owner took the followed-investors
 // list off this page on 18 Dec 2026, so it is not offered, and a read of it is refused here.) The first read of a dynamic list (My holdings) may take a while inside the request, so a read has its own 30-second limit (a client made here,

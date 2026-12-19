@@ -1,8 +1,8 @@
-// The Screener page's drawing (stage 8b). Pure: from a frozen `ctx` of what the page holds (the engine's answer, the view, the model's own rows, heads and presets) it
+// The Screener page's drawing (stage 8b). Pure: from a frozen 'ctx' of what the page holds (the engine's answer, the view, the model's own rows, heads and presets) it
 // builds the HTML of the four sections, and it turns a click, a change or a key on one of its controls into a plain action the page performs. It holds no service, sends nothing and
 // reads no clock. Every engine text (names, industries, flags, the engine's error words, the market's note) goes through F.esc here.
 //   headHtml(ctx) / presetsHtml(ctx) / filtersHtml(ctx) / tableHtml(ctx)   the HTML of sc-head, sc-presets, sc-filters and sc-table (a Section each)
-//   actionOf(target, kind, event)                                          {type, ...} for a control of those sections, or null
+//   actionOf(target, kind, event)                                          {type, more} for a control of those sections, or null
 // ctx: view, answer (the engine's answer or null), failure (the failed read or null), reading, head, rm (the model's rows), cols, presets, markets, marketId, halted, draft,
 // filterMsg, moveNote, now. Controls: button[data-market], select[data-field="universe"], button[data-preset], input[data-field="q"], the add-filter row (data-field f-col, f-op,
 // f-val, f-val2, f-bool; button[data-action="add-filter"]), button[data-remove], button[data-action="clear-filters"], button[data-action="columns"], button[data-sort-key],
@@ -125,7 +125,7 @@
   function stockCell(r) {
     var chips = r.badges.map(function (b) { return '<span class="sc-badge">' + esc(b) + "</span>"; }).join("") + (r.note ? '<span class="sc-badge sc-badge-note">' + esc(r.note) + "</span>" : "");
     var sub = [r.name, r.industry].filter(function (x) { return x !== ""; }).join(" · ");
-    // the symbol on its own line (the full symbol in title when a narrow screen cuts it to "..."), the badges after it (on a phone, in a line of their own inside the column's width), the name last
+    // the symbol on its own line (the full symbol in title when a narrow screen cuts it to "…"), the badges after it (on a phone, in a line of their own inside the column's width), the name last
     return '<td class="sc-stock" data-col="symbol"><span class="sc-sym" title="' + attr(r.display) + '">' + esc(r.display) + "</span>" + (chips ? '<span class="sc-badges">' + chips + "</span>" : "") + (sub ? '<span class="sc-name">' + esc(sub) + "</span>" : "") + "</td>";
   }
   function rowHtml(r, c) {

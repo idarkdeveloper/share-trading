@@ -1,20 +1,20 @@
 // The Screener's view model (stage 8b). Pure: it picks, filters, sorts, counts and formats; it never adds, subtracts, averages or derives a figure the engine
 // supplies. Every figure shown is a field of the engine's row, in its own unit, passed through the formatters here or in Format. A missing or non-finite value reads
 // Not available (never 0, NaN, null or a blank). Engine text (names, industries, investor names, flags, error words, the market note) is kept as given: every render
-// escapes it. No DOM, no clock of its own (a time is shown with the `now` it is given), no storage, no network.
+// escapes it. No DOM, no clock of its own (a time is shown with the 'now' it is given), no storage, no network.
 //   COLUMNS                          the table's columns (frozen): key, label, short, type, dec, tone, tip, def, india, tv. No TradingView Summary: it is never produced.
 //   pctPoints(v, {signed, dec})      the engine's percent number (1.5 means 1.5%) as "+1.50%" or "1.50%"; never Format.pct (that one expects a fraction)
-//   cell(col, row, market, loaded)   {text, tone}; the momentum columns read "Not available until the whole list has loaded" unless `loaded` is true
+//   cell(col, row, market, loaded)   {text, tone}; the momentum columns read "Not available until the whole list has loaded" unless 'loaded' is true
 //   complete(answer)                 pending is exactly 0, the list itself is here, and the engine reported no error
 //   head(answer, now, key)           {state, title, message, count, total, progress, notes, warning, fresh} for the line above the table
-//   rows(answer, view)               {rows, matched, total, heldNote, sort}: the filtered, searched, sorted view rows (each with its `cells`, and the engine's `values`)
+//   rows(answer, view)               {rows, matched, total, heldNote, sort}: the filtered, searched, sorted view rows (each with its 'cells', and the engine's 'values')
 //   presets(answer, market)          the seven presets of today's page (two India only), with their counts once the whole list has loaded
 //   columnsFor(answer, view)         the columns the table shows, in order
 //   fromAddress(params) / toAddress(view) / addFilter(view, f) / forMarket(view, list)   the view kept in the page address, every part checked
 //   needsPress(key, answer) / loadNote(key)   a list of 100 stocks or more loads only on a press
 //   csv(view, answer, now)           {name, text} of the rows you see, or null while the list is empty or loading
 //   drawer(row, answer, rows, index) the details of one row
-// `answer` is the engine's answer (or a Loader failure {ok: false, status, message}); `now` is the page's clock in milliseconds.
+// 'answer' is the engine's answer (or a Loader failure {ok: false, status, message}); 'now' is the page's clock in milliseconds.
 (function () {
   "use strict";
   //#region registration
@@ -246,7 +246,8 @@
     if (!isNum(num(f.value))) return false;
     return f.op !== "between" || isNum(num(f.value2));
   }
-  function safeText(s) { return s.length <= 40 && !/[<>\u0000-\u001f\u007f]/.test(s); }
+  function safeText(s) { return s.length <= 40 && !/[<>]/.test(s) && !hasControl(s); }
+  function hasControl(s) { for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); if (c < 32 || c === 127) return true; } return false; }
   // unknown figures always last; text by the English collation, whatever the browser's own
   function sortRows(rows, key, dir) {
     var c = colByKey(key), sign = dir === "asc" ? 1 : -1;

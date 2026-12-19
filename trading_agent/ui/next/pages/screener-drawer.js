@@ -1,7 +1,7 @@
 // The Screener's stock details (stage 8b), drawn in the shell's drawer (the one with its own Stop). Pure: from what ScreenerModel.drawer says about one row it builds the HTML of the
 // drawer's body; it holds no service, sends nothing and reads no clock. Every figure is the engine's own field already formatted by the model, the line is the stored closes drawn as
 // they are (no colour by direction, no low, no high), and the only way on is a link to the stock page in AI research (Indian stocks) or the model's note that there is none.
-//   html(d, edge)   d = ScreenerModel.drawer(...); edge = {first, last}: the body, wrapped in [data-drawer-root="screener"]
+//   html(d, edge)   d = ScreenerModel.drawer(…); edge = {first, last}: the body, wrapped in [data-drawer-root="screener"]
 //   inner(d, edge)  the same without the wrapper (what a step replaces)
 //   actionOf(target) {type: "step", value: -1|1} for a button[data-step], else null
 (function () {

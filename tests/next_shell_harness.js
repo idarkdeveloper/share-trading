@@ -772,7 +772,6 @@ function screenerProblems(files) {
   if (banned) problems.push(SCREENER_SERVICE + ": names " + banned[0]);
   let calls = 0;
   svc.split("\n").forEach((line, i) => {
-    if (line.trim().startsWith("//")) return;
     const re = /\bApi\s*\.\s*(\w+)/g; let m;
     while ((m = re.exec(line)) !== null) {
       const call = SCREENER_CALL.exec(line.slice(m.index));
@@ -798,7 +797,7 @@ const HEALTH_PAGE = /^pages\/health[^/]*\.js$/;
 const HEALTH_SERVICE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)/;
 const HEALTH_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe/i;
 const HEALTH_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!HealthService\\b)"));
-const HEALTH_LINK_NAMES = ["Format", "Section", "Address", "HealthService", "HealthModel"];
+const HEALTH_LINK_NAMES = ["Format", "Section", "Address", "HealthService", "HealthModel", "HealthView"];
 const HEALTH_ALLOWED = {
   [HEALTH_SERVICE]: [["outside", "function create(Api) {"]].concat(HEALTH_PATHS.map((p) => ["outside", 'return Api.get("' + p + '");']), [["outside", 'var api = create(link("Api", "./api-client.js"));']])
 };
@@ -817,7 +816,6 @@ function healthProblems(files) {
   if (banned) problems.push(HEALTH_SERVICE + ": names " + banned[0]);
   const seen = [];
   svc.split("\n").forEach((line, i) => {
-    if (line.trim().startsWith("//")) return;
     const re = /\bApi\s*\.\s*(\w+)/g; let m;
     while ((m = re.exec(line)) !== null) {
       const call = HEALTH_CALL.exec(line.slice(m.index));
@@ -830,6 +828,34 @@ function healthProblems(files) {
   return problems;
 }
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
+// Review of tasks 9 and 10 (the same rules as tests/test_next_shell.py): text scans cannot be complete, so these close the bypasses the review found, in the two services and in every page file
+// of the Screener and of System health, on EVERY line (comment lines included): no backtick, no backslash-u or backslash-x escape; services: no arguments, spread or rest, Object enumeration,
+// Array.from, .find( or .filter(; pages: no arguments, spread, Object enumeration, Object.assign onto a linked script, and inside the registration block the word IDEV only on exact lines.
+const HARD_SERVICE = /^services\/(?:screener|health)-service\.js$/, HARD_PAGE = /^pages\/(?:screener|health)[^/]*\.js$/;
+const HARD_ANY = /`|\\[ux][0-9A-Fa-f{]/;
+const HARD_SERVICE_BANNED = /\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(/;
+const HARD_PAGE_BANNED = /\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bObject\s*\.\s*assign\s*\(\s*link\b/;
+const HARD_IDEV_LINES = new Set([
+  'function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }',
+  'function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }',
+  'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ScreenerPage = api; } }',
+  'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.HealthPage = api; } }',
+  'if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return;',
+  'window.IDEV.App.register("screener", create(browserDeps(window, document, {Screener: window.IDEV.ScreenerService, Model: window.IDEV.ScreenerModel, Loader: window.IDEV.Loader,',
+  'Address: window.IDEV.Address, DetailDrawer: window.IDEV.DetailDrawer, App: window.IDEV.App})));',
+  'window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App})));'
+]);
+function hardProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    const service = HARD_SERVICE.test(rel), page = HARD_PAGE.test(rel);
+    if (!service && !page) continue;
+    const text = files[rel], banned = service ? HARD_SERVICE_BANNED : HARD_PAGE_BANNED;
+    text.split("\n").forEach((line, i) => { for (const m of [HARD_ANY.exec(line), banned.exec(line)]) if (m) problems.push(rel + ":" + (i + 1) + ": names " + JSON.stringify(m[0])); });
+    if (page) for (const line of screenerBlock(rel, text)[1].split("\n")) if (line.includes("IDEV") && !HARD_IDEV_LINES.has(line.trim())) problems.push(rel + ": the registration block names IDEV in a line that is not one of the exact allowed lines: " + line.trim().slice(0, 70));
+  }
+  return problems;
+}
 function postProblems(files) {
   const problems = [];
   for (const rel of Object.keys(files).sort()) {
@@ -864,7 +890,7 @@ function postProblems(files) {
       }
     });
   }
-  return problems.concat(replayProblems(files), screenerProblems(files), healthProblems(files));
+  return problems.concat(replayProblems(files), screenerProblems(files), healthProblems(files), hardProblems(files));
 }
 function postLiterals(text) {
   const out = new Set(), re = /\bpost\("([^"\\]+)"/g; let m;
@@ -1380,6 +1406,10 @@ check("source scan, by mutation: every way to send from the System health page f
   const real = base["pages/health-model.js"];   // and the same one-line cases added to the real model file (not the stub): each must fail on its own line
   for (const [name, target, line] of cases) if (target !== "service") assert.notDeepStrictEqual(postProblems(put("pages/health-model.js", real + "\n" + line + "\n")), [], name + " (the real model file)");
   assert.deepStrictEqual(postProblems(put("pages/health-model.js", real)), []);
+  for (const rel of ["pages/health.js", "pages/health-view.js"]) {   // the same cases on the real page file and the real view file
+    assert.deepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel]})), [], rel);
+    for (const [name, target, line] of cases) if (target !== "service") assert.notDeepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"})), [], name + " (the real " + rel + ")");
+  }
   for (const [name, code] of Object.entries(BYPASS_PAGE)) {
     assert.notDeepStrictEqual(postProblems(add("pages/health.js", code)), [], name + " (page, outside the block)");
     assert.notDeepStrictEqual(postProblems(add(svc, code)), [], name + " (service)");
@@ -1392,8 +1422,8 @@ check("source scan, by mutation: every way to send from the System health page f
 });
 check("shell: the health service and model load after what they use and before the gallery, once each", () => {
   const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
-  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/screener-service.js", "services/health-service.js", "state/loader.js", "app.js", "pages/screener.js", "pages/health-model.js", "pages/gallery.js"];
-  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/health-service.js\"").length - 1, 1); assert.strictEqual(html.split("/health-model.js\"").length - 1, 1);
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/screener-service.js", "services/health-service.js", "state/loader.js", "app.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/health-service.js\"").length - 1, 1); assert.strictEqual(html.split("/health-model.js\"").length - 1, 1); for (const f of ["health-view.js", "health.js"]) assert.strictEqual(html.split("/" + f + '"').length - 1, 1, f); assert.strictEqual(html.split("styles/health.css").length - 1, 1);
 });
 check("shell: the Screener's service, model, table and page load after what they use and before the pages that use them", () => {
   const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
@@ -1579,6 +1609,35 @@ acheck("show() wiring: on #replay the badge and .shell[data-context=replay] are 
     assert.ok(!/Paper trading only/i.test(els.context.innerHTML + els.mode.innerHTML)); assert.ok(!els.mode.innerHTML.includes("Replay ·"), modeAtReplay);
     global.window.location.hash = "#nope"; winLs.hashchange.forEach((f) => f()); assert.ok(!("data-context" in shell.attrs));
   } finally { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete global[k]; else global[k] = saved[k]; } }
+});
+
+const HARD_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "hard_scan_cases.json"), "utf8"));
+const HARD_REQUIRED = ["S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b"];
+check("shell: the review's bypasses fail on the health service, on a health page file and on a Screener page file (the same cases as the Python scan)", () => {
+  const base = nextFiles(), svc = HEALTH_SERVICE, mark = "  function create(Api) {\n";
+  assert.deepStrictEqual(postProblems(base), []);
+  assert.deepStrictEqual(postProblems(Object.assign({}, base, {"pages/health.js": HEALTH_STUB, "pages/screener-x.js": HEALTH_STUB})), [], "the clean stubs are clean");
+  assert.ok(HARD_REQUIRED.every((k) => HARD_CASES.some((c) => c[0].split(" ")[0] === k)));
+  const missed = [];
+  for (const [name, kind, code] of HARD_CASES) {
+    const [blk, out] = kind === "page-block+outside" ? code : ["", code];
+    assert.ok(base[svc].includes(mark));
+    const variants = {"the health service": Object.assign({}, base, {[svc]: base[svc].replace(mark, () => mark + (blk ? blk + "\n" : "") + out + "\n")})};
+    for (const [where, rel] of [["a health page file", "pages/health.js"], ["a Screener page file", "pages/screener-x.js"]]) {
+      const stub = HEALTH_STUB.replace("  //#endregion registration", () => (blk ? blk + "\n" : "") + "  //#endregion registration").replace('  publish("HealthStub"', () => out + '\n  publish("HealthStub"');
+      variants[where] = Object.assign({}, base, {"pages/health.js": HEALTH_STUB}, {[rel]: stub});
+    }
+    for (const [where, files] of Object.entries(variants)) if (postProblems(files).length === 0) missed.push(name + " on " + where);
+  }
+  assert.deepStrictEqual(missed, [], "not every bypass fails");
+});
+check("shell: the hard rules name what they ban and leave ordinary code alone", () => {
+  const base = nextFiles(), stub = Object.assign({}, base, {"pages/health.js": HEALTH_STUB});
+  const page = (line) => Object.assign({}, stub, {"pages/health.js": HEALTH_STUB.replace('  publish("HealthStub"', () => line + '\n  publish("HealthStub"')});
+  for (const bad of ["var t = `x`;", "// a comment with a backtick ` in it", 'var n = "\\u0061";', 'var n = "\\x61";', "var a = arguments;", "var v = Object.values(x);", "var v = Object.entries(x);", "var v = Object.getOwnPropertyNames(x);", "var g = [...x];"]) assert.notDeepStrictEqual(postProblems(page(bad)), [], bad);
+  for (const bad of ["var v = Object.keys(x);", "var f = Array.from(x);", "var f = x.find(function () {});", "var f = x.filter(function () {});", "var g = [...x];", "function f(...a) {}"]) assert.notDeepStrictEqual(postProblems(Object.assign({}, stub, {[HEALTH_SERVICE]: base[HEALTH_SERVICE] + "\n" + bad + "\n"})), [], bad + " (service)");
+  for (const ok of ["var v = Object.keys(x);", "var f = Array.from(x);", "var s = 'a unicode word: u0061';", "var r = x.filter(function (y) { return y; });", "// a comment about Object keys"]) assert.deepStrictEqual(postProblems(page(ok)), [], ok);
+  assert.notDeepStrictEqual(postProblems(Object.assign({}, stub, {"pages/health.js": HEALTH_STUB.replace("  //#endregion registration", "    var z = window.IDEV;\n  //#endregion registration")})), []);
 });
 
 (async () => {

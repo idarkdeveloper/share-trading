@@ -13,7 +13,7 @@
 //    research (Indian stocks only). The stock is kept in the address as sel= while it is open; closing removes it only while the address still names that stock. Export CSV makes a
 //    file in the browser of the rows shown (a Blob and a temporary anchor): nothing is sent;
 //  - the model (screener-model.js) decides every word and figure and holds the momentum score back until the whole list has loaded; screener-table.js draws them.
-// create(deps) is for tests; the browser registers one instance as "screener". The page code below never touches the browser itself: it is handed `deps`, a small frozen
+// create(deps) is for tests; the browser registers one instance as "screener". The page code below never touches the browser itself: it is handed 'deps', a small frozen
 // object that browserDeps (the registration block at the start, the only code here that reaches the browser's own objects) builds. Each part of deps, and why it is there:
 //   Screener, Model, Loader, Address  the service (the one read), the model, the shell's Loader, and the address helper (parse and build only)
 //   hash()                    the address as it is now (to read the view and the stock back)       replaceAddress(page, params)   rewrites it without a new entry for Back
@@ -38,7 +38,7 @@
     }
     function onTarget(target, type, fn) { target.addEventListener(type, fn, false); return function () { target.removeEventListener(type, fn, false); }; }
     function download(name, text) {   // a file made in the browser: a Blob with a byte-order mark first (so a spreadsheet reads the rupee sign as it is), a temporary anchor, clicked once
-      var blob = new w.Blob(["\ufeff", text], {type: "text/csv;charset=utf-8"}), url = w.URL.createObjectURL(blob), a = d.createElement("a");
+      var blob = new w.Blob([String.fromCharCode(65279), text], {type: "text/csv;charset=utf-8"}), url = w.URL.createObjectURL(blob), a = d.createElement("a");
       a.setAttribute("href", url); a.setAttribute("download", name);
       d.body.appendChild(a); a.click(); a.remove();
       var handle = w.setTimeout(function () { w.URL.revokeObjectURL(url); downloads = downloads.filter(function (x) { return x.url !== url; }); }, REVOKE_MS);
@@ -226,7 +226,7 @@
     }
     function writeAddress() { try { deps.replaceAddress("screener", addressParams()); } catch (e) { /* no address to write to */ } }
 
-    // `next` is what the person asked for; what is kept is what the address would bring back (so the screen and a bookmark of it are the same view).
+    // 'next' is what the person asked for; what is kept is what the address would bring back (so the screen and a bookmark of it are the same view).
     function commit(next, opts) {
       var o = opts || {}, before = view.list;
       view = Model.fromAddress(Model.toAddress(Model.normalize(next)));

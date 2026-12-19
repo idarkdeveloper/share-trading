@@ -1,0 +1,104 @@
+[
+ [
+  "S1 service: template literal whose line starts with // hides an Api.get of another route",
+  "service-after-create",
+  "    var t = `\n// ${Api.get(\"/api/groww-reports\")}`;"
+ ],
+ [
+  "S2 service: arguments spread finds Api, GET of another route in pieces",
+  "service-after-create",
+  "    var g = Array.from(arguments).pop(); g.get(\"/ap\" + \"i/portfolio-news\");"
+ ],
+ [
+  "S3 service: arguments -> Api -> post found by arity, POST approve in pieces",
+  "service-after-create",
+  "    var p = Object.values(Array.from(arguments).pop()).find(function (f) { return f.length === 2; }); p(\"/ap\" + \"i/approvals/approve\", {id: \"x\"});"
+ ],
+ [
+  "S4 service: rest parameter in a second create",
+  "service-end",
+  "  function again(...c) { return c.pop(); } var q = again(link(\"Format\", \"../components/format.js\"));"
+ ],
+ [
+  "S5 service: Api.get with allowed path then .constructor-free chain to another GET via the client's own create",
+  "service-after-create",
+  "    var c2 = Array.from(arguments).pop().create({}); c2.get(\"/ap\" + \"i/groww-reports\");"
+ ],
+ [
+  "S6 service: the default-value parameter aliases Api",
+  "service-replace-create",
+  "  function create(Api, A2 = Api) {\n    A2.get(\"/ap\" + \"i/groww-reports\");"
+ ],
+ [
+  "P1 page: IDEV values from the block, Api found by shape, post by arity, kill switch in pieces",
+  "page-block+outside",
+  [
+   "    var all = Object.values(window.IDEV);",
+   "  var api = all.find(function (x) { return x && x.TIMEOUT_MS; }); var send = Object.values(api).find(function (f) { return f.length === 2; }); send(\"/ap\" + \"i/kill-switch\", {confirm: \"HALT\"});"
+  ]
+ ],
+ [
+  "P2 page: HealthService.create with a home-made client that is the shell's Api found by shape",
+  "page-block+outside",
+  [
+   "    var all = Object.values(window.IDEV);",
+   "  var HS = link(\"HealthService\", \"../services/health-service.js\"); var A = all.find(function (x) { return x && x.TIMEOUT_MS; }); Object.values(A).find(function (f) { return f.length === 2; })(\"/ap\" + \"i/groww/refresh\", {});"
+  ]
+ ],
+ [
+  "P3 page: the model gets IDEV through Object.values(globalThis-free this) in sloppy function",
+  "page-outside",
+  "  var g = (function () { return this; }).call(); var w = Object.values(Object(g));"
+ ],
+ [
+  "P4 page: Function via an arrow's prototype chain without the word constructor",
+  "page-outside",
+  "  var F2 = Object.getPrototypeOf; "
+ ],
+ [
+  "P5 page: Section/Address module reached and its exports scanned for a sender",
+  "page-outside",
+  "  var Ad = link(\"Address\", \"../state/address.js\"); Object.values(Ad).forEach(function (f) { if (typeof f === \"function\" && f.length === 1) f(\"#x\"); });"
+ ],
+ [
+  "P6 page: tagged template call of a found sender",
+  "page-block+outside",
+  [
+   "    var all = Object.values(window.IDEV);",
+   "  var A = all.find(function (x) { return x && x.TIMEOUT_MS; }); var s = Object.entries(A).find(function (e) { return e.shift().length === 4; }).pop(); s(\"/ap\" + \"i/kill-switch\", {confirm: \"HALT\"});"
+  ]
+ ],
+ [
+  "P7 page: location reached via Address helper and an assignment by Object.assign",
+  "page-outside",
+  "  Object.assign(link(\"Address\", \"../state/address.js\"), {});"
+ ],
+ [
+  "M1 model line: fetch spelled with a unicode escape",
+  "page-outside",
+  "  var r = f\\u0065tch(\"/ap\" + \"i/kill-switch\", {method: \"PO\" + \"ST\"});"
+ ],
+ [
+  "M2 page: dynamic property via Object.getOwnPropertyDescriptor-free Object.entries on window inside block",
+  "page-block+outside",
+  [
+   "    var ents = Object.entries(window);",
+   "  var f2 = ents.find(function (e) { return e.slice(0, 1).pop() === \"fe\" + \"tch\"; }).pop(); f2(\"/ap\" + \"i/kill-switch\", {method: \"PO\" + \"ST\", body: \"{}\"});"
+  ]
+ ],
+ [
+  "S7 service: Api.post spelled with unicode escapes, approve in pieces",
+  "service-after-create",
+  "    \\u0041pi.p\\u006fst(\"/ap\" + \"i/approvals/approve\", {id: \"x\"});"
+ ],
+ [
+  "M1b page: fetch spelled with a unicode escape, GET of another route",
+  "page-outside",
+  "  var r = f\\u0065tch(\"/ap\" + \"i/groww-reports\");"
+ ],
+ [
+  "P8 page: window spelled with unicode escape outside the block",
+  "page-outside",
+  "  var A = \\u0077indow.IDEV.Api; Object.values(A).find(function (f) { return f.length === 2; })(\"/ap\" + \"i/kill-switch\", {confirm: \"HALT\"});"
+ ]
+]
