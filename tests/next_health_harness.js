@@ -106,11 +106,11 @@ const clockOf = (k) => (k === "closed_seen" || k === "closed_dead" ? EVENING : N
 function strings(v, out) { out = out || []; if (typeof v === "string") out.push(v); else if (Array.isArray(v)) v.forEach((x) => strings(x, out)); else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out)); return out; }
 function everything(k) {
   const a = raw[k], now = clockOf(k), h = a.health, f = a.freshness, i = a.integration, s = a.state, ap = a.approvals;
-  return {summary: M.summary(h, f, s), banners: M.banners(s, ap, h), sources: M.sources(h, now), watch: M.watch(h, f, now), canary: M.canary(i, h, now), groww: M.groww(h, now), note: M.note(h), asOf: M.asOf(h, now)};
+  return {summary: M.summary(h, f, s, ap), banners: M.banners(s, ap, h), sources: M.sources(h, now), watch: M.watch(h, f, now), canary: M.canary(i, h, now), groww: M.groww(h, now), note: M.note(h), asOf: M.asOf(h, now)};
 }
 
 check("health model: the public functions are exactly these, and the model is frozen", () => {
-  assert.deepStrictEqual(Object.keys(HealthModel).sort(), ["NA", "STATUS", "asOf", "banners", "canary", "groww", "note", "statusOf", "sources", "summary", "watch"].sort());
+  assert.deepStrictEqual(Object.keys(HealthModel).sort(), ["NA", "OFF_LINE", "STATUS", "approvalsOff", "asOf", "banners", "canary", "groww", "note", "statusOf", "sources", "summary", "watch"].sort());
   assert.ok(Object.isFrozen(HealthModel) && Object.isFrozen(HealthModel.STATUS));
   assert.deepStrictEqual(Object.keys(HealthModel.STATUS), ["failing", "unreadable", "unknown", "late", "ok", "off"]);
   assert.deepStrictEqual(Object.keys(HealthModel).filter((k) => /post|send|save|run|read|get/i.test(k)), [], "no function that could send or read");
@@ -225,11 +225,15 @@ check("health model: the pre-market check counts passed, failed and skipped as t
 check("health model: banners say what the engine says: the stop, the day brake, damaged money files and a cancelled raise", () => {
   const b = (k) => M.banners(raw[k].state, raw[k].approvals, raw[k].health);
   assert.deepStrictEqual(b("healthy"), []);
+  assert.deepStrictEqual(M.banners(raw.healthy.state, null, null), [], "no state judgments from an approvals answer that was not read");
   const h = b("halted"); assert.strictEqual(h[0].kind, "halt"); assert.strictEqual(h[0].tone, "loss");
-  assert.strictEqual(h[0].text, raw.halted.health.halt.text + ". Only python -m trading_agent kill-switch --release, run on the server, undoes this.");
+  assert.strictEqual(h[0].text, raw.halted.health.halt.text, "the engine's stop sentence is shown as given");
+  assert.strictEqual(h[0].text.split("kill-switch --release").length - 1, 1, "the release line appears once, not twice");
+  const said = fx("halted").state; said.halt.text = "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard)."; assert.strictEqual(M.banners(said, null, null)[0].text, said.halt.text + " Only python -m trading_agent kill-switch --release, run on the server, undoes this.", "a sentence that does not say how to release it gets the fixed line once");
   assert.strictEqual(h[1].kind, "note"); assert.strictEqual(h[1].text, "A waiting raise to ₹90,000 was cancelled at 15 Dec 11:00 IST because trading was stopped. Ask again after release.");
   assert.strictEqual(M.banners({__error: {status: 500}}, raw.halted.approvals, raw.halted.health)[0].kind, "halt", "the report's own halt record stands in when the shared state read failed");
   assert.strictEqual(M.banners(raw.halted.state, null, null)[0].kind, "halt");
+  assert.strictEqual(M.banners({__error: {status: 500}}, raw.healthy.approvals, raw.healthy.health)[0].kind, "halt_unknown", "the shared state could not be read and the report says nothing was stopped: not known, not 'not stopped'");
   const x = fx("halted").state; x.halt = {at: null, by: "unknown"}; assert.strictEqual(M.banners(x, null, null)[0].text, "Trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this.");
   const d = b("day_brake"); assert.deepStrictEqual(d.map((x) => [x.kind, x.tone]), [["day_brake", "warning"]]); assert.ok(d[0].text.includes("3.8%") && /no new buys/.test(d[0].text), d[0].text);
   const u = b("day_brake_unknown"); assert.strictEqual(u[0].kind, "day_brake"); assert.ok(/cannot be measured/.test(u[0].text) && /counts as on/.test(u[0].text) && !/3\.8|NaN/.test(u[0].text), u[0].text);
@@ -237,7 +241,7 @@ check("health model: banners say what the engine says: the stop, the day brake, 
   const ae = fx("healthy").approvals; ae.approvals_error = "The approvals file could not be read (invented)"; assert.deepStrictEqual(M.banners(raw.healthy.state, ae, null).map((x) => [x.kind, x.text]), [["approvals_error", "The approvals file could not be read (invented)"]]);
   const mo = fx("healthy").approvals; mo.budget.max_order_raise_cancelled_note = "A waiting raise of the per-order limit to 8% was cancelled (invented)."; assert.strictEqual(M.banners(raw.healthy.state, mo, null)[0].text, "A waiting raise of the per-order limit to 8% was cancelled (invented).");
   assert.deepStrictEqual(M.banners(raw.healthy.state, {on: false}, raw.healthy.health), []);
-  for (const bad of [null, undefined, "x", 5, [], {__error: {status: 500}}]) assert.deepStrictEqual(M.banners(bad, bad, bad), [], String(bad));
+  for (const bad of [null, undefined, "x", 5, [], {__error: {status: 500}}]) assert.deepStrictEqual(M.banners(bad, bad, bad).map((x) => x.kind), ["halt_unknown"], String(bad) + ": nothing but 'not known'");
   assert.strictEqual(M.banners(raw.hostile.state, raw.hostile.approvals, raw.hostile.health)[0].text.includes(MARKUP), true, "markup in the engine's words is kept as text for the page to escape");
 });
 check("health model: the Groww logins are the engine's numbers, the meter takes them as given, and what cannot be known is said", () => {
@@ -267,7 +271,7 @@ check("health model: the Groww logins are the engine's numbers, the meter takes 
   const odd = fx("logins_amber").health; odd.groww.logins.red_at = 50; assert.strictEqual(M.groww(odd, NOW).meter, null, "thresholds out of order: no meter");
   const miss = fx("logins_amber").health; delete miss.groww.logins.sent; const mm = M.groww(miss, NOW); assert.strictEqual(mm.meter, null); assert.strictEqual(mm.label, "Groww token requests today: " + NA); assert.strictEqual(mm.sent, null);
   const none = M.groww({}, NOW); assert.strictEqual(none.meter, null); assert.strictEqual(none.label, "Groww token requests today: " + NA); assert.deepStrictEqual(none.last, []); assert.strictEqual(none.level, null); assert.strictEqual(none.levelLabel, NA);
-  const newer = fx("logins_amber").health; newer.groww.logins.level = "frozen"; const nl = M.groww(newer, NOW); assert.strictEqual(nl.levelLabel, "Unknown"); assert.strictEqual(nl.level, "frozen"); assert.strictEqual(nl.tone, "warning");
+  const newer = fx("logins_amber").health; newer.groww.logins.level = "frozen"; const nl = M.groww(newer, NOW); assert.strictEqual(nl.levelLabel, "Unknown (frozen)"); assert.strictEqual(nl.level, "frozen"); assert.strictEqual(nl.tone, "warning");
   assert.ok(!JSON.stringify(am).includes("%"), "no percentage is shown");
 });
 check("health model: every state, the three hand-made ones and a failed read give no NaN, undefined, null or 'Paper trading only'", () => {
@@ -278,11 +282,11 @@ check("health model: every state, the three hand-made ones and a failed read giv
     assert.deepStrictEqual(hostile, [], k);
   }
   for (const v of [null, undefined, 0, "", "x", [], [[]], {}, {__error: {status: 500, message: "x"}}, {ok: false, status: 0, message: "x"}, 7, true]) {
-    const out = {s: M.summary(v, v, v), b: M.banners(v, v, v), so: M.sources(v), w: M.watch(v, v, NOW), c: M.canary(v, v, NOW), g: M.groww(v, NOW), n: M.note(v), a: M.asOf(v, NOW)};
+    const out = {s: M.summary(v, v, v, v), b: M.banners(v, v, v, NOW), so: M.sources(v), w: M.watch(v, v, NOW), c: M.canary(v, v, NOW), g: M.groww(v, NOW), n: M.note(v), a: M.asOf(v, NOW)};
     assert.deepStrictEqual(strings(out).filter((s) => bad.test(s)), [], JSON.stringify(v));
   }
-  const f = everything("failed_reads"); assert.strictEqual(f.summary.needsYou, "Needs you: " + NA); assert.deepStrictEqual(f.banners, []); assert.strictEqual(f.sources.available, false); assert.deepStrictEqual(f.sources.groups, []);
-  assert.strictEqual(f.watch.status, NA); assert.strictEqual(f.canary.line, NA); assert.strictEqual(f.groww.label, "Groww token requests today: " + NA); assert.strictEqual(f.note, NA); assert.strictEqual(f.asOf, NA);
+  const f = everything("failed_reads"); assert.strictEqual(f.summary.needsYou, "Needs you: " + NA); assert.deepStrictEqual(f.banners.map((x) => x.kind), ["halt_unknown"], "a state that could not be read is 'not known', never 'not stopped'"); assert.strictEqual(f.sources.available, false); assert.deepStrictEqual(f.sources.groups, []);
+  assert.strictEqual(f.watch.status, NA); assert.strictEqual(f.canary.line, NA); assert.strictEqual(f.groww.label, "Groww token requests today: " + NA); assert.strictEqual(f.note, "", "optional text: nothing"); assert.strictEqual(f.asOf, NA);
 });
 check("health model: engine text stays text: hostile markup comes through unchanged and the model builds no markup of its own", () => {
   for (const k of Object.keys(raw)) {
@@ -306,6 +310,91 @@ check("health model: every time is shown in IST by the page's own clock, whateve
 check("health model: it makes no request, reads no clock of its own and no storage", () => {
   const src = fs.readFileSync(path.join(dir, "pages", "health-model.js"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
   assert.ok(!/\bDate\.now\b|new Date\(\)|\bfetch\b|XMLHttpRequest|localStorage|sessionStorage|\.cookie\b|\bsetTimeout\b|\bsetInterval\b|Math\.random/.test(src));
+});
+
+// ---- the review of tasks 9 and 10: what the number does not count, what is not known, and the mutants that survived ---------------------------------------------------------------
+const sumOf = (k, mut) => { const a = fx(k); if (mut) mut(a); return M.summary(a.health, a.freshness, a.state, a.approvals); };
+check("health model: 'Needs you' is the engine's number as given, and it is never 'clear' or in the profit tone while something it does not count is true or not known", () => {
+  const h = sumOf("healthy"); assert.deepStrictEqual([h.state, h.tone, h.needsYou, h.notCounted], ["clear", "profit", "Needs you: 0", []]);
+  const want = {
+    halted: ["Not counted in this number: trading is stopped."],
+    day_brake: ["Not counted in this number: the day brake is on."],
+    day_brake_unknown: ["Not counted in this number: the day brake cannot be measured today, so it counts as on."],
+    damaged_money: ["Not counted in this number: buys are off because a money file is damaged."],
+    logins_red: ["Not counted in this number: Groww token requests are at Red."],
+    logins_stopped: ["Not counted in this number: Groww token requests are at Stopped."],
+    logins_amber: ["Not counted in this number: Groww token requests are at Amber."],
+    logins_this_process: ["Not counted in this number: this process could not write its Groww token requests down."]
+  };
+  for (const [k, lines] of Object.entries(want)) {
+    const x = sumOf(k), a = raw[k].health.needs_you;
+    assert.strictEqual(x.needsYou, "Needs you: " + a, k + ": the engine's number, as given");
+    assert.deepStrictEqual(x.notCounted, lines, k);
+    if (a === 0) assert.ok(x.state === "caution" && x.tone !== "profit", k + ": " + x.state + "/" + x.tone); else assert.ok(x.state === "needs" && x.tone !== "profit", k);
+  }
+  assert.ok(sumOf("halted").tone === "loss" && sumOf("damaged_money").tone === "loss" && sumOf("day_brake").tone === "warning");
+  // token_expired: the saved token is the one the agent logs in again for when it needs one; the engine's own Groww row is ok, so it is not counted outside the number, and the page says so in the token line
+  assert.deepStrictEqual([sumOf("token_expired").state, sumOf("token_expired").notCounted], ["clear", []]); assert.ok(M.groww(raw.token_expired.health, NOW).tokenExpired === true);
+  // an unknown Groww level word is not ok
+  assert.deepStrictEqual(sumOf("healthy", (a) => { a.health.groww.logins.level = "frozen"; }).notCounted, ["Not counted in this number: Groww token requests are at Unknown (frozen)."]);
+  // a state or an approvals read that failed is said, never taken for 'no stop' and 'no money notes'
+  const bad = M.summary(raw.healthy.health, raw.healthy.freshness, null, null);
+  assert.deepStrictEqual([bad.state, bad.notCounted], ["caution", ["Not counted in this number: whether trading is stopped is not known.", "Not counted in this number: the approvals book could not be read."]]);
+  assert.strictEqual(M.summary(raw.healthy.health, raw.healthy.freshness, {halt: null}, {on: false}).state, "clear", "an approvals book that is off is not an error");
+  assert.strictEqual(M.summary(raw.healthy.health, raw.healthy.freshness).state, "clear", "arguments not given are not judged (the older call)");
+  assert.deepStrictEqual(sumOf("healthy", (a) => { a.approvals.approvals_error = "x"; }).notCounted, ["Not counted in this number: the approvals book reports an error."]);
+  // the engine's own figures disagree
+  const dis = sumOf("late", (a) => { a.health.needs_you = 0; });
+  assert.ok(dis.state === "caution" && dis.tone !== "profit" && dis.notCounted.includes("The engine's counts do not agree.") && dis.needsYou === "Needs you: 0" && dis.lines.some((l) => /Late: 2/.test(l)), JSON.stringify(dis));
+  // needs 1 is not clear (a threshold of 2 would show it as fine)
+  const one = sumOf("never_run"); assert.deepStrictEqual([one.needsYou, one.state], ["Needs you: 1", "needs"]); assert.notStrictEqual(one.tone, "profit");
+  for (const v of [NaN, Infinity, -1, 2.5, "3", 1e9, 5000]) { const x = sumOf("healthy", (a) => { a.health.needs_you = v; }); assert.deepStrictEqual([x.needsYou, x.state, x.tone], ["Needs you: " + NA, "unavailable", "warning"], String(v)); }
+  const miss = sumOf("healthy", (a) => { delete a.health.needs_you; }); assert.deepStrictEqual([miss.needsYou, miss.tone], ["Needs you: " + NA, "none"]);
+  // a count that is not a whole number is said, not dropped
+  const odd = sumOf("healthy", (a) => { a.health.counts.late = "2"; a.health.counts.unknown = 0.5; }); assert.ok(odd.lines.includes("Late: " + NA) && odd.lines.includes("Unknown: " + NA), JSON.stringify(odd.lines));
+  // NSE is said open only when the engine says exactly true
+  for (const v of [undefined, null, "true", 1, "yes"]) { const x = sumOf("healthy", (a) => { if (v === undefined) delete a.freshness.market_open; else a.freshness.market_open = v; }); assert.ok(!x.lines.some((l) => /NSE/.test(l)), String(v)); }
+  assert.ok(sumOf("healthy").lines.includes("NSE is open.") && sumOf("closed_seen").lines.includes("NSE is closed."));
+});
+check("health model: the groww answer that is not there says Not available, and an unreadable token file is never 'not found'", () => {
+  for (const v of [{}, {note: "x"}, {groww: null}, {groww: "x"}, {groww: []}]) { const g = M.groww(v, NOW); assert.deepStrictEqual([g.available, g.token, g.level, g.meter, g.levelLabel], [false, [NA], null, null, NA], JSON.stringify(v)); assert.ok(!/No saved token/.test(JSON.stringify(g))); }
+  const real = M.groww(raw.healthy.health, NOW); assert.strictEqual(real.available, true); assert.deepStrictEqual(real.token, ["No saved token was found on this machine."], "only where the engine's answer says there is none");
+  const dmg = fx("healthy").health; dmg.groww.unreadable = ["groww_token.json"]; dmg.groww.token = null;
+  const g = M.groww(dmg, NOW); assert.deepStrictEqual(g.token, ["The saved token file could not be read."]); assert.ok(g.files.includes("groww_token.json"));
+  const wide = fx("healthy").health; wide.groww.logins.limit = 200; wide.groww.logins.red_at = 190; wide.groww.logins.warn_at = 120; wide.groww.logins.sent = 7;
+  assert.deepStrictEqual(M.groww(wide, NOW).meter, {value: 7, max: 200, low: 120, high: 190}, "the meter is the engine's own limit, not a fixed 150");
+});
+check("health model: the survivors of the review: order as the engine gave it, an unreadable result is not counted, an unknown line level is a warning, a truthy skipped is skipped, nothing is escaped here", () => {
+  const h = fx("late").health; const names = h.sources.map((r) => r.name);
+  assert.deepStrictEqual(M.sources(h, NOW).groups.flatMap((g) => g.rows.map((r) => r.name)).sort(), names.slice().sort());
+  const ids = (h2) => M.sources(h2, NOW).groups.map((g) => g.status);
+  assert.deepStrictEqual(ids(h), h.sources.map((r) => r.status).filter((x, i, a) => a.indexOf(x) === i), "groups in the order the engine's rows first show each status");
+  for (const g of M.sources(h, NOW).groups) { const mine = h.sources.filter((r) => r.status === g.status).map((r) => r.name); assert.deepStrictEqual(g.rows.map((r) => r.name), mine, "rows in the engine's order inside a group"); }
+  const un = fx("healthy").integration; un.unreadable = true; assert.strictEqual(M.canary(un, raw.healthy.health, NOW).counts, NA, "an unreadable result is never counted, even if a count is still in the answer");
+  const lv = fx("healthy").integration; lv.line.level = "weird"; assert.strictEqual(M.canary(lv, raw.healthy.health, NOW).lineTone, "warning");
+  const sk = fx("healthy").integration; sk.last.steps[0].skipped = 1; sk.last.steps[0].ok = true; assert.strictEqual(M.canary(sk, raw.healthy.health, NOW).steps[0].word, "skipped");
+  const emp = fx("healthy").integration; emp.line.text = ""; assert.strictEqual(M.canary(emp, null, NOW).line, "", "an empty optional text prints nothing");
+  assert.strictEqual(M.note({note: ""}), ""); assert.strictEqual(M.note({}), "");
+  for (const k of Object.keys(raw)) assert.ok(!/&(lt|gt|amp|quot|#39);/.test(JSON.stringify(everything(k)).split(MARKUP).join("")), k + ": the model never escapes (the page does, once)");
+  assert.ok(JSON.stringify(everything("hostile")).includes(MARKUP) && !JSON.stringify(everything("hostile")).includes("&lt;"));
+});
+check("health model: when the two reads of the watch service differ, the worse one is shown with one fixed line that they differ", () => {
+  const f = fx("healthy").freshness, h = fx("healthy").health;
+  assert.ok(!M.watch(h, f, NOW).lines.some((l) => /differ/.test(l)), "equal reads: no line");
+  const row = h.sources.find((r) => r.id === "watch"); row.status = "failing";
+  const w = M.watch(h, f, NOW); assert.strictEqual(w.word, "failing"); assert.ok(w.lines.some((l) => l === "The two reads of the watch service differ (the freshness says OK, the health report says Failing): the worse one is shown."), JSON.stringify(w.lines));
+  row.status = "ok"; f.watch_status.status = "late"; const w2 = M.watch(h, f, NOW); assert.strictEqual(w2.word, "late", "the freshness is the worse one here"); assert.ok(w2.lines.some((l) => /differ/.test(l)));
+  row.status = "mystery"; f.watch_status.status = "ok"; assert.strictEqual(M.watch(h, f, NOW).word, "mystery", "a word the table does not know is worse than ok");
+  for (const k of Object.keys(raw)) { const a = raw[k]; if (a.freshness && a.freshness.watch_status && a.health.sources) { const r = a.health.sources.find((x) => x.id === "watch"); if (r && r.status !== a.freshness.watch_status.status) assert.ok(M.watch(a.health, a.freshness, NOW).lines.some((l) => /differ/.test(l)), k); } }
+});
+check("health model: the approvals book off is not an error, and what the look-ups found after a stop is shown as the engine gave it", () => {
+  assert.strictEqual(M.approvalsOff({on: false}), true); assert.strictEqual(M.approvalsOff({on: true}), false); assert.strictEqual(M.approvalsOff(null), false); assert.strictEqual(M.approvalsOff({}), false);
+  assert.strictEqual(M.OFF_LINE, "Approvals are off, so there are no money-file or waiting-raise notes to show.");
+  const a = fx("halted"); a.approvals.kill_lookups = {at: "2026-12-15T10:36:00+05:30", summary: "2 orders of unknown outcome: 1 filled, 1 cancelled (invented)"};
+  const b = M.banners(a.state, a.approvals, a.health, NOW);
+  assert.deepStrictEqual(b.map((x) => x.kind), ["halt", "note", "kill_lookups"]); assert.strictEqual(b[2].text, "After the stop, the look-ups of orders of unknown outcome found: 2 orders of unknown outcome: 1 filled, 1 cancelled (invented) (10:36 IST)");
+  a.approvals.kill_lookups = {summary: "x"}; assert.strictEqual(M.banners(a.state, a.approvals, a.health, NOW)[2].text, "After the stop, the look-ups of orders of unknown outcome found: x");
+  a.approvals.kill_lookups = {summary: ""}; assert.strictEqual(M.banners(a.state, a.approvals, a.health, NOW).length, 2); a.approvals.kill_lookups = "x"; assert.strictEqual(M.banners(a.state, a.approvals, a.health, NOW).length, 2);
 });
 
 (async () => {

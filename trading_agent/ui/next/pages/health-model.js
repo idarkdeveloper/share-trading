@@ -5,7 +5,7 @@
 // `now` it is given, in IST), no storage, no network.
 //   STATUS                          the fixed table: failing, unreadable, unknown, late, ok, off -> {label, tone}
 //   statusOf(word)                  {word, label, tone, known, display}
-//   summary(health, freshness)      {state: clear | needs | unavailable, needsYou: "Needs you: <the engine's needs_you>", tone, lines}  (a third argument is ignored)
+//   summary(health, freshness, state, approvals)   {state: clear | caution | needs | unavailable, needsYou, tone, lines, notCounted}
 //   banners(state, approvals, health)   a list of {kind, tone, text}: the stop, the day brake, damaged money files, the engine's cancelled-raise notes
 //   sources(health, now)            {available, groups}: each group {status, title, tone, count, rows}, each row {id, name, status, word, known, tone, display, lines}, in the engine's order
 //   watch(health, freshness, now)   {title, status, word, tone, needsYou, lines}
@@ -52,29 +52,58 @@
   }
 
   // ---- the summary -------------------------------------------------------------------------------------------------------------------
-  function summary(health, freshness) {
+  // The engine's `needs_you` is kept exactly as given and never recounted. What it does not count (the stop, the day brake, damaged money files, a Groww login level that is not ok, a
+  // login this process could not write down, a state that could not be read) is said in fixed lines under it, and while any of those holds the answer is never "clear" and never in the
+  // profit tone. A `state` or `approvals` argument that is not given at all (undefined) is not judged; one that is null or not an object is a read that failed, which is said.
+  var ABSURD = 1000;
+  function notCounted(sentence) { return "Not counted in this number: " + sentence; }
+  function growwLevelOf(health) { var g = isObj(health) && isObj(health.groww) ? health.groww : null; return g !== null && isObj(g.logins) && typeof g.logins.level === "string" ? g.logins.level : null; }
+  function outsideNumber(health, state, approvals) {
+    var h = isObj(health) ? health : {}, out = [];   // [{text, tone}]
+    var halt = isObj(state) && isObj(state.halt) ? true : isObj(h.halt);
+    if (halt) out.push({text: notCounted("trading is stopped."), tone: "loss"});
+    else if (state !== undefined && (!isObj(state) || !has(state, "halt"))) out.push({text: notCounted("whether trading is stopped is not known."), tone: "warning"});
+    var brake = isObj(state) && isObj(state.day_brake) ? state.day_brake : null;
+    if (brake !== null) out.push({text: notCounted(brake.unknown === true ? "the day brake cannot be measured today, so it counts as on." : "the day brake is on."), tone: "warning"});
+    if (approvals !== undefined && !isObj(approvals)) out.push({text: notCounted("the approvals book could not be read."), tone: "warning"});
+    if (isObj(approvals) && text(approvals.buys_off)) out.push({text: notCounted("buys are off because a money file is damaged."), tone: "loss"});
+    if (isObj(approvals) && text(approvals.approvals_error)) out.push({text: notCounted("the approvals book reports an error."), tone: "loss"});
+    var level = growwLevelOf(h);
+    if (level !== null && level !== "ok") out.push({text: notCounted("Groww token requests are at " + (has(LEVEL, level) ? LEVEL[level].label : "Unknown (" + level + ")") + "."), tone: has(LEVEL, level) ? LEVEL[level].tone : "warning"});
+    if (isObj(h.groww) && isObj(h.groww.this_process) && h.groww.this_process.uncounted === true) out.push({text: notCounted("this process could not write its Groww token requests down."), tone: "loss"});
+    return out;
+  }
+  function summary(health, freshness, state, approvals) {
     var h = isObj(health) ? health : {}, c = isObj(h.counts) ? h.counts : null;
-    var needs = isCount(h.needs_you) ? h.needs_you : null;
-    var state = needs === null ? "unavailable" : needs > 0 ? "needs" : "clear";
-    var tone = "none";
-    if (needs === 0) tone = "profit";
-    else if (needs !== null) tone = c !== null && ((isNum(c.failing) && c.failing > 0) || (isNum(c.unreadable) && c.unreadable > 0)) ? "loss" : "warning";
-    var lines = [];
+    var given = has(h, "needs_you") && h.needs_you !== null && h.needs_you !== undefined;
+    var needs = isCount(h.needs_you) && h.needs_you <= ABSURD ? h.needs_you : null;
+    var lines = [], tone = "none", state2 = "unavailable";
     if (c !== null) Object.keys(c).forEach(function (k) {
-      if (isCount(c[k]) && c[k] > 0) lines.push((has(STATUS, k) ? STATUS[k].label : k) + ": " + F.number(c[k]));
+      var label = has(STATUS, k) ? STATUS[k].label : k;
+      if (isCount(c[k])) { if (c[k] > 0) lines.push(label + ": " + F.number(c[k])); }
+      else lines.push(label + ": " + NA);   // a figure that is not a whole count is said, never dropped
     });
-    if (isObj(freshness) && typeof freshness.market_open === "boolean") lines.push(freshness.market_open ? "NSE is open." : "NSE is closed.");
-    return freeze({state: state, needsYou: "Needs you: " + (needs === null ? NA : F.number(needs)), tone: tone, lines: lines});
+    if (needs === null) tone = given ? "warning" : "none";
+    else if (needs > 0) { state2 = "needs"; tone = c !== null && ((isNum(c.failing) && c.failing > 0) || (isNum(c.unreadable) && c.unreadable > 0)) ? "loss" : "warning"; }
+    else { state2 = "clear"; tone = "profit"; }
+    var extra = outsideNumber(health, state, approvals);
+    if (needs === 0 && c !== null && ["failing", "unreadable", "unknown", "late"].some(function (k) { return isNum(c[k]) && c[k] > 0; })) extra.push({text: "The engine's counts do not agree.", tone: "warning"});
+    if (needs === 0 && extra.length) { state2 = "caution"; tone = extra.some(function (x) { return x.tone === "loss"; }) ? "loss" : "warning"; }
+    if (isObj(freshness) && typeof freshness.market_open === "boolean") lines.push(freshness.market_open === true ? "NSE is open." : "NSE is closed.");
+    return freeze({state: state2, needsYou: "Needs you: " + (needs === null ? NA : F.number(needs)), tone: tone, lines: lines, notCounted: extra.map(function (x) { return x.text; })});
   }
 
   // ---- banners -----------------------------------------------------------------------------------------------------------------------
-  function banners(state, approvals, health) {
+  // "Not stopped" and "not known" are different: a state that could not be read (or has no `halt` field) and a report with no stop record of its own is said as not known.
+  function banners(state, approvals, health, now) {
     var out = [], s = isObj(state) ? state : {}, h = isObj(health) ? health : {};
     var halt = isObj(s.halt) ? s.halt : isObj(h.halt) ? h.halt : null;
     if (halt !== null) {
       var said = text(halt.text) || STOPPED;
-      out.push({kind: "halt", tone: "loss", text: said + (/[.!?]$/.test(said) ? " " : ". ") + RELEASE});   // the engine's sentence has no full stop at its end
-    }
+      // The engine's own stop sentence already ends with the release line ("Release with: python -m trading_agent kill-switch --release"): it is shown as given, so the line appears
+      // once. Only a stop with no sentence of its own (or one that does not say how to release it) gets the fixed line, after a full stop.
+      out.push({kind: "halt", tone: "loss", text: /kill-switch\s+--release/.test(said) ? said : said + (/[.!?]$/.test(said) ? " " : ". ") + RELEASE});
+    } else if (!isObj(state) || !has(state, "halt")) out.push({kind: "halt_unknown", tone: "warning", text: "Whether trading is stopped is not known."});
     var brake = isObj(s.day_brake) ? s.day_brake : null;
     if (brake !== null && brake.unknown === true) out.push({kind: "day_brake", tone: "warning", text: "The day brake cannot be measured today, so it counts as on: there are no new buys until it can be measured."});
     else if (brake !== null) out.push({kind: "day_brake", tone: "warning", text: "The day brake is on: " + (isNum(brake.fall_pct) ? "the live account fell " + F.number(brake.fall_pct) + "% from the previous close, so there are" : "there are") + " no new buys until the next session."});
@@ -84,8 +113,13 @@
     var b = isObj(a.budget) ? a.budget : {};
     if (text(b.raise_cancelled_note)) out.push({kind: "note", tone: "warning", text: b.raise_cancelled_note});
     if (text(b.max_order_raise_cancelled_note)) out.push({kind: "note", tone: "warning", text: b.max_order_raise_cancelled_note});
+    var k = isObj(a.kill_lookups) ? a.kill_lookups : null;   // what the look-ups of orders of unknown outcome found after the last stop (the engine sends it while trading is stopped)
+    if (k !== null && text(k.summary)) out.push({kind: "kill_lookups", tone: "warning", text: "After the stop, the look-ups of orders of unknown outcome found: " + k.summary + (when(k.at, now) !== null ? " (" + when(k.at, now) + ")" : "")});
     return out;
   }
+  // The approvals book is off (the engine's `{on: false}`: the feature is off, or this page has no approvals): not an error, and no money note can be shown from it.
+  function approvalsOff(approvals) { return isObj(approvals) && approvals.on === false; }
+  var OFF_LINE = "Approvals are off, so there are no money-file or waiting-raise notes to show.";
 
   // ---- sources -----------------------------------------------------------------------------------------------------------------------
   function rowOf(health, id) {
@@ -119,6 +153,10 @@
     return freeze({available: true, groups: groups});
   }
 
+  // how bad a status word is, for choosing the worse of two readings of one thing (a word the table does not know counts as unknown)
+  var RANK = {failing: 6, unreadable: 6, unknown: 5, late: 4, ok: 2, off: 1};
+  function rank(word) { return typeof word === "string" && has(RANK, word) ? RANK[word] : 5; }
+
   // ---- the watch service ---------------------------------------------------------------------------------------------------------------
   function watch(health, freshness, now) {
     var ws = isObj(freshness) && isObj(freshness.watch_status) && typeof freshness.watch_status.status === "string" ? freshness.watch_status : null;
@@ -140,6 +178,11 @@
       if (s2 !== null) lines.push(s2);
     }
     if (word === null) return freeze({title: "Watch service", status: NA, word: null, tone: "none", needsYou: null, lines: [NA]});
+    if (ws !== null && row !== null && typeof row.status === "string" && row.status !== ws.status) {   // two reads of the same thing disagree: the worse one is shown, and the page says they differ
+      var rowWorse = rank(row.status) > rank(ws.status);
+      lines.push("The two reads of the watch service differ (the freshness says " + statusOf(ws.status).display + ", the health report says " + statusOf(row.status).display + "): the worse one is shown.");
+      if (rowWorse) word = row.status;
+    }
     var s = statusOf(word);
     return freeze({title: "Watch service", status: s.label, word: s.word, tone: s.tone, needsYou: needs, lines: lines.length ? lines : [NA]});
   }
@@ -151,7 +194,7 @@
     return (c.failed > 0 ? F.number(c.failed) + " failed, " : "") + F.number(c.passed) + " passed" + (c.skipped > 0 ? ", " + F.number(c.skipped) + " skipped" : "");
   }
   function stepOf(s) {
-    var word = s.skipped === true ? "skipped" : s.ok === true ? "passed" : s.ok === false ? "failed" : NA;
+    var word = s.skipped ? "skipped" : s.ok === true ? "passed" : s.ok === false ? "failed" : NA;
     return {name: text(s.name) || NA, word: word, tone: word === "passed" ? "profit" : word === "failed" ? "loss" : "none", detail: text(s.detail) || ""};
   }
   function canary(integration, health, now) {
@@ -164,7 +207,7 @@
       if (text(row.backoff)) lines.push("Back-off: " + row.backoff);
     }
     return freeze({
-      line: text(ln.text) || NA, lineTone: level === null ? "none" : has(LINE_TONE, level) ? LINE_TONE[level] : "warning",
+      line: text(ln.text) || (isObj(i.line) ? "" : NA), lineTone: level === null ? "none" : has(LINE_TONE, level) ? LINE_TONE[level] : "warning",
       counts: unreadable ? NA : countWords(i.counts),
       steps: last !== null && Array.isArray(last.steps) ? last.steps.filter(isObj).map(stepOf) : [],
       block: text(i.canary), unreadable: unreadable,
@@ -182,27 +225,31 @@
     return {value: l.sent, max: l.limit, low: l.warn_at, high: l.red_at};
   }
   function tokenLines(tok, files, now) {
-    if (!isObj(tok)) return [files.indexOf("groww_token.json") >= 0 ? "The saved token file could not be read." : "No saved token was found on this machine."];
+    if (!isObj(tok)) return [files.indexOf("groww_token.json") >= 0 ? "The saved token file could not be read." : "No saved token was found on this machine."];   // (only called for a Groww answer that is an object)
     var made = when(tok.created_at, now), ends = when(tok.expires_at, now);
     var out = ["Saved token created " + (made === null ? NA : made) + (text(tok.age) ? " (" + tok.age + ")" : "") + ", expires " + (ends === null ? NA : ends) + " (from the saved file). " + TOKEN_CANNOT];
     if (tok.valid === false) out.push("The saved file says this token has expired.");
     return out;
   }
   function groww(health, now) {
-    var g = isObj(health) && isObj(health.groww) ? health.groww : {}, l = isObj(g.logins) ? g.logins : {};
+    if (!isObj(health) || !isObj(health.groww)) {   // the engine sent no Groww answer: nothing is said about the saved token, the count or the log
+      return freeze({available: false, configured: null, sent: null, limit: null, level: null, levelLabel: NA, tone: "none", meter: null, label: "Groww token requests today: " + NA, stopNote: null,
+        token: [NA], tokenExpired: false, cooldown: null, last: [], note: null, unreadable: false, files: [], unreadableNote: null, skippedNote: null, thisProcess: {uncounted: null, note: null, tone: "none"}});
+    }
+    var g = health.groww, l = isObj(g.logins) ? g.logins : {};
     var files = Array.isArray(g.unreadable) ? g.unreadable.filter(function (x) { return text(x) !== null; }) : [];
     var level = typeof l.level === "string" ? l.level : null;
-    var lv = level === null ? null : has(LEVEL, level) ? LEVEL[level] : st("Unknown", "warning");
+    var lv = level === null ? null : has(LEVEL, level) ? LEVEL[level] : st("Unknown (" + level + ")", "warning");
     var tp = isObj(g.this_process) ? g.this_process : {}, cd = isObj(g.cooldown) ? g.cooldown : null;
     var until = cd === null ? null : when(cd.until, now), resets = when(l.resets_at, now);
     return freeze({
-      configured: typeof g.configured === "boolean" ? g.configured : null,
+      available: true, configured: typeof g.configured === "boolean" ? g.configured : null,
       sent: isNum(l.sent) ? l.sent : null, limit: isNum(l.limit) ? l.limit : null,
       level: level, levelLabel: lv === null ? NA : lv.label, tone: lv === null ? "none" : lv.tone,
       meter: meterOf(l),
       label: "Groww token requests today: " + (isNum(l.sent) && isNum(l.limit) ? F.number(l.sent) + " of " + F.number(l.limit) : NA),
       stopNote: isNum(l.stop_at) && resets !== null ? "At " + F.number(l.stop_at) + " token requests the agent sends no more until " + resets + "." : null,
-      token: tokenLines(g.token, files, now), tokenExpired: isObj(g.token) && g.token.valid === false,
+      token: isObj(g.logins) || isObj(g.token) || files.length ? tokenLines(g.token, files, now) : [NA], tokenExpired: isObj(g.token) && g.token.valid === false,
       cooldown: cd === null ? null : {text: until === null ? "Token requests are paused." : "Token requests are paused until " + until + ".", reason: text(cd.reason), status: isNum(cd.status) ? cd.status : null},
       last: (Array.isArray(l.last) ? l.last : []).filter(isObj).map(function (e) { return {time: when(e.at, now) || NA, host: text(e.host) || NA, result: text(e.result) || NA}; }),
       note: text(g.note),
@@ -213,8 +260,8 @@
     });
   }
 
-  function note(health) { return isObj(health) && text(health.note) ? health.note : NA; }
+  function note(health) { return isObj(health) && text(health.note) ? health.note : ""; }   // optional text: none, nothing is printed
   function asOf(health, now) { var t = isObj(health) ? when(health.at, now) : null; return t === null ? NA : "As of " + t; }
 
-  publish("HealthModel", freeze({NA: NA, STATUS: STATUS, statusOf: statusOf, summary: summary, banners: banners, sources: sources, watch: watch, canary: canary, groww: groww, note: note, asOf: asOf}));
+  publish("HealthModel", freeze({NA: NA, STATUS: STATUS, statusOf: statusOf, summary: summary, banners: banners, approvalsOff: approvalsOff, OFF_LINE: OFF_LINE, sources: sources, watch: watch, canary: canary, groww: groww, note: note, asOf: asOf}));
 })();
