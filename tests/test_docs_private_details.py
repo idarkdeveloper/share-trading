@@ -335,7 +335,8 @@ def test_the_script_stops_with_a_plain_sentence_when_the_setting_is_missing_or_n
         assert text.count(later) >= 1 and text.find(later) > check or later not in text, later     # nothing runs before the address is checked
     assert "ssh " in text and text.find("ssh ") > check
     block = text[check:text.index("exit 1", check) + 6]
-    assert "Write-Error" in block and "exit 1" in block
+    assert "Write-Host" in block and "-ForegroundColor Red" in block and "exit 1" in block      # round 2: Write-Host (Write-Error can stop the script first)
+    assert "Write-Error" not in text
 
 
 @pytest.mark.parametrize("script", SCRIPTS)
@@ -349,6 +350,17 @@ def test_the_script_waits_for_a_key_before_every_exit_so_the_sentence_can_be_rea
         assert 'Read-Host "Press Enter to close"' in before, (script, text[:at].count("\n") + 1)
     block = text[text.index("IsNullOrWhiteSpace($Server)"):]
     assert block.index('Read-Host "Press Enter to close"') < block.index("exit 1")
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_the_sentence_is_shown_with_write_host_before_the_wait_whatever_the_error_preference_is(script):
+    """Text test only (no PowerShell here, not executed): each stop shows its sentence with Write-Host in red, then waits, then exits."""
+    text = (ROOT / script).read_text(encoding="utf-8")
+    for m in re.finditer(r"\bexit 1\b", text):
+        head = text[max(0, text.rfind("\n", 0, m.start() - 200)):m.start()]
+        said, waited = head.rfind("Write-Host"), head.rfind("Read-Host")
+        assert 0 <= said < waited, (script, text[:m.start()].count("\n") + 1)
+        assert "-ForegroundColor Red" in head[said:waited]
 
 
 def test_the_runbook_tells_the_owner_the_one_time_step():

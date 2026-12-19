@@ -17,12 +17,12 @@ $Host.UI.RawUI.WindowTitle = "Trading Agent server update"
 # The server's address is kept on this PC (an environment variable), not in this file. Stop with a plain sentence if it is missing.
 $parsed = $null
 if ([string]::IsNullOrWhiteSpace($Server) -or $Server.Trim() -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or -not [System.Net.IPAddress]::TryParse($Server.Trim(), [ref]$parsed) -or $parsed.AddressFamily -ne 'InterNetwork') {
-    Write-Error 'The server address is not set on this PC, or it is not a valid address (four numbers with dots, like 203.0.113.10). Set it once by running:  setx TRADING_SERVER_IP "your server address"  then close this window, open a new PowerShell window and run this script again.'
+    Write-Host 'The server address is not set on this PC, or it is not a valid address (four numbers with dots, like 203.0.113.10). Set it once by running:  setx TRADING_SERVER_IP "your server address"  then close this window, open a new PowerShell window and run this script again.' -ForegroundColor Red
     Read-Host "Press Enter to close"
     exit 1
 }
 $Server = $Server.Trim()
-if (-not (Test-Path $Key)) { Write-Error "SSH key not found: $Key"; Read-Host "Press Enter to close"; exit 1 }
+if (-not (Test-Path $Key)) { Write-Host "SSH key not found: $Key" -ForegroundColor Red; Read-Host "Press Enter to close"; exit 1 }
 
 # python -m pip works in every server environment (the Python 3.15 one has no bin/pip script).
 $remote = "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard && echo && echo 'Services:' && systemctl is-active trading-agent-watch trading-agent-dashboard && sudo -u agent git log --oneline -1"
