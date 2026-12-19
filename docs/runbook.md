@@ -1142,7 +1142,9 @@ In this practice run, **Place** sends the order to a separate practice account (
 
 **Limits** (kept in `state/live_budget.json`, changed on the Approvals card): a budget of ₹1,00,000 (`LIVE_APPROVAL_BUDGET` is only
 the starting value); one order at most 20% of it; no fixed number of orders a day. Lowering the budget is immediate; raising needs
-the word RAISE and takes effect after 10 minutes. Sells only for positions bought through an offer (older holdings are sold in the
+the word RAISE and takes effect after 10 minutes. The per-order limit works the same way (lowering at once; raising needs RAISE
+and waits 10 minutes, shown on the card and cancelled by saving the current value). While trading is stopped (the kill switch),
+real orders cannot be enabled and neither the budget nor the per-order limit can be raised; disabling and lowering still work. Sells only for positions bought through an offer (older holdings are sold in the
 Groww app). An offer lasts 30 minutes (`LIVE_APPROVAL_TTL_MIN`), never past 15:15 IST, and works once: pressing Place in Telegram and
 in the app together places one order.
 

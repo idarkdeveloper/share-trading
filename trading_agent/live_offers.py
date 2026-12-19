@@ -8,7 +8,8 @@ Money limits, all kept in ``state/``:
 
 * the **budget** (``live_budget.json``, default ₹1,00,000): the most real money offers may have at work. A buy that would go
   over it is refused; a sell always fits and frees budget. Lowering it works at once; raising it takes effect after 10 minutes.
-* the **per-order limit**: at most 20% of the budget (lower if you set it lower, never higher).
+* the **per-order limit**: at most 20% of the budget (lower if you set it lower, never higher). Lowering it works at once;
+  raising it takes effect after 10 minutes, like the budget.
 * sells only for positions this feature bought (the ledger in ``live_offers.json``): older holdings are sold in the Groww app.
 
 ``mode`` is ``"dry"`` (the orders go to a separate practice account, and the messages say so) or ``"live"`` (a real DAY limit
@@ -40,7 +41,7 @@ OFFERS_FILE = "live_offers.json"
 BUDGET_FILE = "live_budget.json"
 DEFAULT_BUDGET = 100_000.0
 HARD_MAX_ORDER_PCT = 20.0        # of the budget, one order; you may set it lower, never higher
-RAISE_DELAY_S = 600.0            # a raised budget takes effect after this
+RAISE_DELAY_S = 600.0            # a raised budget, and a raised per-order limit, take effect after this
 CUTOFF = dtime(15, 15)           # no offer is valid, and none can be approved, after this (IST)
 BUY_FROM = dtime(9, 17)          # no buys before this (IST), as the broker's own rule
 PRICE_MOVE_PCT = 1.0             # approval is refused when the price moved more than this since the offer
@@ -217,13 +218,19 @@ def _valid_budget_file(d: dict[str, Any]) -> bool:
     if pr is not None:
         if not isinstance(pr, dict) or _num(pr.get("amount")) in (None, 0) or (_num(pr.get("amount")) or 0) < 0 or _parse(pr.get("effective_at")) is None:
             return False
+    pm = d.get("pending_max_order_raise")      # a raise of the per-order limit that is waiting; files from before it have none
+    if pm is not None:
+        if not isinstance(pm, dict) or (_num(pm.get("pct")) or 0) <= 0 or _parse(pm.get("effective_at")) is None:
+            return False
     return True
 
 
 def read_budget(state_dir: Path, now: datetime, default: float = DEFAULT_BUDGET) -> dict[str, Any]:
-    """{"budget", "max_order_pct", "max_order", "pending_raise": {"amount", "effective_at"} | None}. A raise whose time has
-    come is applied (and saved) here. A missing file gives the starting budget; one that cannot be read, or holds impossible
-    values, raises ``BudgetUnreadable`` (and is left alone)."""
+    """{"budget", "max_order_pct", "max_order", "pending_raise": {"amount", "effective_at"} | None, "pending_max_order_raise":
+    {"pct", "effective_at", "max_order"} | None, "max_order_raise_note": text | None}. A raise (of the budget, of the per-order
+    limit) whose time has come is applied (and saved) here; a per-order raise is checked against the cap of HARD_MAX_ORDER_PCT
+    again at that moment and is applied at the cap, with the note saying so, if it is above it. A missing file gives the starting
+    budget; one that cannot be read, or holds impossible values, raises ``BudgetUnreadable`` (and is left alone)."""
     path = Path(state_dir) / BUDGET_FILE
     with _locked(path):
         try:
@@ -241,10 +248,27 @@ def read_budget(state_dir: Path, now: datetime, default: float = DEFAULT_BUDGET)
                 d["budget"] = float(pr["amount"])
                 d["pending_raise"] = None
                 atomic_write(path, json.dumps(d))
+        pm = d.get("pending_max_order_raise")
+        if isinstance(pm, dict):
+            at = _parse(pm.get("effective_at"))
+            if at is not None and at <= now:
+                want = float(pm["pct"])
+                got = min(want, HARD_MAX_ORDER_PCT)      # the cap is checked again now, whatever the file says
+                d["max_order_pct"] = got
+                d["pending_max_order_raise"] = None
+                d["max_order_raise_note"] = None if got == want else (
+                    f"A waiting raise of the per-order limit to {want:g}% of the budget came due, but {got:g}% is the most allowed "
+                    f"(the cap is checked again when the wait ends), so {got:g}% was applied.")
+                atomic_write(path, json.dumps(d))
     d["budget"] = float(d["budget"])
     d["max_order_pct"] = min(float(d["max_order_pct"]), HARD_MAX_ORDER_PCT)
     d["max_order"] = round(d["budget"] * d["max_order_pct"] / 100.0, 2)
     d.setdefault("pending_raise", None)
+    pm = d.get("pending_max_order_raise")
+    d["pending_max_order_raise"] = None if not isinstance(pm, dict) else {
+        "pct": float(pm["pct"]), "effective_at": pm["effective_at"],
+        "max_order": round(d["budget"] * min(float(pm["pct"]), HARD_MAX_ORDER_PCT) / 100.0, 2)}
+    d.setdefault("max_order_raise_note", None)
     return d
 
 
@@ -269,17 +293,27 @@ def set_budget(state_dir: Path, amount: float, now: datetime, default: float = D
         return {"applied": False, "effective_at": at}
 
 
-def set_max_order_pct(state_dir: Path, pct: float, now: datetime, default: float = DEFAULT_BUDGET) -> None:
+def set_max_order_pct(state_dir: Path, pct: float, now: datetime, default: float = DEFAULT_BUDGET) -> dict[str, Any]:
+    """Lower (or the same): at once, and a waiting raise is cancelled. Raise: after RAISE_DELAY_S, whoever asks. Never above
+    HARD_MAX_ORDER_PCT. Returns {"applied": bool, "effective_at": iso | None}."""
     pct = float(pct)
     if not (0 < pct <= HARD_MAX_ORDER_PCT):
         raise ValueError(f"the per-order limit must be above 0 and at most {HARD_MAX_ORDER_PCT:g}% of the budget")
-    read_budget(state_dir, now, default)
+    cur = read_budget(state_dir, now, default)
     path = Path(state_dir) / BUDGET_FILE
     with _locked(path):
         d = _read(path)
-        d["max_order_pct"] = pct
         d.setdefault("budget", float(default))
+        d.pop("max_order_raise_note", None)
+        if pct <= cur["max_order_pct"]:
+            d["max_order_pct"], d["pending_max_order_raise"] = pct, None
+            atomic_write(path, json.dumps(d))
+            return {"applied": True, "effective_at": None}
+        d["max_order_pct"] = cur["max_order_pct"]
+        at = _iso(now + timedelta(seconds=RAISE_DELAY_S))
+        d["pending_max_order_raise"] = {"pct": pct, "effective_at": at}
         atomic_write(path, json.dumps(d))
+        return {"applied": False, "effective_at": at}
 
 
 # ----------------------------------------------------------------------------------------------- offers
@@ -624,7 +658,8 @@ class Approvals:
         try:
             return read_budget(self.dir, self.deps.now(), self.default_budget)
         except BudgetUnreadable as e:
-            return {"budget": 0.0, "max_order_pct": 0.0, "max_order": 0.0, "pending_raise": None, "unreadable": str(e)}
+            return {"budget": 0.0, "max_order_pct": 0.0, "max_order": 0.0, "pending_raise": None,
+                    "pending_max_order_raise": None, "max_order_raise_note": None, "unreadable": str(e)}
 
     def _gate(self) -> None:
         if self.auto_trade:

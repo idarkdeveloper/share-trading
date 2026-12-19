@@ -443,6 +443,7 @@ def api_reject(settings: Any, offer_id: str, approvals: Approvals | None = None)
 
 def api_budget(settings: Any, amount: Any, confirm: Any = None, now: datetime | None = None) -> dict[str, Any]:
     """Lower: at once. Raise: type RAISE, then 10 minutes."""
+    from . import killswitch
     from .live_offers import read_budget, set_budget
     if effective_mode(settings) is None:
         raise ValueError("Live approvals are switched off (LIVE_APPROVAL=false).")
@@ -452,22 +453,35 @@ def api_budget(settings: Any, amount: Any, confirm: Any = None, now: datetime | 
     except (TypeError, ValueError):
         raise ValueError("enter the budget as a number of rupees") from None
     cur = read_budget(settings.state_dir, now, settings.live_approval_budget)
-    if amount > cur["budget"] and str(confirm or "").strip().upper() != "RAISE":
-        raise ValueError("To raise the budget, type RAISE to confirm. It takes effect after 10 minutes.")
+    if amount > cur["budget"]:
+        killswitch.refuse(settings.state_dir, "raise the approvals budget")   # stopped means no new risk; lowering stays allowed
+        if str(confirm or "").strip().upper() != "RAISE":
+            raise ValueError("To raise the budget, type RAISE to confirm. It takes effect after 10 minutes.")
     r = set_budget(settings.state_dir, amount, now, settings.live_approval_budget)
     return {**r, "budget": read_budget(settings.state_dir, now, settings.live_approval_budget)}
 
 
-def api_max_order(settings: Any, pct: Any, now: datetime | None = None) -> dict[str, Any]:
-    from .live_offers import read_budget, set_max_order_pct
+def api_max_order(settings: Any, pct: Any, confirm: Any = None, now: datetime | None = None) -> dict[str, Any]:
+    """Lower (or the same): at once, and a waiting raise is cancelled. Raise: type RAISE, then 10 minutes; never above 20% of the
+    budget (checked here, and again when the wait ends); refused while trading is stopped."""
+    from . import killswitch
+    from .live_offers import HARD_MAX_ORDER_PCT, read_budget, set_max_order_pct
     if effective_mode(settings) is None:
         raise ValueError("Live approvals are switched off (LIVE_APPROVAL=false).")
     now = now or datetime.now(IST)
     try:
-        set_max_order_pct(settings.state_dir, float(pct), now, settings.live_approval_budget)
-    except (TypeError, ValueError) as e:
-        raise ValueError(str(e)) from None
-    return {"budget": read_budget(settings.state_dir, now, settings.live_approval_budget)}
+        pct = float(pct)
+    except (TypeError, ValueError):
+        raise ValueError("enter the per-order limit as a percent of the budget") from None
+    if not (0 < pct <= HARD_MAX_ORDER_PCT):
+        raise ValueError(f"the per-order limit must be above 0 and at most {HARD_MAX_ORDER_PCT:g}% of the budget")
+    cur = read_budget(settings.state_dir, now, settings.live_approval_budget)
+    if pct > cur["max_order_pct"]:
+        killswitch.refuse(settings.state_dir, "raise the per-order limit")   # stopped means no new risk; lowering stays allowed
+        if str(confirm or "").strip().upper() != "RAISE":                      # the same word rule as the budget's
+            raise ValueError("To raise the per-order limit, type RAISE to confirm. It takes effect after 10 minutes.")
+    r = set_max_order_pct(settings.state_dir, pct, now, settings.live_approval_budget)
+    return {**r, "budget": read_budget(settings.state_dir, now, settings.live_approval_budget)}
 
 
 # ----------------------------------------------------------------------------------------------- the paper gate and the Enable switch
@@ -506,14 +520,16 @@ def scorecard_for(settings: Any, now: datetime | None = None) -> dict[str, Any]:
 
 def api_enable(settings: Any, enabled: Any, confirm: Any = None, scorecard: dict[str, Any] | None = None,
                now: datetime | None = None) -> dict[str, Any]:
-    """Press Enable or Disable. Enabling needs: the scorecard green, GROWW_LIVE_ORDERS=true, AUTO_TRADE=false and the word ENABLE.
+    """Press Enable or Disable. Enabling is refused while trading is stopped (the kill switch) and needs: the scorecard green, GROWW_LIVE_ORDERS=true, AUTO_TRADE=false and the word ENABLE.
     Disabling is always allowed and needs nothing."""
+    from . import killswitch
     if effective_mode(settings) is None:
         raise ValueError("Live approvals are switched off (LIVE_APPROVAL=false).")
     if not enabled:
         set_live_enabled(settings.state_dir, False, now)
         _SCORE_CACHE.clear()
         return {"live_enabled": False, "mode": effective_mode(settings)}
+    killswitch.refuse(settings.state_dir, "enable real orders")   # stopped means no new risk; disabling (above) stays allowed
     if getattr(settings, "auto_trade", False):
         raise ValueError("AUTO_TRADE is on: approvals need AUTO_TRADE=false.")
     if not getattr(settings, "groww_live_orders", False):

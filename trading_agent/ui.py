@@ -1572,7 +1572,7 @@ class App:
         if action == "budget":
             return la.api_budget(s, b.get("budget"), b.get("confirm"))
         if action == "max-order":
-            return la.api_max_order(s, b.get("pct"))
+            return la.api_max_order(s, b.get("pct"), b.get("confirm"))
         if action == "enable":
             return la.api_enable(s, b.get("enabled") is True, b.get("confirm"))
         raise ValueError("unknown approvals action")
