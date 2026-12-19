@@ -553,7 +553,16 @@ def cached_access_token(api_key: str, cache: TokenCache, *, secret: str | None =
             if blk:
                 raise _block_error(blk, now)
         logins = cache.path.parent / groww_logins.LOG_FILE
-        if groww_logins.hard_stop(logins, now):   # the daily budget is nearly spent: never send the 146th
+        try:
+            groww_logins.check_countable(logins)          # a request that cannot be counted is not sent
+            stopped = groww_logins.hard_stop(logins, now)
+        except (OSError, ValueError) as e:                # the log cannot be read or written (a folder, no permission, not UTF-8, ...)
+            raise GrowwTokenUnavailable(
+                f"The Groww login log ({groww_logins.LOG_FILE}) could not be {'written' if isinstance(e, groww_logins.LoginLogUnwritable) else 'read'}, "
+                "so no Groww login token request is sent (a request that cannot be counted is not sent; Groww allows "
+                f"{groww_logins.LIMIT} a day). The agent keeps working without Groww data. Repair or remove that file, then restart if a "
+                "request could not be written down.", None, None) from None
+        if stopped:   # the daily budget is nearly spent: never send the 146th
             until = next_token_expiry(now)
             raise GrowwTokenUnavailable(
                 f"{groww_logins.STOP_AT} Groww login token requests were already sent since 06:00 IST (Groww allows "

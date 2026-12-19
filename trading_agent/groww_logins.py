@@ -56,16 +56,47 @@ def result_of(exc: BaseException | None) -> str:
     return "network error"
 
 
-def record(path: Path, now: datetime, host: str, result: str) -> None:
-    """Append one request to the log. Never raises: a full disk must not cost the token itself."""
+class LoginLogUnreadable(OSError):
+    """The login log exists but cannot be opened or read (a folder, permission denied, ...). The token code treats it like a log
+    that is not UTF-8: no request goes out (a request that cannot be counted is not sent)."""
+
+
+class LoginLogUnwritable(OSError):
+    """A request could not be counted (the log cannot be written now, or could not be written for an earlier request in this process)."""
+
+
+_UNCOUNTED: set[str] = set()      # logs where a sent request could not be written down, in this process: no more requests go out
+
+
+def record(path: Path, now: datetime, host: str, result: str) -> bool:
+    """Append one request to the log. Never raises (a full disk must not cost the token itself). False when it could not be
+    written: from then on this process sends no more token requests (``check_countable`` refuses), because an uncounted request
+    would let the day's count drift under the real one."""
     line = json.dumps({"at": now.astimezone(IST).isoformat(timespec="seconds"), "host": host or "laptop", "result": result})
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
         _trim(path)
+        return True
     except (OSError, ValueError):
+        _UNCOUNTED.add(str(path))
         log.warning("Could not write the Groww login log %s", path)
+        return False
+
+
+def check_countable(path: Path) -> None:
+    """Raise ``LoginLogUnwritable`` unless a request sent now could be counted: refused when an earlier request in this process could
+    not be written down, and when the log cannot be opened for appending (a folder, permission denied, no folder to put it in).
+    (A disk that fills up between this check and the write is caught by ``record``: that one request is uncounted, and no further one is sent.)"""
+    if str(path) in _UNCOUNTED:
+        raise LoginLogUnwritable("an earlier login request could not be written to the login log")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8"):
+            pass
+    except (OSError, ValueError) as e:
+        raise LoginLogUnwritable(f"the login log cannot be written ({type(e).__name__})") from None
 
 
 def _trim(path: Path) -> None:
@@ -79,11 +110,15 @@ def _trim(path: Path) -> None:
 
 
 def read(path: Path) -> list[dict[str, Any]]:
-    """Every readable entry, oldest first (unreadable lines are skipped)."""
+    """Every readable entry, oldest first (unreadable lines are skipped). A log that does not exist is no entries. A log that exists but
+    cannot be opened (a folder, permission denied) raises ``LoginLogUnreadable``, and one that is not UTF-8 raises UnicodeDecodeError:
+    the daily stop counts with this, and a log it cannot count must stop the token code, never read as zero."""
     try:
         raw = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    except FileNotFoundError:
         return []
+    except OSError as err:
+        raise LoginLogUnreadable(f"the login log cannot be read ({type(err).__name__})") from None
     out = []
     for ln in raw:
         try:
@@ -100,7 +135,7 @@ def read_checked(path: Path) -> tuple[list[dict[str, Any]], bool, int]:
     """(entries, unreadable, skipped_lines) for the health page. ``unreadable`` is True when the log exists but cannot be
     opened or decoded (a folder, not UTF-8): the entries are then empty and mean nothing. A file that does not exist is
     no requests yet, not unreadable. ``skipped_lines`` counts the non-blank lines that are not an entry. ``read`` (which
-    the daily stop counts with) is not changed: it still raises on a log it cannot decode, so no request goes out."""
+    the daily stop counts with) raises on a log it cannot decode or open, so no request goes out."""
     try:
         raw = path.read_bytes().decode("utf-8")
     except OSError:
