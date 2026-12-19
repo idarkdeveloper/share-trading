@@ -97,8 +97,12 @@ def watch_info(state_dir: Path, now: datetime, is_open: bool) -> dict[str, Any]:
     if raw is None or at is None:
         return {"seen": False, "at": None, "age_s": None, "every": None, "last_error": None, "tick_finished": None,
                 "level": "unseen"}
-    age = max(0, int((now - at).total_seconds()))
-    warn_s, bad_s = thresholds(raw.get("every"))
+    try:
+        age = max(0, int((now - at).total_seconds()))
+        warn_s, bad_s = thresholds(raw.get("every"))
+    except (OverflowError, ValueError):       # a time or an interval too large to work with: the heartbeat cannot be read
+        return {"seen": False, "at": None, "age_s": None, "every": None, "last_error": None, "tick_finished": None,
+                "level": "unseen"}
     if not is_open:
         level = "idle"
     elif age > bad_s:

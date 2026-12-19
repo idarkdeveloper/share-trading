@@ -261,9 +261,18 @@ def _newest_mtime(paths: list[Path]) -> datetime | None:
     return datetime.fromtimestamp(best, IST) if best is not None else None
 
 
+BREAKER_FILE = "nse_breaker.json"
+
+
+def _breaker_unreadable(state_dir: Path) -> str | None:
+    """The breaker file's name when it exists but cannot be read (not text, not JSON, nested too deeply, not an object). Shown on the
+    NSE deals row only: nothing that decides an order reads this."""
+    return BREAKER_FILE if _load(state_dir / BREAKER_FILE)[1] else None
+
+
 def _nse_backoff(state_dir: Path) -> str | None:
     from .circuit import read_degraded
-    b = read_degraded(state_dir / "nse_breaker.json")
+    b = read_degraded(state_dir / BREAKER_FILE)
     if not b:
         return None
     try:
@@ -320,10 +329,12 @@ def report(settings: Any, now: datetime | None = None, holidays: Any | None = No
     insider = src == "insider"                       # insider filings instead of the deals
     insider_on = src in ("insider", "all")           # "all": insider filings beside the deals
     nse_off = _nse_backoff(sd) if nse else None
+    breaker_bad = _breaker_unreadable(sd) if nse else None
     rows: list[dict[str, Any]] = []
 
     def runrow(*a: Any, **k: Any) -> dict[str, Any]:
-        return _row(*a, unreadable=ru, **k)
+        k.setdefault("unreadable", ru)
+        return _row(*a, **k)
 
     due_intra = intraday_due(now, cal)
     intra = "every minute 09:15–18:30 IST on trading days (watch service)"
@@ -332,7 +343,8 @@ def report(settings: Any, now: datetime | None = None, holidays: Any | None = No
     ok, n, err, err_at = _run(runs, "deals")
     rows.append(runrow("deals", "NSE bulk and block deals" if nse else "Disclosed deals (QuiverQuant)",
                      [AGENT, ALERTS, MORNING, EVENING, DASH], configured=not insider, last_ok=ok, rows=n, due=due_intra,
-                     schedule=intra, error=err, error_at=err_at, failing=bool(nse_off), backoff=nse_off, now=now))
+                     schedule=intra, error=err, error_at=err_at, failing=bool(nse_off), backoff=nse_off, now=now,
+                     **({} if ru or not breaker_bad else {"unreadable": breaker_bad})))
     ok, n, err, err_at = _run(runs, "bse")
     if ok is None and (cache / "bse_deals").exists():
         ok = _newest_mtime(list((cache / "bse_deals").glob("*.json")))
@@ -651,8 +663,13 @@ def _watch_facts(sd: Path, now: datetime, cal: Any) -> dict[str, Any]:
     if data is None or at is None:
         return out
     now = now.astimezone(IST)
-    at = at.astimezone(IST)
-    delta = (now - at).total_seconds()
+    try:
+        at = at.astimezone(IST)
+        delta = (now - at).total_seconds()
+        warn_s, bad_s = thresholds(data.get("every"))
+    except (OverflowError, ValueError):       # a time or an interval too large to work with: the heartbeat cannot be read
+        out.update(status="unreadable", unreadable=WATCH_FILE, text=f"{WATCH_FILE} could not be read.")
+        return out
     out["last_error"] = str(data.get("last_error")) if data.get("last_error") else None
     if delta < -FUTURE_TOLERANCE_S:
         out.update(text=(f"The watch heartbeat is dated {_when(at, now)}, later than this machine's clock "
@@ -662,7 +679,6 @@ def _watch_facts(sd: Path, now: datetime, cal: Any) -> dict[str, Any]:
     ago = _ago(at, now)
     out.update(seen=True, at=at, age_s=age)
     is_open = market_open(now, cal)
-    warn_s, bad_s = thresholds(data.get("every"))
     if is_open:   # the same lines as safety.watch_info: amber above ``warn_s`` seconds, red above ``bad_s``
         out["status"] = "failing" if age > bad_s else "late" if age > warn_s else "ok"
         out["text"] = (f"Watch service seen {_when(at, now)} ({ago})." if out["status"] == "ok" else

@@ -1155,7 +1155,8 @@ class App:
                                deals_at=root._deals_at or None)
         # the watch service in the engine's own words (unknown / unreadable / last seen after the close); ``watch`` is unchanged
         from .health import watch_status
-        out["watch_status"] = watch_status(self.settings, self._now_dt(), self._safe_holidays())
+        from .groww_hours import CachedCalendar
+        out["watch_status"] = watch_status(self.settings, self._now_dt(), CachedCalendar(self._safe_holidays()))   # disk only: no fetch
         return out
 
     def health(self) -> dict[str, Any]:
