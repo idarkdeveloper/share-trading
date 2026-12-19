@@ -675,6 +675,7 @@ var SETTINGS_POSTS = Object.freeze([
 - Public investors' names are used as examples across the documents and tests; D5 covered personal details only.
 - Found during the build of Part A and decided by the owner on 2026-12-19 (D9): an unreadable `canary_failed.json` now blocks buys.
 - Found during the build of Part A and decided by the owner on 2026-12-19 (D10): a Groww login log that cannot be read now stops every token request.
+- Found in the final review of Part B, not changed (the same before this stage): a saved NSE holiday list that holds `null` or a number makes the watch service's own cached calendar (`watch._CachedCalendar` over `NSEHolidays.peek_trading_day`) raise a TypeError, while the health reads, which have their own reporting calendar, count weekdays and say "weekday open" (since fix round B1 the two reports also say `calendar: {known: false}` and the page says "NSE open (weekdays only: ...)").
 
 ## Open questions for the owner
 

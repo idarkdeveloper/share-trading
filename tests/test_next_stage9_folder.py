@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "docs" / "design" / "rebuild" / "stage9"
 # state -> the widths it is shown at; the same table as H9_SHOTS in tools/next_check.js (the first test below keeps the two together)
 PICTURES = {
-    "healthy": [1440, 1024, 390], "halted": [1440, 768, 390], "day_brake": [1440], "damaged_money": [1440], "unknown": [1440], "unreadable": [1440], "canary_failed": [1440], "canary_skipped": [1440],
+    "healthy": [1440, 1024, 390], "halted": [1440, 768, 390], "day_brake": [1440], "damaged_money": [1440], "unknown": [1440], "unreadable": [1440], "canary_failed": [1440], "flag_left": [1440], "canary_skipped": [1440],
     "logins_stopped": [1440], "nothing_recorded": [1440, 390], "failed_reads": [1440, 390], "hostile": [1440], "failing": [1440], "closed_dead": [1440], "closed_seen": [1440], "unknown_status": [1440],
     "fold_open": [1440, 390],   # (fold_open is the flow's picture: the OK group opened from the keyboard)
 }

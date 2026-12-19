@@ -2949,10 +2949,10 @@ const H9_TAGS = ['div', 'p', 'ul', 'ol', 'li', 'span', 'strong', 'h2', 'h3', 'se
 const H9_ENGINE_TIMES = [/Integration: (?:ok|failed|not run yet|result file unreadable)[^.]*? \d{1,2}:\d{2}(?! IST)/, /one saved read at the close \(15:35–15:50\)/, /\(expected by \d{1,2}:\d{2}(?: that day)?\)/];
 const H9_WIDE = ['healthy', 'halted', 'day_brake', 'day_brake_unknown', 'damaged_money', 'unknown', 'unreadable', 'canary_failed', 'logins_stopped', 'nothing_recorded', 'failed_reads', 'hostile', 'unknown_status'];   // also at 1024, 768 and 390
 // state -> the widths a picture is made at; the same table as tests/test_next_stage9_folder.py. Flow pictures (the fold, open) are listed in H9_FLOW_SHOTS.
-const H9_SHOTS = { healthy: [1440, 1024, 390], halted: [1440, 768, 390], day_brake: [1440], damaged_money: [1440], unknown: [1440], unreadable: [1440], canary_failed: [1440], canary_skipped: [1440], logins_stopped: [1440],
+const H9_SHOTS = { healthy: [1440, 1024, 390], halted: [1440, 768, 390], day_brake: [1440], damaged_money: [1440], unknown: [1440], unreadable: [1440], canary_failed: [1440], flag_left: [1440], canary_skipped: [1440], logins_stopped: [1440],
   nothing_recorded: [1440, 390], failed_reads: [1440, 390], hostile: [1440], failing: [1440], closed_dead: [1440], closed_seen: [1440], unknown_status: [1440] };
 const H9_FLOW_SHOTS = [['fold_open', 1440], ['fold_open', 390]];
-const H9_CLIP = 1900;   // CSS pixels: a picture shows at most the top of the page this tall
+const H9_CLIP = 1800;   // CSS pixels: a picture shows at most the top of the page this tall
 const h9File = (name, w) => path.join(SHOTS_DIR9, `health-${name}-${w}.jpg`);
 const h9Raw = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'health.json'), 'utf8'));
 
@@ -3056,7 +3056,13 @@ async function health9Strict(page, st, width, fail) {
     const looksFine = f.needs.tone === 'profit' || f.needs.state === 'clear' || f.needs.colour === f.profit || f.needs.border === f.profit;
     if (looksFine && (f.banners || f.notCounted)) fail(`the top line has the profit look beside ${f.banners} banner(s) and ${f.notCounted} "not counted" line(s)`);
     if (looksFine && (given === null || given > 0 || st.name === 'failed_reads')) fail(`the top line has the profit look although the engine's number is ${given === null ? 'not a count' : given}`);
+    const held = a.integration && typeof a.integration.canary === 'string' && a.integration.canary.trim() !== '';
+    if (looksFine && held) fail('the top line looks clear while the engine says buys are held by the pre-market check');
   } else fail('the top line (.hl-needs) is not on the page');
+  // "NSE is open." is a fact only when the engine says its holiday list was read
+  const cal = a.freshness && a.freshness.calendar, said = /NSE is (?:open|closed)\./.test(f.text);
+  if (said && !(cal && cal.known === true)) fail('the page says "NSE is open/closed." as a fact although the engine did not say its holiday list was read');
+  if (!said && cal && cal.known === true && a.freshness && typeof a.freshness.market_open === 'boolean' && a.health && !a.health.__error) fail('the page does not say whether NSE is open although the engine did and read its holiday list');
   if (/nothing needs you|all clear|all good|everything (?:is )?(?:fine|ok|healthy)|no action needed/i.test(f.text + ' ' + f.aria)) fail('the page says that nothing needs the person');
   f.controls.forEach((t) => { if (scOrderish(t) && !H9_ORDER_ALLOWED.includes(t)) fail(`a control reads like an order: "${t.slice(0, 60)}"`); });
   f.tags.filter((t) => !H9_TAGS.includes(t)).forEach((t) => fail(`the page holds a <${t}> element, which the page never makes`));
