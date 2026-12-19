@@ -1,0 +1,26 @@
+{
+ "services/health-service.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/health.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/health-model.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/health-x.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ }
+}

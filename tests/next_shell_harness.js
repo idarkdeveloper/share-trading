@@ -690,7 +690,8 @@ const ci = (w) => w.split("").map((c) => (/[a-z]/i.test(c) ? "[" + c.toLowerCase
 const REACH = ["\\bownerDocument\\b", "\\bdefaultView\\b", "\\bgetRootNode\\b", "\\.\\s*view\\b", "\\bconstructor\\b", "\\b(?:top|parent|opener|frames|frameElement)\\b", "\\bwebdriver\\b",
   "\\bset(?:Timeout|Interval)\\s*\\(\\s*(?!function\\b|f\\s*,)", "(?:<\\s*[fF][oO])", "\\b[fF][oO][rR][mM]\\b", "\\bmethod\\b", "(?<![\\w-])method\\s*=", "(?<![\\w-])action\\s*=", "\\benctype\\b",
   "\\bformaction\\b", "\\brequestSubmit\\b", "\\b__proto__\\b", "\\b(?:getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptors?|getOwnPropertyNames|getOwnPropertySymbols|defineProperty|defineProperties|__defineGetter__|__lookupGetter__)\\b"];
-const SCREENER_BRACKETS = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "screener_scan_brackets.json"), "utf8"));
+const SCREENER_BRACKETS = Object.assign(JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "screener_scan_brackets.json"), "utf8")),
+  JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "health_scan_brackets.json"), "utf8")));   // System health's pairs are in their own file
 const BRACKET_OPEN = /(\b(?!(?:return|case|in|of|typeof|else|do|void|throw|new|delete|yield|var|let|const)\b)\w+|[)\]])\s*\[/g;
 function bracketsOf(code) {   // every bracket access in code as a text with no spaces (`rows[i]`), or null for one that never closes
   const found = []; let m; BRACKET_OPEN.lastIndex = 0;
@@ -729,17 +730,18 @@ function screenerBlock(rel, text) {   // [outside, inside, problems]
   if (begin.length !== 1 || end.length !== 1 || begin[0] >= end[0] || text.split("#region registration").length !== 2 || text.split("#endregion registration").length !== 2) return [text, "", [rel + ": needs exactly one registration block between its two marker lines"]];
   return [lines.slice(0, begin[0]).concat(lines.slice(end[0] + 1)).join("\n"), lines.slice(begin[0] + 1, end[0]).join("\n"), []];
 }
-function screenerScan(rel, text) {
+function screenerScan(rel, text, linkNames) {
+  linkNames = linkNames || SCREENER_LINK_NAMES;
   let [outside, inside, problems] = screenerBlock(rel, text);
   if (problems.length) return problems;
-  for (const [where, exact] of SCREENER_ALLOWED[rel] || []) {
+  for (const [where, exact] of SCREENER_ALLOWED[rel] || HEALTH_ALLOWED[rel] || []) {
     const target = where === "outside" ? outside : inside;
     if (target.split(exact).length !== 2) { problems.push(rel + ": the allowed text " + JSON.stringify(exact.slice(0, 40)) + " must stand exactly once " + (where === "outside" ? "outside" : "in") + " the block"); continue; }
     if (where === "outside") outside = outside.split(exact).join(" "); else inside = inside.split(exact).join(" ");
   }
   let m;
   SCREENER_LINK.lastIndex = 0;
-  while ((m = SCREENER_LINK.exec(outside)) !== null) if (!SCREENER_LINK_NAMES.includes(m[1].replace(/"/g, ""))) problems.push(rel + ": link(" + m[1] + ") is not one of the scripts this file may use");
+  while ((m = SCREENER_LINK.exec(outside)) !== null) if (!linkNames.includes(m[1].replace(/"/g, ""))) problems.push(rel + ": link(" + m[1] + ") is not one of the scripts this file may use");
   if ((m = SCREENER_OUTSIDE.exec(outside))) problems.push(rel + ": outside the registration block it names " + JSON.stringify(m[0]));
   if ((m = SCREENER_INSIDE.exec(inside))) problems.push(rel + ": the registration block names " + JSON.stringify(m[0]));
   for (const [place, code] of [["outside", outside], ["block", inside]]) {
@@ -786,6 +788,47 @@ function screenerProblems(files) {
   if (calls !== 1) problems.push(SCREENER_SERVICE + ": needs exactly one Api.get call (found " + calls + ")");
   return problems;
 }
+// System health (stage 9, part B), the same rules as tests/test_next_shell.py: the page only reads. Its service makes exactly four calls, each Api.get("<path>") with one of the four literal
+// paths, once, and holds none of post(, settingsPost, replayPost, replayGet, fetch. A page file pages/health*.js holds none of post(, settingsPost, replayPost, replayGet, Api., fetch, /api/,
+// localStorage, sessionStorage, document.cookie, <form, <iframe (comments included), names no service but HealthService, and goes through the Screener's long scan (one registration block ...).
+const HEALTH_SERVICE = "services/health-service.js";
+const HEALTH_PATHS = ["/api/health", "/api/freshness", "/api/integration", "/api/approvals"];
+const HEALTH_CALL = /Api\.get\("(\/api\/health|\/api\/freshness|\/api\/integration|\/api\/approvals)"\)/;
+const HEALTH_PAGE = /^pages\/health[^/]*\.js$/;
+const HEALTH_SERVICE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)/;
+const HEALTH_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe/i;
+const HEALTH_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!HealthService\\b)"));
+const HEALTH_LINK_NAMES = ["Format", "Section", "Address", "HealthService", "HealthModel"];
+const HEALTH_ALLOWED = {
+  [HEALTH_SERVICE]: [["outside", "function create(Api) {"]].concat(HEALTH_PATHS.map((p) => ["outside", 'return Api.get("' + p + '");']), [["outside", 'var api = create(link("Api", "./api-client.js"));']])
+};
+function healthProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    if (!HEALTH_PAGE.test(rel)) continue;
+    const text = files[rel], m = HEALTH_PAGE_BANNED.exec(text) || HEALTH_PAGE_BANNED_MORE.exec(screenerBlock(rel, text)[0]);
+    if (m) problems.push(rel + ": a health page file names " + m[0]);
+    problems.push(...screenerScan(rel, text, HEALTH_LINK_NAMES));
+  }
+  const svc = files[HEALTH_SERVICE];
+  if (svc === undefined) return problems.concat([HEALTH_SERVICE + ": missing"]);
+  problems.push(...screenerScan(HEALTH_SERVICE, svc, HEALTH_LINK_NAMES));
+  const banned = HEALTH_SERVICE_BANNED.exec(svc);
+  if (banned) problems.push(HEALTH_SERVICE + ": names " + banned[0]);
+  const seen = [];
+  svc.split("\n").forEach((line, i) => {
+    if (line.trim().startsWith("//")) return;
+    const re = /\bApi\s*\.\s*(\w+)/g; let m;
+    while ((m = re.exec(line)) !== null) {
+      const call = HEALTH_CALL.exec(line.slice(m.index));
+      if (m[1] !== "get" || call === null || call.index !== 0) problems.push(HEALTH_SERVICE + ":" + (i + 1) + ': an Api call that is not Api.get("<one of the four paths>")');
+      else seen.push(call[1]);
+    }
+    if (line.replace(new RegExp(HEALTH_CALL.source, "g"), "").includes("/api/")) problems.push(HEALTH_SERVICE + ":" + (i + 1) + ": names an address other than as one of the four reads");
+  });
+  if (JSON.stringify(seen.slice().sort()) !== JSON.stringify(HEALTH_PATHS.slice().sort())) problems.push(HEALTH_SERVICE + ": needs exactly one Api.get of each of the four paths (found " + JSON.stringify(seen.slice().sort()) + ")");
+  return problems;
+}
 // files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
 function postProblems(files) {
   const problems = [];
@@ -821,7 +864,7 @@ function postProblems(files) {
       }
     });
   }
-  return problems.concat(replayProblems(files), screenerProblems(files));
+  return problems.concat(replayProblems(files), screenerProblems(files), healthProblems(files));
 }
 function postLiterals(text) {
   const out = new Set(), re = /\bpost\("([^"\\]+)"/g; let m;
@@ -1299,6 +1342,56 @@ check("source scan, by mutation: every way to send from the Screener fails", () 
   assert.notDeepStrictEqual(postProblems(page("screener-notes.txt", "reads /api/screener")), []);   // not a .js page file: the route rule still reads every file
 });
 
+// System health (stage 9, part B): the same cases as tests/test_next_shell.py (the one-line cases are read from tests/health_scan_cases.json, the same file).
+const HEALTH_STUB = [
+  "(function () {", '  "use strict";', "  //#region registration", '  var isNode = typeof module !== "undefined" && module.exports;',
+  '  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }',
+  '  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }',
+  "  //#endregion registration", '  var F = link("Format", "../components/format.js");', '  publish("HealthStub", Object.freeze({}));', "})();", ""].join("\n");
+check("source scan: the health service is four gets and nothing else, and no health page file names a route", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(healthProblems(files), []); assert.deepStrictEqual(postProblems(files), []);
+  const code = files[HEALTH_SERVICE].split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.deepStrictEqual((code.match(new RegExp(HEALTH_CALL.source, "g")) || []).map((s) => HEALTH_CALL.exec(s)[1]).sort(), HEALTH_PATHS.slice().sort());
+  assert.strictEqual((code.match(/\bApi\s*\./g) || []).length, 4); assert.deepStrictEqual(code.match(/"(\/api\/[^"]*)"/g).map((s) => s.slice(1, -1)), HEALTH_PATHS);
+  const api = files[API_CLIENT];
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS"]);
+  assert.ok(!/health/i.test(api.replace(/\/\/ /g, "")), "the Api client names no health address");
+  assert.deepStrictEqual(Object.keys(files).filter((k) => HEALTH_PAGE.test(k) && files[k].includes("/api/")), []);
+});
+check("source scan, by mutation: every way to send from the System health page fails", () => {
+  const base = nextFiles(), svc = HEALTH_SERVICE, stub = Object.assign({}, base, {"pages/health.js": HEALTH_STUB});
+  assert.deepStrictEqual(postProblems(base), []); assert.deepStrictEqual(postProblems(stub), [], "the stub page file is clean, so every case fails on its own line");
+  const put = (rel, text) => Object.assign({}, stub, {[rel]: text}), add = (rel, line) => put(rel, (stub[rel] || "") + "\n" + line + "\n");
+  const cases = JSON.parse(require("fs").readFileSync(path.join(__dirname, "health_scan_cases.json"), "utf8"));
+  assert.ok(cases.length >= 60);
+  const bads = {};
+  for (const [name, target, line] of cases) bads[name] = target === "service" ? add(svc, line) : target === "page" ? add("pages/health.js", line) : put("pages/health-model.js", HEALTH_STUB + "\n" + line + "\n");
+  Object.assign(bads, {
+    "a read taken out of the service": put(svc, base[svc].replace('return Api.get("/api/approvals");', "return Promise.resolve({});")),
+    "the service without its block": put(svc, base[svc].replace("//#region registration", "//").replace("//#endregion registration", "//")),
+    "the service missing": (() => { const o = Object.assign({}, stub); delete o[svc]; return o; })(),
+    "a health page file whose block markers are gone": put("pages/health-x.js", HEALTH_STUB.replace("//#region registration", "//").replace("//#endregion registration", "//")),
+    "a health page file whose markers are the wrong way round": put("pages/health-x.js", HEALTH_STUB.replace("//#region registration", "//#X").replace("//#endregion registration", "//#region registration").replace("//#X", "//#endregion registration")),
+    "a health page file with a second block": put("pages/health-x.js", HEALTH_STUB + "\n//#region registration\nvar z = 1;\n//#endregion registration\n"),
+    "the health route built from pieces in another page": put("pages/overview.js", base["pages/overview.js"] + '\nvar u = "/api/" + "health";\n')
+  });
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  for (const [name, code] of Object.entries(BYPASS_PAGE)) {
+    assert.notDeepStrictEqual(postProblems(add("pages/health.js", code)), [], name + " (page, outside the block)");
+    assert.notDeepStrictEqual(postProblems(add(svc, code)), [], name + " (service)");
+    if (!BYPASS_INSIDE_SKIPPED.includes(name)) assert.notDeepStrictEqual(postProblems(put("pages/health.js", HEALTH_STUB.replace("  //#endregion registration", () => "  " + code + "\n  //#endregion registration"))), [], name + " (page, inside the block)");
+  }
+  assert.deepStrictEqual(postProblems(add("pages/health.js", "// the health page draws what the service reads\nvar words = 'fetched and posted; the word Api is not named; no storage';")), []);
+  assert.deepStrictEqual(postProblems(put("pages/health-model.js", HEALTH_STUB + "\nvar pending = 3; var label = 'still being fetched';\n")), []);
+  assert.notDeepStrictEqual(postProblems(add(svc, 'var note = "reads /api/screen-x is another name";')), [], "a health service names no other address");
+  assert.deepStrictEqual(postProblems(add(API_CLIENT, "// the health page's reads are made by services/health-service.js")), []);
+});
+check("shell: the health service loads after the Api client and before the app that uses it, once", () => {
+  const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/screener-service.js", "services/health-service.js", "state/loader.js", "app.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/health-service.js\"").length - 1, 1);
+});
 check("shell: the Screener's service, model, table and page load after what they use and before the pages that use them", () => {
   const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
   const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/replay-service.js", "services/screener-service.js", "state/loader.js", "state/address.js", "app.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/gallery.js"];

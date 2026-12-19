@@ -181,7 +181,7 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js",
+             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js",
              "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
@@ -339,7 +339,8 @@ _REACH = [
 ]
 # Bracket access (`name[index]`, `)[index]`, `][index]`) is allowed only for the pairs listed in tests/screener_scan_brackets.json, per file and place ("outside" the block or "block"), every
 # one a pair used today; anything else (a variable key, a text, a pair not listed) fails. The same file is read by the Node harness.
-SCREENER_BRACKETS = json.loads((Path(__file__).parent / "screener_scan_brackets.json").read_text(encoding="utf-8"))
+SCREENER_BRACKETS = {**json.loads((Path(__file__).parent / "screener_scan_brackets.json").read_text(encoding="utf-8")),
+                     **json.loads((Path(__file__).parent / "health_scan_brackets.json").read_text(encoding="utf-8"))}   # System health's pairs are in their own file
 _BRACKET_OPEN = re.compile(r"(\b(?!(?:return|case|in|of|typeof|else|do|void|throw|new|delete|yield|var|let|const)\b)\w+|[)\]])\s*\[")
 
 
@@ -390,12 +391,12 @@ def _screener_block(rel, text):
     return "\n".join(lines[:begin[0]] + lines[end[0] + 1:]), "\n".join(lines[begin[0] + 1:end[0]]), []
 
 
-def _screener_scan(rel, text):
-    """The long scan of one Screener file (a page file or the service): the block and everything outside it."""
+def _screener_scan(rel, text, link_names=SCREENER_LINK_NAMES):
+    """The long scan of one Screener file (a page file or the service): the block and everything outside it. (System health reuses it, with its own names.)"""
     outside, inside, problems = _screener_block(rel, text)
     if problems:
         return problems
-    for where, exact in SCREENER_ALLOWED.get(rel, []):
+    for where, exact in {**SCREENER_ALLOWED, **HEALTH_ALLOWED}.get(rel, []):
         target = outside if where == "outside" else inside
         if target.count(exact) != 1:
             problems.append(f"{rel}: the allowed text {exact[:40]!r} must stand exactly once {'outside' if where == 'outside' else 'in'} the block")
@@ -405,7 +406,7 @@ def _screener_scan(rel, text):
         else:
             inside = inside.replace(exact, " ")
     for m in SCREENER_LINK.finditer(outside):
-        if m.group(1).strip('"') not in SCREENER_LINK_NAMES:   # (the service's one link to the Api client is an allowed text, taken out above)
+        if m.group(1).strip('"') not in link_names:   # (the service's one link to the Api client is an allowed text, taken out above)
             problems.append(f"{rel}: link({m.group(1)}) is not one of the scripts this file may use")
     for m in [SCREENER_OUTSIDE.search(outside)]:
         if m:
@@ -458,6 +459,55 @@ def _screener_problems(files):
     return problems
 
 
+# System health (stage 9, part B): the page only reads. Its service, services/health-service.js, makes exactly four calls, each `Api.get("<path>")` with one of the four literal
+# paths below, once; it holds none of post(, settingsPost, replayPost, replayGet, fetch. A page file `pages/health*.js` (the model, and later the page) holds none of post(,
+# settingsPost, replayPost, replayGet, Api., fetch, /api/, localStorage, sessionStorage, document.cookie, <form, <iframe (comments included), names no service but
+# HealthService, and is scanned with the Screener's long rules (one registration block; no window, document, bracket access by a text, aliasing of Api or IDEV ...). The four
+# routes are named by the Overview's market service too, so they are not banned elsewhere: what the scan forbids is a health PAGE file naming any `/api/` text, or any
+# file building one of them from pieces (the pieces rule above). There is no sending list for this page: POST_PATHS, REPLAY_ACTIONS and the Settings list (a later task) are untouched.
+HEALTH_SERVICE = "services/health-service.js"
+HEALTH_PATHS = ["/api/health", "/api/freshness", "/api/integration", "/api/approvals"]
+HEALTH_CALL = re.compile(r'Api\.get\("(/api/health|/api/freshness|/api/integration|/api/approvals)"\)')
+HEALTH_PAGE = re.compile(r"^pages/health[^/]*\.js$")
+HEALTH_SERVICE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)")
+HEALTH_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)")
+HEALTH_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!HealthService\\b)"))
+HEALTH_LINK_NAMES = {"Format", "Section", "Address", "HealthService", "HealthModel"}
+HEALTH_CASES = json.loads((Path(__file__).parent / "health_scan_cases.json").read_text(encoding="utf-8"))   # [name, "service" | "page" | "model", one line added]; the Node harness reads the same file
+HEALTH_ALLOWED = {
+    HEALTH_SERVICE: [("outside", "function create(Api) {")] + [("outside", f'return Api.get("{p}");') for p in HEALTH_PATHS] + [("outside", 'var api = create(link("Api", "./api-client.js"));')],
+}
+
+
+def _health_problems(files):
+    problems = []
+    for rel in sorted(files):
+        if HEALTH_PAGE.match(rel):
+            text = files[rel]
+            problems += [f"{rel}: a health page file names {m.group(0)}" for m in [HEALTH_PAGE_BANNED.search(text) or HEALTH_PAGE_BANNED_MORE.search(_screener_block(rel, text)[0])] if m]
+            problems += _screener_scan(rel, text, HEALTH_LINK_NAMES)
+    svc = files.get(HEALTH_SERVICE)
+    if svc is None:
+        return problems + [f"{HEALTH_SERVICE}: missing"]
+    problems += _screener_scan(HEALTH_SERVICE, svc, HEALTH_LINK_NAMES)
+    problems += [f"{HEALTH_SERVICE}: names {m.group(0)}" for m in [HEALTH_SERVICE_BANNED.search(svc)] if m]
+    seen = []
+    for n, line in enumerate(svc.split("\n"), 1):
+        if line.strip().startswith("//"):
+            continue
+        for m in re.finditer(r"\bApi\s*\.\s*(\w+)", line):
+            call = HEALTH_CALL.match(line, m.start())
+            if m.group(1) != "get" or call is None:
+                problems.append(f"{HEALTH_SERVICE}:{n}: an Api call that is not Api.get(\"<one of the four paths>\")")
+            else:
+                seen.append(call.group(1))
+        if "/api/" in HEALTH_CALL.sub("", line):
+            problems.append(f"{HEALTH_SERVICE}:{n}: names an address other than as one of the four reads")
+    if sorted(seen) != sorted(HEALTH_PATHS):
+        problems.append(f"{HEALTH_SERVICE}: needs exactly one Api.get of each of the four paths (found {sorted(seen)})")
+    return problems
+
+
 def _post_problems(files):
     """A plain rule with no parsing: in every .js file except services/api-client.js, each raw occurrence of the word `post` (lines whose
     trimmed text starts with // are skipped) must start post("<literal>" followed by , or ) with the literal in the file's allow-list; the
@@ -498,7 +548,7 @@ def _post_problems(files):
                 if (lit and lit.group(1) in allowed) or (rel == "app.js" and rest.startswith(WRAPPER_KEY)):
                     continue
                 problems.append(f"{rel}:{n}: `post` is not a call with an allowed literal path")
-    return problems + _replay_problems(files) + _screener_problems(files)
+    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files)
 
 
 def _post_literals(text):
@@ -1170,3 +1220,81 @@ def test_the_screener_scan_fails_on_every_way_to_send_from_the_screener():
     assert _post_problems(page("screener.js", "var h = String(deps.hash()); if (deps.hash() !== h) { var same = a.href === b; }")) == []
     assert _post_problems(add(svc, 'var note = "reads /api/screen-x is another name";')) == []
     assert _post_problems(put("pages/screener-notes.txt", "reads /api/screener")) != []   # not a .js page file: the route rule still reads every file
+
+
+# ---- System health (stage 9, part B): the page only reads ---------------------------------------------------------------------------
+# A health page file that does nothing: the base the page-file mutations are added to, so that a mutation can only fail on its own line (the real page files come in later tasks;
+# this stub is clean, which the first assertion proves, so no case below can pass by the stub being wrong).
+HEALTH_STUB = """(function () {
+  "use strict";
+  //#region registration
+  var isNode = typeof module !== "undefined" && module.exports;
+  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
+  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
+  //#endregion registration
+  var F = link("Format", "../components/format.js");
+  publish("HealthStub", Object.freeze({}));
+})();
+"""
+
+
+def test_the_health_service_is_four_gets_and_nothing_else():
+    texts = _next_texts()
+    assert _health_problems(texts) == [] and _post_problems(texts) == []
+    svc = texts[HEALTH_SERVICE]
+    code = "\n".join(line for line in svc.split("\n") if not line.strip().startswith("//"))
+    assert sorted(HEALTH_CALL.findall(code)) == sorted(HEALTH_PATHS) and len(re.findall(r"\bApi\s*\.", code)) == 4
+    assert re.findall(r'"(/api/[^"]*)"', code) == HEALTH_PATHS
+    assert not [k for k, t in texts.items() if k.endswith(".js") and HEALTH_PAGE.match(k) and _health_problems({**texts, k: t}) != []]
+    # no new sending list and no sending call in the service: the Api client is as it was
+    api = texts[API_CLIENT]
+    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS"]
+    assert "health" not in api.lower().replace("// ", ""), "the Api client names no health address in code"
+    # the four routes are read by the Overview's market service too; no health page file names any of them
+    assert [k for k, t in texts.items() if HEALTH_PAGE.match(k) and "/api/" in t] == []
+
+
+def test_the_health_scan_fails_on_every_way_to_send_from_the_health_page():
+    base = _next_texts()
+    assert _post_problems(base) == []
+    svc = HEALTH_SERVICE
+    stub = {**base, "pages/health.js": HEALTH_STUB}
+    assert _post_problems(stub) == [], "the stub page file is clean, so every case below fails on its own line"
+
+    def put(rel, text):
+        return {**stub, rel: text}
+
+    def add(rel, line):
+        return put(rel, stub.get(rel, "") + "\n" + line + "\n")
+
+    def page(line, name="pages/health.js"):
+        return add(name, line)
+
+    bads = {name: (add(svc, line) if target == "service" else add("pages/health.js", line) if target == "page" else put("pages/health-model.js", HEALTH_STUB + "\n" + line + "\n"))
+            for name, target, line in HEALTH_CASES}
+    assert len(bads) == len(HEALTH_CASES) >= 60
+    bads.update({
+        "a read taken out of the service": put(svc, base[svc].replace('return Api.get("/api/approvals");', "return Promise.resolve({});")),
+        "the service without its block": put(svc, base[svc].replace("//#region registration", "//").replace("//#endregion registration", "//")),
+        "the service missing": {k: v for k, v in stub.items() if k != svc},
+        "a health page file whose block markers are gone": put("pages/health-x.js", HEALTH_STUB.replace("//#region registration", "//").replace("//#endregion registration", "//")),
+        "a health page file whose markers are the wrong way round": put("pages/health-x.js", HEALTH_STUB.replace("//#region registration", "//#X").replace("//#endregion registration", "//#region registration").replace("//#X", "//#endregion registration")),
+        "a health page file with a second block": put("pages/health-x.js", HEALTH_STUB + "\n//#region registration\nvar z = 1;\n//#endregion registration\n"),
+        "the health route built from pieces in another page": put("pages/overview.js", base["pages/overview.js"] + '\nvar u = "/api/" + "health";\n'),
+    })
+    for name, files in bads.items():
+        assert _post_problems(files) != [], name
+    # every bypass the Screener's review found, tried on a health page file (outside the block, and inside it where it makes sense) and on the health service
+    for name, code in _BYPASS_PAGE.items():
+        assert _post_problems(add("pages/health.js", code)) != [], name + " (page, outside the block)"
+        assert _post_problems(add(svc, code)) != [], name + " (service)"
+        if name not in _BYPASS_INSIDE_SKIPPED:
+            inside = {**stub, "pages/health.js": HEALTH_STUB.replace("  //#endregion registration", "  " + code + "\n  //#endregion registration")}
+            assert _post_problems(inside) != [], name + " (page, inside the block)"
+    # what must pass: the stub, the service as it is, a page file that names none of the banned words, the routes in the market service
+    assert _post_problems(stub) == []
+    assert _post_problems(page("// the health page draws what the service reads\nvar words = 'fetched and posted; the word Api is not named; no storage';")) == []
+    assert _post_problems(put("pages/health-model.js", HEALTH_STUB + "\nvar pending = 3; var label = 'still being fetched';\n")) == []
+    assert _post_problems(add(svc, 'var note = "reads /api/screen-x is another name";')) != [], "a health service names no other address"
+    assert _post_problems(add(API_CLIENT, "// the health page's reads are made by services/health-service.js")) == []
+    assert _post_problems(put("services/market-service.js", base["services/market-service.js"])) == []

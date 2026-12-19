@@ -1,0 +1,317 @@
+[
+ [
+  "a post in the health service",
+  "service",
+  "Api.post(\"/api/health\", {});"
+ ],
+ [
+  "the health route in a health page",
+  "page",
+  "var u = \"/api/health\";"
+ ],
+ [
+  "settingsPost( in a health page file",
+  "page",
+  "IDEV.Api.settingsPost(p, {});"
+ ],
+ [
+  "the health route built from pieces",
+  "page",
+  "var u = \"/api/\" + \"health\";"
+ ],
+ [
+  "the health route built from pieces in the service",
+  "service",
+  "var u = \"/api/\" + \"health\";"
+ ],
+ [
+  "a post call in the service",
+  "service",
+  "Api.post(path, {});"
+ ],
+ [
+  "a bare post word call in the service",
+  "service",
+  "post(path, {});"
+ ],
+ [
+  "a settings post in the service",
+  "service",
+  "Api.settingsPost(\"/api/settings\", {});"
+ ],
+ [
+  "settingsPost named in a service comment",
+  "service",
+  "// settingsPost is not used here"
+ ],
+ [
+  "a replay post in the service",
+  "service",
+  "Api.replayPost(path, {});"
+ ],
+ [
+  "a replay get in the service",
+  "service",
+  "Api.replayGet(path);"
+ ],
+ [
+  "a fetch in the service",
+  "service",
+  "fetch(path);"
+ ],
+ [
+  "a fetch in a service comment",
+  "service",
+  "// never fetch here"
+ ],
+ [
+  "a fifth read of another address",
+  "service",
+  "Api.get(\"/api/state\");"
+ ],
+ [
+  "a fifth read of the run address",
+  "service",
+  "Api.get(\"/api/integration/run\");"
+ ],
+ [
+  "a computed read",
+  "service",
+  "Api.get(path);"
+ ],
+ [
+  "a read of a health address with a query",
+  "service",
+  "Api.get(\"/api/health?x=1\");"
+ ],
+ [
+  "a second read of a health address",
+  "service",
+  "Api.get(\"/api/health\");"
+ ],
+ [
+  "an address named without a read",
+  "service",
+  "var other = \"/api/state\";"
+ ],
+ [
+  "a spaced Api call",
+  "service",
+  "Api . get(\"/api/health\");"
+ ],
+ [
+  "another method on Api",
+  "service",
+  "Api.create({});"
+ ],
+ [
+  "a bracket call on Api",
+  "service",
+  "Api[\"get\"](\"/api/health\");"
+ ],
+ [
+  "the client linked again",
+  "service",
+  "var A2 = link(\"Api\", \"./api-client.js\");"
+ ],
+ [
+  "the client aliased",
+  "service",
+  "var A = Api;"
+ ],
+ [
+  "the client reached through the window",
+  "service",
+  "var A = window.IDEV.Api;"
+ ],
+ [
+  "Api.post in a health page",
+  "page",
+  "Api.post(\"/api/kill-switch\", {});"
+ ],
+ [
+  "Api.get in a health page",
+  "page",
+  "IDEV.Api.get(\"/api/state\");"
+ ],
+ [
+  "Api. in a health page comment",
+  "page",
+  "// IDEV.Api.get is not used here"
+ ],
+ [
+  "a post call in a health page",
+  "page",
+  "post(p, {});"
+ ],
+ [
+  "a spaced post call in a health page",
+  "page",
+  "post (p, {});"
+ ],
+ [
+  "replayPost in a health page",
+  "page",
+  "IDEV.Api.replayPost(p, {});"
+ ],
+ [
+  "replayGet in a health page",
+  "page",
+  "IDEV.Api.replayGet(p);"
+ ],
+ [
+  "fetch in a health page",
+  "page",
+  "fetch(\"/x\");"
+ ],
+ [
+  "fetch in a health page comment",
+  "page",
+  "// uses fetch"
+ ],
+ [
+  "an api path in a health page",
+  "page",
+  "var u = \"/api/state\";"
+ ],
+ [
+  "an api path in a health page comment",
+  "page",
+  "// reads /api/freshness"
+ ],
+ [
+  "each of the four health routes in a health page",
+  "page",
+  "var u = [\"/api/health\", \"/api/freshness\", \"/api/integration\", \"/api/approvals\"];"
+ ],
+ [
+  "localStorage in a health page",
+  "page",
+  "localStorage.setItem(\"a\", \"b\");"
+ ],
+ [
+  "sessionStorage in a health page",
+  "page",
+  "sessionStorage.x = 1;"
+ ],
+ [
+  "a cookie in a health page",
+  "page",
+  "document.cookie = \"a=b\";"
+ ],
+ [
+  "a form in a health page",
+  "page",
+  "var h = \"<form>\";"
+ ],
+ [
+  "an upper-case form in a health page",
+  "page",
+  "var h = \"<FORM>\";"
+ ],
+ [
+  "an iframe in a health page",
+  "page",
+  "var h = \"<iframe src=x>\";"
+ ],
+ [
+  "an upper-case iframe in a health page",
+  "page",
+  "var h = \"<IFRAME>\";"
+ ],
+ [
+  "another service named in a health page",
+  "page",
+  "IDEV.ApprovalsService.approve(1);"
+ ],
+ [
+  "the market service in a health page",
+  "page",
+  "var s = IDEV.MarketService;"
+ ],
+ [
+  "the screener service in a health page",
+  "page",
+  "var s = IDEV.ScreenerService;"
+ ],
+ [
+  "a service named in a health page comment",
+  "page",
+  "// IDEV.StrategyService"
+ ],
+ [
+  "the Api client linked in a health page",
+  "page",
+  "var A = link(\"Api\", \"./api-client.js\");"
+ ],
+ [
+  "another service linked in a health page",
+  "page",
+  "var S = link(\"MarketService\", \"../services/market-service.js\");"
+ ],
+ [
+  "IDEV copied into a variable",
+  "page",
+  "var X = IDEV;\nX.Api;"
+ ],
+ [
+  "window.IDEV copied into a variable",
+  "page",
+  "var I = window.IDEV;"
+ ],
+ [
+  "bracket access to the Api through IDEV",
+  "page",
+  "window.IDEV[\"A\"+\"pi\"][\"g\"+\"et\"](\"/x\");"
+ ],
+ [
+  "bracket access to window for fetch",
+  "page",
+  "window[\"fe\"+\"tch\"](\"/x\");"
+ ],
+ [
+  "an Image request",
+  "page",
+  "new Image().src = u;"
+ ],
+ [
+  "an assignment to the location",
+  "page",
+  "location = \"/x\";"
+ ],
+ [
+  "an assignment to location.href",
+  "page",
+  "location.href = \"/x\";"
+ ],
+ [
+  "an assignment to an element's src",
+  "page",
+  "img.src = u;"
+ ],
+ [
+  "a bracket by a name that is not listed",
+  "page",
+  "var v = rows[x];"
+ ],
+ [
+  "the model file with a post",
+  "model",
+  "post(p, {});"
+ ],
+ [
+  "the model file with the route",
+  "model",
+  "var u = \"/api/health\";"
+ ],
+ [
+  "the model file with a settings post",
+  "model",
+  "Api.settingsPost(p, {});"
+ ],
+ [
+  "the model file with an iframe",
+  "model",
+  "var h = \"<iframe>\";"
+ ]
+]
