@@ -311,6 +311,35 @@ NOTIFY_EMAIL_TEXT = "NOTIFY_EMAIL_TO must be one email address, for example you@
 NOTIFY_WEBHOOK_TEXT = "NOTIFY_WEBHOOK_URL must be an https address (the path is kept secret, so it is not repeated here)"
 
 
+def _has_hidden_character(text: str) -> bool:
+    """A control character (tab and new line included), a zero-width or right-to-left/left-to-right mark or override, or a line or
+    paragraph separator anywhere in the text: they make an address look like another one or split it in two."""
+    import unicodedata
+    return any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in text)
+
+
+_NUMBER_PART = r"(?:0x[0-9a-f]*|[0-9]+)"
+_NUMBER_HOST = re.compile(rf"{_NUMBER_PART}(?:\.{_NUMBER_PART})*")
+
+
+def _internal_host(host: str) -> bool:
+    """True for a host the alert must never be sent to: ``localhost`` and names ending .localhost, .local or .internal, an IP address
+    in a loopback, private, link-local, unspecified or multicast range (IPv6 too, and an IPv4 address written inside an IPv6 one),
+    and the old whole-number or hex spellings of an IPv4 address. Text only: nothing is looked up, so a public name that points at a
+    private address is NOT caught here."""
+    import ipaddress
+    h = host.strip().lower().rstrip(".")
+    if h == "localhost" or h.endswith((".localhost", ".local", ".internal")) or h in ("local", "internal"):
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return bool(_NUMBER_HOST.fullmatch(h))        # 2130706433, 0x7f.1 and the like: a spelling of an IPv4 address, never a real name
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast)
+
+
 def parse_notify_email(value: object) -> str | None:
     """NOTIFY_EMAIL_TO: one plausible email address; empty (or only spaces) clears it. A check for slips, not a full mail parser."""
     text = str(value or "").strip()
@@ -318,7 +347,7 @@ def parse_notify_email(value: object) -> str | None:
         return None
     local, at, domain = text.partition("@")
     labels = domain.split(".")
-    ok = (len(text) <= 254 and at == "@" and "@" not in domain and bool(local)
+    ok = (len(text) <= 254 and not _has_hidden_character(text) and at == "@" and "@" not in domain and bool(local)
           and not any(c.isspace() or c in ',;<>"\'' for c in local)
           and not any(c.isspace() or c in ',;<>"\'@' for c in domain)
           and len(labels) >= 2 and all(labels) and len(labels[-1]) >= 2 and labels[-1].isalpha() and labels[-1].isascii())
@@ -328,8 +357,9 @@ def parse_notify_email(value: object) -> str | None:
 
 
 def parse_notify_webhook(value: object) -> str | None:
-    """NOTIFY_WEBHOOK_URL: an https address with a host, no spaces and no user or password in it; empty clears it. The error
-    never repeats the value (the path is a secret)."""
+    """NOTIFY_WEBHOOK_URL: an https address with a host, no spaces, hidden characters or user or password in it, and a host that is
+    not this computer or a private network (localhost, .local, .internal, loopback, private, link-local, unspecified and multicast
+    addresses); empty clears it. Text checks only, nothing is resolved. The error never repeats the value (the path is a secret)."""
     from urllib.parse import urlparse
     text = str(value or "").strip()
     if not text:
@@ -338,7 +368,7 @@ def parse_notify_webhook(value: object) -> str | None:
         u = urlparse(text)
         _ = u.port    # a port that is not a number raises here
         ok = (u.scheme == "https" and bool(u.hostname) and u.username is None and u.password is None and "@" not in u.netloc
-              and not any(c.isspace() for c in text))
+              and not any(c.isspace() for c in text) and not _has_hidden_character(text) and not _internal_host(u.hostname or ""))
     except ValueError:
         ok = False
     if not ok:
