@@ -66,23 +66,39 @@ class LoginLogUnwritable(OSError):
 
 
 _UNCOUNTED: set[str] = set()      # logs where a sent request could not be written down, in this process: no more requests go out
+_TRIM_FAILED: set[str] = set()    # logs that could not be trimmed the last time they were tried, in this process (the line itself was written)
+
+
+def process_state(path: Path) -> dict[str, Any]:
+    """What THIS process knows about the log at ``path`` (memory, not the file): ``uncounted`` is True once a request could not be
+    written down here, and then this process sends no more token requests until it is restarted; ``trim_failed`` is True when the last
+    trim of the log failed (every line is still there; the trim is tried again at the next request). Other processes (the watch, the
+    dashboard) each have their own state."""
+    key = str(path)
+    return {"uncounted": key in _UNCOUNTED, "trim_failed": key in _TRIM_FAILED}
 
 
 def record(path: Path, now: datetime, host: str, result: str) -> bool:
     """Append one request to the log. Never raises (a full disk must not cost the token itself). False when it could not be
     written: from then on this process sends no more token requests (``check_countable`` refuses), because an uncounted request
-    would let the day's count drift under the real one."""
+    would let the day's count drift under the real one. A failed trim after the line was written is not that: it is reported in
+    ``process_state`` and tried again next time, and the request stays counted."""
     line = json.dumps({"at": now.astimezone(IST).isoformat(timespec="seconds"), "host": host or "laptop", "result": result})
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
-        _trim(path)
-        return True
     except (OSError, ValueError):
         _UNCOUNTED.add(str(path))
         log.warning("Could not write the Groww login log %s", path)
         return False
+    try:   # its own step: the line is in the log by now, so a trim that fails must not make the request look uncounted
+        _trim(path)
+        _TRIM_FAILED.discard(str(path))
+    except (OSError, ValueError) as e:
+        _TRIM_FAILED.add(str(path))
+        log.warning("Could not trim the Groww login log %s (%s); every line is kept and the trim is tried again at the next request", path, type(e).__name__)
+    return True
 
 
 def check_countable(path: Path) -> None:
@@ -124,7 +140,7 @@ def read(path: Path) -> list[dict[str, Any]]:
         try:
             e = json.loads(ln)
             at = datetime.fromisoformat(str(e["at"]))
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             continue
         out.append({"at": (at if at.tzinfo else at.replace(tzinfo=IST)).astimezone(IST), "host": str(e.get("host") or ""),
                     "result": str(e.get("result") or "")})

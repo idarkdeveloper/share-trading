@@ -722,6 +722,20 @@ def watch_status(settings: Any, now: datetime | None = None, holidays: Any | Non
             "needs_you": w["status"] in NEEDS_YOU}
 
 
+def _login_process_state(st: dict[str, Any]) -> dict[str, Any]:
+    """The login log's in-memory state of THE PROCESS THAT BUILT THIS PAGE (the dashboard), in words. The watch is another process with its
+    own state that this page cannot see; the log file can read fine while a process still refuses to send (it remembers one failed write)."""
+    note = None
+    if st["uncounted"]:
+        note = ("In this process (the dashboard) a Groww login request could not be written to the login log, so this process sends no more "
+                "Groww login requests until it is restarted. The log file itself may look fine above. The watch is a separate process: it may "
+                "need a restart too, and this page cannot see its state.")
+    elif st["trim_failed"]:
+        note = ("In this process (the dashboard) the login log could not be trimmed the last time; every line is kept and the trim is tried "
+                "again at the next login request.")
+    return {"scope": "this process only (the dashboard)", **st, "note": note}
+
+
 # -- Groww login counter and token state for the page ---------------------------------------------------------
 def groww_panel(settings: Any, now: datetime) -> dict[str, Any]:
     """The login counter (groww_logins.summary), the cached token's age and expiry (never the token), and the cool-down.
@@ -738,6 +752,7 @@ def groww_panel(settings: Any, now: datetime) -> dict[str, Any]:
                                     "those are not seen here. Only the saved token's times are known here: this page never "
                                     "asks Groww whether the token still works."),
                            "token": None, "cooldown": None, "unreadable": [groww_logins.LOG_FILE] if logins["unreadable"] else []}
+    out["this_process"] = _login_process_state(groww_logins.process_state(groww_logins.log_path(sd)))
     tok, tst = _load(sd / "groww_token.json")
     if isinstance(tok, dict):
         created, expires = _parse(tok.get("created_at")), _parse(tok.get("expires_at"))

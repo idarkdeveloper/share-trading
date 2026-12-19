@@ -102,10 +102,18 @@ def test_a_log_that_cannot_be_written_to_sends_nothing_because_the_request_could
 def test_a_request_that_could_not_be_written_down_stops_every_later_request_in_this_process(tmp_path, monkeypatch):
     """The probe passed, then the write failed (a disk that filled up in between): that one token was fetched and is kept, but no
     further request goes out until the process is restarted."""
-    monkeypatch.setattr(gl, "_trim", lambda p: (_ for _ in ()).throw(OSError("disk full")))
+    real_open = open
+    opened = []
+
+    def full_after_probe(path, mode="r", *a, **k):    # the probe (first append open) passes; the real write (second) hits a full disk
+        if str(path).endswith(gl.LOG_FILE) and "a" in mode:
+            opened.append(1)
+            if len(opened) >= 2:
+                raise OSError(28, "No space left on device")
+        return real_open(path, mode, *a, **k)
+    monkeypatch.setattr(gl, "open", full_after_probe, raising=False)
     cache, sess = _cache(tmp_path), TokenSession(ok())
     assert get(cache, sess) == "SECRET-TOKEN-abc" and sess.calls == 1
-    assert gl.record(tmp_path / "other.jsonl", NOW, "laptop", "ok") is False
     monkeypatch.undo()                                                          # the disk is fine again
     sess2 = TokenSession(ok())
     with pytest.raises(GrowwTokenUnavailable) as e:
@@ -152,3 +160,75 @@ def test_the_callers_degrade_like_the_145_stop(tmp_path):
     root = Path(gl.__file__).parent
     for name in ("watch.py", "runner.py", "live_prices.py"):
         assert "GrowwTokenUnavailable" in (root / name).read_text(encoding="utf-8") or "until" in (root / name).read_text(encoding="utf-8"), name
+
+
+# ------------------------------------------------------------------ a trim that fails after the line was written (round 3)
+@pytest.mark.parametrize("exc", [PermissionError(13, "held by another process"), OSError(28, "No space left on device")])
+def test_a_failed_trim_after_the_line_was_written_never_uncounts_the_request_or_blocks_the_next(tmp_path, monkeypatch, exc):
+    log = tmp_path / gl.LOG_FILE
+    write(log, [NOW - timedelta(days=3)] * (2 * gl.KEEP_LINES))                    # just over the trim limit: the next record trims
+    import trading_agent.state as st
+
+    def refuse(p, t):
+        raise exc
+    monkeypatch.setattr(st, "atomic_write", refuse)
+    cache, sess = _cache(tmp_path), TokenSession(ok())
+    assert get(cache, sess, force=True) == "SECRET-TOKEN-abc" and sess.calls == 1
+    assert json.loads(log.read_text().splitlines()[-1])["at"] == NOW.isoformat(timespec="seconds")   # the line is in the log
+    assert gl.process_state(log) == {"uncounted": False, "trim_failed": True}
+    assert str(log) not in gl._UNCOUNTED
+    sess2 = TokenSession(ok())
+    assert get(cache, sess2, now=NOW + timedelta(minutes=1), force=True) == "SECRET-TOKEN-abc" and sess2.calls == 1   # not blocked
+    assert len(log.read_text().splitlines()) == 2 * gl.KEEP_LINES + 2
+    monkeypatch.undo()                                                              # the disk is fine again: the next request trims
+    sess3 = TokenSession(ok())
+    assert get(cache, sess3, now=NOW + timedelta(minutes=2), force=True) == "SECRET-TOKEN-abc"
+    assert gl.process_state(log) == {"uncounted": False, "trim_failed": False}
+    assert len(log.read_text().splitlines()) == gl.KEEP_LINES
+
+
+def test_a_trim_that_cannot_read_the_log_back_is_also_only_a_trim_failure(tmp_path, monkeypatch):
+    log = tmp_path / gl.LOG_FILE
+    monkeypatch.setattr(gl, "_trim", lambda p: (_ for _ in ()).throw(UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")))
+    assert gl.record(log, NOW, "laptop", "ok") is True and gl.process_state(log) == {"uncounted": False, "trim_failed": True}
+
+
+def test_a_failed_write_is_still_uncounted_and_says_so_in_process_state(tmp_path):
+    bad = tmp_path / "missing-dir" / "sub" / "\0bad"
+    assert gl.record(bad, NOW, "laptop", "ok") is False
+    assert gl.process_state(bad) == {"uncounted": True, "trim_failed": False}
+
+
+def test_the_health_panel_shows_this_processs_state_and_says_the_log_reads_fine(tmp_path):
+    from types import SimpleNamespace
+
+    from trading_agent.health import groww_panel
+    log = tmp_path / gl.LOG_FILE
+    s = SimpleNamespace(state_dir=tmp_path, has_groww_credentials=True)
+    p = groww_panel(s, NOW)["this_process"]
+    assert p["uncounted"] is False and p["trim_failed"] is False and p["note"] is None and "this process" in p["scope"]
+    gl._UNCOUNTED.add(str(log))
+    panel = groww_panel(s, NOW)
+    assert panel["logins"]["unreadable"] is False and panel["unreadable"] == []                     # the file reads fine ...
+    n = panel["this_process"]["note"]
+    assert panel["this_process"]["uncounted"] is True and "restarted" in n and "watch is a separate process" in n and "may look fine" in n   # ... but the process refuses
+    gl._UNCOUNTED.clear()
+    gl._TRIM_FAILED.add(str(log))
+    try:
+        assert "could not be trimmed" in groww_panel(s, NOW)["this_process"]["note"]
+    finally:
+        gl._TRIM_FAILED.clear()
+
+
+@pytest.mark.parametrize("mode", __import__("tests.deep_json", fromlist=["MODES"]).MODES)
+def test_a_deeply_nested_line_in_the_log_is_skipped_never_a_crash(tmp_path, monkeypatch, mode):
+    from . import deep_json
+    depth = deep_json.setup_mode(mode, monkeypatch)
+    log = tmp_path / gl.LOG_FILE
+    write(log, [NOW - timedelta(hours=1)] * 2)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(deep_json.nest(depth) + "\n")
+    before = gl.sent_today(log, NOW)
+    assert before == 2                                                              # the bad line is no entry, like any other bad line
+    assert len(gl.read(log)) == 2 and len(gl.read_checked(log)[0]) == 2 and gl.read_checked(log)[2] == 1
+    assert gl.hard_stop(log, NOW) is False
