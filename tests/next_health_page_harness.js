@@ -74,7 +74,7 @@ function pageRig(o) {
     return Promise.resolve(done(answered(p)));
   };
   const Health = HealthService.create(Api.create({fetch: fetchDouble}));
-  const stateOf = () => rejected(a.state) ? Promise.reject({status: a.state.__error.status, message: a.state.__error.message}) : Promise.resolve(clone(a.state));
+  const stateOf = () => { const sb = o.stateBody !== undefined ? o.stateBody : a.state; return rejected(sb) ? Promise.reject({status: sb.__error.status, message: sb.__error.message}) : Promise.resolve(clone(sb)); };
   const App = {
     makePoller: AppShell.makePoller, makeVisibility: AppShell.makeVisibility,
     stateData: (opts) => {
@@ -87,9 +87,11 @@ function pageRig(o) {
   };
   Object.assign(dom.win, {setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, setInterval: timers.setInterval, clearInterval: timers.clearInterval, history: dom.history});
   // deps exactly as the registration block of the page builds them (the page itself never sees window or document), over the document model; the clock is the fake one
+  const ticks = [];   // every tick function the page handed the poller: a timer callback that was already due when the page was left or hidden can still be run late
   const deps = Object.assign({}, HealthPage.browserDeps(dom.win, dom.doc, {Health, Model: HealthModel, Loader, App}), {now: () => timers.now});
+  const makePoller = deps.makePoller; deps.makePoller = (opts) => { ticks.push(opts.tick); return makePoller(opts); };
   const page = HealthPage.create(deps);
-  const r = {dom, root, timers, calls, stateCalls, page, deps, shell, held, failing, key, fetchDouble, lastFailed};
+  const r = {dom, root, timers, calls, stateCalls, page, deps, shell, held, failing, key, fetchDouble, lastFailed, ticks};
   r.maxInflight = () => maxInflight;
   r.render = async () => { alive = true; lastFailed.clear(); const p = page.render(root); if (held.size === 0 && !stateHeld) await p; await settle(); };   // (a read held by the test is not waited for)
   r.open = r.render;
@@ -304,7 +306,7 @@ check("health page: a fold the person opened stays open (and one left shut stays
   await r.advance(60000);
   assert.ok(r.secText("hl-sources").includes("poll 2"), "the poll did redraw the sources (the answer changed)");
   assert.ok(ok().hasAttribute("open"), "an opened fold is not shut by a poll"); assert.ok(!off().hasAttribute("open"), "a shut fold is not opened by a poll");
-  assert.strictEqual(r.dom.doc.activeElement, r.q('summary[data-fold="ok"]'), "the keyboard stays on the summary it was on");
+  assert.ok(r.dom.doc.activeElement === r.q('summary[data-fold="ok"]'), "the keyboard stays on the summary it was on");
   ok().removeAttribute("open"); await r.advance(60000); assert.ok(!ok().hasAttribute("open"), "a fold the person shut stays shut");
   await r.click('[data-action="refresh"]'); assert.ok(!ok().hasAttribute("open") && !off().hasAttribute("open"));
   r.leave();
@@ -534,6 +536,87 @@ check("health page: the page's wording for a read that never answered is the eng
   const r = pageRig({state: "healthy", answer: (p) => p === PATHS.freshness ? {status: 0, body: {error: "The engine did not answer in time."}} : null}); await r.render();
   assert.ok(r.secText("hl-watch").includes("The engine did not answer in time."), r.secText("hl-watch"));
   const base = r.calls.length; await r.advance(60000); await r.advance(60000); assert.strictEqual(r.counts(base)["/api/freshness"], undefined); r.leave();
+});
+
+// ---- the mutation run's survivors (tests added for each): a late timer, engine text in every field, what the live region says, the fold's order, several "not counted" lines at once ------------------------------
+check("health page: a poll tick that fires late (a timer already due when the tab was hidden or the page was left) reads nothing", async () => {
+  const r = pageRig(); await r.render(); const tick = r.ticks[r.ticks.length - 1]; assert.strictEqual(typeof tick, "function"); const base = r.calls.length;
+  r.dom.doc.hidden = true;   // (hidden with no visibility event yet: the timer was already due)
+  tick(); await settle(); assert.strictEqual(r.calls.length, base, "a tick while the tab is hidden reads nothing");
+  r.dom.doc.hidden = false; r.leave(); tick(); await settle(); assert.strictEqual(r.calls.length, base, "a tick after the page was left reads nothing"); assert.strictEqual(r.stateCalls.length, 1);
+});
+check("health page: a read that is still out when the page is left and opened again is joined, never repeated, and its one answer draws once", async () => {
+  const r = pageRig(); r.hold(PATHS.health); await r.render(); r.leave(); await r.render();
+  assert.strictEqual(r.calls.filter((c) => c.path === PATHS.health).length, 1, "one request for the health report in all"); assert.strictEqual(r.maxInflight()[PATHS.health], 1);
+  await r.releaseAll(); assert.ok(r.secText("hl-sources").includes("Sources") || r.qa("li.hl-row").length > 0, "the answer drew"); r.leave();
+});
+function leafPaths(v, p, out) { if (typeof v === "string") out.push(p); else if (Array.isArray(v)) v.forEach((x) => leafPaths(x, p + "/*", out)); else if (v && typeof v === "object") for (const k of Object.keys(v)) leafPaths(v[k], p + "/" + k, out); }
+function setLeaves(v, parts, val) {   // sets every text along the path (an array on the way is taken whole: "/*")
+  if (parts.length === 0) return val;
+  const [h, ...rest] = parts;
+  if (h === "*") return v.map((x) => setLeaves(x, rest, val));
+  const o = Object.assign({}, v); o[h] = setLeaves(v[h], rest, val); return o;
+}
+check("health page: every text of every answer is escaped, one at a time: hostile markup in each text the engine sends, in every section, makes no element and no tag the page never makes", async () => {
+  const BAD = MARKUP + '<b onmouseover="x">m</b>', TAGS = ["div", "p", "ul", "ol", "li", "span", "strong", "h2", "h3", "section", "button", "details", "summary", "meter"];
+  const done = new Set(); const problems = []; let renders = 0;
+  for (const key of STATES) for (const name of ["health", "freshness", "integration", "approvals", "state"]) {
+    const answer = raw[key][name]; if (rejected(answer) || answer === undefined) continue;
+    const found = []; leafPaths(answer, name, found);
+    for (const full of found) {
+      if (done.has(full)) continue; done.add(full);
+      const body = setLeaves(answer, full.split("/").slice(1), BAD); renders++;
+      const opts = name === "state" ? {state: key, stateBody: body} : {state: key, answer: (p) => p === PATHS[name] ? {status: 200, body: clone(body)} : null};
+      const r = pageRig(opts);
+      try { await r.render(); } catch (e) { problems.push(full + " (" + key + "): made an element from engine text: " + e.message); r.leave(); continue; }
+      const odd = r.root.elements().map((e) => e.tag).filter((t) => !TAGS.includes(t)); if (odd.length) problems.push(full + " (" + key + "): the page made <" + odd[0] + ">");
+      if (r.root.elements().some((e) => Object.keys(e.attrs).some((k) => /^on/i.test(k)))) problems.push(full + " (" + key + "): an inline handler");
+      r.leave();
+    }
+  }
+  assert.deepStrictEqual(problems, []); assert.ok(renders >= 55, "every distinct text of the answers was tried: " + renders);
+});
+check("health page: engine text is escaped in the read failure message (the notice, the section's own message, the live region), in a key of the counts, and in the stop's author", async () => {
+  const r = pageRig({answer: (p) => p === PATHS.integration ? {status: 500, body: {error: MARKUP}} : null}); await r.render();
+  assert.ok(r.secText("hl-canary").includes(MARKUP) && r.live().includes(MARKUP), "the message is there as text"); assert.ok(!r.root.elements().some((e) => e.tag === "img")); r.leave();
+  const n = pageRig({answer: (p, nth) => p === PATHS.integration && nth >= 1 ? {status: 500, body: {error: MARKUP}} : null}); await n.render(); await n.advance(60000);
+  assert.ok(n.secText("hl-canary").includes("Showing what was read at") && n.secText("hl-canary").includes(MARKUP), "the kept answer's notice carries the engine's message as text"); assert.ok(!n.root.elements().some((e) => e.tag === "img")); n.leave();
+  const h = clone(raw.healthy.health); h.counts[MARKUP] = 3; const c = pageRig({answer: (p) => p === PATHS.health ? {status: 200, body: h} : null}); await c.render();
+  assert.ok(c.secText("hl-summary").includes(MARKUP), "a count's name is on the page as text"); assert.ok(!c.root.elements().some((e) => e.tag === "img")); c.leave();
+  const w = pageRig({state: "healthy", answer: (p) => p === PATHS.integration ? {status: 200, body: Object.assign(clone(raw.healthy.integration), {canary: MARKUP})} : null}); await w.render(); assert.ok(!w.root.elements().some((e) => e.tag === "img")); w.leave();
+});
+check("health page: the live region says 'Not available' when the engine's number stops being a count, and says why a read failed, and never says 'Updated' for a press that read nothing", async () => {
+  let k = 0;
+  const r = pageRig({answer: (p) => { if (p !== PATHS.health) return null; k++; const h = clone(raw.healthy.health); if (k >= 2) delete h.needs_you; return {status: 200, body: h}; }});
+  await r.render(); assert.strictEqual(r.live(), "Needs you: 0."); await r.advance(60000); assert.strictEqual(r.live(), "Needs you: Not available.");
+  r.leave();
+  const f = pageRig({}); f.failing.add(PATHS.freshness); await f.render(); assert.ok(f.live().includes("The engine could not answer (sample)."), f.live()); f.leave();
+  const h = pageRig({}); h.hold(PATHS.health, PATHS.freshness, PATHS.integration, PATHS.approvals); h.holdState(); await h.render(); const before = h.live();
+  await h.click('[data-action="refresh"]'); assert.strictEqual(h.live(), before, "nothing was read by the press, so nothing is announced: " + h.live()); assert.ok(!/Updated at/.test(h.live() || ""));
+  await h.releaseAll(); await h.releaseState(); h.leave();   // (let the held reads finish: a request left out keeps the client's own timer, and the process, alive)
+});
+check("health page: groups that need attention come first and open whatever order the engine's list is in; the folded ones keep the engine's order after them", async () => {
+  const h = clone(raw.failing.health); const okFirst = h.sources.filter((x) => x.status === "ok"), offs = h.sources.filter((x) => x.status === "off"), bad = h.sources.filter((x) => x.status !== "ok" && x.status !== "off");
+  h.sources = offs.concat(okFirst, bad);
+  const r = pageRig({state: "failing", answer: (p) => p === PATHS.health ? {status: 200, body: h} : null}); await r.render();
+  const g = r.qa('[data-section="hl-sources"] .hl-group');
+  assert.deepStrictEqual(g.map((e) => e.tag), ["div", "details", "details"]); assert.deepStrictEqual(g.slice(1).map((e) => e.getAttribute("data-fold-group")), ["off", "ok"], "the folded ones in the order the engine sent them");
+  assert.strictEqual(r.qa("li.hl-row").length, h.sources.length); r.leave();
+});
+check("health page: every 'not counted' line shows at once when several things hold (a stop, a damaged money file, a Groww level at Red)", async () => {
+  const hh = clone(raw.logins_red.health), ap = clone(raw.damaged_money.approvals);
+  const r = pageRig({state: "halted", answer: (p) => p === PATHS.health ? {status: 200, body: hh} : p === PATHS.approvals ? {status: 200, body: ap} : null}); await r.render();
+  const lines = r.qa('[data-role="not-counted"] li').map((e) => squash(e.textContent));
+  assert.ok(lines.length >= 3 && lines.some((l) => /stopped/.test(l)) && lines.some((l) => /money file/.test(l)) && lines.some((l) => /Red/.test(l)), JSON.stringify(lines)); r.leave();
+});
+check("health page: the top box's symbol, state and tone agree in every state: a tick only when it is clear; 'Not available' is never the profit look", async () => {
+  for (const key of STATES) {
+    const r = pageRig({state: key}); await r.render();
+    const box = r.q(".hl-needs"), glyph = squash(box.querySelector(".hl-glyph").textContent), state = box.getAttribute("data-state"), tone = box.getAttribute("data-tone");
+    assert.strictEqual(glyph === "✓", state === "clear", key + ": the tick means clear: " + glyph + " " + state); assert.strictEqual(tone === "profit", state === "clear", key + ": the profit look means clear: " + tone + " " + state);
+    if (/Not available/.test(r.text('[data-role="needs"]'))) assert.ok(state !== "clear" && tone !== "profit", key + ": Not available looks fine");
+    r.leave();
+  }
 });
 
 // ---- a seeded run of random events: the poller's rules hold whatever happens in whatever order -----------------------------------------------------------------------------------------------------
