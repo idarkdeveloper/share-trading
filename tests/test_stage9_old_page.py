@@ -242,3 +242,27 @@ def test_the_old_health_tab_and_integration_line_render_every_status_the_engine_
     f.write_text(json.dumps(answers), encoding="utf-8")
     r = subprocess.run([node, str(HERE / "stage9_health_old_page_harness.js"), str(f)], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr + r.stdout
+
+
+# ---- the shared script (trading_agent/ui/common.js): the same lock, for the one place stage 9 changed ------------------------------
+COMMON = (HERE.parent / "trading_agent" / "ui" / "common.js").read_text(encoding="utf-8")
+COMMON_BEFORE_SHA256 = "94dab87c3c4a87313e4c0d80487b1cdf6a965e71bd215376ec34f8d1cf7ec709"
+COMMON_REVERTS: list[tuple[str, str]] = [
+    ('''    const WS_LEVEL = {ok: "ok", late: "warn", failing: "bad", unknown: "warn", unreadable: "bad", off: "idle"};   // the engine's watch statuses -> the chip's colours
+''', ""),
+    ('''      const ws = f.watch_status && f.watch_status.status ? f.watch_status : null;   // the engine's own words for the watch service (unknown, unreadable, late, failing, ok)
+''', ""),
+    ('''      if(ws){
+        level = WS_LEVEL[ws.status] || "warn"; text = String(ws.text || ws.status_text || ws.status);
+        if(ws.status === "ok" && !f.market_open) level = "idle";   // a quiet watch after the close is normal: the engine's sentence, in the quiet colour
+      } else if(!f.market_open){''', "      if(!f.market_open){"),
+    ('bits.push(ws ? String(ws.text || "") : w.seen ?', "bits.push(w.seen ?"),
+]
+
+
+def test_nothing_else_in_the_shared_script_changed():
+    text = COMMON
+    for new, old in COMMON_REVERTS:
+        assert text.count(new) == 1, new[:80]
+        text = text.replace(new, old)
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == COMMON_BEFORE_SHA256
