@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 from typing import Any
@@ -95,6 +96,33 @@ def read(path: Path) -> list[dict[str, Any]]:
     return out
 
 
+def read_checked(path: Path) -> tuple[list[dict[str, Any]], bool, int]:
+    """(entries, unreadable, skipped_lines) for the health page. ``unreadable`` is True when the log exists but cannot be
+    opened or decoded (a folder, not UTF-8): the entries are then empty and mean nothing. A file that does not exist is
+    no requests yet, not unreadable. ``skipped_lines`` counts the non-blank lines that are not an entry. ``read`` (which
+    the daily stop counts with) is not changed: it still raises on a log it cannot decode, so no request goes out."""
+    try:
+        raw = path.read_bytes().decode("utf-8")
+    except OSError:
+        return [], os.path.lexists(path), 0
+    except ValueError:
+        return [], True, 0
+    out = []
+    skipped = 0
+    for ln in raw.splitlines():
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+            at = datetime.fromisoformat(str(e["at"]))
+        except (ValueError, KeyError, TypeError, RecursionError):
+            skipped += 1
+            continue
+        out.append({"at": (at if at.tzinfo else at.replace(tzinfo=IST)).astimezone(IST), "host": str(e.get("host") or ""),
+                    "result": str(e.get("result") or "")})
+    return out, False, skipped
+
+
 def sent_today(path: Path, now: datetime) -> int:
     start = day_start(now)
     return sum(1 for e in read(path) if e["at"] >= start)
@@ -110,15 +138,16 @@ def level(sent: int) -> str:
 
 
 def summary(path: Path, now: datetime) -> dict[str, Any]:
-    """Today's counts (since 06:00 IST), the level, and the last 10 requests (newest first)."""
+    """Today's counts (since 06:00 IST), the level, and the last 10 requests (newest first). ``unreadable`` is True when the
+    log exists but cannot be read (the counts are then zero and mean nothing); ``skipped_lines`` counts lines that are no entry."""
     start = day_start(now)
-    entries = read(path)
+    entries, unreadable, skipped = read_checked(path)
     today = [e for e in entries if e["at"] >= start]
     sent = len(today)
     ok = sum(1 for e in today if e["result"] == "ok")
     refused = sum(1 for e in today if e["result"] == "refused-429")
     return {"since": start.isoformat(timespec="minutes"), "sent": sent, "ok": ok, "refused": refused,
             "errors": sent - ok - refused, "limit": LIMIT, "warn_at": WARN_AT, "red_at": RED_AT, "stop_at": STOP_AT,
-            "level": level(sent), "resets_at": (start + timedelta(days=1)).isoformat(timespec="minutes"),
+            "level": level(sent), "unreadable": unreadable, "skipped_lines": skipped, "resets_at": (start + timedelta(days=1)).isoformat(timespec="minutes"),
             "last": [{"at": e["at"].isoformat(timespec="seconds"), "host": e["host"], "result": e["result"]}
                      for e in reversed(entries[-10:])]}

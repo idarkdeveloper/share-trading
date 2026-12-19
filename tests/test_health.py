@@ -151,7 +151,7 @@ def test_bands_yahoo_canary_and_watch(s):
     assert r["bands"]["status"] == "ok" and r["bands"]["rows"] == 2
     assert r["yahoo"]["status"] == "ok" and r["yahoo"]["rows"] == 1                 # refreshed just now
     assert r["canary"]["status"] == "failing" and "NSE deals" in r["canary"]["error"] and "paused" in r["canary"]["backoff"]
-    assert r["watch"]["status"] == "off"                                            # never seen on this machine
+    assert r["watch"]["status"] == "unknown"                                        # never seen on this machine: not "not configured"
     old = (MON_11 - timedelta(days=4)).timestamp()
     os.utime(cache / "yahoo_AAA_1y.json", (old, old))
     write(s.state_dir / "price_bands.json", {"date": "2026-10-09", "bands": {}})
@@ -191,7 +191,7 @@ def test_failing_first_and_counts(s):
     health.note_run(s.state_dir, "news", ok=False, error="boom", now=MON_11)
     rep = health.report(s, MON_11, Cal())
     order = [r["status"] for r in rep["sources"]]
-    rank = {"failing": 0, "late": 1, "ok": 2, "off": 3}
+    rank = health.STATUS_ORDER
     assert order == sorted(order, key=rank.get) and order[0] == "failing"
     assert rep["counts"]["failing"] == order.count("failing") and sum(rep["counts"].values()) == len(order)
     ids = {r["id"] for r in rep["sources"]}
@@ -325,7 +325,7 @@ def test_counts_and_order_follow_the_new_status(s):
     _filters_file(s, "2026-10-16", {"pledge": EMPTY_NEW})
     rep = health.report(s, NOW_19, Cal())
     order = [r["status"] for r in rep["sources"]]
-    rank = {"failing": 0, "late": 1, "ok": 2, "off": 3}
+    rank = health.STATUS_ORDER
     assert order == sorted(order, key=rank.get)
     assert rep["counts"]["failing"] == order.count("failing") and rep["counts"]["late"] == order.count("late")
     assert by_id(rep)["filters"]["status"] == "late"

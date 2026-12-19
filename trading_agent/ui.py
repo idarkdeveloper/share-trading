@@ -1120,10 +1120,11 @@ class App:
         from . import integration
         root = self._parent or self
         from .integration import buy_block
+        last, state = integration.load_result_state(root.settings.state_dir)
         return {"enabled": root.settings.integration_check, "running": root._integration_busy,
                 "canary": buy_block(root.settings),
                 "line": integration.status_line(root.settings.state_dir, self._now_dt(), holidays=self._safe_holidays()),
-                "last": integration.load_result(root.settings.state_dir)}
+                "last": last, "counts": integration.step_counts(last) if last else None, "unreadable": state == "unreadable"}
 
     def run_integration(self) -> dict[str, Any]:
         """Start the integration check on a background thread (it makes real network requests and can take a minute).
@@ -1149,13 +1150,18 @@ class App:
 
     def freshness(self) -> dict[str, Any]:
         root = self._parent or self
-        return safety.freshness(self.settings.state_dir, self._now_dt(), holidays=self._safe_holidays(),
-                                live_orders=self._live_orders_on(), bar_at=root._bar_seen,
-                                deals_at=root._deals_at or None)
+        out = safety.freshness(self.settings.state_dir, self._now_dt(), holidays=self._safe_holidays(),
+                               live_orders=self._live_orders_on(), bar_at=root._bar_seen,
+                               deals_at=root._deals_at or None)
+        # the watch service in the engine's own words (unknown / unreadable / last seen after the close); ``watch`` is unchanged
+        from .health import watch_status
+        out["watch_status"] = watch_status(self.settings, self._now_dt(), self._safe_holidays())
+        return out
 
     def health(self) -> dict[str, Any]:
         """GET /api/health: every data source's last success, rows, delay, back-off and redacted last error (failing
-        first), and the Groww login counter. Read-only: from files on this machine, no network, never a Groww login."""
+        first; "unknown" and "unreadable" are statuses of their own and count under ``needs_you``), and the Groww login
+        counter. Read-only: from files on this machine, no network, never a Groww login."""
         from .health import report
         return report(self.settings, self._now_dt())   # the cached holiday list: never a network call
 

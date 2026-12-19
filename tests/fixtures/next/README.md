@@ -24,9 +24,9 @@ linked, approvals refused with 403, as on the offline sample dashboard) have the
 | `holdings` | `GET /api/my-portfolio` | `App.my_portfolio` over `runner.read_groww_portfolio`: a good read is `runner._assemble` plus `bands`, `filter_flags`, `corp_actions`, `corp_actions_note`, `cash`, `cash_as_of`, and with live prices `prices_as_of`, `prices_src`. The saved answer is `runner._from_snapshot` (`source`, `saved_at`, `reason`, `prices`, `age_trading_days`) plus `blocked_until`, `cooldown_until`. The unlinked answer is `{"linked": false}`. `pl_pct` is a fraction (`-0.12` is down 12 percent). |
 | `equity` | `GET /api/equity-history` | `App.equity_history` over `equity_history.read_days`: `{days: [{day, value, invested}]}`, oldest first. |
 | `regime` | `GET /api/regime` | `GlobalContext.fetch` over `regime.compute_regime` plus `errors`. |
-| `freshness` | `GET /api/freshness` | `App.freshness` over `safety.freshness` (`watch` from `safety.watch_info`). |
-| `integration` | `GET /api/integration` | `App.integration`: `enabled`, `running`, `canary`, `line` (`integration.status_line`), `last` (`integration.load_result`). |
-| `health` | `GET /api/health` | `App.health` over `health.report`: `at`, `sources` (one `health._row` each), `counts`, a reduced `groww`, `halt`, `note`. |
+| `freshness` | `GET /api/freshness` | `App.freshness` over `safety.freshness` (`watch` from `safety.watch_info`) plus `watch_status` (`health.watch_status`: `status`, `status_text`, `text`, `last_seen`, `age`, `age_s`, `needs_you`; the engine's own words for the watch service). |
+| `integration` | `GET /api/integration` | `App.integration`: `enabled`, `running`, `canary`, `line` (`integration.status_line`), `last` (`integration.load_result_state`), `counts` (`integration.step_counts`: passed, failed, skipped) and `unreadable` (true when the result file exists but cannot be read). |
+| `health` | `GET /api/health` | `App.health` over `health.report`: `at`, `sources` (one `health._row` each), `counts` (one key per `health.STATUS_ORDER` status: failing, unreadable, unknown, late, ok, off), `needs_you` (failing + unreadable + unknown + late), a reduced `groww`, `halt`, `note`. |
 | `approvals` | `GET /api/approvals` | `App.approvals("state")` over `live_approval.api_state`; each open offer has the keys of `live_approval.PUBLIC_FIELDS` plus `remark`. A refusal is the `__error` form. |
 
 ## What the engine does not supply (so the Overview shows "Not available")

@@ -120,7 +120,7 @@ def test_agent_auto_buys_are_refused_but_the_message_names_the_steps(s, sample_r
 def test_morning_line_and_the_summary_check(s):
     assert premarket_line(s, MON) is None                        # nothing yet today
     run(s, Notifier())
-    assert premarket_line(s, MON) == "Pre-market check: ok 9/9"
+    assert premarket_line(s, MON) == "Pre-market check: ok: 9 passed, 3 skipped"   # the old "9/9" left the 3 skipped steps out
     run(s, Notifier(), nse=FakeNSE(deals_error="x"))
     assert premarket_line(s, MON) == "Pre-market check: FAILED: NSE deals. New buys are paused."
     s.integration_check = False

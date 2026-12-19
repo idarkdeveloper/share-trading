@@ -457,7 +457,7 @@ check("overview model: the status strip", () => {
   const m = build(live()); const by = Object.fromEntries(m.status.map((s) => [s.label, s]));
   assert.deepStrictEqual(m.status.map((s) => s.label), ["Market data", "Integration check", "Data sources"]);
   assert.ok(/watch/i.test(by["Market data"].text)); assert.strictEqual(by["Market data"].tone, "profit");
-  assert.strictEqual(by["Integration check"].text, "Integration: ok 08:35 · 2/2"); assert.strictEqual(by["Integration check"].tone, "profit");
+  assert.strictEqual(by["Integration check"].text, "Integration: ok 08:35 · 2 passed"); assert.strictEqual(by["Integration check"].tone, "profit");
   assert.strictEqual(by["Data sources"].text, "1 failing"); assert.strictEqual(by["Data sources"].tone, "loss");
   const r = live(); r.freshness.data.market_open = false; assert.ok(/close/i.test(build(r).status[0].text)); assert.strictEqual(build(r).status[0].tone, "none");
   const w = live(); w.freshness.data.watch.level = "bad"; w.freshness.data.watch.age_s = 900; assert.strictEqual(build(w).status[0].tone, "loss"); assert.ok(/15 min/.test(build(w).status[0].text));

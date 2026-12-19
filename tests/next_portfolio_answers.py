@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from trading_agent import equity_history, safety
+from trading_agent import equity_history, health, safety
 from trading_agent import groww_reports as gr
 from trading_agent import ui as ui_mod
 from trading_agent.broker import LocalPaperBroker
@@ -230,6 +230,15 @@ def _offhours(root: Path) -> dict[str, Any]:
     root.mkdir(parents=True, exist_ok=True)
     (root / safety.WATCH_FILE).write_text(json.dumps({"at": "2026-12-14T15:29:30+05:30", "every": 60, "last_error": None, "tick_finished": "2026-12-14T15:29:31+05:30"}), encoding="utf-8")
     fresh = safety.freshness(root, OFFHOURS, bar_at="2026-12-14", deals_at=datetime(2026, 12, 14, 15, 40, tzinfo=IST).timestamp())
+
+    class _Weekdays:
+        def is_trading_day(self, d: Any) -> bool:
+            return bool(d.weekday() < 5)
+
+    class _Cfg:
+        state_dir = root
+
+    fresh["watch_status"] = health.watch_status(_Cfg(), OFFHOURS, _Weekdays())   # App.freshness adds this beside the old `watch`
     saved = _holdings(HERE / "fixtures" / "next" / "portfolio-saved.json")
     for day, value in HISTORY:   # read live on earlier days, against the same invested amount
         equity_history.record_day(root, day, value, saved["invested"])

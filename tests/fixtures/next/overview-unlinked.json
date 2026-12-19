@@ -341,6 +341,15 @@
   "deals": {
    "age_s": 600,
    "fetched_at": "2026-12-15T04:50:00+00:00"
+  },
+  "watch_status": {
+   "status": "ok",
+   "status_text": "ok",
+   "text": "Watch service seen 10:29 IST (0 min ago).",
+   "last_seen": "2026-12-15T10:29:30+05:30",
+   "age": "0 min ago",
+   "age_s": 30,
+   "needs_you": false
   }
  },
  "integration": {
@@ -349,7 +358,7 @@
   "canary": null,
   "line": {
    "level": "ok",
-   "text": "Integration: ok 08:35 · 2/2",
+   "text": "Integration: ok 08:35 · 2 passed",
    "title": "All live checks passed",
    "at": "2026-12-15T08:35:00+05:30",
    "ok": true
@@ -374,7 +383,13 @@
      "detail": "ok"
     }
    ]
-  }
+  },
+  "counts": {
+   "passed": 2,
+   "failed": 0,
+   "skipped": 0
+  },
+  "unreadable": false
  },
  "health": {
   "at": "2026-12-15T10:30:00+05:30",
@@ -433,10 +448,13 @@
   ],
   "counts": {
    "failing": 1,
+   "unreadable": 0,
+   "unknown": 0,
    "late": 0,
    "ok": 1,
    "off": 1
   },
+  "needs_you": 1,
   "groww": {
    "configured": false,
    "note": "Sample note.",

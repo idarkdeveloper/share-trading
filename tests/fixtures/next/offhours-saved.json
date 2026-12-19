@@ -20,6 +20,15 @@
   "deals": {
    "age_s": 60600,
    "fetched_at": "2026-12-14T10:10:00+00:00"
+  },
+  "watch_status": {
+   "status": "late",
+   "status_text": "late",
+   "text": "No heartbeat since 14 Dec 15:29 IST (17 h ago). The watch service also runs outside market hours (emails, evening data).",
+   "last_seen": "2026-12-14T15:29:30+05:30",
+   "age": "17 h ago",
+   "age_s": 61230,
+   "needs_you": true
   }
  },
  "equity": {

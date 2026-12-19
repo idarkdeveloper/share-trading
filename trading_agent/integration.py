@@ -376,12 +376,19 @@ def result_path(state_dir: Path) -> Path:
     return Path(state_dir) / RESULT_FILE
 
 
+def load_result_state(state_dir: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """(result, None) when the file is there and sound; (None, None) when it does not exist; (None, "unreadable") when it
+    exists but cannot be read, is not UTF-8, is not JSON, or is not a result ({steps: [step objects], ...})."""
+    from .health import _load
+    data, state = _load(result_path(state_dir))
+    if state is None and data is not None and not (isinstance(data.get("steps"), list)
+                                                   and all(isinstance(s, dict) for s in data["steps"])):
+        return None, "unreadable"
+    return data, state
+
+
 def load_result(state_dir: Path) -> dict[str, Any] | None:
-    try:
-        data = json.loads(result_path(state_dir).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) and isinstance(data.get("steps"), list) else None
+    return load_result_state(state_dir)[0]
 
 
 def counts(result: dict[str, Any]) -> tuple[int, int]:
@@ -390,13 +397,27 @@ def counts(result: dict[str, Any]) -> tuple[int, int]:
     return sum(1 for s in ran if s.get("ok")), len(ran)
 
 
+def step_counts(result: dict[str, Any] | None) -> dict[str, int]:
+    """{"passed", "failed", "skipped"}: a skipped step is counted as skipped and never as passed or failed."""
+    steps = [s for s in (result or {}).get("steps", []) if isinstance(s, dict)]
+    skipped = sum(1 for s in steps if s.get("skipped"))
+    passed = sum(1 for s in steps if not s.get("skipped") and s.get("ok"))
+    return {"passed": passed, "failed": len(steps) - skipped - passed, "skipped": skipped}
+
+
+def count_words(c: dict[str, int]) -> str:
+    """"2 passed, 5 skipped", "1 failed, 1 passed, 5 skipped", "6 passed": the passed count is always said (so a run with
+    nothing but skipped steps reads "0 passed, 5 skipped"), failed and skipped only when there are some."""
+    bits = ([f"{c['failed']} failed"] if c["failed"] else []) + [f"{c['passed']} passed"] + ([f"{c['skipped']} skipped"] if c["skipped"] else [])
+    return ", ".join(bits)
+
+
 def format_result(result: dict[str, Any]) -> str:
     lines = [f"Integration check at {result.get('at')} (last trading day {result.get('last_trading_day')})"]
     for s in result["steps"]:
         mark = "skip" if s.get("skipped") else ("ok  " if s["ok"] else "FAIL")
         lines.append(f"  [{mark}] {s['name']:<20} {s['ms']:>6} ms  {s['detail']}")
-    passed, ran = counts(result)
-    lines.append(f"{'OK' if result['ok'] else 'FAILED'}: {passed}/{ran} checks passed")
+    lines.append(f"{'OK' if result['ok'] else 'FAILED'}: {count_words(step_counts(result))}")
     return "\n".join(lines)
 
 
@@ -478,16 +499,17 @@ def premarket_line(settings: Any, now: datetime) -> str | None:
     """One line for the morning email: today's canary result, or None when there is nothing to say yet."""
     if not getattr(settings, "integration_check", True) or getattr(settings, "market", "in") != "in":
         return None
-    res = load_result(settings.state_dir)
+    res, state = load_result_state(settings.state_dir)
     flag = load_flag(settings.state_dir)
     if res is not None and str(res.get("at", ""))[:10] == now.astimezone(IST).date().isoformat():
         if res.get("ok"):
-            passed, ran = counts(res)
-            return f"Pre-market check: ok {passed}/{ran}"
-        failed = ", ".join(s["name"] for s in res["steps"] if not s.get("ok"))
+            return f"Pre-market check: ok: {count_words(step_counts(res))}"
+        failed = ", ".join(str(s.get("name")) for s in res["steps"] if not s.get("ok"))
         return f"Pre-market check: FAILED: {failed}. New buys are paused."
     if flag:
         return "Pre-market check: FAILED: " + ", ".join(str(x) for x in flag.get("steps") or []) + ". New buys are paused."
+    if state == "unreadable":
+        return "Pre-market check: result file unreadable, so the check's result is not known."
     return None
 
 
@@ -529,9 +551,14 @@ def run_and_record(settings: Any, *, notifier: Any | None = None, now: datetime 
 
 
 def status_line(state_dir: Path, now: datetime, holidays: Any | None = None) -> dict[str, Any]:
-    """The dashboard line near the freshness chip: "Integration: ok 08:35 · 6/6". Level "bad" (red) when the last run
-    failed or is older than two trading days; "idle" when it has never run."""
-    res = load_result(state_dir)
+    """The dashboard line near the freshness chip: "Integration: ok 08:35 · 6 passed" (skipped steps are said as skipped:
+    "· 2 passed, 5 skipped"). Level "bad" (red) when the last run failed, is older than two trading days, or its file cannot
+    be read; "idle" when it has never run."""
+    res, state = load_result_state(state_dir)
+    unreadable = {"level": "bad", "text": "Integration: result file unreadable",
+                  "title": f"{RESULT_FILE} exists but could not be read: the pre-market check's result is not known", "at": None, "ok": None}
+    if state == "unreadable":
+        return unreadable
     if res is None:
         return {"level": "idle", "text": "Integration: not run yet", "title": "", "at": None, "ok": None}
     try:
@@ -539,22 +566,22 @@ def status_line(state_dir: Path, now: datetime, holidays: Any | None = None) -> 
         at = at if at.tzinfo else at.replace(tzinfo=IST)
         at = at.astimezone(IST)
     except (KeyError, ValueError, TypeError):
-        return {"level": "bad", "text": "Integration: result unreadable", "title": "", "at": None, "ok": None}
+        return unreadable
     now = now.astimezone(IST)
-    passed, ran = counts(res)
+    words = count_words(step_counts(res))
     when = at.strftime("%H:%M") if at.date() == now.date() else at.strftime("%d %b %H:%M")
     age, d = 0, at.date()
     while d < now.date():
         d += timedelta(days=1)
         if _trading(d, holidays):
             age += 1
-    failed = [s["name"] for s in res["steps"] if not s.get("ok")]
+    failed = [str(s.get("name")) for s in res["steps"] if not s.get("ok")]
     if not res.get("ok"):
-        level, text = "bad", f"Integration: failed {when} · {passed}/{ran}"
+        level, text = "bad", f"Integration: failed {when} · {words}"
     elif age > STALE_TRADING_DAYS:
-        level, text = "bad", f"Integration: ok {when} · {passed}/{ran} · not run for {age} trading days"
+        level, text = "bad", f"Integration: ok {when} · {words} · not run for {age} trading days"
     else:
-        level, text = "ok", f"Integration: ok {when} · {passed}/{ran}"
+        level, text = "ok", f"Integration: ok {when} · {words}"
     title = ("Failed: " + ", ".join(failed)) if failed else "All live checks passed"
     return {"level": level, "text": text, "title": title, "at": res["at"], "ok": bool(res.get("ok"))}
 

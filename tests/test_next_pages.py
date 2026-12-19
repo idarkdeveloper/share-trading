@@ -113,6 +113,16 @@ def test_every_fixture_holds_only_invented_names_and_no_outside_address():
                 assert host == "example.invalid" or host.endswith(".example.invalid"), f"{p.name}: {m.group(0)}"
 
 
+class _Cfg:   # the one setting the health functions read from a settings object
+    def __init__(self, state_dir):
+        self.state_dir = state_dir
+
+
+class _WeekdayCal:
+    def is_trading_day(self, d):
+        return d.weekday() < 5
+
+
 def test_fixture_shapes_are_the_engines_shapes(tmp_path):
     from datetime import datetime
 
@@ -135,10 +145,18 @@ def test_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert set(live["regime"]) == set(regime.compute_regime({})) | {"errors"} and set(live["regime"]["markets"]) == set(regime.SYMBOLS)
     assert set(live["equity"]) == {"days"} and all(set(d) == {"day", "value", "invested"} for d in live["equity"]["days"])
     (tmp_path / safety.WATCH_FILE).write_text("{}", encoding="utf-8")
-    assert set(live["freshness"]) == set(safety.freshness(tmp_path, now)) and set(live["freshness"]["watch"]) == set(safety.watch_info(tmp_path, now, True))
+    assert set(live["freshness"]) == set(safety.freshness(tmp_path, now)) | {"watch_status"} and set(live["freshness"]["watch"]) == set(safety.watch_info(tmp_path, now, True))
+    assert set(live["freshness"]["watch_status"]) == set(health.watch_status(_Cfg(tmp_path), now))
     assert set(live["integration"]["line"]) == set(integration.status_line(tmp_path, now))
     row = health._row("x", "X", [], now=now)
     assert all(set(s) == set(row) for s in live["health"]["sources"]) and set(live["health"]["counts"]) == set(health.STATUS_ORDER)
+    for fx in (live, saved, unlinked):   # the engine's own figures: the check's counts and line, the watch status, and needs_you
+        assert fx["health"]["needs_you"] == sum(fx["health"]["counts"][k] for k in health.NEEDS_YOU)
+        assert fx["integration"]["counts"] == integration.step_counts(fx["integration"]["last"]) and fx["integration"]["unreadable"] is False
+        (tmp_path / integration.RESULT_FILE).write_text(json.dumps(fx["integration"]["last"]), encoding="utf-8")
+        assert_same(fx["integration"]["line"], integration.status_line(tmp_path, now))
+        (tmp_path / safety.WATCH_FILE).write_text(json.dumps({k: fx["freshness"]["watch"][k] for k in ("at", "every", "last_error", "tick_finished")}), encoding="utf-8")
+        assert_same(fx["freshness"]["watch_status"], health.watch_status(_Cfg(tmp_path), now, _WeekdayCal()))
     for fx in (live, saved, unlinked):   # the counts are the sources' own statuses
         counted = {k: sum(1 for s in fx["health"]["sources"] if s["status"] == k) for k in health.STATUS_ORDER}
         assert counted == fx["health"]["counts"]
@@ -235,7 +253,11 @@ def test_the_off_hours_saved_state_fixture_is_the_engines_freshness_and_value_hi
     assert now.date().isoformat() == "2026-12-15" and safety.market_open(now) is False and fr["market_open"] is False
     assert fr["prices"]["last_close"] == safety.last_close(now).isoformat() == "2026-12-14T15:30:00+05:30"
     assert datetime.fromisoformat(saved["saved_at"]) < datetime.fromisoformat(fr["prices"]["last_close"]) and saved["market_closed"] is True
-    assert set(fr) == set(safety.freshness(tmp_path, now)) and set(fr["watch"]) == set(safety.watch_info(tmp_path, now, False)) and fr["watch"]["level"] == "idle"
+    assert set(fr) == set(safety.freshness(tmp_path, now)) | {"watch_status"} and set(fr["watch"]) == set(safety.watch_info(tmp_path, now, False)) and fr["watch"]["level"] == "idle"
+    from trading_agent import health
+    (tmp_path / safety.WATCH_FILE).write_text(json.dumps({k: fr["watch"][k] for k in ("at", "every", "last_error", "tick_finished")}), encoding="utf-8")
+    assert_same(fr["watch_status"], health.watch_status(_Cfg(tmp_path), now, _WeekdayCal()))
+    assert fr["watch_status"]["status"] == "late" and fr["watch_status"]["text"].startswith("No heartbeat since 14 Dec 15:29 IST")   # 17 hours old before the open
     days = fx["equity"]["days"]
     for d in days:
         equity_history.record_day(tmp_path, d["day"], d["value"], d["invested"])
