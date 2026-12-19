@@ -2936,7 +2936,6 @@ async function main() {
     else if (STAGE8) await runStage8(browser, base, problems, shots);
     else if (STAGE8B) await runStage8b(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
-    else if (process.env.HEALTH_ONLY) await runHealth9(browser, base, problems, shots);   // (while working on System health: only its states)
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
       for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
