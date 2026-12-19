@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
 //   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
@@ -25,6 +25,7 @@ const ROOT = path.join(__dirname, '..');
 const SHOTS = process.argv.includes('--shots');
 const STAGE5 = process.argv.includes('--stage5');
 const STAGE7 = process.argv.includes('--stage7');   // the Strategy lab, fixture-fed (see "Stage 7" below)
+const STAGE9 = process.argv.includes('--stage9');   // System health, every fixture state, the flows and the request log (see "System health (stage 9)" below)
 const STAGE8B = process.argv.includes('--stage8b');   // the Screener, every state at 1440, 1024 and 768 px, fixture-fed (see "The Screener (stage 8b)" below)
 const STAGE8 = process.argv.includes('--stage8');   // Replay, every state, fixture-fed (see "Replay (stage 8a)" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
@@ -35,24 +36,27 @@ const OUT6 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage6');
 const OUT7 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage7');
 const OUT8 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8');
 const OUT8B = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8b');
+const OUT9 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9');
+const QUALITY9 = 34;   // stage 9 pictures: twice the pixel density, the top of the long pages, kept under 6 MB in all
 const QUALITY8B = 32;   // stage 8b pictures: taken at twice the pixel density, kept under 6 MB in all
 const QUALITY8 = 32;   // stage 8 pictures: long full pages, kept under 6 MB in all
 const QUALITY7 = 45;   // stage 7 pictures: very long full pages, kept under 6 MB in all
 // Where --shots writes, and what it may remove. A run writes only into the folder of its own stage (stage 1 with no stage flag), clears only the .jpg files directly inside it and can never be
 // pointed at another stage's folder: STAGE7_SHOTS may name a scratch folder, not one of the four. tests/test_next_shots_guard.py runs this against a scratch copy of the tree.
 function shotsPlan(argv, env) {
-  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b'].filter((f) => argv.includes(f));
+  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9'].filter((f) => argv.includes(f));
   if (flags.length > 1) throw new Error('give at most one --stageN flag');
-  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B }[flags[0]] || OUT;
-  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
+  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9 }[flags[0]] || OUT;
+  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
   const dir = scratch ? path.resolve(scratch) : own;
-  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS and STAGE8B_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
-  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : /\.jpg$/ };
+  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS and STAGE9_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : /\.jpg$/ };
 }
 const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
 const STAGE8_FILES = /^replay-[^/\\]*\.jpg$/;   // so does stage 8
 const STAGE8B_FILES = /^screener-[^/\\]*\.jpg$/;   // and stage 8b
+const STAGE9_FILES = /^health-[^/\\]*\.jpg$/;   // and stage 9 (System health)
 function clearShots(dir, pattern) {
   pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
@@ -63,6 +67,7 @@ function clearShots(dir, pattern) {
 let SHOTS_DIR7 = OUT7;
 let SHOTS_DIR8 = OUT8;
 let SHOTS_DIR8B = OUT8B;
+let SHOTS_DIR9 = OUT9;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const SIZES_8B = SIZES.concat([[390, 844], [412, 915]]);   // --stage8b also looks at two phone widths
@@ -208,9 +213,10 @@ function focusState() {
 async function checkOne(browser, base, id, [width, height], problems, shots, st = null) {
   const label = st ? `${id}/${st.name} @${width}` : `${id} @${width}`;
   const origin = new URL(base).origin;
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: st && st.scale ? st.scale : 1 });
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: st && st.scale ? st.scale : 1, ...(st && st.timezone ? { timezoneId: st.timezone } : {}) });   // (stage 9 sets the browser's zone to New York: every time on the page must still be IST)
   const page = await ctx.newPage();
   const fail = (msg) => problems.push(`${label}: ${msg}`);
+  if (st && st.coverage) await st.coverage.start(page);
   let approvals403 = 0;
   const allowed = st ? st.allow : [];
   const allowedHit = (url, status) => { try { return allowed.some((a) => a.path === new URL(url).pathname && (status === undefined || a.status === status)); } catch (e) { return false; } };
@@ -287,7 +293,8 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   const file = st && st.shotFile ? st.shotFile(width) : st ? path.join(OUT5, `${id}-${st.name}-${width}.jpg`) : path.join(OUT, `${id}-${width}.jpg`);
   if (SHOTS && (!st || st.shoot(width))) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: st && st.quality ? st.quality : QUALITY });
+    const clip = st && st.clip ? { x: 0, y: 0, width, height: Math.min(st.clip, await page.evaluate(() => document.documentElement.scrollHeight)) } : null;   // (stage 9: the informative top of a very long page)
+    await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: st && st.quality ? st.quality : QUALITY, ...(clip ? { clip } : {}) });
     shots.push(file);
   }
 
@@ -347,6 +354,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   console.log(`${label}: "${title}" | ${mode} | ${controls.length} controls, ${reached.size} reached | ${low.length} low-contrast | ${shotNote}`);
 
   if (id === 'gallery' && width === 1440) await galleryInteractions(page, fail);
+  if (st && st.coverage) await st.coverage.finish(page);
   await ctx.close();
 }
 
@@ -637,7 +645,7 @@ function shortFigureLines() {
 }
 
 async function stage5Checks(page, id, st, width, fail) {
-  if (id === 'health') return health9Checks(page, st, width, fail);
+  if (id === 'health') { await health9Checks(page, st, width, fail); if (st.stage9) await health9Strict(page, st, width, fail); return; }
   if (id === 'replay') return replay8Checks(page, st, width, fail);
   if (id === 'screener') return screenerChecks(page, st, width, fail);
   if (id === 'deals') return deals6Checks(page, st, width, fail);
@@ -740,7 +748,7 @@ function healthAnswers(key) {
   return out;
 }
 async function health9Checks(page, st, width, fail) {
-  const text = await page.evaluate(() => document.querySelector('#page').innerText);
+  const text = await page.evaluate(() => document.querySelector('#page').textContent);   // (textContent: a folded group is part of the page's text too)
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Paper trading only/, /Nothing needs you/i]) if (bad.test(text)) fail(`the page text holds ${bad}`);
   if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
   const secs = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((s) => s.getAttribute('data-section')));
@@ -2918,11 +2926,399 @@ async function runStage8b(browser, base, problems, shots) {
   }
 }
 
+// ===================== System health (stage 9, part B), the dedicated check: --stage9 =====================================================================================================
+// Every fixture state of tests/fixtures/next/health.json at 1440 px (and a representative set at 1024, 768 and 390), plus the flows (a poll after 60 seconds with a changed answer, a hidden tab, leaving the
+// page, a failed read and Try again, Refresh, approvals off, the state read failing, a fold that survives a poll), all in a browser whose own zone is New York, under strict request rules:
+//  - any request that is not a same-origin GET fails the run; so does any request other than a GET of the shell's own files, the shell's own reads (state, approvals, freshness, search) and the four
+//    health reads (health, freshness, integration, approvals); so does a GET with no fixture;
+//  - the reads are counted for every minute of every flow and fail the run above the documented figure (H9_PER_MINUTE);
+//  - what is on the page is held to the rules of the page (no "clear" look beside a banner or a "not counted" line, no "Nothing needs you", no control that reads like an order, only the tags and
+//    attributes the page makes, every time in IST, a Stop control in every state);
+//  - Chromium's own JS coverage is measured over the whole run, and the run fails if a function of pages/health.js, pages/health-view.js or pages/health-model.js was never called (the figure is printed).
+// Pictures (--stage9 --shots) go only to docs/design/rebuild/stage9, from the fixtures only, at twice the pixel density.
+const H9_PAGE_READS = ['/api/health', '/api/freshness', '/api/integration', '/api/approvals'];
+const H9_SHELL_READS = ['/api/state', '/api/approvals', '/api/freshness', '/api/search'];
+// The documented figure: while the tab is shown, in any 60 seconds, the page reads each of its four things once and the shell's own header reads the state, the approvals and the freshness once (the page shares the state read with the
+// shell: at worst one more). So the four paths together are read 6 times a minute at the most, 4 of them the page's own.
+const H9_PER_MINUTE = { '/api/health': 1, '/api/integration': 1, '/api/freshness': 2, '/api/approvals': 2, '/api/state': 2 };
+const H9_PER_MINUTE_TOTAL = 6;   // /api/health + /api/integration + /api/freshness + /api/approvals together
+const H9_TZ = 'America/New_York';
+const H9_ORDER_ALLOWED = [];   // control texts that may hold an order word, each exactly: none (Refresh, Try again, and the folds' "OK · 17 sources")
+const H9_TAGS = ['div', 'p', 'ul', 'ol', 'li', 'span', 'strong', 'h2', 'h3', 'section', 'button', 'details', 'summary', 'meter'];   // the only elements the page makes
+// Times the engine wrote into its own sentences without a zone (the page copies them as the engine gave them); every other time on the page is followed by IST.
+const H9_ENGINE_TIMES = [/Integration: (?:ok|failed|not run yet|result file unreadable)[^.]*? \d{1,2}:\d{2}(?! IST)/, /one saved read at the close \(15:35–15:50\)/, /\(expected by \d{1,2}:\d{2}(?: that day)?\)/];
+const H9_WIDE = ['healthy', 'halted', 'day_brake', 'day_brake_unknown', 'damaged_money', 'unknown', 'unreadable', 'canary_failed', 'logins_stopped', 'nothing_recorded', 'failed_reads', 'hostile', 'unknown_status'];   // also at 1024, 768 and 390
+// state -> the widths a picture is made at; the same table as tests/test_next_stage9_folder.py. Flow pictures (the fold, open) are listed in H9_FLOW_SHOTS.
+const H9_SHOTS = { healthy: [1440, 1024, 390], halted: [1440, 768, 390], day_brake: [1440], damaged_money: [1440], unknown: [1440], unreadable: [1440], canary_failed: [1440], canary_skipped: [1440], logins_stopped: [1440],
+  nothing_recorded: [1440, 390], failed_reads: [1440, 390], hostile: [1440], failing: [1440], closed_dead: [1440], closed_seen: [1440], unknown_status: [1440] };
+const H9_FLOW_SHOTS = [['fold_open', 1440], ['fold_open', 390]];
+const H9_CLIP = 1900;   // CSS pixels: a picture shows at most the top of the page this tall
+const h9File = (name, w) => path.join(SHOTS_DIR9, `health-${name}-${w}.jpg`);
+const h9Raw = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'health.json'), 'utf8'));
+
+// ---- the function coverage of the page's three files, from Chromium's own JS coverage ----------------------------------------------------------------------------------------------------------------
+const H9_COVERED = ['/next/static/pages/health.js', '/next/static/pages/health-view.js', '/next/static/pages/health-model.js'];
+function h9Coverage() {
+  const fns = new Map(), bytes = new Map(), sources = new Map();
+  const add = (entries) => {
+    for (const e of entries) {
+      const url = (() => { try { return new URL(e.url).pathname; } catch (x) { return ''; } })();
+      if (!H9_COVERED.includes(url) || typeof e.source !== 'string') continue;
+      sources.set(url, e.source);
+      if (!bytes.has(url)) bytes.set(url, new Uint8Array(e.source.length));
+      const hit = bytes.get(url), page = new Uint8Array(e.source.length), all = [];
+      for (const f of e.functions) {
+        const r0 = f.ranges[0], key = `${url}:${r0.startOffset}:${r0.endOffset}`;
+        const g = fns.get(key) || { url, name: f.functionName || '(anonymous)', start: r0.startOffset, end: r0.endOffset, count: 0 };
+        g.count += r0.count; fns.set(key, g);
+        for (const r of f.ranges) all.push(r);
+      }
+      all.sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset);   // (an outer range first, so a nested range with a count of 0 takes its bytes back)
+      for (const r of all) page.fill(r.count > 0 ? 1 : 0, r.startOffset, r.endOffset);
+      for (let i = 0; i < page.length; i++) if (page[i]) hit[i] = 1;   // (the union over every page of the run)
+    }
+  };
+  return {
+    async start(page) { await page.coverage.startJSCoverage({ resetOnNavigation: false }); },
+    async sample(page) { add(await page.coverage.stopJSCoverage()); await page.coverage.startJSCoverage({ resetOnNavigation: false }); },   // (before a reload or a leave: what ran so far is kept)
+    async finish(page) { add(await page.coverage.stopJSCoverage()); },
+    report() {
+      const per = {}, never = [];
+      for (const g of fns.values()) {
+        const o = per[g.url] = per[g.url] || { total: 0, called: 0 };
+        o.total++; if (g.count > 0) o.called++; else never.push(`${g.url.split('/').pop()}:${(sources.get(g.url) || '').slice(0, g.start).split('\n').length} ${g.name}`);
+      }
+      let total = 0, called = 0; for (const o of Object.values(per)) { total += o.total; called += o.called; }
+      let all = 0, hit = 0; for (const [u, arr] of bytes) { all += arr.length; for (let i = 0; i < arr.length; i++) hit += arr[i]; }
+      const files = H9_COVERED.filter((u) => per[u]).map((u) => `${u.split('/').pop()} ${per[u].called}/${per[u].total}`).join(', ');
+      return { total, called, never, missing: H9_COVERED.filter((u) => !per[u]).map((u) => u.split('/').pop()), line: `${called} of ${total} functions called (${files}); ${all ? (100 * hit / all).toFixed(1) : '0'}% of the source's bytes ran` };
+    }
+  };
+}
+
+// ---- the request rules: the handler of every stage 9 page ------------------------------------------------------------------------------------------------------------------------------------------------
+function h9Handler(st) {
+  return (origin, fail) => (route) => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname;
+    if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
+    if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${p}: the page only reads`); return route.abort(); }
+    if (!p.startsWith('/api/')) {
+      if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+      return route.continue();
+    }
+    const n = st.log.filter((l) => l.path === p).length;
+    st.log.push({ method: r.method(), path: p, search: u.search, t: Date.now() });
+    if (!(H9_PAGE_READS.includes(p) || H9_SHELL_READS.includes(p)) || u.search) fail(`a request outside the allowed list: GET ${p}${u.search}`);
+    const a = st.answers[p];
+    if (a === undefined) { fail(`no fixture for GET ${p}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
+    const v = typeof a === 'function' ? a(n) : a;
+    if (v && v.__error) return route.fulfill({ status: v.__error.status, contentType: 'application/json', body: JSON.stringify({ error: v.__error.message }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
+  };
+}
+// the reads of the four paths and the state in a stretch of the log: returns problems against the documented figure for one minute
+function h9MinuteProblems(entries, what) {
+  const by = {}; for (const l of entries) by[l.path] = (by[l.path] || 0) + 1;
+  const out = [];
+  for (const [p, max] of Object.entries(H9_PER_MINUTE)) if ((by[p] || 0) > max) out.push(`${what}: ${by[p]} reads of ${p} in one minute, the documented figure is ${max}`);
+  const four = H9_PAGE_READS.reduce((n, p) => n + (by[p] || 0), 0);
+  if (four > H9_PER_MINUTE_TOTAL) out.push(`${what}: ${four} reads of the four health paths in one minute, the documented figure is ${H9_PER_MINUTE_TOTAL}`);
+  const other = Object.keys(by).filter((p) => !(p in H9_PER_MINUTE) && p !== '/api/search'); if (other.length) out.push(`${what}: reads of ${other.join(', ')}`);
+  return out;
+}
+
+// ---- what every state's page must hold (on top of health9Checks) ---------------------------------------------------------------------------------------------------------------------------------------------
+async function health9Strict(page, st, width, fail) {
+  const stop = await page.evaluate(() => { const b = document.getElementById('stop'); if (!b) return null; const r = b.getBoundingClientRect(); return { text: b.textContent.replace(/\s+/g, ' ').trim(), disabled: b.disabled, ok: r.width > 0 && r.height > 0 }; });
+  if (!stop || !stop.ok) fail('the Stop control is not on the screen');
+  else if (st.stopped && !/Stopped/.test(stop.text)) fail(`trading is stopped but the shell's control reads "${stop.text}", not "Stopped"`);
+  else if (!st.stopped && (/Stopped/.test(stop.text) || stop.disabled)) fail(`trading is not stopped but the Stop control reads "${stop.text}" (disabled: ${stop.disabled})`);
+  const f = await page.evaluate(() => {
+    const page = document.querySelector('#page'), css = getComputedStyle(document.documentElement);
+    const colour = (v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+    const needs = page.querySelector('.hl-needs'), ns = needs ? getComputedStyle(needs) : null, head = page.querySelector('[data-role="needs"]');
+    const label = (e) => ((e.textContent || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
+    return {
+      text: page.textContent, aria: [...page.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')).join(' | '),
+      needs: needs ? { tone: needs.getAttribute('data-tone'), state: needs.getAttribute('data-state'), colour: ns.color, border: ns.borderLeftColor, text: head ? head.textContent.trim() : null } : null,
+      profit: colour('--profit'), banners: page.querySelectorAll('.hl-banner').length, notCounted: page.querySelectorAll('[data-role="not-counted"] li').length,
+      controls: [...page.querySelectorAll('button, summary, a, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])')].map(label),
+      tags: [...new Set([...page.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()))],
+      attrs: [...page.querySelectorAll('*')].flatMap((e) => [...e.attributes].map((a) => a.name).filter((n) => /^on/i.test(n) || ['style', 'href', 'src', 'srcdoc', 'action', 'formaction', 'xlink:href'].includes(n.toLowerCase()))),
+      chips: [...page.querySelectorAll('.hl-chip')].filter((c) => !c.querySelector('.hl-word') || !c.querySelector('.hl-glyph[aria-hidden="true"]') || !c.querySelector('.hl-word').textContent.trim() || !c.querySelector('.hl-glyph').textContent.trim()).length,
+      tones: [...page.querySelectorAll('[data-tone="loss"],[data-tone="warning"],[data-tone="profit"]')].filter((e) => e.textContent.replace(/[✕⚠✓?◷↷–▸▾·]/g, '').trim() === '' && !e.querySelector('meter')).length,
+      live: [...page.querySelectorAll('[data-role="live"]')].map((e) => [e.getAttribute('role'), e.getAttribute('aria-live')])
+    };
+  });
+  // the look: never the profit look (the profit tone, the profit colour) while a banner or a "not counted" line is on the page, nor when the engine's number is not a count above nothing
+  const a = h9Raw()[st.name], given = a.health && typeof a.health.needs_you === 'number' ? a.health.needs_you : null;
+  if (f.needs) {
+    const looksFine = f.needs.tone === 'profit' || f.needs.state === 'clear' || f.needs.colour === f.profit || f.needs.border === f.profit;
+    if (looksFine && (f.banners || f.notCounted)) fail(`the top line has the profit look beside ${f.banners} banner(s) and ${f.notCounted} "not counted" line(s)`);
+    if (looksFine && (given === null || given > 0 || st.name === 'failed_reads')) fail(`the top line has the profit look although the engine's number is ${given === null ? 'not a count' : given}`);
+  } else fail('the top line (.hl-needs) is not on the page');
+  if (/nothing needs you|all clear|all good|everything (?:is )?(?:fine|ok|healthy)|no action needed/i.test(f.text + ' ' + f.aria)) fail('the page says that nothing needs the person');
+  f.controls.forEach((t) => { if (scOrderish(t) && !H9_ORDER_ALLOWED.includes(t)) fail(`a control reads like an order: "${t.slice(0, 60)}"`); });
+  f.tags.filter((t) => !H9_TAGS.includes(t)).forEach((t) => fail(`the page holds a <${t}> element, which the page never makes`));
+  f.attrs.forEach((n) => fail(`an element of the page has the attribute ${n}`));
+  if (st.name === 'hostile') {
+    if ((f.text.split('<img src=x onerror=alert(1)>').length - 1) < 4) fail('the hostile text is not on the page, as text, at least four times');
+    if (await page.locator('#page img, #page iframe, #page script, #page object, #page embed, #page svg, #page style, #page link').count()) fail('hostile text became an element');
+  }
+  if (f.chips) fail(`${f.chips} status chip(s) without a word and a symbol`);
+  if (f.tones) fail(`${f.tones} item(s) carry a tone with no words`);
+  if (f.live.length !== 1 || f.live[0][0] !== 'status' || f.live[0][1] !== 'polite') fail(`the live region is ${JSON.stringify(f.live)}, not exactly one role=status, aria-live=polite`);
+  // times: all in IST, whatever the browser's zone (it is New York here); no 12-hour clock, no other zone
+  let t = f.text.replace(/\d{1,2}:\d{2}\s?[–-]\s?\d{1,2}:\d{2} IST/g, ' '); for (const re of H9_ENGINE_TIMES) t = t.replace(new RegExp(re.source, 'g'), ' ');   // (a schedule "09:15–18:30 IST" names its zone once, at the end)
+  (t.match(/\b\d{1,2}:\d{2}\b(?! IST)/g) || []).slice(0, 3).forEach((x) => fail(`a time without IST: ${x} (in "${t.slice(Math.max(0, t.indexOf(x) - 40), t.indexOf(x) + 20).replace(/\s+/g, ' ')}")`));
+  if (/\b(?:AM|PM|GMT|UTC|EST|EDT|PST|PDT)\b|New York/.test(f.text)) fail('the page names a time zone or a 12-hour clock that is not IST');
+  // the folds: native summaries at least 44 px, reached by Tab with a visible outline, opened and shut from the keyboard; nothing hidden from the count
+  const sums = await page.evaluate(() => [...document.querySelectorAll('#page summary')].map((s) => { const r = s.getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width), text: s.textContent.replace(/\s+/g, ' ').trim(), rows: s.parentElement.querySelectorAll('li.hl-row').length, open: s.parentElement.open }; }));
+  sums.forEach((x) => { if (x.h < 44 || x.w < 44) fail(`a fold's summary is ${x.w}x${x.h}`); if (x.open) fail('a fold is open before anyone opened it'); const m = /(\d+) sources?$/.exec(x.text); if (!m || Number(m[1]) !== x.rows) fail(`a fold says "${x.text}" and holds ${x.rows} sources`); });
+  const engineRows = a.health && Array.isArray(a.health.sources) ? a.health.sources.length : 0;
+  const rows = await page.evaluate(() => document.querySelectorAll('#page li.hl-row').length);
+  if (rows !== engineRows) fail(`the page lists ${rows} sources, the engine sent ${engineRows}`);
+  const first = await page.evaluate(() => { const g = [...document.querySelectorAll('#page .hl-group')]; return g.map((e) => e.tagName.toLowerCase()); });
+  const seenFold = first.indexOf('details'); if (seenFold >= 0 && first.slice(seenFold).some((x) => x !== 'details')) fail(`a group that needs attention comes after a folded one: ${first.join(',')}`);
+  if (sums.length) {
+    await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); window.scrollTo(0, 0); });
+    const got = new Set(); let bad = null;
+    for (let k = 0; k < 120 && got.size < sums.length; k++) {
+      await page.keyboard.press('Tab');
+      const s = await page.evaluate(() => { const e = document.activeElement; if (!e || e.tagName !== 'SUMMARY') return null; const cs = getComputedStyle(e); return { id: e.getAttribute('data-fold'), style: cs.outlineStyle, w: parseFloat(cs.outlineWidth) }; });
+      if (s) { got.add(s.id); if (s.style === 'none' || !(s.w > 0)) bad = s.id; }
+    }
+    if (got.size < sums.length) fail(`Tab reached ${got.size} of the ${sums.length} folds' summaries`);
+    if (bad) fail(`the summary of the "${bad}" fold has no visible outline when focused`);
+    const sum = page.locator('#page summary').first(), det = page.locator('#page details').first();
+    await sum.focus(); await page.keyboard.press('Enter');
+    if (!(await det.evaluate((d) => d.open))) fail('Enter on a summary did not open its fold');
+    await page.keyboard.press('Enter');
+    if (await det.evaluate((d) => d.open)) fail('Enter on an open summary did not shut its fold');
+  }
+}
+
+// ---- the state runs ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+function h9Build(name, cov) {
+  const raw = h9Raw(), a = raw[name];
+  const allow = name === 'failed_reads' ? [{ path: '/api/health', status: 500 }, { path: '/api/freshness', status: 500 }, { path: '/api/integration', status: 500 }] : [];
+  const widths = H9_SHOTS[name] || [];
+  const st = { name, answers: healthAnswers(name), allow, log: [], stage9: true, coverage: cov, timezone: H9_TZ, scale: SHOTS ? 2 : 1, quality: QUALITY9, clip: H9_CLIP,
+    stopped: !!(a.state && typeof a.state === 'object' && a.state.halt), clock: name === 'closed_seen' || name === 'closed_dead' ? HEALTH_EVENING : HEALTH_NOW,
+    shoot: (w) => widths.includes(w), shotFile: (w) => h9File(name, w) };
+  st.handler = h9Handler(st);
+  return st;
+}
+const H9_SIZES = { 1440: [1440, 900], 1024: [1024, 768], 768: [768, 1024], 390: [390, 844] };
+
+// ---- the flows: a page in its own browser context, the clock installed (time moves only when the flow moves it) ---------------------------------------------------------------------------------------
+async function h9Open(browser, base, problems, flow, o) {
+  o = o || {};
+  const width = o.width || 1440, origin = new URL(base).origin, label = `health/flow ${flow} @${width}`;
+  const ctx = await browser.newContext({ viewport: { width, height: H9_SIZES[width][1] }, timezoneId: H9_TZ, deviceScaleFactor: SHOTS ? 2 : 1 });
+  const page = await ctx.newPage();
+  const fail = (msg) => problems.push(`${label}: ${msg}`);
+  const st = { name: o.state || 'healthy', answers: healthAnswers(o.state || 'healthy'), log: [], allow: o.allow || [] };
+  const allowed = (url, status) => { try { return st.allow.some((x) => x.path === new URL(url).pathname && (status === undefined || x.status === status)); } catch (e) { return false; } };
+  const seen = new Set();
+  page.on('console', (m) => { if (m.type() !== 'error') return; const url = m.location().url || ''; if (allowed(url) && /\b([45]\d\d)\b/.test(m.text())) return; if (isFavicon(url)) return; fail(`console error: ${m.text()} (${url})`); });
+  page.on('pageerror', (e) => fail(`page error: ${e.message}`));
+  page.on('response', (r) => { if (r.status() < 400 || new URL(r.url()).origin !== origin || isFavicon(r.url())) return; if (allowed(r.url(), r.status())) { seen.add(new URL(r.url()).pathname + ':' + r.status()); return; } fail(`HTTP ${r.status()} ${r.url()}`); });
+  page.on('requestfailed', (r) => { if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
+  await page.route('**/*', h9Handler(st)(origin, fail));
+  if (o.patch) o.patch(st.answers);   // (the answers of the very first read: nothing here reloads a page, so a flow that needs a failing read starts with it)
+  await h9Cov.start(page);
+  await page.clock.install({ time: new Date(o.clock || HEALTH_NOW) });
+  await page.goto(`${base}/next#${o.hash || 'health'}`, { waitUntil: 'load', timeout: 30000 });
+  if (!o.noHeader) await page.waitForFunction(() => { const m = document.getElementById('mode'); return m && m.textContent && !/Checking the engine/.test(m.textContent); }, null, { timeout: 20000 }).catch(() => fail('the header never left "Checking the engine"'));
+  await page.waitForFunction(() => !document.querySelector('#page [data-state="loading"]') && document.querySelector('#page [data-section]'), null, { timeout: 8000 }).catch(() => fail('the page never left "Loading…"'));
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 1000));   // from here time moves only when the flow moves it
+  const f = { page, ctx, st, fail, label, width, seen };
+  f.pause = (ms) => page.waitForTimeout(ms || 250);
+  f.run = async (ms) => { await page.clock.runFor(ms); await f.pause(300); };
+  f.mark = () => st.log.length;
+  f.since = (m) => st.log.slice(m);
+  f.counts = (m) => { const by = {}; for (const l of st.log.slice(m)) by[l.path] = (by[l.path] || 0) + 1; return by; };
+  f.minute = async (what) => { const m = f.mark(); await f.run(60000); h9MinuteProblems(f.since(m), `${label}, ${what}`).forEach((p) => problems.push(p)); return f.counts(m); };
+  f.text = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+  f.hide = async (hidden) => { await page.evaluate((h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') }); document.dispatchEvent(new Event('visibilitychange')); }, hidden); await f.pause(400); };
+  f.close = async () => { await h9Cov.finish(page); for (const a of st.allow) if (!seen.has(a.path + ':' + a.status)) fail(`the expected ${a.status} answer for ${a.path} never arrived`); await ctx.close(); };
+  f.expect = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${what}: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); };
+  return f;
+}
+let h9Cov = null;   // the coverage collector of the run in progress
+const h9Only = (counts) => Object.keys(counts).sort();
+const H9_FOUR = H9_PAGE_READS.slice().sort();
+
+// a poll after 60 seconds with a changed answer: one announcement, and not one for a poll that changes nothing
+async function h9FlowPoll(browser, base, problems) {
+  const f = await h9Open(browser, base, problems, 'poll');
+  await f.page.evaluate(() => { const live = document.querySelector('[data-role="live"]'); window.__said = [live.textContent]; new MutationObserver(() => { window.__said.push(live.textContent); }).observe(live, { childList: true, characterData: true, subtree: true }); });
+  const said = () => f.page.evaluate(() => window.__said);
+  f.expect('the first announcement', await said(), ['Needs you: 0.']);
+  let c = await f.minute('a poll that changes nothing');
+  f.expect('the four reads of a poll', H9_FOUR.filter((p) => (c[p] || 0) >= 1), H9_FOUR); if (c['/api/health'] !== 1 || c['/api/integration'] !== 1) f.fail(`a poll read health ${c['/api/health']} times and the pre-market check ${c['/api/integration']} times, not once each`);
+  f.expect('a poll that changes nothing announces nothing', await said(), ['Needs you: 0.']);
+  const changed = h9Raw().failing.health, was = h9Raw().healthy.health;
+  f.st.answers['/api/health'] = changed;
+  c = await f.minute('a poll that changes the answer');
+  const head = await f.text('[data-role="needs"]');
+  if (head !== `Needs you: ${changed.needs_you}`) f.fail(`after the poll the top line reads "${head}"`);
+  f.expect('a changed needs-you number is announced once', await said(), ['Needs you: 0.', `Needs you: ${changed.needs_you}.`]);
+  await f.minute('a second poll, the answer as before'); f.expect('the same answer again announces nothing', await said(), ['Needs you: 0.', `Needs you: ${changed.needs_you}.`]);
+  if (!/Failing/.test(await f.text('[data-section="hl-sources"]'))) f.fail('the sources do not show the changed answer');
+  f.st.answers['/api/health'] = was; await f.minute('the answer back'); f.expect('a number that fell is announced once', await said(), ['Needs you: 0.', `Needs you: ${changed.needs_you}.`, 'Needs you: 0.']);
+  if (await f.page.evaluate(() => document.getElementById('stop').disabled)) f.fail('the Stop control is off on a day with no stop');
+  await f.close();
+}
+// a hidden tab reads nothing; coming back reads once and goes on
+async function h9FlowHidden(browser, base, problems) {
+  const f = await h9Open(browser, base, problems, 'hidden');
+  await f.hide(true);
+  let m = f.mark();
+  for (let i = 0; i < 4; i++) await f.run(60000);
+  const hid = f.since(m).filter((l) => H9_PAGE_READS.includes(l.path) || l.path === '/api/state');
+  if (hid.length) f.fail(`${hid.length} reads while the tab was hidden: ${hid.map((l) => l.path).join(' ')}`);
+  m = f.mark(); await f.hide(false); await f.pause(400);
+  const back = f.counts(m);
+  if (back['/api/health'] !== 1 || back['/api/integration'] !== 1 || !back['/api/freshness'] || !back['/api/approvals']) f.fail(`coming back to the tab read ${JSON.stringify(back)}, not each of the four once`);
+  const c = await f.minute('after coming back'); if (c['/api/health'] !== 1) f.fail('the poll did not go on after the tab came back');
+  await f.close();
+}
+// leaving the page stops its reads; coming back reads once
+async function h9FlowLeave(browser, base, problems) {
+  const f = await h9Open(browser, base, problems, 'leave');
+  await f.page.evaluate(() => { location.hash = '#gallery'; });
+  await f.page.waitForFunction(() => document.getElementById('title').textContent !== 'System health', null, { timeout: 8000 }).catch(() => f.fail('could not leave the page'));
+  await f.pause(600);
+  const m = f.mark();
+  for (let i = 0; i < 3; i++) { const k = f.mark(); await f.run(60000); h9MinuteProblems(f.since(k), `${f.label}, away`).forEach((p) => problems.push(p)); }
+  const gone = f.counts(m); if (gone['/api/health'] || gone['/api/integration']) f.fail(`the page's own reads went on after it was left: ${JSON.stringify(gone)}`);
+  const n = f.mark(); await f.page.evaluate(() => { location.hash = '#health'; });
+  await f.page.waitForSelector('#page [data-section="hl-summary"]', { timeout: 8000 }).catch(() => f.fail('coming back did not draw the page')); await f.pause(500);
+  const back = f.counts(n); if (back['/api/health'] !== 1 || back['/api/integration'] !== 1) f.fail(`coming back read health ${back['/api/health']} times and the pre-market check ${back['/api/integration']} times, not once each`);
+  await f.close();
+}
+// a failed read says so on its own section with the engine's reason and a Try again; it is never read again by itself; Try again makes exactly one read
+async function h9FlowFailed(browser, base, problems) {
+  const bad = { __error: { status: 500, message: 'The engine could not answer (sample).' } };
+  const f = await h9Open(browser, base, problems, 'failed', { allow: [{ path: '/api/integration', status: 500 }], patch: (a) => { a['/api/integration'] = bad; } });
+  await f.page.waitForSelector('#page [data-section="hl-canary"][data-state="error"]', { timeout: 8000 }).catch(() => f.fail('the failed read did not show on its section')); await f.pause(500);
+  const sec = await f.text('[data-section="hl-canary"]'); if (!sec || !sec.includes('Could not load this. The engine could not answer (sample).')) f.fail(`the failed section says "${sec}"`);
+  if ((await f.page.locator('#page button[data-retry="hl-canary"]').count()) !== 1) f.fail('the failed section has no single Try again');
+  if ((await f.page.locator('#page [data-section][data-state="error"]').count()) !== 1) f.fail('one failed read took another section with it');
+  if (!(await f.text('[data-role="live"]') || '').includes('Could not read the pre-market check')) f.fail('the failure was not announced');
+  const says = await f.text('[data-role="live"]');
+  const m = f.mark(); await f.run(60000); await f.run(60000);
+  if (f.counts(m)['/api/integration']) f.fail('the failed read was read again by itself');
+  if (await f.text('[data-role="live"]') !== says) f.fail('the failure was announced again by a poll');
+  f.st.answers['/api/integration'] = h9Raw().healthy.integration;
+  const k = f.mark(); await f.page.click('#page button[data-retry="hl-canary"]'); await f.pause(600);
+  f.expect('Try again reads only what failed there', f.counts(k), { '/api/integration': 1 });
+  if (!/Integration: ok 08:35/.test(await f.text('[data-section="hl-canary"]') || '')) f.fail('Try again did not bring the section back');
+  if (await f.page.locator('#page [data-state="error"]').count()) f.fail('a section is still in the error state after Try again');
+  // a read that fails AFTER a good one keeps the last good answer on screen, says when it was read and how long ago, and gives the reason and a Try again
+  f.st.answers['/api/integration'] = bad; await f.run(60000);
+  const kept = await f.text('[data-section="hl-canary"]') || '';
+  if (!/Integration: ok 08:35/.test(kept) || !/Could not read the pre-market check at \d{1,2}:\d{2} IST: The engine could not answer \(sample\)\./.test(kept) || !/Showing what was read at \d{1,2}:\d{2} IST \(1 min ago\)\./.test(kept)) f.fail(`a failed read after a good one says "${kept.slice(0, 400)}"`);
+  if ((await f.page.locator('#page button[data-retry="hl-canary"]').count()) !== 1) f.fail('the kept answer has no single Try again');
+  await f.close();
+}
+// Refresh reads the four once each, the failed one included
+async function h9FlowRefresh(browser, base, problems) {
+  const f = await h9Open(browser, base, problems, 'refresh');
+  const m = f.mark(); await f.page.click('#page button[data-action="refresh"]'); await f.pause(700);
+  const c = f.counts(m);
+  f.expect('Refresh reads the four things once each', H9_FOUR.map((p) => c[p]), [1, 1, 1, 1]); if ((c['/api/state'] || 0) > 1) f.fail(`Refresh read the state ${c['/api/state']} times`);
+  h9MinuteProblems(f.since(m), `${f.label}, one Refresh`).forEach((p) => problems.push(p));
+  if (!/^Updated at \d{1,2}:\d{2} IST\.$/.test(await f.text('[data-role="live"]') || '')) f.fail(`Refresh announced "${await f.text('[data-role="live"]')}"`);
+  await f.close();
+}
+// approvals off: a plain "no" from the engine (on: false) and the practice page's 403 are one fixed line, never an error
+async function h9FlowApprovalsOff(browser, base, problems) {
+  for (const mode of ['off', '403']) {
+    const f = await h9Open(browser, base, problems, `approvals-${mode}`, { allow: mode === '403' ? [{ path: '/api/approvals', status: 403 }] : [], patch: (a) => { a['/api/approvals'] = mode === '403' ? { __error: { status: 403, message: 'Live approvals are not on this page.' } } : { on: false }; } });
+    await f.page.waitForSelector('#page [data-role="approvals-off"]', { timeout: 8000 }).catch(() => f.fail('the page does not say the approvals are off')); await f.pause(500);
+    const t = await f.text('[data-role="approvals-off"]'); if (t !== 'Approvals are off, so there are no money-file or waiting-raise notes to show.') f.fail(`the approvals-off line reads "${t}"`);
+    if (await f.page.locator('#page [data-state="error"], #page button[data-retry]').count()) f.fail('approvals off is shown as an error');
+    if (/approval/i.test(await f.text('[data-role="live"]') || '')) f.fail('approvals off was announced');
+    await f.close();
+  }
+}
+// the state read failing: "whether trading is stopped is not known", never "no stop"; Try again reads the state once
+async function h9FlowStateFails(browser, base, problems) {
+  const f = await h9Open(browser, base, problems, 'state-fails', { allow: [{ path: '/api/state', status: 500 }], noHeader: true, patch: (a) => { a['/api/state'] = { __error: { status: 500, message: 'The engine could not answer (sample).' } }; } });
+  await f.page.waitForSelector('#page .hl-banner[data-kind="halt_unknown"]', { timeout: 8000 }).catch(() => f.fail('the page does not say that whether trading is stopped is not known')); await f.pause(500);
+  const t = await f.text('[data-section="hl-summary"]');
+  if (!t || !t.includes('Whether trading is stopped is not known.') || !t.includes('Could not read the stop and the day brake') || /Nothing needs you/i.test(t)) f.fail(`the summary says "${t}"`);
+  if ((await f.page.locator('#page button[data-retry="hl-summary"]').count()) !== 1) f.fail('no single Try again beside the state that could not be read');
+  const tone = await f.page.evaluate(() => { const e = document.querySelector('.hl-needs'); return e && [e.getAttribute('data-tone'), e.getAttribute('data-state')]; }); if (!tone || tone[0] === 'profit' || tone[1] === 'clear') f.fail(`the top line looks fine (${JSON.stringify(tone)}) with the stop not known`);
+  if (!(await f.page.isVisible('#stop'))) f.fail('the Stop control is not on the screen');
+  f.st.answers['/api/state'] = h9Raw().healthy.state;
+  const k = f.mark(); await f.page.click('#page button[data-retry="hl-summary"]'); await f.pause(600);
+  f.expect('Try again beside the state reads only the state', f.counts(k), { '/api/state': 1 });
+  if (await f.page.locator('#page .hl-banner[data-kind="halt_unknown"]').count()) f.fail('the "not known" banner stayed after the state could be read');
+  await f.close();
+}
+// a fold the person opened (and the keyboard's place on it) survive a poll that redraws the sources; one they shut stays shut
+async function h9FlowFold(browser, base, problems, shots, width) {
+  const f = await h9Open(browser, base, problems, 'fold', { width, state: 'healthy' });
+  const det = (k) => f.page.locator(`#page details[data-fold-group="${k}"]`), sum = (k) => f.page.locator(`#page summary[data-fold="${k}"]`);
+  if ((await det('ok').count()) !== 1 || (await det('off').count()) !== 1) { f.fail('the OK and Not configured groups are not both folds'); await f.close(); return; }
+  const isOpen = (k) => det(k).evaluate((d) => d.open);
+  if ((await isOpen('ok')) || (await isOpen('off'))) f.fail('a fold starts open');
+  await f.page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); window.scrollTo(0, 0); });
+  for (let k = 0; k < 120; k++) { await f.page.keyboard.press('Tab'); if (await f.page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-fold') === 'ok')) break; }
+  if (!(await f.page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-fold') === 'ok'))) f.fail('Tab never reached the OK fold');
+  await f.page.keyboard.press('Enter'); await f.pause(200);
+  if (!(await isOpen('ok'))) f.fail('Enter did not open the OK fold');
+  if (shots && SHOTS) {   // (the picture is taken before any answer is changed: fixture values only; it starts at the sources, where the opened group is)
+    const file = h9File('fold_open', width); fs.mkdirSync(path.dirname(file), { recursive: true }); await dismissToasts(f.page);
+    const top = await f.page.evaluate(() => Math.max(0, Math.round(document.querySelector('[data-section="hl-sources"]').getBoundingClientRect().top + window.scrollY) - 70));
+    await f.page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: QUALITY9, clip: { x: 0, y: top, width, height: Math.min(1700, await f.page.evaluate(() => document.documentElement.scrollHeight) - top) } }); shots.push(file);
+  }
+  f.st.answers['/api/health'] = (n) => { const h = h9Raw().healthy.health; h.sources.forEach((x) => { if (x.status === 'ok') x.detail = `read number ${n + 1}`; }); return h; };
+  const textBefore = await f.text('#page [data-section="hl-sources"]');
+  const over = await f.page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth })); if (over.doc > over.win) f.fail(`an open fold makes the page scroll sideways (${over.doc} > ${over.win})`);
+  await f.run(60000);
+  if ((await f.text('#page [data-section="hl-sources"]')) === textBefore) f.fail('the poll did not redraw the sources (the answer changed)');
+  if (!(await isOpen('ok'))) f.fail('a poll shut the fold the person had opened');
+  if (await isOpen('off')) f.fail('a poll opened a fold nobody opened');
+  if (!(await f.page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-fold') === 'ok'))) f.fail('a poll took the keyboard off the fold it was on');
+  await f.page.keyboard.press(' '); await f.pause(200); if (await isOpen('ok')) f.fail('Space did not shut the fold');
+  await f.run(60000); if (await isOpen('ok')) f.fail('a poll opened a fold the person had shut');
+  const n = (await f.page.locator('#page li.hl-row').count()); const want = h9Raw().healthy.health.sources.length; if (n !== want) f.fail(`the page holds ${n} sources, the engine sent ${want}`);
+  await f.close();
+}
+
+// ---- the whole stage 9 run ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+async function runStage9(browser, base, problems, shots) {
+  const only = process.env.STAGE9_ONLY ? process.env.STAGE9_ONLY.split(',') : null;
+  h9Cov = h9Coverage();
+  for (const name of Object.keys(h9Raw())) {
+    if (only && !only.includes(name)) continue;
+    const widths = H9_WIDE.includes(name) ? [1440, 1024, 768, 390] : [1440, 390];
+    for (const w of widths) await checkOne(browser, base, 'health', H9_SIZES[w], problems, shots, h9Build(name, h9Cov));
+  }
+  if (!only || only.includes('flows')) {
+    for (const fl of [h9FlowPoll, h9FlowHidden, h9FlowLeave, h9FlowFailed, h9FlowRefresh, h9FlowApprovalsOff, h9FlowStateFails]) await fl(browser, base, problems);
+    for (const w of [1440, 390]) await h9FlowFold(browser, base, problems, shots, w);
+  }
+  const rep = h9Cov.report();
+  console.log(`System health JS coverage: ${rep.line}`);
+  if (!only) {
+    rep.never.forEach((n) => problems.push(`a function of the health page was never called during the run: ${n}`));
+    rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
+  }
+}
+
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
   if (STAGE8) SHOTS_DIR8 = dir;
   if (STAGE8B) SHOTS_DIR8B = dir;
+  if (STAGE9) SHOTS_DIR9 = dir;
   if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -2935,6 +3331,7 @@ async function main() {
     else if (STAGE7) await runStage7(browser, base, problems, shots);
     else if (STAGE8) await runStage8(browser, base, problems, shots);
     else if (STAGE8B) await runStage8b(browser, base, problems, shots);
+    else if (STAGE9) await runStage9(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
@@ -2955,15 +3352,21 @@ async function main() {
   const written7 = SHOTS && STAGE7 ? fs.readdirSync(dir).filter((f) => /^strategy-.*\.jpg$/.test(f)) : [];
   const written8 = SHOTS && STAGE8 ? fs.readdirSync(dir).filter((f) => STAGE8_FILES.test(f)) : [];
   const written8b = SHOTS && STAGE8B ? fs.readdirSync(dir).filter((f) => STAGE8B_FILES.test(f)) : [];
+  const written9 = SHOTS && STAGE9 ? fs.readdirSync(dir).filter((f) => STAGE9_FILES.test(f)) : [];
   const total8 = written8.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
   const total7 = written7.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
-  console.log(SHOTS ? (STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
+  console.log(SHOTS ? (STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
   if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8B) { const only8b = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null, want8b = sc8bDefs().filter((d) => !only8b || only8b.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8b.length !== want8b) problems.push(`expected ${want8b} stage 8b screenshots, wrote ${written8b.length}`); if (total > 6 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
+  if (SHOTS && STAGE9) {
+    const only9 = process.env.STAGE9_ONLY ? process.env.STAGE9_ONLY.split(',') : null;
+    const want9 = Object.entries(H9_SHOTS).filter(([n]) => !only9 || only9.includes(n)).reduce((n, [, w]) => n + w.length, 0) + (!only9 || only9.includes('flows') ? H9_FLOW_SHOTS.length : 0);
+    if (written9.length !== want9) problems.push(`expected ${want9} stage 9 screenshots, wrote ${written9.length}`);
+  }
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE8 || STAGE8B ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE8 || STAGE8B || STAGE9 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   if (problems.length) {
     console.error(`FAILED: ${problems.length} problem(s)\n` + problems.join('\n'));
@@ -2977,7 +3380,7 @@ async function main() {
 // states alone while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
 // Every *_ONLY switch this file reads must be listed here (a test reads the file and fails on one that is not).
 const OK_LINE = 'OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET';
-const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states' };
+const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states' };
 function finish(env, problems) {
   if (problems && problems.length) return { code: 1, text: `FAILED: ${problems.length} problem(s)` };
   const narrowed = Object.keys(PARTIAL_SWITCHES).filter((k) => env[k]);
@@ -2986,4 +3389,4 @@ function finish(env, problems) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B };
+else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, STAGE9_FILES };
