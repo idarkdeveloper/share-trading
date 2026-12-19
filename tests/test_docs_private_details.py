@@ -249,6 +249,19 @@ def test_the_script_stops_with_a_plain_sentence_when_the_setting_is_missing_or_n
     assert "Write-Error" in block and "exit 1" in block
 
 
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_the_script_waits_for_a_key_before_every_exit_so_the_sentence_can_be_read(script):
+    """Text test only: PowerShell is not run here (no pwsh in the container), so the scripts' behaviour was NOT executed."""
+    text = (ROOT / script).read_text(encoding="utf-8")
+    exits = [m.start() for m in re.finditer(r"\bexit 1\b", text)]
+    assert exits, script
+    for at in exits:
+        before = text[max(0, text.rfind("\n", 0, text.rfind("\n", 0, at))):at]        # this line and the one above it
+        assert 'Read-Host "Press Enter to close"' in before, (script, text[:at].count("\n") + 1)
+    block = text[text.index("IsNullOrWhiteSpace($Server)"):]
+    assert block.index('Read-Host "Press Enter to close"') < block.index("exit 1")
+
+
 def test_the_runbook_tells_the_owner_the_one_time_step():
     text = (ROOT / "docs/runbook.md").read_text(encoding="utf-8")
     assert "setx TRADING_SERVER_IP" in text and "<server-ip>" in text
