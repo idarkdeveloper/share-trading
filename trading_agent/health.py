@@ -625,13 +625,14 @@ def _groww_row(settings: Any, sd: Path, now: datetime, cal: Any, panel: dict[str
 
 
 def _canary_row(settings: Any, sd: Path, now: datetime, cal: Any) -> dict[str, Any]:
-    from .integration import FLAG_FILE, RESULT_FILE, count_words, load_result_state, step_counts
+    from .integration import FLAG_FILE, RESULT_FILE, count_words, load_flag_state, load_result_state, step_counts
     res, rst = load_result_state(sd)
     at = _parse((res or {}).get("at"))
     due = latest_at(now, dtime(9, 10), cal)
     failed = [s.get("name") for s in (res or {}).get("steps", []) if isinstance(s, dict) and not s.get("ok")]
     c = step_counts(res)
-    flag, fst = _load(sd / FLAG_FILE)
+    flag, damaged = load_flag_state(sd)
+    fst = "unreadable" if damaged else None
     return _row("canary", "Pre-market check (canary)", [AGENT, MORNING, DASH],
                 configured=bool(getattr(settings, "integration_check", True)), last_ok=at if res and res.get("ok") else None,
                 rows=(c["passed"] + c["failed"]) or None, late=at is None or at.date() < due.date(),

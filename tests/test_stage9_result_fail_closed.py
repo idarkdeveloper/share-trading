@@ -1,7 +1,7 @@
 """Stage 9 fix round 2 (M2): ``integration.load_result`` treats a DAMAGED result (a step that is not an object, nesting too deep to read,
 a file that is not JSON, a folder, ...) as NO result. With live orders on after 09:10 that blocks buys and ``mark_overdue`` writes the
 failure flag. This is deliberate (fail closed). Proof: for every damaged case below, the new ``buy_block`` is at least as strict as the
-one the old ``load_result`` gave, and no case that was refused before is allowed now. ``load_flag`` is not touched here. Fakes only."""
+one the old ``load_result`` gave, and no case that was refused before is allowed now. ``load_flag`` is not touched here (D9 is its own change). Fakes only."""
 import json
 from datetime import datetime
 from pathlib import Path
@@ -132,8 +132,9 @@ def test_paper_and_the_weekend_and_before_0910_are_not_blocked_by_a_damaged_resu
     assert ig.buy_block(S(d), MON_0900) is None
 
 
-def test_load_flag_is_not_changed_by_this(tmp_path):
-    """Out of scope (the owner decides): a damaged flag file does not block buys."""
+def test_a_damaged_flag_file_now_blocks_buys_see_the_damaged_flag_tests(tmp_path):
+    """Round 2 had this as "out of scope, a damaged flag does not block buys"; the owner decided (D9, 2026-12-19) that it blocks.
+    The full set of cases is in tests/test_stage9_damaged_flag.py."""
     d = _state(tmp_path, "s", json.dumps(OK_RES), "{garbage")
-    assert ig.load_flag(d) is None
-    assert ig.buy_block(S(d), MON_0930) is None
+    assert ig.load_flag(d) is None                           # load_flag still answers "no sound record" ...
+    assert ig.buy_block(S(d), MON_0930) == ig.DAMAGED_FLAG_TEXT        # ... but buy_block holds the buys

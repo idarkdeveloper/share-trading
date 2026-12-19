@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from datetime import date, datetime, time as dtime, timedelta
@@ -453,12 +454,29 @@ def flag_path(state_dir: Path) -> Path:
     return Path(state_dir) / FLAG_FILE
 
 
-def load_flag(state_dir: Path) -> dict[str, Any] | None:
+def load_flag_state(state_dir: Path) -> tuple[dict[str, Any] | None, bool]:
+    """(flag, damaged). ``(flag, False)``: the failure file is there and sound ({"steps": [...], ...}). ``(None, False)``: there is no
+    such file. ``(None, True)``: something is there but it cannot be used: a folder, a file that cannot be opened, bytes that are not
+    UTF-8, not JSON, empty, not an object, or an object without a "steps" list (D9: a damaged failure record is not "no failure")."""
+    p = flag_path(state_dir)
     try:
-        data = json.loads(flag_path(state_dir).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+        raw = p.read_bytes()
+    except FileNotFoundError:
+        return None, False
+    except OSError:                              # a folder, permission denied, ...
+        return None, True
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError):         # not UTF-8 (a ValueError), not JSON, nested too deeply
+        return None, True
+    if isinstance(data, dict) and isinstance(data.get("steps"), list):
+        return data, False
+    return None, True
+
+
+def load_flag(state_dir: Path) -> dict[str, Any] | None:
+    """The sound failure record, or None (no file, or a damaged one: ask ``load_flag_state`` which)."""
+    return load_flag_state(state_dir)[0]
 
 
 def set_flag(state_dir: Path, reasons: list[str], at: datetime) -> None:
@@ -468,11 +486,30 @@ def set_flag(state_dir: Path, reasons: list[str], at: datetime) -> None:
         log.warning("could not store the canary flag: %s", e)
 
 
-def clear_flag(state_dir: Path) -> None:
+def clear_flag(state_dir: Path) -> bool:
+    """Remove the failure record (a damaged one too). False only when something is still there afterwards (a folder, a file that
+    cannot be removed): the buy block then stays and says the file must be repaired by hand. Never raises."""
+    p = flag_path(state_dir)
     try:
-        flag_path(state_dir).unlink()
-    except OSError:
-        pass
+        p.unlink()
+    except FileNotFoundError:
+        return True
+    except OSError as e:
+        log.warning("could not remove the pre-market failure record (%s); remove or repair it by hand", type(e).__name__)
+        return False
+    return True
+
+
+DAMAGED_FLAG_TEXT = ("the pre-market failure record could not be read; buys are held until the pre-market check passes again "
+                     "or the file is repaired")
+DAMAGED_FLAG_BY_HAND = (" (it is a folder or cannot be removed here, so it must be repaired by hand: remove or rename "
+                        "state/canary_failed.json)")
+
+
+def _damaged_flag_reason(state_dir: Path) -> str:
+    p = flag_path(state_dir)
+    by_hand = p.is_dir() or not os.access(p.parent, os.W_OK) or (p.exists() and not os.access(p, os.W_OK))
+    return DAMAGED_FLAG_TEXT + (DAMAGED_FLAG_BY_HAND if by_hand else "")
 
 
 def buy_block(settings: Any, now: datetime | None = None) -> str | None:
@@ -483,9 +520,11 @@ def buy_block(settings: Any, now: datetime | None = None) -> str | None:
     only affected by the stored failure."""
     if not getattr(settings, "integration_check", True) or getattr(settings, "market", "in") != "in":
         return None
-    flag = load_flag(settings.state_dir)
+    flag, damaged = load_flag_state(settings.state_dir)
     if flag:
         return "pre-market check failed: " + (", ".join(str(x) for x in flag.get("steps") or []) or "unknown")
+    if damaged:         # D9: a failure record that cannot be read is not "no failure": buys are held exactly as a sound record holds them
+        return _damaged_flag_reason(settings.state_dir)
     if getattr(settings, "groww_live_orders", False):
         n = (now or datetime.now(IST)).astimezone(IST)
         if n.weekday() < 5 and n.time() >= OVERDUE_AFTER:
@@ -500,7 +539,7 @@ def premarket_line(settings: Any, now: datetime) -> str | None:
     if not getattr(settings, "integration_check", True) or getattr(settings, "market", "in") != "in":
         return None
     res, state = load_result_state(settings.state_dir)
-    flag = load_flag(settings.state_dir)
+    flag, flag_damaged = load_flag_state(settings.state_dir)
     if res is not None and str(res.get("at", ""))[:10] == now.astimezone(IST).date().isoformat():
         if res.get("ok"):
             return f"Pre-market check: ok: {count_words(step_counts(res))}"
@@ -508,6 +547,8 @@ def premarket_line(settings: Any, now: datetime) -> str | None:
         return f"Pre-market check: FAILED: {failed}. New buys are paused."
     if flag:
         return "Pre-market check: FAILED: " + ", ".join(str(x) for x in flag.get("steps") or []) + ". New buys are paused."
+    if flag_damaged:
+        return "Pre-market check: the failure record is unreadable, so new buys are paused until a check passes or it is repaired."
     if state == "unreadable":
         return "Pre-market check: result file unreadable, so the check's result is not known."
     return None
