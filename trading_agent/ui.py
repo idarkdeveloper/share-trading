@@ -2408,6 +2408,11 @@ class App:
                 written = after_bytes != before
                 needs_word = written and save_needs_word(after_judged)
                 judged = judge_save(before_text, after_judged) if written else Judged(False, ())
+                # The Approve path builds its buy checks from MEMORY, so a save that moves memory to a less safe position is
+                # judged too, even when the file already says so and no byte changes: the union of the two judgements.
+                mem = judge_memory(st, applied)
+                judged = Judged(judged.auto_on or mem.auto_on,
+                                tuple(k for k in (*SAFEGUARDS, "MARKET") if k in judged.weakened or k in mem.weakened))
             # 1. Stopped means no new risk: while the kill switch is set (an unreadable stop file counts), a save that
             #    would switch automatic trading on or move a safeguard to its less safe position is refused, with or
             #    without any word. Checked before the words, so nothing about the words is learned from a refusal.
@@ -2423,6 +2428,7 @@ class App:
                 raise NeedsWord("This save switches off " + ", ".join(_weakened_labels(judged)) +
                                 f". Type {OFF_WORD} to confirm, or leave them on.", OFF_WORD)
             _between_check_and_write()
+            self._refuse_while_stopped(judged)   # the stop is pressed in the gap: judged again just before the write
             if written and target is not None:
                 _replace_file(target, after_bytes)
         # The memory changes come after the file. They are setattr calls and _switch_market, which builds local objects

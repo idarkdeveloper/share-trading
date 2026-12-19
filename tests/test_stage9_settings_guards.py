@@ -950,3 +950,136 @@ def test_the_demo_page_cannot_save_settings_at_all(offline_app):
     before = (app.settings.notify_email_to, app.settings.notify_webhook_url)
     assert _post(base + "/demo/api/settings", {"notify_email_to": "me@example.com"})[0] == 403
     assert (app.settings.notify_email_to, app.settings.notify_webhook_url) == before
+
+
+# =====================================================================================================================
+# Review fixes: the judgement is the union of the FILE and MEMORY (the Approve path builds its buy checks from memory),
+# the stop is checked again just before the write, and a weakening the request does not name still needs the word.
+# =====================================================================================================================
+
+def test_memory_safe_file_weak_a_save_that_writes_nothing_cannot_move_memory_while_stopped(server):
+    base, app = server
+    env = _live_env(app, text="PRICE_BAND_FILTER=false\n")
+    assert app.settings.price_band_filter is True
+    _halt(app)
+    data = env.read_bytes()
+    status, j = _save(base, {"price_band_filter": False})
+    assert status == 403 and j["error"].startswith(HALT_START) and app.settings.price_band_filter is True
+    assert env.read_bytes() == data
+
+
+def test_memory_safe_file_weak_needs_the_word_when_not_stopped(server):
+    base, app = server
+    env = _live_env(app, text="PRICE_BAND_FILTER=false\n")
+    data = env.read_bytes()
+    status, j = _save(base, {"price_band_filter": False})
+    assert status == 400 and j["needs_word"] == "OFF" and app.settings.price_band_filter is True and env.read_bytes() == data
+    status, j = _save(base, {"price_band_filter": False, "confirm_off": "off"})
+    assert status == 400 and app.settings.price_band_filter is True
+    status, j = _save(base, {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 200 and app.settings.price_band_filter is False and env.read_bytes() == data     # nothing new to write
+
+
+def test_memory_only_weakening_next_to_a_real_write_still_needs_the_word(server):
+    base, app = server
+    _live_env(app, text="ASM_GSM_FILTER=false\n")
+    status, j = _save(base, {"asm_gsm_filter": False, "bse_deals": False})
+    assert status == 400 and j["needs_word"] == "OFF" and app.settings.asm_gsm_filter is True and app.settings.bse_deals is True
+
+
+def test_memory_only_automatic_trading_on_is_refused_while_stopped(server):
+    base, app = server
+    env = _live_env(app, text="AUTO_TRADE=true\n")
+    app.settings.auto_trade = False
+    _halt(app)
+    data = env.read_bytes()
+    status, j = _save(base, {"auto_trade": True})
+    assert status == 403 and app.settings.auto_trade is False and env.read_bytes() == data
+    assert _save(base, {"auto_trade": False})[0] == 200          # switching it off is always allowed
+
+
+def test_memory_only_market_us_is_refused_while_stopped_and_needs_the_word_otherwise(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=us\n")
+    app._switch_market = lambda m: setattr(app.settings, "market", m)    # no data or price rebuild: nothing to fetch
+    _halt(app)
+    status, j = _save(base, {"market": "us"})
+    assert status == 403 and app.settings.market == "in"
+    (app.settings.state_dir / "HALT").unlink()
+    status, j = _save(base, {"market": "us"})
+    assert status == 400 and j["needs_word"] == "OFF" and app.settings.market == "in"
+    assert _save(base, {"market": "us", "confirm_off": "OFF"})[0] == 200 and env.read_text() == "MARKET=us\n"
+
+
+def test_gtt_stops_on_in_memory_and_silent_in_the_file_needs_the_word_to_switch_off(server):
+    base, app = server
+    _live_env(app, text="MARKET=in\n")
+    app.settings.groww_gtt_stops = True
+    status, j = _save(base, {"groww_gtt_stops": False})
+    assert status == 400 and j["needs_word"] == "OFF" and app.settings.groww_gtt_stops is True
+    assert _save(base, {"groww_gtt_stops": False, "confirm_off": "OFF"})[0] == 200 and app.settings.groww_gtt_stops is False
+
+
+def test_a_save_that_moves_nothing_in_file_or_memory_still_needs_nothing(server):
+    base, app = server
+    _live_env(app, text="PRICE_BAND_FILTER=false\nAUTO_TRADE=false\n")
+    app.settings.price_band_filter = False                         # memory and file agree: already weak
+    for halted in (False, True):
+        if halted:
+            _halt(app)
+        assert _save(base, {"price_band_filter": False, "auto_trade": False})[0] == 200
+        assert _save(base, {"price_band_filter": True})[0] == 200 and _save(base, {"price_band_filter": False, "confirm_off": "OFF"})[0] in (200, 403)
+        app.settings.price_band_filter = False
+
+
+def test_the_old_pages_whole_form_from_memory_still_needs_no_word(server):
+    base, app = server
+    _live_env(app, text="MARKET=in\nPRICE_BAND_FILTER=false\n")
+    app.settings.price_band_filter = False
+    _, st = _get(base + "/api/state")
+    s = st["settings"]
+    whole = {k: s[k] for k in ("bse_deals", "flows_breadth", "price_band_filter", "asm_gsm_filter", "results_blackout_filter",
+                               "pledge_filter", "integration_check", "groww_gtt_stops", "groww_ddpi_confirmed", "groww_sell_t1",
+                               "market", "integration_claude")}
+    whole["digest_morning"] = "07:31"
+    assert _save(base, whole)[0] == 200
+
+
+def test_the_stop_is_checked_again_just_before_the_write(server, monkeypatch):
+    import trading_agent.ui as ui
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    data = env.read_bytes()
+    monkeypatch.setattr(ui, "_between_check_and_write", lambda: _halt(app))     # the kill switch is pressed in the gap
+    status, j = _save(base, {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 403 and j["error"].startswith(HALT_START)
+    assert env.read_bytes() == data and app.settings.price_band_filter is True
+    status, j = _save(base, {"auto_trade": True, "confirm_real": "REAL"})
+    assert status == 403 and env.read_bytes() == data and app.settings.auto_trade is False
+    status, j = _save(base, {"digest_morning": "07:41"})                        # a save the stop does not refuse still goes through
+    assert status == 200 and "DIGEST_MORNING=07:41" in env.read_text()
+
+
+@pytest.mark.parametrize("prefix", [b"\xef\xbb\xbf\xef\xbb\xbf"])   # (one BOM, or none, already reads as weak/on: nothing moves)
+def test_a_weakening_the_request_does_not_name_still_needs_the_word(server, prefix):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    env.write_bytes(prefix + b"PRICE_BAND_FILTER=false\n")
+    data = env.read_bytes()
+    status, j = _save(base, {"bse_deals": False})
+    assert status == 400 and j["needs_word"] == "OFF" and env.read_bytes() == data
+    assert app.settings.bse_deals is True
+    _halt(app)
+    status, j = _save(base, {"bse_deals": False, "confirm_off": "OFF"})
+    assert status == 403 and env.read_bytes() == data
+
+
+@pytest.mark.parametrize("prefix", [b"\xef\xbb\xbf\xef\xbb\xbf"])   # (one BOM, or none, already reads as weak/on: nothing moves)
+def test_an_unnamed_automatic_trading_on_is_refused_while_stopped(server, prefix):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    env.write_bytes(prefix + b"AUTO_TRADE=true\n")
+    data = env.read_bytes()
+    _halt(app)
+    status, j = _save(base, {"bse_deals": False})
+    assert status == 403 and env.read_bytes() == data and app.settings.bse_deals is True
