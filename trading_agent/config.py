@@ -320,24 +320,41 @@ def _has_hidden_character(text: str) -> bool:
 
 _NUMBER_PART = r"(?:0x[0-9a-f]*|[0-9]+)"
 _NUMBER_HOST = re.compile(rf"{_NUMBER_PART}(?:\.{_NUMBER_PART})*")
+_HOME_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+
+
+def _bad_ipv4(ip: Any) -> bool:
+    import ipaddress
+    return bool(ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+                or ip in ipaddress.ip_network("100.64.0.0/10"))           # the carrier / tailnet range is not "private" to Python
 
 
 def _internal_host(host: str) -> bool:
-    """True for a host the alert must never be sent to: ``localhost`` and names ending .localhost, .local or .internal, an IP address
-    in a loopback, private, link-local, unspecified or multicast range (IPv6 too, and an IPv4 address written inside an IPv6 one),
-    and the old whole-number or hex spellings of an IPv4 address. Text only: nothing is looked up, so a public name that points at a
-    private address is NOT caught here."""
+    """True for a host the alert must never be sent to: ``localhost``, names ending .localhost, .local, .internal, .lan or .home.arpa,
+    a single-label name (no dot: a name on the local network), an IP address in a loopback, private, link-local, unspecified,
+    multicast or carrier (100.64.0.0/10) range (IPv6 too, and an IPv4 address written inside an IPv6 one: mapped, NAT64, 6to4 or
+    IPv4-compatible), and the old whole-number or hex spellings of an IPv4 address. Text only: nothing is looked up, so a public name
+    that points at a private address is NOT caught here."""
     import ipaddress
     h = host.strip().lower().rstrip(".")
-    if h == "localhost" or h.endswith((".localhost", ".local", ".internal")) or h in ("local", "internal"):
+    if h == "localhost" or h.endswith(_HOME_SUFFIXES) or h in ("local", "internal", "lan", "home.arpa"):
         return True
     try:
         ip = ipaddress.ip_address(h)
     except ValueError:
-        return bool(_NUMBER_HOST.fullmatch(h))        # 2130706433, 0x7f.1 and the like: a spelling of an IPv4 address, never a real name
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return bool(ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast)
+        return bool(_NUMBER_HOST.fullmatch(h)) or "." not in h        # 2130706433, 0x7f.1: a spelling of an IPv4 address; no dot: a local name
+    if isinstance(ip, ipaddress.IPv4Address):
+        return _bad_ipv4(ip)
+    packed = ip.packed
+    embedded = []
+    if ip.ipv4_mapped is not None:
+        embedded.append(ip.ipv4_mapped)
+    if packed[:12] == bytes.fromhex("0064ff9b0000000000000000") or packed[:12] == bytes(12):        # NAT64 64:ff9b::/96, IPv4-compatible ::/96
+        embedded.append(ipaddress.IPv4Address(packed[12:]))
+    if packed[:2] == b"\x20\x02":                                                                      # 6to4 2002::/16
+        embedded.append(ipaddress.IPv4Address(packed[2:6]))
+    return bool(ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+                or any(_bad_ipv4(v4) for v4 in embedded))
 
 
 def parse_notify_email(value: object) -> str | None:
@@ -361,6 +378,8 @@ def parse_notify_webhook(value: object) -> str | None:
     not this computer or a private network (localhost, .local, .internal, loopback, private, link-local, unspecified and multicast
     addresses); empty clears it. Text checks only, nothing is resolved. The error never repeats the value (the path is a secret)."""
     from urllib.parse import urlparse
+
+    import requests
     text = str(value or "").strip()
     if not text:
         return None
@@ -368,8 +387,13 @@ def parse_notify_webhook(value: object) -> str | None:
         u = urlparse(text)
         _ = u.port    # a port that is not a number raises here
         ok = (u.scheme == "https" and bool(u.hostname) and u.username is None and u.password is None and "@" not in u.netloc
+              and "%" not in u.netloc                      # a percent-encoded host can be read as another address by the sender
               and not any(c.isspace() for c in text) and not _has_hidden_character(text) and not _internal_host(u.hostname or ""))
-    except ValueError:
+        if ok:
+            # the strongest check: the host the sender will really use (no network is touched); if preparing fails, refuse
+            sent = urlparse(requests.Request("POST", text).prepare().url or "").hostname
+            ok = bool(sent) and not _internal_host(sent or "")
+    except (ValueError, requests.exceptions.RequestException):
         ok = False
     if not ok:
         raise ValueError(NOTIFY_WEBHOOK_TEXT)

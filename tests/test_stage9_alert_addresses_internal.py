@@ -35,6 +35,62 @@ def test_an_ordinary_public_name_or_address_is_still_accepted(host):
     assert parse_notify_webhook("https://" + host + "/x") == "https://" + host + "/x"
 
 
+ENCODED_HOSTS = ["%31%32%37.0.0.1", "127%2e0%2e0%2e1", "%6c%6f%63%61%6c%68%6f%73%74", "192%2e168%2e1%2e1", "0x7f%2e1", "hooks%2eexample.invalid", "%41"]
+
+
+@pytest.mark.parametrize("host", ENCODED_HOSTS)
+def test_a_percent_sign_anywhere_in_the_host_part_is_refused_outright(host):
+    for path in ("/x", ":8443/x"):
+        with pytest.raises(ValueError) as e:
+            parse_notify_webhook("https://" + host + path)
+        assert str(e.value) == NOTIFY_WEBHOOK_TEXT and "%" not in str(e.value)
+    assert parse_notify_webhook("https://hooks.example.invalid/a%20b") == "https://hooks.example.invalid/a%20b"      # in the path it is fine
+
+
+MORE_BAD_HOSTS = ["[64:ff9b::" + LOOPBACK + "]", "[::" + LOOPBACK + "]", "[64:ff9b::" + PRIVATE_A + "]", "[::" + PRIVATE_C + "]", "[2002:7f00:1::]",
+                  _ip(100, 64, 0, 1), _ip(100, 127, 255, 254), "[::ffff:" + _ip(100, 64, 0, 1) + "]", "router", "intranet", "printer.lan", "nas.home.arpa",
+                  "home.arpa", "a.b.lan", "printer.lan."]
+
+
+@pytest.mark.parametrize("host", MORE_BAD_HOSTS)
+def test_embedded_addresses_the_carrier_range_single_names_and_home_names_are_refused(host):
+    with pytest.raises(ValueError) as e:
+        parse_notify_webhook("https://" + host + "/x")
+    assert str(e.value) == NOTIFY_WEBHOOK_TEXT
+
+
+@pytest.mark.parametrize("host", ["hooks.slack.com", "discord.com", "outlook.office.com", "xn--bcher-kva.example.invalid", "b\u00fccher.example.invalid",
+                                  _ip(100, 63, 255, 255), _ip(100, 128, 0, 1), "[64:ff9b::" + PUBLIC + "]", "[2606:4700::1111]", "lan.example.invalid"])
+def test_ordinary_public_hosts_idn_and_the_ranges_just_outside_are_still_accepted(host):
+    assert parse_notify_webhook("https://" + host + "/x") == "https://" + host + "/x"
+
+
+def test_the_address_the_sender_will_really_use_is_checked_too(monkeypatch):
+    """After the text checks the value is also run through the sender's own URL preparation and the host it produces is judged; if that
+    preparation fails, the value is refused."""
+    import requests
+
+    class _Prepared:
+        url = "https://" + LOOPBACK + "/x"
+
+    class _Req:
+        def __init__(self, *a, **k): ...
+        def prepare(self): return _Prepared()
+
+    monkeypatch.setattr(requests, "Request", _Req)
+    with pytest.raises(ValueError) as e:
+        parse_notify_webhook("https://hooks.example.invalid/x")           # looks fine as text, prepares to this computer
+    assert str(e.value) == NOTIFY_WEBHOOK_TEXT
+
+    class _Boom:
+        def __init__(self, *a, **k): ...
+        def prepare(self): raise requests.exceptions.InvalidURL("x")
+
+    monkeypatch.setattr(requests, "Request", _Boom)
+    with pytest.raises(ValueError):
+        parse_notify_webhook("https://hooks.example.invalid/x")
+
+
 HIDDEN = ["\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
           "\u2066", "\u2067", "\u2068", "\u2069", "\x00", "\x07", "\x1b", "\x7f", "\x85", "\u2028", "\u2029", "\u00ad", "\t", "\n", "\r"]
 
