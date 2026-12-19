@@ -253,3 +253,15 @@ def test_the_stop_stays_fast_when_the_budget_file_is_locked_by_someone_else(wait
 def test_the_report_and_the_alert_text_still_work(waiting):
     r = killswitch.engage(_s(waiting), by="test", now=NOW)
     assert r["raises_cancelled"] is True and "HALTED" in killswitch.summary(r)
+
+
+@pytest.mark.parametrize("tz", ["UTC", "America/New_York", "Asia/Kolkata", "Pacific/Auckland"])
+def test_the_note_time_is_always_written_in_ist_whatever_zone_the_clock_carries(waiting, tz):
+    from datetime import timezone
+    from zoneinfo import ZoneInfo
+    _halt(waiting)
+    now = NOW.astimezone(timezone.utc if tz == "UTC" else ZoneInfo(tz))
+    b = lo.read_budget(waiting, now)
+    expect = NOW.strftime("%d %b %H:%M IST")                                    # 10:00 IST, Monday
+    assert expect in b["raise_cancelled_note"] and expect in b["max_order_raise_cancelled_note"]
+    assert "UTC" not in b["raise_cancelled_note"] and "EST" not in b["raise_cancelled_note"] and "EDT" not in b["raise_cancelled_note"]

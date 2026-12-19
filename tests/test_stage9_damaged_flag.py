@@ -195,3 +195,14 @@ def test_a_folder_that_replaces_the_record_is_reported_unreadable_by_health(s):
     row = {r["id"]: r for r in health.report(s, MON_0930, Cal())["sources"]}["canary"]
     assert row["status"] == "unreadable"
 
+
+
+@pytest.mark.parametrize("body", [SOUND, b"{nope"])
+def test_a_buy_you_place_yourself_on_the_practice_account_is_not_held_by_the_flag_but_the_agents_automated_buys_are(s, body):
+    """What the docs say (S65, the runbook, D9): the flag holds ``buy_block`` callers; ``runner.practice_gate`` (the dashboard's practice form
+    and Telegram) is not one of them. This pins the true behaviour so the words cannot drift from it."""
+    from trading_agent import runner
+    _put(s, body)
+    assert ig.buy_block(s, MON_0930) is not None
+    gate = runner.practice_gate(s)
+    assert "pre-market" not in (gate("buy") or "") and gate("sell") is None

@@ -713,8 +713,8 @@ tab, its badge and the "What needs you today" chip. Notes:
   ("pre-market check has not passed today") and the failure file is written, until a good check runs. This is on purpose (it fails closed).
 - **Current behaviour, not changed:** a run whose steps were *all* skipped still counts as a pass for the buy block, so it lifts a
   pre-market buy block (it now reads "0 passed, 5 skipped"). The owner is deciding about that one.
-- A pre-market failure file that cannot be read **does** block buys
-  (live, paper and practice; never sells): "the pre-market failure record could not be read; buys are held until the pre-market check passes
+- A pre-market failure file that cannot be read **does** block buys exactly as a sound one does. The flag, sound or damaged, holds: the agent's own automated buys (its order tool, whether the account behind it is the practice account, paper or real), real Groww buys and approved offers; it never holds a sell. It does NOT hold a buy you place yourself on the practice account (the dashboard's practice form and Telegram go through `runner.practice_gate`, which checks only the stop, the day brake and the early opening window).
+  The reason reads: "the pre-market failure record could not be read; buys are held until the pre-market check passes
   again or the file is repaired". A passing check removes it; if it is a folder or cannot be removed, the reason says to repair it by hand
   (`rm -r state/canary_failed.json` or rename it). The health row says it is unreadable.
 - The Groww panel says only what the saved token's times show. Nothing on this page calls Groww to ask whether the token works.
