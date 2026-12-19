@@ -6,7 +6,8 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from types import MappingProxyType
+from typing import Any, Callable, Mapping
 
 from .paper_refs import parse_cash_rate_pct
 
@@ -49,6 +50,113 @@ def persisted_flags(text: str) -> tuple[bool, bool]:
     readings = [parse_dotenv(text), fold_keys(parse_dotenv(text))]
     real = any(_bool(r.get("GROWW_LIVE_ORDERS"), False) and broker_choice(r.get) == "groww" for r in readings)
     return real, all(_bool(r.get("AUTO_TRADE"), False) for r in readings)
+
+
+@dataclass(frozen=True)
+class Safeguard:
+    """One setting that guards against a loss. ``safe`` is the boolean of its safe position and ``default`` what the
+    loader gives when the file says nothing (``load_settings``); ``setting`` is its name in the Settings save."""
+    setting: str
+    safe: bool
+    default: bool
+    label: str
+    guards: str
+
+
+# The eight safeguards, in the order the Settings page shows them. Moving one to its LESS safe position (``not safe``)
+# is what needs the typed word OFF, and is refused while trading is stopped. Two of them (the T1 guard and the DDPI
+# warning) are less safe switched ON.
+SAFEGUARDS: Mapping[str, Safeguard] = MappingProxyType({
+    "PRICE_BAND_FILTER": Safeguard("price_band_filter", True, True, "the price-band filter",
+                                   "no buy of stocks with a 2 % or 5 % price band"),
+    "ASM_GSM_FILTER": Safeguard("asm_gsm_filter", True, True, "the ASM/GSM filter",
+                                "no buy of stocks on NSE's surveillance lists"),
+    "RESULTS_BLACKOUT_FILTER": Safeguard("results_blackout_filter", True, True, "the results blackout",
+                                         "no new buy with results due within 5 trading days"),
+    "PLEDGE_FILTER": Safeguard("pledge_filter", True, True, "the pledge filter",
+                               "no buy when promoter pledges are high or rising"),
+    "INTEGRATION_CHECK": Safeguard("integration_check", True, True, "the pre-market check",
+                                   "the pre-market check and its buy block"),
+    "GROWW_GTT_STOPS": Safeguard("groww_gtt_stops", True, False, "GTT stop-losses at Groww",
+                                 "a stop-loss kept at Groww for each live holding"),
+    "GROWW_SELL_T1": Safeguard("groww_sell_t1", False, False, "the T1 guard",
+                               "live sells use free demat shares only (no T1, no short-delivery risk)"),
+    "GROWW_DDPI_CONFIRMED": Safeguard("groww_ddpi_confirmed", False, False, "the DDPI warning",
+                                      "the daily warning that live sells may be rejected without DDPI"),
+})
+# MARKET moving from in to us is judged as a weakening too: it switches off the four Indian filters and the pre-market
+# check at once. It is reported under the key "MARKET".
+MARKET_GUARD = "the Indian buy filters and the pre-market check (switching the market to US)"
+_DEFAULT_MARKET = "in"   # what load_settings uses when MARKET is missing or empty
+
+
+@dataclass(frozen=True)
+class Judged:
+    """What a settings save does: does it switch AUTO_TRADE on, and which safeguards (keys of ``SAFEGUARDS``, and
+    ``"MARKET"``) does it move to their less safe position, in table order."""
+    auto_on: bool
+    weakened: tuple[str, ...]
+
+
+def _readings(text: str) -> tuple[Callable[[str], str | None], Callable[[str], str | None]]:
+    """The two ways the watch may read a .env text: exactly (Linux and macOS) and with names upper-cased (Windows)."""
+    exact = parse_dotenv(text)
+    return exact.get, fold_keys(exact).get
+
+
+def _less_safe(get: Callable[[str], str | None], key: str) -> bool:
+    """Is this safeguard (or ``"MARKET"``) in its less safe position in these variables? Read as the loader reads
+    them: a missing or empty value is the default, and a value that is not a yes (including garbage) is off."""
+    if key == "MARKET":
+        return (get("MARKET") or _DEFAULT_MARKET).lower() == "us"
+    sg = SAFEGUARDS[key]
+    return _bool(get(key), sg.default) != sg.safe
+
+
+def safeguard_states(text: str) -> dict[str, bool | None]:
+    """For each safeguard: True when it is in its SAFE position under both readings of the text, False when it is in its
+    less safe position under both, None when the two readings disagree (the file means different things on Linux and
+    on Windows). Note True is "protects", whichever way the switch itself points."""
+    readings = _readings(text)
+    out: dict[str, bool | None] = {}
+    for key in SAFEGUARDS:
+        weak = [_less_safe(get, key) for get in readings]
+        out[key] = False if all(weak) else (True if not any(weak) else None)
+    return out
+
+
+def judge_save(before_text: str, after_text: str) -> Judged:
+    """Judge a save from the .env text before and after (pure). It errs towards refusing: a change counts when EITHER
+    reading of the after text shows it and the before text did not show it under BOTH readings, so a save is never
+    judged lighter than the watch might read it. ``auto_on``: AUTO_TRADE is on after and was not certainly on before.
+    ``weakened``: each safeguard (and ``"MARKET"``) that is less safe after and was not certainly less safe before.
+    A file already weak under both readings is not weakened again by an unrelated save."""
+    if before_text == after_text:   # nothing is written, so nothing is judged (the caller never asks)
+        return Judged(False, ())
+    before, after = _readings(before_text), _readings(after_text)
+    auto_on = (any(_bool(get("AUTO_TRADE"), False) for get in after)
+               and not all(_bool(get("AUTO_TRADE"), False) for get in before))
+    weakened = tuple(key for key in (*SAFEGUARDS, "MARKET")
+                     if any(_less_safe(get, key) for get in after)
+                     and not all(_less_safe(get, key) for get in before))
+    return Judged(auto_on, weakened)
+
+
+def judge_memory(settings: Any, applied: dict[str, str]) -> Judged:
+    """The same judgement for the offline sample, which has no .env: ``settings`` before, the ``applied`` values (env
+    names to the text that would be saved) after. Only the keys in ``applied`` can change."""
+    auto_on = (applied.get("AUTO_TRADE") is not None and _bool(applied["AUTO_TRADE"], False)
+               and not bool(settings.auto_trade))
+    weakened = []
+    for key, sg in SAFEGUARDS.items():
+        if key in applied:
+            after_weak = _bool(applied[key], sg.default) != sg.safe
+            if after_weak and bool(getattr(settings, sg.setting)) == sg.safe:
+                weakened.append(key)
+    if "MARKET" in applied and (applied["MARKET"].strip().lower() or _DEFAULT_MARKET) == "us" \
+            and settings.market != "us":
+        weakened.append("MARKET")
+    return Judged(auto_on, tuple(weakened))
 
 
 def decode_dotenv(data: bytes) -> str:
