@@ -107,14 +107,25 @@
   }
 
   // ---- every source, grouped by status ----------------------------------------------------------------------------------------------------------------------------------------------
+  // A group that needs attention (failing, unreadable, unknown, late, and any status word this page does not know) is always open and is shown first, in the engine's order. The groups "OK" and
+  // "Not configured" are folded by default into a native <details>: that is display only (every source is in the page, the summary says the group's word and its full count, and a fold the
+  // person opened is kept open by the page when it redraws). The groups' own order is the model's, which is the engine's.
+  function foldable(g) { return g.status === "ok" || g.status === "off"; }
+  function rowsHtml(g) {
+    return '<ul class="hl-rows">' + g.rows.map(function (r) {
+      return '<li class="hl-row" data-tone="' + tone(r.tone) + '"><span class="hl-name">' + esc(r.name) + '</span><span class="hl-state">' + statusChip(r.word) + "</span>" + lines(r.lines, "hl-lines hl-row-lines") + "</li>";
+    }).join("") + "</ul>";
+  }
+  function groupHtml(g) {
+    return '<div class="hl-group" data-tone="' + tone(g.tone) + '"><h3 class="hl-h3">' + statusChip(g.status) + '<span class="hl-count">' + esc(g.count) + (g.count === 1 ? " source" : " sources") + "</span></h3>" + rowsHtml(g) + "</div>";
+  }
+  function foldHtml(g) {
+    return '<details class="hl-group hl-fold" data-tone="' + tone(g.tone) + '" data-fold-group="' + esc(g.status) + '"><summary data-fold="' + esc(g.status) + '">' + statusChip(g.status) +
+      '<span class="hl-count"> · ' + esc(g.count) + (g.count === 1 ? " source" : " sources") + "</span></summary>" + rowsHtml(g) + "</details>";
+  }
   function sourcesHtml(s) {
     if (!s.available || !s.groups.length) return '<p class="hl-line" data-tone="none">' + esc(NA) + "</p>";
-    return s.groups.map(function (g) {
-      return '<div class="hl-group" data-tone="' + tone(g.tone) + '"><h3 class="hl-h3">' + statusChip(g.status) + '<span class="hl-count">' + esc(g.count) + (g.count === 1 ? " source" : " sources") + "</span></h3>" +
-        '<ul class="hl-rows">' + g.rows.map(function (r) {
-          return '<li class="hl-row" data-tone="' + tone(r.tone) + '"><span class="hl-name">' + esc(r.name) + '</span><span class="hl-state">' + statusChip(r.word) + "</span>" + lines(r.lines, "hl-lines hl-row-lines") + "</li>";
-        }).join("") + "</ul></div>";
-    }).join("");
+    return s.groups.filter(function (g) { return !foldable(g); }).map(groupHtml).concat(s.groups.filter(foldable).map(foldHtml)).join("");
   }
 
   // ---- Groww logins ------------------------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -58,13 +58,13 @@
   var WHAT = {health: "the health report", freshness: "the watch service's freshness", integration: "the pre-market check", approvals: "the approvals book", state: "the stop and the day brake"};
   var POLL_MS = 60000;
   var STATE_SHARE_MS = 60000;   // a tick takes the shell's own recent read of the state instead of asking again
-  var MARK_KEYS = ["data-retry", "data-action"];
+  var MARK_KEYS = ["data-retry", "data-action", "data-fold"];
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
 
   function create(deps) {
     var Health = deps.Health, Model = deps.Model;
-    var alive = false, root = null, poller = null, vis = null, lastHtml = {}, listeners = [], offShell = null, lastNeeds = null, lastSaid = "", eps = {}, outstanding = [];
+    var alive = false, root = null, poller = null, vis = null, lastHtml = {}, listeners = [], offShell = null, lastNeeds = null, lastSaid = "", eps = {}, outstanding = [], folds = {ok: false, off: false};
 
     function now() { return deps.now(); }
     function say(message) { var live = root ? root.querySelector('[data-role="live"]') : null; if (live && message !== lastSaid) { lastSaid = message; live.textContent = message; } }
@@ -84,12 +84,23 @@
         for (var i = 0; i < MARK_KEYS.length && mark === null; i++) { var v = active.getAttribute(MARK_KEYS[i]); if (v !== null) mark = {attr: MARK_KEYS[i], value: v}; }
         if (mark === null && active.tagName === "H2") mark = {attr: "h2", value: null};
       }
+      keepFolds(el, true);   // (what the person opened is noted before the redraw and given back after it: a poll never shuts or opens a fold)
       el.innerHTML = html;
+      keepFolds(el, false);
       if (mark !== null) {
         var again = mark.attr === "h2" ? el.querySelector("h2") : findBy(el, mark.attr, mark.value);   // (found by comparing, never by building a selector from engine text)
         if (!again) again = el.querySelector("h2");
         if (again && again.disabled === true) again = el.querySelector("h2");
         if (again && typeof again.focus === "function") again.focus();
+      }
+    }
+    function keepFolds(el, note) {
+      var all = el.querySelectorAll("details");
+      for (var i = 0; i < all.length; i++) {
+        var key = all[i].getAttribute("data-fold-group");
+        if (key !== "ok" && key !== "off") continue;   // (only the two folds the view makes)
+        if (note) { if (key === "ok") folds.ok = all[i].hasAttribute("open"); else folds.off = all[i].hasAttribute("open"); }
+        else if ((key === "ok" ? folds.ok : folds.off) === true) all[i].setAttribute("open", "");
       }
     }
     function findBy(el, attr, value) {
@@ -237,7 +248,7 @@
     }
     function render(el) {
       teardown();
-      alive = true; root = el; lastHtml = {}; lastNeeds = null; lastSaid = ""; eps = blank();
+      alive = true; root = el; lastHtml = {}; lastNeeds = null; lastSaid = ""; eps = blank(); folds = {ok: false, off: false};
       el.innerHTML = '<div class="hl-page"><div data-slot="hl-toolbar"></div>' + NAMES.map(function (n) { return '<div data-slot="' + n + '"></div>'; }).join("") +
         '<p class="ov-sr" data-role="live" role="status" aria-live="polite"></p></div>';
       listen(el, "click", onClick);

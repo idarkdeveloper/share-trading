@@ -168,7 +168,7 @@ check("health page: the healthy state says what it knows, with no banner and eve
   assert.strictEqual(r.text('[data-role="needs"]'), "Needs you: 0");
   assert.strictEqual(r.qa(".hl-banner").length, 0);
   assert.ok(r.text('[data-role="watch-status"]').includes("OK"), r.text('[data-role="watch-status"]')); assert.ok(r.secText("hl-watch").includes("Last seen 10:59 IST"));
-  const groups = r.qa(".hl-group").map((g) => squash(g.querySelector("h3").textContent));
+  const groups = r.qa(".hl-group").map((g) => squash((g.querySelector("h3") || g.querySelector("summary")).textContent));
   const counts = raw.healthy.health.counts; assert.ok(groups.length >= 2);
   const model = HealthModel.sources(raw.healthy.health, NOW);
   assert.deepStrictEqual(r.qa(".hl-group").map((g) => g.querySelectorAll("li.hl-row").length), model.groups.map((g) => g.count), "the groups and the rows are the model's, in the engine's order");
@@ -259,6 +259,61 @@ check("health page: a missing figure reads Not available and an empty optional t
   const t = r.pageText(); assert.ok(t.includes(NA), "Not available is said"); assert.ok(!/\bundefined\b|\bNaN\b|\bnull\b/.test(t));
   assert.strictEqual(r.qa("li").filter((e) => squash(e.textContent) === "").length, 0, "no empty list item"); assert.strictEqual(r.qa("p").filter((e) => squash(e.textContent) === "" && !e.getAttribute("data-role")).length, 0, "no empty paragraph");
   assert.ok(r.text('[data-role="needs"]') === "Needs you: Not available", r.text('[data-role="needs"]')); assert.ok(!r.sec("hl-note"), "no note, no section"); r.leave();
+});
+
+// ---- the Data sources groups: the ones that need attention are open and first; "OK" and "Not configured" are folded (display only) -------------------------------------------------------------------------
+check("health page: sources that need attention are always open and first, in the engine's order; OK and Not configured are folded, with the engine's own count in the summary, and no source is dropped", async () => {
+  for (const key of STATES) {
+    const a = raw[key]; if (rejected(a.health) || !Array.isArray(a.health.sources)) continue;
+    const r = pageRig({state: key}); await r.render();
+    const model = HealthModel.sources(a.health, NOW), attention = model.groups.filter((g) => g.status !== "ok" && g.status !== "off"), quiet = model.groups.filter((g) => g.status === "ok" || g.status === "off");
+    const all = r.qa('[data-section="hl-sources"] .hl-group');
+    assert.deepStrictEqual(all.map((g) => g.tag), attention.map(() => "div").concat(quiet.map(() => "details")), key + ": attention groups first (open, never folded), then the folded ones");
+    assert.deepStrictEqual(all.slice(0, attention.length).map((g) => squash(g.querySelector(".hl-word").textContent)), attention.map((g) => g.display || g.title), key + ": the groups that need attention, in the engine's order");
+    const folded = r.qa("details.hl-group");
+    assert.deepStrictEqual(folded.map((d) => d.getAttribute("data-fold-group")), quiet.map((g) => g.status), key + ": one fold for each quiet group, in the engine's order");
+    folded.forEach((d, i) => {
+      assert.ok(!d.hasAttribute("open"), key + ": a folded group starts shut");
+      const sum = d.querySelector("summary"), g = quiet[i], want = g.title + " · " + g.count + (g.count === 1 ? " source" : " sources");
+      assert.ok(sum && squash(sum.textContent).endsWith(want), key + ": the summary says " + (sum && squash(sum.textContent)) + ", expected it to end " + want);
+      assert.ok(sum.getAttribute("tabindex") === null || Number(sum.getAttribute("tabindex")) >= 0, "the summary can take focus");
+      assert.strictEqual(d.querySelectorAll("li.hl-row").length, g.count, key + ": every source of the group is in the page though the group is shut");
+      if (a.health.counts && typeof a.health.counts[g.status] === "number") assert.strictEqual(a.health.counts[g.status], g.count, key + ": the summary's figure is the engine's own count");
+    });
+    assert.strictEqual(r.qa("li.hl-row").length, model.groups.reduce((n, g) => n + g.count, 0), key + ": not one source hidden from the page's count");
+    assert.deepStrictEqual(r.qa("li.hl-row .hl-name").length, a.health.sources.length, key);
+    r.leave();
+  }
+});
+check("health page: the fold's summary is a native summary at least 44 px high with a visible focus ring, and no engine word reaches an attribute of the fold", async () => {
+  const css = fs.readFileSync(path.join(dir, "styles", "health.css"), "utf8");
+  const rule = /\.hl-fold > summary[^{]*\{([^}]*)\}/.exec(css); assert.ok(rule, "the summary has its own rule");
+  assert.ok(/min-height:\s*44px/.test(rule[1]), "44 px high"); assert.ok(/\.hl-fold > summary:focus-visible[^{]*\{[^}]*outline:\s*2px/.test(css), "a visible ring when focused");
+  const r = pageRig({state: "hostile"}); await r.render();
+  for (const d of r.qa("details")) assert.ok(["ok", "off"].includes(d.getAttribute("data-fold-group")) && ["ok", "off"].includes(d.querySelector("summary").getAttribute("data-fold")));
+  r.leave();
+});
+check("health page: a fold the person opened stays open (and one left shut stays shut) when a poll redraws the sources; focus on its summary stays on it", async () => {
+  let k = 0;
+  const r = pageRig({state: "failing", answer: (p) => { if (p !== PATHS.health) return null; k++; const h = clone(raw.failing.health); h.sources.forEach((s) => { if (s.status === "ok") s.detail = "poll " + k; }); return {status: 200, body: h}; }});
+  await r.render();
+  const ok = () => r.q('details[data-fold-group="ok"]'), off = () => r.q('details[data-fold-group="off"]');
+  assert.ok(ok() && off() && !ok().hasAttribute("open") && !off().hasAttribute("open"));
+  ok().setAttribute("open", ""); r.q('summary[data-fold="ok"]').focus();
+  assert.ok(r.secText("hl-sources").includes("poll 1"));
+  await r.advance(60000);
+  assert.ok(r.secText("hl-sources").includes("poll 2"), "the poll did redraw the sources (the answer changed)");
+  assert.ok(ok().hasAttribute("open"), "an opened fold is not shut by a poll"); assert.ok(!off().hasAttribute("open"), "a shut fold is not opened by a poll");
+  assert.strictEqual(r.dom.doc.activeElement, r.q('summary[data-fold="ok"]'), "the keyboard stays on the summary it was on");
+  ok().removeAttribute("open"); await r.advance(60000); assert.ok(!ok().hasAttribute("open"), "a fold the person shut stays shut");
+  await r.click('[data-action="refresh"]'); assert.ok(!ok().hasAttribute("open") && !off().hasAttribute("open"));
+  r.leave();
+  const again = pageRig({state: "failing"}); await again.render(); assert.ok(!again.q('details[data-fold-group="ok"]').hasAttribute("open"), "a new visit starts shut"); again.leave();
+});
+check("health page: a status word the page has never seen is never folded: its group is open and first", async () => {
+  const r = pageRig({state: "unknown_status"}); await r.render();
+  const first = r.qa('[data-section="hl-sources"] .hl-group')[0]; assert.strictEqual(first.tag, "div"); assert.ok(first.textContent.includes("Unknown (quarantined)"));
+  assert.deepStrictEqual(r.qa("details").map((d) => d.getAttribute("data-fold-group")), ["ok", "off"]); r.leave();
 });
 
 // ---- hostile text, the status chips, the headings ---------------------------------------------------------------------------------------------------------------------------------------------------------
