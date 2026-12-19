@@ -72,6 +72,10 @@ The old dashboard keeps working until stage 10 with the smallest change: its Set
 
 ---
 
+**D6 (2026-12-19, the owner's answer to open question 2).** Raising the per-order limit needs the typed word RAISE and takes effect after 10 minutes, exactly like raising the budget (same word check, same wait, same "waiting raise" shown and cancellable, refused while stopped per D1). Lowering it stays immediate and needs nothing. This is an engine change in `live_approval` and `/api/approvals/max-order`, built in Task 3; the old dashboard gets the matching RAISE box in Task 6; the new page's card (Task 16) uses the typed word instead of a plain confirmation. Where Task 3, 6 or 16 below says the per-order limit "stays as today", D6 overrules it.
+
+**D7 (2026-12-19, the owner's answer to open question 1).** The two Windows helper scripts (`deploy/windows/open-server-dashboard.ps1`, `update-server.ps1`) no longer carry the server address as a built-in default. They read it from a setting kept on the owner's PC (an environment variable, set once), and stop with a plain sentence saying how to set it when it is missing. The runbook gets the one-time step. Built in Task 7, whose test then also covers `deploy/`.
+
 ## Rules
 
 These are standing rules for every task. They are copied as given.
@@ -666,5 +670,4 @@ var SETTINGS_POSTS = Object.freeze([
 
 ## Open questions for the owner
 
-1. **The two Windows scripts** (`deploy/windows/open-server-dashboard.ps1`, `update-server.ps1`) still carry your server address as their default. Should they read it from a setting you keep on your PC instead (you would set it once), or stay as they are?
-2. **The per-order limit** can be raised today without a typed word and at once (up to 20 % of the budget). Should raising it need RAISE and wait 10 minutes like the budget? Until you say, it stays as today, with a plain confirmation on the new page.
+None. Both questions asked on 2026-12-19 were answered "Yes" and are recorded as D6 and D7.
