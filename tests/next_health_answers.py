@@ -21,6 +21,7 @@ file whose names and messages hold the markup, not edited)."""
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
@@ -36,6 +37,7 @@ from trading_agent.broker import LocalPaperBroker
 from trading_agent.holidays import NSEHolidays
 from trading_agent.indian_filters import PARTS
 from trading_agent.timezones import IST
+from trading_agent.config import Settings
 from trading_agent.ui import App
 from tests.next_research_answers import _settings
 
@@ -92,9 +94,14 @@ def _touch(path: Path, at: datetime) -> None:
 class World:
     """One state folder, one `App`, one fixed clock. Methods write what a healthy machine has; each state then breaks, ages or removes some of it."""
 
-    def __init__(self, root: Path, name: str, now: datetime = NOW, **settings: Any):
+    def __init__(self, root: Path, name: str, now: datetime = NOW, *, live_orders: bool = False, groww_configured: bool = False, **settings: Any):
         self.dir = root / name
         self.now = now
+        # The broker is always the practice one (never "groww", and no Groww client of any kind exists here). What a state needs from "real orders are on"
+        # is the settings object's own "use Groww" answer (which the app's "live orders on" and the saved-file view read), and "Groww is configured" is its own
+        # "has credentials" answer: both are patched in `answers`, so no settings object here names the Groww broker or holds a key.
+        self.live_orders = live_orders
+        self.groww_configured = groww_configured
         import dataclasses
         base = _settings(self.dir)
         self.settings = dataclasses.replace(base, live_approval=True, **settings)
@@ -155,6 +162,14 @@ class World:
     # -- the answers -------------------------------------------------------------------------------------------------------------------
     def answers(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
+        with contextlib.ExitStack() as stack:
+            if self.live_orders:
+                stack.enter_context(mock.patch.object(Settings, "use_groww", property(lambda s: True)))
+            if self.groww_configured:
+                stack.enter_context(mock.patch.object(Settings, "has_groww_credentials", property(lambda s: True)))
+            return self._answers(out, stack)
+
+    def _answers(self, out: dict[str, Any], stack: Any) -> dict[str, Any]:
         with mock.patch.object(la, "scorecard_for", lambda s, now=None: GREEN), mock.patch.object(la, "datetime", _FixedDatetime), \
                 mock.patch.object(integration, "datetime", _FixedDatetime), mock.patch.object(circuit, "read_degraded", _breaker_at(self.now)), \
                 mock.patch.object(day_brake, "_now", lambda: self.now), mock.patch.object(ui_mod, "_now", lambda: self.now.astimezone(ui_mod.timezone.utc).isoformat(timespec="seconds")):
@@ -269,11 +284,11 @@ def build(root: Path) -> dict[str, Any]:
     _write(w.sd / "live_budget.json", {"budget": 20000, "max_order_pct": 5, "pending_raise": {"amount": 90000, "effective_at": _iso(NOW + timedelta(minutes=8))}})
     done("halted", w)
 
-    w = _healthy(root, "day_brake", groww_live_orders=True, broker="groww")   # (settings only: the app is given its own practice broker, no Groww client exists)
+    w = _healthy(root, "day_brake", live_orders=True, groww_live_orders=True)   # (the broker stays the practice one; the app's "live orders on" answer is patched, as the old-page checks do)
     _write(w.sd / day_brake.FILE, {"brake": {"date": "2026-12-15", "at": _iso(NOW - timedelta(minutes=40)), "fall_pct": 3.8, "value": 96200.0, "prev_value": 100000.0}})
     done("day_brake", w)
 
-    w = _healthy(root, "day_brake_unknown", groww_live_orders=True, broker="groww")
+    w = _healthy(root, "day_brake_unknown", live_orders=True, groww_live_orders=True)
     _write(w.sd / day_brake.FILE, {"unknown": {"date": "2026-12-15", "at": _iso(NOW - timedelta(minutes=40)), "covered_pct": 31.0}})
     done("day_brake_unknown", w)
 
@@ -301,7 +316,7 @@ def build(root: Path) -> dict[str, Any]:
 
     # -- the Groww login counter and the saved token (all read from files; nothing here logs in) ----------------------------------------------
     def groww_world(name: str, **kw: Any) -> World:
-        g = _healthy(root, name, groww_api_key="sample-api-key", groww_api_secret="sample-api-secret", **kw)
+        g = _healthy(root, name, groww_configured=True, **kw)
         _write(g.sd / "groww_holdings.json", {"kind": "close", "session": "2026-12-14", "saved_at": _iso(datetime(2026, 12, 14, 15, 40, tzinfo=IST)), "holdings": []})
         return g
 
