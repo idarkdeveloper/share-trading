@@ -21,7 +21,10 @@ Claude Code, and how to operate the Oracle Cloud server. Commands are copy-paste
 | Repo | https://github.com/idarkdeveloper/share-trading (public; renamed from idev on 19 Oct 2026, the old address redirects) | same, pulled over HTTPS |
 
 Server: Oracle Cloud, region India West (Mumbai), Ubuntu 24.04 on Ampere A1 (2 cores, 12 GB), reserved public
-IP **130.210.18.7** (registered with Groww as the static IP). Login user `ubuntu`, SSH key `C:\Users\affaf\.ssh\oracle_agent`.
+IP **<server-ip>** (registered with Groww as the static IP). Login user `ubuntu`, SSH key `C:\Users\<you>\.ssh\oracle_agent`.
+`<server-ip>` is your server's reserved public address (Oracle console, Networking, Reserved public IPs); it is also the address registered with Groww. Wherever this runbook writes `<server-ip>`, type that address.
+
+**One-time step on the Windows laptop:** the two helper scripts in `deploy\windows` read the server address from a setting on your PC, so it is not stored in the code. Open PowerShell once and run `setx TRADING_SERVER_IP "<server-ip>"` (with your real address in place of `<server-ip>`), then close that window and open a new one. If you skip this, the scripts stop and tell you how to set it.
 
 ---
 
@@ -105,7 +108,7 @@ If the phone bridge is installed (section 18), add `trading-agent-app-bridge` to
 | `GROWW_LIVE_ORDERS` | `false` | `true` = orders go to Groww with real money |
 | `AUTO_TRADE` | `false` | `true` = the agent may place orders by itself. With `GROWW_LIVE_ORDERS=true` these are real orders, so any Settings save that would leave the saved `.env` placing real orders by itself needs you to type `REAL`: turning it on, and every other change while it stays on (a save that changes nothing, or that turns it off, needs no word). It decides from the bytes it would write to the `.env` file only (read two ways: exactly as on Linux, and with names in any case as on Windows; armed under either way needs the word): `AUTO_TRADE`, `GROWW_LIVE_ORDERS`, `BROKER` or Groww credentials set only in the service's own environment are not seen by it. Nor is the `--auto-trade` flag of `watch` and `check`. With Docker, Settings changes to `.env` do not reach the watch at all: the dashboard container has no `.env` mounted, so a save writes a file inside that container that is lost when it is recreated, while the watch takes the host's `../.env` through `env_file`; the check cannot see what the watch runs with, so under Docker edit `../.env` on the host and recreate the containers. The dashboard and the watch must use the same `.env`. A save judges and writes the exact bytes of the file (one at a time, replaced atomically, so a refused or failed save leaves the file as it was); a `.env` that is not UTF-8 is refused (nothing saved). A save replaces the file, so its owner becomes the dashboard's user and a hard link is broken (harmless when the dashboard and the watch run as the same user, as the shipped units do); the lock covers one dashboard process; a saved change applies at the next watch start. Real orders here means Groww only |
 | `GROWW_GTT_STOPS` | `false` | `true` = keep a stop-loss (GTT) at Groww for each live holding |
-| `GROWW_ALLOWED_IP` | `130.210.18.7` | live orders are refused from any other IP |
+| `GROWW_ALLOWED_IP` | `<server-ip>` | live orders are refused from any other IP |
 | `MAX_SLIPPAGE_PCT` | `0.5` | live limit orders are placed within this % of the last price |
 
 ### Strategy, alerts and daily emails
@@ -116,7 +119,7 @@ If the phone bridge is installed (section 18), add `trading-agent-app-bridge` to
 | `INVESTORS` | `ASHISH KACHOLIA, VIJAY KEDIA` | up to 10 names, comma separated |
 | `WATCH_SOURCE` | `deals` | `deals` (bulk + block), `bulk`, `block`, `insider` (instead of deals), `all` (deals + insider filings) |
 | `PAPER_STARTING_CASH` | `100000` | practice account size |
-| `NOTIFY_EMAIL_TO` / `NOTIFY_EMAIL_FROM` | `affafhashmi02@gmail.com` / `Trading Agent <onboarding@resend.dev>` | with Resend's test sender, mail only reaches your Resend account address; verify a domain at resend.com/domains to use any address |
+| `NOTIFY_EMAIL_TO` / `NOTIFY_EMAIL_FROM` | `you@example.com` / `Trading Agent <you@example.com>` | with Resend's test sender, mail only reaches your Resend account address; verify a domain at resend.com/domains to use any address |
 | `NEWS_TAGGER` | `auto` | Ollama if running, else none (Claude only if set to `claude`) |
 | `NEWS_ALERT_CHANNELS` | empty | Where each news alert goes: `telegram` (push only, no email), `email`, or `both`. Empty = Telegram when `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `TELEGRAM_ALERTS` are set, else email. A Telegram failure sends that one alert by email. By email at most one alert per stock per 30 min; all of them are in the digests' "News today". To stop the news emails: `NEWS_ALERT_CHANNELS=telegram` (or leave it empty with Telegram set up), then restart the watch service. |
 | `OLLAMA_URL` / `OLLAMA_MODEL` | `http://127.0.0.1:11434` / `qwen2.5:3b` | local language model for news tags and email summaries |
@@ -146,7 +149,7 @@ when you're done. To make a desktop icon: right-click the desktop → New → Sh
 **By hand** — on the **laptop**, not inside the server:
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent -N -L 8788:127.0.0.1:8787 ubuntu@130.210.18.7
+ssh -i $HOME\.ssh\oracle_agent -N -L 8788:127.0.0.1:8787 ubuntu@<server-ip>
 ```
 
 The window stays silent; that is the tunnel. Browse to http://127.0.0.1:8788/, Ctrl+C to stop.
@@ -160,7 +163,7 @@ Which prompt am I at? `PS C:\...>` = laptop. `ubuntu@trading-agent:~$` = server 
 Log in (from the laptop):
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip>
 ```
 
 Everyday commands (on the server):
@@ -206,7 +209,7 @@ commit they run, and waits for Enter. To make a desktop icon: right-click the de
 The same as one line:
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard"
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip> "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard"
 ```
 
 Use `.venv/bin/python -m pip`, not `.venv/bin/pip`: the Python 3.15 environment made by `deploy/upgrade-python.sh` has
@@ -232,7 +235,7 @@ Every update, refusal and roll back is one alert on the usual channels, with a s
 Install it once. The server must already run this code, so the line below is the usual update followed by the installer:
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard && sudo bash deploy/install-self-update.sh"
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip> "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard && sudo bash deploy/install-self-update.sh"
 ```
 
 The installer adds a `sudo` rule that lets `agent` restart the watch, the dashboard and the three phone services (`trading-agent-app-api`, `-app-actions`, `-app-bridge`) and start the update unit, and nothing
@@ -278,15 +281,15 @@ as `SELF_UPDATE_GITHUB_TOKEN`, or the server will wait and tell you after two ho
 **Copy a file to the server** (example: a holdings snapshot):
 
 ```powershell
-scp -i $HOME\.ssh\oracle_agent $HOME\Downloads\groww_holdings.json ubuntu@130.210.18.7:/tmp/
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "sudo install -o agent -g agent -m 600 /tmp/groww_holdings.json /opt/trading-agent/state/groww_holdings.json && rm /tmp/groww_holdings.json"
+scp -i $HOME\.ssh\oracle_agent $HOME\Downloads\groww_holdings.json ubuntu@<server-ip>:/tmp/
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip> "sudo install -o agent -g agent -m 600 /tmp/groww_holdings.json /opt/trading-agent/state/groww_holdings.json && rm /tmp/groww_holdings.json"
 ```
 
 **Back up the server's state** to the laptop (accounts, saved holdings, logs; not `.env`):
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "sudo tar czf /tmp/agent-state.tgz -C /opt/trading-agent state && sudo chown ubuntu /tmp/agent-state.tgz"
-scp -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7:/tmp/agent-state.tgz $HOME\Downloads\
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip> "sudo tar czf /tmp/agent-state.tgz -C /opt/trading-agent state && sudo chown ubuntu /tmp/agent-state.tgz"
+scp -i $HOME\.ssh\oracle_agent ubuntu@<server-ip>:/tmp/agent-state.tgz $HOME\Downloads\
 ```
 
 ### What runs on the server
@@ -303,7 +306,7 @@ Only port 22 (SSH) is open to the internet. Unit files: `deploy/systemd/*.servic
 
 ### Oracle Cloud console notes
 
-- Region **India West (Mumbai)**; instance **trading-agent**; reserved IP **trading-agent-ip = 130.210.18.7**.
+- Region **India West (Mumbai)**; instance **trading-agent**; reserved IP **trading-agent-ip = <server-ip>**.
 - Always Free: Ampere A1 up to 4 cores / 24 GB, 200 GB disk. Check Billing after changes.
 - Don't release the reserved IP: Groww allows changing the registered static IP only once every 7 days.
 - Rebooting the instance is safe; the services come back by themselves.
@@ -370,7 +373,7 @@ Markets are closed on weekends and NSE holidays; the agent knows the holiday lis
 
 ## 10. Before the first live trade
 
-1. `groww-check` works on the server (holdings read, IP 130.210.18.7).
+1. `groww-check` works on the server (holdings read, IP <server-ip>).
 2. During NSE hours, run once on the server:
    `sudo -u agent .venv/bin/python -m trading_agent groww-check --live-test TATASTEEL --i-understand-real-orders`
    (places and cancels a 1-share limit order below the market and a 1-share GTT).
@@ -477,7 +480,7 @@ the 20 Nov alert said). The process keeps running, so systemd does not restart i
   your own `APP_API_HOST` line).
 - **The watch counts its open files every tick.** From half the limit it logs what they are, at most every 30 minutes:
   `journalctl -u trading-agent-watch | grep "open files"`. A line like `open files 600 of 65536: socket CLOSE_WAIT to
-  104.16.1.1:443 x580, ...` names the leak: CLOSE_WAIT sockets are connections the other side has closed and this program
+  203.0.113.10:443 x580, ...` names the leak: CLOSE_WAIT sockets are connections the other side has closed and this program
   never did, and the address says which service they go to. From 70% it tries one garbage collection and sends **one alert a
   day** (Telegram or email, whichever is set), then the log lines above say what holds the files.
 - **The failure ping says what held them** when it can: `... Too many open files | open files 1019 of 1024: socket CLOSE_WAIT ...`

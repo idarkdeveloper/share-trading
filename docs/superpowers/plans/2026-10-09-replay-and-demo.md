@@ -2412,7 +2412,7 @@ Expected: FAIL (404 for `/static/nocturne.css` until the file exists, or an asse
 
 - [ ] **Step 3: Move the CSS and helpers out with a one-off script**
 
-Save as `C:\Users\affaf\AppData\Local\Temp\claude\C--projects-Share-Trade\5344d1be-4a15-543c-9357-aef2bed4e1e0\scratchpad\extract_ui.py` (scratchpad, not committed) and run it with `.venv/Scripts/python.exe <path>` from the repo root:
+Save as `C:\Users\<you>\AppData\Local\Temp\claude\C--projects-Share-Trade\5344d1be-4a15-543c-9357-aef2bed4e1e0\scratchpad\extract_ui.py` (scratchpad, not committed) and run it with `.venv/Scripts/python.exe <path>` from the repo root:
 
 ```python
 """Move index.html's <style> into nocturne.css and its generic helpers into common.js."""

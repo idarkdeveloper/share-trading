@@ -1,4 +1,5 @@
 # Open the Oracle server's dashboard on this laptop through an SSH tunnel.
+# The server's address is read from the TRADING_SERVER_IP setting on this PC (set it once: see docs/runbook.md section 4).
 # The dashboard on the server listens only on the server itself (127.0.0.1:8787); the tunnel forwards
 # http://127.0.0.1:8788 on this laptop to it. Nothing is opened to the internet.
 #
@@ -6,11 +7,19 @@
 # Stop:  close the "Trading Agent tunnel" window (or press Ctrl+C in it).
 
 param(
-    [string]$Server = "130.210.18.7",
+    [string]$Server = $env:TRADING_SERVER_IP,
     [string]$User = "ubuntu",
     [string]$Key = "$HOME\.ssh\oracle_agent",
     [int]$LocalPort = 8788
 )
+
+# The server's address is kept on this PC (an environment variable), not in this file. Stop with a plain sentence if it is missing.
+$parsed = $null
+if ([string]::IsNullOrWhiteSpace($Server) -or $Server.Trim() -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or -not [System.Net.IPAddress]::TryParse($Server.Trim(), [ref]$parsed) -or $parsed.AddressFamily -ne 'InterNetwork') {
+    Write-Error 'The server address is not set on this PC, or it is not a valid address (four numbers with dots, like 203.0.113.10). Set it once by running:  setx TRADING_SERVER_IP "your server address"  then close this window, open a new PowerShell window and run this script again.'
+    exit 1
+}
+$Server = $Server.Trim()
 
 if (-not (Test-Path $Key)) { Write-Error "SSH key not found: $Key"; exit 1 }
 
