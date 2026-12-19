@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from .test_ui import server  # noqa: F401  (fixture)
+
 HERE = Path(__file__).resolve().parent
 HTML = (HERE.parent / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
 
@@ -127,6 +129,8 @@ REVERTS: list[tuple[str, str]] = [
       toast(r1.applied ? "Saved." : "Saved. The higher budget takes effect after 10 minutes.");'''),
     ('''
       if(act === "cancel-max"){ await api("/api/approvals/max-order", {pct: APR.budget.max_order_pct}); toast("The waiting per-order raise is cancelled."); }''', ""),
+    ('const HL_PILL = {ok: "ok", late: "warn", failing: "bad", unknown: "warn", unreadable: "bad", off: ""};', 'const HL_PILL = {ok: "ok", late: "warn", failing: "bad", off: ""};'),
+    ('last ? "Last run " + last.at.replace("T", " ").slice(0, 16) : j && j.unreadable ? "Result file unreadable" : "Not run yet";', 'last ? "Last run " + last.at.replace("T", " ").slice(0, 16) : "Not run yet";'),
 ]
 
 
@@ -136,3 +140,86 @@ def test_nothing_else_in_the_old_page_changed():
         assert text.count(new) == 1, new[:80]
         text = text.replace(new, old)
     assert hashlib.sha256(text.encode("utf-8")).hexdigest() == BEFORE_SHA256
+
+
+# ---- the two health words the engine now sends (stage 9, Task 5) -------------------------------------------------------------
+def test_hl_pill_names_every_status_the_engine_sends():
+    import re
+
+    from trading_agent import health
+    m = re.search(r"const HL_PILL = \{([^}]*)\};", HTML)
+    assert m, "HL_PILL is missing"
+    pills = dict(re.findall(r'(\w+): "(\w*)"', m.group(1)))
+    assert set(pills) == set(health.STATUS_ORDER)                       # a status added to the engine fails here until the page names it
+    assert pills["unknown"] == "warn" and pills["unreadable"] == "bad"
+    assert pills["failing"] == "bad" and pills["late"] == "warn" and pills["ok"] == "ok" and pills["off"] == ""
+
+
+def test_the_integration_note_does_not_say_not_run_yet_for_a_result_it_could_not_read():
+    assert 'j && j.unreadable ? "Result file unreadable" : "Not run yet"' in HTML
+
+
+def _engine_answers(server, tmp_path):
+    """Health reports and /api/integration answers the real engine builds for every state this task adds (fakes, a fixed clock for the
+    reports, the app for the integration answers)."""
+    import json
+    from datetime import datetime, timedelta
+
+    from trading_agent import health, integration, safety
+    from trading_agent.timezones import IST
+    base, app = server
+    sd = app.settings.state_dir
+    sd.mkdir(parents=True, exist_ok=True)
+    app.settings.market, app.settings.data_source, app.settings.watch_source = "in", "nse", "deals"
+
+    class Cal:
+        def is_trading_day(self, d):
+            return d.weekday() < 5
+
+    mon, evening = datetime(2026, 10, 12, 11, 0, tzinfo=IST), datetime(2026, 10, 12, 20, 0, tzinfo=IST)
+    beat = lambda at, **kw: (sd / safety.WATCH_FILE).write_text(json.dumps({"at": at.isoformat(), "every": 60, **kw}))   # noqa: E731
+    reports = [health.report(app.settings, mon, Cal())]                                    # no heartbeat: unknown
+    hostile = "<img src=x onerror=alert(1)> token=abc"
+    health.note_run(sd, "news", ok=False, error=hostile, now=mon)
+    beat(mon - timedelta(seconds=1000), last_error=hostile)                                # failing, hostile error text
+    reports.append(health.report(app.settings, mon, Cal()))
+    beat(mon - timedelta(seconds=400))                                                     # late
+    reports.append(health.report(app.settings, mon, Cal()))
+    beat(evening - timedelta(minutes=2))                                                   # after the close: ok, last seen
+    reports.append(health.report(app.settings, evening, Cal()))
+    (sd / safety.WATCH_FILE).write_bytes(b"\xff\xfe")                                      # unreadable
+    (sd / health.RUNS_FILE).write_bytes(b"{")
+    reports.append(health.report(app.settings, mon, Cal()))
+    (sd / health.RUNS_FILE).unlink()
+    (sd / safety.WATCH_FILE).unlink()
+    ints = []
+    for case, body in (("never run", None), ("unreadable", b"\xff"), ("empty", b""), ("wrong shape", b"[]")):
+        for f in (sd / integration.RESULT_FILE,):
+            f.unlink(missing_ok=True)
+            if body is not None:
+                f.write_bytes(body)
+        ints.append({"case": case, **app.integration()})
+    at = datetime.now(IST).replace(microsecond=0)
+    st = lambda n, ok=True, sk=False: {"name": n, "ok": ok, "ms": 1, "detail": "d <b>x</b>", **({"skipped": True} if sk else {})}   # noqa: E731
+    for case, steps, ok in (("2 passed 5 skipped", [st("a"), st("b")] + [st(f"s{i}", sk=True) for i in range(5)], True),
+                            ("only skipped", [st(f"s{i}", sk=True) for i in range(3)], True),
+                            ("failed and skipped", [st("a"), st("b", ok=False), st("c", sk=True)], False)):
+        (sd / integration.RESULT_FILE).write_text(json.dumps({"at": at.isoformat(), "last_trading_day": "2026-10-09", "ok": ok, "steps": steps}))
+        ints.append({"case": case, **app.integration()})
+    return {"status_order": list(health.STATUS_ORDER), "reports": reports, "integrations": ints}
+
+
+def test_the_old_health_tab_and_integration_line_render_every_status_the_engine_can_send(server, tmp_path):
+    import json
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    answers = _engine_answers(server, tmp_path)
+    seen = {r["status"] for rep in answers["reports"] for r in rep["sources"]}
+    assert {"unknown", "unreadable", "failing", "late", "ok", "off"} <= seen
+    assert {i["case"]: (i["unreadable"], i["counts"]) for i in answers["integrations"]}["unreadable"] == (True, None)
+    f = tmp_path / "answers.json"
+    f.write_text(json.dumps(answers), encoding="utf-8")
+    r = subprocess.run([node, str(HERE / "stage9_health_old_page_harness.js"), str(f)], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr + r.stdout

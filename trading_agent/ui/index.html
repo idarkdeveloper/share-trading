@@ -715,12 +715,12 @@
       const box = $("integ-steps"); if(!box) return;
       const last = j && j.last;
       box.innerHTML = last ? last.steps.map(s => `<span>${esc((s.skipped ? "skipped" : s.ok ? "ok" : "FAILED") + " · " + s.name + " · " + s.ms + " ms · " + s.detail)}</span>`).join("") : "";
-      $("integ-note").textContent = j && j.running ? "Running…" : last ? "Last run " + last.at.replace("T", " ").slice(0, 16) : "Not run yet";
+      $("integ-note").textContent = j && j.running ? "Running…" : last ? "Last run " + last.at.replace("T", " ").slice(0, 16) : j && j.unreadable ? "Result file unreadable" : "Not run yet";
       $("btn-integ").disabled = !!(j && j.running);
     } catch(e){}
   }
   // ---- Health tab: data sources (failing first) and the Groww login counter; read-only, GET /api/health ----
-  const HL_PILL = {ok: "ok", late: "warn", failing: "bad", off: ""};
+  const HL_PILL = {ok: "ok", late: "warn", failing: "bad", unknown: "warn", unreadable: "bad", off: ""};
   const hlTime = (iso) => iso ? new Date(iso).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false}) + " IST" : "never";
   function healthItem(r){
     const facts = [`Last success: ${esc(hlTime(r.last_success))}${r.age ? ` (${esc(r.age)})` : ""}`, r.rows != null ? `Rows: ${esc(r.rows)}` : "", `Feeds: ${esc(r.feeds.join(", "))}`].filter(Boolean);
