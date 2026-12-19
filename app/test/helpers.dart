@@ -1,0 +1,50 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:app/theme/glass.dart';
+import 'package:app/theme/tokens.dart';
+
+Widget wrap(
+  Widget child, {
+  bool reduceEffects = false,
+  bool highContrast = false,
+  bool overlay = false,
+  Size? size,
+}) {
+  final body = overlay
+      ? Navigator(
+          onGenerateRoute: (_) =>
+              MaterialPageRoute<void>(builder: (_) => child),
+        )
+      : child;
+  return MediaQuery(
+    data: MediaQueryData(
+      highContrast: highContrast,
+      size: size ?? const Size(800, 600),
+    ),
+    child: Directionality(
+      textDirection: TextDirection.ltr,
+      child: Localizations(
+        locale: const Locale('en'),
+        delegates: const [
+          DefaultMaterialLocalizations.delegate,
+          DefaultWidgetsLocalizations.delegate,
+        ],
+        child: EffectsScope(
+          reduce: reduceEffects,
+          child: Theme(
+            data: buildTheme(),
+            child: Material(color: Colors.transparent, child: body),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Makes the test window a real phone size, so a 360-wide test lays out at 360. Call before pumpWidget.
+void setScreen(WidgetTester t, Size s) {
+  t.view.physicalSize = s;
+  t.view.devicePixelRatio = 1.0;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+}

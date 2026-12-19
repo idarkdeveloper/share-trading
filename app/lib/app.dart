@@ -1,0 +1,185 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'data/api_client.dart';
+import 'data/cache.dart';
+import 'data/connection_store.dart';
+import 'data/secret_store.dart';
+import 'data/services.dart';
+import 'home/home_screen.dart';
+import 'ideas/ideas_screen.dart';
+import 'more/app_lock.dart';
+import 'more/more_screen.dart';
+import 'more/settings.dart';
+import 'more/unpair.dart';
+import 'pairing/device_key.dart';
+import 'pairing/pair_link.dart';
+import 'pairing/pairing_screen.dart';
+import 'practice/practice_screen.dart';
+import 'search/dictation.dart';
+import 'search/search_screen.dart';
+import 'shell/app_shell.dart';
+import 'stock/stock_screen.dart';
+import 'theme/glass.dart';
+import 'theme/tokens.dart';
+
+/// Everything the app needs from the phone, in one place so tests can swap it.
+class Platform {
+  Platform({
+    SecretStore? secrets,
+    DeviceKey? key,
+    Cache? cache,
+    ConnectionStore? connection,
+    AppSettings? settings,
+    Authenticator? authenticator,
+    Dictation? dictation,
+  }) : secrets = secrets ?? AndroidSecretStore(),
+       key = key ?? BiometricDeviceKey(),
+       cache = cache ?? PrefsCache(),
+       connection = connection ?? ConnectionStore(),
+       settings = settings ?? AppSettings(),
+       authenticator = authenticator ?? PhoneAuthenticator(),
+       dictation = dictation ?? PhoneDictation();
+  final SecretStore secrets;
+  final DeviceKey key;
+  final Cache cache;
+  final ConnectionStore connection;
+  final AppSettings settings;
+  final Authenticator authenticator;
+  final Dictation dictation;
+}
+
+class ShareTradeApp extends StatefulWidget {
+  const ShareTradeApp({super.key, required this.platform});
+  final Platform platform;
+  @override
+  State<ShareTradeApp> createState() => _ShareTradeAppState();
+}
+
+class _ShareTradeAppState extends State<ShareTradeApp> {
+  final _nav = GlobalKey<NavigatorState>();
+  AppServices? _sv;
+  Connection? _conn;
+  bool _ready = false;
+  int _tab = 0;
+  final _shellKey = GlobalKey();
+
+  Platform get p => widget.platform;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  AppServices _build(Connection c) => AppServices(
+    api: ApiClient(api: c.api, actions: c.actions, secret: p.secrets.read),
+    cache: p.cache,
+    secrets: p.secrets,
+    key: p.key,
+    settings: p.settings,
+  );
+
+  Future<void> _boot() async {
+    await p.settings.load();
+    final c = await p.connection.load();
+    final secret = await p.secrets.read();
+    if (c != null && secret != null && secret.isNotEmpty) {
+      _conn = c;
+      _sv = _build(c);
+    }
+    if (mounted) setState(() => _ready = true);
+  }
+
+  void _openStock(String symbol) => _nav.currentState?.push(
+    MaterialPageRoute<void>(builder: (_) => StockScreen(symbol: symbol)),
+  );
+
+  void _openSearch() => _nav.currentState?.push(
+    MaterialPageRoute<void>(
+      builder: (_) => SearchScreen(
+        onOpenStock: _openStock,
+        onGoTo: (i) => setState(() => _tab = i),
+        dictation: p.dictation,
+      ),
+    ),
+  );
+
+  Future<void> _paired(PairLink link) async {
+    final c = (api: link.api, actions: link.server, name: link.name);
+    await p.connection.save(c);
+    setState(() {
+      _conn = c;
+      _sv = _build(c);
+    });
+  }
+
+  Future<void> _unpair() async {
+    final sv = _sv;
+    if (sv != null) await unpairThisPhone(sv, p.connection);
+    setState(() {
+      _sv = null;
+      _conn = null;
+    });
+  }
+
+  Widget _home() {
+    final sv = _sv!;
+    return ServicesScope(
+      services: sv,
+      child: AppShell(
+        key: _shellKey,
+        initialIndex: _tab,
+        onPairAgain: _unpair,
+        onSearch: _openSearch,
+        pages: [
+          HomeScreen(onOpenStock: _openStock),
+          IdeasScreen(onOpenStock: _openStock),
+          PracticeScreen(onOpenStock: _openStock),
+          MoreScreen(
+            deviceName: _conn!.name,
+            serverHost: _conn!.api.host,
+            onUnpair: _unpair,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: p.settings,
+    builder: (context, _) => EffectsScope(
+      reduce: p.settings.reduceEffects,
+      child: MaterialApp(
+        navigatorKey: _nav,
+        title: 'Share Trade',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(),
+        builder: (context, child) => AppLockGate(
+          lockMinutes: p.settings.lockMinutes,
+          authenticator: p.authenticator,
+          child: child!,
+        ),
+        home: !_ready
+            ? const AppGround(child: Center(child: CircularProgressIndicator()))
+            : _sv == null
+            ? AppGround(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: PairingScreen(
+                    secrets: p.secrets,
+                    key_: p.key,
+                    onPaired: _paired,
+                    apiFor: (l) => ApiClient(
+                      api: l.api,
+                      actions: l.server,
+                      secret: p.secrets.read,
+                    ),
+                  ),
+                ),
+              )
+            : _home(),
+      ),
+    ),
+  );
+}

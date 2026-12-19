@@ -1,0 +1,353 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../data/json_read.dart';
+import '../data/services.dart';
+import '../shell/app_shell.dart';
+import '../theme/format.dart';
+import '../theme/glass.dart';
+import '../theme/tokens.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/status_pill.dart';
+import '../widgets/store_view.dart';
+import 'settings.dart';
+
+/// Data health (failing first), the Groww login count, orders, the kill-switch state in words, and the app's settings.
+/// There is no control here that can stop, release or change anything on the server.
+class MoreScreen extends StatelessWidget {
+  const MoreScreen({
+    super.key,
+    required this.deviceName,
+    required this.serverHost,
+    required this.onUnpair,
+  });
+  final String deviceName;
+  final String serverHost;
+  final Future<void> Function() onUnpair;
+
+  static const _order = {'failing': 0, 'late': 1, 'ok': 2, 'off': 3};
+
+  @override
+  Widget build(BuildContext context) {
+    final sv = ServicesScope.of(context);
+    return RefreshIndicator(
+      onRefresh: () => sv.system.refresh(),
+      child: ListenableBuilder(
+        listenable: Listenable.merge([sv.system, sv.settings]),
+        builder: (context, _) {
+          final s = sv.system.state, d = s.data, health = mapAt(d, 'health');
+          final sources = rowsAt(health, 'sources').toList()
+            ..sort(
+              (a, b) => (_order[strAt(a, 'status')] ?? 4).compareTo(
+                _order[strAt(b, 'status')] ?? 4,
+              ),
+            );
+          final logins = mapAt(mapAt(health, 'groww'), 'logins');
+          final halt = mapAt(health, 'halt');
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            children: [
+              if (s.loading) const LinearProgressIndicator(minHeight: 2),
+              screenTitle('More'),
+              freshnessChip(s),
+              const SizedBox(height: 8),
+              if (d == null)
+                EmptyState(emptyText(s), icon: Icons.more_horiz_rounded)
+              else ...[
+                _card(
+                  'Kill switch',
+                  halt == null
+                      ? 'Trading is not stopped.'
+                      : (strAt(halt, 'text') ??
+                            'Trading is stopped. Only the server can undo this.'),
+                  pill: halt == null
+                      ? null
+                      : const StatusPill('STOPPED', color: Tokens.loss),
+                ),
+                const SizedBox(height: 12),
+                _card(
+                  'Groww logins today',
+                  logins == null
+                      ? 'Not available'
+                      : '${numAt(logins, 'sent') ?? notAvailable} of ${numAt(logins, 'limit') ?? notAvailable} token requests used',
+                ),
+                const SizedBox(height: 12),
+                _sources(sources),
+                const SizedBox(height: 12),
+                _orders(rowsAt(d, 'orders')),
+              ],
+              const SizedBox(height: 12),
+              _settings(context, sv),
+              const SizedBox(height: dockClearance),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _card(String title, String body, {Widget? pill}) => Glass(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Tokens.text,
+                ),
+              ),
+            ),
+            ?pill,
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          body,
+          style: const TextStyle(fontSize: 14, color: Tokens.text, height: 1.4),
+        ),
+      ],
+    ),
+  );
+
+  Widget _sources(List<Json> rows) => Glass(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Data health',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: Tokens.text,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (rows.isEmpty)
+          const Text(
+            'No sources listed.',
+            style: TextStyle(fontSize: 14, color: Tokens.muted),
+          ),
+        for (final r in rows)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        strAt(r, 'name') ?? 'Source',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Tokens.text,
+                        ),
+                      ),
+                      if (strAt(r, 'error') != null)
+                        Text(
+                          strAt(r, 'error')!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Tokens.loss,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                StatusPill(
+                  strAt(r, 'status_text') ?? strAt(r, 'status') ?? '?',
+                  color: switch (strAt(r, 'status')) {
+                    'failing' => Tokens.loss,
+                    'late' => Tokens.warning,
+                    'ok' => Tokens.profit,
+                    _ => Tokens.muted,
+                  },
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _orders(List<Json> rows) => Glass(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Order history',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: Tokens.text,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (rows.isEmpty)
+          const Text(
+            'No orders yet.',
+            style: TextStyle(fontSize: 14, color: Tokens.muted),
+          ),
+        for (final o in rows.take(10))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Text(
+              '${(strAt(o, 'side') ?? '?').toUpperCase()} ${strAt(o, 'symbol') ?? 'Unknown'} ×${numAt(o, 'qty') ?? '?'}${o['live'] == true ? '' : '  (practice)'}  ·  ${strAt(o, 'status') ?? 'status not known'}',
+              style: const TextStyle(fontSize: 14, color: Tokens.text),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _settings(BuildContext context, AppServices sv) {
+    final st = sv.settings;
+    return Glass(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'This app',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Tokens.text,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Reduce effects',
+                      style: TextStyle(fontSize: 14, color: Tokens.text),
+                    ),
+                    Text(
+                      'Solid panels instead of glass',
+                      style: TextStyle(fontSize: 12, color: Tokens.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Semantics(
+                label: 'Reduce effects',
+                child: Switch(
+                  value: st.reduceEffects,
+                  onChanged: st.setReduceEffects,
+                ),
+              ),
+            ],
+          ),
+          const Text(
+            'Lock after',
+            style: TextStyle(fontSize: 14, color: Tokens.text),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final m in lockChoices)
+                Semantics(
+                  button: true,
+                  selected: m == st.lockMinutes,
+                  label: 'Lock after $m minutes',
+                  child: ExcludeSemantics(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => st.setLockMinutes(m),
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          minHeight: Tokens.minTouch,
+                          minWidth: Tokens.minTouch,
+                        ),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          color: m == st.lockMinutes
+                              ? Tokens.action
+                              : Colors.transparent,
+                          border: Border.all(
+                            color: m == st.lockMinutes
+                                ? Tokens.action
+                                : Tokens.edge,
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$m min',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: m == st.lockMinutes
+                                ? Tokens.onAction
+                                : Tokens.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Paired with $serverHost as "$deviceName".',
+            style: const TextStyle(fontSize: 12, color: Tokens.muted),
+          ),
+          const SizedBox(height: 4),
+          TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(Tokens.minTouch, Tokens.minTouch),
+              alignment: Alignment.centerLeft,
+            ),
+            onPressed: () async {
+              final yes = await showDialog<bool>(
+                context: context,
+                builder: (c) => AlertDialog(
+                  backgroundColor: Tokens.solid,
+                  title: const Text(
+                    'Unpair this phone?',
+                    style: TextStyle(color: Tokens.text),
+                  ),
+                  content: const Text(
+                    'This phone forgets the server, its key and every saved figure. You will need a new pairing code.',
+                    style: TextStyle(color: Tokens.muted),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(c, false),
+                      child: const Text('Keep'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      child: const Text(
+                        'Unpair',
+                        style: TextStyle(color: Tokens.loss),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+              if (yes == true) await onUnpair();
+            },
+            child: const Text(
+              'Unpair this phone',
+              style: TextStyle(color: Tokens.loss),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

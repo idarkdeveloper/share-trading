@@ -1,0 +1,53 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/tokens.dart';
+import '../widgets/mode_badge.dart';
+
+/// The mode badge and, when wired, Search. The Stop control arrives in stage 4: with no [onStop] none is drawn.
+class TopBar extends StatelessWidget {
+  const TopBar({
+    super.key,
+    required this.badge,
+    required this.modeText,
+    this.onSearch,
+    this.onStop,
+  });
+  final String badge;
+  final String modeText;
+  final VoidCallback? onSearch;
+  final VoidCallback? onStop;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ModeBadge(badge: badge, text: modeText),
+          ),
+        ),
+        if (onSearch != null)
+          IconButton(
+            tooltip: 'Search',
+            constraints: const BoxConstraints(
+              minWidth: Tokens.minTouch,
+              minHeight: Tokens.minTouch,
+            ),
+            onPressed: onSearch,
+            icon: const Icon(Icons.search_rounded, color: Tokens.text),
+          ),
+        if (onStop != null)
+          TextButton(
+            onPressed: onStop,
+            child: const Text(
+              'Stop',
+              style: TextStyle(color: Tokens.loss, fontWeight: FontWeight.w700),
+            ),
+          ),
+      ],
+    ),
+  );
+}
