@@ -13,12 +13,13 @@ from trading_agent.timezones import IST
 
 from .test_canary import Notifier, run  # noqa: F401  (fixtures and helper of the canary tests)
 from .test_canary import s  # noqa: F401
+from .deep_json import DEPTH, MODES, nest, reads_as_damaged, setup_mode
 from .test_stage9_hostile_files import Cal
 
 MON_0930 = datetime(2026, 12, 14, 9, 30, tzinfo=IST)
 MON_0900 = datetime(2026, 12, 14, 9, 0, tzinfo=IST)
 SAT = datetime(2026, 12, 19, 11, 0, tzinfo=IST)
-DEEP = b"[" * 100000 + b"]" * 100000
+DEEP = nest(DEPTH).encode()
 DAMAGED = {"not utf-8": b"\xff\xfe{}", "not json": b"{nope", "empty": b"", "a list": b"[]", "empty object": b"{}", "a number": b"5",
            "null": b"null", "steps not a list": b'{"at": "t", "steps": "x"}', "no steps": b'{"at": "t"}', "deeply nested": DEEP,
            "a string": b'"x"'}
@@ -42,6 +43,31 @@ def test_a_damaged_record_blocks_buys_for_live_paper_and_practice_at_any_hour_ex
     got = ig.buy_block(s, now)
     assert got is not None and got.startswith(ig.DAMAGED_FLAG_TEXT)           # blocked wherever a sound record blocks
     assert "failure record could not be read" in got and "repaired" in got
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_deeply_nested_list_is_a_damaged_record_whatever_the_interpreter_can_parse(s, monkeypatch, mode):
+    """A top-level list is never a failure record: the parser gives up (damaged) or it parses and is the wrong shape (damaged)."""
+    _put(s, nest(setup_mode(mode, monkeypatch)).encode())
+    got = ig.buy_block(s, MON_0930)
+    assert got is not None and got.startswith(ig.DAMAGED_FLAG_TEXT)
+    assert ig.load_flag_state(s.state_dir)[1] is True
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_sound_record_with_a_deeply_nested_key_never_crashes_and_is_judged_by_what_the_interpreter_can_parse(s, monkeypatch, mode):
+    """If the interpreter cannot parse the file it is damaged (buys held, with the damaged reason); if it parses it, it is judged like
+    any other sound record (here: the NSE deals step failed). ``forced`` makes the parser give up, ``shallow`` makes it parse."""
+    depth = setup_mode(mode, monkeypatch)
+    body = b'{"at": "2026-12-14T08:35:00+05:30", "steps": ["NSE deals"], "x": %s}' % nest(depth).encode()
+    _put(s, body)
+    got = ig.buy_block(s, MON_0930)
+    if reads_as_damaged(mode, body.decode()):
+        assert got is not None and got.startswith(ig.DAMAGED_FLAG_TEXT)
+        assert ig.load_flag_state(s.state_dir)[1] is True
+    else:
+        assert got == "pre-market check failed: NSE deals"
+        assert ig.load_flag_state(s.state_dir)[1] is False
 
 
 def test_a_folder_is_damaged_and_says_it_must_be_repaired_by_hand(s):

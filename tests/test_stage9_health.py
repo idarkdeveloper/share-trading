@@ -15,6 +15,7 @@ import pytest
 from trading_agent import groww_logins, health, integration, safety
 from trading_agent.timezones import IST
 
+from .deep_json import MODES, nest, reads_as_damaged, setup_mode
 from .test_ui import _get, server  # noqa: F401  (fixture)
 
 MON_11 = datetime(2026, 10, 12, 11, 0, tzinfo=IST)       # a Monday, market open
@@ -89,12 +90,29 @@ def test_load_tells_a_missing_file_from_an_unreadable_one(tmp_path):
     assert health._load(d) == (None, "unreadable")
     (tmp_path / "plain").write_text("x")
     assert health._load(tmp_path / "plain" / "child.json") == (None, None)      # the parent is a file: nothing is there
-    f.write_text("[" * 200000)                                                  # deeply nested: the parser gives up, we do not
+    f.write_text("[" * 200000)                                                  # never closed: not JSON on any interpreter
     assert health._load(f) == (None, "unreadable")
     f.write_text('{"a": [1]}')
     assert health._load(f) == ({"a": [1]}, None)
     f.write_text('[1]')
     assert health._load(f, list) == ([1], None) and health._load(f) == (None, "unreadable")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_deeply_nested_file_never_crashes_the_loader_and_is_judged_by_what_the_interpreter_can_parse(tmp_path, monkeypatch, mode):
+    """Unparseable here (or forced to be) -> unreadable; parsed -> read like any other content. Wrong shape stays unreadable either way."""
+    depth = setup_mode(mode, monkeypatch)
+    f = tmp_path / "f.json"
+    f.write_text(nest(depth))                                                   # a list: wrong shape for the default (dict) loader
+    assert health._load(f) == (None, "unreadable")
+    text = '{"a": %s}' % nest(depth)
+    f.write_text(text)
+    got = health._load(f)
+    if reads_as_damaged(mode, text):
+        assert got == (None, "unreadable")
+    else:
+        assert got[1] is None and isinstance(got[0], dict) and set(got[0]) == {"a"}
+    assert health._load(f, list) == (None, "unreadable")                        # a dict is the wrong shape for a list loader
 
 
 def test_a_dangling_link_is_unreadable_not_missing(tmp_path):

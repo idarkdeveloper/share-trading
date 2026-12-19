@@ -10,11 +10,12 @@ import pytest
 from trading_agent import circuit, health, safety
 from trading_agent.timezones import IST
 
+from .deep_json import DEPTH, MODES, nest, reads_as_damaged, setup_mode
 from .test_stage9_health import by_id, put, s  # noqa: F401  (fixture)
 from .test_ui import _get, server  # noqa: F401  (fixture)
 
 MON_11 = datetime(2026, 10, 12, 11, 0, tzinfo=IST)
-DEEP = b"[" * 100000 + b"]" * 100000
+DEEP = nest(DEPTH).encode()
 
 
 class Cal:
@@ -98,6 +99,27 @@ def test_an_unreadable_breaker_file_is_said_to_be_unreadable_on_the_nse_deals_ro
     assert row["status"] == "unreadable" and "nse_breaker.json" in row["error"]
 
 
+@pytest.mark.parametrize("mode", MODES)
+def test_a_deeply_nested_breaker_file_is_judged_by_what_the_interpreter_can_parse(s, monkeypatch, mode):
+    """A deeply nested LIST is unreadable on every interpreter (wrong shape if parsed). A degraded breaker file with a deeply nested
+    extra key is unreadable where the parser gives up, and judged like any degraded file (failing, paused) where it parses."""
+    import time
+    depth = setup_mode(mode, monkeypatch)
+    put(s.state_dir / "nse_breaker.json", nest(depth).encode())
+    row = by_id(health.report(s, MON_11, Cal()))["deals"]
+    assert row["status"] == "unreadable" and "nse_breaker.json" in row["error"]
+    assert "nse_degraded" in safety.freshness(s.state_dir, MON_11)
+    now = time.time()
+    text = ('{"name": "nse", "degraded": true, "since": 1, "retry_at": %s, "written": %s, "x": %s}' % (now + 600, now - 5, nest(depth)))
+    put(s.state_dir / "nse_breaker.json", text.encode())
+    row = by_id(health.report(s, MON_11, Cal()))["deals"]
+    assert "nse_degraded" in safety.freshness(s.state_dir, MON_11)
+    if reads_as_damaged(mode, text):
+        assert row["status"] == "unreadable" and "nse_breaker.json" in row["error"]
+    else:
+        assert row["status"] == "failing" and "paused until" in row["backoff"]
+
+
 def test_no_breaker_file_and_a_good_one_are_unchanged(s):
     assert by_id(health.report(s, MON_11, Cal()))["deals"]["status"] != "unreadable"
     import time
@@ -118,7 +140,19 @@ def test_read_degraded_only_changes_for_files_that_used_to_crash(tmp_path):
     assert circuit.read_degraded(f, now=1100.0) is None
     assert circuit.read_degraded(tmp_path / "missing.json") is None
     f.write_bytes(DEEP)
-    assert circuit.read_degraded(f) is None
+    assert circuit.read_degraded(f) is None                                   # a list: None whether the parser gives up or not
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_read_degraded_with_a_deeply_nested_key_is_judged_by_what_the_interpreter_can_parse(tmp_path, monkeypatch, mode):
+    text = '{"degraded": true, "written": 1000.0, "x": %s}' % nest(setup_mode(mode, monkeypatch))
+    f = tmp_path / "b.json"
+    f.write_text(text)
+    got = circuit.read_degraded(f, now=1100.0)
+    if reads_as_damaged(mode, text):
+        assert got is None                                                    # unreadable: not degraded, and no crash
+    else:
+        assert got is not None and got["degraded"] is True                    # judged like any degraded file
 
 
 # ------------------------------------------------------------------------------------------------ L3: no network from the chip

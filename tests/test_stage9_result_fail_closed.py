@@ -12,6 +12,8 @@ import pytest
 from trading_agent import integration as ig
 from trading_agent.timezones import IST
 
+from .deep_json import DEPTH, MODES, force_recursion_error, nest, reads_as_damaged, setup_mode
+
 MON_0930 = datetime(2026, 12, 14, 9, 30, tzinfo=IST)
 MON_0900 = datetime(2026, 12, 14, 9, 0, tzinfo=IST)
 SAT = datetime(2026, 12, 19, 11, 0, tzinfo=IST)
@@ -36,7 +38,7 @@ def _old_load_result(state_dir: Path) -> dict[str, Any] | None:
 
 OK_RES = {"at": MON_0930.replace(hour=8, minute=35).isoformat(), "ok": True, "last_trading_day": "2026-12-11",
           "steps": [{"name": "a", "ok": True, "ms": 1, "detail": ""}, {"name": "b", "ok": True, "skipped": True, "ms": 0, "detail": ""}]}
-DEEP = "[" * 100000 + "]" * 100000
+DEEP = nest(DEPTH)
 DAMAGED: dict[str, Any] = {
     "step_is_a_number": json.dumps({**OK_RES, "steps": [1, {"name": "a", "ok": True, "ms": 1, "detail": ""}]}),
     "step_is_text": json.dumps({**OK_RES, "steps": ["a"]}),
@@ -49,7 +51,6 @@ DAMAGED: dict[str, Any] = {
     "a_list": "[]",
     "not_utf8": b"\xff\xfe{}",
     "deeply_nested": DEEP,
-    "deeply_nested_inside": '{"ok": true, "at": "%s", "steps": [], "x": %s}' % (OK_RES["at"], DEEP),
     "a_folder": "DIR",
 }
 FLAGS: dict[str, Any] = {"noflag": None, "flag": json.dumps({"steps": ["x"], "at": "t"}), "flag_garbage": "{x", "flag_empty": ""}
@@ -72,12 +73,17 @@ def _state(tmp: Path, name: str, result: Any, flag: Any) -> Path:
     return d
 
 
+def _inside(extra: str) -> str:
+    """A result that is otherwise valid (``ok: true``, ``steps: []``) with one extra key holding ``extra``."""
+    return '{"ok": true, "at": "%s", "steps": [], "x": %s}' % (OK_RES["at"], extra)
+
+
 def _old_buy_block(monkeypatch, settings, now):
     with monkeypatch.context() as m:
         m.setattr(ig, "load_result", _old_load_result)
         try:
             return ("ok", ig.buy_block(settings, now))
-        except BaseException as e:           # the old code could crash on a deeply nested file: a crash is not an allowed buy
+        except BaseException as e:           # the old code can crash where the interpreter gives up on deep nesting: not an allowed buy
             return ("crash", type(e).__name__)
 
 
@@ -94,6 +100,39 @@ def test_with_live_orders_on_after_0910_a_damaged_result_blocks_buys_and_marks_t
     assert ig.buy_block(S(d), MON_0930) == "pre-market check has not passed today"
     assert ig.mark_overdue(S(d), None, MON_0930) is True
     assert ig.load_flag(d) is not None                       # the failure flag was written
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_deeply_nested_list_is_damaged_whatever_the_interpreter_can_parse(tmp_path, monkeypatch, mode):
+    """A top-level list is not a result on any interpreter: if the parser gives up it is damaged, if it parses it is the wrong shape."""
+    text = nest(setup_mode(mode, monkeypatch))
+    d = _state(tmp_path, "s", text, None)
+    assert ig.load_result(d) is None and ig.load_result_state(d)[0] is None
+    assert ig.buy_block(S(d), MON_0930) == "pre-market check has not passed today"
+    assert ig.mark_overdue(S(d), None, MON_0930) is True
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_valid_result_with_a_deeply_nested_key_never_crashes_and_is_judged_by_what_the_interpreter_can_parse(tmp_path, monkeypatch, mode):
+    """The rule, on every interpreter: a deeply nested file never crashes the reader; if the interpreter cannot parse it the result
+    reads as damaged (no result, buys blocked, check overdue); if it parses it, it is judged exactly like the same result with a
+    plain value in that key. ``natural`` = what this interpreter does; ``forced`` = the parser gives up; ``shallow`` = it parses."""
+    depth = setup_mode(mode, monkeypatch)
+    text = _inside(nest(depth))
+    damaged = reads_as_damaged(mode, text)
+    d = _state(tmp_path, "deep", text, None)
+    plain = _state(tmp_path, "plain", _inside("1"), None)
+    if damaged:
+        assert ig.load_result(d) is None and ig.load_result_state(d)[0] is None
+        assert ig.buy_block(S(d), MON_0930) == "pre-market check has not passed today"
+        assert ig.mark_overdue(S(d), None, MON_0930) is True
+        assert ig.load_flag(d) is not None                                    # the failure flag was written
+    else:
+        got = ig.load_result(d)
+        assert got is not None and {k: v for k, v in got.items() if k != "x"} == {k: v for k, v in ig.load_result(plain).items() if k != "x"}
+        assert ig.buy_block(S(d), MON_0930) == ig.buy_block(S(plain), MON_0930)
+        assert ig.mark_overdue(S(d), None, MON_0930) == ig.mark_overdue(S(plain), None, MON_0930)
+        assert (ig.load_flag(d) is None) == (ig.load_flag(plain) is None)
 
 
 @pytest.mark.parametrize("case", sorted(DAMAGED))
@@ -120,9 +159,21 @@ def test_the_good_result_is_unchanged_and_the_only_cases_that_became_stricter_ar
     d2 = _state(tmp_path, "nodict", DAMAGED["step_is_a_number"], None)
     assert _old_buy_block(monkeypatch, S(d2), MON_0930) == ("ok", None)       # the old code let this buy through
     assert ig.buy_block(S(d2), MON_0930) is not None                          # the new one does not (deliberate)
-    d3 = _state(tmp_path, "deep", DAMAGED["deeply_nested"], None)
-    assert _old_buy_block(monkeypatch, S(d3), MON_0930)[0] == "crash"          # the old code crashed here
-    assert ig.buy_block(S(d3), MON_0930) is not None
+    d3 = _state(tmp_path, "deep", DAMAGED["deeply_nested"], None)             # a deeply nested LIST: damaged whatever the interpreter does
+    kind, old = _old_buy_block(monkeypatch, S(d3), MON_0930)
+    new = ig.buy_block(S(d3), MON_0930)
+    assert new is not None                                                    # never allowed, never a crash
+    if kind == "ok" and old is not None:
+        assert new == old                                                     # where the old code answered "refused", the answer is the same
+
+
+def test_where_the_parser_gives_up_the_old_code_crashed_and_the_new_one_refuses(tmp_path, monkeypatch):
+    """Forced (so it holds on every interpreter): json.loads raises RecursionError on the deep text. The old code did not catch it."""
+    force_recursion_error(monkeypatch)
+    d = _state(tmp_path, "forced", DEEP, None)
+    assert _old_buy_block(monkeypatch, S(d), MON_0930) == ("crash", "RecursionError")
+    assert ig.buy_block(S(d), MON_0930) == "pre-market check has not passed today"
+    assert ig.mark_overdue(S(d), None, MON_0930) is True
 
 
 def test_paper_and_the_weekend_and_before_0910_are_not_blocked_by_a_damaged_result(tmp_path):
