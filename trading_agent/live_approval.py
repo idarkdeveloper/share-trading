@@ -452,12 +452,12 @@ def api_budget(settings: Any, amount: Any, confirm: Any = None, now: datetime | 
         amount = float(amount)
     except (TypeError, ValueError):
         raise ValueError("enter the budget as a number of rupees") from None
-    cur = read_budget(settings.state_dir, now, settings.live_approval_budget)
-    if amount > cur["budget"]:
+    def raising() -> None:
+        """Run by set_budget inside the budget file's lock, only when the request IS a raise as the file stands at that moment."""
         killswitch.refuse(settings.state_dir, "raise the approvals budget")   # stopped means no new risk; lowering stays allowed
         if str(confirm or "").strip().upper() != "RAISE":
             raise ValueError("To raise the budget, type RAISE to confirm. It takes effect after 10 minutes.")
-    r = set_budget(settings.state_dir, amount, now, settings.live_approval_budget)
+    r = set_budget(settings.state_dir, amount, now, settings.live_approval_budget, on_raise=raising)
     return {**r, "budget": read_budget(settings.state_dir, now, settings.live_approval_budget)}
 
 
@@ -475,12 +475,12 @@ def api_max_order(settings: Any, pct: Any, confirm: Any = None, now: datetime | 
         raise ValueError("enter the per-order limit as a percent of the budget") from None
     if not (0 < pct <= HARD_MAX_ORDER_PCT):
         raise ValueError(f"the per-order limit must be above 0 and at most {HARD_MAX_ORDER_PCT:g}% of the budget")
-    cur = read_budget(settings.state_dir, now, settings.live_approval_budget)
-    if pct > cur["max_order_pct"]:
+    def raising() -> None:
+        """Run by set_max_order_pct inside the budget file's lock, only when the request IS a raise as the file stands at that moment."""
         killswitch.refuse(settings.state_dir, "raise the per-order limit")   # stopped means no new risk; lowering stays allowed
         if str(confirm or "").strip().upper() != "RAISE":                      # the same word rule as the budget's
             raise ValueError("To raise the per-order limit, type RAISE to confirm. It takes effect after 10 minutes.")
-    r = set_max_order_pct(settings.state_dir, pct, now, settings.live_approval_budget)
+    r = set_max_order_pct(settings.state_dir, pct, now, settings.live_approval_budget, on_raise=raising)
     return {**r, "budget": read_budget(settings.state_dir, now, settings.live_approval_budget)}
 
 

@@ -208,6 +208,13 @@ class BudgetUnreadable(ValueError):
         self.path = path
 
 
+def _parse_aware(s: Any) -> datetime | None:
+    """A time WITH a time zone, else None. A waiting raise whose time has no zone cannot be compared with the clock: the budget file
+    that holds one counts as damaged (buys off) instead of crashing the comparison."""
+    at = _parse(s)
+    return at if at is not None and at.utcoffset() is not None else None
+
+
 def _valid_budget_file(d: dict[str, Any]) -> bool:
     for key, top in (("budget", None), ("max_order_pct", HARD_MAX_ORDER_PCT)):
         if key in d:
@@ -216,11 +223,11 @@ def _valid_budget_file(d: dict[str, Any]) -> bool:
                 return False
     pr = d.get("pending_raise")
     if pr is not None:
-        if not isinstance(pr, dict) or _num(pr.get("amount")) in (None, 0) or (_num(pr.get("amount")) or 0) < 0 or _parse(pr.get("effective_at")) is None:
+        if not isinstance(pr, dict) or _num(pr.get("amount")) in (None, 0) or (_num(pr.get("amount")) or 0) < 0 or _parse_aware(pr.get("effective_at")) is None:
             return False
     pm = d.get("pending_max_order_raise")      # a raise of the per-order limit that is waiting; files from before it have none
     if pm is not None:
-        if not isinstance(pm, dict) or (_num(pm.get("pct")) or 0) <= 0 or _parse(pm.get("effective_at")) is None:
+        if not isinstance(pm, dict) or (_num(pm.get("pct")) or 0) <= 0 or _parse_aware(pm.get("effective_at")) is None:
             return False
     return True
 
@@ -233,33 +240,38 @@ def read_budget(state_dir: Path, now: datetime, default: float = DEFAULT_BUDGET)
     budget; one that cannot be read, or holds impossible values, raises ``BudgetUnreadable`` (and is left alone)."""
     path = Path(state_dir) / BUDGET_FILE
     with _locked(path):
-        try:
-            d = _read(path, strict=True)
-        except OffersUnreadable:
-            raise BudgetUnreadable(path) from None
-        if not _valid_budget_file(d):
-            raise BudgetUnreadable(path)
-        d.setdefault("budget", float(default))
-        d.setdefault("max_order_pct", HARD_MAX_ORDER_PCT)
-        pr = d.get("pending_raise")
-        if isinstance(pr, dict):
-            at = _parse(pr.get("effective_at"))
-            if at is not None and at <= now:
-                d["budget"] = float(pr["amount"])
-                d["pending_raise"] = None
-                atomic_write(path, json.dumps(d))
-        pm = d.get("pending_max_order_raise")
-        if isinstance(pm, dict):
-            at = _parse(pm.get("effective_at"))
-            if at is not None and at <= now:
-                want = float(pm["pct"])
-                got = min(want, HARD_MAX_ORDER_PCT)      # the cap is checked again now, whatever the file says
-                d["max_order_pct"] = got
-                d["pending_max_order_raise"] = None
-                d["max_order_raise_note"] = None if got == want else (
-                    f"A waiting raise of the per-order limit to {want:g}% of the budget came due, but {got:g}% is the most allowed "
-                    f"(the cap is checked again when the wait ends), so {got:g}% was applied.")
-                atomic_write(path, json.dumps(d))
+        return _read_budget_locked(path, now, default)
+
+
+def _read_budget_locked(path: Path, now: datetime, default: float) -> dict[str, Any]:
+    """``read_budget`` for a caller that already holds the budget file's lock (so it can decide and write in one hold of it)."""
+    try:
+        d = _read(path, strict=True)
+    except OffersUnreadable:
+        raise BudgetUnreadable(path) from None
+    if not _valid_budget_file(d):
+        raise BudgetUnreadable(path)
+    d.setdefault("budget", float(default))
+    d.setdefault("max_order_pct", HARD_MAX_ORDER_PCT)
+    pr = d.get("pending_raise")
+    if isinstance(pr, dict):
+        at = _parse_aware(pr.get("effective_at"))
+        if at is not None and at <= now:
+            d["budget"] = float(pr["amount"])
+            d["pending_raise"] = None
+            atomic_write(path, json.dumps(d))
+    pm = d.get("pending_max_order_raise")
+    if isinstance(pm, dict):
+        at = _parse_aware(pm.get("effective_at"))
+        if at is not None and at <= now:
+            want = float(pm["pct"])
+            got = min(want, HARD_MAX_ORDER_PCT)      # the cap is checked again now, whatever the file says
+            d["max_order_pct"] = got
+            d["pending_max_order_raise"] = None
+            d["max_order_raise_note"] = None if got == want else (
+                f"A waiting raise of the per-order limit to {want:g}% of the budget came due, but {got:g}% is the most allowed "
+                f"(the cap is checked again when the wait ends), so {got:g}% was applied.")
+            atomic_write(path, json.dumps(d))
     d["budget"] = float(d["budget"])
     d["max_order_pct"] = min(float(d["max_order_pct"]), HARD_MAX_ORDER_PCT)
     d["max_order"] = round(d["budget"] * d["max_order_pct"] / 100.0, 2)
@@ -272,17 +284,27 @@ def read_budget(state_dir: Path, now: datetime, default: float = DEFAULT_BUDGET)
     return d
 
 
-def set_budget(state_dir: Path, amount: float, now: datetime, default: float = DEFAULT_BUDGET) -> dict[str, Any]:
-    """Lower: at once. Raise: after RAISE_DELAY_S. Returns {"applied": bool, "effective_at": iso | None}."""
+def set_budget(state_dir: Path, amount: float, now: datetime, default: float = DEFAULT_BUDGET, *,
+               on_raise: Callable[[], None] | None = None) -> dict[str, Any]:
+    """Lower: at once. Raise: after RAISE_DELAY_S. Returns {"applied": bool, "effective_at": iso | None}.
+
+    Whether this is a raise is decided ONCE, here, against the budget as it stands while the file is locked (a waiting raise that has
+    come due is applied first). ``on_raise`` is called inside that same hold of the lock, before anything is written, only when the
+    request is a raise; it does the stop check and the typed-word check of the caller and raises to refuse. So a request that looked
+    like "the same value" or lower when it was sent, but is a raise once another change has landed, cannot leave a waiting raise
+    that had no word and no stop check. Only ``live_approval.api_budget`` calls this in the product (a test guards that)."""
     amount = float(amount)
     if not (amount > 0 and math.isfinite(amount)):
         raise ValueError("the budget must be a positive amount")
-    cur = read_budget(state_dir, now, default)
     path = Path(state_dir) / BUDGET_FILE
     with _locked(path):
+        cur = _read_budget_locked(path, now, default)
+        raising = amount > cur["budget"]
+        if raising and on_raise is not None:
+            on_raise()
         d = _read(path)
         d.setdefault("max_order_pct", HARD_MAX_ORDER_PCT)
-        if amount <= cur["budget"]:
+        if not raising:
             d["budget"], d["pending_raise"] = amount, None
             atomic_write(path, json.dumps(d))
             return {"applied": True, "effective_at": None}
@@ -293,19 +315,24 @@ def set_budget(state_dir: Path, amount: float, now: datetime, default: float = D
         return {"applied": False, "effective_at": at}
 
 
-def set_max_order_pct(state_dir: Path, pct: float, now: datetime, default: float = DEFAULT_BUDGET) -> dict[str, Any]:
+def set_max_order_pct(state_dir: Path, pct: float, now: datetime, default: float = DEFAULT_BUDGET, *,
+                      on_raise: Callable[[], None] | None = None) -> dict[str, Any]:
     """Lower (or the same): at once, and a waiting raise is cancelled. Raise: after RAISE_DELAY_S, whoever asks. Never above
-    HARD_MAX_ORDER_PCT. Returns {"applied": bool, "effective_at": iso | None}."""
+    HARD_MAX_ORDER_PCT. Returns {"applied": bool, "effective_at": iso | None}. ``on_raise`` works as for ``set_budget``: called
+    once, inside the lock, only when this is a raise as the file stands now."""
     pct = float(pct)
     if not (0 < pct <= HARD_MAX_ORDER_PCT):
         raise ValueError(f"the per-order limit must be above 0 and at most {HARD_MAX_ORDER_PCT:g}% of the budget")
-    cur = read_budget(state_dir, now, default)
     path = Path(state_dir) / BUDGET_FILE
     with _locked(path):
+        cur = _read_budget_locked(path, now, default)
+        raising = pct > cur["max_order_pct"]
+        if raising and on_raise is not None:
+            on_raise()
         d = _read(path)
         d.setdefault("budget", float(default))
         d.pop("max_order_raise_note", None)
-        if pct <= cur["max_order_pct"]:
+        if not raising:
             d["max_order_pct"], d["pending_max_order_raise"] = pct, None
             atomic_write(path, json.dumps(d))
             return {"applied": True, "effective_at": None}
