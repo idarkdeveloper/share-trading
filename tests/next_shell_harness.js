@@ -1377,6 +1377,9 @@ check("source scan, by mutation: every way to send from the System health page f
     "the health route built from pieces in another page": put("pages/overview.js", base["pages/overview.js"] + '\nvar u = "/api/" + "health";\n')
   });
   for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  const real = base["pages/health-model.js"];   // and the same one-line cases added to the real model file (not the stub): each must fail on its own line
+  for (const [name, target, line] of cases) if (target !== "service") assert.notDeepStrictEqual(postProblems(put("pages/health-model.js", real + "\n" + line + "\n")), [], name + " (the real model file)");
+  assert.deepStrictEqual(postProblems(put("pages/health-model.js", real)), []);
   for (const [name, code] of Object.entries(BYPASS_PAGE)) {
     assert.notDeepStrictEqual(postProblems(add("pages/health.js", code)), [], name + " (page, outside the block)");
     assert.notDeepStrictEqual(postProblems(add(svc, code)), [], name + " (service)");
@@ -1387,10 +1390,10 @@ check("source scan, by mutation: every way to send from the System health page f
   assert.notDeepStrictEqual(postProblems(add(svc, 'var note = "reads /api/screen-x is another name";')), [], "a health service names no other address");
   assert.deepStrictEqual(postProblems(add(API_CLIENT, "// the health page's reads are made by services/health-service.js")), []);
 });
-check("shell: the health service loads after the Api client and before the app that uses it, once", () => {
+check("shell: the health service and model load after what they use and before the gallery, once each", () => {
   const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
-  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/screener-service.js", "services/health-service.js", "state/loader.js", "app.js"];
-  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/health-service.js\"").length - 1, 1);
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/screener-service.js", "services/health-service.js", "state/loader.js", "app.js", "pages/screener.js", "pages/health-model.js", "pages/gallery.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/health-service.js\"").length - 1, 1); assert.strictEqual(html.split("/health-model.js\"").length - 1, 1);
 });
 check("shell: the Screener's service, model, table and page load after what they use and before the pages that use them", () => {
   const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };

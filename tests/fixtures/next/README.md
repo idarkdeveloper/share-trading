@@ -353,3 +353,39 @@ Markup (`<img src=x onerror=alert(1)>`) is in one company name, one industry and
 - A company figure while a price read is held: `ScreenerService._fill` reads the figures only after every price, so no P/E or market cap exists in `pending`.
 - A reason for a list that is slow to fill, a stock count other than `total`, a "last updated" per stock (only `as_of`, the day of the newest bar).
 - A TradingView Summary the page may show: the engine sends it (`tv_summary`, `tv_summary_label`) and the page drops it by design.
+
+## The System health fixture (`health.json`, stage 9 part B)
+
+One file, one key per state of the page. Each state holds the four reads of the page and the shell's shared state read: `health` (`GET /api/health`, `App.health`), `freshness` (`GET /api/freshness`,
+`App.freshness`), `integration` (`GET /api/integration`, `App.integration`), `approvals` (`GET /api/approvals`, `App.approvals("state")`, with `LIVE_APPROVAL` on and the paper scorecard replaced by a fixed invented
+one) and `state` (`App.snapshot()` cut to `now`, `halt`, `day_brake`, `live_orders` and the two saved-file switches the page does not use). `tests/next_health_answers.py` builds each state in its own folder, with the
+files the real watch service, pre-market check and Groww login code write, and reads them back through the engine's own answers; every clock is fixed (Tuesday 15 Dec 2026, 11:00 IST, or 20:00 the same day), the NSE holiday list
+is loaded empty, nothing is waited on, and a temp folder in an engine text is written as `state`. `tests/test_next_health.py` rebuilds the file and compares it to the last digit (`tests/next_fixture_compare.py`), on
+any date, with a Groww client, the AI and the kill switch trip-wired and the network guard on. A failed read is the `{"__error": {status, message}}` form of the other fixtures.
+To rebuild it on purpose: `python -m tests.next_health_answers`.
+
+| key | what it is |
+|---|---|
+| `healthy` | every source ok, the watch seen 40 s ago, the pre-market check passed at 08:35 (11 passed, 1 skipped: the paid Claude step is off) |
+| `late` | the deals and the news sources last worked three hours ago: two rows `late`, `needs_you` 2 |
+| `failing` | the NSE circuit breaker is paused (a back-off on every NSE row, each `failing`), and the BSE deals source recorded a failure |
+| `unknown` | market open, no heartbeat file: the watch row and `watch_status` are `unknown` |
+| `never_run` | BSE announcements never ran on this machine: `unknown`, with the engine's sentence |
+| `unreadable` | the heartbeat and the pre-market result are damaged: both rows `unreadable`; `watch_status` `unreadable`; the integration answer `unreadable: true` and `last: null` |
+| `runs_unreadable` | `source_runs.json` is damaged: ten rows `unreadable` |
+| `closed_seen`, `closed_dead` | 20:00, heartbeat 2 minutes old ("Market closed. Last seen 19:58 IST (2 min ago)."), and 6 hours old (`late`, "No heartbeat since 14:00 IST (6 h ago). ...") |
+| `halted` | `state/HALT` written, and a waiting raise of the budget that the engine cancelled when the budget was read (`raise_cancelled_note`) |
+| `day_brake`, `day_brake_unknown` | live orders on (settings only; the app has its own practice broker): the brake on at 3.8 %, and the brake that cannot be measured (`unknown: true`) |
+| `damaged_money` | `live_budget.json` cannot be read: `buys_off` and `budget.unreadable` in the engine's words |
+| `canary_failed`, `canary_skipped`, `canary_unreadable`, `damaged_flag` | the pre-market check failed (failure record written by `integration.set_flag`: `canary` holds buys), passed with five steps skipped (7 passed, 5 skipped), its result file damaged, and its failure record damaged (a folder: buys held, the row `unreadable`) |
+| `token_times`, `token_expired` | Groww configured, only the saved token's times known (valid, and expired), no login sent today |
+| `logins_amber`, `logins_red`, `logins_stopped` | 110, 141 and 146 token requests today (the engine's levels `amber`, `red`, `stopped`); `stopped` makes the Groww row `failing` |
+| `logins_unreadable`, `logins_skipped_lines` | the login log cannot be read (`unreadable` true), and a log with two lines that are not entries (`skipped_lines` 2) |
+| `logins_this_process` | the log reads fine but this process could not write a request down: `this_process.uncounted` true and the engine's note |
+| `cooldown` | Groww refused a login: token requests paused until 11:40 IST |
+| `nothing_recorded` | an empty state folder: two rows `unknown`, fourteen `late`, one `ok` (the NSE daily file, "none needed is normal"), `needs_you` 16; the pre-market line "Integration: not run yet" |
+| `hostile` | markup in the places the engine copies text from a file: a step detail, a failure record, a source's error, the stop's author |
+| `failed_reads` | HAND-MADE: every read failed (the shell's own failed-read shape; nothing from the engine) |
+| `unknown_status`, `fields_missing` | HAND-MADE variants of `healthy`, each carrying `__variant`: a status word a newer engine might send (`quarantined`, `paused`), and answers with fields the engine normally sends removed |
+
+What the engine does not supply, so the page shows "Not available" or nothing: a time of last success for a source that never ran, a day brake figure when the brake cannot be measured, a token's age in a word the page could not make (it uses the engine's `age`).

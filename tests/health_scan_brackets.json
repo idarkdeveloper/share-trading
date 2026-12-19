@@ -12,7 +12,15 @@
   ]
  },
  "pages/health-model.js": {
-  "outside": [],
+  "outside": [
+   "LEVEL[level]",
+   "LINE_TONE[level]",
+   "STATUS[k]",
+   "STATUS[word]",
+   "by[key]",
+   "c[k]",
+   "list[i]"
+  ],
   "block": [
    "IDEV[name]"
   ]
