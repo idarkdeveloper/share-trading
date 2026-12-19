@@ -152,25 +152,31 @@ def test_a_same_value_request_racing_a_lowering_never_leaves_a_waiting_raise(tmp
     """Thread A posts the current budget with no word; thread B lowers it. If B lands first, A is a raise and must be refused
     (no word / stopped). Whatever the order, no waiting raise may exist at the end. Many rounds, started together."""
     monkeypatch.setattr(la, "effective_mode", lambda st: "live")
-    leftovers, errors = [], []
+    leftovers, errors, wrong = [], [], []
     for rnd in range(300):
         st = _round(tmp_path, rnd, halted)
         _race(partial(la.api_budget, st, 100_000, None, now=NOW), partial(la.api_budget, st, 50_000, None, now=NOW), errors)
-        if json.loads((st.state_dir / lo.BUDGET_FILE).read_text()).get("pending_raise") is not None:
+        body = json.loads((st.state_dir / lo.BUDGET_FILE).read_text())
+        if body.get("pending_raise") is not None:
             leftovers.append(rnd)
-    assert errors == [] and leftovers == []
+        if lo.read_budget(st.state_dir, NOW + timedelta(days=3))["budget"] != 50_000 or body.get("budget") != 50_000:
+            wrong.append((rnd, body.get("budget")))       # the final figure is the lowered one, never the raised one (even after the wait)
+    assert errors == [] and leftovers == [] and wrong == []
 
 
 @pytest.mark.parametrize("halted", [False, True])
 def test_the_same_for_the_per_order_limit(tmp_path, monkeypatch, halted):
     monkeypatch.setattr(la, "effective_mode", lambda st: "live")
-    leftovers, errors = [], []
+    leftovers, errors, wrong = [], [], []
     for rnd in range(300):
         st = _round(tmp_path, rnd, halted)
         _race(partial(la.api_max_order, st, 20, None, now=NOW), partial(la.api_max_order, st, 5, None, now=NOW), errors)
-        if json.loads((st.state_dir / lo.BUDGET_FILE).read_text()).get("pending_max_order_raise") is not None:
+        body = json.loads((st.state_dir / lo.BUDGET_FILE).read_text())
+        if body.get("pending_max_order_raise") is not None:
             leftovers.append(rnd)
-    assert errors == [] and leftovers == []
+        if lo.read_budget(st.state_dir, NOW + timedelta(days=3))["max_order_pct"] != 5 or body.get("max_order_pct") != 5:
+            wrong.append((rnd, body.get("max_order_pct")))   # the final limit is the lowered percentage, never the raised one
+    assert errors == [] and leftovers == [] and wrong == []
 
 
 def test_a_raise_decided_late_still_needs_the_word_and_the_stop_check(s):
