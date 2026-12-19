@@ -419,7 +419,11 @@ def test_settings_defaults_and_the_validated_writer(s):
     from trading_agent.broker import LocalPaperBroker
     app = App(s, broker=LocalPaperBroker(s.state_dir / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0),
               dotenv=s.state_dir / ".env_int")
-    out = app.update_settings({"integration_check": False, "integration_claude": "true"})
+    from trading_agent.ui import NeedsWord
+    with pytest.raises(NeedsWord) as needed:   # the pre-market check is a safeguard: switching it off needs OFF
+        app.update_settings({"integration_check": False, "integration_claude": "true"})
+    assert needed.value.word == "OFF" and s.integration_check is True and not (s.state_dir / ".env_int").exists()
+    out = app.update_settings({"integration_check": False, "integration_claude": "true", "confirm_off": "OFF"})
     assert out == {"INTEGRATION_CHECK": "false", "INTEGRATION_CLAUDE": "true"}
     assert s.integration_check is False and s.integration_claude is True
     env = (s.state_dir / ".env_int").read_text()

@@ -262,3 +262,540 @@ def test_judged_is_immutable_and_comparable():
         j.auto_on = False  # type: ignore[misc]
     assert replace(j, auto_on=False) == Judged(False, ("PLEDGE_FILTER",))
     assert config.SAFEGUARDS is SAFEGUARDS
+
+
+# =====================================================================================================================
+# Task 2: POST /api/settings over the real handler (fakes only). Stopped means no new risk (D1); the word OFF (D3).
+# =====================================================================================================================
+import json  # noqa: E402
+import threading  # noqa: E402
+
+from tests.test_ui import (LIVE_ENV, REAL_ORDERS_REFUSAL, _env_text, _get, _live_env, _post,  # noqa: E402,F401
+                           server)
+from trading_agent import killswitch  # noqa: E402
+from trading_agent.ui import App, make_server  # noqa: E402
+
+OFF_REFUSAL_START = "This save switches off "
+RELEASE_HINT = "Release with: python -m trading_agent kill-switch --release"
+HALT_START = "HALT is set"
+
+
+def _halt(app, raw: bytes | None = None):
+    d = app.settings.state_dir
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "HALT").write_bytes(raw if raw is not None else json.dumps(
+        {"at": "2026-12-19T04:00:00+00:00", "by": "test", "cancel_gtt": False}).encode())
+
+
+def _save(base, body):
+    return _post(base + "/api/settings", body)
+
+
+def _file_weak_text(key):
+    return f"{key}={_weak(key)}\n"
+
+
+@pytest.fixture
+def offline_app(settings):
+    app = App(settings, dotenv=None)
+    srv = make_server(app, port=0)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}", app
+    srv.shutdown()
+    srv.server_close()
+
+
+def _memory(app, key):
+    return getattr(app.settings, SAFEGUARDS[key].setting)
+
+
+def _body(key, safe: bool):
+    return {SAFEGUARDS[key].setting: SAFEGUARDS[key].safe if safe else not SAFEGUARDS[key].safe}
+
+
+# ---- the word OFF -------------------------------------------------------------------------------------------------
+
+# Mutation killed: confirm_off compared after .strip() or .upper() (" OFF", "off", "OFF " would pass).
+@pytest.mark.parametrize("word", ["off", " OFF", "Off", "OFF ", "OFF\n", "\tOFF", "REAL", "ENABLE", "RAISE", "HALT",
+                                  "", None, True, 1, ["OFF"], "ＯＦＦ", "0FF"])
+def test_a_safeguard_off_needs_the_exact_word(server, word):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    before = _env_text(env)
+    body = {"price_band_filter": False}
+    if word is not None:
+        body["confirm_off"] = word
+    status, j = _save(base, body)
+    assert status == 400 and j["needs_word"] == "OFF", (word, j)
+    assert j["error"].startswith(OFF_REFUSAL_START) and "Type OFF" in j["error"] and "the price-band filter" in j["error"]
+    assert _env_text(env) == before and app.settings.price_band_filter is True
+
+
+def test_the_exact_word_lets_it_through_and_is_not_written_to_the_file(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    status, j = _save(base, {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 200 and j["applied"] == {"PRICE_BAND_FILTER": "false"}
+    text = _env_text(env)
+    assert "PRICE_BAND_FILTER=false" in text and "confirm_off" not in text.lower() and "=OFF" not in text
+    assert app.settings.price_band_filter is False
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_every_safeguard_needs_the_word_to_reach_its_less_safe_position(server, key):
+    base, app = server
+    env = _live_env(app, text=f"MARKET=in\n{key}={_safe(key)}\n")
+    setattr(app.settings, SAFEGUARDS[key].setting, SAFEGUARDS[key].safe)
+    before = _env_text(env)
+    status, j = _save(base, _body(key, safe=False))
+    assert status == 400 and j["needs_word"] == "OFF" and SAFEGUARDS[key].label in j["error"], j
+    assert _env_text(env) == before and _memory(app, key) is SAFEGUARDS[key].safe
+    status, j = _save(base, {**_body(key, safe=False), "confirm_off": "OFF"})
+    assert status == 200 and j["applied"] == {key: _weak(key)}
+    assert _memory(app, key) is (not SAFEGUARDS[key].safe)
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_switching_a_safeguard_on_needs_nothing(server, key):
+    base, app = server
+    env = _live_env(app, text=f"MARKET=in\n{key}={_weak(key)}\n")
+    setattr(app.settings, SAFEGUARDS[key].setting, not SAFEGUARDS[key].safe)
+    status, j = _save(base, _body(key, safe=True))
+    assert status == 200 and j["applied"] == {key: _safe(key)}, j
+    assert f"{key}={_safe(key)}" in _env_text(env)
+
+
+def test_market_to_us_needs_the_word(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    before = _env_text(env)
+    status, j = _save(base, {"market": "us"})
+    assert status == 400 and j["needs_word"] == "OFF" and "switching the market to US" in j["error"]
+    assert _env_text(env) == before and app.settings.market == "in"
+    status, j = _save(base, {"market": "us", "confirm_off": "OFF"})
+    assert status == 200 and app.settings.market == "us"
+    status, j = _save(base, {"market": "in"})   # back to the safe market needs nothing
+    assert status == 200 and app.settings.market == "in"
+
+
+# Mutation killed: the word judged from the request (any safeguard key present) instead of the saved file.
+def test_the_word_is_judged_from_the_file_not_the_request(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\nPRICE_BAND_FILTER=false\n")
+    app.settings.price_band_filter = False
+    status, j = _save(base, {"price_band_filter": False, "bse_deals": False})
+    assert status == 200, j
+    assert "BSE_DEALS=false" in _env_text(env)
+
+
+def test_a_save_that_moves_one_safeguard_safe_and_another_unsafe_needs_the_word_for_the_unsafe_one(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\nPRICE_BAND_FILTER=false\nPLEDGE_FILTER=true\n")
+    app.settings.price_band_filter = False
+    before = _env_text(env)
+    status, j = _save(base, {"price_band_filter": True, "pledge_filter": False})
+    assert status == 400 and j["needs_word"] == "OFF" and "the pledge filter" in j["error"]
+    assert "price-band" not in j["error"] and _env_text(env) == before and app.settings.price_band_filter is False
+    status, j = _save(base, {"price_band_filter": True, "pledge_filter": False, "confirm_off": "OFF"})
+    assert status == 200
+    text = _env_text(env)
+    assert "PRICE_BAND_FILTER=true" in text and "PLEDGE_FILTER=false" in text
+
+
+def test_the_refusal_names_every_safeguard_it_would_switch_off(server):
+    base, app = server
+    _live_env(app, text="MARKET=in\n")
+    status, j = _save(base, {"price_band_filter": False, "asm_gsm_filter": False, "groww_sell_t1": True})
+    assert status == 400 and j["needs_word"] == "OFF"
+    for label in ("the price-band filter", "the ASM/GSM filter", "the T1 guard"):
+        assert label in j["error"]
+
+
+def test_the_old_pages_whole_save_needs_no_word_for_an_unrelated_change(server):
+    """The body the old page builds (every field of its dialog, from a snapshot): only an email time differs."""
+    base, app = server
+    _live_env(app, text="MARKET=in\n")
+    _, st = _get(base + "/api/state")
+    s = st["settings"]
+    whole = {k: s[k] for k in ("bse_deals", "flows_breadth", "price_band_filter", "asm_gsm_filter",
+                               "results_blackout_filter", "pledge_filter", "integration_check", "groww_gtt_stops",
+                               "groww_ddpi_confirmed", "groww_sell_t1", "telegram_alerts", "telegram_commands",
+                               "digest_morning_on", "digest_evening_on", "digest_writer", "digest_bulletin",
+                               "digest_charts", "market", "integration_claude")}
+    whole.update(digest_morning="07:30", digest_evening=s["digest_evening"], notify_email_to="a@example.com")
+    status, j = _save(base, whole)
+    assert status == 200, j
+    status, j = _save(base, {**whole, "pledge_filter": False})   # the same body with one filter unticked
+    assert status == 400 and j["needs_word"] == "OFF"
+
+
+def test_a_save_that_writes_nothing_is_never_refused_even_while_stopped_and_never_needs_a_word(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\nPRICE_BAND_FILTER=false\nAUTO_TRADE=false\n")
+    app.settings.price_band_filter = False
+    for halted in (False, True):
+        if halted:
+            _halt(app)
+        data = env.read_bytes()
+        status, j = _save(base, {"price_band_filter": False, "auto_trade": False})
+        assert status == 200 and env.read_bytes() == data, (halted, j)
+        status, j = _save(base, {})
+        assert status == 200 and env.read_bytes() == data
+
+
+# ---- the REAL word is not weakened, and the two words together ----------------------------------------------------
+
+def test_needs_word_reaches_the_page_for_real_and_for_off_and_the_shape_is_otherwise_unchanged(server):
+    base, app = server
+    _live_env(app)
+    status, j = _save(base, {"auto_trade": True})
+    assert status == 400 and j == {"error": REAL_ORDERS_REFUSAL, "needs_word": "REAL"}
+    status, j = _save(base, {"auto_trade": True, "confirm_real": "REAL", "price_band_filter": False})
+    assert status == 400 and set(j) == {"error", "needs_word"} and j["needs_word"] == "OFF"
+    status, j = _save(base, {"bse_deals": "maybe"})   # an ordinary 400 carries no needs_word
+    assert status == 400 and set(j) == {"error"}
+
+
+def test_both_words_when_both_are_needed(server):
+    base, app = server
+    env = _live_env(app, auto="true")
+    data = env.read_bytes()
+    body = {"pledge_filter": False}
+    status, j = _save(base, body)
+    assert status == 400 and j["needs_word"] == "REAL" and j["error"] == REAL_ORDERS_REFUSAL
+    status, j = _save(base, {**body, "confirm_off": "OFF"})   # OFF alone does not stand in for REAL
+    assert status == 400 and j["needs_word"] == "REAL"
+    status, j = _save(base, {**body, "confirm_real": "REAL"})
+    assert status == 400 and j["needs_word"] == "OFF"
+    assert env.read_bytes() == data and app.settings.pledge_filter is True
+    status, j = _save(base, {**body, "confirm_real": "REAL", "confirm_off": "OFF"})
+    assert status == 200 and "PLEDGE_FILTER=false" in _env_text(env)
+
+
+@pytest.mark.parametrize("real", ["real", " REAL", "REAL ", "", None, "OFF"])
+def test_the_real_word_is_still_exact_when_off_is_given(server, real):
+    base, app = server
+    env = _live_env(app, auto="true")
+    data = env.read_bytes()
+    body = {"pledge_filter": False, "confirm_off": "OFF"}
+    if real is not None:
+        body["confirm_real"] = real
+    status, j = _save(base, body)
+    assert status == 400 and j["needs_word"] == "REAL" and env.read_bytes() == data
+
+
+def test_a_save_that_only_arms_still_needs_real_not_off(server):
+    base, app = server
+    _live_env(app)
+    status, j = _save(base, {"auto_trade": True, "confirm_off": "OFF"})
+    assert status == 400 and j["needs_word"] == "REAL"
+
+
+# ---- stopped means no new risk (D1) -------------------------------------------------------------------------------
+
+def _assert_stopped_refusal(status, j, what):
+    assert status == 403 and "needs_word" not in j, j
+    assert j["error"].startswith(HALT_START) and f"refusing to {what}" in j["error"], j
+    assert RELEASE_HINT in j["error"]
+
+
+
+
+
+# Mutations killed: the halted check after the write; the check reading memory instead of the file; `written` ignored.
+@pytest.mark.parametrize("armed_file", [False, True])
+def test_while_stopped_automatic_trading_cannot_be_switched_on(server, armed_file):
+    base, app = server
+    env = _live_env(app, auto="false")
+    if not armed_file:
+        env = _live_env(app, text="MARKET=in\nAUTO_TRADE=false\n")
+    _halt(app)
+    before = env.read_bytes()
+    for body in ({"auto_trade": True, "confirm_real": "REAL"}, {"auto_trade": True},
+                 {"auto_trade": "on", "confirm_real": "REAL", "confirm_off": "OFF"}):
+        status, j = _save(base, body)
+        _assert_stopped_refusal(status, j, "switch automatic trading on")
+        assert env.read_bytes() == before and app.settings.auto_trade is False
+    status, j = _save(base, {"auto_trade": False})
+    assert status == 200
+
+
+def test_while_stopped_an_armed_file_that_is_already_on_can_be_switched_off(server):
+    base, app = server
+    env = _live_env(app, auto="true")
+    _halt(app)
+    status, j = _save(base, {"auto_trade": False, "confirm_real": "REAL"})
+    assert status == 200 and "AUTO_TRADE=false" in _env_text(env) and app.settings.auto_trade is False
+
+
+def test_the_halted_check_reads_the_file_not_memory(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\nAUTO_TRADE=false\n")
+    app.settings.auto_trade = True   # memory (stale) already says on; the file does not
+    _halt(app)
+    before = env.read_bytes()
+    status, j = _save(base, {"auto_trade": True})
+    _assert_stopped_refusal(status, j, "switch automatic trading on")
+    assert env.read_bytes() == before
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_while_stopped_no_safeguard_can_be_switched_off_even_with_the_word(server, key):
+    base, app = server
+    env = _live_env(app, text=f"MARKET=in\n{key}={_safe(key)}\n")
+    setattr(app.settings, SAFEGUARDS[key].setting, SAFEGUARDS[key].safe)
+    _halt(app)
+    before = env.read_bytes()
+    for body in ({**_body(key, safe=False), "confirm_off": "OFF"}, _body(key, safe=False)):
+        status, j = _save(base, body)
+        _assert_stopped_refusal(status, j, "switch off " + SAFEGUARDS[key].label)
+        assert env.read_bytes() == before and _memory(app, key) is SAFEGUARDS[key].safe
+    status, j = _save(base, {"bse_deals": False})   # another save is allowed
+    assert status == 200
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_while_stopped_switching_a_safeguard_on_is_allowed(server, key):
+    base, app = server
+    env = _live_env(app, text=f"MARKET=in\n{key}={_weak(key)}\n")
+    setattr(app.settings, SAFEGUARDS[key].setting, not SAFEGUARDS[key].safe)
+    _halt(app)
+    status, j = _save(base, _body(key, safe=True))
+    assert status == 200 and f"{key}={_safe(key)}" in _env_text(env)
+
+
+def test_while_stopped_the_market_cannot_go_to_us_but_can_come_back(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    _halt(app)
+    before = env.read_bytes()
+    status, j = _save(base, {"market": "us", "confirm_off": "OFF"})
+    _assert_stopped_refusal(status, j, "switch off " + MARKET_GUARD)
+    assert env.read_bytes() == before and app.settings.market == "in"
+    _live_env(app, text="MARKET=us\n")
+    app.settings.market = "us"
+    status, j = _save(base, {"market": "in"})
+    assert status == 200
+
+
+def test_the_refusal_names_everything_a_stopped_save_would_do(server):
+    base, app = server
+    _live_env(app, text="MARKET=in\n")
+    _halt(app)
+    status, j = _save(base, {"auto_trade": True, "price_band_filter": False, "pledge_filter": False,
+                             "confirm_real": "REAL", "confirm_off": "OFF"})
+    _assert_stopped_refusal(status, j, "switch automatic trading on and switch off the price-band filter, the pledge filter")
+
+
+def test_while_stopped_other_saves_still_work(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    _halt(app)
+    for body in ({"digest_morning": "07:45"}, {"watch_investors": ["SAMPLE-A", "SAMPLE-B"]},
+                 {"telegram_alerts": True}, {"bse_deals": False}, {"notify_email_to": "a@example.com"},
+                 {"digest_morning_on": False}, {"integration_claude": False}):
+        status, j = _save(base, body)
+        assert status == 200, (body, j)
+    assert "DIGEST_MORNING=07:45" in _env_text(env) and "SAMPLE-A" in _env_text(env)
+
+
+@pytest.mark.parametrize("raw", [b"\xff\xfe\x00\x80 not utf-8", b"", b"not json", b"[1, 2]", b'{"by": 3}'])
+def test_an_unreadable_or_odd_halt_file_counts_as_stopped(server, raw):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    _halt(app, raw)
+    before = env.read_bytes()
+    status, j = _save(base, {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 403 and j["error"].startswith(HALT_START), j
+    assert env.read_bytes() == before
+
+
+def test_a_halt_that_is_a_folder_or_cannot_be_read_counts_as_stopped(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    (app.settings.state_dir / "HALT").mkdir()
+    before = env.read_bytes()
+    status, j = _save(base, {"auto_trade": True})
+    assert status == 403 and j["error"].startswith(HALT_START)
+    assert env.read_bytes() == before
+
+
+def test_stopped_comes_before_the_words_halted_real_and_off_together(server):
+    base, app = server
+    env = _live_env(app, auto="true")
+    _halt(app)
+    before = env.read_bytes()
+    for body in ({"pledge_filter": False}, {"pledge_filter": False, "confirm_real": "REAL"},
+                 {"pledge_filter": False, "confirm_off": "OFF"},
+                 {"pledge_filter": False, "confirm_real": "REAL", "confirm_off": "OFF"}):
+        status, j = _save(base, body)
+        assert status == 403 and j["error"].startswith(HALT_START), (body, j)
+        assert env.read_bytes() == before
+
+
+def test_while_stopped_a_save_that_needs_only_real_is_still_judged_by_the_real_word(server):
+    base, app = server
+    _live_env(app, auto="true")
+    _halt(app)
+    status, j = _save(base, {"bse_deals": False})   # lowers nothing, raises nothing; the file is armed
+    assert status == 400 and j["needs_word"] == "REAL"
+    status, j = _save(base, {"bse_deals": False, "confirm_real": "REAL"})
+    assert status == 200
+
+
+def test_a_release_makes_the_same_save_work_again(server):
+    base, app = server
+    _live_env(app, text="MARKET=in\n")
+    _halt(app)
+    status, _ = _save(base, {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 403
+    (app.settings.state_dir / "HALT").unlink()
+    status, _ = _save(base, {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 200
+
+
+# ---- concurrent saves, under the existing lock --------------------------------------------------------------------
+
+def test_concurrent_saves_while_stopped_never_let_a_weakening_through(server, monkeypatch):
+    import trading_agent.ui as ui
+    import time
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    _halt(app)
+    monkeypatch.setattr(ui, "_between_check_and_write", lambda: time.sleep(0.0005))
+    for i in range(60):
+        env.write_text("MARKET=in\n", encoding="utf-8")
+        start = threading.Barrier(3)
+        results: dict = {}
+
+        def run(name, body, start=start, results=results):
+            start.wait(5)
+            try:
+                results[name] = app.save_settings(body)
+            except Exception as e:  # noqa: BLE001 - reported below
+                results[name] = e
+        ts = [threading.Thread(target=run, args=("W", {"price_band_filter": False, "confirm_off": "OFF"})),
+              threading.Thread(target=run, args=("A", {"auto_trade": True, "confirm_real": "REAL"})),
+              threading.Thread(target=run, args=("O", {"bse_deals": bool(i % 2)}))]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(10)
+        assert all(not t.is_alive() for t in ts), i
+        assert isinstance(results["W"], killswitch.Halted) and isinstance(results["A"], killswitch.Halted), results
+        assert results["O"]["ok"] is True
+        text = env.read_text(encoding="utf-8")
+        assert "PRICE_BAND_FILTER" not in text and "AUTO_TRADE" not in text, (i, text)
+
+
+def test_concurrent_saves_without_the_word_never_write_a_weakening(server, monkeypatch):
+    import trading_agent.ui as ui
+    import time
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    monkeypatch.setattr(ui, "_between_check_and_write", lambda: time.sleep(0.0005))
+    results: list = []
+    lock = threading.Lock()
+
+    def run(body):
+        try:
+            r: object = app.save_settings(body)
+        except Exception as e:  # noqa: BLE001
+            r = e
+        with lock:
+            results.append(r)
+    ts = [threading.Thread(target=run, args=({"price_band_filter": False} if i % 2 else {"bse_deals": bool(i % 3)},))
+          for i in range(24)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert len(results) == 24
+    weak = [r for r in results if isinstance(r, ValueError)]
+    assert len(weak) == 12 and all(getattr(r, "word", None) == "OFF" for r in weak)
+    assert "PRICE_BAND_FILTER" not in env.read_text(encoding="utf-8")
+
+
+def test_a_halt_set_between_two_saves_is_seen_by_the_second(server):
+    base, app = server
+    _live_env(app, text="MARKET=in\n")
+    assert _save(base, {"price_band_filter": False, "confirm_off": "OFF"})[0] == 200
+    _save(base, {"price_band_filter": True})
+    _halt(app)
+    assert _save(base, {"price_band_filter": False, "confirm_off": "OFF"})[0] == 403
+
+
+# ---- the snapshot shows the saved safeguards ----------------------------------------------------------------------
+
+def test_the_snapshot_reports_the_saved_safeguards(server):
+    base, app = server
+    _live_env(app, text="MARKET=in\nPRICE_BAND_FILTER=false\nGROWW_SELL_T1=true\n"
+                              "pledge_filter=false\nPLEDGE_FILTER=true\n")
+    assert app.settings.price_band_filter is True   # memory says on; the file says off
+    status, st = _get(base + "/api/state")
+    assert status == 200
+    rows = st["settings"]["safeguards_persisted"]
+    assert [r["env"] for r in rows] == list(KEYS)
+    by = {r["env"]: r for r in rows}
+    for key, sg in SAFEGUARDS.items():
+        r = by[key]
+        assert r["setting"] == sg.setting and r["label"] == sg.label and r["guards"] == sg.guards
+        assert r["on_value"] is sg.safe
+    assert by["PRICE_BAND_FILTER"]["on"] is False      # the file, not memory
+    assert by["PLEDGE_FILTER"]["on"] is None            # the two readings disagree
+    assert by["GROWW_SELL_T1"]["on"] is False            # true is its less safe position
+    assert by["GROWW_DDPI_CONFIRMED"]["on"] is True
+    assert by["ASM_GSM_FILTER"]["on"] is True
+
+
+def test_an_unreadable_settings_file_gives_unknown_for_every_row_and_the_state_still_loads(server):
+    base, app = server
+    env = _live_env(app, text="MARKET=in\n")
+    env.unlink()
+    env.mkdir()   # exists, cannot be read as a file
+    status, st = _get(base + "/api/state")
+    assert status == 200
+    rows = st["settings"]["safeguards_persisted"]
+    assert [r["env"] for r in rows] == list(KEYS) and all(r["on"] is None for r in rows)
+    assert st["settings"]["real_orders_persisted"] in (True, False)   # as before: memory stands in
+
+
+def test_a_missing_settings_file_reads_as_the_defaults(server):
+    base, app = server
+    env = _live_env(app, text="")
+    env.unlink()
+    status, st = _get(base + "/api/state")
+    on = {r["env"]: r["on"] for r in st["settings"]["safeguards_persisted"]}
+    assert on["PRICE_BAND_FILTER"] is True and on["GROWW_GTT_STOPS"] is False and on["GROWW_SELL_T1"] is True
+
+
+# ---- the offline sample (no .env): memory is judged ---------------------------------------------------------------
+
+def test_the_offline_sample_judges_memory(offline_app):
+    base, app = offline_app
+    status, j = _save(base, {"price_band_filter": False})
+    assert status == 400 and j["needs_word"] == "OFF" and app.settings.price_band_filter is True
+    status, j = _save(base, {"price_band_filter": False, "confirm_off": "off"})
+    assert status == 400 and app.settings.price_band_filter is True
+    status, j = _save(base, {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 200 and app.settings.price_band_filter is False
+    status, j = _save(base, {"price_band_filter": False})   # memory already weak: not weakened again
+    assert status == 200
+    status, j = _save(base, {"price_band_filter": True})
+    assert status == 200 and app.settings.price_band_filter is True
+    status, st = _get(base + "/api/state")
+    assert status == 200
+    rows = {r["env"]: r["on"] for r in st["settings"]["safeguards_persisted"]}
+    assert rows["PRICE_BAND_FILTER"] is True and rows["GROWW_SELL_T1"] is True and rows["GROWW_GTT_STOPS"] is False
+
+
+def test_the_offline_sample_is_refused_while_stopped(offline_app):
+    base, app = offline_app
+    _halt(app)
+    status, j = _save(base, {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 403 and j["error"].startswith(HALT_START) and app.settings.price_band_filter is True
+    status, j = _save(base, {"auto_trade": True})
+    assert status == 403 and app.settings.auto_trade is False
+    status, j = _save(base, {"bse_deals": False})
+    assert status == 200

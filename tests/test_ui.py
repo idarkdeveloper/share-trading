@@ -187,6 +187,8 @@ def test_calculators_orders_close_and_groww_test(server):
 def test_settings_market_switch_and_cash(server):
     base, app = server
     status, j = _post(base + "/api/settings", {"market": "us", "paper_starting_cash": "250000"})
+    assert status == 400 and j["needs_word"] == "OFF"   # market us switches the Indian filters off (stage 9): needs OFF
+    status, j = _post(base + "/api/settings", {"market": "us", "paper_starting_cash": "250000", "confirm_off": "OFF"})
     assert status == 200 and j["applied"] == {"MARKET": "us", "PAPER_STARTING_CASH": "250000"}
     _, st = _get(base + "/api/state")
     assert st["settings"]["market"] == "us" and st["settings"]["paper_starting_cash"] == 250000
@@ -2351,9 +2353,11 @@ def test_no_sequence_of_requests_arms_real_trading_without_the_word(server, monk
     base, app = server
     steps, arming = SEQUENCES[name]
     env = _live_env(app)
+    def off(step):   # a move to market us is a safeguard off (stage 9): it carries OFF; REAL is judged as before
+        return dict(step, confirm_off="OFF") if step.get("market") == "us" else step
     for i, step in enumerate(steps):
         before = _env_text(env)
-        status, j = _post(base + "/api/settings", step)
+        status, j = _post(base + "/api/settings", off(step))
         if i == arming:
             assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and _env_text(env) == before
         else:
@@ -2364,7 +2368,7 @@ def test_no_sequence_of_requests_arms_real_trading_without_the_word(server, monk
     app.settings.market = "in"
     for i, step in enumerate(steps):
         body = dict(step, confirm_real="REAL") if i >= arming else step
-        status, j = _post(base + "/api/settings", body)
+        status, j = _post(base + "/api/settings", off(body))
         assert status == 200, (i, j)
     assert _watch_would_load(env, monkeypatch) is True
 
@@ -2394,8 +2398,12 @@ def test_while_the_file_is_armed_every_save_needs_the_word(server, body):
     env = _live_env(app, auto="true")
     data, mem = env.read_bytes(), (app.settings.bse_deals, app.settings.price_band_filter)
     status, j = _post(base + "/api/settings", body)
-    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and j["needs_word"] == "REAL"
     assert env.read_bytes() == data and (app.settings.bse_deals, app.settings.price_band_filter) == mem
+    if "price_band_filter" in body:   # a safeguard off needs OFF as well (stage 9): REAL alone is not enough
+        status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL"))
+        assert status == 400 and j["needs_word"] == "OFF" and env.read_bytes() == data
+        body = dict(body, confirm_off="OFF")
     status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL"))
     assert status == 200 and env.read_bytes() != data
 
@@ -2419,6 +2427,9 @@ def test_repairing_an_unloadable_armed_file_needs_the_word(server, monkeypatch, 
     status, j = _post(base + "/api/settings", body)
     assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and env.read_bytes() == data
     status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL"))
+    if body.get("market") == "us":   # moving to market us also needs OFF (stage 9); REAL alone is not enough
+        assert status == 400 and j["needs_word"] == "OFF", j
+        status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL", confirm_off="OFF"))
     assert status == 200, j
     assert _watch_would_load(env, monkeypatch) is True
 
@@ -2426,9 +2437,12 @@ def test_repairing_an_unloadable_armed_file_needs_the_word(server, monkeypatch, 
 def test_while_not_armed_every_save_works_without_the_word(server):
     base, app = server
     _live_env(app)                                  # live orders on, automatic trading off and staying off
-    for body in ({"bse_deals": False}, {"price_band_filter": False}, {"auto_trade": False}, {"market": "us"}):
+    for body in ({"bse_deals": False}, {"price_band_filter": False, "confirm_off": "OFF"}, {"auto_trade": False},
+                 {"market": "us", "confirm_off": "OFF"}):
         status, j = _post(base + "/api/settings", body)
         assert status == 200, (body, j)
+    status, j = _post(base + "/api/settings", {"asm_gsm_filter": False})   # not armed, but a safeguard off still needs OFF
+    assert status == 400 and j["needs_word"] == "OFF"
     _live_env(app, auto="true", text="MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=false\nAUTO_TRADE=true\n")
     status, j = _post(base + "/api/settings", {"bse_deals": True})   # automatic trading on, live orders off
     assert status == 200
@@ -2477,7 +2491,7 @@ def test_a_memory_change_that_fails_after_the_write_is_reported_as_saved(server,
     def broken(market):
         raise OSError("cache folder unavailable")
     monkeypatch.setattr(app, "_switch_market", broken)
-    status, j = _post(base + "/api/settings", {"market": "us", "bse_deals": False})
+    status, j = _post(base + "/api/settings", {"market": "us", "bse_deals": False, "confirm_off": "OFF"})
     assert status == 200 and j["ok"] is True and "MARKET=us" in _env_text(env)
     assert "saved" in j["warning"].lower() and "restart" in j["warning"].lower() and "OSError" in j["warning"]
     assert app.settings.bse_deals is False   # the other memory changes still applied
@@ -2505,7 +2519,7 @@ def test_snapshot_reports_real_orders_persisted(server):
     flags = lambda: {k: _get(base + "/api/state")[1]["settings"][k] for k in ("real_orders_persisted", "auto_trade_persisted")}  # noqa: E731
     _live_env(app)
     assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": False}
-    status, _ = _post(base + "/api/settings", {"market": "us"})   # a switch in memory drops the broker, not the file
+    status, _ = _post(base + "/api/settings", {"market": "us", "confirm_off": "OFF"})   # a switch in memory drops the broker, not the file
     assert status == 200 and app.settings.broker == "local"
     assert flags()["real_orders_persisted"] is True
     _live_env(app, auto="true")
@@ -2758,7 +2772,7 @@ def test_a_turn_off_answered_ok_is_not_overwritten_by_a_save_paused_between_its_
             results[name] = app.save_settings(body)
         except Exception as e:  # noqa: BLE001 - a failure is reported by the assertions below
             results[name] = e
-    b = threading.Thread(target=run, args=("B", {"price_band_filter": False, "confirm_real": "REAL"}), name="B")
+    b = threading.Thread(target=run, args=("B", {"price_band_filter": False, "confirm_real": "REAL", "confirm_off": "OFF"}), name="B")
     a = threading.Thread(target=run, args=("A", {"auto_trade": False}), name="A")
     b.start()
     try:
@@ -2799,7 +2813,7 @@ def test_two_hundred_concurrent_with_word_saves_and_turn_offs_always_end_off(ser
                 results[name] = app.save_settings(body)
             except Exception as e:  # noqa: BLE001 - reported by the assertions below
                 results[name] = e
-        ts = [threading.Thread(target=run, args=("B", {"price_band_filter": bool(i % 2), "confirm_real": "REAL"})),
+        ts = [threading.Thread(target=run, args=("B", {"price_band_filter": bool(i % 2), "confirm_real": "REAL", "confirm_off": "OFF"})),
               threading.Thread(target=run, args=("A", {"auto_trade": False}))]
         for t in ts:
             t.start()

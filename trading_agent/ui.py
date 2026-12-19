@@ -32,7 +32,8 @@ from urllib.parse import urlparse
 
 from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
-from .config import (DIGEST_WRITERS, decode_dotenv, persisted_flags, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
+from .config import (DIGEST_WRITERS, SAFEGUARDS, MARKET_GUARD, Judged, judge_memory, judge_save, safeguard_states,
+                     decode_dotenv, persisted_flags, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
                      parse_forward_start, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
@@ -111,6 +112,8 @@ HALT_REFUSED_POSTS = {"/api/integration/run", "/api/order", "/api/practice/copy-
 
 # The word typed to let the agent place real orders by itself (checked like HALT in App.kill_switch).
 AUTO_TRADE_REAL_WORD = "REAL"
+# The word typed, as its own field (confirm_off), to move a safeguard to its less safe position. Exact: no trimming, no case.
+OFF_WORD = "OFF"
 # One settings save at a time, in this process: reading .env, the REAL check, the write and the memory changes are one
 # step, so two requests can never interleave between one's check and its write.
 _ENV_LOCK = threading.Lock()
@@ -189,6 +192,15 @@ class Busy(Exception):
 class FilterWarning(Exception):
     """A practice buy the Indian-market filters would hold back (ASM/GSM, results due, pledges): HTTP 409 with
     ``filter_warning``; the page may send it again with ``override_filters`` (practice only, never a real order)."""
+
+
+class NeedsWord(ValueError):
+    """A settings save needs a typed word it did not carry: HTTP 400 with ``needs_word`` ("REAL" or "OFF"), so the page
+    knows which word to ask for. A ValueError, so every caller that treated the refusal as a bad request still does."""
+
+    def __init__(self, message: str, word: str):
+        super().__init__(message)
+        self.word = word
 
 
 class NeedsConfirmation(Exception):
@@ -972,7 +984,7 @@ class App:
         for i, r in enumerate(st.data["recommendations"]):
             recs.append({**r, "index": i})
         recs.reverse()
-        real_persisted, auto_persisted = self._persisted_orders()   # the saved .env, read once per snapshot
+        real_persisted, auto_persisted, safeguards = self._persisted_view()   # the saved .env, read once per snapshot
         if s.groww_live_orders and s.use_groww:
             mode = "live"
         elif s.auto_trade:
@@ -1012,7 +1024,8 @@ class App:
                 "watch_source": s.watch_source, "data_source": s.data_source,
                 "broker": getattr(broker, "name", s.broker), "mode": mode,
                 "auto_trade": s.auto_trade, "real_orders_persisted": real_persisted,
-                "auto_trade_persisted": auto_persisted, "claude_model": s.claude_model,
+                "auto_trade_persisted": auto_persisted, "safeguards_persisted": safeguards,
+                "claude_model": s.claude_model,
                 "notify_email_to": s.notify_email_to or "",
                 "notify_webhook_url": s.notify_webhook_url or "",
                 # secrets are never sent back to the page: only whether they are set
@@ -2383,14 +2396,27 @@ class App:
             target = _env_target(self.dotenv) if self.dotenv is not None else None
             if target is None:
                 needs_word = self._arms_in_memory(applied)
+                judged = judge_memory(st, applied)
             else:
                 before = _read_env_bytes(target)
-                _, after_bytes, after_judged = _plan_env_save(before, applied)
+                before_text, after_bytes, after_judged = _plan_env_save(before, applied)
                 written = after_bytes != before
                 needs_word = written and save_needs_word(after_judged)
+                judged = judge_save(before_text, after_judged) if written else Judged(False, ())
+            # 1. Stopped means no new risk: while the kill switch is set (an unreadable stop file counts), a save that
+            #    would switch automatic trading on or move a safeguard to its less safe position is refused, with or
+            #    without any word. Checked before the words, so nothing about the words is learned from a refusal.
+            self._refuse_while_stopped(judged)
+            # 2. The word REAL, exactly as before.
             if needs_word and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD:
-                raise ValueError("Real Groww orders are switched on, so this would let the agent place real orders by "
-                                 f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.")
+                raise NeedsWord("Real Groww orders are switched on, so this would let the agent place real orders by "
+                                f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.",
+                                AUTO_TRADE_REAL_WORD)
+            # 3. The word OFF, exactly (a string equal to OFF; nothing is trimmed or case-folded), for every safeguard
+            #    this save moves to its less safe position, judged from the saved file, not from what the request names.
+            if judged.weakened and changes.get("confirm_off") != OFF_WORD:
+                raise NeedsWord("This save switches off " + ", ".join(_weakened_labels(judged)) +
+                                f". Type {OFF_WORD} to confirm, or leave them on.", OFF_WORD)
             _between_check_and_write()
             if written and target is not None:
                 _replace_file(target, after_bytes)
@@ -2425,24 +2451,45 @@ class App:
                        f"({', '.join(sorted(set(failed)))}). Restart the dashboard to match the saved settings.")
         return applied, warning
 
+    def _refuse_while_stopped(self, judged: Judged) -> None:
+        """D1: raise ``killswitch.Halted`` (a 403) when trading is stopped and the save would switch automatic trading
+        on or move a safeguard to its less safe position. Every other save is allowed while stopped."""
+        if not (judged.auto_on or judged.weakened):
+            return
+        from . import killswitch
+        what = []
+        if judged.auto_on:
+            what.append("switch automatic trading on")
+        if judged.weakened:
+            what.append("switch off " + ", ".join(_weakened_labels(judged)))
+        killswitch.refuse(self.settings.state_dir, " and ".join(what))
+
     def _arms_in_memory(self, applied: dict[str, str]) -> bool:
         """The offline sample (no .env): would memory be armed after ``applied``? It has no Groww login."""
         s = self.settings
         return (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
             and bool(s.groww_live_orders and s.use_groww)
 
-    def _persisted_orders(self) -> tuple[bool, bool]:
-        """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page.
-        An unreadable file falls back to memory so the page still loads."""
+    def _persisted_view(self) -> tuple[bool, bool, list[dict[str, Any]]]:
+        """For the settings page, from ONE read of the saved .env: (would turning AUTO_TRADE on arm real orders, is
+        AUTO_TRADE on, the eight safeguards as saved). An unreadable file falls back to memory for the first two so the
+        page still loads, and every safeguard reads "on": null (not known). The offline sample answers from memory."""
         s = self.settings
         memory = (bool(s.groww_live_orders and s.use_groww), bool(s.auto_trade))
+        states: dict[str, bool | None]
         if self.dotenv is None:
-            return memory
+            states = {k: bool(getattr(s, sg.setting)) == sg.safe for k, sg in SAFEGUARDS.items()}
+            return (*memory, _safeguard_rows(states))
         try:
             text = decode_dotenv(self.dotenv.read_bytes()) if self.dotenv.exists() else ""
         except OSError:
-            return memory
-        return persisted_flags(text)
+            return (*memory, _safeguard_rows({k: None for k in SAFEGUARDS}))
+        return (*persisted_flags(text), _safeguard_rows(safeguard_states(text)))
+
+    def _persisted_orders(self) -> tuple[bool, bool]:
+        """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page."""
+        real, auto, _ = self._persisted_view()
+        return real, auto
 
     def _switch_market(self, market: str) -> None:
         """Rebuild everything that depends on the market: data source, broker, prices."""
@@ -2901,6 +2948,19 @@ WATCH_SOURCES = {"in": {"deals", "bulk", "block", "insider", "all"}, "us": {"con
 
 
 _TRUE_WORDS, _FALSE_WORDS = {"true", "1", "yes", "on"}, {"false", "0", "no", "off"}
+
+
+def _safeguard_rows(states: dict[str, bool | None]) -> list[dict[str, Any]]:
+    """The settings page's safeguards, in table order. ``on`` is True when the safeguard protects (is in its safe
+    position, whichever value that is), False when it does not, None when not known; ``on_value`` is the switch value
+    that protects."""
+    return [{"env": key, "setting": sg.setting, "label": sg.label, "guards": sg.guards, "on_value": sg.safe,
+             "on": states[key]} for key, sg in SAFEGUARDS.items()]
+
+
+def _weakened_labels(judged: Judged) -> list[str]:
+    """The plain names of what a save moves to its less safe position, in table order (the market last)."""
+    return [MARKET_GUARD if key == "MARKET" else SAFEGUARDS[key].label for key in judged.weakened]
 
 
 def _bool_setting(key: str, value: Any) -> bool:
@@ -3543,6 +3603,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
             except PermissionError as e:
                 self._json({"error": str(e)}, HTTPStatus.FORBIDDEN)
+            except NeedsWord as e:
+                self._json({"error": str(e), "needs_word": e.word}, HTTPStatus.BAD_REQUEST)
             except BodyTooLarge as e:
                 self._json({"error": str(e)}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             except Busy as e:
