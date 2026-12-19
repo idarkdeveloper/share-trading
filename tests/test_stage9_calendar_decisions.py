@@ -34,7 +34,7 @@ def _settings(sd: Path, live: bool) -> Settings:
     s = Settings(anthropic_api_key=None, claude_model="m", market="in", data_source="nse", broker="local", quiver_api_key=None, groww_access_token=None, groww_api_key=None,
                  groww_api_secret=None, groww_totp_secret=None, groww_live_orders=live, groww_exchange="NSE", alpaca_key_id=None, alpaca_secret=None,
                  alpaca_base_url="x", watch_investor="x", watch_source="deals", paper_starting_cash=80000, auto_trade=False, resend_api_key=None,
-                 notify_email_to=None, notify_email_from="x <a@b.c>", notify_webhook_url=None, state_dir=sd)
+                 notify_email_to=None, notify_email_from="sample sender", notify_webhook_url=None, state_dir=sd)
     s.live_approval = True
     return s
 
