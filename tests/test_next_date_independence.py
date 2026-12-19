@@ -12,7 +12,7 @@ HARNESSES = sorted(p.name for p in HERE.glob("next_*_harness.js"))
 
 
 def test_the_harness_list_is_not_empty():
-    assert len(HARNESSES) >= 7 and {"next_pages_harness.js", "next_strategy_harness.js", "next_health_harness.js"} <= set(HARNESSES)
+    assert len(HARNESSES) >= 7 and {"next_pages_harness.js", "next_strategy_harness.js", "next_health_harness.js", "next_health_page_harness.js"} <= set(HARNESSES)
 
 
 @pytest.mark.parametrize("name", HARNESSES)

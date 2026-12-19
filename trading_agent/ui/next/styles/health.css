@@ -1,0 +1,96 @@
+/* ---- the System health page (stage 9, part B): dense flat panels, colours from the tokens only, every control at least 44 px. Nothing scrolls sideways: long engine sentences wrap, and a source's row
+   stacks on a narrow screen. Status is a word and a symbol; the tone only adds to it. ---- */
+.hl-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hl-page > * { min-width: 0; }
+.hl-page .section { padding: 12px; min-width: 0; }
+.hl-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.hl-readat, .hl-asof { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+.hl-readat { margin: 0; }
+.hl-btn { min-height: 44px; min-width: 44px; padding: 0 16px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.hl-btn:hover { background: var(--panel-2); }
+.hl-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* a status chip: a symbol, then the word */
+.hl-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 10px; border: 1px solid var(--edge-strong); border-radius: 14px; font-size: 12px; font-weight: 600; color: var(--text); max-width: 100%; overflow-wrap: anywhere; }
+.hl-chip[data-tone="profit"] { color: var(--profit); border-color: var(--profit); }
+.hl-chip[data-tone="loss"] { color: var(--loss); border-color: var(--loss); }
+.hl-chip[data-tone="warning"] { color: var(--warning); border-color: var(--warning); }
+.hl-chip[data-tone="none"] { color: var(--muted); }
+.hl-glyph { display: inline-block; min-width: 1em; text-align: center; font-weight: 700; }
+
+/* what needs you */
+.hl-needs { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--edge-strong); border-left-width: 4px; border-radius: var(--radius-sm); font-size: 16px; overflow-wrap: anywhere; }
+.hl-needs[data-tone="profit"] { border-color: var(--profit); color: var(--profit); }
+.hl-needs[data-tone="loss"] { border-color: var(--loss); color: var(--loss); }
+.hl-needs[data-tone="warning"] { border-color: var(--warning); color: var(--warning); }
+.hl-needs[data-tone="none"] { color: var(--muted); }
+.hl-counts, .hl-notcounted, .hl-lines, .hl-banners, .hl-steps, .hl-requests, .hl-rows, .hl-notice-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.hl-counts { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); }
+.hl-notcounted li, .hl-lines li, .hl-notice-list li { margin: 4px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.hl-notcounted { color: var(--text); }
+.hl-notcounted .hl-glyph { color: var(--warning); margin-right: 6px; }
+.hl-banner, .hl-hold { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--edge-strong); border-left-width: 4px; border-radius: var(--radius-sm); line-height: 1.45; }
+.hl-banner[data-tone="loss"], .hl-hold[data-tone="loss"] { border-color: var(--loss); }
+.hl-banner[data-tone="warning"] { border-color: var(--warning); }
+.hl-tag { display: inline-flex; gap: 6px; font-weight: 700; white-space: nowrap; }
+.hl-banner[data-tone="loss"] .hl-tag, .hl-hold .hl-tag { color: var(--loss); }
+.hl-banner[data-tone="warning"] .hl-tag { color: var(--warning); }
+.hl-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+
+/* the watch service, the pre-market check */
+.hl-card-head { display: flex; flex-wrap: wrap; gap: 8px; }
+.hl-line, .hl-facts, .hl-level, .hl-meter-label, .hl-note-text { margin: 8px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.hl-line[data-tone="loss"] { color: var(--loss); }
+.hl-line[data-tone="warning"] { color: var(--warning); }
+.hl-line[data-tone="profit"] { color: var(--profit); }
+.hl-line .hl-glyph { margin-right: 6px; }
+.hl-facts, .hl-note-text { color: var(--muted); }
+.hl-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.hl-step { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
+.hl-step[data-tone="loss"] { border-color: var(--loss); }
+.hl-step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.hl-step-name { font-weight: 600; overflow-wrap: anywhere; }
+.hl-step-word { margin-left: auto; font-size: 12px; font-weight: 600; }
+.hl-step[data-tone="profit"] .hl-glyph, .hl-step[data-tone="profit"] .hl-step-word { color: var(--profit); }
+.hl-step[data-tone="loss"] .hl-glyph, .hl-step[data-tone="loss"] .hl-step-word { color: var(--loss); }
+.hl-step[data-tone="none"] .hl-step-word { color: var(--muted); }
+.hl-detail { color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+
+/* the sources: a group per status, a row per source (a name, a status chip, then the engine's lines) */
+.hl-group { margin: 0 0 12px; }
+.hl-group:last-child { margin-bottom: 0; }
+.hl-h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.hl-h3-plain { margin-top: 12px; color: var(--muted); }
+.hl-count { color: var(--muted); font-weight: 400; font-size: 12px; }
+.hl-row { display: grid; grid-template-columns: minmax(150px, 22%) minmax(130px, 170px) 1fr; gap: 4px 14px; align-items: start; padding: 8px 0; border-top: 1px solid var(--edge); min-height: 44px; }
+.hl-rows { margin: 0; }
+.hl-name { font-weight: 600; overflow-wrap: anywhere; }
+.hl-row .hl-lines { margin: 0; color: var(--muted); }
+.hl-row .hl-lines li:first-child { margin-top: 0; }
+
+/* Groww logins */
+.hl-meter { display: block; width: 100%; max-width: 480px; height: 18px; margin: 6px 0 0; accent-color: var(--accent); }
+.hl-level { color: var(--text); }
+.hl-token { color: var(--muted); }
+.hl-requests { display: grid; gap: 2px; }
+.hl-request { display: grid; grid-template-columns: minmax(110px, 160px) minmax(70px, 120px) 1fr; gap: 4px 12px; min-height: 32px; padding: 4px 0; border-top: 1px solid var(--edge); overflow-wrap: anywhere; }
+.hl-when { color: var(--muted); }
+
+/* a read that failed: the reason, what is still shown and from when, and the button that reads again */
+.hl-notice { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--warning); border-radius: var(--radius-sm); }
+.hl-notice > .hl-glyph { color: var(--warning); }
+.hl-notice-list { flex: 1 1 260px; margin: 0; }
+.hl-notice-list li:first-child { margin-top: 0; }
+
+@media (max-width: 900px) {
+  .hl-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .hl-row .hl-lines { grid-column: 1 / -1; }
+  .hl-request { grid-template-columns: minmax(100px, 140px) minmax(60px, 100px) 1fr; }
+}
+@media (max-width: 600px) {
+  .hl-row { grid-template-columns: minmax(0, 1fr); }
+  .hl-request { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .hl-steps { grid-template-columns: minmax(0, 1fr); }
+  .hl-toolbar .hl-btn { flex: 1 1 100%; }
+  .hl-notice .hl-btn, .hl-page .section-retry { width: 100%; }
+}

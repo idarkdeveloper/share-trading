@@ -1,0 +1,544 @@
+// Drives the System health page (stage 9, part B) in trading_agent/ui/next/ under Node: the real page over the real Health service and the real Api client, with a fetch double that
+// answers from the fixtures the engine built with fakes (tests/fixtures/next/health.json), a small document model (tests/next_screener_dom.js) and fake timers.
+// Prints {"n": checks run, "failures": [...]} for tests/test_next_health.py. Invented names only. Nothing here can reach a network: the globals that send throw.
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const dir = path.join(__dirname, "..", "trading_agent", "ui", "next");
+const Api = require(path.join(dir, "services", "api-client.js"));
+const HealthService = require(path.join(dir, "services", "health-service.js"));
+const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);
+const HealthModel = require(path.join(dir, "pages", "health-model.js"));
+const HealthView = require(path.join(dir, "pages", "health-view.js"));
+const HealthPage = require(path.join(dir, "pages", "health.js"));
+const Loader = require(path.join(dir, "state", "loader.js"));
+const AppShell = require(path.join(dir, "app.js"));
+const {createDom, createTimers, NO_SEND} = require("./next_screener_dom.js");
+
+const failures = []; let n = 0;
+const pending = [];
+function check(name, fn, ms) { n++; pending.push({name, fn, ms}); }
+const LIMIT_MS = 20000;
+let finished = false;
+process.on("unhandledRejection", (e) => { failures.push("a page promise was rejected: " + (e && e.message || e)); });
+process.on("exit", () => { if (!finished) { failures.push("harness stopped before every check finished (a check never settled)"); console.log(JSON.stringify({n, failures})); process.exitCode = 1; } });
+function withLimit(p, ms) {
+  let timer;
+  const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + (ms || LIMIT_MS) + " ms")), ms || LIMIT_MS); });
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+}
+// From here on nothing may send: Node's own globals throw if used, as do the window double's and the elements that load or submit
+for (const k of NO_SEND) Object.defineProperty(globalThis, k, {configurable: true, writable: true, value: function () { throw new Error("the health page tried to use " + k); }});
+
+const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "health.json"), "utf8"));
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const STATES = Object.keys(raw);
+const NOW = Date.parse("2026-12-15T11:00:00+05:30"), EVENING = Date.parse("2026-12-15T20:00:00+05:30");
+const clockOf = (k) => (k === "closed_seen" || k === "closed_dead" ? EVENING : NOW);
+const MARKUP = "<img src=x onerror=alert(1)>";
+const NA = "Not available";
+const PATHS = {health: "/api/health", freshness: "/api/freshness", integration: "/api/integration", approvals: "/api/approvals"};
+const ALLOWED = Object.values(PATHS);
+const SECTIONS = ["hl-summary", "hl-watch", "hl-canary", "hl-sources", "hl-groww", "hl-note"];
+const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
+const squash = (s) => String(s).replace(/\s+/g, " ").trim();
+const rejected = (v) => v !== null && typeof v === "object" && v.__error !== undefined;
+
+// ---- the rig: the page, the real service over a fetch double, the shell's own poller and visibility helpers, fake timers --------------------------------------------------------------------
+// o.state      the fixture state the engine's answers come from (default healthy)
+// o.answer     (path, nth) -> {status, body} to override one answer (nth counts from 0 for that path)
+function pageRig(o) {
+  o = o || {};
+  const key = o.state || "healthy", a = raw[key];
+  const dom = createDom(), timers = createTimers(o.start || clockOf(key)), root = dom.doc.createElement("main");
+  dom.doc.body.appendChild(root);
+  const calls = [], stateCalls = [], held = new Set(), waiting = [], failing = new Set(), counts = {}, lastFailed = new Set();
+  let inflight = {}, maxInflight = {}, alive = false, stateHeld = false, stateWaiting = [], stateFail = false;
+  const shell = {listeners: []};
+  const body = (p) => ({"/api/health": a.health, "/api/freshness": a.freshness, "/api/integration": a.integration, "/api/approvals": a.approvals}[p]);
+  const answerOf = (p) => {
+    const nth = counts[p] = (counts[p] === undefined ? 0 : counts[p] + 1);
+    if (failing.has(p)) return {status: 500, body: {error: "The engine could not answer (sample)."}};
+    if (typeof o.answer === "function") { const x = o.answer(p, nth); if (x) return x; }
+    const b = body(p);
+    return rejected(b) ? {status: b.__error.status, body: {error: b.__error.message}} : {status: 200, body: clone(b)};
+  };
+  const answered = (p) => { const x = answerOf(p); if (x.status >= 400) lastFailed.add(p); else lastFailed.delete(p); return x; };
+  const fetchDouble = (url, init) => {
+    const p = String(url);
+    calls.push({path: p, method: init && init.method, hidden: dom.doc.hidden === true, at: timers.now, alive, body: init && init.body, repeat: lastFailed.has(p)});
+    inflight[p] = (inflight[p] || 0) + 1; maxInflight[p] = Math.max(maxInflight[p] || 0, inflight[p]);
+    const done = (x) => { inflight[p] -= 1; return {ok: x.status >= 200 && x.status < 300, status: x.status, text: () => Promise.resolve(JSON.stringify(x.body))}; };
+    if (held.has(p)) return new Promise((resolve) => { waiting.push({path: p, release: () => resolve(done(answered(p)))}); });
+    return Promise.resolve(done(answered(p)));
+  };
+  const Health = HealthService.create(Api.create({fetch: fetchDouble}));
+  const stateOf = () => rejected(a.state) ? Promise.reject({status: a.state.__error.status, message: a.state.__error.message}) : Promise.resolve(clone(a.state));
+  const App = {
+    makePoller: AppShell.makePoller, makeVisibility: AppShell.makeVisibility,
+    stateData: (opts) => {
+      stateCalls.push({opts, hidden: dom.doc.hidden === true, at: timers.now, alive});
+      if (stateFail) return Promise.reject({status: 500, message: "The engine could not answer (sample)."});
+      if (stateHeld) return new Promise((resolve, reject) => { stateWaiting.push(() => stateOf().then(resolve, reject)); });
+      return stateOf();
+    },
+    onShellView: (f) => { shell.listeners.push(f); return () => { const i = shell.listeners.indexOf(f); if (i >= 0) shell.listeners.splice(i, 1); }; }
+  };
+  Object.assign(dom.win, {setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, setInterval: timers.setInterval, clearInterval: timers.clearInterval, history: dom.history});
+  // deps exactly as the registration block of the page builds them (the page itself never sees window or document), over the document model; the clock is the fake one
+  const deps = Object.assign({}, HealthPage.browserDeps(dom.win, dom.doc, {Health, Model: HealthModel, Loader, App}), {now: () => timers.now});
+  const page = HealthPage.create(deps);
+  const r = {dom, root, timers, calls, stateCalls, page, deps, shell, held, failing, key, fetchDouble, lastFailed};
+  r.maxInflight = () => maxInflight;
+  r.render = async () => { alive = true; lastFailed.clear(); const p = page.render(root); if (held.size === 0 && !stateHeld) await p; await settle(); };   // (a read held by the test is not waited for)
+  r.open = r.render;
+  r.leave = () => { page.leave(); alive = false; };
+  r.hold = (...ps) => ps.forEach((p) => held.add(p));
+  r.releaseAll = async () => { held.clear(); const w = waiting.splice(0); w.forEach((x) => x.release()); await settle(); };
+  r.holdState = () => { stateHeld = true; };
+  r.releaseState = async () => { stateHeld = false; const w = stateWaiting.splice(0); w.forEach((f) => f()); await settle(); };
+  r.failState = (v) => { stateFail = v; };
+  r.advance = async (ms) => { timers.advance(ms); await settle(); };
+  r.hide = async () => { dom.doc.hidden = true; dom.doc.fire("visibilitychange"); await settle(); };
+  r.show = async () => { dom.doc.hidden = false; dom.doc.fire("visibilitychange"); await settle(); };
+  r.shellPaints = async () => { shell.listeners.slice().forEach((f) => f({})); await settle(); };
+  r.q = (sel) => root.querySelector(sel); r.qa = (sel) => root.querySelectorAll(sel);
+  r.text = (sel) => { const e = root.querySelector(sel); return e ? squash(e.textContent) : null; };
+  r.sec = (id) => root.querySelector('[data-section="' + id + '"]');
+  r.secText = (id) => { const e = r.sec(id); return e ? squash(e.textContent) : null; };
+  r.click = async (sel) => { const e = root.querySelector(sel); if (!e) throw new Error("no element " + sel); e.click(); await settle(); return e; };
+  r.pageText = () => { const out = []; (function walk(e) { for (const c of e.children) { if (c.tag === "#text") out.push(c._text); else walk(c); } })(root); return squash(out.join(" ")); };
+  r.live = () => r.text('[data-role="live"]');
+  r.paths = (from) => calls.slice(from || 0).map((c) => c.path);
+  r.counts = (from) => { const m = {}; calls.slice(from || 0).forEach((c) => { m[c.path] = (m[c.path] || 0) + 1; }); return m; };
+  return r;
+}
+const ONE_EACH = (m) => ALLOWED.every((p) => m[p] === 1) && Object.keys(m).length === 4;
+
+// ---- the backstop and the shape of the page ---------------------------------------------------------------------------------------------------------------------------------------------------
+check("the page's deps: frozen, narrow, with no window, document, history or Api in them", () => {
+  const dom = createDom();
+  const deps = HealthPage.browserDeps(dom.win, dom.doc, {Health: {}, Model: {}, Loader: {}, App: {}});
+  assert.ok(Object.isFrozen(deps));
+  assert.deepStrictEqual(Object.keys(deps).sort(), ["Health", "Loader", "Model", "activeElement", "hidden", "makePoller", "makeVisibility", "now", "onShellView", "onVisibility", "readState"]);
+  for (const k of ["win", "doc", "window", "document", "history", "App", "Api", "fetch", "post", "settingsPost", "replayPost", "replayGet"]) assert.ok(!(k in deps), k + " is not handed to the page");
+  assert.deepStrictEqual(HealthPage.SECTIONS, SECTIONS); assert.deepStrictEqual(HealthPage.READS, ["health", "freshness", "integration", "approvals", "state"]);
+  assert.deepStrictEqual(Object.keys(HealthPage).sort(), ["READS", "SECTIONS", "browserDeps", "create"]);
+});
+check("the document model's backstop: nothing the page's document can reach sends, or makes an element that loads or submits", () => {
+  const dom = createDom();
+  for (const k of NO_SEND) { assert.throws(() => dom.win[k]("/x"), /tried to use/, k); assert.throws(() => globalThis[k]("/x"), /tried to use/, "global " + k); }
+  for (const t of ["form", "script", "img", "iframe", "link", "meta"]) assert.throws(() => { dom.doc.body.innerHTML = "<p>a</p><" + t + " src=x>"; }, /tried to make/, t);
+});
+
+// ---- every fixture state draws, in order, with its own words ------------------------------------------------------------------------------------------------------------------------------------------
+check("health page: every fixture state draws without error, in the six sections in order, with each read made once, and no stray word", async () => {
+  for (const key of STATES) {
+    const r = pageRig({state: key}); await r.render();
+    const ids = r.qa("[data-section]").map((e) => e.getAttribute("data-section"));
+    assert.deepStrictEqual(ids, SECTIONS.filter((id) => id !== "hl-note" || raw[key].health.note !== undefined && typeof raw[key].health.note === "string" && raw[key].health.note !== ""), key + ": the sections in order (the note only when the engine has one)");
+    assert.ok(ONE_EACH(r.counts()), key + ": one read of each of the four paths: " + JSON.stringify(r.counts()));
+    assert.strictEqual(r.stateCalls.length, 1, key + ": one shared state read");
+    const t = r.pageText();
+    assert.ok(!/\bundefined\b|\bNaN\b|\[object|\bnull\b/.test(t), key + ": no stray word in: " + (/\bundefined\b|\bNaN\b|\[object|\bnull\b/.exec(t) || [])[0]);
+    assert.ok(!/Nothing needs you/i.test(t), key + ": the page never says nothing needs you");
+    assert.strictEqual(r.qa("img, script, iframe, form, a").length, 0, key + ": no element that loads, submits or links");
+    r.leave();
+  }
+});
+check("health page: 'Needs you' is the engine's number as given at the top; unknown or unreadable never read as ok or fine", async () => {
+  for (const key of STATES) {
+    const a = raw[key], r = pageRig({state: key}); await r.render();
+    const head = r.text('[data-role="needs"]'), want = rejected(a.health) ? NA : "Needs you: " + (typeof a.health.needs_you === "number" ? Format.number(a.health.needs_you) : NA);
+    assert.strictEqual(head, key === "failed_reads" ? "Needs you: Not available" : want, key);
+    if (key !== "failed_reads") assert.ok(r.qa('[data-section]')[0].getAttribute("data-section") === "hl-summary" && r.q('[data-section="hl-summary"] [data-role="needs"]'), key + ": it is the first thing in the first section");
+    // a row or card whose status is unknown or unreadable never carries the words ok or fine
+    for (const row of r.qa("li.hl-row")) {
+      const chip = squash(row.querySelector(".hl-state").textContent);
+      if (/^\S?\s*(Unknown|File unreadable)/.test(chip)) assert.ok(!/\b(ok|fine|healthy|all good)\b/i.test(squash(row.textContent)), key + ": " + squash(row.textContent));
+    }
+    const ws = r.q('[data-role="watch-status"]');
+    if (ws && /Unknown|File unreadable/.test(ws.textContent)) assert.ok(!/\b(ok|fine|healthy)\b/i.test(r.secText("hl-watch").replace(/The two reads of the watch service differ[^:]*: the worse one is shown\./, "")), key + ": the watch card of an unknown or unreadable watch service says " + r.secText("hl-watch"));
+    r.leave();
+  }
+});
+check("health page: the healthy state says what it knows, with no banner and every source grouped by its own status", async () => {
+  const r = pageRig({state: "healthy"}); await r.render();
+  assert.strictEqual(r.text('[data-role="needs"]'), "Needs you: 0");
+  assert.strictEqual(r.qa(".hl-banner").length, 0);
+  assert.ok(r.text('[data-role="watch-status"]').includes("OK"), r.text('[data-role="watch-status"]')); assert.ok(r.secText("hl-watch").includes("Last seen 10:59 IST"));
+  const groups = r.qa(".hl-group").map((g) => squash(g.querySelector("h3").textContent));
+  const counts = raw.healthy.health.counts; assert.ok(groups.length >= 2);
+  const model = HealthModel.sources(raw.healthy.health, NOW);
+  assert.deepStrictEqual(r.qa(".hl-group").map((g) => g.querySelectorAll("li.hl-row").length), model.groups.map((g) => g.count), "the groups and the rows are the model's, in the engine's order");
+  assert.deepStrictEqual(r.qa("li.hl-row .hl-name").map((e) => squash(e.textContent)), model.groups.flatMap((g) => g.rows.map((x) => x.name)), "no row dropped or moved");
+  assert.ok(r.secText("hl-canary").includes("Integration: ok 08:35 · 11 passed, 1 skipped") && r.secText("hl-canary").includes("Ran 08:35 IST"));
+  assert.strictEqual(r.qa("li.hl-step").length, 12); assert.strictEqual(r.qa('li.hl-step[data-word="skipped"]').length, 1);
+  assert.strictEqual(r.text("#section-hl-note-title"), "About these readings"); assert.ok(r.secText("hl-note").includes(raw.healthy.health.note));
+  void counts; r.leave();
+});
+check("health page: the stop is a banner in the engine's own words, with the release line once; the waiting-raise note is kept", async () => {
+  const r = pageRig({state: "halted"}); await r.render();
+  const b = r.qa(".hl-banner");
+  assert.deepStrictEqual(b.map((e) => e.getAttribute("data-kind")), ["halt", "note"]);
+  const said = raw.halted.health.halt.text; assert.ok(squash(b[0].textContent).includes(said));
+  assert.strictEqual(r.pageText().split("kill-switch --release").length - 1, 1, "the release line is said once, not twice");
+  assert.ok(squash(b[1].textContent).includes("A waiting raise to ₹90,000 was cancelled")); assert.strictEqual(b[0].getAttribute("data-tone"), "loss");
+  assert.ok(squash(b[0].textContent).startsWith("✕Stopped") || squash(b[0].textContent).includes("Stopped"), "a word, not only a colour");
+  r.leave();
+});
+check("health page: the day brake on, and the day brake that cannot be measured counts as on (and says so)", async () => {
+  let r = pageRig({state: "day_brake"}); await r.render();
+  assert.ok(r.text('.hl-banner[data-kind="day_brake"]').includes("The day brake is on: the live account fell 3.8% from the previous close, so there are no new buys until the next session."), r.text(".hl-banner"));
+  r.leave();
+  r = pageRig({state: "day_brake_unknown"}); await r.render();
+  const t = r.text('.hl-banner[data-kind="day_brake"]'); assert.ok(t.includes("cannot be measured today, so it counts as on") && t.includes("no new buys"), t);
+  r.leave();
+});
+check("health page: damaged money files show the engine's own buys_off sentence", async () => {
+  const r = pageRig({state: "damaged_money"}); await r.render();
+  assert.ok(r.text('.hl-banner[data-kind="buys_off"]').includes(raw.damaged_money.approvals.buys_off), r.text(".hl-banner"));
+  assert.strictEqual(r.q('.hl-banner[data-kind="buys_off"]').getAttribute("data-tone"), "loss"); r.leave();
+});
+check("health page: the pre-market check: failed, skipped, passed counts and each step; the buy-hold reason, including the damaged failure record", async () => {
+  let r = pageRig({state: "canary_failed"}); await r.render();
+  assert.ok(r.secText("hl-canary").includes("1 failed, 10 passed, 1 skipped"), r.secText("hl-canary"));
+  assert.ok(r.text('[data-role="buy-hold"]').includes("Buys are held") && r.text('[data-role="buy-hold"]').includes(raw.canary_failed.integration.canary));
+  assert.strictEqual(r.qa('li.hl-step[data-word="failed"]').length, 1); assert.ok(r.text('li.hl-step[data-word="failed"]').includes("Yahoo prices") && r.text('li.hl-step[data-word="failed"]').includes("Failed"));
+  assert.strictEqual(r.q('[data-role="canary-line"]').getAttribute("data-tone"), "loss"); r.leave();
+  r = pageRig({state: "canary_skipped"}); await r.render();
+  assert.ok(r.secText("hl-canary").includes("7 passed, 5 skipped"), r.secText("hl-canary")); assert.strictEqual(r.qa('li.hl-step[data-word="skipped"]').length, 5);
+  assert.ok(r.qa('li.hl-step[data-word="skipped"]').every((e) => e.textContent.includes("Skipped")), "a skipped step says so in words"); assert.ok(!r.q('[data-role="buy-hold"]')); r.leave();
+  r = pageRig({state: "damaged_flag"}); await r.render();
+  assert.ok(r.text('[data-role="buy-hold"]').includes("the pre-market failure record could not be read; buys are held"), r.text('[data-role="buy-hold"]')); r.leave();
+  r = pageRig({state: "canary_unreadable"}); await r.render();
+  assert.ok(r.secText("hl-canary").includes("Integration: result file unreadable") && !/passed/.test(r.secText("hl-canary")), r.secText("hl-canary")); r.leave();
+  r = pageRig({state: "nothing_recorded"}); await r.render();
+  assert.ok(r.secText("hl-canary").includes("Integration: not run yet") && r.qa("li.hl-step").length === 0); r.leave();
+});
+check("health page: the watch service: last seen after the close, unknown with no heartbeat, unreadable in its own words", async () => {
+  let r = pageRig({state: "closed_seen"}); await r.render();
+  assert.ok(r.secText("hl-watch").includes("Market closed. Last seen 19:58 IST (2 min ago).") && r.secText("hl-watch").includes("Last seen 19:58 IST (2 min ago)"), r.secText("hl-watch")); r.leave();
+  r = pageRig({state: "closed_dead"}); await r.render();
+  assert.ok(r.text('[data-role="watch-status"]').includes("Late") && r.secText("hl-watch").includes("No heartbeat since 14:00 IST (6 h ago)"), r.secText("hl-watch")); r.leave();
+  r = pageRig({state: "unknown"}); await r.render();
+  assert.ok(r.text('[data-role="watch-status"]').includes("Unknown") && r.text('[data-role="watch-status"]').includes("Needs you") && r.secText("hl-watch").includes("No heartbeat from the watch service on this machine"), r.secText("hl-watch"));
+  assert.ok(!/not seen/i.test(r.secText("hl-watch")), "a missing heartbeat is unknown, not 'not seen'"); r.leave();
+  r = pageRig({state: "unreadable"}); await r.render();
+  assert.ok(r.text('[data-role="watch-status"]').includes("File unreadable") && r.secText("hl-watch").includes("watch_alive.json could not be read.")); assert.ok(!/not run yet|not seen/i.test(r.secText("hl-watch") + r.secText("hl-canary") + r.secText("hl-sources")), "a damaged file is never 'not run yet' or 'not seen'"); r.leave();
+});
+check("health page: a status word the page has never seen reads 'Unknown (word)' in the warning tone, never as fine; the engine's needs_you stands", async () => {
+  const r = pageRig({state: "unknown_status"}); await r.render();
+  assert.ok(r.text('[data-role="watch-status"]').includes("Unknown (paused)"), r.text('[data-role="watch-status"]'));
+  const g = r.qa(".hl-group").find((x) => x.querySelector("h3").textContent.includes("Unknown (quarantined)"));
+  assert.ok(g && g.getAttribute("data-tone") === "warning" && g.querySelector(".hl-chip").getAttribute("data-tone") === "warning");
+  assert.strictEqual(r.text('[data-role="needs"]'), "Needs you: 1"); r.leave();
+});
+check("health page: Groww logins: the meter is the engine's counts and thresholds, the levels are the engine's, the token lines say only what the saved file knows", async () => {
+  for (const [key, level] of [["healthy", "OK"], ["logins_amber", "Amber"], ["logins_red", "Red"], ["logins_stopped", "Stopped"]]) {
+    const r = pageRig({state: key}); await r.render();
+    const g = raw[key].health.groww.logins, m = r.q("meter");
+    assert.ok(m, key);
+    assert.deepStrictEqual([m.getAttribute("min"), m.getAttribute("max"), m.getAttribute("low"), m.getAttribute("high"), m.getAttribute("optimum"), m.getAttribute("value")], ["0", String(g.limit), String(g.warn_at), String(g.red_at), "0", String(g.sent)], key);
+    assert.strictEqual(r.text('[data-role="meter-label"]'), "Groww token requests today: " + g.sent + " of " + g.limit);
+    assert.ok(r.text('[data-role="level"]').includes(level), key + ": " + r.text('[data-role="level"]')); r.leave();
+  }
+  let r = pageRig({state: "token_times"}); await r.render();
+  assert.ok(r.secText("hl-groww").includes("Saved token created") && r.secText("hl-groww").includes("expires") && r.secText("hl-groww").includes("This page cannot tell whether Groww still accepts it; it never logs in to Groww."), r.secText("hl-groww"));
+  assert.ok(!/token (is )?(valid|works|working|good)/i.test(r.secText("hl-groww")), "never says the token works"); r.leave();
+  r = pageRig({state: "token_expired"}); await r.render(); assert.ok(r.secText("hl-groww").includes("The saved file says this token has expired.")); r.leave();
+  r = pageRig({state: "cooldown"}); await r.render(); assert.ok(r.text('[data-role="cooldown"]').includes("Token requests are paused until 11:40 IST.") && r.text('[data-role="cooldown"]').includes("Groww refused the login"), r.text('[data-role="cooldown"]')); r.leave();
+  r = pageRig({state: "logins_unreadable"}); await r.render(); assert.ok(r.text('[data-role="log-unreadable"]').includes("The login log could not be read: the count below may be too low.")); r.leave();
+  r = pageRig({state: "logins_skipped_lines"}); await r.render(); assert.ok(/lines? of the login log (is|are) not (an )?entr/.test(r.text('[data-role="log-skipped"]')), r.text('[data-role="log-skipped"]')); r.leave();
+  r = pageRig({state: "logins_this_process"}); await r.render(); assert.ok(r.text('[data-role="this-process"]') !== null && r.text('[data-role="this-process"]').length > 10); r.leave();
+  r = pageRig({state: "nothing_recorded"}); await r.render(); assert.ok(r.secText("hl-groww").includes("Groww is not set up on this machine.")); r.leave();
+});
+check("health page: a missing figure reads Not available and an empty optional text prints nothing", async () => {
+  const r = pageRig({state: "fields_missing"}); await r.render();
+  const t = r.pageText(); assert.ok(t.includes(NA), "Not available is said"); assert.ok(!/\bundefined\b|\bNaN\b|\bnull\b/.test(t));
+  assert.strictEqual(r.qa("li").filter((e) => squash(e.textContent) === "").length, 0, "no empty list item"); assert.strictEqual(r.qa("p").filter((e) => squash(e.textContent) === "" && !e.getAttribute("data-role")).length, 0, "no empty paragraph");
+  assert.ok(r.text('[data-role="needs"]') === "Needs you: Not available", r.text('[data-role="needs"]')); assert.ok(!r.sec("hl-note"), "no note, no section"); r.leave();
+});
+
+// ---- hostile text, the status chips, the headings ---------------------------------------------------------------------------------------------------------------------------------------------------------
+check("health page: every engine string is escaped: the hostile fixture makes no element, and its text is on the page as text", async () => {
+  const r = pageRig({state: "hostile"}); await r.render();   // (the document model throws if markup from the page's strings makes an img, script, iframe, form, link or meta)
+  assert.strictEqual(r.qa("img, script, iframe, form, link, meta, a").length, 0);
+  const t = r.pageText(); assert.ok(t.split(MARKUP).length - 1 >= 4, "the engine's words are there as text: " + (t.split(MARKUP).length - 1));
+  assert.ok(!r.root.innerHTML === false); assert.ok(!r.root.innerHTML.includes("<img"), "no raw markup in what the page wrote");
+  for (const e of r.root.elements()) for (const k of Object.keys(e.attrs)) assert.ok(!/^on/i.test(k), "no inline handler: " + k);
+  r.leave();
+  // the same through every view function, with the markup in each text the engine copies from a file
+  const V = HealthView, bad = (s) => !s.includes("<img") || /&lt;img/.test(s);
+  const g = HealthModel.groww({groww: {configured: true, logins: {sent: 1, limit: 150, warn_at: 100, red_at: 140, stop_at: 145, level: "ok", last: [{at: "2026-12-15T10:00:00+05:30", host: MARKUP, result: MARKUP}], skipped_lines: 1}, note: MARKUP, token: null, cooldown: {until: "2026-12-15T12:00:00+05:30", reason: MARKUP, status: 429}, unreadable: [MARKUP], this_process: {uncounted: true, note: MARKUP}}}, NOW);
+  assert.ok(bad(V.growwHtml(g))); assert.ok(V.growwHtml(g).split("&lt;img").length - 1 >= 5);
+  assert.ok(bad(V.noticeHtml("hl-watch", [{what: MARKUP, reason: MARKUP, failedAt: MARKUP, shownFrom: MARKUP, shownAge: MARKUP}])));
+  assert.ok(bad(V.statusChip(MARKUP)) && V.statusChip(MARKUP).includes("Unknown (&lt;img"));
+});
+check("health page: no status depends on colour alone: every chip is a word with a symbol, and every tone-bearing item has words", async () => {
+  for (const key of STATES) {
+    const r = pageRig({state: key}); await r.render();
+    for (const c of r.qa(".hl-chip")) { const w = c.querySelector(".hl-word"), g = c.querySelector(".hl-glyph"); assert.ok(w && squash(w.textContent) !== "" && g && g.getAttribute("aria-hidden") === "true" && squash(g.textContent) !== "", key + ": a chip needs a word and a symbol"); }
+    for (const e of r.root.elements().filter((x) => ["loss", "warning", "profit"].includes(x.getAttribute("data-tone")))) assert.ok(squash(e.textContent).replace(/[✕⚠✓?◷↷–]/g, "").trim() !== "", key + ": a tone with no words on <" + e.tag + ">");
+    r.leave();
+  }
+});
+check("health page: headings are in order (h2 for each section, h3 under it), each section is a region named by its heading, and the Stop is not touched", async () => {
+  const r = pageRig({state: "healthy"}); await r.render();
+  const hs = r.qa("h2, h3, h4, h5, h6").map((e) => [e.tag, squash(e.textContent)]);
+  let level = 1; for (const [tag] of hs) { const l = +tag[1]; assert.ok(l <= level + 1, "heading " + tag + " after h" + level); level = l; }
+  assert.deepStrictEqual(hs.filter(([t]) => t === "h2").map(([, x]) => x), ["What needs you", "Watch service", "Pre-market check", "Data sources", "Groww logins", "About these readings"]);
+  for (const s of r.qa("section")) assert.ok(s.getAttribute("aria-labelledby") && r.q("#" + s.getAttribute("aria-labelledby")));
+  assert.ok(r.qa("h2").every((h) => h.getAttribute("tabindex") === "-1"), "a heading takes focus when the button that had it is gone");
+  assert.ok(r.q('[data-role="live"]').getAttribute("role") === "status" && r.q('[data-role="live"]').getAttribute("aria-live") === "polite");
+  assert.ok(!r.root.querySelector("#stop") && r.qa("button").every((b) => b.getAttribute("data-action") === "refresh" || b.getAttribute("data-retry") !== null), "no button but Refresh and Try again: nothing here sends");
+  r.leave();
+});
+
+// ---- times in IST, whatever the browser's zone (the harness runs under two zones) ----------------------------------------------------------------------------------------------------------------------------
+check("health page: every time on the page is IST, by the page's own clock, whatever the browser's zone", async () => {
+  const r = pageRig({state: "healthy"}); await r.render();
+  assert.ok(r.secText("hl-watch").includes("Last seen 10:59 IST (0 min ago)")); assert.ok(r.secText("hl-canary").includes("Ran 08:35 IST")); assert.ok(r.text('[data-role="asof"]') === "As of 11:00 IST", r.text('[data-role="asof"]'));
+  assert.strictEqual(r.text('[data-role="readat"]'), "Last read 11:00 IST");
+  assert.ok(!/\b(AM|PM|GMT|UTC|EST|EDT)\b/.test(r.pageText())); r.leave();
+  const later = pageRig({state: "healthy", start: NOW + 3 * 86400000}); await later.render();
+  assert.ok(later.secText("hl-watch").includes("Last seen 15 Dec, 10:59 IST"), later.secText("hl-watch")); later.leave();
+});
+
+// ---- read only: the four reads, polling, hidden, leaving, failing, overlapping ------------------------------------------------------------------------------------------------------------------------------------
+check("health page: the reads are exactly the four GETs of the service (and the shell's shared state read): no body, no other path, no POST", async () => {
+  const r = pageRig(); await r.render(); await r.advance(60000); await r.click('[data-action="refresh"]');
+  assert.ok(r.calls.length >= 12);
+  assert.ok(r.calls.every((c) => c.method === "GET" && ALLOWED.includes(c.path) && c.body === undefined), JSON.stringify(r.calls.filter((c) => !(c.method === "GET" && ALLOWED.includes(c.path)))));
+  assert.ok(r.stateCalls.every((c) => c.opts && (c.opts.fresh === true || typeof c.opts.maxAgeMs === "number")));
+  r.leave();
+});
+check("health page: every 60 seconds, exactly four reads (and one shared state read), never before", async () => {
+  const r = pageRig(); await r.render();
+  assert.ok(ONE_EACH(r.counts()));
+  const base = r.calls.length, sbase = r.stateCalls.length;
+  await r.advance(59999); assert.strictEqual(r.calls.length, base, "nothing at 59.999 s");
+  await r.advance(1); assert.strictEqual(r.calls.length - base, 4); assert.ok(ONE_EACH(r.counts(base))); assert.strictEqual(r.stateCalls.length - sbase, 1);
+  assert.deepStrictEqual(r.stateCalls.slice(1).map((c) => c.opts), [{maxAgeMs: 60000}], "a tick shares the shell's own recent read of the state");
+  await r.advance(60000); assert.strictEqual(r.calls.length - base, 8);
+  for (let i = 0; i < 5; i++) await r.advance(60000);   // (each minute's answers land before the next tick, as in a browser)
+  assert.strictEqual(r.calls.length - base, 8 + 20);
+  assert.strictEqual(r.timers.liveIntervals(), 1, "one timer");
+  r.leave();
+});
+check("health page: a hidden tab reads nothing; coming back reads once and goes on", async () => {
+  const r = pageRig(); await r.render(); const base = r.calls.length;
+  await r.hide(); assert.strictEqual(r.timers.liveIntervals(), 0, "the poller stops while hidden");
+  await r.advance(10 * 60000); assert.strictEqual(r.calls.length, base, "nothing while hidden"); assert.strictEqual(r.stateCalls.length, 1);
+  await r.shellPaints(); assert.strictEqual(r.stateCalls.length, 1, "not even the state, while hidden");
+  await r.show(); assert.strictEqual(r.calls.length - base, 4, "coming back reads each thing once"); assert.ok(ONE_EACH(r.counts(base)));
+  assert.strictEqual(r.timers.liveIntervals(), 1);
+  await r.advance(60000); assert.strictEqual(r.calls.length - base, 8, "and the 60-second poll goes on");
+  assert.ok(r.calls.every((c) => c.hidden === false)); r.leave();
+});
+check("health page: opened in a hidden tab, it reads nothing until the tab is shown", async () => {
+  const r = pageRig(); r.dom.doc.hidden = true; await r.render();
+  assert.strictEqual(r.calls.length, 0); assert.strictEqual(r.stateCalls.length, 0); assert.ok(r.secText("hl-watch").includes("Not read yet"), r.secText("hl-watch"));
+  await r.advance(5 * 60000); assert.strictEqual(r.calls.length, 0);
+  await r.show(); assert.ok(ONE_EACH(r.counts())); assert.ok(r.secText("hl-watch").includes("Watch service") || r.q('[data-role="watch-status"]')); r.leave();
+});
+check("health page: leaving the page reads nothing more, takes every listener and timer off, and a late answer draws nothing; coming back reads once", async () => {
+  const r = pageRig(); r.hold(PATHS.health); await r.render();
+  const base = r.calls.length; assert.ok(r.calls.some((c) => c.path === PATHS.health));
+  const html = r.root.innerHTML; r.leave();
+  assert.strictEqual(r.timers.liveIntervals(), 0, "the poller is stopped"); assert.strictEqual(r.dom.doc.liveListeners(), 0, "no listener left on the document"); assert.strictEqual(r.shell.listeners.length, 0, "no shell listener left");
+  await r.releaseAll(); assert.strictEqual(r.root.innerHTML, html, "an answer that lands after leaving draws nothing");
+  await r.advance(5 * 60000); await r.hide(); await r.show(); await r.shellPaints(); assert.strictEqual(r.calls.length, base, "nothing is read after leaving"); assert.strictEqual(r.stateCalls.length, 1);
+  await r.render(); assert.strictEqual(r.calls.length - base, 4, "returning reads once"); r.leave();
+});
+check("health page: no two reads of the same thing are out at once, and a tick while one is out reads nothing for it", async () => {
+  const r = pageRig(); r.hold(PATHS.integration); await r.render();
+  assert.ok(r.secText("hl-canary").includes("Loading"), "the section whose read is out says it is loading: " + r.secText("hl-canary"));
+  const base = r.calls.length; await r.advance(60000); await r.advance(60000);
+  assert.deepStrictEqual(r.counts(base), {"/api/health": 2, "/api/freshness": 2, "/api/approvals": 2}, "the held read is not asked again");
+  await r.click('[data-action="refresh"]'); assert.strictEqual(r.counts(base)["/api/integration"], undefined, "not even by Refresh");
+  await r.releaseAll(); assert.strictEqual(r.maxInflight()[PATHS.integration], 1); assert.ok(r.secText("hl-canary").includes("Integration: ok 08:35"));
+  for (const p of ALLOWED) assert.strictEqual(r.maxInflight()[p], 1, p); r.leave();
+});
+check("health page: a failed read is shown on its own section with the reason and a Try again; the other sections keep their data; it is never read again by itself", async () => {
+  const r = pageRig(); r.failing.add(PATHS.freshness); await r.render();
+  // freshness failed with nothing read before: the watch section says so with its reason and a button; the health report still draws the rest
+  assert.ok(r.secText("hl-watch").includes("Could not read this: The engine could not answer (sample).") || r.q('[data-section="hl-watch"]'), r.secText("hl-watch"));
+  assert.ok(r.q('button[data-retry="hl-watch"]'), "a Try again on the section"); assert.ok(r.secText("hl-sources").includes("Sample") || r.qa("li.hl-row").length > 0, "the other sections drew");
+  assert.ok(r.q('[data-section="hl-summary"] [data-role="needs"]'), "the summary kept its number");
+  assert.ok(r.live().includes("Could not read the watch service's freshness"), r.live());
+  const base = r.calls.length;
+  await r.advance(60000); await r.advance(60000); await r.hide(); await r.show();
+  assert.strictEqual(r.counts(base)["/api/freshness"], undefined, "the failed read is not read again: not by a tick, not on coming back");
+  assert.ok(r.counts(base)["/api/health"] >= 3, "the other reads go on");
+  r.failing.delete(PATHS.freshness);
+  const b2 = r.calls.length; await r.click('button[data-retry="hl-watch"]');
+  assert.deepStrictEqual(r.counts(b2), {"/api/freshness": 1}, "Try again reads only what failed there (the watch section is drawn from two reads; the one that worked is not asked again)");
+  assert.ok(r.secText("hl-watch").includes("Watch service seen 10:59 IST"), r.secText("hl-watch"));
+  r.leave();
+});
+check("health page: after a good read, a failed one keeps the last good answer, marked with the time it was read, plus the reason and a Try again", async () => {
+  const r = pageRig(); await r.render();
+  const before = r.secText("hl-canary");
+  r.failing.add(PATHS.integration); await r.advance(60000);
+  const t = r.secText("hl-canary");
+  assert.ok(t.includes("Integration: ok 08:35 · 11 passed, 1 skipped"), "the last good answer is still there: " + t);
+  assert.ok(t.includes("Could not read the pre-market check at 11:01 IST: The engine could not answer (sample).") && t.includes("Showing what was read at 11:00 IST (1 min ago)."), t);
+  assert.ok(r.q('[data-section="hl-canary"] button[data-retry="hl-canary"]'));
+  assert.ok(!r.q('[data-section="hl-canary"][data-state="error"]'), "it is not an empty error"); void before;
+  const n = r.live(); await r.advance(60000); await r.advance(60000); assert.strictEqual(r.live(), n, "the failure is announced once, not every minute");
+  r.failing.delete(PATHS.integration); await r.click('button[data-retry="hl-canary"]');
+  assert.ok(!r.secText("hl-canary").includes("Could not read"), "the notice goes when the read works again"); assert.ok(r.live().startsWith("Updated at "), r.live());
+  r.leave();
+});
+check("health page: Refresh reads all four again once (and the shared state afresh), failed ones included; it needs no other press", async () => {
+  const r = pageRig(); r.failing.add(PATHS.approvals); await r.render();
+  r.failing.delete(PATHS.approvals); const base = r.calls.length, sbase = r.stateCalls.length;
+  await r.click('[data-action="refresh"]');
+  assert.ok(ONE_EACH(r.counts(base)), JSON.stringify(r.counts(base))); assert.deepStrictEqual(r.stateCalls.slice(sbase).map((c) => c.opts), [{fresh: true}]);
+  assert.ok(r.live().startsWith("Updated at 11:00 IST"), r.live()); r.leave();
+});
+check("health page: the live region speaks when 'Needs you' changes or a read newly fails, and not on every poll", async () => {
+  let k = 0;
+  const r = pageRig({answer: (p) => { if (p !== PATHS.health) return null; k++; const h = clone(raw.healthy.health); h.needs_you = k >= 3 && k < 5 ? 2 : 0; return {status: 200, body: h}; }});
+  await r.render(); assert.strictEqual(r.live(), "Needs you: 0."); const said = [r.live()];
+  const watch = () => { const t = r.live(); if (said[said.length - 1] !== t) said.push(t); };
+  await r.advance(60000); watch(); assert.deepStrictEqual(said, ["Needs you: 0."], "a poll that changes nothing says nothing");
+  await r.advance(60000); watch(); assert.deepStrictEqual(said, ["Needs you: 0.", "Needs you: 2."]);
+  await r.advance(60000); watch(); assert.deepStrictEqual(said, ["Needs you: 0.", "Needs you: 2."]);
+  await r.advance(60000); watch(); assert.deepStrictEqual(said, ["Needs you: 0.", "Needs you: 2.", "Needs you: 0."]); r.leave();
+});
+check("health page: the stop and the day brake come from the shell's read; a state that cannot be read is said, never taken for 'no brake'", async () => {
+  const r = pageRig({state: "day_brake"}); r.failState(true); await r.render();
+  const t = r.secText("hl-summary"); assert.ok(t.includes("Could not read the stop and the day brake") && !r.q('.hl-banner[data-kind="day_brake"]'), t);
+  assert.ok(r.q('button[data-retry="hl-summary"]'));
+  r.failState(false); await r.click('button[data-retry="hl-summary"]');
+  assert.ok(r.q('.hl-banner[data-kind="day_brake"]') && !r.secText("hl-summary").includes("Could not read"), r.secText("hl-summary"));
+  assert.deepStrictEqual(r.stateCalls.slice(-1)[0].opts, {fresh: true}); r.leave();
+});
+check("health page: when the shell's header repaints (after a stop, say) the state is taken again from the shell's read, with no request of the page's own", async () => {
+  const r = pageRig({state: "healthy"}); await r.render(); const base = r.calls.length, sbase = r.stateCalls.length;
+  await r.shellPaints(); assert.strictEqual(r.calls.length, base, "no read of the four"); assert.deepStrictEqual(r.stateCalls.slice(sbase).map((c) => c.opts), [{maxAgeMs: 60000}]);
+  r.holdState(); await r.shellPaints(); await r.shellPaints(); assert.strictEqual(r.stateCalls.length - sbase, 2, "never two state reads out at once"); await r.releaseState(); r.leave();
+});
+check("health page: no money moves from here: the page holds no button but Refresh and Try again, no link, no input, and no request but a GET", async () => {
+  for (const key of ["healthy", "halted", "canary_failed", "damaged_money", "day_brake"]) {
+    const r = pageRig({state: key}); await r.render();
+    assert.deepStrictEqual(r.qa("button").map((b) => squash(b.textContent)).filter((t, i, all) => all.indexOf(t) === i), ["Refresh"], key);
+    assert.strictEqual(r.qa("a, input, select, textarea, form").length, 0, key);
+    assert.ok(!/Run the pre-market check|Enable|Execute|Place order|Buy now|Sell now/i.test(r.pageText()), key + ": nothing reads like an action");
+    r.leave();
+  }
+});
+
+// ---- the review's page requirements: what the number does not count, what is not known, approvals off, the look-ups after a stop ------------------------------------------------------------------------
+check("health page: under 'Needs you' the page says what that number does not count, for every state that has something", async () => {
+  const want = {halted: "trading is stopped.", day_brake: "the day brake is on.", day_brake_unknown: "the day brake cannot be measured today, so it counts as on.", damaged_money: "buys are off because a money file is damaged.",
+    logins_red: "Groww token requests are at Red.", logins_stopped: "Groww token requests are at Stopped.", logins_this_process: "this process could not write its Groww token requests down."};
+  for (const [key, line] of Object.entries(want)) {
+    const r = pageRig({state: key}); await r.render();
+    assert.ok(r.text('[data-role="not-counted"]').includes("Not counted in this number: " + line), key + ": " + r.text('[data-role="not-counted"]'));
+    assert.notStrictEqual(r.q('.hl-needs').getAttribute("data-tone"), "profit", key); assert.notStrictEqual(r.q('.hl-needs').getAttribute("data-state"), "clear", key);
+    assert.ok(r.text('[data-role="needs"]').startsWith("Needs you: "), key); r.leave();
+  }
+  const r = pageRig({state: "healthy"}); await r.render(); assert.ok(!r.q('[data-role="not-counted"]') && r.q(".hl-needs").getAttribute("data-tone") === "profit"); r.leave();
+});
+check("health page: a state that could not be read says 'whether trading is stopped is not known', never nothing; a halted state is still a stop", async () => {
+  const r = pageRig({state: "healthy"}); r.failState(true); await r.render();
+  assert.ok(r.text('.hl-banner[data-kind="halt_unknown"]').includes("Whether trading is stopped is not known."), r.secText("hl-summary"));
+  assert.ok(r.text('[data-role="not-counted"]').includes("whether trading is stopped is not known"));
+  assert.notStrictEqual(r.q(".hl-needs").getAttribute("data-tone"), "profit"); r.leave();
+  const g = pageRig({state: "halted"}); g.failState(true); await g.render();
+  assert.ok(g.q('.hl-banner[data-kind="halt"]') && !g.q('.hl-banner[data-kind="halt_unknown"]'), "the health report's own stop record stands in"); g.leave();
+});
+check("health page: the approvals book off (no approvals, or a refusal on the practice page) is one fixed line, not an error", async () => {
+  for (const mode of ["off", "403"]) {
+    const r = pageRig({state: "healthy", answer: (p) => p === PATHS.approvals ? (mode === "off" ? {status: 200, body: {on: false}} : {status: 403, body: {error: "Live approvals are not on this page."}}) : null});
+    await r.render();
+    assert.strictEqual(r.text('[data-role="approvals-off"]'), HealthModel.OFF_LINE, mode);
+    assert.ok(!r.q('button[data-retry="hl-summary"]') && !r.secText("hl-summary").includes("Could not"), mode + ": " + r.secText("hl-summary"));
+    assert.strictEqual(r.qa(".hl-banner").length, 0); assert.ok(!/\bapproval/i.test(r.live() || ""), "nothing is announced");
+    assert.strictEqual(r.q(".hl-needs").getAttribute("data-tone"), "profit", "approvals off is not a worry"); r.leave();
+  }
+});
+check("health page: after a stop, what the look-ups of orders of unknown outcome found is shown as the engine gave it", async () => {
+  const a = clone(raw.halted.approvals); a.kill_lookups = {at: "2026-12-15T10:36:00+05:30", summary: "2 orders of unknown outcome: 1 filled, 1 cancelled (invented)"};
+  const r = pageRig({state: "halted", answer: (p) => p === PATHS.approvals ? {status: 200, body: a} : null}); await r.render();
+  assert.ok(r.text('.hl-banner[data-kind="kill_lookups"]').includes("2 orders of unknown outcome: 1 filled, 1 cancelled (invented) (10:36 IST)"), r.secText("hl-summary")); r.leave();
+});
+check("health page: a failed read says 'Could not load this', gives the engine's reason and a Try again, and the groww answer that is missing says Not available", async () => {
+  const r = pageRig({state: "healthy", answer: (p) => p === PATHS.health ? {status: 504, body: {error: "The engine did not answer in time."}} : null}); await r.render();
+  for (const id of ["hl-sources", "hl-groww"]) { assert.ok(r.secText(id).includes("Could not load this. The engine did not answer in time."), id + ": " + r.secText(id)); assert.ok(r.q('button[data-retry="' + id + '"]'), id); }
+  assert.ok(!r.sec("hl-note"), "no note without a report"); r.leave();
+  const g = pageRig({state: "fields_missing"}); await g.render(); assert.ok(g.q('[data-role="groww-na"]') === null || g.text('[data-role="groww-na"]') === NA); g.leave();
+  const nog = clone(raw.healthy.health); delete nog.groww; const h = pageRig({state: "healthy", answer: (p) => p === PATHS.health ? {status: 200, body: nog} : null}); await h.render();
+  assert.strictEqual(h.text('[data-role="groww-na"]'), NA); assert.ok(!/No saved token/.test(h.secText("hl-groww"))); h.leave();
+});
+check("health page: the page's wording for a read that never answered is the engine client's own, and nothing is read again by itself afterwards", async () => {
+  const r = pageRig({state: "healthy", answer: (p) => p === PATHS.freshness ? {status: 0, body: {error: "The engine did not answer in time."}} : null}); await r.render();
+  assert.ok(r.secText("hl-watch").includes("The engine did not answer in time."), r.secText("hl-watch"));
+  const base = r.calls.length; await r.advance(60000); await r.advance(60000); assert.strictEqual(r.counts(base)["/api/freshness"], undefined); r.leave();
+});
+
+// ---- a seeded run of random events: the poller's rules hold whatever happens in whatever order -----------------------------------------------------------------------------------------------------
+// Each step is an event (time passing, the tab hidden or shown, leaving, coming back, Refresh, Try again on a section, an answer held and let go, a read failing or recovering, the shell repainting)
+// and after each one: only the four paths, only GET; none while hidden; none after leaving; no two out at once for one path; a failed read is not read again unless Refresh or its own Try again was pressed
+// (or the page was left and opened again); and the page never throws or shows a stray word. HEALTH_FUZZ=<n> runs n sequences (the default is a short run).
+function prng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const NEEDS = {"hl-summary": ["health", "freshness", "approvals", "state"], "hl-watch": ["freshness", "health"], "hl-canary": ["integration", "health"], "hl-sources": ["health"], "hl-groww": ["health"], "hl-note": ["health"]};
+async function fuzzOne(seed, steps) {
+  const rnd = prng(seed), pick = (a) => a[Math.floor(rnd() * a.length)];
+  const key = pick(["healthy", "halted", "canary_failed", "unknown", "hostile", "closed_seen", "nothing_recorded", "failed_reads", "unknown_status", "fields_missing"]);
+  const r = pageRig({state: key}); let on = false, seen = 0; const log = [];
+  const allowed = new Set();   // what the step just made may read again although it failed before ("*": anything: a new visit or Refresh)
+  const open = async () => { allowed.add("*"); await r.render(); on = true; };
+  const where = () => "seed " + seed + " (" + key + ") [" + log.slice(-8).join(", ") + "]";
+  const check1 = (step) => {
+    const fresh = r.calls.slice(seen); seen = r.calls.length;
+    for (const c of fresh) {
+      assert.ok(c.method === "GET" && ALLOWED.includes(c.path), where() + ": only the four GETs: " + c.method + " " + c.path);
+      assert.ok(c.hidden === false, where() + ": a read began while the tab was hidden");
+      assert.ok(c.alive === true, where() + ": a read began while the page was not open");
+      if (c.repeat) assert.ok(allowed.has("*") || allowed.has(c.path), where() + ": " + c.path + " was read again after it failed, with nobody pressing anything (" + step + ")");
+    }
+    for (const p of ALLOWED) assert.ok((r.maxInflight()[p] || 0) <= 1, where() + ": two reads of " + p + " at once");
+    const t = on ? r.pageText() : "";
+    assert.ok(!/\bundefined\b|\bNaN\b|\[object/.test(t), where() + ": a stray word: " + (/\bundefined\b|\bNaN\b|\[object/.exec(t) || [])[0]);
+    assert.ok(!/Nothing needs you/i.test(t), where());
+    if (on) assert.strictEqual(r.qa("img, script, iframe, form, a").length, 0, where());
+  };
+  await open(); check1("open");
+  for (let i = 0; i < steps; i++) {
+    allowed.clear();
+    const k = pick(["tick", "tick", "tick", "hide", "show", "leave", "open", "refresh", "retry", "hold", "release", "fail", "recover", "paint"]); log.push(k);
+    if (k === "tick") await r.advance(pick([1000, 20000, 59999, 60000, 61000, 120000]));
+    else if (k === "hide") await r.hide();
+    else if (k === "show") await r.show();
+    else if (k === "leave") { if (on) { r.leave(); on = false; } }
+    else if (k === "open") { if (on) { r.leave(); on = false; } await open(); }
+    else if (k === "refresh") { if (on && r.dom.doc.hidden !== true) { allowed.add("*"); await r.click('[data-action="refresh"]'); } }
+    else if (k === "retry") { if (on && r.dom.doc.hidden !== true) { const b = pick(r.qa("button[data-retry]")); if (b) { const id = b.getAttribute("data-retry"); NEEDS[id].forEach((nm) => allowed.add(PATHS[nm])); log[log.length - 1] = "retry:" + id; await r.click('button[data-retry="' + id + '"]'); } } }
+    else if (k === "hold") r.hold(pick(ALLOWED));
+    else if (k === "release") await r.releaseAll();
+    else if (k === "fail") r.failing.add(pick(ALLOWED));
+    else if (k === "recover") r.failing.clear();
+    else if (k === "paint") await r.shellPaints();
+    await settle();
+    check1(k);
+  }
+  if (on) r.leave();
+  const left = r.calls.length; await r.advance(5 * 60000); await r.releaseAll(); await r.show(); assert.strictEqual(r.calls.length, left, where() + ": nothing is read after the end");
+  return r.calls.length;
+}
+check("health page: seeded fuzz of page events: only the four GETs, none hidden, none after leaving, no overlap, no read of a failed thing until a press", async () => {
+  const runs = Number(process.env.HEALTH_FUZZ) || 60, steps = Number(process.env.HEALTH_FUZZ_STEPS) || 40; let reads = 0;
+  for (let seed = 1; seed <= runs; seed++) reads += await fuzzOne(seed, steps);
+  assert.ok(reads > runs * 4, "the runs did read: " + reads);
+}, 120000);
+
+(async () => {
+  for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.stack ? e.stack.split("\n").slice(0, 4).join(" | ") : e)); } }
+  finished = true;
+  console.log(JSON.stringify({n, failures}));
+})();

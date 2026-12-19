@@ -637,6 +637,7 @@ function shortFigureLines() {
 }
 
 async function stage5Checks(page, id, st, width, fail) {
+  if (id === 'health') return health9Checks(page, st, width, fail);
   if (id === 'replay') return replay8Checks(page, st, width, fail);
   if (id === 'screener') return screenerChecks(page, st, width, fail);
   if (id === 'deals') return deals6Checks(page, st, width, fail);
@@ -724,6 +725,50 @@ async function runStage5(browser, base, problems, shots) {
       const st = { name, answers, allow: allow || [], shoot: (w) => allWidths || w === 1440, clock: name === 'saved' ? STAGE5_OFFHOURS_NOW : null };
       for (const size of SIZES) await checkOne(browser, base, id, size, problems, shots, st);
     }
+  }
+}
+
+// ===================== System health (stage 9, part B): every fixture state, fed from tests/fixtures/next/health.json =====================
+// The plain run serves each state the engine built (and the three hand-made ones) to the page through page.route. Nothing here can reach an engine: every GET without a fixture fails the run, and
+// every request that is not a same-origin GET fails it too (fixtureHandler has no POST handler here). The dedicated --stage9 check, its pictures and its README are Task 12.
+const HEALTH_NOW = '2026-12-15T05:30:00Z', HEALTH_EVENING = '2026-12-15T14:30:00Z';   // 11:00 and 20:00 IST, the clocks the fixtures were built at
+const HEALTH_WIDE = ['healthy', 'halted', 'canary_failed', 'unknown', 'nothing_recorded', 'hostile', 'day_brake_unknown', 'damaged_money'];   // these are also looked at at 1024 and 768 px
+function healthAnswers(key) {
+  const a = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'health.json'), 'utf8'))[key];
+  const out = { '/api/state': a.state, '/api/approvals': a.approvals, '/api/freshness': a.freshness, '/api/integration': a.integration, '/api/health': a.health };
+  if (key === 'failed_reads') { const ok = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'health.json'), 'utf8')).healthy; out['/api/state'] = ok.state; out['/api/approvals'] = ok.approvals; }   // the header's own reads work; the page's three fail
+  return out;
+}
+async function health9Checks(page, st, width, fail) {
+  const text = await page.evaluate(() => document.querySelector('#page').innerText);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Paper trading only/, /Nothing needs you/i]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
+  const secs = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((s) => s.getAttribute('data-section')));
+  const want = ['hl-summary', 'hl-watch', 'hl-canary', 'hl-sources', 'hl-groww'];
+  if (JSON.stringify(secs.filter((x) => x !== 'hl-note')) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(secs)}`);
+  const buttons = await page.evaluate(() => [...document.querySelectorAll('#page button')].map((b) => b.textContent.trim()));
+  buttons.filter((b) => b !== 'Refresh' && b !== 'Try again').forEach((b) => fail(`an unexpected button on a page that only reads: ${b}`));
+  const odd = await page.evaluate(() => [...document.querySelectorAll('#page a, #page form, #page input, #page select, #page textarea, #page iframe, #page img, #page script')].map((e) => e.tagName));
+  odd.forEach((t) => fail(`an element a page that only reads must not have: ${t}`));
+  const head = await page.evaluate(() => { const e = document.querySelector('#page [data-role="needs"]'); return e ? e.textContent.trim() : null; });
+  const a = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'health.json'), 'utf8'))[st.name];
+  const wantHead = st.name === 'failed_reads' || typeof a.health.needs_you !== 'number' ? 'Needs you: Not available' : `Needs you: ${a.health.needs_you}`;
+  if (head !== wantHead) fail(`the top line reads ${JSON.stringify(head)}, expected ${JSON.stringify(wantHead)}`);
+  const chips = await page.evaluate(() => [...document.querySelectorAll('#page .hl-chip')].filter((c) => !c.querySelector('.hl-word') || !c.querySelector('.hl-glyph') || !c.querySelector('.hl-word').textContent.trim()).length);
+  if (chips) fail(`${chips} status chip(s) without a word and a symbol`);
+  const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (store.local.some((k) => k !== 'liveSeen') || store.session.length || store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(store)}`);
+  if (st.name === 'hostile' && !/<img src=x onerror=alert\(1\)>/.test(text)) fail('the hostile text is not on the page as text');
+  if (st.name === 'failed_reads' && !(await page.locator('#page button[data-retry]').count())) fail('the failed reads show no Try again');
+  if (st.name !== 'failed_reads' && (await page.locator('#page [data-section][data-state="error"]').count())) fail('a section is in the error state although every read worked');
+}
+async function runHealth9(browser, base, problems, shots) {
+  const all = Object.keys(JSON.parse(fs.readFileSync(path.join(FIXTURES, 'health.json'), 'utf8')));
+  for (const name of all) {
+    const allow = name === 'failed_reads' ? [{ path: '/api/health', status: 500 }, { path: '/api/freshness', status: 500 }, { path: '/api/integration', status: 500 }] : [];
+    const st = { name, answers: healthAnswers(name), allow, shoot: () => false, clock: name === 'closed_seen' || name === 'closed_dead' ? HEALTH_EVENING : HEALTH_NOW, stopped: name === 'halted' || name === 'hostile' };
+    const sizes = HEALTH_WIDE.includes(name) || name === 'failed_reads' ? SIZES.concat([[390, 844]]) : [SIZES[0], [390, 844]];
+    for (const size of sizes) await checkOne(browser, base, 'health', size, problems, shots, st);
   }
 }
 
@@ -2891,6 +2936,7 @@ async function main() {
     else if (STAGE8) await runStage8(browser, base, problems, shots);
     else if (STAGE8B) await runStage8b(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
+    else if (process.env.HEALTH_ONLY) await runHealth9(browser, base, problems, shots);   // (while working on System health: only its states)
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
       for (const size of SIZES) for (const id of PAGES) await checkOne(browser, base, id, size, problems, shots);
@@ -2899,6 +2945,7 @@ async function main() {
       await checkPortfolioBigFigures(browser, base, problems);
       await runReplay8(browser, base, problems, shots);
       await runScreener8b(browser, base, problems, shots);
+      await runHealth9(browser, base, problems, shots);
     }
   } finally {
     if (browser) await browser.close();

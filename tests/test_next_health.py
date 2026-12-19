@@ -235,3 +235,20 @@ def test_a_trip_wire_that_fires_fails_the_build_and_is_never_an_answer():
         built._read(trip)
     assert built._read(lambda: 1 / 0)["__error"]["status"] == 500
     assert callable(built.guarded)
+
+
+@pytest.mark.parametrize("tz", ["America/New_York", "Asia/Kolkata"])
+def test_health_page_in_node_harness(tz):
+    """The page itself (every fixture state, polling, hidden tab, leaving, failed reads, escaping, a seeded fuzz of page events) over the real service with a fetch double, in two zones."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    r = subprocess.run([node, str(HERE / "next_health_page_harness.js")], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "TZ": tz})
+    assert r.returncode == 0, r.stderr + r.stdout
+    out = json.loads(r.stdout)
+    assert out["failures"] == [], out["failures"]
+    assert out["n"] >= 35
+
+
+def test_the_health_page_harness_needs_no_browser():
+    assert "playwright" not in (HERE / "next_health_page_harness.js").read_text(encoding="utf-8").lower()
