@@ -252,7 +252,7 @@ def test_the_health_tab_badge_palette_command_and_portfolio_buttons_are_on_the_l
     page = (ui / "index.html").read_text(encoding="utf-8")
     assert 'id="wst-health" data-ws-tab="health" aria-controls="ws-health"' in page and 'id="ws-health-count"' in page
     assert '["health", "Health"]' in page   # WORKSPACES feeds the Ctrl+K "Go to Health" command
-    assert 'api("/api/health")' in page and 'badge.hidden = !c.failing' in page
+    assert 'api("/api/health")' in page and 'badge.hidden = !need' in page
     assert 'id="mp-groww-refresh"' in page and 'api("/api/groww/refresh", {})' in page and "m.cooldown_until" in page
     assert 'm.source === "saved" && m.market_closed' in page   # a plain note, not the error styling
     css = (ui / "nocturne.css").read_text(encoding="utf-8")
