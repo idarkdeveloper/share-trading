@@ -94,6 +94,28 @@ const env = () => fs.readFileSync(ENV, 'utf8');
   await save();
   check('US -> India needs no word', last('/api/settings').status === 200 && /MARKET=in/.test(env()), last('/api/settings'));
 
+  // ---------- 3b. a typed OFF belongs to one request: after any failed save it is gone, and the server asks again
+  await openSettings();
+  await page.uncheck('#f-bands');
+  await save();
+  check('3b: untick price-band: the server asks for OFF', last('/api/settings').status === 400 && last('/api/settings').answer.needs_word === 'OFF' && (await visible('#off-field')), last('/api/settings'));
+  await page.fill('#f-off-word', 'OFF');
+  await page.fill('#f-webhook', 'http://hooks.example.invalid/x');
+  await save();
+  p = last('/api/settings');
+  check('3b: OFF with a bad webhook: the server sent OFF and refused the webhook (400, no word asked)', p.status === 400 && p.body.confirm_off === 'OFF' && !(p.answer && p.answer.needs_word) && /NOTIFY_WEBHOOK_URL/.test((p.answer && p.answer.error) || ''), p);
+  check('3b: ...the OFF box is empty and hidden now', (await page.inputValue('#f-off-word')) === '' && !(await visible('#off-field')), await page.inputValue('#f-off-word'));
+  await page.fill('#f-webhook', '');
+  await page.check('#f-bands');
+  await page.uncheck('#f-pledge');
+  await save();
+  p = last('/api/settings');
+  check('3b: a different safeguard off is asked for OFF again (no word is sent from before)', p.status === 400 && !('confirm_off' in p.body) && p.answer.needs_word === 'OFF', p);
+  check('3b: ...the box is back, empty and focused, and the file is unchanged', (await visible('#off-field')) && (await page.inputValue('#f-off-word')) === '' && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'f-off-word' && !/PLEDGE_FILTER=false/.test(env()), env());
+  await page.check('#f-pledge');
+  await save();
+  check('3b: put back and saved without a word', last('/api/settings').status === 200 && !('confirm_off' in last('/api/settings').body), last('/api/settings'));
+
   // ---------- 4. stopped: a refused save says why and is not a dead end
   fs.writeFileSync(HALT, JSON.stringify({ at: '2026-12-19T04:00:00+00:00', by: 'check', cancel_gtt: false }));
   await openSettings();
