@@ -330,6 +330,12 @@ Only port 22 (SSH) is open to the internet. Unit files: `deploy/systemd/*.servic
   no permission, not text) or a request could not be written down, **no token request is sent** and the dashboard and emails use the saved
   holdings, with a sentence saying why. Repair or remove the file (and restart the watch if it said a request could not be written down).
   A missing file just means no requests yet.
+  **One failed write of the login log stops further Groww logins in THAT process until that process is restarted**, even after the disk or the
+  file is fixed. The watch and the dashboard are two separate processes and each remembers on its own, so each may need restarting
+  (`sudo systemctl restart` the watch service and the dashboard service). The Health page cannot show this for the watch: it reads the file
+  (which can look fine) and the Groww panel's "this process" line shows only the dashboard's own state. A login log that could not be
+  trimmed after a request was written is not that: the request stays counted, nothing is blocked, every line is kept and the trim is tried
+  again at the next request (the dashboard's "this process" line says so while it is failing).
 
 ---
 
