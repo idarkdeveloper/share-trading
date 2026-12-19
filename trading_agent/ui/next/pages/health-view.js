@@ -55,7 +55,7 @@
     var list = (Array.isArray(items) ? items : []).filter(function (x) { return x !== null && typeof x === "object"; });
     if (!list.length) return "";
     var body = list.map(function (x) {
-      return "<li>Could not read " + esc(x.what) + (present(x.failedAt) ? " at " + esc(x.failedAt) : "") + (present(x.reason) ? ": " + esc(x.reason) : "") + ". " +
+      return "<li>Could not read " + esc(x.what) + (present(x.failedAt) ? " at " + esc(x.failedAt) : "") + (present(x.reason) ? ": " + esc(x.reason.replace(/\.$/, "")) : "") + ". " +
         (present(x.shownFrom) ? "Showing what was read at " + esc(x.shownFrom) + (present(x.shownAge) ? " (" + esc(x.shownAge) + ")" : "") + "." : "Nothing has been read yet.") + "</li>";
     }).join("");
     return '<div class="hl-notice" role="group" aria-label="A read failed" data-tone="warning"><span class="hl-glyph" aria-hidden="true">⚠</span><ul class="hl-notice-list">' + body + "</ul>" +

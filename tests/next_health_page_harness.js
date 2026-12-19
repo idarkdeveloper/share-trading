@@ -619,6 +619,12 @@ check("health page: the top box's symbol, state and tone agree in every state: a
   }
 });
 
+check("health page: a failed read's words read cleanly: one full stop, and the same reason is said once on a section drawn from two reads", async () => {
+  const r = pageRig({answer: (p) => p === PATHS.health || p === PATHS.freshness ? {status: 500, body: {error: "The engine answered with an error (500)."}} : null}); await r.render();
+  const t = r.secText("hl-summary"); assert.ok(!/\.\./.test(t), "no doubled full stop: " + t);
+  assert.strictEqual(r.secText("hl-watch").split("The engine answered with an error (500).").length - 1, 1, "the reason is said once: " + r.secText("hl-watch")); r.leave();
+});
+
 // ---- a seeded run of random events: the poller's rules hold whatever happens in whatever order -----------------------------------------------------------------------------------------------------
 // Each step is an event (time passing, the tab hidden or shown, leaving, coming back, Refresh, Try again on a section, an answer held and let go, a read failing or recovering, the shell repainting)
 // and after each one: only the four paths, only GET; none while hidden; none after leaving; no two out at once for one path; a failed read is not read again unless Refresh or its own Try again was pressed

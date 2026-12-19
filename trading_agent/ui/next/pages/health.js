@@ -34,7 +34,7 @@
       activeElement: function () { return d.activeElement; },
       onVisibility: function (fn) { return onTarget(d, "visibilitychange", fn); },
       readState: function (opts) { return App.stateData(opts); },
-      onShellView: function (fn) { return typeof App.onShellView === "function" ? App.onShellView(fn) : function () {}; },
+      onShellView: function (fn) { return App.onShellView(fn); },
       makePoller: function (o) { return App.makePoller({tick: o.tick, every: o.every, setInterval: function (f, ms) { return w.setInterval(f, ms); }, clearInterval: function (h) { w.clearInterval(h); }}); },
       makeVisibility: function (o) { return App.makeVisibility(o); }
     });
@@ -142,7 +142,7 @@
       if (id === "hl-note" && (!hasPrimary(id) || bodyOf(id) === "")) return "";   // the engine's note is the footer of the health report: no note, or no report yet, says nothing
       if (hasPrimary(id)) return section(id, "ready", bodyOf(id) + View.noticeHtml(id, fails));
       if (waiting(id)) return section(id, "loading");
-      if (fails.length) return section(id, "error", "", "Could not load this. " + fails.map(function (x) { return x.reason; }).join(" · "), true);
+      if (fails.length) return section(id, "error", "", "Could not load this. " + fails.map(function (x) { return x.reason; }).filter(function (r, i, all) { return all.indexOf(r) === i; }).join(" · "), true);
       return section(id, "empty", "", "Not read yet. It is read when this tab is shown.");
     }
     function toolbar() {
