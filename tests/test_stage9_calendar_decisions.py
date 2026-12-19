@@ -16,8 +16,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from trading_agent import groww_hours, holidays, integration, safety, watch
 from trading_agent.config import Settings
 from trading_agent.holidays import NSEHolidays
@@ -63,30 +61,29 @@ def _safe(f: Any) -> Any:
         return "EXC " + type(e).__name__
 
 
+def _one(hol: str, now: datetime, live: bool, res: bool) -> dict[str, Any]:
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        sd = tmp / "state"
+        _setup(sd, hol, res)
+        s = _settings(sd, live)
+        r: dict[str, Any] = {"buy_block": _safe(lambda: integration.buy_block(s, now))}
+        sd2 = tmp / "s2"
+        shutil.copytree(sd, sd2)
+        s2 = _settings(sd2, live)
+        r["mark_overdue"] = _safe(lambda: integration.mark_overdue(s2, None, now, holidays=groww_hours.default_calendar(s2)))
+        r["mark_overdue_flag"] = (sd2 / "canary_failed.json").exists()
+        r["watch_cal"] = _safe(lambda: _CachedCalendar(NSEHolidays(cache_dir=sd / "cache")).is_trading_day(now.date()))
+        r["window_open"] = _safe(lambda: groww_hours.window_open(s, now))
+        r["market_open_cached"] = _safe(lambda: safety.market_open(now, groww_hours.default_calendar(s)))
+        return r
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def decisions() -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for hol in HOL:
-        for dn, now in DAYS.items():
-            for live in (False, True):
-                for res in (False, True):
-                    tmp = Path(tempfile.mkdtemp())
-                    try:
-                        sd = tmp / "state"
-                        _setup(sd, hol, res)
-                        s = _settings(sd, live)
-                        r: dict[str, Any] = {"buy_block": _safe(lambda: integration.buy_block(s, now))}
-                        sd2 = tmp / "s2"
-                        shutil.copytree(sd, sd2)
-                        s2 = _settings(sd2, live)
-                        r["mark_overdue"] = _safe(lambda: integration.mark_overdue(s2, None, now, holidays=groww_hours.default_calendar(s2)))
-                        r["mark_overdue_flag"] = (sd2 / "canary_failed.json").exists()
-                        r["watch_cal"] = _safe(lambda: _CachedCalendar(NSEHolidays(cache_dir=sd / "cache")).is_trading_day(now.date()))
-                        r["window_open"] = _safe(lambda: groww_hours.window_open(s, now))
-                        r["market_open_cached"] = _safe(lambda: safety.market_open(now, groww_hours.default_calendar(s)))
-                        out[f"{hol}|{dn}|live={live}|res={res}"] = r
-                    finally:
-                        shutil.rmtree(tmp, ignore_errors=True)
-    return out
+    return {f"{hol}|{dn}|live={live}|res={res}": _one(hol, now, live, res)
+            for hol in HOL for dn, now in DAYS.items() for live in (False, True) for res in (False, True)}
 
 
 def test_no_trading_decision_changed_with_the_holiday_list_in_any_state():
