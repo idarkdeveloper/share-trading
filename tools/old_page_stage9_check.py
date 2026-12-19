@@ -26,16 +26,36 @@ for k in [k for k in os.environ if k.lower().endswith("_proxy")]:
 os.environ["REPLAY_WARM"] = "false"
 
 _real_connect = socket.socket.connect
+_real_connect_ex = socket.socket.connect_ex
+_real_sendto = socket.socket.sendto
+
+
+def _is_local(address: object) -> bool:
+    host = address[0] if isinstance(address, tuple) else address
+    return host in ("127.0.0.1", "::1", "localhost")
 
 
 def _local_only(self, address, *a, **k):
-    host = address[0] if isinstance(address, tuple) else address
-    if host not in ("127.0.0.1", "::1", "localhost"):
-        raise OSError(f"the check does not use the network: {host}")
+    if not _is_local(address):
+        raise OSError(f"the check does not use the network: {address[0] if isinstance(address, tuple) else address}")
     return _real_connect(self, address, *a, **k)
 
 
+def _local_only_ex(self, address, *a, **k):          # connect_ex and UDP sendto reach the network without connect(): same rule
+    if not _is_local(address):
+        raise OSError(f"the check does not use the network: {address[0] if isinstance(address, tuple) else address}")
+    return _real_connect_ex(self, address, *a, **k)
+
+
+def _local_only_sendto(self, data, *args):          # sendto(data, address) or sendto(data, flags, address)
+    if not args or not _is_local(args[-1]):
+        raise OSError("the check does not use the network (a datagram to a host that is not this computer)")
+    return _real_sendto(self, data, *args)
+
+
 socket.socket.connect = _local_only   # type: ignore[method-assign]
+socket.socket.connect_ex = _local_only_ex   # type: ignore[method-assign]
+socket.socket.sendto = _local_only_sendto   # type: ignore[method-assign]
 
 from tests.test_live_offers import make  # noqa: E402
 from tests.test_ui import _FakeData, _FakeGroww  # noqa: E402
@@ -47,7 +67,7 @@ from trading_agent.ui import App, make_server  # noqa: E402
 
 def build(state: Path) -> tuple[str, object, object]:
     settings = Settings(
-        anthropic_api_key="test", claude_model="claude-opus-5-5", market="in", data_source="nse", broker="groww",
+        anthropic_api_key="test", claude_model="claude-opus-5-5", market="in", data_source="nse", broker="local",
         quiver_api_key="qk", groww_access_token="tok", groww_api_key=None, groww_api_secret=None, groww_totp_secret=None,
         groww_live_orders=True, groww_exchange="NSE", alpaca_key_id=None, alpaca_secret=None,
         alpaca_base_url="https://paper-api.alpaca.markets", watch_investor="Sample Investor One", watch_source="deals",
@@ -58,8 +78,12 @@ def build(state: Path) -> tuple[str, object, object]:
     fake = _FakeGroww()
     runner.make_groww = lambda s, price_fn=None: fake   # type: ignore[assignment]
     App.holidays = property(lambda self: None)           # type: ignore[assignment,method-assign]
+    # The broker stays "local" (never "groww"). What the page needs from "real orders are on" is patched in at the two places the app
+    # asks: its own "live orders on" answer, and the memory flag that picks the page's mode. The saved .env still says real orders are on,
+    # which is what the server's REAL and OFF rules read. No Groww client of any kind is built (make_groww above is a fake).
+    App._live_orders_on = lambda self: True              # type: ignore[assignment,method-assign]
     app = App(settings, broker=fake, data=_FakeData([]), dotenv=state / ".env")
-    app._switch_market = lambda market: (setattr(settings, "market", market), setattr(settings, "broker", "local" if market == "us" else "groww"))[0]   # type: ignore[method-assign]  # no data or price rebuild: nothing to fetch
+    app._switch_market = lambda market: setattr(settings, "market", market)   # type: ignore[method-assign]  # no data or price rebuild: nothing to fetch, and the broker stays local
     w, ap = make(state, mode="live", ddpi_confirmed=True)
     settings.live_approval = True
     la.approvals_for = lambda s, mode=None: ap           # type: ignore[assignment]
