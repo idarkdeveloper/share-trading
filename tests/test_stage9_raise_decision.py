@@ -5,6 +5,7 @@ import json
 import re
 import threading
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -127,6 +128,25 @@ def _round(base, rnd, halted):
     return S(d)
 
 
+def _race(first, second, errors):
+    """Run two callables at the same moment; a refusal (ValueError, PermissionError) is a fine answer, anything else is recorded."""
+    gate = threading.Barrier(2)
+
+    def go(fn):
+        gate.wait()
+        try:
+            fn()
+        except (ValueError, PermissionError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    ts = [threading.Thread(target=go, args=(f,)) for f in (first, second)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+
+
 @pytest.mark.parametrize("halted", [False, True])
 def test_a_same_value_request_racing_a_lowering_never_leaves_a_waiting_raise(tmp_path, monkeypatch, halted):
     """Thread A posts the current budget with no word; thread B lowers it. If B lands first, A is a raise and must be refused
@@ -135,23 +155,7 @@ def test_a_same_value_request_racing_a_lowering_never_leaves_a_waiting_raise(tmp
     leftovers, errors = [], []
     for rnd in range(300):
         st = _round(tmp_path, rnd, halted)
-        gate = threading.Barrier(2)
-
-        def same():
-            gate.wait()
-            try:
-                la.api_budget(st, 100_000, None, now=NOW)
-            except (ValueError, PermissionError):
-                pass
-            except Exception as e:  # noqa: BLE001
-                errors.append(e)
-
-        def lower():
-            gate.wait()
-            la.api_budget(st, 50_000, None, now=NOW)
-        ts = [threading.Thread(target=same), threading.Thread(target=lower)]
-        [t.start() for t in ts]
-        [t.join() for t in ts]
+        _race(partial(la.api_budget, st, 100_000, None, now=NOW), partial(la.api_budget, st, 50_000, None, now=NOW), errors)
         if json.loads((st.state_dir / lo.BUDGET_FILE).read_text()).get("pending_raise") is not None:
             leftovers.append(rnd)
     assert errors == [] and leftovers == []
@@ -163,23 +167,7 @@ def test_the_same_for_the_per_order_limit(tmp_path, monkeypatch, halted):
     leftovers, errors = [], []
     for rnd in range(300):
         st = _round(tmp_path, rnd, halted)
-        gate = threading.Barrier(2)
-
-        def same():
-            gate.wait()
-            try:
-                la.api_max_order(st, 20, None, now=NOW)
-            except (ValueError, PermissionError):
-                pass
-            except Exception as e:  # noqa: BLE001
-                errors.append(e)
-
-        def lower():
-            gate.wait()
-            la.api_max_order(st, 5, None, now=NOW)
-        ts = [threading.Thread(target=same), threading.Thread(target=lower)]
-        [t.start() for t in ts]
-        [t.join() for t in ts]
+        _race(partial(la.api_max_order, st, 20, None, now=NOW), partial(la.api_max_order, st, 5, None, now=NOW), errors)
         if json.loads((st.state_dir / lo.BUDGET_FILE).read_text()).get("pending_max_order_raise") is not None:
             leftovers.append(rnd)
     assert errors == [] and leftovers == []
