@@ -131,7 +131,8 @@ def test_a_missing_heartbeat_is_unknown_and_needs_you_at_any_hour(s, now):
     w = by_id(rep)["watch"]
     assert w["status"] == "unknown" and w["status_text"] == "unknown" and w["delay"] == UNKNOWN_SENTENCE
     assert w["last_success"] is None and w["age"] is None
-    assert rep["counts"]["unknown"] == 1 and rep["needs_you"] >= 1
+    # fix round 2 (L6a): BSE announcements are switched on in this fixture and have never run, so they are unknown too
+    assert {r["id"] for r in rep["sources"] if r["status"] == "unknown"} == {"watch", "bse_ann"} and rep["counts"]["unknown"] == 2 and rep["needs_you"] >= 1
     check_totals(rep)
 
 

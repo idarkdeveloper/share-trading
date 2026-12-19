@@ -144,3 +144,28 @@ def test_the_watch_chip_uses_the_cached_calendar_so_a_calendar_that_would_fetch_
     ws = app.freshness()["watch_status"]
     assert ws["status"] == "ok"
     assert app.health()["sources"]            # the health page was already cached-only
+
+
+# ------------------------------------------------------------------------------------------------ L6a: never "ok" without a run
+def test_no_switched_on_source_shows_ok_when_it_has_never_run_except_the_one_that_has_nothing_to_do(s):
+    """Every source switched on, an empty state folder, three different clocks: a row that has never been seen to run is unknown,
+    late or failing, never ok. The one exception is the NSE daily file row (it only runs when Yahoo lacks a bar; "none needed is
+    normal", said in its own detail)."""
+    for k in ("bse_deals", "insider_trades", "big_money"):
+        setattr(s, k, True)
+    s.watch_source = "all"
+    for now in (MON_11, MON_11.replace(day=10), MON_11.replace(hour=6)):
+        rows = by_id(health.report(s, now, Cal()))
+        oks = {k for k, r in rows.items() if r["status"] == "ok"}
+        assert oks <= {"nse_fill"}, oks
+    bse = by_id(health.report(s, MON_11, Cal()))["bse_ann"]
+    assert bse["status"] == "unknown" and "not run" in bse["delay"]
+
+
+def test_bse_announcements_are_off_or_ok_once_they_have_run(s):
+    from trading_agent import health as h
+    s.bse_deals = False
+    assert by_id(h.report(s, MON_11, Cal()))["bse_ann"]["status"] == "off"
+    s.bse_deals = True
+    put(s.state_dir / h.RUNS_FILE, {"bse_ann": {"ok": True, "last_ok": (MON_11 - timedelta(minutes=2)).isoformat(), "rows": 3}})
+    assert by_id(h.report(s, MON_11, Cal()))["bse_ann"]["status"] == "ok"

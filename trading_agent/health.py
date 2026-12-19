@@ -380,6 +380,7 @@ def report(settings: Any, now: datetime | None = None, holidays: Any | None = No
     rows.append(runrow("bse_ann", "BSE announcements (BSE-only stocks)", [ALERTS, MORNING, DASH],
                      configured=bool(getattr(settings, "bse_deals", False)) and nse, last_ok=ok, rows=n, error=err,
                      error_at=err_at, now=now, schedule="with NSE announcements, for held or recommended .BO stocks",
+                     unknown="BSE announcements have not run on this machine yet, so there is nothing to say about them." if ok is None else None,
                      detail=("BSE's API refused this server: RSS feed only, which shows just the newest filings"
                              if rss_only else "BSE's per-company API, with the RSS feed as fallback")))
 
