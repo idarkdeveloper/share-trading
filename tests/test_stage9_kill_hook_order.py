@@ -2,7 +2,6 @@
 stopped, resting orders cancelled at Groww, token deleted, alert sent, look-ups), its wait is bounded, and nothing it does changes the
 stop's outcome except ``raises_cancelled`` (True only when the cancelled state was saved). Fakes only: a temp folder, spies, no broker."""
 import errno
-import json
 import threading
 import time
 from types import SimpleNamespace
