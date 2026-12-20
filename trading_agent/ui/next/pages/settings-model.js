@@ -450,16 +450,60 @@
   function readOnly(state, view) {
     var s = settingsOf(state), c = isObj(state) && isObj(state.connections) ? state.connections : {}, real = realOrders(state), stop = locks(state, view).stop === "stopped" ? "Stopped" : locks(state, view).stop === "running" ? "Not stopped" : NA;
     var market = s.market === "in" ? "India (NSE)" : s.market === "us" ? "US" : text(s.market) || NA;
+    var ON_SERVER = "Then restart the watch and the dashboard.";
     return [
       {label: "Real Groww orders", value: onOff(real), how: ".env only: set in the .env file on the server, then restart the watch and the dashboard. No dashboard can change it."},
-      {label: "Market", value: market, how: "Changed on the old dashboard until it is retired."},
-      {label: "Broker", value: text(s.broker) || NA, how: ".env only."},
-      {label: "Groww keys present", value: yesNo(c.groww_credentials), how: ".env only."},
-      {label: "Claude key present", value: yesNo(c.claude), how: ".env only."},
-      {label: "Daily emails can be sent", value: yesNo(s.digest_channel), how: "Needs an email address or webhook (set on the alerts card) and the email key in .env."},
-      {label: "Practice starting cash", value: F.inr(s.paper_starting_cash), how: "Not changed on this page yet."},
+      {label: "Market", value: market, how: "The MARKET= line in the .env file on the server (in for India, us for the US). " + ON_SERVER},
+      {label: "Broker", value: text(s.broker) || NA, how: "The BROKER= line in the .env file on the server. " + ON_SERVER},
+      {label: "Groww keys present", value: yesNo(c.groww_credentials), how: "The GROWW_API_KEY line with GROWW_API_SECRET (or GROWW_TOTP_SECRET), or the GROWW_ACCESS_TOKEN line, in the .env file on the server. " + ON_SERVER},
+      {label: "Claude key present", value: yesNo(c.claude), how: "The ANTHROPIC_API_KEY line in the .env file on the server. " + ON_SERVER},
+      {label: "Daily emails can be sent", value: yesNo(s.digest_channel), how: "Needs an email address or webhook (set on the Alerts card) and the RESEND_API_KEY line in the .env file on the server."},
+      {label: "Practice starting cash", value: F.inr(s.paper_starting_cash), how: "The PAPER_STARTING_CASH= line in the .env file on the server. " + ON_SERVER},
       {label: "Kill switch", value: stop, how: RELEASE}
     ];
+  }
+  // the four connections the engine reports, in words: a key that is saved, whether Groww is in use, where the data and the prices come from. Nothing is worked out: a missing or odd answer reads Not available
+  // (a source the table does not know is shown as the engine wrote it)
+  var SOURCE_WORDS = freeze({nse: "NSE", yahoo: "Yahoo", groww: "Groww"});
+  function sourceWord(v) { var t = text(v); return t === null ? NA : has(SOURCE_WORDS, t) ? pull(SOURCE_WORDS, t) : t; }
+  function connections(state) {
+    var c = isObj(state) && isObj(state.connections) ? state.connections : {};
+    return [{label: "Claude", value: c.claude === true ? "A key is saved" : c.claude === false ? "No key is saved" : NA}, {label: "Groww", value: c.groww === true ? "In use" : c.groww === false ? "Not in use" : NA},
+      {label: "Data source", value: sourceWord(c.data)}, {label: "Prices", value: sourceWord(c.prices)}];
+  }
+
+  // ---- the pre-market check's answer, in words ----------------------------------------------------------------------------------------------------
+  // The engine's own answer (its counts, the steps of the last stored result, its one line, its buy block) as words. Nothing is worked out here: the counts are the engine's, a step is Passed, Failed or Skipped by its own flags
+  // (a skipped step is Skipped though the engine marks it ok), and the buy block is the engine's own text. A run in which nothing was really checked (no step passed or failed, only skipped ones) is not a pass: the sentence
+  // says so and neither the engine's line (which may say ok) nor a count of passed steps is shown for it.
+  var NO_COUNTS = "The counts of the last run are not available.";
+  var BUYS_ELSEWHERE = "Whether buys are paused is shown on the System health tab.";
+  function isCount(v) { return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= 0; }
+  function countWords(c) { return (c.failed > 0 ? c.failed + " failed, " : "") + c.passed + " passed" + (c.skipped > 0 ? ", " + c.skipped + " skipped" : ""); }
+  function stepOf(x) {
+    var word = x.skipped === true ? "Skipped" : x.ok === true ? "Passed" : x.ok === false ? "Failed" : NA;
+    return {name: text(x.name) || NA, word: word, tone: word === "Passed" ? "profit" : word === "Failed" ? "loss" : "none", detail: text(x.detail) || ""};
+  }
+  function integration(answer, now) {
+    var none = {state: "unavailable", enabled: null, running: null, runningLine: "", ranAt: "", verdict: "The result of the pre-market check is not available.", counts: NA, nothing: false, steps: [], buys: BUYS_ELSEWHERE, buysTone: "none"};
+    if (!isObj(answer)) return freeze(none);
+    var last = isObj(answer.last) ? answer.last : null, line = isObj(answer.line) ? answer.line : {}, c = isObj(answer.counts) ? answer.counts : null, countsOk = c !== null && isCount(c.passed) && isCount(c.failed) && isCount(c.skipped);
+    var running = typeof answer.running === "boolean" ? answer.running : null, enabled = typeof answer.enabled === "boolean" ? answer.enabled : null, block = text(answer.canary);
+    var buys = BUYS_ELSEWHERE, buysTone = "none";
+    if (block !== null) { buys = "New buys are paused. The engine's reason: " + block; buysTone = "loss"; }
+    else if (answer.canary === null) buys = enabled === false ? "The daily pre-market check is switched off, so it pauses no buys." : "The engine reports no pause of new buys from the pre-market check.";
+    var out = {state: "result", enabled: enabled, running: running, runningLine: running === true ? "A check is running now. The result below is from the last finished run. This page asks the engine again every 3 seconds." : "", ranAt: "", verdict: "", counts: NA, nothing: false,
+      steps: [], buys: buys, buysTone: buysTone};
+    if (answer.unreadable === true) { out.state = "unreadable"; out.verdict = "The saved result of the pre-market check could not be read, so it is not known whether a check passed."; return freeze(out); }
+    if (last === null) { out.state = "never"; out.verdict = "The pre-market check has not run yet."; return freeze(out); }
+    out.steps = (Array.isArray(last.steps) ? last.steps : []).filter(isObj).map(stepOf);
+    var at = when(last.at, now);
+    out.ranAt = at === null ? "" : "Ran " + at;
+    if (!countsOk) { out.verdict = NO_COUNTS; return freeze(out); }
+    if (c.passed === 0 && c.failed === 0) { out.nothing = true; out.counts = ""; out.verdict = "Nothing was checked (" + c.skipped + " skipped), so this is not a pass."; return freeze(out); }
+    out.counts = countWords(c);
+    out.verdict = text(line.text) || out.counts;
+    return freeze(out);
   }
 
   // ---- the dialogs of the guarded sends -------------------------------------------------------------------------------------------------------------
@@ -473,8 +517,8 @@
     if (kind === "disable") return {title: "Disable real orders", body: "Approvals will go to the practice account again.", rows: stopRow, typed: null, confirmLabel: "Disable"};
     if (kind === "raise-budget") return {title: "Raise the budget", body: "A raise waits 10 minutes after you confirm before it takes effect. Type the word to confirm.", rows: [row("Now", inrText(d.current)), row("New budget", inrText(d.amount))], typed: "RAISE", confirmLabel: "Raise the budget"};
     if (kind === "raise-max-order") return {title: "Raise the per-order limit", body: "A raise waits 10 minutes after you confirm before it takes effect. Type the word to confirm.", rows: [row("Now", pctText(d.current)), row("New limit", pctText(d.pct))], typed: "RAISE", confirmLabel: "Raise the limit"};
-    if (kind === "run-check") return {title: "Run the pre-market check now", body: "The check reads public services and, only if its Claude step is switched on, makes one tiny paid Claude call. It places no order.", rows: stopRow, typed: null, confirmLabel: "Run the check"};
-    if (kind === "forget") return {title: "Forget seen deals", body: "This clears the deals this dashboard has already seen, the list of past recommendations and the live account curve. The practice account's curve and fills are kept.", rows: stopRow, typed: null, confirmLabel: "Forget"};
+    if (kind === "run-check") return {title: "Run the pre-market check now?", body: "It reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login), and, if the Claude step is on, makes one tiny paid Claude call. New buys stay paused until a check passes.", rows: stopRow, typed: null, confirmLabel: "Run the check"};
+    if (kind === "forget") return {title: "Forget seen deals?", body: "This deletes the list of deals already seen, the history of recommendations and the Live account curve. The practice account and its curve are kept. It cannot be undone.", rows: stopRow, typed: null, confirmLabel: "Forget seen deals"};
     return null;
   }
 
@@ -486,23 +530,25 @@
   // that arrived (answered) is never said to be "not sent". A failure with a 2xx status is a request that left and an answer that could not be read.
   var UNREADABLE_ANSWER = "The engine's answer could not be read. The change may have been saved; the card shows what the engine says now.";
   var RAISE_NOW = "The engine says this is a raise now. Nothing was changed. The card shows what the engine says now; enter the figure again if you still want it.";
-  function failed(x, answered) {
+  var UNREADABLE_DONE = "The engine's answer could not be read. The action may have been done; the page reads the engine again.";
+  function failed(x, answered, kind) {
+    var act = kind === "action";   // a press that does something (run the check, forget seen deals) rather than saves a setting: it was done, not saved
     var asked = askedWord(x.needsWord);
     if (asked !== null) return result("warning", "The engine asks for " + asked + ": the saved settings are not what this page showed.", true, asked);
     var words = text(x.message);
-    if (x.status >= 200 && x.status < 300) return result("warning", UNREADABLE_ANSWER, true);
+    if (x.status >= 200 && x.status < 300) return result("warning", act ? UNREADABLE_DONE : UNREADABLE_ANSWER, true);
     if (x.status === 400 && words !== null && /\btype RAISE to confirm\b/.test(words)) return result("warning", RAISE_NOW, true);   // what the page took for a lowering is a raise to the engine: nothing was changed, and nothing is sent again by itself
     if (x.status === 0) {
-      if (x.message === TIMEOUT_MESSAGE) return result("warning", "The answer did not arrive in time. The change may have been saved; the page reads the engine again.", true);
+      if (x.message === TIMEOUT_MESSAGE) return result("warning", act ? "The answer did not arrive in time. The action may have been done; the page reads the engine again." : "The answer did not arrive in time. The change may have been saved; the page reads the engine again.", true);
       if (x.notSent === true && answered !== true) return result("warning", "Nothing was sent: " + (words === null ? "that change cannot be sent." : words), false);
-      return result("warning", (words === null ? "The engine could not be reached." : words) + " Whether anything was saved is not known; the page reads the engine again.", true);
+      return result("warning", (words === null ? "The engine could not be reached." : words) + (act ? " Whether it was done is not known; the page reads the engine again." : " Whether anything was saved is not known; the page reads the engine again."), true);
     }
     return result("loss", words === null ? "The engine refused, without saying why (" + x.status + ")." : words, x.status === 403 || x.status >= 500);
   }
   // answered: true for something the engine answered (a resolved request), false or nothing for a failure the page was handed (a rejected one)
-  function outcome(x, now, answered) {
+  function outcome(x, now, answered, kind) {
     if (!isObj(x)) return result("warning", "The engine's answer was not understood. The page reads the engine again.", true);
-    if (isNum(x.status) && typeof x.message === "string") return failed(x, answered === true);
+    if (isNum(x.status) && typeof x.message === "string") return failed(x, answered === true, kind);
     if (text(x.error) !== null) return result("loss", x.error, false);   // a body that carries an error is never a success, whatever else it holds
     if (text(x.warning) !== null) return result("warning", x.warning, true);
     if (x.ok === true && isObj(x.applied)) return result("profit", "Saved.", true);
@@ -522,5 +568,5 @@
 
   publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, headerOnly: headerOnly, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
     budgetCard: budgetCard, PCT_CAP: PCT_CAP, MAX_INVESTORS: MAX_INVESTORS, timeOf: timeOf, unseen: unseen, investorList: investorList, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, pairs: pairs, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
-    emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, dialogFor: dialogFor, outcome: outcome}));
+    emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, connections: connections, integration: integration, dialogFor: dialogFor, outcome: outcome}));
 })();

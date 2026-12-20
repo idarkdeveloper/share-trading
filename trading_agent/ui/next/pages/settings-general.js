@@ -22,7 +22,7 @@
   var Sec = link("Section", "../components/section.js"), M = link("SettingsModel", "./settings-model.js");
 
   var ALERTS = "st-alerts", WATCH = "st-watch", EMAILS = "st-emails", LOOK = "st-appearance";
-  var CARDS = ["alerts", "watch", "emails"];
+  var CARDS = ["alerts", "watch", "emails", "checks"];   // (the fourth is the Tools card's own Save: the Claude step of the pre-market check; its words are drawn by settings-tools.js, its switch and Save are painted here)
   var TONES = ["profit", "loss", "warning", "none"];
   var NA = M.NA;
   var LOOK_NOTE = "This look lasts until you reload or close this tab. It is not saved anywhere.";
@@ -39,7 +39,8 @@
     {key: "digest_morning_on", card: "emails", name: "morningOn", label: "Morning email", help: "Sent before the market opens on trading days."},
     {key: "digest_evening_on", card: "emails", name: "eveningOn", label: "Evening email", help: "Sent after the market closes on trading days."},
     {key: "digest_bulletin", card: "emails", name: "bulletin", label: "Evening bulletin", help: "The evening email also carries index levels, world markets and a concept of the day."},
-    {key: "digest_charts", card: "emails", name: "charts", label: "Charts", help: "Include the chart pictures in the bulletin."}
+    {key: "digest_charts", card: "emails", name: "charts", label: "Charts", help: "Include the chart pictures in the bulletin."},
+    {key: "integration_claude", card: "checks", name: "claude", label: "Include one tiny Claude call in the pre-market check", help: "The check always reads the public services. With this on, each check also makes one tiny paid Claude call, to see that the Claude key works."}
   ];
   // the secrets: the box, what it is called, what removing it sends
   var SECRETS = [
@@ -117,6 +118,8 @@
     return '<p class="st-lead">How this tab looks. It changes nothing in the engine and sends nothing.</p><div class="st-fields">' + lookGroup("size", "Text size", {value: "normal", label: "Normal"}, {value: "large", label: "Large"}) +
       lookGroup("density", "Table rows", {value: "comfortable", label: "Comfortable"}, {value: "compact", label: "Compact"}) + '</div><p class="st-line" data-role="look-now" aria-live="polite"></p><p class="st-note" data-role="look-note"></p>';
   }
+  // the Claude step of the pre-market check: its switch, its summary and its own Save (the Tools card draws the rest around it)
+  function checksBlock() { return '<div class="st-fields">' + switchesOf("checks") + "</div>" + tail("checks", "Save this setting") + '<p class="st-msg" data-role="checks-message" aria-live="polite"></p>'; }
   function cardHtml(id) {
     if (id === ALERTS) return Sec.html({id: ALERTS, title: "Alerts and Telegram", state: "ready", body: alertsBody()});
     if (id === WATCH) return Sec.html({id: WATCH, title: "Watch list and sources", state: "ready", body: watchBody()});
@@ -185,13 +188,15 @@
   // the engine's saved position of a switch: true, false, or null (not known)
   function savedIn(view, key) {
     var v = key === "telegram_alerts" ? view.telegramAlerts : key === "telegram_commands" ? view.telegramCommands : key === "bse_deals" ? view.bse : key === "flows_breadth" ? view.flows : key === "tradingview_screener" ? view.tradingview.value :
-      key === "digest_morning_on" ? view.morningOn : key === "digest_evening_on" ? view.eveningOn : key === "digest_bulletin" ? view.bulletin : key === "digest_charts" ? view.charts : null;
+      key === "digest_morning_on" ? view.morningOn : key === "digest_evening_on" ? view.eveningOn : key === "digest_bulletin" ? view.bulletin : key === "digest_charts" ? view.charts : key === "integration_claude" ? view.claude : null;
     return isBool(v) ? v : null;
   }
   function savedSwitch(state, key) {
     var card = cardOfSwitch(key);
-    return card === "alerts" ? savedIn(M.alerts(state), key) : card === "watch" ? savedIn(M.watch(state), key) : card === "emails" ? savedIn(M.emails(state), key) : null;
+    return card === "alerts" ? savedIn(M.alerts(state), key) : card === "watch" ? savedIn(M.watch(state), key) : card === "emails" ? savedIn(M.emails(state), key) : card === "checks" ? savedIn(checksView(state), key) : null;
   }
+  // what the Claude step's card shows: the saved switch and whether the saved file is armed (nothing about the stop: a save of this switch is allowed while trading is stopped)
+  function checksView(state) { var c = M.checks(state, null); return {claude: c.claude, needsReal: c.needsReal}; }
   // is a secret saved? (only the engine's own word decides)
   function secretIn(a, name) {
     return name === "webhook" ? a.webhook === "A webhook is saved" : name === "heartbeat" ? a.heartbeat === "Saved" : name === "token" ? a.token === "Saved" : name === "chat" ? a.chat === "Saved" : false;
@@ -209,6 +214,7 @@
         telegramAlerts: pickOf(gen, "telegram_alerts"), telegramCommands: pickOf(gen, "telegram_commands")};
     }
     if (card === "watch") return {investors: typed("investors"), source: typed("source"), bse: pickOf(gen, "bse_deals"), flows: pickOf(gen, "flows_breadth"), tradingview: pickOf(gen, "tradingview_screener")};
+    if (card === "checks") return {claude: pickOf(gen, "integration_claude")};
     return {morningOn: pickOf(gen, "digest_morning_on"), eveningOn: pickOf(gen, "digest_evening_on"), bulletin: pickOf(gen, "digest_bulletin"), charts: pickOf(gen, "digest_charts"), morning: typed("morning"), evening: typed("evening"), writer: typed("writer")};
   }
   var EMPTY_GEN = {fields: [], touched: [], picks: [], removes: []};
@@ -234,6 +240,7 @@
     if (!isObj(state)) return {available: false, can: false, why: "The engine's settings could not be read.", changes: {}, problems: [], summary: "", needsReal: false, sig: "[]", hold: "", list: ""};
     if (card === "alerts") { view = M.alerts(state); res = M.alertsChanges(state, e); }
     else if (card === "watch") { view = M.watch(state); res = M.watchChanges(state, e); }
+    else if (card === "checks") { view = checksView(state); res = M.checksChanges(state, e); }
     else { view = M.emails(state); res = M.emailsChanges(state, e); }
     var pairs = M.pairs(res.changes), problems = Array.isArray(res.problems) ? res.problems.slice() : [], list = describe(pairs).join(", ");
     var st = isObj(state.settings) ? state.settings : {};
@@ -298,7 +305,7 @@
       if (sel) selectOptions(sel, v.sources, touched.indexOf("source") >= 0 && typeof sel.value === "string" ? sel.value : savedSource);
       setText(ix, "tradingview-note", v.tradingview.note);
       setOff(field(ix, "investors"), off); setOff(sel, off);
-    } else {
+    } else if (card === "emails") {
       setText(ix, "emails-channel", v.channel);
       fillText(ix, "morning", v.morning === NA ? "" : v.morning, touched); fillText(ix, "evening", v.evening === NA ? "" : v.evening, touched);
       var w = field(ix, "writer");
@@ -313,11 +320,11 @@
     setText(ix, "preview-subject", p.subject); setText(ix, "preview-text", p.text);
     ["morning", "evening"].forEach(function (k) { setOff(action(ix, "preview-" + k), p.busy === true); });
   }
-  function paint(root, ctx) {
-    var ready = isObj(ctx.state), ix = index(root);
+  function paint(root, ctx, looked) {
+    var ready = isObj(ctx.state), ix = looked === undefined ? index(root) : looked;   // (settings.js may hand over the one look at the page that it made for the Tools card too)
     CARDS.forEach(function (card) {
       paintGate(ix, card, ready, ctx.errors.state);
-      paintMessage(ix, card + "-message", card === "alerts" ? ctx.msgs.alerts : card === "watch" ? ctx.msgs.watch : ctx.msgs.emails);
+      paintMessage(ix, card + "-message", card === "alerts" ? ctx.msgs.alerts : card === "watch" ? ctx.msgs.watch : card === "emails" ? ctx.msgs.emails : ctx.msgs.checks);
       if (ready) paintCard(ix, card, ctx, model(card, ctx));
     });
     paintPreview(ix, ctx.pv);
@@ -369,6 +376,6 @@
     return {ok: false, subject: "", text: "", message: {text: text, tone: "warning"}};
   }
 
-  publish("SettingsGeneral", Object.freeze({ALERTS: ALERTS, WATCH: WATCH, EMAILS: EMAILS, LOOK: LOOK, CARDS: CARDS, cardHtml: cardHtml, paint: paint, model: model, asks: asks, fieldsOf: fieldsOf, clearSecrets: clearSecrets, hasTypedSecret: hasTypedSecret, cardOfField: cardOfField, fieldsOfCard: fieldsOfCard,
+  publish("SettingsGeneral", Object.freeze({ALERTS: ALERTS, WATCH: WATCH, EMAILS: EMAILS, LOOK: LOOK, CARDS: CARDS, cardHtml: cardHtml, checksBlock: checksBlock, paint: paint, index: index, model: model, asks: asks, fieldsOf: fieldsOf, clearSecrets: clearSecrets, hasTypedSecret: hasTypedSecret, cardOfField: cardOfField, fieldsOfCard: fieldsOfCard,
     switchKeys: switchKeys, secretNames: secretNames, cardOfSwitch: cardOfSwitch, cardOfSecret: cardOfSecret, savedSwitch: savedSwitch, savedSecret: savedSecret, look: look, setLook: setLook, previewShown: previewShown, previewFailed: previewFailed}));
 })();

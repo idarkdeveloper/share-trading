@@ -8,6 +8,8 @@ Three kinds of key, all read from the real engine:
   - `appr_*`   = `GET /api/approvals` (`live_approval.api_state`) over the same kind of folder, with the paper scorecard replaced by a fixed invented one (the real one reads prices),
   - the answers (`save_ok`, `enable_halted`, `budget_raise_ok` ...) = `{"status", "body"}` of ONE request made through the real server handler (`ui.make_server`) on 127.0.0.1, over a fresh
     folder of its own, so the body is the handler's own JSON (an error is `{"error", "needs_word"?}`) and the status is the real one.
+  - `integ_*`  = `GET /api/integration` (`App.integration`) over a folder that holds a stored result of the pre-market check (written the way `integration.run_and_record` writes it, with the
+                 steps' own shape), so `last`, `counts`, `canary` (the buy block) and `line` are the engine's own words; nothing here runs the check or reaches a service.
 A read that failed is `{"__error": {"status", "message"}}` (the page's Loader shape); `failed_read` and `timed_out` are hand-made and say so in `__variant`.
 
 Nothing is waited on and nothing reads a clock: every time is passed in or patched to NOW, the NSE holiday list is loaded empty-of-fetching (a saved invented list), no broker the
@@ -133,7 +135,7 @@ class World:
                 stack.enter_context(mock.patch.object(Settings, "use_groww", property(lambda s: True)))
             stack.enter_context(mock.patch.object(la, "scorecard_for", lambda s, now=None: self.scorecard))
             stack.enter_context(mock.patch.object(la, "datetime", _FixedDatetime))
-            for module in (digest, digest_evening, digest_morning, digest_render, digest_schedule):   # the email names its day: the build clock, not the real one
+            for module in (digest, digest_evening, digest_morning, digest_render, digest_schedule, integration):   # the email names its day: the build clock, not the real one
                 if hasattr(module, "datetime"):
                     stack.enter_context(mock.patch.object(module, "datetime", _FixedDatetime))
             stack.enter_context(mock.patch.object(ui_mod, "_now", lambda: NOW.astimezone(ui_mod.timezone.utc).isoformat(timespec="seconds")))
@@ -153,6 +155,20 @@ class World:
     def approvals(self) -> dict[str, Any]:
         with self.patched():
             return _paths(_read(lambda: self.app.approvals("state")), str(self.dir), self.sd)
+
+    def integration(self, result: dict[str, Any] | bytes | None = None, *, blocked: list[str] | None = None, running: bool = False) -> dict[str, Any]:
+        """`GET /api/integration`: the engine's own answer over a stored result of the check (a dict is written as the check writes it, bytes as they are), a stored failure when `blocked`, and a check running when `running`."""
+        if result is not None:
+            path = integration.result_path(self.sd)
+            if isinstance(result, bytes):
+                path.write_bytes(result)
+            else:
+                integration.atomic_write(path, json.dumps(result, indent=1))
+        if blocked is not None:
+            integration.set_flag(self.sd, blocked, NOW)
+        self.app._integration_busy = running
+        with self.patched():
+            return _paths(_read(self.app.integration), str(self.dir), self.sd)
 
     # -- one request through the real handler ---------------------------------------------------------------------------------------------
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -303,6 +319,26 @@ def build(root: Path) -> dict[str, Any]:
         held.app._preview_lock.release()
     out["forget_ok"] = w().post("/api/reset", {})
     out["forget_halted"] = w(halted=True).post("/api/reset", {})
+
+    # -- the pre-market check's own read (`GET /api/integration`) -----------------------------------------------------------------------------------
+    def stored(steps: list[dict[str, Any]], ok: bool) -> dict[str, Any]:   # a stored result, with the shape `integration.run_check` gives
+        return {"at": _iso(NOW - timedelta(hours=2, minutes=25)), "last_trading_day": "2026-12-14", "steps": steps, "ok": ok}
+
+    def step(name: str, detail: str, *, ok: bool = True, skipped: bool = False) -> dict[str, Any]:
+        return {"name": name, "ok": ok, "ms": 120, "detail": detail, **({"skipped": True} if skipped else {})}
+    passed = [step("NSE deals", "12 rows"), step("Yahoo prices", "2 symbols"), step("Server clock", "in step"), step("Groww (read-only)", "skipped (no cached token)", skipped=True),
+              step("Claude", "skipped (INTEGRATION_CLAUDE is off)", skipped=True)]
+    nothing = [step("NSE deals", "skipped (BSE_DEALS is off)", skipped=True), step("Groww (read-only)", "skipped (no cached token)", skipped=True), step("Claude", "skipped (INTEGRATION_CLAUDE is off)", skipped=True)]
+    failed = [step("NSE deals", "12 rows"), step("Yahoo prices", "TimeoutError: no answer (invented)", ok=False), step("Claude", "skipped (INTEGRATION_CLAUDE is off)", skipped=True)]
+    out["integ_never"] = w().integration()
+    out["integ_passed"] = w().integration(stored(passed, True))
+    out["integ_failed"] = w().integration(stored(failed, False), blocked=["Yahoo prices"])
+    out["integ_nothing_checked"] = w().integration(stored(nothing, True))
+    out["integ_nothing_checked_live"] = w(env_text(real=True), real=True).integration(stored(nothing, True))   # real orders on: the engine holds new buys, and says why
+    out["integ_running"] = w().integration(stored(passed, True), running=True)
+    out["integ_unreadable"] = w().integration(b"{not json")
+    out["integ_off"] = w(integration_check=False).integration(stored(passed, True))
+    out["integ_hostile"] = w().integration(stored([step("Sample step " + MARKUP, "detail " + MARKUP), step("Yahoo prices", MARKUP, ok=False)], False), blocked=["Sample step " + MARKUP])
 
     out["failed_read"] = {"__error": {"status": 500, "message": "The engine answered with an error (500)."}, "__variant": "hand-made: a read that failed, in the shell's own failed-read shape (nothing here comes from the engine)"}
     out["timed_out"] = {"__error": {"status": 0, "message": "The engine did not answer in time.", "timeout": True}, "__variant": "hand-made: the shell's own timed-out failure (nothing here comes from the engine)"}

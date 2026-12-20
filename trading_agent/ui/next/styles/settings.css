@@ -117,3 +117,33 @@
 .shell.look-compact .table-box th, .shell.look-compact .table-box td { height: 24px; min-height: 24px; }
 .st-fields .st-wide { grid-column: 1 / -1; }
 .st-field .st-note { margin: 0; color: var(--warning); }
+
+/* the Tools and Read-only cards: blocks that wrap, the pre-market result as a list of steps (a word and a mark, not a colour alone), and the read-only rows. Nothing scrolls sideways; long engine words wrap. */
+.st-block { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
+.st-block:first-of-type { margin-top: 8px; }
+.st-block .st-fields { margin: 4px 0 0; }
+.st-result { margin: 10px 0 0; min-width: 0; }
+.st-result .st-line, .st-result .st-note, .st-result .st-why { margin: 6px 0 0; }
+.st-strong { font-weight: 600; }
+.st-line[data-tone="loss"], .st-note[data-tone="loss"] { color: var(--loss); }
+.st-steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 6px; }
+.st-steps:empty { display: none; }
+.st-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 10px; min-width: 0; border: 1px solid var(--edge); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.st-step[data-tone="loss"] { border-color: var(--loss); }
+.st-step-name { font-weight: 600; }
+.st-step-word { font-size: 12px; font-weight: 600; }
+.st-step-word::before { content: "\2022\00a0"; }
+.st-step[data-tone="profit"] .st-step-word { color: var(--profit); }
+.st-step[data-tone="profit"] .st-step-word::before { content: "\2713\00a0"; }
+.st-step[data-tone="loss"] .st-step-word { color: var(--loss); }
+.st-step[data-tone="loss"] .st-step-word::before { content: "\2717\00a0"; }
+.st-step-detail { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.st-step-detail:empty { display: none; }
+.st-ro { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; }
+.st-ro-row { padding: 10px 12px; min-width: 0; border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+.st-ro-row p { margin: 0 0 4px; line-height: 1.4; overflow-wrap: anywhere; }
+.st-ro-row p:last-child { margin-bottom: 0; }
+.st-conn { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.st-conn li { padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.st-conn:empty, .st-ro:empty { display: none; }
+[data-section="st-readonly"] .st-sub { margin: 16px 0 0; }

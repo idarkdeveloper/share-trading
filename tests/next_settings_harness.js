@@ -388,7 +388,8 @@ const NA = "Not available";
 const RUN = {known: true, halted: false}, STOP = {known: true, halted: true}, UNK = {known: false, halted: false};
 const STATES = Object.keys(raw).filter((k) => k.startsWith("state_"));
 const APPROVALS = Object.keys(raw).filter((k) => k.startsWith("appr_"));
-const ANSWERS = Object.keys(raw).filter((k) => !k.startsWith("state_") && !k.startsWith("appr_") && !["failed_read", "timed_out"].includes(k));
+const INTEGS = Object.keys(raw).filter((k) => k.startsWith("integ_"));   // GET /api/integration, as the engine builds it
+const ANSWERS = Object.keys(raw).filter((k) => !k.startsWith("state_") && !k.startsWith("appr_") && !k.startsWith("integ_") && !["failed_read", "timed_out"].includes(k));
 const viewOf = (st) => (st.halt ? STOP : RUN);
 function strings(v, out) { out = out || []; if (typeof v === "string") out.push(v); else if (Array.isArray(v)) v.forEach((x) => strings(x, out)); else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out)); return out; }
 // the engine's answer in the shape the shell gives a page: the body of a success, or {status, message, needsWord} for a refusal
@@ -409,7 +410,7 @@ function everything(st, ap, view) {
 
 check("model: the public functions are exactly these, and the model is frozen", () => {
   assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "headerOnly", "locks", "orderMode", "outcome", "pairs",
-    "PCT_CAP", "MAX_INVESTORS", "investorList", "timeOf", "unseen", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
+    "PCT_CAP", "MAX_INVESTORS", "investorList", "timeOf", "unseen", "connections", "integration", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
   assert.ok(Object.isFrozen(M));
   assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
 });
@@ -691,7 +692,7 @@ check("read-only rows: real orders are shown with the engine's flags and never a
   assert.strictEqual(M.readOnly(fx("state_plain")).find((r) => r.label === "Real Groww orders").value, "Off");
   assert.strictEqual(M.readOnly(fx("state_unreadable_env")).find((r) => r.label === "Real Groww orders").value, NA);
   assert.strictEqual(by("Kill switch").value, "Not stopped"); assert.strictEqual(M.readOnly(fx("state_halted"), RUN).find((r) => r.label === "Kill switch").value, "Stopped");
-  assert.ok(/kill-switch --release/.test(by("Kill switch").how)); assert.ok(/stage|yet/.test(by("Practice starting cash").how)); assert.strictEqual(by("Practice starting cash").value, "₹80,000");
+  assert.ok(/kill-switch --release/.test(by("Kill switch").how)); assert.ok(/PAPER_STARTING_CASH/.test(by("Practice starting cash").how)); assert.strictEqual(by("Practice starting cash").value, "₹80,000");
   assert.deepStrictEqual([by("Market").value, by("Groww keys present").value, by("Claude key present").value], ["India (NSE)", "No", "Yes"]);
   assert.strictEqual(M.readOnly(null).every((r) => !/NaN|undefined|null/.test(r.value)), true);
   const r5 = M.readOnly({halt: null}); assert.strictEqual(r5.find((x) => x.label === "Real Groww orders").value, NA);
@@ -842,8 +843,9 @@ function pageRig(o) {
   o = o || {};
   const dom = createDom(), root = dom.doc.createElement("main"); dom.doc.body.appendChild(root);
   let shell = null; if (o.shell) { shell = dom.doc.createElement("div"); shell.setAttribute("class", typeof o.shell === "string" ? o.shell : "shell"); dom.doc.body.appendChild(shell); shell.appendChild(root); }
-  const eng = {state: clone(raw[o.state || "state_plain"]), approvals: clone(raw[o.approvals || "appr_dry_green"]), view: o.view || null, failState: null, failApprovals: null};
-  const reads = {state: 0, approvals: 0}, sent = [], asks = [], toasts = [], listeners = [], cancelled = {n: 0}, held = {send: null, ask: null};
+  const eng = {state: clone(raw[o.state || "state_plain"]), approvals: clone(raw[o.approvals || "appr_dry_green"]), view: o.view || null, failState: null, failApprovals: null, integ: clone(raw[o.integ || "integ_never"]), failInteg: null};
+  const reads = {state: 0, approvals: 0, integ: 0}, sent = [], asks = [], toasts = [], listeners = [], cancelled = {n: 0}, held = {send: null, ask: null, integ: null};
+  const clock = {t: 0, list: [], hidden: o.hidden === true, vis: []}, flight = {now: 0, max: 0};   // the page's timers and its tab's visibility are fakes: nothing waits for real time
   const scrolled = [];
   dom.El.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute("data-section")); };
   const answerFor = o.answer || (() => ({ok: true, applied: {AUTO_TRADE: "true"}}));
@@ -860,6 +862,15 @@ function pageRig(o) {
     now: () => NOW,
     readState: () => { reads.state++; return eng.failState ? Promise.reject(eng.failState) : Promise.resolve(clone(eng.state)); },
     readApprovals: () => { reads.approvals++; return eng.failApprovals ? Promise.reject(eng.failApprovals) : Promise.resolve(clone(eng.approvals)); },
+    readIntegration: () => {   // GET of the pre-market result: counted, and while one is held the number of reads that are out at once is kept
+      reads.integ++; flight.now++; flight.max = Math.max(flight.max, flight.now);
+      const give = () => (eng.failInteg ? Promise.reject(eng.failInteg) : Promise.resolve(clone(eng.integ)));
+      const p = held.integ ? new Promise((resolve) => { held.integ.release = () => resolve(); }).then(give) : give();
+      return p.then((v) => { flight.now--; return v; }, (e) => { flight.now--; throw e; });
+    },
+    after: (f, ms) => { const t = {f, at: clock.t + ms, live: true}; clock.list.push(t); return () => { t.live = false; }; },
+    hidden: () => clock.hidden,
+    onVisibility: (f) => { clock.vis.push(f); return () => { const i = clock.vis.indexOf(f); if (i >= 0) clock.vis.splice(i, 1); }; },
     shellView: () => stopView(),
     onShellView: (f) => { listeners.push(f); return () => { const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); }; },
     hash: () => o.hash || "",
@@ -867,7 +878,15 @@ function pageRig(o) {
     cancelAsk: () => { cancelled.n++; if (held.ask && held.ask.release) held.ask.release(false); },
     toast: (text, tone) => toasts.push({text, tone})
   };
-  const r = {dom, root, shell, eng, reads, sent, asks, toasts, listeners, cancelled, held, scrolled, page: SettingsPage.create(deps), deps};
+  const r = {dom, root, shell, eng, reads, sent, asks, toasts, listeners, cancelled, held, scrolled, flight, page: SettingsPage.create(deps), deps};
+  r.tick = async (ms) => {   // time moves on: every timer that falls due runs, in order, and what it starts is settled before the next
+    const end = clock.t + ms;
+    for (;;) { const due = clock.list.filter((x) => x.live && x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!due) break; clock.t = due.at; due.live = false; due.f(); await settle(); }
+    clock.t = end;
+  };
+  r.timers = () => clock.list.filter((x) => x.live).map((x) => x.at - clock.t);
+  r.setHidden = async (h) => { clock.hidden = h; clock.vis.slice().forEach((f) => f({type: "visibilitychange"})); await settle(); };
+  r.watching = () => clock.vis.length;
   r.render = async () => { r.page.render(r.root); await settle(); };
   r.q = (sel) => r.root.querySelector(sel); r.qa = (sel) => r.root.querySelectorAll(sel);
   r.text = (sel) => { const e = r.root.querySelector(sel); return e ? squash(e.textContent) : null; };
@@ -883,11 +902,11 @@ function pageRig(o) {
 }
 const hasKeys = (o, keys) => assert.deepStrictEqual(Object.keys(o).sort(), keys.slice().sort());
 
-check("settings page: ten cards in their places, the built ones with their own controls, the rest said to be not built yet; nothing the page draws can send but through the service", async () => {
+check("settings page: ten cards in their places, every one built; nothing the page draws can send but through the service", async () => {
   const r = pageRig(); await r.render();
   assert.deepStrictEqual(r.qa("section").map((s) => s.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
   assert.strictEqual(r.qa("form, iframe, script, img, a").length, 0); assert.strictEqual(r.qa('[data-section="st-budget"] input').length, 2, "the two boxes of the budget card");
-  assert.ok(/built in a later step/.test(r.text('[data-section="st-tools"]')));
+  assert.ok(!/built in a later step/.test(r.text('[data-section="st-tools"]')) && !/built in a later step/.test(r.text('[data-section="st-readonly"]')), "Tools and Read-only are built now");
   for (const id of ["st-order", "st-enable", "st-budget"]) assert.strictEqual(r.qa('[data-section="' + id + '"] button[data-action], [data-section="' + id + '"] button[data-pick]').length > 0, true, id);
   assert.strictEqual(r.sent.length, 0, "showing the page sends nothing"); assert.strictEqual(r.reads.state, 1); assert.strictEqual(r.reads.approvals, 1);
   r.leave();
@@ -1232,10 +1251,10 @@ const WAIT_OTHER = "Another change is still being sent. Wait for the answer.";
 const typeIn = async (r, sel, t) => { r.q(sel).type(t); await settle(); };
 const body = (k) => raw[k].body;   // an engine answer, as the service hands it to the page
 const answerBy = (map) => (p) => (map[p] ? map[p] : raw.budget_lower.body);
-check("T16 page: the card is built, in its place, with two empty boxes (text, numeric keypad), each with its own Save; the engine's figures are beside them; the other later cards are still marked as such", async () => {
+check("T16 page: the card is built, in its place, with two empty boxes (text, numeric keypad), each with its own Save; the engine's figures are beside them; the other cards are built", async () => {
   const r = pageRig({approvals: "appr_in_use"}); await r.render();
   assert.deepStrictEqual(r.qa("section").map((x) => x.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
-  assert.ok(!/built in a later step/.test(r.text(BUDGET)), "built"); assert.ok(/built in a later step/.test(r.text('[data-section="st-tools"]')));
+  assert.ok(!/built in a later step/.test(r.text(BUDGET)), "built"); assert.ok(!/built in a later step/.test(r.text('[data-section="st-tools"]')));
   const boxes = r.qa(BUDGET + " input"); assert.strictEqual(boxes.length, 2); assert.strictEqual(r.qa("form, iframe, script, img, a").length, 0);
   for (const b of boxes) { assert.strictEqual(b.getAttribute("type"), "text"); assert.strictEqual(b.value, ""); assert.strictEqual(b.getAttribute("placeholder"), null); assert.strictEqual(b.getAttribute("value"), null); assert.strictEqual(b.getAttribute("autocomplete"), "off"); }
   assert.strictEqual(r.q(BOX).getAttribute("inputmode"), "numeric"); assert.strictEqual(r.q(PBOX).getAttribute("inputmode"), "decimal");
@@ -1840,11 +1859,11 @@ async function leaks(secret, fn) {
 const shownEverywhere = (r, secret) => [r.all(), JSON.stringify(r.asks), JSON.stringify(r.toasts), r.qa("p, span, li, pre, label, h2, button").map((e) => e.textContent).join("|"), r.root.innerHTML].filter((t) => t.includes(secret));
 const inputValues = (r) => r.qa("input, textarea").map((e) => e.value).join("|");
 
-check("T18 page: the four cards are built in their places; each of the three has its own Save; every box and choice has a label tied to it; no form, frame, picture or link; Tools and Read-only still say later", async () => {
+check("T18 page: the four cards are built in their places; each of the three has its own Save; every box and choice has a label tied to it; no form, frame, picture or link; Tools and Read-only are built", async () => {
   const r = pageRig(); await r.render();
   assert.deepStrictEqual(r.qa("section").map((s) => s.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
   for (const id of ["st-alerts", "st-watch", "st-emails", "st-appearance"]) assert.ok(!/built in a later step/.test(r.text('[data-section="' + id + '"]')), id);
-  for (const id of ["st-tools", "st-readonly"]) assert.ok(/built in a later step/.test(r.text('[data-section="' + id + '"]')), id);
+  for (const id of ["st-tools", "st-readonly"]) assert.ok(!/built in a later step/.test(r.text('[data-section="' + id + '"]')), id);
   for (const [k, sel] of Object.entries(SAVES)) assert.strictEqual(r.qa(sel).length, 1, k); assert.strictEqual(r.qa(AP + " [data-action]").length, 0, "Appearance has no Save");
   assert.strictEqual(r.qa("form, iframe, script, img, a, svg").length, 0);
   for (const e of r.qa(AL + " input, " + AL + " textarea, " + AL + " select, " + WA + " input, " + WA + " textarea, " + WA + " select, " + EM + " input, " + EM + " textarea, " + EM + " select")) {
@@ -2451,9 +2470,9 @@ Object.assign(UNDER_SG, {
 });
 const UNRELATED_SG = {"an unrelated setting": (e) => { e.state.settings.notify_email_to = "nobody@example.invalid"; }, "the time of the state": (e) => { e.state.now = "2026-12-15T12:00:00+05:30"; }, "the memory's copy of a safeguard": (e) => { e.state.settings.price_band_filter = false; }};
 const UNDER_SG_WEAKENING_ONLY = {"the state has no stop field": (e) => { delete e.state.halt; }, "the shell's view is not known": (e) => { e.view = UNK; }};
-check("T17 page: anything the card or its dialog shows changing while the dialog is open sends nothing and redraws the card with a plain message (every row field, the flags, the stop; a switch off and a switch on)", async () => {
-  const presses = {"switch off": [["ASM_GSM_FILTER", "off"]], "switch on": [["GROWW_GTT_STOPS", "on"]], "both ways, with the T1 guard": [["GROWW_SELL_T1", "off"], ["GROWW_GTT_STOPS", "on"]]};
-  for (const [pname, picks] of Object.entries(presses)) {
+const T17PRESSES = {"switch off": [["ASM_GSM_FILTER", "off"]], "switch on": [["GROWW_GTT_STOPS", "on"]], "both ways, with the T1 guard": [["GROWW_SELL_T1", "off"], ["GROWW_GTT_STOPS", "on"]]};
+for (const pname of Object.keys(T17PRESSES)) check("T17 page: anything the card or its dialog shows changing while the dialog is open sends nothing and redraws the card with a plain message (every row field, the flags, the stop): " + pname, async () => {
+  const picks = T17PRESSES[pname]; {
     const ctl = pageRig({answers: [true], answer: () => body("save_ok")}); await ctl.render(); for (const [e, w] of picks) await sgPress(ctl, e, w); await ctl.click(SGSAVE); assert.strictEqual(ctl.sent.length, 1, pname + ": untouched sends once"); ctl.leave();
     for (const [what, mut] of Object.entries(UNRELATED_SG)) {
       const u = pageRig({answers: [() => { mut(u.eng); return true; }], answer: () => body("save_ok")}); await u.render(); for (const [e, w] of picks) await sgPress(u, e, w); await u.click(SGSAVE); assert.strictEqual(u.sent.length, 1, pname + ": what the card does not show does not matter (" + what + ")"); u.leave();
@@ -2463,7 +2482,7 @@ check("T17 page: anything the card or its dialog shows changing while the dialog
       await r.click(SGSAVE); assert.strictEqual(r.sent.length, 0, pname + ": " + what); assert.ok(r.asks.length >= 1, pname + ": the dialog was shown (" + what + ")"); assert.ok(/^Nothing was sent/.test(r.msg("safeguards")), pname + " " + what + ": " + r.msg("safeguards")); r.leave();
     }
   }
-}, 120000);
+}, 20000);
 check("T17 page: the shell's view becoming not known under a dialog that only switches ON does not hold it back (the safer change), but a stop that appears does", async () => {
   const r = pageRig({view: RUN, answers: [() => { r.eng.view = UNK; return true; }], answer: () => body("save_ok")}); await r.render(); await sgPress(r, "GROWW_GTT_STOPS", "on"); await r.click(SGSAVE); assert.strictEqual(r.sent.length, 1); r.leave();
 });
@@ -2768,6 +2787,297 @@ check("T19 secrets: what was typed in a secret box changed after the press and b
   const press = r.click(SAVES.alerts); await settle(); r.q(fld(AL, "token")).value = SECRET + "-other"; release(); await press; await settle(); r.deps.readState = real;
   assert.strictEqual(r.sent.length, 0, "nothing was sent"); assert.ok(/^Nothing was sent: what you typed changed while you were asked\./.test(r.msg("alerts")) && r.msg("alerts").endsWith(CLEARED), r.msg("alerts"));
   assert.deepStrictEqual(boxValues(r), ["", "", "", ""]); assert.deepStrictEqual(shownEverywhere(r, SECRET), []); r.leave();
+});
+
+
+// ================ task 19: Tools, Read-only settings, Connections =======================================================================================================================================
+const TL = '[data-section="st-tools"]', RO = '[data-section="st-readonly"]';
+const RUN_BTN = '[data-action="run-check"]', FORGET_BTN = '[data-action="forget-seen"]', READ_BTN = '[data-action="integ-read"]', CHECKS_SAVE = '[data-action="checks-save"]';
+const RUN_PATH = "/api/integration/run", RESET_PATH = "/api/reset";
+const RUN_DIALOG = {title: "Run the pre-market check now?", body: "It reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login), and, if the Claude step is on, makes one tiny paid Claude call. New buys stay paused until a check passes."};
+const FORGET_DIALOG = {title: "Forget seen deals?", body: "This deletes the list of deals already seen, the history of recommendations and the Live account curve. The practice account and its curve are kept. It cannot be undone.", confirmLabel: "Forget seen deals"};
+const GROWW_CHECK = "Use python -m trading_agent groww-check on the server (it may use one Groww login).";
+const NOTHING = (n) => "Nothing was checked (" + n + " skipped), so this is not a pass.";
+const BUYS_ELSEWHERE = "Whether buys are paused is shown on the System health tab.";
+const tools19 = (extra) => (p) => (extra && Object.prototype.hasOwnProperty.call(extra, p) ? extra[p] : p === RUN_PATH ? body("run_started") : p === RESET_PATH ? body("forget_ok") : body("save_ok"));
+const RESULT = '[data-role="run-result"]';
+const stepRows = (r) => r.qa('[data-role="run-steps"] li').map((li) => [squash(li.querySelector('[data-role="step-name"]').textContent), squash(li.querySelector('[data-role="step-word"]').textContent), squash(li.querySelector('[data-role="step-detail"]').textContent)]);
+const MAXIMAL = ["state_plain", "state_real_off", "state_armed", "state_halted", "state_mixed", "state_unreadable_env", "state_hostile"];
+
+// ---- the model: the dialogs, the engine's pre-market answer in words, the connections, the read-only rows ----
+check("T19 model: the two confirmations say exactly what the plan says (title, body, the forget button's label); neither asks for a word", () => {
+  const run = M.dialogFor("run-check", RUN), forget = M.dialogFor("forget", RUN);
+  assert.strictEqual(run.title, RUN_DIALOG.title); assert.strictEqual(run.body, RUN_DIALOG.body); assert.strictEqual(run.typed, null); assert.deepStrictEqual(run.rows, []);
+  assert.strictEqual(forget.title, FORGET_DIALOG.title); assert.strictEqual(forget.body, FORGET_DIALOG.body); assert.strictEqual(forget.confirmLabel, FORGET_DIALOG.confirmLabel); assert.strictEqual(forget.typed, null);
+  for (const d of [M.dialogFor("run-check", STOP), M.dialogFor("forget", STOP)]) assert.deepStrictEqual(d.rows, [{label: "Trading", value: "Stopped"}]);
+  assert.ok(!("emergency" in run) && !("emergency" in forget), "Stop stays inside: no emergency option is given");
+});
+check("T19 model: the pre-market answer is worded from the engine's own counts, steps and buy block, for every answer the engine gave", () => {
+  assert.ok(INTEGS.length >= 9, "the engine-built answers are there");
+  const NOW19 = NOW, v = (k) => M.integration(fx(k), NOW19);
+  const never = v("integ_never"); assert.deepStrictEqual([never.state, never.steps.length, never.verdict], ["never", 0, "The pre-market check has not run yet."]);
+  const ok = v("integ_passed"), a = fx("integ_passed");
+  assert.deepStrictEqual([ok.state, ok.counts, ok.verdict, ok.nothing], ["result", "3 passed, 2 skipped", a.line.text, false]); assert.deepStrictEqual(ok.steps.map((s) => s.word), ["Passed", "Passed", "Passed", "Skipped", "Skipped"]);
+  assert.deepStrictEqual(ok.steps.map((s) => s.detail), a.last.steps.map((s) => s.detail)); assert.ok(/08:35/.test(ok.ranAt) && /^Ran /.test(ok.ranAt), ok.ranAt);
+  const bad = v("integ_failed"); assert.deepStrictEqual([bad.counts, bad.steps.map((s) => s.word)], ["1 failed, 1 passed, 1 skipped", ["Passed", "Failed", "Skipped"]]); assert.strictEqual(bad.verdict, fx("integ_failed").line.text);
+  assert.strictEqual(bad.buys, "New buys are paused. The engine's reason: pre-market check failed: Yahoo prices"); assert.strictEqual(bad.buysTone, "loss");
+  const none = v("integ_nothing_checked"); assert.deepStrictEqual([none.verdict, none.nothing, none.counts], [NOTHING(3), true, ""]);
+  for (const t of strings(none)) assert.ok(!/passed|\bok\b|Integration:/i.test(t), "a run that checked nothing is never called passed or ok: " + t);
+  assert.deepStrictEqual(none.steps.map((s) => s.word), ["Skipped", "Skipped", "Skipped"], "a skipped step is Skipped, though the engine marks it ok");
+  const live = v("integ_nothing_checked_live"); assert.strictEqual(live.verdict, NOTHING(3)); assert.strictEqual(live.buys, "New buys are paused. The engine's reason: " + fx("integ_nothing_checked_live").canary, "the engine's own buy block, as it gives it");
+  assert.strictEqual(none.buys, "The engine reports no pause of new buys from the pre-market check.", "with real orders off the engine holds nothing for this");
+  const running = v("integ_running"); assert.strictEqual(running.running, true); assert.ok(/running now/.test(running.runningLine) && /last finished run/.test(running.runningLine), running.runningLine); assert.strictEqual(v("integ_passed").runningLine, "");
+  const un = v("integ_unreadable"); assert.deepStrictEqual([un.state, un.steps.length], ["unreadable", 0]); assert.ok(/could not be read, so it is not known whether a check passed/.test(un.verdict), un.verdict);
+  const off = v("integ_off"); assert.strictEqual(off.buys, "The daily pre-market check is switched off, so it pauses no buys.");
+  const host = v("integ_hostile"); assert.ok(host.steps.some((s) => s.name.includes(MARKUP)) && host.steps.some((s) => s.detail === MARKUP) && host.buys.includes(MARKUP), "engine text is kept exactly, for the page to set as text");
+  for (const k of INTEGS) for (const t of strings(v(k))) assert.ok(!/NaN|undefined|\bnull\b|\[object/.test(t), k + ": " + t);
+});
+check("T19 model: the page works out no status: the engine's counts are shown as given, a missing buy block sends the reader to System health, and a damaged answer says Not available", () => {
+  const a = fx("integ_passed"); a.counts = {passed: 9, failed: 0, skipped: 0}; assert.strictEqual(M.integration(a, NOW).counts, "9 passed", "not recounted from the steps");
+  const b = fx("integ_passed"); delete b.canary; assert.strictEqual(M.integration(b, NOW).buys, BUYS_ELSEWHERE);
+  for (const odd of [5, true, [], {}, ""]) { const c = fx("integ_passed"); c.canary = odd; assert.strictEqual(M.integration(c, NOW).buys, BUYS_ELSEWHERE, JSON.stringify(odd)); }
+  const d = fx("integ_passed"); d.counts = {passed: "3", failed: 0, skipped: 0}; const dv = M.integration(d, NOW); assert.deepStrictEqual([dv.counts, dv.verdict], [NA, "The counts of the last run are not available."]); assert.strictEqual(dv.steps.length, 5);
+  const e = fx("integ_passed"); e.counts = null; assert.strictEqual(M.integration(e, NOW).counts, NA);
+  const f = fx("integ_failed"); f.counts = {passed: 1, failed: 0, skipped: 0}; assert.strictEqual(M.integration(f, NOW).counts, "1 passed", "the engine says what it says");
+  for (const x of [null, undefined, [], "x", 5]) { const w = M.integration(x, NOW); assert.deepStrictEqual([w.state, w.steps.length, w.counts], ["unavailable", 0, NA], String(x)); assert.strictEqual(w.buys, BUYS_ELSEWHERE); assert.strictEqual(w.verdict, "The result of the pre-market check is not available."); }
+  const g = fx("integ_passed"); g.last.steps = [null, 5, {name: 5, ok: "yes"}, {name: "Sample step", ok: false, skipped: false}]; assert.deepStrictEqual(M.integration(g, NOW).steps.map((s) => [s.name, s.word]), [[NA, NA], ["Sample step", "Failed"]]);
+  const h = fx("integ_passed"); h.line = null; assert.ok(M.integration(h, NOW).verdict !== "", "no line from the engine: the counts say it"); for (const t of strings(M.integration(h, NOW))) assert.ok(!/NaN|undefined|\bnull\b/.test(t), t);
+});
+check("T19 model: the connections are the engine's own words (Claude, Groww, data source, prices); a missing or odd one reads Not available or the engine's own word", () => {
+  const v = (st) => M.connections(st).map((r) => [r.label, r.value]);
+  assert.deepStrictEqual(v(fx("state_plain")), [["Claude", "A key is saved"], ["Groww", "Not in use"], ["Data source", "NSE"], ["Prices", "Yahoo"]]);
+  assert.deepStrictEqual(v(fx("state_real_off")), [["Claude", "A key is saved"], ["Groww", "In use"], ["Data source", "NSE"], ["Prices", "Groww"]]);
+  const none = fx("state_plain"); delete none.connections; assert.deepStrictEqual(v(none), [["Claude", NA], ["Groww", NA], ["Data source", NA], ["Prices", NA]]); assert.deepStrictEqual(v(null), v(none));
+  const odd = fx("state_plain"); odd.connections = {claude: false, groww: "yes", data: "sample-feed", prices: 5}; assert.deepStrictEqual(v(odd), [["Claude", "No key is saved"], ["Groww", NA], ["Data source", "sample-feed"], ["Prices", NA]]);
+  for (const s of STATES) for (const r of M.connections(fx(s))) assert.ok(r.value !== "" && !/NaN|undefined|null/.test(r.value), s + " " + r.label);
+});
+check("T19 model: each read-only row says its value and how it is changed, with the .env line or the command; the kill switch is released only by the command on the server; nothing offers a control", () => {
+  for (const s of STATES) for (const view of [RUN, STOP, UNK]) {
+    const rows = M.readOnly(fx(s), view); assert.ok(rows.length >= 8, s);
+    for (const r of rows) { assert.deepStrictEqual(Object.keys(r), ["label", "value", "how"]); assert.ok(r.how.length > 20 && /\.env|python -m trading_agent|server/.test(r.how), s + " " + r.label + ": " + r.how); assert.ok(!/NaN|undefined|null|groww_live_orders/i.test(r.label + r.value + r.how)); }
+  }
+  const by = (l) => M.readOnly(fx("state_plain"), RUN).find((r) => r.label === l).how;
+  assert.ok(/MARKET=/.test(by("Market")) && /BROKER=/.test(by("Broker")) && /ANTHROPIC_API_KEY/.test(by("Claude key present")) && /GROWW_API_KEY/.test(by("Groww keys present")) && /RESEND_API_KEY/.test(by("Daily emails can be sent")) && /PAPER_STARTING_CASH=/.test(by("Practice starting cash")));
+  assert.strictEqual(by("Kill switch"), "Only python -m trading_agent kill-switch --release, run on the server, undoes this."); assert.ok(/No dashboard can change it/.test(by("Real Groww orders")));
+});
+
+// ---- the page: the cards, the confirmations, one request, the poll ----
+check("T19 page: Tools and Read-only are built (nothing says later); Tools has the check's own Save, the two actions and the result; every control is a button or a switch with a name; no form, link, picture or text box", async () => {
+  const r = pageRig({state: "state_plain"}); await r.render();
+  assert.deepStrictEqual(r.qa("section").map((s) => s.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
+  for (const sec of [TL, RO]) assert.ok(!/later step|not built/i.test(r.text(sec)), sec);
+  for (const sel of [CHECKS_SAVE, RUN_BTN, FORGET_BTN, READ_BTN]) assert.strictEqual(r.qa(TL + " " + sel).length, 1, sel);
+  assert.strictEqual(r.text(RUN_BTN), "Run the pre-market check now"); assert.strictEqual(r.text(FORGET_BTN), "Forget seen deals"); assert.strictEqual(r.qa(TL + " input, " + TL + " textarea, " + TL + " select, " + RO + " input, " + RO + " button:not([data-retry]), " + RO + " textarea").length, 0);
+  assert.strictEqual(r.qa("form, iframe, script, img, a, svg").length, 0);
+  for (const b of r.qa(TL + " button")) { assert.strictEqual(b.getAttribute("type"), "button"); assert.ok(squash(b.textContent) !== ""); }
+  for (const g of r.qa(TL + ' [role="group"]')) { const by = g.getAttribute("aria-labelledby"); assert.ok(by && by.split(" ").every((i) => r.qa("#" + i).length === 1 && squash(r.q("#" + i).textContent) !== ""), "a group is named"); }
+  assert.strictEqual(r.text(TL + ' [id^="st-sl-integration_claude"]'), "Include one tiny Claude call in the pre-market check");
+  assert.strictEqual(r.sent.length, 0, "showing the page sends nothing"); assert.deepStrictEqual([r.reads.state, r.reads.approvals, r.reads.integ], [1, 1, 1], "one read of each; the pre-market result is read once"); r.leave();
+});
+check("T19 page: no control or heading on the page reads Execute, Enable trading or Test Groww, in any saved state; the connection test is a sentence about the command line, not a button", async () => {
+  assert.ok(STATES.length > 0);
+  for (const s of STATES) {
+    const r = pageRig({state: s}); await r.render();
+    for (const b of r.qa("button, h2, h3, label, summary")) assert.ok(!/execute|enable trading|test groww/i.test(b.textContent), s + ": " + b.textContent);
+    assert.ok(!/execute|enable trading|test groww/i.test(r.all()), s); assert.ok(r.text(RO).includes(GROWW_CHECK), s + ": the sentence is on the Read-only card"); r.leave();
+  }
+});
+check("T19 page: Read-only shows each row with its value and how to change it, and the four connections in words; Not available when the engine sent none; kill switch release is text only", async () => {
+  const r = pageRig({state: "state_real_off"}); await r.render();
+  const rows = r.qa(RO + ' [data-role="ro-rows"] li').map((li) => [squash(li.querySelector('[data-role="ro-label"]').textContent), squash(li.querySelector('[data-role="ro-value"]').textContent), squash(li.querySelector('[data-role="ro-how"]').textContent)]);
+  assert.deepStrictEqual(rows.map((x) => x[0]), M.readOnly(fx("state_real_off"), RUN).map((x) => x.label)); assert.deepStrictEqual(rows.map((x) => x[1]), M.readOnly(fx("state_real_off"), RUN).map((x) => x.value)); assert.ok(rows.every((x) => x[2].length > 20));
+  assert.ok(rows.find((x) => x[0] === "Kill switch")[2].includes("python -m trading_agent kill-switch --release")); assert.strictEqual(r.qa(RO + " button:not([data-retry]), " + RO + " input, " + RO + " textarea, " + RO + " select").length, 0, "nothing can be pressed or typed here");
+  assert.deepStrictEqual(r.qa(RO + ' [data-role="ro-conn"] li').map((li) => squash(li.textContent)), ["Claude: A key is saved", "Groww: In use", "Data source: NSE", "Prices: Groww"]); r.leave();
+  const g = pageRig({state: "state_plain"}); delete g.eng.state.connections; await g.render(); assert.deepStrictEqual(g.qa(RO + ' [data-role="ro-conn"] li').map((li) => squash(li.textContent)), ["Claude: Not available", "Groww: Not available", "Data source: Not available", "Prices: Not available"]); g.leave();
+});
+check("T19 page: the unreadable engine leaves Tools and Read-only with the reason and Try again, nothing to press; Try again reads again and sends nothing", async () => {
+  const r = pageRig({state: "state_plain"}); r.eng.failState = {status: 500, message: "The engine answered with an error (500)."}; await r.render();
+  for (const [id, sec] of [["st-tools", TL], ["st-readonly", RO]]) { assert.ok(/Could not load this/.test(r.text(sec)), id); assert.ok(!r.q('[data-retry="' + id + '"]').hasAttribute("hidden"), id); }
+  r.eng.failState = null; await r.click('[data-retry="st-tools"]'); assert.ok(!/Could not load this/.test(r.text(TL)) && r.q(RUN_BTN) && !r.q(RUN_BTN).disabled); assert.strictEqual(r.sent.length, 0); r.leave();
+});
+check("T19 page: every saved state draws both cards with no NaN, undefined, null or markup; the stop turns Run and Forget off with the engine's reason and leaves the check's own Save usable", async () => {
+  assert.ok(STATES.length > 0);
+  for (const s of STATES) for (const v of [RUN, STOP, UNK]) {
+    const r = pageRig({state: s, view: v, shell: true}); await r.render();
+    for (const sec of [TL, RO]) assert.ok(!/NaN|undefined|\bnull\b|\[object|paper trading only/i.test(r.text(sec)), s + " " + sec + ": " + r.text(sec).slice(0, 200));
+    const lock = M.locks(fx(s), v), stopped = lock.runCheck !== null;
+    assert.strictEqual(r.q(RUN_BTN).disabled, stopped, s + " run"); assert.strictEqual(r.q(FORGET_BTN).disabled, lock.forget !== null, s + " forget");
+    if (stopped) { assert.strictEqual(r.text('[data-role="run-why"]'), lock.runCheck, s); assert.strictEqual(r.text('[data-role="forget-why"]'), lock.forget, s); } else assert.strictEqual(r.text('[data-role="run-why"]'), "", s);
+    r.leave();
+  }
+});
+check("T19 cancel: Cancel or Escape on either confirmation sends nothing, asks once with the plan's words, and puts the focus back on the button", async () => {
+  for (const [btn, dlg, path_] of [[RUN_BTN, RUN_DIALOG, RUN_PATH], [FORGET_BTN, FORGET_DIALOG, RESET_PATH]]) {
+    const r = pageRig({state: "state_plain", answers: [false, false], answer: tools19()}); await r.render(); await r.click(btn);
+    assert.strictEqual(r.asks.length, 1); const d = r.asks[0]; hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]); assert.strictEqual(d.title, dlg.title); assert.strictEqual(d.body, dlg.body); assert.strictEqual(d.typed, null); assert.ok(!("emergency" in d));
+    if (dlg.confirmLabel) assert.strictEqual(d.confirmLabel, dlg.confirmLabel);
+    assert.strictEqual(r.sent.length, 0, path_ + ": nothing sent"); assert.strictEqual(r.msg(btn === RUN_BTN ? "run" : "forget"), "Nothing was sent."); assert.ok(focused(r) === r.q(btn), "focus is back on the button");
+    await r.click(btn); assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 2); assert.deepStrictEqual([r.reads.integ], [1], "no read of the result because of a cancel"); r.leave();
+  }
+});
+check("T19 cancel: the real dialog: Stop is inside, Escape and the backdrop and Cancel send nothing, and Confirm sends one request; no word box (none is asked)", async () => {
+  const dom = createDom(); const proto = dom.El.prototype; proto.showModal = function () { this.open = true; }; proto.close = function () { this.open = false; }; global.document = dom.doc;
+  try {
+    const Dialog = require(path.join(dir, "components", "confirmation-dialog.js")); Dialog.setEmergency({available: () => true, run: () => {}});
+    for (const [btn, path_, title] of [[RUN_BTN, RUN_PATH, RUN_DIALOG.title], [FORGET_BTN, RESET_PATH, FORGET_DIALOG.title]]) {
+      const r = pageRig({state: "state_plain", answer: tools19()}); r.deps.ask = (o) => { r.asks.push(o); return Dialog.open(o); }; await r.render();
+      for (const way of ["escape", "cancel", "stop"]) {
+        r.q(btn).click(); await settle(); const dlg = dom.doc.querySelector("dialog"); assert.ok(dlg, title); assert.ok(dom.doc.querySelector(".dialog-stop"), "Stop inside"); assert.strictEqual(dom.doc.querySelector("input"), null, "no word box");
+        assert.ok(dom.doc.body.textContent.includes(title));
+        if (way === "escape") dlg.fire("cancel"); else if (way === "cancel") dom.doc.querySelector(".dialog-cancel").click(); else dom.doc.querySelector(".dialog-stop").click();
+        await settle(); assert.strictEqual(dom.doc.querySelectorAll("dialog").length, 0); assert.strictEqual(r.sent.length, 0, path_ + " " + way);
+      }
+      r.q(btn).click(); await settle(); dom.doc.querySelector(".dialog-confirm").click(); await settle(); assert.deepStrictEqual(r.sent.map((x) => [x.path, x.body]), [[path_, {}]]); r.leave();
+    }
+  } finally { delete global.document; delete proto.showModal; delete proto.close; }
+});
+check("T19 one request: each confirmed press sends exactly one request with an empty body, the engine's own words are shown, and the card is freed", async () => {
+  const r = pageRig({state: "state_plain", answers: [true, true], answer: tools19()}); await r.render();
+  await r.click(RUN_BTN); assert.deepStrictEqual(r.sent, [{path: RUN_PATH, body: {}}]); assert.strictEqual(r.msg("run"), "The check was started.");
+  await r.click(FORGET_BTN); assert.deepStrictEqual(r.sent.map((x) => x.path), [RUN_PATH, RESET_PATH]); assert.deepStrictEqual(r.sent[1].body, {}); assert.strictEqual(r.msg("forget"), "Forgotten: the seen deals and the list of past recommendations."); assert.ok(!r.q(FORGET_BTN).disabled); r.leave();
+  const none = pageRig({state: "state_plain", answers: [true], answer: tools19({[RESET_PATH]: {ok: true, removed: []}})}); await none.render(); await none.click(FORGET_BTN); assert.strictEqual(none.msg("forget"), "There was nothing to forget."); none.leave();
+});
+check("T19 one request: a second press while it is out sends nothing; across the cards (the check's Save, Run, Forget and the other cards) only one goes out; leave and come back: controls off with the plain reason, the late answer said once, never sent again", async () => {
+  for (const [btn, card, path_, word] of [[RUN_BTN, "run", RUN_PATH, "The check was started."], [FORGET_BTN, "forget", RESET_PATH, "Forgotten: the seen deals and the list of past recommendations."]]) {
+    const r = pageRig({state: "state_plain", answers: [true, true, true], answer: tools19()}); r.held.send = {}; await r.render(); await r.click(btn); assert.strictEqual(r.sent.length, 1, card);
+    const release = r.held.send.release; r.held.send = null; r.q(btn).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1, "a second press while out");
+    for (const other of [RUN_BTN, FORGET_BTN, CHECKS_SAVE, SAVES.alerts, SAVES.watch, SAVES.emails]) { r.q(other).fire("click"); await settle(); }
+    assert.ok([RUN_BTN, FORGET_BTN, CHECKS_SAVE].every((s) => r.q(s).disabled), "every control of the card is off"); assert.strictEqual(r.sent.length, 1, "no other card sent anything");
+    await r.reopen(); const asked = r.asks.length; assert.ok([RUN_BTN, FORGET_BTN, CHECKS_SAVE].every((s) => r.q(s).disabled), "off in the new page too");
+    assert.strictEqual(r.msg(card), "A change is still being sent. Wait for the answer."); for (const other of ["run", "forget", "checks"].filter((k) => k !== card)) assert.strictEqual(r.msg(other), "Another change is still being sent. Wait for the answer.", other);
+    r.q(btn).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.asks.length, asked);
+    release(); await settle(); assert.strictEqual(r.toasts.filter((t) => t.text === word).length, 1, "said once"); assert.strictEqual(r.sent.length, 1, "never sent again"); assert.strictEqual(r.msg(card), word); assert.ok(!r.q(btn).disabled || card === "run", "usable again"); r.leave();
+  }
+});
+check("T19 one request: two pages alive at once, both through their dialogs, one asking to run and one to forget: only ONE request goes out", async () => {
+  const gates = [], hold = () => new Promise((resolve) => { gates.push(resolve); });
+  const a = pageRig({state: "state_plain", answers: [hold], answer: tools19()}); a.held.send = {}; await a.render();
+  const b = pageRig({state: "state_plain", answers: [hold], answer: tools19()}); b.deps.Settings = a.deps.Settings; b.page = SettingsPage.create(b.deps); await b.render();
+  a.q(RUN_BTN).fire("click"); b.q(FORGET_BTN).fire("click"); await settle(); assert.strictEqual(gates.length, 2, "both pages are in their dialogs");
+  gates[0](true); await settle(); assert.strictEqual(a.sent.length, 1); gates[1](true); await settle(); assert.strictEqual(a.sent.length + b.sent.length, 1, "the second page sent nothing");
+  assert.ok(/another change is still being sent/i.test(b.msg("forget")), b.msg("forget")); a.held.send.release(); await settle(); a.leave(); b.leave();
+});
+check("T19 one request: whatever the answer, one confirmed press is one request (never re-sent), the card is freed and a failure of the toast changes nothing", async () => {
+  for (const [what, ans] of [["ok", () => body("run_started")], ["already running", () => body("run_running")], ["halted", () => failOf("run_halted")], ["500", () => ({__fail: {status: 500, message: "The engine answered with an error (500).", needsWord: null}})],
+    ["unreadable 200", () => ({__fail: {status: 200, message: "The engine's answer could not be read.", needsWord: null}})], ["timeout", () => ({__fail: {status: 0, message: "The engine did not answer in time.", needsWord: null}})], ["no network", () => ({__fail: {status: 0, message: "Could not reach the engine.", needsWord: null}})]]) {
+    const r = pageRig({state: "state_plain", answers: [true], answer: ans}); r.deps.toast = () => { throw new Error("toast broke"); }; await r.render(); await r.click(RUN_BTN); await r.tick(30000);
+    assert.strictEqual(r.sent.length, 1, what); r.leave();
+  }
+});
+check("T19 answers: run_halted and forget_halted show the engine's own words as they are; a resolved answer is never worded 'Nothing was sent'; an answer that could not be read says it may have been done and nothing is sent again", async () => {
+  for (const [btn, card, key] of [[RUN_BTN, "run", "run_halted"], [FORGET_BTN, "forget", "forget_halted"]]) {
+    const r = pageRig({state: "state_plain", answers: [true], answer: () => failOf(key)}); await r.render(); await r.click(btn);
+    assert.strictEqual(r.msg(card), raw[key].body.error, key); assert.ok(!/Nothing was sent/.test(r.msg(card)), key); assert.strictEqual(r.q('[data-role="' + card + '-message"]').getAttribute("data-tone"), "loss"); assert.strictEqual(r.sent.length, 1, key);
+    assert.ok(r.reads.state >= 2, "the engine is read again after a refusal while stopped"); if (card === "run") { assert.strictEqual(r.reads.integ, 1, "a refusal by the engine started nothing: the result is not read for it"); assert.deepStrictEqual(r.timers(), []); } r.leave();
+  }
+  const run = pageRig({state: "state_plain", answers: [true], answer: () => body("run_running")}); await run.render(); await run.click(RUN_BTN); assert.strictEqual(run.msg("run"), "A check is already running."); assert.ok(!/Nothing was sent/.test(run.msg("run"))); run.leave();
+  for (const [btn, card] of [[RUN_BTN, "run"], [FORGET_BTN, "forget"]]) for (const [what, fail, want] of [["unreadable 2xx", {status: 202, message: "The engine's answer could not be read."}, /may have been done/], ["timeout", {status: 0, message: "The engine did not answer in time."}, /may have been done/], ["no answer", {status: 0, message: "Could not reach the engine."}, /may have been done|not known/]]) {
+    const r = pageRig({state: "state_plain", answers: [true], answer: () => ({__fail: Object.assign({needsWord: null}, fail)})}); await r.render(); await r.click(btn); const m = r.msg(card);
+    assert.ok(want.test(m), card + " " + what + ": " + m); assert.ok(!/Nothing was sent|may have been saved/.test(m), card + " " + what + ": " + m); await r.tick(60000); assert.strictEqual(r.sent.length, 1, "never sent again: " + what); r.leave();
+  }
+  const notSent = pageRig({state: "state_plain", answers: [true], answer: () => ({__fail: {status: 0, message: "That change cannot be sent.", needsWord: null, notSent: true}})}); await notSent.render(); await notSent.click(FORGET_BTN);
+  assert.strictEqual(notSent.msg("forget"), "Nothing was sent: That change cannot be sent.", "only a refusal made before anything left says nothing was sent"); notSent.leave();
+});
+check("T19 stopped: Run and Forget are off with the reason and send nothing even when pressed or fired; while the stop is not known they are off too; the check's own Save still works while stopped", async () => {
+  for (const [st, view] of [["state_halted", STOP], ["state_plain", UNK], ["state_plain", STOP]]) {
+    const r = pageRig({state: st, view, answers: [true, true, true], answer: tools19()}); await r.render();
+    for (const b of [RUN_BTN, FORGET_BTN]) { assert.ok(r.q(b).disabled, st + " " + b); r.q(b).fire("click"); await settle(); }
+    assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0); assert.ok(r.text('[data-role="run-why"]') !== "" && r.text('[data-role="forget-why"]') !== ""); r.leave();
+  }
+  const s = pageRig({state: "state_halted", view: STOP, answers: [true], answer: tools19()}); await s.render(); await s.click(swb("integration_claude", "on")); assert.ok(!s.q(CHECKS_SAVE).disabled); await s.click(CHECKS_SAVE); assert.deepStrictEqual(saves(s), [{integration_claude: true}]); s.leave();
+  const live = pageRig({state: "state_plain", answers: [true], answer: tools19()}); await live.render(); live.eng.state.halt = fx("state_halted").halt; await live.click(RUN_BTN);
+  assert.strictEqual(live.sent.length, 0, "the stop appeared between the press and the fresh read"); assert.ok(/^Nothing was sent/.test(live.msg("run")), live.msg("run")); live.leave();
+});
+check("T19 signature: anything the run or forget card shows, or its dialog says, changing while the dialog is open sends nothing; a check that starts running under it sends nothing either", async () => {
+  const cases = {stop: (e) => { e.state.halt = fx("state_halted").halt; }, claude: (e) => { e.state.settings.integration_claude = !e.state.settings.integration_claude; }};
+  for (const [btn, card] of [[RUN_BTN, "run"], [FORGET_BTN, "forget"]]) for (const [what, mut] of Object.entries(cases)) {
+    if (card === "forget" && what === "claude") continue;
+    const r = pageRig({state: "state_plain", answers: [() => { mut(r.eng); return true; }], answer: tools19()}); await r.render(); await r.click(btn);
+    assert.strictEqual(r.sent.length, 0, card + " " + what); assert.ok(/^Nothing was sent/.test(r.msg(card)), card + " " + what + ": " + r.msg(card)); r.leave();
+  }
+  const q = pageRig({state: "state_plain", answers: [async () => { q.eng.integ = clone(raw.integ_running); await q.click(READ_BTN); return true; }], answer: tools19()}); await q.render(); await q.click(RUN_BTN); await settle(); await settle();   // (the answer itself waits for a read: give the rest of the press time to finish)
+  assert.strictEqual(q.sent.length, 0, "a check began running while the dialog was open"); assert.ok(/already running/i.test(q.msg("run")), q.msg("run")); q.leave();
+});
+check("T19 poll: after the one request the page reads the result at once and again every 3 seconds only while the engine says running; it stops when it does not, and sends nothing but the one request", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_never", answers: [true], answer: tools19()}); await r.render(); assert.strictEqual(r.reads.integ, 1); assert.deepStrictEqual(r.timers(), [], "not running: no timer");
+  r.eng.integ = clone(raw.integ_running); await r.click(RUN_BTN); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.reads.integ, 2, "one read right after the answer"); assert.deepStrictEqual(r.timers(), [3000]);
+  assert.ok(/running now/.test(r.text('[data-role="run-running"]')), r.text('[data-role="run-running"]')); await r.tick(2999); assert.strictEqual(r.reads.integ, 2); await r.tick(1); assert.strictEqual(r.reads.integ, 3); assert.deepStrictEqual(r.timers(), [3000], "still running: the next read is 3 seconds on");
+  await r.tick(3000); assert.strictEqual(r.reads.integ, 4); assert.ok(r.q(RUN_BTN).disabled, "while it runs the button says so and is off"); assert.ok(/already running/i.test(r.text('[data-role="run-why"]')), r.text('[data-role="run-why"]'));
+  r.eng.integ = clone(raw.integ_passed); await r.tick(3000); assert.strictEqual(r.reads.integ, 5); assert.deepStrictEqual(r.timers(), [], "not running any more: the poll stops"); assert.ok(!r.q(RUN_BTN).disabled);
+  assert.deepStrictEqual(stepRows(r).map((x) => x[1]), ["Passed", "Passed", "Passed", "Skipped", "Skipped"]); await r.tick(120000); assert.strictEqual(r.reads.integ, 5, "no more reads"); assert.strictEqual(r.sent.length, 1, "the poll sends nothing"); assert.strictEqual(r.flight.max, 1); r.leave();
+});
+check("T19 poll: a page shown while the engine is already running starts the poll by itself (one read, then every 3 seconds), and the press is off", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_running"}); await r.render(); assert.strictEqual(r.reads.integ, 1); assert.deepStrictEqual(r.timers(), [3000]); assert.ok(r.q(RUN_BTN).disabled); await r.tick(3000); assert.strictEqual(r.reads.integ, 2);
+  r.eng.integ = clone(raw.integ_failed); await r.tick(3000); assert.deepStrictEqual(r.timers(), []); assert.deepStrictEqual(stepRows(r).map((x) => x[1]), ["Passed", "Failed", "Skipped"]); assert.strictEqual(r.sent.length, 0); r.leave();
+});
+check("T19 poll: leaving stops it for good: the timer is taken away, the tab listener too, no read is made afterwards, and an answer that was still on its way paints and schedules nothing", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_running"}); await r.render(); assert.deepStrictEqual(r.timers(), [3000]); assert.strictEqual(r.watching(), 1); r.leave(); assert.deepStrictEqual(r.timers(), []); assert.strictEqual(r.watching(), 0);
+  await r.tick(60000); assert.strictEqual(r.reads.integ, 1, "no read after leave");
+  const h = pageRig({state: "state_plain", integ: "integ_running"}); h.held.integ = {}; await h.render(); assert.strictEqual(h.reads.integ, 1); const before = h.root.innerHTML; h.leave(); h.eng.integ = clone(raw.integ_passed); h.held.integ.release(); await settle();
+  assert.strictEqual(h.root.innerHTML, before, "a late answer after leave paints nothing"); assert.deepStrictEqual(h.timers(), [], "and starts no timer"); await h.tick(60000); assert.strictEqual(h.reads.integ, 1);
+  const g = pageRig({state: "state_plain", integ: "integ_never", answers: [true], answer: tools19()}); g.held.send = {}; await g.render(); await g.click(RUN_BTN); assert.strictEqual(g.sent.length, 1); g.leave(); g.held.send.release(); await settle(); assert.deepStrictEqual(g.timers(), [], "an answer to the press after leave starts no poll"); assert.strictEqual(g.reads.integ, 1);
+});
+check("T19 poll: while the tab is hidden nothing is read and no timer stands; when it is shown again exactly one read is made and the poll goes on while the engine says running", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_running", hidden: true}); await r.render(); assert.strictEqual(r.reads.integ, 0, "a hidden tab reads nothing"); assert.deepStrictEqual(r.timers(), []);
+  await r.setHidden(false); assert.strictEqual(r.reads.integ, 1); assert.deepStrictEqual(r.timers(), [3000]);
+  await r.setHidden(true); assert.deepStrictEqual(r.timers(), [], "hiding takes the timer away"); await r.tick(60000); assert.strictEqual(r.reads.integ, 1);
+  await r.setHidden(false); assert.strictEqual(r.reads.integ, 2, "one read on coming back"); assert.deepStrictEqual(r.timers(), [3000]); await r.setHidden(false); assert.strictEqual(r.reads.integ, 2, "showing again while shown reads nothing");
+  r.eng.integ = clone(raw.integ_passed); await r.tick(3000); assert.deepStrictEqual(r.timers(), []); await r.setHidden(true); await r.setHidden(false); assert.strictEqual(r.reads.integ, 3, "a poll that is over does not start again by itself"); assert.deepStrictEqual(r.timers(), []);
+  const a = pageRig({state: "state_plain", integ: "integ_running"}); await a.render(); a.held.integ = {}; await a.tick(3000); assert.strictEqual(a.reads.integ, 2); await a.setHidden(true); a.held.integ.release(); await settle(); assert.deepStrictEqual(a.timers(), [], "an answer that lands while hidden sets no timer"); a.leave(); r.leave();
+});
+check("T19 poll: never two reads at once: a tab that comes back while a read is out, a second page, and a press while it runs, make no second read", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_running", hidden: true}); r.held.integ = {}; await r.render(); await r.setHidden(false); assert.strictEqual(r.reads.integ, 1); await r.setHidden(true); await r.setHidden(false); await r.setHidden(true); await r.setHidden(false);
+  assert.strictEqual(r.reads.integ, 1, "one read is out and no second one was made"); assert.strictEqual(r.flight.max, 1); const release = r.held.integ.release; r.held.integ = null; release(); await settle(); assert.deepStrictEqual(r.timers(), [3000]); await r.tick(3000); assert.strictEqual(r.reads.integ, 2); assert.strictEqual(r.flight.max, 1); r.leave();
+  const a = pageRig({state: "state_plain", integ: "integ_running"}); a.held.integ = {}; await a.render(); const b = pageRig({state: "state_plain", integ: "integ_running"}); b.deps.Settings = a.deps.Settings; b.deps.readIntegration = a.deps.readIntegration; b.page = SettingsPage.create(b.deps); await b.render();
+  assert.strictEqual(a.reads.integ, 1, "the second page joined the read that is out"); const rel = a.held.integ.release; a.held.integ = null; rel(); await settle(); assert.ok(b.text('[data-role="run-running"]') !== "", "and was given its answer"); assert.strictEqual(a.flight.max, 1); a.leave(); b.leave();
+});
+check("T19 poll: a read that fails stops the poll and says so in the engine's words; Read the result again reads once, and a good answer takes the words away", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_running"}); await r.render(); r.eng.failInteg = {status: 500, message: "The engine answered with an error (500)."}; await r.tick(3000);
+  assert.deepStrictEqual(r.timers(), [], "a failed read is not read again by itself"); assert.ok(/could not be read/i.test(r.text('[data-role="integ-note"]')) && r.text('[data-role="integ-note"]').includes("The engine answered with an error (500)."), r.text('[data-role="integ-note"]'));
+  await r.tick(60000); assert.strictEqual(r.reads.integ, 2); r.eng.failInteg = null; r.eng.integ = clone(raw.integ_passed); await r.click(READ_BTN); assert.strictEqual(r.reads.integ, 3); assert.strictEqual(r.text('[data-role="integ-note"]'), ""); assert.deepStrictEqual(r.timers(), []); assert.strictEqual(r.sent.length, 0); r.leave();
+  const u = pageRig({state: "state_plain", integ: "integ_never"}); u.eng.integ = "not an object"; await u.render(); assert.ok(/could not be read/i.test(u.text('[data-role="integ-note"]')), u.text('[data-role="integ-note"]')); u.leave();
+});
+check("T19 result: a run in which nothing was checked is never called passed or ok; the card says so in the plain sentence and names the buy block from the engine", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_nothing_checked"}); await r.render(); const t = r.text(RESULT);
+  assert.ok(t.includes(NOTHING(3)), t); assert.ok(!/passed|\bok\b|Integration:/i.test(t), "no 'passed' or 'ok' anywhere in the result: " + t); assert.deepStrictEqual(stepRows(r).map((x) => x[1]), ["Skipped", "Skipped", "Skipped"]);
+  assert.strictEqual(r.text('[data-role="run-buys"]'), "The engine reports no pause of new buys from the pre-market check."); r.leave();
+  const l = pageRig({state: "state_real_off", integ: "integ_nothing_checked_live"}); await l.render(); assert.ok(l.text(RESULT).includes(NOTHING(3))); assert.strictEqual(l.text('[data-role="run-buys"]'), "New buys are paused. The engine's reason: pre-market check has not passed today"); assert.strictEqual(l.q('[data-role="run-buys"]').getAttribute("data-tone"), "loss"); l.leave();
+});
+check("T19 result: each step is shown as Passed, Failed or Skipped in words, with the engine's counts and details; the buy block comes from the engine, and when it does not say, the card sends the reader to System health", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_failed"}); await r.render(); const a = raw.integ_failed;
+  assert.deepStrictEqual(stepRows(r).map((x) => x[1]), ["Passed", "Failed", "Skipped"]); assert.deepStrictEqual(stepRows(r).map((x) => x[2]), a.last.steps.map((s) => s.detail)); assert.deepStrictEqual(stepRows(r).map((x) => x[0]), a.last.steps.map((s) => s.name));
+  assert.strictEqual(r.text('[data-role="run-counts"]'), "1 failed, 1 passed, 1 skipped"); assert.strictEqual(r.text('[data-role="run-state"]'), a.line.text); assert.ok(/^Ran /.test(r.text('[data-role="run-ran"]')), r.text('[data-role="run-ran"]'));
+  assert.strictEqual(r.text('[data-role="run-buys"]'), "New buys are paused. The engine's reason: " + a.canary); r.leave();
+  const g = pageRig({state: "state_plain", integ: "integ_passed"}); delete g.eng.integ.canary; await g.render(); assert.strictEqual(g.text('[data-role="run-buys"]'), BUYS_ELSEWHERE); g.leave();
+  const n = pageRig({state: "state_plain", integ: "integ_never"}); await n.render(); assert.strictEqual(n.text('[data-role="run-state"]'), "The pre-market check has not run yet."); assert.strictEqual(n.qa('[data-role="run-steps"] li').length, 0); n.leave();
+  const u = pageRig({state: "state_plain", integ: "integ_unreadable"}); await u.render(); assert.ok(/not known whether a check passed/.test(u.text('[data-role="run-state"]'))); u.leave();
+  const o = pageRig({state: "state_plain", integ: "integ_off"}); await o.render(); assert.ok(/switched off/.test(o.text('[data-role="run-buys"]'))); o.leave();
+});
+check("T19 result: the engine's step names, details, reasons and answers are text only; nothing is drawn as markup, whatever a step says", async () => {
+  const r = pageRig({state: "state_hostile", integ: "integ_hostile", answers: [true], answer: () => failOf("run_halted")}); await r.render();
+  assert.ok(r.text(RESULT).includes(MARKUP)); assert.strictEqual(r.qa("img, script, iframe, svg, a").length, 0); assert.ok(stepRows(r).some((x) => x[2] === MARKUP));
+  const h = pageRig({state: "state_halted_hostile", view: STOP, integ: "integ_hostile"}); await h.render(); assert.strictEqual(h.qa("img, script, iframe, svg, a").length, 0); h.leave(); r.leave();
+});
+check("T19 checks: the Claude step has its own Save that sends only {integration_claude}; no word asked for a practice file; the REAL dialog (the existing one) when the saved file is armed; Cancel sends nothing; the word rides on this save only", async () => {
+  const r = pageRig({state: "state_plain", answer: tools19()}); await r.render(); assert.ok(r.q(CHECKS_SAVE).disabled, "nothing to save"); assert.strictEqual(r.q(swb("integration_claude", "off")).getAttribute("aria-pressed"), "true");
+  await r.click(swb("integration_claude", "on")); assert.ok(/Include one tiny Claude call in the pre-market check: on/i.test(r.text('[data-role="checks-summary"]')), r.text('[data-role="checks-summary"]')); await r.click(CHECKS_SAVE);
+  assert.deepStrictEqual(saves(r), [{integration_claude: true}]); assert.strictEqual(r.asks.length, 0); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.msg("checks"), "Saved."); r.leave();
+  const a = pageRig({state: "state_armed", answers: [false, true], answer: tools19()}); await a.render(); await a.click(swb("integration_claude", "on")); await a.click(CHECKS_SAVE);
+  assert.strictEqual(a.asks.length, 1); assert.strictEqual(a.asks[0].typed, "REAL"); assert.strictEqual(a.asks[0].title, "Save while real orders may be placed by the agent?"); assert.strictEqual(a.sent.length, 0, "Cancel sends nothing"); assert.strictEqual(a.msg("checks"), "Nothing was sent.");
+  await a.click(CHECKS_SAVE); assert.deepStrictEqual(saves(a), [{integration_claude: true, confirm_real: "REAL"}]); a.leave();
+  const t = pageRig({state: "state_armed", answers: [true, true], answer: tools19()}); await t.render(); await t.click(RUN_BTN); await t.click(FORGET_BTN); assert.deepStrictEqual(t.sent.map((x) => x.body), [{}, {}], "the run and the forget carry no word"); assert.ok(t.asks.every((d) => d.typed === null)); t.leave();
+});
+check("T19 checks: a saved Claude step that the engine does not state is Not known and sends nothing until picked; the card's own keys are the only keys; another card's draft is not sent with it", async () => {
+  const r = pageRig({state: "state_plain", answer: tools19()}); delete r.eng.state.settings.integration_claude; await r.render(); assert.ok(/Not known/.test(r.text('[data-role="saved-integration_claude"]')), r.text('[data-role="saved-integration_claude"]')); assert.ok(r.q(CHECKS_SAVE).disabled);
+  await typeIn(r, fld(AL, "email"), "armed@example.com"); await r.click(swb("integration_claude", "off")); await r.click(CHECKS_SAVE); assert.deepStrictEqual(saves(r), [{integration_claude: false}]); r.leave();
+});
+check("T19 keyboard and words: the two actions say in words what they do and why they are off; every state of the result is words, not colour; the focus goes back to the button after a dialog", async () => {
+  const r = pageRig({state: "state_plain", answers: [true, false], answer: tools19()}); await r.render();
+  assert.ok(/reads NSE, BSE, Yahoo/.test(r.text(TL)) && /cannot be undone/i.test(r.text('[data-role="forget-help"]')), "the cards say what they do"); assert.strictEqual(r.q('[data-role="run-message"]').getAttribute("aria-live"), "polite"); assert.strictEqual(r.q('[data-role="run-result"]').getAttribute("aria-live"), "polite");
+  await r.click(RUN_BTN); assert.ok(r.q(RUN_BTN) !== null); await r.click(FORGET_BTN); assert.ok(focused(r) === r.q(FORGET_BTN), "after a cancelled dialog the focus is on the button"); r.leave();
+});
+check("T19 forget: after an answer the engine is read again (nothing is sent again), and a forget that is refused leaves the page as it was", async () => {
+  const r = pageRig({state: "state_plain", answers: [true], answer: tools19()}); await r.render(); const before = r.reads.state; await r.click(FORGET_BTN); assert.ok(r.reads.state > before, "read again"); assert.strictEqual(r.sent.length, 1); r.leave();
 });
 
 (async () => {

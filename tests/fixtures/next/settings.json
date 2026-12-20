@@ -2309,6 +2309,380 @@
    "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/reset. Release with: python -m trading_agent kill-switch --release"
   }
  },
+ "integ_never": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "idle",
+   "text": "Integration: not run yet",
+   "title": "",
+   "at": null,
+   "ok": null
+  },
+  "last": null,
+  "counts": null,
+  "unreadable": false
+ },
+ "integ_passed": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 3 passed, 2 skipped",
+   "title": "All live checks passed",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": true,
+     "ms": 120,
+     "detail": "2 symbols"
+    },
+    {
+     "name": "Server clock",
+     "ok": true,
+     "ms": 120,
+     "detail": "in step"
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 2
+  },
+  "unreadable": false
+ },
+ "integ_failed": {
+  "enabled": true,
+  "running": false,
+  "canary": "pre-market check failed: Yahoo prices",
+  "line": {
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 1 failed, 1 passed, 1 skipped",
+   "title": "Failed: Yahoo prices",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": false,
+     "ms": 120,
+     "detail": "TimeoutError: no answer (invented)"
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": false
+  },
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 1
+  },
+  "unreadable": false
+ },
+ "integ_nothing_checked": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 0 passed, 3 skipped",
+   "title": "All live checks passed",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (BSE_DEALS is off)",
+     "skipped": true
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "skipped": 3
+  },
+  "unreadable": false
+ },
+ "integ_nothing_checked_live": {
+  "enabled": true,
+  "running": false,
+  "canary": "pre-market check has not passed today",
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 0 passed, 3 skipped",
+   "title": "All live checks passed",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (BSE_DEALS is off)",
+     "skipped": true
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "skipped": 3
+  },
+  "unreadable": false
+ },
+ "integ_running": {
+  "enabled": true,
+  "running": true,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 3 passed, 2 skipped",
+   "title": "All live checks passed",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": true,
+     "ms": 120,
+     "detail": "2 symbols"
+    },
+    {
+     "name": "Server clock",
+     "ok": true,
+     "ms": 120,
+     "detail": "in step"
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 2
+  },
+  "unreadable": false
+ },
+ "integ_unreadable": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "bad",
+   "text": "Integration: result file unreadable",
+   "title": "integration_check.json exists but could not be read: the pre-market check's result is not known",
+   "at": null,
+   "ok": null
+  },
+  "last": null,
+  "counts": null,
+  "unreadable": true
+ },
+ "integ_off": {
+  "enabled": false,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 3 passed, 2 skipped",
+   "title": "All live checks passed",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": true,
+     "ms": 120,
+     "detail": "2 symbols"
+    },
+    {
+     "name": "Server clock",
+     "ok": true,
+     "ms": 120,
+     "detail": "in step"
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 2
+  },
+  "unreadable": false
+ },
+ "integ_hostile": {
+  "enabled": true,
+  "running": false,
+  "canary": "pre-market check failed: Sample step <img src=x onerror=alert(1)>",
+  "line": {
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 1 failed, 1 passed",
+   "title": "Failed: Yahoo prices",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "Sample step <img src=x onerror=alert(1)>",
+     "ok": true,
+     "ms": 120,
+     "detail": "detail <img src=x onerror=alert(1)>"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": false,
+     "ms": 120,
+     "detail": "<img src=x onerror=alert(1)>"
+    }
+   ],
+   "ok": false
+  },
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  },
+  "unreadable": false
+ },
  "failed_read": {
   "__error": {
    "status": 500,

@@ -52,5 +52,11 @@
   "block": [
    "IDEV[name]"
   ]
+ },
+ "pages/settings-tools.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
  }
 }

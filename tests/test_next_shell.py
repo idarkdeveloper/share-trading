@@ -561,7 +561,7 @@ SETTINGS_CALL = re.compile(r'Api\.settingsPost\("(/api/settings|/api/approvals/e
 SETTINGS_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|[\"']\s*\+\s*[\"']")
 SETTINGS_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)|(?i:ApprovalsService|\.\s*(?:approve|review|reject)\s*\()")
 SETTINGS_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"))
-SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders", "SettingsSafeguards", "SettingsGeneral"}
+SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders", "SettingsSafeguards", "SettingsGeneral", "SettingsTools"}
 SETTINGS_NAMES = ("settingsPost", "SETTINGS_POSTS", *SETTINGS_PATHS)
 SETTINGS_REAL_ORDERS = re.compile(r"(?i)groww_live_orders")
 SETTINGS_WORD_LITERAL = re.compile(r"""(["'])(REAL|OFF|ENABLE|RAISE)\1""")
@@ -570,6 +570,8 @@ SETTINGS_NAME_OK = re.compile(r"^(?:services/settings-service\.js|pages/settings
 SETTINGS_ALLOWED = {
     # the Settings page's one block-only text that names what the long scan bans in the block: the one way a confirmation is shown (nothing else may call it)
     "pages/settings.js": [("block", "ask: function (options) { return parts.Dialog.open(options); }")],
+    # the one sentence of the plan's "Forget seen deals?" confirmation that holds the word the scan bans for a page (window.history); it stands once, as a quoted text, in the settings model
+    "pages/settings-model.js": [("outside", '"This deletes the list of deals already seen, the history of recommendations and the Live account curve. The practice account and its curve are kept. It cannot be undone."')],
     SETTINGS_SERVICE: [("outside", "function create(Base) {"), ("outside", "var Api = Base;"), ("outside", "var Slow = clientOf(Base);"),
                        ("outside", 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }')]
                       + [("outside", f'return Api.settingsPost("{p}", body);') for p in SETTINGS_PATHS if p != "/api/digest/preview"]
@@ -1402,6 +1404,7 @@ HEALTH_STUB = """(function () {
 })();
 """
 # the stub of the Settings page file: a clean page file that also holds the one block text its allowed list names exactly once
+SETTINGS_MODEL_STUB = HEALTH_STUB + '\nvar forgetBody = "This deletes the list of deals already seen, the history of recommendations and the Live account curve. The practice account and its curve are kept. It cannot be undone.";\n'   # a clean stand-in for the model: it holds the one allowed sentence once
 SETTINGS_PAGE_STUB = HEALTH_STUB.replace("  //#endregion registration", "  var parts = {};\n  var shown = {ask: function (options) { return parts.Dialog.open(options); }};\n  //#endregion registration")
 
 
@@ -1537,7 +1540,7 @@ def _settings_variant(stub, target, line):
     if target == "page":
         return {**stub, "pages/settings.js": SETTINGS_PAGE_STUB + "\n" + line + "\n"}
     if target == "model":
-        return {**stub, "pages/settings-model.js": HEALTH_STUB + "\n" + line + "\n"}
+        return {**stub, "pages/settings-model.js": SETTINGS_MODEL_STUB + "\n" + line + "\n"}
     rel = API_CLIENT if target == "api-client" else target.split(":", 1)[1]
     return {**stub, rel: stub[rel] + "\n" + line + "\n"}
 
@@ -1565,7 +1568,7 @@ def test_the_settings_page_cannot_reach_an_approvals_send_even_from_its_registra
 def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
     base = _next_texts()
     assert _post_problems(base) == []
-    stub = {**base, "pages/settings.js": SETTINGS_PAGE_STUB, "pages/settings-model.js": HEALTH_STUB}
+    stub = {**base, "pages/settings.js": SETTINGS_PAGE_STUB, "pages/settings-model.js": SETTINGS_MODEL_STUB}
     assert _post_problems(stub) == [], "the stub page files are clean, so every case below fails on its own line"
 
     bads = {c[0]: _settings_variant(stub, c[1], c[2]) for c in SETTINGS_CASES}
@@ -1608,7 +1611,7 @@ def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
     # what must pass: the stubs, the service as it is, a typed word as the option of a dialog, comments that name none of the banned words, the other services as they are
     assert _post_problems(stub) == []
     assert _post_problems({**stub, "pages/settings.js": SETTINGS_PAGE_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n'}) == []
-    assert _post_problems({**stub, "pages/settings-model.js": HEALTH_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n"}) == []
+    assert _post_problems({**stub, "pages/settings-model.js": SETTINGS_MODEL_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n"}) == []
     assert _post_problems({**stub, SETTINGS_SERVICE: svc + "\n// a comment about the six cards\n"}) == []
     assert _post_problems({**stub, API_CLIENT: base[API_CLIENT] + "\n// the third list is for the settings service alone\n"}) == []
     assert _post_problems({**stub, "pages/health.js": base["pages/health.js"]}) == []
