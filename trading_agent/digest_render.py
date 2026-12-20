@@ -71,9 +71,10 @@ def _unavail(title: str, sec: dict[str, Any]) -> dict[str, Any]:
 
 
 def _premarket_is_a_problem(line: Any) -> bool:
-    """A pre-market line that says FAILED, or that the result file is unreadable (so the result is not known), is a problem."""
+    """A pre-market line that says FAILED, that the result file is unreadable (so the result is not known), or that nothing was
+    checked, is a problem."""
     text = str(line)
-    return "FAILED" in text or "unreadable" in text
+    return "FAILED" in text or "unreadable" in text or "nothing was checked" in text
 
 
 def _morning_blocks(d: dict[str, Any]) -> list[dict[str, Any]]:

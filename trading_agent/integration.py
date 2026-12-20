@@ -398,6 +398,15 @@ def counts(result: dict[str, Any]) -> tuple[int, int]:
     return sum(1 for s in ran if s.get("ok")), len(ran)
 
 
+def really_passed(result: dict[str, Any] | None) -> bool:
+    """A pass that may lift the buy block: the run says ok, no step failed, and at least one step was really checked and passed.
+    A run in which every step was skipped (or that has no steps) checked nothing, so it is not a pass (owner, 2026-12-20)."""
+    if not isinstance(result, dict) or not result.get("ok"):
+        return False
+    c = step_counts(result)
+    return c["passed"] >= 1 and c["failed"] == 0
+
+
 def step_counts(result: dict[str, Any] | None) -> dict[str, int]:
     """{"passed", "failed", "skipped"}: a skipped step is counted as skipped and never as passed or failed."""
     steps = [s for s in (result or {}).get("steps", []) if isinstance(s, dict)]
@@ -529,7 +538,7 @@ def buy_block(settings: Any, now: datetime | None = None) -> str | None:
         n = (now or datetime.now(IST)).astimezone(IST)
         if n.weekday() < 5 and n.time() >= OVERDUE_AFTER:
             res = load_result(settings.state_dir)
-            if not (res and res.get("ok") and str(res.get("at", ""))[:10] == n.date().isoformat()):
+            if not (res and really_passed(res) and str(res.get("at", ""))[:10] == n.date().isoformat()):
                 return "pre-market check has not passed today"
     return None
 
@@ -540,17 +549,22 @@ def premarket_line(settings: Any, now: datetime) -> str | None:
         return None
     res, state = load_result_state(settings.state_dir)
     flag, flag_damaged = load_flag_state(settings.state_dir)
+    nothing = ""
     if res is not None and str(res.get("at", ""))[:10] == now.astimezone(IST).date().isoformat():
-        if res.get("ok"):
+        if really_passed(res):
             return f"Pre-market check: ok: {count_words(step_counts(res))}"
-        failed = ", ".join(str(s.get("name")) for s in res["steps"] if not s.get("ok"))
-        return f"Pre-market check: FAILED: {failed}. New buys are paused."
+        if not res.get("ok") or step_counts(res)["failed"]:
+            failed = ", ".join(str(s.get("name")) for s in res["steps"] if not s.get("ok"))
+            return f"Pre-market check: FAILED: {failed}. New buys are paused."
+        nothing = f"Pre-market check: nothing was checked today ({count_words(step_counts(res))}), so it has not passed."
     if flag:
         return "Pre-market check: FAILED: " + ", ".join(str(x) for x in flag.get("steps") or []) + ". New buys are paused."
     if flag_damaged:
         return "Pre-market check: the failure record is unreadable, so new buys are paused until a check passes or it is repaired."
     if state == "unreadable":
         return "Pre-market check: result file unreadable, so the check's result is not known."
+    if nothing:
+        return nothing + (" New buys are paused." if getattr(settings, "groww_live_orders", False) else "")
     return None
 
 
@@ -581,9 +595,9 @@ def run_and_record(settings: Any, *, notifier: Any | None = None, now: datetime 
         atomic_write(result_path(settings.state_dir), json.dumps(result, indent=1))
     except OSError as e:
         log.warning("could not store the integration-check result: %s", e)
-    if result["ok"]:
+    if really_passed(result):
         clear_flag(settings.state_dir)
-    else:
+    elif not result["ok"]:      # a run in which nothing was checked clears nothing and sets nothing: a stored failure stands
         set_flag(settings.state_dir, [s["name"] for s in result["steps"] if not s.get("ok")], now)
     if callable(notifier) and not hasattr(notifier, "send"):
         notifier = notifier()   # a cached_notifier getter
