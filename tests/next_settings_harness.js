@@ -846,17 +846,18 @@ function pageRig(o) {
     cancelAsk: () => { cancelled.n++; if (held.ask && held.ask.release) held.ask.release(false); },
     toast: (text, tone) => toasts.push({text, tone})
   };
-  const page = SettingsPage.create(deps);
-  const r = {dom, root, eng, reads, sent, asks, toasts, listeners, cancelled, held, scrolled, page, deps};
-  r.render = async () => { page.render(root); await settle(); };
-  r.q = (sel) => root.querySelector(sel); r.qa = (sel) => root.querySelectorAll(sel);
-  r.text = (sel) => { const e = root.querySelector(sel); return e ? squash(e.textContent) : null; };
-  r.all = () => squash(root.textContent);
-  r.click = async (sel) => { const e = root.querySelector(sel); if (!e) throw new Error("no element " + sel); e.click(); await settle(); return e; };
+  const r = {dom, root, eng, reads, sent, asks, toasts, listeners, cancelled, held, scrolled, page: SettingsPage.create(deps), deps};
+  r.render = async () => { r.page.render(r.root); await settle(); };
+  r.q = (sel) => r.root.querySelector(sel); r.qa = (sel) => r.root.querySelectorAll(sel);
+  r.text = (sel) => { const e = r.root.querySelector(sel); return e ? squash(e.textContent) : null; };
+  r.all = () => squash(r.root.textContent);
+  r.click = async (sel) => { const e = r.root.querySelector(sel); if (!e) throw new Error("no element " + sel); e.click(); await settle(); return e; };
   r.pickAuto = async () => r.click('[data-pick="auto"]'); r.pickRecommend = async () => r.click('[data-pick="recommend"]');
   r.save = async () => r.click('[data-action="order-save"]');
   r.msg = (card) => r.text('[data-role="' + card + '-message"]');
-  r.leave = () => page.leave();
+  r.leave = () => r.page.leave();
+  // the person leaves Settings (a tab switch) and comes back: a new page over the same fakes (the same sending service, the same engine), in a new body
+  r.reopen = async () => { r.page.leave(); r.root = dom.doc.createElement("main"); dom.doc.body.appendChild(r.root); r.page = SettingsPage.create(deps); await r.render(); };
   return r;
 }
 const hasKeys = (o, keys) => assert.deepStrictEqual(Object.keys(o).sort(), keys.slice().sort());
@@ -1023,6 +1024,68 @@ check("settings page: the real dialog, the real typed box: it starts empty, a wr
     assert.ok(dom.doc.querySelector(".dialog-stop"), "Stop is inside the dialog"); input.type("real"); assert.ok(confirm.disabled, "lower case is not the word"); input.type("REAL"); assert.ok(!confirm.disabled);
     confirm.click(); assert.strictEqual(await asked, true); assert.strictEqual(dom.doc.querySelectorAll("input, dialog").length, 0, "the box and the word are gone with the dialog");
   } finally { delete global.document; delete proto.showModal; delete proto.close; }
+});
+
+// ================ fix round of task 15 ================================================================================================================================================
+// C1: one request for one confirmation, even when Settings is left and shown again (the health tab switch makes a new page) while the request is unanswered
+const WAIT = "A change is still being sent. Wait for the answer.";
+const doubleKit = async (o, press, button, others) => {
+  const r = pageRig(Object.assign({answers: [true, true, true]}, o)); r.held.send = {}; await r.render(); await press(r);
+  assert.strictEqual(r.sent.length, 1, "the first press sent one request"); const first = r.held.send.release; r.held.send = null;
+  await r.reopen();   // leave Settings and come back while the first request is unanswered
+  const asked = r.asks.length;
+  assert.ok(r.q(button).disabled, button + " is off in the new page");
+  for (const sel of others) assert.ok(r.q(sel).disabled, sel + " is off in the new page");
+  for (const sel of others) r.q(sel).fire("click");   // (a press on a control that is off must do nothing, whatever the page shows)
+  r.q(button).fire("click"); await settle(); r.q(button).fire("click"); await settle();
+  assert.strictEqual(r.sent.length, 1, "a press sends nothing"); assert.strictEqual(r.asks.length, asked, "and opens no dialog");
+  return {r, first};
+};
+check("C1 order: leave and come back while the save is out: the controls are off with a plain reason, a press sends nothing, the late answer is said once, then the card works, one request in all", async () => {
+  const {r, first} = await doubleKit({state: "state_plain"}, async (x) => { await x.pickAuto(); await x.save(); }, '[data-action="order-save"]', ['[data-pick="auto"]', '[data-pick="recommend"]']);
+  assert.strictEqual(r.msg("order"), WAIT);
+  first(); await settle();
+  assert.strictEqual(r.toasts.filter((t) => t.text === "Saved.").length, 1, "said once"); assert.strictEqual(r.sent.length, 1, "never sent again");
+  assert.strictEqual(r.msg("order"), "Saved."); assert.ok(!r.q('[data-pick="auto"]').disabled, "the card is usable again");
+  await r.pickAuto(); assert.ok(!r.q('[data-action="order-save"]').disabled); assert.strictEqual(r.sent.length, 1); r.leave();
+});
+check("C1 enable: leave and come back while the enable request is out: Enable and Back to practice are off, nothing is sent, the late answer is said once", async () => {
+  const {r, first} = await doubleKit({approvals: "appr_dry_green", answer: () => ({live_enabled: true, mode: "live"})}, (x) => x.click('[data-action="enable"]'), '[data-action="enable"]', []);
+  assert.strictEqual(r.msg("enable"), WAIT);
+  first(); await settle();
+  assert.strictEqual(r.toasts.filter((t) => t.text === "Real orders are enabled: you approve each one.").length, 1); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.msg("enable"), "Real orders are enabled: you approve each one.");
+  assert.strictEqual(r.asks.length, 1, "no second dialog"); r.leave();
+});
+check("C1 back to practice: leave and come back while the disable request is out: Back to practice is off, nothing is sent, the late answer is said once", async () => {
+  const {r, first} = await doubleKit({approvals: "appr_live", answer: () => ({live_enabled: false, mode: "dry"})}, (x) => x.click('[data-action="disable"]'), '[data-action="disable"]', ['[data-action="enable"]']);
+  assert.strictEqual(r.msg("enable"), WAIT);
+  first(); await settle();
+  assert.strictEqual(r.toasts.filter((t) => t.text === "Real orders are disabled. Approvals go to the practice account.").length, 1); assert.strictEqual(r.sent.length, 1); r.leave();
+});
+check("C1: a failed late answer clears the marker too (the card is usable, said once), and a request that never settles on one service does not hold another service's page", async () => {
+  const {r, first} = await doubleKit({state: "state_plain", answer: () => ({__fail: {status: 500, message: "boom", needsWord: null}})}, async (x) => { await x.pickAuto(); await x.save(); }, '[data-action="order-save"]', []);
+  first(); await settle(); assert.strictEqual(r.toasts.filter((t) => t.text === "boom").length, 1); assert.strictEqual(r.sent.length, 1);
+  await r.pickAuto(); assert.ok(!r.q('[data-action="order-save"]').disabled); r.leave();
+  const other = pageRig({state: "state_plain"}); await other.render(); await other.pickAuto(); assert.ok(!other.q('[data-action="order-save"]').disabled, "another service's page is not held"); other.leave();
+});
+check("C1: leaving Settings and coming back twice while one request is out still sends one request, and one answer is one toast", async () => {
+  const {r, first} = await doubleKit({state: "state_plain"}, async (x) => { await x.pickAuto(); await x.save(); }, '[data-action="order-save"]', []);
+  await r.reopen(); assert.ok(r.q('[data-action="order-save"]').disabled); r.q('[data-action="order-save"]').fire("click"); await settle(); assert.strictEqual(r.sent.length, 1);
+  first(); await settle(); assert.strictEqual(r.toasts.filter((t) => t.text === "Saved.").length, 1); assert.strictEqual(r.sent.length, 1); assert.ok(!r.q('[data-pick="auto"]').disabled); r.leave();
+});
+check("C1: an exception while the answer is being shown clears the controls, says honestly that it could not be shown, and sends nothing more", async () => {
+  const r = pageRig({state: "state_plain", answers: [true]}); r.deps.Model = Object.assign({}, M, {outcome: () => { throw new Error("outcome broke"); }}); r.page = SettingsPage.create(r.deps);
+  await r.render(); await r.pickAuto(); await r.save();
+  assert.strictEqual(r.sent.length, 1); assert.ok(/could not be shown/.test(r.msg("order")) && /reload/i.test(r.msg("order")), r.msg("order"));
+  assert.ok(!r.q('[data-action="order-save"]').disabled && !r.q('[data-pick="auto"]').disabled, "the controls are not left off for good"); await settle(); assert.strictEqual(r.sent.length, 1);
+  await r.reopen(); assert.ok(!r.q('[data-pick="auto"]').disabled, "and no marker is left"); r.leave();
+});
+check("C1: an exception while the card is being built after the confirmation sends nothing, clears the controls and says so", async () => {
+  const flag = {on: false}; const r = pageRig({state: "state_plain", answers: [() => { flag.on = true; return true; }]});
+  const view = r.deps.shellView; r.deps.shellView = () => { if (flag.on) throw new Error("view broke"); return view(); }; r.page = SettingsPage.create(r.deps);
+  await r.render(); await r.pickAuto(); await r.save(); flag.on = false;
+  assert.strictEqual(r.sent.length, 0); r.listeners.forEach((f) => f({})); await settle();
+  assert.ok(/Nothing was sent/.test(r.msg("order")) && /reload/i.test(r.msg("order")), r.msg("order")); assert.ok(!r.q('[data-pick="auto"]').disabled, "the controls are not left off for good"); r.leave();
 });
 
 (async () => {

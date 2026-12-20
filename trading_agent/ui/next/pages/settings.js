@@ -4,6 +4,8 @@
 //  - a press asks nothing of the engine's words: it reads the shell's state and the approvals again, builds the card again, and only if the card still says what the person saw does it go on;
 //  - a word is asked only in a confirmation whose box starts empty; the page tells the service a word was typed only when that confirmation answered yes, and sends it nowhere else;
 //  - exactly one request for one confirmed press; a press while a request is out sends nothing; nothing is sent again, whatever the answer; an answer that did not arrive says so and reads again;
+//  - a request that is out is marked outside the page (the page is made again each time Settings is shown): a page made meanwhile keeps that card's controls off, says why, and hears the end of the request;
+//    an answer that comes to a page that was left is still said (once, by a toast) and never sent again; the mark ends with the request, whatever happens to the page, and a throw clears the controls;
 //  - if what the confirmation showed is no longer true when it is answered (the mode, the stop, real orders, conflicting lines), nothing is sent and the card says why in the engine's words;
 //  - the kill switch is the shell's: Stop is inside every confirmation, and nothing here can release it;
 //  - every engine text is set with textContent; the markup this file writes is fixed text only;
@@ -52,21 +54,41 @@
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
 
+  // ---- the request that is out: kept outside every page, because a page is made again each time Settings is shown ----------------------------------------------------------
+  // out(service) -> {order: mark | null, enable: mark | null}: one mark per card from the moment its request goes out until its answer (or failure) is in. A page made while a mark is up keeps that card's
+  // controls off, says why, and is told when the request settles. The mark holds nothing of the request but who wants to hear of its end (a list of functions); the marks are kept per sending service.
+  var MARKS = typeof WeakMap === "function" ? new WeakMap() : null, MARKS_FALLBACK = {};
+  function out(service) {
+    var key = service !== null && (typeof service === "object" || typeof service === "function") ? service : MARKS_FALLBACK;
+    if (MARKS === null) return MARKS_FALLBACK;
+    var m = MARKS.get(key);
+    if (m === undefined) { m = {order: null, enable: null}; MARKS.set(key, m); }
+    return m;
+  }
+  function markOf(o, card) { return card === "order" ? o.order : card === "enable" ? o.enable : null; }
+  function setMark(o, card, m) { if (card === "order") o.order = m; else if (card === "enable") o.enable = m; }
+  var WAITING = "A change is still being sent. Wait for the answer.";
+  var UNSHOWN = "The answer could not be shown. The change may have been sent: reload the page to see what the engine says.";
+  var UNCHECKED = "Nothing was sent: the page could not check the change. Reload the page.";
+
   function create(deps) {
     var Model = deps.Model, Settings = deps.Settings;
     var alive = false, root = null, loader = null, readGen = 0, flowGen = 0, asking = false, offShell = null, listeners = [];
     var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null}, picked = null, busy = null;
 
-    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, busy: busy, msgs: msgs, errors: errors, now: deps.now()}; }
+    // the card whose request is out: this page's own, or one a page made earlier sent and has not heard the end of (null when none)
+    function outCard() { var o = out(deps.Settings); return o.order !== null ? "order" : o.enable !== null ? "enable" : null; }
+    function busyNow() { return busy !== null ? busy : outCard(); }
+    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, busy: busyNow(), msgs: msgs, errors: errors, now: deps.now()}; }
     function paint() {
       if (!alive || root === null) return;
       var c = ctx();
       Orders.paintOrder(root, c);
       Orders.paintEnable(root, c);
     }
+    function setMsg(card, m) { if (card === "order") msgs.order = m; else msgs.enable = m; }
     function say(card, text, tone) {
-      var m = text === null ? null : {text: text, tone: tone};
-      if (card === "order") msgs.order = m; else msgs.enable = m;
+      setMsg(card, text === null ? null : {text: text, tone: tone});
       if (text !== null) { try { deps.toast(text, toastTone(tone)); } catch (e) { /* a toast never stops the page */ } }
     }
 
@@ -90,13 +112,27 @@
       return readBoth().then(function (got) { if (got === null) return null; return (job.needs.state !== true || got.state === true) && (job.needs.approvals !== true || got.approvals === true); });
     }
     function stop(job, text, tone) { busy = null; say(job.card, text, tone || "warning"); paint(); }
+    // something threw (a build, a paint, the answer's words): the controls are not left off for good, the card says so, and nothing is sent because of it
+    function broke(job, sentAlready) {
+      busy = null;
+      try { say(job.card, sentAlready ? UNSHOWN : UNCHECKED, "warning"); } catch (e) { /* said as far as it can be */ }
+      try { paint(); } catch (e) { /* the card keeps what it showed; the message is in place for the next drawing */ }
+    }
     function changed(job, a) { return a.can !== true ? "Nothing was sent: " + a.why : "Nothing was sent: the engine's settings changed while you looked. The card shows what the engine says now; press it again if you still want this."; }
+    function tell(text, tone) { try { deps.toast(text, toastTone(tone)); } catch (e) { /* a toast never stops the page */ } }
     function guarded(job) {
-      if (!alive || busy !== null) return;
-      var shown = job.build(ctx());
-      if (shown.can !== true) { say(job.card, "Nothing was sent: " + shown.why, "warning"); paint(); return; }
-      var g = ++flowGen;
-      busy = job.card; say(job.card, null); paint();
+      if (!alive) return;
+      if (busyNow() !== null) {   // a request is out (this page's, or one a page shown earlier sent): nothing is started, and the card says why
+        if (busy === null && outCard() === job.card) { setMsg(job.card, {text: WAITING, tone: "warning"}); paint(); }
+        return;
+      }
+      var flow = {sent: false}, g, shown;
+      try {
+        shown = job.build(ctx());
+        if (shown.can !== true) { say(job.card, "Nothing was sent: " + shown.why, "warning"); paint(); return; }
+        g = ++flowGen;
+        busy = job.card; say(job.card, null); paint();
+      } catch (e) { broke(job, false); return; }
       function live() { return alive && g === flowGen; }
       fresh(job).then(function (ok) {
         if (!live()) return null;
@@ -117,18 +153,32 @@
             return sendIt(job, b, a.ask.typed !== null && a.ask.typed !== undefined, g);   // a word was typed only if the confirmation had one and answered yes
           });
         });
-      });
+      }).then(null, function () { asking = false; if (live()) broke(job, false); });   // a throw before the request went out: nothing was sent
     }
+    // The request goes out here, and only here. Its mark is up from now until its answer (or failure) is in, whether or not this page is still shown; a page made meanwhile sees the mark.
+    // Whatever happens afterwards (even a throw while the answer is worded or drawn) ends the mark and never sends again; an answer that comes to a page that was left is still said, once.
     function sendIt(job, b, typed, g) {
-      var p;
+      var marks = out(deps.Settings), card = job.card, mark = {listeners: []}, over = false, p;
+      setMark(marks, card, mark);
+      function release(res) {
+        if (over) return;
+        over = true;
+        if (markOf(marks, card) === mark) setMark(marks, card, null);
+        mark.listeners.slice().forEach(function (f) { try { f(res); } catch (e) { /* one page's drawing never stops another's */ } });
+      }
       try { p = b.send(typed); } catch (e) { p = Promise.reject({status: 0, message: "That change cannot be sent.", needsWord: null}); }
-      return Promise.resolve(p).then(function (answer) { return Model.outcome(answer, deps.now()); }, function (failure) { return Model.outcome(failure, deps.now()); }).then(function (out) {
-        if (!alive || g !== flowGen) return;
+      return Promise.resolve(p).then(function (answer) { return Model.outcome(answer, deps.now()); }, function (failure) { return Model.outcome(failure, deps.now()); }).then(function (res) {
+        release(res);
+        if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
         busy = null;
-        if (out.tone === "profit") picked = null;
-        say(job.card, out.text, out.tone);
+        if (res.tone === "profit") picked = null;
+        say(job.card, res.text, res.tone);
         paint();
-        if (out.reread === true) return readBoth().then(function () { paint(); });   // what the engine now says; nothing is sent again
+        if (res.reread === true) return readBoth().then(function () { paint(); });   // what the engine now says; nothing is sent again
+        return null;
+      }).then(null, function () {
+        release(null);
+        if (alive && g === flowGen) broke(job, true); else tell(UNSHOWN, "warning");
       });
     }
 
@@ -156,12 +206,12 @@
       if (b === null || b.disabled === true) return;
       var pick = b.getAttribute("data-pick"), what = b.getAttribute("data-action"), retry = b.getAttribute("data-retry");
       if (pick !== null) {
-        if (busy !== null || (pick !== "auto" && pick !== "recommend")) return;
+        if (busyNow() !== null || (pick !== "auto" && pick !== "recommend")) return;
         picked = pick; msgs.order = null; paint();
       } else if (what === "order-save") guarded(JOBS.order);
       else if (what === "enable") guarded(JOBS.enable);
       else if (what === "disable") guarded(JOBS.disable);
-      else if (retry !== null && busy === null && (retry === "st-order" || retry === "st-enable")) readBoth().then(function () { paint(); });
+      else if (retry !== null && busyNow() === null && (retry === "st-order" || retry === "st-enable")) readBoth().then(function () { paint(); });
     }
 
     // ---- the page's life ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -195,6 +245,19 @@
       el.innerHTML = '<div class="st-page">' + cards() + "</div>";
       el.addEventListener("click", onClick, false);
       listeners.push(function () { el.removeEventListener("click", onClick, false); });
+      var wait = outCard();
+      if (wait !== null) {   // a request sent by the page shown before this one is still unanswered: its controls stay off, with the reason, until its answer comes (it is never sent again)
+        var mark = markOf(out(deps.Settings), wait);
+        setMsg(wait, {text: WAITING, tone: "warning"});
+        var heard = function (res) {
+          if (!alive) return;
+          setMsg(wait, {text: res === null ? UNSHOWN : res.text, tone: res === null ? "warning" : res.tone});   // (the toast was said once, by the page that sent it)
+          paint();
+          if (res !== null && res.reread === true) return readBoth().then(function () { paint(); });
+        };
+        mark.listeners.push(heard);
+        listeners.push(function () { var at = mark.listeners.indexOf(heard); if (at >= 0) mark.listeners.splice(at, 1); });
+      }
       offShell = deps.onShellView(function () { if (alive) paint(); });   // a stop (or a new reading of it) changes what each card allows: drawn again, nothing asked of the engine
       paint();
       return readBoth().then(function () { paint(); toCard(); });
