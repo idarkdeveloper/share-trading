@@ -6,9 +6,9 @@
  "holidays.NSEHolidays.holiday": "d1cf7bd694519335",
  "holidays.NSEHolidays.is_trading_day": "fe832531d4e4ab6c",
  "holidays.NSEHolidays.peek_trading_day": "3300ee1ce2f54bde",
- "integration.buy_block": "78bf7d6638345c24",
+ "integration.buy_block": "98a643da7c845dfb",
  "integration.mark_overdue": "9b8960ab87b5253c",
- "integration.run_and_record": "9a63515a10110406",
+ "integration.run_and_record": "3c5fbecd31d34e51",
  "safety.is_trading_day": "4ad2cab8abfc5c0e",
  "safety.market_open": "5fc092b4f0af8711",
  "watch._CachedCalendar": "0f5e5c4558da8262"
