@@ -70,6 +70,7 @@
   function markOf(o, card) { return card === "order" ? o.order : card === "enable" ? o.enable : null; }
   function setMark(o, card, m) { if (card === "order") o.order = m; else if (card === "enable") o.enable = m; }
   var WAITING = "A change is still being sent. Wait for the answer.";
+  var WAITING_OTHER = "Another change is still being sent. Wait for the answer.";
   var UNSHOWN = "The answer could not be shown. The change may have been sent: reload the page to see what the engine says.";
   var UNCHECKED = "Nothing was sent: the page could not check the change. Reload the page.";
 
@@ -174,6 +175,7 @@
     // Whatever happens afterwards (even a throw while the answer is worded or drawn) ends the mark and never sends again; an answer that comes to a page that was left is still said, once.
     function sendIt(job, b, typed, g) {
       var marks = out(deps.Settings), card = job.card, mark = {listeners: []}, over = false, p;
+      if (marks.order !== null || marks.enable !== null) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
       setMark(marks, card, mark);
       function release(res) {
         if (over) return;
@@ -265,8 +267,12 @@
       if (wait !== null) {   // a request sent by the page shown before this one is still unanswered: its controls stay off, with the reason, until its answer comes (it is never sent again)
         var mark = markOf(out(deps.Settings), wait);
         setMsg(wait, {text: WAITING, tone: "warning"});
+        var other = wait === "order" ? "enable" : "order";
+        setMsg(other, {text: WAITING_OTHER, tone: "warning"});   // the other card is off meanwhile too, and says so
         var heard = function (res) {
           if (!alive) return;
+          var om = other === "order" ? msgs.order : msgs.enable;
+          if (om !== null && om.text === WAITING_OTHER) setMsg(other, null);
           setMsg(wait, {text: res === null ? UNSHOWN : res.text, tone: res === null ? "warning" : res.tone});   // (the toast was said once, by the page that sent it)
           paint();
           if (res !== null && res.reread === true) return readBoth().then(function () { paint(); });

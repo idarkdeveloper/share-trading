@@ -91,7 +91,9 @@
   function enableModel(ctx) { return M.enableCard(ctx.approvals, stopSeen(ctx)); }
   // what a card showed, as a text: two readings with the same text would have shown the person the same thing and the same buttons
   function orderSig(om) { return JSON.stringify([om.current, om.picked, om.real, om.needsReal, om.canSave, om.disabled.auto, om.changes]); }
-  function enableSig(ec, ctx) { return JSON.stringify([ec.state, ec.canEnable, ec.canDisable, ec.why, ec.criteria.map(function (c) { return c.ok; }), stoppedNow(ctx)]); }
+  function enableSig(ec, ctx) { return JSON.stringify([ec.state, ec.canEnable, ec.canDisable, ec.why, ec.criteria.map(function (c) { return c.ok; }), stoppedNow(ctx), budgetShown(ctx)]); }
+  // the engine's own budget figure, as the Enable dialog shows it: part of what was shown, so part of what is compared (never calculated here)
+  function budgetShown(ctx) { var a = ctx.approvals; return a !== null && typeof a === "object" && a.budget !== null && typeof a.budget === "object" ? a.budget.budget : null; }
 
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : "Not known"; }
   function autoNow(current) { return current === "auto" ? "On" : current === "recommend" ? "Off" : current === "mixed" ? "On for some machines, off for others" : "Not known"; }

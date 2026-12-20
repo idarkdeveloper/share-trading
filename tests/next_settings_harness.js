@@ -1178,6 +1178,29 @@ check("minor: after a dialog closes the focus goes to the opener when it is usab
   assert.ok(focused(stopped) !== stopped.dom.doc.body, "a refused press after the dialog does not leave the focus on the body"); stopped.leave();
 });
 
+check("N1: the Budget the Enable dialog showed changing under the dialog sends nothing (what was shown is what is compared)", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [() => { r.eng.approvals.budget.budget = 987654; return true; }], answer: () => ({live_enabled: true, mode: "live"})}); await r.render();
+  await r.click('[data-action="enable"]');
+  assert.strictEqual(r.asks.length, 1, "the dialog was shown"); assert.strictEqual(r.sent.length, 0, "nothing sent"); assert.ok(/Nothing was sent/.test(r.msg("enable")), r.msg("enable")); r.leave();
+  const same = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({live_enabled: true, mode: "live"})}); await same.render(); await same.click('[data-action="enable"]');
+  assert.strictEqual(same.sent.length, 1, "an unchanged budget still sends once"); same.leave();
+});
+check("C1 hardening: two pages alive on one service, both dialogs open, both confirmed: one request, and the second says nothing was sent", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answer: () => ({live_enabled: true, mode: "live"})}); r.held.ask = {}; r.held.send = {}; await r.render();
+  await r.click('[data-action="enable"]'); const relA = r.held.ask.release;
+  const root2 = r.dom.doc.createElement("main"); r.dom.doc.body.appendChild(root2); const B = SettingsPage.create(r.deps); B.render(root2); await settle();
+  root2.querySelector('[data-action="enable"]').click(); await settle(); const relB = r.held.ask.release;
+  assert.strictEqual(r.asks.length, 2, "both dialogs open (the case the hardening is for)");
+  r.held.ask = null; relA(true); await settle(); relB(true); await settle();
+  assert.strictEqual(r.sent.length, 1, "one request");
+  const rel = r.held.send.release; r.held.send = null; rel(); await settle(); assert.strictEqual(r.sent.length, 1, "still one"); r.leave(); B.leave();
+});
+check("C1: while one card's request is out, the other card is off and says why", async () => {
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", answers: [true, true]}); r.held.send = {}; await r.render(); await r.pickAuto(); await r.save();
+  const rel = r.held.send.release; r.held.send = null; await r.reopen();
+  assert.ok(r.q('[data-action="enable"]').disabled); assert.strictEqual(r.msg("enable"), "Another change is still being sent. Wait for the answer.");
+  rel(); await settle(); assert.ok(!r.q('[data-action="enable"]').disabled, "free after"); assert.notStrictEqual(r.msg("enable"), "Another change is still being sent. Wait for the answer."); r.leave();
+});
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
