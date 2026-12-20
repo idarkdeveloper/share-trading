@@ -228,6 +228,7 @@
       used: known && isNum(a.used) ? inrText(a.used) : NA, remaining: known && isNum(a.remaining) ? inrText(a.remaining) : NA,   // the engine's figures; never worked out here
       buysOff: text(a.buys_off), error: text(a.approvals_error),
       budget: known ? inrText(b.budget) : NA, maxOrder: known ? inrText(b.max_order) : NA, pct: known && isNum(b.max_order_pct) ? pctText(b.max_order_pct) : NA,
+      pendingTo: pr !== null ? inrText(pr.amount) : null, pendingMaxOrderTo: pm !== null ? pctText(pm.pct) : null,   // the engine's own figures of a waiting raise, as the dialogs say them
       pending: pr !== null ? pendingLine("Raise to " + inrText(pr.amount), pr.effective_at, now) : null,
       pendingMaxOrder: pm !== null ? pendingLine("Raise of the per-order limit to " + pctText(pm.pct), pm.effective_at, now) : null,
       budgetCheck: freeze({ok: bc.ok, raise: bc.raise, amount: bc.value, message: bc.message}), pctCheck: freeze({ok: pc.ok, raise: pc.raise, pct: pc.value, message: pc.message}),

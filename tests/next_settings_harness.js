@@ -1235,7 +1235,7 @@ check("T16 page: the card is built, in its place, with two empty boxes (text, nu
   for (const b of boxes) { assert.strictEqual(b.getAttribute("type"), "text"); assert.strictEqual(b.value, ""); assert.strictEqual(b.getAttribute("placeholder"), null); assert.strictEqual(b.getAttribute("value"), null); assert.strictEqual(b.getAttribute("autocomplete"), "off"); }
   assert.strictEqual(r.q(BOX).getAttribute("inputmode"), "numeric"); assert.strictEqual(r.q(PBOX).getAttribute("inputmode"), "decimal");
   assert.ok(r.q('label[for="' + r.q(BOX).getAttribute("id") + '"]') && r.q('label[for="' + r.q(PBOX).getAttribute("id") + '"]'), "each box has its label");
-  assert.strictEqual(r.text('[data-role="budget-line"]'), "At work ₹4,500 of a ₹20,000 budget · ₹15,500 free · one order at most ₹1,000 (5%)");
+  assert.strictEqual(r.text('[data-role="budget-line"]'), "At work ₹4,500 of a ₹20,000 budget · ₹15,500 not yet used · one order at most ₹1,000 (5%)");
   assert.ok(/₹20,000/.test(r.text('[data-role="budget-now"]')) && /5%/.test(r.text('[data-role="pct-now"]')), "the engine's figure beside each box");
   assert.ok(r.q(BSAVE) && r.q(PSAVE) && r.q(BSAVE) !== r.q(PSAVE)); assert.ok(r.q(BSAVE).disabled && r.q(PSAVE).disabled, "off until there is something to save");
   assert.ok(r.q(BCANCEL).hasAttribute("hidden") && r.q(PCANCEL).hasAttribute("hidden"), "no waiting raise, no cancel button");
@@ -1243,7 +1243,7 @@ check("T16 page: the card is built, in its place, with two empty boxes (text, nu
 });
 check("T16 page: a figure the engine did not send reads Not available (nothing is worked out from the others), and a damaged budget file shows the engine's words and keeps both Saves off", async () => {
   const no = pageRig({approvals: "appr_in_use"}); delete no.eng.approvals.remaining; delete no.eng.approvals.used; await no.render();
-  assert.strictEqual(no.text('[data-role="budget-line"]'), "At work Not available of a ₹20,000 budget · Not available free · one order at most ₹1,000 (5%)"); no.leave();
+  assert.strictEqual(no.text('[data-role="budget-line"]'), "At work Not available of a ₹20,000 budget · Not available not yet used · one order at most ₹1,000 (5%)"); no.leave();
   const d = pageRig({approvals: "appr_damaged_budget"}); await d.render(); await typeIn(d, BOX, "5000"); await typeIn(d, PBOX, "2");
   assert.ok(d.q(BSAVE).disabled && d.q(PSAVE).disabled); assert.ok(d.text(BUDGET).includes(raw.appr_damaged_budget.buys_off), "the engine's own words are shown");
   assert.ok(d.text('[data-role="budget-why"]').startsWith("The budget file could not be read")); assert.strictEqual(d.text('[data-role="budget-line"]'), "", "no figure is drawn from a damaged file");
@@ -1256,7 +1256,7 @@ check("T16 page: '1,00,000' typed in the budget box is a raise of 20,000: the RA
   const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_raise_ok")}); await r.render();
   await typeIn(r, BOX, "1,00,000"); await typeIn(r, PBOX, "9"); assert.ok(!r.q(BSAVE).disabled); await r.click(BSAVE);
   assert.strictEqual(r.asks.length, 1); const d = r.asks[0]; hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]);
-  assert.strictEqual(d.title, "Raise the budget?"); assert.strictEqual(d.typed, "RAISE"); assert.strictEqual(d.body, "The most real money the offers may have at work rises to ₹1,00,000. It takes effect 10 minutes after you confirm.");
+  assert.strictEqual(d.title, "Raise the budget?"); assert.strictEqual(d.typed, "RAISE"); assert.strictEqual(d.body, "The most real money approved orders may have at work at once rises to ₹1,00,000. It takes effect 10 minutes after you confirm.");
   assert.deepStrictEqual(d.rows, [{label: "Now", value: "₹20,000"}, {label: "New budget", value: "₹1,00,000"}]); assert.strictEqual(d.confirmLabel, "Raise the budget");
   assert.strictEqual(r.sent.length, 1); assert.deepStrictEqual(r.sent[0], {path: "/api/approvals/budget", body: {budget: 100000, confirm: "RAISE"}});
   assert.strictEqual(r.msg("budget"), "The raise is waiting and takes effect at 11:10 IST.");   // the engine's own time
@@ -1265,7 +1265,7 @@ check("T16 page: '1,00,000' typed in the budget box is a raise of 20,000: the RA
 check("T16 page: a lowering needs one plain confirmation (no word), and is sent without RAISE; 'Cancel' in the dialog sends nothing; the engine's reply is said", async () => {
   const r = pageRig({approvals: "appr_dry_green", answers: [false, true], answer: () => body("budget_lower")}); await r.render();
   await typeIn(r, BOX, "10,000"); await r.click(BSAVE);
-  const d = r.asks[0]; assert.strictEqual(d.title, "Lower the budget?"); assert.strictEqual(d.typed, null); assert.strictEqual(d.body, "The most real money the offers may have at work becomes ₹10,000. It takes effect at once.");
+  const d = r.asks[0]; assert.strictEqual(d.title, "Lower the budget?"); assert.strictEqual(d.typed, null); assert.strictEqual(d.body, "The most real money approved orders may have at work at once becomes ₹10,000. It takes effect at once.");
   assert.deepStrictEqual(d.rows, [{label: "Now", value: "₹20,000"}, {label: "New budget", value: "₹10,000"}]); assert.strictEqual(r.sent.length, 0, "answered no: nothing sent"); assert.strictEqual(r.msg("budget"), "Nothing was sent.");
   await r.click(BSAVE); assert.deepStrictEqual(r.sent.map((x) => [x.path, x.body]), [["/api/approvals/budget", {budget: 10000}]]); assert.strictEqual(r.msg("budget"), "Saved. The new limit applies now."); r.leave();
 });
@@ -1551,6 +1551,37 @@ check("FIX I4 page: '1.000' and '1.00.000' in the budget box send nothing and sa
   assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0);
   for (const t of ["1.000", "1.00.000", "1,0.00"]) assert.strictEqual(M.parseRupees(t), null, t);
   r.leave();
+});
+
+const CANCELLED = (fig) => "The waiting raise to " + fig + " is cancelled.";
+const REPLACES = (fig) => "It replaces the waiting raise to " + fig + ", and the 10 minutes start again.";
+check("FIX I1 page: with a raise of that limit waiting, a lowering dialog says it cancels it, and a new raise says it replaces it and restarts the 10 minutes (budget and per-order)", async () => {
+  const cases = [[BOX, BSAVE, "10000", "budget_lower", "₹90,000", false, "Lower the budget?"], [BOX, BSAVE, "50000", "budget_raise_ok", "₹90,000", true, "Raise the budget?"],
+    [PBOX, PSAVE, "2", "max_ok", "8%", false, "Lower the per-order limit?"], [PBOX, PSAVE, "9", "max_raise_ok", "8%", true, "Raise the per-order limit?"]];
+  for (const [box, save, t, ans, fig, raise, title] of cases) {
+    const r = pageRig({approvals: "appr_pending_raise", answers: [true], answer: () => body(ans)}); await r.render(); await typeIn(r, box, t); await r.click(save);
+    const d = r.asks[0], all = d.body + " " + d.rows.map((x) => x.label + " " + x.value).join(" ");
+    assert.strictEqual(d.title, title);
+    assert.ok(all.includes(raise ? REPLACES(fig) : CANCELLED(fig)), t + ": " + all); assert.ok(!all.includes(raise ? "is cancelled" : "replaces"), t + " says only its own thing: " + all);
+    assert.strictEqual(r.sent.length, 1); r.leave();
+  }
+  // the other limit's waiting raise is never mentioned
+  const o = pageRig({approvals: "appr_pending_raise", answers: [true], answer: () => body("budget_lower")}); await o.render(); await typeIn(o, BOX, "10000"); await o.click(BSAVE); assert.ok(!/8%|per-order/.test(o.asks[0].body + JSON.stringify(o.asks[0].rows)), o.asks[0].body); o.leave();
+});
+check("FIX I1 page: nothing is added when no raise of that limit waits (the other limit's waiting raise does not count)", async () => {
+  for (const [ap, box, save, t, ans] of [["appr_dry_green", BOX, BSAVE, "10000", "budget_lower"], ["appr_dry_green", BOX, BSAVE, "30000", "budget_raise_ok"], ["appr_dry_green", PBOX, PSAVE, "2", "max_ok"], ["appr_dry_green", PBOX, PSAVE, "9", "max_raise_ok"]]) {
+    const r = pageRig({approvals: ap, answers: [true], answer: () => body(ans)}); await r.render(); await typeIn(r, box, t); await r.click(save);
+    const all = r.asks[0].body + " " + JSON.stringify(r.asks[0].rows); assert.ok(!/waiting raise|replaces|cancelled|10 minutes start/.test(all.replace("10 minutes after you confirm", "")), t + ": " + all); r.leave();
+  }
+  const x = pageRig({approvals: "appr_pending_raise", answers: [true], answer: () => body("max_ok")}); delete x.eng.approvals.budget.pending_max_order_raise; await x.render(); await typeIn(x, PBOX, "2"); await x.click(PSAVE);
+  assert.ok(!/waiting raise|cancelled/.test(x.asks[0].body + JSON.stringify(x.asks[0].rows)), "only the budget's raise waits"); x.leave();
+});
+check("FIX I1 page: the waiting raise disappearing, or changing, while the dialog is open sends nothing (the dialog said something that is no longer true)", async () => {
+  for (const [box, save, t, drop] of [[BOX, BSAVE, "10000", (a) => { a.budget.pending_raise = null; }], [BOX, BSAVE, "10000", (a) => { a.budget.pending_raise.amount = 95000; }], [BOX, BSAVE, "50000", (a) => { a.budget.pending_raise = null; }],
+    [PBOX, PSAVE, "2", (a) => { a.budget.pending_max_order_raise = null; }], [PBOX, PSAVE, "9", (a) => { a.budget.pending_max_order_raise.pct = 9.5; }]]) {
+    const r = pageRig({approvals: "appr_pending_raise", answers: [() => { drop(r.eng.approvals); return true; }]}); await r.render(); await typeIn(r, box, t); await r.click(save);
+    assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0, t); assert.ok(/^Nothing was sent: the engine's settings changed while you looked/.test(r.msg("budget")), r.msg("budget")); r.leave();
+  }
 });
 
 (async () => {

@@ -202,7 +202,7 @@
     paintMessage(root, "budget-message", ctx.msgs.budget);
     if (!ready) return;
     var bm = budgetModel(ctx), off = ctx.busy !== null, ok = bm.available === true;
-    setText(root, "budget-line", ok ? "At work " + bm.used + " of a " + bm.budget + " budget · " + bm.remaining + " free · one order at most " + bm.maxOrder + " (" + bm.pct + ")" : "");
+    setText(root, "budget-line", ok ? "At work " + bm.used + " of a " + bm.budget + " budget · " + bm.remaining + " not yet used · one order at most " + bm.maxOrder + " (" + bm.pct + ")" : "");
     setText(root, "budget-why", bm.why);
     setText(root, "budget-buysoff", bm.buysOff !== null && bm.buysOff !== bm.why ? bm.buysOff : "");
     setText(root, "budget-approvalserror", bm.error !== null ? bm.error : "");
@@ -252,22 +252,25 @@
   }
 
   // The Budget card's confirmations. A raise asks the model's own word in a box that starts empty; a lowering and a cancel are plain. Every one of them is built from the figures the card showed (never calculated).
+  // what else the press does when a raise of that same limit is waiting (the engine's own figure of it): a lowering cancels it, a new raise replaces it and the 10 minutes start again
+  function cancels(fig) { return fig === null ? "" : " The waiting raise to " + fig + " is cancelled."; }
+  function replaces(fig) { return fig === null ? "" : " It replaces the waiting raise to " + fig + ", and the 10 minutes start again."; }
   function limitRows(now, next, what) { return [{label: "Now", value: now}, {label: what, value: next}]; }
   function budgetAsk(bm, ctx) {
     var c = bm.budgetCheck, next = c.amount === null ? NA : M.inrText(c.amount);
     if (c.raise === true) {
       var dlg = M.dialogFor("raise-budget", budgetView(ctx));
-      return {title: "Raise the budget?", body: "The most real money the offers may have at work rises to " + next + ". It takes effect 10 minutes after you confirm.", rows: limitRows(bm.budget, next, "New budget"), typed: dlg.typed, confirmLabel: "Raise the budget"};
+      return {title: "Raise the budget?", body: "The most real money approved orders may have at work at once rises to " + next + ". It takes effect 10 minutes after you confirm." + replaces(bm.pendingTo), rows: limitRows(bm.budget, next, "New budget"), typed: dlg.typed, confirmLabel: "Raise the budget"};
     }
-    return {title: "Lower the budget?", body: "The most real money the offers may have at work becomes " + next + ". It takes effect at once.", rows: limitRows(bm.budget, next, "New budget"), typed: null, confirmLabel: "Lower the budget"};
+    return {title: "Lower the budget?", body: "The most real money approved orders may have at work at once becomes " + next + ". It takes effect at once." + cancels(bm.pendingTo), rows: limitRows(bm.budget, next, "New budget"), typed: null, confirmLabel: "Lower the budget"};
   }
   function maxAsk(bm, ctx) {
     var c = bm.pctCheck, next = c.pct === null ? NA : M.pctText(c.pct);
     if (c.raise === true) {
       var dlg = M.dialogFor("raise-max-order", budgetView(ctx));
-      return {title: "Raise the per-order limit?", body: "One order may then be up to " + next + " of the budget. It takes effect 10 minutes after you confirm.", rows: limitRows(bm.pct, next, "New limit"), typed: dlg.typed, confirmLabel: "Raise the limit"};
+      return {title: "Raise the per-order limit?", body: "One order may then be up to " + next + " of the budget. It takes effect 10 minutes after you confirm." + replaces(bm.pendingMaxOrderTo), rows: limitRows(bm.pct, next, "New limit"), typed: dlg.typed, confirmLabel: "Raise the limit"};
     }
-    return {title: "Lower the per-order limit?", body: "One order may then be up to " + next + " of the budget. It takes effect at once.", rows: limitRows(bm.pct, next, "New limit"), typed: null, confirmLabel: "Lower the limit"};
+    return {title: "Lower the per-order limit?", body: "One order may then be up to " + next + " of the budget. It takes effect at once." + cancels(bm.pendingMaxOrderTo), rows: limitRows(bm.pct, next, "New limit"), typed: null, confirmLabel: "Lower the limit"};
   }
   function cancelBudgetAsk(bm) {
     return {title: "Cancel the waiting raise?", body: "The raise of the budget will not happen. The budget stays " + bm.budget + ".", rows: [{label: "Waiting raise", value: bm.pending === null ? NA : bm.pending}], typed: null, confirmLabel: "Yes, cancel the raise"};
