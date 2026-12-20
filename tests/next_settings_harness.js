@@ -472,7 +472,7 @@ check("order mode: while stopped, automatic is unavailable in the engine's words
   const armedStopped = fx("state_armed"); armedStopped.halt = fx("state_halted").halt;
   const low = M.orderMode(armedStopped, STOP, "recommend"); assert.strictEqual(low.canSave, true); assert.deepStrictEqual(low.changes, {auto_trade: false});
   assert.ok(/Lowering to recommendations only is still allowed/.test(low.note));
-  assert.strictEqual(M.orderMode(fx("state_plain"), UNK, "auto").canSave, false); assert.ok(/header shows the engine's state again/.test(M.orderMode(fx("state_plain"), UNK).disabled.auto));
+  assert.strictEqual(M.orderMode(fx("state_plain"), UNK, "auto").canSave, false); assert.ok(/header shows that trading is not stopped/.test(M.orderMode(fx("state_plain"), UNK).disabled.auto));
   assert.strictEqual(M.orderMode(fx("state_plain"), undefined, "auto").canSave, false);
   const noHalt = fx("state_plain"); delete noHalt.halt; assert.strictEqual(M.orderMode(noHalt, RUN, "auto").canSave, false, "no stop field: not known");
   assert.strictEqual(M.orderMode(fx("state_plain"), RUN, "auto").canSave, true);
@@ -572,7 +572,7 @@ check("stopped: exactly the seven things the engine refuses are unavailable, and
   assert.deepStrictEqual(Object.keys(stopped), ["stop", "autoOn", "enable", "raiseBudget", "raiseMaxOrder", "safeguardOff", "runCheck", "forget"]);
   assert.strictEqual(stopped.stop, "stopped"); assert.strictEqual(running.stop, "running");
   for (const k of Object.keys(stopped).slice(1)) { assert.ok(/^Trading is stopped\. .+ is refused until it is released on the server\.$/.test(stopped[k]), k); assert.strictEqual(running[k], null, k); }
-  const un = M.locks(fx("state_plain"), UNK); for (const k of Object.keys(un).slice(1)) assert.ok(/^The header does not show whether trading is stopped yet\. .+ comes back when the header shows the engine's state again\.$/.test(un[k]), k);   // (the engine's answer says not stopped; only the header is missing)
+  const un = M.locks(fx("state_plain"), UNK); for (const k of Object.keys(un).slice(1)) assert.ok(/^The header does not show whether trading is stopped yet\. .+ comes back when the header shows that trading is not stopped\.$/.test(un[k]), k);   // (the engine's answer says not stopped; only the header is missing)
   const noStopField = fx("state_plain"); delete noStopField.halt; const un2 = M.locks(noStopField, RUN); for (const k of Object.keys(un2).slice(1)) assert.ok(/^Whether trading is stopped is not known\. .+ is unavailable until it is\.$/.test(un2[k]), k);
   // what stays available while stopped: lowering the budget and the limit, disabling, switching a safeguard back on, every alert, watch, email and check setting, the previews
   const st = fx("state_alerts_set"); st.halt = fx("state_halted").halt;
@@ -977,7 +977,7 @@ check("settings page: stopped disables automatic and Enable with the reasons, an
 });
 check("settings page: not known whether trading is stopped (no view, an older answer) disables automatic and Enable with their own words; Recommendations only still works", async () => {
   const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK, answers: [true]}); await r.render();
-  assert.ok(r.q('[data-pick="auto"]').disabled && /not known|header shows the engine's state again/.test(r.text('[data-role="order-why"]'))); assert.ok(r.q('[data-action="enable"]').disabled && /not known|header shows the engine's state again/.test(r.text('[data-role="enable-why"]'))); r.leave();
+  assert.ok(r.q('[data-pick="auto"]').disabled && /not known|header shows that trading is not stopped/.test(r.text('[data-role="order-why"]'))); assert.ok(r.q('[data-action="enable"]').disabled && /not known|header shows that trading is not stopped/.test(r.text('[data-role="enable-why"]'))); r.leave();
 });
 check("settings page: Enable is off unless the model says canEnable, with the engine's criteria text shown; Enable opens the ENABLE dialog and sends exactly one enable", async () => {
   for (const a of ["appr_dry_not_green", "appr_dry_green_no_flag", "appr_live", "appr_off", "appr_damaged_budget"]) { const r = pageRig({approvals: a}); await r.render(); assert.ok(r.q('[data-action="enable"]').disabled, a); r.leave(); }
@@ -1334,7 +1334,7 @@ check("T16 page: stopped: raising either limit is off with the engine's reason, 
 check("T16 page: the shell says running but the fresh state says stopped (and the other way round): raising is off either way; a stop that appears is counted before the dialog and after it", async () => {
   const a = pageRig({state: "state_halted", approvals: "appr_dry_green", view: RUN}); await a.render(); await typeIn(a, BOX, "30000"); assert.ok(a.q(BSAVE).disabled && /Trading is stopped/.test(a.text('[data-role="budget-check"]'))); a.leave();
   const b = pageRig({state: "state_plain", approvals: "appr_dry_green", view: STOP}); await b.render(); await typeIn(b, PBOX, "8"); assert.ok(b.q(PSAVE).disabled && /Trading is stopped/.test(b.text('[data-role="pct-check"]'))); b.leave();
-  const u = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK}); await u.render(); await typeIn(u, BOX, "30000"); assert.ok(u.q(BSAVE).disabled && /header shows the engine's state again/.test(u.text('[data-role="budget-check"]'))); await typeIn(u, BOX, "10000"); assert.ok(!u.q(BSAVE).disabled, "a lowering is still allowed"); u.leave();
+  const u = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK}); await u.render(); await typeIn(u, BOX, "30000"); assert.ok(u.q(BSAVE).disabled && /header shows that trading is not stopped/.test(u.text('[data-role="budget-check"]'))); await typeIn(u, BOX, "10000"); assert.ok(!u.q(BSAVE).disabled, "a lowering is still allowed"); u.leave();
   const nos = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN}); await nos.render(); delete nos.eng.state.halt; await typeIn(nos, BOX, "1"); await nos.click(BSAVE);   // (the fresh read has no stop field: not known)
   const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [true], answer: () => body("budget_raise_ok")}); await r.render(); await typeIn(r, BOX, "30000"); r.eng.state = clone(raw.state_halted);
   await r.click(BSAVE); assert.strictEqual(r.asks.length, 0, "stopped before the dialog: none"); assert.strictEqual(r.sent.length, 0); assert.ok(/Nothing was sent: Trading is stopped\. Raising the budget is refused/.test(r.msg("budget")), r.msg("budget"));
@@ -1752,16 +1752,16 @@ check("P0b page: an answer that RESOLVES with a failure-shaped body is never 'No
 });
 
 check("P0c page: after Try again the state read is fine: raising is back when the shell says running; when the header does not show the engine's state yet, it says exactly that and raising stays off", async () => {
-  const HEADER = "Raising the budget or the per-order limit comes back when the header shows the engine's state again.";
+  const HEADER = "Raising the budget or the per-order limit comes back when the header shows that trading is not stopped.";
   const a = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [true], answer: () => body("budget_raise_ok")}); a.eng.failState = BUSY; await a.render();
   assert.strictEqual(a.text('[data-role="budget-lock"]'), STATE_OFF); a.eng.failState = null; await a.click('[data-retry="st-budget"]'); assert.strictEqual(a.text('[data-role="budget-lock"]'), "");
   await typeIn(a, BOX, "30000"); assert.ok(!a.q(BSAVE).disabled, "raising is back from the fresh state"); await a.click(BSAVE); assert.deepStrictEqual(a.sent.map((x) => x.body), [{budget: 30000, confirm: "RAISE"}]); a.leave();
   const b = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK, answers: [true], answer: () => body("budget_raise_ok")}); b.eng.failState = BUSY; await b.render();
   assert.strictEqual(b.text('[data-role="budget-lock"]'), STATE_OFF); b.eng.failState = null; await b.click('[data-retry="st-budget"]');
   assert.ok(b.text('[data-role="budget-lock"]').endsWith(HEADER), b.text('[data-role="budget-lock"]')); assert.ok(!/Use Try again/.test(b.text('[data-role="budget-lock"]')), "the old advice is not left standing");
-  await typeIn(b, BOX, "30000"); assert.ok(b.q(BSAVE).disabled && b.q('[data-action="budget-save"]').disabled); assert.strictEqual(b.text('[data-role="budget-check"]'), "The header does not show whether trading is stopped yet. Raising the budget comes back when the header shows the engine's state again."); await typeIn(b, PBOX, "8"); assert.ok(b.q(PSAVE).disabled);
+  await typeIn(b, BOX, "30000"); assert.ok(b.q(BSAVE).disabled && b.q('[data-action="budget-save"]').disabled); assert.strictEqual(b.text('[data-role="budget-check"]'), "The header does not show whether trading is stopped yet. Raising the budget comes back when the header shows that trading is not stopped."); await typeIn(b, PBOX, "8"); assert.ok(b.q(PSAVE).disabled);
   b.q(BSAVE).fire("click"); await settle(); assert.strictEqual(b.sent.length, 0, "never on doubtful data"); assert.strictEqual(b.asks.length, 0);
-  assert.ok(b.q('[data-action="enable"]').disabled); assert.ok(/header shows the engine's state again\.$/.test(b.text('[data-role="enable-why"]')), b.text('[data-role="enable-why"]'));
+  assert.ok(b.q('[data-action="enable"]').disabled); assert.ok(/header shows that trading is not stopped\.$/.test(b.text('[data-role="enable-why"]')), b.text('[data-role="enable-why"]'));
   await typeIn(b, BOX, "10000"); assert.ok(!b.q(BSAVE).disabled, "a lowering never waits for the header");
   b.eng.view = RUN; b.listeners.forEach((f) => f()); await settle(); await typeIn(b, BOX, "30000"); assert.ok(!b.q(BSAVE).disabled, "when the header shows the state, raising is back without another read"); assert.strictEqual(b.text('[data-role="budget-lock"]'), "");
   b.leave();
@@ -1769,9 +1769,9 @@ check("P0c page: after Try again the state read is fine: raising is back when th
   const c = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN}); delete c.eng.state.halt; await c.render(); await typeIn(c, BOX, "30000"); assert.ok(/Whether trading is stopped is not known/.test(c.text('[data-role="budget-check"]')) && !/header/.test(c.text('[data-role="budget-check"]')), c.text('[data-role="budget-check"]')); c.leave();
 });
 check("P0c model: the header sentence is only for a state that says running with a shell view that is not known; every other 'not known' keeps the old words", () => {
-  const lk = M.locks(fx("state_plain"), UNK); assert.ok(lk.raiseBudget.endsWith("comes back when the header shows the engine's state again."), lk.raiseBudget); assert.ok(lk.autoOn.endsWith("comes back when the header shows the engine's state again."));
+  const lk = M.locks(fx("state_plain"), UNK); assert.ok(lk.raiseBudget.endsWith("comes back when the header shows that trading is not stopped."), lk.raiseBudget); assert.ok(lk.autoOn.endsWith("comes back when the header shows that trading is not stopped."));
   const nohalt = fx("state_plain"); delete nohalt.halt; for (const [st, v] of [[nohalt, RUN], [nohalt, UNK], [null, UNK], [null, RUN]]) assert.ok(/^Whether trading is stopped is not known\./.test(M.locks(st, v).raiseBudget), JSON.stringify(v));
-  assert.ok(/header shows the engine's state again\.$/.test(M.locks(fx("state_plain"), null).raiseBudget), "no shell view at all: the header shows nothing yet"); assert.strictEqual(M.locks(fx("state_plain"), RUN).raiseBudget, null); assert.ok(/^Trading is stopped\./.test(M.locks(fx("state_halted"), UNK).raiseBudget));
+  assert.ok(/header shows that trading is not stopped\.$/.test(M.locks(fx("state_plain"), null).raiseBudget), "no shell view at all: the header shows nothing yet"); assert.strictEqual(M.locks(fx("state_plain"), RUN).raiseBudget, null); assert.ok(/^Trading is stopped\./.test(M.locks(fx("state_halted"), UNK).raiseBudget));
 });
 
 check("P0d page: a 200 answer that is not a success of the cancel is never worded as a cancel success", async () => {
@@ -1837,9 +1837,9 @@ check("T17 model: a pick list is read pair by pair (the last pick of a row count
 check("T17 model: each row says in words what On and Off mean for it; the two inverted ones say they read the other way round in the file and the other six say nothing of the kind; only the stop-loss row has the real-orders note", () => {
   const m = M.safeguards(fx("state_plain"), RUN, {});
   assert.deepStrictEqual(m.rows.map((r) => r.word), ["On (protects)", "On (protects)", "On (protects)", "On (protects)", "On (protects)", "Off", "On (protects)", "On (protects)"]);
-  assert.deepStrictEqual(m.rows.filter((r) => r.flip !== "").map((r) => r.env), ["GROWW_SELL_T1", "GROWW_DDPI_CONFIRMED"]); for (const r of m.rows.filter((x) => x.inverted)) assert.ok(/other way round/.test(r.flip) && /On always means protected/.test(r.flip), r.env);
+  assert.deepStrictEqual(m.rows.filter((r) => r.flip !== "").map((r) => r.env), [], "how the file stores a safeguard is said in the confirmation only"); assert.deepStrictEqual(m.rows.filter((x) => x.inverted).map((x) => x.env), ["GROWW_SELL_T1", "GROWW_DDPI_CONFIRMED"]);
   assert.deepStrictEqual(m.rows.filter((r) => r.note !== "").map((r) => r.env), ["GROWW_GTT_STOPS"]);
-  assert.ok(/^Real orders are on, so this keeps a real stop-loss order at Groww/.test(M.safeguards(fx("state_armed"), RUN, {}).rows[5].note)); assert.ok(/Real orders are off now/.test(m.rows[5].note));
+  assert.ok(/^Real orders are on\. While this safeguard is On, a real stop-loss order is kept at Groww/.test(M.safeguards(fx("state_armed"), RUN, {}).rows[5].note)); assert.ok(/Real orders are off now/.test(m.rows[5].note));
   const none = fx("state_plain"); delete none.live_orders; assert.ok(/Whether real orders are on is not known/.test(M.safeguards(none, RUN, {}).rows[5].note)); assert.strictEqual(M.safeguards(none, RUN, {}).liveOrders, null);
   for (const r of m.rows) { assert.ok(r.label !== NA && r.guards !== ""); assert.strictEqual(r.canChange, true); }
 });
@@ -1891,8 +1891,8 @@ check("T17 page: every switch says in words what On and Off mean for it; the two
   const r = pageRig(); await r.render(); const li = (env) => r.q(sgb(env, "on")).closest("li");
   for (const env of ENVS) {
     const row = li(env), t = squash(row.textContent), guards = fx("state_plain").settings.safeguards_persisted.find((x) => x.env === env).guards;
-    assert.ok(t.includes(guards), env + ": what it guards"); assert.ok(/Saved: (On \(protects\)|Off)/.test(t), t); assert.ok(/On \(protects\)/.test(t) && /Off: it no longer protects/.test(t), env + ": " + t);
-    assert.strictEqual(/other way round/.test(t), env === "GROWW_SELL_T1" || env === "GROWW_DDPI_CONFIRMED", env);
+    assert.ok(t.includes(guards), env + ": what it guards"); assert.ok(/Saved: (On \(protects\)|Off)/.test(t), t); assert.ok(/On \(protects\)/.test(t) && !/no longer protects/.test(t), env + ": " + t);
+    assert.ok(!/other way round|settings file/.test(t), env + ": the card says nothing about how the file stores it");
     const grp = row.querySelector('[role="group"]'); assert.ok(grp && grp.getAttribute("aria-labelledby") && row.querySelector('[id="' + grp.getAttribute("aria-labelledby") + '"]'), "the group is named by its heading");
   }
   const ids = r.qa("[id]").map((e) => e.getAttribute("id")); assert.strictEqual(new Set(ids).size, ids.length, "ids are unique");
@@ -1907,7 +1907,7 @@ check("T17 page: switching one off: Save opens ONE dialog that names it and what
   await sgPress(r, "PRICE_BAND_FILTER", "off"); assert.ok(!r.q(SGSAVE).disabled); assert.strictEqual(r.text('[data-role="sg-summary"]'), "Will be switched off: the price-band filter.");
   await r.click(SGSAVE);
   assert.strictEqual(r.asks.length, 1); const d = r.asks[0]; assert.strictEqual(d.title, "Switch off the price-band filter?"); assert.strictEqual(d.typed, "OFF"); assert.strictEqual(d.confirmLabel, "Switch off"); assert.ok(!("value" in d) && !("placeholder" in d) && d.emergency !== false);
-  assert.deepStrictEqual(d.rows, [{label: "Switch off", value: "The price-band filter (now On (protects)). No longer guards: no buy of stocks with a 2 % or 5 % price band."}]);
+  assert.deepStrictEqual(d.rows, [{label: "Switch off", value: "The price-band filter. Now: On (protects). No longer guards: no buy of stocks with a 2 % or 5 % price band."}]);
   assert.deepStrictEqual(r.sent, [{path: SAVE_PATH, body: {price_band_filter: false, confirm_off: "OFF"}}]); assert.strictEqual(r.msg("safeguards"), "Saved."); assert.deepStrictEqual(r.q(SG + " [data-role=\"sg-summary\"]").textContent, "Nothing is changed.", "picks are cleared after the answer");
   r.leave();
 });
@@ -1917,7 +1917,7 @@ check("T17 page: switching two off sends both in one request with one word after
   assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.asks[0].title, "Switch off the ASM/GSM filter and the pledge filter?"); assert.strictEqual(r.asks[0].rows.length, 2); assert.deepStrictEqual(sentBodies(r), [{asm_gsm_filter: false, pledge_filter: false, confirm_off: "OFF"}]); r.leave();
   const m = pageRig({answers: [true], answer: () => body("save_off_ok")}); await m.render(); await sgPress(m, "GROWW_GTT_STOPS", "on"); await sgPress(m, "PLEDGE_FILTER", "off"); await m.click(SGSAVE);
   assert.strictEqual(m.asks.length, 1); assert.strictEqual(m.asks[0].typed, "OFF"); assert.deepStrictEqual(m.asks[0].rows.map((x) => x.label), ["Switch off", "Switch on"]); assert.ok(/It also switches on: GTT stop-losses at Groww\./.test(m.asks[0].body), m.asks[0].body);
-  assert.ok(/^GTT stop-losses at Groww \(now Off\)\. Guards again: a stop-loss kept at Groww for each live holding\.$/.test(m.asks[0].rows[1].value), m.asks[0].rows[1].value);
+  assert.ok(/^GTT stop-losses at Groww\. Now: Off\. Guards again: a stop-loss kept at Groww for each live holding\.$/.test(m.asks[0].rows[1].value), m.asks[0].rows[1].value);
   assert.deepStrictEqual(sentBodies(m), [{groww_gtt_stops: true, pledge_filter: false, confirm_off: "OFF"}]); m.leave();
   const e = pageRig({answers: [true], answer: () => body("save_off_ok")}); await e.render(); for (const env of ["PRICE_BAND_FILTER", "ASM_GSM_FILTER", "RESULTS_BLACKOUT_FILTER", "PLEDGE_FILTER"]) await sgPress(e, env, "off"); await e.click(SGSAVE);
   assert.strictEqual(e.asks[0].title, "Switch off 4 safeguards?"); assert.strictEqual(e.asks[0].rows.length, 4); e.leave();
@@ -1938,12 +1938,32 @@ check("T17 page: an unchanged card sends nothing and opens nothing: no pick, a p
   await sgPress(r, "PRICE_BAND_FILTER", "off"); assert.ok(!r.q(SGSAVE).disabled); await sgPress(r, "PRICE_BAND_FILTER", "off"); assert.ok(r.q(SGSAVE).disabled, "pressing the picked button again undoes it"); await sgPress(r, "PRICE_BAND_FILTER", "off"); await sgPress(r, "PRICE_BAND_FILTER", "on"); assert.ok(r.q(SGSAVE).disabled);
   r.q(SGSAVE).fire("click"); await settle(); assert.strictEqual(r.asks.length + r.sent.length, 0); r.leave();
 });
+const sgSet = (r, env, on) => { r.eng.state.settings.safeguards_persisted.filter((x) => x.env === env).forEach((x) => { x.on = on; }); };
+check("T17 fix: pressing the button of the saved position records nothing, so it can never turn into a switch-off when the saved position later changes", async () => {
+  const r = pageRig({answers: [true], answer: () => body("save_ok")}); sgSet(r, "GROWW_GTT_STOPS", false); await r.render();
+  assert.strictEqual(r.q(sgb("GROWW_GTT_STOPS", "off")).getAttribute("aria-pressed"), "true"); await sgPress(r, "GROWW_GTT_STOPS", "off"); assert.ok(r.q(SGSAVE).disabled);
+  await sgPress(r, "PRICE_BAND_FILTER", "off"); sgSet(r, "GROWW_GTT_STOPS", true);   // the stop-loss safeguard is switched on elsewhere
+  await r.click(SGSAVE); assert.strictEqual(r.sent.length, 0);
+  assert.ok(!/GTT/.test(r.text('[data-role="sg-summary"]')), r.text('[data-role="sg-summary"]'));
+  if (r.asks.length === 0) await r.click(SGSAVE);
+  assert.strictEqual(r.asks.length, 1); assert.ok(!/GTT/.test(JSON.stringify(r.asks[0])), "the dialog never names a safeguard that was not picked");
+  assert.deepStrictEqual(sentBodies(r), [{price_band_filter: false, confirm_off: "OFF"}]); r.leave();
+});
+check("T17 fix: a pick is dropped when its safeguard's saved position is another one on a later read, and it does not come back", async () => {
+  const r = pageRig({answers: [true, true], answer: () => body("save_ok")}); await r.render();
+  await sgPress(r, "PLEDGE_FILTER", "off"); assert.ok(!r.q(SGSAVE).disabled); sgSet(r, "PLEDGE_FILTER", false);
+  await r.click(SGSAVE); assert.strictEqual(r.asks.length + r.sent.length, 0); assert.ok(r.q(SGSAVE).disabled, "the pick is gone with the position it was made on");
+  await sgPress(r, "ASM_GSM_FILTER", "off"); sgSet(r, "PLEDGE_FILTER", true);   // the pledge filter is switched back on elsewhere: the old pick must not act on it
+  await r.click(SGSAVE); assert.strictEqual(r.sent.length, 0); if (r.asks.length === 0) await r.click(SGSAVE);
+  assert.strictEqual(r.asks.length, 1); assert.ok(!/pledge/i.test(JSON.stringify(r.asks[0])), JSON.stringify(r.asks[0]));
+  assert.deepStrictEqual(sentBodies(r), [{asm_gsm_filter: false, confirm_off: "OFF"}]); r.leave();
+});
 check("T17 page: a row that is not known says so and is never left as it is silently: On sends the plain save, Off asks for OFF, and neither pick means nothing is sent for it", async () => {
   const r = pageRig({state: "state_mixed", answers: [true, true], answer: () => body("save_ok")}); await r.render(); const row = r.q(sgb("PRICE_BAND_FILTER", "on")).closest("li");
-  assert.ok(/Saved: Not known\. Not the same on every machine, or not known/.test(squash(row.textContent)), squash(row.textContent)); assert.ok(/Nothing changes for this one unless you pick On or Off/.test(squash(row.textContent)));
+  assert.ok(/Saved: Not the same on every machine, or not known/.test(squash(row.textContent)), squash(row.textContent)); assert.ok(/Nothing changes for this one unless you pick On or Off/.test(squash(row.textContent)));
   assert.deepStrictEqual([r.q(sgb("PRICE_BAND_FILTER", "on")).getAttribute("aria-pressed"), r.q(sgb("PRICE_BAND_FILTER", "off")).getAttribute("aria-pressed")], ["false", "false"], "neither is pressed: it is not known"); assert.ok(r.q(SGSAVE).disabled);
   await sgPress(r, "PRICE_BAND_FILTER", "on"); await r.click(SGSAVE); assert.strictEqual(r.asks[0].typed, null); assert.deepStrictEqual(sentBodies(r), [{price_band_filter: true}]);
-  await sgPress(r, "PRICE_BAND_FILTER", "off"); await r.click(SGSAVE); assert.strictEqual(r.asks[1].typed, "OFF"); assert.deepStrictEqual(sentBodies(r)[1], {price_band_filter: false, confirm_off: "OFF"}); assert.ok(/\(now Not known\)/.test(r.asks[1].rows[0].value)); r.leave();
+  await sgPress(r, "PRICE_BAND_FILTER", "off"); await r.click(SGSAVE); assert.strictEqual(r.asks[1].typed, "OFF"); assert.deepStrictEqual(sentBodies(r)[1], {price_band_filter: false, confirm_off: "OFF"}); assert.ok(/Now: Not known\./.test(r.asks[1].rows[0].value)); r.leave();
 });
 check("T17 page: stopped: Off is unavailable for every row that protects with the engine's reason said once, On still works and sends; stop not known and an unreadable file say their own words and keep On", async () => {
   const r = pageRig({state: "state_halted", answers: [true], answer: () => body("save_halted_safeguard_back_on")}); await r.render();
@@ -1952,7 +1972,7 @@ check("T17 page: stopped: Off is unavailable for every row that protects with th
   assert.strictEqual(r.text('[data-role="sg-lock"]'), "Trading is stopped. Switching a safeguard off is refused until it is released on the server. Switching a safeguard on still works."); assert.strictEqual((r.text(SG).match(/Trading is stopped\./g) || []).length, 1, "once");
   r.q(sgb("ASM_GSM_FILTER", "off")).fire("click"); await settle(); assert.ok(r.q(SGSAVE).disabled && r.sent.length === 0, "a press on a control that is off does nothing");
   await sgPress(r, "GROWW_GTT_STOPS", "on"); assert.ok(!r.q(SGSAVE).disabled); await r.click(SGSAVE); assert.strictEqual(r.asks.length, 1); assert.deepStrictEqual(r.asks[0].rows.map((x) => x.label), ["Trading", "Switch on"]); assert.strictEqual(r.asks[0].rows[0].value, "Stopped"); assert.deepStrictEqual(sentBodies(r), [{groww_gtt_stops: true}]); r.leave();
-  const u = pageRig({state: "state_plain", view: UNK}); await u.render(); assert.ok(u.q(sgb("ASM_GSM_FILTER", "off")).disabled && !u.q(sgb("GROWW_GTT_STOPS", "on")).disabled); assert.ok(/header shows the engine's state again/.test(u.text('[data-role="sg-lock"]')), u.text('[data-role="sg-lock"]')); u.leave();
+  const u = pageRig({state: "state_plain", view: UNK}); await u.render(); assert.ok(u.q(sgb("ASM_GSM_FILTER", "off")).disabled && !u.q(sgb("GROWW_GTT_STOPS", "on")).disabled); assert.ok(/header shows that trading is not stopped/.test(u.text('[data-role="sg-lock"]')), u.text('[data-role="sg-lock"]')); u.leave();
   const n = pageRig({state: "state_plain", view: RUN}); delete n.eng.state.halt; await n.render(); assert.ok(n.q(sgb("ASM_GSM_FILTER", "off")).disabled); assert.ok(/^Whether trading is stopped is not known\./.test(n.text('[data-role="sg-lock"]'))); n.leave();
   const b = pageRig({state: "state_unreadable_env"}); await b.render(); assert.ok(b.qa(SG + ' [data-want="off"]').every((x) => x.disabled)); assert.ok(b.qa(SG + ' [data-want="on"]').every((x) => !x.disabled)); assert.ok(/Every saved safeguard is 'not known'/.test(b.text('[data-role="sg-lock"]'))); b.leave();
 });

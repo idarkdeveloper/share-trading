@@ -89,7 +89,14 @@
       var w = busyNow(), other = {text: WAITING_OTHER, tone: "warning"};
       return {order: w !== null && w !== "order" ? other : msgs.order, enable: w !== null && w !== "enable" ? other : msgs.enable, budget: w !== null && w !== "budget" ? other : msgs.budget, safeguards: w !== null && w !== "safeguards" ? other : msgs.safeguards};
     }
-    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, picks: picks, typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now()}; }
+    // A pick belongs to the saved position it was made on: when the engine's row for it says another position now (or the row is gone), the pick is dropped and never comes back, so a pick can never turn
+    // into a change the person did not choose in the state they were shown.
+    function keptPicks() {
+      var rows = isObj(st.state) && isObj(st.state.settings) && Array.isArray(st.state.settings.safeguards_persisted) ? st.state.settings.safeguards_persisted.filter(isObj) : [];
+      picks = picks.filter(function (p) { return rows.some(function (r) { return r.env === p.env && (r.on === true ? true : r.on === false ? false : null) === p.was; }); });
+      return picks;
+    }
+    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, picks: keptPicks(), typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now()}; }
     function paint() {
       if (!alive || root === null) return;
       var c = ctx();
@@ -309,8 +316,8 @@
       if (busyNow() !== null || (want !== "on" && want !== "off") || !isObj(st.state)) return;
       var wants = want === "on", row = Safe.model(ctx()).rows.filter(function (r) { return r.env === env && r.canChange === true; });
       if (row.length === 0) return;
-      var same = picks.some(function (p) { return p.env === env && p.want === wants; });
-      picks = picks.filter(function (p) { return p.env !== env; }).concat(same ? [] : [{env: env, want: wants}]);
+      var same = picks.some(function (p) { return p.env === env && p.want === wants; }), saved = row.filter(function (r) { return r.on === wants; }).length > 0;   // the saved position pressed: no pick at all
+      picks = keptPicks().filter(function (p) { return p.env !== env; }).concat(same || saved ? [] : [{env: env, want: wants, was: row.map(function (r) { return r.on; }).pop()}]);
       msgs.safeguards = null; paint();
     }
     // a box was typed in: the check under it and its Save are drawn again from what the engine said last (nothing is asked of the engine)

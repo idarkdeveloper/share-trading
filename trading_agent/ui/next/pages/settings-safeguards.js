@@ -81,8 +81,8 @@
   function paintRow(li, r, off) {
     setText(li, "sg-name", cap(r.label));
     setText(li, "sg-guards", r.guards === "" ? "" : "What it guards: " + r.guards);
-    setText(li, "sg-saved", "Saved: " + r.word + (r.detail === "" ? "" : ". " + r.detail));
-    setText(li, "sg-means", "On (protects). Off: it no longer protects.");
+    setText(li, "sg-saved", "Saved: " + (r.detail === "" ? r.word : r.detail));   // (a row that is not known says the engine's one sentence, once)
+    setText(li, "sg-means", "");
     setText(li, "sg-flip", r.flip); setText(li, "sg-note", r.note);
     setText(li, "sg-will", r.direction === "off" ? "Will be switched off when you save." : r.direction === "on" ? "Will be switched on when you save." : r.on === null ? "Not known. Nothing changes for this one unless you pick On or Off." : "");
     li.setAttribute("data-tone", tone(r.tone)); li.setAttribute("data-changed", r.changed ? "yes" : "no");
@@ -119,7 +119,7 @@
   // one line of a confirmation: the name, the position it was in, and what the new position means for what it guards
   function effect(c) {
     var guards = c.guards === "" ? "" : (c.direction === "off" ? " No longer guards: " : " Guards again: ") + c.guards + ".";
-    return cap(c.label) + " (now " + c.was + ")." + guards + (c.inverted ? " In the settings file this is saved as " + (c.direction === "off" ? "on" : "off") + "." : "");
+    return cap(c.label) + ". Now: " + c.was + "." + guards + (c.inverted ? " In the settings file this is saved as " + (c.direction === "off" ? "on" : "off") + "." : "");
   }
   function changedRows(sm, ctx) {
     var stop = stoppedNow(ctx) ? [{label: "Trading", value: "Stopped"}] : [];

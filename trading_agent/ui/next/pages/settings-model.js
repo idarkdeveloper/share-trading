@@ -55,7 +55,7 @@
   // header: the engine's last answer says trading is not stopped, but the header (the shell's own view) does not show the engine's state yet; that is said as it is, and it is the only case it is said
   function stopWords(stop, what, header) {
     if (stop === "stopped") return "Trading is stopped. " + what + " is refused until it is released on the server.";
-    if (stop === "unknown" && header === true) return "The header does not show whether trading is stopped yet. " + what + " comes back when the header shows the engine's state again.";
+    if (stop === "unknown" && header === true) return "The header does not show whether trading is stopped yet. " + what + " comes back when the header shows that trading is not stopped.";
     if (stop === "unknown") return "Whether trading is stopped is not known. " + what + " is unavailable until it is.";
     return null;
   }
@@ -262,11 +262,11 @@
   // setting (the key a save writes). A row is moved to its LESS SAFE position when the person picks "Off" for a row that is protecting or not known; what a pick writes is on_value (to protect) or its
   // opposite (to stop protecting), so the two safeguards that are less safe when their setting is ON (the T1 guard and the DDPI warning) need nothing special. No table of safeguards lives here.
   var NOT_SAME = "Not the same on every machine, or not known";   // what the engine's on: null means; it does not say which, so neither does this page
-  var FLIPPED = "In the settings file this one reads the other way round: it protects when its setting is switched off, so saving Off here writes the setting as on. On this card, On always means protected.";
+  var FLIPPED = "";   // (the card always says On for protected; how the file stores it is said only in the confirmation)
   // the one safeguard whose row says what real orders add (a stop-loss kept at Groww is a real order there); a Python test holds this name to the engine's own table
   var GTT_ROW = "GROWW_GTT_STOPS";
   function gttNote(live) {
-    if (live === true) return "Real orders are on, so this keeps a real stop-loss order at Groww for each live holding.";
+    if (live === true) return "Real orders are on. While this safeguard is On, a real stop-loss order is kept at Groww for each live holding.";
     if (live === false) return "Real orders are off now, so no stop-loss order is placed at Groww until they are on.";
     return "Whether real orders are on is not known, so it is not known whether this places real stop-loss orders at Groww.";
   }
