@@ -52,6 +52,14 @@ def persisted_flags(text: str) -> tuple[bool, bool]:
     return real, all(_bool(r.get("AUTO_TRADE"), False) for r in readings)
 
 
+def auto_trade_mixed(text: str) -> bool:
+    """Reporting only: do the two readings of this .env text disagree about AUTO_TRADE (on for the watch on one kind of
+    machine, off on the other)? ``persisted_flags`` answers "on under both"; this tells "off" from "not the same"."""
+    readings = [parse_dotenv(text), fold_keys(parse_dotenv(text))]
+    on = [_bool(r.get("AUTO_TRADE"), False) for r in readings]
+    return any(on) and not all(on)
+
+
 @dataclass(frozen=True)
 class Safeguard:
     """One setting that guards against a loss. ``safe`` is the boolean of its safe position and ``default`` what the
@@ -126,19 +134,20 @@ def safeguard_states(text: str) -> dict[str, bool | None]:
 
 
 def judge_save(before_text: str, after_text: str) -> Judged:
-    """Judge a save from the .env text before and after (pure). It errs towards refusing: a change counts when EITHER
-    reading of the after text shows it and the before text did not show it under BOTH readings, so a save is never
-    judged lighter than the watch might read it. ``auto_on``: AUTO_TRADE is on after and was not certainly on before.
-    ``weakened``: each safeguard (and ``"MARKET"``) that is less safe after and was not certainly less safe before.
-    A file already weak under both readings is not weakened again by an unrelated save."""
+    """Judge a save from the .env text before and after (pure). Each reading (exact, and names upper-cased as on
+    Windows) is compared with ITSELF before the save, and a change counts when EITHER reading shows it, so a save is
+    never judged lighter than the watch on either kind of machine would read it. ``auto_on``: under some reading
+    AUTO_TRADE is on after and was not on before. ``weakened``: each safeguard (and ``"MARKET"``) that under some
+    reading is less safe after and was not before. A file already weak under a reading is not weakened again under
+    that reading by an unrelated save, so a file whose two readings disagree can still be made safer (D1: switching
+    automatic trading off or a safeguard back on is never refused because another line is mixed)."""
     if before_text == after_text:   # nothing is written, so nothing is judged (the caller never asks)
         return Judged(False, ())
-    before, after = _readings(before_text), _readings(after_text)
-    auto_on = (any(_bool(get("AUTO_TRADE"), False) for get in after)
-               and not all(_bool(get("AUTO_TRADE"), False) for get in before))
+    pairs = tuple(zip(_readings(before_text), _readings(after_text)))
+    auto_on = any(_bool(after("AUTO_TRADE"), False) and not _bool(before("AUTO_TRADE"), False)
+                  for before, after in pairs)
     weakened = tuple(key for key in (*SAFEGUARDS, "MARKET")
-                     if any(_less_safe(get, key) for get in after)
-                     and not all(_less_safe(get, key) for get in before))
+                     if any(_less_safe(after, key) and not _less_safe(before, key) for before, after in pairs))
     return Judged(auto_on, weakened)
 
 

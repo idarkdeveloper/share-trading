@@ -33,7 +33,7 @@ from urllib.parse import urlparse
 from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
 from .config import (DIGEST_WRITERS, SAFEGUARDS, MARKET_GUARD, Judged, judge_memory, judge_save, safeguard_states,
-                     decode_dotenv, persisted_flags, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
+                     decode_dotenv, persisted_flags, auto_trade_mixed, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
                      parse_forward_start, parse_notify_email, parse_notify_webhook, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
@@ -1045,7 +1045,8 @@ class App:
                 "watch_source": s.watch_source, "data_source": s.data_source,
                 "broker": getattr(broker, "name", s.broker), "mode": mode,
                 "auto_trade": s.auto_trade, "real_orders_persisted": real_persisted,
-                "auto_trade_persisted": auto_persisted, "safeguards_persisted": safeguards,
+                "auto_trade_persisted": auto_persisted, "auto_trade_mixed": self._auto_trade_mixed(),
+                "safeguards_persisted": safeguards,
                 "claude_model": s.claude_model,
                 "notify_email_to": s.notify_email_to or "",
                 "notify_webhook_url": s.notify_webhook_url or "",
@@ -2532,6 +2533,16 @@ class App:
         except OSError:
             return (*memory, _safeguard_rows({k: None for k in SAFEGUARDS}))
         return (*persisted_flags(text), _safeguard_rows(safeguard_states(text)))
+
+    def _auto_trade_mixed(self) -> bool:
+        """Reporting only: the saved .env's two readings disagree about AUTO_TRADE (so "not on under both" is not "off").
+        False for the offline sample and for a file that cannot be read (the safeguard rows already say "not known")."""
+        if self.dotenv is None:
+            return False
+        try:
+            return auto_trade_mixed(decode_dotenv(self.dotenv.read_bytes())) if self.dotenv.exists() else False
+        except OSError:
+            return False
 
     def _persisted_orders(self) -> tuple[bool, bool]:
         """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page."""

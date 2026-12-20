@@ -106,7 +106,14 @@ def test_either_reading_of_the_after_text_counts():
 def test_a_file_weak_under_one_reading_only_before_is_not_certainly_weak():
     mixed = "price_band_filter=false\nPRICE_BAND_FILTER=true\n"
     assert safeguard_states(mixed)["PRICE_BAND_FILTER"] is None
-    assert judge_save(mixed, mixed + "BSE_DEALS=false\n").weakened == ("PRICE_BAND_FILTER",)
+    # A file that stays mixed in the same way is not weakened by an unrelated save: under neither reading did the
+    # safeguard move (found by the Task 14 review: otherwise a mixed file refuses every save while stopped, even
+    # switching automatic trading off, against D1).
+    assert judge_save(mixed, mixed + "BSE_DEALS=false\n").weakened == ()
+    # ...but a save that makes EITHER reading less safe than that same reading was is still a weakening
+    assert judge_save(mixed, "price_band_filter=false\nPRICE_BAND_FILTER=false\n").weakened == ("PRICE_BAND_FILTER",)
+    assert judge_save("PRICE_BAND_FILTER=true\n", mixed).weakened == ("PRICE_BAND_FILTER",)
+    assert judge_save(mixed, "PRICE_BAND_FILTER=true\n").weakened == ()   # made safe under both
     # the first line for a name wins in both readings, so this order is safe under both (not mixed)
     safe_first = "PRICE_BAND_FILTER=true\nprice_band_filter=false\n"
     assert safeguard_states(safe_first)["PRICE_BAND_FILTER"] is True
@@ -167,9 +174,11 @@ def test_auto_on():
     assert not judge_save("AUTO_TRADE=true\n", "AUTO_TRADE=false\n").auto_on
     assert not judge_save("AUTO_TRADE=false\n", "AUTO_TRADE=false\n").auto_on
     assert not judge_save("", "").auto_on
-    # on before under one reading only: not certainly on, so a save that keeps it counts as switching it on
+    # on before under one reading only: a save that leaves both readings as they were switches nothing on (each reading
+    # is compared with itself), but switching on the reading that was off does
     before = "auto_trade=true\nAUTO_TRADE=false\n"
-    assert judge_save(before, before + "X=1\n").auto_on
+    assert not judge_save(before, before + "X=1\n").auto_on
+    assert judge_save(before, "auto_trade=true\nAUTO_TRADE=true\n").auto_on
 
 
 def test_auto_trade_values():
@@ -1083,3 +1092,39 @@ def test_an_unnamed_automatic_trading_on_is_refused_while_stopped(server, prefix
     _halt(app)
     status, j = _save(base, {"bse_deals": False})
     assert status == 403 and env.read_bytes() == data and app.settings.bse_deals is True
+
+
+def test_a_save_is_judged_reading_by_reading_so_a_mixed_file_can_still_be_made_safer():
+    """Each reading (exact, and names upper-cased as on Windows) is compared with ITSELF before the save. Nothing counts
+    unless some reading gets less safe (or newly switches automatic trading on) than that same reading was."""
+    mixed_auto = "auto_trade=true\nAUTO_TRADE=false\n"
+    # unrelated save on a file whose AUTO_TRADE lines disagree: nothing switches on under either reading
+    assert judge_save(mixed_auto, mixed_auto + "BSE_DEALS=false\n") == Judged(False, ())
+    # switching it off under both readings: not an "on"
+    assert judge_save(mixed_auto, "auto_trade=false\nAUTO_TRADE=false\n") == Judged(False, ())
+    # switching it on under the reading where it was off IS an "on"
+    assert judge_save(mixed_auto, "auto_trade=true\nAUTO_TRADE=true\n").auto_on is True
+    assert judge_save("", "auto_trade=true\n").auto_on is True            # on for Windows only
+    assert judge_save("AUTO_TRADE=true\n", "AUTO_TRADE=true\nBSE_DEALS=false\n").auto_on is False
+    # a mixed safeguard does not stop another safeguard being switched back on, nor AUTO_TRADE off
+    mixed = "price_band_filter=false\nPRICE_BAND_FILTER=true\n"
+    assert judge_save(mixed + "ASM_GSM_FILTER=false\nAUTO_TRADE=true\n",
+                      mixed + "ASM_GSM_FILTER=true\nAUTO_TRADE=false\n") == Judged(False, ())
+    # swapping which reading is weak makes one reading less safe: still a weakening
+    assert judge_save(mixed, "price_band_filter=true\nPRICE_BAND_FILTER=false\n").weakened == ("PRICE_BAND_FILTER",)
+    # MARKET follows the same rule
+    assert judge_save("market=us\nMARKET=in\n", "market=us\nMARKET=in\nBSE_DEALS=false\n").weakened == ()
+    assert judge_save("MARKET=in\n", "market=us\nMARKET=in\n").weakened == ("MARKET",)   # us on Windows now
+    assert judge_save("MARKET=in\n", "market=us\n").weakened == ("MARKET",)
+
+
+def test_the_state_says_when_the_saved_auto_trade_lines_disagree(tmp_path):
+    """``auto_trade_persisted`` is "on under both readings"; ``auto_trade_mixed`` tells a plain "off" from "the two
+    readings disagree", so no page calls a file that is armed on one kind of machine "recommendations only"."""
+    from trading_agent.config import auto_trade_mixed
+    assert auto_trade_mixed("auto_trade=true\nAUTO_TRADE=false\n") is True
+    assert auto_trade_mixed("AUTO_TRADE=false\nauto_trade=true\n") is False   # first line for the name wins: off in both
+    assert auto_trade_mixed("auto_trade=true\n") is True                      # on for Windows only
+    assert auto_trade_mixed("AUTO_TRADE=true\n") is False
+    assert auto_trade_mixed("AUTO_TRADE=false\n") is False
+    assert auto_trade_mixed("") is False
