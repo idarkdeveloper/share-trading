@@ -279,6 +279,7 @@ def build(root: Path) -> dict[str, Any]:
     out["budget_halted"] = w(halted=True).post("/api/approvals/budget", {"budget": 30000, "confirm": "RAISE"})
     out["budget_lower_halted"] = w(halted=True).post("/api/approvals/budget", {"budget": 10000})
     out["max_ok"] = w().post("/api/approvals/max-order", {"pct": 2})
+    out["max_raise_no_word"] = w().post("/api/approvals/max-order", {"pct": 8})
     out["max_raise_ok"] = w().post("/api/approvals/max-order", {"pct": 8, "confirm": "RAISE"})
     out["max_over_20"] = w().post("/api/approvals/max-order", {"pct": 25, "confirm": "RAISE"})
     out["max_halted"] = w(halted=True).post("/api/approvals/max-order", {"pct": 8, "confirm": "RAISE"})

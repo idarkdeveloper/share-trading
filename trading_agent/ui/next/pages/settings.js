@@ -197,7 +197,9 @@
         mark.listeners.slice().forEach(function (f) { try { f(res); } catch (e) { /* one page's drawing never stops another's */ } });
       }
       try { p = b.send(typed); } catch (e) { p = refused(); }
-      return Promise.resolve(p).then(function (answer) { return Model.outcome(answer, deps.now()); }, function (failure) { return Model.outcome(failure, deps.now()); }).then(function (res) {
+      // a cancel that went through says what it did (not "the new limit applies"); an answer of any other tone is the engine's own words
+      function cancelWords(res) { return b.okText !== undefined && res.tone === "profit" ? {tone: res.tone, text: b.okText, reread: res.reread, askWord: res.askWord} : res; }
+      return Promise.resolve(p).then(function (answer) { return cancelWords(Model.outcome(answer, deps.now())); }, function (failure) { return Model.outcome(failure, deps.now()); }).then(function (res) {
         release(res);
         if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
         busy = null;
@@ -237,11 +239,11 @@
       }},
       budgetCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-cancel"]', needs: {approvals: true}, build: function (c) {
         var bm = Orders.budgetModel(c), ok = bm.available === true && bm.cancelRaise === true && bm.cancelAmount !== null;
-        return {can: ok, needsState: false, why: "there is no waiting raise of the budget.", sig: Orders.budgetSig(bm, c, ["cancel-budget", bm.cancelAmount]), ask: ok ? Orders.cancelBudgetAsk(bm) : null, send: function () { return Settings.budget(bm.cancelAmount); }};
+        return {can: ok, needsState: false, why: "there is no waiting raise of the budget.", sig: Orders.budgetSig(bm, c, ["cancel-budget", bm.cancelAmount]), ask: ok ? Orders.cancelBudgetAsk(bm) : null, okText: "The waiting raise is cancelled. The limit stays " + bm.budget + ".", send: function () { return Settings.budget(bm.cancelAmount); }};
       }},
       maxCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="max-cancel"]', needs: {approvals: true}, build: function (c) {
         var bm = Orders.budgetModel(c), ok = bm.available === true && bm.cancelMaxOrderRaise === true && bm.cancelPct !== null;
-        return {can: ok, needsState: false, why: "there is no waiting raise of the per-order limit.", sig: Orders.budgetSig(bm, c, ["cancel-max", bm.cancelPct]), ask: ok ? Orders.cancelMaxAsk(bm) : null, send: function () { return Settings.maxOrder(bm.cancelPct); }};
+        return {can: ok, needsState: false, why: "there is no waiting raise of the per-order limit.", sig: Orders.budgetSig(bm, c, ["cancel-max", bm.cancelPct]), ask: ok ? Orders.cancelMaxAsk(bm) : null, okText: "The waiting raise is cancelled. The limit stays " + bm.pct + ".", send: function () { return Settings.maxOrder(bm.cancelPct); }};
       }},
       disable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="disable"]', needs: {approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);

@@ -59,12 +59,14 @@
   // one box of the Budget card: its label, the engine's figure beside it, the box (empty, text, no placeholder), what is wrong with what was typed, and its own Save
   function boxHtml(field, label, mode, save, saveLabel) {
     return '<div class="st-field"><label class="st-label" for="st-box-' + field + '">' + label + '</label><p class="st-now" data-role="' + field + '-now"></p>' +
-      '<input type="text" class="st-input" id="st-box-' + field + '" data-field="' + field + '" inputmode="' + mode + '" autocomplete="off" maxlength="20">' +
-      '<p class="st-check" data-role="' + field + '-check"></p>' +
+      '<input type="text" class="st-input" id="st-box-' + field + '" data-field="' + field + '" inputmode="' + mode + '" autocomplete="off" maxlength="20" aria-describedby="st-check-' + field + '">' +
+      '<p class="st-check" id="st-check-' + field + '" data-role="' + field + '-check" aria-live="polite"></p>' +
       '<div class="st-actions"><button type="button" class="st-save" data-action="' + save + '">' + saveLabel + '</button></div></div>';
   }
-  function waitHtml(role, cancel) {
-    return '<div class="st-wait"><p class="st-note" data-role="' + role + '"></p><button type="button" class="st-back" data-action="' + cancel + '" hidden>Cancel the waiting raise</button></div>';
+  // the waiting raise's sentence has its own id, and its cancel button points at it (a screen reader says which raise it cancels); what cannot be cancelled from here is said under it
+  function waitHtml(role, cancel, none) {
+    return '<div class="st-wait"><p class="st-note" id="st-' + role + '" data-role="' + role + '"></p><button type="button" class="st-back" data-action="' + cancel + '" aria-describedby="st-' + role + '" hidden>Cancel the waiting raise</button>' +
+      '<p class="st-note" data-role="' + none + '"></p></div>';
   }
   function budgetBody() {
     return '<p class="st-fail" data-role="budget-error" hidden></p><button type="button" class="st-retry" data-retry="st-budget" hidden>Try again</button>' +
@@ -72,7 +74,7 @@
       '<p class="st-lead" data-role="budget-line"></p>' +
       '<p class="st-why" data-role="budget-why"></p><p class="st-why" data-role="budget-buysoff"></p><p class="st-why" data-role="budget-approvalserror"></p><p class="st-why" data-role="budget-lock"></p>' +
       '<ul class="st-notes" data-role="budget-notes"></ul>' +
-      waitHtml("budget-pending", "budget-cancel") + waitHtml("max-pending", "max-cancel") +
+      waitHtml("budget-pending", "budget-cancel", "budget-nocancel") + waitHtml("max-pending", "max-cancel", "max-nocancel") +
       boxHtml("budget", "New budget, in whole rupees (for example 1,00,000)", "numeric", "budget-save", "Save budget") +
       boxHtml("pct", "New per-order limit, as a percent of the budget (above 0, at most " + F.number(M.PCT_CAP) + ")", "decimal", "max-save", "Save per-order limit") +
       '</div><p class="st-msg" data-role="budget-message"></p>';
@@ -148,7 +150,7 @@
     // the stop (and the locks it makes) is part of what a RAISE was shown with, in full. A lowering or a cancel is allowed whatever the stop, and whether the state was read: only a stop that APPEARS (a changed card) is compared,
     // so a state that cannot be read at that moment (which can only make the stop "not known") never holds back the safer change
     var stop = raise ? [bm.raiseLocks, v, M.stopState(ctx.state, ctx.stopView), budgetView(ctx)] : M.stopState(ctx.state, ctx.stopView) === "stopped";
-    return JSON.stringify([bm.available, bm.why, bm.budget, bm.maxOrder, bm.pct, bm.used, bm.remaining, bm.pending, bm.pendingMaxOrder, bm.notes, bm.buysOff, bm.error, bm.cancelRaise, bm.cancelMaxOrderRaise,
+    return JSON.stringify([bm.available, bm.why, bm.budget, bm.maxOrder, bm.pct, bm.used, bm.remaining, bm.pending, bm.pendingMaxOrder, bm.notes, bm.buysOff, bm.error, bm.cancelRaise, bm.cancelMaxOrderRaise, bm.noCancelBudget, bm.noCancelMaxOrder,
       [a.on, a.budget, a.used, a.remaining, a.buys_off, a.approvals_error], stop, about]);
   }
 
@@ -228,6 +230,7 @@
       var q = bm.notes.slice();
       el.querySelectorAll("li").forEach(function (li) { var t = q.shift(); if (t !== undefined) li.textContent = t; });
     }
+    setText(root, "budget-nocancel", bm.noCancelBudget !== null ? bm.noCancelBudget : ""); setText(root, "max-nocancel", bm.noCancelMaxOrder !== null ? bm.noCancelMaxOrder : "");
     setText(root, "budget-pending", bm.pending !== null ? bm.pending : "");
     setText(root, "max-pending", bm.pendingMaxOrder !== null ? bm.pendingMaxOrder : "");
     var cb = root.querySelector('[data-action="budget-cancel"]'), cm = root.querySelector('[data-action="max-cancel"]');

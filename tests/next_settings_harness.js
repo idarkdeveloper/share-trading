@@ -722,7 +722,7 @@ check("outcome: the engine's own words, the word it asks for, and what a timeout
   assert.deepStrictEqual(O("save_needs_real"), {tone: "warning", text: "The engine asks for REAL: the saved settings are not what this page showed.", reread: true, askWord: "REAL"});
   assert.deepStrictEqual(O("save_needs_off"), {tone: "warning", text: "The engine asks for OFF: the saved settings are not what this page showed.", reread: true, askWord: "OFF"});
   for (const k of ["save_halted_auto", "save_halted_off", "enable_halted", "budget_halted", "max_halted", "run_halted", "forget_halted"]) { const o = O(k); assert.deepStrictEqual([o.tone, o.reread, o.askWord], ["loss", true, null], k); assert.strictEqual(o.text, raw[k].body.error, k); }
-  for (const k of ["save_bad_email", "save_bad_webhook", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "budget_raise_no_word", "max_over_20"]) { const o = O(k); assert.deepStrictEqual([o.tone, o.reread, o.askWord], ["loss", false, null], k); assert.strictEqual(o.text, raw[k].body.error, k); }
+  for (const k of ["save_bad_email", "save_bad_webhook", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "max_over_20"]) { const o = O(k); assert.deepStrictEqual([o.tone, o.reread, o.askWord], ["loss", false, null], k); assert.strictEqual(o.text, raw[k].body.error, k); }
   assert.deepStrictEqual(M.outcome(raw.timed_out.__error), {tone: "warning", text: "The answer did not arrive in time. The change may have been saved; the page reads the engine again.", reread: true, askWord: null});
   const f = M.outcome(raw.failed_read.__error); assert.deepStrictEqual([f.tone, f.reread, f.text], ["loss", true, "The engine answered with an error (500)."]);
   const nw = M.outcome({status: 400, message: "m", needsWord: "ENABLE"}); assert.strictEqual(nw.askWord, null, "only REAL and OFF are asked for"); assert.strictEqual(M.outcome({status: 400, message: "m", needsWord: "real"}).askWord, null);
@@ -1301,7 +1301,7 @@ check("T16 page: max_over_20 (the engine refuses a limit the page let through) i
 });
 check("T16 page: a needs-the-word answer (the engine saw a raise where the page saw a lowering) is said plainly, never auto-resent, and the page does not send the word by itself", async () => {
   const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 400, message: raw.budget_raise_no_word.body.error, needsWord: null}})}); await r.render();
-  await typeIn(r, BOX, "10000"); await r.click(BSAVE); assert.strictEqual(r.msg("budget"), raw.budget_raise_no_word.body.error); await settle(); assert.strictEqual(r.sent.length, 1, "one request, no second");
+  await typeIn(r, BOX, "10000"); await r.click(BSAVE); assert.strictEqual(r.msg("budget"), "The engine says this is a raise now. Nothing was changed. The card shows what the engine says now; enter the figure again if you still want it."); await settle(); assert.strictEqual(r.sent.length, 1, "one request, no second");
   assert.deepStrictEqual(r.sent[0].body, {budget: 10000}, "a lowering never carried the word"); r.leave();
 });
 check("T16 page: a waiting raise is told with the engine's time and can be cancelled (budget: one budget at the current figure after a plain confirmation; per-order: the same); the other limit's raise is untouched", async () => {
@@ -1634,6 +1634,64 @@ check("FIX I2 model: a state that was not read (or is not an object) switches bo
     const l = M.budgetCard(fx("appr_dry_green"), RUN, {budget: "10000", pct: "2"}, NOW, st); assert.deepStrictEqual([l.budgetCheck.ok, l.pctCheck.ok], [true, true]);
     assert.strictEqual(M.budgetCard(fx("appr_dry_green"), RUN, {}, NOW, st).lockLine, STATE_OFF);
   }
+});
+
+const NOTHING_SENT_LOCAL = "Nothing was sent: That change cannot be sent.";
+check("FIX I3 model: the page's own refusals (nothing left the browser) say 'Nothing was sent', and a network failure or a timeout stays 'not known' and is read again", async () => {
+  const local = [{status: 0, message: "That change cannot be sent.", needsWord: null}, {status: 0, message: "That address is not one the dashboard may call.", needsWord: null}, {status: 0, message: "The request body must be an object.", needsWord: null},
+    {status: 0, message: "The request body could not be written.", needsWord: null}, {status: 0, message: "This browser cannot reach the engine.", needsWord: null}];
+  for (const f of local) { const o = M.outcome(f, NOW); assert.deepStrictEqual([o.tone, o.reread, o.text], ["warning", false, "Nothing was sent: " + f.message], f.message); assert.ok(!/not known|may have been saved/.test(o.text)); }
+  // the real refusals of the real service and the real client, not copies of their words
+  const S = SettingsService.create({settingsPost: () => Promise.resolve({ok: true})});
+  for (const call of [() => S.maxOrder(5.555), () => S.budget(5.5), () => S.budget(5, {raise: "yes"}), () => S.save("nope", {}), () => S.enable({}), () => Api.create({fetch: fakeFetch(200, {})}).settingsPost("/api/other", {})]) {
+    const e = await refusal(call()); const o = M.outcome(e, NOW); assert.ok(o.text.startsWith("Nothing was sent: "), o.text); assert.strictEqual(o.reread, false, o.text);
+  }
+  for (const f of [{status: 0, message: "The engine could not be reached (invented).", needsWord: null}, {status: 0, message: "Failed to fetch", needsWord: null}, {status: 0, message: "", needsWord: null}]) {
+    const o = M.outcome(f, NOW); assert.deepStrictEqual([o.tone, o.reread, /Whether anything was saved is not known/.test(o.text)], ["warning", true, true], f.message);
+  }
+  const t = M.outcome({status: 0, message: "The engine did not answer in time.", needsWord: null}, NOW); assert.deepStrictEqual([t.reread, /may have been saved/.test(t.text)], [true, true]);
+});
+check("FIX I3 page: a refusal that never left the browser says 'Nothing was sent' (and keeps the typed text); a network failure says it is not known, empties the box and reads the engine again", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 0, message: "That change cannot be sent.", needsWord: null}})}); await r.render();
+  await typeIn(r, BOX, "10000"); await r.click(BSAVE); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.msg("budget"), NOTHING_SENT_LOCAL); assert.strictEqual(r.q(BOX).value, "10000", "kept to correct"); r.leave();
+  const n = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 0, message: "The engine could not be reached (invented).", needsWord: null}})}); await n.render();
+  await typeIn(n, BOX, "10000"); const reads = n.reads.approvals; await n.click(BSAVE); assert.ok(/Whether anything was saved is not known; the page reads the engine again\.$/.test(n.msg("budget")), n.msg("budget")); assert.ok(n.reads.approvals > reads + 1, "read again"); assert.strictEqual(n.q(BOX).value, ""); n.leave();
+});
+check("FIX I3 page: a waiting raise of a budget that is not whole rupees (or a limit with more than two decimals) offers no cancel button that cannot work: it says so plainly, and lowering still cancels it", async () => {
+  const NO_B = "This raise cannot be cancelled from here because the budget is not a whole number of rupees. Lower the budget to cancel it, or wait.";
+  const NO_P = "This raise cannot be cancelled from here because the limit has more than two decimal places. Lower the limit to cancel it, or wait.";
+  const r = pageRig({approvals: "appr_pending_raise", answers: [true, true], answer: () => body("budget_lower")}); r.eng.approvals.budget.budget = 20000.5; r.eng.approvals.budget.max_order_pct = 5.555; await r.render();
+  assert.ok(r.q(BCANCEL).hasAttribute("hidden") && r.q(PCANCEL).hasAttribute("hidden"), "no broken button"); assert.strictEqual(r.text('[data-role="budget-nocancel"]'), NO_B); assert.strictEqual(r.text('[data-role="max-nocancel"]'), NO_P);
+  assert.ok(/^Raise to ₹90,000 takes effect/.test(r.text('[data-role="budget-pending"]')), "the waiting raise is still told");
+  r.q(BCANCEL).fire("click"); r.q(PCANCEL).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0);
+  await typeIn(r, BOX, "20000"); await r.click(BSAVE); assert.ok(r.asks[0].body.includes("The waiting raise to ₹90,000 is cancelled."), r.asks[0].body); assert.deepStrictEqual(r.sent.map((x) => x.body), [{budget: 20000}]); r.leave();
+  const w = pageRig({approvals: "appr_pending_raise"}); await w.render(); assert.ok(!w.q(BCANCEL).hasAttribute("hidden") && !w.q(PCANCEL).hasAttribute("hidden")); assert.strictEqual(w.text('[data-role="budget-nocancel"]'), ""); assert.strictEqual(w.text('[data-role="max-nocancel"]'), ""); w.leave();
+  const q = pageRig({approvals: "appr_dry_green"}); await q.render(); assert.strictEqual(q.text('[data-role="budget-nocancel"]'), "", "no waiting raise, nothing said"); q.leave();
+  const S = SettingsService.create(rig().base); return Promise.all([refusal(S.budget(20000.5)), refusal(S.maxOrder(5.555))]);   // (the service still refuses a figure like these for any Save)
+});
+check("FIX minor 1 page: a cancelled waiting raise says so and says what the limit stays; a plain lowering still says the new limit applies", async () => {
+  const r = pageRig({approvals: "appr_pending_raise", answers: [true, true], answer: () => body("budget_lower")}); await r.render();
+  await r.click(BCANCEL); assert.strictEqual(r.msg("budget"), "The waiting raise is cancelled. The limit stays ₹20,000."); assert.ok(r.toasts.some((t) => t.text === "The waiting raise is cancelled. The limit stays ₹20,000."));
+  await r.click(PCANCEL); assert.strictEqual(r.msg("budget"), "The waiting raise is cancelled. The limit stays 5%."); r.leave();
+  const e = pageRig({approvals: "appr_pending_raise", answers: [true], answer: () => ({__fail: {status: 403, message: "refused (invented)", needsWord: null}})}); await e.render(); await e.click(BCANCEL); assert.strictEqual(e.msg("budget"), "refused (invented)", "an engine refusal is its own words"); e.leave();
+  const l = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_lower")}); await l.render(); await typeIn(l, BOX, "10000"); await l.click(BSAVE); assert.strictEqual(l.msg("budget"), "Saved. The new limit applies now."); l.leave();
+});
+check("FIX minor 2 page: each cancel button points at its own sentence, and each box's check is tied to its box and is a polite live region", async () => {
+  const r = pageRig({approvals: "appr_pending_raise"}); await r.render(); const byId = (id) => r.root.querySelector('[id="' + id + '"]');
+  const b = r.q(BCANCEL).getAttribute("aria-describedby"), p = r.q(PCANCEL).getAttribute("aria-describedby"); assert.ok(b && p && b !== p);
+  assert.strictEqual(byId(b), r.q('[data-role="budget-pending"]')); assert.strictEqual(byId(p), r.q('[data-role="max-pending"]'));
+  for (const [box, role] of [[BOX, "budget-check"], [PBOX, "pct-check"]]) { const id = r.q(box).getAttribute("aria-describedby"); assert.ok(id, box); assert.strictEqual(byId(id), r.q('[data-role="' + role + '"]')); assert.strictEqual(r.q('[data-role="' + role + '"]').getAttribute("aria-live"), "polite"); }
+  const ids = r.qa("[id]").map((e) => e.getAttribute("id")); assert.strictEqual(new Set(ids).size, ids.length, "ids are unique"); r.leave();
+});
+check("FIX minor 3 page: the engine saying 'type RAISE' to what the page took for a lowering is said plainly, nothing changed, the card is read again, nothing is re-sent (budget and per-order)", async () => {
+  const SAY = "The engine says this is a raise now. Nothing was changed. The card shows what the engine says now; enter the figure again if you still want it.";
+  for (const [box, save, t, key] of [[BOX, BSAVE, "10000", "budget_raise_no_word"], [PBOX, PSAVE, "2", "max_raise_no_word"]]) {
+    const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 400, message: raw[key].body.error, needsWord: null}})}); await r.render(); await typeIn(r, box, t); const reads = r.reads.approvals; await r.click(save);
+    assert.strictEqual(r.msg("budget"), SAY, key); assert.ok(r.reads.approvals > reads + 1, "the card is read again"); await settle(); assert.strictEqual(r.sent.length, 1, "never re-sent"); assert.deepStrictEqual(Object.keys(r.sent[0].body), [box === BOX ? "budget" : "pct"]);
+    assert.strictEqual(r.q(box).value, "", "enter it again"); r.leave();
+  }
+  for (const k of ["budget_raise_no_word", "max_raise_no_word"]) { const o = M.outcome(given(raw[k]), NOW); assert.deepStrictEqual([o.tone, o.reread, o.askWord, o.text], ["warning", true, null, SAY], k); }
+  const other = M.outcome({status: 400, message: raw.max_over_20.body.error, needsWord: null}); assert.deepStrictEqual([other.tone, other.text], ["loss", raw.max_over_20.body.error], "other refusals keep the engine's words");
 });
 
 (async () => {

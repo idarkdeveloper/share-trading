@@ -42,7 +42,7 @@ STATES = {"state_plain", "state_real_off", "state_armed", "state_halted", "state
 APPROVALS = {"appr_off", "appr_dry_not_green", "appr_dry_green_no_flag", "appr_dry_green", "appr_live", "appr_pending_raise", "appr_halted_cancelled", "appr_damaged_budget", "appr_in_use", "appr_damaged_offers", "appr_hostile"}
 ANSWERS = {"save_ok", "save_needs_real", "save_needs_off", "save_off_ok", "save_halted_auto", "save_halted_off", "save_halted_lower", "save_halted_hostile", "save_bad_email", "save_bad_webhook", "save_warning", "save_mixed_auto_off", "save_mixed_halted_auto_off", "save_mixed_alert_needs_real", "save_halted_safeguard_back_on", "save_halted_mixed_safeguard_off",
            "enable_ok", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "enable_halted", "disable_ok", "disable_halted", "budget_lower", "budget_raise_no_word", "budget_raise_ok",
-           "budget_halted", "budget_lower_halted", "max_ok", "max_raise_ok", "max_over_20", "max_halted", "run_started", "run_running", "run_halted", "preview_morning", "preview_busy", "forget_ok", "forget_halted"}
+           "budget_halted", "budget_lower_halted", "max_ok", "max_raise_ok", "max_raise_no_word", "max_over_20", "max_halted", "run_started", "run_running", "run_halted", "preview_morning", "preview_busy", "forget_ok", "forget_halted"}
 VARIANTS = {"failed_read", "timed_out"}   # the two that are not read from the engine (each says so in `__variant`)
 KEYS = STATES | APPROVALS | ANSWERS | VARIANTS
 
@@ -164,7 +164,7 @@ def test_every_answer_is_the_real_handlers_own_status_and_body():
     s = _saved()
     want = {"save_ok": 200, "save_needs_real": 400, "save_needs_off": 400, "save_off_ok": 200, "save_halted_auto": 403, "save_halted_off": 403, "save_halted_lower": 200, "save_halted_hostile": 403, "save_bad_email": 400,
             "save_bad_webhook": 400, "save_warning": 200, "save_mixed_auto_off": 200, "save_mixed_halted_auto_off": 200, "save_mixed_alert_needs_real": 400, "save_halted_safeguard_back_on": 200, "save_halted_mixed_safeguard_off": 403, "enable_ok": 200, "enable_no_word": 400, "enable_not_green": 400, "enable_auto_on": 400, "enable_flag_off": 400, "enable_halted": 403, "disable_ok": 200,
-            "disable_halted": 200, "budget_lower": 200, "budget_raise_no_word": 400, "budget_raise_ok": 200, "budget_halted": 403, "budget_lower_halted": 200, "max_ok": 200, "max_raise_ok": 200, "max_over_20": 400,
+            "disable_halted": 200, "budget_lower": 200, "budget_raise_no_word": 400, "budget_raise_ok": 200, "budget_halted": 403, "budget_lower_halted": 200, "max_ok": 200, "max_raise_ok": 200, "max_raise_no_word": 400, "max_over_20": 400,
             "max_halted": 403, "run_started": 202, "run_running": 202, "run_halted": 403, "preview_morning": 200, "preview_busy": 409, "forget_ok": 200, "forget_halted": 403}
     assert set(want) == ANSWERS
     for key, status in want.items():

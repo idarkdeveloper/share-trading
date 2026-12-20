@@ -216,6 +216,8 @@
   }
   // stateWhy: the words for a settings state that was not read (a raise needs a fresh read of it, whatever the shell's view says); null or nothing when it was read. Lowering and cancelling never need it.
   var RAISES = "Raising the budget or the per-order limit";
+  var NO_CANCEL_BUDGET = "This raise cannot be cancelled from here because the budget is not a whole number of rupees. Lower the budget to cancel it, or wait.";
+  var NO_CANCEL_PCT = "This raise cannot be cancelled from here because the limit has more than two decimal places. Lower the limit to cancel it, or wait.";
   function budgetCard(approvals, view, typed, now, stateWhy) {
     var a = isObj(approvals) ? approvals : {}, b = isObj(a.budget) ? a.budget : null, t = isObj(typed) ? typed : {}, lk = viewLocks(view);
     var unread = text(stateWhy) !== null && lk.stop !== "stopped" ? stateWhy : null;   // (a stop is the more telling reason; it is said first)
@@ -224,6 +226,8 @@
     var bc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.budget, parseRupees, b.budget, rb, "budget", null);
     var pc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.pct, parsePct, b.max_order_pct, rm, "pct", PCT_CAP);
     var known = shut === null, pr = known && isObj(b.pending_raise) ? b.pending_raise : null, pm = known && isObj(b.pending_max_order_raise) ? b.pending_max_order_raise : null;
+    var blockedBudget = pr !== null && isNum(b.budget) && !(Math.floor(b.budget) === b.budget && b.budget >= 1 && b.budget <= Number.MAX_SAFE_INTEGER);
+    var blockedPct = pm !== null && isNum(b.max_order_pct) && !(b.max_order_pct > 0 && b.max_order_pct <= PCT_CAP && twoDecimals(b.max_order_pct));
     var notes = [];
     var said = known ? [b.raise_cancelled_note, b.max_order_raise_cancelled_note, b.max_order_raise_note] : [];
     said.forEach(function (n) { if (text(n) !== null) notes.push(n); });
@@ -236,7 +240,10 @@
       pending: pr !== null ? pendingLine("Raise to " + inrText(pr.amount), pr.effective_at, now) : null,
       pendingMaxOrder: pm !== null ? pendingLine("Raise of the per-order limit to " + pctText(pm.pct), pm.effective_at, now) : null,
       budgetCheck: freeze({ok: bc.ok, raise: bc.raise, amount: bc.value, message: bc.message}), pctCheck: freeze({ok: pc.ok, raise: pc.raise, pct: pc.value, message: pc.message}),
-      cancelRaise: pr !== null, cancelMaxOrderRaise: pm !== null, cancelAmount: pr !== null && isNum(b.budget) ? b.budget : null, cancelPct: pm !== null && isNum(b.max_order_pct) ? b.max_order_pct : null,
+      // A cancel is the current figure sent again, so it can only be sent as the service sends a figure: a whole number of rupees, a percent of at most two decimals. When the engine's own figure is not one of those, there is no button
+      // (it would be a button that always fails) and the card says so; lowering the limit cancels the raise too. A figure that is not known keeps its button, off.
+      cancelRaise: pr !== null && !blockedBudget, cancelMaxOrderRaise: pm !== null && !blockedPct, cancelAmount: pr !== null && !blockedBudget && isNum(b.budget) ? b.budget : null, cancelPct: pm !== null && !blockedPct && isNum(b.max_order_pct) ? b.max_order_pct : null,
+      noCancelBudget: blockedBudget ? NO_CANCEL_BUDGET : null, noCancelMaxOrder: blockedPct ? NO_CANCEL_PCT : null,
       notes: notes, raiseLocks: freeze({budget: rb, maxOrder: rm}),
       lockLine: !known ? "" : lk.stop === "stopped" ? stopWords("stopped", RAISES) : unread !== null ? unread : stopWords(lk.stop, RAISES) || ""   // both raises are off for the same reason: said once
     });
@@ -396,12 +403,17 @@
   function result(tone, words, reread, askWord) { return freeze({tone: tone, text: words, reread: reread, askWord: askWord === undefined ? null : askWord}); }
   // the word the engine says a save still needs: exactly one of the two words a save can ask for (the dialogs' own words), else nothing
   function askedWord(w) { return w === dialogFor("real").typed || w === dialogFor("off").typed ? w : null; }
+  // what the page's own refusals say when nothing left the browser (the sending service's, the client's own list and this browser having no way to send): the same words as those scripts' own, kept here so this file stays free of them
+  var LOCAL_REFUSALS = ["That change cannot be sent.", "That address is not one the dashboard may call.", "The request body must be an object.", "The request body could not be written.", "This browser cannot reach the engine."];
+  var RAISE_NOW = "The engine says this is a raise now. Nothing was changed. The card shows what the engine says now; enter the figure again if you still want it.";
   function failed(x) {
     var asked = askedWord(x.needsWord);
     if (asked !== null) return result("warning", "The engine asks for " + asked + ": the saved settings are not what this page showed.", true, asked);
     var words = text(x.message);
+    if (x.status === 400 && words !== null && /\btype RAISE to confirm\b/.test(words)) return result("warning", RAISE_NOW, true);   // what the page took for a lowering is a raise to the engine: nothing was changed, and nothing is sent again by itself
     if (x.status === 0) {
       if (x.message === TIMEOUT_MESSAGE) return result("warning", "The answer did not arrive in time. The change may have been saved; the page reads the engine again.", true);
+      if (LOCAL_REFUSALS.indexOf(x.message) >= 0) return result("warning", "Nothing was sent: " + x.message, false);
       return result("warning", (words === null ? "The engine could not be reached." : words) + " Whether anything was saved is not known; the page reads the engine again.", true);
     }
     return result("loss", words === null ? "The engine refused, without saying why (" + x.status + ")." : words, x.status === 403 || x.status >= 500);

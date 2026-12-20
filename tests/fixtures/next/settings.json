@@ -2220,6 +2220,12 @@
    }
   }
  },
+ "max_raise_no_word": {
+  "status": 400,
+  "body": {
+   "error": "To raise the per-order limit, type RAISE to confirm. It takes effect after 10 minutes."
+  }
+ },
  "max_raise_ok": {
   "status": 200,
   "body": {
