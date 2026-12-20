@@ -904,7 +904,7 @@ const SETTINGS_CALL = new RegExp("^" + SETTINGS_CALL_SRC), SETTINGS_CALL_G = new
 const SETTINGS_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|["']\s*\+\s*["']/;
 const SETTINGS_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe|ApprovalsService|\.\s*(?:approve|review|reject)\s*\(/i;
 const SETTINGS_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"));
-const SETTINGS_LINK_NAMES = ["Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders"];
+const SETTINGS_LINK_NAMES = ["Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders", "SettingsSafeguards"];
 const SETTINGS_NAMES = ["settingsPost", "SETTINGS_POSTS"].concat(SETTINGS_PATHS);
 const SETTINGS_REAL_ORDERS = /groww_live_orders/i;
 const SETTINGS_WORDS_LINE = 'var WORD_REAL = "REAL", WORD_OFF = "OFF", WORD_ENABLE = "ENABLE", WORD_RAISE = "RAISE";';

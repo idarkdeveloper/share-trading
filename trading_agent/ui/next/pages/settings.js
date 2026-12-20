@@ -1,5 +1,6 @@
 // The Settings page (stage 9, part C), shown as the second tab of System health: ten cards, each with its own Save. This file keeps the page's life (its reads, the cards' places, the address
-// card=<id>) and the one guarded send that every card's Save follows; settings-orders.js draws the Order mode card and the Enable real orders card; settings-model.js words everything.
+// card=<id>) and the one guarded send that every card's Save follows; settings-orders.js draws the Order mode, Enable real orders and Budget cards, settings-safeguards.js the Safeguards card;
+// settings-model.js words everything.
 // The cards of the later steps of this stage are marked as not built yet and send nothing. Rules this file keeps:
 //  - a press asks nothing of the engine's words: it reads the shell's state and the approvals again, builds the card again, and only if the card still says what the person saw does it go on;
 //  - a word is asked only in a confirmation whose box starts empty; the page tells the service a word was typed only when that confirmation answered yes, and sends it nowhere else;
@@ -42,13 +43,13 @@
   }
   function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.SettingsPage = api; } }
   //#endregion registration
-  var Orders = link("SettingsOrders", "./settings-orders.js");
+  var Orders = link("SettingsOrders", "./settings-orders.js"), Safe = link("SettingsSafeguards", "./settings-safeguards.js");
   var Sec = link("Section", "../components/section.js"), Addr = link("Address", "../state/address.js");
 
   // the cards of the later steps are drawn as "not built yet" so that every card has its place and its address (card=<id>) from the start
-  var LATER = [{id: "st-safeguards", title: "Safeguards"}, {id: "st-alerts", title: "Alerts and Telegram"}, {id: "st-watch", title: "Watch list and sources"},
+  var LATER = [{id: "st-alerts", title: "Alerts and Telegram"}, {id: "st-watch", title: "Watch list and sources"},
     {id: "st-emails", title: "Daily emails"}, {id: "st-tools", title: "Tools"}, {id: "st-appearance", title: "Appearance"}, {id: "st-readonly", title: "Read-only settings"}];
-  var SECTIONS = ["st-order", "st-enable", "st-budget"].concat(LATER.map(function (x) { return x.id; }));
+  var SECTIONS = ["st-order", "st-enable", "st-budget", "st-safeguards"].concat(LATER.map(function (x) { return x.id; }));
   var NOT_BUILT = "This card is built in a later step. Until then, use Settings on the old dashboard.";
   function toastTone(t) { return t === "profit" || t === "loss" || t === "warning" ? t : "info"; }
 
@@ -57,7 +58,7 @@
   function refused() { return new Promise(function (resolve, fail) { fail({status: 0, message: "That change cannot be sent.", needsWord: null, notSent: true}); }); }
 
   // ---- the request that is out: kept outside every page, because a page is made again each time Settings is shown ----------------------------------------------------------
-  // out(service) -> {order: mark | null, enable: mark | null, budget: mark | null}: one mark per card (the Budget card has ONE for all four of its presses: both Saves and both cancels write the one budget file, so one of them
+  // out(service) -> {order, enable, budget, safeguards: mark | null}: one mark per card (the Budget card has ONE for all four of its presses: both Saves and both cancels write the one budget file, so one of them
   // out keeps all four off) from the moment its request goes out until its answer (or failure) is in. A page made while a mark is up keeps that card's
   // controls off, says why, and is told when the request settles. The mark holds nothing of the request but who wants to hear of its end (a list of functions); the marks are kept per sending service.
   var MARKS = typeof WeakMap === "function" ? new WeakMap() : null, MARKS_FALLBACK = {};
@@ -65,11 +66,11 @@
     var key = service !== null && (typeof service === "object" || typeof service === "function") ? service : MARKS_FALLBACK;
     if (MARKS === null) return MARKS_FALLBACK;
     var m = MARKS.get(key);
-    if (m === undefined) { m = {order: null, enable: null, budget: null}; MARKS.set(key, m); }
+    if (m === undefined) { m = {order: null, enable: null, budget: null, safeguards: null}; MARKS.set(key, m); }
     return m;
   }
-  function markOf(o, card) { return card === "order" ? o.order : card === "enable" ? o.enable : card === "budget" ? o.budget : null; }
-  function setMark(o, card, m) { if (card === "order") o.order = m; else if (card === "enable") o.enable = m; else if (card === "budget") o.budget = m; }
+  function markOf(o, card) { return card === "order" ? o.order : card === "enable" ? o.enable : card === "budget" ? o.budget : card === "safeguards" ? o.safeguards : null; }
+  function setMark(o, card, m) { if (card === "order") o.order = m; else if (card === "enable") o.enable = m; else if (card === "budget") o.budget = m; else if (card === "safeguards") o.safeguards = m; }
   var WAITING = "A change is still being sent. Wait for the answer.";
   var WAITING_OTHER = "Another change is still being sent. Wait for the answer.";
   var UNSHOWN = "The answer could not be shown. The change may have been sent: reload the page to see what the engine says.";
@@ -78,25 +79,26 @@
   function create(deps) {
     var Model = deps.Model, Settings = deps.Settings;
     var alive = false, root = null, loader = null, readGen = 0, flowGen = 0, asking = false, asked = null, offShell = null, listeners = [];
-    var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null, budget: null}, picked = null, busy = null;
+    var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null, budget: null, safeguards: null}, picked = null, picks = [], busy = null;
 
     // the card whose request is out: this page's own, or one a page made earlier sent and has not heard the end of (null when none)
-    function outCard() { var o = out(deps.Settings); return o.order !== null ? "order" : o.enable !== null ? "enable" : o.budget !== null ? "budget" : null; }
+    function outCard() { var o = out(deps.Settings); return o.order !== null ? "order" : o.enable !== null ? "enable" : o.budget !== null ? "budget" : o.safeguards !== null ? "safeguards" : null; }
     function busyNow() { return busy !== null ? busy : outCard(); }
     // what each card says: its own last words, or (while a request of another card is out) that another change is being sent, whichever page sent it
     function said() {
       var w = busyNow(), other = {text: WAITING_OTHER, tone: "warning"};
-      return {order: w !== null && w !== "order" ? other : msgs.order, enable: w !== null && w !== "enable" ? other : msgs.enable, budget: w !== null && w !== "budget" ? other : msgs.budget};
+      return {order: w !== null && w !== "order" ? other : msgs.order, enable: w !== null && w !== "enable" ? other : msgs.enable, budget: w !== null && w !== "budget" ? other : msgs.budget, safeguards: w !== null && w !== "safeguards" ? other : msgs.safeguards};
     }
-    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now()}; }
+    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, picks: picks, typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now()}; }
     function paint() {
       if (!alive || root === null) return;
       var c = ctx();
       Orders.paintOrder(root, c);
       Orders.paintEnable(root, c);
       Orders.paintBudget(root, c);
+      Safe.paint(root, c);
     }
-    function setMsg(card, m) { if (card === "order") msgs.order = m; else if (card === "enable") msgs.enable = m; else msgs.budget = m; }
+    function setMsg(card, m) { if (card === "order") msgs.order = m; else if (card === "enable") msgs.enable = m; else if (card === "budget") msgs.budget = m; else msgs.safeguards = m; }
     function say(card, text, tone) {
       setMsg(card, text === null ? null : {text: text, tone: tone});
       if (text !== null) { try { deps.toast(text, toastTone(tone)); } catch (e) { /* a toast never stops the page */ } }
@@ -117,13 +119,14 @@
     }
 
     // ---- the guarded send: every card's Save follows it ---------------------------------------------------------------------------------------------------------------
-    // job = {card, needs: {approvals: true} (the read it cannot go on without), build(ctx) -> {can, why, sig, needsState, ask: options | null, send(typed) -> promise}}; needsState is true for a press that adds risk (a raise, Enable, automatic trading): it is
-    // not sent unless the state was read afresh, whatever the shell says; the safer presses (lowering, cancelling, Back to the practice run, Recommendations only) are never held back by it
+    // job = {card, needs: {approvals: true, state: true} (the reads it cannot go on without), build(ctx) -> {can, why, sig, needsState, ask: options | null, asks: [{key, options}] (instead of ask: several, asked one after the other),
+    // send(typed, said) -> promise}}; needsState is true for a press that adds risk (a raise, Enable, automatic trading): it is not sent unless the state was read afresh, whatever the shell says; the safer presses
+    // (lowering, cancelling, Back to the practice run, Recommendations only) are never held back by it. said lists the confirmations that were answered yes, each {key, typed}.
     // "ok", "state" (a raise needs the state and it was not read), "read" (the approvals were not read), or null (the page was left or another read came)
     function fresh(job, needsState) {
       return readBoth().then(function (got) {
         if (got === null) return null;
-        if (job.needs.approvals === true && got.approvals !== true) return "read";
+        if ((job.needs.approvals === true && got.approvals !== true) || (job.needs.state === true && got.state !== true)) return "read";
         return needsState === true && got.state !== true ? "state" : "ok";
       });
     }
@@ -168,27 +171,42 @@
         if (ok !== "ok") { stop(job, ok === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read just now. Use Try again on the card.", "warning"); return null; }
         var a = job.build(ctx());
         if (a.can !== true || a.sig !== shown.sig) { stop(job, changed(job, a)); return null; }
-        if (a.ask === null) return sendIt(job, a, false, g);
+        var entries = a.asks !== undefined ? a.asks : a.ask === null ? [] : [{key: "one", options: a.ask}];
+        if (entries.length === 0) return sendIt(job, a, false, g, []);
         asking = true; paint();
-        return Promise.resolve().then(function () { return deps.ask(a.ask); }).then(function (yes) { return yes === true; }, function () { return false; }).then(function (yes) {
+        return askAll(entries).then(function (said) {
           asking = false; asked = job;
           if (!live()) return null;
-          if (yes !== true) { stop(job, "Nothing was sent.", "none"); return null; }
+          if (said === null) { stop(job, "Nothing was sent.", "none"); return null; }
           return fresh(job, a.needsState).then(function (ok2) {
             if (!live()) return null;
             if (ok2 !== "ok") { stop(job, ok2 === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read after the confirmation. Use Try again on the card.", "warning"); return null; }
             var b = job.build(ctx());
             if (b.can !== true || b.sig !== a.sig) { stop(job, changed(job, b)); return null; }
-            return sendIt(job, b, a.ask.typed !== null && a.ask.typed !== undefined, g);   // a word was typed only if the confirmation had one and answered yes
+            return sendIt(job, b, said.some(function (x) { return x.typed === true; }), g, said);   // a word was typed only if a confirmation had one and answered yes
           });
         });
       }).then(null, function () { asking = false; if (live()) broke(job, false); });   // a throw before the request went out: nothing was sent
     }
+    // the confirmations of one press, one after the other: the answers of those that were answered yes ({key, typed: whether it had a word}), or null as soon as one is not (a dialog that throws counts as no)
+    function askAll(entries) {
+      var said = [];
+      function next(left) {
+        if (left.length === 0) return Promise.resolve(said);
+        var e = left.shift();
+        return Promise.resolve().then(function () { return deps.ask(e.options); }).then(function (yes) { return yes === true; }, function () { return false; }).then(function (yes) {
+          if (!yes) return null;
+          said.push({key: e.key, typed: e.options.typed !== null && e.options.typed !== undefined});
+          return next(left);
+        });
+      }
+      return next(entries.slice());
+    }
     // The request goes out here, and only here. Its mark is up from now until its answer (or failure) is in, whether or not this page is still shown; a page made meanwhile sees the mark.
     // Whatever happens afterwards (even a throw while the answer is worded or drawn) ends the mark and never sends again; an answer that comes to a page that was left is still said, once.
-    function sendIt(job, b, typed, g) {
+    function sendIt(job, b, typed, g, said) {
       var marks = out(deps.Settings), card = job.card, mark = {listeners: []}, over = false, p;
-      if (marks.order !== null || marks.enable !== null || marks.budget !== null) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
+      if (marks.order !== null || marks.enable !== null || marks.budget !== null || marks.safeguards !== null) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
       setMark(marks, card, mark);
       function release(res) {
         if (over) return;
@@ -196,7 +214,7 @@
         if (markOf(marks, card) === mark) setMark(marks, card, null);
         mark.listeners.slice().forEach(function (f) { try { f(res); } catch (e) { /* one page's drawing never stops another's */ } });
       }
-      try { p = b.send(typed); } catch (e) { p = refused(); }
+      try { p = b.send(typed, said); } catch (e) { p = refused(); }
       // a cancel that went through says what it did (not "the new limit applies"); an answer of any other tone is the engine's own words
       // (only when the engine itself says the new limit applied: any other 200 answer is worded as what it is)
       function cancelWords(res, answer) { return b.okText !== undefined && res.tone === "profit" && isObj(answer) && answer.applied === true ? {tone: res.tone, text: b.okText, reread: res.reread, askWord: res.askWord} : res; }
@@ -206,6 +224,7 @@
         if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
         busy = null;
         if (res.tone === "profit") picked = null;
+        if (job.clearPicks === true && res.reread === true) picks = [];   // what was picked is not kept once the engine may have saved it, or said it is not what the page showed: a new press asks again
         if (job.box !== undefined && res.reread === true && root !== null) Orders.clearBox(root, job.box);   // a limit that went out is not kept in its box (an answer that says the change is not known, or an engine that changed, empties it too); a plain refusal keeps the text to correct
         say(job.card, res.text, res.tone);
         paint();
@@ -247,6 +266,17 @@
         var bm = Orders.budgetModel(c), ok = bm.available === true && bm.cancelMaxOrderRaise === true && bm.cancelPct !== null;
         return {can: ok, needsState: false, why: "there is no waiting raise of the per-order limit.", sig: Orders.budgetSig(bm, c, ["cancel-max", bm.cancelPct]), ask: ok ? Orders.cancelMaxAsk(bm) : null, okText: "The waiting raise is cancelled. The limit stays " + bm.pct + ".", send: function () { return Settings.maxOrder(bm.cancelPct); }};
       }},
+      safeguards: {card: "safeguards", section: Safe.SAFE, starter: '[data-action="safeguards-save"]', clearPicks: true, needs: {state: true}, build: function (c) {
+        var sm = Safe.model(c), ok = sm.available === true && sm.canSave === true;
+        return {can: ok, needsState: sm.needsOff === true, why: sm.why !== "" ? sm.why : "no safeguard is changed.", sig: Safe.sig(sm, c), asks: ok ? Safe.asks(sm, c) : [],
+          send: function (typed, said) {
+            var off = said.some(function (x) { return x.key === "off" && x.typed === true; }), real = said.some(function (x) { return x.key === "real" && x.typed === true; }), words = {};
+            if ((sm.needsOff && !off) || (sm.needsReal && !real)) return refused();   // a word the save needs was not typed in its confirmation: nothing is sent
+            if (off) words.off = true;
+            if (real) words.real = true;
+            return Settings.save("safeguards", sm.changes, off || real ? words : undefined);
+          }};
+      }},
       disable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="disable"]', needs: {approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
         return {can: ec.canDisable === true, needsState: false, why: "real orders are not enabled.", sig: Orders.disableSig(ec), ask: Orders.disableAsk(ec, c), send: function () { return Settings.disable(); }};
@@ -258,8 +288,9 @@
       if (!alive || !e || !e.target || typeof e.target.closest !== "function") return;
       var b = e.target.closest("button");
       if (b === null || b.disabled === true) return;
-      var pick = b.getAttribute("data-pick"), what = b.getAttribute("data-action"), retry = b.getAttribute("data-retry");
-      if (pick !== null) {
+      var pick = b.getAttribute("data-pick"), what = b.getAttribute("data-action"), retry = b.getAttribute("data-retry"), sg = b.getAttribute("data-sg");
+      if (sg !== null) togglePick(sg, b.getAttribute("data-want"));
+      else if (pick !== null) {
         if (busyNow() !== null || (pick !== "auto" && pick !== "recommend")) return;
         picked = pick; msgs.order = null; paint();
       } else if (what === "order-save") guarded(JOBS.order);
@@ -269,9 +300,19 @@
       else if (what === "max-save") guarded(JOBS.maxorder);
       else if (what === "budget-cancel") guarded(JOBS.budgetCancel);
       else if (what === "max-cancel") guarded(JOBS.maxCancel);
-      else if (retry !== null && busyNow() === null && (retry === "st-order" || retry === "st-enable" || retry === "st-budget")) readBoth().then(function () { paint(); });
+      else if (what === "safeguards-save") guarded(JOBS.safeguards);
+      else if (retry !== null && busyNow() === null && (retry === "st-order" || retry === "st-enable" || retry === "st-budget" || retry === "st-safeguards")) readBoth().then(function () { paint(); });
     }
 
+    // a switch of a safeguard was pressed: its pick is set, or undone when it is pressed again; only a row the engine lists and the page can write is picked, and nothing is picked while a request is out
+    function togglePick(env, want) {
+      if (busyNow() !== null || (want !== "on" && want !== "off") || !isObj(st.state)) return;
+      var wants = want === "on", row = Safe.model(ctx()).rows.filter(function (r) { return r.env === env && r.canChange === true; });
+      if (row.length === 0) return;
+      var same = picks.some(function (p) { return p.env === env && p.want === wants; });
+      picks = picks.filter(function (p) { return p.env !== env; }).concat(same ? [] : [{env: env, want: wants}]);
+      msgs.safeguards = null; paint();
+    }
     // a box was typed in: the check under it and its Save are drawn again from what the engine said last (nothing is asked of the engine)
     function onInput(e) {
       if (!alive || !e || !e.target || typeof e.target.getAttribute !== "function") return;
@@ -290,7 +331,7 @@
       busy = null; root = null;
     }
     function cards() {
-      return Orders.cardHtml(Orders.ORDER) + Orders.cardHtml(Orders.ENABLE) + Orders.cardHtml(Orders.BUDGET) + LATER.map(function (x) { return Sec.html({id: x.id, title: x.title, state: "empty", message: NOT_BUILT}); }).join("");
+      return Orders.cardHtml(Orders.ORDER) + Orders.cardHtml(Orders.ENABLE) + Orders.cardHtml(Orders.BUDGET) + Safe.cardHtml() + LATER.map(function (x) { return Sec.html({id: x.id, title: x.title, state: "empty", message: NOT_BUILT}); }).join("");
     }
     function wanted() {
       var card = Addr.parse(deps.hash()).params.card;
@@ -306,7 +347,7 @@
     function render(el) {
       teardown();
       alive = true; root = el; loader = deps.Loader.create();
-      st = {state: null, approvals: null}; errors = {state: null, approvals: null}; msgs = {order: null, enable: null, budget: null}; picked = null; busy = null; asking = false;
+      st = {state: null, approvals: null}; errors = {state: null, approvals: null}; msgs = {order: null, enable: null, budget: null, safeguards: null}; picked = null; picks = []; busy = null; asking = false;
       el.innerHTML = '<div class="st-page">' + cards() + "</div>";
       el.addEventListener("click", onClick, false);
       listeners.push(function () { el.removeEventListener("click", onClick, false); });

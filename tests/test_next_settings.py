@@ -250,3 +250,21 @@ def test_the_per_order_top_the_page_and_the_service_hold_is_the_engines():
     service = (nxt / "services" / "settings-service.js").read_text(encoding="utf-8")
     assert [float(x) for x in re.findall(r"var PCT_CAP = ([\d.]+);", model)] == [live_offers.HARD_MAX_ORDER_PCT]
     assert [float(x) for x in re.findall(r"function percent\(v\) \{[^}]*v <= ([\d.]+)", service)] == [live_offers.HARD_MAX_ORDER_PCT]
+
+
+def test_the_safeguards_card_writes_what_the_engine_judges_less_safe_and_names_the_stop_loss_row_the_engine_has():
+    """The Safeguards card writes the row's own `on_value` to protect and its opposite to stop protecting; the engine must judge the opposite as a weakening (the word OFF) and `on_value` as none, for every safeguard,
+    the two that are less safe switched ON included. The one row the page gives a real-orders note (`GTT_ROW`) is a safeguard the engine has, and the service's card keys are the engine's own settings names."""
+    from trading_agent.config import SAFEGUARDS, judge_save
+    for env, sg in SAFEGUARDS.items():
+        protects, weakens = f"{env}={'true' if sg.safe else 'false'}\n", f"{env}={'false' if sg.safe else 'true'}\n"
+        assert judge_save(protects, weakens).weakened == (env,), env
+        assert judge_save(weakens, protects).weakened == (), env
+    assert {env for env, sg in SAFEGUARDS.items() if sg.safe is False} == {"GROWW_SELL_T1", "GROWW_DDPI_CONFIRMED"}   # (the two the card says read the other way round)
+    nxt = HERE.parent / "trading_agent" / "ui" / "next"
+    model = (nxt / "pages" / "settings-model.js").read_text(encoding="utf-8")
+    service = (nxt / "services" / "settings-service.js").read_text(encoding="utf-8")
+    gtt = re.findall(r'var GTT_ROW = "([A-Z0-9_]+)";', model)
+    assert gtt == ["GROWW_GTT_STOPS"] and gtt[0] in SAFEGUARDS and "stop-loss" in SAFEGUARDS[gtt[0]].guards
+    keys = re.findall(r"safeguards: Object\.freeze\(\[([^\]]*)\]\)", service)
+    assert len(keys) == 1 and re.findall(r'"([a-z0-9_]+)"', keys[0]) == [sg.setting for sg in SAFEGUARDS.values()]

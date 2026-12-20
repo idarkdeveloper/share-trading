@@ -40,5 +40,11 @@
   "block": [
    "IDEV[name]"
   ]
+ },
+ "pages/settings-safeguards.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
  }
 }

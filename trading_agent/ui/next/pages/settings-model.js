@@ -258,28 +258,57 @@
   }
 
   // ---- the safeguards -----------------------------------------------------------------------------------------------------------------------------
+  // One row per entry of the engine's saved-file rows (safeguards_persisted). Per row: on (true: it protects now, false: it does not, null: not known), on_value (the value of its setting that protects),
+  // setting (the key a save writes). A row is moved to its LESS SAFE position when the person picks "Off" for a row that is protecting or not known; what a pick writes is on_value (to protect) or its
+  // opposite (to stop protecting), so the two safeguards that are less safe when their setting is ON (the T1 guard and the DDPI warning) need nothing special. No table of safeguards lives here.
   var NOT_SAME = "Not the same on every machine, or not known";   // what the engine's on: null means; it does not say which, so neither does this page
+  var FLIPPED = "In the settings file this one reads the other way round: it protects when its setting is switched off, so saving Off here writes the setting as on. On this card, On always means protected.";
+  // the one safeguard whose row says what real orders add (a stop-loss kept at Groww is a real order there); a Python test holds this name to the engine's own table
+  var GTT_ROW = "GROWW_GTT_STOPS";
+  function gttNote(live) {
+    if (live === true) return "Real orders are on, so this keeps a real stop-loss order at Groww for each live holding.";
+    if (live === false) return "Real orders are off now, so no stop-loss order is placed at Groww until they are on.";
+    return "Whether real orders are on is not known, so it is not known whether this places real stop-loss orders at Groww.";
+  }
+  // a pick is {env, want} (want true: protect, false: stop protecting); the last pick of a row counts. An object of env -> boolean is read the same way.
+  function pickOf(pick, env) {
+    if (Array.isArray(pick)) {
+      var mine = pick.filter(function (p) { return isObj(p) && p.env === env && isBool(p.want); });
+      return mine.length > 0 ? mine.pop().want : undefined;
+    }
+    return pull(pick, env);
+  }
+  function listOf(labels) { return labels.length <= 1 ? labels.join("") : labels.slice(0, -1).join(", ") + " and " + labels.slice(-1).join(""); }
+  // for a dialog's title: the names while there are few, else how many
+  function namesOf(labels) { return labels.length > 3 ? labels.length + " safeguards" : listOf(labels); }
   function safeguards(state, view, picked) {
-    var rows = rowsOf(state), lk = locks(state, view), bad = fileUnreadable(state), pick = isObj(picked) ? picked : {};
-    if (rows === null) return freeze({available: false, rows: [], changes: {}, needsOff: false, needsReal: armedFile(state), disabledOff: lk.safeguardOff, canSave: false, why: "The saved safeguards are not available."});
-    var out = [], changes = {}, count = 0, weakening = [];
+    var rows = rowsOf(state), lk = locks(state, view), pick = picked;
+    if (rows === null || rows.length === 0) return freeze({available: false, rows: [], changes: {}, needsOff: false, needsReal: armedFile(state), disabledOff: lk.safeguardOff, weakening: [], switchOn: [], changed: [], offNames: "", onNames: "", offList: "", onList: "", summary: "", lockLine: "", liveOrders: null, canSave: false, why: "The saved safeguards are not available."});
+    var live = isObj(state) && isBool(state.live_orders) ? state.live_orders : null;
+    var out = [], changes = {}, count = 0, weakening = [], switchOn = [], changed = [];
     rows.forEach(function (r) {
       var env = text(r.env), on = r.on === true ? true : r.on === false ? false : null;
       var setting = keyName(r.setting), onValue = isBool(r.on_value) ? r.on_value : null;
-      var picked1 = pull(pick, env), want = isBool(picked1) ? picked1 : null;
-      var changed = want !== null && (on === null || want !== on) && setting !== null && onValue !== null;
-      var weaken = changed && want === false;   // moving to the less safe position: the engine's row says it protects now (or not known)
-      if (changed) {
+      var want0 = pickOf(pick, env), want = isBool(want0) ? want0 : null;
+      var canChange = env !== null && setting !== null && onValue !== null;
+      var isChange = want !== null && (on === null || want !== on) && canChange;
+      var weaken = isChange && want === false;   // moving to the less safe position: the engine's row says it protects now (or not known)
+      var label = text(r.label) || env || NA, guards = text(r.guards) || "";
+      var word = on === null ? "Not known" : on ? "On (protects)" : "Off";
+      if (isChange) {
         put(changes, setting, want ? onValue : !onValue);
         count++;
-        if (weaken) weakening.push(text(r.label) || env);
+        if (weaken) weakening.push(label); else switchOn.push(label);
+        changed.push(freeze({env: env, label: label, guards: guards, direction: weaken ? "off" : "on", was: word, inverted: onValue === false}));
       }
-      out.push(freeze({env: env === null ? NA : env, setting: setting, label: text(r.label) || NA, guards: text(r.guards) || "", on: on, picked: want === null ? on : want, changed: changed,
-        word: on === null ? NOT_SAME : on ? "On" : "Off", tone: on === true ? "none" : "warning", offLock: lk.safeguardOff}));
+      out.push(freeze({env: env === null ? NA : env, setting: setting, label: label, guards: guards, on: on, onValue: onValue, picked: want === null ? on : want, changed: isChange, direction: isChange ? (weaken ? "off" : "on") : null,
+        canChange: canChange, inverted: onValue === false, word: word, detail: on === null ? NOT_SAME : "", tone: on === true ? "none" : "warning", flip: onValue === false ? FLIPPED : "",
+        note: env === GTT_ROW ? gttNote(live) : "", offLock: lk.safeguardOff, offDisabled: canChange && on !== false && lk.safeguardOff !== null}));
     });
     var needsOff = weakening.length > 0, blocked = needsOff && lk.safeguardOff !== null;
-    return freeze({available: true, rows: out, changes: changes, needsOff: needsOff, needsReal: armedFile(state), disabledOff: lk.safeguardOff, weakening: weakening,
-      canSave: count > 0 && !blocked, why: blocked ? lk.safeguardOff : ""});
+    var summary = count === 0 ? "Nothing is changed." : (weakening.length > 0 ? "Will be switched off: " + listOf(weakening) + "." : "") + (weakening.length > 0 && switchOn.length > 0 ? " " : "") + (switchOn.length > 0 ? "Will be switched on: " + listOf(switchOn) + "." : "");
+    return freeze({available: true, rows: out, changes: changes, needsOff: needsOff, needsReal: armedFile(state), disabledOff: lk.safeguardOff, weakening: weakening, switchOn: switchOn, changed: changed, offNames: namesOf(weakening), onNames: namesOf(switchOn), offList: listOf(weakening), onList: listOf(switchOn), summary: summary, liveOrders: live,
+      lockLine: blocked || lk.safeguardOff === null ? "" : lk.safeguardOff + " Switching a safeguard on still works.", canSave: count > 0 && !blocked, why: blocked ? lk.safeguardOff : ""});
   }
 
   // ---- the other cards ---------------------------------------------------------------------------------------------------------------------------

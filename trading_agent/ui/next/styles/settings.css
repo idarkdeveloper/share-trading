@@ -68,3 +68,23 @@
 .st-input:disabled { color: var(--muted); border-style: dashed; cursor: not-allowed; }
 .st-check { margin: 0; min-height: 1.45em; color: var(--warning); overflow-wrap: anywhere; }
 .st-field .st-actions { margin: 4px 0 0; }
+
+/* the Safeguards card: one flat row for each safeguard, its words first, then a switch of two buttons (On protects, Off removes the protection); the pressed one has a heavier edge and a check mark, so the position is a word and a mark as well as a colour */
+.st-sg-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.st-sg-list:empty { display: none; }
+.st-sg { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; min-width: 0; border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+.st-sg[data-tone="warning"] { border-color: var(--warning); }
+.st-sg[data-changed="yes"] { border-color: var(--accent); border-width: 2px; padding: 9px 11px; }
+.st-sg p { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.st-sg p:empty { display: none; }
+.st-sg-name { font-weight: 600; }
+.st-sg-guards, .st-sg-means, .st-sg-flip, .st-sg-note { color: var(--muted); font-size: 12px; }
+.st-sg-saved { font-weight: 600; }
+.st-sg-will { color: var(--warning); font-weight: 600; }
+.st-sg-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
+.st-sgb { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.st-sgb[aria-pressed="true"] { border-color: var(--accent); border-width: 2px; padding: 0 13px; background: var(--panel-2); }
+.st-sgb[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.st-sgb:hover:not(:disabled) { background: var(--panel-2); }
+.st-sgb:disabled { color: var(--muted); border-style: dashed; cursor: not-allowed; }
+.st-sgb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
