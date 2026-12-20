@@ -193,6 +193,14 @@ check("model: a state that is not a clean answer is 'not known', so Review and P
   const ok = AP("dry"); delete ok.state.data.halt;   // a state with no halt key at all is not "not halted"
   assert.ok(mb(ok).blocked);
 });
+check("model: when the saved AUTO_TRADE lines disagree (auto_trade_mixed true) it counts as automatic: Review and Place are off, in words that say so; Reject stays", () => {
+  for (const real of [false, true]) {
+    const raw = AP("dry"); raw.state.data.settings.auto_trade_mixed = true; raw.state.data.settings.real_orders_persisted = real;
+    const v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok"))));
+    assert.ok(v.blocked && /AUTO_TRADE/.test(v.blocked) && /disagree/.test(v.blocked), String(v.blocked)); assert.strictEqual(v.offers[0].actions.place.enabled, false); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+  }
+  const fine = AP("dry"); fine.state.data.settings.auto_trade_mixed = false; assert.strictEqual(mb(fine, NOW, L(rv(OPEN0, fxd("review_ok")))).blocked, null, "a state that says the lines agree is not blocked");
+});
 check("model: AUTO_TRADE is read strictly: a non-boolean, the saved flag, or the running flag in the state each switch Review and Place off", () => {
   for (const edit of [(a) => { a.approvals.data.auto_trade = true; }, (a) => { a.approvals.data.auto_trade = "false"; }, (a) => { delete a.approvals.data.auto_trade; },
     (a) => { a.approvals.data.auto_trade = null; }, (a) => { a.state.data.settings.auto_trade_persisted = true; }, (a) => { a.state.data.settings.auto_trade = true; }]) {

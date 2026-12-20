@@ -117,6 +117,7 @@
     if (ap.auto_trade === true) return auto;
     if (ap.auto_trade !== false) return "It is not known whether AUTO_TRADE is on, so Review and Place are off.";
     if (s.auto_trade_persisted === true || (has.call(s, "auto_trade") && s.auto_trade !== false)) return auto;
+    if (s.auto_trade_mixed === true) return "The saved AUTO_TRADE lines disagree, so automatic trading may be on for the agent; Review and Place are off.";   // the engine says so: treated as automatic
     if (ap.mode === "live") {
       if (ap.live_orders_flag !== true || ap.live_enabled !== true) return "Real orders are not switched on at the engine, so Review and Place are off.";
     } else if (ap.mode !== "dry") return "The engine's approval mode is not known, so Review and Place are off.";

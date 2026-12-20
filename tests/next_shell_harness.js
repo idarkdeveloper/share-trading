@@ -85,6 +85,16 @@ check("modeFrom", () => {
   assert.strictEqual(A.modeFrom({}, null, {}).badge, "recommend");            // missing fields read as off
   assert.strictEqual(A.modeFrom(undefined, null, undefined).badge, "recommend");
 });
+check("modeFrom: when the saved AUTO_TRADE lines disagree it is treated as automatic and said honestly, never as recommendations or approval", () => {
+  const mixed = (real) => Object.assign(S(real, false), {auto_trade_mixed: true});
+  const a = A.modeFrom(mixed(true), null, {on: false});
+  assert.deepStrictEqual(a, {badge: "auto", text: "Real orders: the agent may place them itself (the saved AUTO_TRADE lines disagree)"});
+  assert.strictEqual(A.modeFrom(mixed(true), null, {on: true, mode: "live"}).badge, "auto", "approvals do not outrank it");
+  assert.strictEqual(A.modeFrom(mixed(true), null, {on: true, mode: "dry"}).badge, "auto");
+  const p = A.modeFrom(mixed(false), null, {on: true, mode: "dry"}); assert.deepStrictEqual(p, {badge: "practice", text: "Practice: the agent may trade practice money (the saved AUTO_TRADE lines disagree)"});
+  assert.strictEqual(A.modeFrom(mixed(false), {at: "x"}, {on: false}).badge, "stopped", "a stop still comes first");
+  for (const v of [false, undefined, "true", 1, null]) assert.strictEqual(A.modeFrom(Object.assign(S(true, false), {auto_trade_mixed: v}), null, {on: false}).badge, "recommend-live", String(v));
+});
 check("modeFrom: every row of the table, in the table's order, with the stopped row first", () => {
   const rows = [
     [S(true, true), {at: "x"}, {on: true, mode: "live"}, "stopped"], [S(false, false), {at: "x"}, {on: false}, "stopped"],
@@ -1782,7 +1792,7 @@ check("source scan, by mutation: every way round the settings list fails", () =>
   for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
   for (const rel of Object.keys(base).filter((r) => SETTINGS_PAGE.test(r))) {
     assert.deepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel]})), [], rel);
-    for (const [name, target, line] of SETTINGS_CASES) if (target === "page" || target === "model") assert.notDeepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"})), [], name + " (the real " + rel + ")");
+    for (const [name, target, line, rule] of SETTINGS_CASES) if (target === "page" || target === "model") assert.ok(postProblems(Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"})).some((p) => p.includes(rule)), name + " (the real " + rel + ": " + rule + ")");
   }
   assert.deepStrictEqual(postProblems(put("pages/settings.js", HEALTH_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n')), []);
   assert.deepStrictEqual(postProblems(put("pages/settings-model.js", HEALTH_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n")), []);

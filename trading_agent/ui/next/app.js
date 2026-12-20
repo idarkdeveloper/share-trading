@@ -109,11 +109,13 @@
   // approve: a badge must never say "practice" when it is not sure.
   function modeFrom(settings, halt, approvals) {
     var s = isObj(settings) ? settings : {}, a = isObj(approvals) ? approvals : {};
-    var real = s.real_orders_persisted === true, auto = s.auto_trade_persisted === true, on = a.on === true;
+    var real = s.real_orders_persisted === true, on = a.on === true;
+    var mixed = s.auto_trade_mixed === true;   // the engine says the saved AUTO_TRADE lines disagree (on for the watch on one kind of machine): treated as automatic, and said so
+    var auto = s.auto_trade_persisted === true || mixed;
     if (isObj(halt)) return {badge: "stopped", text: STOPPED_TEXT};
-    if (auto && real) return {badge: "auto", text: "Real orders: the agent places them itself"};
+    if (auto && real) return {badge: "auto", text: mixed && s.auto_trade_persisted !== true ? "Real orders: the agent may place them itself (the saved AUTO_TRADE lines disagree)" : "Real orders: the agent places them itself"};
     if (on && a.mode !== "dry") return {badge: "approve", text: "Real orders: you approve each"};   // outranks practice: approvals are judged from the running engine, the flags from the saved file
-    if (auto) return {badge: "practice", text: "Practice: the agent trades practice money"};
+    if (auto) return {badge: "practice", text: mixed && s.auto_trade_persisted !== true ? "Practice: the agent may trade practice money (the saved AUTO_TRADE lines disagree)" : "Practice: the agent trades practice money"};
     if (on) return {badge: "dry", text: "Dry run: approvals go to practice"};
     if (real) return {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"};
     return {badge: "recommend", text: "Recommendations only: no orders"};
