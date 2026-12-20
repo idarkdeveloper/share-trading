@@ -1571,9 +1571,10 @@ def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
     # the same one-line page and model cases added to the real settings page files, when they exist (none do yet: a later task adds them)
     for rel in [r for r in base if SETTINGS_PAGE.match(r)]:
         assert _post_problems({**base, rel: base[rel]}) == [], rel
-        for name, target, line, *_rule in SETTINGS_CASES:   # (a case also names the rule it must fail on: the fourth item, checked above)
+        for name, target, line, rule in SETTINGS_CASES:   # each must fail on the rule it names, not only on some other
             if target in ("page", "model"):
-                assert _post_problems({**base, rel: base[rel] + "\n" + line + "\n"}) != [], name + f" (the real {rel})"
+                problems = _post_problems({**base, rel: base[rel] + "\n" + line + "\n"})
+                assert any(rule in p for p in problems), name + f" (the real {rel}: {rule!r} not in {problems[:3]})"
     # what must pass: the stubs, the service as it is, a typed word as the option of a dialog, comments that name none of the banned words, the other services as they are
     assert _post_problems(stub) == []
     assert _post_problems({**stub, "pages/settings.js": HEALTH_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n'}) == []

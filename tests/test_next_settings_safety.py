@@ -290,3 +290,54 @@ def test_groww_live_orders_cannot_be_written_through_any_settings_path(rig, monk
 
 def test_the_engines_settings_keys_hold_no_live_orders_key():
     assert "groww_live_orders" not in ui_mod.EDITABLE_ENV_KEYS and "GROWW_LIVE_ORDERS" not in ui_mod.EDITABLE_ENV_KEYS.values()
+
+
+# -- a saved file with conflicting lines can still be made safer while trading is stopped; making anything less safe is still refused ------------------------------
+CONFLICT = "price_band_filter=false\nPRICE_BAND_FILTER=true\nASM_GSM_FILTER=false\n"   # the price-band lines disagree between the two readings; ASM is off under both
+ARMED = "AUTO_TRADE=true\nGROWW_LIVE_ORDERS=true\nGROWW_ACCESS_TOKEN=sample-not-a-token\n"   # an invented saved token: the saved file reads as the Groww one (no broker is named)
+
+
+def _env(rig, text):
+    (rig.state / ".env").write_text(text, encoding="utf-8")
+
+
+def _text(rig):
+    return (rig.state / ".env").read_bytes()
+
+
+def test_while_stopped_an_armed_file_can_be_switched_to_automatic_off(rig, monkeypatch):
+    _env(rig, ARMED + CONFLICT)
+    _halt(rig)
+    rig.trip(monkeypatch, ["save_settings", "halted"])
+    status, answer = rig.post("/api/settings", {"auto_trade": False})
+    assert status == 200 and answer["applied"] == {"AUTO_TRADE": "false"}, (status, answer)
+    assert b"AUTO_TRADE=false" in _text(rig)
+
+
+def test_while_stopped_a_safeguard_can_be_switched_back_on_even_with_a_conflicting_line(rig, monkeypatch):
+    _env(rig, CONFLICT)
+    _halt(rig)
+    rig.trip(monkeypatch, ["save_settings", "halted"])
+    status, answer = rig.post("/api/settings", {"asm_gsm_filter": True})
+    assert status == 200 and answer["applied"] == {"ASM_GSM_FILTER": "true"}, (status, answer)
+
+
+def test_while_stopped_switching_the_conflicting_safeguard_off_under_both_readings_is_refused_and_writes_nothing(rig, monkeypatch):
+    _env(rig, CONFLICT)
+    _halt(rig)
+    before = _text(rig)
+    rig.trip(monkeypatch, ["save_settings", "halted"])
+    status, answer = rig.post("/api/settings", {"price_band_filter": False, "confirm_off": "OFF"})
+    assert status == 403 and answer["error"].startswith("HALT is set") and "price-band filter" in answer["error"], (status, answer)
+    assert _text(rig) == before
+    status, answer = rig.post("/api/settings", {"auto_trade": True, "confirm_real": "REAL"})   # and automatic trading on stays refused too
+    assert status == 403 and _text(rig) == before, (status, answer)
+
+
+def test_while_running_an_unrelated_save_needs_no_off_word_with_a_conflicting_line(rig, monkeypatch):
+    _env(rig, CONFLICT)
+    rig.trip(monkeypatch, ["save_settings", "halted"])
+    status, answer = rig.post("/api/settings", {"telegram_alerts": False})
+    assert status == 200 and answer["applied"] == {"TELEGRAM_ALERTS": "false"}, (status, answer)
+    status, answer = rig.post("/api/settings", {"price_band_filter": False})   # but switching the filter off under both readings does need the word
+    assert status == 400 and answer["needs_word"] == "OFF", (status, answer)
