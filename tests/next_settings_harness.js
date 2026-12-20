@@ -2551,7 +2551,7 @@ check("T17 page: two pages alive at once, both through their dialogs: only ONE r
 });
 
 (async () => {
-  for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
+  for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
   finished = true;
   console.log(JSON.stringify({n, failures, copies: {maxInvestors: M.MAX_INVESTORS, sources: {in: M.SOURCES.in.map((p) => p.value), us: M.SOURCES.us.map((p) => p.value)}, writers: M.WRITERS.map((p) => p.value)}}));
 })();

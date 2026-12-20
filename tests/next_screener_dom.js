@@ -45,7 +45,13 @@ function parseCompound(s) {
   }
   return c;
 }
-const parseSelector = (sel) => sel.split(",").map((part) => part.trim().split(/\s+/).map(parseCompound));
+// a selector string parses to the same chains every time, so each is parsed once (a selector that is not supported throws and is not kept)
+const SELECTORS = new Map();
+const parseSelector = (sel) => {
+  let chains = SELECTORS.get(sel);
+  if (chains === undefined) { chains = sel.split(",").map((part) => part.trim().split(/\s+/).map(parseCompound)); SELECTORS.set(sel, chains); }
+  return chains;
+};
 
 class El {
   constructor(doc, tag, attrs) { this.doc = doc; this.tag = tag; this.tagName = tag.toUpperCase(); this.attrs = Object.assign({}, attrs || {}); this.children = []; this.parent = null; this.listeners = {}; this._html = ""; this._text = null; this._value = null; this.scrollLeft = 0; this.scrollTop = 0; this.scrollWidth = 0; this.clientWidth = 0; this.style = {}; this.removed = false; }
@@ -93,8 +99,7 @@ class El {
   matchCompound(c) {
     if (c.tag !== null && this.tag !== c.tag) return false;
     if (c.id !== null && this.id !== c.id) return false;
-    const cls = this.className.split(/\s+/);
-    if (!c.classes.every((x) => cls.includes(x))) return false;
+    if (c.classes.length) { const cls = this.className.split(/\s+/); if (!c.classes.every((x) => cls.includes(x))) return false; }
     for (const a of c.attrs) {
       if (!(a.name in this.attrs)) return false;
       const v = this.attrs[a.name];
@@ -114,8 +119,10 @@ class El {
       return k < 0;
     });
   }
-  querySelectorAll(sel) { return this.elements().filter((e) => e.matches(sel)); }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  // one walk in document order; querySelector stops at the first match
+  find(sel, first) { const out = []; const walk = (e) => { for (const c of e.children) { if (c.tag === "#text") continue; if (c.matches(sel)) { out.push(c); if (first) return true; } if (walk(c)) return true; } return false; }; walk(this); return out; }
+  querySelectorAll(sel) { return this.find(sel, false); }
+  querySelector(sel) { return this.find(sel, true)[0] || null; }
   closest(sel) { let e = this; while (e && e.tag !== "#text") { if (e.matches(sel)) return e; e = e.parent; } return null; }
   get ownerDocument() { return this.doc; }   // every way from an element to the window leads to the same window double, whose sending functions throw
   getRootNode() { return this.doc; }
