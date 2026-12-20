@@ -248,25 +248,43 @@ def test_the_watch_list_holds_the_most_names_the_engine_allows():
 
 def test_the_page_reads_a_typed_time_and_a_list_of_names_as_the_engine_does():
     """What the Daily emails boxes and the watch list accept is what the engine accepts, and what the page then sends reads the same way in the engine: one shared file of typed
-    strings goes through config.parse_hhmm / config.parse_investors here and through the page's model in the Node harness. The page may be stricter in two flagged ways only: digits that
-    are not 0-9 in a time, and a comma inside a name (the page sends a comma list, so a comma would split the name)."""
+    strings goes through config.parse_hhmm / config.parse_investors here and through the page's model in the Node harness. The page is stricter than the engine in exactly three ways, each
+    flagged in the shared file and each asserted below:
+      1. digits that are not 0-9 in a time (the engine reads Arabic-Indic or full-width digits; the page refuses them), flagged `pageStricter: "digits"`;
+      2. a comma inside a name (the page sends a comma list, so a comma would split the name), flagged `comma`;
+      3. a character that cannot be seen, in a time, a name, an email or a secret: a control character (U+0000 to U+001F, U+007F to U+009F, a newline only where it ends an investors line), U+FEFF,
+         U+200B to U+200F, U+2028 to U+202F, U+2060. The engine strips some of these (the control characters and U+0085, U+2028 to U+202F, as white space), keeps others inside a name (U+200B, U+FEFF,
+         U+2060, U+007F) and refuses others in a time; a browser trims U+FEFF and does not trim U+0085 or U+001C to U+001F. The two readings differ, so the page refuses the text and sends nothing:
+         flagged `pageStricter: "invisible"` (times) or `invisible` (names). The email and the secrets have no engine parser to compare with (the engine saves what it is given); the page refuses them the same way."""
     from trading_agent.config import MAX_INVESTORS, parse_hhmm, parse_investors
     cases = json.loads((HERE / "settings_input_cases.json").read_text(encoding="utf-8"))
     out = _run_harness("Asia/Kolkata")["copies"]
     assert [c["text"] for c in out["timeCases"]] == [c["text"] for c in cases["times"]]
     assert [c["text"] for c in out["investorCases"]] == [c["text"] for c in cases["investors"]]
-    assert sum(1 for c in cases["times"] if c.get("pageStricter")) >= 1 and sum(1 for c in cases["times"] if not c.get("pageStricter")) >= 20
+    kinds = [c.get("pageStricter") for c in cases["times"]]
+    assert set(kinds) == {None, "digits", "invisible"} and kinds.count("digits") >= 1 and kinds.count("invisible") >= 10 and kinds.count(None) >= 20
     for case, page in zip(cases["times"], out["timeCases"]):
         try:
             engine = parse_hhmm(case["text"])
         except ValueError:
             engine = None
-        if case.get("pageStricter"):
+        kind = case.get("pageStricter")
+        if kind == "digits":
             assert engine is not None and page["page"] is None, case["text"]
             assert any(ord(ch) > 127 and ch.isdigit() for ch in case["text"]), "flagged only for digits that are not 0-9: " + repr(case["text"])
+        elif kind == "invisible":
+            assert page["page"] is None, case["text"]
+            assert any(_unseen(ch) for ch in case["text"]), "flagged only for a character that cannot be seen: " + repr(case["text"])
         else:
             assert page["page"] == engine, (case["text"], page["page"], engine)
+            assert not any(_unseen(ch) for ch in case["text"]), "an unflagged case holds no character that cannot be seen: " + repr(case["text"])
+    assert sum(1 for c in cases["times"] if c.get("pageStricter") == "invisible" and _engine_reads_time(c["text"])) >= 4, "some of the unseen cases are ones the engine really does read: that is where the two differ"
     for case, page in zip(cases["investors"], out["investorCases"]):
+        if case.get("invisible"):
+            assert page["invisible"] is True and page["names"] == [] and page["tooMany"] is False and page["comma"] is False, case["text"]
+            assert any(_unseen(ch, newline_ok=True) for ch in case["text"]), "flagged only for a character that cannot be seen: " + repr(case["text"])
+            continue
+        assert page["invisible"] is False and not any(_unseen(ch, newline_ok=True) for ch in case["text"]), case["text"]
         if case.get("comma"):
             assert page["comma"] is True, case["text"]
             continue
@@ -282,6 +300,22 @@ def test_the_page_reads_a_typed_time_and_a_list_of_names_as_the_engine_does():
             assert page["tooMany"] is True and len(page["names"]) > MAX_INVESTORS, (case["text"], page)
         else:
             assert page["names"] == [] and page["tooMany"] is False, (case["text"], page)
+    assert sum(1 for c in cases["investors"] if c.get("invisible")) >= 10
+
+
+def _unseen(ch, newline_ok=False):
+    """The characters the page refuses, written again here as numbers (the page's own list is in settings-model.js)."""
+    c = ord(ch)
+    return (c <= 31 and not (newline_ok and c == 10)) or 127 <= c <= 159 or c == 0xFEFF or 0x200B <= c <= 0x200F or 0x2028 <= c <= 0x202F or c == 0x2060
+
+
+def _engine_reads_time(text):
+    from trading_agent.config import parse_hhmm
+    try:
+        parse_hhmm(text)
+    except ValueError:
+        return False
+    return True
 
 
 def test_the_per_order_top_the_page_and_the_service_hold_is_the_engines():

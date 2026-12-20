@@ -409,7 +409,7 @@ function everything(st, ap, view) {
 
 check("model: the public functions are exactly these, and the model is frozen", () => {
   assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "headerOnly", "locks", "orderMode", "outcome", "pairs",
-    "PCT_CAP", "MAX_INVESTORS", "investorList", "timeOf", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
+    "PCT_CAP", "MAX_INVESTORS", "investorList", "timeOf", "unseen", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
   assert.ok(Object.isFrozen(M));
   assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
 });
@@ -658,7 +658,7 @@ check("alerts: a secret is 'Saved' or 'Not set' and never shown back; the webhoo
 check("watch: investors one per line, sent as a comma list; TradingView is off and explained when it is not allowed; a name with a comma is refused", () => {
   const st = fx("state_plain"), w = M.watch(st);
   assert.deepStrictEqual([w.investors, w.investorsText, w.source, w.bse, w.flows, w.tradingview.disabled], [["Sample Investor One", "Sample Investor Two"], "Sample Investor One\nSample Investor Two", "deals", true, true, false]);
-  assert.deepStrictEqual(M.watchChanges(st, {investors: "Sample Investor One\n\n  Sample Investor Three \r\nX"}).changes, {watch_investors: "Sample Investor One,Sample Investor Three,X"});
+  assert.deepStrictEqual(M.watchChanges(st, {investors: "Sample Investor One\n\n  Sample Investor Three \nX"}).changes, {watch_investors: "Sample Investor One,Sample Investor Three,X"});
   assert.deepStrictEqual(M.watchChanges(st, {investors: "Sample Investor One\nSample Investor Two"}).changes, {});
   const c = M.watchChanges(st, {investors: "A, B"}); assert.deepStrictEqual([c.changes, c.problems.length], [{}, 1]);
   const tv = fx("state_alerts_set"), t = M.watch(tv).tradingview; assert.deepStrictEqual([t.disabled, /Not available here/.test(t.note)], [true, true]);
@@ -1854,6 +1854,7 @@ check("T18 page: the four cards are built in their places; each of the three has
   assert.strictEqual(r.sent.length, 0, "showing the page sends nothing"); assert.deepStrictEqual([r.reads.state, r.reads.approvals], [1, 1]); r.leave();
 });
 check("T18 page: every state the engine can give draws the four cards without NaN, undefined or null; the stop changes none of them", async () => {
+  assert.ok(STATES.length > 0, "no saved states to look at");
   for (const s of STATES) for (const v of [RUN, STOP, UNK]) {
     const r = pageRig({state: s, view: v, shell: true}); await r.render();
     for (const sec of [AL, WA, EM, AP]) assert.ok(!/NaN|undefined|\bnull\b|paper trading only|\[object/i.test(r.text(sec)), s + " " + sec + ": " + r.text(sec).slice(0, 200));
@@ -2108,7 +2109,7 @@ check("T18 watch: one name per line (at most as many as the engine allows), sent
   assert.strictEqual(r.q(fld(WA, "investors")).value, "Sample Investor One\nSample Investor Two"); assert.ok(new RegExp("at most " + M.MAX_INVESTORS).test(r.text(WA)), "the limit is said");
   await typeIn(r, fld(WA, "investors"), "Sample Investor One,Sample Investor Two"); assert.ok(/comma/i.test(r.text('[data-role="watch-problems"]'))); assert.ok(r.q(SAVES.watch).disabled); r.q(SAVES.watch).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0);
   await typeIn(r, fld(WA, "investors"), Array.from({length: M.MAX_INVESTORS + 1}, (_, i) => "Name " + i).join("\n")); assert.ok(new RegExp("at most " + M.MAX_INVESTORS).test(r.text('[data-role="watch-problems"]'))); assert.ok(r.q(SAVES.watch).disabled);
-  await typeIn(r, fld(WA, "investors"), Array.from({length: M.MAX_INVESTORS}, (_, i) => "Name " + i).join("\r\n")); assert.ok(!r.q(SAVES.watch).disabled); await r.click(SAVES.watch);
+  await typeIn(r, fld(WA, "investors"), Array.from({length: M.MAX_INVESTORS}, (_, i) => "Name " + i).join("\n")); assert.ok(!r.q(SAVES.watch).disabled); await r.click(SAVES.watch);
   assert.deepStrictEqual(saves(r), [{watch_investors: Array.from({length: M.MAX_INVESTORS}, (_, i) => "Name " + i).join(",")}]); r.leave();
 });
 check("T18 watch: the disclosures source offers the engine's own choices for this market (and the saved one when it is not among them); BSE deals, flows and TradingView send only when changed", async () => {
@@ -2185,7 +2186,7 @@ check("T18 appearance: text size and table density are classes on .shell, sends 
   const r = pageRig({state: "state_plain", shell: true}); let wrote = 0;   // (the spies sit on this page's own document and window, and on the globals a script could reach)
   Object.defineProperty(r.dom.doc, "cookie", {get() { wrote++; return ""; }, set() { wrote++; }});
   const spy = () => ({setItem() { wrote++; }, getItem() { wrote++; return null; }, removeItem() { wrote++; }, clear() { wrote++; }, key() { wrote++; return null; }, get length() { wrote++; return 0; }});
-  for (const k of ["localStorage", "sessionStorage"]) { r.dom.win[k] = spy(); global[k] = spy(); }
+  const restore = installBrowserGlobals(r, spy);   // (a write by window, self, globalThis or the bare name, inside a try or not, reaches a spy)
   try { await r.render(); const reads = [r.reads.state, r.reads.approvals];
   assert.strictEqual(r.text('[data-role="look-note"]'), "This look lasts until you reload or close this tab. It is not saved anywhere."); assert.strictEqual(r.shell.getAttribute("class"), "shell");
   assert.strictEqual(r.q('[data-look="size"][data-want="normal"]').getAttribute("aria-pressed"), "true"); assert.strictEqual(r.q('[data-look="density"][data-want="comfortable"]').getAttribute("aria-pressed"), "true");
@@ -2194,7 +2195,7 @@ check("T18 appearance: text size and table density are classes on .shell, sends 
   await r.click('[data-look="size"][data-want="normal"]'); assert.deepStrictEqual(r.shell.getAttribute("class").split(" ").sort(), ["look-compact", "shell"], "normal takes the class away and leaves the other");
   await r.click('[data-look="density"][data-want="comfortable"]'); assert.strictEqual(r.shell.getAttribute("class"), "shell");
   assert.strictEqual(r.sent.length, 0); assert.deepStrictEqual([r.reads.state, r.reads.approvals], reads); assert.strictEqual(r.toasts.length, 0); assert.strictEqual(wrote, 0, "nothing was read or written in storage or cookies"); r.leave();
-  } finally { delete global.localStorage; delete global.sessionStorage; }
+  } finally { restore(); }
 });
 check("T18 appearance: the look stays while the person is on this tab (leave Settings and come back: the buttons show it), only the classes this card owns are touched, and with no .shell there is nothing to change and the card says so", async () => {
   const r = pageRig({state: "state_plain", shell: "shell other"}); await r.render(); await r.click('[data-look="size"][data-want="large"]'); await r.reopen(); assert.strictEqual(r.q('[data-look="size"][data-want="large"]').getAttribute("aria-pressed"), "true"); await r.click('[data-look="size"][data-want="normal"]');
@@ -2256,7 +2257,7 @@ check("T17 model: for every saved state and every row, the position a pick write
       assert.deepStrictEqual(M.safeguards(st, RUN, {[row.env]: want}).changes, m.changes);
     }
   }
-  assert.ok(inverted >= 2 * STATES.length * 2, "the inverted rows were exercised");
+  assert.ok(STATES.length > 0 && inverted >= 2 * STATES.length * 2, "the inverted rows were exercised");
   const t1 = M.safeguards(fx("state_plain"), RUN, [{env: "GROWW_SELL_T1", want: false}]); assert.deepStrictEqual([t1.changes, t1.needsOff, t1.weakening], [{groww_sell_t1: true}, true, ["the T1 guard"]]);
   const dd = M.safeguards(fx("state_plain"), RUN, [{env: "GROWW_DDPI_CONFIRMED", want: false}]); assert.deepStrictEqual([dd.changes, dd.needsOff], [{groww_ddpi_confirmed: true}, true]);
   const t1on = M.safeguards(fx("state_alerts_set"), RUN, [{env: "GROWW_SELL_T1", want: true}]); assert.deepStrictEqual([t1on.changes, t1on.needsOff, t1on.canSave], [{groww_sell_t1: false}, false, true]);
@@ -2540,6 +2541,7 @@ check("T17 page: engine text (a name, a guard, a setting) is shown as text only,
   const h = pageRig({state: "state_hostile"}); await h.render(); assert.strictEqual(h.qa("img, script, iframe, svg, a").length, 0); h.leave();
 });
 check("T17 page: every state the engine can give draws the card without NaN, undefined or null, and never says Paper trading only", async () => {
+  assert.ok(STATES.length > 0, "no saved states to look at");
   for (const s of STATES) for (const v of [RUN, STOP, UNK]) { const r = pageRig({state: s, view: v}); await r.render(); const t = r.text(SG); assert.ok(!/NaN|undefined|\bnull\b|paper trading only/i.test(t), s + ": " + t.slice(0, 200)); assert.strictEqual(r.qa(SG + " li").length, 8, s); r.leave(); }
 });
 
@@ -2608,8 +2610,8 @@ check("T18 fix: names are counted as the engine counts them (inner spaces squeez
   const ten = Array.from({length: 10}, (_, i) => "Sample Name " + (i + 1)).join("\n");
   assert.strictEqual(M.watchChanges(st, {investors: ten + "\nSample  Name   1"}).problems.length, 0, "a repeat that differs only in inner spaces counts once");
   assert.strictEqual(M.watchChanges(st, {investors: ten + "\nSample Name 11"}).problems.length, 1);
-  assert.deepStrictEqual(M.investorList("A\rB\r\nC").names, ["A", "B", "C"]);
-  assert.strictEqual(M.investorList("Sample\tOne\u00a0Two").names[0], "Sample One Two");
+  assert.deepStrictEqual(M.investorList("A\nB\nC").names, ["A", "B", "C"]);
+  assert.strictEqual(M.investorList("Sample  One\u00a0Two").names[0], "Sample One Two");
 });
 check("T18 fix: through the page, 8:05 in the morning box and a name with doubled spaces are sent in the form the engine saves", async () => {
   const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); await typeIn(r, fld(EM, "morning"), "8:05"); await r.click(SAVES.emails);
@@ -2621,7 +2623,7 @@ check("T18 fix: through the page, 8:05 in the morning box and a name with double
 // ---- fix round (task 18): gaps the review found ----
 check("T18 fix: an email that differs from the saved one only by spaces around it is not a change and sends nothing (it is compared trimmed)", async () => {
   const st = fx("state_plain"); st.settings.notify_email_to = "saved@example.com";
-  for (const typed of ["saved@example.com  ", "   saved@example.com", " saved@example.com\t"]) assert.deepStrictEqual(M.alertsChanges(st, {email: typed}).changes, {}, JSON.stringify(typed));
+  for (const typed of ["saved@example.com  ", "   saved@example.com", " saved@example.com\u00a0"]) assert.deepStrictEqual(M.alertsChanges(st, {email: typed}).changes, {}, JSON.stringify(typed));
   assert.deepStrictEqual(M.alertsChanges(st, {email: " other@example.com "}).changes, {notify_email_to: "other@example.com"}, "a real change is sent trimmed");
   const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); r.eng.state.settings.notify_email_to = "saved@example.com"; await r.render();
   await typeIn(r, fld(AL, "email"), "saved@example.com   "); assert.ok(r.q(SAVES.alerts).disabled, "only spaces added: nothing to save"); r.q(SAVES.alerts).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0);
@@ -2651,7 +2653,7 @@ check("T18 fix: the Order mode, Enable and Safeguards cards hold no text box, te
     for (const id of ["st-order", "st-enable", "st-safeguards"]) { assert.ok(r.q('[data-section="' + id + '"]'), id); assert.strictEqual(r.qa('[data-section="' + id + '"] input, [data-section="' + id + '"] textarea, [data-section="' + id + '"] select').length, 0, s + " " + a + " " + id); seen++; }
     r.leave();
   }
-  assert.ok(seen >= 3 * STATES.length, "every state was looked at");
+  assert.ok(STATES.length > 0 && APPROVALS.length > 0 && seen >= 3 * STATES.length * APPROVALS.length, "every state was looked at");
 });
 const DROPPED = "A safeguard you had picked was changed elsewhere, so that pick was dropped. Check the card and pick again if you still want it.";
 const SGDROP = '[data-role="sg-dropped"]';
@@ -2678,12 +2680,102 @@ check("T18 fix: the line about a dropped pick is part of what the Safeguards car
   const sm = Safe.model(c(false)); assert.notStrictEqual(Safe.sig(sm, c(false)), Safe.sig(sm, c(true)));
 });
 
+
+// ================ task 19, part 0: the leftovers of the last review =====================================================================================================================================
+
+// The globals a page's code could reach in a browser, given to the rig for one check: `window` and `self` (this page's own window, with its document, which refuses every send), and storage on the window and on the global
+// object, every one a spy. A write inside a try is no longer a ReferenceError that is swallowed. Returns the function that puts every global back as it was.
+function installBrowserGlobals(r, spy) {
+  const names = ["window", "self", "localStorage", "sessionStorage"], was = names.map((k) => [k, Object.getOwnPropertyDescriptor(global, k)]), win = r.dom.win;
+  for (const k of ["localStorage", "sessionStorage"]) { win[k] = spy(); global[k] = spy(); }
+  global.window = win; global.self = win;
+  return () => { for (const [k, d] of was) { if (d === undefined) delete global[k]; else Object.defineProperty(global, k, d); } };
+}
+// what cannot be seen: written here again, apart from the page's own code, as the person who made the rule wrote it (a control character but the newline, U+007F to U+009F, U+FEFF, U+200B to U+200F, U+2028 to U+202F, U+2060)
+const UNSEEN_CHARS = (c, newlineOk) => (c <= 31 && !(newlineOk && c === 10)) || (c >= 127 && c <= 159) || c === 0xFEFF || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || c === 0x2060;
+const SAID_UNSEEN = "That text holds a character that cannot be seen. Type it again.";
+const SAMPLE_UNSEEN = ["\u0000", "\u0007", "\t", "\r", "\u001c", "\u001f", "\u007f", "\u0085", "\u009f", "\ufeff", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u2028", "\u2029", "\u202a", "\u202e", "\u202f", "\u2060"];
+check("T19 fixtures: the saved states, approvals and answers are there (a loop over an empty list would pass without looking at anything)", () => {
+  assert.ok(STATES.length > 0 && APPROVALS.length > 0 && ANSWERS.length > 0, "the engine's fixture lists are empty");
+});
+check("T19 unseen: for every one of the 65,536 UTF-16 units, the model says 'cannot be seen' exactly for the listed ones (the newline only where a newline ends a line)", () => {
+  let hits = 0;
+  for (let c = 0; c < 65536; c++) {
+    const ch = String.fromCharCode(c);
+    assert.strictEqual(M.unseen("a" + ch + "b"), UNSEEN_CHARS(c, false), "U+" + c.toString(16));
+    assert.strictEqual(M.unseen("a" + ch + "b", true), UNSEEN_CHARS(c, true), "newline-ok U+" + c.toString(16));
+    if (UNSEEN_CHARS(c, false)) hits++;
+  }
+  assert.ok(hits > 60, "the sweep did look at the listed characters");
+  for (const v of [undefined, null, 5, {}, [], ""]) assert.strictEqual(M.unseen(v), false, String(v));
+  for (const ok of ["Plain text 09:00", "naïve café", "日本語", "a\u00a0b", "a\u2003b", "a\u00adb", "\ud83d\ude00"]) assert.strictEqual(M.unseen(ok), false, ok);
+});
+check("T19 unseen: a time, a list of names, an email or a secret with one of them is a problem (the same plain words, once) and no change; the same box without it is as before", () => {
+  const st = fx("state_plain");
+  for (const ch of SAMPLE_UNSEEN) {
+    const e = M.emailsChanges(st, {morning: "08:" + ch + "05", evening: ch + "15:45"}); assert.deepStrictEqual([e.changes, e.problems], [{}, [SAID_UNSEEN]], "times U+" + ch.charCodeAt(0).toString(16));
+    const w = M.watchChanges(st, {investors: "Sample One" + ch + "Name"}); assert.deepStrictEqual([w.changes, w.problems], [{}, [SAID_UNSEEN]], "names U+" + ch.charCodeAt(0).toString(16));
+    const a = M.alertsChanges(st, {email: "a@example.com" + ch, webhook: "https://hooks.example.invalid/x" + ch, heartbeat: ch + "y", token: "t" + ch + "t", chat: "c" + ch}); assert.deepStrictEqual([a.changes, a.problems], [{}, [SAID_UNSEEN]], "alerts U+" + ch.charCodeAt(0).toString(16));
+  }
+  assert.deepStrictEqual(M.watchChanges(st, {investors: "Sample One\nSample Two\nNew Name"}).changes, {watch_investors: "Sample One,Sample Two,New Name"}, "a newline between names is still a line break");
+  assert.deepStrictEqual(M.emailsChanges(st, {morning: " 8:05 "}).changes, {digest_morning: "08:05"}); assert.deepStrictEqual(M.alertsChanges(st, {token: " tok "}).changes, {telegram_bot_token: "tok"});
+  assert.strictEqual(M.timeOf("\ufeff09:00"), null, "a saved time is read the same way"); assert.strictEqual(M.investorList("A\u200bB").invisible, true); assert.deepStrictEqual(M.investorList("A\u200bB").names, []);
+  const rem = M.alertsChanges(st, {webhook: "x\u200b", webhookRemove: true}); assert.deepStrictEqual([rem.changes, rem.problems], [{notify_webhook_url: ""}, []], "a secret that is being removed is not read, so what is in its box does not matter");
+});
+check("T19 unseen: through the page, such a box shows the words once, marks its box, turns the card's Save off and sends nothing, whatever is pressed; fixing the text brings the Save back", async () => {
+  const cases = [["alerts", AL, "email", SAVES.alerts, "a@example.com"], ["alerts", AL, "token", SAVES.alerts, "123456:sample"], ["alerts", AL, "webhook", SAVES.alerts, "https://hooks.example.invalid/x"], ["alerts", AL, "heartbeat", SAVES.alerts, "https://beat.example.invalid/x"],
+    ["alerts", AL, "chat", SAVES.alerts, "12345"], ["watch", WA, "investors", SAVES.watch, "Sample One\nNew Name"], ["emails", EM, "morning", SAVES.emails, "08:30"], ["emails", EM, "evening", SAVES.emails, "16:30"]];
+  for (const [card, sec, name, save, good] of cases) for (const ch of ["\u200b", "\ufeff", "\u0085", "\t", "\u2028", "\u2060"]) {
+    const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render();
+    const bad = name === "investors" ? "Sample One\nNew" + ch + "Name" : good.slice(0, 2) + ch + good.slice(2);
+    await typeIn(r, fld(sec, name), bad); const label = card + "." + name + " U+" + ch.charCodeAt(0).toString(16);
+    assert.strictEqual(r.text('[data-role="' + card + '-problems"]'), SAID_UNSEEN, label); assert.ok(r.q(save).disabled, label + ": Save is off"); assert.strictEqual(r.q(fld(sec, name)).getAttribute("aria-invalid"), "true", label);
+    r.q(save).fire("click"); await settle(); assert.deepStrictEqual([r.sent.length, r.asks.length], [0, 0], label + ": nothing sent, nothing asked");
+    await typeIn(r, fld(sec, name), good); assert.strictEqual(r.text('[data-role="' + card + '-problems"]'), "", label + " fixed"); assert.ok(!r.q(save).disabled, label + ": Save is back"); assert.notStrictEqual(r.q(fld(sec, name)).getAttribute("aria-invalid"), "true");
+    await r.click(save); assert.strictEqual(saves(r).length, 1, label + ": the fixed text is sent once"); r.leave();
+  }
+});
+check("T19 unseen: the secret is not echoed in the words or the marked box's text, and a clean box beside a bad one is not blamed", async () => {
+  const r = pageRig({state: "state_plain"}); await r.render(); await typeIn(r, fld(AL, "token"), SECRET + "\u200b"); await typeIn(r, fld(AL, "chat"), "12345");
+  assert.deepStrictEqual(shownEverywhere(r, SECRET), [], "the typed secret is in no text"); assert.strictEqual(r.q(fld(AL, "chat")).getAttribute("aria-invalid"), "false"); assert.strictEqual(r.q(fld(AL, "token")).getAttribute("aria-invalid"), "true"); r.leave();
+});
+check("T19 appearance: the rig gives a mutant a window, self and the global storage to write to, so a write inside a try is found, and the globals are put back", async () => {
+  const before = [typeof global.window, typeof global.self, typeof global.localStorage, typeof global.sessionStorage];
+  const r = pageRig({state: "state_plain", shell: true}); let wrote = 0; const spy = () => ({setItem() { wrote++; }, getItem() { wrote++; return null; }, removeItem() { wrote++; }, clear() { wrote++; }, key() { wrote++; return null; }, get length() { wrote++; return 0; }});
+  const restore = installBrowserGlobals(r, spy);
+  try {
+    assert.ok(global.window && global.window.localStorage && global.self === global.window && global.globalThis.localStorage === global.localStorage, "a window with storage is there");
+    try { window.localStorage.setItem("a", "b"); } catch (e) { /* what a swallowed write looks like */ }
+    try { globalThis.sessionStorage.getItem("a"); } catch (e) { /* the same */ }
+    assert.strictEqual(wrote, 2, "both writes reached a spy, inside a try");
+  } finally { restore(); r.leave(); }
+  assert.deepStrictEqual([typeof global.window, typeof global.self, typeof global.localStorage, typeof global.sessionStorage], before, "the globals are as they were");
+});
+check("T19 secrets: a save refused because the engine could not be read (before or after its confirmation) clears typed secrets and says so, with the same words as the other refusals; no secret is in any text", async () => {
+  const open = async (o) => { const r = pageRig(Object.assign({state: "state_plain"}, o)); await r.render(); await typeSecrets(r); await typeIn(r, fld(AL, "email"), "armed@example.com"); return r; };
+  const before = await open({}); before.eng.failState = {status: 500, message: "The engine answered with an error (500)."}; await before.click(SAVES.alerts);
+  const after = await open({state: "state_armed", answers: [() => { after.eng.failState = {status: 500, message: "The engine answered with an error (500)."}; return true; }]}); await after.click(SAVES.alerts);
+  for (const [what, r, words] of [["before the dialog", before, /^Nothing was sent: the engine could not be read just now\. Use Try again on the card\./], ["after the dialog", after, /^Nothing was sent: the engine could not be read after the confirmation\. Use Try again on the card\./]]) {
+    assert.strictEqual(r.sent.length, 0, what); assert.deepStrictEqual(boxValues(r), ["", "", "", ""], what + ": every secret box is empty"); const m = r.msg("alerts");
+    assert.ok(words.test(m) && m.endsWith(CLEARED), what + ": " + m); assert.deepStrictEqual(shownEverywhere(r, SECRET), [], what + ": no secret in any text"); r.leave();
+  }
+  const plain = pageRig({state: "state_plain"}); await plain.render(); await typeIn(plain, fld(AL, "email"), "armed@example.com"); plain.eng.failState = {status: 500, message: "x"}; await plain.click(SAVES.alerts);
+  assert.ok(!/cleared/.test(plain.msg("alerts")), "with no secret typed nothing is claimed cleared: " + plain.msg("alerts")); plain.leave();
+});
+check("T19 secrets: what was typed in a secret box changed after the press and before the engine was read again: nothing is sent, the boxes are emptied, and the card says both", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); await typeIn(r, fld(AL, "token"), SECRET);
+  let release; const held = new Promise((res) => { release = res; }); const real = r.deps.readState; r.deps.readState = (o) => held.then(() => real(o));
+  const press = r.click(SAVES.alerts); await settle(); r.q(fld(AL, "token")).value = SECRET + "-other"; release(); await press; await settle(); r.deps.readState = real;
+  assert.strictEqual(r.sent.length, 0, "nothing was sent"); assert.ok(/^Nothing was sent: what you typed changed while you were asked\./.test(r.msg("alerts")) && r.msg("alerts").endsWith(CLEARED), r.msg("alerts"));
+  assert.deepStrictEqual(boxValues(r), ["", "", "", ""]); assert.deepStrictEqual(shownEverywhere(r, SECRET), []); r.leave();
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
   let inputCopies = {timeCases: [], investorCases: []};
   try {
     const inputCases = JSON.parse(fs.readFileSync(path.join(__dirname, "settings_input_cases.json"), "utf8"));
-    inputCopies = {timeCases: inputCases.times.map((c) => ({text: c.text, page: M.timeOf(c.text)})), investorCases: inputCases.investors.map((c) => { const l = M.investorList(c.text); return {text: c.text, names: l.names, tooMany: l.tooMany, comma: l.comma}; })};
+    inputCopies = {timeCases: inputCases.times.map((c) => ({text: c.text, page: M.timeOf(c.text)})), investorCases: inputCases.investors.map((c) => { const l = M.investorList(c.text); return {text: c.text, names: l.names, tooMany: l.tooMany, comma: l.comma, invisible: l.invisible}; })};
   } catch (e) { failures.push("the shared typed-text cases could not be run through the model: " + (e && e.message || e)); }
   finished = true;
   console.log(JSON.stringify({n, failures, copies: Object.assign({maxInvestors: M.MAX_INVESTORS, sources: {in: M.SOURCES.in.map((p) => p.value), us: M.SOURCES.us.map((p) => p.value)}, writers: M.WRITERS.map((p) => p.value)}, inputCopies)}));

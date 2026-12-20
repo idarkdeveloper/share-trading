@@ -220,7 +220,7 @@
       function live() { return alive && g === flowGen; }
       fresh(job, shown.needsState).then(function (ok) {
         if (!live()) return null;
-        if (ok !== "ok") { stop(job, ok === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read just now. Use Try again on the card.", "warning"); return null; }
+        if (ok !== "ok") { stop(job, forget(job, ok === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read just now. Use Try again on the card."), "warning"); return null; }
         var a = job.build(ctx());
         if (a.can !== true || a.sig !== shown.sig) { stop(job, forget(job, changed(job, a))); return null; }
         if (a.hold !== shown.hold) { stop(job, forget(job, TYPED_CHANGED)); return null; }
@@ -233,7 +233,7 @@
           if (said === null) { stop(job, forget(job, "Nothing was sent."), "none"); return null; }
           return fresh(job, a.needsState).then(function (ok2) {
             if (!live()) return null;
-            if (ok2 !== "ok") { stop(job, ok2 === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read after the confirmation. Use Try again on the card.", "warning"); return null; }
+            if (ok2 !== "ok") { stop(job, forget(job, ok2 === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read after the confirmation. Use Try again on the card."), "warning"); return null; }
             var b = job.build(ctx());
             if (b.can !== true || b.sig !== a.sig) { stop(job, forget(job, changed(job, b))); return null; }
             if (b.hold !== a.hold) { stop(job, forget(job, TYPED_CHANGED)); return null; }

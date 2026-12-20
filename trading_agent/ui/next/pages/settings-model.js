@@ -44,6 +44,18 @@
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : NA; }
   // a name the engine uses as a key of a save: lower-case letters, digits and underscores, and it must START with a lower-case letter (so no leading underscore: it can never be a prototype name)
   function keyName(v) { return typeof v === "string" && /^(?:[a-z])(?:[a-z0-9_])*$/.test(v) ? v : null; }
+  // A character a person cannot see, and the browser and the engine read differently: a control character (U+0000 to U+001F, and U+007F to U+009F), U+FEFF, U+200B to U+200F, U+2028 to U+202F and U+2060. The one
+  // newline that ends a line of the investors box is the only control character allowed (newlineOk). Written as numbers, never as the characters. A text that holds one is refused, not read and not changed.
+  var UNSEEN = "That text holds a character that cannot be seen. Type it again.";
+  function unseen(v, newlineOk) {
+    if (typeof v !== "string") return false;
+    for (var i = 0; i < v.length; i++) {
+      var c = v.charCodeAt(i);
+      if ((c <= 31 && !(newlineOk === true && c === 10)) || (c >= 127 && c <= 159) || c === 65279 || (c >= 8203 && c <= 8207) || (c >= 8232 && c <= 8239) || c === 8288) return true;
+    }
+    return false;
+  }
+  function addOnce(list, words) { if (list.indexOf(words) < 0) list.push(words); }
 
   // ---- whether trading is stopped, and what that locks ------------------------------------------------------------------------------------
   // a stop is a record (an object) or a bare yes; only null, nothing or false is "not stopped"
@@ -327,16 +339,18 @@
       heartbeat: savedWord(s.heartbeat_set), token: savedWord(s.telegram_token_set), chat: savedWord(s.telegram_chat_set),
       telegramAlerts: isBool(s.telegram_alerts) ? s.telegram_alerts : null, telegramCommands: isBool(s.telegram_commands) ? s.telegram_commands : null, needsReal: armedFile(state)});
   }
+  // a box whose text holds a character that cannot be seen is refused whole (the words once, the box named in bad), and a secret that is being removed is not read at all
   function alertsChanges(state, entered) {
-    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {};
-    if (typeof f.email === "string" && f.email.trim() !== plainText(s.notify_email_to)) c.notify_email_to = f.email.trim();
-    secretChange(c, "notify_webhook_url", f.webhook, f.webhookRemove);
-    secretChange(c, "heartbeat_url", f.heartbeat, f.heartbeatRemove);
-    secretChange(c, "telegram_bot_token", f.token, f.tokenRemove);
-    secretChange(c, "telegram_chat_id", f.chat, f.chatRemove);
+    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [], bad = [];
+    function refuse(name, text, removing) { if (removing !== true && unseen(text)) { addOnce(problems, UNSEEN); bad.push(name); return true; } return false; }
+    if (typeof f.email === "string" && !refuse("email", f.email) && f.email.trim() !== plainText(s.notify_email_to)) c.notify_email_to = f.email.trim();
+    if (!refuse("webhook", f.webhook, f.webhookRemove)) secretChange(c, "notify_webhook_url", f.webhook, f.webhookRemove);
+    if (!refuse("heartbeat", f.heartbeat, f.heartbeatRemove)) secretChange(c, "heartbeat_url", f.heartbeat, f.heartbeatRemove);
+    if (!refuse("token", f.token, f.tokenRemove)) secretChange(c, "telegram_bot_token", f.token, f.tokenRemove);
+    if (!refuse("chat", f.chat, f.chatRemove)) secretChange(c, "telegram_chat_id", f.chat, f.chatRemove);
     if (isBool(f.telegramAlerts) && f.telegramAlerts !== s.telegram_alerts) c.telegram_alerts = f.telegramAlerts;
     if (isBool(f.telegramCommands) && f.telegramCommands !== s.telegram_commands) c.telegram_commands = f.telegramCommands;
-    return freeze({changes: c, count: Object.keys(c).length});
+    return freeze({changes: c, count: Object.keys(c).length, problems: problems, bad: bad});
   }
 
   // the choices of the watch's source and of the emails' summary writer: the labels are this page's own words; a test holds the values to the engine's own lists
@@ -357,12 +371,13 @@
   // or its inner spaces from an earlier one is the same name, and the limit is judged on what is left. The page sends this list, joined by commas (so a comma inside a name is flagged, not sent).
   function investorList(v) {
     var names = [], seen = [], comma = false;
+    if (unseen(v, true)) return freeze({names: [], tooMany: false, comma: false, invisible: true});
     (typeof v === "string" ? v : "").split(/[\r\n]+/).forEach(function (line) {
       var name = line.split(/\s+/).filter(function (x) { return x !== ""; }).join(" ");
       if (name.indexOf(",") >= 0) comma = true;
       if (name !== "" && seen.indexOf(name.toUpperCase()) < 0) { seen.push(name.toUpperCase()); names.push(name); }
     });
-    return freeze({names: names, tooMany: names.length > MAX_INVESTORS, comma: comma});
+    return freeze({names: names, tooMany: names.length > MAX_INVESTORS, comma: comma, invisible: false});
   }
   function watch(state) {
     var s = settingsOf(state), known = pull(SOURCES, s.market) || [];
@@ -372,10 +387,11 @@
         note: s.tradingview_allowed === false ? "Not available here: this copy is set as the server, which never calls TradingView." : ""}), needsReal: armedFile(state)});
   }
   function watchChanges(state, entered) {
-    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [];
+    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [], bad = [];
     if (typeof f.investors === "string") {
       var list = investorList(f.investors);
-      if (list.comma) problems.push("A name cannot contain a comma: the engine reads a comma as the end of a name.");
+      if (list.invisible) { addOnce(problems, UNSEEN); bad.push("investors"); }
+      else if (list.comma) problems.push("A name cannot contain a comma: the engine reads a comma as the end of a name.");
       else if (list.tooMany) problems.push("Follow at most " + MAX_INVESTORS + " investors. There are " + list.names.length + " here.");
       else if (list.names.join("\n") !== investorsOf(s).join("\n")) c.watch_investors = list.names.join(",");
     }
@@ -383,12 +399,12 @@
     if (isBool(f.bse) && f.bse !== s.bse_deals) c.bse_deals = f.bse;
     if (isBool(f.flows) && f.flows !== s.flows_breadth) c.flows_breadth = f.flows;
     if (isBool(f.tradingview) && s.tradingview_allowed !== false && f.tradingview !== s.tradingview_screener) c.tradingview_screener = f.tradingview;
-    return freeze({changes: c, count: Object.keys(c).length, problems: problems});
+    return freeze({changes: c, count: Object.keys(c).length, problems: problems, bad: bad});
   }
   // A time of day as the engine reads it (config.parse_hhmm): one or two digits, a colon, two digits, spaces around it allowed, hours up to 23 and minutes up to 59; written as HH:MM (what the
   // engine saves and reads back the same way). Anything else is null: the page asks for a better one and sends nothing.
   function timeOf(v) {
-    if (typeof v !== "string") return null;
+    if (typeof v !== "string" || unseen(v)) return null;
     var parts = v.trim().split(":");
     if (parts.length !== 2) return null;
     var h = parts.shift(), m = parts.shift();
@@ -404,19 +420,20 @@
         : s.digest_channel === false ? "No email address or webhook is set, so nothing is sent. Preview still works." : "", needsReal: armedFile(state)});
   }
   function flip(c, saved, entered, name, key) { var v = pull(entered, name); if (isBool(v) && v !== pull(saved, key)) put(c, key, v); }
-  function emailTime(c, problems, saved, entered, name, key) {
+  function emailTime(c, problems, bad, saved, entered, name, key) {
     var v = pull(entered, name);
     if (typeof v !== "string") return;
+    if (unseen(v)) { addOnce(problems, UNSEEN); bad.push(name); return; }
     var t = timeOf(v);
     if (t === null) problems.push("Enter the " + name + " time as hours and minutes, for example 09:00.");
     else if (t !== pull(saved, key)) put(c, key, t);
   }
   function emailsChanges(state, entered) {
-    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [];
+    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [], bad = [];
     flip(c, s, f, "morningOn", "digest_morning_on"); flip(c, s, f, "eveningOn", "digest_evening_on"); flip(c, s, f, "bulletin", "digest_bulletin"); flip(c, s, f, "charts", "digest_charts");
-    emailTime(c, problems, s, f, "morning", "digest_morning"); emailTime(c, problems, s, f, "evening", "digest_evening");
+    emailTime(c, problems, bad, s, f, "morning", "digest_morning"); emailTime(c, problems, bad, s, f, "evening", "digest_evening");
     if (typeof f.writer === "string" && f.writer !== s.digest_writer) c.digest_writer = f.writer;
-    return freeze({changes: c, count: Object.keys(c).length, problems: problems});
+    return freeze({changes: c, count: Object.keys(c).length, problems: problems, bad: bad});
   }
   function checks(state, view) {
     var s = settingsOf(state), lk = locks(state, view);
@@ -504,6 +521,6 @@
   }
 
   publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, headerOnly: headerOnly, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
-    budgetCard: budgetCard, PCT_CAP: PCT_CAP, MAX_INVESTORS: MAX_INVESTORS, timeOf: timeOf, investorList: investorList, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, pairs: pairs, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
+    budgetCard: budgetCard, PCT_CAP: PCT_CAP, MAX_INVESTORS: MAX_INVESTORS, timeOf: timeOf, unseen: unseen, investorList: investorList, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, pairs: pairs, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
     emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, dialogFor: dialogFor, outcome: outcome}));
 })();

@@ -1,5 +1,5 @@
 {
- "_about": "Strings typed into the Settings boxes, run through the engine (config.parse_hhmm, config.parse_investors) by a Python test and through the page's model by the Node harness; the two must read each one the same way. A time may carry 'pageStricter' (the page refuses it though the engine reads it: only digits that are not 0-9); an investors text may carry 'comma' (the page refuses a comma inside a name, because it sends a comma list).",
+ "_about": "Strings typed into the Settings boxes, run through the engine (config.parse_hhmm, config.parse_investors) by a Python test and through the page's model by the Node harness; the two must read each one the same way, except where the page is stricter, and each of those says why. A time may carry 'pageStricter': 'digits' (the page refuses digits that are not 0-9, which the engine reads) or 'invisible' (the page refuses a character that cannot be seen: a control character U+0000-U+001F, U+007F-U+009F, U+FEFF, U+200B-U+200F, U+2028-U+202F or U+2060; the engine strips some of them, keeps others and reads the rest differently from a browser). An investors text may carry 'comma' (the page refuses a comma inside a name, because it sends a comma list) or 'invisible' (the same refusal; the one newline that ends a line is allowed, a lone carriage return or a tab is not).",
  "times": [
   {
    "text": "09:00"
@@ -17,7 +17,8 @@
    "text": " 08:05 "
   },
   {
-   "text": "\t09:30\n"
+   "text": "\t09:30\n",
+   "pageStricter": "invisible"
   },
   {
    "text": "8:5"
@@ -86,7 +87,8 @@
    "text": "1:000"
   },
   {
-   "text": "09:00\n10:00"
+   "text": "09:00\n10:00",
+   "pageStricter": "invisible"
   },
   {
    "text": "07:7"
@@ -98,18 +100,65 @@
    "text": "19:45"
   },
   {
-   "text": "٨:٠٥",
-   "pageStricter": true
+   "text": "\u0668:\u0660\u0665",
+   "pageStricter": "digits"
   },
   {
-   "text": "０８:０５",
-   "pageStricter": true
+   "text": "\uff10\uff18:\uff10\uff15",
+   "pageStricter": "digits"
   },
   {
-   "text": "08:05 "
+   "text": "08:05\u2003"
   },
   {
-   "text": " 08:05"
+   "text": "\u00a008:05"
+  },
+  {
+   "text": "\u200b08:05",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "08:\u200b05",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "\ufeff08:05",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "08:05\u2028",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "\u206008:05",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "08:05\u0085",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "\u001c08:05",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "08\u200f:05",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "08:05\u007f",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "08:05\u0000",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "08:05\u202f",
+   "pageStricter": "invisible"
+  },
+  {
+   "text": "08:05\u00a0"
   }
  ],
  "investors": [
@@ -117,7 +166,8 @@
    "text": "Sample One\nSample Two"
   },
   {
-   "text": "Sample   One\nSample\tTwo"
+   "text": "Sample   One\nSample\tTwo",
+   "invisible": true
   },
   {
    "text": "Sample One\nSAMPLE  ONE\nsample one"
@@ -126,7 +176,8 @@
    "text": "A\n\n\nB"
   },
   {
-   "text": "A\rB\r\nC"
+   "text": "A\rB\r\nC",
+   "invisible": true
   },
   {
    "text": "  \n \n"
@@ -144,16 +195,16 @@
    "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample Name 10\nSample  Name 1\nSAMPLE NAME 2"
   },
   {
-   "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample Name   10"
+   "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample\u00a0Name   10"
   },
   {
    "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample Name 10\nSample Name 11\nSample Name   1"
   },
   {
-   "text": "straße\nSTRASSE"
+   "text": "stra\u00dfe\nSTRASSE"
   },
   {
-   "text": "ı\nI"
+   "text": "\u0131\nI"
   },
   {
    "text": "Sample One, Sample Two",
@@ -162,6 +213,45 @@
   {
    "text": "A,B",
    "comma": true
+  },
+  {
+   "text": "Sample\u200bOne",
+   "invisible": true
+  },
+  {
+   "text": "Sample\u0085One",
+   "invisible": true
+  },
+  {
+   "text": "\ufeffSample One",
+   "invisible": true
+  },
+  {
+   "text": "Sample\u001cOne",
+   "invisible": true
+  },
+  {
+   "text": "Sample One\u2028Sample Two",
+   "invisible": true
+  },
+  {
+   "text": "Sample\u2060One",
+   "invisible": true
+  },
+  {
+   "text": "Sample\u007fOne",
+   "invisible": true
+  },
+  {
+   "text": "Sample\u0000One",
+   "invisible": true
+  },
+  {
+   "text": "Sample One\nSample\u202fTwo",
+   "invisible": true
+  },
+  {
+   "text": "Sample One\nSample\u00a0Two\nSample\u2003Three"
   }
  ]
 }

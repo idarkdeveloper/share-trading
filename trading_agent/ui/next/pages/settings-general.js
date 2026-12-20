@@ -239,7 +239,7 @@
     var st = isObj(state.settings) ? state.settings : {};
     var summary = res.count === 0 ? "Nothing is changed." : "Will change when you save: " + list + ".";
     var sig = JSON.stringify([card, view, maskedChanges(pairs), problems, [st.real_orders_persisted, st.auto_trade_persisted, st.auto_trade_mixed, st.mode], state.live_orders]);
-    return {available: true, shown: view, changes: res.changes, count: res.count, problems: problems, summary: summary, list: list, needsReal: view.needsReal === true, can: res.count > 0 && problems.length === 0,
+    return {available: true, shown: view, changes: res.changes, count: res.count, problems: problems, bad: Array.isArray(res.bad) ? res.bad : [], summary: summary, list: list, needsReal: view.needsReal === true, can: res.count > 0 && problems.length === 0,
       why: problems.length > 0 ? problems.join(" ") : "nothing is changed.", sig: sig, hold: secretsTyped(gen)};
   }
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : "Not known"; }
@@ -280,6 +280,7 @@
     SWITCHES.filter(function (s) { return s.card === card; }).forEach(function (s) { paintSwitch(ix, s, savedIn(v, s.key), gen, off, s.key === "tradingview_screener" && v.tradingview.disabled === true); });
     setText(ix, card + "-summary", sm.summary); setText(ix, card + "-problems", sm.problems.join(" "));
     setOff(action(ix, card + "-save"), off || sm.can !== true);
+    fieldsOfCard(card).forEach(function (name) { var box = field(ix, name); if (box) box.setAttribute("aria-invalid", sm.bad.indexOf(name) >= 0 ? "true" : "false"); });   // a box whose text holds a character that cannot be seen is named to a screen reader too
     if (card === "alerts") {
       fillText(ix, "email", v.email, touched);
       var removes = Array.isArray(gen.removes) ? gen.removes : [];
