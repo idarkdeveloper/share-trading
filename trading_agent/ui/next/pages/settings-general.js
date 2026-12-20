@@ -76,7 +76,7 @@
   }
   function secretHtml(s) {
     return '<div class="st-field"><label class="st-label" for="st-f-' + s.name + '">' + s.label + '</label><p class="st-help" id="st-h-' + s.name + '">' + s.help + '</p><p class="st-now" id="st-n-' + s.name + '" data-role="' + s.name + '-now"></p>' +
-      '<input type="password" class="st-input" id="st-f-' + s.name + '" data-field="' + s.name + '" autocomplete="off" spellcheck="false" maxlength="300" aria-describedby="st-h-' + s.name + " st-n-" + s.name + '">' +
+      '<input type="password" class="st-input" id="st-f-' + s.name + '" data-field="' + s.name + '" autocomplete="new-password" spellcheck="false" maxlength="300" aria-describedby="st-h-' + s.name + " st-n-" + s.name + '">' +
       '<button type="button" class="st-back st-remove" data-remove="' + s.name + '" aria-pressed="false" aria-describedby="st-n-' + s.name + '">Remove ' + s.noun + '</button><p class="st-sg-will" data-role="will-' + s.name + '" aria-live="polite"></p></div>';
   }
   function switchHtml(s) {
@@ -171,6 +171,10 @@
   function clearSecrets(root) {
     if (root === null || root === undefined) return;
     root.querySelectorAll("[data-field]").forEach(function (n) { if (secretOf(n.getAttribute("data-field")) !== undefined) n.value = ""; });
+  }
+  // true when a secret box holds any text (nothing of it is read out: only whether there is some)
+  function hasTypedSecret(root) {
+    return fieldsOf(root).some(function (f) { return secretOf(f.name) !== undefined && f.value !== ""; });
   }
   function cardOfField(name) { var f = FIELDS.filter(function (x) { return x.names.indexOf(name) >= 0; }).pop(); return f === undefined ? null : f.card; }
   function fieldsOfCard(card) { var f = FIELDS.filter(function (x) { return x.card === card; }).pop(); return f === undefined ? [] : f.names; }
@@ -364,6 +368,6 @@
     return {ok: false, subject: "", text: "", message: {text: text, tone: "warning"}};
   }
 
-  publish("SettingsGeneral", Object.freeze({ALERTS: ALERTS, WATCH: WATCH, EMAILS: EMAILS, LOOK: LOOK, CARDS: CARDS, cardHtml: cardHtml, paint: paint, model: model, asks: asks, fieldsOf: fieldsOf, clearSecrets: clearSecrets, cardOfField: cardOfField, fieldsOfCard: fieldsOfCard,
+  publish("SettingsGeneral", Object.freeze({ALERTS: ALERTS, WATCH: WATCH, EMAILS: EMAILS, LOOK: LOOK, CARDS: CARDS, cardHtml: cardHtml, paint: paint, model: model, asks: asks, fieldsOf: fieldsOf, clearSecrets: clearSecrets, hasTypedSecret: hasTypedSecret, cardOfField: cardOfField, fieldsOfCard: fieldsOfCard,
     switchKeys: switchKeys, secretNames: secretNames, cardOfSwitch: cardOfSwitch, cardOfSecret: cardOfSecret, savedSwitch: savedSwitch, savedSecret: savedSecret, look: look, setLook: setLook, previewShown: previewShown, previewFailed: previewFailed}));
 })();

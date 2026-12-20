@@ -77,6 +77,7 @@
   var WAITING_OTHER = "Another change is still being sent. Wait for the answer.";
   var UNSHOWN = "The answer could not be shown. The change may have been sent: reload the page to see what the engine says.";
   var UNCHECKED = "Nothing was sent: the page could not check the change. Reload the page.";
+  var SECRETS_CLEARED = "What you typed in the secret boxes was cleared. Type it again if you still want it saved.";
   var TYPED_CHANGED = "Nothing was sent: what you typed changed while you were asked. Check it, then press Save again.";
   var PREVIEW_WAIT = "A preview is still being built. Wait for the answer.";
   var PREVIEW_UNSHOWN = "The preview could not be shown. Nothing is saved by a preview.";
@@ -183,12 +184,21 @@
       focusBack(job);
     }
     // a general card's answer is in: what was typed as a secret does not stay in its box, whatever the answer was
-    function afterAnswer(job) { if (job.general === true && root !== null) Gen.clearSecrets(root); }
+    function afterAnswer(job) { try { if (job.general === true && root !== null) Gen.clearSecrets(root); } catch (e) { /* it is tried again on the other way out of the answer */ } }
     // what was typed, picked or marked for removal on a card is dropped once the engine may have saved it (the card then shows what the engine says): the boxes follow the saved values again
     function resetCard(card) {
       touched = touched.filter(function (n) { return Gen.cardOfField(n) !== card; });
       swPicks = swPicks.filter(function (p) { return Gen.cardOfSwitch(p.key) !== card; });
       if (card === "alerts") removes = [];
+    }
+    // a refusal made before anything was sent (the dialog was cancelled, or the engine's settings or what was typed changed): a secret typed in a box does not stay there, and the card says so
+    function forget(job, text) {
+      if (job.general !== true || root === null) return text;
+      var had = true;
+      try { had = Gen.hasTypedSecret(root); } catch (e) { /* if that cannot be told, the words say it was cleared */ }
+      try { Gen.clearSecrets(root); } catch (e) { /* the boxes are emptied again after any answer */ }
+      touched = touched.filter(function (n) { return Gen.secretNames().indexOf(n) < 0; });
+      return had ? text + " " + SECRETS_CLEARED : text;
     }
     function changed(job, a) { return a.can !== true ? "Nothing was sent: " + a.why : "Nothing was sent: the engine's settings changed while you looked. The card shows what the engine says now; press it again if you still want this."; }
     function tell(text, tone) { try { deps.toast(text, toastTone(tone)); } catch (e) { /* a toast never stops the page */ } }
@@ -210,21 +220,21 @@
         if (!live()) return null;
         if (ok !== "ok") { stop(job, ok === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read just now. Use Try again on the card.", "warning"); return null; }
         var a = job.build(ctx());
-        if (a.can !== true || a.sig !== shown.sig) { stop(job, changed(job, a)); return null; }
-        if (a.hold !== shown.hold) { stop(job, TYPED_CHANGED); return null; }
+        if (a.can !== true || a.sig !== shown.sig) { stop(job, forget(job, changed(job, a))); return null; }
+        if (a.hold !== shown.hold) { stop(job, forget(job, TYPED_CHANGED)); return null; }
         var entries = a.asks !== undefined ? a.asks : a.ask === null ? [] : [{key: "one", options: a.ask}];
         if (entries.length === 0) return sendIt(job, a, false, g, []);
         asking = true; paint();
         return askAll(entries).then(function (said) {
           asking = false; asked = job;
           if (!live()) return null;
-          if (said === null) { stop(job, "Nothing was sent.", "none"); return null; }
+          if (said === null) { stop(job, forget(job, "Nothing was sent."), "none"); return null; }
           return fresh(job, a.needsState).then(function (ok2) {
             if (!live()) return null;
             if (ok2 !== "ok") { stop(job, ok2 === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read after the confirmation. Use Try again on the card.", "warning"); return null; }
             var b = job.build(ctx());
-            if (b.can !== true || b.sig !== a.sig) { stop(job, changed(job, b)); return null; }
-            if (b.hold !== a.hold) { stop(job, TYPED_CHANGED); return null; }
+            if (b.can !== true || b.sig !== a.sig) { stop(job, forget(job, changed(job, b))); return null; }
+            if (b.hold !== a.hold) { stop(job, forget(job, TYPED_CHANGED)); return null; }
             return sendIt(job, b, said.some(function (x) { return x.typed === true; }), g, said);   // a word was typed only if a confirmation had one and answered yes
           });
         });
@@ -262,8 +272,8 @@
       function cancelWords(res, answer) { return b.okText !== undefined && res.tone === "profit" && isObj(answer) && answer.applied === true ? {tone: res.tone, text: b.okText, reread: res.reread, askWord: res.askWord} : res; }
       // a request that resolved is an answer the engine gave; one that rejected is a failure, and only that kind can be a refusal made before anything was sent: the two never share a path
       return Promise.resolve(p).then(function (answer) { return cancelWords(Model.outcome(answer, deps.now(), true), answer); }, function (failure) { return Model.outcome(failure, deps.now(), false); }).then(function (res) {
+        afterAnswer(job);   // first, so that nothing after it (the words, the drawing) can leave a secret in its box
         release(res);
-        afterAnswer(job);
         if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
         busy = null;
         if (res.tone === "profit") picked = null;

@@ -1917,10 +1917,10 @@ check("T18 alerts: a typed secret is in no text the page or the service writes (
     r.leave();
   }
 }, 120000);
-check("T18 alerts: a secret typed and then the dialog stopped: nothing is sent; the secret is still only in its box, not in the dialog's rows; leaving the page leaves nothing", async () => {
+check("T18 alerts: a secret typed and then the dialog stopped: nothing is sent; the secret is not in the dialog's rows and is cleared from its box; leaving the page leaves nothing", async () => {
   const r = pageRig({state: "state_armed", answers: [false]}); await r.render(); await typeIn(r, fld(AL, "token"), SECRET); await typeIn(r, fld(AL, "chat"), SECRET + "2");
   const hits = await leaks(SECRET, async () => { await r.click(SAVES.alerts); }); assert.deepStrictEqual(hits, []); assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0);
-  assert.ok(!JSON.stringify(r.asks).includes(SECRET)); assert.strictEqual(r.msg("alerts"), "Nothing was sent."); r.leave(); assert.ok(!r.root.innerHTML.includes(SECRET));
+  assert.ok(!JSON.stringify(r.asks).includes(SECRET)); assert.strictEqual(r.msg("alerts"), "Nothing was sent. " + CLEARED); r.leave(); assert.ok(!r.root.innerHTML.includes(SECRET));
   const again = pageRig({state: "state_armed"}); await again.render(); assert.ok(!inputValues(again).includes(SECRET)); again.leave();
 });
 check("T18 alerts: the engine's own words are shown as they are: a bad email, a bad webhook, a warning after the file was saved, a refusal (403), the word REAL asked for", async () => {
@@ -2548,6 +2548,44 @@ check("T17 page: two pages alive at once, both through their dialogs: only ONE r
   gates[0](true); await settle(); assert.strictEqual(a.sent.length, 1, "the first page's request is out and not answered"); gates[1](true); await settle();
   assert.strictEqual(a.sent.length + b.sent.length, 1, "the second page sent nothing"); assert.ok(/^Nothing was sent: another change is still being sent\./.test(b.msg("safeguards")), b.msg("safeguards"));
   a.held.send.release(); await settle(); a.leave(); b.leave();
+});
+
+// ---- fix round (task 18): secrets, autofill ----
+const SECRET_NAMES = ["webhook", "heartbeat", "token", "chat"];
+const CLEARED = "What you typed in the secret boxes was cleared. Type it again if you still want it saved.";
+const typeSecrets = async (r) => { let k = 0; for (const n of SECRET_NAMES) await typeIn(r, fld(AL, n), SECRET + "-" + n + (k++)); };
+const boxValues = (r) => SECRET_NAMES.map((n) => r.q(fld(AL, n)).value);
+check("T18 fix: the four secret boxes are password boxes that tell the browser they hold a new secret (autocomplete new-password), so a saved login is never filled in and sent", async () => {
+  const r = pageRig({state: "state_plain"}); await r.render();
+  for (const n of SECRET_NAMES) { const b = r.q(fld(AL, n)); assert.strictEqual(b.getAttribute("type"), "password", n); assert.strictEqual(b.getAttribute("autocomplete"), "new-password", n); }
+  r.leave();
+});
+check("T18 fix: a typed secret does not stay in its box when the dialog is cancelled, when the engine's settings changed while you looked, or when what you typed changed while you were asked; the card says so in words, and nothing is sent", async () => {
+  const open = async (o) => { const r = pageRig(Object.assign({state: "state_armed"}, o)); await r.render(); await typeSecrets(r); return r; };
+  const cancelled = await open({answers: [false]}); await cancelled.click(SAVES.alerts);
+  const changed = await open({answers: [() => { changed.eng.state.settings.notify_email_to = "someone@example.invalid"; return true; }]}); await typeIn(changed, fld(AL, "email"), "armed@example.com"); await changed.click(SAVES.alerts);
+  const retyped = await open({answers: [() => { retyped.q(fld(AL, "token")).value = SECRET + "-other"; return true; }]}); await retyped.click(SAVES.alerts);
+  const early = await open({state: "state_plain"}); await typeIn(early, fld(AL, "email"), "armed@example.com"); UNDER18.alerts[Object.keys(UNDER18.alerts)[0]](early.eng); await early.click(SAVES.alerts);
+  for (const [what, r] of [["dialog cancelled", cancelled], ["engine changed under the dialog", changed], ["typed text changed under the dialog", retyped], ["engine changed before the dialog", early]]) {
+    assert.strictEqual(r.sent.length, 0, what); assert.deepStrictEqual(boxValues(r), ["", "", "", ""], what + ": every secret box is empty");
+    assert.ok(r.msg("alerts").endsWith(CLEARED), what + ": " + r.msg("alerts")); assert.ok(/^Nothing was sent/.test(r.msg("alerts")), what);
+    assert.deepStrictEqual(shownEverywhere(r, SECRET), [], what + ": no secret in any text"); r.leave();
+  }
+  // with no secret typed the words do not claim anything was cleared
+  const plain = pageRig({state: "state_armed", answers: [false]}); await plain.render(); await typeIn(plain, fld(AL, "email"), "armed@example.com"); await plain.click(SAVES.alerts);
+  assert.strictEqual(plain.msg("alerts"), "Nothing was sent."); assert.strictEqual(plain.q(fld(AL, "email")).value, "armed@example.com", "the email stays to be pressed again"); plain.leave();
+});
+check("T18 fix: the secret boxes are emptied even when wording or drawing the answer throws (the request itself went out once)", async () => {
+  const proto = createDom().El.prototype, orig = proto.setAttribute;
+  try {
+    // drawing throws as soon as the answer is in
+    let boom = false; const r = pageRig({state: "state_plain", answer: () => { boom = true; return body("save_ok"); }}); await r.render(); await typeSecrets(r);
+    proto.setAttribute = function (k, v) { if (boom) throw new Error("drawing broke (invented)"); return orig.call(this, k, v); };
+    await r.click(SAVES.alerts); assert.strictEqual(r.sent.length, 1); assert.deepStrictEqual(boxValues(r), ["", "", "", ""], "drawing threw"); r.leave();
+  } finally { proto.setAttribute = orig; }
+  // wording the answer throws
+  const w = pageRig({state: "state_plain", answer: () => ({get ok() { throw new Error("wording broke (invented)"); }, get applied() { throw new Error("wording broke (invented)"); }, get status() { throw new Error("wording broke (invented)"); }, get error() { throw new Error("wording broke (invented)"); }})});
+  await w.render(); await typeSecrets(w); await w.click(SAVES.alerts); assert.strictEqual(w.sent.length, 1); assert.deepStrictEqual(boxValues(w), ["", "", "", ""], "wording threw"); w.leave();
 });
 
 (async () => {
