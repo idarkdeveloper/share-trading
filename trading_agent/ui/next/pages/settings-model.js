@@ -91,14 +91,18 @@
     return rows !== null && rows.length > 0 && rows.every(function (r) { return r.on === null; });
   }
   var UNREADABLE = "Every saved safeguard is 'not known', so this page cannot tell what that would do.";
+  // the saved file could not be read: whatever would add risk is off until it can be (the same standing rule as a stop). The two older locks (automatic on, a safeguard off) keep their own words.
+  var FILE_OFF = "The saved settings could not be read, so this is off until they can be.";
   function locksFor(stop, bad, header) {
     function lock(what, needsFile) { return stopWords(stop, what, header) || (needsFile && bad ? UNREADABLE : null); }
-    return freeze({stop: stop, autoOn: lock("Switching automatic trading on", true), enable: lock("Enabling real orders", false), raiseBudget: lock("Raising the budget", false),
-      raiseMaxOrder: lock("Raising the per-order limit", false), safeguardOff: lock("Switching a safeguard off", true), runCheck: lock("Running the pre-market check", false), forget: lock("Forgetting seen deals", false)});
+    function lockFile(what) { return stopWords(stop, what, header) || (bad ? FILE_OFF : null); }
+    return freeze({stop: stop, autoOn: lock("Switching automatic trading on", true), enable: lockFile("Enabling real orders"), raiseBudget: lockFile("Raising the budget"),
+      raiseMaxOrder: lockFile("Raising the per-order limit"), safeguardOff: lock("Switching a safeguard off", true), runCheck: lock("Running the pre-market check", false), forget: lock("Forgetting seen deals", false)});
   }
   function locks(state, view) { return locksFor(stopState(state, view), fileUnreadable(state), headerOnly(state, view)); }
   // the cards that are given the approvals answer but no settings state know only the shell's view: stopped, running (known and not stopped), or not known
-  function viewLocks(view) { return locksFor(isObj(view) && view.halted === true ? "stopped" : isObj(view) && view.known === true ? "running" : "unknown", false, isObj(view) && view.header === true); }
+  // (bad: the settings state was read and says the saved file could not be read; false when the state was not read at all, which has its own lock)
+  function viewLocks(view, bad) { return locksFor(isObj(view) && view.halted === true ? "stopped" : isObj(view) && view.known === true ? "running" : "unknown", bad === true, isObj(view) && view.header === true); }
 
   // ---- real orders: what the engine says about them ----------------------------------------------------------------------------------------
   // true when any of the engine's flags says real orders can be on; false only when the saved file and the running engine both say no; else null (not known)
@@ -162,8 +166,8 @@
     var list = isObj(card) && Array.isArray(card.criteria) ? card.criteria : [];
     return list.filter(isObj).map(function (c) { return {name: text(c.name) || NA, ok: c.ok === true ? true : c.ok === false ? false : null, word: c.ok === true ? "Met" : c.ok === false ? "Not met" : NA, text: text(c.text) || ""}; });
   }
-  function enableCard(approvals, view) {
-    var lk = viewLocks(view);
+  function enableCard(approvals, view, fileBad) {
+    var lk = viewLocks(view, fileBad);
     function card0(state, why) { return freeze({state: state, criteria: [], canEnable: false, canDisable: false, why: why, liveLine: ""}); }
     if (!isObj(approvals)) return card0("error", "The approvals state could not be read.");
     if (approvals.on === false) return card0("off", OFF_LINE);
@@ -246,8 +250,8 @@
   var RAISES = "Raising the budget or the per-order limit";
   var NO_CANCEL_BUDGET = "This raise cannot be cancelled from here because the budget is not a whole number of rupees. Lower the budget to cancel it, or wait.";
   var NO_CANCEL_PCT = "This raise cannot be cancelled from here because the limit has more than two decimal places. Lower the limit to cancel it, or wait.";
-  function budgetCard(approvals, view, typed, now, stateWhy) {
-    var a = isObj(approvals) ? approvals : {}, b = isObj(a.budget) ? a.budget : null, t = isObj(typed) ? typed : {}, lk = viewLocks(view);
+  function budgetCard(approvals, view, typed, now, stateWhy, fileBad) {
+    var a = isObj(approvals) ? approvals : {}, b = isObj(a.budget) ? a.budget : null, t = isObj(typed) ? typed : {}, lk = viewLocks(view, fileBad);
     var unread = text(stateWhy) !== null && lk.stop !== "stopped" ? stateWhy : null;   // (a stop is the more telling reason; it is said first)
     var rb = unread !== null ? unread : lk.raiseBudget, rm = unread !== null ? unread : lk.raiseMaxOrder;
     var shut = a.on === false ? OFF_LINE : a.on !== true ? "The approvals state could not be read." : b === null ? "The budget could not be read." : text(b.unreadable);
@@ -273,7 +277,7 @@
       cancelRaise: pr !== null && !blockedBudget, cancelMaxOrderRaise: pm !== null && !blockedPct, cancelAmount: pr !== null && !blockedBudget && isNum(b.budget) ? b.budget : null, cancelPct: pm !== null && !blockedPct && isNum(b.max_order_pct) ? b.max_order_pct : null,
       noCancelBudget: blockedBudget ? NO_CANCEL_BUDGET : null, noCancelMaxOrder: blockedPct ? NO_CANCEL_PCT : null,
       notes: notes, raiseLocks: freeze({budget: rb, maxOrder: rm}),
-      lockLine: !known ? "" : lk.stop === "stopped" ? stopWords("stopped", RAISES) : unread !== null ? unread : stopWords(lk.stop, RAISES, isObj(view) && view.header === true) || ""   // both raises are off for the same reason: said once
+      lockLine: !known ? "" : lk.stop === "stopped" ? stopWords("stopped", RAISES) : unread !== null ? unread : stopWords(lk.stop, RAISES, isObj(view) && view.header === true) || (fileBad === true ? FILE_OFF : "")   // both raises are off for the same reason: said once
     });
   }
 
@@ -581,7 +585,7 @@
     return result("warning", "The engine answered, but this page did not understand the answer. It reads the engine again.", true);
   }
 
-  publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, headerOnly: headerOnly, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
+  publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, fileUnreadable: fileUnreadable, FILE_OFF: FILE_OFF, stopState: stopState, headerOnly: headerOnly, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
     budgetCard: budgetCard, PCT_CAP: PCT_CAP, MAX_INVESTORS: MAX_INVESTORS, timeOf: timeOf, unseen: unseen, investorList: investorList, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, pairs: pairs, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
     emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, connections: connections, integration: integration, dialogFor: dialogFor, outcome: outcome}));
 })();

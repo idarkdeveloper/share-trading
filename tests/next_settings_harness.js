@@ -410,7 +410,7 @@ function everything(st, ap, view) {
 
 check("model: the public functions are exactly these, and the model is frozen", () => {
   assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "headerOnly", "locks", "orderMode", "outcome", "pairs",
-    "PCT_CAP", "MAX_INVESTORS", "investorList", "timeOf", "unseen", "connections", "integration", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
+    "PCT_CAP", "MAX_INVESTORS", "FILE_OFF", "fileUnreadable", "investorList", "timeOf", "unseen", "connections", "integration", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
   assert.ok(Object.isFrozen(M));
   assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
 });
@@ -792,7 +792,7 @@ check("every card asks for REAL when real orders are on and automatic is mixed (
 });
 check("the 'not known' rows say what the engine says (not the same on every machine, or not known); only the engine's own null auto_trade_mixed (state_unreadable_env) lets the Order mode note say the file could not be read", () => {
   for (const k of ["state_mixed", "state_unreadable_env"]) for (const r of M.safeguards(fx(k), RUN, {}).rows) if (r.on === null) assert.deepStrictEqual([r.word, r.detail], ["Not known", "Not the same on every machine, or not known"], k);
-  for (const s of STATES) for (const t of strings(everything(fx(s), fx("appr_live"), RUN))) assert.ok(!/could not be read/i.test(t) || /budget|approvals state/i.test(t) || (s === "state_unreadable_env" && /^The saved \.env could not be read, so the saved setting is not known\.$/.test(t)), s + ": " + t);
+  for (const s of STATES) for (const t of strings(everything(fx(s), fx("appr_live"), RUN))) assert.ok(!/could not be read/i.test(t) || /budget|approvals state/i.test(t) || (s === "state_unreadable_env" && /^The saved \.env could not be read, so the saved setting is not known\.$/.test(t)) || (s === "state_unreadable_env" && t === M.FILE_OFF), s + ": " + t);
 });
 check("the real-orders dialog says 'on or could not be confirmed off', never 'are switched on'", () => {
   const b = M.dialogFor("real", RUN).body; assert.ok(/are on or could not be confirmed off/.test(b), b); assert.ok(!/switched on/i.test(b));
@@ -3209,6 +3209,54 @@ check("FINAL 1 Telegram: the sentence is in the signature: a card whose sentence
   const a = Gen.model("alerts", {state: fx("state_plain"), gen: {fields: [], touched: [], picks: [{key: "telegram_commands", want: true, was: false}], removes: []}, busy: null, stopView: RUN, errors: {}});
   const b = Gen.model("alerts", {state: fx("state_plain"), gen: {fields: [], touched: [], picks: [], removes: []}, busy: null, stopView: RUN, errors: {}});
   assert.notStrictEqual(a.sig, b.sig); assert.ok(a.sig.includes("Telegram"), "the pick shows in the signature");
+});
+
+
+// ---- FINAL 2: a saved file that cannot be read locks Enable and both raises (with automatic on and safeguard off, which were locked already) ----
+const FILE_OFF = "The saved settings could not be read, so this is off until they can be.";
+const FBX = '[data-field="budget"]', FPX = '[data-field="pct"]', FBS = '[data-action="budget-save"]', FPS = '[data-action="max-save"]', FEN = '[data-action="enable"]';
+check("FINAL 2 model: with the saved file unreadable Enable, a budget raise and a per-order raise are locked in words; lowering, disabling and cancelling are not", () => {
+  const un = fx("state_unreadable_env"), ap = fx("appr_dry_green"), lk = M.locks(un, RUN);
+  for (const k of ["enable", "raiseBudget", "raiseMaxOrder"]) assert.strictEqual(lk[k], FILE_OFF, k);
+  assert.ok(/Every saved safeguard/.test(lk.autoOn) && /Every saved safeguard/.test(lk.safeguardOff), "the two old locks keep their words");
+  assert.strictEqual(M.enableCard(ap, RUN, M.fileUnreadable(un)).canEnable, false); assert.strictEqual(M.enableCard(ap, RUN, M.fileUnreadable(un)).why, FILE_OFF);
+  assert.strictEqual(M.enableCard(ap, RUN, M.fileUnreadable(fx("state_plain"))).canEnable, true, "a readable file does not lock it");
+  const live = M.enableCard(fx("appr_live"), RUN, true); assert.strictEqual(live.canDisable, true, "Back to the practice run stays allowed");
+  const B = (b, p) => M.budgetCard(ap, RUN, {budget: b, pct: p}, NOW, null, true);
+  assert.deepStrictEqual([B("30000").budgetCheck.ok, B("30000").budgetCheck.message], [false, FILE_OFF]); assert.deepStrictEqual([B(undefined, "8").pctCheck.ok, B(undefined, "8").pctCheck.message], [false, FILE_OFF]);
+  assert.strictEqual(B("10000").budgetCheck.ok, true, "lowering is allowed"); assert.strictEqual(B(undefined, "2").pctCheck.ok, true); assert.strictEqual(B().lockLine, FILE_OFF);
+  assert.strictEqual(M.budgetCard(ap, RUN, {budget: "30000"}, NOW, null, false).budgetCheck.ok, true);
+  assert.strictEqual(M.budgetCard(ap, STOP, {budget: "30000"}, NOW, null, true).budgetCheck.message, M.locks(fx("state_halted"), STOP).raiseBudget, "a stop is said first");
+});
+check("FINAL 2 page: state_unreadable_env + appr_dry_green: Enable and both raises show the line, are off, and a forced click sends nothing and opens no dialog; lowering still goes", async () => {
+  const r = pageRig({state: "state_unreadable_env", approvals: "appr_dry_green", answers: [true, true, true]}); await r.render();
+  assert.ok(r.q(FEN).disabled); assert.strictEqual(r.text('[data-role="enable-why"]'), FILE_OFF); r.q(FEN).fire("click"); await settle();
+  await typeIn(r, FBX, "30000"); await typeIn(r, FPX, "8");
+  assert.ok(r.q(FBS).disabled && r.q(FPS).disabled); assert.ok(r.all().includes(FILE_OFF)); assert.strictEqual(r.text('[data-role="budget-check"]'), FILE_OFF); assert.strictEqual(r.text('[data-role="pct-check"]'), FILE_OFF);
+  r.q(FBS).fire("click"); r.q(FPS).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0);
+  await typeIn(r, FBX, "10000"); await typeIn(r, FPX, "2"); assert.ok(!r.q(FBS).disabled && !r.q(FPS).disabled, "lowering is allowed");
+  await r.click(FBS); assert.deepStrictEqual(r.sent.map((x) => [x.path, x.body]), [["/api/approvals/budget", {budget: 10000}]]); r.leave();
+  const q = pageRig({state: "state_unreadable_env", approvals: "appr_dry_green", answers: [true]}); await q.render(); await typeIn(q, FPX, "2"); await q.click(FPS); assert.strictEqual(q.sent.length, 1); assert.deepStrictEqual(q.sent[0].body, {pct: 2}); q.leave();
+  const l = pageRig({state: "state_unreadable_env", approvals: "appr_live", answers: [true], answer: () => ({live_enabled: false, mode: "dry"})}); await l.render(); assert.ok(!l.q('[data-action="disable"]').disabled); await l.click('[data-action="disable"]');
+  assert.strictEqual(l.sent.length, 1, "Back to the practice run is not locked"); l.leave();
+});
+check("FINAL 2 page: a state that cannot be read at all keeps its own lock, and a readable file locks nothing", async () => {
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green"}); r.eng.failState = {status: 500, message: "The engine answered with an error (500)."}; await r.render();
+  assert.ok(r.q(FEN).disabled && r.text('[data-role="enable-why"]').includes("could not be read"), r.text('[data-role="enable-why"]')); r.leave();
+  const ok = pageRig({state: "state_plain", approvals: "appr_dry_green"}); await ok.render(); assert.ok(!ok.q(FEN).disabled); assert.ok(!ok.all().includes(FILE_OFF)); ok.leave();
+});
+check("FINAL 2 page: a file that becomes unreadable while the dialog is open sends nothing (Enable, budget raise, per-order raise)", async () => {
+  const flip = (r) => () => { r.eng.state = clone(raw.state_unreadable_env); return true; };
+  const e = pageRig({state: "state_plain", approvals: "appr_dry_green", answers: [() => flip(e)()]}); await e.render(); await e.click(FEN);
+  assert.strictEqual(e.asks.length, 1); assert.strictEqual(e.sent.length, 0); assert.strictEqual(e.msg("enable"), "Nothing was sent: " + FILE_OFF); e.leave();
+  const b = pageRig({state: "state_plain", approvals: "appr_dry_green", answers: [() => flip(b)()]}); await b.render(); await typeIn(b, FBX, "30000"); await b.click(FBS);
+  assert.strictEqual(b.asks.length, 1); assert.strictEqual(b.sent.length, 0); assert.strictEqual(b.msg("budget"), "Nothing was sent: " + FILE_OFF); b.leave();
+  const p = pageRig({state: "state_plain", approvals: "appr_dry_green", answers: [() => flip(p)()]}); await p.render(); await typeIn(p, FPX, "8"); await p.click(FPS);
+  assert.strictEqual(p.asks.length, 1); assert.strictEqual(p.sent.length, 0); assert.strictEqual(p.msg("budget"), "Nothing was sent: " + FILE_OFF); p.leave();
+});
+check("FINAL 2 page: a lowering is sent even when the file becomes unreadable while its dialog is open", async () => {
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", answers: [() => { r.eng.state = clone(raw.state_unreadable_env); return true; }]}); await r.render(); await typeIn(r, FBX, "10000"); await r.click(FBS);
+  assert.strictEqual(r.sent.length, 1, "the safer change is not held back"); r.leave();
 });
 
 (async () => {

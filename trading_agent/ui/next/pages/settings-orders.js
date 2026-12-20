@@ -118,7 +118,7 @@
   function stopSeen(ctx) { return stoppedNow(ctx) ? {known: true, halted: true} : M.headerOnly(ctx.state, ctx.stopView) ? {known: false, halted: false, header: true} : ctx.stopView; }
   // a raise of risk needs a fresh read of the engine's state: when it was not read, Enable is off with the one plain reason, whatever the shell's view says (Back to the practice run is never held back by it)
   function enableModel(ctx) {
-    var ec = M.enableCard(ctx.approvals, stopSeen(ctx));
+    var ec = M.enableCard(ctx.approvals, stopSeen(ctx), M.fileUnreadable(ctx.state));   // (the fresh state's own word that the saved file could not be read)
     return isObj(ctx.state) || ec.canEnable !== true ? ec : Object.freeze(Object.assign({}, ec, {canEnable: false, why: STATE_OFF}));
   }
   // what a card showed, as a text: two readings with the same text would have shown the person the same thing and the same buttons
@@ -143,7 +143,7 @@
     return {budget: b !== null && typeof b.value === "string" ? b.value : "", pct: p !== null && typeof p.value === "string" ? p.value : ""};
   }
   function clearBox(root, field) { var n = root.querySelector('[data-field="' + (field === "pct" ? "pct" : "budget") + '"]'); if (n !== null) n.value = ""; }
-  function budgetModel(ctx) { return M.budgetCard(ctx.approvals, budgetView(ctx), ctx.typed, ctx.now, isObj(ctx.state) ? null : STATE_OFF); }
+  function budgetModel(ctx) { return M.budgetCard(ctx.approvals, budgetView(ctx), ctx.typed, ctx.now, isObj(ctx.state) ? null : STATE_OFF, M.fileUnreadable(ctx.state)); }
   // everything the card shows (the engine's figures, its notes and words, the raw budget block with its waiting raises and their times, both stops) plus what the press in question is about (its own check, or the cancel)
   function budgetSig(bm, ctx, about, raising) {
     var a = isObj(ctx.approvals) ? ctx.approvals : {}, v = isObj(ctx.stopView) ? [ctx.stopView.known, ctx.stopView.halted] : null, raise = raising === true;
