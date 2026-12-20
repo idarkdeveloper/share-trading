@@ -332,7 +332,8 @@ def test_canary_counts_passed_failed_and_skipped_separately(s):
     put(s.state_dir / integration.RESULT_FILE, result(at, [step(f"s{i}", skipped=True) for i in range(5)]))
     c = canary(s, MON_11)
     assert c["detail"] == "0 passed, 5 skipped" and "5/5" not in c["detail"]
-    assert integration.status_line(s.state_dir, MON_11, Cal())["text"] == "Integration: ok 08:35 · 0 passed, 5 skipped"
+    assert c["status"] != "ok" and c["error"] == "nothing was checked, so it has not passed"      # (owner, 2026-12-20: nothing checked is not a pass)
+    assert integration.status_line(s.state_dir, MON_11, Cal())["text"] == "Integration: nothing checked 08:35 · 0 passed, 5 skipped"
     put(s.state_dir / integration.RESULT_FILE, result(at, [step("a"), step("b", ok=False)] + [step(f"s{i}", skipped=True) for i in range(5)], ok=False))
     c = canary(s, MON_11)
     assert c["status"] == "failing" and c["detail"] == "1 failed, 1 passed, 5 skipped" and c["error"] == "failed: b"

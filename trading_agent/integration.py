@@ -631,14 +631,18 @@ def status_line(state_dir: Path, now: datetime, holidays: Any | None = None) -> 
         if _trading(d, holidays):
             age += 1
     failed = [str(s.get("name")) for s in res["steps"] if not s.get("ok")]
+    nothing = bool(res.get("ok")) and not failed and not really_passed(res)   # every step skipped, or no steps: not a pass
     if not res.get("ok"):
         level, text = "bad", f"Integration: failed {when} · {words}"
+    elif nothing:
+        level, text = "bad", f"Integration: nothing checked {when} · {words}"
     elif age > STALE_TRADING_DAYS:
         level, text = "bad", f"Integration: ok {when} · {words} · not run for {age} trading days"
     else:
         level, text = "ok", f"Integration: ok {when} · {words}"
-    title = ("Failed: " + ", ".join(failed)) if failed else "All live checks passed"
-    return {"level": level, "text": text, "title": title, "at": res["at"], "ok": bool(res.get("ok"))}
+    title = ("Failed: " + ", ".join(failed)) if failed else ("No step was really checked, so this is not a pass" if nothing
+                                                             else "All live checks passed")
+    return {"level": level, "text": text, "title": title, "at": res["at"], "ok": bool(res.get("ok")) and not nothing}
 
 
 # --------------------------------------------------------------------------- #

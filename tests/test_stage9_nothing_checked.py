@@ -105,3 +105,16 @@ def test_a_real_pass_reads_ok_as_before(s):
 def test_passed_needs_ok_and_at_least_one_step_that_really_passed(steps, ok, want):
     assert ig.really_passed(_result(steps, ok)) is want
     assert ig.really_passed(None) is False and ig.really_passed({}) is False
+
+
+@pytest.mark.parametrize("name", sorted(NOTHING))
+def test_the_dashboard_line_never_says_ok_for_a_run_in_which_nothing_was_checked(s, name):
+    _put(s, NOTHING[name])
+    line = ig.status_line(s.state_dir, MON_0930)
+    assert line["level"] == "bad" and line["ok"] is False
+    assert line["text"].startswith("Integration: nothing checked 08:30") and "ok" not in line["text"].split()
+    assert "0 passed" in line["text"] and line["title"] == "No step was really checked, so this is not a pass"
+    _put(s, [PASS, SKIP])
+    good = ig.status_line(s.state_dir, MON_0930)
+    assert good == {"level": "ok", "text": "Integration: ok 08:30 · 1 passed, 1 skipped", "title": "All live checks passed",
+                    "at": MON_0830.isoformat(timespec="seconds"), "ok": True}
