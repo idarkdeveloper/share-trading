@@ -754,7 +754,7 @@ async function health9Checks(page, st, width, fail) {
   const secs = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((s) => s.getAttribute('data-section')));
   const want = ['hl-summary', 'hl-watch', 'hl-canary', 'hl-sources', 'hl-groww'];
   if (JSON.stringify(secs.filter((x) => x !== 'hl-note')) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(secs)}`);
-  const buttons = await page.evaluate(() => [...document.querySelectorAll('#page button')].map((b) => b.textContent.trim()));
+  const buttons = await page.evaluate(() => [...document.querySelectorAll('#page button:not([data-tab])')].map((b) => b.textContent.trim()));   // (the two tabs are not controls of what the page reads)
   buttons.filter((b) => b !== 'Refresh' && b !== 'Try again').forEach((b) => fail(`an unexpected button on a page that only reads: ${b}`));
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page a, #page form, #page input, #page select, #page textarea, #page iframe, #page img, #page script')].map((e) => e.tagName));
   odd.forEach((t) => fail(`an element a page that only reads must not have: ${t}`));
@@ -3214,6 +3214,32 @@ async function h9FlowLeave(browser, base, problems) {
   const back = f.counts(n); if (back['/api/health'] !== 1 || back['/api/integration'] !== 1) f.fail(`coming back read health ${back['/api/health']} times and the pre-market check ${back['/api/integration']} times, not once each`);
   await f.close();
 }
+// the second tab (Settings): the Settings tab draws it and writes tab=settings, System health's own reads stop while it is shown and come back with the Health tab; an address with tab=settings opens it
+// straight; nothing but GETs leave (the handler fails any other request). The Settings page's own flows and pictures are the --stage9s check.
+async function h9FlowTabs(browser, base, problems) {
+  const f = await h9Open(browser, base, problems, 'tabs');
+  await f.page.click('button[data-tab="settings"]');
+  await f.page.waitForSelector('#page [data-section="st-order"] [data-role="order-live"]:not([hidden])', { timeout: 8000 }).catch(() => f.fail('the Settings tab did not draw the Order mode card'));
+  f.expect('the address after choosing Settings', await f.page.evaluate(() => location.hash), '#health?tab=settings');
+  f.expect('the sections of Settings', await f.page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((s) => s.getAttribute('data-section'))), ['st-order', 'st-enable', 'st-budget', 'st-safeguards', 'st-alerts', 'st-watch', 'st-emails', 'st-tools', 'st-appearance', 'st-readonly']);
+  f.expect('the selected tab', await f.page.evaluate(() => [...document.querySelectorAll('button[data-tab]')].filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.getAttribute('data-tab'))), ['settings']);
+  const text = await f.page.evaluate(() => document.querySelector('#page').textContent);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /Paper trading only/, /Execute/, /Enable trading/]) if (bad.test(text)) f.fail(`the Settings text holds ${bad}`);
+  const m = f.mark(); for (let i = 0; i < 3; i++) await f.run(60000);   // (a minute at a time: a request begun at a tick is answered before the next one)
+  const away = f.counts(m);
+  if (away['/api/health'] || away['/api/integration']) f.fail(`System health went on reading while Settings was shown: ${JSON.stringify(away)}`);
+  await f.page.click('button[data-tab="health"]');
+  await f.page.waitForSelector('#page [data-section="hl-summary"]', { timeout: 8000 }).catch(() => f.fail('the Health tab did not bring the page back'));
+  f.expect('the address after choosing System health', await f.page.evaluate(() => location.hash), '#health');
+  await f.pause(800);   // (the page's reads are answered before the context goes: a read cut off by the close is not a failure of the page)
+  await f.close();
+  const g = await h9Open(browser, base, problems, 'tabs-address', { hash: 'health?tab=settings&card=st-enable' });
+  g.expect('the tab an address names', await g.page.evaluate(() => [...document.querySelectorAll('button[data-tab]')].filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.getAttribute('data-tab'))), ['settings']);
+  g.expect('the card an address names has the focus', await g.page.evaluate(() => (document.activeElement && document.activeElement.closest('[data-section]') || { getAttribute: () => null }).getAttribute('data-section')), 'st-enable');
+  if (g.counts(0)['/api/health']) g.fail('System health was read although Settings was asked for');
+  await g.pause(800);
+  await g.close();
+}
 // a failed read says so on its own section with the engine's reason and a Try again; it is never read again by itself; Try again makes exactly one read
 async function h9FlowFailed(browser, base, problems) {
   const bad = { __error: { status: 500, message: 'The engine could not answer (sample).' } };
@@ -3376,7 +3402,7 @@ async function runStage9(browser, base, problems, shots) {
     for (const w of widths) await checkOne(browser, base, 'health', H9_SIZES[w], problems, shots, h9Build(name, h9Cov));
   }
   if (!only || only.includes('flows')) {
-    for (const fl of [h9FlowPoll, h9FlowHidden, h9FlowLeave, h9FlowFailed, h9FlowRefresh, h9FlowApprovalsOff, h9FlowStateFails, h9FlowLaterFailure, h9FlowPolicy]) await fl(browser, base, problems);
+    for (const fl of [h9FlowPoll, h9FlowHidden, h9FlowLeave, h9FlowTabs, h9FlowFailed, h9FlowRefresh, h9FlowApprovalsOff, h9FlowStateFails, h9FlowLaterFailure, h9FlowPolicy]) await fl(browser, base, problems);
     for (const w of [1440, 390]) await h9FlowFold(browser, base, problems, shots, w);
   }
   const rep = h9Cov.report();

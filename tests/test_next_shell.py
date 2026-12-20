@@ -561,13 +561,15 @@ SETTINGS_CALL = re.compile(r'Api\.settingsPost\("(/api/settings|/api/approvals/e
 SETTINGS_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|[\"']\s*\+\s*[\"']")
 SETTINGS_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)")
 SETTINGS_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"))
-SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView"}
+SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders"}
 SETTINGS_NAMES = ("settingsPost", "SETTINGS_POSTS", *SETTINGS_PATHS)
 SETTINGS_REAL_ORDERS = re.compile(r"(?i)groww_live_orders")
 SETTINGS_WORD_LITERAL = re.compile(r"""(["'])(REAL|OFF|ENABLE|RAISE)\1""")
 SETTINGS_WORDS_LINE = 'var WORD_REAL = "REAL", WORD_OFF = "OFF", WORD_ENABLE = "ENABLE", WORD_RAISE = "RAISE";'
 SETTINGS_NAME_OK = re.compile(r"^(?:services/settings-service\.js|pages/settings[^/]*\.js|pages/health\.js)$")
 SETTINGS_ALLOWED = {
+    # the Settings page's one block-only text that names what the long scan bans in the block: the one way a confirmation is shown (nothing else may call it)
+    "pages/settings.js": [("block", "ask: function (options) { return parts.Dialog.open(options); }")],
     SETTINGS_SERVICE: [("outside", "function create(Base) {"), ("outside", "var Api = Base;"), ("outside", "var Slow = clientOf(Base);"),
                        ("outside", 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }')]
                       + [("outside", f'return Api.settingsPost("{p}", body);') for p in SETTINGS_PATHS if p != "/api/digest/preview"]
@@ -640,7 +642,12 @@ HARD_IDEV_LINES = {
     'if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return;',
     'window.IDEV.App.register("screener", create(browserDeps(window, document, {Screener: window.IDEV.ScreenerService, Model: window.IDEV.ScreenerModel, Loader: window.IDEV.Loader,',
     'Address: window.IDEV.Address, DetailDrawer: window.IDEV.DetailDrawer, App: window.IDEV.App})));',
-    'window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App})));',
+    'window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App,',
+    'Settings: window.IDEV.SettingsPage, Address: window.IDEV.Address})));',
+    # the Settings page (found and made by System health's second tab, never registered as a page of its own)
+    'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.SettingsPage = api; } }',
+    'return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Approvals: window.IDEV.ApprovalsService,',
+    'Dialog: window.IDEV.ConfirmationDialog, Toast: window.IDEV.Toast, App: window.IDEV.App}));',
 }
 
 
@@ -1394,6 +1401,9 @@ HEALTH_STUB = """(function () {
   publish("HealthStub", Object.freeze({}));
 })();
 """
+# the stub of the Settings page file: a clean page file that also holds the one block text its allowed list names exactly once
+SETTINGS_PAGE_STUB = HEALTH_STUB.replace("  //#endregion registration", "  var parts = {};\n  var shown = {ask: function (options) { return parts.Dialog.open(options); }};\n  //#endregion registration")
+
 
 
 def test_the_health_service_is_four_gets_and_nothing_else():
@@ -1483,7 +1493,7 @@ def test_the_settings_sends_under_next_are_exactly_the_seven_and_only_the_api_cl
     for name in ("settingsPost", *SETTINGS_PATHS):
         assert sorted(k for k, t in texts.items() if name in t) == sorted(SETTINGS_FILES), name
     assert [k for k, t in texts.items() if "SETTINGS_POSTS" in t] == [API_CLIENT]
-    assert [k for k, t in texts.items() if "SettingsService" in t] == [SETTINGS_SERVICE]
+    assert [k for k, t in texts.items() if "SettingsService" in t] == ["pages/settings.js", SETTINGS_SERVICE]   # the page that finds the service in the browser, and the service itself
     assert "/api/groww-test" not in api and "/api/groww-test" not in texts[SETTINGS_SERVICE]
     assert not [k for k, t in texts.items() if SETTINGS_REAL_ORDERS.search(t) and (k == SETTINGS_SERVICE or SETTINGS_PAGE.match(k))]
 
@@ -1525,7 +1535,7 @@ def _settings_variant(stub, target, line):
     if target == "service":
         return {**stub, SETTINGS_SERVICE: stub[SETTINGS_SERVICE] + "\n" + line + "\n"}
     if target == "page":
-        return {**stub, "pages/settings.js": HEALTH_STUB + "\n" + line + "\n"}
+        return {**stub, "pages/settings.js": SETTINGS_PAGE_STUB + "\n" + line + "\n"}
     if target == "model":
         return {**stub, "pages/settings-model.js": HEALTH_STUB + "\n" + line + "\n"}
     rel = API_CLIENT if target == "api-client" else target.split(":", 1)[1]
@@ -1535,7 +1545,7 @@ def _settings_variant(stub, target, line):
 def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
     base = _next_texts()
     assert _post_problems(base) == []
-    stub = {**base, "pages/settings.js": HEALTH_STUB, "pages/settings-model.js": HEALTH_STUB}
+    stub = {**base, "pages/settings.js": SETTINGS_PAGE_STUB, "pages/settings-model.js": HEALTH_STUB}
     assert _post_problems(stub) == [], "the stub page files are clean, so every case below fails on its own line"
 
     bads = {c[0]: _settings_variant(stub, c[1], c[2]) for c in SETTINGS_CASES}
@@ -1577,7 +1587,7 @@ def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
                 assert any(rule in p for p in problems), name + f" (the real {rel}: {rule!r} not in {problems[:3]})"
     # what must pass: the stubs, the service as it is, a typed word as the option of a dialog, comments that name none of the banned words, the other services as they are
     assert _post_problems(stub) == []
-    assert _post_problems({**stub, "pages/settings.js": HEALTH_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n'}) == []
+    assert _post_problems({**stub, "pages/settings.js": SETTINGS_PAGE_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n'}) == []
     assert _post_problems({**stub, "pages/settings-model.js": HEALTH_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n"}) == []
     assert _post_problems({**stub, SETTINGS_SERVICE: svc + "\n// a comment about the six cards\n"}) == []
     assert _post_problems({**stub, API_CLIENT: base[API_CLIENT] + "\n// the third list is for the settings service alone\n"}) == []

@@ -17,6 +17,7 @@
  "pages/settings.js": {
   "outside": [],
   "block": [
+   "IDEV[n]",
    "IDEV[name]"
   ]
  },
@@ -29,6 +30,12 @@
   ]
  },
  "pages/settings-x.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-orders.js": {
   "outside": [],
   "block": [
    "IDEV[name]"

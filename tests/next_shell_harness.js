@@ -889,13 +889,14 @@ const SETTINGS_CALL = new RegExp("^" + SETTINGS_CALL_SRC), SETTINGS_CALL_G = new
 const SETTINGS_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|["']\s*\+\s*["']/;
 const SETTINGS_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe/i;
 const SETTINGS_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"));
-const SETTINGS_LINK_NAMES = ["Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView"];
+const SETTINGS_LINK_NAMES = ["Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders"];
 const SETTINGS_NAMES = ["settingsPost", "SETTINGS_POSTS"].concat(SETTINGS_PATHS);
 const SETTINGS_REAL_ORDERS = /groww_live_orders/i;
 const SETTINGS_WORDS_LINE = 'var WORD_REAL = "REAL", WORD_OFF = "OFF", WORD_ENABLE = "ENABLE", WORD_RAISE = "RAISE";';
 const SETTINGS_NAME_OK = /^(?:services\/settings-service\.js|pages\/settings[^/]*\.js|pages\/health\.js)$/;
 const settingsWords = (text) => Array.from(text.matchAll(/(["'])(REAL|OFF|ENABLE|RAISE)\1/g));
 const SETTINGS_ALLOWED = {
+  "pages/settings.js": [["block", "ask: function (options) { return parts.Dialog.open(options); }"]],
   [SETTINGS_SERVICE]: [["outside", "function create(Base) {"], ["outside", "var Api = Base;"], ["outside", "var Slow = clientOf(Base);"],
     ["outside", 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }']]
     .concat(SETTINGS_PATHS.filter((p) => p !== "/api/digest/preview").map((p) => ["outside", 'return Api.settingsPost("' + p + '", body);']),
@@ -954,7 +955,11 @@ const HARD_IDEV_LINES = new Set([
   'if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return;',
   'window.IDEV.App.register("screener", create(browserDeps(window, document, {Screener: window.IDEV.ScreenerService, Model: window.IDEV.ScreenerModel, Loader: window.IDEV.Loader,',
   'Address: window.IDEV.Address, DetailDrawer: window.IDEV.DetailDrawer, App: window.IDEV.App})));',
-  'window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App})));'
+  'window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App,',
+  'Settings: window.IDEV.SettingsPage, Address: window.IDEV.Address})));',
+  'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.SettingsPage = api; } }',
+  'return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Approvals: window.IDEV.ApprovalsService,',
+  'Dialog: window.IDEV.ConfirmationDialog, Toast: window.IDEV.Toast, App: window.IDEV.App}));'
 ]);
 function hardProblems(files) {
   const problems = [];
@@ -1486,6 +1491,8 @@ const HEALTH_STUB = [
   '  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }',
   '  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }',
   "  //#endregion registration", '  var F = link("Format", "../components/format.js");', '  publish("HealthStub", Object.freeze({}));', "})();", ""].join("\n");
+// the stub of the Settings page file: a clean page file that also holds the one block text its allowed list names exactly once
+const SETTINGS_PAGE_STUB = HEALTH_STUB.replace("  //#endregion registration", () => "  var parts = {};\n  var shown = {ask: function (options) { return parts.Dialog.open(options); }};\n  //#endregion registration");
 check("source scan: the health service is four gets and nothing else, and no health page file names a route", () => {
   const files = nextFiles();
   assert.deepStrictEqual(healthProblems(files), []); assert.deepStrictEqual(postProblems(files), []);
@@ -1735,7 +1742,7 @@ check("source scan: the settings sends are exactly the seven, and only the Api c
   assert.deepStrictEqual(SETTINGS_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1, 1]);
   for (const name of ["settingsPost"].concat(SETTINGS_PATHS)) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), SETTINGS_FILES.slice().sort(), name);
   assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SETTINGS_POSTS")), [API_CLIENT]);
-  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SettingsService")), [SETTINGS_SERVICE]);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SettingsService")).sort(), ["pages/settings.js", SETTINGS_SERVICE]);   // the page that finds the service in the browser, and the service itself
   assert.ok(!api.includes("/api/groww-test") && !files[SETTINGS_SERVICE].includes("/api/groww-test"));
   const svc = files[SETTINGS_SERVICE], code = svc.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
   assert.deepStrictEqual((code.match(/Api\.settingsPost\([^)]*\)/g) || []).map((c) => SETTINGS_CALL.exec(c)[1]).sort(), SETTINGS_PATHS.slice().sort());
@@ -1764,12 +1771,12 @@ const SETTINGS_TEXT_API = {
   "the six-path list given a settings path": (a) => a.replace('    "/api/approvals/reject"\n', '    "/api/approvals/reject",\n    "/api/settings"\n')
 };
 check("source scan, by mutation: every way round the settings list fails", () => {
-  const base = nextFiles(), stub0 = Object.assign({}, base, {"pages/settings.js": HEALTH_STUB, "pages/settings-model.js": HEALTH_STUB});
+  const base = nextFiles(), stub0 = Object.assign({}, base, {"pages/settings.js": SETTINGS_PAGE_STUB, "pages/settings-model.js": HEALTH_STUB});
   assert.deepStrictEqual(postProblems(base), []); assert.deepStrictEqual(postProblems(stub0), [], "the stub page files are clean, so every case fails on its own line");
   const put = (rel, text) => Object.assign({}, stub0, {[rel]: text});
   const variant = (target, line) => {
     if (target === "service") return put(SETTINGS_SERVICE, stub0[SETTINGS_SERVICE] + "\n" + line + "\n");
-    if (target === "page") return put("pages/settings.js", HEALTH_STUB + "\n" + line + "\n");
+    if (target === "page") return put("pages/settings.js", SETTINGS_PAGE_STUB + "\n" + line + "\n");
     if (target === "model") return put("pages/settings-model.js", HEALTH_STUB + "\n" + line + "\n");
     const rel = target === "api-client" ? API_CLIENT : target.slice(target.indexOf(":") + 1);
     return put(rel, stub0[rel] + "\n" + line + "\n");
@@ -1802,7 +1809,7 @@ check("source scan, by mutation: every way round the settings list fails", () =>
     assert.deepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel]})), [], rel);
     for (const [name, target, line, rule] of SETTINGS_CASES) if (target === "page" || target === "model") assert.ok(postProblems(Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"})).some((p) => p.includes(rule)), name + " (the real " + rel + ": " + rule + ")");
   }
-  assert.deepStrictEqual(postProblems(put("pages/settings.js", HEALTH_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n')), []);
+  assert.deepStrictEqual(postProblems(put("pages/settings.js", SETTINGS_PAGE_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n')), []);
   assert.deepStrictEqual(postProblems(put("pages/settings-model.js", HEALTH_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n")), []);
   assert.deepStrictEqual(postProblems(put(SETTINGS_SERVICE, svc + "\n// a comment about the six cards\n")), []);
   assert.deepStrictEqual(postProblems(put(API_CLIENT, base[API_CLIENT] + "\n// the third list is for the settings service alone\n")), []);

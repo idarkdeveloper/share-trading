@@ -29,7 +29,7 @@ def _run_harness(tz, check_only=None):
 def test_settings_client_list_and_service_in_node_harness(tz):
     """The Api client's third list and the service's checks, in two zones: nothing in either may depend on the browser's own."""
     out = _run_harness(tz)
-    assert out["n"] >= 55
+    assert out["n"] >= 90
 
 
 # ---- task 14: the fixtures the real engine builds with fakes, and the pure model's harness -----------------------------------------------------------------

@@ -12,6 +12,7 @@ Format.requireClock(true);
 const HealthModel = require(path.join(dir, "pages", "health-model.js"));
 const HealthView = require(path.join(dir, "pages", "health-view.js"));
 const HealthPage = require(path.join(dir, "pages", "health.js"));
+const AddressModule = require(path.join(dir, "state", "address.js"));
 const Loader = require(path.join(dir, "state", "loader.js"));
 const AppShell = require(path.join(dir, "app.js"));
 const {createDom, createTimers, NO_SEND} = require("./next_screener_dom.js");
@@ -88,7 +89,8 @@ function pageRig(o) {
   Object.assign(dom.win, {setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, setInterval: timers.setInterval, clearInterval: timers.clearInterval, history: dom.history});
   // deps exactly as the registration block of the page builds them (the page itself never sees window or document), over the document model; the clock is the fake one
   const ticks = [];   // every tick function the page handed the poller: a timer callback that was already due when the page was left or hidden can still be run late
-  const deps = Object.assign({}, HealthPage.browserDeps(dom.win, dom.doc, {Health, Model: HealthModel, Loader, App}), {now: () => timers.now});
+  const deps = Object.assign({}, HealthPage.browserDeps(dom.win, dom.doc, {Health, Model: HealthModel, Loader, App, Settings: o.Settings, Address: AddressModule}), {now: () => timers.now});
+  if (typeof o.hash === "string") deps.hash = () => o.hash;   // (the browser reads the address from the document's own address; the document model has none)
   const makePoller = deps.makePoller; deps.makePoller = (opts) => { ticks.push(opts.tick); return makePoller(opts); };
   const page = HealthPage.create(deps);
   const r = {dom, root, timers, calls, stateCalls, page, deps, shell, held, failing, key, fetchDouble, lastFailed, ticks};
@@ -121,9 +123,9 @@ const ONE_EACH = (m) => ALLOWED.every((p) => m[p] === 1) && Object.keys(m).lengt
 // ---- the backstop and the shape of the page ---------------------------------------------------------------------------------------------------------------------------------------------------
 check("the page's deps: frozen, narrow, with no window, document, history or Api in them", () => {
   const dom = createDom();
-  const deps = HealthPage.browserDeps(dom.win, dom.doc, {Health: {}, Model: {}, Loader: {}, App: {}});
+  const deps = HealthPage.browserDeps(dom.win, dom.doc, {Health: {}, Model: {}, Loader: {}, App: {}, Settings: {}, Address: {}});
   assert.ok(Object.isFrozen(deps));
-  assert.deepStrictEqual(Object.keys(deps).sort(), ["Health", "Loader", "Model", "activeElement", "hidden", "makePoller", "makeVisibility", "now", "onShellView", "onVisibility", "readState"]);
+  assert.deepStrictEqual(Object.keys(deps).sort(), ["Health", "Loader", "Model", "Settings", "activeElement", "hash", "hidden", "makePoller", "makeVisibility", "now", "onShellView", "onVisibility", "readState", "setAddress"]);
   for (const k of ["win", "doc", "window", "document", "history", "App", "Api", "fetch", "post", "settingsPost", "replayPost", "replayGet"]) assert.ok(!(k in deps), k + " is not handed to the page");
   assert.deepStrictEqual(HealthPage.SECTIONS, SECTIONS); assert.deepStrictEqual(HealthPage.READS, ["health", "freshness", "integration", "approvals", "state"]);
   assert.deepStrictEqual(Object.keys(HealthPage).sort(), ["READS", "SECTIONS", "browserDeps", "create"]);
@@ -349,7 +351,7 @@ check("health page: headings are in order (h2 for each section, h3 under it), ea
   for (const s of r.qa("section")) assert.ok(s.getAttribute("aria-labelledby") && r.q("#" + s.getAttribute("aria-labelledby")));
   assert.ok(r.qa("h2").every((h) => h.getAttribute("tabindex") === "-1"), "a heading takes focus when the button that had it is gone");
   assert.ok(r.q('[data-role="live"]').getAttribute("role") === "status" && r.q('[data-role="live"]').getAttribute("aria-live") === "polite");
-  assert.ok(!r.root.querySelector("#stop") && r.qa("button").every((b) => b.getAttribute("data-action") === "refresh" || b.getAttribute("data-retry") !== null), "no button but Refresh and Try again: nothing here sends");
+  assert.ok(!r.root.querySelector("#stop") && r.qa("button").every((b) => b.getAttribute("data-action") === "refresh" || b.getAttribute("data-retry") !== null || b.getAttribute("data-tab") !== null), "no button but Refresh, Try again and the two tabs: nothing here sends");
   r.leave();
 });
 
@@ -479,10 +481,10 @@ check("health page: when the shell's header repaints (after a stop, say) the sta
   await r.shellPaints(); assert.strictEqual(r.calls.length, base, "no read of the four"); assert.deepStrictEqual(r.stateCalls.slice(sbase).map((c) => c.opts), [{maxAgeMs: 60000}]);
   r.holdState(); await r.shellPaints(); await r.shellPaints(); assert.strictEqual(r.stateCalls.length - sbase, 2, "never two state reads out at once"); await r.releaseState(); r.leave();
 });
-check("health page: no money moves from here: the page holds no button but Refresh and Try again, no link, no input, and no request but a GET", async () => {
+check("health page: no money moves from here: the page holds no button but the two tabs, Refresh and Try again, no link, no input, and no request but a GET", async () => {
   for (const key of ["healthy", "halted", "canary_failed", "damaged_money", "day_brake"]) {
     const r = pageRig({state: key}); await r.render();
-    assert.deepStrictEqual(r.qa("button").map((b) => squash(b.textContent)).filter((t, i, all) => all.indexOf(t) === i), ["Refresh"], key);
+    assert.deepStrictEqual(r.qa("button").map((b) => squash(b.textContent)).filter((t, i, all) => all.indexOf(t) === i), ["System health", "Settings", "Refresh"], key);
     assert.strictEqual(r.qa("a, input, select, textarea, form").length, 0, key);
     assert.ok(!/Run the pre-market check|Enable|Execute|Place order|Buy now|Sell now/i.test(r.pageText()), key + ": nothing reads like an action");
     r.leave();
@@ -755,6 +757,40 @@ check("health page (nits): a stop given as a bare yes is shown as a stop, and th
   assert.ok(r.q('.hl-banner[data-kind="halt"]') && r.text('.hl-banner[data-kind="halt"]').includes("Trading is stopped."), r.secText("hl-summary"));
   assert.ok(r.text('[data-role="not-counted"]').includes("trading is stopped.")); assert.strictEqual(r.q(".hl-needs").getAttribute("data-tone"), "loss"); r.leave();
   for (const key of ["healthy", "closed_seen"]) { const w = pageRig({state: key}); await w.render(); const t = w.secText("hl-watch"); assert.ok(((t.match(/\bseen\b/gi) || []).length) === 1, key + ": " + t); w.leave(); }
+});
+
+// ---- the two tabs: System health and, handed the tab's body, Settings -----------------------------------------------------------------------------------------------------------------------------
+const fakeSettings = () => { const log = []; return {log, make: () => ({render: (el) => { log.push("render"); el.innerHTML = '<p data-role="fake-settings">Settings page</p>'; return Promise.resolve(); }, leave: () => { log.push("leave"); }})}; };
+check("health tabs: System health is the first tab and shows by default; both tabs are named, one is selected", async () => {
+  const r = pageRig({state: "healthy", Settings: fakeSettings()}); await r.render();
+  const tabs = r.qa("button[data-tab]"); assert.deepStrictEqual(tabs.map((b) => b.getAttribute("data-tab")), ["health", "settings"]); assert.deepStrictEqual(tabs.map((b) => b.getAttribute("aria-selected")), ["true", "false"]);
+  assert.deepStrictEqual(tabs.map((b) => b.getAttribute("role")), ["tab", "tab"]); assert.ok(r.q('[role="tablist"]').getAttribute("aria-label") && r.q('[role="tabpanel"]'));
+  assert.ok(r.q(".hl-page") && !r.q('[data-role="fake-settings"]')); assert.deepStrictEqual(r.dom.history.replaced, [], "showing the page writes nothing to the address"); r.leave();
+});
+check("health tabs: the Settings tab hands the body to the Settings page, reads nothing for health, writes tab=settings, and the Health tab brings the reads back", async () => {
+  const fs = fakeSettings(), r = pageRig({state: "healthy", Settings: fs}); await r.render();
+  const before = r.calls.length; await r.click('button[data-tab="settings"]');
+  assert.deepStrictEqual(fs.log, ["render"]); assert.ok(r.q('[data-role="fake-settings"]') && !r.q(".hl-page")); assert.deepStrictEqual(r.dom.history.replaced, ["#health?tab=settings"]);
+  assert.deepStrictEqual(r.qa("button[data-tab]").map((b) => b.getAttribute("aria-selected")), ["false", "true"]);
+  await r.advance(5 * 60000); assert.strictEqual(r.calls.length, before, "no read of health while Settings is shown: the poll is stopped"); assert.strictEqual(r.stateCalls.length > 0, true);
+  const sbase = r.calls.length; await r.click('button[data-tab="health"]');
+  assert.deepStrictEqual(fs.log, ["render", "leave"]); assert.ok(r.q(".hl-page") && !r.q('[data-role="fake-settings"]')); assert.strictEqual(r.calls.length - sbase, 4, "the four reads come back"); assert.deepStrictEqual(r.dom.history.replaced, ["#health?tab=settings", "#health"]);
+  r.leave();
+});
+check("health tabs: an address with tab=settings opens Settings at once, with no health read, and leaving leaves the Settings page", async () => {
+  const fs = fakeSettings(), r = pageRig({state: "healthy", Settings: fs, hash: "#health?tab=settings&card=st-order"}); await r.render();
+  assert.deepStrictEqual(fs.log, ["render"]); assert.strictEqual(r.calls.length, 0, "no health read"); assert.deepStrictEqual(r.qa("button[data-tab]").map((b) => b.getAttribute("aria-selected")), ["false", "true"]);
+  r.leave(); assert.deepStrictEqual(fs.log, ["render", "leave"]); assert.strictEqual(r.timers.liveIntervals(), 0);
+});
+check("health tabs: any other address (an odd tab, markup in it) shows System health; a missing Settings page says so and sends nothing", async () => {
+  for (const hash of ["#health", "#health?tab=health", "#health?tab=%3Cscript%3E", "#health?tab=SETTINGS", ""]) { const r = pageRig({state: "healthy", Settings: fakeSettings(), hash}); await r.render(); assert.ok(r.q(".hl-page"), hash); r.leave(); }
+  const r = pageRig({state: "healthy", hash: "#health?tab=settings"}); await r.render();
+  assert.strictEqual(r.text('[data-role="tab-body"]'), "Settings could not be loaded."); assert.strictEqual(r.calls.length, 0); r.leave();
+  const t = pageRig({state: "healthy", Settings: {make: () => null}, hash: "#health?tab=settings"}); await t.render(); assert.strictEqual(t.text('[data-role="tab-body"]'), "Settings could not be loaded."); t.leave();
+});
+check("health tabs: coming back to the page after leaving it shows what the address says, and nothing is left running", async () => {
+  const fs = fakeSettings(), r = pageRig({state: "healthy", Settings: fs}); await r.render(); await r.click('button[data-tab="settings"]'); r.leave(); await r.render();
+  assert.ok(r.q(".hl-page"), "the address was not read again by the test, so the default shows"); r.leave(); assert.deepStrictEqual(fs.log, ["render", "leave"]); assert.strictEqual(r.timers.liveIntervals(), 0);
 });
 
 (async () => {

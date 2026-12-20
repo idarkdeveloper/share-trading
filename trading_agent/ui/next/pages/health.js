@@ -9,7 +9,9 @@
 //  - a read that failed is shown on its own section with the reason and one "Try again" button that reads again what failed there; the section keeps the last good answer with the time it was read;
 //    a failed read is never read again by the page: not by the 60-second tick, not on coming back to the tab. Only "Try again" and "Refresh" read it;
 //  - the live region (outside every section, so a redraw never clears it) speaks only when "Needs you" changes, when a read newly fails, and when the person pressed Refresh or Try again;
-//  - the page keeps no state of its own beyond what is on screen: nothing is stored, nothing is written to the address, and the Stop of the shell is not touched.
+//  - the page keeps no state of its own beyond what is on screen: nothing is stored, the shell's Stop is not touched, and the only thing written to the address is the tab (#health?tab=settings);
+//  - the second tab is the Settings page (settings.js): when the address says tab=settings, or the Settings tab is pressed, this page reads nothing and draws the Settings page in the tab's body; the page
+//    here only finds it and hands over the body. It never names the settings sends.
 // create(deps) is for tests; the browser registers one instance as "health". The page code below never touches the browser itself: it is handed 'deps', a small frozen object that browserDeps
 // (the registration block at the start, the only code here that reaches the browser's own objects) builds. Each part of deps, and why it is there:
 //   Health, Model, Loader        the service (four reads), the model, and the shell's Loader
@@ -18,6 +20,8 @@
 //   onVisibility(fn)             one listener on the tab being hidden or shown, returning the function that takes it off
 //   onShellView(fn)              a listener for the shell's header view changes (a stop, a new reading), returning its off function
 //   makePoller(opts), makeVisibility(opts)   the shell's own helpers, timers included              now()   the clock
+//   Settings                     the Settings page's maker (its make() returns {render(el), leave()}), or nothing when that script did not load
+//   hash()                       the address as it is now                 setAddress(page, params)   writes the address without a page change (only the tab is ever written)
 (function () {
   "use strict";
   //#region registration
@@ -28,8 +32,10 @@
     var App = parts.App;
     function onTarget(target, type, fn) { target.addEventListener(type, fn, false); return function () { target.removeEventListener(type, fn, false); }; }
     return Object.freeze({
-      Health: parts.Health, Model: parts.Model, Loader: parts.Loader,
+      Health: parts.Health, Model: parts.Model, Loader: parts.Loader, Settings: parts.Settings,
       now: function () { return Date.now(); },
+      hash: function () { var u = String(d.URL), at = u.indexOf("#"); return at < 0 ? "" : u.slice(at); },
+      setAddress: function (page, params) { return parts.Address.replace(page, params, w.history); },
       hidden: function () { return d.hidden === true; },
       activeElement: function () { return d.activeElement; },
       onVisibility: function (fn) { return onTarget(d, "visibilitychange", fn); },
@@ -42,12 +48,13 @@
   var NEEDED = ["App", "HealthService", "HealthModel", "HealthView", "Loader", "Section"];
   function register(create) {
     if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return;
-    window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App})));
+    window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App,
+      Settings: window.IDEV.SettingsPage, Address: window.IDEV.Address})));
   }
   function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.HealthPage = api; } }
   //#endregion registration
   var View = link("HealthView", "./health-view.js");
-  var F = link("Format", "../components/format.js"), Sec = link("Section", "../components/section.js");
+  var F = link("Format", "../components/format.js"), Sec = link("Section", "../components/section.js"), Addr = link("Address", "../state/address.js");
 
   var NAMES = ["hl-summary", "hl-watch", "hl-canary", "hl-sources", "hl-groww", "hl-note"];
   var TITLES = {"hl-summary": "What needs you", "hl-watch": "Watch service", "hl-canary": "Pre-market check", "hl-sources": "Data sources", "hl-groww": "Groww logins", "hl-note": "About these readings"};
@@ -65,6 +72,7 @@
   function create(deps) {
     var Health = deps.Health, Model = deps.Model;
     var alive = false, root = null, poller = null, vis = null, lastHtml = {}, listeners = [], offShell = null, lastNeeds = null, lastSaid = "", eps = {}, outstanding = [], folds = {ok: false, off: false};
+    var outer = null, tab = "health", settingsPage = null, outerOff = [];
 
     function now() { return deps.now(); }
     function say(message) { var live = root ? root.querySelector('[data-role="live"]') : null; if (live && message !== lastSaid) { lastSaid = message; live.textContent = message; } }
@@ -228,9 +236,12 @@
     }
 
     function onClick(e) {
-      if (!alive || !e || !e.target || typeof e.target.closest !== "function") return;
+      if (outer === null || !e || !e.target || typeof e.target.closest !== "function") return;
       var b = e.target.closest("button");
       if (b === null) return;
+      var pick = b.getAttribute("data-tab");
+      if (pick !== null) { if (pick === "health" || pick === "settings") show(pick, true); return; }
+      if (!alive) return;
       var retry = b.getAttribute("data-retry");
       if (retry !== null) {
         if (typeof retry === "string" && NAMES.indexOf(retry) >= 0) pressed(NEEDS[retry].filter(function (n) { return ep(n).failure !== null; }));
@@ -240,7 +251,6 @@
     }
 
     // ---- life of the page ----------------------------------------------------------------------------------------------------------------------------------------
-    function listen(target, type, fn) { target.addEventListener(type, fn, false); listeners.push(function () { target.removeEventListener(type, fn, false); }); }
     function teardown() {
       alive = false;
       EPS.forEach(function (n) { var e = eps[n]; if (e) { e.gen++; e.loader.cancel(); e.reading = false; } });
@@ -251,12 +261,11 @@
       if (offShell) { offShell(); offShell = null; }
       root = null;
     }
-    function render(el) {
+    function renderHealth(el) {
       teardown();
       alive = true; root = el; lastHtml = {}; lastNeeds = null; lastSaid = ""; eps = blank(); folds = {ok: false, off: false};
       el.innerHTML = '<div class="hl-page"><div data-slot="hl-toolbar"></div>' + NAMES.map(function (n) { return '<div data-slot="' + n + '"></div>'; }).join("") +
         '<p class="ov-sr" data-role="live" role="status" aria-live="polite"></p></div>';
-      listen(el, "click", onClick);
       poller = deps.makePoller({tick: tick, every: POLL_MS});
       vis = deps.makeVisibility({hidden: deps.hidden, refresh: function () { readAll(false); }, start: function () { if (poller) poller.start(); }, stop: function () { if (poller) poller.stop(); }});
       listeners.push(deps.onVisibility(vis.onVisibility));
@@ -269,7 +278,45 @@
       return first.then(function () {});
     }
 
-    return {render: render, leave: teardown};
+
+    // ---- the two tabs: System health (this page) and Settings (its own page, handed the tab's body) ----------------------------------------------------------------------
+    function tabButtons(active) {
+      function one(id, label) { return '<button type="button" role="tab" class="hl-tab" data-tab="' + id + '" aria-selected="' + (active === id ? "true" : "false") + '">' + label + "</button>"; }
+      return one("health", "System health") + one("settings", "Settings");
+    }
+    function leaveTab() {
+      teardown();
+      if (settingsPage !== null) { settingsPage.leave(); settingsPage = null; }
+    }
+    // draws the tab 'next' in the body; 'write' says the person chose it (the address is then updated: only the tab is ever written)
+    function show(next, write) {
+      leaveTab();
+      tab = next;
+      var body = outer.querySelector('[data-role="tab-body"]');
+      outer.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-tab") === next ? "true" : "false"); });
+      if (write === true) deps.setAddress("health", next === "settings" ? {tab: "settings"} : {});
+      if (next === "health") return renderHealth(body);
+      settingsPage = deps.Settings && typeof deps.Settings.make === "function" ? deps.Settings.make() : null;
+      if (!settingsPage) { settingsPage = null; body.textContent = "Settings could not be loaded."; return Promise.resolve(); }
+      return settingsPage.render(body);
+    }
+    function render(el) {
+      leave();
+      outer = el;
+      var want = typeof deps.hash === "function" && Addr.parse(deps.hash()).params.tab === "settings" ? "settings" : "health";
+      el.innerHTML = '<div class="hl-tabs" role="tablist" aria-label="System health and Settings">' + tabButtons(want) + '</div><div class="hl-tab-body" role="tabpanel" data-role="tab-body"></div>';
+      el.addEventListener("click", onClick, false);
+      outerOff.push(function () { el.removeEventListener("click", onClick, false); });
+      return show(want, false);
+    }
+    function leave() {
+      leaveTab();
+      outerOff.forEach(function (off) { off(); });
+      outerOff = [];
+      outer = null;
+    }
+
+    return {render: render, leave: leave};
   }
 
   var api = {create: create, browserDeps: browserDeps, SECTIONS: NAMES, READS: EPS};

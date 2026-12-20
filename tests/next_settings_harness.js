@@ -808,6 +808,223 @@ check("real orders count as on when only the running engine's flag says so", () 
   const st2 = fx("state_plain"); assert.strictEqual(M.realOrders(st2), false);
 });
 
+// ================ task 15: the Settings page, its Order mode card and its Enable real orders card, over the document model and the fixtures ===========================================
+const {createDom} = require("./next_screener_dom.js");
+const LoaderMod = require(path.join(dir, "state", "loader.js"));
+const SettingsPage = require(path.join(dir, "pages", "settings.js"));
+const ConfirmDialog = require(path.join(dir, "components", "confirmation-dialog.js"));
+const AddressMod = require(path.join(dir, "state", "address.js"));
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+const squash = (t) => String(t).replace(/\s+/g, " ").trim();
+// one page over fakes: the engine's two reads come from `eng` (a test changes them between reads), every send is recorded, and every confirmation is recorded and answered by `answers`
+function pageRig(o) {
+  o = o || {};
+  const dom = createDom(), root = dom.doc.createElement("main"); dom.doc.body.appendChild(root);
+  const eng = {state: clone(raw[o.state || "state_plain"]), approvals: clone(raw[o.approvals || "appr_dry_green"]), view: o.view || null, failState: null, failApprovals: null};
+  const reads = {state: 0, approvals: 0}, sent = [], asks = [], toasts = [], listeners = [], cancelled = {n: 0}, held = {send: null, ask: null};
+  const scrolled = [];
+  dom.El.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute("data-section")); };
+  const answerFor = o.answer || (() => ({ok: true, applied: {AUTO_TRADE: "true"}}));
+  const base = {settingsPost: (p, body) => {
+    sent.push({path: p, body: clone(body)});
+    const give = () => { const a = typeof answerFor === "function" ? answerFor(p, body, sent.length) : answerFor; return a && a.__fail ? Promise.reject(a.__fail) : Promise.resolve(a); };
+    if (held.send) return new Promise((resolve) => { held.send.release = () => resolve(give()); });
+    return give();
+  }};
+  const Settings = SettingsService.create(base);
+  const stopView = () => eng.view || (eng.state && eng.state.halt ? STOP : RUN);
+  const deps = {
+    Settings, Model: M, Loader: LoaderMod,
+    now: () => NOW,
+    readState: () => { reads.state++; return eng.failState ? Promise.reject(eng.failState) : Promise.resolve(clone(eng.state)); },
+    readApprovals: () => { reads.approvals++; return eng.failApprovals ? Promise.reject(eng.failApprovals) : Promise.resolve(clone(eng.approvals)); },
+    shellView: () => stopView(),
+    onShellView: (f) => { listeners.push(f); return () => { const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); }; },
+    hash: () => o.hash || "",
+    ask: (opts) => { asks.push(opts); if (held.ask) return new Promise((resolve) => { held.ask.release = resolve; }); const a = o.answers ? o.answers.shift() : true; return Promise.resolve(typeof a === "function" ? a() : a); },
+    cancelAsk: () => { cancelled.n++; if (held.ask && held.ask.release) held.ask.release(false); },
+    toast: (text, tone) => toasts.push({text, tone})
+  };
+  const page = SettingsPage.create(deps);
+  const r = {dom, root, eng, reads, sent, asks, toasts, listeners, cancelled, held, scrolled, page, deps};
+  r.render = async () => { page.render(root); await settle(); };
+  r.q = (sel) => root.querySelector(sel); r.qa = (sel) => root.querySelectorAll(sel);
+  r.text = (sel) => { const e = root.querySelector(sel); return e ? squash(e.textContent) : null; };
+  r.all = () => squash(root.textContent);
+  r.click = async (sel) => { const e = root.querySelector(sel); if (!e) throw new Error("no element " + sel); e.click(); await settle(); return e; };
+  r.pickAuto = async () => r.click('[data-pick="auto"]'); r.pickRecommend = async () => r.click('[data-pick="recommend"]');
+  r.save = async () => r.click('[data-action="order-save"]');
+  r.msg = (card) => r.text('[data-role="' + card + '-message"]');
+  r.leave = () => page.leave();
+  return r;
+}
+const hasKeys = (o, keys) => assert.deepStrictEqual(Object.keys(o).sort(), keys.slice().sort());
+
+check("settings page: ten cards in their places, the two built ones with their own controls, the rest said to be not built yet; nothing the page draws can send but through the service", async () => {
+  const r = pageRig(); await r.render();
+  assert.deepStrictEqual(r.qa("section").map((s) => s.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
+  assert.strictEqual(r.qa("form, iframe, script, img, a, input, select, textarea").length, 0);
+  assert.ok(/built in a later step/.test(r.text('[data-section="st-budget"]')));
+  for (const id of ["st-order", "st-enable"]) assert.strictEqual(r.qa('[data-section="' + id + '"] button[data-action], [data-section="' + id + '"] button[data-pick]').length > 0, true, id);
+  assert.strictEqual(r.sent.length, 0, "showing the page sends nothing"); assert.strictEqual(r.reads.state, 1); assert.strictEqual(r.reads.approvals, 1);
+  r.leave();
+});
+check("settings page: 'Paper trading only' and a one-click order wording are in no state; the real-orders setting has no control, only a read-only line with its server-side instruction", async () => {
+  for (const s of STATES) for (const a of APPROVALS) {
+    const r = pageRig({state: s, approvals: a}); await r.render();
+    const t = r.all();
+    assert.ok(!/paper trading only|execute|enable trading|NaN|undefined|\bnull\b/i.test(t), s + " " + a + ": " + t.slice(0, 300));
+    assert.strictEqual(r.qa("input, select, textarea").length, 0, s);
+    assert.ok(/Real Groww orders: (On|Off|Not available)\. \.env only/.test(r.text('[data-role="order-real"]')) || /Real Groww orders: .* \.env only/.test(r.text('[data-role="order-real"]')), s + ": " + r.text('[data-role="order-real"]'));
+    r.leave();
+  }
+});
+check("settings page: automatic with real orders on opens the REAL dialog with an empty box, Cancel sends nothing, a confirm sends exactly one {auto_trade, confirm_real}", async () => {
+  const r = pageRig({state: "state_real_off", answers: [false, true]}); await r.render();
+  await r.pickAuto(); assert.strictEqual(r.q('[data-pick="auto"]').getAttribute("aria-pressed"), "true");
+  await r.save();
+  assert.strictEqual(r.asks.length, 1); const d = r.asks[0];
+  hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]);   // no value, no default, no placeholder, no emergency: the box starts empty and Stop stays in the dialog
+  assert.strictEqual(d.typed, "REAL"); assert.strictEqual(d.title, "Let the agent trade by itself?"); assert.strictEqual(d.confirmLabel, "Let the agent place real orders");
+  assert.strictEqual(d.body, "The agent will place REAL orders on Groww by itself, without asking you, until you switch this off. The watch service starts doing it at its next start.");
+  assert.deepStrictEqual(d.rows, [{label: "Real orders (saved file)", value: "On"}, {label: "Automatic trading now", value: "Off"}]);
+  assert.strictEqual(r.sent.length, 0, "Cancel sends nothing"); assert.strictEqual(r.msg("order"), "Nothing was sent.");
+  await r.save(); assert.strictEqual(r.asks.length, 2);
+  assert.strictEqual(r.sent.length, 1); assert.deepStrictEqual(r.sent[0], {path: "/api/settings", body: {auto_trade: true, confirm_real: "REAL"}});
+  assert.strictEqual(r.msg("order"), "Saved."); r.leave();
+});
+check("settings page: automatic with real orders off asks no word and sends {auto_trade: true} only", async () => {
+  const r = pageRig({state: "state_plain", answers: [true]}); await r.render(); await r.pickAuto(); await r.save();
+  const d = r.asks[0]; assert.strictEqual(d.typed, null); assert.strictEqual(d.body, "The agent will trade practice money by itself."); hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]);
+  assert.deepStrictEqual(r.sent.map((s) => s.body), [{auto_trade: true}]); r.leave();
+});
+check("settings page: the REAL dialog is asked whenever real orders are on or not known to be off (conflicting AUTO_TRADE lines with real orders on), not for a practice file; an unreadable file locks automatic; Recommendations only needs no dialog", async () => {
+  const u = pageRig({state: "state_unreadable_env", answers: [false]}); await u.render(); await u.pickAuto(); await u.save();
+  assert.strictEqual(u.asks.length, 0, "the model locks automatic when every saved safeguard is not known"); assert.ok(u.q('[data-pick="auto"]').disabled); u.leave();
+  const m = pageRig({state: "state_auto_mixed", answers: [false]}); await m.render(); await m.pickAuto(); await m.save(); assert.strictEqual(m.asks[0].typed, "REAL"); m.leave();
+  const p = pageRig({state: "state_mixed", answers: [false]}); await p.render(); await p.pickAuto(); await p.save(); assert.strictEqual(p.asks[0].typed, null, "real orders are known to be off in that file"); p.leave();
+  const r = pageRig({state: "state_auto_mixed", answers: [true]}); await r.render(); await r.pickRecommend(); await r.save();
+  assert.strictEqual(r.asks.length, 0, "recommendations only is the safer change: no dialog"); assert.deepStrictEqual(r.sent.map((s) => s.body), [{auto_trade: false}]); r.leave();
+});
+check("settings page: a second press while a request is out sends nothing; the controls are off until the answer; nothing is sent twice whatever the answer", async () => {
+  const r = pageRig({state: "state_plain", answers: [true, true]}); r.held.send = {}; await r.render(); await r.pickAuto(); await r.save();
+  assert.strictEqual(r.sent.length, 1); assert.ok(r.q('[data-action="order-save"]').disabled && r.q('[data-pick="auto"]').disabled && r.q('[data-pick="recommend"]').disabled);
+  r.q('[data-action="order-save"]').fire("click"); r.q('[data-action="enable"]').fire("click"); await settle(); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.asks.length, 1);
+  r.held.send.release(); await settle(); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.msg("order"), "Saved."); r.leave();
+});
+check("settings page: a fresh read of the state and the approvals comes before every send, and again after the confirmation", async () => {
+  const r = pageRig({state: "state_real_off", answers: [true]}); await r.render(); assert.deepStrictEqual([r.reads.state, r.reads.approvals], [1, 1]);
+  await r.pickAuto(); await r.save();
+  assert.deepStrictEqual([r.reads.state, r.reads.approvals], [4, 4], "one read on opening, one on the press, one after the confirmation, one after the answer");
+  r.leave();
+});
+check("settings page: if what the dialog showed is no longer true when it is answered (stopped meanwhile), nothing is sent and the card says so in the engine's words", async () => {
+  const r = pageRig({state: "state_real_off", answers: [() => { r.eng.state = clone(raw.state_halted); r.eng.state.settings.real_orders_persisted = true; r.eng.view = STOP; return true; }]});
+  await r.render(); await r.pickAuto(); await r.save();
+  assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0);
+  assert.ok(/^Nothing was sent: Trading is stopped\. Switching automatic trading on is refused until it is released on the server\.$/.test(r.msg("order")), r.msg("order"));
+  assert.ok(r.q('[data-pick="auto"]').disabled && /Trading is stopped/.test(r.text('[data-role="order-why"]'))); r.leave();
+});
+check("settings page: if the engine's saved settings change before the press is carried out (the real flag flips), nothing is sent and the card shows what the engine says now", async () => {
+  const r = pageRig({state: "state_real_off", answers: [() => { r.eng.state = clone(raw.state_plain); return true; }]}); await r.render(); await r.pickAuto(); await r.save();
+  assert.strictEqual(r.sent.length, 0); assert.ok(/^Nothing was sent: the engine's settings changed while you looked/.test(r.msg("order")), r.msg("order"));
+  assert.ok(/practice/i.test(r.text('[data-pick="auto"]')), "the card now says what the engine says"); r.leave();
+});
+check("settings page: the engine asking for REAL (the file changed under the page) is said, nothing is resent, and the page reads again", async () => {
+  const r = pageRig({state: "state_plain", answers: [true], answer: () => ({__fail: {status: 400, message: raw.save_needs_real.body.error, needsWord: "REAL"}})}); await r.render(); await r.pickAuto();
+  const reads = r.reads.state; await r.save();
+  assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.msg("order"), "The engine asks for REAL: the saved settings are not what this page showed."); assert.ok(r.reads.state > reads + 1, "read again");
+  assert.strictEqual(r.q('[data-action="order-save"]').disabled, false, "the person presses Save again; nothing is resent by itself"); await settle(); assert.strictEqual(r.sent.length, 1); r.leave();
+});
+check("settings page: an answer that did not arrive says it may have been saved, reads again, and is not retried", async () => {
+  const r = pageRig({state: "state_plain", answers: [true], answer: () => ({__fail: {status: 0, message: "The engine did not answer in time.", needsWord: null}})}); await r.render(); await r.pickAuto(); await r.save();
+  assert.strictEqual(r.msg("order"), "The answer did not arrive in time. The change may have been saved; the page reads the engine again."); assert.strictEqual(r.sent.length, 1); await settle(); assert.strictEqual(r.sent.length, 1); r.leave();
+});
+check("settings page: a refusal while stopped shows the engine's own words and nothing is retried", async () => {
+  const r = pageRig({state: "state_plain", answers: [true], answer: () => ({__fail: {status: 403, message: raw.save_halted_auto.body.error, needsWord: null}})}); await r.render(); await r.pickAuto(); await r.save();
+  assert.strictEqual(r.msg("order"), raw.save_halted_auto.body.error); assert.strictEqual(r.sent.length, 1); r.leave();
+});
+check("settings page: stopped disables automatic and Enable with the reasons, and keeps Recommendations only, Save of it, and Back to the practice run working", async () => {
+  const r = pageRig({state: "state_halted", approvals: "appr_live"}); await r.render();
+  assert.ok(r.q('[data-pick="auto"]').disabled && !r.q('[data-pick="recommend"]').disabled); assert.ok(/Trading is stopped\. Switching automatic trading on is refused/.test(r.text('[data-role="order-why"]')));
+  assert.ok(r.q('[data-action="enable"]').disabled && /Trading is stopped\. Enabling real orders is refused/.test(r.text('[data-role="enable-why"]')));
+  const back = r.q('[data-action="disable"]'); assert.ok(!back.disabled && !back.hasAttribute("hidden"));
+  r.eng.approvals = clone(raw.appr_live); r.asks.length = 0; r.deps.ask = null; r.leave();
+  const w = pageRig({state: "state_halted", approvals: "appr_live", answers: [true], answer: () => ({live_enabled: false, mode: "dry"})}); await w.render(); await w.click('[data-action="disable"]');
+  assert.deepStrictEqual(w.sent, [{path: "/api/approvals/enable", body: {enabled: false}}]); assert.strictEqual(w.msg("enable"), "Real orders are disabled. Approvals go to the practice account."); w.leave();
+});
+check("settings page: not known whether trading is stopped (no view, an older answer) disables automatic and Enable with their own words; Recommendations only still works", async () => {
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK, answers: [true]}); await r.render();
+  assert.ok(r.q('[data-pick="auto"]').disabled && /not known/.test(r.text('[data-role="order-why"]'))); assert.ok(r.q('[data-action="enable"]').disabled && /not known/.test(r.text('[data-role="enable-why"]'))); r.leave();
+});
+check("settings page: Enable is off unless the model says canEnable, with the engine's criteria text shown; Enable opens the ENABLE dialog and sends exactly one enable", async () => {
+  for (const a of ["appr_dry_not_green", "appr_dry_green_no_flag", "appr_live", "appr_off", "appr_damaged_budget"]) { const r = pageRig({approvals: a}); await r.render(); assert.ok(r.q('[data-action="enable"]').disabled, a); r.leave(); }
+  const ng = pageRig({approvals: "appr_dry_not_green"}); await ng.render();
+  const crit = raw.appr_dry_not_green.scorecard.criteria; assert.strictEqual(ng.qa(".st-crit").length, crit.length);
+  for (const c of crit) assert.ok(ng.text('[data-role="criteria"]').includes(c.text), c.text);
+  assert.ok(ng.text('[data-role="enable-why"]').startsWith("The paper scorecard is not green yet"), ng.text('[data-role="enable-why"]')); ng.leave();
+  const r = pageRig({approvals: "appr_dry_green", answers: [false, true], answer: () => ({live_enabled: true, mode: "live"})}); await r.render();
+  assert.ok(!r.q('[data-action="enable"]').disabled); await r.click('[data-action="enable"]');
+  const d = r.asks[0]; hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]); assert.strictEqual(d.typed, "ENABLE"); assert.strictEqual(d.title, "Enable real orders?"); assert.strictEqual(d.confirmLabel, "Enable real orders");
+  assert.deepStrictEqual(d.rows.map((x) => x.label), ["Mode now", "Scorecard", "Real Groww orders", "Automatic trading"]); assert.strictEqual(r.sent.length, 0);
+  await r.click('[data-action="enable"]'); assert.deepStrictEqual(r.sent, [{path: "/api/approvals/enable", body: {enabled: true, confirm: "ENABLE"}}]); assert.strictEqual(r.msg("enable"), "Real orders are enabled: you approve each one."); r.leave();
+});
+check("settings page: the engine refusing an enable (not green) is shown in its words; Back to the practice run opens a plain confirmation, sends one disable, and is shown only in live mode", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 400, message: raw.enable_not_green.body.error, needsWord: null}})}); await r.render(); await r.click('[data-action="enable"]');
+  assert.strictEqual(r.msg("enable"), raw.enable_not_green.body.error); assert.strictEqual(r.sent.length, 1); assert.ok(r.q('[data-action="disable"]').hasAttribute("hidden")); r.leave();
+  const b = pageRig({approvals: "appr_live", answers: [false, true], answer: () => ({live_enabled: false, mode: "dry"})}); await b.render(); assert.ok(!b.q('[data-action="disable"]').hasAttribute("hidden"));
+  await b.click('[data-action="disable"]'); assert.strictEqual(b.asks[0].typed, null); assert.strictEqual(b.asks[0].confirmLabel, "Back to the practice run"); assert.strictEqual(b.sent.length, 0);
+  await b.click('[data-action="disable"]'); assert.deepStrictEqual(b.sent, [{path: "/api/approvals/enable", body: {enabled: false}}]); b.leave();
+});
+check("settings page: no dialog option holds a value, a default or a placeholder, and none turns Stop off, for every state and every guarded press", async () => {
+  for (const s of ["state_plain", "state_real_off", "state_armed", "state_mixed", "state_auto_mixed", "state_hostile"]) for (const pick of ["auto", "recommend"]) {
+    const r = pageRig({state: s, approvals: "appr_dry_green", answers: [false]}); await r.render(); await r.click('[data-pick="' + pick + '"]'); await r.save();
+    for (const d of r.asks) { assert.ok(!("value" in d) && !("defaultValue" in d) && !("placeholder" in d) && d.emergency !== false, s); assert.ok(d.typed === null || typeof d.typed === "string"); }
+    r.leave();
+  }
+  const e = pageRig({approvals: "appr_dry_green", answers: [false]}); await e.render(); await e.click('[data-action="enable"]'); for (const d of e.asks) assert.ok(!("value" in d) && !("placeholder" in d) && d.emergency !== false); e.leave();
+});
+check("settings page: engine text is shown as text only (hostile markup in a scorecard criterion or a name draws no element)", async () => {
+  const r = pageRig({state: "state_hostile", approvals: "appr_hostile"}); await r.render();
+  assert.strictEqual(r.qa("img, script, iframe, svg, a").length, 0); assert.ok(r.text('[data-role="criteria"]').includes(MARKUP), "the markup is there as text"); assert.ok(r.qa(".st-crit").length >= 1); r.leave();
+});
+check("settings page: a read that failed says so with the engine's words and one Try again; the page does not read it again by itself; Try again reads both again", async () => {
+  const r = pageRig({state: "state_plain"}); r.eng.failApprovals = {status: 500, message: "The engine could not answer (sample)."}; await r.render();
+  assert.ok(/^Could not load this\. The engine could not answer \(sample\)\.$/.test(r.text('[data-role="enable-error"]')), r.text('[data-role="enable-error"]')); assert.ok(!r.q('[data-retry="st-enable"]').hasAttribute("hidden")); assert.ok(r.q('[data-role="enable-live"]').hasAttribute("hidden"));
+  assert.ok(r.q('[data-role="order-live"]') && !r.q('[data-role="order-live"]').hasAttribute("hidden"), "the other card loads on its own"); await settle(); assert.strictEqual(r.reads.approvals, 1, "no automatic retry");
+  r.eng.failApprovals = null; await r.click('[data-retry="st-enable"]'); assert.strictEqual(r.reads.approvals, 2); assert.ok(r.q('[data-retry="st-enable"]').hasAttribute("hidden")); r.leave();
+  const s = pageRig({state: "state_plain"}); s.eng.failState = {status: 0, message: "The engine could not be reached."}; await s.render(); assert.ok(/Could not load this\. The engine could not be reached\./.test(s.text('[data-role="order-error"]'))); assert.ok(s.q('[data-action="enable"]')); s.leave();
+});
+check("settings page: a read failing at the press sends nothing and says so; leaving the page cancels an open confirmation and nothing is sent or drawn afterwards", async () => {
+  const r = pageRig({state: "state_plain", answers: [true]}); await r.render(); await r.pickAuto(); r.eng.failState = {status: 500, message: "x"}; await r.save();
+  assert.strictEqual(r.sent.length, 0); assert.ok(/^Nothing was sent: the engine could not be read just now\./.test(r.msg("order")), r.msg("order")); r.leave();
+  const l = pageRig({state: "state_plain"}); l.held.ask = {}; await l.render(); await l.pickAuto(); await l.save(); assert.strictEqual(l.asks.length, 1); l.leave(); await settle();
+  assert.strictEqual(l.cancelled.n, 1); assert.strictEqual(l.sent.length, 0); assert.strictEqual(l.listeners.length, 0);
+  const t = pageRig({state: "state_plain", answers: [true]}); t.held.send = {}; await t.render(); await t.pickAuto(); await t.save(); const before = t.reads.state; t.leave(); t.held.send.release(); await settle();
+  assert.strictEqual(t.sent.length, 1); assert.strictEqual(t.reads.state, before, "an answer after the page was left reads and draws nothing");
+});
+check("settings page: card=<id> in the address scrolls to that card, an unknown card to none; a stop drawn by the shell changes the cards without a new request", async () => {
+  const r = pageRig({hash: "#health?tab=settings&card=st-enable"}); await r.render(); assert.deepStrictEqual(r.scrolled, ["st-enable"]); r.leave();
+  const u = pageRig({hash: "#health?tab=settings&card=%3Cb%3E"}); await u.render(); assert.deepStrictEqual(u.scrolled, []); u.leave();
+  const s = pageRig({state: "state_plain", approvals: "appr_dry_green"}); await s.render(); assert.ok(!s.q('[data-action="enable"]').disabled); const reads = s.reads.state + s.reads.approvals;
+  s.eng.view = STOP; s.listeners.forEach((f) => f({})); await settle(); assert.ok(s.q('[data-action="enable"]').disabled && s.q('[data-pick="auto"]').disabled); assert.strictEqual(s.reads.state + s.reads.approvals, reads); s.leave();
+});
+check("settings page: the real dialog, the real typed box: it starts empty, a wrong word keeps confirm off, Stop is inside it, and after it closes the word is nowhere in the document", async () => {
+  const dom = createDom(); const proto = dom.El.prototype;
+  proto.showModal = function () { this.open = true; }; proto.close = function () { this.open = false; };
+  global.document = dom.doc;
+  try {
+    let stops = 0; const Dialog = require(path.join(dir, "components", "confirmation-dialog.js"));
+    Dialog.setEmergency({available: () => true, run: () => { stops++; }});
+    const opts = {title: "Let the agent trade by itself?", body: "x", rows: [{label: "a", value: "b"}], typed: "REAL", confirmLabel: "Go"};
+    const asked = Dialog.open(opts); const input = dom.doc.querySelector("input"), confirm = dom.doc.querySelector(".dialog-confirm");
+    assert.strictEqual(input.value, ""); assert.strictEqual(input.getAttribute("placeholder"), null); assert.strictEqual(input.getAttribute("autocomplete"), "off"); assert.ok(confirm.disabled);
+    assert.ok(dom.doc.querySelector(".dialog-stop"), "Stop is inside the dialog"); input.type("real"); assert.ok(confirm.disabled, "lower case is not the word"); input.type("REAL"); assert.ok(!confirm.disabled);
+    confirm.click(); assert.strictEqual(await asked, true); assert.strictEqual(dom.doc.querySelectorAll("input, dialog").length, 0, "the box and the word are gone with the dialog");
+  } finally { delete global.document; delete proto.showModal; delete proto.close; }
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
