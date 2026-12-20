@@ -126,6 +126,8 @@
 .st-result .st-line, .st-result .st-note, .st-result .st-why { margin: 6px 0 0; }
 .st-strong { font-weight: 600; }
 .st-line[data-tone="loss"], .st-note[data-tone="loss"] { color: var(--loss); }
+.st-line[data-tone="warning"] { color: var(--warning); }
+.st-line[data-tone="profit"] { color: var(--profit); }
 .st-steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 6px; }
 .st-steps:empty { display: none; }
 .st-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 10px; min-width: 0; border: 1px solid var(--edge); border-radius: var(--radius-sm); overflow-wrap: anywhere; }

@@ -2821,11 +2821,12 @@ check("T19 model: the pre-market answer is worded from the engine's own counts, 
   assert.deepStrictEqual(ok.steps.map((s) => s.detail), a.last.steps.map((s) => s.detail)); assert.ok(/08:35/.test(ok.ranAt) && /^Ran /.test(ok.ranAt), ok.ranAt);
   const bad = v("integ_failed"); assert.deepStrictEqual([bad.counts, bad.steps.map((s) => s.word)], ["1 failed, 1 passed, 1 skipped", ["Passed", "Failed", "Skipped"]]); assert.strictEqual(bad.verdict, fx("integ_failed").line.text);
   assert.strictEqual(bad.buys, "New buys are paused. The engine's reason: pre-market check failed: Yahoo prices"); assert.strictEqual(bad.buysTone, "loss");
-  const none = v("integ_nothing_checked"); assert.deepStrictEqual([none.verdict, none.nothing, none.counts], [NOTHING(3), true, ""]);
-  for (const t of strings(none)) assert.ok(!/passed|\bok\b|Integration:/i.test(t), "a run that checked nothing is never called passed or ok: " + t);
+  const none = v("integ_nothing_checked"), nl = fx("integ_nothing_checked").line; assert.strictEqual(nl.text, "Integration: nothing checked 08:35 · 0 passed, 3 skipped", "the engine's words"); assert.deepStrictEqual([none.verdict, none.nothing, none.counts, none.tone], [nl.text, true, "", "loss"]);
+  for (const t of strings(none)) assert.ok(!/\bok\b/i.test(t), "a run that checked nothing is never called ok: " + t);
   assert.deepStrictEqual(none.steps.map((s) => s.word), ["Skipped", "Skipped", "Skipped"], "a skipped step is Skipped, though the engine marks it ok");
-  const live = v("integ_nothing_checked_live"); assert.strictEqual(live.verdict, NOTHING(3)); assert.strictEqual(live.buys, "New buys are paused. The engine's reason: " + fx("integ_nothing_checked_live").canary, "the engine's own buy block, as it gives it");
+  const live = v("integ_nothing_checked_live"); assert.strictEqual(live.verdict, fx("integ_nothing_checked_live").line.text); assert.strictEqual(live.buys, "New buys are paused. The engine's reason: " + fx("integ_nothing_checked_live").canary, "the engine's own buy block, as it gives it");
   assert.strictEqual(none.buys, "The engine reports no pause of new buys from the pre-market check.", "with real orders off the engine holds nothing for this");
+  assert.deepStrictEqual([ok.tone, bad.tone, v("integ_never").tone, v("integ_unreadable").tone, v("integ_zero_passed_one_failed").tone], ["profit", "loss", "none", "warning", "loss"], "the tone is the engine's level, and green only for a line the engine says ok");
   const running = v("integ_running"); assert.strictEqual(running.running, true); assert.ok(/running now/.test(running.runningLine) && /last finished run/.test(running.runningLine), running.runningLine); assert.strictEqual(v("integ_passed").runningLine, "");
   const un = v("integ_unreadable"); assert.deepStrictEqual([un.state, un.steps.length], ["unreadable", 0]); assert.ok(/could not be read, so it is not known whether a check passed/.test(un.verdict), un.verdict);
   const off = v("integ_off"); assert.strictEqual(off.buys, "The daily pre-market check is switched off, so it pauses no buys.");
@@ -3039,9 +3040,10 @@ check("T19 poll: a read that fails stops the poll and says so in the engine's wo
 });
 check("T19 result: a run in which nothing was checked is never called passed or ok; the card says so in the plain sentence and names the buy block from the engine", async () => {
   const r = pageRig({state: "state_plain", integ: "integ_nothing_checked"}); await r.render(); const t = r.text(RESULT);
-  assert.ok(t.includes(NOTHING(3)), t); assert.ok(!/passed|\bok\b|Integration:/i.test(t), "no 'passed' or 'ok' anywhere in the result: " + t); assert.deepStrictEqual(stepRows(r).map((x) => x[1]), ["Skipped", "Skipped", "Skipped"]);
+  const word = raw.integ_nothing_checked.line.text; assert.ok(t.includes(word), t); assert.strictEqual(r.text('[data-role="run-state"]'), word); assert.notStrictEqual(r.q('[data-role="run-state"]').getAttribute("data-tone"), "profit"); assert.strictEqual(r.q('[data-role="run-state"]').getAttribute("data-tone"), "loss");
+  assert.ok(!/\bok\b|Integration: ok/i.test(t), "no 'ok' anywhere in the result: " + t); assert.ok(!/Passed/.test(t), "no step is called Passed: " + t); assert.deepStrictEqual(stepRows(r).map((x) => x[1]), ["Skipped", "Skipped", "Skipped"]);
   assert.strictEqual(r.text('[data-role="run-buys"]'), "The engine reports no pause of new buys from the pre-market check."); r.leave();
-  const l = pageRig({state: "state_real_off", integ: "integ_nothing_checked_live"}); await l.render(); assert.ok(l.text(RESULT).includes(NOTHING(3))); assert.strictEqual(l.text('[data-role="run-buys"]'), "New buys are paused. The engine's reason: pre-market check has not passed today"); assert.strictEqual(l.q('[data-role="run-buys"]').getAttribute("data-tone"), "loss"); l.leave();
+  const l = pageRig({state: "state_real_off", integ: "integ_nothing_checked_live"}); await l.render(); assert.ok(l.text(RESULT).includes(raw.integ_nothing_checked_live.line.text)); assert.strictEqual(l.text('[data-role="run-buys"]'), "New buys are paused. The engine's reason: pre-market check has not passed today"); assert.strictEqual(l.q('[data-role="run-buys"]').getAttribute("data-tone"), "loss"); l.leave();
 });
 check("T19 result: each step is shown as Passed, Failed or Skipped in words, with the engine's counts and details; the buy block comes from the engine, and when it does not say, the card sends the reader to System health", async () => {
   const r = pageRig({state: "state_plain", integ: "integ_failed"}); await r.render(); const a = raw.integ_failed;
@@ -3099,6 +3101,21 @@ check("FIX R18 page: the Read-only card's own Try again (a failed state read) re
   assert.ok(/Could not load this/.test(r.text(RO)) && !r.q('[data-retry="st-readonly"]').hasAttribute("hidden")); assert.strictEqual(r.qa('[data-role="ro-rows"] li').length, 0);
   r.eng.failState = null; const before = r.reads.state; await r.click('[data-retry="st-readonly"]'); assert.strictEqual(r.reads.state, before + 1, "one read of the state");
   assert.strictEqual(r.qa('[data-role="ro-rows"] li').length, 8, "the rows appear"); assert.ok(!/Could not load this/.test(r.text(RO)) && r.q('[data-retry="st-readonly"]').hasAttribute("hidden")); assert.strictEqual(r.sent.length, 0); r.leave();
+});
+
+check("FIX engine words: the Tools card shows the engine's line and level for every stored result, never an 'ok' of its own for a run that is not a pass; a failed count reads Failed", async () => {
+  const model = (k) => M.integration(fx(k), NOW);
+  const a = fx("integ_step_without_ok"); assert.strictEqual(a.line.text, "Integration: ok 08:35 · 1 failed, 1 passed", "the engine's own line for this odd result"); const av = model("integ_step_without_ok");
+  assert.ok(/^Failed/.test(av.verdict) && !/Integration: ok/.test(av.verdict), av.verdict); assert.strictEqual(av.tone, "loss"); assert.strictEqual(av.counts, "1 failed, 1 passed"); assert.strictEqual(av.nothing, false);
+  const b = fx("integ_skipped_not_ok"); assert.strictEqual(b.line.text, "Integration: ok 08:35 · 0 passed, 2 skipped"); const bv = model("integ_skipped_not_ok");
+  assert.deepStrictEqual([bv.verdict, bv.nothing, bv.tone], [NOTHING(2), true, "warning"]); assert.deepStrictEqual(bv.steps.map((x) => x.word), ["Skipped", "Skipped"]);
+  const z = model("integ_zero_passed_one_failed"); assert.strictEqual(z.verdict, fx("integ_zero_passed_one_failed").line.text); assert.strictEqual(z.tone, "loss");
+  for (const [k, want] of [["integ_step_without_ok", /^Failed/], ["integ_skipped_not_ok", /^Nothing was checked/], ["integ_nothing_checked", /^Integration: nothing checked/], ["integ_zero_passed_one_failed", /^Integration: failed/]]) {
+    const r = pageRig({state: "state_plain", integ: k}); await r.render(); assert.ok(want.test(r.text('[data-role="run-state"]')), k + ": " + r.text('[data-role="run-state"]')); assert.ok(r.q('[data-role="run-state"]').getAttribute("data-tone") !== "profit", k); r.leave();
+  }
+  const g = pageRig({state: "state_plain", integ: "integ_passed"}); await g.render(); assert.strictEqual(g.q('[data-role="run-state"]').getAttribute("data-tone"), "profit", "a real pass the engine calls ok is green"); g.leave();
+  const lie = fx("integ_passed"); lie.line.ok = false; assert.notStrictEqual(M.integration(lie, NOW).tone, "profit", "green needs the engine's own ok"); delete lie.line.ok; assert.notStrictEqual(M.integration(lie, NOW).tone, "profit", "an ok level without the engine's ok flag is not green");
+  const stale = fx("integ_passed"); stale.line.level = "bad"; stale.line.ok = false; stale.line.text = "Integration: ok 08:35 · 3 passed, 2 skipped · not run for 5 trading days"; assert.deepStrictEqual([M.integration(stale, NOW).verdict, M.integration(stale, NOW).tone], [stale.line.text, "loss"]);
 });
 
 (async () => {

@@ -473,9 +473,10 @@
   }
 
   // ---- the pre-market check's answer, in words ----------------------------------------------------------------------------------------------------
-  // The engine's own answer (its counts, the steps of the last stored result, its one line, its buy block) as words. Nothing is worked out here: the counts are the engine's, a step is Passed, Failed or Skipped by its own flags
-  // (a skipped step is Skipped though the engine marks it ok), and the buy block is the engine's own text. A run in which nothing was really checked (no step passed or failed, only skipped ones) is not a pass: the sentence
-  // says so and neither the engine's line (which may say ok) nor a count of passed steps is shown for it.
+  // The engine's own answer (its counts, the steps of the last stored result, its one line and level, its buy block) as words. Nothing is worked out here: the counts are the engine's, a step is Passed, Failed or Skipped by
+  // its own flags (a skipped step is Skipped though the engine marks it ok), the line is the engine's own text and its level gives the tone, and the buy block is the engine's own text. The page adds no pass of its own:
+  // it never shows an "ok" line over a count of failed steps (it says Failed and the engine's counts) or over a run in which nothing was checked (it says so in its own sentence), and green is shown only for a line the
+  // engine itself calls ok (level ok and ok true), never for a run with a failed step or with nothing checked.
   var NO_COUNTS = "The counts of the last run are not available.";
   var BUYS_ELSEWHERE = "Whether buys are paused is shown on the System health tab.";
   function isCount(v) { return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= 0; }
@@ -485,24 +486,29 @@
     return {name: text(x.name) || NA, word: word, tone: word === "Passed" ? "profit" : word === "Failed" ? "loss" : "none", detail: text(x.detail) || ""};
   }
   function integration(answer, now) {
-    var none = {state: "unavailable", enabled: null, running: null, runningLine: "", ranAt: "", verdict: "The result of the pre-market check is not available.", counts: NA, nothing: false, steps: [], buys: BUYS_ELSEWHERE, buysTone: "none"};
+    var none = {state: "unavailable", enabled: null, running: null, runningLine: "", ranAt: "", verdict: "The result of the pre-market check is not available.", counts: NA, nothing: false, tone: "none", steps: [], buys: BUYS_ELSEWHERE, buysTone: "none"};
     if (!isObj(answer)) return freeze(none);
     var last = isObj(answer.last) ? answer.last : null, line = isObj(answer.line) ? answer.line : {}, c = isObj(answer.counts) ? answer.counts : null, countsOk = c !== null && isCount(c.passed) && isCount(c.failed) && isCount(c.skipped);
     var running = typeof answer.running === "boolean" ? answer.running : null, enabled = typeof answer.enabled === "boolean" ? answer.enabled : null, block = text(answer.canary);
     var buys = BUYS_ELSEWHERE, buysTone = "none";
     if (block !== null) { buys = "New buys are paused. The engine's reason: " + block; buysTone = "loss"; }
     else if (answer.canary === null) buys = enabled === false ? "The daily pre-market check is switched off, so it pauses no buys." : "The engine reports no pause of new buys from the pre-market check.";
-    var out = {state: "result", enabled: enabled, running: running, runningLine: running === true ? "A check is running now. The result below is from the last finished run. This page asks the engine again every 3 seconds." : "", ranAt: "", verdict: "", counts: NA, nothing: false,
+    var out = {state: "result", enabled: enabled, running: running, runningLine: running === true ? "A check is running now. The result below is from the last finished run. This page asks the engine again every 3 seconds." : "", ranAt: "", verdict: "", counts: NA, nothing: false, tone: "none",
       steps: [], buys: buys, buysTone: buysTone};
-    if (answer.unreadable === true) { out.state = "unreadable"; out.verdict = "The saved result of the pre-market check could not be read, so it is not known whether a check passed."; return freeze(out); }
+    if (answer.unreadable === true) { out.state = "unreadable"; out.tone = "warning"; out.verdict = "The saved result of the pre-market check could not be read, so it is not known whether a check passed."; return freeze(out); }
     if (last === null) { out.state = "never"; out.verdict = "The pre-market check has not run yet."; return freeze(out); }
     out.steps = (Array.isArray(last.steps) ? last.steps : []).filter(isObj).map(stepOf);
     var at = when(last.at, now);
     out.ranAt = at === null ? "" : "Ran " + at;
-    if (!countsOk) { out.verdict = NO_COUNTS; return freeze(out); }
-    if (c.passed === 0 && c.failed === 0) { out.nothing = true; out.counts = ""; out.verdict = "Nothing was checked (" + c.skipped + " skipped), so this is not a pass."; return freeze(out); }
+    var words = text(line.text), bad = line.level === "bad" || line.ok === false, good = line.level === "ok" && line.ok === true;
+    if (!countsOk) { out.verdict = NO_COUNTS; out.tone = "warning"; return freeze(out); }
+    if (c.passed === 0 && c.failed === 0) {   // nothing was checked: the engine's line when it says so (or says failed), else the page's own sentence, never an ok line
+      out.nothing = true; out.counts = ""; out.verdict = bad && words !== null ? words : "Nothing was checked (" + c.skipped + " skipped), so this is not a pass."; out.tone = bad ? "loss" : "warning"; return freeze(out);
+    }
     out.counts = countWords(c);
-    out.verdict = text(line.text) || out.counts;
+    if (c.failed > 0) { out.verdict = bad && words !== null ? words : "Failed: " + out.counts; out.tone = "loss"; return freeze(out); }
+    out.verdict = words || out.counts;
+    out.tone = bad ? "loss" : good ? "profit" : "none";
     return freeze(out);
   }
 

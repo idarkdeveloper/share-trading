@@ -198,6 +198,13 @@ check("health model: the watch service is the engine's own sentence, and 'last s
   const fb = M.watch(raw.closed_dead.health, {__error: {status: 500}}, EVENING); assert.strictEqual(fb.status, "Late"); assert.ok(fb.lines.some((l) => l.startsWith("No heartbeat since 14:00 IST")) && fb.lines.includes("Last seen 14:00 IST (6 h ago)"), JSON.stringify(fb.lines));
   const none = M.watch(null, null, NOW); assert.strictEqual(none.status, NA); assert.strictEqual(none.tone, "none"); assert.strictEqual(none.needsYou, null); assert.deepStrictEqual(none.lines, [NA]);
 });
+check("health model: a pre-market run in which nothing was checked shows the engine's words (nothing checked, not a pass), a red tone and a row that is failing", () => {
+  const k = "canary_nothing_checked", c = M.canary(raw[k].integration, raw[k].health, clockOf(k)), line = raw[k].integration.line;
+  assert.strictEqual(line.text, "Integration: nothing checked 08:35 · 0 passed, 12 skipped", "the engine's words"); assert.strictEqual(c.line, line.text); assert.strictEqual(c.lineTone, "loss"); assert.strictEqual(c.counts, "0 passed, 12 skipped");
+  assert.ok(c.lines.includes("Last error: nothing was checked, so it has not passed"), JSON.stringify(c.lines)); assert.deepStrictEqual([c.status, c.tone], ["Failing", "loss"]); assert.ok(c.steps.length === 12 && c.steps.every((s) => s.word === "skipped"));
+  const all = JSON.stringify(c); assert.ok(!/Integration: ok|"passed"/.test(all), "no ok line and no passed step: " + all);
+  const sm = M.summary(raw[k].health, raw[k].freshness, raw[k].state, raw[k].approvals, raw[k].integration); assert.notStrictEqual(sm.state, "clear"); assert.notStrictEqual(sm.tone, "profit");
+});
 check("health model: the pre-market check counts passed, failed and skipped as the engine does, and a skipped step is never passed", () => {
   const c = (k) => M.canary(raw[k].integration, raw[k].health, clockOf(k));
   const sk = c("canary_skipped");

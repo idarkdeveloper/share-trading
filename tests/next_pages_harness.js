@@ -455,6 +455,11 @@ check("overview and portfolio tiles read the same for the same answer (one share
   const src = (f) => require("fs").readFileSync(path.join(dir, "pages", f), "utf8");
   for (const f of ["overview-model.js", "portfolio-model.js"]) assert.ok(!/on holdings with a price|without a price|"As of /.test(src(f).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")), f + " still spells a shared tile line itself");
 });
+check("overview model: a pre-market run in which nothing was checked shows the engine's words and a red chip, never green", () => {
+  const o = live(), nc = fx("health").canary_nothing_checked.integration; o.integration = {ok: true, data: nc};
+  const chip = build(o).status.find((x) => x.label === "Integration check"); assert.strictEqual(nc.line.text, "Integration: nothing checked 08:35 · 0 passed, 12 skipped", "the engine's words");
+  assert.deepStrictEqual([chip.text, chip.tone], [nc.line.text, "loss"]); assert.ok(!/\bok\b/.test(chip.text));
+});
 check("overview model: the status strip", () => {
   const m = build(live()); const by = Object.fromEntries(m.status.map((s) => [s.label, s]));
   assert.deepStrictEqual(m.status.map((s) => s.label), ["Market data", "Integration check", "Data sources"]);

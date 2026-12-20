@@ -3,7 +3,8 @@
 // command line that tests the Groww connection). This file draws and words; it sends nothing and reads nothing from the engine: settings.js makes the reads, the one guarded send and the poll. Rules this file keeps:
 //  - Run and Forget are off with the engine's own reason while trading is stopped or not known (the server refuses both); each asks one confirmation (its words are the settings model's) and Stop is inside it;
 //  - the result of the check is the engine's own answer in words: each step is Passed, Failed or Skipped by the step's own flags, the counts and details are the engine's, and the buy block is the engine's own text.
-//    A run in which nothing was really checked is never called passed or ok: the card says "Nothing was checked (N skipped), so this is not a pass." When the engine does not say whether buys are paused, the card says
+//    The verdict is the engine's own line and level (its tone: red for bad, green only for a line the engine calls ok); a failed count never sits under an ok line and a run in which nothing was really checked is never
+//    called passed or ok: the card shows the engine's line for it, or says "Nothing was checked (N skipped), so this is not a pass." when the engine's line does not. When the engine does not say whether buys are paused, the card says
 //    where that is shown (System health), and states nothing of its own;
 //  - what the Read-only card shows comes from the engine's saved settings and connections through the settings model; a missing answer reads Not available; there is no control on it (no way to test the Groww
 //    connection from here: the sentence says which command to run on the server);
@@ -110,7 +111,7 @@
   function paintResult(ix, ctx) {
     var integ = integOf(ctx), v = M.integration(integ.answer, ctx.now), loading = integ.answer === null && integ.error === null;
     setText(one(ix, "run-running"), v.runningLine);
-    setText(one(ix, "run-state"), loading ? LOADING : v.verdict);
+    setText(one(ix, "run-state"), loading ? LOADING : v.verdict); setTone(one(ix, "run-state"), loading ? "none" : v.tone);
     setText(one(ix, "run-ran"), v.ranAt);
     setText(one(ix, "run-counts"), v.counts === NA ? "" : v.counts);
     setText(one(ix, "run-buys"), loading ? "" : v.buys); setTone(one(ix, "run-buys"), v.buysTone);
