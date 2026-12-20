@@ -260,9 +260,10 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   if (approvals403 > 2) fail(`GET /api/approvals answered 403 ${approvals403} times in one page load (at most 2 allowed)`);
   const title = await page.textContent('#title');
   const mode = (await page.textContent('#mode')).replace(/\s+/g, ' ').trim();
-  if (/Mode not known/i.test(mode)) fail(`the header says "${mode}" although the sample dashboard answered`);
+  const unreadableHeader = st && st.unreadableFile === true && /^Mode not knownThe saved \.env could not be read, so the saved setting is not known\.$/.test(mode);   // (the one state where the engine itself says the saved file cannot be read: the header says so, truthfully)
+  if (/Mode not known/i.test(mode) && !unreadableHeader) fail(`the header says "${mode}" although the sample dashboard answered`);
   if (st) {
-    if (!/Recommendations only|Dry run|Practice|Real orders|All trading is stopped/.test(mode)) fail(`the header does not name a real mode: "${mode}"`);
+    if (!unreadableHeader && !/Recommendations only|Dry run|Practice|Real orders|All trading is stopped/.test(mode)) fail(`the header does not name a real mode: "${mode}"`);
     await stage5Settle(page, fail);
     if (stateReads > 2) fail(`${stateReads} GET /api/state requests while the page loaded: the header and the page must share one read (at most 2)`);
     if (st.prepare) await st.prepare(page, fail);
@@ -3434,6 +3435,7 @@ async function runStage9(browser, base, problems, shots) {
 // Pictures (--stage9s --shots) go only to docs/design/rebuild/stage9s, from the fixtures only.
 const S9S_PATHS = ['/api/settings', '/api/approvals/enable', '/api/approvals/budget', '/api/approvals/max-order', '/api/integration/run', '/api/reset', '/api/digest/preview'];
 const S9S_KILL = '/api/kill-switch';
+const S9S_FILE_OFF = 'The saved settings could not be read, so this is off until they can be.';
 const S9S_KILL_ANSWER = { status: 200, body: { ok: true, summary: 'Trading is stopped (invented answer of the check).' } };   // the one answer that is not in a fixture file: the engine's own kill-switch answer is not one of the settings fixtures
 const S9S_GETS = ['/api/state', '/api/approvals', '/api/freshness', '/api/integration'];
 const S9S_SECTIONS = ['st-order', 'st-enable', 'st-budget', 'st-safeguards', 'st-alerts', 'st-watch', 'st-emails', 'st-tools', 'st-appearance', 'st-readonly'];
@@ -3452,6 +3454,7 @@ const S9S_STATES = {
   damaged_budget: { state: 'state_plain', approvals: 'appr_damaged_budget', integ: 'integ_unreadable' },
   bad_email: { state: 'state_bad_email', approvals: 'appr_dry_green_no_flag', integ: 'integ_never' },
   hostile: { state: 'state_hostile', approvals: 'appr_hostile', integ: 'integ_hostile' },
+  unreadable: { state: 'state_unreadable_env', approvals: 'appr_dry_green', integ: 'integ_never' },   // the saved file cannot be read: Enable and both raises are off
 };
 const H9S_SHOTS = { plain: [1440, 1024, 768, 412, 390], halted: [1440, 1024, 768, 412, 390], real_off: [1440], armed: [1440], mixed: [1440], appr_off: [1440], appr_dry_green: [1440], appr_live: [1440], pending_raise: [1440], damaged_budget: [1440], bad_email: [1440], hostile: [1440] };
 const H9S_DIALOG_SHOTS = { 'real-confirm': [1440], 'enable-confirm': [1440], 'raise-confirm': [1440], 'off-confirm': [1440] };   // the four typed-word confirmations, from their own flows
@@ -3541,13 +3544,20 @@ async function s9sChecks(page, st, width, fail) {
     if (!/stopped/i.test(await page.evaluate(() => document.querySelector('[data-section="st-enable"]').textContent))) fail('the Enable card does not say in words that trading is stopped');
     if (!/stopped/i.test(await page.evaluate(() => document.querySelector('[data-section="st-safeguards"]').textContent))) fail('the Safeguards card does not say in words that trading is stopped');
   }
+  if (st.name === 'unreadable') {
+    if (!(await page.locator('[data-action="enable"]').isDisabled())) fail('with the saved file unreadable Enable is not disabled');
+    if (!(await page.evaluate(() => document.querySelector('[data-section="st-enable"]').textContent)).includes(S9S_FILE_OFF)) fail('with the saved file unreadable the Enable card does not say so in words');
+  }
+  // a closed select can cut its longest label on a phone: the chosen option's whole label is printed under it as wrapped text
+  const lines = await page.evaluate(() => ['writer', 'source'].map((n) => { const sel = document.querySelector(`#page select[data-field="${n}"]`), line = document.querySelector(`#page [data-role="${n}-full"]`); if (!sel || !line) return [n, 'missing']; const r = line.getBoundingClientRect(); return [n, line.textContent === sel.options[sel.selectedIndex].textContent && line.textContent !== '' ? (r.width > 0 && line.scrollWidth <= line.clientWidth + 1 && r.right <= window.innerWidth + 1 ? 'ok' : 'cut off') : 'wrong words']; }));
+  lines.filter((x) => x[1] !== 'ok').forEach((x) => fail(`the full-label line under the ${x[0]} box is ${x[1]}`));
   if (!want) fail(`unknown state ${st.name}`);
   if ((await page.evaluate(() => document.getElementById('stop').disabled)) !== (st.name === 'halted')) fail('the header Stop control is in the wrong state');
 }
 
 function s9sBuild(name, cov) {
   const widths = H9S_SHOTS[name] || [];
-  const st = Object.assign(s9sMake(name), { name, allow: [], stage9s: true, hash: 'health?tab=settings', coverage: cov, timezone: H9_TZ, scale: 1, quality: QUALITY9S, clip: H9S_CLIP, stopped: name === 'halted', clock: HEALTH_NOW,
+  const st = Object.assign(s9sMake(name), { name, allow: [], stage9s: true, hash: 'health?tab=settings', coverage: cov, timezone: H9_TZ, scale: 1, quality: QUALITY9S, clip: H9S_CLIP, stopped: name === 'halted', unreadableFile: name === 'unreadable', clock: HEALTH_NOW,
     shoot: (w) => widths.includes(w), shotFile: (w) => h9sFile(name, w) });
   st.handler = s9sHandler(st);
   return st;
@@ -3871,8 +3881,10 @@ async function s9sFlowHeld(browser, base, problems) {
   await f.pause(1200);
   f.expect('requests after the answer', f.posts().length, 1);
   if (await s9sDisabled(f, '[data-action="alerts-save"]') && !/Nothing is changed|changed/.test((await f.text('[data-section="st-alerts"]')) || '')) { /* the card may still be showing the answer: checked below */ }
-  const stillOff = await page.evaluate(() => ['[data-action="enable"]', '[data-action="run-check"]'].filter((s) => { const b = document.querySelector(s); return b && b.disabled; }));
-  if (stillOff.length > 1) f.fail(`after the answer these controls are still off: ${stillOff.join(', ')}`);
+  // after the answer the page is free again: every control that has nothing to do is off (nothing changed, nothing picked, and Enable because real orders are switched off in .env) and Run and Forget are on
+  const MUST_OFF = ['[data-action="alerts-save"]', '[data-action="order-save"]', '[data-action="safeguards-save"]', '[data-action="watch-save"]', '[data-action="emails-save"]', '[data-action="checks-save"]', '[data-action="enable"]'], MUST_ON = ['[data-action="run-check"]', '[data-action="forget-seen"]'];
+  for (const sel of MUST_OFF) if (!(await s9sDisabled(f, sel))) f.fail(`after the answer ${sel} is on although nothing is changed`);
+  for (const sel of MUST_ON) if (await s9sDisabled(f, sel)) f.fail(`after the answer ${sel} is still off`);
   await f.close();
 }
 // Appearance: no request, no browser storage
@@ -4027,6 +4039,68 @@ async function s9sFlowPhoneDialogs(browser, base, problems) {
 }
 
 // ---- the whole stage 9s run ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// the saved file cannot be read: Enable and both raises are off with the reason in words, a forced press sends nothing and opens nothing; lowering still goes. And the same when the file becomes unreadable while a confirmation is open.
+async function s9sFlowUnreadable(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'unreadable', { def: 'unreadable' }); const page = f.page;
+  if (!(await s9sDisabled(f, '[data-action="enable"]'))) f.fail('with the saved file unreadable Enable is on');
+  if (!((await f.text('[data-section="st-enable"]')) || '').includes(S9S_FILE_OFF)) f.fail('the Enable card does not say that the saved settings could not be read');
+  await page.fill('#st-box-budget', '1,00,000'); await page.fill('#st-box-pct', '8'); await f.pause(300);
+  for (const [sel, box] of [['[data-action="budget-save"]', '#st-check-budget'], ['[data-action="max-save"]', '#st-check-pct']]) {
+    if (!(await s9sDisabled(f, sel))) f.fail(`with the saved file unreadable ${sel} is on for a raise`);
+    if ((await f.text(box)) !== S9S_FILE_OFF) f.fail(`the check under ${box} reads ${JSON.stringify(await f.text(box))}, not the unreadable-file line`);
+  }
+  for (const sel of ['[data-action="enable"]', '[data-action="budget-save"]', '[data-action="max-save"]']) await page.click(sel, { force: true, timeout: 2000 }).catch(() => { /* off */ });
+  await f.pause(400);
+  if (await page.locator('dialog[open]').count()) f.fail('a refused control opened a confirmation');
+  f.expect('requests made by pressing refused controls', f.posts().length, 0);
+  f.postAnswer('/api/approvals/budget', 'budget_lower'); f.postAnswer('/api/approvals/max-order', 'max_ok');
+  await page.fill('#st-box-budget', '10,000'); await page.fill('#st-box-pct', ''); await f.pause(300);
+  if (await s9sDisabled(f, '[data-action="budget-save"]')) f.fail('with the saved file unreadable lowering the budget is off');
+  else {
+    await page.click('[data-action="budget-save"]');
+    if (await s9sWaitDialog(f, 'lowering the budget with the saved file unreadable')) { await page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(f, 1, 'lowering the budget with the saved file unreadable'); }
+  }
+  f.expect('the body of the lowering', f.posts()[0] && f.posts()[0].body, { budget: 10000 });
+  await f.close();
+  // the file becomes unreadable while the confirmation is open: nothing is sent
+  const plain = { state: 'state_plain', approvals: 'appr_dry_green', integ: 'integ_never' };
+  for (const c of [
+    { name: 'Enable', open: (pg) => pg.click('[data-action="enable"]'), word: 'ENABLE', msg: 'enable-message', path: '/api/approvals/enable' },
+    { name: 'budget raise', open: async (pg) => { await pg.fill('#st-box-budget', '1,00,000'); await pg.click('[data-action="budget-save"]'); }, word: 'RAISE', msg: 'budget-message', path: '/api/approvals/budget' },
+    { name: 'per-order raise', open: async (pg) => { await pg.fill('#st-box-pct', '8'); await pg.click('[data-action="max-save"]'); }, word: 'RAISE', msg: 'budget-message', path: '/api/approvals/max-order' },
+  ]) {
+    const g = await s9sOpen(browser, base, problems, 'unreadable-while-asked', { def: plain });
+    await c.open(g.page);
+    if (await s9sWaitDialog(g, `${c.name} while the file becomes unreadable`)) {
+      g.setDef('unreadable');   // what the engine says once its saved file cannot be read
+      await g.page.fill('dialog[open] .dialog-input', c.word); await g.page.click('dialog[open] .dialog-confirm'); await g.pause(1200);
+      g.expect(`requests of the ${c.name} whose file became unreadable`, g.posts().length, 0);
+      const said = (await g.text(`[data-role="${c.msg}"]`)) || '';
+      if (!said.includes(S9S_FILE_OFF) || !/^Nothing was sent/.test(said)) g.fail(`the ${c.name} card says ${JSON.stringify(said)} when its file became unreadable`);
+    }
+    await g.close();
+  }
+}
+// switching Telegram commands on opens a confirmation that says what the commands can do; Cancel sends nothing; a yes sends one request
+async function s9sFlowTelegram(browser, base, problems) {
+  const WORDS = 'Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat.';
+  const f = await s9sOpen(browser, base, problems, 'telegram', { def: 'plain' }); const page = f.page;
+  f.postAnswer('/api/settings', 'save_ok');
+  const press = async () => { await page.click('[data-sw="telegram_commands"][data-want="on"]'); await page.click('[data-action="alerts-save"]'); };
+  if (!((await f.text('[data-section="st-alerts"]')) || '').includes(WORDS)) f.fail('the Alerts card does not say what the Telegram commands can do');
+  await press();
+  if (await s9sWaitDialog(f, 'switching Telegram commands on')) {
+    const text = await page.evaluate(() => document.querySelector('dialog[open]').textContent.replace(/\s+/g, ' '));
+    if (!text.includes(WORDS)) f.fail('the confirmation of Telegram commands does not carry the sentence');
+    const info = await s9sDialogInfo(page); if (info.hasBox) f.fail('switching Telegram commands on asks for a word');
+    await page.click('dialog[open] .dialog-cancel'); await f.pause(500);
+    f.expect('requests after Cancel', f.posts().length, 0);
+  }
+  await page.click('[data-action="alerts-save"]');   // (the pick is kept after Cancel; pressing On again would undo it)
+  if (await s9sWaitDialog(f, 'the second press')) { await page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(f, 1, 'Telegram commands on'); }
+  f.expect('the body', f.posts()[0] && f.posts()[0].body, { telegram_commands: true });
+  await f.close();
+}
 async function runStage9s(browser, base, problems, shots) {
   const only = process.env.STAGE9S_ONLY ? process.env.STAGE9S_ONLY.split(',') : null;
   s9sShots = shots;
@@ -4038,7 +4112,7 @@ async function runStage9s(browser, base, problems, shots) {
   }
   const flowOn = (fn) => !only || only.includes('flows') || only.includes(fn.name.replace(/^s9sFlow/, '').toLowerCase());   // (a flow can also be run alone while working on it, e.g. STAGE9S_ONLY=held)
   for (const fl of [s9sFlowReal, s9sFlowEnable, s9sFlowRaise, s9sFlowOff]) if (flowOn(fl)) await fl(browser, base, problems, 1440);
-  for (const fl of [s9sFlowArmed, s9sFlowStale, s9sFlowSecrets, s9sFlowHalted, s9sFlowStop, s9sFlowHeld, s9sFlowLook, s9sFlowTools, s9sFlowToolsLeave, s9sFlowNothing, s9sFlowLimits]) if (flowOn(fl)) await fl(browser, base, problems);
+  for (const fl of [s9sFlowArmed, s9sFlowStale, s9sFlowSecrets, s9sFlowHalted, s9sFlowStop, s9sFlowHeld, s9sFlowUnreadable, s9sFlowTelegram, s9sFlowLook, s9sFlowTools, s9sFlowToolsLeave, s9sFlowNothing, s9sFlowLimits]) if (flowOn(fl)) await fl(browser, base, problems);
   if (flowOn(s9sFlowKeyboard)) await s9sFlowKeyboard(browser, base, problems, 1440);
   if (flowOn(s9sFlowPhoneDialogs)) await s9sFlowPhoneDialogs(browser, base, problems);
   const rep = s9sCov.report();

@@ -35,7 +35,7 @@ that this folder holds exactly these pictures and this README). Pictures are who
 
 ## What the check asserts (`--stage9s`)
 
-Twelve states at 1440 px (`plain` and `halted` also at 1024, 768, 412 and 390), then the flows below. The run takes about two minutes. In every state: no sideways scroll, no console error,
+Thirteen states at 1440 px (`plain` and `halted` also at 1024, 768, 412 and 390), then the flows below. The run takes about two minutes. In every state: no sideways scroll, no console error,
 contrast at least 4.5:1, 44 px targets, Tab reaches every control with a visible outline, no duplicate id, no `NaN`, `undefined`, `null`, "Paper trading only", "Execute" or "Enable trading", no
 `<form>`, `<iframe>`, `<img>` or link in the page, no browser storage, all ten cards in order and ready, no element that clips its text or reaches past the screen. Every browser context is watched
 for Content-Security-Policy violations (0 in a passing run).
@@ -58,7 +58,10 @@ Flows (each in its own browser context):
   because trading is already stopped); switching the GTT stop-loss on goes; nothing else is sent.
 - **Stop**: pressed inside the Order mode dialog (reached by Tab); the stop confirmation opens, no settings request has been sent, HALT typed, one `/api/kill-switch` request (answered by the tool), the
   header then reads stopped.
-- **A request held** (leave and return): the controls and the box of its card and every other card's save stay off, one request only, still one after the answer.
+- **A request held** (leave and return): the controls and the box of its card and every other card's save stay off, one request only, still one after the answer; after it, every control that has nothing to do is off and Run and Forget are on.
+- **Saved file unreadable**: Enable and both raises are off with the reason in words, a forced press sends nothing and opens nothing, lowering the budget goes; and a file that becomes unreadable while a confirmation (Enable, a budget raise, a per-order raise) is open sends nothing.
+- **Telegram commands**: switching them on opens a confirmation that carries the sentence about real orders; Cancel sends nothing; a yes sends one request.
+- **Phone**: under the Summary writer and the Disclosures source the chosen option's whole label is printed as wrapped text (checked at 412 and 390 px).
 - **Tools**: Run asks, Cancel sends nothing, Confirm sends one request; the result is read at once and every 3 seconds while it runs (running, running, finished = 3 reads) and never again in the next minute;
   after leaving the page no read in a minute; a run that checked nothing reads "nothing checked" in the loss tone and nowhere "passed"; the sample email preview is one request; Forget seen deals names what it deletes, one request.
 - **Appearance**: no request and no change to `localStorage`, `sessionStorage` or cookies.
@@ -78,10 +81,10 @@ What it does not drive: a real save (the request is always answered by a fixture
 - The Groww connection test is command-line only.
 - Position size and trade cost are stage 9b.
 - The pictures cannot show a real Groww, NSE or email: everything is fixture data.
-- Two browser tabs at once are not coordinated (two browser tabs open on Settings do not see each other); the engine re-checks every save against its own file, so the later save is judged afresh.
+- A second browser tab is not coordinated: two tabs open on Settings do not see each other. The engine re-checks every save against its own file, so the later save is judged afresh.
 - The header mode badge does not refresh the moment you save; it follows at the next read.
-- A pre-market run in which nothing was checked is not a pass (engine rule, 2026-12-20) and reads "nothing checked" on the Tools card, on System health and on Overview.
+- Telegram commands can place a real order you review in the chat once real orders are enabled (the Review and Place buttons in the chat approve it). The page now says so on the card and in the confirmation of switching them on.
+- The engine (changed 2026-12-20) judges a stored pre-market result by its steps: a result that says ok over a failed step reads failed, and one in which nothing was checked reads "nothing checked" (not a pass). The Tools card, System health and Overview all say it the same way.
 - The page refuses text holding an invisible character, and is stricter than the engine in the ways the tie test lists.
 - A real save with real orders armed was never exercised against the real engine in checks: the engine's side is tested in Python, the page's side with fixtures.
 - There was no real screen reader in any check; the page was checked for roles, labels, Tab order and focus only.
-- On a phone the closed Summary writer box can show its chosen text cut off (a native select cannot wrap); the open list shows it whole.
