@@ -3351,6 +3351,17 @@ check("FINAL 7b retry: Try again, shown on a card whose read failed, does nothin
   r.eng.failState = null; r.held.send.release(); await settle(); r.leave();
   const q = pageRig({state: "state_plain"}); q.eng.failState = {status: 500, message: "The engine answered with an error (500)."}; await q.render(); const n = q.reads.state; q.eng.failState = null; await q.click('[data-retry="st-order"]'); assert.ok(q.reads.state > n, "with nothing out, Try again reads"); q.leave();
 });
+
+// ---- FINAL 8: a closed select can cut its longest label on a phone: the chosen option's full label is also printed as wrapped text under it ----
+check("FINAL 8 selects: under the Summary writer and the Disclosures source a line prints the chosen option's full label; it follows the choice; the option texts are as they were", async () => {
+  const r = pageRig({state: "state_plain"}); await r.render();
+  assert.strictEqual(r.text('[data-role="writer-full"]'), M.WRITERS.find((o) => o.value === "claude").label);
+  for (const o of M.WRITERS) { r.q(fld(EM, "writer")).choose(o.value); await settle(); assert.strictEqual(r.text('[data-role="writer-full"]'), o.label, o.value); assert.strictEqual(r.qa(fld(EM, "writer") + " option").map((x) => x.textContent).join("|"), M.WRITERS.map((x) => x.label).join("|")); }
+  for (const o of M.SOURCES.in) { r.q(fld(WA, "source")).choose(o.value); await settle(); assert.strictEqual(r.text('[data-role="source-full"]'), o.label, o.value); }
+  assert.ok(r.q('[data-role="writer-full"]').getAttribute("class").includes("st-note"), "it is plain wrapped text, not part of the select"); r.leave();
+  const old = pageRig({state: "state_plain"}); old.eng.state.settings.digest_writer = "legacy_writer"; await old.render(); assert.strictEqual(old.text('[data-role="writer-full"]'), "legacy_writer (as saved)"); old.leave();
+  const none = pageRig({state: "state_plain"}); none.eng.failState = {status: 500, message: "x"}; await none.render(); assert.strictEqual(none.text('[data-role="writer-full"]'), "", "nothing is drawn before the engine's answer"); none.leave();
+});
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
   let inputCopies = {timeCases: [], investorCases: []};

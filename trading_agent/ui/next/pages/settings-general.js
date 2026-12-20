@@ -76,7 +76,8 @@
       (kind === "area" ? "></textarea>" : kind === "time" ? ' maxlength="5" inputmode="numeric">' : ' maxlength="300">') + "</div>";
   }
   function selectBox(field, label, help) {
-    return '<div class="st-field st-wide"><label class="st-label" for="st-f-' + field + '">' + label + '</label><p class="st-help" id="st-h-' + field + '">' + help + '</p><select class="st-input st-select" id="st-f-' + field + '" data-field="' + field + '" aria-describedby="st-h-' + field + '"></select></div>';
+    return '<div class="st-field st-wide"><label class="st-label" for="st-f-' + field + '">' + label + '</label><p class="st-help" id="st-h-' + field + '">' + help + '</p><select class="st-input st-select" id="st-f-' + field + '" data-field="' + field + '" aria-describedby="st-h-' + field + ' st-full-' + field + '"></select>' +
+      '<p class="st-note st-full" id="st-full-' + field + '" data-role="' + field + '-full"></p></div>';   // (the chosen option's whole label as wrapped text: a closed select on a phone can cut it)
   }
   function secretHtml(s) {
     return '<div class="st-field"><label class="st-label" for="st-f-' + s.name + '">' + s.label + '</label><p class="st-help" id="st-h-' + s.name + '">' + s.help + '</p><p class="st-now" id="st-n-' + s.name + '" data-role="' + s.name + '-now"></p>' +
@@ -277,6 +278,11 @@
     el.querySelectorAll("option").forEach(function (o) { var c = q.shift(); if (c !== undefined) { o.setAttribute("value", c.value); o.textContent = c.label; } });
     if (typeof current === "string") el.value = current;
   }
+  // the chosen option's whole label, printed under the select as plain wrapped text (the option texts are untouched)
+  function showChosen(ix, name, el, list) {
+    var chosen = el !== null && el !== undefined ? list.filter(function (o) { return o.value === el.value; }).pop() : undefined;
+    setText(ix, name + "-full", chosen === undefined ? "" : chosen.label);
+  }
   function fillText(ix, name, saved, touched) {
     var n = field(ix, name);
     if (n !== null && touched.indexOf(name) < 0 && n.value !== saved) n.value = saved;
@@ -311,14 +317,14 @@
     } else if (card === "watch") {
       fillText(ix, "investors", v.investorsText, touched);
       var sel = field(ix, "source"), savedSource = v.source === NA ? "" : v.source;
-      if (sel) selectOptions(sel, v.sources, touched.indexOf("source") >= 0 && typeof sel.value === "string" ? sel.value : savedSource);
+      if (sel) { selectOptions(sel, v.sources, touched.indexOf("source") >= 0 && typeof sel.value === "string" ? sel.value : savedSource); showChosen(ix, "source", sel, v.sources); }
       setText(ix, "tradingview-note", v.tradingview.note);
       setOff(field(ix, "investors"), off); setOff(sel, off);
     } else if (card === "emails") {
       setText(ix, "emails-channel", v.channel);
       fillText(ix, "morning", v.morning === NA ? "" : v.morning, touched); fillText(ix, "evening", v.evening === NA ? "" : v.evening, touched);
       var w = field(ix, "writer");
-      if (w) selectOptions(w, v.writers, touched.indexOf("writer") >= 0 && typeof w.value === "string" ? w.value : (v.writer === NA ? "" : v.writer));
+      if (w) { selectOptions(w, v.writers, touched.indexOf("writer") >= 0 && typeof w.value === "string" ? w.value : (v.writer === NA ? "" : v.writer)); showChosen(ix, "writer", w, v.writers); }
       setOff(field(ix, "morning"), off); setOff(field(ix, "evening"), off); setOff(w, off);
     }
   }
