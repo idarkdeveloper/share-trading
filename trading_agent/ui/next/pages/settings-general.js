@@ -25,7 +25,7 @@
   var CARDS = ["alerts", "watch", "emails"];
   var TONES = ["profit", "loss", "warning", "none"];
   var NA = M.NA;
-  var LOOK_NOTE = "Kept for this tab only: the new dashboard keeps nothing in your browser.";
+  var LOOK_NOTE = "This look lasts until you reload or close this tab. It is not saved anywhere.";
   var PREVIEW_NOTE = "A preview is free: it never writes the summary, so no paid service is used. It shows what is saved, not what you typed above.";
   var REAL_BODY = "Automatic trading and real Groww orders are on, or could not be confirmed off, so the engine asks for this word before it saves any setting, even one that has nothing to do with orders. Type the word to confirm.";
 

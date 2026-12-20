@@ -2185,7 +2185,7 @@ check("T18 appearance: text size and table density are classes on .shell, sends 
   const dom0 = createDom(); let wrote = 0; Object.defineProperty(dom0.doc, "cookie", {get() { return ""; }, set() { wrote++; }});
   for (const k of ["localStorage", "sessionStorage"]) dom0.win[k] = {setItem() { wrote++; }, getItem() { wrote++; return null; }, removeItem() { wrote++; }, clear() { wrote++; }};
   const r = pageRig({state: "state_plain", shell: true}); await r.render(); const reads = [r.reads.state, r.reads.approvals];
-  assert.strictEqual(r.text('[data-role="look-note"]'), "Kept for this tab only: the new dashboard keeps nothing in your browser."); assert.strictEqual(r.shell.getAttribute("class"), "shell");
+  assert.strictEqual(r.text('[data-role="look-note"]'), "This look lasts until you reload or close this tab. It is not saved anywhere."); assert.strictEqual(r.shell.getAttribute("class"), "shell");
   assert.strictEqual(r.q('[data-look="size"][data-want="normal"]').getAttribute("aria-pressed"), "true"); assert.strictEqual(r.q('[data-look="density"][data-want="comfortable"]').getAttribute("aria-pressed"), "true");
   await r.click('[data-look="size"][data-want="large"]'); assert.ok(r.shell.getAttribute("class").split(" ").includes("look-large")); assert.strictEqual(r.q('[data-look="size"][data-want="large"]').getAttribute("aria-pressed"), "true"); assert.ok(/Text size: Large/.test(r.text('[data-role="look-now"]')), r.text('[data-role="look-now"]'));
   await r.click('[data-look="density"][data-want="compact"]'); assert.deepStrictEqual(r.shell.getAttribute("class").split(" ").sort(), ["look-compact", "look-large", "shell"]); assert.ok(/Table rows: Compact/.test(r.text('[data-role="look-now"]')));
