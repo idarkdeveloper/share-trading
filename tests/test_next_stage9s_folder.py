@@ -44,7 +44,8 @@ def test_the_readme_names_every_picture_and_the_known_limits():
     assert "Known limits" in text
     for phrase in ("hand edit of `.env`", "only at its next start", "still takes effect at its time", "for the tab only", "webhook address in clear", "stage 10", "Groww connection test is command-line only",
                    "stage 9b", "cannot show a real Groww", "two browser tabs", "mode badge does not refresh", "nothing checked", "invisible character", "CSS zoom", "until reload",
-                   "repeats a typed secret", "never exercised against the real engine", "no real screen reader"):
+                   "repeats a typed secret", "never exercised against the real engine", "no real screen reader",
+                       "Telegram commands can place a real order you review", "judges a stored pre-market result by its steps"):
         assert phrase in text, f"the README does not mention: {phrase}"
 
 
