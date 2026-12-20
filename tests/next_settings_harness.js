@@ -2821,7 +2821,7 @@ const RUN_BTN = '[data-action="run-check"]', FORGET_BTN = '[data-action="forget-
 // what the dialog says is deleted, in the success message too (the engine's own list of what it removed follows when it gives names)
 const FORGOTTEN = (names) => "Forgotten: the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept." + (names ? " The engine removed: " + names + "." : "");
 const RUN_PATH = "/api/integration/run", RESET_PATH = "/api/reset";
-const RUN_DIALOG = {title: "Run the pre-market check now?", body: "It reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login), and, if the Claude step is on, makes one tiny paid Claude call. New buys stay paused until a check passes."};
+const RUN_DIALOG = {title: "Run the pre-market check now?", body: "It reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login), and, if the Claude step is on, makes one tiny paid Claude call. If a check fails, new buys are paused until a check passes."};
 const FORGET_DIALOG = {title: "Forget seen deals?", body: "This deletes the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept. It cannot be undone.", confirmLabel: "Forget seen deals"};
 const GROWW_CHECK = "Use python -m trading_agent groww-check on the server (it may use one Groww login).";
 const NOTHING = (n) => "Nothing was checked (" + n + " skipped), so this is not a pass.";
@@ -3290,6 +3290,17 @@ check("FINAL 4 secrets: two pages, both confirmed; the one refused because the o
   const msgB = squash(root2.querySelector('[data-role="alerts-message"]').textContent); assert.ok(msgB.startsWith("Nothing was sent: another change is still being sent. Wait for its answer."), msgB); assert.ok(msgB.endsWith(CLEARED), msgB);
   assert.strictEqual(boxB.value, "", "the secret typed on the refused page is not left in its box"); assert.ok(!root2.textContent.includes(SECRET));
   const rel = r.held.send.release; r.held.send = null; rel(); await settle(); assert.strictEqual(r.sent.length, 1); r.leave(); B.leave();
+});
+
+// ---- FINAL 5: the Tools card never says new buys are always paused; it says what a failed check does ----
+check("FINAL 5 tools: the help line and the Run dialog say only that a failed check pauses new buys, and the old always-paused sentence is gone", async () => {
+  const IF_FAILS = "If a check fails, new buys are paused until a check passes.";
+  for (const k of ["integ_passed", "integ_failed", "integ_nothing_checked", "integ_never"]) {
+    const r = pageRig({state: "state_plain", integ: k, answers: [false]}); await r.render();
+    assert.ok(r.text('[data-section="st-tools"]').includes(IF_FAILS), k); assert.ok(!r.all().includes("New buys stay paused"), k);
+    await r.click(RUN_BTN); assert.ok(r.asks.length === 1 && r.asks[0].body.endsWith(IF_FAILS) && !r.asks[0].body.includes("stay paused"), k); r.leave();
+  }
+  const ok = pageRig({state: "state_plain", integ: "integ_passed"}); await ok.render(); assert.ok(/no pause of new buys/i.test(ok.text(RESULT)) || !/paused/.test(ok.text('[data-role="run-buys"]')), "the card's result line is not contradicted"); ok.leave();
 });
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
