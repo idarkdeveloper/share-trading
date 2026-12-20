@@ -158,6 +158,24 @@
   }
 
   // ---- the budget and the per-order limit ------------------------------------------------------------------------------------------------------------------
+  // Figures shown exactly. F.number and F.inr round to two decimals; a figure the engine holds with more decimals (a percent of 5.555, a budget of 20,000.505) is never shown as a rounded stand-in:
+  // when the two-decimal text would not be the engine's own figure, the figure is written in full (the same Indian grouping, no rounding, never an exponent).
+  function twoDecimals(abs) { return Number(abs.toFixed(2)) === abs; }
+  function exactNumber(v) {
+    if (!isNum(v) || Math.abs(v) > Number.MAX_SAFE_INTEGER) return NA;
+    var abs = Math.abs(v);
+    if (twoDecimals(abs)) return F.number(v);
+    var s = String(abs);
+    if (/e/i.test(s)) s = abs.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
+    var at = s.indexOf("."), head = at < 0 ? s : s.slice(0, at), tail = at < 0 ? "" : s.slice(at);
+    return (v < 0 ? F.number(-1).charAt(0) : "") + F.number(Number(head)) + tail;
+  }
+  function pctText(v) { var n = exactNumber(v); return n === NA ? NA : n + "%"; }
+  function inrText(v) {
+    if (!isNum(v) || Math.abs(v) > Number.MAX_SAFE_INTEGER) return NA;
+    if (twoDecimals(Math.abs(v))) return F.inr(v);
+    return (v < 0 ? F.number(-1).charAt(0) : "") + "\u20b9" + exactNumber(Math.abs(v));
+  }
   // the engine's own highest figure for one order, as a percent of the budget (live_offers.HARD_MAX_ORDER_PCT; the engine does not send it, a test compares this number with the engine's). The engine judges every request anyway.
   var PCT_CAP = 20;
   var GROUPED_WEST = /^[1-9]\d{0,2}(?:[, ]\d{3})+$/;
@@ -172,9 +190,10 @@
     var n = Number(plain);
     return isNum(n) && n >= 1 ? n : null;
   }
-  // a percent typed plain: above 0 (the engine checks its own upper limit and answers in its own words)
+  // a percent typed plain: above 0, at most two decimals (so what is shown is exactly what is sent; the engine checks its own upper limit and answers in its own words)
+  var DECIMALS = "Use at most two decimal places, for example 2.5.";
   function parsePct(t) {
-    if (typeof t !== "string" || !/^\d+(?:\.\d+)?$/.test(t.trim())) return null;
+    if (typeof t !== "string" || !/^\d+(?:\.\d{1,2})?$/.test(t.trim())) return null;
     var n = Number(t.trim());
     return isNum(n) && n > 0 ? n : null;
   }
@@ -187,7 +206,7 @@
     var none = {ok: false, raise: false, value: null, message: ""};
     if (empty) return none;
     var n = parse(typedText);
-    if (n === null) return {ok: false, raise: false, value: null, message: kind === "budget" ? "Enter whole rupees, for example 1,00,000." : "Enter a percent above 0, for example 2.5."};
+    if (n === null) return {ok: false, raise: false, value: null, message: kind === "budget" ? "Enter whole rupees, for example 1,00,000." : /^\d+\.\d{3,}$/.test(typedText.trim()) ? DECIMALS : "Enter a percent above 0, for example 2.5."};
     if (!isNum(current)) return {ok: false, raise: false, value: n, message: "The current limit is not known, so a change cannot be sent."};
     if (n === current) return {ok: false, raise: false, value: n, message: "That is the current limit."};
     if (cap !== null && n > cap) return {ok: false, raise: n > current, value: n, message: "The most the engine allows is " + F.number(cap) + "% of the budget."};
@@ -206,11 +225,11 @@
     said.forEach(function (n) { if (text(n) !== null) notes.push(n); });
     return freeze({
       available: known, why: shut === null ? "" : shut,
-      used: known && isNum(a.used) ? F.inr(a.used) : NA, remaining: known && isNum(a.remaining) ? F.inr(a.remaining) : NA,   // the engine's figures; never worked out here
+      used: known && isNum(a.used) ? inrText(a.used) : NA, remaining: known && isNum(a.remaining) ? inrText(a.remaining) : NA,   // the engine's figures; never worked out here
       buysOff: text(a.buys_off), error: text(a.approvals_error),
-      budget: known ? F.inr(b.budget) : NA, maxOrder: known ? F.inr(b.max_order) : NA, pct: known && isNum(b.max_order_pct) ? F.number(b.max_order_pct) + "%" : NA,
-      pending: pr !== null ? pendingLine("Raise to " + F.inr(pr.amount), pr.effective_at, now) : null,
-      pendingMaxOrder: pm !== null ? pendingLine("Raise of the per-order limit to " + (isNum(pm.pct) ? F.number(pm.pct) + "%" : NA), pm.effective_at, now) : null,
+      budget: known ? inrText(b.budget) : NA, maxOrder: known ? inrText(b.max_order) : NA, pct: known && isNum(b.max_order_pct) ? pctText(b.max_order_pct) : NA,
+      pending: pr !== null ? pendingLine("Raise to " + inrText(pr.amount), pr.effective_at, now) : null,
+      pendingMaxOrder: pm !== null ? pendingLine("Raise of the per-order limit to " + pctText(pm.pct), pm.effective_at, now) : null,
       budgetCheck: freeze({ok: bc.ok, raise: bc.raise, amount: bc.value, message: bc.message}), pctCheck: freeze({ok: pc.ok, raise: pc.raise, pct: pc.value, message: pc.message}),
       cancelRaise: pr !== null, cancelMaxOrderRaise: pm !== null, cancelAmount: pr !== null && isNum(b.budget) ? b.budget : null, cancelPct: pm !== null && isNum(b.max_order_pct) ? b.max_order_pct : null,
       notes: notes, raiseLocks: freeze({budget: lk.raiseBudget, maxOrder: lk.raiseMaxOrder})
@@ -358,10 +377,10 @@
     var stopRow = stop ? [row("Trading", "Stopped")] : [];
     if (kind === "real") return {title: "Let the agent place real orders by itself", body: "Real Groww orders are on or could not be confirmed off, so automatic trading could place REAL orders with real money, without asking you each time. Type the word to confirm.", rows: stopRow.concat([row("Order mode", "Automatic: real orders")]), typed: "REAL", confirmLabel: "Save with real orders"};
     if (kind === "off") return {title: "Switch safeguards off", body: "This moves what is listed below to its less safe position. Type the word to confirm, or leave them on.", rows: (Array.isArray(d.labels) ? d.labels : []).filter(function (l) { return text(l) !== null; }).slice(0, 8).map(function (l) { return row("Switched off", l); }), typed: "OFF", confirmLabel: "Switch off"};
-    if (kind === "enable") return {title: "Enable real orders", body: "From now on approvals you press place REAL orders on Groww, up to the budget. The engine checks every condition again. Type the word to confirm.", rows: stopRow.concat([row("Budget", F.inr(d.budget))]), typed: "ENABLE", confirmLabel: "Enable real orders"};
+    if (kind === "enable") return {title: "Enable real orders", body: "From now on approvals you press place REAL orders on Groww, up to the budget. The engine checks every condition again. Type the word to confirm.", rows: stopRow.concat([row("Budget", inrText(d.budget))]), typed: "ENABLE", confirmLabel: "Enable real orders"};
     if (kind === "disable") return {title: "Disable real orders", body: "Approvals will go to the practice account again.", rows: stopRow, typed: null, confirmLabel: "Disable"};
-    if (kind === "raise-budget") return {title: "Raise the budget", body: "A raise waits 10 minutes after you confirm before it takes effect. Type the word to confirm.", rows: [row("Now", F.inr(d.current)), row("New budget", F.inr(d.amount))], typed: "RAISE", confirmLabel: "Raise the budget"};
-    if (kind === "raise-max-order") return {title: "Raise the per-order limit", body: "A raise waits 10 minutes after you confirm before it takes effect. Type the word to confirm.", rows: [row("Now", isNum(d.current) ? F.number(d.current) + "%" : NA), row("New limit", isNum(d.pct) ? F.number(d.pct) + "%" : NA)], typed: "RAISE", confirmLabel: "Raise the limit"};
+    if (kind === "raise-budget") return {title: "Raise the budget", body: "A raise waits 10 minutes after you confirm before it takes effect. Type the word to confirm.", rows: [row("Now", inrText(d.current)), row("New budget", inrText(d.amount))], typed: "RAISE", confirmLabel: "Raise the budget"};
+    if (kind === "raise-max-order") return {title: "Raise the per-order limit", body: "A raise waits 10 minutes after you confirm before it takes effect. Type the word to confirm.", rows: [row("Now", pctText(d.current)), row("New limit", pctText(d.pct))], typed: "RAISE", confirmLabel: "Raise the limit"};
     if (kind === "run-check") return {title: "Run the pre-market check now", body: "The check reads public services and, only if its Claude step is switched on, makes one tiny paid Claude call. It places no order.", rows: stopRow, typed: null, confirmLabel: "Run the check"};
     if (kind === "forget") return {title: "Forget seen deals", body: "This clears the deals this dashboard has already seen, the list of past recommendations and the live account curve. The practice account's curve and fills are kept.", rows: stopRow, typed: null, confirmLabel: "Forget"};
     return null;
@@ -402,6 +421,6 @@
   }
 
   publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
-    budgetCard: budgetCard, PCT_CAP: PCT_CAP, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
+    budgetCard: budgetCard, PCT_CAP: PCT_CAP, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
     emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, dialogFor: dialogFor, outcome: outcome}));
 })();

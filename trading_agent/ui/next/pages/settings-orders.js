@@ -254,7 +254,7 @@
   // The Budget card's confirmations. A raise asks the model's own word in a box that starts empty; a lowering and a cancel are plain. Every one of them is built from the figures the card showed (never calculated).
   function limitRows(now, next, what) { return [{label: "Now", value: now}, {label: what, value: next}]; }
   function budgetAsk(bm, ctx) {
-    var c = bm.budgetCheck, next = c.amount === null ? NA : F.inr(c.amount);
+    var c = bm.budgetCheck, next = c.amount === null ? NA : M.inrText(c.amount);
     if (c.raise === true) {
       var dlg = M.dialogFor("raise-budget", budgetView(ctx));
       return {title: "Raise the budget?", body: "The most real money the offers may have at work rises to " + next + ". It takes effect 10 minutes after you confirm.", rows: limitRows(bm.budget, next, "New budget"), typed: dlg.typed, confirmLabel: "Raise the budget"};
@@ -262,7 +262,7 @@
     return {title: "Lower the budget?", body: "The most real money the offers may have at work becomes " + next + ". It takes effect at once.", rows: limitRows(bm.budget, next, "New budget"), typed: null, confirmLabel: "Lower the budget"};
   }
   function maxAsk(bm, ctx) {
-    var c = bm.pctCheck, next = c.pct === null ? NA : F.number(c.pct) + "%";
+    var c = bm.pctCheck, next = c.pct === null ? NA : M.pctText(c.pct);
     if (c.raise === true) {
       var dlg = M.dialogFor("raise-max-order", budgetView(ctx));
       return {title: "Raise the per-order limit?", body: "One order may then be up to " + next + " of the budget. It takes effect 10 minutes after you confirm.", rows: limitRows(bm.pct, next, "New limit"), typed: dlg.typed, confirmLabel: "Raise the limit"};

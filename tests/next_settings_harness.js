@@ -409,7 +409,7 @@ function everything(st, ap, view) {
 
 check("model: the public functions are exactly these, and the model is frozen", () => {
   assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "locks", "orderMode", "outcome",
-    "PCT_CAP", "parsePct", "parseRupees", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
+    "PCT_CAP", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
   assert.ok(Object.isFrozen(M));
   assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
 });
@@ -1455,6 +1455,104 @@ check("T16 page: a waiting raise whose current figure is not known cannot be can
   const r = pageRig({approvals: "appr_pending_raise", answers: [true]}); delete r.eng.approvals.budget.budget; delete r.eng.approvals.budget.max_order_pct; await r.render();
   assert.ok(!r.q(BCANCEL).hasAttribute("hidden") && r.q(BCANCEL).disabled && r.q(PCANCEL).disabled); r.q(BCANCEL).fire("click"); r.q(PCANCEL).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0); r.leave();
 });
+
+// ================ the fix round of the review of task 16 =============================================================================================================================
+const DECIMALS = "Use at most two decimal places, for example 2.5.";
+const shownFigure = (d, label) => (d.rows.find((x) => x.label === label) || {}).value;
+// the number a figure shown on the card or in a dialog stands for ("₹1,00,000" -> 100000, "5.55%" -> 5.55)
+const parsedBack = (t) => Number(String(t).replace(/[₹%,\s]/g, "").replace(/^\u2212/, "-"));
+
+check("FIX C1 model: a per-order figure has at most two decimals (the same rule the service keeps)", () => {
+  for (const t of ["4.999", "5.001", "0.001", "19.999", "5.555", "2.500", "1.123456"]) { assert.strictEqual(M.parsePct(t), null, t); const c = M.budgetCard(fx("appr_dry_green"), RUN, {pct: t}, NOW).pctCheck; assert.deepStrictEqual([c.ok, c.message], [false, DECIMALS], t); }
+  for (const [t, n] of [["2.5", 2.5], ["0.01", 0.01], ["5.55", 5.55], ["20", 20], [" 7 ", 7], ["19.99", 19.99], ["0.5", 0.5]]) assert.strictEqual(M.parsePct(t), n, t);
+});
+check("FIX C1 service: maxOrder refuses a percent with more than two decimals and sends nothing; two decimals or fewer go", async () => {
+  const r = rig(), S = SettingsService.create(r.base);
+  for (const p of [4.999, 5.001, 0.001, 19.999, 5.555, 0.005, 1.234]) assert.strictEqual((await refusal(S.maxOrder(p))).status, 0, String(p));
+  assert.strictEqual(r.calls.length, 0, "nothing sent");
+  await S.maxOrder(5.55); await S.maxOrder(0.01); await S.maxOrder(2.5, {raise: true}); await S.maxOrder(19.99);
+  assert.deepStrictEqual(r.calls.map((c) => c[1].pct), [5.55, 0.01, 2.5, 19.99]);
+});
+check("FIX C1 page: 4.999, 5.001, 0.001, 19.999 and 5.555 in the per-order box send nothing, open no dialog and say why in plain words", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true, true]}); await r.render();
+  for (const t of ["4.999", "5.001", "0.001", "19.999", "5.555"]) {
+    await typeIn(r, PBOX, t); assert.ok(r.q(PSAVE).disabled, t); assert.strictEqual(r.text('[data-role="pct-check"]'), DECIMALS, t); r.q(PSAVE).fire("click"); await settle();
+  }
+  assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0); r.leave();
+});
+check("FIX C1 page: 2.5, 0.01, 5.55 and more show the exact figure in the dialog and send exactly that number (what is shown is what is sent)", async () => {
+  for (const [t, want, raise] of [["2.5", "2.5", false], ["0.01", "0.01", false], ["5.55", "5.55", true], ["19.99", "19.99", true], ["20", "20", true], [" 7 ", "7", true], ["4.99", "4.99", false], ["0.5", "0.5", false], ["5.01", "5.01", true]]) {
+    const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body(raise ? "max_raise_ok" : "max_ok")}); await r.render();
+    await typeIn(r, PBOX, t); await r.click(PSAVE);
+    const d = r.asks[0]; assert.ok(d, t); assert.ok(d.body.includes(want + "%"), t + ": " + d.body); assert.strictEqual(shownFigure(d, "New limit"), want + "%", t);
+    assert.strictEqual(r.sent.length, 1, t); assert.strictEqual(r.sent[0].body.pct, Number(want), t);
+    assert.strictEqual(parsedBack(shownFigure(d, "New limit")), r.sent[0].body.pct, "the figure shown, read back, is the number sent: " + t); assert.strictEqual(d.title.startsWith("Raise"), raise, t); r.leave();
+  }
+});
+check("FIX C1 page: for every input the box accepts, the 'New' figure shown, read back, equals the number in the body; every other input sends nothing", async () => {
+  const inputs = ["0.01", "0.1", "0.10", "0.5", "1", "1.0", "1.00", "2.5", "2.50", "4.99", "4.9", "5.01", "5.1", "5.55", "7", "12.34", "19.99", "20", "20.00", "007", "07.5",
+    "4.999", "5.001", "0.001", "19.999", "5.555", "0", "0.00", "-1", "21", "20.01", "1e1", "1,5", "abc", "", " ", ".5", "5.", "5 5", "+5"];
+  let accepted = 0;
+  for (const t of inputs) {
+    const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("max_ok")}); await r.render();
+    await typeIn(r, PBOX, t); const ok = !r.q(PSAVE).disabled;
+    if (ok) { await r.click(PSAVE); const d = r.asks[0]; assert.strictEqual(r.sent.length, 1, t); assert.strictEqual(parsedBack(shownFigure(d, "New limit")), r.sent[0].body.pct, "input " + JSON.stringify(t)); accepted++; }
+    else { r.q(PSAVE).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0, "input " + JSON.stringify(t)); assert.strictEqual(r.asks.length, 0, t); }
+    r.leave();
+  }
+  assert.ok(accepted >= 15, "the loop really covered the accepted inputs: " + accepted);
+});
+check("FIX C1 page: an engine per-order figure of 5.555 is shown exactly (card line, 'Now' hint, dialog, a waiting raise), never rounded to 5.56 or 5.55", async () => {
+  const r = pageRig({approvals: "appr_pending_raise", answers: [true], answer: () => body("max_ok")}); r.eng.approvals.budget.max_order_pct = 5.555; r.eng.approvals.budget.pending_max_order_raise.pct = 8.125; await r.render();
+  assert.ok(r.text('[data-role="budget-line"]').endsWith("(5.555%)"), r.text('[data-role="budget-line"]')); assert.strictEqual(r.text('[data-role="pct-now"]'), "Now 5.555%");
+  assert.ok(/Raise of the per-order limit to 8\.125% takes effect/.test(r.text('[data-role="max-pending"]')), r.text('[data-role="max-pending"]'));
+  await typeIn(r, PBOX, "5.55"); await r.click(PSAVE); const d = r.asks[0];
+  assert.strictEqual(d.title, "Lower the per-order limit?"); assert.strictEqual(shownFigure(d, "Now"), "5.555%"); assert.strictEqual(shownFigure(d, "New limit"), "5.55%"); assert.deepStrictEqual(r.sent[0].body, {pct: 5.55}); r.leave();
+  const up = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("max_raise_ok")}); up.eng.approvals.budget.max_order_pct = 5.555; await up.render();
+  await typeIn(up, PBOX, "5.56"); await up.click(PSAVE); assert.strictEqual(up.asks[0].title, "Raise the per-order limit?"); assert.deepStrictEqual([shownFigure(up.asks[0], "Now"), shownFigure(up.asks[0], "New limit")], ["5.555%", "5.56%"]);
+  assert.deepStrictEqual(up.sent[0].body, {pct: 5.56, confirm: "RAISE"}); up.leave();
+  const same = pageRig({approvals: "appr_dry_green"}); same.eng.approvals.budget.max_order_pct = 5.555; await same.render(); await typeIn(same, PBOX, "5.56"); assert.ok(!same.q(PSAVE).disabled, "5.56 is above 5.555 (a raise), not 'no change'"); same.leave();
+});
+check("FIX C1 page: an engine budget that is not whole rupees is shown exactly (₹20,000.50, ₹20,000.505), in the card line, the 'Now' hint and the dialogs", async () => {
+  for (const [fig, shown] of [[20000.5, "₹20,000.50"], [20000.505, "₹20,000.505"]]) {
+    const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_lower")}); r.eng.approvals.budget.budget = fig; await r.render();
+    assert.ok(r.text('[data-role="budget-line"]').includes("of a " + shown + " budget"), r.text('[data-role="budget-line"]')); assert.strictEqual(r.text('[data-role="budget-now"]'), "Now " + shown);
+    await typeIn(r, BOX, "10000"); await r.click(BSAVE); assert.strictEqual(shownFigure(r.asks[0], "Now"), shown); r.leave();
+    const up = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_raise_ok")}); up.eng.approvals.budget.budget = fig; await up.render();
+    await typeIn(up, BOX, "30000"); await up.click(BSAVE); assert.strictEqual(shownFigure(up.asks[0], "Now"), shown); up.leave();
+    const en = pageRig({approvals: "appr_dry_green", answers: [false]}); en.eng.approvals.budget.budget = fig; await en.render(); await en.click('[data-action="enable"]'); assert.strictEqual(shownFigure(en.asks[0], "Budget"), shown, "the Enable dialog too"); en.leave();
+  }
+  const w = pageRig({approvals: "appr_pending_raise"}); w.eng.approvals.budget.pending_raise.amount = 90000.125; await w.render(); assert.ok(w.text('[data-role="budget-pending"]').startsWith("Raise to ₹90,000.125 takes effect"), w.text('[data-role="budget-pending"]')); w.leave();
+});
+check("FIX C1 model: the exact formatters never round (a figure that fits two decimals reads as before)", () => {
+  assert.strictEqual(typeof M.pctText, "function"); assert.strictEqual(typeof M.inrText, "function");
+  for (const [v, p] of [[5, "5%"], [5.5, "5.5%"], [5.55, "5.55%"], [5.555, "5.555%"], [5.554, "5.554%"], [0.001, "0.001%"], [19.999, "19.999%"], [0.1 + 0.2, String(0.1 + 0.2) + "%"], [1e-7, "0.0000001%"], [4.999, "4.999%"]]) assert.strictEqual(M.pctText(v), p, String(v));
+  for (const [v, p] of [[20000, "₹20,000"], [20000.5, "₹20,000.50"], [20000.505, "₹20,000.505"], [100000, "₹1,00,000"], [1234567.891, "₹12,34,567.891"], [0.5, "₹0.50"]]) assert.strictEqual(M.inrText(v), p, String(v));
+  for (const bad of [NaN, Infinity, "5", null, undefined, {}, 1e300]) { assert.strictEqual(M.pctText(bad), F.NA); assert.strictEqual(M.inrText(bad), F.NA); }
+});
+
+check("FIX I4 page: the smallest raise is a raise (current 5, typed 5.01 asks RAISE and sends the word) and the smallest lowering is a lowering (4.99: no word)", async () => {
+  const up = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("max_raise_ok")}); await up.render(); await typeIn(up, PBOX, "5.01"); await up.click(PSAVE);
+  assert.strictEqual(up.asks[0].typed, "RAISE"); assert.strictEqual(up.asks[0].title, "Raise the per-order limit?"); assert.deepStrictEqual(up.sent.map((x) => x.body), [{pct: 5.01, confirm: "RAISE"}]); up.leave();
+  const down = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("max_ok")}); await down.render(); await typeIn(down, PBOX, "4.99"); await down.click(PSAVE);
+  assert.strictEqual(down.asks[0].typed, null); assert.strictEqual(down.asks[0].title, "Lower the per-order limit?"); assert.deepStrictEqual(down.sent.map((x) => x.body), [{pct: 4.99}]); down.leave();
+  const b = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_raise_ok")}); await b.render(); await typeIn(b, BOX, "20001"); await b.click(BSAVE);
+  assert.strictEqual(b.asks[0].typed, "RAISE"); assert.deepStrictEqual(b.sent.map((x) => x.body), [{budget: 20001, confirm: "RAISE"}]); b.leave();
+  const bl = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_lower")}); await bl.render(); await typeIn(bl, BOX, "19999"); await bl.click(BSAVE);
+  assert.strictEqual(bl.asks[0].typed, null); assert.deepStrictEqual(bl.sent.map((x) => x.body), [{budget: 19999}]); bl.leave();
+  const m = M.budgetCard(fx("appr_dry_green"), RUN, {budget: "20001", pct: "5.01"}, NOW); assert.deepStrictEqual([m.budgetCheck.raise, m.pctCheck.raise], [true, true]);
+  const l = M.budgetCard(fx("appr_dry_green"), RUN, {budget: "19999", pct: "4.99"}, NOW); assert.deepStrictEqual([l.budgetCheck.raise, l.pctCheck.raise], [false, false]);
+});
+check("FIX I4 page: '1.000' and '1.00.000' in the budget box send nothing and say it must be whole rupees", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true]}); await r.render();
+  for (const t of ["1.000", "1.00.000", "1.0", "1,000.00", "20000.0"]) {
+    await typeIn(r, BOX, t); assert.ok(r.q(BSAVE).disabled, t); assert.strictEqual(r.text('[data-role="budget-check"]'), "Enter whole rupees, for example 1,00,000.", t); r.q(BSAVE).fire("click"); await settle();
+  }
+  assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0);
+  for (const t of ["1.000", "1.00.000", "1,0.00"]) assert.strictEqual(M.parseRupees(t), null, t);
+  r.leave();
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

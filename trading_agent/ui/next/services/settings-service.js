@@ -84,7 +84,8 @@
     return body;
   }
   function wholeAmount(v) { return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= 1 && v <= 9007199254740991; }
-  function percent(v) { return typeof v === "number" && isFinite(v) && v > 0 && v <= 20; }
+  // a percent above 0 and at most 20, with at most two decimals (the same rule as the page's box, so what the person saw is exactly what is sent)
+  function percent(v) { return typeof v === "number" && isFinite(v) && v > 0 && v <= 20 && Number(v.toFixed(2)) === v; }
   // {raise: true} adds the word RAISE (a raise of a limit); nothing or {raise: false} adds none; anything else (another key, a property that is not its own) is refused. Returns true, false or null.
   function raising(opts) {
     if (opts === undefined) return false;
@@ -158,7 +159,7 @@
         if (!wholeAmount(amount) || up === null) return refuse();
         return sendBudget(up ? {budget: amount, confirm: WORD_RAISE} : {budget: amount});
       },
-      // a percent above 0 and at most 20; {raise: true} when it is above the limit the engine reported
+      // a percent above 0 and at most 20, at most two decimals; {raise: true} when it is above the limit the engine reported
       maxOrder: function (pct, opts) {
         var up = raising(opts);
         if (!percent(pct) || up === null) return refuse();
