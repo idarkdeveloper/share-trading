@@ -1493,7 +1493,7 @@ def test_the_settings_sends_under_next_are_exactly_the_seven_and_only_the_api_cl
     for name in ("settingsPost", *SETTINGS_PATHS):
         assert sorted(k for k, t in texts.items() if name in t) == sorted(SETTINGS_FILES), name
     assert [k for k, t in texts.items() if "SETTINGS_POSTS" in t] == [API_CLIENT]
-    assert [k for k, t in texts.items() if "SettingsService" in t] == ["pages/settings.js", SETTINGS_SERVICE]   # the page that finds the service in the browser, and the service itself
+    assert sorted(k for k, t in texts.items() if "SettingsService" in t) == ["pages/settings.js", SETTINGS_SERVICE]   # the page that finds the service in the browser, and the service itself
     assert "/api/groww-test" not in api and "/api/groww-test" not in texts[SETTINGS_SERVICE]
     assert not [k for k, t in texts.items() if SETTINGS_REAL_ORDERS.search(t) and (k == SETTINGS_SERVICE or SETTINGS_PAGE.match(k))]
 
