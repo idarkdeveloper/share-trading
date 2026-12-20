@@ -85,10 +85,13 @@
 
   // ---- the models, the same call everywhere ------------------------------------------------------------------------------------------------------------
   function orderModel(ctx) { return M.orderMode(ctx.state, ctx.stopView, ctx.picked); }
-  function enableModel(ctx) { return M.enableCard(ctx.approvals, ctx.stopView); }
+  // the stop as this card counts it: the shell's view, or the fresh state's own stop record (either one stops it, as on the Order mode card); a state that was not read changes nothing
+  function stoppedNow(ctx) { return M.stopState(ctx.state, ctx.stopView) === "stopped"; }
+  function stopSeen(ctx) { return stoppedNow(ctx) ? {known: true, halted: true} : ctx.stopView; }
+  function enableModel(ctx) { return M.enableCard(ctx.approvals, stopSeen(ctx)); }
   // what a card showed, as a text: two readings with the same text would have shown the person the same thing and the same buttons
   function orderSig(om) { return JSON.stringify([om.current, om.picked, om.real, om.needsReal, om.canSave, om.disabled.auto, om.changes]); }
-  function enableSig(ec) { return JSON.stringify([ec.state, ec.canEnable, ec.canDisable, ec.why, ec.criteria.map(function (c) { return c.ok; })]); }
+  function enableSig(ec, ctx) { return JSON.stringify([ec.state, ec.canEnable, ec.canDisable, ec.why, ec.criteria.map(function (c) { return c.ok; }), stoppedNow(ctx)]); }
 
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : "Not known"; }
   function autoNow(current) { return current === "auto" ? "On" : current === "recommend" ? "Off" : current === "mixed" ? "On for some machines, off for others" : "Not known"; }
@@ -158,14 +161,14 @@
   }
   function enableAsk(ec, ctx) {
     var ap = isObj(ctx.approvals) ? ctx.approvals : {}, sc = isObj(ap.scorecard) ? ap.scorecard : {}, b = isObj(ap.budget) ? ap.budget : {};
-    var dlg = M.dialogFor("enable", ctx.stopView, {budget: b.budget});
+    var dlg = M.dialogFor("enable", stopSeen(ctx), {budget: b.budget});
     var rows = [{label: "Mode now", value: ec.state === "dry" ? "Practice run (dry)" : ec.state === "live" ? "Real orders" : NA},
       {label: "Scorecard", value: sc.green === true ? "Green" : sc.green === false ? "Not green" : NA},
       {label: "Real Groww orders", value: onOff(ap.live_orders_flag)}, {label: "Automatic trading", value: onOff(ap.auto_trade)}];
     return {title: "Enable real orders?", body: dlg.body, rows: rows, typed: dlg.typed, confirmLabel: "Enable real orders"};
   }
   function disableAsk(ec, ctx) {
-    var dlg = M.dialogFor("disable", ctx.stopView);
+    var dlg = M.dialogFor("disable", stopSeen(ctx));
     return {title: "Back to the practice run?", body: dlg.body, rows: [{label: "Mode now", value: ec.state === "live" ? "Real orders" : NA}], typed: null, confirmLabel: "Back to the practice run"};
   }
 

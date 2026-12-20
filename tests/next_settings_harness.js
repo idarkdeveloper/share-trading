@@ -1088,6 +1088,64 @@ check("C1: an exception while the card is being built after the confirmation sen
   assert.ok(/Nothing was sent/.test(r.msg("order")) && /reload/i.test(r.msg("order")), r.msg("order")); assert.ok(!r.q('[data-pick="auto"]').disabled, "the controls are not left off for good"); r.leave();
 });
 
+// I1: Enable counts the fresh state's stop flag as well as the shell's view of the stop (as Order mode does)
+const STOPPED_ENABLE = /^Nothing was sent: Trading is stopped\. Enabling real orders is refused until it is released on the server\.$/;
+check("I1: the shell says running but the fresh state says halted: Enable is off from the start, and pressed after a stop appears it sends nothing and opens no dialog", async () => {
+  const o = pageRig({state: "state_halted", approvals: "appr_dry_green", view: RUN}); await o.render();
+  assert.ok(o.q('[data-action="enable"]').disabled && /Trading is stopped\. Enabling real orders is refused/.test(o.text('[data-role="enable-why"]')), o.text('[data-role="enable-why"]')); o.leave();
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [true], answer: () => ({live_enabled: true, mode: "live"})}); await r.render();
+  assert.ok(!r.q('[data-action="enable"]').disabled); r.eng.state = clone(raw.state_halted);   // a stop appears; the shell has not drawn it yet
+  await r.click('[data-action="enable"]');
+  assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0, "no dialog"); assert.ok(STOPPED_ENABLE.test(r.msg("enable")), r.msg("enable"));
+  assert.ok(r.q('[data-action="enable"]').disabled, "the card now says what the engine says"); r.leave();
+});
+check("I1: a stop in the fresh state that appears after the Enable dialog was answered sends nothing", async () => {
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [() => { r.eng.state = clone(raw.state_halted); return true; }], answer: () => ({live_enabled: true, mode: "live"})}); await r.render();
+  await r.click('[data-action="enable"]');
+  assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0); assert.ok(STOPPED_ENABLE.test(r.msg("enable")), r.msg("enable")); r.leave();
+});
+check("I1: the Enable dialog says Trading is stopped when only the fresh state says so, and a failed state read does not lock Enable by itself", async () => {
+  const O = require(path.join(dir, "pages", "settings-orders.js"));
+  const ctx = {state: clone(raw.state_halted), approvals: clone(raw.appr_dry_green), stopView: RUN};
+  assert.strictEqual(O.enableModel(ctx).canEnable, false); assert.ok(O.enableSig(O.enableModel(ctx), ctx) !== O.enableSig(O.enableModel(Object.assign({}, ctx, {state: clone(raw.state_plain)})), Object.assign({}, ctx, {state: clone(raw.state_plain)})), "the stop is in the signature");
+  assert.ok(O.disableAsk(O.enableModel(ctx), ctx).rows.length >= 1);
+  const noState = Object.assign({}, ctx, {state: null}); assert.strictEqual(O.enableModel(noState).canEnable, true, "no state read: the shell's view decides, as before");
+});
+// I3: the guards the first round never pressed
+check("I3: the card changed between what was shown and the press's fresh read: no dialog, nothing sent, the card is drawn again with its message (Order mode and Enable)", async () => {
+  const r = pageRig({state: "state_plain", answers: [true]}); await r.render(); await r.pickAuto(); r.eng.state = clone(raw.state_real_off); await r.save();
+  assert.strictEqual(r.asks.length, 0, "no dialog is opened for a card that is no longer true"); assert.strictEqual(r.sent.length, 0);
+  assert.ok(/^Nothing was sent: the engine's settings changed while you looked/.test(r.msg("order")), r.msg("order")); assert.ok(!/practice/i.test(r.text('[data-pick="auto"]')), "redrawn: automatic now says real orders"); r.leave();
+  const e = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({live_enabled: true, mode: "live"})}); await e.render();
+  const was = clone(raw.appr_dry_green); was.scorecard.criteria[0].ok = null; e.eng.approvals = was;   // one criterion is no longer known (the scorecard may still say green)
+  assert.strictEqual(e.eng.approvals.scorecard.green, true); await e.click('[data-action="enable"]');
+  assert.strictEqual(e.asks.length, 0); assert.strictEqual(e.sent.length, 0); assert.ok(/^Nothing was sent: the engine's settings changed while you looked/.test(e.msg("enable")), e.msg("enable")); e.leave();
+});
+check("I3: a read that fails after the confirmation sends nothing and says it could not be read after the confirmation (Order mode and Enable)", async () => {
+  const r = pageRig({state: "state_real_off", answers: [() => { r.eng.failState = {status: 500, message: "x"}; return true; }]}); await r.render(); await r.pickAuto(); await r.save();
+  assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0); assert.ok(/^Nothing was sent: the engine could not be read after the confirmation\./.test(r.msg("order")), r.msg("order")); r.leave();
+  const e = pageRig({approvals: "appr_dry_green", answers: [() => { e.eng.failApprovals = {status: 500, message: "x"}; return true; }]}); await e.render(); await e.click('[data-action="enable"]');
+  assert.strictEqual(e.asks.length, 1); assert.strictEqual(e.sent.length, 0); assert.ok(/^Nothing was sent: the engine could not be read after the confirmation\./.test(e.msg("enable")), e.msg("enable")); e.leave();
+});
+check("I3: Enable: what the card showed changing under the dialog (a criterion no longer met or no longer known, with the scorecard still green; the card no longer enable-able) sends nothing", async () => {
+  const flips = {"a criterion not known": (a) => { a.scorecard.criteria[0].ok = null; }, "a criterion not met": (a) => { a.scorecard.criteria[0].ok = false; }, "not green": (a) => { a.scorecard.green = false; },
+    "real orders already on": (a) => { a.mode = "live"; a.live_enabled = true; }, "automatic trading on": (a) => { a.auto_trade = true; }, "approvals off": (a) => { a.on = false; }};
+  for (const [name, flip] of Object.entries(flips)) {
+    const r = pageRig({approvals: "appr_dry_green", answers: [() => { flip(r.eng.approvals); return true; }], answer: () => ({live_enabled: true, mode: "live"})}); await r.render(); await r.click('[data-action="enable"]');
+    assert.strictEqual(r.asks.length, 1, name); assert.strictEqual(r.sent.length, 0, name + ": nothing sent"); assert.ok(/^Nothing was sent/.test(r.msg("enable")), name + ": " + r.msg("enable")); r.leave();
+  }
+});
+check("I3: card=<id> only ever names one of the ten cards: an unknown, hostile or doubled value focuses nothing and builds no query from it", async () => {
+  for (const bad of ["%3Cb%3E", "st-order%22%5D%2C%5Bdata-section%3D%22st-enable", "st-order%22%5D", "evil", "ST-ORDER", "st-order%20", "__proto__", "constructor", "%00", "st-orderx"]) {
+    const r = pageRig({hash: "#health?tab=settings&card=" + bad}); const queries = []; const orig = r.root.querySelector;
+    r.root.querySelector = function (sel) { queries.push(String(sel)); return orig.call(this, sel); };
+    await r.render(); const heads = r.qa("h2[tabindex]").length;
+    assert.deepStrictEqual(r.scrolled, [], bad); assert.strictEqual(heads, 0, "nothing was given a focus place: " + bad); assert.ok(!queries.some((q) => /data-section/.test(q) && !/^\[data-section="st-[a-z]+"\]$/.test(q)), bad + ": " + queries.filter((q) => /data-section/.test(q)).join(" | "));
+    assert.deepStrictEqual(queries.filter((q) => /data-section/.test(q)), [], "nothing is looked up for " + bad); r.leave();
+  }
+  const ok = pageRig({hash: "#health?tab=settings&card=st-order&card=evil"}); await ok.render(); assert.ok(ok.scrolled.length <= 1); ok.leave();
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

@@ -192,12 +192,12 @@
       }},
       enable: {card: "enable", needs: {state: false, approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
-        return {can: ec.canEnable === true, why: ec.why !== "" ? ec.why : "real orders cannot be enabled now.", sig: Orders.enableSig(ec), ask: Orders.enableAsk(ec, c),
+        return {can: ec.canEnable === true, why: ec.why !== "" ? ec.why : "real orders cannot be enabled now.", sig: Orders.enableSig(ec, c), ask: Orders.enableAsk(ec, c),
           send: function (typed) { return typed ? Settings.enable({typed: true}) : refused(); }};
       }},
       disable: {card: "enable", needs: {state: false, approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
-        return {can: ec.canDisable === true, why: "real orders are not enabled.", sig: Orders.enableSig(ec), ask: Orders.disableAsk(ec, c), send: function () { return Settings.disable(); }};
+        return {can: ec.canDisable === true, why: "real orders are not enabled.", sig: Orders.enableSig(ec, c), ask: Orders.disableAsk(ec, c), send: function () { return Settings.disable(); }};
       }}
     };
 
