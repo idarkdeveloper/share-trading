@@ -52,11 +52,15 @@
     if (!isObj(state) || !has(state, "halt") || !isObj(view) || view.known !== true) return "unknown";
     return "running";
   }
-  function stopWords(stop, what) {
+  // header: the engine's last answer says trading is not stopped, but the header (the shell's own view) does not show the engine's state yet; that is said as it is, and it is the only case it is said
+  function stopWords(stop, what, header) {
     if (stop === "stopped") return "Trading is stopped. " + what + " is refused until it is released on the server.";
+    if (stop === "unknown" && header === true) return "The header does not show whether trading is stopped yet. " + what + " comes back when the header shows the engine's state again.";
     if (stop === "unknown") return "Whether trading is stopped is not known. " + what + " is unavailable until it is.";
     return null;
   }
+  // a state read that says "not stopped" (a stop field that is empty) while the shell's view is not known or missing: only the header is missing, so only the header is waited for
+  function headerOnly(state, view) { return stopState(state, view) === "unknown" && isObj(state) && has(state, "halt") && !stopped(state.halt); }
   function rowsOf(state) {
     var s = settingsOf(state);
     return Array.isArray(s.safeguards_persisted) ? s.safeguards_persisted.filter(isObj) : null;
@@ -67,14 +71,14 @@
     return rows !== null && rows.length > 0 && rows.every(function (r) { return r.on === null; });
   }
   var UNREADABLE = "Every saved safeguard is 'not known', so this page cannot tell what that would do.";
-  function locksFor(stop, bad) {
-    function lock(what, needsFile) { return stopWords(stop, what) || (needsFile && bad ? UNREADABLE : null); }
+  function locksFor(stop, bad, header) {
+    function lock(what, needsFile) { return stopWords(stop, what, header) || (needsFile && bad ? UNREADABLE : null); }
     return freeze({stop: stop, autoOn: lock("Switching automatic trading on", true), enable: lock("Enabling real orders", false), raiseBudget: lock("Raising the budget", false),
       raiseMaxOrder: lock("Raising the per-order limit", false), safeguardOff: lock("Switching a safeguard off", true), runCheck: lock("Running the pre-market check", false), forget: lock("Forgetting seen deals", false)});
   }
-  function locks(state, view) { return locksFor(stopState(state, view), fileUnreadable(state)); }
+  function locks(state, view) { return locksFor(stopState(state, view), fileUnreadable(state), headerOnly(state, view)); }
   // the cards that are given the approvals answer but no settings state know only the shell's view: stopped, running (known and not stopped), or not known
-  function viewLocks(view) { return locksFor(isObj(view) && view.halted === true ? "stopped" : isObj(view) && view.known === true ? "running" : "unknown", false); }
+  function viewLocks(view) { return locksFor(isObj(view) && view.halted === true ? "stopped" : isObj(view) && view.known === true ? "running" : "unknown", false, isObj(view) && view.header === true); }
 
   // ---- real orders: what the engine says about them ----------------------------------------------------------------------------------------
   // true when any of the engine's flags says real orders can be on; false only when the saved file and the running engine both say no; else null (not known)
@@ -166,7 +170,10 @@
     var abs = Math.abs(v);
     if (twoDecimals(abs)) return F.number(v);
     var s = String(abs);
-    if (/e/i.test(s)) s = abs.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
+    if (/e/i.test(s)) {
+      s = abs.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
+      if (Number(s) !== abs) return NA;   // (below 1e-20, or not exactly writable: never a wrong figure, and never 0)
+    }
     var at = s.indexOf("."), head = at < 0 ? s : s.slice(0, at), tail = at < 0 ? "" : s.slice(at);
     return (v < 0 ? F.number(-1).charAt(0) : "") + F.number(Number(head)) + tail;
   }
@@ -174,7 +181,8 @@
   function inrText(v) {
     if (!isNum(v) || Math.abs(v) > Number.MAX_SAFE_INTEGER) return NA;
     if (twoDecimals(Math.abs(v))) return F.inr(v);
-    return (v < 0 ? F.number(-1).charAt(0) : "") + "₹" + exactNumber(Math.abs(v));
+    var n = exactNumber(Math.abs(v));
+    return n === NA ? NA : (v < 0 ? F.number(-1).charAt(0) : "") + "₹" + n;
   }
   // the engine's own highest figure for one order, as a percent of the budget (live_offers.HARD_MAX_ORDER_PCT; the engine does not send it, a test compares this number with the engine's). The engine judges every request anyway.
   var PCT_CAP = 20;
@@ -245,7 +253,7 @@
       cancelRaise: pr !== null && !blockedBudget, cancelMaxOrderRaise: pm !== null && !blockedPct, cancelAmount: pr !== null && !blockedBudget && isNum(b.budget) ? b.budget : null, cancelPct: pm !== null && !blockedPct && isNum(b.max_order_pct) ? b.max_order_pct : null,
       noCancelBudget: blockedBudget ? NO_CANCEL_BUDGET : null, noCancelMaxOrder: blockedPct ? NO_CANCEL_PCT : null,
       notes: notes, raiseLocks: freeze({budget: rb, maxOrder: rm}),
-      lockLine: !known ? "" : lk.stop === "stopped" ? stopWords("stopped", RAISES) : unread !== null ? unread : stopWords(lk.stop, RAISES) || ""   // both raises are off for the same reason: said once
+      lockLine: !known ? "" : lk.stop === "stopped" ? stopWords("stopped", RAISES) : unread !== null ? unread : stopWords(lk.stop, RAISES, isObj(view) && view.header === true) || ""   // both raises are off for the same reason: said once
     });
   }
 
@@ -403,24 +411,27 @@
   function result(tone, words, reread, askWord) { return freeze({tone: tone, text: words, reread: reread, askWord: askWord === undefined ? null : askWord}); }
   // the word the engine says a save still needs: exactly one of the two words a save can ask for (the dialogs' own words), else nothing
   function askedWord(w) { return w === dialogFor("real").typed || w === dialogFor("off").typed ? w : null; }
-  // what the page's own refusals say when nothing left the browser (the sending service's, the client's own list and this browser having no way to send): the same words as those scripts' own, kept here so this file stays free of them
-  var LOCAL_REFUSALS = ["That change cannot be sent.", "That address is not one the dashboard may call.", "The request body must be an object.", "The request body could not be written.", "This browser cannot reach the engine."];
+  // "Nothing was sent" is said only for a refusal made before anything left the browser: the sending service and the client mark those themselves (notSent: true, status 0). Words decide nothing, and an answer
+  // that arrived (answered) is never said to be "not sent". A failure with a 2xx status is a request that left and an answer that could not be read.
+  var UNREADABLE_ANSWER = "The engine's answer could not be read. The change may have been saved; the card shows what the engine says now.";
   var RAISE_NOW = "The engine says this is a raise now. Nothing was changed. The card shows what the engine says now; enter the figure again if you still want it.";
-  function failed(x) {
+  function failed(x, answered) {
     var asked = askedWord(x.needsWord);
     if (asked !== null) return result("warning", "The engine asks for " + asked + ": the saved settings are not what this page showed.", true, asked);
     var words = text(x.message);
+    if (x.status >= 200 && x.status < 300) return result("warning", UNREADABLE_ANSWER, true);
     if (x.status === 400 && words !== null && /\btype RAISE to confirm\b/.test(words)) return result("warning", RAISE_NOW, true);   // what the page took for a lowering is a raise to the engine: nothing was changed, and nothing is sent again by itself
     if (x.status === 0) {
       if (x.message === TIMEOUT_MESSAGE) return result("warning", "The answer did not arrive in time. The change may have been saved; the page reads the engine again.", true);
-      if (LOCAL_REFUSALS.indexOf(x.message) >= 0) return result("warning", "Nothing was sent: " + x.message, false);
+      if (x.notSent === true && answered !== true) return result("warning", "Nothing was sent: " + (words === null ? "that change cannot be sent." : words), false);
       return result("warning", (words === null ? "The engine could not be reached." : words) + " Whether anything was saved is not known; the page reads the engine again.", true);
     }
     return result("loss", words === null ? "The engine refused, without saying why (" + x.status + ")." : words, x.status === 403 || x.status >= 500);
   }
-  function outcome(x, now) {
+  // answered: true for something the engine answered (a resolved request), false or nothing for a failure the page was handed (a rejected one)
+  function outcome(x, now, answered) {
     if (!isObj(x)) return result("warning", "The engine's answer was not understood. The page reads the engine again.", true);
-    if (isNum(x.status) && typeof x.message === "string") return failed(x);
+    if (isNum(x.status) && typeof x.message === "string") return failed(x, answered === true);
     if (text(x.error) !== null) return result("loss", x.error, false);   // a body that carries an error is never a success, whatever else it holds
     if (text(x.warning) !== null) return result("warning", x.warning, true);
     if (x.ok === true && isObj(x.applied)) return result("profit", "Saved.", true);
@@ -438,7 +449,7 @@
     return result("warning", "The engine answered, but this page did not understand the answer. It reads the engine again.", true);
   }
 
-  publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
+  publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, headerOnly: headerOnly, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
     budgetCard: budgetCard, PCT_CAP: PCT_CAP, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
     emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, dialogFor: dialogFor, outcome: outcome}));
 })();

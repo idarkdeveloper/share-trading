@@ -115,7 +115,7 @@
   function orderModel(ctx) { return M.orderMode(ctx.state, ctx.stopView, ctx.picked); }
   // the stop as this card counts it: the shell's view, or the fresh state's own stop record (either one stops it, as on the Order mode card); a state that was not read changes nothing
   function stoppedNow(ctx) { return M.stopState(ctx.state, ctx.stopView) === "stopped"; }
-  function stopSeen(ctx) { return stoppedNow(ctx) ? {known: true, halted: true} : ctx.stopView; }
+  function stopSeen(ctx) { return stoppedNow(ctx) ? {known: true, halted: true} : M.headerOnly(ctx.state, ctx.stopView) ? {known: false, halted: false, header: true} : ctx.stopView; }
   // a raise of risk needs a fresh read of the engine's state: when it was not read, Enable is off with the one plain reason, whatever the shell's view says (Back to the practice run is never held back by it)
   function enableModel(ctx) {
     var ec = M.enableCard(ctx.approvals, stopSeen(ctx));
@@ -136,7 +136,7 @@
   function budgetView(ctx) {
     if (!isObj(ctx.state)) return ctx.stopView;
     var s = M.stopState(ctx.state, ctx.stopView);
-    return s === "stopped" ? {known: true, halted: true} : s === "running" ? {known: true, halted: false} : {known: false, halted: false};
+    return s === "stopped" ? {known: true, halted: true} : s === "running" ? {known: true, halted: false} : {known: false, halted: false, header: M.headerOnly(ctx.state, ctx.stopView)};
   }
   function typedOf(root) {
     var b = root.querySelector('[data-field="budget"]'), p = root.querySelector('[data-field="pct"]');

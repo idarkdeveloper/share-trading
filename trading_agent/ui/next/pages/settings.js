@@ -54,7 +54,7 @@
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   // what a change that cannot be sent answers: a failure of the same shape as the engine's, so the page words it the same way (nothing was sent)
-  function refused() { return new Promise(function (resolve, fail) { fail({status: 0, message: "That change cannot be sent.", needsWord: null}); }); }
+  function refused() { return new Promise(function (resolve, fail) { fail({status: 0, message: "That change cannot be sent.", needsWord: null, notSent: true}); }); }
 
   // ---- the request that is out: kept outside every page, because a page is made again each time Settings is shown ----------------------------------------------------------
   // out(service) -> {order: mark | null, enable: mark | null, budget: mark | null}: one mark per card (the Budget card has ONE for all four of its presses: both Saves and both cancels write the one budget file, so one of them
@@ -198,8 +198,10 @@
       }
       try { p = b.send(typed); } catch (e) { p = refused(); }
       // a cancel that went through says what it did (not "the new limit applies"); an answer of any other tone is the engine's own words
-      function cancelWords(res) { return b.okText !== undefined && res.tone === "profit" ? {tone: res.tone, text: b.okText, reread: res.reread, askWord: res.askWord} : res; }
-      return Promise.resolve(p).then(function (answer) { return cancelWords(Model.outcome(answer, deps.now())); }, function (failure) { return Model.outcome(failure, deps.now()); }).then(function (res) {
+      // (only when the engine itself says the new limit applied: any other 200 answer is worded as what it is)
+      function cancelWords(res, answer) { return b.okText !== undefined && res.tone === "profit" && isObj(answer) && answer.applied === true ? {tone: res.tone, text: b.okText, reread: res.reread, askWord: res.askWord} : res; }
+      // a request that resolved is an answer the engine gave; one that rejected is a failure, and only that kind can be a refusal made before anything was sent: the two never share a path
+      return Promise.resolve(p).then(function (answer) { return cancelWords(Model.outcome(answer, deps.now(), true), answer); }, function (failure) { return Model.outcome(failure, deps.now(), false); }).then(function (res) {
         release(res);
         if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
         busy = null;

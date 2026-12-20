@@ -408,7 +408,7 @@ function everything(st, ap, view) {
 }
 
 check("model: the public functions are exactly these, and the model is frozen", () => {
-  assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "locks", "orderMode", "outcome",
+  assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "headerOnly", "locks", "orderMode", "outcome",
     "PCT_CAP", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
   assert.ok(Object.isFrozen(M));
   assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
@@ -472,7 +472,7 @@ check("order mode: while stopped, automatic is unavailable in the engine's words
   const armedStopped = fx("state_armed"); armedStopped.halt = fx("state_halted").halt;
   const low = M.orderMode(armedStopped, STOP, "recommend"); assert.strictEqual(low.canSave, true); assert.deepStrictEqual(low.changes, {auto_trade: false});
   assert.ok(/Lowering to recommendations only is still allowed/.test(low.note));
-  assert.strictEqual(M.orderMode(fx("state_plain"), UNK, "auto").canSave, false); assert.ok(/not known/.test(M.orderMode(fx("state_plain"), UNK).disabled.auto));
+  assert.strictEqual(M.orderMode(fx("state_plain"), UNK, "auto").canSave, false); assert.ok(/header shows the engine's state again/.test(M.orderMode(fx("state_plain"), UNK).disabled.auto));
   assert.strictEqual(M.orderMode(fx("state_plain"), undefined, "auto").canSave, false);
   const noHalt = fx("state_plain"); delete noHalt.halt; assert.strictEqual(M.orderMode(noHalt, RUN, "auto").canSave, false, "no stop field: not known");
   assert.strictEqual(M.orderMode(fx("state_plain"), RUN, "auto").canSave, true);
@@ -572,7 +572,8 @@ check("stopped: exactly the seven things the engine refuses are unavailable, and
   assert.deepStrictEqual(Object.keys(stopped), ["stop", "autoOn", "enable", "raiseBudget", "raiseMaxOrder", "safeguardOff", "runCheck", "forget"]);
   assert.strictEqual(stopped.stop, "stopped"); assert.strictEqual(running.stop, "running");
   for (const k of Object.keys(stopped).slice(1)) { assert.ok(/^Trading is stopped\. .+ is refused until it is released on the server\.$/.test(stopped[k]), k); assert.strictEqual(running[k], null, k); }
-  const un = M.locks(fx("state_plain"), UNK); for (const k of Object.keys(un).slice(1)) assert.ok(/^Whether trading is stopped is not known\. .+ is unavailable until it is\.$/.test(un[k]), k);
+  const un = M.locks(fx("state_plain"), UNK); for (const k of Object.keys(un).slice(1)) assert.ok(/^The header does not show whether trading is stopped yet\. .+ comes back when the header shows the engine's state again\.$/.test(un[k]), k);   // (the engine's answer says not stopped; only the header is missing)
+  const noStopField = fx("state_plain"); delete noStopField.halt; const un2 = M.locks(noStopField, RUN); for (const k of Object.keys(un2).slice(1)) assert.ok(/^Whether trading is stopped is not known\. .+ is unavailable until it is\.$/.test(un2[k]), k);
   // what stays available while stopped: lowering the budget and the limit, disabling, switching a safeguard back on, every alert, watch, email and check setting, the previews
   const st = fx("state_alerts_set"); st.halt = fx("state_halted").halt;
   const sg = M.safeguards(st, STOP, {PRICE_BAND_FILTER: true, GROWW_SELL_T1: true});   // both are off now: the picks switch them back on (the T1 guard's safe value is false)
@@ -976,7 +977,7 @@ check("settings page: stopped disables automatic and Enable with the reasons, an
 });
 check("settings page: not known whether trading is stopped (no view, an older answer) disables automatic and Enable with their own words; Recommendations only still works", async () => {
   const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK, answers: [true]}); await r.render();
-  assert.ok(r.q('[data-pick="auto"]').disabled && /not known/.test(r.text('[data-role="order-why"]'))); assert.ok(r.q('[data-action="enable"]').disabled && /not known/.test(r.text('[data-role="enable-why"]'))); r.leave();
+  assert.ok(r.q('[data-pick="auto"]').disabled && /not known|header shows the engine's state again/.test(r.text('[data-role="order-why"]'))); assert.ok(r.q('[data-action="enable"]').disabled && /not known|header shows the engine's state again/.test(r.text('[data-role="enable-why"]'))); r.leave();
 });
 check("settings page: Enable is off unless the model says canEnable, with the engine's criteria text shown; Enable opens the ENABLE dialog and sends exactly one enable", async () => {
   for (const a of ["appr_dry_not_green", "appr_dry_green_no_flag", "appr_live", "appr_off", "appr_damaged_budget"]) { const r = pageRig({approvals: a}); await r.render(); assert.ok(r.q('[data-action="enable"]').disabled, a); r.leave(); }
@@ -1333,7 +1334,7 @@ check("T16 page: stopped: raising either limit is off with the engine's reason, 
 check("T16 page: the shell says running but the fresh state says stopped (and the other way round): raising is off either way; a stop that appears is counted before the dialog and after it", async () => {
   const a = pageRig({state: "state_halted", approvals: "appr_dry_green", view: RUN}); await a.render(); await typeIn(a, BOX, "30000"); assert.ok(a.q(BSAVE).disabled && /Trading is stopped/.test(a.text('[data-role="budget-check"]'))); a.leave();
   const b = pageRig({state: "state_plain", approvals: "appr_dry_green", view: STOP}); await b.render(); await typeIn(b, PBOX, "8"); assert.ok(b.q(PSAVE).disabled && /Trading is stopped/.test(b.text('[data-role="pct-check"]'))); b.leave();
-  const u = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK}); await u.render(); await typeIn(u, BOX, "30000"); assert.ok(u.q(BSAVE).disabled && /not known/.test(u.text('[data-role="budget-check"]'))); await typeIn(u, BOX, "10000"); assert.ok(!u.q(BSAVE).disabled, "a lowering is still allowed"); u.leave();
+  const u = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK}); await u.render(); await typeIn(u, BOX, "30000"); assert.ok(u.q(BSAVE).disabled && /header shows the engine's state again/.test(u.text('[data-role="budget-check"]'))); await typeIn(u, BOX, "10000"); assert.ok(!u.q(BSAVE).disabled, "a lowering is still allowed"); u.leave();
   const nos = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN}); await nos.render(); delete nos.eng.state.halt; await typeIn(nos, BOX, "1"); await nos.click(BSAVE);   // (the fresh read has no stop field: not known)
   const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [true], answer: () => body("budget_raise_ok")}); await r.render(); await typeIn(r, BOX, "30000"); r.eng.state = clone(raw.state_halted);
   await r.click(BSAVE); assert.strictEqual(r.asks.length, 0, "stopped before the dialog: none"); assert.strictEqual(r.sent.length, 0); assert.ok(/Nothing was sent: Trading is stopped\. Raising the budget is refused/.test(r.msg("budget")), r.msg("budget"));
@@ -1638,8 +1639,8 @@ check("FIX I2 model: a state that was not read (or is not an object) switches bo
 
 const NOTHING_SENT_LOCAL = "Nothing was sent: That change cannot be sent.";
 check("FIX I3 model: the page's own refusals (nothing left the browser) say 'Nothing was sent', and a network failure or a timeout stays 'not known' and is read again", async () => {
-  const local = [{status: 0, message: "That change cannot be sent.", needsWord: null}, {status: 0, message: "That address is not one the dashboard may call.", needsWord: null}, {status: 0, message: "The request body must be an object.", needsWord: null},
-    {status: 0, message: "The request body could not be written.", needsWord: null}, {status: 0, message: "This browser cannot reach the engine.", needsWord: null}];
+  const local = [{status: 0, message: "That change cannot be sent.", needsWord: null, notSent: true}, {status: 0, message: "That address is not one the dashboard may call.", needsWord: null, notSent: true}, {status: 0, message: "The request body must be an object.", needsWord: null, notSent: true},
+    {status: 0, message: "The request body could not be written.", needsWord: null, notSent: true}, {status: 0, message: "This browser cannot reach the engine.", needsWord: null, notSent: true}];
   for (const f of local) { const o = M.outcome(f, NOW); assert.deepStrictEqual([o.tone, o.reread, o.text], ["warning", false, "Nothing was sent: " + f.message], f.message); assert.ok(!/not known|may have been saved/.test(o.text)); }
   // the real refusals of the real service and the real client, not copies of their words
   const S = SettingsService.create({settingsPost: () => Promise.resolve({ok: true})});
@@ -1652,7 +1653,7 @@ check("FIX I3 model: the page's own refusals (nothing left the browser) say 'Not
   const t = M.outcome({status: 0, message: "The engine did not answer in time.", needsWord: null}, NOW); assert.deepStrictEqual([t.reread, /may have been saved/.test(t.text)], [true, true]);
 });
 check("FIX I3 page: a refusal that never left the browser says 'Nothing was sent' (and keeps the typed text); a network failure says it is not known, empties the box and reads the engine again", async () => {
-  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 0, message: "That change cannot be sent.", needsWord: null}})}); await r.render();
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 0, message: "That change cannot be sent.", needsWord: null, notSent: true}})}); await r.render();
   await typeIn(r, BOX, "10000"); await r.click(BSAVE); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.msg("budget"), NOTHING_SENT_LOCAL); assert.strictEqual(r.q(BOX).value, "10000", "kept to correct"); r.leave();
   const n = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 0, message: "The engine could not be reached (invented).", needsWord: null}})}); await n.render();
   await typeIn(n, BOX, "10000"); const reads = n.reads.approvals; await n.click(BSAVE); assert.ok(/Whether anything was saved is not known; the page reads the engine again\.$/.test(n.msg("budget")), n.msg("budget")); assert.ok(n.reads.approvals > reads + 1, "read again"); assert.strictEqual(n.q(BOX).value, ""); n.leave();
@@ -1692,6 +1693,110 @@ check("FIX minor 3 page: the engine saying 'type RAISE' to what the page took fo
   }
   for (const k of ["budget_raise_no_word", "max_raise_no_word"]) { const o = M.outcome(given(raw[k]), NOW); assert.deepStrictEqual([o.tone, o.reread, o.askWord, o.text], ["warning", true, null, SAY], k); }
   const other = M.outcome({status: 400, message: raw.max_over_20.body.error, needsWord: null}); assert.deepStrictEqual([other.tone, other.text], ["loss", raw.max_over_20.body.error], "other refusals keep the engine's words");
+});
+
+// ---- Task 17, part 0: what Task 16's re-review left -------------------------------------------------------------------------------------------------------
+const UNREAD = "The engine's answer could not be read.";
+const UNREAD_SAY = "The engine's answer could not be read. The change may have been saved; the card shows what the engine says now.";
+check("P0a model: a failure with a 2xx status (the request left, the answer could not be read) is a warning that says the change may have been saved and reads again, never a red refusal", () => {
+  for (const status of [200, 201, 202, 204, 299]) {
+    const o = M.outcome({status, message: UNREAD, needsWord: null}, NOW); assert.deepStrictEqual([o.tone, o.reread, o.askWord, o.text], ["warning", true, null, UNREAD_SAY], String(status));
+  }
+  const o = M.outcome({status: 200, message: "something else (invented)", needsWord: null}, NOW); assert.deepStrictEqual([o.tone, o.reread, o.text], ["warning", true, UNREAD_SAY], "whatever its words: the answer could not be used");
+  for (const status of [300, 400, 403, 409, 500, 503]) { const x = M.outcome({status, message: "engine words (invented)", needsWord: null}, NOW); assert.strictEqual(x.tone, "loss", String(status)); assert.strictEqual(x.text, "engine words (invented)"); }
+});
+check("P0a page: the real client's unreadable 200 answer to a Save says it may have been saved (warning), empties the box and reads again; it does not keep the figure as if it were refused", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 200, message: UNREAD, needsWord: null}})}); await r.render();
+  await typeIn(r, BOX, "10000"); const reads = r.reads.approvals; await r.click(BSAVE); assert.strictEqual(r.sent.length, 1);
+  assert.strictEqual(r.msg("budget"), UNREAD_SAY); assert.strictEqual(r.q('[data-role="budget-message"]').getAttribute("data-tone"), "warning"); assert.strictEqual(r.q(BOX).value, "", "not kept: the figure may be saved"); assert.ok(r.reads.approvals > reads + 1, "read again");
+  await settle(); assert.strictEqual(r.sent.length, 1, "nothing is sent again"); r.leave();
+  const real = await refusal(Api.create({fetch: fakeFetch(200, "not json")}).settingsPost("/api/approvals/budget", {budget: 5})); assert.deepStrictEqual([real.status, real.message], [200, UNREAD]); assert.strictEqual(M.outcome(real, NOW).text, UNREAD_SAY);
+});
+
+const LOCAL_WORDS = ["That change cannot be sent.", "That address is not one the dashboard may call.", "The request body must be an object.", "The request body could not be written.", "This browser cannot reach the engine."];
+check("P0b api and service: every refusal made before anything is sent carries notSent: true, and no failure of a request that left does", async () => {
+  const f = fakeFetch(200, {ok: true}), c = Api.create({fetch: f});
+  const locals = [await refusal(c.settingsPost("/api/other", {})), await refusal(c.settingsPost("/api/settings", [1])), await refusal(c.settingsPost("/api/settings", {x: 1n})),
+    await refusal(Api.create({fetch: undefined}).settingsPost("/api/reset", {}))];
+  for (const e of locals) { assert.strictEqual(e.notSent, true, e.message); assert.strictEqual(e.status, 0); assert.ok(LOCAL_WORDS.includes(e.message), e.message); }
+  assert.strictEqual(f.calls.length, 0, "none of them sent");
+  const S = SettingsService.create({settingsPost: () => Promise.resolve({ok: true})});
+  for (const call of [() => S.save("nope", {}), () => S.budget(5.5), () => S.maxOrder(0), () => S.enable({}), () => S.preview("x")]) { const e = await refusal(call()); assert.strictEqual(e.notSent, true, e.message); assert.strictEqual(e.status, 0); }
+  for (const [fetchLike, want] of [[() => Promise.reject(new Error("down")), 0], [fakeFetch(500, "boom"), 500], [fakeFetch(403, {error: "HALT"}), 403], [fakeFetch(200, "not json"), 200], [() => new Promise(() => {}), 0], [() => Promise.resolve({}), 0]]) {
+    const e = await refusal(Api.create({fetch: fetchLike, timeoutMs: 20}).settingsPost("/api/reset", {})); assert.strictEqual(e.status, want); assert.ok(!("notSent" in e) || e.notSent !== true, "a request that left is never 'not sent': " + e.message);
+  }
+});
+check("P0b model: 'Nothing was sent' is decided by the flag AND a status of 0, never by the words, never by another status, never for an answer that arrived", () => {
+  const sent = (x) => /^Nothing was sent/.test(M.outcome(x, NOW).text);
+  assert.strictEqual(sent({status: 0, message: "any words at all (invented)", notSent: true, needsWord: null}), true);
+  assert.deepStrictEqual([M.outcome({status: 0, message: "x", notSent: true}, NOW).reread, M.outcome({status: 0, message: "x", notSent: true}, NOW).tone], [false, "warning"]);
+  for (const w of LOCAL_WORDS.concat([UNREAD])) assert.strictEqual(sent({status: 0, message: w, needsWord: null}), false, "words alone decide nothing: " + w);
+  for (const status of [200, 201, 400, 403, 500]) for (const w of LOCAL_WORDS.concat([UNREAD])) assert.strictEqual(sent({status, message: w, notSent: true, needsWord: null}), false, status + " " + w);
+  for (const flag of ["true", 1, "yes", {}, [], null, false]) assert.strictEqual(sent({status: 0, message: "That change cannot be sent.", notSent: flag}), false, String(flag));
+  assert.strictEqual(M.outcome({status: 0, message: UNREAD, needsWord: null}, NOW).reread, true, "an unreadable answer is read again, not 'nothing was sent'");
+  assert.strictEqual(sent({status: 0, message: "x", notSent: true}), true); assert.strictEqual(/Nothing was sent/.test(M.outcome({status: 0, message: "x", notSent: true}, NOW, true).text), false, "an ANSWER that arrived is never 'nothing was sent'");
+});
+check("P0b model: the RAISE answer is a 400 only; any other status keeps the engine's own words", () => {
+  const w = raw.budget_raise_no_word.body.error;
+  assert.strictEqual(M.outcome({status: 400, message: w, needsWord: null}, NOW).tone, "warning"); assert.ok(/says this is a raise now/.test(M.outcome({status: 400, message: w, needsWord: null}, NOW).text));
+  for (const status of [0, 200, 401, 403, 404, 409, 500, 503]) { const o = M.outcome({status, message: w, needsWord: null}, NOW); assert.ok(!/says this is a raise now/.test(o.text), String(status) + ": " + o.text); }
+  assert.deepStrictEqual([M.outcome({status: 500, message: w}, NOW).tone, M.outcome({status: 500, message: w}, NOW).text], ["loss", w]);
+});
+check("P0b page: an answer that RESOLVES with a failure-shaped body is never 'Nothing was sent'; a refusal made by the page itself is", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({status: 0, message: "That change cannot be sent.", notSent: true, needsWord: null})}); await r.render();
+  await typeIn(r, BOX, "10000"); await r.click(BSAVE); assert.strictEqual(r.sent.length, 1); assert.ok(!/Nothing was sent/.test(r.msg("budget")), r.msg("budget")); r.leave();
+  const l = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 0, message: "words (invented)", notSent: true, needsWord: null}})}); await l.render();
+  await typeIn(l, BOX, "10000"); await l.click(BSAVE); assert.strictEqual(l.msg("budget"), "Nothing was sent: words (invented)"); assert.strictEqual(l.q(BOX).value, "10000", "kept to correct"); l.leave();
+  const n = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 0, message: "That change cannot be sent.", needsWord: null}})}); await n.render();   // the same words, no flag: it is not known
+  await typeIn(n, BOX, "10000"); await n.click(BSAVE); assert.ok(!/^Nothing was sent/.test(n.msg("budget")), n.msg("budget")); n.leave();
+});
+
+check("P0c page: after Try again the state read is fine: raising is back when the shell says running; when the header does not show the engine's state yet, it says exactly that and raising stays off", async () => {
+  const HEADER = "Raising the budget or the per-order limit comes back when the header shows the engine's state again.";
+  const a = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [true], answer: () => body("budget_raise_ok")}); a.eng.failState = BUSY; await a.render();
+  assert.strictEqual(a.text('[data-role="budget-lock"]'), STATE_OFF); a.eng.failState = null; await a.click('[data-retry="st-budget"]'); assert.strictEqual(a.text('[data-role="budget-lock"]'), "");
+  await typeIn(a, BOX, "30000"); assert.ok(!a.q(BSAVE).disabled, "raising is back from the fresh state"); await a.click(BSAVE); assert.deepStrictEqual(a.sent.map((x) => x.body), [{budget: 30000, confirm: "RAISE"}]); a.leave();
+  const b = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK, answers: [true], answer: () => body("budget_raise_ok")}); b.eng.failState = BUSY; await b.render();
+  assert.strictEqual(b.text('[data-role="budget-lock"]'), STATE_OFF); b.eng.failState = null; await b.click('[data-retry="st-budget"]');
+  assert.ok(b.text('[data-role="budget-lock"]').endsWith(HEADER), b.text('[data-role="budget-lock"]')); assert.ok(!/Use Try again/.test(b.text('[data-role="budget-lock"]')), "the old advice is not left standing");
+  await typeIn(b, BOX, "30000"); assert.ok(b.q(BSAVE).disabled && b.q('[data-action="budget-save"]').disabled); assert.strictEqual(b.text('[data-role="budget-check"]'), "The header does not show whether trading is stopped yet. Raising the budget comes back when the header shows the engine's state again."); await typeIn(b, PBOX, "8"); assert.ok(b.q(PSAVE).disabled);
+  b.q(BSAVE).fire("click"); await settle(); assert.strictEqual(b.sent.length, 0, "never on doubtful data"); assert.strictEqual(b.asks.length, 0);
+  assert.ok(b.q('[data-action="enable"]').disabled); assert.ok(/header shows the engine's state again\.$/.test(b.text('[data-role="enable-why"]')), b.text('[data-role="enable-why"]'));
+  await typeIn(b, BOX, "10000"); assert.ok(!b.q(BSAVE).disabled, "a lowering never waits for the header");
+  b.eng.view = RUN; b.listeners.forEach((f) => f()); await settle(); await typeIn(b, BOX, "30000"); assert.ok(!b.q(BSAVE).disabled, "when the header shows the state, raising is back without another read"); assert.strictEqual(b.text('[data-role="budget-lock"]'), "");
+  b.leave();
+  // a state with no stop field (an older engine) is a different case and keeps its own words
+  const c = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN}); delete c.eng.state.halt; await c.render(); await typeIn(c, BOX, "30000"); assert.ok(/Whether trading is stopped is not known/.test(c.text('[data-role="budget-check"]')) && !/header/.test(c.text('[data-role="budget-check"]')), c.text('[data-role="budget-check"]')); c.leave();
+});
+check("P0c model: the header sentence is only for a state that says running with a shell view that is not known; every other 'not known' keeps the old words", () => {
+  const lk = M.locks(fx("state_plain"), UNK); assert.ok(lk.raiseBudget.endsWith("comes back when the header shows the engine's state again."), lk.raiseBudget); assert.ok(lk.autoOn.endsWith("comes back when the header shows the engine's state again."));
+  const nohalt = fx("state_plain"); delete nohalt.halt; for (const [st, v] of [[nohalt, RUN], [nohalt, UNK], [null, UNK], [null, RUN]]) assert.ok(/^Whether trading is stopped is not known\./.test(M.locks(st, v).raiseBudget), JSON.stringify(v));
+  assert.ok(/header shows the engine's state again\.$/.test(M.locks(fx("state_plain"), null).raiseBudget), "no shell view at all: the header shows nothing yet"); assert.strictEqual(M.locks(fx("state_plain"), RUN).raiseBudget, null); assert.ok(/^Trading is stopped\./.test(M.locks(fx("state_halted"), UNK).raiseBudget));
+});
+
+check("P0d page: a 200 answer that is not a success of the cancel is never worded as a cancel success", async () => {
+  const wrong = [{}, {ok: false}, {error: "no (invented)"}, {applied: false, effective_at: "2026-12-15T11:10:00+05:30"}, {ok: true, applied: {AUTO_TRADE: "true"}}, {applied: "true"}, {applied: 1}, {live_enabled: true}, {started: true}, {ok: true, removed: []}, {subject: "s", html: "<p>x</p>"}, "text", null, []];
+  for (const sel of [BCANCEL, PCANCEL]) {
+    for (const ans of wrong) {
+      const r = pageRig({approvals: "appr_pending_raise", answers: [true], answer: () => ans}); await r.render(); await r.click(sel); assert.strictEqual(r.sent.length, 1);
+      assert.ok(!/waiting raise is cancelled/.test(r.msg("budget")), JSON.stringify(ans) + ": " + r.msg("budget")); r.leave();
+    }
+    const ok = pageRig({approvals: "appr_pending_raise", answers: [true], answer: () => body(sel === BCANCEL ? "budget_lower" : "max_ok")}); await ok.render(); await ok.click(sel); assert.ok(/^The waiting raise is cancelled\. The limit stays/.test(ok.msg("budget")), ok.msg("budget")); ok.leave();
+  }
+});
+check("P0d model: a negative figure that is not two-decimal keeps its minus sign (rupees and percent), and the sign is the one the shell's own numbers use", () => {
+  const minus = Format.number(-1).charAt(0);
+  for (const [v, want] of [[-1234.567, "1,234.567"], [-0.001, "0.001"], [-5.555, "5.555"], [-20000.505, "20,000.505"], [-0.125, "0.125"]]) {
+    assert.strictEqual(M.pctText(v), minus + want + "%", "pct " + v); assert.strictEqual(M.inrText(v), minus + "₹" + want, "inr " + v); assert.notStrictEqual(M.pctText(v), M.pctText(-v)); assert.ok(M.inrText(v).startsWith(minus));
+  }
+  assert.notStrictEqual(M.inrText(-5), M.inrText(5)); assert.ok(M.inrText(-5).includes("5")); assert.notStrictEqual(M.pctText(-2.5), M.pctText(2.5)); assert.strictEqual(M.inrText(5.555), "₹5.555");
+});
+check("P0d model: a figure below 1e-20 is never shown as 0 (it reads Not available), and a small figure that can be written exactly is", () => {
+  for (const v of [1e-21, 1e-25, 5e-21, 1.5e-20, 1e-300, -1e-25, -1e-21, Number.MIN_VALUE]) { assert.strictEqual(M.pctText(v), NA, String(v)); assert.strictEqual(M.inrText(v), NA, String(v)); }
+  for (const [v, p] of [[1e-7, "0.0000001"], [1.5e-7, "0.00000015"], [0.000001, "0.000001"], [1e-10, "0.0000000001"], [0.1 + 0.2, "0.30000000000000004"]]) { assert.strictEqual(M.pctText(v), p + "%", String(v)); assert.strictEqual(M.inrText(v), "₹" + p, String(v)); }
+  for (const v of [1e-21, 1e-25, 1.5e-20]) assert.ok(!/(^|[^\d.])0%?$/.test(M.pctText(v)), "never a bare 0");
+  const b = M.budgetCard(fx("appr_dry_green"), RUN, {}, NOW); assert.ok(b.budget !== undefined);
+  const odd = fx("appr_dry_green"); odd.budget.max_order_pct = 1e-25; assert.strictEqual(M.budgetCard(odd, RUN, {}, NOW).pct, NA);
 });
 
 (async () => {

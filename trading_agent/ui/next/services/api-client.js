@@ -99,7 +99,7 @@
     // the same request for every kind of address; the caller has already checked the path against its own rule
     function sendChecked(path, init, withWord) {
       var f = "fetch" in opts ? opts.fetch : typeof fetch === "function" ? fetch : undefined;
-      if (typeof f !== "function") return Promise.reject(withWord ? {status: 0, message: "This browser cannot reach the engine.", needsWord: null} : fail(0, "This browser cannot reach the engine."));
+      if (typeof f !== "function") return Promise.reject(withWord ? {status: 0, message: "This browser cannot reach the engine.", needsWord: null, notSent: true} : fail(0, "This browser cannot reach the engine."));
       var ctl = typeof AbortController === "function" ? new AbortController() : null, timedOut = false, timer = null;
       init.credentials = "same-origin";
       init.redirect = "error";
@@ -141,13 +141,14 @@
         try { text = JSON.stringify(body); } catch (e) { return Promise.reject(fail(0, "The request body could not be written.")); }
         return send(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text});
       },
-      // a settings change: one of the seven exact paths, a plain-object body; a failure is {status, message, needsWord} with needsWord "REAL", "OFF" or null
+      // a settings change: one of the seven exact paths, a plain-object body; a failure is {status, message, needsWord} with needsWord "REAL", "OFF" or null.
+      // A refusal made here, before anything is sent, also says notSent: true (the page words "Nothing was sent" from that flag alone, never from the words); no failure of a request that left carries it.
       settingsPost: function (path, body) {
-        var refused = {status: 0, message: REFUSED, needsWord: null};
+        var refused = {status: 0, message: REFUSED, needsWord: null, notSent: true};
         if (!okSettingsPost(path) || !okPath(path)) return Promise.reject(refused);
-        if (!plainBody(body)) return Promise.reject({status: 0, message: "The request body must be an object.", needsWord: null});
+        if (!plainBody(body)) return Promise.reject({status: 0, message: "The request body must be an object.", needsWord: null, notSent: true});
         var text;
-        try { text = JSON.stringify(body); } catch (e) { return Promise.reject({status: 0, message: "The request body could not be written.", needsWord: null}); }
+        try { text = JSON.stringify(body); } catch (e) { return Promise.reject({status: 0, message: "The request body could not be written.", needsWord: null, notSent: true}); }
         return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, true);
       },
       replayGet: function (path) {

@@ -31,7 +31,8 @@
   var TEXT_KEYS = Object.freeze(["notify_email_to", "notify_webhook_url", "heartbeat_url", "telegram_bot_token", "telegram_chat_id", "watch_source", "digest_morning", "digest_evening", "digest_writer"]);
   var NAME_KEYS = Object.freeze(["watch_investors"]);
 
-  function refuse() { return Promise.reject({status: 0, message: REFUSED, needsWord: null}); }
+  // a refusal made here sends nothing, and says so with notSent: true (the page decides "Nothing was sent" from that flag alone)
+  function refuse() { return Promise.reject({status: 0, message: REFUSED, needsWord: null, notSent: true}); }
   function isPlain(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   // only a property the object itself holds counts (a property it inherits never does)
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
