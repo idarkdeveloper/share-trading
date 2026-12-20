@@ -43,7 +43,7 @@ APPROVALS = {"appr_off", "appr_dry_not_green", "appr_dry_green_no_flag", "appr_d
 ANSWERS = {"save_ok", "save_needs_real", "save_needs_off", "save_off_ok", "save_halted_auto", "save_halted_off", "save_halted_lower", "save_halted_hostile", "save_bad_email", "save_bad_webhook", "save_warning", "save_mixed_auto_off", "save_mixed_halted_auto_off", "save_mixed_alert_needs_real", "save_halted_safeguard_back_on", "save_halted_mixed_safeguard_off",
            "enable_ok", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "enable_halted", "disable_ok", "disable_halted", "budget_lower", "budget_raise_no_word", "budget_raise_ok",
            "budget_halted", "budget_lower_halted", "max_ok", "max_raise_ok", "max_raise_no_word", "max_over_20", "max_halted", "run_started", "run_running", "run_halted", "preview_morning", "preview_busy", "forget_ok", "forget_halted"}
-INTEGRATIONS = {"integ_never", "integ_passed", "integ_failed", "integ_nothing_checked", "integ_nothing_checked_live", "integ_running", "integ_unreadable", "integ_off", "integ_hostile"}   # GET /api/integration, built by the engine
+INTEGRATIONS = {"integ_never", "integ_passed", "integ_failed", "integ_nothing_checked", "integ_nothing_checked_live", "integ_zero_passed_one_failed", "integ_step_without_ok", "integ_skipped_not_ok", "integ_running", "integ_unreadable", "integ_off", "integ_hostile"}   # GET /api/integration, built by the engine
 VARIANTS = {"failed_read", "timed_out"}   # the two that are not read from the engine (each says so in `__variant`)
 KEYS = STATES | APPROVALS | ANSWERS | INTEGRATIONS | VARIANTS
 

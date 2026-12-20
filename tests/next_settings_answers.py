@@ -335,6 +335,13 @@ def build(root: Path) -> dict[str, Any]:
     out["integ_failed"] = w().integration(stored(failed, False), blocked=["Yahoo prices"])
     out["integ_nothing_checked"] = w().integration(stored(nothing, True))
     out["integ_nothing_checked_live"] = w(env_text(real=True), real=True).integration(stored(nothing, True))   # real orders on: the engine holds new buys, and says why
+    # odd stored results (hand-edited or damaged files): the engine's own line and counts for them are what the page must show, and it must never turn them into a pass
+    only_failed = [step("Yahoo prices", "TimeoutError: no answer (invented)", ok=False), step("Claude", "skipped (INTEGRATION_CLAUDE is off)", skipped=True)]
+    no_ok = [step("NSE deals", "12 rows"), {"name": "Yahoo prices", "ms": 120, "detail": "2 symbols"}]   # a step that has no "ok" at all, in a result that says ok
+    skipped_not_ok = [step("NSE deals", "skipped (BSE_DEALS is off)", ok=False, skipped=True), step("Claude", "skipped (INTEGRATION_CLAUDE is off)", skipped=True)]   # a skipped step marked not ok
+    out["integ_zero_passed_one_failed"] = w().integration(stored(only_failed, False), blocked=["Yahoo prices"])
+    out["integ_step_without_ok"] = w().integration(stored(no_ok, True))
+    out["integ_skipped_not_ok"] = w().integration(stored(skipped_not_ok, True))
     out["integ_running"] = w().integration(stored(passed, True), running=True)
     out["integ_unreadable"] = w().integration(b"{not json")
     out["integ_off"] = w(integration_check=False).integration(stored(passed, True))

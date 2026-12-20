@@ -40,7 +40,7 @@ from tests.next_fixture_compare import assert_same
 FIXTURE = HERE / "fixtures" / "next" / "health.json"
 READS = ("health", "freshness", "integration", "approvals", "state")
 KEYS = {"healthy", "late", "failing", "unknown", "never_run", "unreadable", "runs_unreadable", "closed_seen", "closed_dead", "halted", "day_brake", "day_brake_unknown",
-        "damaged_money", "canary_failed", "flag_left", "calendar_missing", "canary_skipped", "canary_unreadable", "damaged_flag", "token_times", "token_expired", "logins_amber", "logins_red", "logins_stopped",
+        "damaged_money", "canary_failed", "flag_left", "calendar_missing", "canary_skipped", "canary_nothing_checked", "canary_unreadable", "damaged_flag", "token_times", "token_expired", "logins_amber", "logins_red", "logins_stopped",
         "logins_unreadable", "logins_skipped_lines", "logins_this_process", "cooldown", "nothing_recorded", "hostile", "failed_reads", "unknown_status", "fields_missing"}
 VARIANTS = {"failed_reads", "unknown_status", "fields_missing"}   # the three that are not read from the engine (each says so in `__variant`)
 
@@ -175,6 +175,10 @@ def test_each_state_holds_what_its_name_says():
     # the pre-market check
     assert s["canary_skipped"]["integration"]["counts"] == {"passed": 7, "failed": 0, "skipped": 5} and row("canary_skipped", "canary")["detail"] == "7 passed, 5 skipped"
     assert s["canary_skipped"]["integration"]["line"]["text"] == "Integration: ok 08:35 · 7 passed, 5 skipped"
+    nc = s["canary_nothing_checked"]
+    assert nc["integration"]["counts"] == {"passed": 0, "failed": 0, "skipped": 12} and nc["integration"]["line"]["level"] == "bad" and nc["integration"]["line"]["ok"] is False
+    assert nc["integration"]["line"]["text"] == "Integration: nothing checked 08:35 · 0 passed, 12 skipped"
+    assert row("canary_nothing_checked", "canary")["status"] == "failing" and row("canary_nothing_checked", "canary")["error"] == "nothing was checked, so it has not passed"
     assert s["canary_failed"]["integration"]["counts"] == {"passed": 10, "failed": 1, "skipped": 1} and s["canary_failed"]["integration"]["canary"] == "pre-market check failed: Yahoo prices"
     assert row("canary_failed", "canary")["status"] == "failing" and row("canary_failed", "canary")["backoff"] == "new buys paused until a check passes"
     assert s["canary_unreadable"]["integration"]["unreadable"] is True and s["canary_unreadable"]["integration"]["last"] is None and s["canary_unreadable"]["integration"]["counts"] is None

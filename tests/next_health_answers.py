@@ -216,7 +216,7 @@ class World:
 def _step(name: str, *, ok: bool = True, skipped: bool = False, detail: str | None = None) -> dict[str, Any]:
     """A step as `integration._run_step` returns it (name, ok, ms, detail, and `skipped` for a step with nothing to check), with a fixed `ms`."""
     if skipped:
-        return {"name": name, "ok": True, "ms": 1, "detail": SKIPPED[name], "skipped": True}
+        return {"name": name, "ok": True, "ms": 1, "detail": SKIPPED.get(name, "skipped (nothing to check, invented)"), "skipped": True}
     return {"name": name, "ok": ok, "ms": 120 + STEP_NAMES.index(name) * 7, "detail": detail or DETAILS.get(name, "ok (invented)")}
 
 
@@ -337,6 +337,10 @@ def build(root: Path) -> dict[str, Any]:
     w = _healthy(root, "canary_skipped")   # a passing run: seven steps passed and five had nothing to check
     w.premarket([_step(n, skipped=True) if n in SKIPPED else _step(n) for n in STEP_NAMES])
     done("canary_skipped", w)
+
+    w = _healthy(root, "canary_nothing_checked")   # a run that says ok but in which every step had nothing to check: the engine says nothing was checked, and it is not a pass
+    w.premarket([_step(n, skipped=True) for n in STEP_NAMES])
+    done("canary_nothing_checked", w)
 
     w = _healthy(root, "canary_unreadable")   # only the pre-market result is damaged
     _write(w.sd / integration.RESULT_FILE, b"\xff\xfe")

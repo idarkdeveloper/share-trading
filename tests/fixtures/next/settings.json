@@ -2430,11 +2430,11 @@
   "running": false,
   "canary": null,
   "line": {
-   "level": "ok",
-   "text": "Integration: ok 08:35 · 0 passed, 3 skipped",
-   "title": "All live checks passed",
+   "level": "bad",
+   "text": "Integration: nothing checked 08:35 · 0 passed, 3 skipped",
+   "title": "No step was really checked, so this is not a pass",
    "at": "2026-12-15T08:35:00+05:30",
-   "ok": true
+   "ok": false
   },
   "last": {
    "at": "2026-12-15T08:35:00+05:30",
@@ -2476,11 +2476,11 @@
   "running": false,
   "canary": "pre-market check has not passed today",
   "line": {
-   "level": "ok",
-   "text": "Integration: ok 08:35 · 0 passed, 3 skipped",
-   "title": "All live checks passed",
+   "level": "bad",
+   "text": "Integration: nothing checked 08:35 · 0 passed, 3 skipped",
+   "title": "No step was really checked, so this is not a pass",
    "at": "2026-12-15T08:35:00+05:30",
-   "ok": true
+   "ok": false
   },
   "last": {
    "at": "2026-12-15T08:35:00+05:30",
@@ -2514,6 +2514,119 @@
    "passed": 0,
    "failed": 0,
    "skipped": 3
+  },
+  "unreadable": false
+ },
+ "integ_zero_passed_one_failed": {
+  "enabled": true,
+  "running": false,
+  "canary": "pre-market check failed: Yahoo prices",
+  "line": {
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 1 failed, 0 passed, 1 skipped",
+   "title": "Failed: Yahoo prices",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "Yahoo prices",
+     "ok": false,
+     "ms": 120,
+     "detail": "TimeoutError: no answer (invented)"
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": false
+  },
+  "counts": {
+   "passed": 0,
+   "failed": 1,
+   "skipped": 1
+  },
+  "unreadable": false
+ },
+ "integ_step_without_ok": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 1 failed, 1 passed",
+   "title": "Failed: Yahoo prices",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ms": 120,
+     "detail": "2 symbols"
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  },
+  "unreadable": false
+ },
+ "integ_skipped_not_ok": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 0 passed, 2 skipped",
+   "title": "Failed: NSE deals",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": false,
+     "ms": 120,
+     "detail": "skipped (BSE_DEALS is off)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "skipped": 2
   },
   "unreadable": false
  },
