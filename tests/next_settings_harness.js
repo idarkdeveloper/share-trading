@@ -2089,6 +2089,16 @@ check("T17 page: every state the engine can give draws the card without NaN, und
   for (const s of STATES) for (const v of [RUN, STOP, UNK]) { const r = pageRig({state: s, view: v}); await r.render(); const t = r.text(SG); assert.ok(!/NaN|undefined|\bnull\b|paper trading only/i.test(t), s + ": " + t.slice(0, 200)); assert.strictEqual(r.qa(SG + " li").length, 8, s); r.leave(); }
 });
 
+check("T17 page: two pages alive at once, both through their dialogs: only ONE request goes out, the second says another change is still being sent (the page's own guard is not the only one)", async () => {
+  const gates = [], hold = () => new Promise((resolve) => { gates.push(resolve); });
+  const a = pageRig({answers: [hold], answer: () => body("save_ok")}); a.held.send = {}; await a.render(); await sgPress(a, "ASM_GSM_FILTER", "off");
+  const b = pageRig({answers: [hold], answer: () => body("save_ok")}); b.deps.Settings = a.deps.Settings; b.page = SettingsPage.create(b.deps); await b.render(); await sgPress(b, "PLEDGE_FILTER", "off");
+  a.q(SGSAVE).fire("click"); b.q(SGSAVE).fire("click"); await settle(); assert.strictEqual(gates.length, 2, "both pages are in their dialogs");
+  gates[0](true); await settle(); assert.strictEqual(a.sent.length, 1, "the first page's request is out and not answered"); gates[1](true); await settle();
+  assert.strictEqual(a.sent.length + b.sent.length, 1, "the second page sent nothing"); assert.ok(/^Nothing was sent: another change is still being sent\./.test(b.msg("safeguards")), b.msg("safeguards"));
+  a.held.send.release(); await settle(); a.leave(); b.leave();
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
