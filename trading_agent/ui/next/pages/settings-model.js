@@ -551,6 +551,9 @@
     }
     return result("loss", words === null ? "The engine refused, without saying why (" + x.status + ")." : words, x.status === 403 || x.status >= 500);
   }
+  // the success of Forget says all that the dialog says was deleted; when the engine lists what it removed, its names (text only, as sent) follow
+  var FORGOTTEN = "Forgotten: the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept.";
+  function removedNames(list) { var names = list.filter(function (n) { return text(n) !== null; }).slice(0, 5); return names.length > 0 ? " The engine removed: " + names.join(", ") + "." : ""; }
   // answered: true for something the engine answered (a resolved request), false or nothing for a failure the page was handed (a rejected one)
   function outcome(x, now, answered, kind) {
     if (!isObj(x)) return result("warning", "The engine's answer was not understood. The page reads the engine again.", true);
@@ -558,7 +561,7 @@
     if (text(x.error) !== null) return result("loss", x.error, false);   // a body that carries an error is never a success, whatever else it holds
     if (text(x.warning) !== null) return result("warning", x.warning, true);
     if (x.ok === true && isObj(x.applied)) return result("profit", "Saved.", true);
-    if (x.ok === true && Array.isArray(x.removed)) return result("profit", x.removed.length > 0 ? "Forgotten: the seen deals and the list of past recommendations." : "There was nothing to forget.", true);
+    if (x.ok === true && Array.isArray(x.removed)) return result("profit", x.removed.length === 0 ? "There was nothing to forget." : FORGOTTEN + removedNames(x.removed), true);
     if (x.live_enabled === true) return result("profit", "Real orders are enabled: you approve each one.", true);
     if (x.live_enabled === false) return result("profit", "Real orders are disabled. Approvals go to the practice account.", true);
     if (x.applied === true) return result("profit", "Saved. The new limit applies now.", true);

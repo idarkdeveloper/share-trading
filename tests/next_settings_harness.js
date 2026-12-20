@@ -740,7 +740,7 @@ check("outcome: success is said only from what the engine sent", () => {
   assert.deepStrictEqual([O("budget_raise_ok").tone, O("budget_raise_ok").text], ["warning", "The raise is waiting and takes effect at 11:10 IST."]); assert.strictEqual(t("max_raise_ok"), "The raise is waiting and takes effect at 11:10 IST.");
   assert.strictEqual(M.outcome(given(raw.budget_raise_ok), null).text, "The raise is waiting and takes effect at 15 Dec 2026, 11:10 IST.");
   assert.deepStrictEqual([O("run_started").text, O("run_started").reread], ["The check was started.", false]); assert.deepStrictEqual([O("run_running").tone, O("run_running").text], ["warning", "A check is already running."]);
-  assert.deepStrictEqual([O("preview_morning").text, O("preview_morning").reread], ["The email preview is ready.", false]); assert.strictEqual(t("forget_ok"), "Forgotten: the seen deals and the list of past recommendations.");
+  assert.deepStrictEqual([O("preview_morning").text, O("preview_morning").reread], ["The email preview is ready.", false]); assert.strictEqual(t("forget_ok"), FORGOTTEN("state.json"));
   assert.strictEqual(M.outcome({ok: true, removed: []}).text, "There was nothing to forget."); assert.ok(O("preview_busy").tone === "loss" && O("preview_busy").text === raw.preview_busy.body.error);
   // an answer that says none of this is never a success
   for (const x of [{}, {ok: false}, {ok: true}, {applied: "yes"}, {live_enabled: "true"}, {started: 1}, [], "ok", 5, null, undefined, {ok: true, applied: 5}, {subject: "s"}]) { const o = M.outcome(x); assert.deepStrictEqual([o.tone, o.reread], ["warning", true], JSON.stringify(x)); assert.ok(/not understood|did not understand/.test(o.text)); }
@@ -2793,6 +2793,8 @@ check("T19 secrets: what was typed in a secret box changed after the press and b
 // ================ task 19: Tools, Read-only settings, Connections =======================================================================================================================================
 const TL = '[data-section="st-tools"]', RO = '[data-section="st-readonly"]';
 const RUN_BTN = '[data-action="run-check"]', FORGET_BTN = '[data-action="forget-seen"]', READ_BTN = '[data-action="integ-read"]', CHECKS_SAVE = '[data-action="checks-save"]';
+// what the dialog says is deleted, in the success message too (the engine's own list of what it removed follows when it gives names)
+const FORGOTTEN = (names) => "Forgotten: the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept." + (names ? " The engine removed: " + names + "." : "");
 const RUN_PATH = "/api/integration/run", RESET_PATH = "/api/reset";
 const RUN_DIALOG = {title: "Run the pre-market check now?", body: "It reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login), and, if the Claude step is on, makes one tiny paid Claude call. New buys stay paused until a check passes."};
 const FORGET_DIALOG = {title: "Forget seen deals?", body: "This deletes the list of deals already seen, the history of recommendations and the Live account curve. The practice account and its curve are kept. It cannot be undone.", confirmLabel: "Forget seen deals"};
@@ -2935,11 +2937,11 @@ check("T19 cancel: the real dialog: Stop is inside, Escape and the backdrop and 
 check("T19 one request: each confirmed press sends exactly one request with an empty body, the engine's own words are shown, and the card is freed", async () => {
   const r = pageRig({state: "state_plain", answers: [true, true], answer: tools19()}); await r.render();
   await r.click(RUN_BTN); assert.deepStrictEqual(r.sent, [{path: RUN_PATH, body: {}}]); assert.strictEqual(r.msg("run"), "The check was started.");
-  await r.click(FORGET_BTN); assert.deepStrictEqual(r.sent.map((x) => x.path), [RUN_PATH, RESET_PATH]); assert.deepStrictEqual(r.sent[1].body, {}); assert.strictEqual(r.msg("forget"), "Forgotten: the seen deals and the list of past recommendations."); assert.ok(!r.q(FORGET_BTN).disabled); r.leave();
+  await r.click(FORGET_BTN); assert.deepStrictEqual(r.sent.map((x) => x.path), [RUN_PATH, RESET_PATH]); assert.deepStrictEqual(r.sent[1].body, {}); assert.strictEqual(r.msg("forget"), FORGOTTEN("state.json")); assert.ok(!r.q(FORGET_BTN).disabled); r.leave();
   const none = pageRig({state: "state_plain", answers: [true], answer: tools19({[RESET_PATH]: {ok: true, removed: []}})}); await none.render(); await none.click(FORGET_BTN); assert.strictEqual(none.msg("forget"), "There was nothing to forget."); none.leave();
 });
 check("T19 one request: a second press while it is out sends nothing; across the cards (the check's Save, Run, Forget and the other cards) only one goes out; leave and come back: controls off with the plain reason, the late answer said once, never sent again", async () => {
-  for (const [btn, card, path_, word] of [[RUN_BTN, "run", RUN_PATH, "The check was started."], [FORGET_BTN, "forget", RESET_PATH, "Forgotten: the seen deals and the list of past recommendations."]]) {
+  for (const [btn, card, path_, word] of [[RUN_BTN, "run", RUN_PATH, "The check was started."], [FORGET_BTN, "forget", RESET_PATH, FORGOTTEN("state.json")]]) {
     const r = pageRig({state: "state_plain", answers: [true, true, true], answer: tools19()}); r.held.send = {}; await r.render(); await r.click(btn); assert.strictEqual(r.sent.length, 1, card);
     const release = r.held.send.release; r.held.send = null; r.q(btn).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1, "a second press while out");
     for (const other of [RUN_BTN, FORGET_BTN, CHECKS_SAVE, SAVES.alerts, SAVES.watch, SAVES.emails]) { r.q(other).fire("click"); await settle(); }
@@ -3116,6 +3118,14 @@ check("FIX engine words: the Tools card shows the engine's line and level for ev
   const g = pageRig({state: "state_plain", integ: "integ_passed"}); await g.render(); assert.strictEqual(g.q('[data-role="run-state"]').getAttribute("data-tone"), "profit", "a real pass the engine calls ok is green"); g.leave();
   const lie = fx("integ_passed"); lie.line.ok = false; assert.notStrictEqual(M.integration(lie, NOW).tone, "profit", "green needs the engine's own ok"); delete lie.line.ok; assert.notStrictEqual(M.integration(lie, NOW).tone, "profit", "an ok level without the engine's ok flag is not green");
   const stale = fx("integ_passed"); stale.line.level = "bad"; stale.line.ok = false; stale.line.text = "Integration: ok 08:35 · 3 passed, 2 skipped · not run for 5 trading days"; assert.deepStrictEqual([M.integration(stale, NOW).verdict, M.integration(stale, NOW).tone], [stale.line.text, "loss"]);
+});
+
+check("FIX forget message: the success says everything the dialog says was deleted (deals seen, recommendations, the Live account curve) and names what the engine says it removed; no list of names says only the sentence", () => {
+  const O = (x) => M.outcome(x, NOW, true, "action");
+  assert.strictEqual(O(raw.forget_ok.body).text, FORGOTTEN("state.json")); assert.strictEqual(O({ok: true, removed: ["state.json", "x.json"]}).text, FORGOTTEN("state.json, x.json"));
+  assert.strictEqual(O({ok: true, removed: [5, null]}).text, FORGOTTEN(), "names the engine did not give are not made up"); assert.strictEqual(O({ok: true, removed: []}).text, "There was nothing to forget.");
+  for (const x of [raw.forget_ok.body, {ok: true, removed: [5]}]) assert.ok(/Live account curve/.test(O(x).text) && /recommendations made so far/.test(O(x).text) && /deals already seen/.test(O(x).text), O(x).text);
+  assert.ok(!/history/i.test(O(raw.forget_ok.body).text));
 });
 
 (async () => {
