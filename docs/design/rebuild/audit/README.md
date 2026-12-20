@@ -35,7 +35,7 @@ Nothing is dropped without you. These look little used or duplicated.
 - The Layout switch (Tabs or One page), with its bottom bar and section list: three ways to move around one page.
 - Export JSON on the Factor screen and on the Investor deals backtest. No other page reads the files.
 - The Open in Screener link on the Factor screen. Screener already has the factor-screen preset.
-- Telegram commands (practice only) and the heartbeat URL (an address the agent pings to show it is alive). You set them here but the server runs them.
+- Telegram commands (typed /buy and /sell are practice only; a real order offered in the chat can be placed there with Review and Place) and the heartbeat URL (an address the agent pings to show it is alive). You set them here but the server runs them.
 - The offline sample dashboard (`ui --demo`), a second Demo page kept for screenshots and tests.
 - In Replay: Auto-sell at my trailing stops, and Ask Claude about this day. Claude's answers about a past date may use hindsight.
 - The three routes above that no page calls.

@@ -629,7 +629,7 @@ class Settings:
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
     telegram_alerts: bool = True
-    telegram_commands: bool = False   # obey /commands from TELEGRAM_CHAT_ID (practice orders only); off by default
+    telegram_commands: bool = False   # obey /commands from TELEGRAM_CHAT_ID (typed /buy and /sell are practice only); off by default
     heartbeat_fail: bool = False  # also send /fail to a heartbeat provider other than hc-ping.com
     forward_start: str | None = None  # YYYY-MM-DD the forward test started; the server rebuilds from it when the account is missing
     forward_universe: str = "NIFTYMIDCAP150"  # the paper forward test the server runs once a day after the close

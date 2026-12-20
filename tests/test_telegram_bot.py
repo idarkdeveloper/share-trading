@@ -155,7 +155,7 @@ def test_help_status_and_an_unknown_command(s, app):
     api = FakeAPI([msg("/help"), msg("/status", uid=2), msg("/frobnicate", uid=3)])
     bot(s, app, api).poll_once()
     help_, status, unknown = api.texts()
-    assert "/buy NAME QTY" in help_ and "nothing here places a live order" in help_
+    assert "/buy NAME QTY" in help_ and "The typed /buy and /sell commands use the practice account only." in help_
     assert "live orders OFF" in status and "Kill switch: not halted." in status and "Day brake: off." in status
     assert unknown == "Unknown command /frobnicate. /help lists them."
 
@@ -293,7 +293,7 @@ def test_there_is_no_path_to_a_live_order_even_with_live_orders_on(s, monkeypatc
     assert [(p.symbol, p.qty) for p in app.demo.practice_broker.positions()] == [("RELIANCE", 3.0)]
     status = api.texts()
     b.cmd_status([])
-    assert "live orders ON" in api.texts()[-1] and "practice account only (never live orders)" in api.texts()[-1]
+    assert "live orders ON" in api.texts()[-1] and "Telegram: typed commands are practice only. No real order can be placed here now." in api.texts()[-1]   # real orders are on, but live approvals are off: no button can place one
     assert status
 
 

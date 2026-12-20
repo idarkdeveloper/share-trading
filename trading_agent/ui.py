@@ -136,7 +136,7 @@ EDITABLE_ENV_KEYS = {
     "asm_gsm_filter": "ASM_GSM_FILTER",  # never buy stocks on NSE's ASM / GSM surveillance lists
     "results_blackout_filter": "RESULTS_BLACKOUT_FILTER",  # no new buy with results due within 5 trading days
     "pledge_filter": "PLEDGE_FILTER",  # no buy when promoter pledges are high or rising
-    "telegram_commands": "TELEGRAM_COMMANDS",  # the watch service answers /lookup, /size, ... from your private chat (practice orders only)
+    "telegram_commands": "TELEGRAM_COMMANDS",  # the watch service answers /lookup, /size, ... from your private chat (typed /buy and /sell are practice only)
     "tradingview_screener": "TRADINGVIEW_SCREENER",  # screener page: extra TradingView columns (unofficial, display only)
     "auto_trade": "AUTO_TRADE",
     "notify_email_to": "NOTIFY_EMAIL_TO",

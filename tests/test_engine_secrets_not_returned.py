@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import logging
 
-import pytest
 
 from tests.test_stage9_settings_guards import _clean_env, _get, _live_env, _save, server  # noqa: F401
 from trading_agent import ui

@@ -76,14 +76,13 @@ What it does not drive: a real save (the request is always answered by a fixture
 - The running watch reads `.env` only at its next start.
 - A raise confirmed before Stop still takes effect at its time on the server (the engine cancels it when it is read during a stop, decision D8, but a raise that came due before any read is not undone); cancel it on the card.
 - Appearance (text size, table rows) is kept for the tab only: it lasts until reload and is not saved anywhere. Large text uses CSS zoom (no effect on Firefox before 126).
-- `/api/state` still carries the webhook address in clear until **stage 10** removes the old page; the new page never draws it. The engine's reply to a save repeats a typed secret back; both are visible in the browser's network log only, never on the page.
 - The old Settings dialog stays until stage 10, with its own OFF box.
 - The Groww connection test is command-line only.
 - Position size and trade cost are stage 9b.
 - The pictures cannot show a real Groww, NSE or email: everything is fixture data.
 - A second browser tab is not coordinated: two browser tabs open on Settings do not see each other. The engine re-checks every save against its own file, so the later save is judged afresh.
 - The header mode badge does not refresh the moment you save; it follows at the next read.
-- Telegram commands can place a real order you review in the chat once real orders are enabled (the Review and Place buttons in the chat approve it). The page now says so on the card and in the confirmation of switching them on. The chat's own /help and /status texts and the old dashboard's help line still say the chat is for the practice account only; they are the engine's words and are not changed here. The old dashboard still switches Telegram commands on without this confirmation. With commands on, the chat can also install a checked update of the agent after you confirm there.
+- Telegram commands can place a real order you review in the chat once real orders are enabled (the Review and Place buttons in the chat approve it). The page now says so on the card and in the confirmation of switching them on. The old dashboard still switches Telegram commands on without this confirmation. With commands on, the chat can also install a checked update of the agent after you confirm there.
 - The engine (changed 2026-12-20) judges a stored pre-market result by its steps: a result that says ok over a failed step reads failed, and one in which nothing was checked reads "nothing checked" (not a pass). The Tools card, System health and Overview all say it the same way.
 - The page refuses text holding an invisible character, and is stricter than the engine in the ways the tie test lists.
 - A real save with real orders armed was never exercised against the real engine in checks: the engine's side is tested in Python, the page's side with fixtures.

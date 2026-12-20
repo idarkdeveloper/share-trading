@@ -120,7 +120,7 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `f-tg-token` | input | Telegram bot token, a password-style box; blank keeps the saved one, the word clear removes it. Saved with the form | Telegram |
 | `f-tg-chat` | input | Telegram chat id; blank keeps the saved one, the word clear removes it. Saved with the form | Telegram |
 | `f-tg-on` | input | Checkbox: Telegram alerts. Saved with the form | Telegram |
-| `f-tg-cmd` | input | Checkbox: practice-only Telegram commands. Saved with the form | Telegram |
+| `f-tg-cmd` | input | Checkbox: Telegram commands (typed /buy and /sell are practice only). Saved with the form | Telegram |
 | `f-dg-am` | input | Checkbox: send the morning email. Saved with the form | Daily emails |
 | `f-dg-am-t` | input | Time for the morning email (HH:MM). Saved with the form | Daily emails |
 | `f-dg-pm` | input | Checkbox: send the evening email. Saved with the form | Daily emails |

@@ -374,7 +374,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -387,7 +387,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -988,7 +988,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -1001,7 +1001,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -1602,7 +1602,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -1615,7 +1615,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -2216,7 +2216,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -2229,7 +2229,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -2830,7 +2830,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -2843,7 +2843,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -3444,7 +3444,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -3457,7 +3457,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -3975,7 +3975,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -3988,7 +3988,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -4589,7 +4589,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -4602,7 +4602,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -5203,7 +5203,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -5216,7 +5216,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -5817,7 +5817,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -5830,7 +5830,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -6441,7 +6441,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -6454,7 +6454,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -7061,7 +7061,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -7074,7 +7074,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -7680,7 +7680,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -7693,7 +7693,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -8296,7 +8296,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -8309,7 +8309,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -8910,7 +8910,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -8923,7 +8923,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -9524,7 +9524,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -9537,7 +9537,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -10138,7 +10138,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -10151,7 +10151,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -10756,7 +10756,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -10769,7 +10769,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -11381,7 +11381,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -11394,7 +11394,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -11912,7 +11912,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -11925,7 +11925,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -12526,7 +12526,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -12539,7 +12539,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -13145,7 +13145,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -13158,7 +13158,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -13764,7 +13764,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -13777,7 +13777,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -14434,7 +14434,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -14447,7 +14447,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -15099,7 +15099,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -15112,7 +15112,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -15764,7 +15764,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -15777,7 +15777,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -16380,7 +16380,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -16393,7 +16393,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -17045,7 +17045,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -17058,7 +17058,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -17710,7 +17710,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -17723,7 +17723,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -18379,7 +18379,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -18392,7 +18392,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -18910,7 +18910,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -18923,7 +18923,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -19567,7 +19567,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -19580,7 +19580,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {
@@ -20178,7 +20178,7 @@
     },
     {
      "id": "telegram_commands",
-     "name": "Telegram commands (practice)",
+     "name": "Telegram commands",
      "feeds": [
       "alerts"
      ],
@@ -20191,7 +20191,7 @@
      "delay": null,
      "backoff": null,
      "error": null,
-     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only"
+     "detail": "rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only"
     }
    ],
    "counts": {

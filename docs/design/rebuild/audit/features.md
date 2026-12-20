@@ -93,7 +93,7 @@ The Live page has seven workspace tabs (`WORKSPACES` in `index.html`): Overview,
 | Investors | Live | Investors to follow, disclosure source, BSE deals and FII/DII flows switches | `/api/settings` | System health |
 | Buy filters | Live | Skip price-band stocks, ASM or GSM stocks, results due soon, and high promoter pledges | `/api/settings` | System health |
 | Email &amp; alerts | Live | Email recommendations, webhook and heartbeat URL | `/api/settings` | System health |
-| Telegram | Live | Bot token, chat id, alerts and practice-only commands | `/api/settings` | System health |
+| Telegram | Live | Bot token, chat id, alerts and Telegram commands (typed orders practice only) | `/api/settings` | System health |
 | Daily emails | Live | Morning and evening emails, times, summary writer, bulletin and chart options, and Preview morning and Preview evening in a frame | `/api/settings`, `/api/digest/preview` | System health |
 | Stop-losses at Groww | Live | Keep a GTT stop-loss for each live holding, DDPI confirmation and T1 shares | `/api/settings` | Portfolio |
 | Screener | Live | The Settings switch that adds TradingView columns to the screener (unofficial) | `/api/settings` | Screener |
@@ -149,6 +149,6 @@ Nothing is dropped. These look little used or duplicated; the owner decides.
 - Layout switch (Tabs or One page) and the matching bottom bar and section list: three ways to move around one page.
 - Export JSON on the Factor screen and the Investor deals backtest: no other page reads the files.
 - Open in Screener link on the Factor screen: the Screener already has the factor-screen preset.
-- Telegram commands (practice only) and the heartbeat URL: set here but run by the server, not the page.
+- Telegram commands (typed /buy and /sell are practice only; a real order offered in the chat can be placed there with Review and Place) and the heartbeat URL: set here but run by the server, not the page.
 - Offline sample dashboard (`ui --demo`): a second Demo page with its own practice account; kept for screenshots and tests.
 - Replay Auto-sell at my trailing stops and Ask Claude about this day: Claude's answers on past dates may use hindsight.

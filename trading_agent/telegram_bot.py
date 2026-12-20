@@ -63,8 +63,11 @@ RATE_PER_MIN = 20
 POLL_TIMEOUT_S = 25
 LIMIT = 4000               # Telegram allows 4096 characters per message
 BACKOFF_S = (5, 15, 60)
+STATUS_REAL_OFFERS = "Telegram: typed commands are practice only. Real orders offered here can be placed with Review and Place."
+STATUS_NO_REAL_OFFERS = "Telegram: typed commands are practice only. No real order can be placed here now."
 
-HELP = ("<b>Commands</b> (practice account only; nothing here places a live order). "
+HELP = ("<b>Commands</b>. The typed /buy and /sell commands use the practice account only. When real orders are enabled, a real order the "
+        "agent offers you here can be placed with its Review and Place buttons. "
         "Use the company's name or its NSE code: <i>tata steel</i> or <i>TATASTEEL</i>.\n"
         "/lookup NAME: price, momentum, 200-day average, stop, news and what it means\n"
         "/chart NAME: 3 months of daily candles with the 20/50-day EMAs, your cost and stop\n"
@@ -454,12 +457,13 @@ class CommandBot:
 
     def cmd_status(self, args: list[str]) -> None:
         from . import day_brake, killswitch
+        from .live_approval import effective_mode   # the condition the chat's Review and Place buttons are built from (_offer_tap)
         s = self.settings
         live = bool(s.groww_live_orders and s.use_groww)
         lines = [f"<b>Status</b> · {datetime.now(IST):%d %b %H:%M} IST",
                  ("LIVE · real Groww account · live orders ON (the agent/watch can trade)" if live
                   else "LIVE · your real Groww account · live orders OFF"),
-                 "Telegram commands: practice account only (never live orders).",
+                 STATUS_REAL_OFFERS if effective_mode(s) == "live" else STATUS_NO_REAL_OFFERS,
                  e(killswitch.reason(s.state_dir) or "Kill switch: not halted."),
                  e(day_brake.reason(s.state_dir) or "Day brake: off.")]
         self.reply("\n".join(lines))
@@ -1025,7 +1029,7 @@ class CommandBot:
         from .ui import Busy, FilterWarning
         app = self.practice
         if not isinstance(getattr(app, "broker", None), LocalPaperBroker) or getattr(app.settings, "groww_live_orders", False):
-            return "Refused: Telegram places practice orders only, and the practice account is not available."
+            return "Refused: typed /buy and /sell place practice orders only, and the practice account is not available."
         try:
             o = app.paper_order(p["symbol"], p["side"], notional=p.get("amount"), qty=p.get("qty"))
         except FilterWarning as ex:
@@ -1120,5 +1124,5 @@ def start(settings: Any, app_fn: Callable[[], Any] | None = None) -> threading.E
         except Exception:  # noqa: BLE001
             log.exception("telegram commands stopped")
     threading.Thread(target=run, daemon=True, name="telegram-commands").start()
-    log.info("Telegram commands on: answering chat %s (practice orders only)", settings.telegram_chat_id)
+    log.info("Telegram commands on: answering your private chat (typed /buy and /sell are practice only)")
     return stop

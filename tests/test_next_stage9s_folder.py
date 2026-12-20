@@ -42,11 +42,14 @@ def test_the_readme_names_every_picture_and_the_known_limits():
         assert row is not None, f"the README does not describe the picture {name}"
         assert all(str(w) in row for w in PICTURES[name]), f"the README row of {name} does not give its widths"
     assert "Known limits" in text
-    for phrase in ("hand edit of `.env`", "only at its next start", "still takes effect at its time", "for the tab only", "webhook address in clear", "stage 10", "Groww connection test is command-line only",
+    for phrase in ("hand edit of `.env`", "only at its next start", "still takes effect at its time", "for the tab only", "stage 10", "Groww connection test is command-line only",
                    "stage 9b", "cannot show a real Groww", "two browser tabs", "mode badge does not refresh", "nothing checked", "invisible character", "CSS zoom", "until reload",
-                   "repeats a typed secret", "never exercised against the real engine", "no real screen reader",
+                   "never exercised against the real engine", "no real screen reader",
                        "Telegram commands can place a real order you review", "judges a stored pre-market result by its steps"):
         assert phrase in text, f"the README does not mention: {phrase}"
+    # these limits are gone (2026-12-20): the engine no longer repeats a typed secret or carries the webhook address, and the chat's own words are true
+    for gone in ("webhook address in clear", "repeats a typed secret", "still say the chat is for the practice account only", "until **stage 10** removes the old page; the new page never draws"):
+        assert gone not in text, f"the README still says: {gone}"
 
 
 def test_the_readme_says_nothing_is_approved_and_names_no_model():

@@ -470,14 +470,14 @@ def _telegram_commands_row(settings: Any, sd: Path, now: datetime) -> dict[str, 
     err_at = _parse(data.get("last_error_at"))
     error = data.get("last_error") if err_at and (ok is None or err_at > ok) else None
     on = commands_configured(settings)
-    return _row("telegram_commands", "Telegram commands (practice)", [ALERTS], configured=on, last_ok=ok,
+    return _row("telegram_commands", "Telegram commands", [ALERTS], configured=on, last_ok=ok,
                 rows=data.get("handled") if isinstance(data.get("handled"), int) else None,
                 late=on and (ok is None or (now - ok).total_seconds() > 300),
                 due_text="no getUpdates round in the last 5 minutes (is the watch service running?)",
                 error=error, error_at=err_at if error else None, failing=bool(error),
                 unreadable=_unreadable(("telegram_commands.json", tst)),
                 schedule="long-poll every 25 s by the watch service while TELEGRAM_COMMANDS=true",
-                detail="rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; orders are practice only",
+                detail="rows: updates handled since the start; only TELEGRAM_CHAT_ID is obeyed; typed /buy and /sell are practice only",
                 now=now)
 
 
