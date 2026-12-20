@@ -3312,6 +3312,45 @@ check("FINAL 6 enable: a criterion's name, value or note that changes between th
   }
   const same = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({live_enabled: true, mode: "live"})}); await same.render(); await same.click(FEN); assert.strictEqual(same.sent.length, 1); same.leave();
 });
+
+// ---- FINAL 7a: every general card asks for REAL exactly when the engine would: the saved file armed under some reading, or not known to be unarmed (never less) ----
+// The engine demands the word when the bytes a save writes are armed under either reading (real Groww orders AND automatic trading on). Fields the engine did not send (an older engine) are "not known".
+const PRESS7 = Object.assign({}, PRESS18, {checks: async (r) => { await r.click(swb("integration_claude", "on")); }});
+const SAVES7 = Object.assign({}, SAVES, {checks: '[data-action="checks-save"]'});
+const WANT7 = Object.assign({}, WANT18, {checks: {integration_claude: true}});
+check("FINAL 7a REAL: all four general cards ask for the word when real orders are on and automatic is on, mixed or not known, or when whether real orders are on is not known; none asks when the file says no real orders, or automatic is off in both readings", async () => {
+  const cases = [
+    ["armed", "state_armed", {}, true], ["real not known (field missing) with automatic on", "state_armed", {real_orders_persisted: undefined}, true], ["real not known (null) with automatic on", "state_armed", {real_orders_persisted: null}, true],
+    ["real on, automatic not known (field missing)", "state_real_off", {auto_trade_persisted: undefined, auto_trade_mixed: undefined}, true], ["neither known (an older engine)", "state_plain", {real_orders_persisted: undefined, auto_trade_persisted: undefined, auto_trade_mixed: undefined}, true],
+    ["real on, automatic mixed", "state_auto_mixed", {}, true], ["real not known, automatic mixed", "state_auto_mixed", {real_orders_persisted: undefined}, true],
+    ["real on, automatic off in both readings", "state_real_off", {}, false], ["real off, automatic on", "state_plain", {auto_trade_persisted: true}, false], ["real off, automatic not known", "state_plain", {auto_trade_persisted: undefined, auto_trade_mixed: undefined}, false]
+  ];
+  for (const [what, st, patch, asked] of cases) for (const card of Object.keys(SAVES7)) {
+    const r = pageRig({state: st, answers: [true], answer: () => body("save_ok")});
+    for (const k of Object.keys(patch)) { if (patch[k] === undefined) delete r.eng.state.settings[k]; else r.eng.state.settings[k] = patch[k]; }
+    await r.render(); await PRESS7[card](r); await r.click(SAVES7[card]);
+    const real = r.asks.filter((a) => a.typed === "REAL");
+    assert.strictEqual(real.length, asked ? 1 : 0, what + " / " + card + ": asked " + real.length);
+    assert.deepStrictEqual(saves(r), [Object.assign({}, WANT7[card], asked ? {confirm_real: "REAL"} : {})], what + " / " + card); r.leave();
+  }
+}, 60000);
+check("FINAL 7a REAL: a No in the REAL dialog sends nothing, on every general card, when whether real orders are on is not known", async () => {
+  for (const card of Object.keys(SAVES7)) {
+    const r = pageRig({state: "state_armed", answers: [false]}); delete r.eng.state.settings.real_orders_persisted; await r.render(); await PRESS7[card](r); await r.click(SAVES7[card]);
+    assert.strictEqual(r.asks.length, 1, card); assert.strictEqual(r.asks[0].typed, "REAL"); assert.strictEqual(r.sent.length, 0, card); r.leave();
+  }
+});
+
+// ---- FINAL 7b: "Try again" while a request is out does nothing ----
+check("FINAL 7b retry: Try again, shown on a card whose read failed, does nothing while a request is out: no read, no send, no dialog", async () => {
+  const r = pageRig({state: "state_plain", answers: [true]}); r.held.send = {}; await r.render(); await r.click(swb("telegram_alerts", "off")); await r.click(SAVES.alerts);
+  assert.strictEqual(r.sent.length, 1); r.eng.failState = {status: 500, message: "The engine answered with an error (500)."};
+  const retry = r.q('[data-retry="st-order"]'); assert.ok(retry, "the retry button exists"); const reads = [r.reads.state, r.reads.approvals];
+  for (const id of ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-readonly"]) { const b = r.q('[data-retry="' + id + '"]'); if (b) { b.removeAttribute("hidden"); b.fire("click"); } }
+  await settle(); assert.deepStrictEqual([r.reads.state, r.reads.approvals], reads, "no read"); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.asks.length, 0, "no dialog");
+  r.eng.failState = null; r.held.send.release(); await settle(); r.leave();
+  const q = pageRig({state: "state_plain"}); q.eng.failState = {status: 500, message: "The engine answered with an error (500)."}; await q.render(); const n = q.reads.state; q.eng.failState = null; await q.click('[data-retry="st-order"]'); assert.ok(q.reads.state > n, "with nothing out, Try again reads"); q.leave();
+});
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
   let inputCopies = {timeCases: [], investorCases: []};
