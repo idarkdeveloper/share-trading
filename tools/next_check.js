@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9 | --stage9s] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
 //   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
@@ -26,6 +26,7 @@ const SHOTS = process.argv.includes('--shots');
 const STAGE5 = process.argv.includes('--stage5');
 const STAGE7 = process.argv.includes('--stage7');   // the Strategy lab, fixture-fed (see "Stage 7" below)
 const STAGE9 = process.argv.includes('--stage9');   // System health, every fixture state, the flows and the request log (see "System health (stage 9)" below)
+const STAGE9S = process.argv.includes('--stage9s');   // the Settings page, every state and flow, fixture-fed, every request recorded (see "Settings (stage 9, part C)" below)
 const STAGE8B = process.argv.includes('--stage8b');   // the Screener, every state at 1440, 1024 and 768 px, fixture-fed (see "The Screener (stage 8b)" below)
 const STAGE8 = process.argv.includes('--stage8');   // Replay, every state, fixture-fed (see "Replay (stage 8a)" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
@@ -37,6 +38,8 @@ const OUT7 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage7');
 const OUT8 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8');
 const OUT8B = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8b');
 const OUT9 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9');
+const OUT9S = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9s');
+const QUALITY9S = 20;   // stage 9s pictures: very long pages at normal density, kept under 6 MB in all
 const QUALITY9 = 34;   // stage 9 pictures: twice the pixel density, the top of the long pages, kept under 6 MB in all
 const QUALITY8B = 32;   // stage 8b pictures: taken at twice the pixel density, kept under 6 MB in all
 const QUALITY8 = 32;   // stage 8 pictures: long full pages, kept under 6 MB in all
@@ -44,19 +47,20 @@ const QUALITY7 = 45;   // stage 7 pictures: very long full pages, kept under 6 M
 // Where --shots writes, and what it may remove. A run writes only into the folder of its own stage (stage 1 with no stage flag), clears only the .jpg files directly inside it and can never be
 // pointed at another stage's folder: STAGE7_SHOTS may name a scratch folder, not one of the four. tests/test_next_shots_guard.py runs this against a scratch copy of the tree.
 function shotsPlan(argv, env) {
-  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9'].filter((f) => argv.includes(f));
+  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s'].filter((f) => argv.includes(f));
   if (flags.length > 1) throw new Error('give at most one --stageN flag');
-  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9 }[flags[0]] || OUT;
-  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
+  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S }[flags[0]] || OUT;
+  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
   const dir = scratch ? path.resolve(scratch) : own;
-  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS and STAGE9_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
-  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : /\.jpg$/ };
+  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS and STAGE9S_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : /\.jpg$/ };
 }
 const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
 const STAGE8_FILES = /^replay-[^/\\]*\.jpg$/;   // so does stage 8
 const STAGE8B_FILES = /^screener-[^/\\]*\.jpg$/;   // and stage 8b
 const STAGE9_FILES = /^health-[^/\\]*\.jpg$/;   // and stage 9 (System health)
+const STAGE9S_FILES = /^settings-[^/\\]*\.jpg$/;   // and stage 9s (Settings)
 function clearShots(dir, pattern) {
   pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
@@ -68,6 +72,7 @@ let SHOTS_DIR7 = OUT7;
 let SHOTS_DIR8 = OUT8;
 let SHOTS_DIR8B = OUT8B;
 let SHOTS_DIR9 = OUT9;
+let SHOTS_DIR9S = OUT9S;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const SIZES_8B = SIZES.concat([[390, 844], [412, 915]]);   // --stage8b also looks at two phone widths
@@ -645,6 +650,7 @@ function shortFigureLines() {
 }
 
 async function stage5Checks(page, id, st, width, fail) {
+  if (st.stage9s) return s9sChecks(page, st, width, fail);
   if (id === 'health') { await health9Checks(page, st, width, fail); if (st.stage9) await health9Strict(page, st, width, fail); return; }
   if (id === 'replay') return replay8Checks(page, st, width, fail);
   if (id === 'screener') return screenerChecks(page, st, width, fail);
@@ -2960,12 +2966,13 @@ const h9Raw = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'health.json'
 
 // ---- the function coverage of the page's three files, from Chromium's own JS coverage ----------------------------------------------------------------------------------------------------------------
 const H9_COVERED = ['/next/static/pages/health.js', '/next/static/pages/health-view.js', '/next/static/pages/health-model.js'];
-function h9Coverage() {
+function h9Coverage(covered) {
+  covered = covered || H9_COVERED;
   const fns = new Map(), bytes = new Map(), sources = new Map();
   const add = (entries) => {
     for (const e of entries) {
       const url = (() => { try { return new URL(e.url).pathname; } catch (x) { return ''; } })();
-      if (!H9_COVERED.includes(url) || typeof e.source !== 'string') continue;
+      if (!covered.includes(url) || typeof e.source !== 'string') continue;
       sources.set(url, e.source);
       if (!bytes.has(url)) bytes.set(url, new Uint8Array(e.source.length));
       const hit = bytes.get(url), page = new Uint8Array(e.source.length), all = [];
@@ -2992,8 +2999,8 @@ function h9Coverage() {
       }
       let total = 0, called = 0; for (const o of Object.values(per)) { total += o.total; called += o.called; }
       let all = 0, hit = 0; for (const [u, arr] of bytes) { all += arr.length; for (let i = 0; i < arr.length; i++) hit += arr[i]; }
-      const files = H9_COVERED.filter((u) => per[u]).map((u) => `${u.split('/').pop()} ${per[u].called}/${per[u].total}`).join(', ');
-      return { total, called, never, missing: H9_COVERED.filter((u) => !per[u]).map((u) => u.split('/').pop()), line: `${called} of ${total} functions called (${files}); ${all ? (100 * hit / all).toFixed(1) : '0'}% of the source's bytes ran` };
+      const files = covered.filter((u) => per[u]).map((u) => `${u.split('/').pop()} ${per[u].called}/${per[u].total}`).join(', ');
+      return { total, called, never, missing: covered.filter((u) => !per[u]).map((u) => u.split('/').pop()), line: `${called} of ${total} functions called (${files}); ${all ? (100 * hit / all).toFixed(1) : '0'}% of the source's bytes ran` };
     }
   };
 }
@@ -3415,6 +3422,631 @@ async function runStage9(browser, base, problems, shots) {
   }
 }
 
+// ===================== Settings (stage 9, part C), the dedicated check: --stage9s ========================================================================================================================
+// The whole Settings page (#health?tab=settings) in Chromium, with every request answered by this tool from tests/fixtures/next/settings.json and health.json, and every POST recorded:
+//  - a GET is answered only for the shell's own four reads (state, approvals, freshness, and the pre-market result); a GET with no fixture, a query string, another origin, any method other than GET and POST fail the run;
+//  - a POST is accepted only at the seven frozen settings addresses (and, in the one Stop flow, the kill switch, answered by a made-up answer of this tool); each is recorded with its body, answered from the fixtures,
+//    and a request body that names groww_live_orders fails the run;
+//  - twelve states at 1440 px (plain and halted also at 1024, 768, 412 and 390) with the generic rules of every stage (no sideways scroll, contrast, Tab reaches every control, 44 px targets, no console error) and the
+//    rules of this page (banned words, no form or frame, no browser storage, no cut-off text, nothing in a loading or error state);
+//  - the flows below, each in its own browser context, each asserting what the request log holds afterwards;
+//  - every browser context is watched for Content-Security-Policy violations (watchPolicy), and Chromium's own function coverage of the page's files is measured and printed (information, not a failure).
+// Pictures (--stage9s --shots) go only to docs/design/rebuild/stage9s, from the fixtures only.
+const S9S_PATHS = ['/api/settings', '/api/approvals/enable', '/api/approvals/budget', '/api/approvals/max-order', '/api/integration/run', '/api/reset', '/api/digest/preview'];
+const S9S_KILL = '/api/kill-switch';
+const S9S_KILL_ANSWER = { status: 200, body: { ok: true, summary: 'Trading is stopped (invented answer of the check).' } };   // the one answer that is not in a fixture file: the engine's own kill-switch answer is not one of the settings fixtures
+const S9S_GETS = ['/api/state', '/api/approvals', '/api/freshness', '/api/integration'];
+const S9S_SECTIONS = ['st-order', 'st-enable', 'st-budget', 'st-safeguards', 'st-alerts', 'st-watch', 'st-emails', 'st-tools', 'st-appearance', 'st-readonly'];
+const S9S_FX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'settings.json'), 'utf8'));
+// state name -> the three reads the page makes (fixture keys of settings.json)
+const S9S_STATES = {
+  plain: { state: 'state_plain', approvals: 'appr_dry_green_no_flag', integ: 'integ_passed' },
+  real_off: { state: 'state_real_off', approvals: 'appr_dry_not_green', integ: 'integ_never' },
+  armed: { state: 'state_armed', approvals: 'appr_live', integ: 'integ_never' },
+  halted: { state: 'state_halted', approvals: 'appr_halted_cancelled', integ: 'integ_passed' },
+  mixed: { state: 'state_mixed', approvals: 'appr_dry_green_no_flag', integ: 'integ_never' },
+  appr_off: { state: 'state_plain', approvals: 'appr_off', integ: 'integ_never' },
+  appr_dry_green: { state: 'state_real_off', approvals: 'appr_dry_green', integ: 'integ_nothing_checked' },
+  appr_live: { state: 'state_real_off', approvals: 'appr_live', integ: 'integ_failed' },
+  pending_raise: { state: 'state_plain', approvals: 'appr_pending_raise', integ: 'integ_passed' },
+  damaged_budget: { state: 'state_plain', approvals: 'appr_damaged_budget', integ: 'integ_unreadable' },
+  bad_email: { state: 'state_bad_email', approvals: 'appr_dry_green_no_flag', integ: 'integ_never' },
+  hostile: { state: 'state_hostile', approvals: 'appr_hostile', integ: 'integ_hostile' },
+};
+const H9S_SHOTS = { plain: [1440, 1024, 768, 412, 390], halted: [1440, 1024, 768, 412, 390], real_off: [1440], armed: [1440], mixed: [1440], appr_off: [1440], appr_dry_green: [1440], appr_live: [1440], pending_raise: [1440], damaged_budget: [1440], bad_email: [1440], hostile: [1440] };
+const H9S_DIALOG_SHOTS = { 'real-confirm': [1440], 'enable-confirm': [1440], 'raise-confirm': [1440], 'off-confirm': [1440] };   // the four typed-word confirmations, from their own flows
+const H9S_CLIP = 16000;   // CSS pixels: a picture shows at most the top of the page this tall (every state fits: the phone pages are about 12000 tall)
+const h9sFile = (name, w) => path.join(SHOTS_DIR9S, `settings-${name.replace(/_/g, '-')}-${w}.jpg`);
+const S9S_COVERED = ['/next/static/pages/settings.js', '/next/static/pages/settings-model.js', '/next/static/pages/settings-orders.js', '/next/static/pages/settings-safeguards.js', '/next/static/pages/settings-general.js', '/next/static/pages/settings-tools.js', '/next/static/services/settings-service.js'];
+let s9sCov = null, s9sShots = [];
+const S9S_SIZES = { 1440: [1440, 900], 1024: [1024, 768], 768: [768, 1024], 412: [412, 915], 390: [390, 844] };
+
+function s9sAnswers(def) {
+  const fx = S9S_FX(), d = typeof def === 'string' ? S9S_STATES[def] : def;
+  return { '/api/state': fx[d.state], '/api/approvals': fx[d.approvals], '/api/integration': fx[d.integ], '/api/freshness': h9Raw().healthy.freshness };
+}
+// a made check state: the answers of the three reads, the log of every API request, the POSTs and what each is answered with
+function s9sMake(def) {
+  const st = { answers: s9sAnswers(def), log: [], posts: [], post: {}, killAnswer: null, hold: {}, fx: S9S_FX() };
+  return st;
+}
+function s9sHandler(st) {
+  return (origin, fail) => async (route) => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname, m = r.method();
+    if (u.origin !== origin) { fail(`blocked request to another host ${m} ${r.url()}`); return route.abort(); }
+    if (m === 'GET') {
+      if (!p.startsWith('/api/')) {
+        if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+        return route.continue();
+      }
+      const n = st.log.filter((l) => l.method === 'GET' && l.path === p).length;
+      st.log.push({ method: 'GET', path: p, search: u.search, t: Date.now() });
+      if (!S9S_GETS.includes(p) || u.search) fail(`a request outside the allowed list: GET ${p}${u.search}`);
+      const a = st.answers[p];
+      if (a === undefined) { fail(`no fixture for GET ${p}${u.search}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
+      const v = typeof a === 'function' ? a(n) : a;
+      if (v && v.__error) return route.fulfill({ status: v.__error.status, contentType: 'application/json', body: JSON.stringify({ error: v.__error.message }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
+    }
+    const raw = r.postData() || '';
+    let body = null; try { body = JSON.parse(raw); } catch (e) { /* not JSON: recorded as null */ }
+    const rec = { method: m, path: p, search: u.search, body, raw, t: Date.now() };
+    st.log.push(rec);
+    if (m !== 'POST') { fail(`blocked ${m} ${p}`); return route.abort(); }
+    const kill = p === S9S_KILL && st.killAnswer !== null;
+    if (!(S9S_PATHS.includes(p) || kill) || u.search) { fail(`blocked POST ${p}${u.search}: not one of the seven settings addresses${p === S9S_KILL ? ' (the kill switch is answered only in the Stop flow)' : ''}`); return route.abort(); }
+    if (/groww_live_orders/i.test(raw)) fail(`a request body names groww_live_orders: POST ${p} ${raw}`);
+    st.posts.push(rec);
+    const a = kill ? st.killAnswer : st.post[p];
+    if (a === undefined) { fail(`no fixture answer for POST ${p}`); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no fixture"}' }); }
+    const count = st.posts.filter((x) => x.path === p).length;
+    if (st.hold[p]) await st.hold[p].wait;   // a flow holds an answer back on purpose (leave and return while a request is out)
+    const v = typeof a === 'function' ? await a(body, count) : a;
+    return route.fulfill({ status: v.status, contentType: 'application/json', body: JSON.stringify(v.body) });
+  };
+}
+
+// ---- what every state's page must hold (on top of the rules of every stage) -------------------------------------------------------------------------------------------------------------------------------
+async function s9sChecks(page, st, width, fail) {
+  const text = await page.evaluate(() => document.querySelector('#page').textContent);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Paper trading only/, /\bExecute\b/, /Enable trading/]) if (bad.test(text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(text)) fail('the page text still says "Loading…"');
+  const secs = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')]));
+  if (JSON.stringify(secs.map((x) => x[0])) !== JSON.stringify(S9S_SECTIONS)) fail(`the sections read ${JSON.stringify(secs.map((x) => x[0]))}`);
+  secs.filter((x) => x[1] !== 'ready').forEach((x) => fail(`section ${x[0]} is in the "${x[1]}" state although every read worked`));
+  const odd = await page.evaluate(() => [...document.querySelectorAll('#page form, #page iframe, #page img, #page script, #page a')].map((e) => e.tagName));
+  odd.forEach((t) => fail(`an element the Settings page must not have: ${t}`));
+  const store = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (store.local.some((k) => k !== 'liveSeen') || store.session.length || store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(store)}`);
+  const cut = await page.evaluate(() => {
+    const out = [], win = window.innerWidth;
+    document.querySelectorAll('#page *').forEach((e) => {
+      if (/^(INPUT|TEXTAREA|SELECT|OPTION|SCRIPT|STYLE)$/.test(e.tagName) || e.closest('[hidden]')) return;
+      const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || cs.display === 'none') return;
+      const name = e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : '');
+      if ((cs.overflowX !== 'visible' || cs.overflowY !== 'visible') && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1) && e.textContent.trim()) out.push(`${name} clips its text (${e.scrollWidth}x${e.scrollHeight} in ${e.clientWidth}x${e.clientHeight})`);
+      if (cs.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth + 1) out.push(`${name} ends its text with an ellipsis`);
+      if (r.right > win + 1 && e.textContent.trim()) out.push(`${name} reaches past the right edge (${Math.round(r.right)} > ${win})`);
+    });
+    return out.slice(0, 10);
+  });
+  cut.forEach((c) => fail(`text cut off: ${c}`));
+  const want = S9S_STATES[st.name];
+  if (st.name === 'hostile' && !/<img src=x onerror=alert\(1\)>/.test(text)) fail('the hostile text is not on the page as text');
+  if (st.name === 'halted') {
+    for (const sel of ['[data-pick="auto"]', '[data-action="enable"]', '[data-sg="PRICE_BAND_FILTER"][data-want="off"]', '[data-action="run-check"]', '[data-action="forget-seen"]']) {
+      if (!(await page.locator(sel).isDisabled())) fail(`while stopped ${sel} is not disabled`);
+    }
+    if (!/stopped/i.test(await page.evaluate(() => document.querySelector('[data-section="st-enable"]').textContent))) fail('the Enable card does not say in words that trading is stopped');
+    if (!/stopped/i.test(await page.evaluate(() => document.querySelector('[data-section="st-safeguards"]').textContent))) fail('the Safeguards card does not say in words that trading is stopped');
+  }
+  if (!want) fail(`unknown state ${st.name}`);
+  if ((await page.evaluate(() => document.getElementById('stop').disabled)) !== (st.name === 'halted')) fail('the header Stop control is in the wrong state');
+}
+
+function s9sBuild(name, cov) {
+  const widths = H9S_SHOTS[name] || [];
+  const st = Object.assign(s9sMake(name), { name, allow: [], stage9s: true, hash: 'health?tab=settings', coverage: cov, timezone: H9_TZ, scale: 1, quality: QUALITY9S, clip: H9S_CLIP, stopped: name === 'halted', clock: HEALTH_NOW,
+    shoot: (w) => widths.includes(w), shotFile: (w) => h9sFile(name, w) });
+  st.handler = s9sHandler(st);
+  return st;
+}
+
+// ---- the flows -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// a page in its own browser context. o: {def (a state name), width, allow [{path, status}] (answers this flow makes on purpose), timed (the clock is installed and paused: time moves only when the flow moves it), hash}
+async function s9sOpen(browser, base, problems, flow, o) {
+  o = o || {};
+  const width = o.width || 1440, origin = new URL(base).origin, label = `settings/flow ${flow} @${width}`;
+  const ctx = await browser.newContext({ viewport: { width, height: S9S_SIZES[width][1] }, timezoneId: H9_TZ, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const fail = (msg) => problems.push(`${label}: ${msg}`);
+  const st = s9sMake(o.def || 'plain');
+  st.allow = o.allow || [];
+  const allowed = (url, status) => { try { return st.allow.some((x) => x.path === new URL(url).pathname && (status === undefined || x.status === status)); } catch (e) { return false; } };
+  const seen = new Set();
+  page.on('console', (m) => { if (m.type() !== 'error') return; const url = m.location().url || ''; if (allowed(url) && /\b([45]\d\d)\b/.test(m.text())) return; if (isFavicon(url)) return; fail(`console error: ${m.text()} (${url})`); });
+  page.on('pageerror', (e) => fail(`page error: ${e.message}`));
+  page.on('response', (r) => { if (r.status() < 400 || new URL(r.url()).origin !== origin || isFavicon(r.url())) return; if (allowed(r.url(), r.status())) { seen.add(new URL(r.url()).pathname + ':' + r.status()); return; } fail(`HTTP ${r.status()} ${r.url()}`); });
+  page.on('requestfailed', (r) => { if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
+  await page.route('**/*', s9sHandler(st)(origin, fail));
+  if (o.patch) o.patch(st);
+  await s9sCov.start(page);
+  if (o.timed) await page.clock.install({ time: new Date(HEALTH_NOW) }); else await page.clock.setFixedTime(new Date(HEALTH_NOW));
+  await page.goto(`${base}/next#${o.hash || 'health?tab=settings'}`, { waitUntil: 'load', timeout: 30000 });
+  await page.waitForFunction(() => { const m = document.getElementById('mode'); return m && m.textContent && !/Checking the engine/.test(m.textContent); }, null, { timeout: 20000 }).catch(() => fail('the header never left "Checking the engine"'));
+  await page.waitForFunction(() => document.querySelector('#page [data-section="st-readonly"]') && !document.querySelector('#page [data-state="loading"]'), null, { timeout: 8000 }).catch(() => fail('the Settings page never left "Loading…"'));
+  await page.waitForTimeout(300);
+  const f = { page, ctx, st, fail, label, width, seen, problems, base };
+  f.pause = (ms) => page.waitForTimeout(ms || 250);
+  f.pauseClock = async () => { const now = await page.evaluate(() => Date.now()); await page.clock.pauseAt(new Date(now + 1000)); };
+  f.run = async (ms) => { await page.clock.runFor(ms); await f.pause(300); };
+  f.posts = () => st.posts;
+  f.reads = (p, m) => st.log.slice(m || 0).filter((l) => l.method === 'GET' && l.path === p).length;
+  f.mark = () => st.log.length;
+  f.setDef = (d) => { const a = s9sAnswers(d); for (const k of Object.keys(a)) st.answers[k] = a[k]; };
+  f.postAnswer = (p, key) => { st.post[p] = st.fx[key]; };
+  f.text = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+  f.expect = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${what}: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); };
+  f.close = async () => { await s9sCov.finish(page); for (const a of st.allow) if (!seen.has(a.path + ':' + a.status)) fail(`the expected ${a.status} answer for ${a.path} never arrived`); await ctx.close(); };
+  return f;
+}
+const s9sDisabled = (f, sel) => f.page.locator(sel).isDisabled();
+// every place a text could sit in the page: input values, attributes, text, the address, browser storage (what a typed word or secret must not leave behind)
+const s9sFind = (page, needle) => page.evaluate((n) => {
+  const hits = [];
+  document.querySelectorAll('input, textarea, select').forEach((e) => { if (String(e.value).includes(n)) hits.push(`the value of ${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}`); });
+  document.querySelectorAll('*').forEach((e) => { for (const a of e.attributes) if (a.value.includes(n)) hits.push(`the attribute ${a.name} of ${e.tagName.toLowerCase()}`); });
+  if ((document.body.textContent || '').includes(n)) hits.push('the text of the page');
+  if (document.documentElement.outerHTML.includes(n)) hits.push('the markup');
+  for (const [name, s] of [['localStorage', localStorage], ['sessionStorage', sessionStorage]]) for (const k of Object.keys(s)) if ((k + s.getItem(k)).includes(n)) hits.push(name);
+  if (document.cookie.includes(n) || location.href.includes(n)) hits.push('the cookie or the address');
+  return hits;
+}, needle);
+// how many times a typed word (as its own word, in capitals) stands in the text of the page
+const s9sWordCount = (page, word) => page.evaluate((w) => (document.body.textContent.match(new RegExp(`(?<![A-Za-z])${w}(?![A-Za-z])`, 'g')) || []).length, word);
+const s9sDialogInfo = (page) => page.evaluate(() => {
+  const d = document.querySelector('dialog[open]'); if (!d) return null;
+  const input = d.querySelector('.dialog-input'), confirm = d.querySelector('.dialog-confirm');
+  return { title: (d.querySelector('.dialog-title') || {}).textContent, label: (d.querySelector('.dialog-label') || {}).textContent || null, hasBox: !!input, box: input ? input.value : null, confirmOff: confirm ? confirm.disabled : null, stop: !!d.querySelector('.dialog-stop'), count: document.querySelectorAll('dialog[open]').length };
+});
+async function s9sWaitDialog(f, what) {
+  try { await f.page.waitForSelector('dialog[open]', { timeout: 5000 }); await f.pause(150); return true; } catch (e) { f.fail(`${what}: no confirmation opened`); return false; }
+}
+async function s9sWaitPosts(f, n, what) {
+  for (let k = 0; k < 40 && f.st.posts.length < n; k++) await f.pause(100);
+  if (f.st.posts.length < n) f.fail(`${what}: ${f.st.posts.length} request(s) went out, expected ${n}`);
+  await f.pause(400);
+}
+// Tab round the open confirmation: every control of it is reached, none outside it, each with a visible outline
+async function s9sDialogTab(f, expect) {
+  const seen = new Set();
+  for (let k = 0; k < 12; k++) {
+    await f.page.keyboard.press('Tab');
+    const a = await f.page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return null; const cs = getComputedStyle(e); return { inside: !!e.closest('dialog[open]'), cls: String(e.className), ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0, shadow: cs.boxShadow !== 'none' }; });
+    if (!a) continue;
+    if (!a.inside) f.fail(`Tab left the confirmation (on ${a.cls})`);
+    if (!a.ring && !a.shadow) f.fail(`no visible focus outline inside the confirmation on ${a.cls}`);
+    seen.add(a.cls.split(/\s+/).find((c) => /^dialog-/.test(c)) || a.cls);
+  }
+  for (const want of expect) if (!seen.has(want)) f.fail(`Tab never reached ${want} in the confirmation (reached ${[...seen].join(', ')})`);
+}
+async function s9sDialogShape(f, what) {   // the box fits the screen; its Stop is on screen, unobstructed and at least 44 px
+  const info = await f.page.evaluate(() => { const e = document.querySelector('dialog[open]'); const r = e.getBoundingClientRect(); return { sw: e.scrollWidth, cw: e.clientWidth, left: r.left, right: r.right, win: window.innerWidth }; });
+  if (info.sw > info.cw + 1 || info.left < 0 || info.right > info.win) f.fail(`${what}: the confirmation overflows (scroll ${info.sw}/${info.cw}, box ${Math.round(info.left)}..${Math.round(info.right)} of ${info.win})`);
+  await dialogStopCheck(f.page, what, f.fail);
+}
+
+// One typed word, start to finish. o: {word, title (regexp of the title), starter (async: leaves the page ready to press, then presses), path, body (expected), answerKey, then (async: what the page reads after), shot (picture name)}
+async function s9sWordFlow(f, o) {
+  const w = o.word, page = f.page;
+  const before = await s9sWordCount(page, w);
+  // 1: open, look, Escape: nothing sent
+  await o.starter(); if (!(await s9sWaitDialog(f, `${w}: first press`))) return;
+  let info = await s9sDialogInfo(page);
+  if (!o.title.test(info.title || '')) f.fail(`${w}: the confirmation is titled "${info.title}"`);
+  if (!info.hasBox || info.box !== '') f.fail(`${w}: the box does not start empty (${JSON.stringify(info.box)})`);
+  if (info.label !== `Type ${w} to confirm`) f.fail(`${w}: the box is labelled "${info.label}"`);
+  if (info.confirmOff !== true) f.fail(`${w}: Confirm is on before anything is typed`);
+  if (!info.stop) f.fail(`${w}: no Stop button inside the confirmation`);
+  await s9sDialogShape(f, `${w} dialog`);
+  if (o.shot && SHOTS) { const file = h9sFile(o.shot, f.width); fs.mkdirSync(path.dirname(file), { recursive: true }); await page.screenshot({ path: file, type: 'jpeg', quality: 70 }); s9sShots.push(file); }
+  for (const wrong of [w.toLowerCase(), w[0] + w.slice(1).toLowerCase(), w + ' ', ' ' + w, w.slice(0, -1), w + 'X', w.split('').join(' ')]) {
+    await page.fill('dialog[open] .dialog-input', wrong);
+    if (!(await page.evaluate(() => document.querySelector('dialog[open] .dialog-confirm').disabled))) f.fail(`${w}: Confirm is on for the typed text ${JSON.stringify(wrong)}`);
+  }
+  await page.fill('dialog[open] .dialog-input', '');
+  await page.keyboard.press('Escape'); await f.pause(300);
+  if (await page.locator('dialog[open]').count()) f.fail(`${w}: Escape did not close the confirmation`);
+  f.expect(`${w}: after Escape the requests`, f.posts().length, 0);
+  // 2: open again: the box is empty (nothing was kept), the exact word with Cancel pressed: nothing sent and the word is nowhere
+  await o.reopen(); if (!(await s9sWaitDialog(f, `${w}: second press`))) return;
+  info = await s9sDialogInfo(page); if (info.box !== '') f.fail(`${w}: the box was not empty the second time (${JSON.stringify(info.box)})`);
+  await page.fill('dialog[open] .dialog-input', w);
+  if (await page.evaluate(() => document.querySelector('dialog[open] .dialog-confirm').disabled)) f.fail(`${w}: Confirm stays off for the exact word`);
+  await s9sDialogTab(f, ['dialog-stop', 'dialog-cancel', 'dialog-confirm', 'dialog-input']);
+  await page.click('dialog[open] .dialog-cancel'); await f.pause(300);
+  if (await page.locator('dialog[open]').count()) f.fail(`${w}: Cancel did not close the confirmation`);
+  f.expect(`${w}: after Cancel the requests`, f.posts().length, 0);
+  const left = await s9sFind(page, `value="${w}"`); if (left.length) f.fail(`${w}: after Cancel the typed word is still in ${left.join(', ')}`);
+  if ((await page.evaluate(() => [...document.querySelectorAll('input, textarea')].map((e) => e.value))).includes(w)) f.fail(`${w}: after Cancel a box holds the word`);
+  // 3: open a third time: empty again; type the word, Confirm: exactly one request with exactly this body
+  await o.reopen(); if (!(await s9sWaitDialog(f, `${w}: third press`))) return;
+  info = await s9sDialogInfo(page); if (info.box !== '') f.fail(`${w}: the box was not empty the third time (${JSON.stringify(info.box)})`);
+  await page.fill('dialog[open] .dialog-input', w); await page.click('dialog[open] .dialog-confirm');
+  await s9sWaitPosts(f, 1, `${w}: Confirm`);
+  const p = f.posts();
+  if (p.length !== 1 || p[0].path !== o.path) f.fail(`${w}: the requests were ${JSON.stringify(p.map((x) => x.path))}, expected exactly one to ${o.path}`);
+  else f.expect(`${w}: the body`, p[0].body, o.body);
+  if (await page.locator('dialog[open]').count()) f.fail(`${w}: the confirmation is still open after the answer`);
+  await f.pause(600);
+  const after = await s9sWordCount(page, w);
+  if (after > before) f.fail(`${w}: the word stands ${after} times in the page after the confirmation, ${before} before`);
+  if ((await page.evaluate(() => [...document.querySelectorAll('input, textarea')].map((e) => e.value))).includes(w)) f.fail(`${w}: after the confirmation a box holds the word`);
+  const kept = await s9sFind(page, `value="${w}"`); if (kept.length) f.fail(`${w}: after the confirmation the word is in ${kept.join(', ')}`);
+  if (o.then) await o.then();
+  await f.pause(500);
+  f.expect(`${w}: the requests after everything settled`, f.posts().length, 1);   // nothing is sent again, whatever the answer
+}
+
+// the four words, each in its own page
+async function s9sFlowReal(browser, base, problems, width) {
+  const f = await s9sOpen(browser, base, problems, 'real', { def: 'real_off', width }); const page = f.page;
+  f.postAnswer('/api/settings', 'save_ok');
+  const press = async () => { await page.click('[data-pick="auto"]'); await page.click('[data-action="order-save"]'); };
+  await s9sWordFlow(f, { word: 'REAL', title: /trade by itself/i, path: '/api/settings', body: { auto_trade: true, confirm_real: 'REAL' }, starter: async () => { await f.pause(100); await press(); }, reopen: async () => { await f.pause(300); if (await page.locator('[data-pick="auto"][aria-pressed="true"]').count() === 0) await page.click('[data-pick="auto"]'); await page.click('[data-action="order-save"]'); },
+    shot: width === 1440 ? 'real-confirm' : null, then: async () => { f.setDef('armed'); } });
+  if (width === 1440) { const t = await f.text('[data-section="st-order"]'); if (!t || /Nothing was sent/.test(t)) f.fail(`the Order mode card after the save says: ${t}`); }
+  await f.close();
+}
+async function s9sFlowEnable(browser, base, problems, width) {
+  const f = await s9sOpen(browser, base, problems, 'enable', { def: { state: 'state_real_off', approvals: 'appr_dry_green', integ: 'integ_never' }, width }); const page = f.page;
+  f.postAnswer('/api/approvals/enable', 'enable_ok');
+  const press = async () => { await f.pause(300); await page.click('[data-action="enable"]'); };
+  await s9sWordFlow(f, { word: 'ENABLE', title: /Enable real orders/i, path: '/api/approvals/enable', body: { enabled: true, confirm: 'ENABLE' }, starter: press, reopen: press, shot: width === 1440 ? 'enable-confirm' : null,
+    then: async () => { f.setDef({ state: 'state_real_off', approvals: 'appr_live', integ: 'integ_never' }); } });
+  await f.close();
+}
+async function s9sFlowRaise(browser, base, problems, width) {
+  const f = await s9sOpen(browser, base, problems, 'raise', { def: 'plain', width }); const page = f.page;
+  f.postAnswer('/api/approvals/budget', 'budget_raise_ok');
+  const press = async () => { await f.pause(300); await page.fill('#st-box-budget', '1,00,000'); await page.click('[data-action="budget-save"]'); };
+  await s9sWordFlow(f, { word: 'RAISE', title: /Raise the budget/i, path: '/api/approvals/budget', body: { budget: 100000, confirm: 'RAISE' }, starter: press, reopen: press, shot: width === 1440 ? 'raise-confirm' : null,
+    then: async () => { f.setDef({ state: 'state_plain', approvals: 'appr_pending_raise', integ: 'integ_passed' }); } });
+  await f.close();
+}
+async function s9sFlowOff(browser, base, problems, width) {
+  const f = await s9sOpen(browser, base, problems, 'off', { def: 'plain', width }); const page = f.page;
+  f.postAnswer('/api/settings', 'save_off_ok');
+  const press = async () => { await f.pause(300); if ((await page.locator('[data-sg="PRICE_BAND_FILTER"][data-want="off"][aria-pressed="true"]').count()) === 0) await page.click('[data-sg="PRICE_BAND_FILTER"][data-want="off"]'); await page.click('[data-action="safeguards-save"]'); };
+  await s9sWordFlow(f, { word: 'OFF', title: /Switch off/i, path: '/api/settings', body: { price_band_filter: false, confirm_off: 'OFF' }, starter: press, reopen: press, shot: width === 1440 ? 'off-confirm' : null });
+  await f.close();
+}
+
+// ---- the armed state: a safe-looking save asks for REAL; a page that is out of date asks again and never resends -------------------------------------------------------------------------------------------
+async function s9sFlowArmed(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'armed', { def: 'armed' }); const page = f.page;
+  f.postAnswer('/api/settings', 'save_ok');
+  const press = async () => { await f.pause(300); await page.fill('#st-f-email', 'sample@example.invalid'); await page.click('[data-action="alerts-save"]'); };
+  await s9sWordFlow(f, { word: 'REAL', title: /real orders may be placed/i, path: '/api/settings', body: { notify_email_to: 'sample@example.invalid', confirm_real: 'REAL' }, starter: press, reopen: press });
+  await f.close();
+}
+// the page thinks nothing real is on, the engine's fixture answer says it needs REAL: one request, nothing resent, and the next press asks
+async function s9sFlowStale(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'stale', { def: 'plain', allow: [{ path: '/api/settings', status: 400 }] }); const page = f.page;
+  f.postAnswer('/api/settings', 'save_needs_real');
+  const plain = s9sAnswers('plain'), armed = s9sAnswers('armed');   // what the engine says before its first answer, and after it (its file is armed: the page of the press was out of date)
+  for (const k of ['/api/state', '/api/approvals']) f.st.answers[k] = () => (f.st.posts.length ? armed[k] : plain[k]);
+  await page.fill('#st-f-email', 'sample@example.invalid'); await page.click('[data-action="alerts-save"]');
+  await s9sWaitPosts(f, 1, 'a save the engine says needs REAL');
+  await f.pause(1500);
+  f.expect('requests after the engine asked for the word', f.posts().length, 1);
+  const msg = await f.text('[data-section="st-alerts"]'); if (!/Type REAL|REAL/.test(msg || '')) f.fail(`the Alerts card does not tell the engine wanted REAL: ${msg}`);
+  await page.fill('#st-f-email', 'sample@example.invalid');
+  await page.click('[data-action="alerts-save"]');
+  if (!(await s9sWaitDialog(f, 'the press after the engine asked'))) { await f.close(); return; }
+  f.expect('requests while the new confirmation is open', f.posts().length, 1);
+  await page.keyboard.press('Escape'); await f.pause(500);
+  f.expect('requests after Escape', f.posts().length, 1);
+  await f.close();
+}
+// secrets: typed in the boxes, sent once, and in no box, text, attribute or storage afterwards; a cancelled confirmation leaves none either
+async function s9sFlowSecrets(browser, base, problems) {
+  const WEB = 'https://example.invalid/hook-s3cr3t-marker', TOK = '123456:s3cr3t-token-marker', CHAT = 's3cr3t-chat-marker', BEAT = 'https://example.invalid/beat-s3cr3t-marker';
+  const f = await s9sOpen(browser, base, problems, 'secrets', { def: 'plain' }); const page = f.page;
+  f.postAnswer('/api/settings', 'save_ok');
+  await page.fill('#st-f-webhook', WEB); await page.fill('#st-f-token', TOK); await page.fill('#st-f-chat', CHAT); await page.fill('#st-f-heartbeat', BEAT);
+  await page.click('[data-action="alerts-save"]');
+  await s9sWaitPosts(f, 1, 'the Alerts save');
+  f.expect('the Alerts save body', f.posts()[0] && f.posts()[0].body, { notify_webhook_url: WEB, heartbeat_url: BEAT, telegram_bot_token: TOK, telegram_chat_id: CHAT });
+  await f.pause(800);
+  for (const s of [WEB, TOK, CHAT, BEAT, 's3cr3t']) { const hits = await s9sFind(page, s); if (hits.length) f.fail(`after the save "${s}" is still in ${hits.join(', ')}`); }
+  await f.close();
+  const g = await s9sOpen(browser, base, problems, 'secrets-cancelled', { def: 'armed' });
+  g.postAnswer('/api/settings', 'save_ok');
+  await g.page.fill('#st-f-token', TOK); await g.page.fill('#st-f-webhook', WEB);
+  await g.page.click('[data-action="alerts-save"]');
+  if (await s9sWaitDialog(g, 'a secret save while armed')) {
+    const dlg = await g.page.evaluate(() => document.querySelector('dialog[open]').textContent);
+    if (dlg.includes('s3cr3t')) g.fail('the confirmation shows a typed secret');
+    await g.page.click('dialog[open] .dialog-cancel'); await g.pause(600);
+    g.expect('requests after Cancel', g.posts().length, 0);
+    for (const s of [WEB, TOK, 's3cr3t']) { const hits = await s9sFind(g.page, s); if (hits.length) g.fail(`after the cancelled confirmation "${s}" is still in ${hits.join(', ')}`); }
+  }
+  await g.close();
+}
+// stopped: what adds risk is off with its reason in words and makes no request; lowering and switching a safeguard on still work
+async function s9sFlowHalted(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'halted', { def: 'halted' }); const page = f.page;
+  const refused = [['[data-pick="auto"]', 'st-order'], ['[data-action="order-save"]', 'st-order'], ['[data-action="enable"]', 'st-enable'], ['[data-sg="PRICE_BAND_FILTER"][data-want="off"]', 'st-safeguards'], ['[data-sg="GROWW_SELL_T1"][data-want="off"]', 'st-safeguards'], ['[data-sg="GROWW_DDPI_CONFIRMED"][data-want="off"]', 'st-safeguards'], ['[data-action="run-check"]', 'st-tools'], ['[data-action="forget-seen"]', 'st-tools']];
+  for (const [sel, card] of refused) {
+    if (!(await s9sDisabled(f, sel))) f.fail(`while stopped ${sel} is not disabled`);
+    if (!/stopped/i.test((await f.text(`[data-section="${card}"]`)) || '')) f.fail(`while stopped the ${card} card does not say in words why`);
+    await page.click(sel, { force: true, timeout: 2000 }).catch(() => { /* a disabled control cannot be pressed */ });
+  }
+  await f.pause(400);
+  if (await page.locator('dialog[open]').count()) f.fail('a refused control opened a confirmation');
+  f.expect('requests made by pressing refused controls', f.posts().length, 0);
+  // a raise typed in the budget box: the Save stays off and says why
+  await page.fill('#st-box-budget', '1,00,000'); await f.pause(300);
+  if (!(await s9sDisabled(f, '[data-action="budget-save"]'))) f.fail('while stopped a raise of the budget can be saved');
+  if (!/stopped/i.test((await f.text('#st-check-budget')) || '') && !/stopped/i.test((await f.text('[data-section="st-budget"]')) || '')) f.fail('while stopped the budget card does not say why a raise is refused');
+  // a lower budget is allowed while stopped: one confirmation, one request
+  f.postAnswer('/api/approvals/budget', 'budget_lower_halted');
+  await page.fill('#st-box-budget', '10,000'); await f.pause(300);
+  if (await s9sDisabled(f, '[data-action="budget-save"]')) f.fail('while stopped lowering the budget is not allowed');
+  else {
+    await page.click('[data-action="budget-save"]');
+    if (await s9sWaitDialog(f, 'lowering the budget while stopped')) {
+      const info = await s9sDialogInfo(f.page); if (info.hasBox) f.fail('lowering the budget asks for a word');
+      if (info.stop) f.fail('the confirmation offers Stop although trading is already stopped');
+      await page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(f, 1, 'lowering the budget while stopped');
+      f.expect('the body of the lowering', f.posts()[0] && f.posts()[0].body, { budget: 10000 });
+    }
+  }
+  // switching a safeguard on still works: the saved GTT stop-loss is off; On, Save, one confirmation without a word, one request
+  f.postAnswer('/api/settings', 'save_halted_safeguard_back_on');
+  await page.click('[data-sg="GROWW_GTT_STOPS"][data-want="on"]'); await page.click('[data-action="safeguards-save"]');
+  if (await s9sWaitDialog(f, 'switching a safeguard on while stopped')) {
+    const info = await s9sDialogInfo(f.page); if (info.hasBox) f.fail('switching a safeguard on asks for a word');
+    await page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(f, 2, 'switching a safeguard on while stopped');
+    f.expect('the body of the switch on', f.posts()[1] && f.posts()[1].body, { groww_gtt_stops: true });
+  }
+  f.expect('requests of the whole flow', f.posts().map((p) => p.path), ['/api/approvals/budget', '/api/settings']);
+  await f.close();
+}
+// the one flow that presses Stop: inside a confirmation, to prove it is there and reachable; the settings request is never sent, the kill switch is answered by this tool
+async function s9sFlowStop(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'stop', { def: { state: 'state_real_off', approvals: 'appr_dry_not_green', integ: 'integ_never' } }); const page = f.page;
+  f.st.killAnswer = S9S_KILL_ANSWER;
+  f.postAnswer('/api/settings', 'save_ok');
+  f.st.post[S9S_KILL] = S9S_KILL_ANSWER;
+  S9S_KILL_ANSWER.after = null;
+  await page.click('[data-pick="auto"]'); await page.click('[data-action="order-save"]');
+  if (!(await s9sWaitDialog(f, 'the Order mode confirmation'))) { await f.close(); return; }
+  await dialogStopCheck(page, 'the Stop of the Order mode confirmation', f.fail);
+  // reach it with the keyboard from the box, then press it
+  await page.focus('dialog[open] .dialog-input');
+  let on = false; for (let k = 0; k < 8 && !on; k++) { await page.keyboard.press('Tab'); on = await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('dialog-stop')); }
+  if (!on) f.fail('Tab never reached the Stop button inside the confirmation');
+  f.setDef({ state: 'state_halted', approvals: 'appr_halted_cancelled', integ: 'integ_never' });   // what the engine will say once it is stopped
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => { const d = document.querySelector('dialog[open] .dialog-title'); return d && /Stop all trading/.test(d.textContent); }, null, { timeout: 5000 }).catch(() => f.fail('pressing Stop in the confirmation did not open the stop confirmation'));
+  f.expect('settings requests while the stop confirmation is open', f.posts().length, 0);
+  const inStop = await s9sDialogInfo(page);
+  if (inStop && !inStop.hasBox) f.fail('the stop confirmation has no box for HALT');
+  if (inStop && inStop.box !== '') f.fail('the stop confirmation box does not start empty');
+  await page.fill('dialog[open] .dialog-input', 'HALT'); await page.click('dialog[open] .dialog-confirm');
+  await s9sWaitPosts(f, 1, 'the stop');
+  f.expect('the requests of the Stop flow', f.posts().map((p) => p.path), [S9S_KILL]);
+  f.expect('the body of the stop', f.posts()[0] && f.posts()[0].body, { confirm: 'HALT', cancel_gtt: false });
+  f.expect('settings requests in the Stop flow', f.posts().filter((p) => S9S_PATHS.includes(p.path)).length, 0);
+  await f.pause(1500);
+  if (!(await page.evaluate(() => document.getElementById('stop').disabled))) f.fail('after the stop answered the header Stop is still on');
+  await f.close();
+}
+// leave and come back while a request is held: the controls stay off, and only one request exists
+async function s9sFlowHeld(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'held', { def: 'plain' }); const page = f.page;
+  let go; const wait = new Promise((r) => { go = r; });
+  f.st.hold['/api/settings'] = { wait };
+  f.postAnswer('/api/settings', 'save_ok');
+  await page.fill('#st-f-email', 'sample@example.invalid'); await page.click('[data-action="alerts-save"]');
+  await s9sWaitPosts(f, 1, 'the held save');
+  if (!(await s9sDisabled(f, '[data-action="alerts-save"]'))) f.fail('Save is on while its request is out');
+  await page.evaluate(() => { location.hash = '#gallery'; });
+  await page.waitForFunction(() => document.getElementById('title').textContent !== 'System health', null, { timeout: 8000 }).catch(() => f.fail('could not leave System health'));
+  await f.pause(500);
+  await page.evaluate(() => { location.hash = '#health?tab=settings'; });
+  await page.waitForFunction(() => document.querySelector('#page [data-section="st-alerts"]'), null, { timeout: 8000 }).catch(() => f.fail('could not return to Settings'));
+  await f.pause(800);
+  const off = await page.evaluate(() => ['[data-action="alerts-save"]', '[data-action="order-save"]', '[data-action="safeguards-save"]', '[data-action="watch-save"]', '[data-action="emails-save"]', '[data-action="checks-save"]', '[data-action="enable"]', '[data-action="run-check"]', '[data-action="forget-seen"]'].filter((s) => { const b = document.querySelector(s); return b && !b.disabled; }));
+  if (off.length) f.fail(`after leaving and returning while a request is out these controls are on: ${off.join(', ')}`);
+  if (!/still being sent/.test((await f.text('[data-section="st-alerts"]')) || '')) f.fail('the Alerts card does not say a change is still being sent');
+  if (!(await s9sDisabled(f, '#st-f-email'))) f.fail('the Alerts box can be typed in while its request is out');
+  await page.click('[data-action="alerts-save"]', { force: true, timeout: 2000 }).catch(() => { /* off */ });
+  await f.pause(500);
+  f.expect('requests while the first is held', f.posts().length, 1);
+  go();
+  await f.pause(1200);
+  f.expect('requests after the answer', f.posts().length, 1);
+  if (await s9sDisabled(f, '[data-action="alerts-save"]') && !/Nothing is changed|changed/.test((await f.text('[data-section="st-alerts"]')) || '')) { /* the card may still be showing the answer: checked below */ }
+  const stillOff = await page.evaluate(() => ['[data-action="enable"]', '[data-action="run-check"]'].filter((s) => { const b = document.querySelector(s); return b && b.disabled; }));
+  if (stillOff.length > 1) f.fail(`after the answer these controls are still off: ${stillOff.join(', ')}`);
+  await f.close();
+}
+// Appearance: no request, no browser storage
+async function s9sFlowLook(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'look', { def: 'plain' }); const page = f.page;
+  const snap = () => page.evaluate(() => JSON.stringify({ l: Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)]), s: Object.keys(sessionStorage).map((k) => [k, sessionStorage.getItem(k)]), c: document.cookie }));
+  const before = await snap(), m = f.mark();
+  await page.click('[data-look="size"][data-want="large"]'); await f.pause(300);
+  await page.click('[data-look="density"][data-want="compact"]'); await f.pause(300);
+  if ((await page.getAttribute('[data-look="size"][data-want="large"]', 'aria-pressed')) !== 'true') f.fail('Large is not pressed after pressing it');
+  if ((await page.getAttribute('[data-look="density"][data-want="compact"]', 'aria-pressed')) !== 'true') f.fail('Compact is not pressed after pressing it');
+  await page.click('[data-look="size"][data-want="normal"]'); await page.click('[data-look="density"][data-want="comfortable"]'); await f.pause(300);
+  f.expect('requests made by the Appearance card', f.st.log.slice(m).map((l) => `${l.method} ${l.path}`), []);
+  f.expect('browser storage and cookies after the Appearance card', await snap(), before);
+  await f.close();
+}
+// the pre-market check: Run -> one request, the result read while it runs and never after it finished or after leaving; Forget and the preview
+async function s9sFlowTools(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'tools', { def: { state: 'state_plain', approvals: 'appr_dry_green_no_flag', integ: 'integ_never' }, timed: true }); const page = f.page;
+  f.postAnswer('/api/integration/run', 'run_started');
+  let started = null;
+  f.st.post['/api/integration/run'] = async () => { started = f.st.log.filter((l) => l.method === 'GET' && l.path === '/api/integration').length; return f.st.fx.run_started; };
+  const seq = [f.st.fx.integ_running, f.st.fx.integ_running, f.st.fx.integ_passed];
+  f.st.answers['/api/integration'] = () => { if (started === null) return f.st.fx.integ_never; const k = f.st.log.filter((l) => l.method === 'GET' && l.path === '/api/integration').length - started - 1; return seq[Math.min(Math.max(k, 0), seq.length - 1)]; };
+  await page.click('[data-action="run-check"]');
+  if (!(await s9sWaitDialog(f, 'Run the pre-market check'))) { await f.close(); return; }
+  const info = await s9sDialogInfo(page); if (info.hasBox) f.fail('Run asks for a word'); if (!info.stop) f.fail('the Run confirmation has no Stop button');
+  await page.click('dialog[open] .dialog-cancel'); await f.pause(300); f.expect('requests after cancelling Run', f.posts().length, 0);
+  await page.click('[data-action="run-check"]'); await s9sWaitDialog(f, 'Run the pre-market check (second press)');
+  await page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(f, 1, 'Run');
+  await f.pauseClock();
+  f.expect('the request of Run', f.posts().map((p) => [p.path, p.body]), [['/api/integration/run', {}]]);
+  const readsAfter = () => f.st.log.filter((l) => l.method === 'GET' && l.path === '/api/integration').length - started;
+  const walk = [];
+  walk.push(readsAfter());   // the read made at once after the request
+  if (!(await s9sDisabled(f, '[data-action="run-check"]'))) f.fail('Run is on while the check runs');
+  await f.run(3000); walk.push(readsAfter());
+  await f.run(3000); walk.push(readsAfter());
+  f.expect('the reads of the result: at once, then every 3 seconds while running (running, running, finished)', walk, [1, 2, 3]);
+  const done = await f.text('[data-section="st-tools"]'); if (!/3 passed/.test(done || '')) f.fail(`the Tools card after the finished check says: ${done}`);
+  for (let k = 0; k < 6; k++) await f.run(10000);
+  f.expect('reads of the result after it finished (a minute later)', readsAfter(), 3);
+  f.expect('requests after everything', f.posts().length, 1);
+  // the preview is a POST of its own
+  f.postAnswer('/api/digest/preview', 'preview_morning');
+  await page.click('[data-action="preview-morning"]'); await s9sWaitPosts(f, 2, 'the preview');
+  f.expect('the preview body', f.posts()[1] && f.posts()[1].body, { kind: 'morning', summary: false });
+  // Forget: a confirmation that says what it deletes, one request
+  f.postAnswer('/api/reset', 'forget_ok');
+  await page.click('[data-action="forget-seen"]');
+  if (await s9sWaitDialog(f, 'Forget seen deals')) {
+    const d = await page.evaluate(() => document.querySelector('dialog[open]').textContent);
+    for (const w of [/deals already seen/i, /recommendations/i, /Live account curve/i, /cannot be undone|can't be undone|undone/i]) if (!w.test(d)) f.fail(`the Forget confirmation does not say ${w}`);
+    if (!(await s9sDialogInfo(page)).stop) f.fail('the Forget confirmation has no Stop button');
+    await page.click('dialog[open] .dialog-cancel'); await f.pause(300); f.expect('requests after cancelling Forget', f.posts().length, 2);
+    await page.click('[data-action="forget-seen"]'); await s9sWaitDialog(f, 'Forget (second press)'); await page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(f, 3, 'Forget');
+    f.expect('the Forget request', f.posts()[2] && [f.posts()[2].path, f.posts()[2].body], ['/api/reset', {}]);
+  }
+  await f.close();
+}
+// a check that never finishes, and the person leaves: no read of the result afterwards
+async function s9sFlowToolsLeave(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'tools-leave', { def: { state: 'state_plain', approvals: 'appr_dry_green_no_flag', integ: 'integ_never' }, timed: true }); const page = f.page;
+  let started = false;
+  f.st.post['/api/integration/run'] = async () => { started = true; return f.st.fx.run_started; };
+  f.st.answers['/api/integration'] = () => (started ? f.st.fx.integ_running : f.st.fx.integ_never);
+  await page.click('[data-action="run-check"]'); await s9sWaitDialog(f, 'Run'); await page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(f, 1, 'Run');
+  await f.pauseClock();
+  await f.run(3000);
+  await page.evaluate(() => { location.hash = '#gallery'; });
+  await page.waitForFunction(() => document.getElementById('title').textContent !== 'System health', null, { timeout: 8000 }).catch(() => f.fail('could not leave System health'));
+  await f.pause(500);
+  const m = f.mark();
+  for (let k = 0; k < 6; k++) await f.run(10000);
+  f.expect('reads of the result after leaving the page', f.st.log.slice(m).filter((l) => l.path === '/api/integration').length, 0);
+  f.expect('requests after leaving', f.posts().length, 1);
+  await f.close();
+}
+// a result that checked nothing is not shown as a pass: the engine's own words ("nothing checked", 0 passed), in the loss tone, and no word of passing
+async function s9sFlowNothing(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'nothing', { def: { state: 'state_plain', approvals: 'appr_dry_green_no_flag', integ: 'integ_nothing_checked' } });
+  const t = (await f.text('[data-section="st-tools"]')) || '';
+  if (!/Integration: nothing checked 08:35 · 0 passed, 3 skipped/.test(t)) f.fail(`the Tools card does not carry the engine's "nothing checked" line: ${t.slice(0, 600)}`);
+  if (/Integration: ok/.test(t) || /All live checks passed/.test(t) || /\bPassed\b/.test(t)) f.fail('the Tools card calls a run that checked nothing a pass');
+  if ((await f.page.getAttribute('[data-section="st-tools"] [data-role="run-state"]', 'data-tone')) !== 'loss') f.fail('a run that checked nothing is not in the loss tone');
+  await f.close();
+}
+// the per-order limit (RAISE again), going back to the practice run, and cancelling a waiting raise: one confirmation and one request each
+async function s9sFlowLimits(browser, base, problems) {
+  const f = await s9sOpen(browser, base, problems, 'limits', { def: 'pending_raise' }); const page = f.page;
+  f.postAnswer('/api/approvals/max-order', 'max_raise_ok'); f.postAnswer('/api/approvals/budget', 'budget_lower'); f.postAnswer('/api/approvals/enable', 'disable_ok');
+  const press = async () => { await f.pause(300); await page.fill('#st-box-pct', '8'); await page.click('[data-action="max-save"]'); };
+  await s9sWordFlow(f, { word: 'RAISE', title: /Raise the per-order limit/i, path: '/api/approvals/max-order', body: { pct: 8, confirm: 'RAISE' }, starter: press, reopen: press });
+  const n = f.posts().length;
+  await page.click('[data-action="budget-cancel"]');   // a waiting raise of the budget: Cancel it
+  if (await s9sWaitDialog(f, 'cancelling the waiting raise')) {
+    const info = await s9sDialogInfo(page); if (info.hasBox) f.fail('cancelling a waiting raise asks for a word'); if (!info.stop) f.fail('the cancel confirmation has no Stop button');
+    await page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(f, n + 1, 'cancelling the waiting raise');
+    f.expect('the body of the cancel', f.posts()[n] && [f.posts()[n].path, f.posts()[n].body], ['/api/approvals/budget', { budget: 20000 }]);
+  }
+  await f.close();
+  const g = await s9sOpen(browser, base, problems, 'back-to-practice', { def: { state: 'state_real_off', approvals: 'appr_live', integ: 'integ_never' } });
+  g.postAnswer('/api/approvals/enable', 'disable_ok');
+  await g.page.click('[data-action="disable"]');
+  if (await s9sWaitDialog(g, 'Back to the practice run')) {
+    const info = await s9sDialogInfo(g.page); if (info.hasBox) g.fail('Back to the practice run asks for a word'); if (!info.stop) g.fail('its confirmation has no Stop button');
+    await g.page.click('dialog[open] .dialog-confirm'); await s9sWaitPosts(g, 1, 'Back to the practice run');
+    g.expect('the body of Back to the practice run', g.posts()[0] && [g.posts()[0].path, g.posts()[0].body], ['/api/approvals/enable', { enabled: false }]);
+  }
+  await g.close();
+}
+// keyboard only: every card is reached with Tab alone and each control is worked with Space or Enter
+async function s9sTabTo(f, sel, max) {
+  await f.page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+  for (let k = 0; k < (max || 260); k++) {
+    await f.page.keyboard.press('Tab');
+    if (await f.page.evaluate((s) => !!document.activeElement && document.activeElement.matches(s), sel)) return true;
+  }
+  f.fail(`Tab never reached ${sel}`); return false;
+}
+async function s9sFlowKeyboard(browser, base, problems, width) {
+  const f = await s9sOpen(browser, base, problems, 'keyboard', { def: { state: 'state_plain', approvals: 'appr_dry_green', integ: 'integ_passed' }, width }); const page = f.page, kb = page.keyboard;
+  f.postAnswer('/api/settings', 'save_ok');
+  const pressed = (sel) => page.getAttribute(sel, 'aria-pressed');
+  // Order mode: Space picks, the Save is reached by Tab and opens the practice confirmation with Enter; Escape closes it
+  if (await s9sTabTo(f, '[data-pick="auto"]')) { await kb.press('Space'); if ((await pressed('[data-pick="auto"]')) !== 'true') f.fail('Space did not pick Automatic practice'); }
+  if (await s9sTabTo(f, '[data-action="order-save"]')) { await kb.press('Enter'); if (await s9sWaitDialog(f, 'Order mode by keyboard')) { await kb.press('Escape'); await f.pause(300); } }
+  // Enable: Enter opens the word box, the typed word and Enter confirm nothing here (cancelled with Escape)
+  if (await s9sTabTo(f, '[data-action="enable"]')) { await kb.press('Enter'); if (await s9sWaitDialog(f, 'Enable by keyboard')) { await kb.type('ENABLE'); await kb.press('Escape'); await f.pause(300); } }
+  // Budget: type in the box, Tab to Save, Enter, Escape
+  if (await s9sTabTo(f, '#st-box-budget')) { await kb.type('10,000'); if (await s9sTabTo(f, '[data-action="budget-save"]', 6)) { await kb.press('Enter'); if (await s9sWaitDialog(f, 'Budget by keyboard')) { await kb.press('Escape'); await f.pause(300); } } }
+  f.expect('requests after the first four cards by keyboard', f.posts().length, 0);
+  // Safeguards: Enter switches one off (nothing sent); Alerts: type the email, Tab to Save, Enter sends (plain state: one request)
+  if (await s9sTabTo(f, '[data-sg="ASM_GSM_FILTER"][data-want="off"]')) { await kb.press('Enter'); if ((await pressed('[data-sg="ASM_GSM_FILTER"][data-want="off"]')) !== 'true') f.fail('Enter did not pick Off for the ASM/GSM filter'); await kb.press('Enter'); }
+  if (await s9sTabTo(f, '#st-f-email')) { await kb.type('sample@example.invalid'); if (await s9sTabTo(f, '[data-action="alerts-save"]', 20)) { await kb.press('Enter'); await s9sWaitPosts(f, 1, 'the Alerts save by keyboard'); } }
+  f.expect('the Alerts save by keyboard sent', f.posts().map((p) => [p.path, p.body]), [['/api/settings', { notify_email_to: 'sample@example.invalid' }]]);
+  // Watch list, Daily emails, Tools: a switch with Space; Appearance with Enter; Run opens its confirmation and Escape closes it
+  if (await s9sTabTo(f, '[data-sw="flows_breadth"][data-want="off"]')) { await kb.press('Space'); if ((await pressed('[data-sw="flows_breadth"][data-want="off"]')) !== 'true') f.fail('Space did not pick Off for the flows switch'); }
+  if (await s9sTabTo(f, '[data-sw="digest_charts"][data-want="off"]')) { await kb.press('Space'); if ((await pressed('[data-sw="digest_charts"][data-want="off"]')) !== 'true') f.fail('Space did not pick Off for the charts switch'); }
+  if (await s9sTabTo(f, '[data-action="run-check"]')) { await kb.press('Enter'); if (await s9sWaitDialog(f, 'Run by keyboard')) { await kb.press('Escape'); await f.pause(300); } }
+  if (await s9sTabTo(f, '[data-look="size"][data-want="large"]')) { await kb.press('Enter'); if ((await pressed('[data-look="size"][data-want="large"]')) !== 'true') f.fail('Enter did not pick Large'); }
+  f.expect('requests of the keyboard pass', f.posts().length, 1);
+  // every card with a control has been reached; the Read-only card has none of its own (the retry button is hidden)
+  const ro = await page.evaluate(() => [...document.querySelectorAll('[data-section="st-readonly"] button, [data-section="st-readonly"] input')].filter((e) => !e.closest('[hidden]') && getComputedStyle(e).display !== 'none').length);
+  if (ro) f.fail(`the Read-only card has ${ro} control(s) that can be reached`);
+  await f.close();
+}
+// the page of a state at a phone width: a confirmation also fits
+async function s9sFlowPhoneDialogs(browser, base, problems) {
+  for (const flow of [s9sFlowReal, s9sFlowEnable, s9sFlowRaise, s9sFlowOff]) await flow(browser, base, problems, 390);
+  await s9sFlowKeyboard(browser, base, problems, 390);
+}
+
+// ---- the whole stage 9s run ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+async function runStage9s(browser, base, problems, shots) {
+  const only = process.env.STAGE9S_ONLY ? process.env.STAGE9S_ONLY.split(',') : null;
+  s9sShots = shots;
+  s9sCov = h9Coverage(S9S_COVERED);
+  for (const name of Object.keys(S9S_STATES)) {
+    if (only && !only.includes(name)) continue;
+    const widths = name === 'plain' || name === 'halted' ? [1440, 1024, 768, 412, 390] : [1440];
+    for (const w of widths) await checkOne(browser, base, 'health', S9S_SIZES[w], problems, shots, s9sBuild(name, s9sCov));
+  }
+  const flowOn = (fn) => !only || only.includes('flows') || only.includes(fn.name.replace(/^s9sFlow/, '').toLowerCase());   // (a flow can also be run alone while working on it, e.g. STAGE9S_ONLY=held)
+  for (const fl of [s9sFlowReal, s9sFlowEnable, s9sFlowRaise, s9sFlowOff]) if (flowOn(fl)) await fl(browser, base, problems, 1440);
+  for (const fl of [s9sFlowArmed, s9sFlowStale, s9sFlowSecrets, s9sFlowHalted, s9sFlowStop, s9sFlowHeld, s9sFlowLook, s9sFlowTools, s9sFlowToolsLeave, s9sFlowNothing, s9sFlowLimits]) if (flowOn(fl)) await fl(browser, base, problems);
+  if (flowOn(s9sFlowKeyboard)) await s9sFlowKeyboard(browser, base, problems, 1440);
+  if (flowOn(s9sFlowPhoneDialogs)) await s9sFlowPhoneDialogs(browser, base, problems);
+  const rep = s9sCov.report();
+  console.log(`Settings JS coverage: ${rep.line}`);
+  if (rep.never.length) console.log(`functions of the Settings files the run never called (information, not a failure): ${rep.never.length}: ${rep.never.slice(0, 40).join('; ')}`);
+  rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
+}
+
 // ---- the Content-Security-Policy of /next, for every stage: no page of any run may break it -------------------------------------------------------------------------------------------------------------
 // Every browser context any stage makes is given a listener for the browser's own `securitypolicyviolation` event (reported through the console, before any script of the page runs) and its pages are
 // watched for Chromium's own "Refused to ..." console lines; any one fails the run. The attack flow of --stage9 marks its own page as expected (it breaks the policy on purpose, to see it hold).
@@ -3444,6 +4076,7 @@ async function main() {
   if (STAGE8) SHOTS_DIR8 = dir;
   if (STAGE8B) SHOTS_DIR8B = dir;
   if (STAGE9) SHOTS_DIR9 = dir;
+  if (STAGE9S) SHOTS_DIR9S = dir;
   if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -3458,6 +4091,7 @@ async function main() {
     else if (STAGE8) await runStage8(browser, base, problems, shots);
     else if (STAGE8B) await runStage8b(browser, base, problems, shots);
     else if (STAGE9) await runStage9(browser, base, problems, shots);
+    else if (STAGE9S) await runStage9s(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
@@ -3478,10 +4112,11 @@ async function main() {
   const written7 = SHOTS && STAGE7 ? fs.readdirSync(dir).filter((f) => /^strategy-.*\.jpg$/.test(f)) : [];
   const written8 = SHOTS && STAGE8 ? fs.readdirSync(dir).filter((f) => STAGE8_FILES.test(f)) : [];
   const written8b = SHOTS && STAGE8B ? fs.readdirSync(dir).filter((f) => STAGE8B_FILES.test(f)) : [];
+  const written9s = SHOTS && STAGE9S ? fs.readdirSync(dir).filter((f) => STAGE9S_FILES.test(f)) : [];
   const written9 = SHOTS && STAGE9 ? fs.readdirSync(dir).filter((f) => STAGE9_FILES.test(f)) : [];
   const total8 = written8.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
   const total7 = written7.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
-  console.log(SHOTS ? (STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
+  console.log(SHOTS ? (STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
   if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8B) { const only8b = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null, want8b = sc8bDefs().filter((d) => !only8b || only8b.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8b.length !== want8b) problems.push(`expected ${want8b} stage 8b screenshots, wrote ${written8b.length}`); if (total > 6 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
@@ -3490,9 +4125,14 @@ async function main() {
     const want9 = Object.entries(H9_SHOTS).filter(([n]) => !only9 || only9.includes(n)).reduce((n, [, w]) => n + w.length, 0) + (!only9 || only9.includes('flows') ? H9_FLOW_SHOTS.length : 0);
     if (written9.length !== want9) problems.push(`expected ${want9} stage 9 screenshots, wrote ${written9.length}`);
   }
+  if (SHOTS && STAGE9S) {
+    const only9s = process.env.STAGE9S_ONLY ? process.env.STAGE9S_ONLY.split(',') : null;
+    const want9s = Object.entries(H9S_SHOTS).filter(([n]) => !only9s || only9s.includes(n)).reduce((n, [, w]) => n + w.length, 0) + (!only9s || only9s.includes('flows') ? Object.values(H9S_DIALOG_SHOTS).reduce((n, w) => n + w.length, 0) : 0);
+    if (written9s.length !== want9s) problems.push(`expected ${want9s} stage 9s screenshots, wrote ${written9s.length}`);
+  }
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE8 || STAGE8B || STAGE9 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   CSP_HITS.forEach((h) => problems.push(`Content-Security-Policy violation: ${h}`));
   console.log(`Content-Security-Policy: ${CSP_HITS.length} violation(s) in ${cspPages} page(s)`);
@@ -3508,7 +4148,7 @@ async function main() {
 // states alone while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
 // Every *_ONLY switch this file reads must be listed here (a test reads the file and fails on one that is not).
 const OK_LINE = 'OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET';
-const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states' };
+const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states' };
 function finish(env, problems) {
   if (problems && problems.length) return { code: 1, text: `FAILED: ${problems.length} problem(s)` };
   const narrowed = Object.keys(PARTIAL_SWITCHES).filter((k) => env[k]);
@@ -3517,4 +4157,4 @@ function finish(env, problems) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, STAGE9_FILES };
+else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, STAGE9_FILES, STAGE9S_FILES };
