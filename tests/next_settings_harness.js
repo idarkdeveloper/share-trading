@@ -1997,7 +1997,7 @@ check("T18 REAL: the real dialog: the box starts empty, only the exact word conf
     assert.ok(!dom.doc.body.textContent.includes(SECRET), "the dialog does not show the secret");
     for (const w of ["real", " REAL", "REAL ", "Real", "REA", "OFF", "RAISE", "ENABLE"]) { input.type(w); assert.ok(confirm.disabled, w); }
     assert.strictEqual(r.sent.length, 0); input.type("REAL"); assert.ok(!confirm.disabled); confirm.click(); await settle();
-    assert.deepStrictEqual(saves(r), [{telegram_bot_token: SECRET, telegram_commands: true, confirm_real: "REAL"}].map((b) => b)); assert.strictEqual(dom.doc.querySelectorAll("dialog").length, 0, "no dialog afterwards"); assert.ok(!dom.doc.body.textContent.includes("REAL") || true);
+    assert.deepStrictEqual(saves(r), [{telegram_bot_token: SECRET, telegram_commands: true, confirm_real: "REAL"}].map((b) => b)); assert.strictEqual(dom.doc.querySelectorAll("dialog").length, 0, "no dialog afterwards"); assert.ok(!dom.doc.body.textContent.includes("REAL"), "the word is not left in the dialog's document once it is answered");
     assert.ok(!inputValues(r).includes("REAL") && !inputValues(r).includes(SECRET), "no word and no secret kept in a box"); r.leave();
   } finally { delete global.document; delete proto.showModal; delete proto.close; }
 });
@@ -2182,16 +2182,19 @@ check("T18 preview: it works while trading is stopped and while the saved file i
 
 // ---- Appearance ----
 check("T18 appearance: text size and table density are classes on .shell, sends nothing, reads nothing, writes no browser storage or cookie, and says in words that it is kept for this tab only", async () => {
-  const dom0 = createDom(); let wrote = 0; Object.defineProperty(dom0.doc, "cookie", {get() { return ""; }, set() { wrote++; }});
-  for (const k of ["localStorage", "sessionStorage"]) dom0.win[k] = {setItem() { wrote++; }, getItem() { wrote++; return null; }, removeItem() { wrote++; }, clear() { wrote++; }};
-  const r = pageRig({state: "state_plain", shell: true}); await r.render(); const reads = [r.reads.state, r.reads.approvals];
+  const r = pageRig({state: "state_plain", shell: true}); let wrote = 0;   // (the spies sit on this page's own document and window, and on the globals a script could reach)
+  Object.defineProperty(r.dom.doc, "cookie", {get() { wrote++; return ""; }, set() { wrote++; }});
+  const spy = () => ({setItem() { wrote++; }, getItem() { wrote++; return null; }, removeItem() { wrote++; }, clear() { wrote++; }, key() { wrote++; return null; }, get length() { wrote++; return 0; }});
+  for (const k of ["localStorage", "sessionStorage"]) { r.dom.win[k] = spy(); global[k] = spy(); }
+  try { await r.render(); const reads = [r.reads.state, r.reads.approvals];
   assert.strictEqual(r.text('[data-role="look-note"]'), "This look lasts until you reload or close this tab. It is not saved anywhere."); assert.strictEqual(r.shell.getAttribute("class"), "shell");
   assert.strictEqual(r.q('[data-look="size"][data-want="normal"]').getAttribute("aria-pressed"), "true"); assert.strictEqual(r.q('[data-look="density"][data-want="comfortable"]').getAttribute("aria-pressed"), "true");
   await r.click('[data-look="size"][data-want="large"]'); assert.ok(r.shell.getAttribute("class").split(" ").includes("look-large")); assert.strictEqual(r.q('[data-look="size"][data-want="large"]').getAttribute("aria-pressed"), "true"); assert.ok(/Text size: Large/.test(r.text('[data-role="look-now"]')), r.text('[data-role="look-now"]'));
   await r.click('[data-look="density"][data-want="compact"]'); assert.deepStrictEqual(r.shell.getAttribute("class").split(" ").sort(), ["look-compact", "look-large", "shell"]); assert.ok(/Table rows: Compact/.test(r.text('[data-role="look-now"]')));
   await r.click('[data-look="size"][data-want="normal"]'); assert.deepStrictEqual(r.shell.getAttribute("class").split(" ").sort(), ["look-compact", "shell"], "normal takes the class away and leaves the other");
   await r.click('[data-look="density"][data-want="comfortable"]'); assert.strictEqual(r.shell.getAttribute("class"), "shell");
-  assert.strictEqual(r.sent.length, 0); assert.deepStrictEqual([r.reads.state, r.reads.approvals], reads); assert.strictEqual(r.toasts.length, 0); assert.strictEqual(wrote, 0); assert.strictEqual(r.dom.doc.cookie === undefined || true, true); r.leave();
+  assert.strictEqual(r.sent.length, 0); assert.deepStrictEqual([r.reads.state, r.reads.approvals], reads); assert.strictEqual(r.toasts.length, 0); assert.strictEqual(wrote, 0, "nothing was read or written in storage or cookies"); r.leave();
+  } finally { delete global.localStorage; delete global.sessionStorage; }
 });
 check("T18 appearance: the look stays while the person is on this tab (leave Settings and come back: the buttons show it), only the classes this card owns are touched, and with no .shell there is nothing to change and the card says so", async () => {
   const r = pageRig({state: "state_plain", shell: "shell other"}); await r.render(); await r.click('[data-look="size"][data-want="large"]'); await r.reopen(); assert.strictEqual(r.q('[data-look="size"][data-want="large"]').getAttribute("aria-pressed"), "true"); await r.click('[data-look="size"][data-want="normal"]');
@@ -2613,6 +2616,42 @@ check("T18 fix: through the page, 8:05 in the morning box and a name with double
   assert.deepStrictEqual(saves(r), [{digest_morning: "08:05"}]); r.leave();
   const w = pageRig({state: "state_plain", answer: () => body("save_ok")}); await w.render(); await typeIn(w, fld(WA, "investors"), "Sample  Investor One\nSample Investor   Two\nNew   Name"); await w.click(SAVES.watch);
   assert.deepStrictEqual(saves(w), [{watch_investors: "Sample Investor One,Sample Investor Two,New Name"}]); w.leave();
+});
+
+// ---- fix round (task 18): gaps the review found ----
+check("T18 fix: an email that differs from the saved one only by spaces around it is not a change and sends nothing (it is compared trimmed)", async () => {
+  const st = fx("state_plain"); st.settings.notify_email_to = "saved@example.com";
+  for (const typed of ["saved@example.com  ", "   saved@example.com", " saved@example.com\t"]) assert.deepStrictEqual(M.alertsChanges(st, {email: typed}).changes, {}, JSON.stringify(typed));
+  assert.deepStrictEqual(M.alertsChanges(st, {email: " other@example.com "}).changes, {notify_email_to: "other@example.com"}, "a real change is sent trimmed");
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); r.eng.state.settings.notify_email_to = "saved@example.com"; await r.render();
+  await typeIn(r, fld(AL, "email"), "saved@example.com   "); assert.ok(r.q(SAVES.alerts).disabled, "only spaces added: nothing to save"); r.q(SAVES.alerts).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0);
+  await r.click(swb("telegram_commands", "on")); await r.click(SAVES.alerts); assert.deepStrictEqual(saves(r), [{telegram_commands: true}], "the spaces alone add nothing to what is sent"); r.leave();
+});
+check("T18 fix: the budget card switches off its own two boxes only, never the boxes of the other cards (asked of the budget card's own painting, with nothing else painting after it)", async () => {
+  const Orders = require(path.join(dir, "pages", "settings-orders.js"));
+  const r = pageRig({state: "state_plain"}); await r.render();
+  const mine = (e) => r.qa('[data-section="st-budget"] [data-field]').includes(e), others = r.qa("[data-field]").filter((e) => !mine(e));
+  assert.ok(others.length >= 8 && r.qa('[data-section="st-budget"] [data-field]').length === 2, "the other cards have boxes of their own"); assert.ok(others.every((e) => !e.disabled), "all on to begin with");
+  Orders.paintBudget(r.root, {state: clone(raw.state_plain), approvals: clone(raw.appr_dry_green), stopView: RUN, picked: null, picks: [], typed: {}, busy: "alerts", msgs: {}, errors: {state: null, approvals: null}, now: NOW});
+  assert.ok(r.qa('[data-section="st-budget"] [data-field]').every((e) => e.disabled), "the budget card's boxes are off while a request is out");
+  assert.deepStrictEqual(others.filter((e) => e.disabled).map((e) => e.getAttribute("data-field")), [], "no box of another card was touched"); r.leave();
+});
+check("T18 fix: a safeguard pick whose saved position moved on a read that came with no press is gone straight after that read's drawing (the summary and Save show it)", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); await sgPress(r, "ASM_GSM_FILTER", "off");
+  assert.ok(/Will be switched off: /.test(r.text(SG)), "picked"); assert.ok(!r.q(SGSAVE).disabled);
+  rowOf(r.eng, "ASM_GSM_FILTER").on = null;   // the engine's row now says another position: no press on this card, only another card's save and the read after it
+  await typeIn(r, fld(AL, "email"), "armed@example.com"); await r.click(SAVES.alerts); assert.strictEqual(r.sent.length, 1, "the other card's own save went out");
+  assert.ok(/Nothing is changed\./.test(r.text(SG)) && !/Will be switched off/.test(r.text(SG)), r.text(SG)); assert.ok(r.q(SGSAVE).disabled, "Save shows the pick is gone");
+  assert.strictEqual(r.q(sgb("ASM_GSM_FILTER", "off")).getAttribute("aria-pressed"), "false"); r.leave();
+});
+check("T18 fix: the Order mode, Enable and Safeguards cards hold no text box, text area or choice list at all, in every state and every approvals reading", async () => {
+  let seen = 0;
+  for (const s of STATES) for (const a of APPROVALS) {
+    const r = pageRig({state: s, approvals: a}); await r.render();
+    for (const id of ["st-order", "st-enable", "st-safeguards"]) { assert.ok(r.q('[data-section="' + id + '"]'), id); assert.strictEqual(r.qa('[data-section="' + id + '"] input, [data-section="' + id + '"] textarea, [data-section="' + id + '"] select').length, 0, s + " " + a + " " + id); seen++; }
+    r.leave();
+  }
+  assert.ok(seen >= 3 * STATES.length, "every state was looked at");
 });
 
 (async () => {
