@@ -2560,11 +2560,11 @@
   "running": false,
   "canary": null,
   "line": {
-   "level": "ok",
-   "text": "Integration: ok 08:35 · 1 failed, 1 passed",
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 1 failed, 1 passed",
    "title": "Failed: Yahoo prices",
    "at": "2026-12-15T08:35:00+05:30",
-   "ok": true
+   "ok": false
   },
   "last": {
    "at": "2026-12-15T08:35:00+05:30",
@@ -2596,11 +2596,11 @@
   "running": false,
   "canary": null,
   "line": {
-   "level": "ok",
-   "text": "Integration: ok 08:35 · 0 passed, 2 skipped",
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 0 passed, 2 skipped",
    "title": "Failed: NSE deals",
    "at": "2026-12-15T08:35:00+05:30",
-   "ok": true
+   "ok": false
   },
   "last": {
    "at": "2026-12-15T08:35:00+05:30",

@@ -3132,12 +3132,18 @@ check("FIX R18 page: the Read-only card's own Try again (a failed state read) re
 
 check("FIX engine words: the Tools card shows the engine's line and level for every stored result, never an 'ok' of its own for a run that is not a pass; a failed count reads Failed", async () => {
   const model = (k) => M.integration(fx(k), NOW);
-  const a = fx("integ_step_without_ok"); assert.strictEqual(a.line.text, "Integration: ok 08:35 · 1 failed, 1 passed", "the engine's own line for this odd result"); const av = model("integ_step_without_ok");
-  assert.ok(/^Failed/.test(av.verdict) && !/Integration: ok/.test(av.verdict), av.verdict); assert.strictEqual(av.tone, "loss"); assert.strictEqual(av.counts, "1 failed, 1 passed"); assert.strictEqual(av.nothing, false);
-  const b = fx("integ_skipped_not_ok"); assert.strictEqual(b.line.text, "Integration: ok 08:35 · 0 passed, 2 skipped"); const bv = model("integ_skipped_not_ok");
-  assert.deepStrictEqual([bv.verdict, bv.nothing, bv.tone], [NOTHING(2), true, "warning"]); assert.deepStrictEqual(bv.steps.map((x) => x.word), ["Skipped", "Skipped"]);
+  // the engine judges a stored result by its steps: these two odd results (ok: true over a step that is not ok) come back as failed, and the card shows the engine's own line
+  const a = fx("integ_step_without_ok"); assert.strictEqual(a.line.text, "Integration: failed 08:35 · 1 failed, 1 passed", "the engine's own line for this odd result"); const av = model("integ_step_without_ok");
+  assert.deepStrictEqual([av.verdict, av.tone, av.counts, av.nothing], [a.line.text, "loss", "1 failed, 1 passed", false]);
+  const b = fx("integ_skipped_not_ok"); assert.strictEqual(b.line.level, "bad"); assert.ok(/^Integration: failed 08:35/.test(b.line.text), b.line.text); const bv = model("integ_skipped_not_ok");
+  assert.deepStrictEqual([bv.verdict, bv.tone], [b.line.text, "loss"]);
+  // and were an engine line ever to say ok over such steps, the page still adds no pass of its own: a failed count reads Failed, nothing checked reads so
+  const la = fx("integ_step_without_ok"); la.line = {level: "ok", ok: true, text: "Integration: ok 08:35 · 1 failed, 1 passed", title: "", at: la.line.at}; const lav = M.integration(la, NOW);
+  assert.ok(/^Failed/.test(lav.verdict) && !/Integration: ok/.test(lav.verdict), lav.verdict); assert.strictEqual(lav.tone, "loss");
+  const lb = fx("integ_skipped_not_ok"); lb.line = {level: "ok", ok: true, text: "Integration: ok 08:35 · 0 passed, 2 skipped", title: "", at: lb.line.at}; const lbv = M.integration(lb, NOW);
+  assert.deepStrictEqual([lbv.verdict, lbv.nothing, lbv.tone], [NOTHING(2), true, "warning"]); assert.deepStrictEqual(lbv.steps.map((x) => x.word), ["Skipped", "Skipped"]);
   const z = model("integ_zero_passed_one_failed"); assert.strictEqual(z.verdict, fx("integ_zero_passed_one_failed").line.text); assert.strictEqual(z.tone, "loss");
-  for (const [k, want] of [["integ_step_without_ok", /^Failed/], ["integ_skipped_not_ok", /^Nothing was checked/], ["integ_nothing_checked", /^Integration: nothing checked/], ["integ_zero_passed_one_failed", /^Integration: failed/]]) {
+  for (const [k, want] of [["integ_step_without_ok", /^Integration: failed/], ["integ_skipped_not_ok", /^Integration: failed/], ["integ_nothing_checked", /^Integration: nothing checked/], ["integ_zero_passed_one_failed", /^Integration: failed/]]) {
     const r = pageRig({state: "state_plain", integ: k}); await r.render(); assert.ok(want.test(r.text('[data-role="run-state"]')), k + ": " + r.text('[data-role="run-state"]')); assert.ok(r.q('[data-role="run-state"]').getAttribute("data-tone") !== "profit", k); r.leave();
   }
   const g = pageRig({state: "state_plain", integ: "integ_passed"}); await g.render(); assert.strictEqual(g.q('[data-role="run-state"]').getAttribute("data-tone"), "profit", "a real pass the engine calls ok is green"); g.leave();

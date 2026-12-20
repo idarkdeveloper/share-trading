@@ -118,3 +118,20 @@ def test_the_dashboard_line_never_says_ok_for_a_run_in_which_nothing_was_checked
     good = ig.status_line(s.state_dir, MON_0930)
     assert good == {"level": "ok", "text": "Integration: ok 08:30 · 1 passed, 1 skipped", "title": "All live checks passed",
                     "at": MON_0830.isoformat(timespec="seconds"), "ok": True}
+
+
+ODD = {"a skipped step that is not ok": [dict(SKIP, ok=False)], "one passed and one failed": [PASS, dict(PASS, name="B", ok=False)],
+       "a failed step only": [dict(PASS, ok=False)]}
+
+
+@pytest.mark.parametrize("name", sorted(ODD))
+def test_a_result_that_says_ok_over_a_step_that_is_not_ok_is_never_shown_as_ok(s, name):
+    """A stored result the engine never writes itself (ok: true over a step that is not ok): the dashboard line and the health row
+    judge it by its steps, as the buy block does."""
+    from trading_agent import health
+    _put(s, ODD[name], ok=True)
+    line = ig.status_line(s.state_dir, MON_0930)
+    assert line["level"] == "bad" and line["ok"] is False and "ok" not in line["text"].split(), line
+    assert ig.really_passed(ig.load_result(s.state_dir)) is False
+    row = health._canary_row(s, s.state_dir, MON_0930, None)
+    assert row["status"] != "ok" and row.get("error"), row
