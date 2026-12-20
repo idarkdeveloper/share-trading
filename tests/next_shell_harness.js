@@ -95,13 +95,27 @@ check("modeFrom: when the saved AUTO_TRADE lines disagree it is treated as autom
   assert.strictEqual(A.modeFrom(mixed(false), {at: "x"}, {on: false}).badge, "stopped", "a stop still comes first");
   for (const v of [false, undefined, "true", 1]) assert.strictEqual(A.modeFrom(Object.assign(S(true, false), {auto_trade_mixed: v}), null, {on: false}).badge, "recommend-live", String(v));
 });
-check("modeFrom: auto_trade_mixed null (the engine could not read the saved .env) is treated like mixed for safety, said honestly; a MISSING field is not", () => {
-  const un = (real) => Object.assign(S(real, false), {auto_trade_mixed: null});
-  assert.deepStrictEqual(A.modeFrom(un(true), null, {on: false}), {badge: "auto", text: "Real orders: the agent may place them itself (the saved .env could not be read)"});
-  assert.deepStrictEqual(A.modeFrom(un(false), null, {on: true, mode: "dry"}), {badge: "practice", text: "Practice: the agent may trade practice money (the saved .env could not be read)"});
-  assert.strictEqual(A.modeFrom(un(true), {at: "x"}, {on: false}).badge, "stopped");
+check("modeFrom: auto_trade_mixed null (the engine could not read the saved .env) never claims a mode: it says the mode is not known, whatever the other flags and the approvals say; a MISSING field is not read as null", () => {
+  const SAID = "The saved .env could not be read, so the saved setting is not known.";
+  const APS = [{on: false}, {on: true, mode: "dry"}, {on: true, mode: "live"}, {on: true}, undefined];
+  for (const auto of [true, false, undefined]) for (const real of [true, false, undefined]) for (const ap of APS) {
+    const s = {auto_trade_mixed: null, mode: "live", auto_trade: true}; if (auto !== undefined) s.auto_trade_persisted = auto; if (real !== undefined) s.real_orders_persisted = real;   // (mode and auto_trade are the dashboard's memory: ignored)
+    const m = A.modeFrom(s, null, ap), why = JSON.stringify([auto, real, ap]);
+    assert.deepStrictEqual(m, {badge: "", text: SAID}, why);
+    assert.ok(!/practice|recommend|dry run/i.test(m.text), why);
+    assert.strictEqual(A.modeFrom(s, {at: "x"}, ap).badge, "stopped", "a stop still comes first: " + why);
+    assert.ok(ModeBanner.html(m).includes('data-badge="unknown"') && ModeBanner.html(m).includes("Mode not known"), "the banner says it: " + why);
+  }
+  for (const v of [false, undefined, "true", 1]) for (const auto of [true, false]) assert.notStrictEqual(A.modeFrom(Object.assign(S(false, auto), {auto_trade_mixed: v}), null, {on: false}).text, SAID, "only the engine's own null says it: " + String(v));
   const missing = Object.assign({}, S(true, false)); delete missing.auto_trade_mixed;
   assert.strictEqual(A.modeFrom(missing, null, {on: false}).badge, "recommend-live", "a missing field says nothing");
+  const missingAuto = Object.assign({}, S(false, true)); delete missingAuto.auto_trade_mixed; assert.strictEqual(A.modeFrom(missingAuto, null, {on: false}).badge, "practice");
+});
+check("modeFrom: the words for an unreadable .env are the Settings page's own words for the same situation", () => {
+  const Sm = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "pages", "settings-model.js"));
+  const state = {halt: null, settings: {auto_trade_persisted: null, auto_trade_mixed: null, real_orders_persisted: false, safeguards_persisted: []}};
+  const note = Sm.orderMode(state, {known: true, halted: false}, undefined).note;
+  assert.strictEqual(A.modeFrom(state.settings, null, {on: false}).text, note);
 });
 check("modeFrom: every row of the table, in the table's order, with the stopped row first", () => {
   const rows = [

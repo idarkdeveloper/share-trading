@@ -100,6 +100,7 @@
   // ---- the engine's mode -------------------------------------------------------------------------------------------------
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
 
+  var UNREADABLE_TEXT = "The saved .env could not be read, so the saved setting is not known.";
   var STOPPED_TEXT = "All trading is stopped. Only python -m trading_agent kill-switch --release, run on the server, undoes this.";
 
   // The seven badges of the spec's Modes table, first match wins (one place differs from the table: live approvals outrank practice). `settings` is the settings object inside /api/state; only the two
@@ -110,16 +111,16 @@
   function modeFrom(settings, halt, approvals) {
     var s = isObj(settings) ? settings : {}, a = isObj(approvals) ? approvals : {};
     var real = s.real_orders_persisted === true, on = a.on === true;
-    // The engine says the saved AUTO_TRADE lines disagree (true) or that the saved file could not be read (null): both are treated as
-    // automatic, and said so. A MISSING field is not read as either: older fixtures and older engines have none, and a missing field says nothing.
-    var mixed = s.auto_trade_mixed === true, unreadable = s.auto_trade_mixed === null;
-    var auto = s.auto_trade_persisted === true || mixed || unreadable;
+    // The engine says the saved AUTO_TRADE lines disagree (true): treated as automatic, and said so. It says the saved file could not be read (null): then no mode is claimed at all, practice least of
+    // all (a stop still comes first), whatever the other flags and the approvals say. A MISSING field is not read as either: older fixtures and older engines have none, and a missing field says nothing.
+    var mixed = s.auto_trade_mixed === true;
+    var auto = s.auto_trade_persisted === true || mixed;
     var doubt = s.auto_trade_persisted !== true;
-    var why = unreadable ? "the saved .env could not be read" : "the saved AUTO_TRADE lines disagree";
     if (isObj(halt)) return {badge: "stopped", text: STOPPED_TEXT};
-    if (auto && real) return {badge: "auto", text: (mixed || unreadable) && doubt ? "Real orders: the agent may place them itself (" + why + ")" : "Real orders: the agent places them itself"};
+    if (s.auto_trade_mixed === null) return {badge: "", text: UNREADABLE_TEXT};   // (no badge word: the banner then says "Mode not known"); the same words as the Settings page's Order mode note
+    if (auto && real) return {badge: "auto", text: mixed && doubt ? "Real orders: the agent may place them itself (the saved AUTO_TRADE lines disagree)" : "Real orders: the agent places them itself"};
     if (on && a.mode !== "dry") return {badge: "approve", text: "Real orders: you approve each"};   // outranks practice: approvals are judged from the running engine, the flags from the saved file
-    if (auto) return {badge: "practice", text: (mixed || unreadable) && doubt ? "Practice: the agent may trade practice money (" + why + ")" : "Practice: the agent trades practice money"};
+    if (auto) return {badge: "practice", text: mixed && doubt ? "Practice: the agent may trade practice money (the saved AUTO_TRADE lines disagree)" : "Practice: the agent trades practice money"};
     if (on) return {badge: "dry", text: "Dry run: approvals go to practice"};
     if (real) return {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"};
     return {badge: "recommend", text: "Recommendations only: no orders"};
