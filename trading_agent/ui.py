@@ -1005,7 +1005,7 @@ class App:
         for i, r in enumerate(st.data["recommendations"]):
             recs.append({**r, "index": i})
         recs.reverse()
-        real_persisted, auto_persisted, safeguards = self._persisted_view()   # the saved .env, read once per snapshot
+        real_persisted, auto_persisted, auto_mixed, safeguards = self._persisted_view()   # the saved .env: ONE read here
         if s.groww_live_orders and s.use_groww:
             mode = "live"
         elif s.auto_trade:
@@ -1045,7 +1045,7 @@ class App:
                 "watch_source": s.watch_source, "data_source": s.data_source,
                 "broker": getattr(broker, "name", s.broker), "mode": mode,
                 "auto_trade": s.auto_trade, "real_orders_persisted": real_persisted,
-                "auto_trade_persisted": auto_persisted, "auto_trade_mixed": self._auto_trade_mixed(),
+                "auto_trade_persisted": auto_persisted, "auto_trade_mixed": auto_mixed,
                 "safeguards_persisted": safeguards,
                 "claude_model": s.claude_model,
                 "notify_email_to": s.notify_email_to or "",
@@ -2518,35 +2518,27 @@ class App:
         return (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
             and bool(s.groww_live_orders and s.use_groww)
 
-    def _persisted_view(self) -> tuple[bool, bool, list[dict[str, Any]]]:
+    def _persisted_view(self) -> tuple[bool, bool, bool | None, list[dict[str, Any]]]:
         """For the settings page, from ONE read of the saved .env: (would turning AUTO_TRADE on arm real orders, is
-        AUTO_TRADE on, the eight safeguards as saved). An unreadable file falls back to memory for the first two so the
-        page still loads, and every safeguard reads "on": null (not known). The offline sample answers from memory."""
+        AUTO_TRADE on, do the two readings disagree about AUTO_TRADE, the eight safeguards as saved). The third is
+        reporting only (no trading decision reads it): ``None`` when the file cannot be read (not known, never "no"),
+        False for the offline sample. An unreadable file falls back to memory for the first two so the page still
+        loads, and every safeguard reads "on": null (not known). The offline sample answers from memory."""
         s = self.settings
         memory = (bool(s.groww_live_orders and s.use_groww), bool(s.auto_trade))
         states: dict[str, bool | None]
         if self.dotenv is None:
             states = {k: bool(getattr(s, sg.setting)) == sg.safe for k, sg in SAFEGUARDS.items()}
-            return (*memory, _safeguard_rows(states))
+            return (*memory, False, _safeguard_rows(states))
         try:
             text = decode_dotenv(self.dotenv.read_bytes()) if self.dotenv.exists() else ""
         except OSError:
-            return (*memory, _safeguard_rows({k: None for k in SAFEGUARDS}))
-        return (*persisted_flags(text), _safeguard_rows(safeguard_states(text)))
-
-    def _auto_trade_mixed(self) -> bool:
-        """Reporting only: the saved .env's two readings disagree about AUTO_TRADE (so "not on under both" is not "off").
-        False for the offline sample and for a file that cannot be read (the safeguard rows already say "not known")."""
-        if self.dotenv is None:
-            return False
-        try:
-            return auto_trade_mixed(decode_dotenv(self.dotenv.read_bytes())) if self.dotenv.exists() else False
-        except OSError:
-            return False
+            return (*memory, None, _safeguard_rows({k: None for k in SAFEGUARDS}))
+        return (*persisted_flags(text), auto_trade_mixed(text), _safeguard_rows(safeguard_states(text)))
 
     def _persisted_orders(self) -> tuple[bool, bool]:
         """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page."""
-        real, auto, _ = self._persisted_view()
+        real, auto, _, _ = self._persisted_view()
         return real, auto
 
     def _switch_market(self, market: str) -> None:

@@ -679,7 +679,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
-   "auto_trade_mixed": false,
+   "auto_trade_mixed": null,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",

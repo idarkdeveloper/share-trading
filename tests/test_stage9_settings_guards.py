@@ -1118,7 +1118,7 @@ def test_a_save_is_judged_reading_by_reading_so_a_mixed_file_can_still_be_made_s
     assert judge_save("MARKET=in\n", "market=us\n").weakened == ("MARKET",)
 
 
-def test_the_state_says_when_the_saved_auto_trade_lines_disagree(tmp_path):
+def test_the_state_says_when_the_saved_auto_trade_lines_disagree():
     """``auto_trade_persisted`` is "on under both readings"; ``auto_trade_mixed`` tells a plain "off" from "the two
     readings disagree", so no page calls a file that is armed on one kind of machine "recommendations only"."""
     from trading_agent.config import auto_trade_mixed
@@ -1128,3 +1128,38 @@ def test_the_state_says_when_the_saved_auto_trade_lines_disagree(tmp_path):
     assert auto_trade_mixed("AUTO_TRADE=true\n") is False
     assert auto_trade_mixed("AUTO_TRADE=false\n") is False
     assert auto_trade_mixed("") is False
+
+
+def _snapshot_mixed_flag(settings, dotenv):
+    """``auto_trade_mixed`` as the real App's snapshot says it (no network: deals and holidays are faked out)."""
+    from unittest import mock
+    from trading_agent.ui import App
+    app = App(settings, dotenv=dotenv)
+    with mock.patch.object(App, "deals", lambda self: []), mock.patch.object(App, "holidays", None):
+        snap = app.snapshot()
+    return snap["settings"]["auto_trade_mixed"]
+
+
+def test_the_snapshot_says_mixed_plain_or_not_known(settings, tmp_path):
+    """Through the real App: lines that disagree -> true, a plain file -> false, a file that cannot be read -> null
+    (not false: "not mixed" would be a claim), the offline sample (no .env) -> false."""
+    mixed = tmp_path / "mixed.env"
+    mixed.write_text("auto_trade=true\nAUTO_TRADE=false\n", encoding="utf-8")
+    plain = tmp_path / "plain.env"
+    plain.write_text("AUTO_TRADE=false\n", encoding="utf-8")
+    unreadable = tmp_path / "folder.env"
+    unreadable.mkdir()   # a folder: reading it fails
+    assert _snapshot_mixed_flag(settings, mixed) is True
+    assert _snapshot_mixed_flag(settings, plain) is False
+    assert _snapshot_mixed_flag(settings, unreadable) is None
+    assert _snapshot_mixed_flag(settings, None) is False
+
+
+def test_nothing_but_the_snapshot_reads_the_mixed_flag():
+    """Reporting only: no trading decision may read ``auto_trade_mixed`` (the engine judges the saved file itself)."""
+    from pathlib import Path
+    root = Path(config.__file__).parent
+    users = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if "auto_trade_mixed" in p.read_text("utf-8"))
+    assert users == ["config.py", "ui.py"]
+    ui_text = (root / "ui.py").read_text("utf-8")
+    assert ui_text.count('"auto_trade_mixed"') == 1   # the one snapshot key

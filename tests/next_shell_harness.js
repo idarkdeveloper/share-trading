@@ -93,7 +93,15 @@ check("modeFrom: when the saved AUTO_TRADE lines disagree it is treated as autom
   assert.strictEqual(A.modeFrom(mixed(true), null, {on: true, mode: "dry"}).badge, "auto");
   const p = A.modeFrom(mixed(false), null, {on: true, mode: "dry"}); assert.deepStrictEqual(p, {badge: "practice", text: "Practice: the agent may trade practice money (the saved AUTO_TRADE lines disagree)"});
   assert.strictEqual(A.modeFrom(mixed(false), {at: "x"}, {on: false}).badge, "stopped", "a stop still comes first");
-  for (const v of [false, undefined, "true", 1, null]) assert.strictEqual(A.modeFrom(Object.assign(S(true, false), {auto_trade_mixed: v}), null, {on: false}).badge, "recommend-live", String(v));
+  for (const v of [false, undefined, "true", 1]) assert.strictEqual(A.modeFrom(Object.assign(S(true, false), {auto_trade_mixed: v}), null, {on: false}).badge, "recommend-live", String(v));
+});
+check("modeFrom: auto_trade_mixed null (the engine could not read the saved .env) is treated like mixed for safety, said honestly; a MISSING field is not", () => {
+  const un = (real) => Object.assign(S(real, false), {auto_trade_mixed: null});
+  assert.deepStrictEqual(A.modeFrom(un(true), null, {on: false}), {badge: "auto", text: "Real orders: the agent may place them itself (the saved .env could not be read)"});
+  assert.deepStrictEqual(A.modeFrom(un(false), null, {on: true, mode: "dry"}), {badge: "practice", text: "Practice: the agent may trade practice money (the saved .env could not be read)"});
+  assert.strictEqual(A.modeFrom(un(true), {at: "x"}, {on: false}).badge, "stopped");
+  const missing = Object.assign({}, S(true, false)); delete missing.auto_trade_mixed;
+  assert.strictEqual(A.modeFrom(missing, null, {on: false}).badge, "recommend-live", "a missing field says nothing");
 });
 check("modeFrom: every row of the table, in the table's order, with the stopped row first", () => {
   const rows = [

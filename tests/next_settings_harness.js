@@ -449,6 +449,8 @@ check("order mode: automatic never reads as practice or paper when real orders a
   assert.strictEqual(M.orderMode(fx("state_real_off"), RUN).options[1].label, "Automatic: the agent places REAL orders on Groww by itself");
   const un = M.orderMode(fx("state_unreadable_env"), RUN);   // the saved file cannot be read: real orders are not known to be off, and the current choice is not known
   assert.strictEqual(un.real, null); assert.strictEqual(un.current, null); assert.ok(!/practice/i.test(un.options[1].label));
+  assert.strictEqual(fx("state_unreadable_env").settings.auto_trade_mixed, null, "the engine says not known (null), not false");
+  assert.ok(/could not be read/.test(un.note), un.note);
   // a flag that is missing is never a "no"
   const st = fx("state_plain"); delete st.live_orders; assert.strictEqual(M.orderMode(st, RUN).real, null);
   const st2 = fx("state_plain"); st2.settings.mode = "live"; assert.strictEqual(M.orderMode(st2, RUN).real, true);
@@ -767,9 +769,9 @@ check("every card asks for REAL when real orders are on and automatic is mixed (
   assert.deepStrictEqual([raw.save_mixed_auto_off.status, raw.save_mixed_halted_auto_off.status, raw.save_halted_safeguard_back_on.status, raw.save_halted_mixed_safeguard_off.status], [200, 200, 200, 403]);
   assert.strictEqual(M.outcome(given(raw.save_mixed_halted_auto_off)).text, "Saved.");
 });
-check("the 'not known' rows say what the engine says (not the same on every machine, or not known), never that a file could not be read", () => {
+check("the 'not known' rows say what the engine says (not the same on every machine, or not known); only the engine's own null auto_trade_mixed (state_unreadable_env) lets the Order mode note say the file could not be read", () => {
   for (const k of ["state_mixed", "state_unreadable_env"]) for (const r of M.safeguards(fx(k), RUN, {}).rows) if (r.on === null) assert.strictEqual(r.word, "Not the same on every machine, or not known", k);
-  for (const s of STATES) for (const t of strings(everything(fx(s), fx("appr_live"), RUN))) assert.ok(!/could not be read/i.test(t) || /budget|approvals state/i.test(t), s + ": " + t);
+  for (const s of STATES) for (const t of strings(everything(fx(s), fx("appr_live"), RUN))) assert.ok(!/could not be read/i.test(t) || /budget|approvals state/i.test(t) || (s === "state_unreadable_env" && /^The saved \.env could not be read, so the saved setting is not known\.$/.test(t)), s + ": " + t);
 });
 check("the real-orders dialog says 'on or could not be confirmed off', never 'are switched on'", () => {
   const b = M.dialogFor("real", RUN).body; assert.ok(/are on or could not be confirmed off/.test(b), b); assert.ok(!/switched on/i.test(b));

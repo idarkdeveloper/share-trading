@@ -93,7 +93,9 @@
     if (s.auto_trade_persisted === false && s.auto_trade_mixed === false && !fileUnreadable(state)) return "off";
     return "unknown";
   }
-  // would a save of anything leave the saved file armed (automatic trading on, mixed or not known, AND real orders on or not known)? the word REAL is asked for; false only when the file says it is not
+  // would a save of anything leave the saved file armed (automatic trading on, mixed or not known, AND real orders on or not known)? the word REAL is asked for; false only when the file says it is not.
+  // Known limit: the engine has no field for "armed under SOME reading", so a file that is armed under neither reading (AUTO_TRADE on only in one reading and the Groww login only in the other) is still asked for REAL.
+  // That errs towards asking; no logic is invented here.
   function armedFile(state) {
     return settingsOf(state).real_orders_persisted !== false && autoState(state) !== "off";
   }
@@ -111,6 +113,7 @@
   }
   var MIXED_NOTE = "Automatic trading is on for some machines and off for others (the saved file has conflicting AUTO_TRADE lines). Saving Recommendations only makes it off everywhere.";
   var UNKNOWN_NOTE = "The saved setting is not known.";
+  var UNREADABLE_NOTE = "The saved .env could not be read, so the saved setting is not known.";   // the engine's own null in auto_trade_mixed
   function orderMode(state, view, picked) {
     var s = settingsOf(state), real = realOrders(state), lk = locks(state, view), auto = autoState(state);
     var current = auto === "on" ? "auto" : auto === "off" ? "recommend" : auto === "mixed" ? "mixed" : null;
@@ -121,7 +124,7 @@
     var leaves = picked === "auto" ? real !== false : picked === "recommend" ? false : auto !== "off" && real !== false;   // the file would be left with automatic trading on (or mixed, or not known) and real orders on (or not known)
     var note = "", tone = "none";
     if (auto === "mixed") { note = MIXED_NOTE; tone = real === false ? "warning" : "loss"; }
-    else if (current === null) { note = UNKNOWN_NOTE; tone = "warning"; }
+    else if (current === null) { note = s.auto_trade_mixed === null ? UNREADABLE_NOTE : UNKNOWN_NOTE; tone = "warning"; }
     else if (real === true) note = "Real Groww orders are switched on in the saved settings.";
     if (lk.stop === "stopped") note = (note === "" ? "" : note + " ") + "Trading is stopped. Lowering to recommendations only is still allowed.";
     var blocked = pick === "auto" && changed && lk.autoOn !== null;

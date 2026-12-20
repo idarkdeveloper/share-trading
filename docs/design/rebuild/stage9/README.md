@@ -104,6 +104,7 @@ attack as a script file of this server's own origin.)
 - Scans of the page's source are a first line only: text scans cannot be complete. The browser check's request log and its function coverage rule are the real backstop, and only for the paths the
   check drives.
 - A second Refresh in the same minute says the same words ("Updated at 11:00 IST.") and the live region does not repeat an identical message, so a screen reader may say nothing the second time.
+- Settings, Order mode: the engine has no field for "the saved file is armed under SOME reading". A file that is armed under neither reading (AUTO_TRADE on only in one reading, the Groww login only in the other) is still asked for the word REAL on a save. That errs towards asking; no logic was invented to say otherwise.
 - The old Health tab stays until stage 10.
 - Checked at phone width (390 px: no sideways scroll, 44 px controls, nothing cut off), but the shell's own menu and header are not phone-friendly: on a phone the menu sits above the page and pushes it down.
 - JPEG quality 34 blurs small type a little; a picture of a long page shows its top part only.
