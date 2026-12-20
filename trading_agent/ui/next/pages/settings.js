@@ -275,7 +275,7 @@
     // Whatever happens afterwards (even a throw while the answer is worded or drawn) ends the mark and never sends again; an answer that comes to a page that was left is still said, once.
     function sendIt(job, b, typed, g, said) {
       var marks = out(deps.Settings), card = job.card, mark = {listeners: []}, over = false, p;
-      if (marks.list.length > 0) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
+      if (marks.list.length > 0) { stop(job, forget(job, "Nothing was sent: another change is still being sent. Wait for its answer."), "warning"); return null; }   // (a typed secret is not left in its box on this way out either)   // one request at a time, whoever asks
       setMark(marks, card, mark);
       try { paint(); } catch (e) { /* the other cards say a change is being sent; if that cannot be drawn now it is drawn with the answer */ }
       function release(res) {

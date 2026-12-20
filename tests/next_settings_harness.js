@@ -3278,6 +3278,19 @@ check("FINAL 3 words: a cancelled confirmation leaves no 'finish' words behind",
   const r = pageRig({state: "state_plain", answers: [false]}); await r.render(); await r.click(swb("telegram_commands", "on")); await r.click(SAVES.alerts);
   for (const c of ["order", "enable", "budget", "run"]) assert.notStrictEqual(r.msg(c), FINISH_FIRST, c); assert.strictEqual(r.msg("alerts"), "Nothing was sent."); r.leave();
 });
+
+// ---- FINAL 4: a refusal made inside the one sender (another request is out) clears a typed secret too ----
+check("FINAL 4 secrets: two pages, both confirmed; the one refused because the other's request is out says so, clears its typed secret and says that it did", async () => {
+  const r = pageRig({state: "state_armed", answer: () => body("save_ok")}); r.held.ask = {}; r.held.send = {}; await r.render();
+  await typeIn(r, fld(AL, "token"), SECRET); r.q(SAVES.alerts).fire("click"); await settle(); const relA = r.held.ask.release;
+  const root2 = r.dom.doc.createElement("main"); r.dom.doc.body.appendChild(root2); const B = SettingsPage.create(r.deps); B.render(root2); await settle();
+  const boxB = root2.querySelector(fld(AL, "chat")); boxB.type(SECRET); await settle(); root2.querySelector(SAVES.alerts).click(); await settle(); const relB = r.held.ask.release;
+  assert.strictEqual(r.asks.length, 2, "both dialogs are open"); r.held.ask = null; relA(true); await settle(); relB(true); await settle();
+  assert.strictEqual(r.sent.length, 1, "one request");
+  const msgB = squash(root2.querySelector('[data-role="alerts-message"]').textContent); assert.ok(msgB.startsWith("Nothing was sent: another change is still being sent. Wait for its answer."), msgB); assert.ok(msgB.endsWith(CLEARED), msgB);
+  assert.strictEqual(boxB.value, "", "the secret typed on the refused page is not left in its box"); assert.ok(!root2.textContent.includes(SECRET));
+  const rel = r.held.send.release; r.held.send = null; rel(); await settle(); assert.strictEqual(r.sent.length, 1); r.leave(); B.leave();
+});
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
   let inputCopies = {timeCases: [], investorCases: []};
