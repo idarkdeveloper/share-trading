@@ -75,7 +75,7 @@
 
   function create(deps) {
     var Model = deps.Model, Settings = deps.Settings;
-    var alive = false, root = null, loader = null, readGen = 0, flowGen = 0, asking = false, offShell = null, listeners = [];
+    var alive = false, root = null, loader = null, readGen = 0, flowGen = 0, asking = false, asked = null, offShell = null, listeners = [];
     var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null}, picked = null, busy = null;
 
     // the card whose request is out: this page's own, or one a page made earlier sent and has not heard the end of (null when none)
@@ -113,12 +113,25 @@
     function fresh(job) {
       return readBoth().then(function (got) { if (got === null) return null; return (job.needs.state !== true || got.state === true) && (job.needs.approvals !== true || got.approvals === true); });
     }
-    function stop(job, text, tone) { busy = null; say(job.card, text, tone || "warning"); paint(); }
+    function stop(job, text, tone) { busy = null; say(job.card, text, tone || "warning"); paint(); focusBack(job); }
+    // a confirmation that closes leaves the focus on the page's body (its starter may be off while the request is out): once the card is drawn again, the focus goes to the starter if it is usable, else to the card's heading
+    function focusBack(job) {
+      if (asked !== job) return;
+      asked = null;
+      if (!alive || root === null) return;
+      try {
+        var starter = root.querySelector(job.starter);
+        if (starter !== null && starter.disabled !== true && !starter.hasAttribute("hidden")) { starter.focus(); return; }
+        var head = root.querySelector('[data-section="' + job.section + '"] h2');
+        if (head !== null) { head.setAttribute("tabindex", "-1"); head.focus(); }
+      } catch (e) { /* focus is a courtesy; nothing depends on it */ }
+    }
     // something threw (a build, a paint, the answer's words): the controls are not left off for good, the card says so, and nothing is sent because of it
     function broke(job, sentAlready) {
       busy = null;
       try { say(job.card, sentAlready ? UNSHOWN : UNCHECKED, "warning"); } catch (e) { /* said as far as it can be */ }
       try { paint(); } catch (e) { /* the card keeps what it showed; the message is in place for the next drawing */ }
+      focusBack(job);
     }
     function changed(job, a) { return a.can !== true ? "Nothing was sent: " + a.why : "Nothing was sent: the engine's settings changed while you looked. The card shows what the engine says now; press it again if you still want this."; }
     function tell(text, tone) { try { deps.toast(text, toastTone(tone)); } catch (e) { /* a toast never stops the page */ } }
@@ -144,7 +157,7 @@
         if (a.ask === null) return sendIt(job, a, false, g);
         asking = true; paint();
         return Promise.resolve().then(function () { return deps.ask(a.ask); }).then(function (yes) { return yes === true; }, function () { return false; }).then(function (yes) {
-          asking = false;
+          asking = false; asked = job;
           if (!live()) return null;
           if (yes !== true) { stop(job, "Nothing was sent.", "none"); return null; }
           return fresh(job).then(function (ok2) {
@@ -176,7 +189,8 @@
         if (res.tone === "profit") picked = null;
         say(job.card, res.text, res.tone);
         paint();
-        if (res.reread === true) return readBoth().then(function () { paint(); });   // what the engine now says; nothing is sent again
+        if (res.reread === true) return readBoth().then(function () { paint(); focusBack(job); });   // what the engine now says; nothing is sent again
+        focusBack(job);
         return null;
       }).then(null, function () {
         release(null);
@@ -185,17 +199,17 @@
     }
 
     var JOBS = {
-      order: {card: "order", needs: {state: true, approvals: false}, build: function (c) {
+      order: {card: "order", section: Orders.ORDER, starter: '[data-action="order-save"]', needs: {state: true, approvals: false}, build: function (c) {
         var om = Orders.orderModel(c);
         return {can: om.canSave === true && om.changed === true, why: om.disabled.auto !== null ? om.disabled.auto : (om.note !== "" ? om.note : "that change is not possible now."), sig: Orders.orderSig(om),
           ask: om.canSave === true ? Orders.orderAsk(om, c.stopView) : null, send: function (typed) { return Settings.save("order", om.changes, typed ? {real: true} : undefined); }};
       }},
-      enable: {card: "enable", needs: {state: false, approvals: true}, build: function (c) {
+      enable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="enable"]', needs: {state: false, approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
         return {can: ec.canEnable === true, why: ec.why !== "" ? ec.why : "real orders cannot be enabled now.", sig: Orders.enableSig(ec, c), ask: Orders.enableAsk(ec, c),
           send: function (typed) { return typed ? Settings.enable({typed: true}) : refused(); }};
       }},
-      disable: {card: "enable", needs: {state: false, approvals: true}, build: function (c) {
+      disable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="disable"]', needs: {state: false, approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
         return {can: ec.canDisable === true, why: "real orders are not enabled.", sig: Orders.enableSig(ec, c), ask: Orders.disableAsk(ec, c), send: function () { return Settings.disable(); }};
       }}

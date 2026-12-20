@@ -152,7 +152,7 @@
   // The options handed to the dialog. There is never a value, a default or a placeholder for the box: the dialog's box is always empty. Stop stays reachable inside it (no 'emergency' option is given).
   function orderAsk(om, stopView) {
     if (om.picked !== "auto") return null;   // recommendations only is the safer change: it is sent at once
-    var rows = [{label: "Real orders (saved file)", value: onOff(om.real)}, {label: "Automatic trading now", value: autoNow(om.current)}];
+    var rows = [{label: "Real orders (saved file or running engine)", value: onOff(om.real)}, {label: "Automatic trading now", value: autoNow(om.current)}];
     if (om.needsReal === true) {
       var real = M.dialogFor("real", stopView);
       return {title: "Let the agent trade by itself?", body: om.real === true ? REAL_BODY : real.body, rows: rows, typed: real.typed, confirmLabel: "Let the agent place real orders"};
@@ -162,9 +162,9 @@
   function enableAsk(ec, ctx) {
     var ap = isObj(ctx.approvals) ? ctx.approvals : {}, sc = isObj(ap.scorecard) ? ap.scorecard : {}, b = isObj(ap.budget) ? ap.budget : {};
     var dlg = M.dialogFor("enable", stopSeen(ctx), {budget: b.budget});
-    var rows = [{label: "Mode now", value: ec.state === "dry" ? "Practice run (dry)" : ec.state === "live" ? "Real orders" : NA},
+    var rows = dlg.rows.concat([{label: "Mode now", value: ec.state === "dry" ? "Practice run (dry)" : ec.state === "live" ? "Real orders" : NA},
       {label: "Scorecard", value: sc.green === true ? "Green" : sc.green === false ? "Not green" : NA},
-      {label: "Real Groww orders", value: onOff(ap.live_orders_flag)}, {label: "Automatic trading", value: onOff(ap.auto_trade)}];
+      {label: "Real Groww orders", value: onOff(ap.live_orders_flag)}, {label: "Automatic trading", value: onOff(ap.auto_trade)}]);   // (the model's own rows first: Trading: Stopped when it is, and the engine's Budget)
     return {title: "Enable real orders?", body: dlg.body, rows: rows, typed: dlg.typed, confirmLabel: "Enable real orders"};
   }
   function disableAsk(ec, ctx) {

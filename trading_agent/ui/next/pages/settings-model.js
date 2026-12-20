@@ -125,7 +125,7 @@
     var note = "", tone = "none";
     if (auto === "mixed") { note = MIXED_NOTE; tone = real === false ? "warning" : "loss"; }
     else if (current === null) { note = s.auto_trade_mixed === null ? UNREADABLE_NOTE : UNKNOWN_NOTE; tone = "warning"; }
-    else if (real === true) note = "Real Groww orders are switched on in the saved settings.";
+    else if (real === true) note = "Real Groww orders are switched on in the saved settings or the running engine.";
     if (lk.stop === "stopped") note = (note === "" ? "" : note + " ") + "Trading is stopped. Lowering to recommendations only is still allowed.";
     var blocked = pick === "auto" && changed && lk.autoOn !== null;
     return freeze({current: current, picked: pick, real: real, options: options, changed: changed, needsReal: leaves, disabled: freeze({auto: lk.autoOn}), note: note, tone: tone,

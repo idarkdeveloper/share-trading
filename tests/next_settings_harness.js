@@ -842,7 +842,7 @@ function pageRig(o) {
     shellView: () => stopView(),
     onShellView: (f) => { listeners.push(f); return () => { const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); }; },
     hash: () => o.hash || "",
-    ask: (opts) => { asks.push(opts); if (held.ask) return new Promise((resolve) => { held.ask.release = resolve; }); const a = o.answers ? o.answers.shift() : true; return Promise.resolve(typeof a === "function" ? a() : a); },
+    ask: (opts) => { asks.push(opts); if (held.ask) return new Promise((resolve) => { held.ask.release = resolve; }); const a = o.answers ? o.answers.shift() : true; dom.doc.activeElement = dom.doc.body; return Promise.resolve(typeof a === "function" ? a() : a); },   // (a closed dialog leaves the focus on the body)
     cancelAsk: () => { cancelled.n++; if (held.ask && held.ask.release) held.ask.release(false); },
     toast: (text, tone) => toasts.push({text, tone})
   };
@@ -889,7 +889,7 @@ check("settings page: automatic with real orders on opens the REAL dialog with a
   hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]);   // no value, no default, no placeholder, no emergency: the box starts empty and Stop stays in the dialog
   assert.strictEqual(d.typed, "REAL"); assert.strictEqual(d.title, "Let the agent trade by itself?"); assert.strictEqual(d.confirmLabel, "Let the agent place real orders");
   assert.strictEqual(d.body, "The agent will place REAL orders on Groww by itself, without asking you, until you switch this off. The watch service starts doing it at its next start.");
-  assert.deepStrictEqual(d.rows, [{label: "Real orders (saved file)", value: "On"}, {label: "Automatic trading now", value: "Off"}]);
+  assert.deepStrictEqual(d.rows, [{label: "Real orders (saved file or running engine)", value: "On"}, {label: "Automatic trading now", value: "Off"}]);
   assert.strictEqual(r.sent.length, 0, "Cancel sends nothing"); assert.strictEqual(r.msg("order"), "Nothing was sent.");
   await r.save(); assert.strictEqual(r.asks.length, 2);
   assert.strictEqual(r.sent.length, 1); assert.deepStrictEqual(r.sent[0], {path: "/api/settings", body: {auto_trade: true, confirm_real: "REAL"}});
@@ -968,7 +968,7 @@ check("settings page: Enable is off unless the model says canEnable, with the en
   const r = pageRig({approvals: "appr_dry_green", answers: [false, true], answer: () => ({live_enabled: true, mode: "live"})}); await r.render();
   assert.ok(!r.q('[data-action="enable"]').disabled); await r.click('[data-action="enable"]');
   const d = r.asks[0]; hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]); assert.strictEqual(d.typed, "ENABLE"); assert.strictEqual(d.title, "Enable real orders?"); assert.strictEqual(d.confirmLabel, "Enable real orders");
-  assert.deepStrictEqual(d.rows.map((x) => x.label), ["Mode now", "Scorecard", "Real Groww orders", "Automatic trading"]); assert.strictEqual(r.sent.length, 0);
+  assert.deepStrictEqual(d.rows.map((x) => x.label), ["Budget", "Mode now", "Scorecard", "Real Groww orders", "Automatic trading"]); assert.deepStrictEqual(d.rows[0], {label: "Budget", value: F.inr(20000)}); assert.strictEqual(r.sent.length, 0);
   await r.click('[data-action="enable"]'); assert.deepStrictEqual(r.sent, [{path: "/api/approvals/enable", body: {enabled: true, confirm: "ENABLE"}}]); assert.strictEqual(r.msg("enable"), "Real orders are enabled: you approve each one."); r.leave();
 });
 check("settings page: the engine refusing an enable (not green) is shown in its words; Back to the practice run opens a plain confirmation, sends one disable, and is shown only in live mode", async () => {
@@ -1028,6 +1028,7 @@ check("settings page: the real dialog, the real typed box: it starts empty, a wr
 
 // ================ fix round of task 15 ================================================================================================================================================
 // C1: one request for one confirmation, even when Settings is left and shown again (the health tab switch makes a new page) while the request is unanswered
+const F = require(path.join(dir, "components", "format.js"));
 const WAIT = "A change is still being sent. Wait for the answer.";
 const doubleKit = async (o, press, button, others) => {
   const r = pageRig(Object.assign({answers: [true, true, true]}, o)); r.held.send = {}; await r.render(); await press(r);
@@ -1144,6 +1145,37 @@ check("I3: card=<id> only ever names one of the ten cards: an unknown, hostile o
     assert.deepStrictEqual(queries.filter((q) => /data-section/.test(q)), [], "nothing is looked up for " + bad); r.leave();
   }
   const ok = pageRig({hash: "#health?tab=settings&card=st-order&card=evil"}); await ok.render(); assert.ok(ok.scrolled.length <= 1); ok.leave();
+});
+
+// minors of the fix round
+check("minor: the Enable dialog keeps the model's own Budget row (the engine's figure, Not available when it is missing or damaged, never calculated), and Trading: Stopped when it is", () => {
+  const O = require(path.join(dir, "pages", "settings-orders.js")), mk = (ap, st) => { const c = {state: null, approvals: ap, stopView: st || RUN}; return O.enableAsk(O.enableModel(c), c); };
+  const green = clone(raw.appr_dry_green);
+  assert.deepStrictEqual(mk(green).rows[0], {label: "Budget", value: F.inr(20000)});
+  for (const bad of [undefined, null, "x", {}, {budget: null}, {budget: "20000"}, {budget: NaN}]) { const a = clone(green); if (bad === undefined) delete a.budget; else a.budget = bad; const b = mk(a).rows[0]; assert.deepStrictEqual(b, {label: "Budget", value: F.NA}, JSON.stringify(bad)); }
+  const big = clone(green); big.budget.budget = 31234; assert.strictEqual(mk(big).rows[0].value, F.inr(31234), "the engine's figure, as given");
+  assert.deepStrictEqual(mk(green, STOP).rows.slice(0, 2), [{label: "Trading", value: "Stopped"}, {label: "Budget", value: F.inr(20000)}]);
+  assert.strictEqual(mk(green).typed, "ENABLE");
+});
+check("minor: the dialogs say 'saved file or running engine' where the value counts both; the model's note says the same", () => {
+  const m = M.orderMode(clone(raw.state_real_off), RUN, undefined); assert.ok(/^Real Groww orders are switched on in the saved settings or the running engine\./.test(m.note), m.note);
+});
+const focused = (r) => r.dom.doc.activeElement;
+check("minor: after a dialog closes the focus goes to the opener when it is usable, else to the card's heading (never left on the body); with no dialog it is not moved", async () => {
+  const cancel = pageRig({state: "state_plain", answers: [false]}); await cancel.render(); await cancel.pickAuto(); await cancel.save();
+  assert.ok(focused(cancel) === cancel.q('[data-action="order-save"]'), "cancelled: the opener, still usable"); cancel.leave();
+  const ok = pageRig({state: "state_plain", answers: [true]}); await ok.render(); await ok.pickAuto(); await ok.save();
+  assert.ok(ok.q('[data-action="order-save"]').disabled, "saved: nothing left to save"); const h = ok.q('[data-section="st-order"] h2');
+  assert.ok(focused(ok) === h, "saved: the heading"); assert.strictEqual(h.getAttribute("tabindex"), "-1"); ok.leave();
+  const en = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => { en.eng.approvals = clone(raw.appr_live); return {live_enabled: true, mode: "live"}; }}); await en.render(); await en.click('[data-action="enable"]');
+  assert.ok(focused(en) === en.q('[data-section="st-enable"] h2'), "enabled: Enable is off now, so the heading"); en.leave();
+  const ref = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 400, message: raw.enable_not_green.body.error, needsWord: null}})}); await ref.render(); await ref.click('[data-action="enable"]');
+  assert.ok(focused(ref) === ref.q('[data-action="enable"]'), "refused: Enable is still usable"); ref.leave();
+  const back = pageRig({approvals: "appr_live", answers: [true], answer: () => { back.eng.approvals = clone(raw.appr_dry_green); return {live_enabled: false, mode: "dry"}; }}); await back.render(); await back.click('[data-action="disable"]');
+  assert.ok(focused(back) === back.q('[data-section="st-enable"] h2'), "back to practice: that button is hidden now"); back.leave();
+  const none = pageRig({state: "state_auto_mixed"}); await none.render(); await none.pickRecommend(); const before = focused(none); await none.save(); assert.strictEqual(none.asks.length, 0); assert.ok(focused(none) === before, "no dialog: focus not moved"); none.leave();
+  const stopped = pageRig({state: "state_real_off", answers: [() => { stopped.eng.state = clone(raw.state_halted); stopped.eng.view = STOP; return true; }]}); await stopped.render(); await stopped.pickAuto(); await stopped.save();
+  assert.ok(focused(stopped) !== stopped.dom.doc.body, "a refused press after the dialog does not leave the focus on the body"); stopped.leave();
 });
 
 (async () => {

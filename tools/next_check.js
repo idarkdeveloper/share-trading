@@ -754,7 +754,9 @@ async function health9Checks(page, st, width, fail) {
   const secs = await page.evaluate(() => [...document.querySelectorAll('#page [data-section]')].map((s) => s.getAttribute('data-section')));
   const want = ['hl-summary', 'hl-watch', 'hl-canary', 'hl-sources', 'hl-groww'];
   if (JSON.stringify(secs.filter((x) => x !== 'hl-note')) !== JSON.stringify(want)) fail(`the sections read ${JSON.stringify(secs)}`);
-  const buttons = await page.evaluate(() => [...document.querySelectorAll('#page button:not([data-tab])')].map((b) => b.textContent.trim()));   // (the two tabs are not controls of what the page reads)
+  const tabs = await page.evaluate(() => [...document.querySelectorAll('#page .hl-tabs button')].map((b) => b.getAttribute('data-tab')));   // (only the two tabs, and only inside .hl-tabs, are not controls of what the page reads)
+  if (JSON.stringify(tabs) !== JSON.stringify(['health', 'settings'])) fail(`the tab buttons read ${JSON.stringify(tabs)}, expected exactly health and settings`);
+  const buttons = await page.evaluate(() => [...document.querySelectorAll('#page button')].filter((b) => !b.closest('.hl-tabs')).map((b) => b.textContent.trim()));
   buttons.filter((b) => b !== 'Refresh' && b !== 'Try again').forEach((b) => fail(`an unexpected button on a page that only reads: ${b}`));
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page a, #page form, #page input, #page select, #page textarea, #page iframe, #page img, #page script')].map((e) => e.tagName));
   odd.forEach((t) => fail(`an element a page that only reads must not have: ${t}`));

@@ -20,7 +20,7 @@
 //   onVisibility(fn)             one listener on the tab being hidden or shown, returning the function that takes it off
 //   onShellView(fn)              a listener for the shell's header view changes (a stop, a new reading), returning its off function
 //   makePoller(opts), makeVisibility(opts)   the shell's own helpers, timers included              now()   the clock
-//   Settings                     the Settings page's maker (its make() returns {render(el), leave()}), or nothing when that script did not load
+//   makeSettings()               makes the Settings page ({render(el), leave()}), or null when that script did not load (nothing else of the Settings page is handed to this page)
 //   hash()                       the address as it is now                 setAddress(page, params)   writes the address without a page change (only the tab is ever written)
 (function () {
   "use strict";
@@ -32,7 +32,8 @@
     var App = parts.App;
     function onTarget(target, type, fn) { target.addEventListener(type, fn, false); return function () { target.removeEventListener(type, fn, false); }; }
     return Object.freeze({
-      Health: parts.Health, Model: parts.Model, Loader: parts.Loader, Settings: parts.Settings,
+      Health: parts.Health, Model: parts.Model, Loader: parts.Loader,
+      makeSettings: function () { var S = parts.Settings; return S && typeof S.make === "function" ? S.make() : null; },   // the only thing this page is handed of the Settings page
       now: function () { return Date.now(); },
       hash: function () { var u = String(d.URL), at = u.indexOf("#"); return at < 0 ? "" : u.slice(at); },
       setAddress: function (page, params) { return parts.Address.replace(page, params, w.history); },
@@ -296,7 +297,7 @@
       outer.querySelectorAll("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-tab") === next ? "true" : "false"); });
       if (write === true) deps.setAddress("health", next === "settings" ? {tab: "settings"} : {});
       if (next === "health") return renderHealth(body);
-      settingsPage = deps.Settings && typeof deps.Settings.make === "function" ? deps.Settings.make() : null;
+      settingsPage = typeof deps.makeSettings === "function" ? deps.makeSettings() : null;
       if (!settingsPage) { settingsPage = null; body.textContent = "Settings could not be loaded."; return Promise.resolve(); }
       return settingsPage.render(body);
     }

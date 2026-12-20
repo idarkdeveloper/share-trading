@@ -49,6 +49,12 @@ const rejected = (v) => v !== null && typeof v === "object" && v.__error !== und
 // ---- the rig: the page, the real service over a fetch double, the shell's own poller and visibility helpers, fake timers --------------------------------------------------------------------
 // o.state      the fixture state the engine's answers come from (default healthy)
 // o.answer     (path, nth) -> {status, body} to override one answer (nth counts from 0 for that path)
+// the only buttons a page that reads may hold: Refresh, Try again, and the two tabs (exactly two, inside .hl-tabs: a button that merely carries data-tab elsewhere is not a tab)
+function onlyReadingButtons(r) {
+  const tabs = r.qa(".hl-tabs button");
+  if (tabs.length !== 2 || tabs.map((b) => b.getAttribute("data-tab")).join() !== "health,settings") return false;
+  return r.qa("button").every((b) => b.getAttribute("data-action") === "refresh" || b.getAttribute("data-retry") !== null || tabs.includes(b));
+}
 function pageRig(o) {
   o = o || {};
   const key = o.state || "healthy", a = raw[key];
@@ -125,7 +131,7 @@ check("the page's deps: frozen, narrow, with no window, document, history or Api
   const dom = createDom();
   const deps = HealthPage.browserDeps(dom.win, dom.doc, {Health: {}, Model: {}, Loader: {}, App: {}, Settings: {}, Address: {}});
   assert.ok(Object.isFrozen(deps));
-  assert.deepStrictEqual(Object.keys(deps).sort(), ["Health", "Loader", "Model", "Settings", "activeElement", "hash", "hidden", "makePoller", "makeVisibility", "now", "onShellView", "onVisibility", "readState", "setAddress"]);
+  assert.deepStrictEqual(Object.keys(deps).sort(), ["Health", "Loader", "Model", "activeElement", "hash", "hidden", "makePoller", "makeSettings", "makeVisibility", "now", "onShellView", "onVisibility", "readState", "setAddress"]);
   for (const k of ["win", "doc", "window", "document", "history", "App", "Api", "fetch", "post", "settingsPost", "replayPost", "replayGet"]) assert.ok(!(k in deps), k + " is not handed to the page");
   assert.deepStrictEqual(HealthPage.SECTIONS, SECTIONS); assert.deepStrictEqual(HealthPage.READS, ["health", "freshness", "integration", "approvals", "state"]);
   assert.deepStrictEqual(Object.keys(HealthPage).sort(), ["READS", "SECTIONS", "browserDeps", "create"]);
@@ -351,7 +357,7 @@ check("health page: headings are in order (h2 for each section, h3 under it), ea
   for (const s of r.qa("section")) assert.ok(s.getAttribute("aria-labelledby") && r.q("#" + s.getAttribute("aria-labelledby")));
   assert.ok(r.qa("h2").every((h) => h.getAttribute("tabindex") === "-1"), "a heading takes focus when the button that had it is gone");
   assert.ok(r.q('[data-role="live"]').getAttribute("role") === "status" && r.q('[data-role="live"]').getAttribute("aria-live") === "polite");
-  assert.ok(!r.root.querySelector("#stop") && r.qa("button").every((b) => b.getAttribute("data-action") === "refresh" || b.getAttribute("data-retry") !== null || b.getAttribute("data-tab") !== null), "no button but Refresh, Try again and the two tabs: nothing here sends");
+  assert.ok(!r.root.querySelector("#stop") && onlyReadingButtons(r), "no button but Refresh, Try again and the two tabs: nothing here sends");
   r.leave();
 });
 
@@ -793,6 +799,21 @@ check("health tabs: coming back to the page after leaving it shows what the addr
   assert.ok(r.q(".hl-page"), "the address was not read again by the test, so the default shows"); r.leave(); assert.deepStrictEqual(fs.log, ["render", "leave"]); assert.strictEqual(r.timers.liveIntervals(), 0);
 });
 
+check("health tabs: the button rule exempts exactly the two tab buttons inside .hl-tabs: a third tab, a tab-like button elsewhere or a missing tab fails it", async () => {
+  const r = pageRig({state: "healthy"}); await r.render(); assert.ok(onlyReadingButtons(r), "as drawn");
+  const dom = r.root.ownerDocument || null, make = (attrs) => { const b = (dom || r.root.doc).createElement("button"); for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v); return b; };
+  const stray = make({"data-tab": "settings"}); r.root.appendChild(stray); assert.ok(!onlyReadingButtons(r), "a button that merely carries data-tab, outside .hl-tabs"); stray.remove();
+  const third = make({"data-tab": "other"}); r.root.querySelector(".hl-tabs").appendChild(third); assert.ok(!onlyReadingButtons(r), "a third tab"); third.remove();
+  const send = make({"data-action": "send"}); r.root.querySelector(".hl-tabs").appendChild(send); assert.ok(!onlyReadingButtons(r), "a different button inside .hl-tabs"); send.remove();
+  assert.ok(onlyReadingButtons(r)); r.leave();
+});
+check("health: the page is handed only the one make function of the Settings page, never the Settings page's API (no create, no browserDeps, no deps of its own)", () => {
+  const d0 = createDom(), touched = [], settings = {make: () => "made", get create() { touched.push("create"); return () => 1; }, get browserDeps() { touched.push("browserDeps"); return () => 1; }, get SECTIONS() { touched.push("SECTIONS"); return []; }};
+  const deps = HealthPage.browserDeps(d0.win, d0.doc, {Health: {}, Model: {}, Loader: {}, App: {}, Settings: settings, Address: {}});
+  assert.ok(!("Settings" in deps), "no Settings object in the page's deps"); assert.strictEqual(typeof deps.makeSettings, "function"); assert.strictEqual(deps.makeSettings(), "made"); assert.deepStrictEqual(touched, []);
+  assert.strictEqual(HealthPage.browserDeps(d0.win, d0.doc, {Health: {}, Model: {}, Loader: {}, App: {}, Address: {}}).makeSettings(), null, "no Settings page: nothing");
+  const text = fs.readFileSync(path.join(dir, "pages", "health.js"), "utf8"); assert.ok(!/\bdeps\.Settings\b/.test(text), "health.js never names deps.Settings"); assert.ok(!/\.create\s*\(\s*\{/.test(text.split("function create(deps)")[1] || ""), "health.js makes no page of its own with deps");
+});
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.stack ? e.stack.split("\n").slice(0, 4).join(" | ") : e)); } }
   finished = true;
