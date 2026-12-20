@@ -61,3 +61,18 @@ def test_the_old_dashboard_says_what_the_chat_can_do():
     assert 'for="f-tg-cmd" style="color:var(--ink)">Telegram commands</label>' in html
     assert ("Typed /buy and /sell are practice only. When real orders are enabled, a real order offered in the chat can be placed there "
             "with Review and Place.") in html
+
+
+def test_status_never_says_a_real_order_can_be_placed_while_automatic_trading_is_on(s, app):  # noqa: F811
+    """With AUTO_TRADE on the approvals refuse every Place (live_offers._gate: one way to place orders, not two), so the chat must
+    not say a real order can be placed there."""
+    s.live_approval, s.groww_live_orders, s.auto_trade = True, True, True
+    text = _status(s, app, True)
+    assert effective_mode(s) == "live"
+    assert STATUS_NONE in text and STATUS_REAL not in text, text
+
+
+def test_the_bot_file_nowhere_says_there_is_no_path_to_a_live_order():
+    src = (ROOT / "telegram_bot.py").read_text(encoding="utf-8")
+    assert "There is no path to a live order" not in src and "Telegram never places a real order" not in src
+    assert "Review and Place buttons" in (telegram_bot.__doc__ or "")

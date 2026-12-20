@@ -22,8 +22,10 @@ on Update now within 2 minutes (a one-time nonce, same chat and person) asks for
 this process: it is handed to the server's own update unit (self_update.request_update), because restarting the watch would
 stop it half way.
 
-There is no path to a live order: every call goes to the Demo app, whose settings force GROWW_LIVE_ORDERS off and whose
-broker must be the practice account (checked again before each order), whatever GROWW_LIVE_ORDERS says. Read commands
+Typed commands have no path to a live order: every typed call goes to the Demo app, whose settings force GROWW_LIVE_ORDERS off
+and whose broker must be the practice account (checked again before each order), whatever GROWW_LIVE_ORDERS says. The one path
+to a real order from the chat is a live offer the agent sends here: its Review and Place buttons go to the live approvals, which
+place it only when real orders are enabled and automatic trading is off (live_approval, live_offers). Read commands
 follow the dashboard's Groww market-hours rules and never force a Groww login. Replies are HTML-escaped and kept under
 Telegram's 4096 characters; 20 commands a minute at most. The bot token is never logged.
 """
@@ -463,7 +465,7 @@ class CommandBot:
         lines = [f"<b>Status</b> · {datetime.now(IST):%d %b %H:%M} IST",
                  ("LIVE · real Groww account · live orders ON (the agent/watch can trade)" if live
                   else "LIVE · your real Groww account · live orders OFF"),
-                 STATUS_REAL_OFFERS if effective_mode(s) == "live" else STATUS_NO_REAL_OFFERS,
+                 STATUS_REAL_OFFERS if effective_mode(s) == "live" and not getattr(s, "auto_trade", False) else STATUS_NO_REAL_OFFERS,
                  e(killswitch.reason(s.state_dir) or "Kill switch: not halted."),
                  e(day_brake.reason(s.state_dir) or "Day brake: off.")]
         self.reply("\n".join(lines))

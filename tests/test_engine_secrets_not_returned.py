@@ -110,3 +110,13 @@ def test_every_settings_key_the_engine_can_write_is_sorted_into_secret_or_not():
         if env_key not in ui.SECRET_ENV_KEYS:
             assert not any(w in env_key for w in ("SECRET", "PASSWORD", "API_KEY", "ACCESS_TOKEN", "TOTP")), env_key
     assert "GROWW_LIVE_ORDERS" not in ui.EDITABLE_ENV_KEYS.values()
+
+
+def test_a_failed_webhook_delivery_never_logs_the_saved_address_or_its_path():
+    """The delivery error names the host and the path; the path is the secret. The notifier registers the address and its path
+    with the log scrubber, as it does the bot token."""
+    from trading_agent import notify
+    notify.Notifier(webhook_url="https://hooks.example.invalid/SECRET-PATH-123")
+    line = notify._scrub("webhook delivery failed: HTTPSConnectionPool(host='hooks.example.invalid', port=443): Max retries exceeded "
+                         "with url: /SECRET-PATH-123 (Caused by NameResolutionError) https://hooks.example.invalid/SECRET-PATH-123")
+    assert "SECRET-PATH-123" not in line and "webhook delivery failed" in line

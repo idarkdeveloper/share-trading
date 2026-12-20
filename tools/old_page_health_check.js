@@ -48,7 +48,7 @@ const result = (steps, ok) => JSON.stringify({ at: iso(new Date()), last_trading
   check('the integration chip says not run yet', (await text('#integ-text')) === 'Integration: not run yet');
   check('the integration note says "Not run yet" (no file)', (await text('#integ-note')) === 'Not run yet');
   let h = await api('/api/health');
-  check('/api/health: unknown counted, needs_you is the engine figure', h.counts.unknown === 1 && h.needs_you === h.counts.failing + h.counts.unreadable + h.counts.unknown + h.counts.late, h.counts);
+  check('/api/health: unknown counted, needs_you is the engine figure', h.counts.unknown === h.sources.filter((r) => r.status === 'unknown').length && h.sources.some((r) => r.id === 'watch' && r.status === 'unknown') && h.needs_you === h.counts.failing + h.counts.unreadable + h.counts.unknown + h.counts.late, h.counts);
   let f = await api('/api/freshness');
   check('/api/freshness: the watch status is unknown and needs the owner', f.watch_status.status === 'unknown' && f.watch_status.needs_you === true && f.watch.level === 'unseen', f.watch_status);
   check('the header freshness chip still renders a sentence', (await text('#fresh-text')).length > 3, await text('#fresh-text'));
