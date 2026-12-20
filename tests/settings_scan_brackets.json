@@ -21,7 +21,9 @@
   ]
  },
  "pages/settings-model.js": {
-  "outside": [],
+  "outside": [
+   "o[k]"
+  ],
   "block": [
    "IDEV[name]"
   ]

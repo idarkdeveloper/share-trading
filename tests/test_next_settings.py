@@ -29,4 +29,208 @@ def _run_harness(tz, check_only=None):
 def test_settings_client_list_and_service_in_node_harness(tz):
     """The Api client's third list and the service's checks, in two zones: nothing in either may depend on the browser's own."""
     out = _run_harness(tz)
-    assert out["n"] >= 20
+    assert out["n"] >= 55
+
+
+# ---- task 14: the fixtures the real engine builds with fakes, and the pure model's harness -----------------------------------------------------------------
+import re
+
+from tests.next_fixture_compare import assert_same
+
+FIXTURE = HERE / "fixtures" / "next" / "settings.json"
+STATES = {"state_plain", "state_real_off", "state_armed", "state_halted", "state_mixed", "state_unreadable_env", "state_bad_email", "state_alerts_set", "state_hostile", "state_halted_hostile"}
+APPROVALS = {"appr_off", "appr_dry_not_green", "appr_dry_green_no_flag", "appr_dry_green", "appr_live", "appr_pending_raise", "appr_halted_cancelled", "appr_damaged_budget", "appr_hostile"}
+ANSWERS = {"save_ok", "save_needs_real", "save_needs_off", "save_off_ok", "save_halted_auto", "save_halted_off", "save_halted_lower", "save_halted_hostile", "save_bad_email", "save_bad_webhook", "save_warning",
+           "enable_ok", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "enable_halted", "disable_ok", "disable_halted", "budget_lower", "budget_raise_no_word", "budget_raise_ok",
+           "budget_halted", "budget_lower_halted", "max_ok", "max_raise_ok", "max_over_20", "max_halted", "run_started", "run_running", "run_halted", "preview_morning", "preview_busy", "forget_ok", "forget_halted"}
+VARIANTS = {"failed_read", "timed_out"}   # the two that are not read from the engine (each says so in `__variant`)
+KEYS = STATES | APPROVALS | ANSWERS | VARIANTS
+
+
+def _saved():
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+def _trip(monkeypatch):
+    """The trip-wires, on while the builder runs: no Groww client, no AI client, no kill switch engaged or released, nothing that trades. Each hit is also written to the builder's own
+    list (`built.TRIPS`) before it raises, so an `except Exception` in the engine cannot swallow it."""
+    import anthropic
+
+    import trading_agent.agent as agent
+    import trading_agent.groww as groww
+    import trading_agent.killswitch as killswitch
+    import trading_agent.runner as runner
+    from tests.next_settings_answers import boom
+    monkeypatch.setattr(groww.GrowwBroker, "__init__", boom("GrowwBroker.__init__"))
+    monkeypatch.setattr(runner, "make_groww", boom("runner.make_groww"))
+    monkeypatch.setattr(runner, "read_groww_portfolio", boom("runner.read_groww_portfolio"))
+    monkeypatch.setattr(killswitch, "engage", boom("killswitch.engage"))
+    monkeypatch.setattr(killswitch, "release", boom("killswitch.release"))
+    monkeypatch.setattr(agent, "make_client", boom("agent.make_client"))
+    monkeypatch.setattr(anthropic.Anthropic, "__init__", boom("anthropic.Anthropic.__init__"))
+
+
+def test_settings_fixture_is_what_the_engine_builds(tmp_path, monkeypatch, no_real_network):
+    """The saved file is rebuilt through the engine's own answers (and the real handler, on 127.0.0.1) over fakes, with fixed clocks and nothing waited on, to the last digit; the builder
+    never builds a Groww client, calls the AI, touches the kill switch or opens a socket that leaves this machine."""
+    from tests import next_settings_answers as built
+    _trip(monkeypatch)
+    want = built.build(tmp_path)
+    assert built.TRIPS == [], built.TRIPS
+    assert set(want) == KEYS
+    assert_same(_saved(), json.loads(json.dumps(want)))
+    assert no_real_network.refused == [], no_real_network.refused   # (a request to the builder's own handler is a loopback connect to a port this process bound: allowed, and not refused)
+
+
+def test_the_settings_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_path, monkeypatch):
+    """Every time in the fixture comes from the clock the builder fixes: rebuild it while the engine's modules see 3 March 2031 as today."""
+    import datetime as dt
+    import sys
+
+    class Same(type):   # the engine asks `isinstance(x, datetime)` / `isinstance(x, date)` of real values: the stand-ins must answer as the real classes do
+        def __instancecheck__(cls, obj):
+            return isinstance(obj, cls.__mro__[1])
+
+    class Later(dt.datetime, metaclass=Same):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2031, 3, 3, 3, 3, 3, tzinfo=tz) if tz else cls(2031, 3, 3, 3, 3, 3)
+
+    class LaterDate(dt.date, metaclass=Same):
+        @classmethod
+        def today(cls):
+            return cls(2031, 3, 3)
+    from tests import next_settings_answers as built
+    for name, mod in list(sys.modules.items()):
+        if name.startswith("trading_agent") and getattr(mod, "datetime", None) is dt.datetime:
+            monkeypatch.setattr(mod, "datetime", Later)
+        if name.startswith("trading_agent") and getattr(mod, "date", None) is dt.date:
+            monkeypatch.setattr(mod, "date", LaterDate)
+    monkeypatch.setattr("time.time", lambda: 1_900_000_000.0)
+    assert_same(_saved(), json.loads(json.dumps(built.build(tmp_path))))
+
+
+def test_every_variant_says_it_is_hand_made_and_nothing_else_does():
+    saved = _saved()
+    assert {k for k, v in saved.items() if "__variant" in v} == VARIANTS
+    assert all(isinstance(saved[k]["__variant"], str) and saved[k]["__variant"].startswith("hand-made") for k in VARIANTS)
+    assert saved["failed_read"]["__error"]["status"] == 500 and saved["timed_out"]["__error"] == {"status": 0, "message": "The engine did not answer in time.", "timeout": True}
+
+
+def test_the_saved_state_holds_the_engines_own_safeguard_rows():
+    """Every state's `safeguards_persisted` has the engine's rows, in the engine's order, with its own labels, guards and safe values: `config.SAFEGUARDS`, not a copy in the model."""
+    from trading_agent.config import SAFEGUARDS
+    saved = _saved()
+    for key in STATES:
+        rows = saved[key]["settings"]["safeguards_persisted"]
+        assert [(r["env"], r["setting"], r["label"], r["guards"], r["on_value"]) for r in rows] == [(env, sg.setting, sg.label, sg.guards, sg.safe) for env, sg in SAFEGUARDS.items()], key
+        assert set(saved[key]) == {"now", "halt", "day_brake", "live_orders", "settings", "connections"}, key
+    assert [r["on"] for r in saved["state_mixed"]["settings"]["safeguards_persisted"]][:2] == [None, True]
+    assert all(r["on"] is None for r in saved["state_unreadable_env"]["settings"]["safeguards_persisted"])
+    assert {r["env"]: r["on"] for r in saved["state_alerts_set"]["settings"]["safeguards_persisted"]} == {
+        "PRICE_BAND_FILTER": False, "ASM_GSM_FILTER": True, "RESULTS_BLACKOUT_FILTER": True, "PLEDGE_FILTER": True, "INTEGRATION_CHECK": True, "GROWW_GTT_STOPS": False, "GROWW_SELL_T1": False, "GROWW_DDPI_CONFIRMED": True}
+
+
+def test_each_state_holds_what_its_name_says():
+    s = _saved()
+
+    def flags(k):
+        st = s[k]["settings"]
+        return st["real_orders_persisted"], st["auto_trade_persisted"], st["mode"]
+    assert flags("state_plain") == (False, False, "recommend") and s["state_plain"]["halt"] is None and s["state_plain"]["live_orders"] is False
+    assert flags("state_real_off") == (True, False, "live") and s["state_real_off"]["live_orders"] is True
+    assert flags("state_armed") == (True, True, "live")
+    assert s["state_halted"]["halt"]["text"].startswith("HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard).")
+    assert s["state_alerts_set"]["settings"]["tradingview_allowed"] is False and s["state_plain"]["settings"]["tradingview_allowed"] is True
+    assert s["state_alerts_set"]["settings"]["telegram_token_set"] is True and s["state_plain"]["settings"]["telegram_token_set"] is False
+    assert s["state_bad_email"]["settings"]["notify_email_to"] == "not-an-email"
+    assert "<img src=x onerror=alert(1)>" in s["state_hostile"]["settings"]["investors"] and "<img src=x onerror=alert(1)>" in s["state_halted_hostile"]["halt"]["text"]
+    # the approvals book
+    assert s["appr_off"] == {"on": False}
+    assert s["appr_dry_not_green"]["scorecard"]["green"] is False and s["appr_dry_not_green"]["live_orders_flag"] is True
+    assert (s["appr_dry_green_no_flag"]["scorecard"]["green"], s["appr_dry_green_no_flag"]["live_orders_flag"]) == (True, False)
+    assert (s["appr_dry_green"]["mode"], s["appr_dry_green"]["live_orders_flag"], s["appr_dry_green"]["auto_trade"], s["appr_dry_green"]["live_enabled"]) == ("dry", True, False, False)
+    assert (s["appr_live"]["mode"], s["appr_live"]["live_enabled"], s["appr_live"]["scorecard"]) == ("live", True, None)
+    assert s["appr_pending_raise"]["budget"]["pending_raise"]["amount"] == 90000 and s["appr_pending_raise"]["budget"]["pending_max_order_raise"]["pct"] == 8
+    assert s["appr_halted_cancelled"]["budget"]["pending_raise"] is None and s["appr_halted_cancelled"]["budget"]["raise_cancelled_note"].startswith("A waiting raise to ₹90,000 was cancelled")
+    assert s["appr_damaged_budget"]["budget"]["unreadable"].startswith("The budget file could not be read; buys are off until it is repaired: state/live_budget.json")
+
+
+def test_every_answer_is_the_real_handlers_own_status_and_body():
+    s = _saved()
+    want = {"save_ok": 200, "save_needs_real": 400, "save_needs_off": 400, "save_off_ok": 200, "save_halted_auto": 403, "save_halted_off": 403, "save_halted_lower": 200, "save_halted_hostile": 403, "save_bad_email": 400,
+            "save_bad_webhook": 400, "save_warning": 200, "enable_ok": 200, "enable_no_word": 400, "enable_not_green": 400, "enable_auto_on": 400, "enable_flag_off": 400, "enable_halted": 403, "disable_ok": 200,
+            "disable_halted": 200, "budget_lower": 200, "budget_raise_no_word": 400, "budget_raise_ok": 200, "budget_halted": 403, "budget_lower_halted": 200, "max_ok": 200, "max_raise_ok": 200, "max_over_20": 400,
+            "max_halted": 403, "run_started": 202, "run_running": 202, "run_halted": 403, "preview_morning": 200, "preview_busy": 409, "forget_ok": 200, "forget_halted": 403}
+    assert set(want) == ANSWERS
+    for key, status in want.items():
+        assert set(s[key]) == {"status", "body"} and s[key]["status"] == status, key
+    assert s["save_needs_real"]["body"]["needs_word"] == "REAL" and s["save_needs_off"]["body"]["needs_word"] == "OFF"
+    assert all("needs_word" not in v["body"] for k, v in s.items() if k in ANSWERS and k not in ("save_needs_real", "save_needs_off"))
+    # while stopped: the four refusals, and what stays allowed
+    assert all(s[k]["body"]["error"].startswith("HALT is set since") for k in ("save_halted_auto", "save_halted_off", "enable_halted", "budget_halted", "max_halted", "run_halted", "forget_halted"))
+    assert s["save_halted_lower"]["body"]["applied"] == {"AUTO_TRADE": "false"} and s["disable_halted"]["body"] == {"live_enabled": False, "mode": "dry"} and s["budget_lower_halted"]["body"]["applied"] is True
+    assert s["enable_ok"]["body"] == {"live_enabled": True, "mode": "live"} and s["budget_raise_ok"]["body"]["applied"] is False and s["budget_raise_ok"]["body"]["effective_at"] == "2026-12-15T11:10:00+05:30"
+    assert "OSError" in s["save_warning"]["body"]["warning"] and s["save_warning"]["body"]["ok"] is True
+    assert s["preview_morning"]["body"]["text"].startswith("Today: what to buy and what to watch, Tue 15 Dec 2026") and "Unavailable" in s["preview_morning"]["body"]["text"]
+    assert s["run_running"]["body"] == {"started": False, "running": True} and s["forget_ok"]["body"] == {"ok": True, "removed": ["state.json"]}
+    assert "<img src=x onerror=alert(1)>" in s["save_halted_hostile"]["body"]["error"]
+
+
+def test_the_settings_fixture_holds_no_machine_path_no_key_and_no_address():
+    text = FIXTURE.read_text(encoding="utf-8")
+    assert not re.search(r"/tmp/|/home/|/root/|/var/|/Users/|[A-Za-z]:\\\\|pytest-of|tmp[a-z0-9_]{6,}", text), "a temp or machine path got into the fixture"
+    assert "repaired: state/live_budget.json" in text, "the engine's own text, with the temp folder written as state"
+    assert "sample-not-a-token" not in text and "sample-chat" not in text and "sample-api-key" not in text, "a saved token or key is never echoed by the engine"
+    assert not re.search(r"(?<!you)\S+@\S+\.\S+", text.replace("you@example.com", "")), "no address (the engine's own example sentence is the one text that holds one)"
+    for m in re.finditer(r"https?://[^\s\"']*", text):
+        assert ".example.invalid/" in m.group(0) + "/", m.group(0)
+
+
+def test_a_swallowed_trip_wire_is_still_found_after_the_build():
+    """An `except Exception` in the engine can swallow the AssertionError a trip-wire raises, but the hit is recorded first and `build()` ends by asserting the list is empty."""
+    from tests import next_settings_answers as built
+    built.TRIPS.clear()
+    try:
+        built.boom("a Groww client")()
+    except Exception:   # noqa: BLE001 - what an engine's broad except does
+        pass
+    assert built.TRIPS == ["a Groww client"]
+    with pytest.raises(AssertionError, match="a Groww client"):
+        built.assert_no_trips()
+    built.TRIPS.clear()
+    built.assert_no_trips()
+    src = (HERE / "next_settings_answers.py").read_text(encoding="utf-8")
+    assert "assert_no_trips()" in src.split("def build(", 1)[1], "build() ends with the assertion"
+    assert src.count("TRIPS.append") >= 3 and "def boom(" in src
+    assert "def boom(name" not in src.split("def guarded(", 1)[1], "the python -m guard uses the same recording trip-wire"
+
+
+def test_a_trip_wire_that_fires_fails_the_build_and_is_never_an_answer():
+    from tests import next_settings_answers as built
+
+    def trip():
+        raise AssertionError("the settings fixture builder reached something it must not")
+    with pytest.raises(AssertionError):
+        built._read(trip)
+    assert built._read(lambda: 1 / 0)["__error"]["status"] == 500
+    assert callable(built.guarded)
+
+
+def test_the_builder_builds_no_groww_broker_and_no_engine_can_trade_through_it(tmp_path):
+    """Every world's broker is the practice one (never "groww"), whatever the state says about real orders."""
+    from tests import next_settings_answers as built
+    w = built.World(tmp_path, "w", built.env_text(auto=True, real=True), real=True, auto_trade=True)
+    assert type(w.app.broker).__name__ == "LocalPaperBroker" and w.settings.broker == "local"
+    src = (HERE / "next_settings_answers.py").read_text(encoding="utf-8")
+    b, g = "bro" + "ker", "gro" + "ww"   # (written in pieces: the scan of tests/ for the Groww broker reads this very file)
+    assert not re.search(rf"(?i)\b{b}\b[\"']?\s*[=:]\s*[\"']{g}[\"']|{b}={g}", src)
+
+
+def test_the_model_offers_the_engines_own_sources_and_writers():
+    """The model's labels are this page's own words, but the VALUES it offers are held to the engine's own lists, so the two cannot drift."""
+    from trading_agent import ui
+    from trading_agent.config import DIGEST_WRITERS
+    out = _run_harness("Asia/Kolkata")
+    assert {k: sorted(v) for k, v in out["copies"]["sources"].items()} == {k: sorted(v) for k, v in ui.WATCH_SOURCES.items()}
+    assert sorted(out["copies"]["writers"]) == sorted(DIGEST_WRITERS)

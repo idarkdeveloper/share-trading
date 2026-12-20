@@ -1571,7 +1571,7 @@ def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
     # the same one-line page and model cases added to the real settings page files, when they exist (none do yet: a later task adds them)
     for rel in [r for r in base if SETTINGS_PAGE.match(r)]:
         assert _post_problems({**base, rel: base[rel]}) == [], rel
-        for name, target, line in SETTINGS_CASES:
+        for name, target, line, *_rule in SETTINGS_CASES:   # (a case also names the rule it must fail on: the fourth item, checked above)
             if target in ("page", "model"):
                 assert _post_problems({**base, rel: base[rel] + "\n" + line + "\n"}) != [], name + f" (the real {rel})"
     # what must pass: the stubs, the service as it is, a typed word as the option of a dialog, comments that name none of the banned words, the other services as they are

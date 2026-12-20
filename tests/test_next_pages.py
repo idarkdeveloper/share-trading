@@ -89,7 +89,7 @@ def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     from trading_agent.factor_backtest import INDEX_FUNDS
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
                                           "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json", "deals-feeds.json",
-                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json", "screener.json", "health.json"}
+                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json", "screener.json", "health.json", "settings.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
@@ -101,12 +101,16 @@ def test_every_fixture_holds_only_invented_names_and_no_outside_address():
             if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}) and not ("comparison" in path and value in set(INDEX_FUNDS.values()) | {"NIFTYBEES"}) and not ("scorecard" in path and "nifty" in path and value in set(INDEX_FUNDS.values()) | {"NIFTYBEES"}) and not (key == "investor" and value == "All followed" and path and path[-1] in ("summary", "result")):   # the engine's own label for a backtest of every followed investor (App.start_backtest), under a backtest's summary (and the job record that holds it) only   # the comparison of a luck check names the universe's own index fund (factor_backtest.INDEX_FUNDS) or NIFTYBEES, public funds of the engine's own   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding
                 assert isinstance(value, str) and NAME_KEYS[key].match(value), f"{p.name}: {key}={value!r}"
             if key == "investors" or (key == "who" and isinstance(value, list)):   # a deal's `who` is a list of followed names; an insider row's `who` is the engine's role word ("Director")
+                if p.name == "settings.json" and path[:1] == ("state_hostile",):   # the one followed name that carries markup on purpose (the hostile-text state of the Settings page), in that state only
+                    value = [v for v in value if v != "<img src=x onerror=alert(1)>"]
                 assert all(INVESTOR.match(v) for v in value), f"{p.name}: {key}={value!r}"
             if key == "name" and "holdings" in path:
                 assert COMPANY.match(value), f"{p.name}: holding name {value!r}"
             if key == "company" or (key == "name" and path and path[-1] == "items"):
                 assert COMPANY.match(value), f"{p.name}: company {value!r}"
         for s in _strings(data):
+            if p.name == "settings.json":   # the engine's own refusal of a bad alert address gives an example; that one sentence is the only address-shaped text allowed, in this file only
+                s = s.replace("for example you@example.com", "for example <an address>")
             assert not re.search(r"\S+@\S+\.\S+", s), f"{p.name}: an address-like string {s!r}"
             for m in re.finditer(r"https?://[^\s\"']*", s):
                 host = m.group(0).split("//", 1)[1].split("/")[0]

@@ -1,0 +1,389 @@
+// The Settings page's view model (stage 9, part C). Pure: it picks, words and checks what the engine already says; it never works out a status, a figure or a total the engine
+// supplies, and it never states as fact what the engine did not say. A missing or damaged value reads Not available (an empty optional text reads nothing). Engine text (names, errors,
+// notes, criteria, the stop sentence) is kept exactly as given: every render escapes it, and this file builds no markup of its own. No DOM, no clock of its own (a time is shown with the
+// 'now' it is given), no storage, no network. It names no control for the setting that lets the agent place real orders: that is shown, never changed, from the engine's own flags.
+//   Trading stopped (D1): locks(state, view) gives, for each thing the engine refuses while trading is stopped (switching automatic trading on, Enable, raising the budget, raising
+//     the per-order limit, switching a safeguard to its less safe position, running the check, forgetting seen deals), null when it is allowed or the engine's reason it is not.
+//     When whether trading is stopped is not known (no stop field, a view that is not known), every one of them is unavailable too, with its own words. Lowering, disabling and
+//     switching a safeguard back on are never locked.
+//   A safeguard's "less safe position" is whatever the engine's saved-file rows (safeguards_persisted) say: the row's own on (true: it protects) and on_value (the switch value that
+//     protects). This file holds no table of safeguards.
+//   orderMode, enableCard, budgetCard, safeguards, alerts, watch, emails, checks, readOnly: one view model per card; the *Changes functions turn what the person typed into the keys
+//     one card may send (only what differs from the engine's saved values).
+//   dialogFor(kind, view, detail): the confirmation dialog of each guarded send; typed is the word the person must type, or null; there is never a default value.
+//   outcome(answer, now): the engine's answer (or the shell's failure {status, message, needsWord}) as {tone, text, reread, askWord}.
+(function () {
+  "use strict";
+  //#region registration
+  // The only code in this file that touches the browser's window: it finds the scripts this file uses and puts this file where the others find it.
+  var isNode = typeof module !== "undefined" && module.exports;
+  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
+  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
+  //#endregion registration
+  var F = link("Format", "../components/format.js");
+
+  var NA = F.NA;
+  var RELEASE = "Only python -m trading_agent kill-switch --release, run on the server, undoes this.";
+  var TIMEOUT_MESSAGE = "The engine did not answer in time.";   // the shell's own words for a request that got no answer in time
+
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  // the one place a property is read or written by a name held in a variable: only an own property is read, and a name that could reach the prototype is never written
+  function pull(o, k) { return isObj(o) && typeof k === "string" && has(o, k) ? o[k] : undefined; }
+  function put(o, k, v) { if (keyName(k) !== null) o[k] = v; }
+  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  function isNum(v) { return typeof v === "number" && isFinite(v); }
+  function isBool(v) { return v === true || v === false; }
+  function text(v) { return typeof v === "string" && F.shown(v) !== NA ? v : null; }
+  function freeze(o) { return Object.freeze(o); }
+  function clock(now) { return isNum(now) ? now : null; }
+  function when(iso, now) { return F.isTime(iso) ? F.ist(iso, clock(now)) : null; }
+  function settingsOf(state) { return isObj(state) && isObj(state.settings) ? state.settings : {}; }
+  function yesNo(v) { return v === true ? "Yes" : v === false ? "No" : NA; }
+  function onOff(v) { return v === true ? "On" : v === false ? "Off" : NA; }
+  // a name the engine uses as a key of a save: letters, digits and underscores, starting with a letter (so it can never be a prototype name)
+  function keyName(v) { return typeof v === "string" && /^(?:[a-z])(?:[a-z0-9_])*$/.test(v) ? v : null; }
+
+  // ---- whether trading is stopped, and what that locks ------------------------------------------------------------------------------------
+  // a stop is a record (an object) or a bare yes; only null, nothing or false is "not stopped"
+  function stopped(v) { return v !== null && v !== undefined && v !== false; }
+  // "stopped", "running" or "unknown". Only a state read that has a stop field AND a shell view that is known and not stopped say "running".
+  function stopState(state, view) {
+    if ((isObj(view) && view.halted === true) || (isObj(state) && stopped(state.halt))) return "stopped";
+    if (!isObj(state) || !has(state, "halt") || !isObj(view) || view.known !== true) return "unknown";
+    return "running";
+  }
+  function stopWords(stop, what) {
+    if (stop === "stopped") return "Trading is stopped. " + what + " is refused until it is released on the server.";
+    if (stop === "unknown") return "Whether trading is stopped is not known. " + what + " is unavailable until it is.";
+    return null;
+  }
+  function rowsOf(state) {
+    var s = settingsOf(state);
+    return Array.isArray(s.safeguards_persisted) ? s.safeguards_persisted.filter(isObj) : null;
+  }
+  // the engine marks every safeguard "not known" (on: null) when it could not read the saved settings file
+  function fileUnreadable(state) {
+    var rows = rowsOf(state);
+    return rows !== null && rows.length > 0 && rows.every(function (r) { return r.on === null; });
+  }
+  var UNREADABLE = "The saved settings file could not be read, so this page cannot tell what that would do.";
+  function locksFor(stop, bad) {
+    function lock(what, needsFile) { return stopWords(stop, what) || (needsFile && bad ? UNREADABLE : null); }
+    return freeze({stop: stop, autoOn: lock("Switching automatic trading on", true), enable: lock("Enabling real orders", false), raiseBudget: lock("Raising the budget", false),
+      raiseMaxOrder: lock("Raising the per-order limit", false), safeguardOff: lock("Switching a safeguard off", true), runCheck: lock("Running the pre-market check", false), forget: lock("Forgetting seen deals", false)});
+  }
+  function locks(state, view) { return locksFor(stopState(state, view), fileUnreadable(state)); }
+  // the cards that are given the approvals answer but no settings state know only the shell's view: stopped, running (known and not stopped), or not known
+  function viewLocks(view) { return locksFor(isObj(view) && view.halted === true ? "stopped" : isObj(view) && view.known === true ? "running" : "unknown", false); }
+
+  // ---- real orders: what the engine says about them ----------------------------------------------------------------------------------------
+  // true when any of the engine's flags says real orders can be on; false only when the saved file and the running engine both say no; else null (not known)
+  function realOrders(state) {
+    var s = settingsOf(state), on = isObj(state) ? state.live_orders : undefined;
+    if (s.real_orders_persisted === true || on === true || s.mode === "live") return true;
+    if (fileUnreadable(state)) return null;
+    return s.real_orders_persisted === false && on === false ? false : null;
+  }
+  // would a save of anything leave the saved file armed (automatic trading on AND real orders on)? true or not known: the word REAL is asked for; false only when the file says it is not
+  function armedFile(state) {
+    var s = settingsOf(state);
+    if (s.real_orders_persisted === false || s.auto_trade_persisted === false) return false;
+    return true;
+  }
+
+  // ---- order mode ---------------------------------------------------------------------------------------------------------------------------------
+  function autoLabel(real) {
+    if (real === true) return "Automatic: the agent places REAL orders on Groww by itself";
+    if (real === false) return "Automatic practice: the agent trades practice money";
+    return "Automatic: whether this places real orders is not known";
+  }
+  function autoSub(real) {
+    if (real === true) return "Real money. Saving this asks you to type the word REAL.";
+    if (real === false) return "The agent trades the practice account only.";
+    return "Do not switch this on until it is known whether it places real orders.";
+  }
+  function orderMode(state, view, picked) {
+    var s = settingsOf(state), real = realOrders(state), lk = locks(state, view), bad = fileUnreadable(state);
+    var current = bad ? null : s.auto_trade_persisted === true ? "auto" : s.auto_trade_persisted === false ? "recommend" : null;
+    var pick = picked === "auto" || picked === "recommend" ? picked : current;
+    var options = [{value: "recommend", label: "Recommendations only", sub: "The agent suggests; it places no order by itself."},
+      {value: "auto", label: autoLabel(real), sub: autoSub(real)}];
+    var changed = pick !== null && picked !== undefined && pick !== current;
+    var leaves = pick === "auto" && real !== false;   // the file would be left with automatic trading on and real orders on (or not known to be off)
+    var note = "";
+    if (lk.stop === "stopped") note = "Trading is stopped. Lowering to recommendations only is still allowed.";
+    else if (current === null) note = "The saved setting is not known.";
+    else if (real === true) note = "Real Groww orders are switched on in the saved settings.";
+    var blocked = pick === "auto" && changed && lk.autoOn !== null;
+    return freeze({current: current, picked: pick, real: real, options: options, changed: changed, needsReal: leaves, disabled: freeze({auto: lk.autoOn}), note: note,
+      canSave: changed && !blocked, changes: changed ? {auto_trade: pick === "auto"} : null});
+  }
+
+  // ---- the Enable card ----------------------------------------------------------------------------------------------------------------------------
+  var OFF_LINE = "Live approvals are switched off (LIVE_APPROVAL=false in .env). Turn them on in .env on the server, then restart the watch and the dashboard.";
+  function criteriaOf(card) {
+    var list = isObj(card) && Array.isArray(card.criteria) ? card.criteria : [];
+    return list.filter(isObj).map(function (c) { return {name: text(c.name) || NA, ok: c.ok === true ? true : c.ok === false ? false : null, word: c.ok === true ? "Met" : c.ok === false ? "Not met" : NA, text: text(c.text) || ""}; });
+  }
+  function enableCard(approvals, view) {
+    var lk = viewLocks(view);
+    function card0(state, why) { return freeze({state: state, criteria: [], canEnable: false, canDisable: false, why: why, liveLine: ""}); }
+    if (!isObj(approvals)) return card0("error", "The approvals state could not be read.");
+    if (approvals.on === false) return card0("off", OFF_LINE);
+    if (approvals.on !== true || (approvals.mode !== "dry" && approvals.mode !== "live")) return card0("error", "The approvals state is not understood.");
+    var sc = isObj(approvals.scorecard) ? approvals.scorecard : null, kind = approvals.mode, why = null;
+    if (lk.enable !== null) why = lk.enable;
+    else if (kind === "live") why = "Real orders are already enabled.";
+    else if (approvals.auto_trade !== false) why = approvals.auto_trade === true ? "Automatic trading is on: approvals need it off." : "Whether automatic trading is on is not known.";
+    else if (approvals.live_orders_flag !== true) why = approvals.live_orders_flag === false ? "Real orders are switched off in .env on the server, so there is nothing to enable." : "Whether real orders are switched on is not known.";
+    else if (sc === null || sc.green !== true) {
+      var unmet = criteriaOf(sc).filter(function (c) { return c.ok !== true && c.text !== ""; }).map(function (c) { return c.text; });
+      why = sc === null ? "The paper scorecard is not available." : "The paper scorecard is not green yet" + (unmet.length ? ": " + unmet.join("; ") : ".");
+    }
+    return freeze({state: kind, criteria: criteriaOf(sc), canEnable: why === null, canDisable: approvals.live_enabled === true, why: why === null ? "" : why,
+      liveLine: kind === "live" ? "Real orders are enabled: you approve each one." : "Approvals go to the practice account."});
+  }
+
+  // ---- the budget and the per-order limit ------------------------------------------------------------------------------------------------------------------
+  var GROUPED_WEST = /^[1-9]\d{0,2}(?:[, ]\d{3})+$/;
+  var GROUPED_INDIA = /^[1-9]\d?(?:[, ]\d{2})+[, ]\d{3}$/;
+  // whole rupees, at least 1, typed plain or with Indian or Western commas or spaces: "100000", "1,00,000", "100,000". Anything else (a point, a sign, an exponent, letters) is null.
+  function parseRupees(t) {
+    if (typeof t !== "string") return null;
+    var s = t.trim();
+    if (s === "") return null;
+    var plain = /^[1-9]\d*$/.test(s) ? s : GROUPED_WEST.test(s) || GROUPED_INDIA.test(s) ? s.replace(/[, ]/g, "") : null;
+    if (plain === null || plain.length > 15) return null;
+    var n = Number(plain);
+    return isNum(n) && n >= 1 ? n : null;
+  }
+  // a percent typed plain: above 0 (the engine checks its own upper limit and answers in its own words)
+  function parsePct(t) {
+    if (typeof t !== "string" || !/^\d+(?:\.\d+)?$/.test(t.trim())) return null;
+    var n = Number(t.trim());
+    return isNum(n) && n > 0 ? n : null;
+  }
+  function pendingLine(prefix, at, now) {
+    var t = when(at, now);
+    return prefix + (t === null ? " takes effect at a time that is not known." : " takes effect at " + t + ".");
+  }
+  function limitCheck(typedText, parse, current, lockWords, kind) {
+    var empty = typeof typedText !== "string" || typedText.trim() === "";
+    var none = {ok: false, raise: false, value: null, message: ""};
+    if (empty) return none;
+    var n = parse(typedText);
+    if (n === null) return {ok: false, raise: false, value: null, message: kind === "budget" ? "Enter whole rupees, for example 1,00,000." : "Enter a percent above 0, for example 2.5."};
+    if (!isNum(current)) return {ok: false, raise: false, value: n, message: "The current limit is not known, so a change cannot be sent."};
+    if (n === current) return {ok: false, raise: false, value: n, message: "That is the current limit."};
+    var raise = n > current;
+    if (raise && lockWords !== null) return {ok: false, raise: true, value: n, message: lockWords};
+    return {ok: true, raise: raise, value: n, message: ""};
+  }
+  function budgetCard(approvals, view, typed, now) {
+    var a = isObj(approvals) ? approvals : {}, b = isObj(a.budget) ? a.budget : null, t = isObj(typed) ? typed : {}, lk = viewLocks(view);
+    var shut = a.on === false ? OFF_LINE : a.on !== true ? "The approvals state could not be read." : b === null ? "The budget could not be read." : text(b.unreadable);
+    var bc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.budget, parseRupees, b.budget, lk.raiseBudget, "budget");
+    var pc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.pct, parsePct, b.max_order_pct, lk.raiseMaxOrder, "pct");
+    var known = shut === null, pr = known && isObj(b.pending_raise) ? b.pending_raise : null, pm = known && isObj(b.pending_max_order_raise) ? b.pending_max_order_raise : null;
+    var notes = [];
+    var said = known ? [b.raise_cancelled_note, b.max_order_raise_cancelled_note, b.max_order_raise_note] : [];
+    said.forEach(function (n) { if (text(n) !== null) notes.push(n); });
+    return freeze({
+      available: known, why: shut === null ? "" : shut,
+      budget: known ? F.inr(b.budget) : NA, maxOrder: known ? F.inr(b.max_order) : NA, pct: known && isNum(b.max_order_pct) ? F.number(b.max_order_pct) + "%" : NA,
+      pending: pr !== null ? pendingLine("Raise to " + F.inr(pr.amount), pr.effective_at, now) : null,
+      pendingMaxOrder: pm !== null ? pendingLine("Raise of the per-order limit to " + (isNum(pm.pct) ? F.number(pm.pct) + "%" : NA), pm.effective_at, now) : null,
+      budgetCheck: freeze({ok: bc.ok, raise: bc.raise, amount: bc.value, message: bc.message}), pctCheck: freeze({ok: pc.ok, raise: pc.raise, pct: pc.value, message: pc.message}),
+      cancelRaise: pr !== null, cancelMaxOrderRaise: pm !== null, cancelAmount: pr !== null && isNum(b.budget) ? b.budget : null, cancelPct: pm !== null && isNum(b.max_order_pct) ? b.max_order_pct : null,
+      notes: notes, raiseLocks: freeze({budget: lk.raiseBudget, maxOrder: lk.raiseMaxOrder})
+    });
+  }
+
+  // ---- the safeguards -----------------------------------------------------------------------------------------------------------------------------
+  var MIXED = "Not known (the file reads differently on Windows and Linux)";
+  var UNKNOWN_FILE = "Not known (the saved settings file could not be read)";
+  function safeguards(state, view, picked) {
+    var rows = rowsOf(state), lk = locks(state, view), bad = fileUnreadable(state), pick = isObj(picked) ? picked : {};
+    if (rows === null) return freeze({available: false, rows: [], changes: {}, needsOff: false, needsReal: armedFile(state), disabledOff: lk.safeguardOff, canSave: false, why: "The saved safeguards are not available."});
+    var out = [], changes = {}, count = 0, weakening = [];
+    rows.forEach(function (r) {
+      var env = text(r.env), on = r.on === true ? true : r.on === false ? false : null;
+      var setting = keyName(r.setting), onValue = isBool(r.on_value) ? r.on_value : null;
+      var picked1 = pull(pick, env), want = isBool(picked1) ? picked1 : null;
+      var changed = want !== null && (on === null || want !== on) && setting !== null && onValue !== null;
+      var weaken = changed && want === false;   // moving to the less safe position: the engine's row says it protects now (or not known)
+      if (changed) {
+        put(changes, setting, want ? onValue : !onValue);
+        count++;
+        if (weaken) weakening.push(text(r.label) || env);
+      }
+      out.push(freeze({env: env === null ? NA : env, setting: setting, label: text(r.label) || NA, guards: text(r.guards) || "", on: on, picked: want === null ? on : want, changed: changed,
+        word: on === null ? (bad ? UNKNOWN_FILE : MIXED) : on ? "On" : "Off", tone: on === true ? "none" : "warning", offLock: lk.safeguardOff}));
+    });
+    var needsOff = weakening.length > 0, blocked = needsOff && lk.safeguardOff !== null;
+    return freeze({available: true, rows: out, changes: changes, needsOff: needsOff, needsReal: armedFile(state), disabledOff: lk.safeguardOff, weakening: weakening,
+      canSave: count > 0 && !blocked, why: blocked ? lk.safeguardOff : ""});
+  }
+
+  // ---- the other cards ---------------------------------------------------------------------------------------------------------------------------
+  function savedWord(v) { return v === true ? "Saved" : v === false ? "Not set" : NA; }
+  function plainText(v) { return typeof v === "string" ? v : ""; }
+  // one secret box: a new text replaces it, Remove sends the empty text, nothing typed sends nothing (the saved value is never shown back)
+  function secretChange(changes, key, typedText, remove) {
+    if (remove === true) put(changes, key, "");
+    else if (typeof typedText === "string" && typedText.trim() !== "") put(changes, key, typedText.trim());
+  }
+  function alerts(state) {
+    var s = settingsOf(state), hook = text(s.notify_webhook_url) !== null;
+    return freeze({email: plainText(s.notify_email_to), webhook: has(s, "notify_webhook_url") ? (hook ? "A webhook is saved" : "Not set") : NA,
+      heartbeat: savedWord(s.heartbeat_set), token: savedWord(s.telegram_token_set), chat: savedWord(s.telegram_chat_set),
+      telegramAlerts: isBool(s.telegram_alerts) ? s.telegram_alerts : null, telegramCommands: isBool(s.telegram_commands) ? s.telegram_commands : null, needsReal: armedFile(state)});
+  }
+  function alertsChanges(state, entered) {
+    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {};
+    if (typeof f.email === "string" && f.email.trim() !== plainText(s.notify_email_to)) c.notify_email_to = f.email.trim();
+    secretChange(c, "notify_webhook_url", f.webhook, f.webhookRemove);
+    secretChange(c, "heartbeat_url", f.heartbeat, f.heartbeatRemove);
+    secretChange(c, "telegram_bot_token", f.token, f.tokenRemove);
+    secretChange(c, "telegram_chat_id", f.chat, f.chatRemove);
+    if (isBool(f.telegramAlerts) && f.telegramAlerts !== s.telegram_alerts) c.telegram_alerts = f.telegramAlerts;
+    if (isBool(f.telegramCommands) && f.telegramCommands !== s.telegram_commands) c.telegram_commands = f.telegramCommands;
+    return freeze({changes: c, count: Object.keys(c).length});
+  }
+
+  // the choices of the watch's source and of the emails' summary writer: the labels are this page's own words; a test holds the values to the engine's own lists
+  function opt(value, label) { return freeze({value: value, label: label}); }
+  var SOURCES = freeze({in: freeze([opt("deals", "Bulk + block deals"), opt("bulk", "Bulk deals only"), opt("block", "Block deals only"), opt("insider", "Insider (PIT) filings"), opt("all", "Bulk + block deals and insider filings")]),
+    us: freeze([opt("congress", "Congress trades"), opt("insider", "Insider filings")])});
+  var WRITERS = freeze([opt("claude", "Claude Haiku (default; the rules when it fails)"), opt("auto", "Ollama, then Claude (falls back to the rules)"), opt("ollama", "Ollama only (falls back to the rules)"),
+    opt("rules", "Written by the rules (no AI)"), opt("none", "No summary")]);
+  function optionsOf(table, current) {
+    var list = table.map(function (p) { return {value: p.value, label: p.label}; });
+    if (text(current) !== null && !list.some(function (o) { return o.value === current; })) list.push({value: current, label: current + " (as saved)"});
+    return list;
+  }
+  function investorsOf(s) { return Array.isArray(s.investors) ? s.investors.filter(function (x) { return text(x) !== null; }) : []; }
+  function watch(state) {
+    var s = settingsOf(state), known = pull(SOURCES, s.market) || [];
+    return freeze({investors: investorsOf(s), investorsText: investorsOf(s).join("\n"), source: text(s.watch_source) || NA, sources: optionsOf(known, s.watch_source),
+      bse: isBool(s.bse_deals) ? s.bse_deals : null, flows: isBool(s.flows_breadth) ? s.flows_breadth : null,
+      tradingview: freeze({value: isBool(s.tradingview_screener) ? s.tradingview_screener : null, disabled: s.tradingview_allowed === false,
+        note: s.tradingview_allowed === false ? "Not available here: this copy is set as the server, which never calls TradingView." : ""}), needsReal: armedFile(state)});
+  }
+  function watchChanges(state, entered) {
+    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [];
+    if (typeof f.investors === "string") {
+      var names = f.investors.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x !== ""; });
+      if (names.some(function (n) { return n.indexOf(",") >= 0; })) problems.push("A name cannot contain a comma: the engine reads a comma as the end of a name.");
+      else if (names.join("\n") !== investorsOf(s).join("\n")) c.watch_investors = names.join(",");
+    }
+    if (typeof f.source === "string" && f.source !== s.watch_source) c.watch_source = f.source;
+    if (isBool(f.bse) && f.bse !== s.bse_deals) c.bse_deals = f.bse;
+    if (isBool(f.flows) && f.flows !== s.flows_breadth) c.flows_breadth = f.flows;
+    if (isBool(f.tradingview) && s.tradingview_allowed !== false && f.tradingview !== s.tradingview_screener) c.tradingview_screener = f.tradingview;
+    return freeze({changes: c, count: Object.keys(c).length, problems: problems});
+  }
+  function hhmm(v) { return typeof v === "string" && /^(?:[01]\d|2(?:[0-3])):(?:[0-5])\d$/.test(v) ? v : null; }
+  function emails(state) {
+    var s = settingsOf(state);
+    return freeze({morningOn: isBool(s.digest_morning_on) ? s.digest_morning_on : null, eveningOn: isBool(s.digest_evening_on) ? s.digest_evening_on : null,
+      morning: hhmm(s.digest_morning) || NA, evening: hhmm(s.digest_evening) || NA, writer: text(s.digest_writer) || NA, writers: optionsOf(WRITERS, s.digest_writer),
+      bulletin: isBool(s.digest_bulletin) ? s.digest_bulletin : null, charts: isBool(s.digest_charts) ? s.digest_charts : null,
+      channel: s.digest_channel === true ? "Sent by the watch service on NSE trading days to your email or webhook. They never place an order."
+        : s.digest_channel === false ? "No email address or webhook is set, so nothing is sent. Preview still works." : "", needsReal: armedFile(state)});
+  }
+  function flip(c, saved, entered, name, key) { var v = pull(entered, name); if (isBool(v) && v !== pull(saved, key)) put(c, key, v); }
+  function emailTime(c, problems, saved, entered, name, key) {
+    var v = pull(entered, name);
+    if (typeof v !== "string") return;
+    var t = hhmm(v.trim());
+    if (t === null) problems.push("Enter the " + name + " time as hours and minutes, for example 09:00.");
+    else if (t !== pull(saved, key)) put(c, key, t);
+  }
+  function emailsChanges(state, entered) {
+    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [];
+    flip(c, s, f, "morningOn", "digest_morning_on"); flip(c, s, f, "eveningOn", "digest_evening_on"); flip(c, s, f, "bulletin", "digest_bulletin"); flip(c, s, f, "charts", "digest_charts");
+    emailTime(c, problems, s, f, "morning", "digest_morning"); emailTime(c, problems, s, f, "evening", "digest_evening");
+    if (typeof f.writer === "string" && f.writer !== s.digest_writer) c.digest_writer = f.writer;
+    return freeze({changes: c, count: Object.keys(c).length, problems: problems});
+  }
+  function checks(state, view) {
+    var s = settingsOf(state), lk = locks(state, view);
+    return freeze({claude: isBool(s.integration_claude) ? s.integration_claude : null, runCheck: freeze({available: lk.runCheck === null, why: lk.runCheck || ""}),
+      forget: freeze({available: lk.forget === null, why: lk.forget || ""}), needsReal: armedFile(state)});
+  }
+  function checksChanges(state, entered) {
+    var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {};
+    if (isBool(f.claude) && f.claude !== s.integration_claude) c.integration_claude = f.claude;
+    return freeze({changes: c, count: Object.keys(c).length});
+  }
+
+  // ---- what this page shows and cannot change -------------------------------------------------------------------------------------------------------
+  function readOnly(state) {
+    var s = settingsOf(state), c = isObj(state) && isObj(state.connections) ? state.connections : {}, real = realOrders(state), stop = isObj(state) ? (stopped(state.halt) ? "Stopped" : has(state, "halt") ? "Not stopped" : NA) : NA;
+    var market = s.market === "in" ? "India (NSE)" : s.market === "us" ? "US" : text(s.market) || NA;
+    return [
+      {label: "Real Groww orders", value: onOff(real), how: ".env only: set in the .env file on the server, then restart the watch and the dashboard. No dashboard can change it."},
+      {label: "Market", value: market, how: "Changed on the old dashboard until it is retired."},
+      {label: "Broker", value: text(s.broker) || NA, how: ".env only."},
+      {label: "Groww keys present", value: yesNo(c.groww_credentials), how: ".env only."},
+      {label: "Claude key present", value: yesNo(c.claude), how: ".env only."},
+      {label: "Daily emails can be sent", value: yesNo(s.digest_channel), how: "Needs an email address or webhook (set on the alerts card) and the email key in .env."},
+      {label: "Practice starting cash", value: F.inr(s.paper_starting_cash), how: "Not changed on this page yet."},
+      {label: "Kill switch", value: stop, how: RELEASE}
+    ];
+  }
+
+  // ---- the dialogs of the guarded sends -------------------------------------------------------------------------------------------------------------
+  function row(label, value) { return {label: label, value: value}; }
+  function dialogFor(kind, view, detail) {
+    var d = isObj(detail) ? detail : {}, stop = isObj(view) && view.halted === true;
+    var stopRow = stop ? [row("Trading", "Stopped")] : [];
+    if (kind === "real") return {title: "Let the agent place real orders by itself", body: "Real Groww orders are switched on, so automatic trading would place REAL orders with real money, without asking you each time. Type the word to confirm.", rows: stopRow.concat([row("Order mode", "Automatic: real orders")]), typed: "REAL", confirmLabel: "Save with real orders"};
+    if (kind === "off") return {title: "Switch safeguards off", body: "This moves what is listed below to its less safe position. Type the word to confirm, or leave them on.", rows: (Array.isArray(d.labels) ? d.labels : []).filter(function (l) { return text(l) !== null; }).slice(0, 8).map(function (l) { return row("Switched off", l); }), typed: "OFF", confirmLabel: "Switch off"};
+    if (kind === "enable") return {title: "Enable real orders", body: "From now on approvals you press place REAL orders on Groww, up to the budget. The engine checks every condition again. Type the word to confirm.", rows: stopRow.concat([row("Budget", F.inr(d.budget))]), typed: "ENABLE", confirmLabel: "Enable real orders"};
+    if (kind === "disable") return {title: "Disable real orders", body: "Approvals will go to the practice account again.", rows: stopRow, typed: null, confirmLabel: "Disable"};
+    if (kind === "raise-budget") return {title: "Raise the budget", body: "A raise waits 10 minutes after you confirm before it takes effect. Type the word to confirm.", rows: [row("Now", F.inr(d.current)), row("New budget", F.inr(d.amount))], typed: "RAISE", confirmLabel: "Raise the budget"};
+    if (kind === "raise-max-order") return {title: "Raise the per-order limit", body: "A raise waits 10 minutes after you confirm before it takes effect. Type the word to confirm.", rows: [row("Now", isNum(d.current) ? F.number(d.current) + "%" : NA), row("New limit", isNum(d.pct) ? F.number(d.pct) + "%" : NA)], typed: "RAISE", confirmLabel: "Raise the limit"};
+    if (kind === "run-check") return {title: "Run the pre-market check now", body: "The check reads public services and, only if its Claude step is switched on, makes one tiny paid Claude call. It places no order.", rows: stopRow, typed: null, confirmLabel: "Run the check"};
+    if (kind === "forget") return {title: "Forget seen deals", body: "This clears the deals this dashboard has already seen, the list of past recommendations and the live account curve. The practice account's curve and fills are kept.", rows: stopRow, typed: null, confirmLabel: "Forget"};
+    return null;
+  }
+
+  // ---- the engine's answer -------------------------------------------------------------------------------------------------------------------------------
+  function result(tone, words, reread, askWord) { return freeze({tone: tone, text: words, reread: reread, askWord: askWord === undefined ? null : askWord}); }
+  // the word the engine says a save still needs: exactly one of the two words a save can ask for (the dialogs' own words), else nothing
+  function askedWord(w) { return w === dialogFor("real").typed || w === dialogFor("off").typed ? w : null; }
+  function failed(x) {
+    var asked = askedWord(x.needsWord);
+    if (asked !== null) return result("warning", "The engine asks for " + asked + ": the saved settings are not what this page showed.", true, asked);
+    var words = text(x.message);
+    if (x.status === 0) {
+      if (x.message === TIMEOUT_MESSAGE) return result("warning", "The answer did not arrive in time. The change may have been saved; the page reads the engine again.", true);
+      return result("warning", (words === null ? "The engine could not be reached." : words) + " Whether anything was saved is not known; the page reads the engine again.", true);
+    }
+    return result("loss", words === null ? "The engine refused, without saying why (" + x.status + ")." : words, x.status === 403 || x.status >= 500);
+  }
+  function outcome(x, now) {
+    if (!isObj(x)) return result("warning", "The engine's answer was not understood. The page reads the engine again.", true);
+    if (isNum(x.status) && typeof x.message === "string") return failed(x);
+    if (text(x.warning) !== null) return result("warning", x.warning, true);
+    if (x.ok === true && isObj(x.applied)) return result("profit", "Saved.", true);
+    if (x.ok === true && Array.isArray(x.removed)) return result("profit", x.removed.length > 0 ? "Forgotten: the seen deals and the list of past recommendations." : "There was nothing to forget.", true);
+    if (x.live_enabled === true) return result("profit", "Real orders are enabled: you approve each one.", true);
+    if (x.live_enabled === false) return result("profit", "Real orders are disabled. Approvals go to the practice account.", true);
+    if (x.applied === true) return result("profit", "Saved. The new limit applies now.", true);
+    if (x.applied === false) {
+      var t = when(x.effective_at, now);
+      return result("warning", "The raise is waiting" + (t === null ? "." : " and takes effect at " + t + "."), true);
+    }
+    if (x.started === true) return result("profit", "The check was started.", false);
+    if (x.started === false && x.running === true) return result("warning", "A check is already running.", false);
+    if (typeof x.subject === "string" && typeof x.html === "string") return result("none", "The email preview is ready.", false);
+    return result("warning", "The engine answered, but this page did not understand the answer. It reads the engine again.", true);
+  }
+
+  publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
+    budgetCard: budgetCard, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
+    emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, dialogFor: dialogFor, outcome: outcome}));
+})();

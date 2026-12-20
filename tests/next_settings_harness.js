@@ -373,8 +373,371 @@ check("service: with no words passed, no body carries a confirm field or a typed
   }
 });
 
+
+// ================ task 14: the pure model, against the fixtures the real engine built with fakes =============================================================================
+const fs = require("fs");
+const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
+const SettingsModel = require(path.join(dir, "pages", "settings-model.js"));
+const M = SettingsModel;
+const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "settings.json"), "utf8"));
+const fx = (k) => JSON.parse(JSON.stringify(raw[k]));
+const NOW = Date.parse("2026-12-15T11:00:00+05:30");
+const MARKUP = "<img src=x onerror=alert(1)>";
+const NA = "Not available";
+const RUN = {known: true, halted: false}, STOP = {known: true, halted: true}, UNK = {known: false, halted: false};
+const STATES = Object.keys(raw).filter((k) => k.startsWith("state_"));
+const APPROVALS = Object.keys(raw).filter((k) => k.startsWith("appr_"));
+const ANSWERS = Object.keys(raw).filter((k) => !k.startsWith("state_") && !k.startsWith("appr_") && !["failed_read", "timed_out"].includes(k));
+const viewOf = (st) => (st.halt ? STOP : RUN);
+function strings(v, out) { out = out || []; if (typeof v === "string") out.push(v); else if (Array.isArray(v)) v.forEach((x) => strings(x, out)); else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out)); return out; }
+// the engine's answer in the shape the shell gives a page: the body of a success, or {status, message, needsWord} for a refusal
+function given(a) {
+  if (a.status >= 200 && a.status < 300) return a.body;
+  const w = a.body.needs_word;
+  return {status: a.status, message: a.body.error, needsWord: w === "REAL" || w === "OFF" ? w : null};
+}
+// every model output for one state and one approvals answer, whatever the person has typed (so a rule can be held on all of it)
+function everything(st, ap, view) {
+  const picks = {}; (st && st.settings && Array.isArray(st.settings.safeguards_persisted) ? st.settings.safeguards_persisted : []).forEach((r) => { if (r && typeof r === "object") picks[r.env] = false; });
+  const out = [M.orderMode(st, view), M.orderMode(st, view, "auto"), M.orderMode(st, view, "recommend"), M.enableCard(ap, view), M.budgetCard(ap, view, {budget: "30000", pct: "9"}, NOW), M.budgetCard(ap, view, {budget: "10", pct: "1"}, NOW),
+    M.safeguards(st, view, {}), M.safeguards(st, view, picks), M.alerts(st), M.alertsChanges(st, {email: " x ", webhook: "t", webhookRemove: false, telegramAlerts: true}), M.watch(st), M.watchChanges(st, {investors: "A\nB", source: "all", bse: false}),
+    M.emails(st), M.emailsChanges(st, {morning: "08:15", writer: "rules"}), M.checks(st, view), M.checksChanges(st, {claude: true}), M.readOnly(st), M.locks(st, view)];
+  ["real", "off", "enable", "disable", "raise-budget", "raise-max-order", "run-check", "forget"].forEach((k) => out.push(M.dialogFor(k, view, {labels: ["x"], amount: 5, current: 3, pct: 2, budget: 4})));
+  return out;
+}
+
+check("model: the public functions are exactly these, and the model is frozen", () => {
+  assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "locks", "orderMode", "outcome",
+    "parsePct", "parseRupees", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
+  assert.ok(Object.isFrozen(M));
+  assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
+});
+check("model: no output of any function, for any saved state, holds NaN, undefined, null, Paper trading only, or the real-orders setting's name", () => {
+  for (const s of STATES) for (const a of APPROVALS) for (const view of [RUN, STOP, UNK]) {
+    for (const t of strings(everything(fx(s), fx(a), view))) {
+      assert.ok(!/\bNaN\b|undefined|\bnull\b|\[object|Paper trading only/i.test(t), s + " " + a + ": " + t);
+      assert.ok(!/groww_live_orders/i.test(t), t);
+    }
+  }
+  for (const bad of [undefined, null, 5, "x", [], {}, {settings: 5}, {settings: {safeguards_persisted: "x"}}, {settings: {safeguards_persisted: [null, 5, {}]}}]) for (const ap of [undefined, null, 5, {}, {on: true}, {on: true, mode: "dry", budget: 5}]) {
+    for (const t of strings(everything(bad, ap, undefined).concat(everything(bad, ap, null)))) assert.ok(!/\bNaN\b|undefined|\bnull\b|\[object|Paper trading only/i.test(t), t);
+  }
+});
+check("model: engine text is plain text (no markup is added; a hostile name or sentence comes back exactly as given and nothing else holds a <)", () => {
+  const st = fx("state_hostile"), ap = fx("appr_hostile");
+  const all = strings(everything(st, ap, RUN)).concat(strings(M.enableCard(ap, RUN)));
+  assert.ok(all.some((t) => t.includes(MARKUP)), "the hostile name reaches the output as text");
+  for (const t of all) assert.ok(!t.split(MARKUP).join("").includes("<"), t);
+  const halted = fx("state_halted_hostile");
+  assert.ok(strings(M.readOnly(halted)).every((t) => !t.split(MARKUP).join("").includes("<")));
+  const o = M.outcome(given(raw.save_halted_hostile));
+  assert.ok(o.text.includes(MARKUP) && !o.text.split(MARKUP).join("").includes("<"), o.text);
+  assert.ok(strings(M.dialogFor("off", RUN, {labels: [MARKUP]})).some((t) => t === MARKUP));
+});
+
+// ---- order mode ----
+check("order mode: automatic never reads as practice or paper when real orders are, or may be, on", () => {
+  for (const s of STATES) for (const view of [RUN, STOP, UNK]) {
+    const st = fx(s), m = M.orderMode(st, view), auto = m.options.find((o) => o.value === "auto");
+    assert.ok(!/paper/i.test(auto.label + auto.sub + m.note), s);
+    if (st.settings.real_orders_persisted === true || st.live_orders === true) assert.ok(/REAL orders on Groww by itself/.test(auto.label) && !/practice/i.test(auto.label), s);
+    if (m.real !== false) assert.ok(!/practice/i.test(auto.label + auto.sub), s + " real is not known to be off");
+  }
+  const plain = M.orderMode(fx("state_plain"), RUN);
+  assert.strictEqual(plain.options[1].label, "Automatic practice: the agent trades practice money"); assert.strictEqual(plain.real, false);
+  assert.strictEqual(M.orderMode(fx("state_real_off"), RUN).options[1].label, "Automatic: the agent places REAL orders on Groww by itself");
+  const un = M.orderMode(fx("state_unreadable_env"), RUN);   // the saved file cannot be read: real orders are not known to be off, and the current choice is not known
+  assert.strictEqual(un.real, null); assert.strictEqual(un.current, null); assert.ok(!/practice/i.test(un.options[1].label));
+  // a flag that is missing is never a "no"
+  const st = fx("state_plain"); delete st.live_orders; assert.strictEqual(M.orderMode(st, RUN).real, null);
+  const st2 = fx("state_plain"); st2.settings.mode = "live"; assert.strictEqual(M.orderMode(st2, RUN).real, true);
+});
+check("order mode: the word REAL is needed when the file would be left armed, never asked for needlessly", () => {
+  const re = fx("state_real_off"), pl = fx("state_plain"), ar = fx("state_armed");
+  assert.strictEqual(M.orderMode(re, RUN, "auto").needsReal, true); assert.strictEqual(M.orderMode(re, RUN, "recommend").needsReal, false);
+  assert.strictEqual(M.orderMode(pl, RUN, "auto").needsReal, false);
+  assert.strictEqual(M.orderMode(ar, RUN).needsReal, true); assert.strictEqual(M.orderMode(ar, RUN, "recommend").needsReal, false);
+  assert.deepStrictEqual(M.orderMode(re, RUN, "auto").changes, {auto_trade: true}); assert.strictEqual(M.orderMode(re, RUN).changes, null); assert.strictEqual(M.orderMode(re, RUN, "recommend").changed, false);
+  assert.strictEqual(M.orderMode(fx("state_unreadable_env"), RUN, "auto").needsReal, true);
+});
+check("order mode: while stopped, automatic is unavailable in the engine's words and lowering is still allowed; when not known, it is unavailable too", () => {
+  const SENT = "Trading is stopped. Switching automatic trading on is refused until it is released on the server.";
+  const pl = fx("state_halted");
+  const m = M.orderMode(pl, STOP, "auto"); assert.strictEqual(m.disabled.auto, SENT); assert.strictEqual(m.canSave, false);
+  assert.strictEqual(M.orderMode(pl, RUN).disabled.auto, SENT, "the saved halt record alone stops it");
+  assert.strictEqual(M.orderMode(fx("state_plain"), STOP).disabled.auto, SENT, "the shell's view alone stops it");
+  const armedStopped = fx("state_armed"); armedStopped.halt = fx("state_halted").halt;
+  const low = M.orderMode(armedStopped, STOP, "recommend"); assert.strictEqual(low.canSave, true); assert.deepStrictEqual(low.changes, {auto_trade: false});
+  assert.ok(/Lowering to recommendations only is still allowed/.test(low.note));
+  assert.strictEqual(M.orderMode(fx("state_plain"), UNK, "auto").canSave, false); assert.ok(/not known/.test(M.orderMode(fx("state_plain"), UNK).disabled.auto));
+  assert.strictEqual(M.orderMode(fx("state_plain"), undefined, "auto").canSave, false);
+  const noHalt = fx("state_plain"); delete noHalt.halt; assert.strictEqual(M.orderMode(noHalt, RUN, "auto").canSave, false, "no stop field: not known");
+  assert.strictEqual(M.orderMode(fx("state_plain"), RUN, "auto").canSave, true);
+  assert.strictEqual(M.orderMode(fx("state_unreadable_env"), RUN, "auto").canSave, false);
+});
+
+// ---- the Enable card ----
+check("enable card: it can be pressed only when every condition holds, and the first unmet one is said in the engine's own words", () => {
+  const E = (k, v) => M.enableCard(fx(k), v === undefined ? RUN : v);
+  assert.deepStrictEqual([E("appr_off").state, E("appr_off").why, E("appr_off").canEnable], ["off", "Live approvals are switched off (LIVE_APPROVAL=false in .env). Turn them on in .env on the server, then restart the watch and the dashboard.", false]);
+  const ng = E("appr_dry_not_green"); assert.strictEqual(ng.canEnable, false); assert.strictEqual(ng.why, "The paper scorecard is not green yet: only 3 of 20 practice days so far (invented)");
+  assert.deepStrictEqual(ng.criteria.map((c) => [c.name, c.ok, c.word]), [["Sample check one", true, "Met"], ["Sample check two", false, "Not met"]]);
+  assert.strictEqual(E("appr_dry_green_no_flag").canEnable, false); assert.ok(/switched off in .env/.test(E("appr_dry_green_no_flag").why));
+  const ok = E("appr_dry_green"); assert.deepStrictEqual([ok.state, ok.canEnable, ok.why, ok.canDisable], ["dry", true, "", false]);
+  assert.strictEqual(E("appr_dry_green", STOP).canEnable, false); assert.ok(/^Trading is stopped\. Enabling real orders is refused/.test(E("appr_dry_green", STOP).why));
+  assert.strictEqual(E("appr_dry_green", UNK).canEnable, false); assert.strictEqual(E("appr_dry_green", undefined === 1 ? 0 : null).canEnable, false);
+  const live = E("appr_live"); assert.deepStrictEqual([live.state, live.canEnable, live.canDisable, live.liveLine], ["live", false, true, "Real orders are enabled: you approve each one."]);
+  assert.strictEqual(E("appr_live", STOP).canDisable, true, "disabling is always allowed");
+  for (const bad of [{auto_trade: true}, {auto_trade: undefined}, {live_orders_flag: undefined}, {live_orders_flag: "yes"}, {mode: "LIVE"}, {mode: undefined}, {on: 1}, {scorecard: null}, {scorecard: {green: "true", criteria: []}}, {scorecard: {green: 1}}]) {
+    const a = Object.assign(fx("appr_dry_green"), bad); if ("auto_trade" in bad && bad.auto_trade === undefined) delete a.auto_trade; if ("live_orders_flag" in bad && bad.live_orders_flag === undefined) delete a.live_orders_flag; if ("mode" in bad && bad.mode === undefined) delete a.mode;
+    assert.strictEqual(M.enableCard(a, RUN).canEnable, false, JSON.stringify(bad));
+  }
+  for (const bad of [null, undefined, 5, "x", []]) assert.deepStrictEqual([M.enableCard(bad, RUN).state, M.enableCard(bad, RUN).canEnable], ["error", false]);
+  const wl = fx("appr_dry_green"); wl.auto_trade = true; assert.ok(/Automatic trading is on/.test(M.enableCard(wl, RUN).why));
+});
+
+// ---- the budget and the per-order limit ----
+check("parseRupees: whole rupees with Indian or Western commas or spaces; everything else is refused", () => {
+  const P = M.parseRupees;
+  for (const [t, n] of [["1,00,000", 100000], ["100,000", 100000], ["100000", 100000], ["1 00 000", 100000], ["10,000", 10000], ["12,34,567", 1234567], ["1", 1], ["  5000 ", 5000], ["1,234", 1234], ["99,999", 99999]]) assert.strictEqual(P(t), n, t);
+  for (const t of ["100000.5", "-5", "1e5", "", " ", "0", "00", "007", "1,00,00", "1,0,000", "1,,000", "12,3456", "1,000,00", "١٢٣", "5,", ",500", "abc", "₹5000", "5000 rupees", "NaN", "Infinity", "0x10", "1_000", "99999999999999999", 5, null, undefined, {}, ["5"]]) assert.strictEqual(P(t), null, String(t));
+  assert.strictEqual(M.parsePct("2.5"), 2.5); for (const t of ["0", "-1", "1e1", "", "x", "2,5", ".5", "5%"]) assert.strictEqual(M.parsePct(t), null, t);
+});
+check("budget card: a raise is said by comparing the typed number with the engine's budget; lowering and the current value are not raises", () => {
+  const ap = fx("appr_dry_green"), B = (b, p, v) => M.budgetCard(ap, v === undefined ? RUN : v, {budget: b, pct: p}, NOW);
+  const m = B("", ""); assert.deepStrictEqual([m.budget, m.maxOrder, m.pct, m.pending, m.available, m.budgetCheck.message, m.pctCheck.message], ["₹20,000", "₹1,000", "5%", null, true, "", ""]);
+  assert.deepStrictEqual(B("30,000", "").budgetCheck, {ok: true, raise: true, amount: 30000, message: ""});
+  assert.deepStrictEqual(B("1,00,000", "").budgetCheck, {ok: true, raise: true, amount: 100000, message: ""});
+  assert.deepStrictEqual(B("10000", "").budgetCheck, {ok: true, raise: false, amount: 10000, message: ""});
+  assert.strictEqual(B("20000", "").budgetCheck.ok, false); assert.strictEqual(B("20000", "").budgetCheck.message, "That is the current limit.");
+  assert.deepStrictEqual([B("1.5", "").budgetCheck.ok, B("1.5", "").budgetCheck.message], [false, "Enter whole rupees, for example 1,00,000."]);
+  assert.deepStrictEqual(B("", "8").pctCheck, {ok: true, raise: true, pct: 8, message: ""}); assert.deepStrictEqual(B("", "2").pctCheck, {ok: true, raise: false, pct: 2, message: ""});
+  assert.strictEqual(B("", "25").pctCheck.ok, true, "the engine, not this page, judges the upper limit and answers in its own words");
+  assert.strictEqual(B("", "0").pctCheck.ok, false);
+  // a different engine budget changes the comparison: the page has no number of its own
+  const hi = fx("appr_dry_green"); hi.budget.budget = 50000; assert.strictEqual(M.budgetCard(hi, RUN, {budget: "30000"}, NOW).budgetCheck.raise, false);
+  const none = fx("appr_dry_green"); delete none.budget.budget; const nm = M.budgetCard(none, RUN, {budget: "30000"}, NOW); assert.strictEqual(nm.budgetCheck.ok, false); assert.strictEqual(nm.budget, NA);
+});
+check("budget card: while stopped (or not known) a raise is unavailable in the engine's words and a lowering is not", () => {
+  const ap = fx("appr_dry_green");
+  for (const view of [STOP, UNK, undefined, null]) {
+    const m = M.budgetCard(ap, view, {budget: "30000", pct: "8"}, NOW);
+    assert.strictEqual(m.budgetCheck.ok, false); assert.strictEqual(m.pctCheck.ok, false); assert.strictEqual(m.budgetCheck.raise, true);
+    assert.ok(/^Trading is stopped\. Raising the budget is refused until it is released on the server\.$|^Whether trading is stopped is not known\. Raising the budget is unavailable until it is\.$/.test(m.budgetCheck.message), m.budgetCheck.message);
+    assert.ok(/Raising the per-order limit/.test(m.pctCheck.message));
+    const lower = M.budgetCard(ap, view, {budget: "10000", pct: "2"}, NOW);
+    assert.strictEqual(lower.budgetCheck.ok, view === STOP || view === UNK || view === undefined || view === null ? true : true); assert.strictEqual(lower.pctCheck.ok, true);
+  }
+  assert.strictEqual(M.budgetCard(ap, RUN, {budget: "30000", pct: "8"}, NOW).budgetCheck.ok, true);
+});
+check("budget card: a waiting raise is told with its time and can be cancelled (the engine's own notes pass through); a damaged budget file shows no figure", () => {
+  const m = M.budgetCard(fx("appr_pending_raise"), RUN, {}, NOW);
+  assert.strictEqual(m.pending, "Raise to ₹90,000 takes effect at 11:08 IST."); assert.strictEqual(m.pendingMaxOrder, "Raise of the per-order limit to 8% takes effect at 11:09 IST.");
+  assert.deepStrictEqual([m.cancelRaise, m.cancelMaxOrderRaise, m.cancelAmount, m.cancelPct], [true, true, 20000, 5]);
+  assert.strictEqual(M.budgetCard(fx("appr_pending_raise"), RUN, {}, null).pending, "Raise to ₹90,000 takes effect at 15 Dec 2026, 11:08 IST.");
+  const h = M.budgetCard(fx("appr_halted_cancelled"), STOP, {}, NOW);
+  assert.deepStrictEqual(h.notes, ["A waiting raise to ₹90,000 was cancelled at 15 Dec 11:00 IST because trading was stopped. Ask again after release."]); assert.strictEqual(h.cancelRaise, false); assert.strictEqual(h.pending, null);
+  const d = M.budgetCard(fx("appr_damaged_budget"), RUN, {budget: "5", pct: "1"}, NOW);
+  assert.deepStrictEqual([d.available, d.budget, d.maxOrder, d.pct], [false, NA, NA, NA]); assert.ok(/^The budget file could not be read/.test(d.why)); assert.strictEqual(d.budgetCheck.ok, false); assert.strictEqual(d.pctCheck.ok, false);
+  assert.ok(!strings(d).some((t) => t.includes("₹0")));
+  for (const k of ["appr_off"]) { const o = M.budgetCard(fx(k), RUN, {budget: "5"}, NOW); assert.deepStrictEqual([o.available, o.budgetCheck.ok, o.why], [false, false, M.OFF_LINE]); }
+  for (const bad of [null, undefined, 5]) { const o = M.budgetCard(bad, RUN, {budget: "5"}, NOW); assert.deepStrictEqual([o.available, o.budget, o.budgetCheck.ok], [false, NA, false]); }
+});
+
+// ---- stopped means no new risk ----
+check("stopped: exactly the seven things the engine refuses are unavailable, and nothing else is", () => {
+  const stopped = M.locks(fx("state_halted"), STOP), running = M.locks(fx("state_plain"), RUN);
+  assert.deepStrictEqual(Object.keys(stopped), ["stop", "autoOn", "enable", "raiseBudget", "raiseMaxOrder", "safeguardOff", "runCheck", "forget"]);
+  assert.strictEqual(stopped.stop, "stopped"); assert.strictEqual(running.stop, "running");
+  for (const k of Object.keys(stopped).slice(1)) { assert.ok(/^Trading is stopped\. .+ is refused until it is released on the server\.$/.test(stopped[k]), k); assert.strictEqual(running[k], null, k); }
+  const un = M.locks(fx("state_plain"), UNK); for (const k of Object.keys(un).slice(1)) assert.ok(/^Whether trading is stopped is not known\. .+ is unavailable until it is\.$/.test(un[k]), k);
+  // what stays available while stopped: lowering the budget and the limit, disabling, switching a safeguard back on, every alert, watch, email and check setting, the previews
+  const st = fx("state_alerts_set"); st.halt = fx("state_halted").halt;
+  const sg = M.safeguards(st, STOP, {PRICE_BAND_FILTER: true, GROWW_SELL_T1: true});   // both are off now: the picks switch them back on (the T1 guard's safe value is false)
+  assert.deepStrictEqual([sg.canSave, sg.needsOff, sg.changes], [true, false, {price_band_filter: true, groww_sell_t1: false}]);
+  const off = M.safeguards(st, STOP, {ASM_GSM_FILTER: false}); assert.deepStrictEqual([off.canSave, off.needsOff, off.why], [false, true, stopped.safeguardOff]);
+  const both = M.safeguards(st, STOP, {ASM_GSM_FILTER: false, PRICE_BAND_FILTER: true}); assert.strictEqual(both.canSave, false, "one refused change keeps the whole card from sending");
+  assert.strictEqual(M.alertsChanges(st, {telegramAlerts: false}).count, 1); assert.strictEqual(M.checksChanges(st, {claude: true}).count, 1); assert.strictEqual(M.emailsChanges(st, {writer: "rules"}).count, 1); assert.strictEqual(M.watchChanges(st, {bse: false}).count, 1);
+  assert.strictEqual(M.checks(st, STOP).runCheck.available, false); assert.strictEqual(M.checks(st, STOP).forget.available, false); assert.strictEqual(M.checks(fx("state_plain"), RUN).runCheck.available, true);
+  assert.strictEqual(M.checks(st, STOP).runCheck.why, stopped.runCheck);
+  const ap = fx("appr_live"); assert.strictEqual(M.enableCard(ap, STOP).canDisable, true); assert.strictEqual(M.budgetCard(ap, STOP, {budget: "5000", pct: "1"}, NOW).budgetCheck.ok, true);
+  assert.notStrictEqual(M.dialogFor("disable", STOP), null);
+});
+check("stopped: the stop record in the saved state, or in the shell's view, either one stops; neither one known is not running", () => {
+  assert.strictEqual(M.stopState(fx("state_halted"), RUN), "stopped"); assert.strictEqual(M.stopState(fx("state_plain"), STOP), "stopped");
+  assert.strictEqual(M.stopState(fx("state_plain"), RUN), "running"); assert.strictEqual(M.stopState(fx("state_plain"), UNK), "unknown");
+  assert.strictEqual(M.stopState(fx("state_plain"), undefined), "unknown"); assert.strictEqual(M.stopState(undefined, RUN), "unknown"); assert.strictEqual(M.stopState({}, RUN), "unknown");
+  for (const v of [true, 1, "yes", {}]) assert.strictEqual(M.stopState({halt: v}, RUN), "stopped", String(v));
+  for (const v of [{halted: "false"}, {known: "true", halted: false}, {known: 1}]) assert.strictEqual(M.stopState(fx("state_plain"), v), "unknown");
+});
+
+// ---- the safeguards ----
+check("safeguards: rows come from the saved-file rows only, 'not known' is said, and the less safe position is the engine's own", () => {
+  const sg = M.safeguards(fx("state_plain"), RUN, {});
+  assert.strictEqual(sg.rows.length, 8); assert.deepStrictEqual(sg.rows.map((r) => r.env), fx("state_plain").settings.safeguards_persisted.map((r) => r.env));
+  assert.deepStrictEqual(sg.rows.map((r) => r.word), ["On", "On", "On", "On", "On", "Off", "On", "On"]);   // the GTT stop-loss is off by default
+  assert.deepStrictEqual([sg.changes, sg.needsOff, sg.canSave], [{}, false, false]);
+  // the memory's own copy of a setting is never read: change it, the rows do not move
+  const st = fx("state_plain"); st.settings.price_band_filter = false; assert.strictEqual(M.safeguards(st, RUN, {}).rows[0].word, "On");
+  const mixed = M.safeguards(fx("state_mixed"), RUN, {}).rows[0];
+  assert.deepStrictEqual([mixed.on, mixed.word, mixed.tone], [null, "Not known (the file reads differently on Windows and Linux)", "warning"]);
+  assert.deepStrictEqual(M.safeguards(fx("state_mixed"), RUN, {PRICE_BAND_FILTER: false}).needsOff, true);   // not known to be on: switching it off needs the word
+  const back = M.safeguards(fx("state_mixed"), RUN, {PRICE_BAND_FILTER: true}); assert.deepStrictEqual([back.needsOff, back.canSave, back.changes], [false, true, {price_band_filter: true}]);
+  // the engine's own on_value decides the written value: the T1 guard protects at false
+  const t1 = M.safeguards(fx("state_plain"), RUN, {GROWW_SELL_T1: false}); assert.deepStrictEqual([t1.changes, t1.needsOff], [{groww_sell_t1: true}, true]);
+  const t1on = M.safeguards(fx("state_alerts_set"), RUN, {GROWW_SELL_T1: true}); assert.deepStrictEqual([t1on.changes, t1on.needsOff], [{groww_sell_t1: false}, false]);
+  // changing an on_value in the rows changes what is written (nothing is copied here)
+  const odd = fx("state_plain"); odd.settings.safeguards_persisted[0].on_value = false; assert.deepStrictEqual(M.safeguards(odd, RUN, {PRICE_BAND_FILTER: false}).changes, {price_band_filter: true});
+  // a pick that changes nothing sends nothing; an off row switched off is no change; picks of other types are ignored
+  assert.deepStrictEqual(M.safeguards(fx("state_plain"), RUN, {PRICE_BAND_FILTER: true, GROWW_GTT_STOPS: false, ASM_GSM_FILTER: "no", NOT_A_ROW: false}).changes, {});
+  assert.deepStrictEqual(M.safeguards(fx("state_plain"), RUN, {GROWW_GTT_STOPS: true}).changes, {groww_gtt_stops: true});
+  const un = M.safeguards(fx("state_unreadable_env"), RUN, {PRICE_BAND_FILTER: false});
+  assert.ok(un.rows.every((r) => r.word === "Not known (the saved settings file could not be read)")); assert.strictEqual(un.canSave, false); assert.ok(/could not be read/.test(un.why));
+  for (const bad of [{settings: {}}, {}, null, undefined]) assert.deepStrictEqual([M.safeguards(bad, RUN, {}).available, M.safeguards(bad, RUN, {}).rows.length, M.safeguards(bad, RUN, {}).canSave], [false, 0, false]);
+  const evil = fx("state_plain"); evil.settings.safeguards_persisted[0].setting = "__proto__"; const e = M.safeguards(evil, RUN, {PRICE_BAND_FILTER: false}); assert.deepStrictEqual(e.changes, {}); assert.strictEqual(Object.getPrototypeOf(e.changes), Object.prototype);
+});
+check("safeguards: every key a card change names is a key the service lets that card send", () => {
+  const Svc = SettingsService.CARD_KEYS;
+  for (const s of STATES) {
+    const rows = fx(s).settings.safeguards_persisted; assert.strictEqual(rows.length, 8, s);
+    for (const r of rows) assert.ok(Svc.safeguards.includes(r.setting), r.setting);
+  }
+  const st = fx("state_plain"), picks = {}; st.settings.safeguards_persisted.forEach((r) => { picks[r.env] = r.on === false; });
+  assert.ok(Object.keys(M.safeguards(st, RUN, picks).changes).every((k) => Svc.safeguards.includes(k)));
+  const all = {telegramAlerts: false, telegramCommands: true, email: "a", webhook: "w", heartbeat: "h", token: "t", chat: "c"};
+  assert.ok(Object.keys(M.alertsChanges(st, all).changes).every((k) => Svc.alerts.includes(k)));
+  assert.ok(Object.keys(M.watchChanges(st, {investors: "A", source: "all", bse: false, flows: false, tradingview: true}).changes).every((k) => Svc.watch.includes(k)));
+  assert.ok(Object.keys(M.emailsChanges(st, {morningOn: true, eveningOn: true, morning: "08:00", evening: "16:00", writer: "none", bulletin: false, charts: false}).changes).every((k) => Svc.emails.includes(k)));
+  assert.ok(Object.keys(M.checksChanges(st, {claude: true}).changes).every((k) => Svc.checks.includes(k)));
+});
+check("the watch sources and the email writers this page offers are the engine's own values", () => {
+  assert.deepStrictEqual(M.SOURCES.in.map((p) => p.value).sort(), ["all", "block", "bulk", "deals", "insider"]); assert.deepStrictEqual(M.SOURCES.us.map((p) => p.value).sort(), ["congress", "insider"]);
+  assert.deepStrictEqual(M.WRITERS.map((p) => p.value).sort(), ["auto", "claude", "none", "ollama", "rules"]);
+  assert.ok(!M.watch(fx("state_plain")).sources.some((o) => /as saved/.test(o.label)));
+  const odd = fx("state_plain"); odd.settings.watch_source = "weird"; assert.ok(M.watch(odd).sources.some((o) => o.value === "weird" && /as saved/.test(o.label)));
+});
+
+// ---- the other cards ----
+check("alerts: a secret is 'Saved' or 'Not set' and never shown back; the webhook's address is never shown; Remove sends an empty text; a box left empty sends nothing", () => {
+  const st = fx("state_alerts_set"), a = M.alerts(st);
+  assert.deepStrictEqual([a.webhook, a.heartbeat, a.token, a.chat, a.telegramAlerts, a.telegramCommands], ["A webhook is saved", "Saved", "Saved", "Saved", true, true]);
+  for (const t of strings(everything(st, fx("appr_live"), RUN))) assert.ok(!/hooks\.example|beat\.example|sample-chat|sample-not-a-token/.test(t), t);
+  const p = M.alerts(fx("state_plain")); assert.deepStrictEqual([p.webhook, p.heartbeat, p.token, p.chat, p.email], ["Not set", "Not set", "Not set", "Not set", ""]);
+  assert.deepStrictEqual(M.alertsChanges(st, {webhookRemove: true, tokenRemove: true, heartbeatRemove: true, chatRemove: true}).changes, {notify_webhook_url: "", telegram_bot_token: "", heartbeat_url: "", telegram_chat_id: ""});
+  assert.deepStrictEqual(M.alertsChanges(st, {webhook: "  new  ", token: "", chat: "   ", heartbeat: undefined}).changes, {notify_webhook_url: "new"});
+  assert.deepStrictEqual(M.alertsChanges(st, {}).changes, {}); assert.deepStrictEqual(M.alertsChanges(st, undefined).changes, {});
+  assert.deepStrictEqual(M.alertsChanges(st, {telegramAlerts: true, telegramCommands: true}).changes, {}, "same as saved: nothing");
+  assert.deepStrictEqual(M.alertsChanges(st, {telegramAlerts: "false", email: 5}).changes, {});
+  const bad = M.alerts(fx("state_bad_email")); assert.strictEqual(bad.email, "not-an-email");   // an old value is shown as saved (the engine never judges a saved value again)
+  assert.deepStrictEqual(M.alertsChanges(fx("state_bad_email"), {email: "not-an-email"}).changes, {});
+  assert.deepStrictEqual(M.alertsChanges(fx("state_bad_email"), {email: ""}).changes, {notify_email_to: ""});
+});
+check("watch: investors one per line, sent as a comma list; TradingView is off and explained when it is not allowed; a name with a comma is refused", () => {
+  const st = fx("state_plain"), w = M.watch(st);
+  assert.deepStrictEqual([w.investors, w.investorsText, w.source, w.bse, w.flows, w.tradingview.disabled], [["Sample Investor One", "Sample Investor Two"], "Sample Investor One\nSample Investor Two", "deals", true, true, false]);
+  assert.deepStrictEqual(M.watchChanges(st, {investors: "Sample Investor One\n\n  Sample Investor Three \r\nX"}).changes, {watch_investors: "Sample Investor One,Sample Investor Three,X"});
+  assert.deepStrictEqual(M.watchChanges(st, {investors: "Sample Investor One\nSample Investor Two"}).changes, {});
+  const c = M.watchChanges(st, {investors: "A, B"}); assert.deepStrictEqual([c.changes, c.problems.length], [{}, 1]);
+  const tv = fx("state_alerts_set"), t = M.watch(tv).tradingview; assert.deepStrictEqual([t.disabled, /Not available here/.test(t.note)], [true, true]);
+  assert.deepStrictEqual(M.watchChanges(tv, {tradingview: true}).changes, {});
+  assert.deepStrictEqual(M.watchChanges(st, {tradingview: true, source: "all"}).changes, {tradingview_screener: true, watch_source: "all"});
+  const none = fx("state_plain"); delete none.settings.investors; assert.deepStrictEqual(M.watch(none).investors, []);
+});
+check("emails and checks: times are HH:MM or Not available; a bad time is a problem, not a change; nothing is invented", () => {
+  const st = fx("state_alerts_set"), e = M.emails(st);
+  assert.deepStrictEqual([e.morningOn, e.eveningOn, e.morning, e.evening, e.writer], [true, true, "09:00", "15:45", "claude"]);
+  assert.deepStrictEqual(M.emailsChanges(st, {morning: "08:30", evening: " 16:00 ", morningOn: false, writer: "rules", bulletin: false, charts: true}).changes.digest_morning, "08:30");
+  const bad = M.emailsChanges(st, {morning: "25:00", evening: "9"}); assert.deepStrictEqual([bad.changes, bad.problems.length], [{}, 2]);
+  assert.deepStrictEqual(M.emailsChanges(st, {morning: "09:00", writer: "claude", morningOn: true}).changes, {});
+  const gone = fx("state_plain"); delete gone.settings.digest_morning; delete gone.settings.digest_charts; assert.deepStrictEqual([M.emails(gone).morning, M.emails(gone).charts], [NA, null]);
+  assert.strictEqual(M.emails(fx("state_plain")).channel === "" || typeof M.emails(fx("state_plain")).channel === "string", true);
+  assert.deepStrictEqual(M.checksChanges(st, {claude: false}).changes, {}); assert.deepStrictEqual(M.checksChanges(st, {claude: true}).changes, {integration_claude: true});
+});
+check("every card says the word REAL is needed for any save only when the saved file is armed or not known to be safe", () => {
+  for (const [k, want] of [["state_armed", true], ["state_plain", false], ["state_real_off", false], ["state_unreadable_env", false]]) {
+    const st = fx(k);
+    for (const m of [M.alerts(st), M.watch(st), M.emails(st), M.checks(st, RUN), M.safeguards(st, RUN, {})]) assert.strictEqual(m.needsReal, want, k);
+  }
+  const unknown = fx("state_plain"); delete unknown.settings.auto_trade_persisted; delete unknown.settings.real_orders_persisted;
+  assert.strictEqual(M.alerts(unknown).needsReal, true, "not known: asked for");
+});
+check("read-only rows: real orders are shown with the engine's flags and never as a control; the kill switch says how it is released", () => {
+  const rows = M.readOnly(fx("state_real_off")), by = (l) => rows.find((r) => r.label === l);
+  assert.deepStrictEqual(rows.map((r) => Object.keys(r).join()), rows.map(() => "label,value,how"));
+  assert.strictEqual(by("Real Groww orders").value, "On"); assert.ok(/No dashboard can change it/.test(by("Real Groww orders").how));
+  assert.strictEqual(M.readOnly(fx("state_plain")).find((r) => r.label === "Real Groww orders").value, "Off");
+  assert.strictEqual(M.readOnly(fx("state_unreadable_env")).find((r) => r.label === "Real Groww orders").value, NA);
+  assert.strictEqual(by("Kill switch").value, "Not stopped"); assert.strictEqual(M.readOnly(fx("state_halted")).find((r) => r.label === "Kill switch").value, "Stopped");
+  assert.ok(/kill-switch --release/.test(by("Kill switch").how)); assert.ok(/stage|yet/.test(by("Practice starting cash").how)); assert.strictEqual(by("Practice starting cash").value, "₹80,000");
+  assert.deepStrictEqual([by("Market").value, by("Groww keys present").value, by("Claude key present").value], ["India (NSE)", "No", "Yes"]);
+  assert.strictEqual(M.readOnly(null).every((r) => !/NaN|undefined|null/.test(r.value)), true);
+  const r5 = M.readOnly({halt: null}); assert.strictEqual(r5.find((x) => x.label === "Real Groww orders").value, NA);
+});
+
+// ---- the dialogs ----
+check("dialogs: the typed word is one of the four or none, never a default, and no dialog holds a value or a Stop opt-out", () => {
+  const want = {real: "REAL", off: "OFF", enable: "ENABLE", "raise-budget": "RAISE", "raise-max-order": "RAISE", disable: null, "run-check": null, forget: null};
+  for (const view of [RUN, STOP, UNK, undefined]) for (const k of Object.keys(want)) {
+    const d = M.dialogFor(k, view, {labels: ["The price-band filter"], amount: 30000, current: 20000, pct: 8, budget: 20000});
+    assert.deepStrictEqual(Object.keys(d).sort(), ["body", "confirmLabel", "rows", "title", "typed"], k);
+    assert.strictEqual(d.typed, want[k], k); assert.ok(d.title && d.body && d.confirmLabel);
+    for (const key of ["value", "default", "defaultValue", "emergency", "prefill", "initial"]) assert.ok(!(key in d), k + " " + key);
+    assert.ok(Array.isArray(d.rows) && d.rows.every((r) => Object.keys(r).join() === "label,value" && r.label && r.value), k);
+    assert.ok(!strings(d).some((t) => t === d.typed && d.typed !== null && t !== d.typed) && !d.rows.some((r) => r.value === d.typed), "the word is not written as a row (nothing to copy)");
+  }
+  assert.strictEqual(M.dialogFor("unknown-kind", RUN), null); assert.strictEqual(M.dialogFor(undefined, RUN), null); assert.strictEqual(M.dialogFor("constructor", RUN), null);
+  const r = M.dialogFor("raise-budget", RUN, {amount: 100000, current: 20000}); assert.deepStrictEqual(r.rows, [{label: "Now", value: "₹20,000"}, {label: "New budget", value: "₹1,00,000"}]);
+  assert.ok(/10 minutes/.test(r.body));
+  assert.ok(/REAL orders|real orders/i.test(M.dialogFor("real", RUN).body)); assert.ok(!/paper|practice only/i.test(M.dialogFor("real", RUN).body));
+  const off = M.dialogFor("off", RUN, {labels: ["a", "b", MARKUP, "", 5, null]}); assert.deepStrictEqual(off.rows.map((x) => x.value), ["a", "b", MARKUP]);
+  assert.strictEqual(M.dialogFor("off", RUN, {labels: new Array(20).fill("x")}).rows.length, 8);
+  assert.deepStrictEqual(M.dialogFor("off", RUN, {labels: "x"}).rows, []); assert.deepStrictEqual(M.dialogFor("off", RUN, null).rows, []);
+});
+
+// ---- the engine's answers ----
+check("outcome: the engine's own words, the word it asks for, and what a timeout means", () => {
+  const O = (k) => M.outcome(given(raw[k]), NOW);
+  assert.deepStrictEqual(O("save_needs_real"), {tone: "warning", text: "The engine asks for REAL: the saved settings are not what this page showed.", reread: true, askWord: "REAL"});
+  assert.deepStrictEqual(O("save_needs_off"), {tone: "warning", text: "The engine asks for OFF: the saved settings are not what this page showed.", reread: true, askWord: "OFF"});
+  for (const k of ["save_halted_auto", "save_halted_off", "enable_halted", "budget_halted", "max_halted", "run_halted", "forget_halted"]) { const o = O(k); assert.deepStrictEqual([o.tone, o.reread, o.askWord], ["loss", true, null], k); assert.strictEqual(o.text, raw[k].body.error, k); }
+  for (const k of ["save_bad_email", "save_bad_webhook", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "budget_raise_no_word", "max_over_20"]) { const o = O(k); assert.deepStrictEqual([o.tone, o.reread, o.askWord], ["loss", false, null], k); assert.strictEqual(o.text, raw[k].body.error, k); }
+  assert.deepStrictEqual(M.outcome(raw.timed_out.__error), {tone: "warning", text: "The answer did not arrive in time. The change may have been saved; the page reads the engine again.", reread: true, askWord: null});
+  const f = M.outcome(raw.failed_read.__error); assert.deepStrictEqual([f.tone, f.reread, f.text], ["loss", true, "The engine answered with an error (500)."]);
+  const nw = M.outcome({status: 400, message: "m", needsWord: "ENABLE"}); assert.strictEqual(nw.askWord, null, "only REAL and OFF are asked for"); assert.strictEqual(M.outcome({status: 400, message: "m", needsWord: "real"}).askWord, null);
+  const down = M.outcome({status: 0, message: "Could not reach the engine.", needsWord: null}); assert.deepStrictEqual([down.tone, down.reread, /Whether anything was saved is not known/.test(down.text)], ["warning", true, true]);
+  assert.deepStrictEqual(M.outcome({status: 400, message: "", needsWord: null}).text, "The engine refused, without saying why (400).");
+});
+check("outcome: success is said only from what the engine sent", () => {
+  const O = (k) => M.outcome(given(raw[k]), NOW), t = (k) => O(k).text;
+  assert.deepStrictEqual(O("save_ok"), {tone: "profit", text: "Saved.", reread: true, askWord: null}); assert.strictEqual(t("save_off_ok"), "Saved."); assert.strictEqual(t("save_halted_lower"), "Saved.");
+  assert.deepStrictEqual([O("save_warning").tone, O("save_warning").reread, O("save_warning").text], ["warning", true, raw.save_warning.body.warning]);
+  assert.strictEqual(t("enable_ok"), "Real orders are enabled: you approve each one."); assert.strictEqual(t("disable_ok"), "Real orders are disabled. Approvals go to the practice account."); assert.strictEqual(t("disable_halted"), t("disable_ok"));
+  assert.strictEqual(t("budget_lower"), "Saved. The new limit applies now."); assert.strictEqual(t("max_ok"), "Saved. The new limit applies now.");
+  assert.deepStrictEqual([O("budget_raise_ok").tone, O("budget_raise_ok").text], ["warning", "The raise is waiting and takes effect at 11:10 IST."]); assert.strictEqual(t("max_raise_ok"), "The raise is waiting and takes effect at 11:10 IST.");
+  assert.strictEqual(M.outcome(given(raw.budget_raise_ok), null).text, "The raise is waiting and takes effect at 15 Dec 2026, 11:10 IST.");
+  assert.deepStrictEqual([O("run_started").text, O("run_started").reread], ["The check was started.", false]); assert.deepStrictEqual([O("run_running").tone, O("run_running").text], ["warning", "A check is already running."]);
+  assert.deepStrictEqual([O("preview_morning").text, O("preview_morning").reread], ["The email preview is ready.", false]); assert.strictEqual(t("forget_ok"), "Forgotten: the seen deals and the list of past recommendations.");
+  assert.strictEqual(M.outcome({ok: true, removed: []}).text, "There was nothing to forget."); assert.ok(O("preview_busy").tone === "loss" && O("preview_busy").text === raw.preview_busy.body.error);
+  // an answer that says none of this is never a success
+  for (const x of [{}, {ok: false}, {ok: true}, {applied: "yes"}, {live_enabled: "true"}, {started: 1}, [], "ok", 5, null, undefined, {ok: true, applied: 5}, {subject: "s"}]) { const o = M.outcome(x); assert.deepStrictEqual([o.tone, o.reread], ["warning", true], JSON.stringify(x)); assert.ok(/not understood|did not understand/.test(o.text)); }
+  assert.strictEqual(M.outcome({live_enabled: true, warning: "careful"}).tone, "warning");
+});
+check("outcome: every answer the engine can give this page is understood, and every output is frozen", () => {
+  for (const k of ANSWERS) { const o = M.outcome(given(raw[k]), NOW); assert.ok(Object.isFrozen(o), k); assert.ok(!/not understood|did not understand/.test(o.text), k + ": " + o.text); assert.ok(typeof o.text === "string" && o.text !== "", k); }
+});
+check("the model does not keep or change what it is given, and gives frozen answers", () => {
+  const st = fx("state_alerts_set"), ap = fx("appr_pending_raise"), before = JSON.stringify([st, ap]);
+  everything(st, ap, STOP); everything(st, ap, RUN);
+  assert.strictEqual(JSON.stringify([st, ap]), before);
+  for (const f of [M.orderMode(st, RUN), M.enableCard(ap, RUN), M.budgetCard(ap, RUN, {}, NOW), M.safeguards(st, RUN, {}), M.alerts(st), M.watch(st), M.emails(st), M.checks(st, RUN), M.locks(st, RUN)]) assert.ok(Object.isFrozen(f));
+});
+check("the saved settings of every state hold the engine's own safeguard rows (the model's only source), in the engine's order", () => {
+  for (const s of STATES) assert.deepStrictEqual(fx(s).settings.safeguards_persisted.map((r) => r.env), ["PRICE_BAND_FILTER", "ASM_GSM_FILTER", "RESULTS_BLACKOUT_FILTER", "PLEDGE_FILTER", "INTEGRATION_CHECK", "GROWW_GTT_STOPS", "GROWW_SELL_T1", "GROWW_DDPI_CONFIRMED"], s);
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
-  console.log(JSON.stringify({n, failures}));
+  console.log(JSON.stringify({n, failures, copies: {sources: {in: M.SOURCES.in.map((p) => p.value), us: M.SOURCES.us.map((p) => p.value)}, writers: M.WRITERS.map((p) => p.value)}}));
 })();

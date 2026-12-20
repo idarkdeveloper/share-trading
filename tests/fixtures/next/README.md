@@ -389,3 +389,36 @@ To rebuild it on purpose: `python -m tests.next_health_answers`.
 | `unknown_status`, `fields_missing` | HAND-MADE variants of `healthy`, each carrying `__variant`: a status word a newer engine might send (`quarantined`, `paused`), and answers with fields the engine normally sends removed |
 
 What the engine does not supply, so the page shows "Not available" or nothing: a time of last success for a source that never ran, a day brake figure when the brake cannot be measured, a token's age in a word the page could not make (it uses the engine's `age`).
+
+## The Settings fixture (`settings.json`, stage 9 part C)
+
+One file, three kinds of key, all read from the real engine over fakes (`tests/next_settings_answers.py`; rebuilt on purpose with `python -m tests.next_settings_answers`). Each key is built on a state folder of its own with a
+real saved `.env` written for the state, a fixed clock (Tuesday 15 Dec 2026, 11:00 IST), the NSE holiday list saved (never fetched), a practice broker (never "groww": a state that needs "real orders are on" writes an
+invented saved-token line, so the saved file reads as the Groww one, and patches the app's own "use Groww" answer), the paper scorecard replaced by a fixed invented one, and trip-wires on every Groww client, the AI and the kill
+switch (a stop is a `HALT` file written the way the engine reads it). `tests/test_next_settings.py` rebuilds the file and compares it to the last digit (`tests/next_fixture_compare.py`), on any date, with the network guard on.
+A temp folder in an engine text is written as `state`.
+
+- `state_*`: `GET /api/state` cut to `now`, `halt`, `day_brake`, `live_orders`, `settings` (with `real_orders_persisted`, `auto_trade_persisted` and the eight `safeguards_persisted` rows the engine reads from the saved file)
+  and `connections`.
+- `appr_*`: `GET /api/approvals` (`live_approval.api_state`).
+- the rest: ONE request each through the real server handler on 127.0.0.1, as `{status, body}`: the handler's own JSON (an error is `{"error", "needs_word"?}`). The preview is the offline sample's email, with the engine's own
+  "Unavailable" sections; the pre-market check's thread is a stand-in that does nothing (the real check reads outside services).
+- `failed_read`, `timed_out`: HAND-MADE (each carries `__variant`): the shell's own failed-read and timed-out shapes.
+
+| key | what it is |
+|---|---|
+| `state_plain` | recommendations only, real orders off in the saved file; two followed investors; every safeguard as the engine defaults it (the GTT stop-loss is off by default) |
+| `state_real_off` | real orders on in the saved file, automatic trading off (`real_orders_persisted` true, `mode` live) |
+| `state_armed` | both on: the saved file would place real orders by itself |
+| `state_halted` | `state/HALT` written: `halt` holds the engine's stop sentence |
+| `state_mixed` | `PRICE_BAND_FILTER` written in two cases that disagree: the safeguard reads `on: null` (the file reads differently on Windows and Linux) |
+| `state_unreadable_env` | the saved file cannot be read (a folder here): every safeguard is `on: null`, the two order flags fall back to memory |
+| `state_bad_email` | an old `NOTIFY_EMAIL_TO` that is not an address (a saved value is never judged again) |
+| `state_alerts_set` | a webhook, a Telegram token and chat and a heartbeat saved (the engine sends only `*_set` flags for the secrets), the price-band filter and the T1 guard in their less safe positions, TradingView not allowed |
+| `state_hostile`, `state_halted_hostile` | markup in a followed investor's name, and in the stop's author |
+| `appr_off`, `appr_dry_not_green`, `appr_dry_green_no_flag`, `appr_dry_green`, `appr_live` | approvals off; a scorecard not green; green but real orders switched off; green and everything met; real orders enabled |
+| `appr_pending_raise`, `appr_halted_cancelled`, `appr_damaged_budget`, `appr_hostile` | a waiting raise of the budget and of the per-order limit; a raise the engine cancelled because of the stop (its note); an unreadable budget file (`unreadable`, `buys_off`); markup in the scorecard's words |
+| `save_*` | a settings save: ok, needing REAL, needing OFF, with OFF, refused while stopped (switching automatic on, switching a filter off), allowed while stopped (lowering), a bad address, a webhook that is not https, the file saved but memory not (`warning`) |
+| `enable_*`, `disable_*` | Enable real orders: ok, no word, scorecard not green, automatic trading on, real orders off in `.env`, stopped; Disable (always allowed) |
+| `budget_*`, `max_*` | lowering, raising without the word, raising with it (waiting, `applied: false`), refused while stopped (raise), allowed while stopped (lower); the per-order limit over its cap |
+| `run_*`, `preview_*`, `forget_*` | the pre-market check: started, already running, refused while stopped; the offline sample's email preview and a preview already being built (409); forgetting seen deals, refused while stopped |
