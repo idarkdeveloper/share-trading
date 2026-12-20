@@ -912,7 +912,6 @@ const SETTINGS_NAME_OK = /^(?:services\/settings-service\.js|pages\/settings[^/]
 const settingsWords = (text) => Array.from(text.matchAll(/(["'])(REAL|OFF|ENABLE|RAISE)\1/g));
 const SETTINGS_ALLOWED = {
   "pages/settings.js": [["block", "ask: function (options) { return parts.Dialog.open(options); }"]],
-  "pages/settings-model.js": [["outside", '"This deletes the list of deals already seen, the history of recommendations and the Live account curve. The practice account and its curve are kept. It cannot be undone."']],   // (the one sentence of the plan's confirmation that holds the word banned for a page: window.history)
   [SETTINGS_SERVICE]: [["outside", "function create(Base) {"], ["outside", "var Api = Base;"], ["outside", "var Slow = clientOf(Base);"],
     ["outside", 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }']]
     .concat(SETTINGS_PATHS.filter((p) => p !== "/api/digest/preview").map((p) => ["outside", 'return Api.settingsPost("' + p + '", body);']),
@@ -1508,7 +1507,6 @@ const HEALTH_STUB = [
   '  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }',
   "  //#endregion registration", '  var F = link("Format", "../components/format.js");', '  publish("HealthStub", Object.freeze({}));', "})();", ""].join("\n");
 // the stub of the Settings page file: a clean page file that also holds the one block text its allowed list names exactly once
-const SETTINGS_MODEL_STUB = HEALTH_STUB + "\nvar forgetBody = " + '"This deletes the list of deals already seen, the history of recommendations and the Live account curve. The practice account and its curve are kept. It cannot be undone."' + ";\n";   // a clean stand-in for the model: it holds the one allowed sentence once
 const SETTINGS_PAGE_STUB = HEALTH_STUB.replace("  //#endregion registration", () => "  var parts = {};\n  var shown = {ask: function (options) { return parts.Dialog.open(options); }};\n  //#endregion registration");
 check("source scan: the health service is four gets and nothing else, and no health page file names a route", () => {
   const files = nextFiles();
@@ -1801,13 +1799,13 @@ check("source scan: the settings page cannot reach an approvals send, not even f
   assert.ok(postProblems(Object.assign({}, base, {"pages/settings.js": whole})).some((p) => p.includes("a settings page file names ApprovalsService")));
 });
 check("source scan, by mutation: every way round the settings list fails", () => {
-  const base = nextFiles(), stub0 = Object.assign({}, base, {"pages/settings.js": SETTINGS_PAGE_STUB, "pages/settings-model.js": SETTINGS_MODEL_STUB});
+  const base = nextFiles(), stub0 = Object.assign({}, base, {"pages/settings.js": SETTINGS_PAGE_STUB, "pages/settings-model.js": HEALTH_STUB});
   assert.deepStrictEqual(postProblems(base), []); assert.deepStrictEqual(postProblems(stub0), [], "the stub page files are clean, so every case fails on its own line");
   const put = (rel, text) => Object.assign({}, stub0, {[rel]: text});
   const variant = (target, line) => {
     if (target === "service") return put(SETTINGS_SERVICE, stub0[SETTINGS_SERVICE] + "\n" + line + "\n");
     if (target === "page") return put("pages/settings.js", SETTINGS_PAGE_STUB + "\n" + line + "\n");
-    if (target === "model") return put("pages/settings-model.js", SETTINGS_MODEL_STUB + "\n" + line + "\n");
+    if (target === "model") return put("pages/settings-model.js", HEALTH_STUB + "\n" + line + "\n");
     const rel = target === "api-client" ? API_CLIENT : target.slice(target.indexOf(":") + 1);
     return put(rel, stub0[rel] + "\n" + line + "\n");
   };
@@ -1840,7 +1838,7 @@ check("source scan, by mutation: every way round the settings list fails", () =>
     for (const [name, target, line, rule] of SETTINGS_CASES) if (target === "page" || target === "model") assert.ok(postProblems(Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"})).some((p) => p.includes(rule)), name + " (the real " + rel + ": " + rule + ")");
   }
   assert.deepStrictEqual(postProblems(put("pages/settings.js", SETTINGS_PAGE_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n')), []);
-  assert.deepStrictEqual(postProblems(put("pages/settings-model.js", SETTINGS_MODEL_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n")), []);
+  assert.deepStrictEqual(postProblems(put("pages/settings-model.js", HEALTH_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n")), []);
   assert.deepStrictEqual(postProblems(put(SETTINGS_SERVICE, svc + "\n// a comment about the six cards\n")), []);
   assert.deepStrictEqual(postProblems(put(API_CLIENT, base[API_CLIENT] + "\n// the third list is for the settings service alone\n")), []);
   assert.deepStrictEqual(postProblems(put("pages/health.js", base["pages/health.js"])), []);

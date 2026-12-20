@@ -2822,7 +2822,7 @@ const RUN_BTN = '[data-action="run-check"]', FORGET_BTN = '[data-action="forget-
 const FORGOTTEN = (names) => "Forgotten: the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept." + (names ? " The engine removed: " + names + "." : "");
 const RUN_PATH = "/api/integration/run", RESET_PATH = "/api/reset";
 const RUN_DIALOG = {title: "Run the pre-market check now?", body: "It reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login), and, if the Claude step is on, makes one tiny paid Claude call. New buys stay paused until a check passes."};
-const FORGET_DIALOG = {title: "Forget seen deals?", body: "This deletes the list of deals already seen, the history of recommendations and the Live account curve. The practice account and its curve are kept. It cannot be undone.", confirmLabel: "Forget seen deals"};
+const FORGET_DIALOG = {title: "Forget seen deals?", body: "This deletes the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept. It cannot be undone.", confirmLabel: "Forget seen deals"};
 const GROWW_CHECK = "Use python -m trading_agent groww-check on the server (it may use one Groww login).";
 const NOTHING = (n) => "Nothing was checked (" + n + " skipped), so this is not a pass.";
 const BUYS_ELSEWHERE = "Whether buys are paused is shown on the System health tab.";
