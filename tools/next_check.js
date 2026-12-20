@@ -4083,7 +4083,7 @@ async function s9sFlowUnreadable(browser, base, problems) {
 }
 // switching Telegram commands on opens a confirmation that says what the commands can do; Cancel sends nothing; a yes sends one request
 async function s9sFlowTelegram(browser, base, problems) {
-  const WORDS = 'Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat.';
+  const WORDS = 'Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat. The chat can also install a checked update of the agent, after you confirm there.';
   const f = await s9sOpen(browser, base, problems, 'telegram', { def: 'plain' }); const page = f.page;
   f.postAnswer('/api/settings', 'save_ok');
   const press = async () => { await page.click('[data-sw="telegram_commands"][data-want="on"]'); await page.click('[data-action="alerts-save"]'); };

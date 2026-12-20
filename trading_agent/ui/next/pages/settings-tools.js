@@ -24,7 +24,7 @@
   var TOOLS = "st-tools", READONLY = "st-readonly";
   var TONES = ["profit", "loss", "warning", "none"];
   var NA = M.NA;
-  var RUN_HELP = "The check reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login). It places no order. If a check fails, new buys are paused until a check passes.";
+  var RUN_HELP = "The check reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login). It places no order. If a check fails, new automatic buys are paused until a check passes. With real orders on, from 09:10 on a trading day new automatic buys also wait until a check has passed that day.";
   var FORGET_HELP = "Deletes the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept. It cannot be undone.";
   var GROWW_CHECK = "Use python -m trading_agent groww-check on the server (it may use one Groww login).";
   var LOADING = "Reading the last result from the engine…";

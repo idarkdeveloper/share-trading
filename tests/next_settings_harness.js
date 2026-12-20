@@ -2821,7 +2821,7 @@ const RUN_BTN = '[data-action="run-check"]', FORGET_BTN = '[data-action="forget-
 // what the dialog says is deleted, in the success message too (the engine's own list of what it removed follows when it gives names)
 const FORGOTTEN = (names) => "Forgotten: the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept." + (names ? " The engine removed: " + names + "." : "");
 const RUN_PATH = "/api/integration/run", RESET_PATH = "/api/reset";
-const RUN_DIALOG = {title: "Run the pre-market check now?", body: "It reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login), and, if the Claude step is on, makes one tiny paid Claude call. If a check fails, new buys are paused until a check passes."};
+const RUN_DIALOG = {title: "Run the pre-market check now?", body: "It reads NSE, BSE, Yahoo and, with a saved token, Groww (read only, no new login), and, if the Claude step is on, makes one tiny paid Claude call. If a check fails, new automatic buys are paused until a check passes. With real orders on, from 09:10 on a trading day new automatic buys also wait until a check has passed that day."};
 const FORGET_DIALOG = {title: "Forget seen deals?", body: "This deletes the list of deals already seen, the recommendations made so far and the Live account curve. The practice account and its curve are kept. It cannot be undone.", confirmLabel: "Forget seen deals"};
 const GROWW_CHECK = "Use python -m trading_agent groww-check on the server (it may use one Groww login).";
 const NOTHING = (n) => "Nothing was checked (" + n + " skipped), so this is not a pass.";
@@ -3175,7 +3175,7 @@ check("FIX R-run page: after a failed read of the result the card says plainly i
 });
 
 // ================ FINAL FIX ROUND ================================================================================================================================
-const TG_WORDS = "Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat.";
+const TG_WORDS = "Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat. The chat can also install a checked update of the agent, after you confirm there.";
 const TG_OLD = "It never places a real order";
 check("FINAL 1 Telegram: the help line says the true sentence; the old false one is in no page state, no source file and no doc", async () => {
   const r = pageRig({state: "state_plain"}); await r.render();
@@ -3294,7 +3294,7 @@ check("FINAL 4 secrets: two pages, both confirmed; the one refused because the o
 
 // ---- FINAL 5: the Tools card never says new buys are always paused; it says what a failed check does ----
 check("FINAL 5 tools: the help line and the Run dialog say only that a failed check pauses new buys, and the old always-paused sentence is gone", async () => {
-  const IF_FAILS = "If a check fails, new buys are paused until a check passes.";
+  const IF_FAILS = "If a check fails, new automatic buys are paused until a check passes. With real orders on, from 09:10 on a trading day new automatic buys also wait until a check has passed that day.";
   for (const k of ["integ_passed", "integ_failed", "integ_nothing_checked", "integ_never"]) {
     const r = pageRig({state: "state_plain", integ: k, answers: [false]}); await r.render();
     assert.ok(r.text('[data-section="st-tools"]').includes(IF_FAILS), k); assert.ok(!r.all().includes("New buys stay paused"), k);

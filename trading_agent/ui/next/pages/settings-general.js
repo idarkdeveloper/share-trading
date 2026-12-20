@@ -30,7 +30,7 @@
   var REAL_BODY = "Automatic trading and real Groww orders are on, or could not be confirmed off, so the engine asks for this word before it saves any setting, even one that has nothing to do with orders. Type the word to confirm.";
 
   // what the Telegram commands switch does once real orders are enabled: said on the card, and again in the confirmation of switching it on
-  var TELEGRAM_WORDS = "Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat.";
+  var TELEGRAM_WORDS = "Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat. The chat can also install a checked update of the agent, after you confirm there.";
 
   // the switches: the key a save writes, the card, the name the model reads it under, and the words (the page's own)
   var SWITCHES = [
