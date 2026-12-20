@@ -1018,7 +1018,9 @@ check("settings page: a read that failed says so with the engine's words and one
 });
 check("settings page: a read failing at the press sends nothing and says so; leaving the page cancels an open confirmation and nothing is sent or drawn afterwards", async () => {
   const r = pageRig({state: "state_plain", answers: [true]}); await r.render(); await r.pickAuto(); r.eng.failState = {status: 500, message: "x"}; await r.save();
-  assert.strictEqual(r.sent.length, 0); assert.ok(/^Nothing was sent: the engine could not be read just now\./.test(r.msg("order")), r.msg("order")); r.leave();
+  assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.msg("order"), "Nothing was sent: The engine's state could not be read, so raising is off. Use Try again.", "automatic is a raise of risk: it needs a fresh state"); r.leave();
+  const ap = pageRig({approvals: "appr_dry_green", answers: [true]}); await ap.render(); ap.eng.failApprovals = {status: 500, message: "x"}; await ap.click('[data-action="enable"]');
+  assert.strictEqual(ap.sent.length, 0); assert.ok(/^Nothing was sent: the engine could not be read just now\./.test(ap.msg("enable")), ap.msg("enable")); ap.leave();
   const l = pageRig({state: "state_plain"}); l.held.ask = {}; await l.render(); await l.pickAuto(); await l.save(); assert.strictEqual(l.asks.length, 1); l.leave(); await settle();
   assert.strictEqual(l.cancelled.n, 1); assert.strictEqual(l.sent.length, 0); assert.strictEqual(l.listeners.length, 0);
   const t = pageRig({state: "state_plain", answers: [true]}); t.held.send = {}; await t.render(); await t.pickAuto(); await t.save(); const before = t.reads.state; t.leave(); t.held.send.release(); await settle();
@@ -1129,7 +1131,8 @@ check("I1: the Enable dialog says Trading is stopped when only the fresh state s
   const ctx = {state: clone(raw.state_halted), approvals: clone(raw.appr_dry_green), stopView: RUN};
   assert.strictEqual(O.enableModel(ctx).canEnable, false); assert.ok(O.enableSig(O.enableModel(ctx), ctx) !== O.enableSig(O.enableModel(Object.assign({}, ctx, {state: clone(raw.state_plain)})), Object.assign({}, ctx, {state: clone(raw.state_plain)})), "the stop is in the signature");
   assert.ok(O.disableAsk(O.enableModel(ctx), ctx).rows.length >= 1);
-  const noState = Object.assign({}, ctx, {state: null}); assert.strictEqual(O.enableModel(noState).canEnable, true, "no state read: the shell's view decides, as before");
+  const noState = Object.assign({}, ctx, {state: null}); assert.strictEqual(O.enableModel(noState).canEnable, false, "no state read: Enable is off, whatever the shell says"); assert.strictEqual(O.enableModel(noState).why, O.STATE_OFF);
+  assert.strictEqual(O.enableModel(Object.assign({}, ctx, {state: clone(raw.state_plain)})).canEnable, true); assert.strictEqual(O.disableAsk(O.enableModel(noState), noState).confirmLabel, "Back to the practice run");
 });
 // I3: the guards the first round never pressed
 check("I3: the card changed between what was shown and the press's fresh read: no dialog, nothing sent, the card is drawn again with its message (Order mode and Enable)", async () => {
@@ -1143,7 +1146,7 @@ check("I3: the card changed between what was shown and the press's fresh read: n
 });
 check("I3: a read that fails after the confirmation sends nothing and says it could not be read after the confirmation (Order mode and Enable)", async () => {
   const r = pageRig({state: "state_real_off", answers: [() => { r.eng.failState = {status: 500, message: "x"}; return true; }]}); await r.render(); await r.pickAuto(); await r.save();
-  assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0); assert.ok(/^Nothing was sent: the engine could not be read after the confirmation\./.test(r.msg("order")), r.msg("order")); r.leave();
+  assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.msg("order"), "Nothing was sent: The engine's state could not be read, so raising is off. Use Try again."); r.leave();
   const e = pageRig({approvals: "appr_dry_green", answers: [() => { e.eng.failApprovals = {status: 500, message: "x"}; return true; }]}); await e.render(); await e.click('[data-action="enable"]');
   assert.strictEqual(e.asks.length, 1); assert.strictEqual(e.sent.length, 0); assert.ok(/^Nothing was sent: the engine could not be read after the confirmation\./.test(e.msg("enable")), e.msg("enable")); e.leave();
 });
@@ -1318,8 +1321,9 @@ check("T16 page: a per-order Save cannot cancel a waiting budget raise, and a bu
 check("T16 page: stopped: raising either limit is off with the engine's reason, lowering and cancelling work, a waiting raise shows the engine's own cancellation note (state and shell both counted)", async () => {
   const r = pageRig({state: "state_halted", approvals: "appr_halted_cancelled", answers: [true], answer: () => body("budget_lower_halted")}); await r.render();
   assert.strictEqual(r.text('[data-role="budget-notes"]'), raw.appr_halted_cancelled.budget.raise_cancelled_note); assert.ok(r.q(BCANCEL).hasAttribute("hidden"), "the engine already cancelled it");
-  assert.ok(/Trading is stopped\. Raising the budget is refused until it is released on the server\./.test(r.text('[data-role="budget-lock"]')) && /Raising the per-order limit is refused/.test(r.text('[data-role="budget-lock"]')));
-  await typeIn(r, BOX, "30000"); assert.ok(r.q(BSAVE).disabled); assert.strictEqual(r.text('[data-role="budget-check"]'), "Trading is stopped. Raising the budget is refused until it is released on the server.");
+  assert.strictEqual(r.text('[data-role="budget-lock"]'), "Trading is stopped. Raising the budget or the per-order limit is refused until it is released on the server.", "one sentence for both limits");
+  await typeIn(r, BOX, "30000"); assert.strictEqual(r.text('[data-role="budget-lock"]'), "", "once typed, the check under the box says it (the stop sentence is on the card once)");
+  assert.strictEqual((r.text(BUDGET).match(/Trading is stopped\./g) || []).length, 1, "the stop sentence once: " + r.text(BUDGET)); assert.ok(r.q(BSAVE).disabled); assert.strictEqual(r.text('[data-role="budget-check"]'), "Trading is stopped. Raising the budget is refused until it is released on the server.");
   await typeIn(r, PBOX, "8"); assert.ok(r.q(PSAVE).disabled); assert.strictEqual(r.text('[data-role="pct-check"]'), "Trading is stopped. Raising the per-order limit is refused until it is released on the server.");
   r.q(BSAVE).fire("click"); r.q(PSAVE).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0, "no raise is sent while stopped");
   await typeIn(r, BOX, "10000"); assert.ok(!r.q(BSAVE).disabled, "a lowering is allowed"); await r.click(BSAVE); assert.deepStrictEqual(r.sent.map((x) => x.body), [{budget: 10000}]); r.leave();
@@ -1581,6 +1585,54 @@ check("FIX I1 page: the waiting raise disappearing, or changing, while the dialo
     [PBOX, PSAVE, "2", (a) => { a.budget.pending_max_order_raise = null; }], [PBOX, PSAVE, "9", (a) => { a.budget.pending_max_order_raise.pct = 9.5; }]]) {
     const r = pageRig({approvals: "appr_pending_raise", answers: [() => { drop(r.eng.approvals); return true; }]}); await r.render(); await typeIn(r, box, t); await r.click(save);
     assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0, t); assert.ok(/^Nothing was sent: the engine's settings changed while you looked/.test(r.msg("budget")), r.msg("budget")); r.leave();
+  }
+});
+
+const STATE_OFF = "The engine's state could not be read, so raising is off. Use Try again.";
+const BUSY = {status: 503, message: "The engine is busy (invented)."};
+check("FIX I2 page: a raise needs a fresh state read: when it fails at the press or after the dialog, nothing is sent (budget raise, per-order raise, Enable, automatic), whatever the shell's view says", async () => {
+  const mk = {
+    budget: async (when) => { const r = pageRig({approvals: "appr_dry_green", view: RUN, answers: [() => { if (when === "after") r.eng.failState = BUSY; return true; }]}); await r.render(); await typeIn(r, BOX, "30000"); return [r, async () => { if (when === "press") r.eng.failState = BUSY; await r.click(BSAVE); }, "budget"]; },
+    pct: async (when) => { const r = pageRig({approvals: "appr_dry_green", view: RUN, answers: [() => { if (when === "after") r.eng.failState = BUSY; return true; }]}); await r.render(); await typeIn(r, PBOX, "9"); return [r, async () => { if (when === "press") r.eng.failState = BUSY; await r.click(PSAVE); }, "budget"]; },
+    enable: async (when) => { const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [() => { if (when === "after") r.eng.failState = BUSY; return true; }], answer: () => ({live_enabled: true, mode: "live"})}); await r.render(); return [r, async () => { if (when === "press") r.eng.failState = BUSY; await r.click('[data-action="enable"]'); }, "enable"]; },
+    auto: async (when) => { const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [() => { if (when === "after") r.eng.failState = BUSY; return true; }]}); await r.render(); await r.pickAuto(); return [r, async () => { if (when === "press") r.eng.failState = BUSY; await r.save(); }, "order"]; }
+  };
+  for (const k of Object.keys(mk)) for (const when of ["press", "after"]) {
+    const [r, go, card] = await mk[k](when); await go();
+    assert.strictEqual(r.sent.length, 0, k + " " + when + ": nothing sent"); assert.strictEqual(r.asks.length, when === "press" ? 0 : 1, k + " " + when + ": asks");
+    assert.strictEqual(r.msg(card), "Nothing was sent: " + STATE_OFF, k + " " + when); r.leave();
+  }
+});
+check("FIX I2 page: lowering, cancelling a waiting raise, Back to the practice run and Recommendations only still work when the state read fails (at the press and after the dialog)", async () => {
+  for (const when of ["press", "after"]) {
+    const arm = (r) => () => { if (when === "after") r.eng.failState = BUSY; return true; }, fail = (r) => { if (when === "press") r.eng.failState = BUSY; };
+    const b = pageRig({approvals: "appr_dry_green", answers: [{}], answer: () => body("budget_lower")}); b.deps.ask = (o) => { b.asks.push(o); arm(b)(); return Promise.resolve(true); };
+    await b.render(); await typeIn(b, BOX, "10000"); fail(b); await b.click(BSAVE); assert.deepStrictEqual(b.sent.map((x) => x.body), [{budget: 10000}], "budget lowering " + when); b.leave();
+    const p = pageRig({approvals: "appr_dry_green", answer: () => body("max_ok")}); p.deps.ask = (o) => { p.asks.push(o); arm(p)(); return Promise.resolve(true); };
+    await p.render(); await typeIn(p, PBOX, "2"); fail(p); await p.click(PSAVE); assert.deepStrictEqual(p.sent.map((x) => x.body), [{pct: 2}], "per-order lowering " + when); p.leave();
+    const c = pageRig({approvals: "appr_pending_raise", answer: () => body("budget_lower")}); c.deps.ask = (o) => { c.asks.push(o); arm(c)(); return Promise.resolve(true); };
+    await c.render(); fail(c); await c.click(BCANCEL); await c.click(PCANCEL); assert.deepStrictEqual(c.sent.map((x) => [x.path, x.body]), [["/api/approvals/budget", {budget: 20000}], ["/api/approvals/max-order", {pct: 5}]], "cancels " + when); c.leave();
+    const d = pageRig({state: "state_plain", approvals: "appr_live", answer: () => ({live_enabled: false, mode: "dry"})}); d.deps.ask = (o) => { d.asks.push(o); arm(d)(); return Promise.resolve(true); };
+    await d.render(); fail(d); await d.click('[data-action="disable"]'); assert.deepStrictEqual(d.sent.map((x) => [x.path, x.body]), [["/api/approvals/enable", {enabled: false}]], "back to practice " + when); d.leave();
+    const o = pageRig({state: "state_armed", approvals: "appr_dry_green", answer: () => ({ok: true, applied: {AUTO_TRADE: "false"}})}); await o.render(); await o.pickRecommend(); fail(o); await o.save();
+    assert.deepStrictEqual(o.sent.map((x) => x.body), [{auto_trade: false}], "recommendations only " + when); o.leave();
+  }
+});
+check("FIX I2 page: when the state read had already failed, every raise is off with the one plain reason, a Try again is on the card, and a lowering still works", async () => {
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [true], answer: () => body("budget_lower")}); r.eng.failState = BUSY; await r.render();
+  assert.strictEqual(r.text('[data-role="budget-lock"]'), STATE_OFF, "said once, not twice"); assert.ok(!r.q('[data-retry="st-budget"]').hasAttribute("hidden"), "Try again is there");
+  await typeIn(r, BOX, "30000"); assert.ok(r.q(BSAVE).disabled); await typeIn(r, PBOX, "9"); assert.ok(r.q(PSAVE).disabled); r.q(BSAVE).fire("click"); r.q(PSAVE).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0);
+  assert.ok(r.q('[data-action="enable"]').disabled); assert.strictEqual(r.text('[data-role="enable-why"]'), STATE_OFF); assert.ok(!r.q('[data-retry="st-enable"]').hasAttribute("hidden"));
+  await typeIn(r, BOX, "10000"); assert.ok(!r.q(BSAVE).disabled, "a lowering is allowed"); await r.click(BSAVE); assert.deepStrictEqual(r.sent.map((x) => x.body), [{budget: 10000}]);
+  r.eng.failState = null; await r.click('[data-retry="st-budget"]'); assert.strictEqual(r.text('[data-role="budget-lock"]'), ""); await typeIn(r, BOX, "30000"); assert.ok(!r.q(BSAVE).disabled, "read again: raising is back");
+  assert.ok(r.q('[data-retry="st-budget"]').hasAttribute("hidden")); r.leave();
+});
+check("FIX I2 model: a state that was not read (or is not an object) switches both raises off in the one plain reason, and not a lowering", () => {
+  for (const st of [STATE_OFF]) {
+    const m = M.budgetCard(fx("appr_dry_green"), RUN, {budget: "30000", pct: "9"}, NOW, st);
+    assert.deepStrictEqual([m.budgetCheck.ok, m.budgetCheck.message, m.pctCheck.ok, m.pctCheck.message], [false, STATE_OFF, false, STATE_OFF]);
+    const l = M.budgetCard(fx("appr_dry_green"), RUN, {budget: "10000", pct: "2"}, NOW, st); assert.deepStrictEqual([l.budgetCheck.ok, l.pctCheck.ok], [true, true]);
+    assert.strictEqual(M.budgetCard(fx("appr_dry_green"), RUN, {}, NOW, st).lockLine, STATE_OFF);
   }
 });
 

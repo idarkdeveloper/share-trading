@@ -214,11 +214,15 @@
     if (raise && lockWords !== null) return {ok: false, raise: true, value: n, message: lockWords};
     return {ok: true, raise: raise, value: n, message: ""};
   }
-  function budgetCard(approvals, view, typed, now) {
+  // stateWhy: the words for a settings state that was not read (a raise needs a fresh read of it, whatever the shell's view says); null or nothing when it was read. Lowering and cancelling never need it.
+  var RAISES = "Raising the budget or the per-order limit";
+  function budgetCard(approvals, view, typed, now, stateWhy) {
     var a = isObj(approvals) ? approvals : {}, b = isObj(a.budget) ? a.budget : null, t = isObj(typed) ? typed : {}, lk = viewLocks(view);
+    var unread = text(stateWhy) !== null && lk.stop !== "stopped" ? stateWhy : null;   // (a stop is the more telling reason; it is said first)
+    var rb = unread !== null ? unread : lk.raiseBudget, rm = unread !== null ? unread : lk.raiseMaxOrder;
     var shut = a.on === false ? OFF_LINE : a.on !== true ? "The approvals state could not be read." : b === null ? "The budget could not be read." : text(b.unreadable);
-    var bc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.budget, parseRupees, b.budget, lk.raiseBudget, "budget", null);
-    var pc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.pct, parsePct, b.max_order_pct, lk.raiseMaxOrder, "pct", PCT_CAP);
+    var bc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.budget, parseRupees, b.budget, rb, "budget", null);
+    var pc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.pct, parsePct, b.max_order_pct, rm, "pct", PCT_CAP);
     var known = shut === null, pr = known && isObj(b.pending_raise) ? b.pending_raise : null, pm = known && isObj(b.pending_max_order_raise) ? b.pending_max_order_raise : null;
     var notes = [];
     var said = known ? [b.raise_cancelled_note, b.max_order_raise_cancelled_note, b.max_order_raise_note] : [];
@@ -233,7 +237,8 @@
       pendingMaxOrder: pm !== null ? pendingLine("Raise of the per-order limit to " + pctText(pm.pct), pm.effective_at, now) : null,
       budgetCheck: freeze({ok: bc.ok, raise: bc.raise, amount: bc.value, message: bc.message}), pctCheck: freeze({ok: pc.ok, raise: pc.raise, pct: pc.value, message: pc.message}),
       cancelRaise: pr !== null, cancelMaxOrderRaise: pm !== null, cancelAmount: pr !== null && isNum(b.budget) ? b.budget : null, cancelPct: pm !== null && isNum(b.max_order_pct) ? b.max_order_pct : null,
-      notes: notes, raiseLocks: freeze({budget: lk.raiseBudget, maxOrder: lk.raiseMaxOrder})
+      notes: notes, raiseLocks: freeze({budget: rb, maxOrder: rm}),
+      lockLine: !known ? "" : lk.stop === "stopped" ? stopWords("stopped", RAISES) : unread !== null ? unread : stopWords(lk.stop, RAISES) || ""   // both raises are off for the same reason: said once
     });
   }
 

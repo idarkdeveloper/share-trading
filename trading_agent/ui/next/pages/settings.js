@@ -117,9 +117,15 @@
     }
 
     // ---- the guarded send: every card's Save follows it ---------------------------------------------------------------------------------------------------------------
-    // job = {card, needs: {state: true, approvals: true} (the reads it cannot go on without), build(ctx) -> {can, why, sig, ask: options | null, send(typed) -> promise}}
-    function fresh(job) {
-      return readBoth().then(function (got) { if (got === null) return null; return (job.needs.state !== true || got.state === true) && (job.needs.approvals !== true || got.approvals === true); });
+    // job = {card, needs: {approvals: true} (the read it cannot go on without), build(ctx) -> {can, why, sig, needsState, ask: options | null, send(typed) -> promise}}; needsState is true for a press that adds risk (a raise, Enable, automatic trading): it is
+    // not sent unless the state was read afresh, whatever the shell says; the safer presses (lowering, cancelling, Back to the practice run, Recommendations only) are never held back by it
+    // "ok", "state" (a raise needs the state and it was not read), "read" (the approvals were not read), or null (the page was left or another read came)
+    function fresh(job, needsState) {
+      return readBoth().then(function (got) {
+        if (got === null) return null;
+        if (job.needs.approvals === true && got.approvals !== true) return "read";
+        return needsState === true && got.state !== true ? "state" : "ok";
+      });
     }
     function stop(job, text, tone) { busy = null; say(job.card, text, tone || "warning"); paint(); focusBack(job); }
     // a confirmation that closes leaves the focus on the page's body (its starter may be off while the request is out): once the card is drawn again, the focus goes to the starter if it is usable, else to the card's heading
@@ -157,9 +163,9 @@
         busy = job.card; say(job.card, null); paint();
       } catch (e) { broke(job, false); return; }
       function live() { return alive && g === flowGen; }
-      fresh(job).then(function (ok) {
+      fresh(job, shown.needsState).then(function (ok) {
         if (!live()) return null;
-        if (ok !== true) { stop(job, "Nothing was sent: the engine could not be read just now. Use Try again on the card.", "warning"); return null; }
+        if (ok !== "ok") { stop(job, ok === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read just now. Use Try again on the card.", "warning"); return null; }
         var a = job.build(ctx());
         if (a.can !== true || a.sig !== shown.sig) { stop(job, changed(job, a)); return null; }
         if (a.ask === null) return sendIt(job, a, false, g);
@@ -168,9 +174,9 @@
           asking = false; asked = job;
           if (!live()) return null;
           if (yes !== true) { stop(job, "Nothing was sent.", "none"); return null; }
-          return fresh(job).then(function (ok2) {
+          return fresh(job, a.needsState).then(function (ok2) {
             if (!live()) return null;
-            if (ok2 !== true) { stop(job, "Nothing was sent: the engine could not be read after the confirmation. Use Try again on the card.", "warning"); return null; }
+            if (ok2 !== "ok") { stop(job, ok2 === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read after the confirmation. Use Try again on the card.", "warning"); return null; }
             var b = job.build(ctx());
             if (b.can !== true || b.sig !== a.sig) { stop(job, changed(job, b)); return null; }
             return sendIt(job, b, a.ask.typed !== null && a.ask.typed !== undefined, g);   // a word was typed only if the confirmation had one and answered yes
@@ -209,37 +215,37 @@
     }
 
     var JOBS = {
-      order: {card: "order", section: Orders.ORDER, starter: '[data-action="order-save"]', needs: {state: true, approvals: false}, build: function (c) {
+      order: {card: "order", section: Orders.ORDER, starter: '[data-action="order-save"]', needs: {approvals: false}, build: function (c) {
         var om = Orders.orderModel(c);
-        return {can: om.canSave === true && om.changed === true, why: om.disabled.auto !== null ? om.disabled.auto : (om.note !== "" ? om.note : "that change is not possible now."), sig: Orders.orderSig(om),
+        return {can: om.canSave === true && om.changed === true, needsState: om.picked === "auto", why: om.disabled.auto !== null ? om.disabled.auto : (om.note !== "" ? om.note : "that change is not possible now."), sig: Orders.orderSig(om),
           ask: om.canSave === true ? Orders.orderAsk(om, c.stopView) : null, send: function (typed) { return Settings.save("order", om.changes, typed ? {real: true} : undefined); }};
       }},
-      enable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="enable"]', needs: {state: false, approvals: true}, build: function (c) {
+      enable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="enable"]', needs: {approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
-        return {can: ec.canEnable === true, why: ec.why !== "" ? ec.why : "real orders cannot be enabled now.", sig: Orders.enableSig(ec, c), ask: Orders.enableAsk(ec, c),
+        return {can: ec.canEnable === true, needsState: true, why: ec.why !== "" ? ec.why : "real orders cannot be enabled now.", sig: Orders.enableSig(ec, c), ask: Orders.enableAsk(ec, c),
           send: function (typed) { return typed ? Settings.enable({typed: true}) : refused(); }};
       }},
-      budget: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-save"]', box: "budget", needs: {state: false, approvals: true}, build: function (c) {
+      budget: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-save"]', box: "budget", needs: {approvals: true}, build: function (c) {
         var bm = Orders.budgetModel(c), ck = bm.budgetCheck, ok = bm.available === true && ck.ok === true;
-        return {can: ok, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new budget first." : bm.why, sig: Orders.budgetSig(bm, c, ["budget", ck]), ask: ok ? Orders.budgetAsk(bm, c) : null,
+        return {can: ok, needsState: ck.raise === true, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new budget first." : bm.why, sig: Orders.budgetSig(bm, c, ["budget", ck]), ask: ok ? Orders.budgetAsk(bm, c) : null,
           send: function (typed) { return ck.raise !== true ? Settings.budget(ck.amount) : typed ? Settings.budget(ck.amount, {raise: true}) : refused(); }};   // a raise goes only with the word typed in the confirmation
       }},
-      maxorder: {card: "budget", section: Orders.BUDGET, starter: '[data-action="max-save"]', box: "pct", needs: {state: false, approvals: true}, build: function (c) {
+      maxorder: {card: "budget", section: Orders.BUDGET, starter: '[data-action="max-save"]', box: "pct", needs: {approvals: true}, build: function (c) {
         var bm = Orders.budgetModel(c), ck = bm.pctCheck, ok = bm.available === true && ck.ok === true;
-        return {can: ok, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new per-order limit first." : bm.why, sig: Orders.budgetSig(bm, c, ["pct", ck]), ask: ok ? Orders.maxAsk(bm, c) : null,
+        return {can: ok, needsState: ck.raise === true, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new per-order limit first." : bm.why, sig: Orders.budgetSig(bm, c, ["pct", ck]), ask: ok ? Orders.maxAsk(bm, c) : null,
           send: function (typed) { return ck.raise !== true ? Settings.maxOrder(ck.pct) : typed ? Settings.maxOrder(ck.pct, {raise: true}) : refused(); }};
       }},
-      budgetCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-cancel"]', needs: {state: false, approvals: true}, build: function (c) {
+      budgetCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-cancel"]', needs: {approvals: true}, build: function (c) {
         var bm = Orders.budgetModel(c), ok = bm.available === true && bm.cancelRaise === true && bm.cancelAmount !== null;
-        return {can: ok, why: "there is no waiting raise of the budget.", sig: Orders.budgetSig(bm, c, ["cancel-budget", bm.cancelAmount]), ask: ok ? Orders.cancelBudgetAsk(bm) : null, send: function () { return Settings.budget(bm.cancelAmount); }};
+        return {can: ok, needsState: false, why: "there is no waiting raise of the budget.", sig: Orders.budgetSig(bm, c, ["cancel-budget", bm.cancelAmount]), ask: ok ? Orders.cancelBudgetAsk(bm) : null, send: function () { return Settings.budget(bm.cancelAmount); }};
       }},
-      maxCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="max-cancel"]', needs: {state: false, approvals: true}, build: function (c) {
+      maxCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="max-cancel"]', needs: {approvals: true}, build: function (c) {
         var bm = Orders.budgetModel(c), ok = bm.available === true && bm.cancelMaxOrderRaise === true && bm.cancelPct !== null;
-        return {can: ok, why: "there is no waiting raise of the per-order limit.", sig: Orders.budgetSig(bm, c, ["cancel-max", bm.cancelPct]), ask: ok ? Orders.cancelMaxAsk(bm) : null, send: function () { return Settings.maxOrder(bm.cancelPct); }};
+        return {can: ok, needsState: false, why: "there is no waiting raise of the per-order limit.", sig: Orders.budgetSig(bm, c, ["cancel-max", bm.cancelPct]), ask: ok ? Orders.cancelMaxAsk(bm) : null, send: function () { return Settings.maxOrder(bm.cancelPct); }};
       }},
-      disable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="disable"]', needs: {state: false, approvals: true}, build: function (c) {
+      disable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="disable"]', needs: {approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
-        return {can: ec.canDisable === true, why: "real orders are not enabled.", sig: Orders.enableSig(ec, c), ask: Orders.disableAsk(ec, c), send: function () { return Settings.disable(); }};
+        return {can: ec.canDisable === true, needsState: false, why: "real orders are not enabled.", sig: Orders.disableSig(ec), ask: Orders.disableAsk(ec, c), send: function () { return Settings.disable(); }};
       }}
     };
 

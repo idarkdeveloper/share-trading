@@ -22,6 +22,7 @@
   var F = link("Format", "../components/format.js"), Sec = link("Section", "../components/section.js"), M = link("SettingsModel", "./settings-model.js");
 
   var ORDER = "st-order", ENABLE = "st-enable", BUDGET = "st-budget";
+  var STATE_OFF = "The engine's state could not be read, so raising is off. Use Try again.";
   var NA = F.NA;
   var AFTER = "After this, Place sends real orders to Groww, still only after your Review and Place.";
   var REAL_BODY = "The agent will place REAL orders on Groww by itself, without asking you, until you switch this off. The watch service starts doing it at its next start.";
@@ -113,10 +114,17 @@
   // the stop as this card counts it: the shell's view, or the fresh state's own stop record (either one stops it, as on the Order mode card); a state that was not read changes nothing
   function stoppedNow(ctx) { return M.stopState(ctx.state, ctx.stopView) === "stopped"; }
   function stopSeen(ctx) { return stoppedNow(ctx) ? {known: true, halted: true} : ctx.stopView; }
-  function enableModel(ctx) { return M.enableCard(ctx.approvals, stopSeen(ctx)); }
+  // a raise of risk needs a fresh read of the engine's state: when it was not read, Enable is off with the one plain reason, whatever the shell's view says (Back to the practice run is never held back by it)
+  function enableModel(ctx) {
+    var ec = M.enableCard(ctx.approvals, stopSeen(ctx));
+    return isObj(ctx.state) || ec.canEnable !== true ? ec : Object.freeze(Object.assign({}, ec, {canEnable: false, why: STATE_OFF}));
+  }
   // what a card showed, as a text: two readings with the same text would have shown the person the same thing and the same buttons
-  function orderSig(om) { return JSON.stringify([om.current, om.picked, om.real, om.needsReal, om.canSave, om.disabled.auto, om.changes]); }
+  // (Recommendations only is the safer change and opens no dialog: what it needs is only what it sends, so a state that cannot be read at that moment does not change what was shown)
+  function orderSig(om) { return om.picked === "recommend" ? JSON.stringify(["recommend", om.changes]) : JSON.stringify([om.current, om.picked, om.real, om.needsReal, om.canSave, om.disabled.auto, om.changes]); }
   function enableSig(ec, ctx) { return JSON.stringify([ec.state, ec.canEnable, ec.canDisable, ec.why, ec.criteria.map(function (c) { return c.ok; }), stoppedNow(ctx), budgetShown(ctx)]); }
+  // Back to the practice run is the safer change: what it shows is the mode and its button
+  function disableSig(ec) { return JSON.stringify([ec.state, ec.canDisable]); }
   // the engine's own budget figure, as the Enable dialog shows it: part of what was shown, so part of what is compared (never calculated here)
   function budgetShown(ctx) { var a = ctx.approvals; return a !== null && typeof a === "object" && a.budget !== null && typeof a.budget === "object" ? a.budget.budget : null; }
 
@@ -133,12 +141,15 @@
     return {budget: b !== null && typeof b.value === "string" ? b.value : "", pct: p !== null && typeof p.value === "string" ? p.value : ""};
   }
   function clearBox(root, field) { var n = root.querySelector('[data-field="' + (field === "pct" ? "pct" : "budget") + '"]'); if (n !== null) n.value = ""; }
-  function budgetModel(ctx) { return M.budgetCard(ctx.approvals, budgetView(ctx), ctx.typed, ctx.now); }
+  function budgetModel(ctx) { return M.budgetCard(ctx.approvals, budgetView(ctx), ctx.typed, ctx.now, isObj(ctx.state) ? null : STATE_OFF); }
   // everything the card shows (the engine's figures, its notes and words, the raw budget block with its waiting raises and their times, both stops) plus what the press in question is about (its own check, or the cancel)
   function budgetSig(bm, ctx, about) {
-    var a = isObj(ctx.approvals) ? ctx.approvals : {}, v = isObj(ctx.stopView) ? [ctx.stopView.known, ctx.stopView.halted] : null;
-    return JSON.stringify([bm.available, bm.why, bm.budget, bm.maxOrder, bm.pct, bm.used, bm.remaining, bm.pending, bm.pendingMaxOrder, bm.notes, bm.buysOff, bm.error, bm.raiseLocks, bm.cancelRaise, bm.cancelMaxOrderRaise,
-      [a.on, a.budget, a.used, a.remaining, a.buys_off, a.approvals_error], v, M.stopState(ctx.state, ctx.stopView), budgetView(ctx), about]);
+    var a = isObj(ctx.approvals) ? ctx.approvals : {}, v = isObj(ctx.stopView) ? [ctx.stopView.known, ctx.stopView.halted] : null, raise = Array.isArray(about) && isObj(about[1]) && about[1].raise === true;
+    // the stop (and the locks it makes) is part of what a RAISE was shown with, in full. A lowering or a cancel is allowed whatever the stop, and whether the state was read: only a stop that APPEARS (a changed card) is compared,
+    // so a state that cannot be read at that moment (which can only make the stop "not known") never holds back the safer change
+    var stop = raise ? [bm.raiseLocks, v, M.stopState(ctx.state, ctx.stopView), budgetView(ctx)] : M.stopState(ctx.state, ctx.stopView) === "stopped";
+    return JSON.stringify([bm.available, bm.why, bm.budget, bm.maxOrder, bm.pct, bm.used, bm.remaining, bm.pending, bm.pendingMaxOrder, bm.notes, bm.buysOff, bm.error, bm.cancelRaise, bm.cancelMaxOrderRaise,
+      [a.on, a.budget, a.used, a.remaining, a.buys_off, a.approvals_error], stop, about]);
   }
 
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : "Not known"; }
@@ -174,6 +185,7 @@
   function paintEnable(root, ctx) {
     var ready = isObj(ctx.approvals);
     paintGate(root, "enable", ready, ctx.errors.approvals);
+    if (ready) setHidden(root.querySelector('[data-retry="st-enable"]'), ctx.errors.state === null);   // (Enable is off when the state was not read: its reason says Try again, and the button is there)
     paintMessage(root, "enable-message", ctx.msgs.enable);
     if (!ready) return;
     var ec = enableModel(ctx), el = one(root, "criteria");
@@ -199,6 +211,7 @@
   function paintBudget(root, ctx) {
     var ready = isObj(ctx.approvals);
     paintGate(root, "budget", ready, ctx.errors.approvals);
+    if (ready) setHidden(root.querySelector('[data-retry="st-budget"]'), ctx.errors.state === null);   // (a raise is off when the state was not read: its reason says Try again, and the button is there)
     paintMessage(root, "budget-message", ctx.msgs.budget);
     if (!ready) return;
     var bm = budgetModel(ctx), off = ctx.busy !== null, ok = bm.available === true;
@@ -206,7 +219,9 @@
     setText(root, "budget-why", bm.why);
     setText(root, "budget-buysoff", bm.buysOff !== null && bm.buysOff !== bm.why ? bm.buysOff : "");
     setText(root, "budget-approvalserror", bm.error !== null ? bm.error : "");
-    setText(root, "budget-lock", ok ? [bm.raiseLocks.budget, bm.raiseLocks.maxOrder].filter(function (w) { return w !== null; }).join(" ") : "");
+    // the reason a raise is off is said once on the card: in the check of a box where a raise was typed (it is announced there), else in the one line for both limits
+    var typedLocked = (bm.budgetCheck.message !== "" && bm.budgetCheck.message === bm.raiseLocks.budget) || (bm.pctCheck.message !== "" && bm.pctCheck.message === bm.raiseLocks.maxOrder);
+    setText(root, "budget-lock", ok && !typedLocked ? bm.lockLine : "");
     var el = one(root, "budget-notes");
     if (el) {
       el.innerHTML = bm.notes.map(function () { return '<li class="st-note" data-role="note"></li>'; }).join("");   // (fixed markup only: one empty row for each note; the engine's words are put in below)
@@ -281,5 +296,5 @@
 
   publish("SettingsOrders", Object.freeze({BUDGET: BUDGET, paintBudget: paintBudget, budgetModel: budgetModel, budgetSig: budgetSig, typedOf: typedOf, clearBox: clearBox, budgetAsk: budgetAsk, maxAsk: maxAsk,
     cancelBudgetAsk: cancelBudgetAsk, cancelMaxAsk: cancelMaxAsk, ORDER: ORDER, ENABLE: ENABLE, cardHtml: cardHtml, paintOrder: paintOrder, paintEnable: paintEnable, orderModel: orderModel, enableModel: enableModel,
-    orderSig: orderSig, enableSig: enableSig, orderAsk: orderAsk, enableAsk: enableAsk, disableAsk: disableAsk}));
+    orderSig: orderSig, enableSig: enableSig, orderAsk: orderAsk, enableAsk: enableAsk, disableAsk: disableAsk, disableSig: disableSig, STATE_OFF: STATE_OFF}));
 })();
