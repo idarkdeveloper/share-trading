@@ -1,10 +1,12 @@
 // The Settings page (stage 9, part C), shown as the second tab of System health: ten cards, each with its own Save. This file keeps the page's life (its reads, the cards' places, the address
-// card=<id>) and the one guarded send that every card's Save follows; settings-orders.js draws the Order mode, Enable real orders and Budget cards, settings-safeguards.js the Safeguards card;
-// settings-model.js words everything.
+// card=<id>) and the one guarded send that every card's Save follows; settings-orders.js draws the Order mode, Enable real orders and Budget cards, settings-safeguards.js the Safeguards card,
+// settings-general.js the Alerts and Telegram, Watch list and sources, Daily emails and Appearance cards; settings-model.js words everything.
 // The cards of the later steps of this stage are marked as not built yet and send nothing. Rules this file keeps:
 //  - a press asks nothing of the engine's words: it reads the shell's state and the approvals again, builds the card again, and only if the card still says what the person saw does it go on;
 //  - a word is asked only in a confirmation whose box starts empty; the page tells the service a word was typed only when that confirmation answered yes, and sends it nowhere else;
 //  - exactly one request for one confirmed press; a press while a request is out sends nothing; nothing is sent again, whatever the answer; an answer that did not arrive says so and reads again;
+//  - the free email preview is the one request that is not a save: it has its own mark (one preview at a time, whoever asks), holds no save back and is held by none, and changes nothing;
+//  - a typed secret is read from its box when a press is made, compared in memory only (never put in a text that is shown or kept), and its box is emptied after any answer;
 //  - a request that is out is marked outside the page (the page is made again each time Settings is shown): a page made meanwhile keeps that card's controls off, says why, and hears the end of the request;
 //    an answer that comes to a page that was left is still said (once, by a toast) and never sent again; the mark ends with the request, whatever happens to the page, and a throw clears the controls;
 //  - if what the confirmation showed is no longer true when it is answered (the mode, the stop, real orders, conflicting lines), nothing is sent and the card says why in the engine's words;
@@ -43,13 +45,12 @@
   }
   function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.SettingsPage = api; } }
   //#endregion registration
-  var Orders = link("SettingsOrders", "./settings-orders.js"), Safe = link("SettingsSafeguards", "./settings-safeguards.js");
+  var Orders = link("SettingsOrders", "./settings-orders.js"), Safe = link("SettingsSafeguards", "./settings-safeguards.js"), Gen = link("SettingsGeneral", "./settings-general.js");
   var Sec = link("Section", "../components/section.js"), Addr = link("Address", "../state/address.js");
 
   // the cards of the later steps are drawn as "not built yet" so that every card has its place and its address (card=<id>) from the start
-  var LATER = [{id: "st-alerts", title: "Alerts and Telegram"}, {id: "st-watch", title: "Watch list and sources"},
-    {id: "st-emails", title: "Daily emails"}, {id: "st-tools", title: "Tools"}, {id: "st-appearance", title: "Appearance"}, {id: "st-readonly", title: "Read-only settings"}];
-  var SECTIONS = ["st-order", "st-enable", "st-budget", "st-safeguards"].concat(LATER.map(function (x) { return x.id; }));
+  var LATER = [{id: "st-tools", title: "Tools"}, {id: "st-readonly", title: "Read-only settings"}];
+  var SECTIONS = ["st-order", "st-enable", "st-budget", "st-safeguards", Gen.ALERTS, Gen.WATCH, Gen.EMAILS, "st-tools", Gen.LOOK, "st-readonly"];
   var NOT_BUILT = "This card is built in a later step. Until then, use Settings on the old dashboard.";
   function toastTone(t) { return t === "profit" || t === "loss" || t === "warning" ? t : "info"; }
 
@@ -58,36 +59,43 @@
   function refused() { return new Promise(function (resolve, fail) { fail({status: 0, message: "That change cannot be sent.", needsWord: null, notSent: true}); }); }
 
   // ---- the request that is out: kept outside every page, because a page is made again each time Settings is shown ----------------------------------------------------------
-  // out(service) -> {order, enable, budget, safeguards: mark | null}: one mark per card (the Budget card has ONE for all four of its presses: both Saves and both cancels write the one budget file, so one of them
-  // out keeps all four off) from the moment its request goes out until its answer (or failure) is in. A page made while a mark is up keeps that card's
-  // controls off, says why, and is told when the request settles. The mark holds nothing of the request but who wants to hear of its end (a list of functions); the marks are kept per sending service.
-  var MARKS = typeof WeakMap === "function" ? new WeakMap() : null, MARKS_FALLBACK = {};
+  // out(service) -> {list: [{card, mark}], preview: mark | null}: one mark per card that has a request out (order, enable, budget, safeguards, alerts, watch, emails; the Budget card has ONE for all four of its
+  // presses: both Saves and both cancels write the one budget file, so one of them out keeps all four off) from the moment its request goes out until its answer (or failure) is in. A page made while a mark
+  // is up keeps that card's controls off, says why, and is told when the request settles. The mark holds nothing of the request but who wants to hear of its end (a list of functions); the marks are kept per
+  // sending service. The preview has its own mark (it saves nothing, so it neither holds a save back nor is held by one).
+  var MARKS = typeof WeakMap === "function" ? new WeakMap() : null, MARKS_FALLBACK = {list: [], preview: null};
   function out(service) {
     var key = service !== null && (typeof service === "object" || typeof service === "function") ? service : MARKS_FALLBACK;
     if (MARKS === null) return MARKS_FALLBACK;
     var m = MARKS.get(key);
-    if (m === undefined) { m = {order: null, enable: null, budget: null, safeguards: null}; MARKS.set(key, m); }
+    if (m === undefined) { m = {list: [], preview: null}; MARKS.set(key, m); }
     return m;
   }
-  function markOf(o, card) { return card === "order" ? o.order : card === "enable" ? o.enable : card === "budget" ? o.budget : card === "safeguards" ? o.safeguards : null; }
-  function setMark(o, card, m) { if (card === "order") o.order = m; else if (card === "enable") o.enable = m; else if (card === "budget") o.budget = m; else if (card === "safeguards") o.safeguards = m; }
+  function markOf(o, card) { var e = o.list.filter(function (x) { return x.card === card; }).pop(); return e === undefined ? null : e.mark; }
+  function setMark(o, card, m) { o.list = o.list.filter(function (x) { return x.card !== card; }); if (m !== null) o.list.push({card: card, mark: m}); }
   var WAITING = "A change is still being sent. Wait for the answer.";
   var WAITING_OTHER = "Another change is still being sent. Wait for the answer.";
   var UNSHOWN = "The answer could not be shown. The change may have been sent: reload the page to see what the engine says.";
   var UNCHECKED = "Nothing was sent: the page could not check the change. Reload the page.";
+  var TYPED_CHANGED = "Nothing was sent: what you typed changed while you were asked. Check it, then press Save again.";
+  var PREVIEW_WAIT = "A preview is still being built. Wait for the answer.";
+  var PREVIEW_UNSHOWN = "The preview could not be shown. Nothing is saved by a preview.";
+  function mine(list, name) { return list.filter(function (n) { return n !== name; }); }
 
   function create(deps) {
     var Model = deps.Model, Settings = deps.Settings;
     var alive = false, root = null, loader = null, readGen = 0, flowGen = 0, asking = false, asked = null, offShell = null, listeners = [];
-    var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null, budget: null, safeguards: null}, picked = null, picks = [], busy = null;
+    var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null, budget: null, safeguards: null, alerts: null, watch: null, emails: null}, picked = null, picks = [], busy = null;
+    var touched = [], swPicks = [], removes = [], pv = {message: null, subject: "", text: ""};   // the general cards' own drafts: boxes typed in, switches picked, secrets to remove; and the last preview shown
 
     // the card whose request is out: this page's own, or one a page made earlier sent and has not heard the end of (null when none)
-    function outCard() { var o = out(deps.Settings); return o.order !== null ? "order" : o.enable !== null ? "enable" : o.budget !== null ? "budget" : o.safeguards !== null ? "safeguards" : null; }
+    function outCard() { var first = out(deps.Settings).list.slice(0, 1).pop(); return first === undefined ? null : first.card; }
     function busyNow() { return busy !== null ? busy : outCard(); }
     // what each card says: its own last words, or (while a request of another card is out) that another change is being sent, whichever page sent it
     function said() {
       var w = busyNow(), other = {text: WAITING_OTHER, tone: "warning"};
-      return {order: w !== null && w !== "order" ? other : msgs.order, enable: w !== null && w !== "enable" ? other : msgs.enable, budget: w !== null && w !== "budget" ? other : msgs.budget, safeguards: w !== null && w !== "safeguards" ? other : msgs.safeguards};
+      return {order: w !== null && w !== "order" ? other : msgs.order, enable: w !== null && w !== "enable" ? other : msgs.enable, budget: w !== null && w !== "budget" ? other : msgs.budget, safeguards: w !== null && w !== "safeguards" ? other : msgs.safeguards,
+        alerts: w !== null && w !== "alerts" ? other : msgs.alerts, watch: w !== null && w !== "watch" ? other : msgs.watch, emails: w !== null && w !== "emails" ? other : msgs.emails};
     }
     // A pick belongs to the saved position it was made on: when the engine's row for it says another position now (or the row is gone), the pick is dropped and never comes back, so a pick can never turn
     // into a change the person did not choose in the state they were shown.
@@ -96,7 +104,20 @@
       picks = picks.filter(function (p) { return rows.some(function (r) { return r.env === p.env && (r.on === true ? true : r.on === false ? false : null) === p.was; }); });
       return picks;
     }
-    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, picks: keptPicks(), typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now()}; }
+    // A switch pick belongs to the saved position it was made on (the same rule as a safeguard's), and a removal to a secret that is still saved: when the engine's answer says otherwise the pick is dropped
+    function keptSwitches() {
+      swPicks = swPicks.filter(function (p) { return isObj(st.state) && Gen.savedSwitch(st.state, p.key) === p.was; });
+      return swPicks;
+    }
+    function keptRemoves() {
+      removes = removes.filter(function (n) { return isObj(st.state) && Gen.savedSecret(st.state, n); });
+      return removes;
+    }
+    function previewCtx() { return {busy: out(deps.Settings).preview !== null, message: pv.message, subject: pv.subject, text: pv.text}; }
+    function ctx() {
+      return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, picks: keptPicks(), typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now(),
+        gen: {fields: Gen.fieldsOf(root), touched: touched, picks: keptSwitches(), removes: keptRemoves()}, pv: previewCtx()};
+    }
     function paint() {
       if (!alive || root === null) return;
       var c = ctx();
@@ -104,8 +125,12 @@
       Orders.paintEnable(root, c);
       Orders.paintBudget(root, c);
       Safe.paint(root, c);
+      Gen.paint(root, c);
     }
-    function setMsg(card, m) { if (card === "order") msgs.order = m; else if (card === "enable") msgs.enable = m; else if (card === "budget") msgs.budget = m; else msgs.safeguards = m; }
+    function setMsg(card, m) {
+      if (card === "order") msgs.order = m; else if (card === "enable") msgs.enable = m; else if (card === "budget") msgs.budget = m; else if (card === "safeguards") msgs.safeguards = m;
+      else if (card === "alerts") msgs.alerts = m; else if (card === "watch") msgs.watch = m; else if (card === "emails") msgs.emails = m;
+    }
     function say(card, text, tone) {
       setMsg(card, text === null ? null : {text: text, tone: tone});
       if (text !== null) { try { deps.toast(text, toastTone(tone)); } catch (e) { /* a toast never stops the page */ } }
@@ -157,6 +182,14 @@
       try { paint(); } catch (e) { /* the card keeps what it showed; the message is in place for the next drawing */ }
       focusBack(job);
     }
+    // a general card's answer is in: what was typed as a secret does not stay in its box, whatever the answer was
+    function afterAnswer(job) { if (job.general === true && root !== null) Gen.clearSecrets(root); }
+    // what was typed, picked or marked for removal on a card is dropped once the engine may have saved it (the card then shows what the engine says): the boxes follow the saved values again
+    function resetCard(card) {
+      touched = touched.filter(function (n) { return Gen.cardOfField(n) !== card; });
+      swPicks = swPicks.filter(function (p) { return Gen.cardOfSwitch(p.key) !== card; });
+      if (card === "alerts") removes = [];
+    }
     function changed(job, a) { return a.can !== true ? "Nothing was sent: " + a.why : "Nothing was sent: the engine's settings changed while you looked. The card shows what the engine says now; press it again if you still want this."; }
     function tell(text, tone) { try { deps.toast(text, toastTone(tone)); } catch (e) { /* a toast never stops the page */ } }
     function guarded(job) {
@@ -178,6 +211,7 @@
         if (ok !== "ok") { stop(job, ok === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read just now. Use Try again on the card.", "warning"); return null; }
         var a = job.build(ctx());
         if (a.can !== true || a.sig !== shown.sig) { stop(job, changed(job, a)); return null; }
+        if (a.hold !== shown.hold) { stop(job, TYPED_CHANGED); return null; }
         var entries = a.asks !== undefined ? a.asks : a.ask === null ? [] : [{key: "one", options: a.ask}];
         if (entries.length === 0) return sendIt(job, a, false, g, []);
         asking = true; paint();
@@ -190,6 +224,7 @@
             if (ok2 !== "ok") { stop(job, ok2 === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read after the confirmation. Use Try again on the card.", "warning"); return null; }
             var b = job.build(ctx());
             if (b.can !== true || b.sig !== a.sig) { stop(job, changed(job, b)); return null; }
+            if (b.hold !== a.hold) { stop(job, TYPED_CHANGED); return null; }
             return sendIt(job, b, said.some(function (x) { return x.typed === true; }), g, said);   // a word was typed only if a confirmation had one and answered yes
           });
         });
@@ -213,7 +248,7 @@
     // Whatever happens afterwards (even a throw while the answer is worded or drawn) ends the mark and never sends again; an answer that comes to a page that was left is still said, once.
     function sendIt(job, b, typed, g, said) {
       var marks = out(deps.Settings), card = job.card, mark = {listeners: []}, over = false, p;
-      if (marks.order !== null || marks.enable !== null || marks.budget !== null || marks.safeguards !== null) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
+      if (marks.list.length > 0) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
       setMark(marks, card, mark);
       function release(res) {
         if (over) return;
@@ -228,6 +263,7 @@
       // a request that resolved is an answer the engine gave; one that rejected is a failure, and only that kind can be a refusal made before anything was sent: the two never share a path
       return Promise.resolve(p).then(function (answer) { return cancelWords(Model.outcome(answer, deps.now(), true), answer); }, function (failure) { return Model.outcome(failure, deps.now(), false); }).then(function (res) {
         release(res);
+        afterAnswer(job);
         if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
         busy = null;
         if (res.tone === "profit") picked = null;
@@ -235,15 +271,28 @@
         if (job.box !== undefined && res.reread === true && root !== null) Orders.clearBox(root, job.box);   // a limit that went out is not kept in its box (an answer that says the change is not known, or an engine that changed, empties it too); a plain refusal keeps the text to correct
         say(job.card, res.text, res.tone);
         paint();
-        if (res.reread === true) return readBoth().then(function () { paint(); focusBack(job); });   // what the engine now says; nothing is sent again
+        if (res.reread === true) return readBoth().then(function () { if (job.general === true) resetCard(job.card); paint(); focusBack(job); });   // what the engine now says; nothing is sent again
         focusBack(job);
         return null;
       }).then(null, function () {
         release(null);
+        afterAnswer(job);
         if (alive && g === flowGen) broke(job, true); else tell(UNSHOWN, "warning");
       });
     }
 
+    // the Save of Alerts and Telegram, Watch list and sources, Daily emails: its own keys only, the word for real orders in the existing confirmation when the saved file is armed, nothing else asked
+    function generalJob(card, section) {
+      return {card: card, section: section, starter: '[data-action="' + card + '-save"]', general: true, needs: {state: true}, build: function (c) {
+        var gm = Gen.model(card, c), ok = gm.available === true && gm.can === true;
+        return {can: ok, needsState: false, why: gm.why, sig: gm.sig, hold: gm.hold, asks: ok ? Gen.asks(card, gm, c) : [],
+          send: function (typed, said) {
+            var real = said.some(function (x) { return x.key === "real" && x.typed === true; });
+            if (gm.needsReal && !real) return refused();   // the word the engine needs was not typed in its confirmation: nothing is sent
+            return Settings.save(card, gm.changes, real ? {real: true} : undefined);
+          }};
+      }};
+    }
     var JOBS = {
       order: {card: "order", section: Orders.ORDER, starter: '[data-action="order-save"]', needs: {approvals: false}, build: function (c) {
         var om = Orders.orderModel(c);
@@ -284,6 +333,7 @@
             return Settings.save("safeguards", sm.changes, off || real ? words : undefined);
           }};
       }},
+      alerts: generalJob("alerts", Gen.ALERTS), watch: generalJob("watch", Gen.WATCH), emails: generalJob("emails", Gen.EMAILS),
       disable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="disable"]', needs: {approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
         return {can: ec.canDisable === true, needsState: false, why: "real orders are not enabled.", sig: Orders.disableSig(ec), ask: Orders.disableAsk(ec, c), send: function () { return Settings.disable(); }};
@@ -295,8 +345,16 @@
       if (!alive || !e || !e.target || typeof e.target.closest !== "function") return;
       var b = e.target.closest("button");
       if (b === null || b.disabled === true) return;
-      var pick = b.getAttribute("data-pick"), what = b.getAttribute("data-action"), retry = b.getAttribute("data-retry"), sg = b.getAttribute("data-sg");
+      var pick = b.getAttribute("data-pick"), what = b.getAttribute("data-action"), retry = b.getAttribute("data-retry"), sg = b.getAttribute("data-sg"), sw = b.getAttribute("data-sw"), rm = b.getAttribute("data-remove"), lk = b.getAttribute("data-look");
       if (sg !== null) togglePick(sg, b.getAttribute("data-want"));
+      else if (sw !== null) toggleSwitch(sw, b.getAttribute("data-want"));
+      else if (rm !== null) toggleRemove(rm);
+      else if (lk !== null) { if (Gen.setLook(root, lk, b.getAttribute("data-want"))) paint(); }
+      else if (what === "preview-morning") runPreview("morning");
+      else if (what === "preview-evening") runPreview("evening");
+      else if (what === "alerts-save") guarded(JOBS.alerts);
+      else if (what === "watch-save") guarded(JOBS.watch);
+      else if (what === "emails-save") guarded(JOBS.emails);
       else if (pick !== null) {
         if (busyNow() !== null || (pick !== "auto" && pick !== "recommend")) return;
         picked = pick; msgs.order = null; paint();
@@ -308,7 +366,7 @@
       else if (what === "budget-cancel") guarded(JOBS.budgetCancel);
       else if (what === "max-cancel") guarded(JOBS.maxCancel);
       else if (what === "safeguards-save") guarded(JOBS.safeguards);
-      else if (retry !== null && busyNow() === null && (retry === "st-order" || retry === "st-enable" || retry === "st-budget" || retry === "st-safeguards")) readBoth().then(function () { paint(); });
+      else if (retry !== null && busyNow() === null && ["st-order", "st-enable", "st-budget", "st-safeguards", Gen.ALERTS, Gen.WATCH, Gen.EMAILS].indexOf(retry) >= 0) readBoth().then(function () { paint(); });
     }
 
     // a switch of a safeguard was pressed: its pick is set, or undone when it is pressed again; only a row the engine lists and the page can write is picked, and nothing is picked while a request is out
@@ -320,11 +378,49 @@
       picks = keptPicks().filter(function (p) { return p.env !== env; }).concat(same || saved ? [] : [{env: env, want: wants, was: row.map(function (r) { return r.on; }).pop()}]);
       msgs.safeguards = null; paint();
     }
-    // a box was typed in: the check under it and its Save are drawn again from what the engine said last (nothing is asked of the engine)
+    // a switch of the general cards was pressed: its pick is set, or undone when it is pressed again; the saved position pressed records nothing; nothing is picked while a request is out
+    function toggleSwitch(key, want) {
+      if (busyNow() !== null || (want !== "on" && want !== "off") || !isObj(st.state) || Gen.switchKeys().indexOf(key) < 0) return;
+      var wants = want === "on", saved = Gen.savedSwitch(st.state, key), same = keptSwitches().some(function (p) { return p.key === key && p.want === wants; });
+      swPicks = keptSwitches().filter(function (p) { return p.key !== key; }).concat(same || saved === wants ? [] : [{key: key, want: wants, was: saved}]);
+      setMsg(Gen.cardOfSwitch(key), null); paint();
+    }
+    // Remove: a pick that sends an empty text for a secret that is saved; pressed again it is undone (its box is emptied and off while it stands)
+    function toggleRemove(name) {
+      if (busyNow() !== null || Gen.secretNames().indexOf(name) < 0 || !isObj(st.state) || !Gen.savedSecret(st.state, name)) return;
+      removes = keptRemoves().indexOf(name) >= 0 ? mine(removes, name) : removes.concat([name]);
+      setMsg("alerts", null); paint();
+    }
+    // a box was typed in (or a choice made): the card is drawn again from what the engine said last (nothing is asked of the engine); a box that was typed in is kept, an untouched one follows the engine
     function onInput(e) {
       if (!alive || !e || !e.target || typeof e.target.getAttribute !== "function") return;
       var f = e.target.getAttribute("data-field");
       if (f === "budget" || f === "pct") paint();
+      else if (f !== null && Gen.cardOfField(f) !== null) { if (touched.indexOf(f) < 0) touched = touched.concat([f]); paint(); }
+    }
+    // the free preview: one request for one press, the plain email only; its own mark keeps two presses (or two pages) from sending two
+    function runPreview(kind) {
+      if (!alive) return;
+      var marks = out(deps.Settings);
+      if (marks.preview !== null) { pv = {message: {text: PREVIEW_WAIT, tone: "warning"}, subject: "", text: ""}; paint(); return; }
+      var mark = {listeners: []}, over = false, p;
+      marks.preview = mark; pv = {message: {text: "Building the email…", tone: "none"}, subject: "", text: ""}; paint();
+      function release(shown) {
+        if (over) return;
+        over = true;
+        if (marks.preview === mark) marks.preview = null;
+        mark.listeners.slice().forEach(function (f) { try { f(shown); } catch (e) { /* one page's drawing never stops another's */ } });
+      }
+      try { p = Settings.preview(kind); } catch (e) { p = refused(); }
+      return Promise.resolve(p).then(function (answer) { return Gen.previewShown(answer); }, function (failure) { return Gen.previewFailed(failure); }).then(function (shown) {
+        release(shown);
+        if (!alive) { tell(shown.message.text, shown.message.tone); return; }
+        pv = {message: shown.message, subject: shown.subject, text: shown.text};
+        paint();
+      }).then(null, function () {
+        release(null);
+        if (alive) { pv = {message: {text: PREVIEW_UNSHOWN, tone: "warning"}, subject: "", text: ""}; try { paint(); } catch (e) { /* the message is in place for the next drawing */ } } else tell(PREVIEW_UNSHOWN, "warning");
+      });
     }
 
     // ---- the page's life ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -338,7 +434,8 @@
       busy = null; root = null;
     }
     function cards() {
-      return Orders.cardHtml(Orders.ORDER) + Orders.cardHtml(Orders.ENABLE) + Orders.cardHtml(Orders.BUDGET) + Safe.cardHtml() + LATER.map(function (x) { return Sec.html({id: x.id, title: x.title, state: "empty", message: NOT_BUILT}); }).join("");
+      function later(id) { return LATER.filter(function (x) { return x.id === id; }).map(function (x) { return Sec.html({id: x.id, title: x.title, state: "empty", message: NOT_BUILT}); }).join(""); }
+      return Orders.cardHtml(Orders.ORDER) + Orders.cardHtml(Orders.ENABLE) + Orders.cardHtml(Orders.BUDGET) + Safe.cardHtml() + Gen.cardHtml(Gen.ALERTS) + Gen.cardHtml(Gen.WATCH) + Gen.cardHtml(Gen.EMAILS) + later("st-tools") + Gen.cardHtml(Gen.LOOK) + later("st-readonly");
     }
     function wanted() {
       var card = Addr.parse(deps.hash()).params.card;
@@ -354,12 +451,15 @@
     function render(el) {
       teardown();
       alive = true; root = el; loader = deps.Loader.create();
-      st = {state: null, approvals: null}; errors = {state: null, approvals: null}; msgs = {order: null, enable: null, budget: null, safeguards: null}; picked = null; picks = []; busy = null; asking = false;
+      st = {state: null, approvals: null}; errors = {state: null, approvals: null}; msgs = {order: null, enable: null, budget: null, safeguards: null, alerts: null, watch: null, emails: null}; picked = null; picks = []; busy = null; asking = false;
+      touched = []; swPicks = []; removes = []; pv = {message: null, subject: "", text: ""};
       el.innerHTML = '<div class="st-page">' + cards() + "</div>";
       el.addEventListener("click", onClick, false);
       listeners.push(function () { el.removeEventListener("click", onClick, false); });
       el.addEventListener("input", onInput, false);
       listeners.push(function () { el.removeEventListener("input", onInput, false); });
+      el.addEventListener("change", onInput, false);
+      listeners.push(function () { el.removeEventListener("change", onInput, false); });
       var wait = outCard();
       if (wait !== null) {   // a request sent by the page shown before this one is still unanswered: its controls stay off, with the reason, until its answer comes (it is never sent again)
         var mark = markOf(out(deps.Settings), wait);
@@ -372,6 +472,17 @@
         };
         mark.listeners.push(heard);
         listeners.push(function () { var at = mark.listeners.indexOf(heard); if (at >= 0) mark.listeners.splice(at, 1); });
+      }
+      var listening = out(deps.Settings).preview;
+      if (listening !== null) {   // a preview that a page shown before this one asked for is still being built: its buttons stay off until its answer comes (it is never asked for again), and it is shown here
+        pv = {message: {text: PREVIEW_WAIT, tone: "warning"}, subject: "", text: ""};
+        var heardPreview = function (shown) {
+          if (!alive) return;
+          pv = shown === null ? {message: {text: PREVIEW_UNSHOWN, tone: "warning"}, subject: "", text: ""} : {message: shown.message, subject: shown.subject, text: shown.text};
+          paint();
+        };
+        listening.listeners.push(heardPreview);
+        listeners.push(function () { var at = listening.listeners.indexOf(heardPreview); if (at >= 0) listening.listeners.splice(at, 1); });
       }
       offShell = deps.onShellView(function () { if (alive) paint(); });   // a stop (or a new reading of it) changes what each card allows: drawn again, nothing asked of the engine
       paint();

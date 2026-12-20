@@ -561,7 +561,7 @@ SETTINGS_CALL = re.compile(r'Api\.settingsPost\("(/api/settings|/api/approvals/e
 SETTINGS_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|[\"']\s*\+\s*[\"']")
 SETTINGS_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)|(?i:ApprovalsService|\.\s*(?:approve|review|reject)\s*\()")
 SETTINGS_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"))
-SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders", "SettingsSafeguards"}
+SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders", "SettingsSafeguards", "SettingsGeneral"}
 SETTINGS_NAMES = ("settingsPost", "SETTINGS_POSTS", *SETTINGS_PATHS)
 SETTINGS_REAL_ORDERS = re.compile(r"(?i)groww_live_orders")
 SETTINGS_WORD_LITERAL = re.compile(r"""(["'])(REAL|OFF|ENABLE|RAISE)\1""")

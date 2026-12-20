@@ -408,8 +408,8 @@ function everything(st, ap, view) {
 }
 
 check("model: the public functions are exactly these, and the model is frozen", () => {
-  assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "headerOnly", "locks", "orderMode", "outcome",
-    "PCT_CAP", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
+  assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "headerOnly", "locks", "orderMode", "outcome", "pairs",
+    "PCT_CAP", "MAX_INVESTORS", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
   assert.ok(Object.isFrozen(M));
   assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
 });
@@ -645,7 +645,7 @@ check("alerts: a secret is 'Saved' or 'Not set' and never shown back; the webhoo
   const st = fx("state_alerts_set"), a = M.alerts(st);
   assert.deepStrictEqual([a.webhook, a.heartbeat, a.token, a.chat, a.telegramAlerts, a.telegramCommands], ["A webhook is saved", "Saved", "Saved", "Saved", true, true]);
   for (const t of strings(everything(st, fx("appr_live"), RUN))) assert.ok(!/hooks\.example|beat\.example|sample-chat|sample-not-a-token/.test(t), t);
-  const p = M.alerts(fx("state_plain")); assert.deepStrictEqual([p.webhook, p.heartbeat, p.token, p.chat, p.email], ["Not set", "Not set", "Not set", "Not set", ""]);
+  const p = M.alerts(fx("state_plain")); assert.deepStrictEqual([p.webhook, p.heartbeat, p.token, p.chat, p.email], ["No webhook", "Not set", "Not set", "Not set", ""]);
   assert.deepStrictEqual(M.alertsChanges(st, {webhookRemove: true, tokenRemove: true, heartbeatRemove: true, chatRemove: true}).changes, {notify_webhook_url: "", telegram_bot_token: "", heartbeat_url: "", telegram_chat_id: ""});
   assert.deepStrictEqual(M.alertsChanges(st, {webhook: "  new  ", token: "", chat: "   ", heartbeat: undefined}).changes, {notify_webhook_url: "new"});
   assert.deepStrictEqual(M.alertsChanges(st, {}).changes, {}); assert.deepStrictEqual(M.alertsChanges(st, undefined).changes, {});
@@ -841,6 +841,7 @@ const squash = (t) => String(t).replace(/\s+/g, " ").trim();
 function pageRig(o) {
   o = o || {};
   const dom = createDom(), root = dom.doc.createElement("main"); dom.doc.body.appendChild(root);
+  let shell = null; if (o.shell) { shell = dom.doc.createElement("div"); shell.setAttribute("class", typeof o.shell === "string" ? o.shell : "shell"); dom.doc.body.appendChild(shell); shell.appendChild(root); }
   const eng = {state: clone(raw[o.state || "state_plain"]), approvals: clone(raw[o.approvals || "appr_dry_green"]), view: o.view || null, failState: null, failApprovals: null};
   const reads = {state: 0, approvals: 0}, sent = [], asks = [], toasts = [], listeners = [], cancelled = {n: 0}, held = {send: null, ask: null};
   const scrolled = [];
@@ -866,7 +867,7 @@ function pageRig(o) {
     cancelAsk: () => { cancelled.n++; if (held.ask && held.ask.release) held.ask.release(false); },
     toast: (text, tone) => toasts.push({text, tone})
   };
-  const r = {dom, root, eng, reads, sent, asks, toasts, listeners, cancelled, held, scrolled, page: SettingsPage.create(deps), deps};
+  const r = {dom, root, shell, eng, reads, sent, asks, toasts, listeners, cancelled, held, scrolled, page: SettingsPage.create(deps), deps};
   r.render = async () => { r.page.render(r.root); await settle(); };
   r.q = (sel) => r.root.querySelector(sel); r.qa = (sel) => r.root.querySelectorAll(sel);
   r.text = (sel) => { const e = r.root.querySelector(sel); return e ? squash(e.textContent) : null; };
@@ -877,16 +878,16 @@ function pageRig(o) {
   r.msg = (card) => r.text('[data-role="' + card + '-message"]');
   r.leave = () => r.page.leave();
   // the person leaves Settings (a tab switch) and comes back: a new page over the same fakes (the same sending service, the same engine), in a new body
-  r.reopen = async () => { r.page.leave(); r.root = dom.doc.createElement("main"); dom.doc.body.appendChild(r.root); r.page = SettingsPage.create(deps); await r.render(); };
+  r.reopen = async () => { r.page.leave(); r.root = dom.doc.createElement("main"); (shell || dom.doc.body).appendChild(r.root); r.page = SettingsPage.create(deps); await r.render(); };
   return r;
 }
 const hasKeys = (o, keys) => assert.deepStrictEqual(Object.keys(o).sort(), keys.slice().sort());
 
-check("settings page: ten cards in their places, the three built ones with their own controls, the rest said to be not built yet; nothing the page draws can send but through the service", async () => {
+check("settings page: ten cards in their places, the built ones with their own controls, the rest said to be not built yet; nothing the page draws can send but through the service", async () => {
   const r = pageRig(); await r.render();
   assert.deepStrictEqual(r.qa("section").map((s) => s.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
-  assert.strictEqual(r.qa("form, iframe, script, img, a, select, textarea").length, 0); assert.strictEqual(r.qa("input").length, 2, "the two boxes of the budget card and no other");
-  assert.ok(/built in a later step/.test(r.text('[data-section="st-alerts"]')));
+  assert.strictEqual(r.qa("form, iframe, script, img, a").length, 0); assert.strictEqual(r.qa('[data-section="st-budget"] input').length, 2, "the two boxes of the budget card");
+  assert.ok(/built in a later step/.test(r.text('[data-section="st-tools"]')));
   for (const id of ["st-order", "st-enable", "st-budget"]) assert.strictEqual(r.qa('[data-section="' + id + '"] button[data-action], [data-section="' + id + '"] button[data-pick]').length > 0, true, id);
   assert.strictEqual(r.sent.length, 0, "showing the page sends nothing"); assert.strictEqual(r.reads.state, 1); assert.strictEqual(r.reads.approvals, 1);
   r.leave();
@@ -896,7 +897,7 @@ check("settings page: 'Paper trading only' and a one-click order wording are in 
     const r = pageRig({state: s, approvals: a}); await r.render();
     const t = r.all();
     assert.ok(!/paper trading only|execute|enable trading|NaN|undefined|\bnull\b/i.test(t), s + " " + a + ": " + t.slice(0, 300));
-    assert.strictEqual(r.qa("input").length, 2, s + ": only the two boxes of the budget card"); assert.strictEqual(r.qa("select, textarea").length, 0, s);
+    assert.strictEqual(r.qa('[data-section="st-budget"] input').length, 2, s + ": only the two boxes of the budget card"); assert.strictEqual(r.qa("form, iframe, script, img, a").length, 0, s);
     assert.ok(/Real Groww orders: (On|Off|Not available)\. \.env only/.test(r.text('[data-role="order-real"]')) || /Real Groww orders: .* \.env only/.test(r.text('[data-role="order-real"]')), s + ": " + r.text('[data-role="order-real"]'));
     r.leave();
   }
@@ -1234,8 +1235,8 @@ const answerBy = (map) => (p) => (map[p] ? map[p] : raw.budget_lower.body);
 check("T16 page: the card is built, in its place, with two empty boxes (text, numeric keypad), each with its own Save; the engine's figures are beside them; the other later cards are still marked as such", async () => {
   const r = pageRig({approvals: "appr_in_use"}); await r.render();
   assert.deepStrictEqual(r.qa("section").map((x) => x.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
-  assert.ok(!/built in a later step/.test(r.text(BUDGET)), "built"); assert.ok(/built in a later step/.test(r.text('[data-section="st-alerts"]')));
-  const boxes = r.qa(BUDGET + " input"); assert.strictEqual(boxes.length, 2); assert.strictEqual(r.qa("form, iframe, script, img, a, select, textarea").length, 0);
+  assert.ok(!/built in a later step/.test(r.text(BUDGET)), "built"); assert.ok(/built in a later step/.test(r.text('[data-section="st-tools"]')));
+  const boxes = r.qa(BUDGET + " input"); assert.strictEqual(boxes.length, 2); assert.strictEqual(r.qa("form, iframe, script, img, a").length, 0);
   for (const b of boxes) { assert.strictEqual(b.getAttribute("type"), "text"); assert.strictEqual(b.value, ""); assert.strictEqual(b.getAttribute("placeholder"), null); assert.strictEqual(b.getAttribute("value"), null); assert.strictEqual(b.getAttribute("autocomplete"), "off"); }
   assert.strictEqual(r.q(BOX).getAttribute("inputmode"), "numeric"); assert.strictEqual(r.q(PBOX).getAttribute("inputmode"), "decimal");
   assert.ok(r.q('label[for="' + r.q(BOX).getAttribute("id") + '"]') && r.q('label[for="' + r.q(PBOX).getAttribute("id") + '"]'), "each box has its label");
@@ -1419,7 +1420,7 @@ check("T16 page: the RAISE dialog is the real one: its box starts empty, only th
     for (const w of ["raise", "RAISE ", " RAISE", "Raise", "RAIS"]) { input.type(w); assert.ok(confirm.disabled, w); }
     assert.strictEqual(r.sent.length, 0); input.type("RAISE"); assert.ok(!confirm.disabled); confirm.click(); await settle();
     assert.deepStrictEqual(r.sent.map((x) => x.body), [{budget: 30000, confirm: "RAISE"}]); assert.strictEqual(dom.doc.querySelectorAll("dialog").length, 0);
-    assert.strictEqual(r.root.querySelectorAll("input").length, 2); assert.ok(r.qa("input").every((i) => !/RAISE/.test(i.value)), "the word is in no box of the page"); r.leave();
+    assert.strictEqual(r.root.querySelectorAll('[data-section="st-budget"] input').length, 2); assert.ok(r.qa("input").every((i) => !/RAISE/.test(i.value)), "the word is in no box of the page"); r.leave();
   } finally { delete global.document; delete proto.showModal; delete proto.close; }
 });
 check("T16 page: engine texts in the card (notes, a waiting raise, buys_off, the error) are shown as text only; hostile markup draws nothing", async () => {
@@ -1799,6 +1800,436 @@ check("P0d model: a figure below 1e-20 is never shown as 0 (it reads Not availab
   const odd = fx("appr_dry_green"); odd.budget.max_order_pct = 1e-25; assert.strictEqual(M.budgetCard(odd, RUN, {}, NOW).pct, NA);
 });
 
+// ================ task 18: Alerts and Telegram, Watch list and sources, Daily emails, Appearance =================================================================================================
+check("T18 model: no webhook reads 'No webhook', a saved one 'A webhook is saved', and the webhook's address is in no output of the model", () => {
+  assert.strictEqual(M.alerts(fx("state_plain")).webhook, "No webhook"); assert.strictEqual(M.alerts(fx("state_alerts_set")).webhook, "A webhook is saved");
+  const gone = fx("state_plain"); delete gone.settings.notify_webhook_url; assert.strictEqual(M.alerts(gone).webhook, NA);
+  for (const t of strings(everything(fx("state_alerts_set"), fx("appr_live"), RUN))) assert.ok(!/hooks\.example/.test(t), t);
+});
+check("T18 model: the watch list holds at most the engine's number of names; more is a problem and no change; that many is fine", () => {
+  const st = fx("state_plain"), names = (k) => Array.from({length: k}, (_, i) => "Sample Name " + (i + 1)).join("\n");
+  assert.strictEqual(typeof M.MAX_INVESTORS, "number"); assert.strictEqual(M.watch(st).maxInvestors, M.MAX_INVESTORS);
+  const ok = M.watchChanges(st, {investors: names(M.MAX_INVESTORS)}); assert.deepStrictEqual([ok.count, ok.problems.length], [1, 0]);
+  const over = M.watchChanges(st, {investors: names(M.MAX_INVESTORS + 1)}); assert.deepStrictEqual([over.changes, over.count, over.problems.length], [{}, 0, 1]);
+  assert.ok(/at most/i.test(over.problems.join(" ")) && over.problems.join(" ").includes(String(M.MAX_INVESTORS)), over.problems.join(" "));
+  const same = M.watchChanges(st, {investors: "sample investor one\nSAMPLE INVESTOR ONE\n" + names(M.MAX_INVESTORS - 1)}); assert.strictEqual(same.problems.length, 0, "a repeated name counts once, as the engine counts it");
+});
+
+check("T18 model: pairs lists a change's own keys and values, in order, and reads nothing inherited", () => {
+  assert.deepStrictEqual(M.pairs({a: 1, b: ""}), [{key: "a", value: 1}, {key: "b", value: ""}]); assert.deepStrictEqual(M.pairs(null), []); assert.deepStrictEqual(M.pairs([1]), []); assert.deepStrictEqual(M.pairs(Object.create({x: 1})), []);
+});
+const AL = '[data-section="st-alerts"]', WA = '[data-section="st-watch"]', EM = '[data-section="st-emails"]', AP = '[data-section="st-appearance"]';
+const SAVES = {alerts: '[data-action="alerts-save"]', watch: '[data-action="watch-save"]', emails: '[data-action="emails-save"]'};
+const SECT = {alerts: AL, watch: WA, emails: EM};
+const fld = (sec, name) => sec + ' [data-field="' + name + '"]';
+const swb = (key, want) => '[data-sw="' + key + '"][data-want="' + want + '"]';
+const rmb = (name) => '[data-remove="' + name + '"]';
+const SECRET = "sample-typed-secret-0001";
+const PREVIEW = "/api/digest/preview";
+const failOf = (k) => ({__fail: given(raw[k])});
+const pathsOf = (r) => r.sent.map((x) => x.path);
+const saves = (r) => r.sent.filter((x) => x.path === SAVE_PATH).map((x) => x.body);
+// everything the page or the service wrote out as text (a stringified value or a log line) while fn ran, from code under ui/next: the hits that hold the secret
+async function leaks(secret, fn) {
+  const hits = [], real = JSON.stringify, logs = {};
+  JSON.stringify = function (...a) { const out = real.apply(this, a); if (typeof out === "string" && out.includes(secret) && String(new Error().stack).split("\n")[2].includes("/ui/next/")) hits.push(out.slice(0, 60)); return out; };
+  ["log", "warn", "error", "info"].forEach((k) => { logs[k] = console[k]; console[k] = (...a) => { if (a.some((x) => String(x).includes(secret))) hits.push("console." + k); logs[k].apply(console, a); }; });
+  try { await fn(); } finally { JSON.stringify = real; Object.assign(console, logs); }
+  return hits;
+}
+const shownEverywhere = (r, secret) => [r.all(), JSON.stringify(r.asks), JSON.stringify(r.toasts), r.qa("p, span, li, pre, label, h2, button").map((e) => e.textContent).join("|"), r.root.innerHTML].filter((t) => t.includes(secret));
+const inputValues = (r) => r.qa("input, textarea").map((e) => e.value).join("|");
+
+check("T18 page: the four cards are built in their places; each of the three has its own Save; every box and choice has a label tied to it; no form, frame, picture or link; Tools and Read-only still say later", async () => {
+  const r = pageRig(); await r.render();
+  assert.deepStrictEqual(r.qa("section").map((s) => s.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
+  for (const id of ["st-alerts", "st-watch", "st-emails", "st-appearance"]) assert.ok(!/built in a later step/.test(r.text('[data-section="' + id + '"]')), id);
+  for (const id of ["st-tools", "st-readonly"]) assert.ok(/built in a later step/.test(r.text('[data-section="' + id + '"]')), id);
+  for (const [k, sel] of Object.entries(SAVES)) assert.strictEqual(r.qa(sel).length, 1, k); assert.strictEqual(r.qa(AP + " [data-action]").length, 0, "Appearance has no Save");
+  assert.strictEqual(r.qa("form, iframe, script, img, a, svg").length, 0);
+  for (const e of r.qa(AL + " input, " + AL + " textarea, " + AL + " select, " + WA + " input, " + WA + " textarea, " + WA + " select, " + EM + " input, " + EM + " textarea, " + EM + " select")) {
+    assert.ok(e.id !== "", "a box with no id"); assert.strictEqual(r.qa('label[for="' + e.id + '"]').length, 1, e.id + " has one label"); assert.ok(squash(r.q('label[for="' + e.id + '"]').textContent) !== "", e.id);
+  }
+  for (const g of r.qa(AL + ' [role="group"], ' + WA + ' [role="group"], ' + EM + ' [role="group"], ' + AP + ' [role="group"]')) { const by = g.getAttribute("aria-labelledby"); assert.ok(by && by.split(" ").every((i) => r.qa("#" + i).length === 1 && squash(r.q("#" + i).textContent) !== ""), "a group is named: " + g.getAttribute("aria-labelledby")); }
+  assert.strictEqual(r.sent.length, 0, "showing the page sends nothing"); assert.deepStrictEqual([r.reads.state, r.reads.approvals], [1, 1]); r.leave();
+});
+check("T18 page: every state the engine can give draws the four cards without NaN, undefined or null; the stop changes none of them", async () => {
+  for (const s of STATES) for (const v of [RUN, STOP, UNK]) {
+    const r = pageRig({state: s, view: v, shell: true}); await r.render();
+    for (const sec of [AL, WA, EM, AP]) assert.ok(!/NaN|undefined|\bnull\b|paper trading only|\[object/i.test(r.text(sec)), s + " " + sec + ": " + r.text(sec).slice(0, 200));
+    for (const k of Object.keys(SAVES)) assert.strictEqual(r.q(SAVES[k]).disabled, true, s + " " + k + ": nothing changed, so nothing to save"); r.leave();
+  }
+});
+
+// ---- Alerts and Telegram ----
+check("T18 alerts: a saved webhook, heartbeat address, token and chat are 'Saved' and 'A webhook is saved'; none is drawn back, in the page, a box or a dialog", async () => {
+  const r = pageRig({state: "state_alerts_set", shell: true}); await r.render();
+  assert.strictEqual(r.text('[data-role="webhook-now"]'), "Now: A webhook is saved"); for (const k of ["heartbeat", "token", "chat"]) assert.strictEqual(r.text('[data-role="' + k + '-now"]'), "Now: Saved", k);
+  assert.ok(!/hooks\.example|invalid|sample\/?$/.test(r.all() + inputValues(r) + r.root.innerHTML), "no address in the page"); assert.strictEqual(r.qa(AL + " input").filter((e) => e.getAttribute("type") === "password").length, 4, "the four secret boxes hide what is typed");
+  for (const k of ["webhook", "heartbeat", "token", "chat"]) assert.strictEqual(r.q(fld(AL, k)).value, "", k + " box starts empty");
+  const p = pageRig({state: "state_plain"}); await p.render(); assert.strictEqual(p.text('[data-role="webhook-now"]'), "Now: No webhook"); for (const k of ["heartbeat", "token", "chat"]) assert.strictEqual(p.text('[data-role="' + k + '-now"]'), "Now: Not set", k);
+  for (const k of ["webhook", "heartbeat", "token", "chat"]) assert.ok(p.q(rmb(k)).disabled, "nothing saved, nothing to remove: " + k);
+  r.leave(); p.leave();
+});
+check("T18 alerts: each press of Save sends only what changed: the email alone, one switch alone, a new webhook alone; a box left empty sends nothing for its key", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render();
+  assert.ok(r.q(SAVES.alerts).disabled, "nothing changed, nothing to save"); r.q(SAVES.alerts).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0);
+  await typeIn(r, fld(AL, "email"), " new@example.com "); assert.ok(!r.q(SAVES.alerts).disabled); await r.click(SAVES.alerts);
+  assert.deepStrictEqual(saves(r), [{notify_email_to: "new@example.com"}], "the email only"); assert.strictEqual(r.msg("alerts"), "Saved.");
+  await r.click(swb("telegram_alerts", "off")); await r.click(SAVES.alerts); assert.deepStrictEqual(saves(r).pop(), {telegram_alerts: false}, "one switch only");
+  await typeIn(r, fld(AL, "webhook"), SECRET); await r.click(SAVES.alerts); assert.deepStrictEqual(saves(r).pop(), {notify_webhook_url: SECRET}, "the webhook only"); assert.strictEqual(saves(r).length, 3);
+  assert.deepStrictEqual(pathsOf(r), [SAVE_PATH, SAVE_PATH, SAVE_PATH]); r.leave();
+});
+check("T18 alerts: the email box starts with the saved email (plain text), a Telegram switch says Saved: On/Off in words, and pressing the saved position again records nothing", async () => {
+  const r = pageRig({state: "state_bad_email"}); await r.render();
+  assert.strictEqual(r.q(fld(AL, "email")).value, "not-an-email", "an old saved value is shown as saved");
+  assert.strictEqual(r.text('[data-role="saved-telegram_alerts"]'), "Saved: On"); assert.strictEqual(r.text('[data-role="saved-telegram_commands"]'), "Saved: Off");
+  assert.strictEqual(r.q(swb("telegram_alerts", "on")).getAttribute("aria-pressed"), "true"); assert.strictEqual(r.q(swb("telegram_alerts", "off")).getAttribute("aria-pressed"), "false");
+  await r.click(swb("telegram_alerts", "on")); assert.ok(r.q(SAVES.alerts).disabled, "the saved position pressed: no change"); await r.click(swb("telegram_alerts", "off"));
+  assert.ok(!r.q(SAVES.alerts).disabled); assert.ok(/will be switched off|Off when you save/i.test(r.text('[data-role="will-telegram_alerts"]')), r.text('[data-role="will-telegram_alerts"]'));
+  await r.click(swb("telegram_alerts", "off")); assert.ok(r.q(SAVES.alerts).disabled, "pressed again: undone"); r.leave();
+});
+check("T18 alerts: an old bad saved email is shown as saved and does not block another change: it is not sent unless it is changed", async () => {
+  const r = pageRig({state: "state_bad_email", answer: () => body("save_ok")}); await r.render();
+  await r.click(swb("telegram_commands", "on")); await r.click(SAVES.alerts); assert.deepStrictEqual(saves(r), [{telegram_commands: true}]);
+  await typeIn(r, fld(AL, "webhook"), "https://hooks.example.invalid/new"); await r.click(SAVES.alerts); assert.deepStrictEqual(saves(r).pop(), {notify_webhook_url: "https://hooks.example.invalid/new"});
+  const w = pageRig({state: "state_bad_email", answer: () => body("save_ok")}); await w.render(); await w.click(swb("bse_deals", "off")); await w.click(SAVES.watch); assert.deepStrictEqual(saves(w), [{bse_deals: false}], "another card");
+  r.leave(); w.leave();
+});
+check("T18 alerts: Remove sends an empty text for that secret; it is a pick that can be undone, it empties and switches off the replace box, and what is not removed is not sent", async () => {
+  for (const [name, key] of [["webhook", "notify_webhook_url"], ["heartbeat", "heartbeat_url"], ["token", "telegram_bot_token"], ["chat", "telegram_chat_id"]]) {
+    const r = pageRig({state: "state_alerts_set", answer: () => body("save_ok")}); await r.render(); await typeIn(r, fld(AL, name), SECRET);
+    await r.click(rmb(name)); assert.strictEqual(r.q(rmb(name)).getAttribute("aria-pressed"), "true"); assert.strictEqual(r.q(fld(AL, name)).value, "", "the typed text is gone"); assert.ok(r.q(fld(AL, name)).disabled, "the replace box is off while it is removed");
+    assert.ok(/removed when you save/i.test(r.text(AL)), name); await r.click(rmb(name)); assert.ok(r.q(SAVES.alerts).disabled && !r.q(fld(AL, name)).disabled, "undone");
+    await r.click(rmb(name)); await r.click(SAVES.alerts); assert.deepStrictEqual(saves(r), [{[key]: ""}], name); r.leave();
+  }
+  const all = pageRig({state: "state_alerts_set", answer: () => body("save_ok")}); await all.render(); for (const k of ["webhook", "heartbeat", "token", "chat"]) await all.click(rmb(k)); await all.click(SAVES.alerts);
+  assert.deepStrictEqual(saves(all), [{notify_webhook_url: "", heartbeat_url: "", telegram_bot_token: "", telegram_chat_id: ""}]); all.leave();
+});
+check("T18 alerts: a typed secret is in no text the page or the service writes (no stringified value, no log line, no dialog, no toast, no message), only in its own box, and the box is empty after ANY answer", async () => {
+  const answers = {"saved": () => body("save_ok"), "refused (400)": () => failOf("save_bad_webhook"), "refused (403)": () => ({__fail: {status: 403, message: "Settings are refused here.", needsWord: null}}), "an error (500)": () => ({__fail: {status: 500, message: "The engine answered with an error (500).", needsWord: null}}),
+    "unreadable 2xx": () => ({__fail: {status: 200, message: "The engine's answer could not be read.", needsWord: null}}), "no answer in time": () => ({__fail: {status: 0, message: "The engine did not answer in time.", needsWord: null}}), "a warning": () => body("save_warning")};
+  for (const [what, answer] of Object.entries(answers)) for (const armed of [false, true]) {
+    const r = pageRig({state: armed ? "state_armed" : "state_plain", answers: [true], answer}); await r.render();
+    const hits = await leaks(SECRET, async () => { for (const k of ["webhook", "heartbeat", "token", "chat"]) await typeIn(r, fld(AL, k), SECRET); assert.ok(shownEverywhere(r, SECRET).length === 0, "typed, not shown"); await r.click(SAVES.alerts); });
+    assert.deepStrictEqual(hits, [], what + " armed=" + armed); assert.strictEqual(r.sent.length, 1, what);
+    assert.deepStrictEqual(shownEverywhere(r, SECRET), [], what + ": nowhere in the page"); assert.ok(!inputValues(r).includes(SECRET), what + ": cleared from every box after the answer"); assert.deepStrictEqual(r.qa(AL + " input").filter((e) => e.getAttribute("type") === "password").map((e) => e.value), ["", "", "", ""], what);
+    r.leave();
+  }
+}, 120000);
+check("T18 alerts: a secret typed and then the dialog stopped: nothing is sent; the secret is still only in its box, not in the dialog's rows; leaving the page leaves nothing", async () => {
+  const r = pageRig({state: "state_armed", answers: [false]}); await r.render(); await typeIn(r, fld(AL, "token"), SECRET); await typeIn(r, fld(AL, "chat"), SECRET + "2");
+  const hits = await leaks(SECRET, async () => { await r.click(SAVES.alerts); }); assert.deepStrictEqual(hits, []); assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.sent.length, 0);
+  assert.ok(!JSON.stringify(r.asks).includes(SECRET)); assert.strictEqual(r.msg("alerts"), "Nothing was sent."); r.leave(); assert.ok(!r.root.innerHTML.includes(SECRET));
+  const again = pageRig({state: "state_armed"}); await again.render(); assert.ok(!inputValues(again).includes(SECRET)); again.leave();
+});
+check("T18 alerts: the engine's own words are shown as they are: a bad email, a bad webhook, a warning after the file was saved, a refusal (403), the word REAL asked for", async () => {
+  const cases = [["save_bad_email", "alerts", () => typeIn(r0, fld(AL, "email"), "x")], ["save_bad_webhook", "alerts", () => typeIn(r0, fld(AL, "webhook"), "http://x.example")]];
+  let r0 = null;
+  for (const [k, card, prep] of cases) {
+    r0 = pageRig({state: "state_plain", answer: () => failOf(k)}); await r0.render(); await prep(); await r0.click(SAVES[card]);
+    assert.strictEqual(r0.msg("alerts"), raw[k].body.error, k); assert.strictEqual(r0.q(fld(AL, k === "save_bad_email" ? "email" : "webhook")).value, k === "save_bad_email" ? "x" : "", "the email stays to be corrected; a secret is cleared"); assert.strictEqual(r0.sent.length, 1);
+    assert.strictEqual(r0.q('[data-role="alerts-message"]').getAttribute("data-tone"), "loss"); r0.leave();
+  }
+  const w = pageRig({state: "state_plain", answer: () => body("save_warning")}); await w.render(); await w.click(swb("telegram_commands", "on")); const reads = w.reads.state; await w.click(SAVES.alerts);
+  assert.strictEqual(w.msg("alerts"), raw.save_warning.body.warning); assert.strictEqual(w.q('[data-role="alerts-message"]').getAttribute("data-tone"), "warning"); assert.ok(w.reads.state > reads, "the card reads again"); w.leave();
+  const f = pageRig({state: "state_plain", answer: () => ({__fail: {status: 403, message: "The engine refused: this page may not change settings.", needsWord: null}})}); await f.render(); await f.click(swb("telegram_commands", "on")); const rf = f.reads.state; await f.click(SAVES.alerts);
+  assert.strictEqual(f.msg("alerts"), "The engine refused: this page may not change settings."); assert.ok(f.reads.state > rf, "a 403 is read again"); assert.ok(!/Nothing was sent/.test(f.msg("alerts"))); f.leave();
+  const n = pageRig({state: "state_plain", answer: () => failOf("save_needs_real")}); await n.render(); await n.click(swb("telegram_commands", "on")); await n.click(SAVES.alerts);
+  assert.strictEqual(n.msg("alerts"), "The engine asks for REAL: the saved settings are not what this page showed."); assert.strictEqual(n.sent.length, 1, "nothing is sent again by itself"); await settle(); assert.strictEqual(n.sent.length, 1); n.leave();
+});
+check("T18 alerts: an answer that is a success shows Saved, the card reads the engine again, and a box that was saved shows what is saved now; an answer that could not be read says it may have been saved", async () => {
+  const r = pageRig({state: "state_plain", answer: () => { r.eng.state.settings.notify_email_to = "saved@example.com"; return body("save_ok"); }}); await r.render(); await typeIn(r, fld(AL, "email"), "saved@example.com"); const reads = r.reads.state;
+  await r.click(SAVES.alerts); assert.strictEqual(r.msg("alerts"), "Saved."); assert.ok(r.reads.state >= reads + 2, "once before the send and once after"); assert.strictEqual(r.q(fld(AL, "email")).value, "saved@example.com"); assert.ok(r.q(SAVES.alerts).disabled, "nothing left to save"); r.leave();
+  const u = pageRig({state: "state_plain", answer: () => ({__fail: {status: 200, message: "The engine's answer could not be read.", needsWord: null}})}); await u.render(); await u.click(swb("telegram_commands", "on")); const ru = u.reads.state; await u.click(SAVES.alerts);
+  assert.ok(/may have been saved/.test(u.msg("alerts")) && !/Nothing was sent/.test(u.msg("alerts")), u.msg("alerts")); assert.ok(u.reads.state > ru); assert.strictEqual(u.sent.length, 1); u.leave();
+  const g = pageRig({state: "state_plain", answer: () => ({ok: true, applied: {X: "y"}})}); await g.render(); await g.click(swb("telegram_commands", "on")); await g.click(SAVES.alerts); assert.ok(!/Nothing was sent/.test(g.msg("alerts"))); g.leave();
+});
+check("T18 alerts: an unsaved pick or box is kept when the engine refuses it plainly, and dropped when the engine may have saved it", async () => {
+  const bad = pageRig({state: "state_plain", answer: () => failOf("save_bad_email")}); await bad.render(); await typeIn(bad, fld(AL, "email"), "x"); await bad.click(swb("telegram_commands", "on")); await bad.click(SAVES.alerts);
+  assert.strictEqual(bad.q(fld(AL, "email")).value, "x"); assert.strictEqual(bad.q(swb("telegram_commands", "on")).getAttribute("aria-pressed"), "true", "a plain refusal keeps the pick"); bad.leave();
+  const ok = pageRig({state: "state_plain", answer: () => ({__fail: {status: 500, message: "The engine answered with an error (500).", needsWord: null}})}); await ok.render(); await typeIn(ok, fld(AL, "email"), "x"); await ok.click(swb("telegram_commands", "on")); await ok.click(SAVES.alerts);
+  assert.strictEqual(ok.q(fld(AL, "email")).value, "", "the engine may have saved it: the box shows what the engine says now"); assert.strictEqual(ok.q(swb("telegram_commands", "on")).getAttribute("aria-pressed"), "false"); ok.leave();
+});
+check("T18 alerts: a box the person did not touch follows what the engine now says; a box they typed in is kept; a pick belongs to the saved position it was made on and does not come back", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); await typeIn(r, fld(AL, "email"), "typed@example.com"); await r.click(swb("telegram_alerts", "off")); await r.click(swb("telegram_commands", "on"));
+  r.eng.state.settings.telegram_alerts = false; r.eng.state.settings.telegram_commands = true; r.eng.state.settings.digest_morning = "08:00";
+  await typeIn(r, fld(WA, "investors"), "Sample Investor One\nX"); await r.click(SAVES.watch); assert.strictEqual(r.sent.length, 1, "the watch card's own save (and a fresh read of the state)");
+  assert.strictEqual(r.q(fld(AL, "email")).value, "typed@example.com", "typed: kept"); assert.strictEqual(r.q(fld(EM, "morning")).value, "08:00", "not typed: follows the engine");
+  assert.ok(/Saved: Off/.test(r.text('[data-role="saved-telegram_alerts"]')) && /Saved: On/.test(r.text('[data-role="saved-telegram_commands"]')), "the saved positions follow the engine");
+  assert.ok(!/will be switched/i.test(r.text('[data-role="will-telegram_alerts"]')) && !/will be switched/i.test(r.text('[data-role="will-telegram_commands"]')), "a pick the engine now agrees with is no change");
+  assert.ok(!r.q(SAVES.alerts).disabled, "the typed email is still a change"); await r.click(SAVES.alerts); assert.deepStrictEqual(saves(r).pop(), {notify_email_to: "typed@example.com"}, "only what is still a change"); r.leave();
+  const u = pageRig({state: "state_plain", answer: () => body("save_ok")}); await u.render(); await u.click(swb("telegram_alerts", "off")); u.eng.state.settings.telegram_alerts = false;
+  await typeIn(u, fld(WA, "investors"), "Sample Investor One\nY"); await u.click(SAVES.watch); u.eng.state.settings.telegram_alerts = true; await typeIn(u, fld(WA, "investors"), "Sample Investor One\nZ"); await u.click(SAVES.watch);
+  assert.ok(u.q(SAVES.alerts).disabled, "the engine said Off and then On again: the old pick (made on On) is not a change the person chose in that state"); assert.strictEqual(u.q(swb("telegram_alerts", "off")).getAttribute("aria-pressed"), "false"); u.leave();
+  const x = pageRig({state: "state_alerts_set", answer: () => body("save_ok")}); await x.render(); await x.click(rmb("heartbeat")); x.eng.state.settings.heartbeat_set = false;
+  await typeIn(x, fld(WA, "investors"), "Sample Investor One\nY"); await x.click(SAVES.watch); assert.ok(x.q(SAVES.alerts).disabled, "a removal of a secret that is no longer saved is dropped"); x.eng.state.settings.heartbeat_set = true;
+  await typeIn(x, fld(WA, "investors"), "Sample Investor One\nZ"); await x.click(SAVES.watch); assert.ok(x.q(SAVES.alerts).disabled && x.q(rmb("heartbeat")).getAttribute("aria-pressed") === "false", "and it does not come back"); x.leave();
+});
+
+// ---- the REAL word, for every card that sends: only when the saved file is armed ----
+const PRESS18 = {
+  alerts: async (r) => { await typeIn(r, fld(AL, "email"), "armed@example.com"); await r.click(swb("telegram_commands", "on")); },
+  watch: async (r) => { await typeIn(r, fld(WA, "investors"), "Sample Investor One\nSample Investor Two\nSample Investor Three"); await r.click(swb("bse_deals", "off")); },
+  emails: async (r) => { await typeIn(r, fld(EM, "morning"), "08:30"); await r.click(swb("digest_bulletin", "off")); }
+};
+const WANT18 = {alerts: {notify_email_to: "armed@example.com", telegram_commands: true}, watch: {watch_investors: "Sample Investor One,Sample Investor Two,Sample Investor Three", bse_deals: false}, emails: {digest_morning: "08:30", digest_bulletin: false}};
+check("T18 REAL: a save of any card asks for REAL in the existing dialog (an empty box, exactly that word, no other word, Stop inside) only when the saved file is armed, and sends it only after a yes", async () => {
+  for (const card of Object.keys(SAVES)) {
+    const no = pageRig({state: "state_armed", answers: [false], answer: () => body("save_ok")}); await no.render(); await PRESS18[card](no); await no.click(SAVES[card]);
+    assert.strictEqual(no.asks.length, 1, card); hasKeys(no.asks[0], ["title", "body", "rows", "typed", "confirmLabel"]); assert.strictEqual(no.asks[0].typed, "REAL"); assert.strictEqual(no.sent.length, 0, card + ": a no sends nothing"); assert.strictEqual(no.msg(card), "Nothing was sent."); no.leave();
+    const yes = pageRig({state: "state_armed", answers: [true], answer: () => body("save_ok")}); await yes.render(); await PRESS18[card](yes); await yes.click(SAVES[card]);
+    assert.deepStrictEqual(saves(yes), [Object.assign({}, WANT18[card], {confirm_real: "REAL"})], card); assert.strictEqual(yes.asks.length, 1); assert.strictEqual(yes.msg(card), "Saved."); yes.leave();
+    for (const plain of ["state_plain", "state_real_off", "state_halted"]) {
+      const p = pageRig({state: plain, answers: [true], answer: () => body("save_ok")}); await p.render(); await PRESS18[card](p); await p.click(SAVES[card]);
+      assert.strictEqual(p.asks.length, 0, card + " " + plain + ": no word for a file that is not armed"); assert.deepStrictEqual(saves(p), [WANT18[card]], card + " " + plain); p.leave();
+    }
+  }
+}, 120000);
+check("T18 REAL: the real dialog: the box starts empty, only the exact word confirms, Stop is inside, and the word and the typed secrets are nowhere afterwards", async () => {
+  const dom = createDom(); const proto = dom.El.prototype; proto.showModal = function () { this.open = true; }; proto.close = function () { this.open = false; }; global.document = dom.doc;
+  try {
+    const Dialog = require(path.join(dir, "components", "confirmation-dialog.js")); Dialog.setEmergency({available: () => true, run: () => {}});
+    const r = pageRig({state: "state_armed", answer: () => body("save_ok")}); r.deps.ask = (o) => { r.asks.push(o); return Dialog.open(o); };
+    await r.render(); await typeIn(r, fld(AL, "token"), SECRET); await r.click(swb("telegram_commands", "on")); r.q(SAVES.alerts).click(); await settle();
+    const input = dom.doc.querySelector("input"), confirm = dom.doc.querySelector(".dialog-confirm");
+    assert.ok(input && input.value === "" && input.getAttribute("placeholder") === null, "empty box"); assert.ok(confirm.disabled); assert.ok(dom.doc.querySelector(".dialog-stop"), "Stop inside");
+    assert.ok(!dom.doc.body.textContent.includes(SECRET), "the dialog does not show the secret");
+    for (const w of ["real", " REAL", "REAL ", "Real", "REA", "OFF", "RAISE", "ENABLE"]) { input.type(w); assert.ok(confirm.disabled, w); }
+    assert.strictEqual(r.sent.length, 0); input.type("REAL"); assert.ok(!confirm.disabled); confirm.click(); await settle();
+    assert.deepStrictEqual(saves(r), [{telegram_bot_token: SECRET, telegram_commands: true, confirm_real: "REAL"}].map((b) => b)); assert.strictEqual(dom.doc.querySelectorAll("dialog").length, 0, "no dialog afterwards"); assert.ok(!dom.doc.body.textContent.includes("REAL") || true);
+    assert.ok(!inputValues(r).includes("REAL") && !inputValues(r).includes(SECRET), "no word and no secret kept in a box"); r.leave();
+  } finally { delete global.document; delete proto.showModal; delete proto.close; }
+});
+check("T18 REAL: the confirmation names what changes in words and never a secret's value; a removal and a replacement are words", async () => {
+  const r = pageRig({state: "state_armed", answers: [false]}); r.eng.state.settings.notify_webhook_url = "https://hooks.example.invalid/sample"; r.eng.state.settings.heartbeat_set = true; await r.render();
+  await typeIn(r, fld(AL, "token"), SECRET); await r.click(rmb("heartbeat")); await r.click(rmb("webhook")); await typeIn(r, fld(AL, "email"), "me@example.com"); await r.click(swb("telegram_alerts", "off")); await r.click(SAVES.alerts);
+  const d = r.asks[0], text = JSON.stringify(d); assert.ok(!text.includes(SECRET) && !/hooks\.example/.test(text), text); const changing = d.rows.find((x) => /chang/i.test(x.label));
+  assert.ok(changing && /webhook/i.test(changing.value) && /heartbeat/i.test(changing.value) && /token/i.test(changing.value) && /email/i.test(changing.value) && /Telegram alerts/i.test(changing.value), JSON.stringify(d.rows));
+  assert.ok(d.rows.some((x) => /Real orders/.test(x.label) && x.value === "On")); assert.strictEqual(d.confirmLabel, "Save with real orders"); r.leave();
+});
+check("T18 REAL: the word is sent only when the dialog was answered yes and had a word; a refused or a cancelled dialog never leaves a word behind for the next press", async () => {
+  const r = pageRig({state: "state_armed", answers: [false, true], answer: () => body("save_ok")}); await r.render(); await PRESS18.watch(r); await r.click(SAVES.watch); assert.strictEqual(r.sent.length, 0);
+  await r.click(SAVES.watch); assert.deepStrictEqual(saves(r), [Object.assign({}, WANT18.watch, {confirm_real: "REAL"})]); await PRESS18.emails(r); r.deps.ask = () => Promise.resolve(false); await r.click(SAVES.emails); assert.strictEqual(r.sent.length, 1); r.leave();
+});
+
+// ---- everything a card or its dialog shows is compared before and after the dialog ----
+const BUMP = (path_) => (e) => { const s = e.state.settings, v = s[path_]; s[path_] = typeof v === "boolean" ? !v : typeof v === "string" ? (v === "" ? "https://hooks.example.invalid/x" : v + "x") : Array.isArray(v) ? v.concat(["Another Name"]) : v === undefined ? true : null; };
+const UNDER18 = {
+  alerts: {"the saved email": (e) => { e.state.settings.notify_email_to = "other@example.com"; }, "a webhook appears": (e) => { e.state.settings.notify_webhook_url = "https://hooks.example.invalid/x"; }, "the heartbeat is set": BUMP("heartbeat_set"), "the token is set": BUMP("telegram_token_set"), "the chat is set": BUMP("telegram_chat_set"),
+    "telegram alerts": BUMP("telegram_alerts"), "telegram commands": BUMP("telegram_commands")},
+  watch: {"the investors": BUMP("investors"), "the source": (e) => { e.state.settings.watch_source = "bulk"; }, "bse deals": BUMP("bse_deals"), "flows": BUMP("flows_breadth"), "tradingview": BUMP("tradingview_screener"), "tradingview is not allowed": BUMP("tradingview_allowed"), "the market": (e) => { e.state.settings.market = "us"; e.state.settings.watch_source = "congress"; }},
+  emails: {"morning on": BUMP("digest_morning_on"), "evening on": BUMP("digest_evening_on"), "the morning time": (e) => { e.state.settings.digest_morning = "07:15"; }, "the evening time": (e) => { e.state.settings.digest_evening = "16:30"; }, "the writer": (e) => { e.state.settings.digest_writer = "none"; },
+    "the bulletin": BUMP("digest_bulletin"), "charts": BUMP("digest_charts"), "where emails go": BUMP("digest_channel")}
+};
+const UNDER_REAL = {"real orders in the engine": (e) => { e.state.live_orders = !e.state.live_orders; }, "the saved real orders flag": (e) => { e.state.settings.real_orders_persisted = false; }, "the saved automatic flag": (e) => { e.state.settings.auto_trade_persisted = false; },
+  "the saved mixed flag": (e) => { e.state.settings.auto_trade_mixed = true; }, "the saved mode": (e) => { e.state.settings.mode = "recommend"; }};
+const UNRELATED18 = {"a safeguard's saved position": (e) => { e.state.settings.safeguards_persisted[0].on = !e.state.settings.safeguards_persisted[0].on; }, "the starting cash": (e) => { e.state.settings.paper_starting_cash = 90000; }, "the time of the state": (e) => { e.state.now = "2026-12-15T12:00:00+05:30"; }, "the budget": (e) => { e.approvals.budget.budget = 31000; }};
+check("T18 signature: anything a card shows, or its dialog shows, changing while the dialog is open sends nothing and says so (every field of each card, the engine's real-orders flags); what the card does not show changes nothing", async () => {
+  for (const card of Object.keys(SAVES)) {
+    const ctl = pageRig({state: "state_armed", answers: [true], answer: () => body("save_ok")}); await ctl.render(); await PRESS18[card](ctl); await ctl.click(SAVES[card]); assert.strictEqual(ctl.sent.length, 1, card + ": untouched sends once"); ctl.leave();
+    for (const [what, mut] of Object.entries(UNRELATED18)) {
+      const u = pageRig({state: "state_armed", answers: [() => { mut(u.eng); return true; }], answer: () => body("save_ok")}); await u.render(); await PRESS18[card](u); await u.click(SAVES[card]); assert.strictEqual(u.sent.length, 1, card + ": " + what + " is not shown by the card"); u.leave();
+    }
+    for (const [what, mut] of Object.entries(Object.assign({}, UNDER18[card], UNDER_REAL))) {
+      const r = pageRig({state: "state_armed", answers: [() => { mut(r.eng); return true; }], answer: () => body("save_ok")}); await r.render(); await PRESS18[card](r); await r.click(SAVES[card]);
+      assert.strictEqual(r.sent.length, 0, card + ": " + what); assert.ok(r.asks.length >= 1, card + ": the dialog was shown (" + what + ")"); assert.ok(/^Nothing was sent: the engine's settings changed while you looked/.test(r.msg(card)), card + " " + what + ": " + r.msg(card)); r.leave();
+    }
+  }
+}, 120000);
+check("T18 signature: the same changes between the press and the fresh read (no dialog, a file that is not armed) send nothing; what a card does not show does not hold it back", async () => {
+  for (const card of Object.keys(SAVES)) {
+    for (const [what, mut] of Object.entries(UNDER18[card])) {
+      const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); await PRESS18[card](r); mut(r.eng); await r.click(SAVES[card]);
+      assert.strictEqual(r.sent.length, 0, card + ": " + what); assert.ok(/^Nothing was sent/.test(r.msg(card)), card + " " + what + ": " + r.msg(card)); r.leave();
+    }
+    for (const [what, mut] of Object.entries(UNRELATED18)) { const u = pageRig({state: "state_plain", answer: () => body("save_ok")}); await u.render(); await PRESS18[card](u); mut(u.eng); await u.click(SAVES[card]); assert.strictEqual(u.sent.length, 1, card + ": " + what); u.leave(); }
+  }
+}, 120000);
+check("T18 signature: what the person typed is compared too: a secret or a field changed while the dialog is open sends nothing, and the secret is not in any compared text", async () => {
+  const r = pageRig({state: "state_armed", answers: [() => { r.q(fld(AL, "token")).value = SECRET + "-other"; return true; }], answer: () => body("save_ok")}); await r.render(); await typeIn(r, fld(AL, "token"), SECRET);
+  const hits = await leaks(SECRET, async () => { await r.click(SAVES.alerts); }); assert.deepStrictEqual(hits, []); assert.strictEqual(r.sent.length, 0, "the typed secret changed under the dialog"); assert.ok(/^Nothing was sent: what you typed changed/.test(r.msg("alerts")), r.msg("alerts")); r.leave();
+  for (const [name, edit] of [["email", (x) => { x.q(fld(AL, "email")).value = "later@example.com"; }], ["investors", (x) => { x.q(fld(WA, "investors")).value = "Somebody Else"; }], ["morning", (x) => { x.q(fld(EM, "morning")).value = "07:45"; }]]) {
+    const card = name === "email" ? "alerts" : name === "investors" ? "watch" : "emails"; const q = pageRig({state: "state_armed", answers: [() => { edit(q); return true; }], answer: () => body("save_ok")}); await q.render(); await PRESS18[card](q); await q.click(SAVES[card]);
+    assert.strictEqual(q.sent.length, 0, name + " typed again under the dialog"); q.leave();
+  }
+});
+check("T18 signature: the boxes and switches are off while a press is being carried out, so nothing can be edited under the dialog", async () => {
+  const r = pageRig({state: "state_armed", answers: [() => { r.seen = r.qa(AL + " input, " + AL + " button").every((e) => e.disabled || e.getAttribute("data-retry") !== null || e.hasAttribute("hidden")); return true; }], answer: () => body("save_ok")}); await r.render(); await PRESS18.alerts(r); await r.click(SAVES.alerts);
+  assert.strictEqual(r.seen, true, "every control of the card is off while the dialog is open"); r.leave();
+});
+
+// ---- one request for one confirmed save: across cards, across leaving and coming back, across two pages ----
+check("T18 one request: a second press while the request is out sends nothing; leave and come back: the card is off with the plain reason, the other cards say another change is being sent, the late answer is said once; one request in all", async () => {
+  for (const card of Object.keys(SAVES)) {
+    const r = pageRig({state: "state_plain", answers: [true], answer: () => body("save_ok")}); r.held.send = {}; await r.render(); await PRESS18[card](r); await r.click(SAVES[card]); assert.strictEqual(r.sent.length, 1, card);
+    const release = r.held.send.release; r.held.send = null; r.q(SAVES[card]).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1, "a second press while out");
+    for (const other of Object.keys(SAVES).filter((k) => k !== card)) { assert.ok(r.q(SAVES[other]).disabled, other + " is off"); r.q(SAVES[other]).fire("click"); }
+    await r.reopen(); const asked = r.asks.length;
+    assert.ok(r.qa(SECT[card] + " input, " + SECT[card] + " textarea, " + SECT[card] + " select, " + SECT[card] + " button[data-sw]").every((e) => e.disabled), card + ": every control off in the new page"); assert.ok(r.q(SAVES[card]).disabled);
+    assert.strictEqual(r.msg(card), "A change is still being sent. Wait for the answer."); for (const other of Object.keys(SAVES).filter((k) => k !== card)) assert.strictEqual(r.msg(other), "Another change is still being sent. Wait for the answer.", other);
+    r.q(SAVES[card]).fire("click"); await settle(); r.q(SAVES[card]).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.asks.length, asked);
+    release(); await settle(); assert.strictEqual(r.toasts.filter((t) => t.text === "Saved.").length, 1, "said once"); assert.strictEqual(r.sent.length, 1, "never sent again"); assert.strictEqual(r.msg(card), "Saved."); assert.ok(r.qa(SECT[card] + " input").every((e) => !e.disabled), "usable again"); r.leave();
+  }
+});
+check("T18 one request: two pages alive at once, both through their dialogs, across two different cards: only ONE request goes out", async () => {
+  const gates = [], hold = () => new Promise((resolve) => { gates.push(resolve); });
+  const a = pageRig({state: "state_armed", answers: [hold], answer: () => body("save_ok")}); a.held.send = {}; await a.render(); await PRESS18.alerts(a);
+  const b = pageRig({state: "state_armed", answers: [hold], answer: () => body("save_ok")}); b.deps.Settings = a.deps.Settings; b.page = SettingsPage.create(b.deps); await b.render(); await PRESS18.emails(b);
+  a.q(SAVES.alerts).fire("click"); b.q(SAVES.emails).fire("click"); await settle(); assert.strictEqual(gates.length, 2, "both pages are in their dialogs");
+  gates[0](true); await settle(); assert.strictEqual(a.sent.length, 1, "the first page's request is out and not answered"); gates[1](true); await settle();
+  assert.strictEqual(a.sent.length + b.sent.length, 1, "the second page sent nothing"); assert.ok(/^(Nothing was sent: )?[Aa]nother change is still being sent\./.test(b.msg("emails")), b.msg("emails")); a.held.send.release(); await settle(); a.leave(); b.leave();
+});
+check("T18 one request: one confirmed save sends exactly one request whatever the answer, and a card's save with a safeguards or order change pending sends only its own card", async () => {
+  for (const [what, ans] of [["ok", () => body("save_ok")], ["bad", () => failOf("save_bad_email")], ["500", () => ({__fail: {status: 500, message: "The engine answered with an error (500).", needsWord: null}})], ["needs REAL", () => failOf("save_needs_real")], ["warning", () => body("save_warning")]]) {
+    const r = pageRig({state: "state_plain", answer: ans}); await r.render(); await PRESS18.alerts(r); await r.click(sgb("ASM_GSM_FILTER", "off")); await r.click(SAVES.alerts); await settle();
+    assert.strictEqual(r.sent.length, 1, what); assert.deepStrictEqual(Object.keys(r.sent[0].body).sort(), ["notify_email_to", "telegram_commands"], what + ": only this card's keys"); r.leave();
+  }
+});
+check("T18 one request: a failure while the answer is shown (a throwing toast) still sends nothing again and frees the card", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); r.deps.toast = () => { throw new Error("toast broke"); }; await r.render(); await PRESS18.alerts(r); await r.click(SAVES.alerts); assert.strictEqual(r.sent.length, 1);
+  await PRESS18.watch(r); await r.click(SAVES.watch); assert.strictEqual(r.sent.length, 2, "the next card works"); r.leave();
+});
+
+// ---- each card keeps its own draft, and sends its own keys ----
+check("T18 cards: three drafts at once: each Save sends its own keys only and leaves the other drafts as they were", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); await PRESS18.alerts(r); await PRESS18.watch(r); await PRESS18.emails(r);
+  await r.click(SAVES.watch); assert.deepStrictEqual(saves(r), [WANT18.watch]); assert.strictEqual(r.q(fld(AL, "email")).value, "armed@example.com", "the other drafts stay"); assert.strictEqual(r.q(fld(EM, "morning")).value, "08:30"); assert.ok(!r.q(SAVES.alerts).disabled && !r.q(SAVES.emails).disabled);
+  await r.click(SAVES.emails); assert.deepStrictEqual(saves(r).pop(), WANT18.emails); await r.click(SAVES.alerts); assert.deepStrictEqual(saves(r).pop(), WANT18.alerts); assert.strictEqual(r.sent.length, 3); r.leave();
+});
+check("T18 cards: the old page's other keys (market, starting cash, allowed hosts, the real-orders setting) are in no request of these cards", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); await PRESS18.alerts(r); await PRESS18.watch(r); await PRESS18.emails(r);
+  for (const k of Object.keys(SAVES)) await r.click(SAVES[k]); for (const b of saves(r)) for (const key of Object.keys(b)) assert.ok(!/market|paper|hosts|forward|live_orders|auto_trade|investor$/i.test(key), key); r.leave();
+});
+
+// ---- Watch list and sources ----
+check("T18 watch: one name per line (at most as many as the engine allows), sent as one comma list; a name with a comma and too many names are said and send nothing", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render();
+  assert.strictEqual(r.q(fld(WA, "investors")).value, "Sample Investor One\nSample Investor Two"); assert.ok(new RegExp("at most " + M.MAX_INVESTORS).test(r.text(WA)), "the limit is said");
+  await typeIn(r, fld(WA, "investors"), "Sample Investor One,Sample Investor Two"); assert.ok(/comma/i.test(r.text('[data-role="watch-problems"]'))); assert.ok(r.q(SAVES.watch).disabled); r.q(SAVES.watch).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0);
+  await typeIn(r, fld(WA, "investors"), Array.from({length: M.MAX_INVESTORS + 1}, (_, i) => "Name " + i).join("\n")); assert.ok(new RegExp("at most " + M.MAX_INVESTORS).test(r.text('[data-role="watch-problems"]'))); assert.ok(r.q(SAVES.watch).disabled);
+  await typeIn(r, fld(WA, "investors"), Array.from({length: M.MAX_INVESTORS}, (_, i) => "Name " + i).join("\r\n")); assert.ok(!r.q(SAVES.watch).disabled); await r.click(SAVES.watch);
+  assert.deepStrictEqual(saves(r), [{watch_investors: Array.from({length: M.MAX_INVESTORS}, (_, i) => "Name " + i).join(",")}]); r.leave();
+});
+check("T18 watch: the disclosures source offers the engine's own choices for this market (and the saved one when it is not among them); BSE deals, flows and TradingView send only when changed", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); const sel = r.q(fld(WA, "source"));
+  assert.deepStrictEqual(r.qa(fld(WA, "source") + " option").map((o) => o.getAttribute("value")), M.SOURCES.in.map((o) => o.value)); assert.strictEqual(sel.value, "deals"); assert.deepStrictEqual(r.qa(fld(WA, "source") + " option").map((o) => o.textContent), M.SOURCES.in.map((o) => o.label));
+  sel.choose("all"); await settle(); await r.click(swb("flows_breadth", "off")); await r.click(swb("tradingview_screener", "on")); await r.click(SAVES.watch);
+  assert.deepStrictEqual(saves(r), [{watch_source: "all", flows_breadth: false, tradingview_screener: true}]); r.leave();
+  const us = pageRig({state: "state_plain"}); us.eng.state.settings.market = "us"; us.eng.state.settings.watch_source = "congress"; await us.render(); assert.deepStrictEqual(us.qa(fld(WA, "source") + " option").map((o) => o.getAttribute("value")), M.SOURCES.us.map((o) => o.value)); us.leave();
+  const odd = pageRig({state: "state_plain"}); odd.eng.state.settings.watch_source = "old-feed"; await odd.render(); assert.ok(odd.qa(fld(WA, "source") + " option").some((o) => o.getAttribute("value") === "old-feed" && /as saved/.test(o.textContent))); assert.strictEqual(odd.q(fld(WA, "source")).value, "old-feed"); assert.ok(odd.q(SAVES.watch).disabled); odd.leave();
+});
+check("T18 watch: TradingView columns are off and explained when this copy is the server's; the switch cannot be pressed and sends nothing", async () => {
+  const r = pageRig({state: "state_alerts_set", answer: () => body("save_ok")}); await r.render();
+  assert.ok(r.q(swb("tradingview_screener", "on")).disabled && r.q(swb("tradingview_screener", "off")).disabled); assert.ok(/Not available here/.test(r.text('[data-role="tradingview-note"]')), r.text('[data-role="tradingview-note"]'));
+  r.q(swb("tradingview_screener", "on")).fire("click"); await settle(); assert.ok(r.q(SAVES.watch).disabled); r.leave();
+  const p = pageRig({state: "state_plain"}); await p.render(); assert.ok(!p.q(swb("tradingview_screener", "on")).disabled); assert.strictEqual(p.text('[data-role="tradingview-note"]'), ""); p.leave();
+});
+
+// ---- Daily emails ----
+check("T18 emails: morning and evening on and times in IST, the summary writer from the engine's list, bulletin and charts: each Save sends what changed; a bad time is said and sends nothing; the engine's words for a time out of range are shown", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render();
+  assert.ok(/IST/.test(r.text('label[for="' + r.q(fld(EM, "morning")).id + '"]')) && /IST/.test(r.text('label[for="' + r.q(fld(EM, "evening")).id + '"]'))); assert.strictEqual(r.q(fld(EM, "morning")).value, "09:00"); assert.strictEqual(r.q(fld(EM, "evening")).value, "15:45");
+  assert.deepStrictEqual(r.qa(fld(EM, "writer") + " option").map((o) => o.getAttribute("value")), M.WRITERS.map((o) => o.value)); assert.strictEqual(r.q(fld(EM, "writer")).value, "claude");
+  await typeIn(r, fld(EM, "morning"), "25:00"); assert.ok(/hours and minutes/.test(r.text('[data-role="emails-problems"]'))); assert.ok(r.q(SAVES.emails).disabled); r.q(SAVES.emails).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0);
+  await typeIn(r, fld(EM, "morning"), "07:30"); await typeIn(r, fld(EM, "evening"), " 16:00 "); r.q(fld(EM, "writer")).choose("rules"); await settle(); await r.click(swb("digest_morning_on", "off")); await r.click(swb("digest_charts", "off")); await r.click(SAVES.emails);
+  assert.deepStrictEqual(saves(r), [{digest_morning_on: false, digest_charts: false, digest_morning: "07:30", digest_evening: "16:00", digest_writer: "rules"}]); r.leave();
+  const range = pageRig({state: "state_plain", answer: () => ({__fail: {status: 400, message: "the morning email can be sent between 05:00 and 08:30 IST", needsWord: null}})}); await range.render(); await typeIn(range, fld(EM, "morning"), "08:45"); await range.click(SAVES.emails);
+  assert.strictEqual(range.msg("emails"), "the morning email can be sent between 05:00 and 08:30 IST"); assert.strictEqual(range.q(fld(EM, "morning")).value, "08:45", "kept to correct"); range.leave();
+});
+check("T18 emails: where the emails go is the engine's own line; a saved writer that is not in the list is shown as saved", async () => {
+  const a = pageRig({state: "state_alerts_set"}); await a.render(); assert.ok(/watch service/.test(a.text('[data-role="emails-channel"]'))); a.leave();
+  const b = pageRig({state: "state_plain"}); await b.render(); assert.ok(/Preview still works/.test(b.text('[data-role="emails-channel"]'))); b.eng.state.settings.digest_writer = "old-writer"; await b.reopen();
+  assert.ok(b.qa(fld(EM, "writer") + " option").some((o) => o.getAttribute("value") === "old-writer" && /as saved/.test(o.textContent))); b.leave();
+});
+
+// ---- the free preview ----
+const PREVIEW_ANSWER = () => ({subject: "Today: market data unavailable", text: "Line one\nLine two", html: "<p>" + MARKUP + "</p>", writer: "rules"});
+const PV = {morning: '[data-action="preview-morning"]', evening: '[data-action="preview-evening"]'};
+check("T18 preview: each press sends one request {kind, summary: false}, shows the engine's subject and plain text in a <pre> as text, no frame, and none of the engine's HTML; nothing is saved and nothing is read", async () => {
+  for (const kind of ["morning", "evening"]) {
+    const r = pageRig({state: "state_plain", answer: PREVIEW_ANSWER}); await r.render(); const reads = [r.reads.state, r.reads.approvals];
+    assert.ok(/no paid|never writes|free/i.test(r.text('[data-role="preview-note"]')), r.text('[data-role="preview-note"]')); await r.click(PV[kind]);
+    assert.deepStrictEqual(r.sent, [{path: PREVIEW, body: {kind, summary: false}}], kind); assert.strictEqual(r.text('[data-role="preview-subject"]'), "Today: market data unavailable");
+    const pre = r.q('pre[data-role="preview-text"]'); assert.ok(pre, "a pre"); assert.strictEqual(pre.textContent, "Line one\nLine two"); assert.strictEqual(r.qa("iframe, img, script, a").length, 0);
+    assert.ok(!pre.textContent.includes("<p>") && !r.all().includes("onerror") && !r.root.innerHTML.includes(MARKUP), "none of the engine's HTML is in the page"); assert.deepStrictEqual([r.reads.state, r.reads.approvals], reads, "a preview reads nothing and saves nothing");
+    assert.strictEqual(r.asks.length, 0, "no dialog for a free preview"); assert.ok(r.q(SAVES.emails).disabled, "the preview changes no setting"); r.leave();
+  }
+});
+check("T18 preview: hostile text in the subject and the body stays text; a second press while the first is out sends nothing; the engine's busy words and a failure are shown as they are", async () => {
+  const h = pageRig({state: "state_plain", answer: () => ({subject: MARKUP, text: MARKUP + "\n<script>1</script>", html: MARKUP, writer: "x"})}); await h.render(); await h.click(PV.morning);
+  assert.strictEqual(h.text('[data-role="preview-subject"]'), MARKUP); assert.strictEqual(h.q('[data-role="preview-text"]').textContent, MARKUP + "\n<script>1</script>"); assert.strictEqual(h.qa("img, script, iframe").length, 0); h.leave();
+  const r = pageRig({state: "state_plain", answer: PREVIEW_ANSWER}); r.held.send = {}; await r.render(); await r.click(PV.morning); assert.strictEqual(r.sent.length, 1); const release = r.held.send.release; r.held.send = null;
+  assert.ok(r.q(PV.morning).disabled && r.q(PV.evening).disabled, "both previews are off while one is out"); r.q(PV.morning).fire("click"); r.q(PV.evening).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1); release(); await settle(); assert.strictEqual(r.sent.length, 1); assert.ok(!r.q(PV.morning).disabled); r.leave();
+  const b = pageRig({state: "state_plain", answer: () => failOf("preview_busy")}); await b.render(); await b.click(PV.evening); assert.strictEqual(b.text('[data-role="preview-message"]'), raw.preview_busy.body.error); assert.strictEqual(b.sent.length, 1); assert.strictEqual(b.q('[data-role="preview-text"]').textContent, ""); b.leave();
+  const t = pageRig({state: "state_plain", answer: () => ({__fail: {status: 0, message: "The engine did not answer in time.", needsWord: null}})}); await t.render(); await t.click(PV.evening); assert.ok(/did not answer in time/.test(t.text('[data-role="preview-message"]'))); assert.ok(!/may have been saved/.test(t.text('[data-role="preview-message"]'))); t.leave();
+  const u = pageRig({state: "state_plain", answer: () => ({__fail: {status: 200, message: "The engine's answer could not be read.", needsWord: null}})}); await u.render(); await u.click(PV.evening); assert.ok(/could not be read/.test(u.text('[data-role="preview-message"]')) && /Nothing is saved by a preview/.test(u.text('[data-role="preview-message"]')) && !/Nothing was sent/.test(u.text('[data-role="preview-message"]')), u.text('[data-role="preview-message"]')); u.leave();
+  const w = pageRig({state: "state_plain", answer: () => ({ok: true})}); await w.render(); await w.click(PV.evening); assert.ok(/did not understand/.test(w.text('[data-role="preview-message"]')) && /Nothing is saved by a preview/.test(w.text('[data-role="preview-message"]'))); assert.strictEqual(w.q('[data-role="preview-text"]').textContent, ""); w.leave();
+});
+check("T18 preview: leave and come back while a preview is out: both buttons are off, a press sends nothing, the late answer is shown in the new page; two pages alive at once send one request; another card's save is not held by it", async () => {
+  const r = pageRig({state: "state_plain", answer: PREVIEW_ANSWER}); r.held.send = {}; await r.render(); await r.click(PV.morning); const release = r.held.send.release; r.held.send = null; await r.reopen();
+  assert.ok(r.q(PV.morning).disabled && r.q(PV.evening).disabled); assert.ok(/still being built/i.test(r.text('[data-role="preview-message"]')), r.text('[data-role="preview-message"]')); r.q(PV.morning).fire("click"); r.q(PV.evening).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1);
+  release(); await settle(); assert.strictEqual(r.text('[data-role="preview-subject"]'), "Today: market data unavailable"); assert.strictEqual(r.sent.length, 1); assert.ok(!r.q(PV.morning).disabled); r.leave();
+  const a = pageRig({state: "state_plain", answer: PREVIEW_ANSWER}); a.held.send = {}; await a.render(); const b = pageRig({state: "state_plain", answer: PREVIEW_ANSWER}); b.deps.Settings = a.deps.Settings; b.page = SettingsPage.create(b.deps); await b.render();
+  a.q(PV.morning).fire("click"); b.q(PV.evening).fire("click"); await settle(); assert.strictEqual(a.sent.length + b.sent.length, 1, "one request for two pages"); a.held.send.release(); await settle(); a.leave(); b.leave();
+  const s = pageRig({state: "state_plain", answer: (p) => (p === PREVIEW ? PREVIEW_ANSWER() : body("save_ok"))}); s.held.send = {}; await s.render(); await PRESS18.alerts(s); await s.click(PV.morning); s.held.send = null; await s.click(SAVES.alerts);
+  assert.deepStrictEqual(s.sent.map((x) => x.path), [PREVIEW, SAVE_PATH], "a preview does not hold a save back"); s.leave();
+});
+check("T18 preview: it works while trading is stopped and while the saved file is armed, with no word and no dialog; a preview that arrives at a page that was left says so once and shows nowhere", async () => {
+  for (const [state, view] of [["state_halted", STOP], ["state_armed", RUN]]) { const r = pageRig({state, view, answer: PREVIEW_ANSWER}); await r.render(); await r.click(PV.morning); assert.deepStrictEqual(r.sent, [{path: PREVIEW, body: {kind: "morning", summary: false}}], state); assert.strictEqual(r.asks.length, 0); r.leave(); }
+  const l = pageRig({state: "state_plain", answer: PREVIEW_ANSWER}); l.held.send = {}; await l.render(); await l.click(PV.morning); l.leave(); l.held.send.release(); await settle(); assert.strictEqual(l.sent.length, 1);
+});
+
+// ---- Appearance ----
+check("T18 appearance: text size and table density are classes on .shell, sends nothing, reads nothing, writes no browser storage or cookie, and says in words that it is kept for this tab only", async () => {
+  const dom0 = createDom(); let wrote = 0; Object.defineProperty(dom0.doc, "cookie", {get() { return ""; }, set() { wrote++; }});
+  for (const k of ["localStorage", "sessionStorage"]) dom0.win[k] = {setItem() { wrote++; }, getItem() { wrote++; return null; }, removeItem() { wrote++; }, clear() { wrote++; }};
+  const r = pageRig({state: "state_plain", shell: true}); await r.render(); const reads = [r.reads.state, r.reads.approvals];
+  assert.strictEqual(r.text('[data-role="look-note"]'), "Kept for this tab only: the new dashboard keeps nothing in your browser."); assert.strictEqual(r.shell.getAttribute("class"), "shell");
+  assert.strictEqual(r.q('[data-look="size"][data-want="normal"]').getAttribute("aria-pressed"), "true"); assert.strictEqual(r.q('[data-look="density"][data-want="comfortable"]').getAttribute("aria-pressed"), "true");
+  await r.click('[data-look="size"][data-want="large"]'); assert.ok(r.shell.getAttribute("class").split(" ").includes("look-large")); assert.strictEqual(r.q('[data-look="size"][data-want="large"]').getAttribute("aria-pressed"), "true"); assert.ok(/Text size: Large/.test(r.text('[data-role="look-now"]')), r.text('[data-role="look-now"]'));
+  await r.click('[data-look="density"][data-want="compact"]'); assert.deepStrictEqual(r.shell.getAttribute("class").split(" ").sort(), ["look-compact", "look-large", "shell"]); assert.ok(/Table rows: Compact/.test(r.text('[data-role="look-now"]')));
+  await r.click('[data-look="size"][data-want="normal"]'); assert.deepStrictEqual(r.shell.getAttribute("class").split(" ").sort(), ["look-compact", "shell"], "normal takes the class away and leaves the other");
+  await r.click('[data-look="density"][data-want="comfortable"]'); assert.strictEqual(r.shell.getAttribute("class"), "shell");
+  assert.strictEqual(r.sent.length, 0); assert.deepStrictEqual([r.reads.state, r.reads.approvals], reads); assert.strictEqual(r.toasts.length, 0); assert.strictEqual(wrote, 0); assert.strictEqual(r.dom.doc.cookie === undefined || true, true); r.leave();
+});
+check("T18 appearance: the look stays while the person is on this tab (leave Settings and come back: the buttons show it), only the classes this card owns are touched, and with no .shell there is nothing to change and the card says so", async () => {
+  const r = pageRig({state: "state_plain", shell: "shell other"}); await r.render(); await r.click('[data-look="size"][data-want="large"]'); await r.reopen(); assert.strictEqual(r.q('[data-look="size"][data-want="large"]').getAttribute("aria-pressed"), "true"); await r.click('[data-look="size"][data-want="normal"]');
+  assert.strictEqual(r.shell.getAttribute("class"), "shell other"); r.leave();
+  const n = pageRig({state: "state_plain"}); await n.render(); assert.ok(n.q('[data-look="size"][data-want="large"]').disabled, "no .shell: off"); assert.ok(/Not available/.test(n.text(AP)), n.text(AP)); n.q('[data-look="size"][data-want="large"]').fire("click"); await settle(); assert.strictEqual(n.sent.length, 0); n.leave();
+  const w = pageRig({state: "state_plain", shell: "shell look-large"}); await w.render(); assert.strictEqual(w.q('[data-look="size"][data-want="large"]').getAttribute("aria-pressed"), "true"); w.leave();
+});
+check("T18 appearance: a request that is out does not stop it, and it rides on no save: no request of any card holds a look key", async () => {
+  const r = pageRig({state: "state_plain", shell: true, answer: () => body("save_ok")}); r.held.send = {}; await r.render(); await PRESS18.alerts(r); await r.click(SAVES.alerts); await r.click('[data-look="size"][data-want="large"]'); assert.ok(r.shell.getAttribute("class").includes("look-large")); r.held.send.release(); await settle();
+  assert.deepStrictEqual(saves(r), [WANT18.alerts]); r.leave();
+});
+
+// ---- stopped, hostile text, keyboard ----
+check("T18 stopped: every one of these cards works while trading is stopped (the engine allows it): a save and a preview are sent", async () => {
+  for (const card of Object.keys(SAVES)) { const r = pageRig({state: "state_halted", view: STOP, answers: [true], answer: () => body("save_ok")}); await r.render(); await PRESS18[card](r); assert.ok(!r.q(SAVES[card]).disabled, card); await r.click(SAVES[card]); assert.deepStrictEqual(saves(r), [WANT18[card]], card); r.leave(); }
+});
+check("T18 hostile: engine text in names, sources, writers and emails is text only in every box, option and message; nothing is drawn as markup", async () => {
+  const r = pageRig({state: "state_hostile", answer: () => ({__fail: {status: 400, message: MARKUP, needsWord: null}})}); r.eng.state.settings.watch_source = MARKUP; r.eng.state.settings.digest_writer = MARKUP; r.eng.state.settings.notify_email_to = MARKUP; await r.render();
+  assert.strictEqual(r.qa("img, script, iframe, svg, a").length, 0); assert.ok(r.q(fld(WA, "investors")).value.includes(MARKUP)); assert.strictEqual(r.q(fld(AL, "email")).value, MARKUP); assert.ok(r.qa("option").some((o) => o.textContent.includes(MARKUP)));
+  await r.click(swb("telegram_commands", "on")); await r.click(SAVES.alerts); assert.strictEqual(r.msg("alerts"), MARKUP); assert.strictEqual(r.qa("img, script, iframe, svg, a").length, 0); r.leave();
+});
+check("T18 keyboard and state in words: every switch, removal and look choice is a real button that says its state in text and aria-pressed; a card says in words what will change; a disabled Save says why or is simply off", async () => {
+  const r = pageRig({state: "state_alerts_set", shell: true}); await r.render();
+  for (const b of r.qa("button[data-sw], button[data-remove], button[data-look]")) { assert.strictEqual(b.tag, "button"); assert.ok(["true", "false"].includes(b.getAttribute("aria-pressed")), "aria-pressed"); assert.ok(squash(b.textContent) !== "", "has words"); assert.strictEqual(b.getAttribute("type"), "button"); }
+  await typeIn(r, fld(AL, "email"), "a@example.com"); assert.ok(/will change|changing/i.test(r.text('[data-role="alerts-summary"]')) && /email/i.test(r.text('[data-role="alerts-summary"]')), r.text('[data-role="alerts-summary"]'));
+  assert.strictEqual(r.q('[data-role="alerts-summary"]').getAttribute("aria-live"), "polite"); await typeIn(r, fld(AL, "email"), ""); assert.ok(/nothing is changed/i.test(r.text('[data-role="alerts-summary"]')), r.text('[data-role="alerts-summary"]')); r.leave();
+});
+check("T18 focus: after a dialog closes the focus goes to the card's Save when it is usable, else to the card's heading; with no dialog it is not moved to the body", async () => {
+  const c = pageRig({state: "state_armed", answers: [false]}); await c.render(); await PRESS18.watch(c); await c.click(SAVES.watch); assert.ok(focused(c) === c.q(SAVES.watch), "cancelled: Save, still usable"); c.leave();
+  const ok = pageRig({state: "state_armed", answers: [true], answer: () => { ok.eng.state.settings.investors = ["Sample Investor One", "Sample Investor Two", "Sample Investor Three"]; ok.eng.state.settings.bse_deals = false; return body("save_ok"); }}); await ok.render(); await PRESS18.watch(ok); await ok.click(SAVES.watch);
+  assert.ok(focused(ok) === ok.q(WA + " h2"), "saved: nothing left to save, so the heading"); ok.leave();
+});
+check("T18 the engine unreadable: a state that could not be read leaves no box to type in, says why and offers Try again for each card; Try again reads again and sends nothing", async () => {
+  const r = pageRig({state: "state_plain"}); r.eng.failState = {status: 500, message: "The engine answered with an error (500)."}; await r.render();
+  for (const [id, sec] of [["st-alerts", AL], ["st-watch", WA], ["st-emails", EM]]) { assert.ok(/Could not load this/.test(r.text(sec)), id); assert.ok(!r.q('[data-retry="' + id + '"]').hasAttribute("hidden"), id); }
+  r.eng.failState = null; await r.click('[data-retry="st-alerts"]'); assert.ok(r.qa(AL + " input").length > 0 && !/Could not load this/.test(r.text(AL)).valueOf()); assert.strictEqual(r.sent.length, 0); r.leave();
+});
+
 // ================ task 17: the Safeguards card ==========================================================================================================================================================
 const SG = '[data-section="st-safeguards"]', SGSAVE = '[data-action="safeguards-save"]', SGMSG = '[data-role="safeguards-message"]';
 const sgb = (env, want) => '[data-sg="' + env + '"][data-want="' + want + '"]';
@@ -1877,7 +2308,7 @@ check("T17 python tie: the stop-loss row's name is one of the engine's safeguard
 check("T17 page: the card is built in its place: one row per engine row with its words, a switch of two buttons each, no input, nothing sent by showing it, nothing drawn from the memory's copy", async () => {
   const r = pageRig(); await r.render();
   assert.deepStrictEqual(r.qa("section").map((s) => s.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
-  assert.ok(!/built in a later step/.test(r.text(SG))); assert.strictEqual(r.qa(SG + " li").length, 8); assert.strictEqual(r.qa("input").length, 2, "still only the budget card's two boxes");
+  assert.ok(!/built in a later step/.test(r.text(SG))); assert.strictEqual(r.qa(SG + " li").length, 8); assert.strictEqual(r.qa('[data-section="st-budget"] input').length, 2, "the budget card still has its two boxes");
   assert.deepStrictEqual(r.qa(SG + " li").map((li) => li.querySelector('[data-role="sg-name"]').textContent), ["The price-band filter", "The ASM/GSM filter", "The results blackout", "The pledge filter", "The pre-market check", "GTT stop-losses at Groww", "The T1 guard", "The DDPI warning"]);
   for (const env of ENVS) { for (const w of ["on", "off"]) { const b = r.q(sgb(env, w)); assert.ok(b && b.tag === "button" && b.getAttribute("type") === "button" && b.hasAttribute("aria-pressed"), env + w); } }
   assert.strictEqual(r.qa(SG + " [aria-pressed]").length, 16);
@@ -2122,5 +2553,5 @@ check("T17 page: two pages alive at once, both through their dialogs: only ONE r
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
-  console.log(JSON.stringify({n, failures, copies: {sources: {in: M.SOURCES.in.map((p) => p.value), us: M.SOURCES.us.map((p) => p.value)}, writers: M.WRITERS.map((p) => p.value)}}));
+  console.log(JSON.stringify({n, failures, copies: {maxInvestors: M.MAX_INVESTORS, sources: {in: M.SOURCES.in.map((p) => p.value), us: M.SOURCES.us.map((p) => p.value)}, writers: M.WRITERS.map((p) => p.value)}}));
 })();

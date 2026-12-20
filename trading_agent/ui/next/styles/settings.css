@@ -88,3 +88,32 @@
 .st-sgb:hover:not(:disabled) { background: var(--panel-2); }
 .st-sgb:disabled { color: var(--muted); border-style: dashed; cursor: not-allowed; }
 .st-sgb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* the Alerts and Telegram, Watch list and sources, Daily emails and Appearance cards: flat fields in a grid that wraps (nothing scrolls sideways), long engine words wrap, every control is at least 44 px;
+   a pressed choice has a heavier edge and a check mark (the Safeguards card's switch is reused), so a position is a word and a mark as well as a colour */
+.st-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; margin: 8px 0 0; }
+.st-fields > * { min-width: 0; }
+.st-fields .st-field { margin: 0; }
+.st-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.st-area { min-height: 120px; padding: 8px 10px; line-height: 1.4; resize: vertical; font-family: inherit; }
+.st-select { padding-right: 6px; }
+.st-input, .st-select { max-width: 100%; }
+.st-remove { align-self: flex-start; }
+.st-remove[aria-pressed="true"] { border-color: var(--accent); border-width: 2px; padding: 0 15px; }
+.st-remove[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.st-field .st-sg-will:empty, .st-field .st-help:empty, .st-field .st-now:empty { display: none; }
+.st-field .st-sg-will { margin: 0; }
+.st-preview { margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
+.st-sub { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.st-pre { margin: 8px 0 0; padding: 10px 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; line-height: 1.5; background: var(--panel-2); border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+.st-pre:empty { display: none; }
+.st-pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-line:empty, .st-note:empty, .st-label:empty { display: none; }
+.st-input[type="password"] { letter-spacing: 0.08em; }
+.st-select, .st-input { color-scheme: dark; }
+
+/* Appearance: set only by the Settings page, on .shell, while this tab stays open. Large text zooms the whole frame; compact rows shorten every table row (the 44 px controls stay 44 px). */
+.shell.look-large { zoom: 1.15; }
+.shell.look-compact .table-box th, .shell.look-compact .table-box td { height: 24px; min-height: 24px; }
+.st-fields .st-wide { grid-column: 1 / -1; }
+.st-field .st-note { margin: 0; color: var(--warning); }

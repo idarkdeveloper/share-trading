@@ -46,5 +46,11 @@
   "block": [
    "IDEV[name]"
   ]
+ },
+ "pages/settings-general.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
  }
 }

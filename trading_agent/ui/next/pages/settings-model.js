@@ -29,6 +29,8 @@
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   // the one place a property is read or written by a name held in a variable: only an own property is read, and a name that could reach the prototype is never written
   function pull(o, k) { return isObj(o) && typeof k === "string" && has(o, k) ? o[k] : undefined; }
+  // what a card would send, as a list of {key, value} (a page reads a change this way, so it never reads an object by a name it holds in a variable)
+  function pairs(changes) { return isObj(changes) ? Object.keys(changes).map(function (k) { return {key: k, value: pull(changes, k)}; }) : []; }
   function put(o, k, v) { if (keyName(k) !== null) o[k] = v; }
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function isNum(v) { return typeof v === "number" && isFinite(v); }
@@ -321,7 +323,7 @@
   }
   function alerts(state) {
     var s = settingsOf(state), hook = text(s.notify_webhook_url) !== null;
-    return freeze({email: plainText(s.notify_email_to), webhook: has(s, "notify_webhook_url") ? (hook ? "A webhook is saved" : "Not set") : NA,
+    return freeze({email: plainText(s.notify_email_to), webhook: has(s, "notify_webhook_url") ? (hook ? "A webhook is saved" : "No webhook") : NA,
       heartbeat: savedWord(s.heartbeat_set), token: savedWord(s.telegram_token_set), chat: savedWord(s.telegram_chat_set),
       telegramAlerts: isBool(s.telegram_alerts) ? s.telegram_alerts : null, telegramCommands: isBool(s.telegram_commands) ? s.telegram_commands : null, needsReal: armedFile(state)});
   }
@@ -348,10 +350,12 @@
     if (text(current) !== null && !list.some(function (o) { return o.value === current; })) list.push({value: current, label: current + " (as saved)"});
     return list;
   }
+  // the most names the engine takes (config.MAX_INVESTORS; a test compares this number with the engine's). The engine judges every request anyway.
+  var MAX_INVESTORS = 10;
   function investorsOf(s) { return Array.isArray(s.investors) ? s.investors.filter(function (x) { return text(x) !== null; }) : []; }
   function watch(state) {
     var s = settingsOf(state), known = pull(SOURCES, s.market) || [];
-    return freeze({investors: investorsOf(s), investorsText: investorsOf(s).join("\n"), source: text(s.watch_source) || NA, sources: optionsOf(known, s.watch_source),
+    return freeze({investors: investorsOf(s), investorsText: investorsOf(s).join("\n"), maxInvestors: MAX_INVESTORS, source: text(s.watch_source) || NA, sources: optionsOf(known, s.watch_source),
       bse: isBool(s.bse_deals) ? s.bse_deals : null, flows: isBool(s.flows_breadth) ? s.flows_breadth : null,
       tradingview: freeze({value: isBool(s.tradingview_screener) ? s.tradingview_screener : null, disabled: s.tradingview_allowed === false,
         note: s.tradingview_allowed === false ? "Not available here: this copy is set as the server, which never calls TradingView." : ""}), needsReal: armedFile(state)});
@@ -360,7 +364,9 @@
     var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [];
     if (typeof f.investors === "string") {
       var names = f.investors.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x !== ""; });
+      var counted = names.filter(function (n, i) { return names.findIndex(function (m) { return m.toUpperCase() === n.toUpperCase(); }) === i; });   // (the engine counts a name once, whatever its capitals)
       if (names.some(function (n) { return n.indexOf(",") >= 0; })) problems.push("A name cannot contain a comma: the engine reads a comma as the end of a name.");
+      else if (counted.length > MAX_INVESTORS) problems.push("Follow at most " + MAX_INVESTORS + " investors. There are " + counted.length + " here.");
       else if (names.join("\n") !== investorsOf(s).join("\n")) c.watch_investors = names.join(",");
     }
     if (typeof f.source === "string" && f.source !== s.watch_source) c.watch_source = f.source;
@@ -479,6 +485,6 @@
   }
 
   publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, headerOnly: headerOnly, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
-    budgetCard: budgetCard, PCT_CAP: PCT_CAP, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
+    budgetCard: budgetCard, PCT_CAP: PCT_CAP, MAX_INVESTORS: MAX_INVESTORS, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, pairs: pairs, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
     emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, dialogFor: dialogFor, outcome: outcome}));
 })();

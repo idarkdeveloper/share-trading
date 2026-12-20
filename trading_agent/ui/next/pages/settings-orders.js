@@ -240,7 +240,7 @@
     setText(root, "pct-now", ok ? "Now " + bm.pct : "");
     setText(root, "budget-check", bm.budgetCheck.message);
     setText(root, "pct-check", bm.pctCheck.message);
-    root.querySelectorAll("[data-field]").forEach(function (b) { setOff(b, off || !ok); });
+    ["budget", "pct"].forEach(function (f) { setOff(root.querySelector('[data-field="' + f + '"]'), off || !ok); });   // (this card's two boxes only: other cards have boxes of their own)
     setOff(root.querySelector('[data-action="budget-save"]'), off || !ok || bm.budgetCheck.ok !== true);
     setOff(root.querySelector('[data-action="max-save"]'), off || !ok || bm.pctCheck.ok !== true);
   }

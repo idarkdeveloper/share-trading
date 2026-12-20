@@ -240,6 +240,12 @@ def test_the_model_offers_the_engines_own_sources_and_writers():
     assert sorted(out["copies"]["writers"]) == sorted(DIGEST_WRITERS)
 
 
+def test_the_watch_list_holds_the_most_names_the_engine_allows():
+    """The watch list card says how many names it takes and refuses more before sending; the number is the engine's own, held here."""
+    from trading_agent.config import MAX_INVESTORS
+    assert _run_harness("Asia/Kolkata")["copies"]["maxInvestors"] == MAX_INVESTORS
+
+
 def test_the_per_order_top_the_page_and_the_service_hold_is_the_engines():
     """The engine does not send its top for one order (a percent of the budget); the page's model and the service each hold one number, and both are held to the engine's own."""
     import re
