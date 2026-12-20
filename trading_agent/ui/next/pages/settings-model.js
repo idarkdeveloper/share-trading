@@ -40,7 +40,7 @@
   function settingsOf(state) { return isObj(state) && isObj(state.settings) ? state.settings : {}; }
   function yesNo(v) { return v === true ? "Yes" : v === false ? "No" : NA; }
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : NA; }
-  // a name the engine uses as a key of a save: letters, digits and underscores, starting with a letter (so it can never be a prototype name)
+  // a name the engine uses as a key of a save: lower-case letters, digits and underscores, and it must START with a lower-case letter (so no leading underscore: it can never be a prototype name)
   function keyName(v) { return typeof v === "string" && /^(?:[a-z])(?:[a-z0-9_])*$/.test(v) ? v : null; }
 
   // ---- whether trading is stopped, and what that locks ------------------------------------------------------------------------------------
@@ -66,7 +66,7 @@
     var rows = rowsOf(state);
     return rows !== null && rows.length > 0 && rows.every(function (r) { return r.on === null; });
   }
-  var UNREADABLE = "The saved settings file could not be read, so this page cannot tell what that would do.";
+  var UNREADABLE = "Every saved safeguard is 'not known', so this page cannot tell what that would do.";
   function locksFor(stop, bad) {
     function lock(what, needsFile) { return stopWords(stop, what) || (needsFile && bad ? UNREADABLE : null); }
     return freeze({stop: stop, autoOn: lock("Switching automatic trading on", true), enable: lock("Enabling real orders", false), raiseBudget: lock("Raising the budget", false),
@@ -84,11 +84,18 @@
     if (fileUnreadable(state)) return null;
     return s.real_orders_persisted === false && on === false ? false : null;
   }
-  // would a save of anything leave the saved file armed (automatic trading on AND real orders on)? true or not known: the word REAL is asked for; false only when the file says it is not
-  function armedFile(state) {
+  // what the saved file says about automatic trading: "on" (on under both readings), "mixed" (the engine says the two readings disagree), "off" (the engine says off under both),
+  // else "unknown" (a field missing, as from an older engine, or every safeguard not known): never "off" unless the engine said so
+  function autoState(state) {
     var s = settingsOf(state);
-    if (s.real_orders_persisted === false || s.auto_trade_persisted === false) return false;
-    return true;
+    if (s.auto_trade_persisted === true) return "on";
+    if (s.auto_trade_mixed === true) return "mixed";
+    if (s.auto_trade_persisted === false && s.auto_trade_mixed === false && !fileUnreadable(state)) return "off";
+    return "unknown";
+  }
+  // would a save of anything leave the saved file armed (automatic trading on, mixed or not known, AND real orders on or not known)? the word REAL is asked for; false only when the file says it is not
+  function armedFile(state) {
+    return settingsOf(state).real_orders_persisted !== false && autoState(state) !== "off";
   }
 
   // ---- order mode ---------------------------------------------------------------------------------------------------------------------------------
@@ -102,20 +109,23 @@
     if (real === false) return "The agent trades the practice account only.";
     return "Do not switch this on until it is known whether it places real orders.";
   }
+  var MIXED_NOTE = "Automatic trading is on for some machines and off for others (the saved file has conflicting AUTO_TRADE lines). Saving Recommendations only makes it off everywhere.";
+  var UNKNOWN_NOTE = "The saved setting is not known.";
   function orderMode(state, view, picked) {
-    var s = settingsOf(state), real = realOrders(state), lk = locks(state, view), bad = fileUnreadable(state);
-    var current = bad ? null : s.auto_trade_persisted === true ? "auto" : s.auto_trade_persisted === false ? "recommend" : null;
+    var s = settingsOf(state), real = realOrders(state), lk = locks(state, view), auto = autoState(state);
+    var current = auto === "on" ? "auto" : auto === "off" ? "recommend" : auto === "mixed" ? "mixed" : null;
     var pick = picked === "auto" || picked === "recommend" ? picked : current;
     var options = [{value: "recommend", label: "Recommendations only", sub: "The agent suggests; it places no order by itself."},
       {value: "auto", label: autoLabel(real), sub: autoSub(real)}];
-    var changed = pick !== null && picked !== undefined && pick !== current;
-    var leaves = pick === "auto" && real !== false;   // the file would be left with automatic trading on and real orders on (or not known to be off)
-    var note = "";
-    if (lk.stop === "stopped") note = "Trading is stopped. Lowering to recommendations only is still allowed.";
-    else if (current === null) note = "The saved setting is not known.";
+    var changed = pick !== null && picked !== undefined && pick !== current;   // (a mixed or not-known file saved as Recommendations only is always a change)
+    var leaves = picked === "auto" ? real !== false : picked === "recommend" ? false : auto !== "off" && real !== false;   // the file would be left with automatic trading on (or mixed, or not known) and real orders on (or not known)
+    var note = "", tone = "none";
+    if (auto === "mixed") { note = MIXED_NOTE; tone = real === false ? "warning" : "loss"; }
+    else if (current === null) { note = UNKNOWN_NOTE; tone = "warning"; }
     else if (real === true) note = "Real Groww orders are switched on in the saved settings.";
+    if (lk.stop === "stopped") note = (note === "" ? "" : note + " ") + "Trading is stopped. Lowering to recommendations only is still allowed.";
     var blocked = pick === "auto" && changed && lk.autoOn !== null;
-    return freeze({current: current, picked: pick, real: real, options: options, changed: changed, needsReal: leaves, disabled: freeze({auto: lk.autoOn}), note: note,
+    return freeze({current: current, picked: pick, real: real, options: options, changed: changed, needsReal: leaves, disabled: freeze({auto: lk.autoOn}), note: note, tone: tone,
       canSave: changed && !blocked, changes: changed ? {auto_trade: pick === "auto"} : null});
   }
 
@@ -200,8 +210,7 @@
   }
 
   // ---- the safeguards -----------------------------------------------------------------------------------------------------------------------------
-  var MIXED = "Not known (the file reads differently on Windows and Linux)";
-  var UNKNOWN_FILE = "Not known (the saved settings file could not be read)";
+  var NOT_SAME = "Not the same on every machine, or not known";   // what the engine's on: null means; it does not say which, so neither does this page
   function safeguards(state, view, picked) {
     var rows = rowsOf(state), lk = locks(state, view), bad = fileUnreadable(state), pick = isObj(picked) ? picked : {};
     if (rows === null) return freeze({available: false, rows: [], changes: {}, needsOff: false, needsReal: armedFile(state), disabledOff: lk.safeguardOff, canSave: false, why: "The saved safeguards are not available."});
@@ -218,7 +227,7 @@
         if (weaken) weakening.push(text(r.label) || env);
       }
       out.push(freeze({env: env === null ? NA : env, setting: setting, label: text(r.label) || NA, guards: text(r.guards) || "", on: on, picked: want === null ? on : want, changed: changed,
-        word: on === null ? (bad ? UNKNOWN_FILE : MIXED) : on ? "On" : "Off", tone: on === true ? "none" : "warning", offLock: lk.safeguardOff}));
+        word: on === null ? NOT_SAME : on ? "On" : "Off", tone: on === true ? "none" : "warning", offLock: lk.safeguardOff}));
     });
     var needsOff = weakening.length > 0, blocked = needsOff && lk.safeguardOff !== null;
     return freeze({available: true, rows: out, changes: changes, needsOff: needsOff, needsReal: armedFile(state), disabledOff: lk.safeguardOff, weakening: weakening,
@@ -319,8 +328,8 @@
   }
 
   // ---- what this page shows and cannot change -------------------------------------------------------------------------------------------------------
-  function readOnly(state) {
-    var s = settingsOf(state), c = isObj(state) && isObj(state.connections) ? state.connections : {}, real = realOrders(state), stop = isObj(state) ? (stopped(state.halt) ? "Stopped" : has(state, "halt") ? "Not stopped" : NA) : NA;
+  function readOnly(state, view) {
+    var s = settingsOf(state), c = isObj(state) && isObj(state.connections) ? state.connections : {}, real = realOrders(state), stop = locks(state, view).stop === "stopped" ? "Stopped" : locks(state, view).stop === "running" ? "Not stopped" : NA;
     var market = s.market === "in" ? "India (NSE)" : s.market === "us" ? "US" : text(s.market) || NA;
     return [
       {label: "Real Groww orders", value: onOff(real), how: ".env only: set in the .env file on the server, then restart the watch and the dashboard. No dashboard can change it."},
@@ -339,7 +348,7 @@
   function dialogFor(kind, view, detail) {
     var d = isObj(detail) ? detail : {}, stop = isObj(view) && view.halted === true;
     var stopRow = stop ? [row("Trading", "Stopped")] : [];
-    if (kind === "real") return {title: "Let the agent place real orders by itself", body: "Real Groww orders are switched on, so automatic trading would place REAL orders with real money, without asking you each time. Type the word to confirm.", rows: stopRow.concat([row("Order mode", "Automatic: real orders")]), typed: "REAL", confirmLabel: "Save with real orders"};
+    if (kind === "real") return {title: "Let the agent place real orders by itself", body: "Real Groww orders are on or could not be confirmed off, so automatic trading could place REAL orders with real money, without asking you each time. Type the word to confirm.", rows: stopRow.concat([row("Order mode", "Automatic: real orders")]), typed: "REAL", confirmLabel: "Save with real orders"};
     if (kind === "off") return {title: "Switch safeguards off", body: "This moves what is listed below to its less safe position. Type the word to confirm, or leave them on.", rows: (Array.isArray(d.labels) ? d.labels : []).filter(function (l) { return text(l) !== null; }).slice(0, 8).map(function (l) { return row("Switched off", l); }), typed: "OFF", confirmLabel: "Switch off"};
     if (kind === "enable") return {title: "Enable real orders", body: "From now on approvals you press place REAL orders on Groww, up to the budget. The engine checks every condition again. Type the word to confirm.", rows: stopRow.concat([row("Budget", F.inr(d.budget))]), typed: "ENABLE", confirmLabel: "Enable real orders"};
     if (kind === "disable") return {title: "Disable real orders", body: "Approvals will go to the practice account again.", rows: stopRow, typed: null, confirmLabel: "Disable"};
@@ -367,6 +376,7 @@
   function outcome(x, now) {
     if (!isObj(x)) return result("warning", "The engine's answer was not understood. The page reads the engine again.", true);
     if (isNum(x.status) && typeof x.message === "string") return failed(x);
+    if (text(x.error) !== null) return result("loss", x.error, false);   // a body that carries an error is never a success, whatever else it holds
     if (text(x.warning) !== null) return result("warning", x.warning, true);
     if (x.ok === true && isObj(x.applied)) return result("profit", "Saved.", true);
     if (x.ok === true && Array.isArray(x.removed)) return result("profit", x.removed.length > 0 ? "Forgotten: the seen deals and the list of past recommendations." : "There was nothing to forget.", true);

@@ -402,7 +402,7 @@ function everything(st, ap, view) {
   const picks = {}; (st && st.settings && Array.isArray(st.settings.safeguards_persisted) ? st.settings.safeguards_persisted : []).forEach((r) => { if (r && typeof r === "object") picks[r.env] = false; });
   const out = [M.orderMode(st, view), M.orderMode(st, view, "auto"), M.orderMode(st, view, "recommend"), M.enableCard(ap, view), M.budgetCard(ap, view, {budget: "30000", pct: "9"}, NOW), M.budgetCard(ap, view, {budget: "10", pct: "1"}, NOW),
     M.safeguards(st, view, {}), M.safeguards(st, view, picks), M.alerts(st), M.alertsChanges(st, {email: " x ", webhook: "t", webhookRemove: false, telegramAlerts: true}), M.watch(st), M.watchChanges(st, {investors: "A\nB", source: "all", bse: false}),
-    M.emails(st), M.emailsChanges(st, {morning: "08:15", writer: "rules"}), M.checks(st, view), M.checksChanges(st, {claude: true}), M.readOnly(st), M.locks(st, view)];
+    M.emails(st), M.emailsChanges(st, {morning: "08:15", writer: "rules"}), M.checks(st, view), M.checksChanges(st, {claude: true}), M.readOnly(st, view), M.locks(st, view)];
   ["real", "off", "enable", "disable", "raise-budget", "raise-max-order", "run-check", "forget"].forEach((k) => out.push(M.dialogFor(k, view, {labels: ["x"], amount: 5, current: 3, pct: 2, budget: 4})));
   return out;
 }
@@ -430,7 +430,7 @@ check("model: engine text is plain text (no markup is added; a hostile name or s
   assert.ok(all.some((t) => t.includes(MARKUP)), "the hostile name reaches the output as text");
   for (const t of all) assert.ok(!t.split(MARKUP).join("").includes("<"), t);
   const halted = fx("state_halted_hostile");
-  assert.ok(strings(M.readOnly(halted)).every((t) => !t.split(MARKUP).join("").includes("<")));
+  assert.ok(strings(M.readOnly(halted, STOP)).every((t) => !t.split(MARKUP).join("").includes("<")));
   const o = M.outcome(given(raw.save_halted_hostile));
   assert.ok(o.text.includes(MARKUP) && !o.text.split(MARKUP).join("").includes("<"), o.text);
   assert.ok(strings(M.dialogFor("off", RUN, {labels: [MARKUP]})).some((t) => t === MARKUP));
@@ -581,7 +581,7 @@ check("safeguards: rows come from the saved-file rows only, 'not known' is said,
   // the memory's own copy of a setting is never read: change it, the rows do not move
   const st = fx("state_plain"); st.settings.price_band_filter = false; assert.strictEqual(M.safeguards(st, RUN, {}).rows[0].word, "On");
   const mixed = M.safeguards(fx("state_mixed"), RUN, {}).rows[0];
-  assert.deepStrictEqual([mixed.on, mixed.word, mixed.tone], [null, "Not known (the file reads differently on Windows and Linux)", "warning"]);
+  assert.deepStrictEqual([mixed.on, mixed.word, mixed.tone], [null, "Not the same on every machine, or not known", "warning"]);
   assert.deepStrictEqual(M.safeguards(fx("state_mixed"), RUN, {PRICE_BAND_FILTER: false}).needsOff, true);   // not known to be on: switching it off needs the word
   const back = M.safeguards(fx("state_mixed"), RUN, {PRICE_BAND_FILTER: true}); assert.deepStrictEqual([back.needsOff, back.canSave, back.changes], [false, true, {price_band_filter: true}]);
   // the engine's own on_value decides the written value: the T1 guard protects at false
@@ -593,7 +593,7 @@ check("safeguards: rows come from the saved-file rows only, 'not known' is said,
   assert.deepStrictEqual(M.safeguards(fx("state_plain"), RUN, {PRICE_BAND_FILTER: true, GROWW_GTT_STOPS: false, ASM_GSM_FILTER: "no", NOT_A_ROW: false}).changes, {});
   assert.deepStrictEqual(M.safeguards(fx("state_plain"), RUN, {GROWW_GTT_STOPS: true}).changes, {groww_gtt_stops: true});
   const un = M.safeguards(fx("state_unreadable_env"), RUN, {PRICE_BAND_FILTER: false});
-  assert.ok(un.rows.every((r) => r.word === "Not known (the saved settings file could not be read)")); assert.strictEqual(un.canSave, false); assert.ok(/could not be read/.test(un.why));
+  assert.ok(un.rows.every((r) => r.word === "Not the same on every machine, or not known")); assert.strictEqual(un.canSave, false); assert.ok(/not known/.test(un.why) && !/could not be read/.test(un.why), "the engine does not say the file could not be read, so neither does this page");
   for (const bad of [{settings: {}}, {}, null, undefined]) assert.deepStrictEqual([M.safeguards(bad, RUN, {}).available, M.safeguards(bad, RUN, {}).rows.length, M.safeguards(bad, RUN, {}).canSave], [false, 0, false]);
   const evil = fx("state_plain"); evil.settings.safeguards_persisted[0].setting = "__proto__"; const e = M.safeguards(evil, RUN, {PRICE_BAND_FILTER: false}); assert.deepStrictEqual(e.changes, {}); assert.strictEqual(Object.getPrototypeOf(e.changes), Object.prototype);
 });
@@ -663,12 +663,12 @@ check("every card says the word REAL is needed for any save only when the saved 
   assert.strictEqual(M.alerts(unknown).needsReal, true, "not known: asked for");
 });
 check("read-only rows: real orders are shown with the engine's flags and never as a control; the kill switch says how it is released", () => {
-  const rows = M.readOnly(fx("state_real_off")), by = (l) => rows.find((r) => r.label === l);
+  const rows = M.readOnly(fx("state_real_off"), RUN), by = (l) => rows.find((r) => r.label === l);
   assert.deepStrictEqual(rows.map((r) => Object.keys(r).join()), rows.map(() => "label,value,how"));
   assert.strictEqual(by("Real Groww orders").value, "On"); assert.ok(/No dashboard can change it/.test(by("Real Groww orders").how));
   assert.strictEqual(M.readOnly(fx("state_plain")).find((r) => r.label === "Real Groww orders").value, "Off");
   assert.strictEqual(M.readOnly(fx("state_unreadable_env")).find((r) => r.label === "Real Groww orders").value, NA);
-  assert.strictEqual(by("Kill switch").value, "Not stopped"); assert.strictEqual(M.readOnly(fx("state_halted")).find((r) => r.label === "Kill switch").value, "Stopped");
+  assert.strictEqual(by("Kill switch").value, "Not stopped"); assert.strictEqual(M.readOnly(fx("state_halted"), RUN).find((r) => r.label === "Kill switch").value, "Stopped");
   assert.ok(/kill-switch --release/.test(by("Kill switch").how)); assert.ok(/stage|yet/.test(by("Practice starting cash").how)); assert.strictEqual(by("Practice starting cash").value, "₹80,000");
   assert.deepStrictEqual([by("Market").value, by("Groww keys present").value, by("Claude key present").value], ["India (NSE)", "No", "Yes"]);
   assert.strictEqual(M.readOnly(null).every((r) => !/NaN|undefined|null/.test(r.value)), true);
@@ -734,6 +734,76 @@ check("the model does not keep or change what it is given, and gives frozen answ
 });
 check("the saved settings of every state hold the engine's own safeguard rows (the model's only source), in the engine's order", () => {
   for (const s of STATES) assert.deepStrictEqual(fx(s).settings.safeguards_persisted.map((r) => r.env), ["PRICE_BAND_FILTER", "ASM_GSM_FILTER", "RESULTS_BLACKOUT_FILTER", "PLEDGE_FILTER", "INTEGRATION_CHECK", "GROWW_GTT_STOPS", "GROWW_SELL_T1", "GROWW_DDPI_CONFIRMED"], s);
+});
+
+
+// ================ fix round: a saved file whose AUTO_TRADE lines disagree, and the review's minors =============================================================================
+check("order mode: when the engine says the AUTO_TRADE lines disagree, the mode is NOT said to be recommendations, the tone is never clear, and Recommendations only can always be saved", () => {
+  for (const [k, view] of [["state_auto_mixed", RUN], ["state_auto_mixed_halted", STOP], ["state_auto_mixed", STOP], ["state_auto_mixed", UNK]]) {
+    const st = fx(k), m = M.orderMode(st, view);
+    assert.strictEqual(st.settings.auto_trade_mixed, true); assert.strictEqual(st.settings.auto_trade_persisted, false);
+    assert.strictEqual(m.current, "mixed", k); assert.ok(m.tone === "loss" || m.tone === "warning", k);
+    assert.ok(/on for some machines and off for others/.test(m.note) && /conflicting AUTO_TRADE lines/.test(m.note), m.note);
+    assert.ok(!/^Recommendations only/.test(m.note) && !/practice/i.test(m.note));
+    const low = M.orderMode(st, view, "recommend");   // always allowed (also stopped, also not known), though nothing "looks" changed
+    assert.deepStrictEqual([low.canSave, low.changed, low.changes, low.needsReal], [true, true, {auto_trade: false}, false], k);
+    assert.strictEqual(M.orderMode(st, view, "auto").canSave, view === RUN);   // switching automatic ON is still locked while stopped or not known
+    assert.strictEqual(M.orderMode(st, view).needsReal, true, "automatic is on for some reading and real orders are on: a save leaves the file armed");
+  }
+  assert.strictEqual(M.orderMode(fx("state_auto_mixed"), RUN).tone, "loss", "real orders are on: loss");
+  assert.strictEqual(M.orderMode(fx("state_plain"), RUN).tone, "none"); assert.strictEqual(M.orderMode(fx("state_plain"), RUN).current, "recommend");
+});
+check("order mode: a state with no auto_trade_mixed field (an older engine) is not known, never 'off'", () => {
+  const st = fx("state_plain"); delete st.settings.auto_trade_mixed;
+  const m = M.orderMode(st, RUN); assert.strictEqual(m.current, null); assert.ok(m.note !== ""); assert.notStrictEqual(m.tone, "none");
+  assert.strictEqual(M.orderMode(st, RUN, "recommend").canSave, true);
+  const real = fx("state_real_off"); delete real.settings.auto_trade_mixed;
+  for (const m2 of [M.alerts(real), M.watch(real), M.emails(real), M.checks(real, RUN), M.safeguards(real, RUN, {}), M.orderMode(real, RUN, "auto")]) assert.strictEqual(m2.needsReal, true, "real orders on and automatic not known: the word is asked for");
+  const noReal = fx("state_plain"); delete noReal.settings.auto_trade_mixed; assert.strictEqual(M.alerts(noReal).needsReal, false, "real orders are off in the saved file: no word either way");
+});
+check("every card asks for REAL when real orders are on and automatic is mixed (the engine answers an unrelated save with needs_word REAL)", () => {
+  assert.strictEqual(raw.save_mixed_alert_needs_real.status, 400); assert.strictEqual(raw.save_mixed_alert_needs_real.body.needs_word, "REAL");
+  for (const k of ["state_auto_mixed", "state_auto_mixed_halted"]) { const st = fx(k); for (const m of [M.alerts(st), M.watch(st), M.emails(st), M.checks(st, RUN), M.safeguards(st, RUN, {})]) assert.strictEqual(m.needsReal, true, k); }
+  assert.deepStrictEqual([raw.save_mixed_auto_off.status, raw.save_mixed_halted_auto_off.status, raw.save_halted_safeguard_back_on.status, raw.save_halted_mixed_safeguard_off.status], [200, 200, 200, 403]);
+  assert.strictEqual(M.outcome(given(raw.save_mixed_halted_auto_off)).text, "Saved.");
+});
+check("the 'not known' rows say what the engine says (not the same on every machine, or not known), never that a file could not be read", () => {
+  for (const k of ["state_mixed", "state_unreadable_env"]) for (const r of M.safeguards(fx(k), RUN, {}).rows) if (r.on === null) assert.strictEqual(r.word, "Not the same on every machine, or not known", k);
+  for (const s of STATES) for (const t of strings(everything(fx(s), fx("appr_live"), RUN))) assert.ok(!/could not be read/i.test(t) || /budget|approvals state/i.test(t), s + ": " + t);
+});
+check("the real-orders dialog says 'on or could not be confirmed off', never 'are switched on'", () => {
+  const b = M.dialogFor("real", RUN).body; assert.ok(/are on or could not be confirmed off/.test(b), b); assert.ok(!/switched on/i.test(b));
+});
+check("read-only kill switch row: the shell view counts as well as the state, and an unknown view is never 'Not stopped'", () => {
+  const k = (st, v) => M.readOnly(st, v).find((r) => r.label === "Kill switch").value;
+  assert.strictEqual(k(fx("state_plain"), RUN), "Not stopped"); assert.strictEqual(k(fx("state_plain"), STOP), "Stopped"); assert.strictEqual(k(fx("state_halted"), RUN), "Stopped");
+  for (const v of [UNK, undefined, null, {}, {halted: false}]) assert.strictEqual(k(fx("state_plain"), v), NA, JSON.stringify(v));
+  const noHalt = fx("state_plain"); delete noHalt.halt; assert.strictEqual(k(noHalt, RUN), NA);
+});
+check("outcome: a body with a non-empty error field is never a success", () => {
+  for (const x of [{ok: true, applied: {}, error: "x"}, {live_enabled: true, error: "no"}, {applied: true, error: "no"}, {started: true, error: "no"}, {ok: true, removed: [], error: "no"}]) {
+    const o = M.outcome(x); assert.strictEqual(o.tone, "loss", JSON.stringify(x)); assert.strictEqual(o.text, x.error);
+  }
+  assert.strictEqual(M.outcome({ok: true, applied: {}, error: ""}).tone, "profit");
+});
+check("the key a change may be written under: lower-case snake names only (a leading underscore, a capital or __proto__ is never written), and only own properties are read", () => {
+  for (const bad of ["_private", "__proto__", "Price", "9x", "a-b", "constructor "]) {
+    const st = fx("state_plain"); st.settings.safeguards_persisted[0].setting = bad;
+    assert.deepStrictEqual(M.safeguards(st, RUN, {PRICE_BAND_FILTER: false}).changes, {}, bad);
+  }
+  const inherited = Object.create({PRICE_BAND_FILTER: false});   // a pick that is only inherited is no pick
+  assert.deepStrictEqual(M.safeguards(fx("state_plain"), RUN, inherited).changes, {});
+  assert.deepStrictEqual(M.emailsChanges(fx("state_plain"), Object.create({charts: false})).changes, {});
+});
+check("a view with no 'known' (or a stale shape) locks the raises and Enable as not known", () => {
+  for (const v of [{halted: false}, {halted: false, known: "true"}, {known: 1}]) {
+    assert.ok(/not known/.test(M.budgetCard(fx("appr_dry_green"), v, {budget: "30000", pct: "8"}, NOW).budgetCheck.message), JSON.stringify(v));
+    assert.strictEqual(M.enableCard(fx("appr_dry_green"), v).canEnable, false);
+  }
+});
+check("real orders count as on when only the running engine's flag says so", () => {
+  const st = fx("state_plain"); st.live_orders = true; assert.strictEqual(M.realOrders(st), true); assert.strictEqual(M.orderMode(st, RUN).real, true);
+  const st2 = fx("state_plain"); assert.strictEqual(M.realOrders(st2), false);
 });
 
 (async () => {

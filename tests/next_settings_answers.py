@@ -219,6 +219,9 @@ def build(root: Path) -> dict[str, Any]:
     out["state_alerts_set"] = w(env_text(extra="DIGEST_MORNING_ON=true\nTELEGRAM_COMMANDS=true\nPRICE_BAND_FILTER=false\nGROWW_SELL_T1=true\n"), notify_webhook_url="https://hooks.example.invalid/sample",
                                 telegram_bot_token="sample-not-a-token", telegram_chat_id="sample-chat", heartbeat_url="https://beat.example.invalid/sample", price_band_filter=False,
                                 groww_sell_t1=True, digest_morning_on=True, telegram_commands=True, ta_role="server").state()
+    mixed_auto = "auto_trade=true\nAUTO_TRADE=false\nGROWW_LIVE_ORDERS=true\n" + TOKEN_LINE   # the two readings of the saved file disagree about AUTO_TRADE (names in any case, as on Windows)
+    out["state_auto_mixed"] = w(mixed_auto, real=True).state()
+    out["state_auto_mixed_halted"] = w(mixed_auto, real=True, halted=True).state()
     out["state_hostile"] = w(env_text(), watch_investors=["Sample Investor One", MARKUP]).state()
     out["state_halted_hostile"] = w(env_text(), halted=True, halt_by=MARKUP).state()
 
@@ -244,6 +247,12 @@ def build(root: Path) -> dict[str, Any]:
     out["save_halted_auto"] = w(halted=True).post("/api/settings", {"auto_trade": True})
     out["save_halted_off"] = w(halted=True).post("/api/settings", {"asm_gsm_filter": False, "confirm_off": "OFF"})
     out["save_halted_lower"] = w(halted=True).post("/api/settings", {"auto_trade": False})
+    out["save_mixed_auto_off"] = w(mixed_auto, real=True).post("/api/settings", {"auto_trade": False})
+    out["save_mixed_halted_auto_off"] = w(mixed_auto, real=True, halted=True).post("/api/settings", {"auto_trade": False})
+    out["save_mixed_alert_needs_real"] = w(mixed_auto, real=True).post("/api/settings", {"telegram_alerts": False})
+    both = env_text(extra="price_band_filter=false\nPRICE_BAND_FILTER=true\nASM_GSM_FILTER=false\n")   # one safeguard mixed, one off under both readings
+    out["save_halted_safeguard_back_on"] = w(both, halted=True).post("/api/settings", {"asm_gsm_filter": True})
+    out["save_halted_mixed_safeguard_off"] = w(both, halted=True).post("/api/settings", {"price_band_filter": False, "confirm_off": "OFF"})
     out["save_bad_email"] = w().post("/api/settings", {"notify_email_to": "not-an-email"})
     out["save_bad_webhook"] = w().post("/api/settings", {"notify_webhook_url": "http://hooks.example.invalid/sample"})
     out["save_halted_hostile"] = w(halted=True, halt_by=MARKUP).post("/api/settings", {"auto_trade": True})

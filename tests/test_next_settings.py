@@ -38,9 +38,9 @@ import re
 from tests.next_fixture_compare import assert_same
 
 FIXTURE = HERE / "fixtures" / "next" / "settings.json"
-STATES = {"state_plain", "state_real_off", "state_armed", "state_halted", "state_mixed", "state_unreadable_env", "state_bad_email", "state_alerts_set", "state_hostile", "state_halted_hostile"}
+STATES = {"state_plain", "state_real_off", "state_armed", "state_halted", "state_mixed", "state_unreadable_env", "state_bad_email", "state_alerts_set", "state_hostile", "state_halted_hostile", "state_auto_mixed", "state_auto_mixed_halted"}
 APPROVALS = {"appr_off", "appr_dry_not_green", "appr_dry_green_no_flag", "appr_dry_green", "appr_live", "appr_pending_raise", "appr_halted_cancelled", "appr_damaged_budget", "appr_hostile"}
-ANSWERS = {"save_ok", "save_needs_real", "save_needs_off", "save_off_ok", "save_halted_auto", "save_halted_off", "save_halted_lower", "save_halted_hostile", "save_bad_email", "save_bad_webhook", "save_warning",
+ANSWERS = {"save_ok", "save_needs_real", "save_needs_off", "save_off_ok", "save_halted_auto", "save_halted_off", "save_halted_lower", "save_halted_hostile", "save_bad_email", "save_bad_webhook", "save_warning", "save_mixed_auto_off", "save_mixed_halted_auto_off", "save_mixed_alert_needs_real", "save_halted_safeguard_back_on", "save_halted_mixed_safeguard_off",
            "enable_ok", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "enable_halted", "disable_ok", "disable_halted", "budget_lower", "budget_raise_no_word", "budget_raise_ok",
            "budget_halted", "budget_lower_halted", "max_ok", "max_raise_ok", "max_over_20", "max_halted", "run_started", "run_running", "run_halted", "preview_morning", "preview_busy", "forget_ok", "forget_halted"}
 VARIANTS = {"failed_read", "timed_out"}   # the two that are not read from the engine (each says so in `__variant`)
@@ -144,6 +144,10 @@ def test_each_state_holds_what_its_name_says():
     assert s["state_alerts_set"]["settings"]["tradingview_allowed"] is False and s["state_plain"]["settings"]["tradingview_allowed"] is True
     assert s["state_alerts_set"]["settings"]["telegram_token_set"] is True and s["state_plain"]["settings"]["telegram_token_set"] is False
     assert s["state_bad_email"]["settings"]["notify_email_to"] == "not-an-email"
+    # the engine says when the saved AUTO_TRADE lines disagree ("auto_trade_persisted" stays "on under both"); every other state says it does not
+    assert [(k, s[k]["settings"]["auto_trade_mixed"]) for k in sorted(STATES) if s[k]["settings"]["auto_trade_mixed"]] == [("state_auto_mixed", True), ("state_auto_mixed_halted", True)]
+    assert flags("state_auto_mixed") == (True, False, "live") and s["state_auto_mixed_halted"]["halt"]["text"].startswith("HALT is set")
+    assert s["save_mixed_alert_needs_real"]["body"]["needs_word"] == "REAL" and s["save_halted_mixed_safeguard_off"]["body"]["error"].startswith("HALT is set")
     assert "<img src=x onerror=alert(1)>" in s["state_hostile"]["settings"]["investors"] and "<img src=x onerror=alert(1)>" in s["state_halted_hostile"]["halt"]["text"]
     # the approvals book
     assert s["appr_off"] == {"on": False}
@@ -159,14 +163,14 @@ def test_each_state_holds_what_its_name_says():
 def test_every_answer_is_the_real_handlers_own_status_and_body():
     s = _saved()
     want = {"save_ok": 200, "save_needs_real": 400, "save_needs_off": 400, "save_off_ok": 200, "save_halted_auto": 403, "save_halted_off": 403, "save_halted_lower": 200, "save_halted_hostile": 403, "save_bad_email": 400,
-            "save_bad_webhook": 400, "save_warning": 200, "enable_ok": 200, "enable_no_word": 400, "enable_not_green": 400, "enable_auto_on": 400, "enable_flag_off": 400, "enable_halted": 403, "disable_ok": 200,
+            "save_bad_webhook": 400, "save_warning": 200, "save_mixed_auto_off": 200, "save_mixed_halted_auto_off": 200, "save_mixed_alert_needs_real": 400, "save_halted_safeguard_back_on": 200, "save_halted_mixed_safeguard_off": 403, "enable_ok": 200, "enable_no_word": 400, "enable_not_green": 400, "enable_auto_on": 400, "enable_flag_off": 400, "enable_halted": 403, "disable_ok": 200,
             "disable_halted": 200, "budget_lower": 200, "budget_raise_no_word": 400, "budget_raise_ok": 200, "budget_halted": 403, "budget_lower_halted": 200, "max_ok": 200, "max_raise_ok": 200, "max_over_20": 400,
             "max_halted": 403, "run_started": 202, "run_running": 202, "run_halted": 403, "preview_morning": 200, "preview_busy": 409, "forget_ok": 200, "forget_halted": 403}
     assert set(want) == ANSWERS
     for key, status in want.items():
         assert set(s[key]) == {"status", "body"} and s[key]["status"] == status, key
     assert s["save_needs_real"]["body"]["needs_word"] == "REAL" and s["save_needs_off"]["body"]["needs_word"] == "OFF"
-    assert all("needs_word" not in v["body"] for k, v in s.items() if k in ANSWERS and k not in ("save_needs_real", "save_needs_off"))
+    assert all("needs_word" not in v["body"] for k, v in s.items() if k in ANSWERS and k not in ("save_needs_real", "save_needs_off", "save_mixed_alert_needs_real"))
     # while stopped: the four refusals, and what stays allowed
     assert all(s[k]["body"]["error"].startswith("HALT is set since") for k in ("save_halted_auto", "save_halted_off", "enable_halted", "budget_halted", "max_halted", "run_halted", "forget_halted"))
     assert s["save_halted_lower"]["body"]["applied"] == {"AUTO_TRADE": "false"} and s["disable_halted"]["body"] == {"live_enabled": False, "mode": "dry"} and s["budget_lower_halted"]["body"]["applied"] is True

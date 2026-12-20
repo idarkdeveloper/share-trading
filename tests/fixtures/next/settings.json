@@ -19,6 +19,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -149,6 +150,7 @@
    "auto_trade": false,
    "real_orders_persisted": true,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -279,6 +281,7 @@
    "auto_trade": true,
    "real_orders_persisted": true,
    "auto_trade_persisted": true,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -414,6 +417,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -544,6 +548,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -674,6 +679,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -804,6 +810,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -934,6 +941,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -1044,6 +1052,273 @@
    "prices": "yahoo"
   }
  },
+ "state_auto_mixed": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": true,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "live",
+   "auto_trade": false,
+   "real_orders_persisted": true,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": true,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_url": "",
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": true,
+   "groww_credentials": false,
+   "groww_live_orders": true,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "groww"
+  }
+ },
+ "state_auto_mixed_halted": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": {
+   "at": "2026-12-15T10:35:00+05:30",
+   "by": "dashboard",
+   "cancel_gtt": false,
+   "text": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard). Release with: python -m trading_agent kill-switch --release"
+  },
+  "day_brake": null,
+  "live_orders": true,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "live",
+   "auto_trade": false,
+   "real_orders_persisted": true,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": true,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_url": "",
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": true,
+   "groww_credentials": false,
+   "groww_live_orders": true,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "groww"
+  }
+ },
  "state_hostile": {
   "now": "2026-12-15T05:30:00+00:00",
   "halt": null,
@@ -1064,6 +1339,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -1199,6 +1475,7 @@
    "auto_trade": false,
    "real_orders_persisted": false,
    "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
    "safeguards_persisted": [
     {
      "env": "PRICE_BAND_FILTER",
@@ -1657,6 +1934,46 @@
    "applied": {
     "AUTO_TRADE": "false"
    }
+  }
+ },
+ "save_mixed_auto_off": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "AUTO_TRADE": "false"
+   }
+  }
+ },
+ "save_mixed_halted_auto_off": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "AUTO_TRADE": "false"
+   }
+  }
+ },
+ "save_mixed_alert_needs_real": {
+  "status": 400,
+  "body": {
+   "error": "Real Groww orders are switched on, so this would let the agent place real orders by itself. Type REAL to confirm, or keep Recommendations only.",
+   "needs_word": "REAL"
+  }
+ },
+ "save_halted_safeguard_back_on": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "ASM_GSM_FILTER": "true"
+   }
+  }
+ },
+ "save_halted_mixed_safeguard_off": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to switch off the price-band filter. Release with: python -m trading_agent kill-switch --release"
   }
  },
  "save_bad_email": {
