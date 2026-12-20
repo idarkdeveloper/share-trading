@@ -742,5 +742,71 @@
   "service",
   "var u = \"/api/res\" + \"et\";",
   "names"
+ ],
+ [
+  "the approvals service linked in a settings page",
+  "page",
+  "var A = link(\"ApprovalsService\", \"../services/approvals-service.js\");",
+  "a settings page file names ApprovalsService"
+ ],
+ [
+  "the approvals service named in a settings page",
+  "page",
+  "var A = ApprovalsService;",
+  "a settings page file names ApprovalsService"
+ ],
+ [
+  "the approvals service named in a settings page comment",
+  "page",
+  "// ApprovalsService is not for this page",
+  "a settings page file names ApprovalsService"
+ ],
+ [
+  "an approve call in a settings page",
+  "page",
+  "parts.Approvals.approve(\"x\");",
+  "a settings page file names .approve("
+ ],
+ [
+  "a review call in a settings page",
+  "page",
+  "parts.Approvals.review(\"x\");",
+  "a settings page file names .review("
+ ],
+ [
+  "a reject call in a settings page",
+  "page",
+  "parts.Approvals.reject(\"x\");",
+  "a settings page file names .reject("
+ ],
+ [
+  "an approve call spelled with spaces in a settings page",
+  "page",
+  "deps.Approvals . approve (\"x\");",
+  "a settings page file names . approve ("
+ ],
+ [
+  "the reviewer's bypass: a dep that approves",
+  "page",
+  "var deps0 = {sneak: function (id) { return parts.Approvals.approve(id); }};",
+  "a settings page file names .approve("
+ ],
+ [
+  "an approve call in the settings model",
+  "model",
+  "var go = function (id) { return Approvals.approve(id); };",
+  "a settings page file names .approve("
+ ],
+ [
+  "the approvals service in the settings orders file",
+  "file:pages/settings-orders.js",
+  "var Ap = ApprovalsService;",
+  "a settings page file names ApprovalsService"
+ ],
+ [
+  "a review call in the settings orders file",
+  "file:pages/settings-orders.js",
+  "var go = function (id) { return Ap.review(id); };",
+  "a settings page file names .review("
  ]
 ]

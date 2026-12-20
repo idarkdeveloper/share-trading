@@ -887,7 +887,7 @@ const SETTINGS_PAGE = /^pages\/settings[^/]*\.js$/;
 const SETTINGS_CALL_SRC = 'Api\\.settingsPost\\("(' + SETTINGS_PATHS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')", body\\)';
 const SETTINGS_CALL = new RegExp("^" + SETTINGS_CALL_SRC), SETTINGS_CALL_G = new RegExp(SETTINGS_CALL_SRC, "g");
 const SETTINGS_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|["']\s*\+\s*["']/;
-const SETTINGS_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe/i;
+const SETTINGS_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe|ApprovalsService|\.\s*(?:approve|review|reject)\s*\(/i;
 const SETTINGS_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"));
 const SETTINGS_LINK_NAMES = ["Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders"];
 const SETTINGS_NAMES = ["settingsPost", "SETTINGS_POSTS"].concat(SETTINGS_PATHS);
@@ -958,7 +958,7 @@ const HARD_IDEV_LINES = new Set([
   'window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App,',
   'Settings: window.IDEV.SettingsPage, Address: window.IDEV.Address})));',
   'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.SettingsPage = api; } }',
-  'return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Approvals: window.IDEV.ApprovalsService,',
+  'return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Health: window.IDEV.HealthService,',
   'Dialog: window.IDEV.ConfirmationDialog, Toast: window.IDEV.Toast, App: window.IDEV.App}));'
 ]);
 function hardProblems(files) {
@@ -1770,6 +1770,19 @@ const SETTINGS_TEXT_API = {
   "the list used as a whole": (a) => a.replace("SETTINGS_POSTS.indexOf(p) >= 0", "SETTINGS_POSTS.length > 0"),
   "the six-path list given a settings path": (a) => a.replace('    "/api/approvals/reject"\n', '    "/api/approvals/reject",\n    "/api/settings"\n')
 };
+check("source scan: the settings page cannot reach an approvals send, not even from its registration block", () => {
+  const base = nextFiles(); assert.deepStrictEqual(postProblems(base), []);
+  const page = base["pages/settings.js"];
+  for (const words of ["ApprovalsService", ".approve(", ".review(", ".reject("]) assert.ok(!page.includes(words), words);
+  const hand = "cancelAsk: function () { parts.Dialog.cancelOpen(); },"; assert.strictEqual(page.split(hand).length, 2);
+  for (const sends of ["approve", "review", "reject"]) {   // the reviewer's bypass: a dep that calls the service's sending function, used from the page
+    const sneaked = page.replace(hand, () => hand + " sneak: function (id) { return parts.Approvals." + sends + "(id); },").replace("function render(el) {\n      teardown();", () => 'function render(el) {\n      deps.sneak("x");\n      teardown();');
+    assert.notStrictEqual(sneaked, page);
+    assert.ok(postProblems(Object.assign({}, base, {"pages/settings.js": sneaked})).some((p) => p.includes("a settings page file names ." + sends + "(")), sends);
+  }
+  const whole = page.replace("Health: window.IDEV.HealthService,", () => "Approvals: window.IDEV.ApprovalsService,"); assert.notStrictEqual(whole, page);
+  assert.ok(postProblems(Object.assign({}, base, {"pages/settings.js": whole})).some((p) => p.includes("a settings page file names ApprovalsService")));
+});
 check("source scan, by mutation: every way round the settings list fails", () => {
   const base = nextFiles(), stub0 = Object.assign({}, base, {"pages/settings.js": SETTINGS_PAGE_STUB, "pages/settings-model.js": HEALTH_STUB});
   assert.deepStrictEqual(postProblems(base), []); assert.deepStrictEqual(postProblems(stub0), [], "the stub page files are clean, so every case fails on its own line");

@@ -552,14 +552,14 @@ def _health_problems(files):
 # services/settings-service.js (comments included). In the service every Api call is `Api.settingsPost("<one of the seven>", body)`, each of the seven once, and nothing in it
 # reads (no Api.get), posts through another list, or names another address; the file is scanned with the Screener's long rules and the hard rules like the other two
 # services. The word `SettingsService` is named in no file but the service, `pages/settings*.js` and `pages/health.js` (which may only pass it on). A page file
-# `pages/settings*.js` holds none of post(, settingsPost, replayPost, replayGet, Api., fetch, /api/, storage, <form, <iframe (comments included), names no service but
+# `pages/settings*.js` holds none of post(, settingsPost, replayPost, replayGet, Api., fetch, /api/, storage, <form, <iframe, ApprovalsService, .approve(, .review(, .reject( (comments included; the page reads approvals through System health's GET-only reader and is handed nothing that sends an approvals action), names no service but
 # SettingsService, and goes through the long scan too. The four typed words are written as quoted texts only in the service (its four constants, once each) and, in a Settings
 # page file, only as the `typed:` option of a dialog. No Settings file names the real-orders setting. POST_PATHS and REPLAY_ACTIONS are untouched.
 SETTINGS_PAGE = re.compile(r"^pages/settings[^/]*\.js$")
 SETTINGS_CALL = re.compile(r'Api\.settingsPost\("(/api/settings|/api/approvals/enable|/api/approvals/budget|/api/approvals/max-order|/api/integration/run|/api/digest/preview|/api/reset)", body\)')
 # (beyond the health service's list: no .then/.catch/.finally, because nothing is retried or recovered here, and no `+` between two quoted texts, because a word or an address built from pieces cannot be read as a name)
 SETTINGS_SERVICE_BANNED = re.compile(r"\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|[\"']\s*\+\s*[\"']")
-SETTINGS_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)")
+SETTINGS_PAGE_BANNED = re.compile(r"\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|/api/|localStorage|sessionStorage|document\.cookie|(?i:<form)|(?i:<iframe)|(?i:ApprovalsService|\.\s*(?:approve|review|reject)\s*\()")
 SETTINGS_PAGE_BANNED_MORE = re.compile(SCREENER_PAGE_BANNED_MORE.pattern.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"))
 SETTINGS_LINK_NAMES = {"Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders"}
 SETTINGS_NAMES = ("settingsPost", "SETTINGS_POSTS", *SETTINGS_PATHS)
@@ -646,7 +646,7 @@ HARD_IDEV_LINES = {
     'Settings: window.IDEV.SettingsPage, Address: window.IDEV.Address})));',
     # the Settings page (found and made by System health's second tab, never registered as a page of its own)
     'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.SettingsPage = api; } }',
-    'return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Approvals: window.IDEV.ApprovalsService,',
+    'return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Health: window.IDEV.HealthService,',
     'Dialog: window.IDEV.ConfirmationDialog, Toast: window.IDEV.Toast, App: window.IDEV.App}));',
 }
 
@@ -1540,6 +1540,26 @@ def _settings_variant(stub, target, line):
         return {**stub, "pages/settings-model.js": HEALTH_STUB + "\n" + line + "\n"}
     rel = API_CLIENT if target == "api-client" else target.split(":", 1)[1]
     return {**stub, rel: stub[rel] + "\n" + line + "\n"}
+
+
+def test_the_settings_page_cannot_reach_an_approvals_send_even_from_its_registration_block():
+    """Review of task 15: the block once held the whole approvals service (approve, review, reject). It now hands the page a reader that only gets, and a dep that sends is a problem on its own rule."""
+    base = _next_texts()
+    assert _post_problems(base) == []
+    page = base["pages/settings.js"]
+    for words in ("ApprovalsService", ".approve(", ".review(", ".reject("):
+        assert words not in page, words
+    hand = "cancelAsk: function () { parts.Dialog.cancelOpen(); },"
+    assert page.count(hand) == 1
+    for sends in ("approve", "review", "reject"):   # the reviewer's bypass: a dep that calls the service's sending function, used from the page
+        sneaked = page.replace(hand, hand + f" sneak: function (id) {{ return parts.Approvals.{sends}(id); }},").replace("function render(el) {\n      teardown();", "function render(el) {\n      deps.sneak(\"x\");\n      teardown();")
+        assert sneaked != page
+        problems = _post_problems({**base, "pages/settings.js": sneaked})
+        assert any(f"a settings page file names .{sends}(" in p for p in problems), (sends, problems[:3])
+    whole = page.replace("Health: window.IDEV.HealthService,", "Approvals: window.IDEV.ApprovalsService,")   # the whole service handed over again
+    assert whole != page
+    problems = _post_problems({**base, "pages/settings.js": whole})
+    assert any("a settings page file names ApprovalsService" in p for p in problems), problems[:3]
 
 
 def test_the_settings_scan_fails_on_every_way_round_the_settings_list():

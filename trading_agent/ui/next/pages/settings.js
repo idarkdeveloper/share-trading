@@ -12,7 +12,7 @@
 //  - nothing is kept: no storage, no address change, nothing typed after its confirmation closed.
 // create(deps) is for tests; the page is made for the browser by make(), which System health calls when its Settings tab is shown. deps:
 //   Settings (the sending service), Model (settings-model.js), Loader, now(), shellView() the shell's view of the stop, onShellView(fn) -> off, readState(opts) the shell's read of the state,
-//   readApprovals() the approvals read, hash() the address, ask(options) a confirmation (resolves true only when confirmed), cancelAsk(), toast(text, tone).
+//   readApprovals() the approvals read (System health's GET-only reader: this page is handed no function that sends an approvals action), hash() the address, ask(options) a confirmation (resolves true only when confirmed), cancelAsk(), toast(text, tone).
 (function () {
   "use strict";
   //#region registration
@@ -25,7 +25,7 @@
       Settings: parts.Settings, Model: parts.Model, Loader: parts.Loader,
       now: function () { return Date.now(); },
       readState: function (opts) { return App.stateData(opts); },
-      readApprovals: function () { return parts.Approvals.state(); },
+      readApprovals: function () { return parts.Health.approvals(); },
       shellView: function () { return App.shellView(); },
       onShellView: function (fn) { return App.onShellView(fn); },
       hash: function () { var u = String(d.URL), at = u.indexOf("#"); return at < 0 ? "" : u.slice(at); },
@@ -34,10 +34,10 @@
       toast: function (text, tone) { parts.Toast.show(text, tone); }
     });
   }
-  var NEEDED = ["App", "SettingsService", "SettingsModel", "Loader", "ApprovalsService", "ConfirmationDialog", "Toast"];
+  var NEEDED = ["App", "SettingsService", "SettingsModel", "Loader", "HealthService", "ConfirmationDialog", "Toast"];
   function make() {
     if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return;
-    return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Approvals: window.IDEV.ApprovalsService,
+    return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Health: window.IDEV.HealthService,
       Dialog: window.IDEV.ConfirmationDialog, Toast: window.IDEV.Toast, App: window.IDEV.App}));
   }
   function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.SettingsPage = api; } }
@@ -53,6 +53,8 @@
   function toastTone(t) { return t === "profit" || t === "loss" || t === "warning" ? t : "info"; }
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  // what a change that cannot be sent answers: a failure of the same shape as the engine's, so the page words it the same way (nothing was sent)
+  function refused() { return new Promise(function (resolve, fail) { fail({status: 0, message: "That change cannot be sent.", needsWord: null}); }); }
 
   // ---- the request that is out: kept outside every page, because a page is made again each time Settings is shown ----------------------------------------------------------
   // out(service) -> {order: mark | null, enable: mark | null}: one mark per card from the moment its request goes out until its answer (or failure) is in. A page made while a mark is up keeps that card's
@@ -166,7 +168,7 @@
         if (markOf(marks, card) === mark) setMark(marks, card, null);
         mark.listeners.slice().forEach(function (f) { try { f(res); } catch (e) { /* one page's drawing never stops another's */ } });
       }
-      try { p = b.send(typed); } catch (e) { p = Promise.reject({status: 0, message: "That change cannot be sent.", needsWord: null}); }
+      try { p = b.send(typed); } catch (e) { p = refused(); }
       return Promise.resolve(p).then(function (answer) { return Model.outcome(answer, deps.now()); }, function (failure) { return Model.outcome(failure, deps.now()); }).then(function (res) {
         release(res);
         if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
@@ -191,7 +193,7 @@
       enable: {card: "enable", needs: {state: false, approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
         return {can: ec.canEnable === true, why: ec.why !== "" ? ec.why : "real orders cannot be enabled now.", sig: Orders.enableSig(ec), ask: Orders.enableAsk(ec, c),
-          send: function (typed) { return typed ? Settings.enable({typed: true}) : Promise.reject({status: 0, message: "That change cannot be sent.", needsWord: null}); }};
+          send: function (typed) { return typed ? Settings.enable({typed: true}) : refused(); }};
       }},
       disable: {card: "enable", needs: {state: false, approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
