@@ -2948,7 +2948,7 @@ const H9_TZ = 'America/New_York';
 const H9_ORDER_ALLOWED = [];   // control texts that may hold an order word, each exactly: none (Refresh, Try again, and the folds' "OK · 17 sources")
 const H9_TAGS = ['div', 'p', 'ul', 'ol', 'li', 'span', 'strong', 'h2', 'h3', 'section', 'button', 'details', 'summary', 'meter'];   // the only elements the page makes
 // Times the engine wrote into its own sentences without a zone (the page copies them as the engine gave them); every other time on the page is followed by IST.
-const H9_ENGINE_TIMES = [/Integration: (?:ok|failed|not run yet|result file unreadable)[^.]*? \d{1,2}:\d{2}(?! IST)/, /one saved read at the close \(15:35–15:50\)/, /\(expected by \d{1,2}:\d{2}(?: that day)?\)/];
+const H9_ENGINE_TIMES = [/Integration: (?:ok|failed|nothing checked|not run yet|result file unreadable)[^.]*? \d{1,2}:\d{2}(?! IST)/, /one saved read at the close \(15:35–15:50\)/, /\(expected by \d{1,2}:\d{2}(?: that day)?\)/];
 const H9_WIDE = ['healthy', 'halted', 'day_brake', 'day_brake_unknown', 'damaged_money', 'unknown', 'unreadable', 'canary_failed', 'logins_stopped', 'nothing_recorded', 'failed_reads', 'hostile', 'unknown_status'];   // also at 1024, 768 and 390
 // state -> the widths a picture is made at; the same table as tests/test_next_stage9_folder.py. Flow pictures (the fold, open) are listed in H9_FLOW_SHOTS.
 const H9_SHOTS = { healthy: [1440, 1024, 390], halted: [1440, 768, 390], day_brake: [1440], damaged_money: [1440], unknown: [1440], unreadable: [1440], canary_failed: [1440], flag_left: [1440], canary_skipped: [1440], logins_stopped: [1440],
