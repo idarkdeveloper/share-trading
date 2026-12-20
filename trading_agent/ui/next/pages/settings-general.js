@@ -77,7 +77,7 @@
   }
   function selectBox(field, label, help) {
     return '<div class="st-field st-wide"><label class="st-label" for="st-f-' + field + '">' + label + '</label><p class="st-help" id="st-h-' + field + '">' + help + '</p><select class="st-input st-select" id="st-f-' + field + '" data-field="' + field + '" aria-describedby="st-h-' + field + ' st-full-' + field + '"></select>' +
-      '<p class="st-note st-full" id="st-full-' + field + '" data-role="' + field + '-full"></p></div>';   // (the chosen option's whole label as wrapped text: a closed select on a phone can cut it)
+      '<p class="st-full" id="st-full-' + field + '" data-role="' + field + '-full"></p></div>';   // (the chosen option's whole label as wrapped text: a closed select on a phone can cut it)
   }
   function secretHtml(s) {
     return '<div class="st-field"><label class="st-label" for="st-f-' + s.name + '">' + s.label + '</label><p class="st-help" id="st-h-' + s.name + '">' + s.help + '</p><p class="st-now" id="st-n-' + s.name + '" data-role="' + s.name + '-now"></p>' +

@@ -3358,7 +3358,7 @@ check("FINAL 8 selects: under the Summary writer and the Disclosures source a li
   assert.strictEqual(r.text('[data-role="writer-full"]'), M.WRITERS.find((o) => o.value === "claude").label);
   for (const o of M.WRITERS) { r.q(fld(EM, "writer")).choose(o.value); await settle(); assert.strictEqual(r.text('[data-role="writer-full"]'), o.label, o.value); assert.strictEqual(r.qa(fld(EM, "writer") + " option").map((x) => x.textContent).join("|"), M.WRITERS.map((x) => x.label).join("|")); }
   for (const o of M.SOURCES.in) { r.q(fld(WA, "source")).choose(o.value); await settle(); assert.strictEqual(r.text('[data-role="source-full"]'), o.label, o.value); }
-  assert.ok(r.q('[data-role="writer-full"]').getAttribute("class").includes("st-note"), "it is plain wrapped text, not part of the select"); r.leave();
+  assert.ok(r.q('[data-role="writer-full"]').getAttribute("class").includes("st-full"), "it is plain wrapped text, not part of the select"); r.leave();
   const old = pageRig({state: "state_plain"}); old.eng.state.settings.digest_writer = "legacy_writer"; await old.render(); assert.strictEqual(old.text('[data-role="writer-full"]'), "legacy_writer (as saved)"); old.leave();
   const none = pageRig({state: "state_plain"}); none.eng.failState = {status: 500, message: "x"}; await none.render(); assert.strictEqual(none.text('[data-role="writer-full"]'), "", "nothing is drawn before the engine's answer"); none.leave();
 });

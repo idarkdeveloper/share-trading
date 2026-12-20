@@ -101,6 +101,8 @@
 .st-remove { align-self: flex-start; }
 .st-remove[aria-pressed="true"] { border-color: var(--accent); border-width: 2px; padding: 0 15px; }
 .st-remove[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.st-full { margin: 4px 0 0; color: var(--text); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.st-field .st-full:empty { display: none; }
 .st-field .st-sg-will:empty, .st-field .st-help:empty, .st-field .st-now:empty { display: none; }
 .st-field .st-sg-will { margin: 0; }
 .st-preview { margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
