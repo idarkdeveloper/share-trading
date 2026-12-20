@@ -2653,6 +2653,30 @@ check("T18 fix: the Order mode, Enable and Safeguards cards hold no text box, te
   }
   assert.ok(seen >= 3 * STATES.length, "every state was looked at");
 });
+const DROPPED = "A safeguard you had picked was changed elsewhere, so that pick was dropped. Check the card and pick again if you still want it.";
+const SGDROP = '[data-role="sg-dropped"]';
+check("T18 fix: when a pick is dropped because the saved position changed, the Safeguards card says so in one plain line; it goes on the next pick or save, and it never sends anything", async () => {
+  const r = pageRig({state: "state_plain", answers: [true, true], answer: () => body("save_ok")}); await r.render(); assert.strictEqual(r.text(SGDROP), "", "nothing dropped, nothing said");
+  await sgPress(r, "ASM_GSM_FILTER", "off"); assert.strictEqual(r.text(SGDROP), "", "a pick that stands says nothing");
+  rowOf(r.eng, "ASM_GSM_FILTER").on = null; await typeIn(r, fld(AL, "email"), "armed@example.com"); await r.click(SAVES.alerts);
+  assert.strictEqual(r.sent.length, 1, "only the other card's own save went out"); assert.strictEqual(r.sent[0].path, SAVE_PATH); assert.deepStrictEqual(r.sent[0].body, {notify_email_to: "armed@example.com"});
+  assert.strictEqual(r.text(SGDROP), DROPPED); assert.ok(r.text(SG).includes(DROPPED), "the line is part of the card"); assert.ok(r.q(SGSAVE).disabled, "and nothing is left to save");
+  await r.click(SAVES.watch); assert.strictEqual(r.text(SGDROP), DROPPED, "another card's drawing leaves it");
+  await sgPress(r, "PLEDGE_FILTER", "off"); assert.strictEqual(r.text(SGDROP), "", "the next pick takes it away");
+  // it comes back for a second drop, and a save of this card takes it away too
+  rowOf(r.eng, "PLEDGE_FILTER").on = null; await typeIn(r, fld(AL, "email"), "second@example.com"); await r.click(SAVES.alerts); assert.strictEqual(r.text(SGDROP), DROPPED);
+  await sgPress(r, "ASM_GSM_FILTER", "on"); assert.strictEqual(r.text(SGDROP), "", "pick again"); await sgPress(r, "PRICE_BAND_FILTER", "off"); assert.strictEqual(r.text(SGDROP), "");
+  rowOf(r.eng, "ASM_GSM_FILTER").on = false; await typeIn(r, fld(AL, "email"), "third@example.com"); await r.click(SAVES.alerts); assert.strictEqual(r.text(SGDROP), DROPPED, "dropped again (its saved position moved)");
+  const before = r.sent.length; await r.click(SGSAVE); assert.strictEqual(r.sent.length, before + 1, "the save of this card sent its one request"); assert.strictEqual(r.text(SGDROP), "", "a save takes it away");
+  r.leave();
+  // dropped between pressing a Save of this card and its build: nothing is sent, and the card says why and shows the line
+  const s = pageRig({state: "state_plain", answers: [true], answer: () => body("save_off_ok")}); await s.render(); await sgPress(s, "ASM_GSM_FILTER", "off"); rowOf(s.eng, "ASM_GSM_FILTER").on = null;
+  await s.click(SGSAVE); assert.strictEqual(s.sent.length, 0); assert.strictEqual(s.text(SGDROP), DROPPED); s.leave();
+});
+check("T18 fix: the line about a dropped pick is part of what the Safeguards card shows, so it is part of the card's signature", () => {
+  const Safe = require(path.join(dir, "pages", "settings-safeguards.js")), st = fx("state_plain"), c = (d) => ({state: st, stopView: RUN, picks: [], busy: null, msgs: {}, errors: {state: null}, pickDropped: d});
+  const sm = Safe.model(c(false)); assert.notStrictEqual(Safe.sig(sm, c(false)), Safe.sig(sm, c(true)));
+});
 
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }

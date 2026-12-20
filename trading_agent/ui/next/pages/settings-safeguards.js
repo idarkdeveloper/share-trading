@@ -7,7 +7,7 @@
 //  - what the card shows (every row and its words, the flags that decide the words, the stop, the real-orders flag) is in one signature, and what the confirmation shows is built from the same model, so
 //    settings.js can compare the two readings and send nothing when they differ;
 //  - the markup written here is fixed text only; every engine text goes through textContent (an element is found by its role or its place in the list, never by an engine text).
-// ctx = {state, stopView, picks: [{env, want}], busy, msgs: {safeguards}, errors: {state}}
+// ctx = {state, stopView, picks: [{env, want}], pickDropped (a pick was dropped because the saved position changed: one line says so), busy, msgs: {safeguards}, errors: {state}}
 (function () {
   "use strict";
   //#region registration
@@ -21,6 +21,7 @@
   var SAFE = "st-safeguards";
   var TONES = ["profit", "loss", "warning", "none"];
   var LEAD = "Each safeguard protects against a loss. On always means protected, and Off removes that protection. This card has its own Save.";
+  var DROPPED = "A safeguard you had picked was changed elsewhere, so that pick was dropped. Check the card and pick again if you still want it.";
   var REAL_BODY = "Automatic trading and real Groww orders are on, or could not be confirmed off, so the engine asks for this word before it saves anything, even a change that only makes a safeguard safer. Type the word to confirm.";
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -33,6 +34,7 @@
       '<div data-role="safeguards-live">' +
       '<p class="st-lead">' + LEAD + "</p>" +
       '<p class="st-why" data-role="sg-why"></p><p class="st-why" data-role="sg-lock"></p>' +
+      '<p class="st-why" data-role="sg-dropped" aria-live="polite"></p>' +
       '<ul class="st-sg-list" data-role="sg-rows"></ul>' +
       '<p class="st-line" data-role="sg-summary" aria-live="polite"></p>' +
       '<div class="st-actions"><button type="button" class="st-save" data-action="safeguards-save">Save safeguards</button></div>' +
@@ -73,7 +75,7 @@
     var s = isObj(ctx.state) ? ctx.state : {}, st = isObj(s.settings) ? s.settings : {}, view = isObj(ctx.stopView) ? [ctx.stopView.known, ctx.stopView.halted] : null;
     var rows = sm.rows.map(function (r) { return [r.env, r.setting, r.label, r.guards, r.on, r.onValue, r.picked, r.changed, r.canChange, r.inverted, r.note, r.flip]; });
     var stop = sm.needsOff ? [sm.why, sm.disabledOff, M.stopState(ctx.state, ctx.stopView), view] : stoppedNow(ctx);
-    return JSON.stringify([sm.available, sm.available ? "" : sm.why, rows, sm.changes, sm.needsOff, sm.needsReal, sm.weakening, sm.switchOn, sm.liveOrders,
+    return JSON.stringify([ctx.pickDropped === true, sm.available, sm.available ? "" : sm.why, rows, sm.changes, sm.needsOff, sm.needsReal, sm.weakening, sm.switchOn, sm.liveOrders,
       Array.isArray(st.safeguards_persisted) ? st.safeguards_persisted : null, [st.real_orders_persisted, st.auto_trade_persisted, st.auto_trade_mixed, st.mode], s.live_orders, stop]);
   }
 
@@ -101,7 +103,7 @@
     if (m) { m.textContent = isObj(msg) && typeof msg.text === "string" ? msg.text : ""; m.setAttribute("data-tone", isObj(msg) ? tone(msg.tone) : "none"); }
     if (!ready) return;
     var sm = model(ctx), off = ctx.busy !== null;
-    setText(root, "sg-why", sm.why); setText(root, "sg-lock", sm.lockLine); setText(root, "sg-summary", sm.available ? sm.summary : "");
+    setText(root, "sg-why", sm.why); setText(root, "sg-lock", sm.lockLine); setText(root, "sg-dropped", ctx.pickDropped === true ? DROPPED : ""); setText(root, "sg-summary", sm.available ? sm.summary : "");
     var el = one(root, "sg-rows");
     if (el) {   // the rows are written again only when the list of safeguards is another one (a button the person is on keeps its focus while the words around it change)
       var built = sm.rows.map(function (r) { return r.env; }).join("\n");

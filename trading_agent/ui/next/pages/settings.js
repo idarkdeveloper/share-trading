@@ -86,7 +86,7 @@
   function create(deps) {
     var Model = deps.Model, Settings = deps.Settings;
     var alive = false, root = null, loader = null, readGen = 0, flowGen = 0, asking = false, asked = null, offShell = null, listeners = [];
-    var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null, budget: null, safeguards: null, alerts: null, watch: null, emails: null}, picked = null, picks = [], busy = null;
+    var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null, budget: null, safeguards: null, alerts: null, watch: null, emails: null}, picked = null, picks = [], pickDropped = false, busy = null;
     var touched = [], swPicks = [], removes = [], pv = {message: null, subject: "", text: ""};   // the general cards' own drafts: boxes typed in, switches picked, secrets to remove; and the last preview shown
 
     // the card whose request is out: this page's own, or one a page made earlier sent and has not heard the end of (null when none)
@@ -102,7 +102,9 @@
     // into a change the person did not choose in the state they were shown.
     function keptPicks() {
       var rows = isObj(st.state) && isObj(st.state.settings) && Array.isArray(st.state.settings.safeguards_persisted) ? st.state.settings.safeguards_persisted.filter(isObj) : [];
-      picks = picks.filter(function (p) { return rows.some(function (r) { return r.env === p.env && (r.on === true ? true : r.on === false ? false : null) === p.was; }); });
+      var kept = picks.filter(function (p) { return rows.some(function (r) { return r.env === p.env && (r.on === true ? true : r.on === false ? false : null) === p.was; }); });
+      if (kept.length < picks.length) pickDropped = true;   // one plain line on the card says so, until the next pick or save of that card
+      picks = kept;
       return picks;
     }
     // A switch pick belongs to the saved position it was made on (the same rule as a safeguard's), and a removal to a secret that is still saved: when the engine's answer says otherwise the pick is dropped
@@ -116,7 +118,7 @@
     }
     function previewCtx() { return {busy: out(deps.Settings).preview !== null, message: pv.message, subject: pv.subject, text: pv.text}; }
     function ctx() {
-      return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, picks: keptPicks(), typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now(),
+      return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, picks: keptPicks(), pickDropped: pickDropped, typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now(),
         gen: {fields: Gen.fieldsOf(root), touched: touched, picks: keptSwitches(), removes: keptRemoves()}, pv: previewCtx()};
     }
     function paint() {
@@ -277,6 +279,7 @@
         if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
         busy = null;
         if (res.tone === "profit") picked = null;
+        if (job.card === "safeguards") pickDropped = false;   // a save of this card answers, so the line about a dropped pick goes
         if (job.clearPicks === true && res.reread === true) picks = [];   // what was picked is not kept once the engine may have saved it, or said it is not what the page showed: a new press asks again
         if (job.box !== undefined && res.reread === true && root !== null) Orders.clearBox(root, job.box);   // a limit that went out is not kept in its box (an answer that says the change is not known, or an engine that changed, empties it too); a plain refusal keeps the text to correct
         say(job.card, res.text, res.tone);
@@ -386,6 +389,7 @@
       if (row.length === 0) return;
       var same = picks.some(function (p) { return p.env === env && p.want === wants; }), saved = row.filter(function (r) { return r.on === wants; }).length > 0;   // the saved position pressed: no pick at all
       picks = keptPicks().filter(function (p) { return p.env !== env; }).concat(same || saved ? [] : [{env: env, want: wants, was: row.map(function (r) { return r.on; }).pop()}]);
+      pickDropped = false;
       msgs.safeguards = null; paint();
     }
     // a switch of the general cards was pressed: its pick is set, or undone when it is pressed again; the saved position pressed records nothing; nothing is picked while a request is out
@@ -461,7 +465,7 @@
     function render(el) {
       teardown();
       alive = true; root = el; loader = deps.Loader.create();
-      st = {state: null, approvals: null}; errors = {state: null, approvals: null}; msgs = {order: null, enable: null, budget: null, safeguards: null, alerts: null, watch: null, emails: null}; picked = null; picks = []; busy = null; asking = false;
+      st = {state: null, approvals: null}; errors = {state: null, approvals: null}; msgs = {order: null, enable: null, budget: null, safeguards: null, alerts: null, watch: null, emails: null}; picked = null; picks = []; pickDropped = false; busy = null; asking = false;
       touched = []; swPicks = []; removes = []; pv = {message: null, subject: "", text: ""};
       el.innerHTML = '<div class="st-page">' + cards() + "</div>";
       el.addEventListener("click", onClick, false);
