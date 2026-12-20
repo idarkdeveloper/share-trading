@@ -101,12 +101,13 @@ check("modeFrom: auto_trade_mixed null (the engine could not read the saved .env
   for (const auto of [true, false, undefined]) for (const real of [true, false, undefined]) for (const ap of APS) {
     const s = {auto_trade_mixed: null, mode: "live", auto_trade: true}; if (auto !== undefined) s.auto_trade_persisted = auto; if (real !== undefined) s.real_orders_persisted = real;   // (mode and auto_trade are the dashboard's memory: ignored)
     const m = A.modeFrom(s, null, ap), why = JSON.stringify([auto, real, ap]);
-    assert.deepStrictEqual(m, {badge: "", text: SAID}, why);
+    const maybeReal = real === true || (ap !== undefined && ap.on === true && ap.mode !== "dry");   // the warning that real orders may be on is never dropped
+    assert.deepStrictEqual(m, {badge: "", text: maybeReal ? SAID + " Real orders may be on." : SAID}, why);
     assert.ok(!/practice|recommend|dry run/i.test(m.text), why);
     assert.strictEqual(A.modeFrom(s, {at: "x"}, ap).badge, "stopped", "a stop still comes first: " + why);
     assert.ok(ModeBanner.html(m).includes('data-badge="unknown"') && ModeBanner.html(m).includes("Mode not known"), "the banner says it: " + why);
   }
-  for (const v of [false, undefined, "true", 1]) for (const auto of [true, false]) assert.notStrictEqual(A.modeFrom(Object.assign(S(false, auto), {auto_trade_mixed: v}), null, {on: false}).text, SAID, "only the engine's own null says it: " + String(v));
+  for (const v of [false, undefined, "true", 1]) for (const auto of [true, false]) assert.notStrictEqual(A.modeFrom(Object.assign(S(false, auto), {auto_trade_mixed: v}), null, {on: false}).text.slice(0, SAID.length), SAID, "only the engine's own null says it: " + String(v));
   const missing = Object.assign({}, S(true, false)); delete missing.auto_trade_mixed;
   assert.strictEqual(A.modeFrom(missing, null, {on: false}).badge, "recommend-live", "a missing field says nothing");
   const missingAuto = Object.assign({}, S(false, true)); delete missingAuto.auto_trade_mixed; assert.strictEqual(A.modeFrom(missingAuto, null, {on: false}).badge, "practice");

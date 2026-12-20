@@ -117,7 +117,7 @@
     var auto = s.auto_trade_persisted === true || mixed;
     var doubt = s.auto_trade_persisted !== true;
     if (isObj(halt)) return {badge: "stopped", text: STOPPED_TEXT};
-    if (s.auto_trade_mixed === null) return {badge: "", text: UNREADABLE_TEXT};   // (no badge word: the banner then says "Mode not known"); the same words as the Settings page's Order mode note
+    if (s.auto_trade_mixed === null) return {badge: "", text: real || (on && a.mode !== "dry") ? UNREADABLE_TEXT + " Real orders may be on." : UNREADABLE_TEXT};   // (no badge word: the banner then says "Mode not known"); the same words as the Settings page's Order mode note
     if (auto && real) return {badge: "auto", text: mixed && doubt ? "Real orders: the agent may place them itself (the saved AUTO_TRADE lines disagree)" : "Real orders: the agent places them itself"};
     if (on && a.mode !== "dry") return {badge: "approve", text: "Real orders: you approve each"};   // outranks practice: approvals are judged from the running engine, the flags from the saved file
     if (auto) return {badge: "practice", text: mixed && doubt ? "Practice: the agent may trade practice money (the saved AUTO_TRADE lines disagree)" : "Practice: the agent trades practice money"};
