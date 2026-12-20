@@ -273,6 +273,11 @@ def build(root: Path) -> dict[str, Any]:
     both = env_text(extra="price_band_filter=false\nPRICE_BAND_FILTER=true\nASM_GSM_FILTER=false\n")   # one safeguard mixed, one off under both readings
     out["save_halted_safeguard_back_on"] = w(both, halted=True).post("/api/settings", {"asm_gsm_filter": True})
     out["save_halted_mixed_safeguard_off"] = w(both, halted=True).post("/api/settings", {"price_band_filter": False, "confirm_off": "OFF"})
+    # a save that writes (and then clears) the four secrets: the engine answers "saved" / "removed", never what was typed
+    typed = {"notify_webhook_url": "https://hooks.example.invalid/SECRET-PATH-123", "heartbeat_url": "https://beat.example.invalid/SECRET-PATH-456",
+             "telegram_bot_token": "123456789:FAKE-TOKEN-abcdefghijklmnopqrstuvwxyz0123", "telegram_chat_id": "987654321"}
+    out["save_secrets_ok"] = w().post("/api/settings", typed)
+    out["save_secrets_removed"] = w().post("/api/settings", {k: "" for k in typed})
     out["save_bad_email"] = w().post("/api/settings", {"notify_email_to": "not-an-email"})
     out["save_bad_webhook"] = w().post("/api/settings", {"notify_webhook_url": "http://hooks.example.invalid/sample"})
     out["save_halted_hostile"] = w(halted=True, halt_by=MARKUP).post("/api/settings", {"auto_trade": True})

@@ -549,7 +549,7 @@ def test_demo_uses_the_practice_account_and_shares_recommendations(two_pages):
     assert [r["ticker"] for r in demo["recommendations"]] == [r["ticker"] for r in live["recommendations"]] == ["SENCO"]
     assert len(demo["deals"]) == len(live["deals"]) > 0
     assert demo["connections"]["groww_live_orders"] is False and demo["settings"]["demo"] is False
-    assert demo["settings"]["notify_webhook_url"] == "" and demo["settings"]["notify_email_to"] == ""
+    assert "notify_webhook_url" not in demo["settings"] and demo["settings"]["notify_webhook_set"] is False and demo["settings"]["notify_email_to"] == ""
     assert app.demo.dotenv is None and app.demo.settings.state_dir == settings.state_dir
 
 

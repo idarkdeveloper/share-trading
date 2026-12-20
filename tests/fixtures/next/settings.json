@@ -88,7 +88,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -219,7 +219,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -350,7 +350,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -486,7 +486,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -617,7 +617,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -748,7 +748,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -879,7 +879,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "not-an-email",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -1010,7 +1010,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "https://hooks.example.invalid/sample",
+   "notify_webhook_set": true,
    "telegram_token_set": true,
    "telegram_chat_set": true,
    "telegram_alerts": true,
@@ -1141,7 +1141,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -1277,7 +1277,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -1408,7 +1408,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -1544,7 +1544,7 @@
    ],
    "claude_model": "m",
    "notify_email_to": "",
-   "notify_webhook_url": "",
+   "notify_webhook_set": false,
    "telegram_token_set": false,
    "telegram_chat_set": false,
    "telegram_alerts": true,
@@ -2056,6 +2056,30 @@
   "status": 403,
   "body": {
    "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to switch off the price-band filter. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "save_secrets_ok": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "NOTIFY_WEBHOOK_URL": "saved",
+    "TELEGRAM_BOT_TOKEN": "saved",
+    "TELEGRAM_CHAT_ID": "saved",
+    "HEARTBEAT_URL": "saved"
+   }
+  }
+ },
+ "save_secrets_removed": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "NOTIFY_WEBHOOK_URL": "removed",
+    "TELEGRAM_BOT_TOKEN": "removed",
+    "TELEGRAM_CHAT_ID": "removed",
+    "HEARTBEAT_URL": "removed"
+   }
   }
  },
  "save_bad_email": {

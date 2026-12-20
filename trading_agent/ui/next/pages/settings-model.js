@@ -344,8 +344,8 @@
     else if (typeof typedText === "string" && typedText.trim() !== "") put(changes, key, typedText.trim());
   }
   function alerts(state) {
-    var s = settingsOf(state), hook = text(s.notify_webhook_url) !== null;
-    return freeze({email: plainText(s.notify_email_to), webhook: has(s, "notify_webhook_url") ? (hook ? "A webhook is saved" : "No webhook") : NA,
+    var s = settingsOf(state);
+    return freeze({email: plainText(s.notify_email_to), webhook: s.notify_webhook_set === true ? "A webhook is saved" : s.notify_webhook_set === false ? "No webhook" : NA,
       heartbeat: savedWord(s.heartbeat_set), token: savedWord(s.telegram_token_set), chat: savedWord(s.telegram_chat_set),
       telegramAlerts: isBool(s.telegram_alerts) ? s.telegram_alerts : null, telegramCommands: isBool(s.telegram_commands) ? s.telegram_commands : null, needsReal: armedFile(state)});
   }

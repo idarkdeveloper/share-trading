@@ -65,6 +65,9 @@ from trading_agent.config import Settings  # noqa: E402
 from trading_agent.ui import App, make_server  # noqa: E402
 
 
+HOOK = "https://hooks.example.invalid/SECRET-PATH-123"   # a saved webhook (a fake): the page must never show it back
+
+
 def build(state: Path) -> tuple[str, object, object]:
     settings = Settings(
         anthropic_api_key="test", claude_model="claude-opus-5-5", market="in", data_source="nse", broker="local",
@@ -72,9 +75,9 @@ def build(state: Path) -> tuple[str, object, object]:
         groww_live_orders=True, groww_exchange="NSE", alpaca_key_id=None, alpaca_secret=None,
         alpaca_base_url="https://paper-api.alpaca.markets", watch_investor="Sample Investor One", watch_source="deals",
         paper_starting_cash=80_000, auto_trade=False, resend_api_key=None, notify_email_to=None, notify_email_from="x <a@b.c>",
-        notify_webhook_url=None, state_dir=state)
+        notify_webhook_url=HOOK, state_dir=state)
     state.mkdir(parents=True, exist_ok=True)
-    (state / ".env").write_text("MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\n", encoding="utf-8")
+    (state / ".env").write_text(f"MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=true\nAUTO_TRADE=false\nNOTIFY_WEBHOOK_URL={HOOK}\n", encoding="utf-8")
     fake = _FakeGroww()
     runner.make_groww = lambda s, price_fn=None: fake   # type: ignore[assignment]
     App.holidays = property(lambda self: None)           # type: ignore[assignment,method-assign]

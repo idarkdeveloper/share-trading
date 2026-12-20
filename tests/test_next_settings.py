@@ -40,7 +40,7 @@ from tests.next_fixture_compare import assert_same
 FIXTURE = HERE / "fixtures" / "next" / "settings.json"
 STATES = {"state_plain", "state_real_off", "state_armed", "state_halted", "state_mixed", "state_unreadable_env", "state_bad_email", "state_alerts_set", "state_hostile", "state_halted_hostile", "state_auto_mixed", "state_auto_mixed_halted"}
 APPROVALS = {"appr_off", "appr_dry_not_green", "appr_dry_green_no_flag", "appr_dry_green", "appr_live", "appr_pending_raise", "appr_halted_cancelled", "appr_damaged_budget", "appr_in_use", "appr_damaged_offers", "appr_hostile"}
-ANSWERS = {"save_ok", "save_needs_real", "save_needs_off", "save_off_ok", "save_halted_auto", "save_halted_off", "save_halted_lower", "save_halted_hostile", "save_bad_email", "save_bad_webhook", "save_warning", "save_mixed_auto_off", "save_mixed_halted_auto_off", "save_mixed_alert_needs_real", "save_halted_safeguard_back_on", "save_halted_mixed_safeguard_off",
+ANSWERS = {"save_ok", "save_needs_real", "save_needs_off", "save_off_ok", "save_halted_auto", "save_halted_off", "save_halted_lower", "save_halted_hostile", "save_bad_email", "save_bad_webhook", "save_warning", "save_mixed_auto_off", "save_mixed_halted_auto_off", "save_mixed_alert_needs_real", "save_halted_safeguard_back_on", "save_halted_mixed_safeguard_off", "save_secrets_ok", "save_secrets_removed",
            "enable_ok", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "enable_halted", "disable_ok", "disable_halted", "budget_lower", "budget_raise_no_word", "budget_raise_ok",
            "budget_halted", "budget_lower_halted", "max_ok", "max_raise_ok", "max_raise_no_word", "max_over_20", "max_halted", "run_started", "run_running", "run_halted", "preview_morning", "preview_busy", "forget_ok", "forget_halted"}
 INTEGRATIONS = {"integ_never", "integ_passed", "integ_failed", "integ_nothing_checked", "integ_nothing_checked_live", "integ_zero_passed_one_failed", "integ_step_without_ok", "integ_skipped_not_ok", "integ_running", "integ_unreadable", "integ_off", "integ_hostile"}   # GET /api/integration, built by the engine
@@ -161,10 +161,25 @@ def test_each_state_holds_what_its_name_says():
     assert s["appr_damaged_budget"]["budget"]["unreadable"].startswith("The budget file could not be read; buys are off until it is repaired: state/live_budget.json")
 
 
+def test_no_fixture_holds_a_webhook_address_and_a_secret_save_answers_saved_or_removed():
+    """The engine no longer hands a secret back: /api/state carries notify_webhook_set (no address), and the answer to a save says
+    "saved" or "removed". Every fixture is checked: no key notify_webhook_url, no webhook-looking text, no typed fake."""
+    import json
+    raw = FIXTURE.read_text(encoding="utf-8")
+    for fake in ("SECRET-PATH-123", "SECRET-PATH-456", "FAKE-TOKEN-abc", "987654321", "hooks.example.invalid", "beat.example.invalid"):
+        assert fake not in raw, fake
+    s = json.loads(raw)
+    for name in STATES:
+        assert "notify_webhook_url" not in s[name]["settings"] and isinstance(s[name]["settings"]["notify_webhook_set"], bool), name
+    assert s["state_alerts_set"]["settings"]["notify_webhook_set"] is True and s["state_plain"]["settings"]["notify_webhook_set"] is False
+    assert s["save_secrets_ok"]["body"]["applied"] == {"NOTIFY_WEBHOOK_URL": "saved", "HEARTBEAT_URL": "saved", "TELEGRAM_BOT_TOKEN": "saved", "TELEGRAM_CHAT_ID": "saved"}
+    assert s["save_secrets_removed"]["body"]["applied"] == {"NOTIFY_WEBHOOK_URL": "removed", "HEARTBEAT_URL": "removed", "TELEGRAM_BOT_TOKEN": "removed", "TELEGRAM_CHAT_ID": "removed"}
+
+
 def test_every_answer_is_the_real_handlers_own_status_and_body():
     s = _saved()
     want = {"save_ok": 200, "save_needs_real": 400, "save_needs_off": 400, "save_off_ok": 200, "save_halted_auto": 403, "save_halted_off": 403, "save_halted_lower": 200, "save_halted_hostile": 403, "save_bad_email": 400,
-            "save_bad_webhook": 400, "save_warning": 200, "save_mixed_auto_off": 200, "save_mixed_halted_auto_off": 200, "save_mixed_alert_needs_real": 400, "save_halted_safeguard_back_on": 200, "save_halted_mixed_safeguard_off": 403, "enable_ok": 200, "enable_no_word": 400, "enable_not_green": 400, "enable_auto_on": 400, "enable_flag_off": 400, "enable_halted": 403, "disable_ok": 200,
+            "save_bad_webhook": 400, "save_warning": 200, "save_mixed_auto_off": 200, "save_mixed_halted_auto_off": 200, "save_mixed_alert_needs_real": 400, "save_halted_safeguard_back_on": 200, "save_halted_mixed_safeguard_off": 403, "save_secrets_ok": 200, "save_secrets_removed": 200, "enable_ok": 200, "enable_no_word": 400, "enable_not_green": 400, "enable_auto_on": 400, "enable_flag_off": 400, "enable_halted": 403, "disable_ok": 200,
             "disable_halted": 200, "budget_lower": 200, "budget_raise_no_word": 400, "budget_raise_ok": 200, "budget_halted": 403, "budget_lower_halted": 200, "max_ok": 200, "max_raise_ok": 200, "max_raise_no_word": 400, "max_over_20": 400,
             "max_halted": 403, "run_started": 202, "run_running": 202, "run_halted": 403, "preview_morning": 200, "preview_busy": 409, "forget_ok": 200, "forget_halted": 403}
     assert set(want) == ANSWERS

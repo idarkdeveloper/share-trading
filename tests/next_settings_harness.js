@@ -1822,8 +1822,21 @@ check("P0d model: a figure below 1e-20 is never shown as 0 (it reads Not availab
 // ================ task 18: Alerts and Telegram, Watch list and sources, Daily emails, Appearance =================================================================================================
 check("T18 model: no webhook reads 'No webhook', a saved one 'A webhook is saved', and the webhook's address is in no output of the model", () => {
   assert.strictEqual(M.alerts(fx("state_plain")).webhook, "No webhook"); assert.strictEqual(M.alerts(fx("state_alerts_set")).webhook, "A webhook is saved");
-  const gone = fx("state_plain"); delete gone.settings.notify_webhook_url; assert.strictEqual(M.alerts(gone).webhook, NA);
+  const gone = fx("state_plain"); delete gone.settings.notify_webhook_set; assert.strictEqual(M.alerts(gone).webhook, NA);
+  const odd = fx("state_plain"); odd.settings.notify_webhook_set = "yes"; assert.strictEqual(M.alerts(odd).webhook, NA, "only true or false is read");
+  const old = fx("state_plain"); old.settings.notify_webhook_url = "https://hooks.example.invalid/sample"; assert.strictEqual(M.alerts(old).webhook, "No webhook", "an address in the state is never read: only notify_webhook_set says");
   for (const t of strings(everything(fx("state_alerts_set"), fx("appr_live"), RUN))) assert.ok(!/hooks\.example/.test(t), t);
+});
+check("T18 secrets: no fixture holds a webhook address, and a save that writes or clears a secret is answered saved or removed (never the value)", () => {
+  const ADDRESS = /hooks\.example|beat\.example|SECRET-PATH|FAKE-TOKEN|987654321|https?:\/\//;
+  for (const [name, v] of Object.entries(raw)) {
+    if (v && v.settings) { assert.ok(!Object.prototype.hasOwnProperty.call(v.settings, "notify_webhook_url"), name + " carries an address key"); }
+    if (v && v.settings && v.settings.notify_webhook_set !== undefined) assert.strictEqual(typeof v.settings.notify_webhook_set, "boolean", name);
+    for (const t of strings(v)) assert.ok(!ADDRESS.test(t), name + ": " + t);
+  }
+  assert.deepStrictEqual(raw.save_secrets_ok.body.applied, {NOTIFY_WEBHOOK_URL: "saved", HEARTBEAT_URL: "saved", TELEGRAM_BOT_TOKEN: "saved", TELEGRAM_CHAT_ID: "saved"});
+  assert.deepStrictEqual(raw.save_secrets_removed.body.applied, {NOTIFY_WEBHOOK_URL: "removed", HEARTBEAT_URL: "removed", TELEGRAM_BOT_TOKEN: "removed", TELEGRAM_CHAT_ID: "removed"});
+  for (const k of ["save_secrets_ok", "save_secrets_removed"]) { const o = M.outcome(JSON.parse(JSON.stringify(raw[k].body)), NOW); assert.deepStrictEqual([o.tone, o.text], ["profit", "Saved."], k); }
 });
 check("T18 model: the watch list holds at most the engine's number of names; more is a problem and no change; that many is fine", () => {
   const st = fx("state_plain"), names = (k) => Array.from({length: k}, (_, i) => "Sample Name " + (i + 1)).join("\n");
@@ -2022,7 +2035,7 @@ check("T18 REAL: the real dialog: the box starts empty, only the exact word conf
   } finally { delete global.document; delete proto.showModal; delete proto.close; }
 });
 check("T18 REAL: the confirmation names what changes in words and never a secret's value; a removal and a replacement are words", async () => {
-  const r = pageRig({state: "state_armed", answers: [false]}); r.eng.state.settings.notify_webhook_url = "https://hooks.example.invalid/sample"; r.eng.state.settings.heartbeat_set = true; await r.render();
+  const r = pageRig({state: "state_armed", answers: [false]}); r.eng.state.settings.notify_webhook_set = true; r.eng.state.settings.heartbeat_set = true; await r.render();
   await typeIn(r, fld(AL, "token"), SECRET); await r.click(rmb("heartbeat")); await r.click(rmb("webhook")); await typeIn(r, fld(AL, "email"), "me@example.com"); await r.click(swb("telegram_alerts", "off")); await r.click(SAVES.alerts);
   const d = r.asks[0], text = JSON.stringify(d); assert.ok(!text.includes(SECRET) && !/hooks\.example/.test(text), text); const changing = d.rows.find((x) => /chang/i.test(x.label));
   assert.ok(changing && /webhook/i.test(changing.value) && /heartbeat/i.test(changing.value) && /token/i.test(changing.value) && /email/i.test(changing.value) && /Telegram alerts/i.test(changing.value), JSON.stringify(d.rows));
@@ -2036,7 +2049,7 @@ check("T18 REAL: the word is sent only when the dialog was answered yes and had 
 // ---- everything a card or its dialog shows is compared before and after the dialog ----
 const BUMP = (path_) => (e) => { const s = e.state.settings, v = s[path_]; s[path_] = typeof v === "boolean" ? !v : typeof v === "string" ? (v === "" ? "https://hooks.example.invalid/x" : v + "x") : Array.isArray(v) ? v.concat(["Another Name"]) : v === undefined ? true : null; };
 const UNDER18 = {
-  alerts: {"the saved email": (e) => { e.state.settings.notify_email_to = "other@example.com"; }, "a webhook appears": (e) => { e.state.settings.notify_webhook_url = "https://hooks.example.invalid/x"; }, "the heartbeat is set": BUMP("heartbeat_set"), "the token is set": BUMP("telegram_token_set"), "the chat is set": BUMP("telegram_chat_set"),
+  alerts: {"the saved email": (e) => { e.state.settings.notify_email_to = "other@example.com"; }, "a webhook appears": BUMP("notify_webhook_set"), "the heartbeat is set": BUMP("heartbeat_set"), "the token is set": BUMP("telegram_token_set"), "the chat is set": BUMP("telegram_chat_set"),
     "telegram alerts": BUMP("telegram_alerts"), "telegram commands": BUMP("telegram_commands")},
   watch: {"the investors": BUMP("investors"), "the source": (e) => { e.state.settings.watch_source = "bulk"; }, "bse deals": BUMP("bse_deals"), "flows": BUMP("flows_breadth"), "tradingview": BUMP("tradingview_screener"), "tradingview is not allowed": BUMP("tradingview_allowed"), "the market": (e) => { e.state.settings.market = "us"; e.state.settings.watch_source = "congress"; }},
   emails: {"morning on": BUMP("digest_morning_on"), "evening on": BUMP("digest_evening_on"), "the morning time": (e) => { e.state.settings.digest_morning = "07:15"; }, "the evening time": (e) => { e.state.settings.digest_evening = "16:30"; }, "the writer": (e) => { e.state.settings.digest_writer = "none"; },

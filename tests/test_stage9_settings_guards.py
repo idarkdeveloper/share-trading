@@ -909,8 +909,9 @@ def test_an_old_bad_value_still_loads_and_an_unrelated_save_that_resends_it_work
     status, st = _get(base + "/api/state")                      # the dashboard still loads
     assert status == 200 and st["settings"]["notify_email_to"] == "not-an-email"
     s = st["settings"]
-    status, j = _save(base, {"notify_email_to": s["notify_email_to"], "notify_webhook_url": s["notify_webhook_url"],
-                             "digest_morning": "07:45"})        # the old page's whole save re-sends them unchanged
+    assert "notify_webhook_url" not in s and s["notify_webhook_set"] is True       # the state says only that one is saved
+    status, j = _save(base, {"notify_email_to": s["notify_email_to"], "notify_webhook_url": "http://old.example.invalid/x",
+                             "digest_morning": "07:45"})        # a save that re-sends both unchanged (a client that still holds them)
     assert status == 200, j
     assert "NOTIFY_EMAIL_TO=not-an-email" in env.read_text() and "DIGEST_MORNING=07:45" in env.read_text()
     status, j = _save(base, {"notify_email_to": " not-an-email "})      # the same value, spaces only

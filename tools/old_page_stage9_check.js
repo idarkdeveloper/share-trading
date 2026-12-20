@@ -15,6 +15,8 @@ const env = () => fs.readFileSync(ENV, 'utf8');
   const posts = [];     // every POST the page sends: {path, body, status}
   page.on('request', (r) => { if (r.method() === 'POST') posts.push({ path: new URL(r.url()).pathname, body: r.postDataJSON() }); });
   page.on('response', async (r) => { if (r.request().method() === 'POST') { const p = posts.filter((x) => x.path === new URL(r.url()).pathname && x.status === undefined).pop(); if (p) { p.status = r.status(); try { p.answer = await r.json(); } catch (e) { p.answer = null; } } } });
+  const apiTexts = [];   // every answer the engine gave the page (state, saves, everything under /api/): none may hold a webhook address
+  page.on('response', async (r) => { if (new URL(r.url()).pathname.startsWith('/api/')) { try { apiTexts.push(await r.text()); } catch (e) { /* a body that is gone */ } } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   const shot = async (n) => { if (shots) await page.screenshot({ path: path.join(shots, n + '.png') }); };
@@ -195,6 +197,35 @@ const env = () => fs.readFileSync(ENV, 'utf8');
   await saveLimits();
   check('stopped: lowering the budget still works', last('/api/approvals/budget').status === 200, last('/api/approvals/budget'));
   fs.unlinkSync(HALT);
+
+  // ---------- 6. the webhook box works like the token box: never shows the saved address, empty keeps it, "clear" removes it
+  const HOOK = 'https://hooks.example.invalid/SECRET-PATH-123', NEWHOOK = 'https://hooks.example.invalid/NEW-PATH-789';
+  const stateSettings = async () => (await (await fetch(base + '/api/state')).json()).settings;
+  await openSettings();
+  check('webhook: the box is empty and the hint says a webhook is saved', (await page.inputValue('#f-webhook')) === '' && /^A webhook is saved\. Leave empty to keep it\./.test((await page.textContent('#f-webhook-hint')).trim()), await page.textContent('#f-webhook-hint'));
+  check('webhook: the box is a password box with the token box\'s placeholder', (await page.getAttribute('#f-webhook', 'type')) === 'password' && /leave blank to keep, type clear to remove/.test(await page.getAttribute('#f-webhook', 'placeholder')));
+  check('webhook: the page was told only that one is saved (the state has no address)', await stateSettings().then((st) => st.notify_webhook_set === true && !('notify_webhook_url' in st)));
+  await page.fill('#f-dg-am-t', '07:58');
+  await save();
+  p = last('/api/settings');
+  check('webhook: a save with nothing typed sends no notify_webhook_url and the saved webhook stays', p.status === 200 && !('notify_webhook_url' in p.body) && env().includes(HOOK) && (await stateSettings()).notify_webhook_set === true, { p, env: env() });
+  await openSettings();
+  await page.fill('#f-webhook', NEWHOOK);
+  await save();
+  p = last('/api/settings');
+  check('webhook: a typed address is sent, saved, and the answer says saved (never the address)', p.status === 200 && p.body.notify_webhook_url === NEWHOOK && env().includes(NEWHOOK) && p.answer.applied.NOTIFY_WEBHOOK_URL === 'saved' && !JSON.stringify(p.answer).includes('NEW-PATH'), p);
+  await openSettings();
+  check('webhook: reopened, the box is empty again (the new address is not drawn back)', (await page.inputValue('#f-webhook')) === '');
+  await page.fill('#f-webhook', 'Clear');
+  await save();
+  p = last('/api/settings');
+  check('webhook: typing clear removes it (an empty text is sent), the answer says removed', p.status === 200 && p.body.notify_webhook_url === '' && !/NOTIFY_WEBHOOK_URL=\S/.test(env()) && p.answer.applied.NOTIFY_WEBHOOK_URL === 'removed', { p, env: env() });
+  await openSettings();
+  check('webhook: the hint now says none is saved', (await page.textContent('#f-webhook-hint')).trim() === 'No webhook saved.' && (await stateSettings()).notify_webhook_set === false);
+  await page.fill('#f-dg-am-t', '07:59');
+  await save();
+  check('webhook: a save with nothing typed does not bring one back', !('notify_webhook_url' in last('/api/settings').body) && !/NOTIFY_WEBHOOK_URL=\S/.test(env()));
+  check('webhook: no answer the engine gave this page, in the whole run, holds a webhook address', apiTexts.length > 20 && !apiTexts.some((t) => /SECRET-PATH-123|NEW-PATH-789|hooks\.example\.invalid/.test(t)), apiTexts.filter((t) => /hooks\.example/.test(t)).map((t) => t.slice(0, 120)));
 
   check('no script error on the page', errors.length === 0, errors);
   await browser.close();

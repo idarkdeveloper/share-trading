@@ -166,6 +166,17 @@ EDITABLE_ENV_KEYS = {
 }
 
 
+# The settings whose VALUE is a secret (an address with a secret path, a bot token, a chat id). The answer to a save says
+# "saved" or "removed" for these and never the value, and /api/state says only whether one is set. Broker and AI keys are not
+# writable from any dashboard at all (they are not in EDITABLE_ENV_KEYS); a test pins this list against that one.
+SECRET_ENV_KEYS = frozenset({"NOTIFY_WEBHOOK_URL", "HEARTBEAT_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"})
+
+
+def _hide_secrets(applied: dict[str, str]) -> dict[str, str]:
+    """``applied`` as the browser may see it: a secret's value becomes ``saved`` (something was written) or ``removed`` (cleared)."""
+    return {k: (("saved" if v else "removed") if k in SECRET_ENV_KEYS else v) for k, v in applied.items()}
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -1049,8 +1060,8 @@ class App:
                 "safeguards_persisted": safeguards,
                 "claude_model": s.claude_model,
                 "notify_email_to": s.notify_email_to or "",
-                "notify_webhook_url": s.notify_webhook_url or "",
-                # secrets are never sent back to the page: only whether they are set
+                # secrets are never sent back to the page: only whether they are set (the webhook address has a secret path)
+                "notify_webhook_set": bool(s.notify_webhook_url),
                 "telegram_token_set": bool(s.telegram_bot_token), "telegram_chat_set": bool(s.telegram_chat_id),
                 "telegram_alerts": s.telegram_alerts, "telegram_commands": s.telegram_commands, "heartbeat_set": bool(s.heartbeat_url),
                 "paper_starting_cash": s.paper_starting_cash,
@@ -2338,7 +2349,7 @@ class App:
         self._on_live_page("Settings change the real agent")
         with _ENV_LOCK:   # held from reading .env through the check, the write and the memory changes
             applied, warning = self._update_settings_locked(changes)
-        out: dict[str, Any] = {"ok": True, "applied": applied}
+        out: dict[str, Any] = {"ok": True, "applied": _hide_secrets(applied)}
         if warning:
             out["warning"] = warning
         return out

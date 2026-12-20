@@ -13,8 +13,8 @@ const inr = (v) => "₹" + Number(v).toLocaleString("en-IN");
 const aprTime = (iso) => String(iso || "").slice(11, 16);
 const ctx = {esc, inr, aprTime, String, Number};
 vm.createContext(ctx);
-vm.runInContext(m[1] + "\nthis.out = {askedWord, stoppedSentence, STOPPED_ADVICE, pendingMaxRaiseText, savedLimitsText, wordsAsked};", ctx);
-const {askedWord, stoppedSentence, STOPPED_ADVICE, pendingMaxRaiseText, savedLimitsText, wordsAsked} = ctx.out;
+vm.runInContext(m[1] + "\nthis.out = {askedWord, stoppedSentence, STOPPED_ADVICE, pendingMaxRaiseText, savedLimitsText, wordsAsked, webhookHint, webhookChange};", ctx);
+const {askedWord, stoppedSentence, STOPPED_ADVICE, pendingMaxRaiseText, savedLimitsText, wordsAsked, webhookHint, webhookChange} = ctx.out;
 
 const err = (message, status, data) => Object.assign(new Error(message), {status, data});
 // the word the server asks for comes from needs_word, never from guessing at the sentence
@@ -48,6 +48,20 @@ assert.strictEqual(savedLimitsText({applied: true}, {applied: true}), "Saved.");
 assert.strictEqual(savedLimitsText({applied: false}, null), "Saved. The higher budget takes effect after 10 minutes.");
 assert.strictEqual(savedLimitsText({applied: true}, {applied: false}), "Saved. The higher per-order limit takes effect after 10 minutes.");
 assert.strictEqual(savedLimitsText({applied: false}, {applied: false}), "Saved. The higher budget and the higher per-order limit take effect after 10 minutes.");
+
+// the webhook box works like the Telegram token box: empty, a hint that says whether one is saved, empty means KEEP (nothing is sent), "clear" removes
+assert.strictEqual(webhookHint(true), "A webhook is saved. Leave empty to keep it. Type clear to remove it.");
+assert.strictEqual(webhookHint(false), "No webhook saved.");
+assert.strictEqual(webhookHint(undefined), "");                                    // an engine that does not say: nothing is claimed
+assert.strictEqual(webhookHint("true"), "");
+assert.strictEqual(webhookChange(""), undefined);                                  // nothing typed: the key is not sent, so a saved webhook is kept
+assert.strictEqual(webhookChange("   "), undefined);
+assert.strictEqual(webhookChange(undefined), undefined);
+assert.strictEqual(webhookChange(null), undefined);
+assert.strictEqual(webhookChange("clear"), "");                                    // the only way to remove it: an empty text on the wire
+assert.strictEqual(webhookChange("  CLEAR "), "");
+assert.strictEqual(webhookChange(" https://hooks.example.invalid/new "), "https://hooks.example.invalid/new");
+assert.strictEqual(webhookChange("clearly"), "clearly");
 
 // which word boxes a failure asks for: only the word its own answer names (REAL also by the server's own first sentence)
 assert.strictEqual(JSON.stringify(wordsAsked(err("x", 400, {needs_word: "OFF"}))), JSON.stringify({off: true, real: false}));

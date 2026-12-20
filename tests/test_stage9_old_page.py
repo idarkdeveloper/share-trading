@@ -88,6 +88,13 @@ def test_the_page_helpers_run_as_they_stand():
 # (A later edit to this page must add its own pair here, so that it is listed and reviewed.)
 BEFORE_SHA256 = "4a4549996071f4d8a5ab5d652ff31fb8a4cfce15c640339922c63a70ecb8e17e"
 REVERTS: list[tuple[str, str]] = [
+    # 2026-12-20: the webhook box behaves like the token box (never shows the saved address; empty keeps it; "clear" removes it)
+    ('''<input id="f-webhook" type="password" autocomplete="off" placeholder="https://hooks.slack.com/…"><div class="sub" id="f-webhook-hint"></div></div>''', '''<input id="f-webhook" name="notify_webhook_url" type="url" placeholder="https://hooks.slack.com/…"></div>'''),
+    ('''$("f-webhook").value = ""; $("f-webhook").placeholder = s.notify_webhook_set ? "saved: leave blank to keep, type clear to remove" : "https://hooks.slack.com/…"; $("f-webhook-hint").textContent = webhookHint(s.notify_webhook_set);''', '''$("f-webhook").value = s.notify_webhook_url;'''),
+    ('''  const webhookHint = (set) => set === true ? "A webhook is saved. Leave empty to keep it. Type clear to remove it." : set === false ? "No webhook saved." : "";   // the page is never told the address, only whether one is saved
+  const webhookChange = (typed) => { const t = String(typed == null ? "" : typed).trim(); return t === "" ? undefined : t.toLowerCase() === "clear" ? "" : t; };   // undefined: nothing typed, so the key is not sent and a saved webhook is kept
+''', ""),
+    ('''{ const w = webhookChange($("f-webhook").value); if(w !== undefined) body.notify_webhook_url = w; } ''', ""),
     ('''    const quiet = !open.length && !b.pending_raise && !b.pending_max_order_raise && !b.raise_cancelled_note && !b.max_order_raise_cancelled_note;   // nothing to decide or to read: one line, the rest opens with a tap''', '''    const quiet = !open.length && !b.pending_raise && !b.pending_max_order_raise;   // nothing to decide: one line, the rest opens with a tap'''),
     # D8 (2026-12-19): the two notes saying a stop cancelled a waiting raise, shown under the waiting-raise line
     ('''        ${b.max_order_raise_note ? `<div class="sub" role="status">${esc(b.max_order_raise_note)}</div>` : ""}

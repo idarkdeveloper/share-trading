@@ -142,7 +142,7 @@ def test_an_already_saved_private_webhook_still_saves_unchanged_and_a_new_one_do
     assert _save(base, {"notify_webhook_url": "https://hooks.localhost/other"})[0] == 400          # a different one is judged
     assert _save(base, {"notify_webhook_url": "https://" + LOOPBACK + "/x"})[0] == 400
     assert _save(base, {"notify_webhook_url": "https://hooks.example.invalid/x"})[0] == 200
-    assert _get(base + "/api/state")[1]["settings"]["notify_webhook_url"] == "https://hooks.example.invalid/x"
+    assert _get(base + "/api/state")[1]["settings"]["notify_webhook_set"] is True and app.settings.notify_webhook_url == "https://hooks.example.invalid/x"
 
 
 def test_a_public_address_inside_the_siit_form_is_not_refused_just_for_its_shape():
