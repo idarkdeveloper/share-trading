@@ -864,7 +864,7 @@ function pageRig(o) {
     readApprovals: () => { reads.approvals++; return eng.failApprovals ? Promise.reject(eng.failApprovals) : Promise.resolve(clone(eng.approvals)); },
     readIntegration: () => {   // GET of the pre-market result: counted, and while one is held the number of reads that are out at once is kept
       reads.integ++; flight.now++; flight.max = Math.max(flight.max, flight.now);
-      const give = () => (eng.failInteg ? Promise.reject(eng.failInteg) : Promise.resolve(clone(eng.integ)));
+      const seen = clone(eng.integ), give = () => (eng.failInteg ? Promise.reject(eng.failInteg) : Promise.resolve(held.integ && held.integ.atCall ? clone(seen) : clone(eng.integ)));   // (a held read can be asked to answer with what the engine said when it was asked)
       const p = held.integ ? new Promise((resolve) => { held.integ.release = () => resolve(); }).then(give) : give();
       return p.then((v) => { flight.now--; return v; }, (e) => { flight.now--; throw e; });
     },
@@ -3078,6 +3078,27 @@ check("T19 keyboard and words: the two actions say in words what they do and why
 });
 check("T19 forget: after an answer the engine is read again (nothing is sent again), and a forget that is refused leaves the page as it was", async () => {
   const r = pageRig({state: "state_plain", answers: [true], answer: tools19()}); await r.render(); const before = r.reads.state; await r.click(FORGET_BTN); assert.ok(r.reads.state > before, "read again"); assert.strictEqual(r.sent.length, 1); r.leave();
+});
+
+// ---- fix round: tests that were missing (the code was right; each one must kill its mutant) ----
+check("FIX R08 model and page: a run with 0 passed and 1 failed reads Failed (the engine's own line and counts), never 'Nothing was checked'", async () => {
+  const a = fx("integ_zero_passed_one_failed"), v = M.integration(a, NOW);
+  assert.deepStrictEqual(a.counts, {passed: 0, failed: 1, skipped: 1}); assert.strictEqual(v.nothing, false); assert.ok(/failed/i.test(v.verdict) && !/Nothing was checked/.test(v.verdict), v.verdict); assert.strictEqual(v.counts, "1 failed, 0 passed, 1 skipped");
+  const r = pageRig({state: "state_plain", integ: "integ_zero_passed_one_failed"}); await r.render(); assert.ok(/failed/i.test(r.text('[data-role="run-state"]')) && !/Nothing was checked/.test(r.text(RESULT)), r.text(RESULT)); assert.strictEqual(r.text('[data-role="run-counts"]'), "1 failed, 0 passed, 1 skipped"); r.leave();
+});
+check("FIX R04/R05 page: a Run answered while a read of the result is out (a read that says it is not running) is looked at again after the answer, and the run shows; both the look and the press's wish for one are needed", async () => {
+  const r = pageRig({state: "state_plain", integ: "integ_never", answers: [true], answer: tools19()}); await r.render(); assert.strictEqual(r.reads.integ, 1);
+  r.held.integ = {atCall: true}; await r.click(READ_BTN); assert.strictEqual(r.reads.integ, 2, "the person's read is out"); const release = r.held.integ.release; r.held.integ = null;
+  await r.click(RUN_BTN); assert.strictEqual(r.sent.length, 1, "the Run was confirmed and sent once"); assert.strictEqual(r.reads.integ, 2, "one read at a time: no second read while one is out");
+  r.eng.integ = clone(raw.integ_running);   // the check began after that read was asked
+  release(); await settle(); assert.strictEqual(r.reads.integ, 3, "after the Run's answer the card looks again"); assert.ok(/running now/.test(r.text('[data-role="run-running"]')), r.text('[data-role="run-running"]')); assert.deepStrictEqual(r.timers(), [3000], "and the poll goes on");
+  assert.ok(r.q(RUN_BTN).disabled, "Run is off while the check runs"); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.flight.max, 1); r.leave();
+});
+check("FIX R18 page: the Read-only card's own Try again (a failed state read) reads once and brings the rows back", async () => {
+  const r = pageRig({state: "state_plain"}); r.eng.failState = {status: 500, message: "The engine answered with an error (500)."}; await r.render();
+  assert.ok(/Could not load this/.test(r.text(RO)) && !r.q('[data-retry="st-readonly"]').hasAttribute("hidden")); assert.strictEqual(r.qa('[data-role="ro-rows"] li').length, 0);
+  r.eng.failState = null; const before = r.reads.state; await r.click('[data-retry="st-readonly"]'); assert.strictEqual(r.reads.state, before + 1, "one read of the state");
+  assert.strictEqual(r.qa('[data-role="ro-rows"] li').length, 8, "the rows appear"); assert.ok(!/Could not load this/.test(r.text(RO)) && r.q('[data-retry="st-readonly"]').hasAttribute("hidden")); assert.strictEqual(r.sent.length, 0); r.leave();
 });
 
 (async () => {
