@@ -246,6 +246,44 @@ def test_the_watch_list_holds_the_most_names_the_engine_allows():
     assert _run_harness("Asia/Kolkata")["copies"]["maxInvestors"] == MAX_INVESTORS
 
 
+def test_the_page_reads_a_typed_time_and_a_list_of_names_as_the_engine_does():
+    """What the Daily emails boxes and the watch list accept is what the engine accepts, and what the page then sends reads the same way in the engine: one shared file of typed
+    strings goes through config.parse_hhmm / config.parse_investors here and through the page's model in the Node harness. The page may be stricter in two flagged ways only: digits that
+    are not 0-9 in a time, and a comma inside a name (the page sends a comma list, so a comma would split the name)."""
+    from trading_agent.config import MAX_INVESTORS, parse_hhmm, parse_investors
+    cases = json.loads((HERE / "settings_input_cases.json").read_text(encoding="utf-8"))
+    out = _run_harness("Asia/Kolkata")["copies"]
+    assert [c["text"] for c in out["timeCases"]] == [c["text"] for c in cases["times"]]
+    assert [c["text"] for c in out["investorCases"]] == [c["text"] for c in cases["investors"]]
+    assert sum(1 for c in cases["times"] if c.get("pageStricter")) >= 1 and sum(1 for c in cases["times"] if not c.get("pageStricter")) >= 20
+    for case, page in zip(cases["times"], out["timeCases"]):
+        try:
+            engine = parse_hhmm(case["text"])
+        except ValueError:
+            engine = None
+        if case.get("pageStricter"):
+            assert engine is not None and page["page"] is None, case["text"]
+            assert any(ord(ch) > 127 and ch.isdigit() for ch in case["text"]), "flagged only for digits that are not 0-9: " + repr(case["text"])
+        else:
+            assert page["page"] == engine, (case["text"], page["page"], engine)
+    for case, page in zip(cases["investors"], out["investorCases"]):
+        if case.get("comma"):
+            assert page["comma"] is True, case["text"]
+            continue
+        assert page["comma"] is False, case["text"]
+        try:
+            names, error = parse_investors(case["text"]), None
+        except ValueError as e:
+            names, error = [], str(e)
+        if error is None:
+            assert page["names"] == names and page["tooMany"] is False, (case["text"], page, names)
+            assert parse_investors(",".join(page["names"])) == names, "what the page sends reads the same in the engine"
+        elif "at most" in error:
+            assert page["tooMany"] is True and len(page["names"]) > MAX_INVESTORS, (case["text"], page)
+        else:
+            assert page["names"] == [] and page["tooMany"] is False, (case["text"], page)
+
+
 def test_the_per_order_top_the_page_and_the_service_hold_is_the_engines():
     """The engine does not send its top for one order (a percent of the budget); the page's model and the service each hold one number, and both are held to the engine's own."""
     import re

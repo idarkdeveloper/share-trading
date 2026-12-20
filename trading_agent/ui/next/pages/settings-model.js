@@ -353,6 +353,17 @@
   // the most names the engine takes (config.MAX_INVESTORS; a test compares this number with the engine's). The engine judges every request anyway.
   var MAX_INVESTORS = 10;
   function investorsOf(s) { return Array.isArray(s.investors) ? s.investors.filter(function (x) { return text(x) !== null; }) : []; }
+  // The box's text read as the engine reads a list of names (config.parse_investors): a line break ends a name, the spaces inside a name are squeezed to one, a name that differs only in its capitals
+  // or its inner spaces from an earlier one is the same name, and the limit is judged on what is left. The page sends this list, joined by commas (so a comma inside a name is flagged, not sent).
+  function investorList(v) {
+    var names = [], seen = [], comma = false;
+    (typeof v === "string" ? v : "").split(/[\r\n]+/).forEach(function (line) {
+      var name = line.split(/\s+/).filter(function (x) { return x !== ""; }).join(" ");
+      if (name.indexOf(",") >= 0) comma = true;
+      if (name !== "" && seen.indexOf(name.toUpperCase()) < 0) { seen.push(name.toUpperCase()); names.push(name); }
+    });
+    return freeze({names: names, tooMany: names.length > MAX_INVESTORS, comma: comma});
+  }
   function watch(state) {
     var s = settingsOf(state), known = pull(SOURCES, s.market) || [];
     return freeze({investors: investorsOf(s), investorsText: investorsOf(s).join("\n"), maxInvestors: MAX_INVESTORS, source: text(s.watch_source) || NA, sources: optionsOf(known, s.watch_source),
@@ -363,11 +374,10 @@
   function watchChanges(state, entered) {
     var s = settingsOf(state), f = isObj(entered) ? entered : {}, c = {}, problems = [];
     if (typeof f.investors === "string") {
-      var names = f.investors.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x !== ""; });
-      var counted = names.filter(function (n, i) { return names.findIndex(function (m) { return m.toUpperCase() === n.toUpperCase(); }) === i; });   // (the engine counts a name once, whatever its capitals)
-      if (names.some(function (n) { return n.indexOf(",") >= 0; })) problems.push("A name cannot contain a comma: the engine reads a comma as the end of a name.");
-      else if (counted.length > MAX_INVESTORS) problems.push("Follow at most " + MAX_INVESTORS + " investors. There are " + counted.length + " here.");
-      else if (names.join("\n") !== investorsOf(s).join("\n")) c.watch_investors = names.join(",");
+      var list = investorList(f.investors);
+      if (list.comma) problems.push("A name cannot contain a comma: the engine reads a comma as the end of a name.");
+      else if (list.tooMany) problems.push("Follow at most " + MAX_INVESTORS + " investors. There are " + list.names.length + " here.");
+      else if (list.names.join("\n") !== investorsOf(s).join("\n")) c.watch_investors = list.names.join(",");
     }
     if (typeof f.source === "string" && f.source !== s.watch_source) c.watch_source = f.source;
     if (isBool(f.bse) && f.bse !== s.bse_deals) c.bse_deals = f.bse;
@@ -375,11 +385,20 @@
     if (isBool(f.tradingview) && s.tradingview_allowed !== false && f.tradingview !== s.tradingview_screener) c.tradingview_screener = f.tradingview;
     return freeze({changes: c, count: Object.keys(c).length, problems: problems});
   }
-  function hhmm(v) { return typeof v === "string" && /^(?:[01]\d|2(?:[0-3])):(?:[0-5])\d$/.test(v) ? v : null; }
+  // A time of day as the engine reads it (config.parse_hhmm): one or two digits, a colon, two digits, spaces around it allowed, hours up to 23 and minutes up to 59; written as HH:MM (what the
+  // engine saves and reads back the same way). Anything else is null: the page asks for a better one and sends nothing.
+  function timeOf(v) {
+    if (typeof v !== "string") return null;
+    var parts = v.trim().split(":");
+    if (parts.length !== 2) return null;
+    var h = parts.shift(), m = parts.shift();
+    if (!/^\d{1,2}$/.test(h) || !/^\d{2}$/.test(m) || Number(h) > 23 || Number(m) > 59) return null;
+    return (h.length === 1 ? "0" : "") + h + ":" + m;
+  }
   function emails(state) {
     var s = settingsOf(state);
     return freeze({morningOn: isBool(s.digest_morning_on) ? s.digest_morning_on : null, eveningOn: isBool(s.digest_evening_on) ? s.digest_evening_on : null,
-      morning: hhmm(s.digest_morning) || NA, evening: hhmm(s.digest_evening) || NA, writer: text(s.digest_writer) || NA, writers: optionsOf(WRITERS, s.digest_writer),
+      morning: timeOf(s.digest_morning) || NA, evening: timeOf(s.digest_evening) || NA, writer: text(s.digest_writer) || NA, writers: optionsOf(WRITERS, s.digest_writer),
       bulletin: isBool(s.digest_bulletin) ? s.digest_bulletin : null, charts: isBool(s.digest_charts) ? s.digest_charts : null,
       channel: s.digest_channel === true ? "Sent by the watch service on NSE trading days to your email or webhook. They never place an order."
         : s.digest_channel === false ? "No email address or webhook is set, so nothing is sent. Preview still works." : "", needsReal: armedFile(state)});
@@ -388,7 +407,7 @@
   function emailTime(c, problems, saved, entered, name, key) {
     var v = pull(entered, name);
     if (typeof v !== "string") return;
-    var t = hhmm(v.trim());
+    var t = timeOf(v);
     if (t === null) problems.push("Enter the " + name + " time as hours and minutes, for example 09:00.");
     else if (t !== pull(saved, key)) put(c, key, t);
   }
@@ -485,6 +504,6 @@
   }
 
   publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, headerOnly: headerOnly, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
-    budgetCard: budgetCard, PCT_CAP: PCT_CAP, MAX_INVESTORS: MAX_INVESTORS, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, pairs: pairs, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
+    budgetCard: budgetCard, PCT_CAP: PCT_CAP, MAX_INVESTORS: MAX_INVESTORS, timeOf: timeOf, investorList: investorList, pctText: pctText, inrText: inrText, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, pairs: pairs, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
     emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, dialogFor: dialogFor, outcome: outcome}));
 })();

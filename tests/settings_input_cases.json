@@ -1,0 +1,167 @@
+{
+ "_about": "Strings typed into the Settings boxes, run through the engine (config.parse_hhmm, config.parse_investors) by a Python test and through the page's model by the Node harness; the two must read each one the same way. A time may carry 'pageStricter' (the page refuses it though the engine reads it: only digits that are not 0-9); an investors text may carry 'comma' (the page refuses a comma inside a name, because it sends a comma list).",
+ "times": [
+  {
+   "text": "09:00"
+  },
+  {
+   "text": "9:00"
+  },
+  {
+   "text": "8:05"
+  },
+  {
+   "text": "08:05"
+  },
+  {
+   "text": " 08:05 "
+  },
+  {
+   "text": "\t09:30\n"
+  },
+  {
+   "text": "8:5"
+  },
+  {
+   "text": "08:5"
+  },
+  {
+   "text": "24:00"
+  },
+  {
+   "text": "23:59"
+  },
+  {
+   "text": "00:00"
+  },
+  {
+   "text": "0:00"
+  },
+  {
+   "text": "8:60"
+  },
+  {
+   "text": "12:34:56"
+  },
+  {
+   "text": "8.05"
+  },
+  {
+   "text": "8-05"
+  },
+  {
+   "text": ":30"
+  },
+  {
+   "text": "08:"
+  },
+  {
+   "text": ""
+  },
+  {
+   "text": "   "
+  },
+  {
+   "text": "abc"
+  },
+  {
+   "text": "8:05pm"
+  },
+  {
+   "text": "+8:05"
+  },
+  {
+   "text": "-8:05"
+  },
+  {
+   "text": "08 :05"
+  },
+  {
+   "text": "08: 05"
+  },
+  {
+   "text": "100:00"
+  },
+  {
+   "text": "1:000"
+  },
+  {
+   "text": "09:00\n10:00"
+  },
+  {
+   "text": "07:7"
+  },
+  {
+   "text": "7:07"
+  },
+  {
+   "text": "19:45"
+  },
+  {
+   "text": "٨:٠٥",
+   "pageStricter": true
+  },
+  {
+   "text": "０８:０５",
+   "pageStricter": true
+  },
+  {
+   "text": "08:05 "
+  },
+  {
+   "text": " 08:05"
+  }
+ ],
+ "investors": [
+  {
+   "text": "Sample One\nSample Two"
+  },
+  {
+   "text": "Sample   One\nSample\tTwo"
+  },
+  {
+   "text": "Sample One\nSAMPLE  ONE\nsample one"
+  },
+  {
+   "text": "A\n\n\nB"
+  },
+  {
+   "text": "A\rB\r\nC"
+  },
+  {
+   "text": "  \n \n"
+  },
+  {
+   "text": ""
+  },
+  {
+   "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample Name 10"
+  },
+  {
+   "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample Name 10\nSample Name 11"
+  },
+  {
+   "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample Name 10\nSample  Name 1\nSAMPLE NAME 2"
+  },
+  {
+   "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample Name   10"
+  },
+  {
+   "text": "Sample Name 1\nSample Name 2\nSample Name 3\nSample Name 4\nSample Name 5\nSample Name 6\nSample Name 7\nSample Name 8\nSample Name 9\nSample Name 10\nSample Name 11\nSample Name   1"
+  },
+  {
+   "text": "straße\nSTRASSE"
+  },
+  {
+   "text": "ı\nI"
+  },
+  {
+   "text": "Sample One, Sample Two",
+   "comma": true
+  },
+  {
+   "text": "A,B",
+   "comma": true
+  }
+ ]
+}

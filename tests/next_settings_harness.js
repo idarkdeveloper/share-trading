@@ -409,7 +409,7 @@ function everything(st, ap, view) {
 
 check("model: the public functions are exactly these, and the model is frozen", () => {
   assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "headerOnly", "locks", "orderMode", "outcome", "pairs",
-    "PCT_CAP", "MAX_INVESTORS", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
+    "PCT_CAP", "MAX_INVESTORS", "investorList", "timeOf", "inrText", "parsePct", "parseRupees", "pctText", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
   assert.ok(Object.isFrozen(M));
   assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
 });
@@ -2588,8 +2588,40 @@ check("T18 fix: the secret boxes are emptied even when wording or drawing the an
   await w.render(); await typeSecrets(w); await w.click(SAVES.alerts); assert.strictEqual(w.sent.length, 1); assert.deepStrictEqual(boxValues(w), ["", "", "", ""], "wording threw"); w.leave();
 });
 
+// ---- fix round (task 18): what is typed is read as the engine reads it ----
+check("T18 fix: a time typed as 8:05 is accepted and sent as 08:05; a time that is the saved one in other words sends nothing; the engine's own refusals stay refused", () => {
+  const st = fx("state_plain");
+  assert.deepStrictEqual(M.emailsChanges(st, {morning: "8:05"}).changes, {digest_morning: "08:05"});
+  assert.deepStrictEqual(M.emailsChanges(st, {evening: " 16:5 "}).problems.length, 1);
+  assert.deepStrictEqual(M.emailsChanges(st, {morning: "9:00"}).changes, {}, "9:00 is the saved 09:00");
+  for (const bad of ["24:00", "8:60", "8:5", "", "9", "09:00:00", "٨:٠٥"]) assert.strictEqual(M.emailsChanges(st, {morning: bad}).problems.length, 1, bad);
+  assert.strictEqual(M.timeOf("7:07"), "07:07"); assert.strictEqual(M.timeOf("07:07"), "07:07"); assert.strictEqual(M.timeOf(5), null);
+  const odd = fx("state_plain"); odd.settings.digest_morning = "8:05"; assert.strictEqual(M.emails(odd).morning, "08:05", "a saved 8:05 is shown the way the engine reads it");
+});
+check("T18 fix: names are counted as the engine counts them (inner spaces squeezed before names are compared and the limit of 10 is judged), and what is sent is the squeezed, de-duplicated list", () => {
+  const st = fx("state_plain");
+  assert.deepStrictEqual(M.watchChanges(st, {investors: "Sample   Investor  One\nSample Investor Two"}).changes, {}, "the same two names as saved");
+  assert.deepStrictEqual(M.watchChanges(st, {investors: "Sample  Investor   Three\nSAMPLE INVESTOR THREE\nsample investor three"}).changes, {watch_investors: "Sample Investor Three"});
+  const ten = Array.from({length: 10}, (_, i) => "Sample Name " + (i + 1)).join("\n");
+  assert.strictEqual(M.watchChanges(st, {investors: ten + "\nSample  Name   1"}).problems.length, 0, "a repeat that differs only in inner spaces counts once");
+  assert.strictEqual(M.watchChanges(st, {investors: ten + "\nSample Name 11"}).problems.length, 1);
+  assert.deepStrictEqual(M.investorList("A\rB\r\nC").names, ["A", "B", "C"]);
+  assert.strictEqual(M.investorList("Sample\tOne\u00a0Two").names[0], "Sample One Two");
+});
+check("T18 fix: through the page, 8:05 in the morning box and a name with doubled spaces are sent in the form the engine saves", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render(); await typeIn(r, fld(EM, "morning"), "8:05"); await r.click(SAVES.emails);
+  assert.deepStrictEqual(saves(r), [{digest_morning: "08:05"}]); r.leave();
+  const w = pageRig({state: "state_plain", answer: () => body("save_ok")}); await w.render(); await typeIn(w, fld(WA, "investors"), "Sample  Investor One\nSample Investor   Two\nNew   Name"); await w.click(SAVES.watch);
+  assert.deepStrictEqual(saves(w), [{watch_investors: "Sample Investor One,Sample Investor Two,New Name"}]); w.leave();
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
+  let inputCopies = {timeCases: [], investorCases: []};
+  try {
+    const inputCases = JSON.parse(fs.readFileSync(path.join(__dirname, "settings_input_cases.json"), "utf8"));
+    inputCopies = {timeCases: inputCases.times.map((c) => ({text: c.text, page: M.timeOf(c.text)})), investorCases: inputCases.investors.map((c) => { const l = M.investorList(c.text); return {text: c.text, names: l.names, tooMany: l.tooMany, comma: l.comma}; })};
+  } catch (e) { failures.push("the shared typed-text cases could not be run through the model: " + (e && e.message || e)); }
   finished = true;
-  console.log(JSON.stringify({n, failures, copies: {maxInvestors: M.MAX_INVESTORS, sources: {in: M.SOURCES.in.map((p) => p.value), us: M.SOURCES.us.map((p) => p.value)}, writers: M.WRITERS.map((p) => p.value)}}));
+  console.log(JSON.stringify({n, failures, copies: Object.assign({maxInvestors: M.MAX_INVESTORS, sources: {in: M.SOURCES.in.map((p) => p.value), us: M.SOURCES.us.map((p) => p.value)}, writers: M.WRITERS.map((p) => p.value)}, inputCopies)}));
 })();
