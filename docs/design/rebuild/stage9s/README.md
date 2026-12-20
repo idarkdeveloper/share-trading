@@ -9,7 +9,7 @@ Without `--shots` the same command checks and writes nothing. With `--shots` it 
 or inside the repository, and fails if the total is 6 MB or more; `tests/test_next_shots_guard.py` proves another stage's folder is byte-identical after a real run; `tests/test_next_stage9s_folder.py`
 that this folder holds exactly these pictures and this README). Pictures are whole pages at normal density, JPEG quality 20 (small text is soft; the check, not the picture, is the proof).
 
-`settings-<state>-<width>.jpg` and `settings-<word>-confirm-1440.jpg`: 24 files, 5.1 MB. The four to look at first: `settings-plain-1440.jpg`, `settings-halted-1440.jpg`,
+`settings-<state>-<width>.jpg` and `settings-<word>-confirm-1440.jpg`: 24 files, 5.2 MB. The four to look at first: `settings-plain-1440.jpg`, `settings-halted-1440.jpg`,
 `settings-real-confirm-1440.jpg`, `settings-off-confirm-1440.jpg`. This stage is built and awaits the owner's look; nothing here has been looked at by the owner yet.
 
 ## What each picture shows
