@@ -29,10 +29,13 @@
   var PREVIEW_NOTE = "A preview is free: it never writes the summary, so no paid service is used. It shows what is saved, not what you typed above.";
   var REAL_BODY = "Automatic trading and real Groww orders are on, or could not be confirmed off, so the engine asks for this word before it saves any setting, even one that has nothing to do with orders. Type the word to confirm.";
 
+  // what the Telegram commands switch does once real orders are enabled: said on the card, and again in the confirmation of switching it on
+  var TELEGRAM_WORDS = "Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat.";
+
   // the switches: the key a save writes, the card, the name the model reads it under, and the words (the page's own)
   var SWITCHES = [
     {key: "telegram_alerts", card: "alerts", name: "telegramAlerts", label: "Telegram alerts", help: "Every alert and daily email also goes to your Telegram chat. It needs the token and the chat id."},
-    {key: "telegram_commands", card: "alerts", name: "telegramCommands", label: "Telegram commands", help: "Your Telegram chat can ask the agent questions and place practice orders. It never places a real order."},
+    {key: "telegram_commands", card: "alerts", name: "telegramCommands", label: "Telegram commands", help: TELEGRAM_WORDS},
     {key: "bse_deals", card: "watch", name: "bse", label: "BSE deals", help: "Also read BSE bulk and block deals, besides NSE's."},
     {key: "flows_breadth", card: "watch", name: "flows", label: "FII/DII flows", help: "Show FII/DII flows and market breadth in the morning email."},
     {key: "tradingview_screener", card: "watch", name: "tradingview", label: "TradingView columns", help: "Extra columns on the Screener, from an unofficial TradingView source that restricts automated use."},
@@ -245,16 +248,22 @@
     var pairs = M.pairs(res.changes), problems = Array.isArray(res.problems) ? res.problems.slice() : [], list = describe(pairs).join(", ");
     var st = isObj(state.settings) ? state.settings : {};
     var summary = res.count === 0 ? "Nothing is changed." : "Will change when you save: " + list + ".";
-    var sig = JSON.stringify([card, view, maskedChanges(pairs), problems, [st.real_orders_persisted, st.auto_trade_persisted, st.auto_trade_mixed, st.mode], state.live_orders]);
+    var sig = JSON.stringify([card, view, maskedChanges(pairs), problems, [st.real_orders_persisted, st.auto_trade_persisted, st.auto_trade_mixed, st.mode], state.live_orders, switchesTelegramOn(pairs) ? TELEGRAM_WORDS : ""]);
     return {available: true, shown: view, changes: res.changes, count: res.count, problems: problems, bad: Array.isArray(res.bad) ? res.bad : [], summary: summary, list: list, needsReal: view.needsReal === true, can: res.count > 0 && problems.length === 0,
       why: problems.length > 0 ? problems.join(" ") : "nothing is changed.", sig: sig, hold: secretsTyped(gen)};
   }
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : "Not known"; }
-  // the confirmation, only when the saved file is armed: the model's own word, a box that starts empty, and Stop inside (no 'emergency' option is ever given)
+  // is Telegram commands being switched on (from off, or from not known)? Switching it off is the safer change and is never confirmed
+  function switchesTelegramOn(pairs) { return pairs.some(function (p) { return p.key === "telegram_commands" && p.value === true; }); }
+  // the confirmations: the one for the Telegram commands switch (only when it is switched on; its sentence is what the card said), then, only when the saved file is armed: the model's own word, a box that starts empty, and Stop inside (no 'emergency' option is ever given)
   function asks(card, gm, ctx) {
-    if (gm.needsReal !== true) return [];
-    return [{key: "real", options: {title: "Save while real orders may be placed by the agent?", body: REAL_BODY, rows: [{label: "Real orders (saved file or running engine)", value: onOff(M.realOrders(ctx.state))}, {label: "Changing", value: gm.list}],
-      typed: M.dialogFor("real", ctx.stopView).typed, confirmLabel: "Save with real orders"}}];
+    var tg = switchesTelegramOn(M.pairs(gm.changes)), list = [];
+    if (gm.needsReal !== true) {
+      return tg ? [{key: "telegram", options: {title: "Switch Telegram commands on?", body: TELEGRAM_WORDS, rows: [{label: "Changing", value: gm.list}], typed: null, confirmLabel: "Switch Telegram commands on"}}] : list;
+    }
+    var rows = [{label: "Real orders (saved file or running engine)", value: onOff(M.realOrders(ctx.state))}, {label: "Changing", value: gm.list}];
+    if (tg) rows.push({label: "Telegram commands", value: TELEGRAM_WORDS});   // (one confirmation only: the word REAL is asked in it)
+    return [{key: "real", options: {title: "Save while real orders may be placed by the agent?", body: REAL_BODY, rows: rows, typed: M.dialogFor("real", ctx.stopView).typed, confirmLabel: "Save with real orders"}}];
   }
 
   // ---- painting -----------------------------------------------------------------------------------------------------------------------------------------

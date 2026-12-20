@@ -2002,7 +2002,7 @@ check("T18 REAL: a save of any card asks for REAL in the existing dialog (an emp
     assert.deepStrictEqual(saves(yes), [Object.assign({}, WANT18[card], {confirm_real: "REAL"})], card); assert.strictEqual(yes.asks.length, 1); assert.strictEqual(yes.msg(card), "Saved."); yes.leave();
     for (const plain of ["state_plain", "state_real_off", "state_halted"]) {
       const p = pageRig({state: plain, answers: [true], answer: () => body("save_ok")}); await p.render(); await PRESS18[card](p); await p.click(SAVES[card]);
-      assert.strictEqual(p.asks.length, 0, card + " " + plain + ": no word for a file that is not armed"); assert.deepStrictEqual(saves(p), [WANT18[card]], card + " " + plain); p.leave();
+      assert.strictEqual(p.asks.length, card === "alerts" ? 1 : 0, card + " " + plain + ": no word for a file that is not armed (Telegram commands on has its own plain confirmation)"); if (card === "alerts") assert.strictEqual(p.asks[0].typed, null, "no word in it"); assert.deepStrictEqual(saves(p), [WANT18[card]], card + " " + plain); p.leave();
     }
   }
 }, 120000);
@@ -3172,6 +3172,43 @@ check("FIX R-run page: after a failed read of the result the card says plainly i
   const p = pageRig({state: "state_plain", integ: "integ_passed"}); await p.render(); assert.ok(!p.q(RUN_BTN).disabled); p.eng.failInteg = bad; await p.click(READ_BTN);
   assert.ok(p.q(RUN_BTN).disabled && /could not be read/.test(p.text('[data-role="run-why"]')), "even an earlier answer that said not running does not make a press safe after a failed read"); assert.ok(p.text('[data-role="integ-note"]').startsWith(UNREAD_NOTE)); p.leave();
   const f = pageRig({state: "state_plain", integ: "integ_never"}); f.eng.failInteg = bad; await f.render(); assert.ok(f.q(RUN_BTN).disabled && f.text('[data-role="integ-note"]').startsWith(UNREAD_NOTE), "no answer at all and the first read failed"); f.eng.failInteg = null; await f.click(READ_BTN); assert.ok(!f.q(RUN_BTN).disabled); f.leave();
+});
+
+// ================ FINAL FIX ROUND ================================================================================================================================
+const TG_WORDS = "Your Telegram chat can ask the agent questions and place practice orders. When real orders are enabled, a real order you review there can also be placed from the chat.";
+const TG_OLD = "It never places a real order";
+check("FINAL 1 Telegram: the help line says the true sentence; the old false one is in no page state, no source file and no doc", async () => {
+  const r = pageRig({state: "state_plain"}); await r.render();
+  assert.ok(r.text(AL).includes(TG_WORDS), "the new sentence is on the card"); assert.ok(!r.all().includes(TG_OLD)); r.leave();
+  for (const s of STATES) { const p = pageRig({state: s}); await p.render(); assert.ok(!p.all().includes(TG_OLD), s); p.leave(); }
+  const walk = (d, out) => { for (const e of fs.readdirSync(d, {withFileTypes: true})) { const f = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== "node_modules" && e.name !== ".git") walk(f, out); } else if (/\.(md|js|py|html|json|txt)$/.test(e.name)) out.push(f); } return out; };
+  const root = path.join(__dirname, "..");
+  for (const sub of ["docs", "trading_agent", "tests", "tools", ".superpowers"]) for (const f of walk(path.join(root, sub), [])) {
+    if (f === __filename || f.endsWith("fix-report.md") || /final-fix/.test(f)) continue;   // (this file and the fix report quote the old sentence to say it is gone)
+    assert.ok(!fs.readFileSync(f, "utf8").includes(TG_OLD), "the old sentence is still in " + path.relative(root, f));
+  }
+});
+check("FINAL 1 Telegram: switching commands Off -> On opens a confirmation that shows the sentence; Cancel sends nothing; a yes sends once; switching it Off asks nothing", async () => {
+  const no = pageRig({state: "state_plain", answers: [false], answer: () => body("save_ok")}); await no.render(); await no.click(swb("telegram_commands", "on")); await no.click(SAVES.alerts);
+  assert.strictEqual(no.asks.length, 1); const d = no.asks[0]; hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]); assert.strictEqual(d.typed, null);
+  assert.ok(d.body === TG_WORDS || d.rows.some((x) => x.value === TG_WORDS), JSON.stringify(d)); assert.strictEqual(no.sent.length, 0); assert.strictEqual(no.msg("alerts"), "Nothing was sent."); no.leave();
+  const yes = pageRig({state: "state_plain", answers: [true], answer: () => body("save_ok")}); await yes.render(); await yes.click(swb("telegram_commands", "on")); await yes.click(SAVES.alerts);
+  assert.strictEqual(yes.asks.length, 1); assert.deepStrictEqual(saves(yes), [{telegram_commands: true}]); yes.leave();
+  const off = pageRig({state: "state_alerts_set", answers: [true], answer: () => body("save_ok")}); await off.render(); await off.click(swb("telegram_commands", "off")); await off.click(SAVES.alerts);
+  assert.strictEqual(off.asks.length, 0, "Off is the safer change"); assert.deepStrictEqual(saves(off), [{telegram_commands: false}]); off.leave();
+  const other = pageRig({state: "state_plain", answers: [true], answer: () => body("save_ok")}); await other.render(); await typeIn(other, fld(AL, "email"), "a@example.com"); await other.click(SAVES.alerts);
+  assert.strictEqual(other.asks.length, 0, "a save that does not switch commands on asks nothing"); other.leave();
+});
+check("FINAL 1 Telegram: with the saved file armed the one REAL dialog also carries the sentence (still one dialog, the word REAL, an empty box)", async () => {
+  const r = pageRig({state: "state_armed", answers: [true], answer: () => body("save_ok")}); await r.render(); await r.click(swb("telegram_commands", "on")); await r.click(SAVES.alerts);
+  assert.strictEqual(r.asks.length, 1); assert.strictEqual(r.asks[0].typed, "REAL"); assert.ok(r.asks[0].body === TG_WORDS || JSON.stringify(r.asks[0].rows).includes(TG_WORDS) || r.asks[0].body.includes(TG_WORDS), JSON.stringify(r.asks[0]));
+  assert.deepStrictEqual(saves(r), [{telegram_commands: true, confirm_real: "REAL"}]); r.leave();
+});
+const Gen = require(path.join(dir, "pages", "settings-general.js"));
+check("FINAL 1 Telegram: the sentence is in the signature: a card whose sentence differed between the reads would send nothing", () => {
+  const a = Gen.model("alerts", {state: fx("state_plain"), gen: {fields: [], touched: [], picks: [{key: "telegram_commands", want: true, was: false}], removes: []}, busy: null, stopView: RUN, errors: {}});
+  const b = Gen.model("alerts", {state: fx("state_plain"), gen: {fields: [], touched: [], picks: [], removes: []}, busy: null, stopView: RUN, errors: {}});
+  assert.notStrictEqual(a.sig, b.sig); assert.ok(a.sig.includes("Telegram"), "the pick shows in the signature");
 });
 
 (async () => {
