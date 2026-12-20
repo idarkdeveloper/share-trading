@@ -1883,6 +1883,88 @@
   "positions": {},
   "buys_off": "The budget file could not be read; buys are off until it is repaired: state/live_budget.json"
  },
+ "appr_in_use": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 4500.0,
+  "remaining": 15500.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {
+   "SAMPLE-A": {
+    "cost": 4500,
+    "qty": 3
+   }
+  }
+ },
+ "appr_damaged_offers": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 20000.0,
+  "remaining": 0.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {},
+  "approvals_error": "The approvals file could not be read; approvals are off until it is repaired: state/live_offers.json"
+ },
  "save_ok": {
   "status": 200,
   "body": {

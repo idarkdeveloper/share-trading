@@ -39,7 +39,7 @@ from tests.next_fixture_compare import assert_same
 
 FIXTURE = HERE / "fixtures" / "next" / "settings.json"
 STATES = {"state_plain", "state_real_off", "state_armed", "state_halted", "state_mixed", "state_unreadable_env", "state_bad_email", "state_alerts_set", "state_hostile", "state_halted_hostile", "state_auto_mixed", "state_auto_mixed_halted"}
-APPROVALS = {"appr_off", "appr_dry_not_green", "appr_dry_green_no_flag", "appr_dry_green", "appr_live", "appr_pending_raise", "appr_halted_cancelled", "appr_damaged_budget", "appr_hostile"}
+APPROVALS = {"appr_off", "appr_dry_not_green", "appr_dry_green_no_flag", "appr_dry_green", "appr_live", "appr_pending_raise", "appr_halted_cancelled", "appr_damaged_budget", "appr_in_use", "appr_damaged_offers", "appr_hostile"}
 ANSWERS = {"save_ok", "save_needs_real", "save_needs_off", "save_off_ok", "save_halted_auto", "save_halted_off", "save_halted_lower", "save_halted_hostile", "save_bad_email", "save_bad_webhook", "save_warning", "save_mixed_auto_off", "save_mixed_halted_auto_off", "save_mixed_alert_needs_real", "save_halted_safeguard_back_on", "save_halted_mixed_safeguard_off",
            "enable_ok", "enable_no_word", "enable_not_green", "enable_auto_on", "enable_flag_off", "enable_halted", "disable_ok", "disable_halted", "budget_lower", "budget_raise_no_word", "budget_raise_ok",
            "budget_halted", "budget_lower_halted", "max_ok", "max_raise_ok", "max_over_20", "max_halted", "run_started", "run_running", "run_halted", "preview_morning", "preview_busy", "forget_ok", "forget_halted"}
@@ -238,3 +238,15 @@ def test_the_model_offers_the_engines_own_sources_and_writers():
     out = _run_harness("Asia/Kolkata")
     assert {k: sorted(v) for k, v in out["copies"]["sources"].items()} == {k: sorted(v) for k, v in ui.WATCH_SOURCES.items()}
     assert sorted(out["copies"]["writers"]) == sorted(DIGEST_WRITERS)
+
+
+def test_the_per_order_top_the_page_and_the_service_hold_is_the_engines():
+    """The engine does not send its top for one order (a percent of the budget); the page's model and the service each hold one number, and both are held to the engine's own."""
+    import re
+
+    from trading_agent import live_offers
+    nxt = HERE.parent / "trading_agent" / "ui" / "next"
+    model = (nxt / "pages" / "settings-model.js").read_text(encoding="utf-8")
+    service = (nxt / "services" / "settings-service.js").read_text(encoding="utf-8")
+    assert [float(x) for x in re.findall(r"var PCT_CAP = ([\d.]+);", model)] == [live_offers.HARD_MAX_ORDER_PCT]
+    assert [float(x) for x in re.findall(r"function percent\(v\) \{[^}]*v <= ([\d.]+)", service)] == [live_offers.HARD_MAX_ORDER_PCT]

@@ -409,7 +409,7 @@ function everything(st, ap, view) {
 
 check("model: the public functions are exactly these, and the model is frozen", () => {
   assert.deepStrictEqual(Object.keys(M).sort(), ["NA", "OFF_LINE", "SOURCES", "WRITERS", "alerts", "alertsChanges", "budgetCard", "checks", "checksChanges", "dialogFor", "emails", "emailsChanges", "enableCard", "locks", "orderMode", "outcome",
-    "parsePct", "parseRupees", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
+    "PCT_CAP", "parsePct", "parseRupees", "readOnly", "realOrders", "safeguards", "stopState", "watch", "watchChanges"].sort());
   assert.ok(Object.isFrozen(M));
   assert.deepStrictEqual(Object.keys(M).filter((k) => /^(post|send|save|fetch|get|read(?!Only))/i.test(k)), [], "no function that could send or read");
 });
@@ -515,7 +515,7 @@ check("budget card: a raise is said by comparing the typed number with the engin
   assert.strictEqual(B("20000", "").budgetCheck.ok, false); assert.strictEqual(B("20000", "").budgetCheck.message, "That is the current limit.");
   assert.deepStrictEqual([B("1.5", "").budgetCheck.ok, B("1.5", "").budgetCheck.message], [false, "Enter whole rupees, for example 1,00,000."]);
   assert.deepStrictEqual(B("", "8").pctCheck, {ok: true, raise: true, pct: 8, message: ""}); assert.deepStrictEqual(B("", "2").pctCheck, {ok: true, raise: false, pct: 2, message: ""});
-  assert.strictEqual(B("", "25").pctCheck.ok, true, "the engine, not this page, judges the upper limit and answers in its own words");
+  assert.strictEqual(B("", "25").pctCheck.ok, false, "above the engine's own top (20 %) nothing is sent: the page says so (the engine judges every request anyway)");
   assert.strictEqual(B("", "0").pctCheck.ok, false);
   // a different engine budget changes the comparison: the page has no number of its own
   const hi = fx("appr_dry_green"); hi.budget.budget = 50000; assert.strictEqual(M.budgetCard(hi, RUN, {budget: "30000"}, NOW).budgetCheck.raise, false);
@@ -545,6 +545,25 @@ check("budget card: a waiting raise is told with its time and can be cancelled (
   assert.ok(!strings(d).some((t) => t.includes("₹0")));
   for (const k of ["appr_off"]) { const o = M.budgetCard(fx(k), RUN, {budget: "5"}, NOW); assert.deepStrictEqual([o.available, o.budgetCheck.ok, o.why], [false, false, M.OFF_LINE]); }
   for (const bad of [null, undefined, 5]) { const o = M.budgetCard(bad, RUN, {budget: "5"}, NOW); assert.deepStrictEqual([o.available, o.budget, o.budgetCheck.ok], [false, NA, false]); }
+});
+
+check("T16 model: the engine's own used and remaining figures, buys_off and approvals_error are carried through as given; a missing figure is Not available and nothing is worked out from the others", () => {
+  const u = M.budgetCard(fx("appr_in_use"), RUN, {}, NOW); assert.deepStrictEqual([u.used, u.remaining, u.budget, u.maxOrder, u.pct, u.buysOff, u.error], ["₹4,500", "₹15,500", "₹20,000", "₹1,000", "5%", null, null]);
+  const z = M.budgetCard(fx("appr_dry_green"), RUN, {}, NOW); assert.deepStrictEqual([z.used, z.remaining], ["₹0", "₹20,000"]);
+  const noRem = fx("appr_in_use"); delete noRem.remaining; const a = M.budgetCard(noRem, RUN, {}, NOW); assert.deepStrictEqual([a.used, a.remaining], ["₹4,500", NA], "remaining is never budget minus used");
+  const noUsed = fx("appr_in_use"); delete noUsed.used; assert.deepStrictEqual([M.budgetCard(noUsed, RUN, {}, NOW).used, M.budgetCard(noUsed, RUN, {}, NOW).remaining], [NA, "₹15,500"]);
+  const bad = fx("appr_in_use"); bad.used = "lots"; bad.remaining = null; assert.deepStrictEqual([M.budgetCard(bad, RUN, {}, NOW).used, M.budgetCard(bad, RUN, {}, NOW).remaining], [NA, NA]);
+  const d = M.budgetCard(fx("appr_damaged_budget"), RUN, {}, NOW); assert.strictEqual(d.buysOff, raw.appr_damaged_budget.buys_off); assert.strictEqual(d.available, false);
+  const o = M.budgetCard(fx("appr_damaged_offers"), RUN, {}, NOW); assert.strictEqual(o.error, raw.appr_damaged_offers.approvals_error); assert.ok(/could not be read/.test(o.error));
+  assert.strictEqual(M.budgetCard(fx("appr_off"), RUN, {}, NOW).buysOff, null);
+});
+check("T16 model: the per-order limit is refused above the engine's cap (20 % of the budget) in plain words, 20 itself and a lowering are fine, and the cap is exported", () => {
+  assert.strictEqual(M.PCT_CAP, 20);
+  const ap = fx("appr_dry_green"), P = (t) => M.budgetCard(ap, RUN, {pct: t}, NOW).pctCheck;
+  assert.deepStrictEqual(P("20"), {ok: true, raise: true, pct: 20, message: ""});
+  for (const t of ["20.01", "25", "100"]) { const c = P(t); assert.strictEqual(c.ok, false, t); assert.strictEqual(c.message, "The most the engine allows is 20% of the budget.", t); }
+  assert.deepStrictEqual([P("2.5").ok, P("2.5").raise], [true, false]);
+  assert.strictEqual(M.budgetCard(ap, STOP, {pct: "25"}, NOW).pctCheck.message, "The most the engine allows is 20% of the budget.", "above the cap is above the cap, stopped or not");
 });
 
 // ---- stopped means no new risk ----
@@ -862,12 +881,12 @@ function pageRig(o) {
 }
 const hasKeys = (o, keys) => assert.deepStrictEqual(Object.keys(o).sort(), keys.slice().sort());
 
-check("settings page: ten cards in their places, the two built ones with their own controls, the rest said to be not built yet; nothing the page draws can send but through the service", async () => {
+check("settings page: ten cards in their places, the three built ones with their own controls, the rest said to be not built yet; nothing the page draws can send but through the service", async () => {
   const r = pageRig(); await r.render();
   assert.deepStrictEqual(r.qa("section").map((s) => s.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
-  assert.strictEqual(r.qa("form, iframe, script, img, a, input, select, textarea").length, 0);
-  assert.ok(/built in a later step/.test(r.text('[data-section="st-budget"]')));
-  for (const id of ["st-order", "st-enable"]) assert.strictEqual(r.qa('[data-section="' + id + '"] button[data-action], [data-section="' + id + '"] button[data-pick]').length > 0, true, id);
+  assert.strictEqual(r.qa("form, iframe, script, img, a, select, textarea").length, 0); assert.strictEqual(r.qa("input").length, 2, "the two boxes of the budget card and no other");
+  assert.ok(/built in a later step/.test(r.text('[data-section="st-safeguards"]')));
+  for (const id of ["st-order", "st-enable", "st-budget"]) assert.strictEqual(r.qa('[data-section="' + id + '"] button[data-action], [data-section="' + id + '"] button[data-pick]').length > 0, true, id);
   assert.strictEqual(r.sent.length, 0, "showing the page sends nothing"); assert.strictEqual(r.reads.state, 1); assert.strictEqual(r.reads.approvals, 1);
   r.leave();
 });
@@ -876,7 +895,7 @@ check("settings page: 'Paper trading only' and a one-click order wording are in 
     const r = pageRig({state: s, approvals: a}); await r.render();
     const t = r.all();
     assert.ok(!/paper trading only|execute|enable trading|NaN|undefined|\bnull\b/i.test(t), s + " " + a + ": " + t.slice(0, 300));
-    assert.strictEqual(r.qa("input, select, textarea").length, 0, s);
+    assert.strictEqual(r.qa("input").length, 2, s + ": only the two boxes of the budget card"); assert.strictEqual(r.qa("select, textarea").length, 0, s);
     assert.ok(/Real Groww orders: (On|Off|Not available)\. \.env only/.test(r.text('[data-role="order-real"]')) || /Real Groww orders: .* \.env only/.test(r.text('[data-role="order-real"]')), s + ": " + r.text('[data-role="order-real"]'));
     r.leave();
   }
@@ -1200,6 +1219,241 @@ check("C1: while one card's request is out, the other card is off and says why",
   const rel = r.held.send.release; r.held.send = null; await r.reopen();
   assert.ok(r.q('[data-action="enable"]').disabled); assert.strictEqual(r.msg("enable"), "Another change is still being sent. Wait for the answer.");
   rel(); await settle(); assert.ok(!r.q('[data-action="enable"]').disabled, "free after"); assert.notStrictEqual(r.msg("enable"), "Another change is still being sent. Wait for the answer."); r.leave();
+});
+
+// ================ task 16: the budget and per-order limit card ======================================================================================================================================
+const BUDGET = '[data-section="st-budget"]', BOX = '[data-field="budget"]', PBOX = '[data-field="pct"]', BSAVE = '[data-action="budget-save"]', PSAVE = '[data-action="max-save"]', BCANCEL = '[data-action="budget-cancel"]', PCANCEL = '[data-action="max-cancel"]';
+const WAIT_OTHER = "Another change is still being sent. Wait for the answer.";
+const typeIn = async (r, sel, t) => { r.q(sel).type(t); await settle(); };
+const body = (k) => raw[k].body;   // an engine answer, as the service hands it to the page
+const answerBy = (map) => (p) => (map[p] ? map[p] : raw.budget_lower.body);
+check("T16 page: the card is built, in its place, with two empty boxes (text, numeric keypad), each with its own Save; the engine's figures are beside them; the other later cards are still marked as such", async () => {
+  const r = pageRig({approvals: "appr_in_use"}); await r.render();
+  assert.deepStrictEqual(r.qa("section").map((x) => x.getAttribute("data-section")), ["st-order", "st-enable", "st-budget", "st-safeguards", "st-alerts", "st-watch", "st-emails", "st-tools", "st-appearance", "st-readonly"]);
+  assert.ok(!/built in a later step/.test(r.text(BUDGET)), "built"); assert.ok(/built in a later step/.test(r.text('[data-section="st-safeguards"]')));
+  const boxes = r.qa(BUDGET + " input"); assert.strictEqual(boxes.length, 2); assert.strictEqual(r.qa("form, iframe, script, img, a, select, textarea").length, 0);
+  for (const b of boxes) { assert.strictEqual(b.getAttribute("type"), "text"); assert.strictEqual(b.value, ""); assert.strictEqual(b.getAttribute("placeholder"), null); assert.strictEqual(b.getAttribute("value"), null); assert.strictEqual(b.getAttribute("autocomplete"), "off"); }
+  assert.strictEqual(r.q(BOX).getAttribute("inputmode"), "numeric"); assert.strictEqual(r.q(PBOX).getAttribute("inputmode"), "decimal");
+  assert.ok(r.q('label[for="' + r.q(BOX).getAttribute("id") + '"]') && r.q('label[for="' + r.q(PBOX).getAttribute("id") + '"]'), "each box has its label");
+  assert.strictEqual(r.text('[data-role="budget-line"]'), "At work ₹4,500 of a ₹20,000 budget · ₹15,500 free · one order at most ₹1,000 (5%)");
+  assert.ok(/₹20,000/.test(r.text('[data-role="budget-now"]')) && /5%/.test(r.text('[data-role="pct-now"]')), "the engine's figure beside each box");
+  assert.ok(r.q(BSAVE) && r.q(PSAVE) && r.q(BSAVE) !== r.q(PSAVE)); assert.ok(r.q(BSAVE).disabled && r.q(PSAVE).disabled, "off until there is something to save");
+  assert.ok(r.q(BCANCEL).hasAttribute("hidden") && r.q(PCANCEL).hasAttribute("hidden"), "no waiting raise, no cancel button");
+  assert.strictEqual(r.sent.length, 0); r.leave();
+});
+check("T16 page: a figure the engine did not send reads Not available (nothing is worked out from the others), and a damaged budget file shows the engine's words and keeps both Saves off", async () => {
+  const no = pageRig({approvals: "appr_in_use"}); delete no.eng.approvals.remaining; delete no.eng.approvals.used; await no.render();
+  assert.strictEqual(no.text('[data-role="budget-line"]'), "At work Not available of a ₹20,000 budget · Not available free · one order at most ₹1,000 (5%)"); no.leave();
+  const d = pageRig({approvals: "appr_damaged_budget"}); await d.render(); await typeIn(d, BOX, "5000"); await typeIn(d, PBOX, "2");
+  assert.ok(d.q(BSAVE).disabled && d.q(PSAVE).disabled); assert.ok(d.text(BUDGET).includes(raw.appr_damaged_budget.buys_off), "the engine's own words are shown");
+  assert.ok(d.text('[data-role="budget-why"]').startsWith("The budget file could not be read")); assert.strictEqual(d.text('[data-role="budget-line"]'), "", "no figure is drawn from a damaged file");
+  const split = pageRig({approvals: "appr_dry_green"}); split.eng.approvals.buys_off = "Buys are off for another reason (invented)."; await split.render(); assert.strictEqual(split.text('[data-role="budget-buysoff"]'), "Buys are off for another reason (invented)."); split.leave();
+  d.q(BSAVE).fire("click"); d.q(PSAVE).fire("click"); await settle(); assert.strictEqual(d.sent.length, 0); assert.strictEqual(d.asks.length, 0); d.leave();
+  const o = pageRig({approvals: "appr_damaged_offers"}); await o.render(); assert.strictEqual(o.text('[data-role="budget-approvalserror"]'), raw.appr_damaged_offers.approvals_error); o.leave();
+  const off = pageRig({approvals: "appr_off"}); await off.render(); assert.strictEqual(off.text('[data-role="budget-why"]'), M.OFF_LINE); assert.ok(off.q(BSAVE).disabled); off.leave();
+});
+check("T16 page: '1,00,000' typed in the budget box is a raise of 20,000: the RAISE dialog (empty box, the engine's words), then exactly one budget with confirm RAISE and only the budget", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_raise_ok")}); await r.render();
+  await typeIn(r, BOX, "1,00,000"); await typeIn(r, PBOX, "9"); assert.ok(!r.q(BSAVE).disabled); await r.click(BSAVE);
+  assert.strictEqual(r.asks.length, 1); const d = r.asks[0]; hasKeys(d, ["title", "body", "rows", "typed", "confirmLabel"]);
+  assert.strictEqual(d.title, "Raise the budget?"); assert.strictEqual(d.typed, "RAISE"); assert.strictEqual(d.body, "The most real money the offers may have at work rises to ₹1,00,000. It takes effect 10 minutes after you confirm.");
+  assert.deepStrictEqual(d.rows, [{label: "Now", value: "₹20,000"}, {label: "New budget", value: "₹1,00,000"}]); assert.strictEqual(d.confirmLabel, "Raise the budget");
+  assert.strictEqual(r.sent.length, 1); assert.deepStrictEqual(r.sent[0], {path: "/api/approvals/budget", body: {budget: 100000, confirm: "RAISE"}});
+  assert.strictEqual(r.msg("budget"), "The raise is waiting and takes effect at 11:10 IST.");   // the engine's own time
+  r.leave();
+});
+check("T16 page: a lowering needs one plain confirmation (no word), and is sent without RAISE; 'Cancel' in the dialog sends nothing; the engine's reply is said", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [false, true], answer: () => body("budget_lower")}); await r.render();
+  await typeIn(r, BOX, "10,000"); await r.click(BSAVE);
+  const d = r.asks[0]; assert.strictEqual(d.title, "Lower the budget?"); assert.strictEqual(d.typed, null); assert.strictEqual(d.body, "The most real money the offers may have at work becomes ₹10,000. It takes effect at once.");
+  assert.deepStrictEqual(d.rows, [{label: "Now", value: "₹20,000"}, {label: "New budget", value: "₹10,000"}]); assert.strictEqual(r.sent.length, 0, "answered no: nothing sent"); assert.strictEqual(r.msg("budget"), "Nothing was sent.");
+  await r.click(BSAVE); assert.deepStrictEqual(r.sent.map((x) => [x.path, x.body]), [["/api/approvals/budget", {budget: 10000}]]); assert.strictEqual(r.msg("budget"), "Saved. The new limit applies now."); r.leave();
+});
+check("T16 page: the per-order Save sends only the per-order limit (a raise: RAISE, as the budget's; a lowering: plain), the budget Save never sends it, and the two never share one request", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true, true], answer: answerBy({"/api/approvals/max-order": body("max_raise_ok")})}); await r.render();
+  await typeIn(r, BOX, "30000"); await typeIn(r, PBOX, "8"); await r.click(PSAVE);
+  const d = r.asks[0]; assert.strictEqual(d.title, "Raise the per-order limit?"); assert.strictEqual(d.typed, "RAISE"); assert.strictEqual(d.body, "One order may then be up to 8% of the budget. It takes effect 10 minutes after you confirm.");
+  assert.deepStrictEqual(d.rows, [{label: "Now", value: "5%"}, {label: "New limit", value: "8%"}]);
+  assert.deepStrictEqual(r.sent.map((x) => [x.path, x.body]), [["/api/approvals/max-order", {pct: 8, confirm: "RAISE"}]]); assert.strictEqual(r.msg("budget"), "The raise is waiting and takes effect at 11:10 IST.");
+  await r.click(BSAVE); assert.deepStrictEqual(r.sent.map((x) => [x.path, x.body]), [["/api/approvals/max-order", {pct: 8, confirm: "RAISE"}], ["/api/approvals/budget", {budget: 30000, confirm: "RAISE"}]]);
+  r.leave();
+  const low = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("max_ok")}); await low.render(); await typeIn(low, PBOX, "2"); await typeIn(low, BOX, "5000"); await low.click(PSAVE);
+  assert.strictEqual(low.asks[0].title, "Lower the per-order limit?"); assert.strictEqual(low.asks[0].typed, null); assert.deepStrictEqual(low.sent.map((x) => x.body), [{pct: 2}]); low.leave();
+});
+check("T16 page: boxes are checked in plain words before anything opens: whole rupees only, the engine's top for one order, the current value is not a change; Save stays off and nothing is sent", async () => {
+  const r = pageRig({approvals: "appr_dry_green"}); await r.render();
+  const bad = [[BOX, "1.5", "Enter whole rupees, for example 1,00,000."], [BOX, "abc", "Enter whole rupees, for example 1,00,000."], [BOX, "1,00,00", "Enter whole rupees, for example 1,00,000."], [BOX, "0", "Enter whole rupees, for example 1,00,000."],
+    [BOX, "-5", "Enter whole rupees, for example 1,00,000."], [BOX, "₹5000", "Enter whole rupees, for example 1,00,000."], [BOX, "1e5", "Enter whole rupees, for example 1,00,000."], [BOX, "20000", "That is the current limit."],
+    [PBOX, "25", "The most the engine allows is 20% of the budget."], [PBOX, "0", "Enter a percent above 0, for example 2.5."], [PBOX, "2,5", "Enter a percent above 0, for example 2.5."], [PBOX, "5", "That is the current limit."]];
+  for (const [sel, t, why] of bad) {
+    await typeIn(r, sel, t); const save = sel === BOX ? BSAVE : PSAVE, line = sel === BOX ? '[data-role="budget-check"]' : '[data-role="pct-check"]';
+    assert.ok(r.q(save).disabled, t + " keeps Save off"); assert.strictEqual(r.text(line), why, t); r.q(save).fire("click"); await settle();
+    await typeIn(r, sel, "");
+  }
+  assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0); r.leave();
+});
+check("T16 page: max_over_20 (the engine refuses a limit the page let through) is shown in the engine's own words, nothing is sent again", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 400, message: raw.max_over_20.body.error, needsWord: null}})}); await r.render();
+  await typeIn(r, PBOX, "19"); await r.click(PSAVE); assert.strictEqual(r.msg("budget"), raw.max_over_20.body.error); assert.strictEqual(r.sent.length, 1); assert.ok(r.toasts.some((t) => t.text === raw.max_over_20.body.error)); r.leave();
+});
+check("T16 page: a needs-the-word answer (the engine saw a raise where the page saw a lowering) is said plainly, never auto-resent, and the page does not send the word by itself", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 400, message: raw.budget_raise_no_word.body.error, needsWord: null}})}); await r.render();
+  await typeIn(r, BOX, "10000"); await r.click(BSAVE); assert.strictEqual(r.msg("budget"), raw.budget_raise_no_word.body.error); await settle(); assert.strictEqual(r.sent.length, 1, "one request, no second");
+  assert.deepStrictEqual(r.sent[0].body, {budget: 10000}, "a lowering never carried the word"); r.leave();
+});
+check("T16 page: a waiting raise is told with the engine's time and can be cancelled (budget: one budget at the current figure after a plain confirmation; per-order: the same); the other limit's raise is untouched", async () => {
+  const r = pageRig({approvals: "appr_pending_raise", answers: [true, true], answer: () => body("budget_lower")}); await r.render();
+  assert.strictEqual(r.text('[data-role="budget-pending"]'), "Raise to ₹90,000 takes effect at 11:08 IST."); assert.strictEqual(r.text('[data-role="max-pending"]'), "Raise of the per-order limit to 8% takes effect at 11:09 IST.");
+  assert.ok(!r.q(BCANCEL).hasAttribute("hidden") && !r.q(PCANCEL).hasAttribute("hidden")); assert.strictEqual(r.q(BCANCEL).textContent, "Cancel the waiting raise");
+  await r.click(BCANCEL); const d = r.asks[0]; assert.strictEqual(d.typed, null); assert.strictEqual(d.title, "Cancel the waiting raise?"); assert.ok(d.body.includes("₹20,000"));
+  assert.deepStrictEqual(d.rows, [{label: "Waiting raise", value: "Raise to ₹90,000 takes effect at 11:08 IST."}]);
+  assert.deepStrictEqual(r.sent.map((x) => [x.path, x.body]), [["/api/approvals/budget", {budget: 20000}]]);
+  await r.click(PCANCEL); assert.strictEqual(r.asks[1].title, "Cancel the waiting raise?"); assert.deepStrictEqual(r.sent[1], {path: "/api/approvals/max-order", body: {pct: 5}}); r.leave();
+});
+check("T16 page: a per-order Save cannot cancel a waiting budget raise, and a budget Save cannot cancel a waiting per-order raise (each request carries only its own key)", async () => {
+  const r = pageRig({approvals: "appr_pending_raise", answers: [true, true], answer: () => body("max_ok")}); await r.render();
+  await typeIn(r, PBOX, "2"); await r.click(PSAVE); await typeIn(r, BOX, "10000"); await r.click(BSAVE);
+  assert.deepStrictEqual(r.sent.map((x) => [x.path, Object.keys(x.body)]), [["/api/approvals/max-order", ["pct"]], ["/api/approvals/budget", ["budget"]]]); r.leave();
+});
+check("T16 page: stopped: raising either limit is off with the engine's reason, lowering and cancelling work, a waiting raise shows the engine's own cancellation note (state and shell both counted)", async () => {
+  const r = pageRig({state: "state_halted", approvals: "appr_halted_cancelled", answers: [true], answer: () => body("budget_lower_halted")}); await r.render();
+  assert.strictEqual(r.text('[data-role="budget-notes"]'), raw.appr_halted_cancelled.budget.raise_cancelled_note); assert.ok(r.q(BCANCEL).hasAttribute("hidden"), "the engine already cancelled it");
+  assert.ok(/Trading is stopped\. Raising the budget is refused until it is released on the server\./.test(r.text('[data-role="budget-lock"]')) && /Raising the per-order limit is refused/.test(r.text('[data-role="budget-lock"]')));
+  await typeIn(r, BOX, "30000"); assert.ok(r.q(BSAVE).disabled); assert.strictEqual(r.text('[data-role="budget-check"]'), "Trading is stopped. Raising the budget is refused until it is released on the server.");
+  await typeIn(r, PBOX, "8"); assert.ok(r.q(PSAVE).disabled); assert.strictEqual(r.text('[data-role="pct-check"]'), "Trading is stopped. Raising the per-order limit is refused until it is released on the server.");
+  r.q(BSAVE).fire("click"); r.q(PSAVE).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0, "no raise is sent while stopped");
+  await typeIn(r, BOX, "10000"); assert.ok(!r.q(BSAVE).disabled, "a lowering is allowed"); await r.click(BSAVE); assert.deepStrictEqual(r.sent.map((x) => x.body), [{budget: 10000}]); r.leave();
+  const c = pageRig({state: "state_halted", approvals: "appr_pending_raise", answers: [true], answer: () => body("budget_lower_halted")}); await c.render();
+  assert.ok(!c.q(BCANCEL).hasAttribute("hidden") && !c.q(BCANCEL).disabled, "cancelling works while stopped"); await c.click(BCANCEL); assert.deepStrictEqual(c.sent.map((x) => x.body), [{budget: 20000}]); c.leave();
+});
+check("T16 page: the shell says running but the fresh state says stopped (and the other way round): raising is off either way; a stop that appears is counted before the dialog and after it", async () => {
+  const a = pageRig({state: "state_halted", approvals: "appr_dry_green", view: RUN}); await a.render(); await typeIn(a, BOX, "30000"); assert.ok(a.q(BSAVE).disabled && /Trading is stopped/.test(a.text('[data-role="budget-check"]'))); a.leave();
+  const b = pageRig({state: "state_plain", approvals: "appr_dry_green", view: STOP}); await b.render(); await typeIn(b, PBOX, "8"); assert.ok(b.q(PSAVE).disabled && /Trading is stopped/.test(b.text('[data-role="pct-check"]'))); b.leave();
+  const u = pageRig({state: "state_plain", approvals: "appr_dry_green", view: UNK}); await u.render(); await typeIn(u, BOX, "30000"); assert.ok(u.q(BSAVE).disabled && /not known/.test(u.text('[data-role="budget-check"]'))); await typeIn(u, BOX, "10000"); assert.ok(!u.q(BSAVE).disabled, "a lowering is still allowed"); u.leave();
+  const nos = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN}); await nos.render(); delete nos.eng.state.halt; await typeIn(nos, BOX, "1"); await nos.click(BSAVE);   // (the fresh read has no stop field: not known)
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [true], answer: () => body("budget_raise_ok")}); await r.render(); await typeIn(r, BOX, "30000"); r.eng.state = clone(raw.state_halted);
+  await r.click(BSAVE); assert.strictEqual(r.asks.length, 0, "stopped before the dialog: none"); assert.strictEqual(r.sent.length, 0); assert.ok(/Nothing was sent: Trading is stopped\. Raising the budget is refused/.test(r.msg("budget")), r.msg("budget"));
+  const q = pageRig({state: "state_plain", approvals: "appr_dry_green", view: RUN, answers: [() => { q.eng.state = clone(raw.state_halted); return true; }], answer: () => body("budget_raise_ok")}); await q.render(); await typeIn(q, BOX, "30000");
+  await q.click(BSAVE); assert.strictEqual(q.asks.length, 1); assert.strictEqual(q.sent.length, 0, "stopped under the dialog: nothing sent"); a.leave(); r.leave(); q.leave(); nos.leave();
+});
+// what the card or its dialog shows, changing under the dialog: nothing is sent (each one proven to change what is shown, and a control that changes nothing sends once)
+const UNDER = {
+  "the budget": (e) => { e.approvals.budget.budget = 25000; }, "the money at work": (e) => { e.approvals.used = 100; }, "the money free": (e) => { e.approvals.remaining = 100; },
+  "the budget by less than the card can show": (e) => { e.approvals.budget.budget = 20000.004; }, "the money at work by less than the card can show": (e) => { e.approvals.used = 0.004; },
+  "the per-order percent": (e) => { e.approvals.budget.max_order_pct = 6; }, "the per-order figure": (e) => { e.approvals.budget.max_order = 1200; },
+  "a waiting budget raise appears": (e) => { e.approvals.budget.pending_raise = {amount: 50000, effective_at: "2026-12-15T11:30:00+05:30"}; },
+  "a waiting per-order raise appears": (e) => { e.approvals.budget.pending_max_order_raise = {pct: 9, effective_at: "2026-12-15T11:30:00+05:30", max_order: 1800}; },
+  "a cancellation note": (e) => { e.approvals.budget.raise_cancelled_note = "A waiting raise was cancelled (invented)."; }, "a per-order cancellation note": (e) => { e.approvals.budget.max_order_raise_cancelled_note = "A per-order raise was cancelled (invented)."; },
+  "a per-order note": (e) => { e.approvals.budget.max_order_raise_note = "A per-order raise took effect (invented)."; },
+  "buys are off": (e) => { e.approvals.buys_off = "Buys are off (invented)."; }, "the approvals error": (e) => { e.approvals.approvals_error = "The approvals file could not be read (invented)."; },
+  "the shell's view of the stop": (e) => { e.view = STOP; }, "the fresh state's stop": (e) => { e.state = clone(raw.state_halted); e.view = RUN; }, "approvals switched off": (e) => { e.approvals = clone(raw.appr_off); }
+};
+const UNDER_PENDING = {"the waiting raise's time": (e) => { e.approvals.budget.pending_raise.effective_at = "2026-12-15T11:40:00+05:30"; }, "the waiting raise's amount": (e) => { e.approvals.budget.pending_raise.amount = 95000; },
+  "the waiting per-order raise's time": (e) => { e.approvals.budget.pending_max_order_raise.effective_at = "2026-12-15T11:41:00+05:30"; }, "the raise is gone": (e) => { e.approvals.budget.pending_raise = null; }};
+const PRESS = {
+  "budget raise": {approvals: "appr_dry_green", type: [BOX, "30000"], save: BSAVE}, "budget lowering": {approvals: "appr_dry_green", type: [BOX, "10000"], save: BSAVE},
+  "per-order raise": {approvals: "appr_dry_green", type: [PBOX, "8"], save: PSAVE}, "per-order lowering": {approvals: "appr_dry_green", type: [PBOX, "2"], save: PSAVE}
+};
+check("T16 page: anything the card or its dialog shows changing while the dialog is open sends nothing and redraws the card with a plain message (every field, every press)", async () => {
+  for (const [pname, P] of Object.entries(PRESS)) {
+    const ctl = pageRig({approvals: P.approvals, answers: [true], answer: () => body("budget_lower")}); await ctl.render(); await typeIn(ctl, P.type[0], P.type[1]); await ctl.click(P.save); assert.strictEqual(ctl.sent.length, 1, pname + ": untouched sends once"); ctl.leave();
+    for (const [what, mut] of Object.entries(UNDER)) {
+      const r = pageRig({approvals: P.approvals, view: RUN, answers: [() => { mut(r.eng); return true; }], answer: () => body("budget_lower")}); await r.render(); await typeIn(r, P.type[0], P.type[1]);
+      await r.click(P.save); assert.strictEqual(r.sent.length, 0, pname + ": " + what); assert.strictEqual(r.asks.length, 1, pname + ": the dialog was shown (" + what + ")"); assert.ok(/^Nothing was sent/.test(r.msg("budget")), pname + " " + what + ": " + r.msg("budget")); r.leave();
+    }
+  }
+  for (const [pname, sel] of [["budget cancel", BCANCEL], ["per-order cancel", PCANCEL]]) for (const [what, mut] of Object.entries(Object.assign({}, UNDER, UNDER_PENDING))) {
+    const r = pageRig({approvals: "appr_pending_raise", view: RUN, answers: [() => { mut(r.eng); return true; }], answer: () => body("budget_lower")}); await r.render();
+    await r.click(sel); assert.strictEqual(r.sent.length, 0, pname + ": " + what); r.leave();
+  }
+});
+check("T16 page: the typed amount changing under the dialog sends nothing (what was typed is what is compared)", async () => {
+  for (const [sel, first, then, save] of [[BOX, "30000", "40000", BSAVE], [PBOX, "8", "9", PSAVE], [BOX, "30000", "", BSAVE], [BOX, "30000", "abc", BSAVE]]) {
+    const r = pageRig({approvals: "appr_dry_green", answers: [() => { r.q(sel).type(then); return true; }], answer: () => body("budget_raise_ok")}); await r.render(); await typeIn(r, sel, first); await r.click(save); assert.strictEqual(r.sent.length, 0, then); r.leave();
+  }
+});
+check("T16 page: the card changing between what was shown and the press's own fresh read opens no dialog, sends nothing, and shows what the engine says now", async () => {
+  for (const [what, mut] of Object.entries({"the budget": (e) => { e.approvals.budget.budget = 25000; }, "used": (e) => { e.approvals.used = 10; }, "a raise waiting": (e) => { e.approvals.budget.pending_raise = {amount: 50000, effective_at: "2026-12-15T11:30:00+05:30"}; }})) {
+    const r = pageRig({approvals: "appr_dry_green", answers: [true]}); await r.render(); await typeIn(r, BOX, "30000"); mut(r.eng); await r.click(BSAVE);
+    assert.strictEqual(r.asks.length, 0, what); assert.strictEqual(r.sent.length, 0, what); assert.ok(/^Nothing was sent/.test(r.msg("budget")), r.msg("budget")); r.leave();
+  }
+});
+check("T16 page: one request at a time: leaving and coming back while the budget request is out keeps every control of the card off with the reason, the other cards say another change is being sent, the late answer is said once", async () => {
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", answers: [true, true, true], answer: () => body("budget_lower")}); r.held.send = {}; await r.render(); await typeIn(r, BOX, "10000"); await r.click(BSAVE);
+  assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.msg("order"), WAIT_OTHER, "the other cards say why, on this page too"); assert.strictEqual(r.msg("enable"), WAIT_OTHER); assert.ok(r.q(BSAVE).disabled && r.q(PSAVE).disabled && r.q('[data-action="enable"]').disabled);
+  const rel = r.held.send.release; r.held.send = null; await r.reopen();
+  for (const sel of [BSAVE, PSAVE, BCANCEL, PCANCEL]) assert.ok(r.q(sel).disabled || r.q(sel).hasAttribute("hidden"), sel + " is off in the new page"); assert.strictEqual(r.msg("budget"), WAIT); assert.strictEqual(r.msg("order"), WAIT_OTHER); assert.strictEqual(r.msg("enable"), WAIT_OTHER);
+  assert.ok(r.q('[data-pick="auto"]').disabled && r.q('[data-action="order-save"]').disabled && r.q('[data-action="enable"]').disabled);
+  await typeIn(r, BOX, "9000"); await typeIn(r, PBOX, "2"); r.q(BSAVE).fire("click"); r.q(PSAVE).fire("click"); r.q('[data-action="enable"]').fire("click"); await settle(); assert.strictEqual(r.sent.length, 1, "nothing is sent meanwhile"); assert.strictEqual(r.asks.length, 1, "and no second dialog opens");
+  rel(); await settle(); assert.strictEqual(r.toasts.filter((t) => t.text === "Saved. The new limit applies now.").length, 1, "said once"); assert.strictEqual(r.sent.length, 1); assert.strictEqual(r.msg("budget"), "Saved. The new limit applies now.");
+  assert.notStrictEqual(r.msg("order"), WAIT_OTHER); assert.notStrictEqual(r.msg("enable"), WAIT_OTHER); assert.ok(!r.q('[data-action="enable"]').disabled);
+  await typeIn(r, PBOX, "2"); assert.ok(!r.q(PSAVE).disabled); r.leave();
+});
+check("T16 page: while another card's request is out the budget card is off and says why (and is free again after); every one of the four budget presses is one mark: a cancel out blocks both Saves", async () => {
+  const r = pageRig({state: "state_plain", approvals: "appr_pending_raise", answers: [true, true], answer: () => body("budget_lower")}); r.held.send = {}; await r.render(); await r.pickAuto(); await r.save();   // (an Order mode save: out)
+  const relOrder = r.held.send.release; r.held.send = null; await r.reopen(); await typeIn(r, BOX, "10000");
+  assert.strictEqual(r.msg("budget"), WAIT_OTHER); assert.ok(r.q(BSAVE).disabled && r.q(BCANCEL).disabled && r.q(PCANCEL).disabled); r.q(BSAVE).fire("click"); r.q(BCANCEL).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1);
+  relOrder(); await settle(); assert.notStrictEqual(r.msg("budget"), WAIT_OTHER); assert.ok(!r.q(BSAVE).disabled); r.leave();
+  const c = pageRig({state: "state_plain", approvals: "appr_pending_raise", answers: [true, true]}); c.held.send = {}; await c.render(); await c.click(BCANCEL); const rel = c.held.send.release; c.held.send = null; await typeIn(c, BOX, "10000"); await typeIn(c, PBOX, "2");
+  assert.ok(c.q(BSAVE).disabled && c.q(PSAVE).disabled && c.q(PCANCEL).disabled, "one cancel out: every control of the card is off"); await c.reopen(); await typeIn(c, BOX, "10000"); assert.ok(c.q(BSAVE).disabled); rel(); await settle(); assert.strictEqual(c.sent.length, 1); c.leave();
+});
+check("T16 page: a failed late answer, an exception while the answer is shown, and an exception while the card is built after the confirmation all clear the controls of the budget card and never send again", async () => {
+  const f = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({__fail: {status: 500, message: "The engine broke (invented).", needsWord: null}})}); await f.render(); await typeIn(f, BOX, "10000"); await f.click(BSAVE);
+  assert.strictEqual(f.sent.length, 1); assert.ok(/The engine broke \(invented\)\./.test(f.msg("budget"))); await typeIn(f, BOX, "9000"); assert.ok(!f.q(BSAVE).disabled, "usable again"); f.leave();
+  const t = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_lower")}); t.deps.Model = Object.assign({}, M, {outcome: () => { throw new Error("outcome broke"); }}); t.page = SettingsPage.create(t.deps); await t.render();
+  await typeIn(t, BOX, "10000"); await t.click(BSAVE); assert.strictEqual(t.sent.length, 1); assert.ok(/could not be shown/.test(t.msg("budget")), t.msg("budget")); await typeIn(t, BOX, "9000"); assert.ok(!t.q(BSAVE).disabled); t.leave();
+});
+check("T16 page: the RAISE dialog is the real one: its box starts empty, only the exact word confirms, Stop is inside, and the word is nowhere afterwards; a raise answered by anything else sends nothing", async () => {
+  const dom = createDom(); const proto = dom.El.prototype; proto.showModal = function () { this.open = true; }; proto.close = function () { this.open = false; }; global.document = dom.doc;
+  try {
+    const Dialog = require(path.join(dir, "components", "confirmation-dialog.js")); let stops = 0; Dialog.setEmergency({available: () => true, run: () => { stops++; }});
+    const r = pageRig({approvals: "appr_dry_green", answer: () => body("budget_raise_ok")}); r.deps.ask = (o) => { r.asks.push(o); return Dialog.open(o); };
+    await r.render(); r.q(BOX).type("30000"); await settle(); r.q(BSAVE).click(); await settle();
+    const input = dom.doc.querySelector("input"), confirm = dom.doc.querySelector(".dialog-confirm");
+    assert.ok(input && input.value === "" && input.getAttribute("placeholder") === null, "empty box"); assert.ok(confirm.disabled); assert.ok(dom.doc.querySelector(".dialog-stop"), "Stop inside");
+    for (const w of ["raise", "RAISE ", " RAISE", "Raise", "RAIS"]) { input.type(w); assert.ok(confirm.disabled, w); }
+    assert.strictEqual(r.sent.length, 0); input.type("RAISE"); assert.ok(!confirm.disabled); confirm.click(); await settle();
+    assert.deepStrictEqual(r.sent.map((x) => x.body), [{budget: 30000, confirm: "RAISE"}]); assert.strictEqual(dom.doc.querySelectorAll("dialog").length, 0);
+    assert.strictEqual(r.root.querySelectorAll("input").length, 2); assert.ok(r.qa("input").every((i) => !/RAISE/.test(i.value)), "the word is in no box of the page"); r.leave();
+  } finally { delete global.document; delete proto.showModal; delete proto.close; }
+});
+check("T16 page: engine texts in the card (notes, a waiting raise, buys_off, the error) are shown as text only; hostile markup draws nothing", async () => {
+  const r = pageRig({approvals: "appr_pending_raise"}); const b = r.eng.approvals.budget; b.raise_cancelled_note = MARKUP; b.max_order_raise_note = MARKUP; r.eng.approvals.buys_off = MARKUP; r.eng.approvals.approvals_error = MARKUP; await r.render();
+  assert.ok(r.text(BUDGET).includes(MARKUP)); assert.strictEqual(r.qa(BUDGET + " img").length, 0); assert.strictEqual(r.qa("img, script, iframe").length, 0); assert.strictEqual(r.qa(BUDGET + " input").length, 2); r.leave();
+});
+check("T16 page: focus returns to the Save that was pressed after its dialog ends, else to the card's heading; a card that sends nothing does not move it", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [false, true], answer: () => body("budget_lower")}); await r.render(); await typeIn(r, BOX, "10000");
+  r.q(BSAVE).focus(); await r.click(BSAVE); assert.strictEqual(r.dom.doc.activeElement, r.q(BSAVE), "cancelled: back on the Save");
+  await r.click(BSAVE); const at = r.dom.doc.activeElement; assert.ok(at === r.q(BSAVE) || at === r.q(BUDGET + " h2"), "answered: back on the Save or the card heading"); r.leave();
+  const h = pageRig({approvals: "appr_pending_raise", answers: [true], answer: () => body("budget_lower")}); await h.render(); await h.click(BCANCEL);
+  const a = h.dom.doc.activeElement; assert.ok(a === h.q(BUDGET + " h2") || (a && a.getAttribute && a.getAttribute("data-action") === "budget-cancel" && !a.hasAttribute("hidden")), "the cancel button is gone: the heading takes the focus"); h.leave();
+});
+check("T16 page: the box of a Save that went out is emptied; the other box keeps what was typed; a refusal keeps what was typed so it can be corrected", async () => {
+  const r = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => body("budget_lower")}); await r.render(); await typeIn(r, BOX, "10000"); await typeIn(r, PBOX, "2"); await r.click(BSAVE);
+  assert.strictEqual(r.q(BOX).value, "", "the sent amount is not kept"); assert.strictEqual(r.q(PBOX).value, "2"); r.leave();
+  const n = pageRig({approvals: "appr_dry_green", answers: [false]}); await n.render(); await typeIn(n, BOX, "10000"); await n.click(BSAVE); assert.strictEqual(n.q(BOX).value, "10000", "nothing was sent: the text stays"); n.leave();
+});
+check("T16 page: when the current value is not known nothing is sent (the page never guesses that something is not a raise)", async () => {
+  const r = pageRig({approvals: "appr_dry_green"}); delete r.eng.approvals.budget.budget; delete r.eng.approvals.budget.max_order_pct; await r.render(); await typeIn(r, BOX, "10000"); await typeIn(r, PBOX, "2");
+  assert.ok(r.q(BSAVE).disabled && r.q(PSAVE).disabled); assert.ok(/not known/.test(r.text('[data-role="budget-check"]'))); r.q(BSAVE).fire("click"); r.q(PSAVE).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0); r.leave();
+});
+check("T16 page: a read that failed shows the engine's words and one Try again for this card; a press after leaving does nothing", async () => {
+  const r = pageRig({approvals: "appr_dry_green"}); r.eng.failApprovals = {status: 503, message: "The engine is busy (invented)."}; await r.render();
+  assert.ok(/Could not load this\. The engine is busy/.test(r.text(BUDGET)), r.text(BUDGET)); r.eng.failApprovals = null; await r.click('[data-retry="st-budget"]'); assert.ok(r.text('[data-role="budget-line"]').startsWith("At work")); r.leave();
+});
+
+check("T16 page: two pages alive on one service, both with a budget dialog open (one a Save, the other a cancel), both confirmed: one request, and the second says nothing was sent", async () => {
+  const r = pageRig({approvals: "appr_pending_raise", answer: () => body("budget_lower")}); r.held.ask = {}; r.held.send = {}; await r.render();
+  await typeIn(r, BOX, "10000"); await r.click(BSAVE); const relA = r.held.ask.release;
+  const root2 = r.dom.doc.createElement("main"); r.dom.doc.body.appendChild(root2); const B = SettingsPage.create(r.deps); B.render(root2); await settle();
+  root2.querySelector('[data-action="max-cancel"]').click(); await settle(); const relB = r.held.ask.release; assert.strictEqual(r.asks.length, 2, "both dialogs are open");
+  r.held.ask = null; relA(true); await settle(); relB(true); await settle(); assert.strictEqual(r.sent.length, 1, "one request");
+  assert.ok(/another change is still being sent/.test(squash(root2.querySelector('[data-role="budget-message"]').textContent)), squash(root2.querySelector('[data-role="budget-message"]').textContent));
+  const rel = r.held.send.release; r.held.send = null; rel(); await settle(); assert.strictEqual(r.sent.length, 1, "still one"); r.leave(); B.leave();
+});
+check("T16 page: a waiting raise whose current figure is not known cannot be cancelled (the cancel sends the current figure, and none is known): the button is off and a press sends nothing", async () => {
+  const r = pageRig({approvals: "appr_pending_raise", answers: [true]}); delete r.eng.approvals.budget.budget; delete r.eng.approvals.budget.max_order_pct; await r.render();
+  assert.ok(!r.q(BCANCEL).hasAttribute("hidden") && r.q(BCANCEL).disabled && r.q(PCANCEL).disabled); r.q(BCANCEL).fire("click"); r.q(PCANCEL).fire("click"); await settle(); assert.strictEqual(r.sent.length, 0); assert.strictEqual(r.asks.length, 0); r.leave();
 });
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }

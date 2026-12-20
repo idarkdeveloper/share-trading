@@ -158,6 +158,8 @@
   }
 
   // ---- the budget and the per-order limit ------------------------------------------------------------------------------------------------------------------
+  // the engine's own highest figure for one order, as a percent of the budget (live_offers.HARD_MAX_ORDER_PCT; the engine does not send it, a test compares this number with the engine's). The engine judges every request anyway.
+  var PCT_CAP = 20;
   var GROUPED_WEST = /^[1-9]\d{0,2}(?:[, ]\d{3})+$/;
   var GROUPED_INDIA = /^[1-9]\d?(?:[, ]\d{2})+[, ]\d{3}$/;
   // whole rupees, at least 1, typed plain or with Indian or Western commas or spaces: "100000", "1,00,000", "100,000". Anything else (a point, a sign, an exponent, letters) is null.
@@ -180,7 +182,7 @@
     var t = when(at, now);
     return prefix + (t === null ? " takes effect at a time that is not known." : " takes effect at " + t + ".");
   }
-  function limitCheck(typedText, parse, current, lockWords, kind) {
+  function limitCheck(typedText, parse, current, lockWords, kind, cap) {
     var empty = typeof typedText !== "string" || typedText.trim() === "";
     var none = {ok: false, raise: false, value: null, message: ""};
     if (empty) return none;
@@ -188,6 +190,7 @@
     if (n === null) return {ok: false, raise: false, value: null, message: kind === "budget" ? "Enter whole rupees, for example 1,00,000." : "Enter a percent above 0, for example 2.5."};
     if (!isNum(current)) return {ok: false, raise: false, value: n, message: "The current limit is not known, so a change cannot be sent."};
     if (n === current) return {ok: false, raise: false, value: n, message: "That is the current limit."};
+    if (cap !== null && n > cap) return {ok: false, raise: n > current, value: n, message: "The most the engine allows is " + F.number(cap) + "% of the budget."};
     var raise = n > current;
     if (raise && lockWords !== null) return {ok: false, raise: true, value: n, message: lockWords};
     return {ok: true, raise: raise, value: n, message: ""};
@@ -195,14 +198,16 @@
   function budgetCard(approvals, view, typed, now) {
     var a = isObj(approvals) ? approvals : {}, b = isObj(a.budget) ? a.budget : null, t = isObj(typed) ? typed : {}, lk = viewLocks(view);
     var shut = a.on === false ? OFF_LINE : a.on !== true ? "The approvals state could not be read." : b === null ? "The budget could not be read." : text(b.unreadable);
-    var bc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.budget, parseRupees, b.budget, lk.raiseBudget, "budget");
-    var pc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.pct, parsePct, b.max_order_pct, lk.raiseMaxOrder, "pct");
+    var bc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.budget, parseRupees, b.budget, lk.raiseBudget, "budget", null);
+    var pc = shut !== null ? {ok: false, raise: false, value: null, message: shut} : limitCheck(t.pct, parsePct, b.max_order_pct, lk.raiseMaxOrder, "pct", PCT_CAP);
     var known = shut === null, pr = known && isObj(b.pending_raise) ? b.pending_raise : null, pm = known && isObj(b.pending_max_order_raise) ? b.pending_max_order_raise : null;
     var notes = [];
     var said = known ? [b.raise_cancelled_note, b.max_order_raise_cancelled_note, b.max_order_raise_note] : [];
     said.forEach(function (n) { if (text(n) !== null) notes.push(n); });
     return freeze({
       available: known, why: shut === null ? "" : shut,
+      used: known && isNum(a.used) ? F.inr(a.used) : NA, remaining: known && isNum(a.remaining) ? F.inr(a.remaining) : NA,   // the engine's figures; never worked out here
+      buysOff: text(a.buys_off), error: text(a.approvals_error),
       budget: known ? F.inr(b.budget) : NA, maxOrder: known ? F.inr(b.max_order) : NA, pct: known && isNum(b.max_order_pct) ? F.number(b.max_order_pct) + "%" : NA,
       pending: pr !== null ? pendingLine("Raise to " + F.inr(pr.amount), pr.effective_at, now) : null,
       pendingMaxOrder: pm !== null ? pendingLine("Raise of the per-order limit to " + (isNum(pm.pct) ? F.number(pm.pct) + "%" : NA), pm.effective_at, now) : null,
@@ -397,6 +402,6 @@
   }
 
   publish("SettingsModel", freeze({NA: NA, OFF_LINE: OFF_LINE, SOURCES: SOURCES, WRITERS: WRITERS, locks: locks, stopState: stopState, realOrders: realOrders, orderMode: orderMode, enableCard: enableCard,
-    budgetCard: budgetCard, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
+    budgetCard: budgetCard, PCT_CAP: PCT_CAP, parseRupees: parseRupees, parsePct: parsePct, safeguards: safeguards, alerts: alerts, alertsChanges: alertsChanges, watch: watch, watchChanges: watchChanges,
     emails: emails, emailsChanges: emailsChanges, checks: checks, checksChanges: checksChanges, readOnly: readOnly, dialogFor: dialogFor, outcome: outcome}));
 })();

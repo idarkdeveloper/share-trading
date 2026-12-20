@@ -46,9 +46,9 @@
   var Sec = link("Section", "../components/section.js"), Addr = link("Address", "../state/address.js");
 
   // the cards of the later steps are drawn as "not built yet" so that every card has its place and its address (card=<id>) from the start
-  var LATER = [{id: "st-budget", title: "Budget and per-order limit"}, {id: "st-safeguards", title: "Safeguards"}, {id: "st-alerts", title: "Alerts and Telegram"}, {id: "st-watch", title: "Watch list and sources"},
+  var LATER = [{id: "st-safeguards", title: "Safeguards"}, {id: "st-alerts", title: "Alerts and Telegram"}, {id: "st-watch", title: "Watch list and sources"},
     {id: "st-emails", title: "Daily emails"}, {id: "st-tools", title: "Tools"}, {id: "st-appearance", title: "Appearance"}, {id: "st-readonly", title: "Read-only settings"}];
-  var SECTIONS = ["st-order", "st-enable"].concat(LATER.map(function (x) { return x.id; }));
+  var SECTIONS = ["st-order", "st-enable", "st-budget"].concat(LATER.map(function (x) { return x.id; }));
   var NOT_BUILT = "This card is built in a later step. Until then, use Settings on the old dashboard.";
   function toastTone(t) { return t === "profit" || t === "loss" || t === "warning" ? t : "info"; }
 
@@ -57,18 +57,19 @@
   function refused() { return new Promise(function (resolve, fail) { fail({status: 0, message: "That change cannot be sent.", needsWord: null}); }); }
 
   // ---- the request that is out: kept outside every page, because a page is made again each time Settings is shown ----------------------------------------------------------
-  // out(service) -> {order: mark | null, enable: mark | null}: one mark per card from the moment its request goes out until its answer (or failure) is in. A page made while a mark is up keeps that card's
+  // out(service) -> {order: mark | null, enable: mark | null, budget: mark | null}: one mark per card (the Budget card has ONE for all four of its presses: both Saves and both cancels write the one budget file, so one of them
+  // out keeps all four off) from the moment its request goes out until its answer (or failure) is in. A page made while a mark is up keeps that card's
   // controls off, says why, and is told when the request settles. The mark holds nothing of the request but who wants to hear of its end (a list of functions); the marks are kept per sending service.
   var MARKS = typeof WeakMap === "function" ? new WeakMap() : null, MARKS_FALLBACK = {};
   function out(service) {
     var key = service !== null && (typeof service === "object" || typeof service === "function") ? service : MARKS_FALLBACK;
     if (MARKS === null) return MARKS_FALLBACK;
     var m = MARKS.get(key);
-    if (m === undefined) { m = {order: null, enable: null}; MARKS.set(key, m); }
+    if (m === undefined) { m = {order: null, enable: null, budget: null}; MARKS.set(key, m); }
     return m;
   }
-  function markOf(o, card) { return card === "order" ? o.order : card === "enable" ? o.enable : null; }
-  function setMark(o, card, m) { if (card === "order") o.order = m; else if (card === "enable") o.enable = m; }
+  function markOf(o, card) { return card === "order" ? o.order : card === "enable" ? o.enable : card === "budget" ? o.budget : null; }
+  function setMark(o, card, m) { if (card === "order") o.order = m; else if (card === "enable") o.enable = m; else if (card === "budget") o.budget = m; }
   var WAITING = "A change is still being sent. Wait for the answer.";
   var WAITING_OTHER = "Another change is still being sent. Wait for the answer.";
   var UNSHOWN = "The answer could not be shown. The change may have been sent: reload the page to see what the engine says.";
@@ -77,19 +78,25 @@
   function create(deps) {
     var Model = deps.Model, Settings = deps.Settings;
     var alive = false, root = null, loader = null, readGen = 0, flowGen = 0, asking = false, asked = null, offShell = null, listeners = [];
-    var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null}, picked = null, busy = null;
+    var st = {state: null, approvals: null}, errors = {state: null, approvals: null}, msgs = {order: null, enable: null, budget: null}, picked = null, busy = null;
 
     // the card whose request is out: this page's own, or one a page made earlier sent and has not heard the end of (null when none)
-    function outCard() { var o = out(deps.Settings); return o.order !== null ? "order" : o.enable !== null ? "enable" : null; }
+    function outCard() { var o = out(deps.Settings); return o.order !== null ? "order" : o.enable !== null ? "enable" : o.budget !== null ? "budget" : null; }
     function busyNow() { return busy !== null ? busy : outCard(); }
-    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, busy: busyNow(), msgs: msgs, errors: errors, now: deps.now()}; }
+    // what each card says: its own last words, or (while a request of another card is out) that another change is being sent, whichever page sent it
+    function said() {
+      var w = busyNow(), other = {text: WAITING_OTHER, tone: "warning"};
+      return {order: w !== null && w !== "order" ? other : msgs.order, enable: w !== null && w !== "enable" ? other : msgs.enable, budget: w !== null && w !== "budget" ? other : msgs.budget};
+    }
+    function ctx() { return {state: st.state, approvals: st.approvals, stopView: deps.shellView(), picked: picked, typed: root === null ? {} : Orders.typedOf(root), busy: busyNow(), msgs: said(), errors: errors, now: deps.now()}; }
     function paint() {
       if (!alive || root === null) return;
       var c = ctx();
       Orders.paintOrder(root, c);
       Orders.paintEnable(root, c);
+      Orders.paintBudget(root, c);
     }
-    function setMsg(card, m) { if (card === "order") msgs.order = m; else msgs.enable = m; }
+    function setMsg(card, m) { if (card === "order") msgs.order = m; else if (card === "enable") msgs.enable = m; else msgs.budget = m; }
     function say(card, text, tone) {
       setMsg(card, text === null ? null : {text: text, tone: tone});
       if (text !== null) { try { deps.toast(text, toastTone(tone)); } catch (e) { /* a toast never stops the page */ } }
@@ -175,7 +182,7 @@
     // Whatever happens afterwards (even a throw while the answer is worded or drawn) ends the mark and never sends again; an answer that comes to a page that was left is still said, once.
     function sendIt(job, b, typed, g) {
       var marks = out(deps.Settings), card = job.card, mark = {listeners: []}, over = false, p;
-      if (marks.order !== null || marks.enable !== null) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
+      if (marks.order !== null || marks.enable !== null || marks.budget !== null) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
       setMark(marks, card, mark);
       function release(res) {
         if (over) return;
@@ -189,6 +196,7 @@
         if (!alive || g !== flowGen) { tell(res.text, res.tone); return null; }
         busy = null;
         if (res.tone === "profit") picked = null;
+        if (job.box !== undefined && res.reread === true && root !== null) Orders.clearBox(root, job.box);   // a limit that went out is not kept in its box (an answer that says the change is not known, or an engine that changed, empties it too); a plain refusal keeps the text to correct
         say(job.card, res.text, res.tone);
         paint();
         if (res.reread === true) return readBoth().then(function () { paint(); focusBack(job); });   // what the engine now says; nothing is sent again
@@ -211,6 +219,24 @@
         return {can: ec.canEnable === true, why: ec.why !== "" ? ec.why : "real orders cannot be enabled now.", sig: Orders.enableSig(ec, c), ask: Orders.enableAsk(ec, c),
           send: function (typed) { return typed ? Settings.enable({typed: true}) : refused(); }};
       }},
+      budget: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-save"]', box: "budget", needs: {state: false, approvals: true}, build: function (c) {
+        var bm = Orders.budgetModel(c), ck = bm.budgetCheck, ok = bm.available === true && ck.ok === true;
+        return {can: ok, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new budget first." : bm.why, sig: Orders.budgetSig(bm, c, ["budget", ck]), ask: ok ? Orders.budgetAsk(bm, c) : null,
+          send: function (typed) { return ck.raise !== true ? Settings.budget(ck.amount) : typed ? Settings.budget(ck.amount, {raise: true}) : refused(); }};   // a raise goes only with the word typed in the confirmation
+      }},
+      maxorder: {card: "budget", section: Orders.BUDGET, starter: '[data-action="max-save"]', box: "pct", needs: {state: false, approvals: true}, build: function (c) {
+        var bm = Orders.budgetModel(c), ck = bm.pctCheck, ok = bm.available === true && ck.ok === true;
+        return {can: ok, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new per-order limit first." : bm.why, sig: Orders.budgetSig(bm, c, ["pct", ck]), ask: ok ? Orders.maxAsk(bm, c) : null,
+          send: function (typed) { return ck.raise !== true ? Settings.maxOrder(ck.pct) : typed ? Settings.maxOrder(ck.pct, {raise: true}) : refused(); }};
+      }},
+      budgetCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-cancel"]', needs: {state: false, approvals: true}, build: function (c) {
+        var bm = Orders.budgetModel(c), ok = bm.available === true && bm.cancelRaise === true && bm.cancelAmount !== null;
+        return {can: ok, why: "there is no waiting raise of the budget.", sig: Orders.budgetSig(bm, c, ["cancel-budget", bm.cancelAmount]), ask: ok ? Orders.cancelBudgetAsk(bm) : null, send: function () { return Settings.budget(bm.cancelAmount); }};
+      }},
+      maxCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="max-cancel"]', needs: {state: false, approvals: true}, build: function (c) {
+        var bm = Orders.budgetModel(c), ok = bm.available === true && bm.cancelMaxOrderRaise === true && bm.cancelPct !== null;
+        return {can: ok, why: "there is no waiting raise of the per-order limit.", sig: Orders.budgetSig(bm, c, ["cancel-max", bm.cancelPct]), ask: ok ? Orders.cancelMaxAsk(bm) : null, send: function () { return Settings.maxOrder(bm.cancelPct); }};
+      }},
       disable: {card: "enable", section: Orders.ENABLE, starter: '[data-action="disable"]', needs: {state: false, approvals: true}, build: function (c) {
         var ec = Orders.enableModel(c);
         return {can: ec.canDisable === true, why: "real orders are not enabled.", sig: Orders.enableSig(ec, c), ask: Orders.disableAsk(ec, c), send: function () { return Settings.disable(); }};
@@ -229,7 +255,18 @@
       } else if (what === "order-save") guarded(JOBS.order);
       else if (what === "enable") guarded(JOBS.enable);
       else if (what === "disable") guarded(JOBS.disable);
-      else if (retry !== null && busyNow() === null && (retry === "st-order" || retry === "st-enable")) readBoth().then(function () { paint(); });
+      else if (what === "budget-save") guarded(JOBS.budget);
+      else if (what === "max-save") guarded(JOBS.maxorder);
+      else if (what === "budget-cancel") guarded(JOBS.budgetCancel);
+      else if (what === "max-cancel") guarded(JOBS.maxCancel);
+      else if (retry !== null && busyNow() === null && (retry === "st-order" || retry === "st-enable" || retry === "st-budget")) readBoth().then(function () { paint(); });
+    }
+
+    // a box was typed in: the check under it and its Save are drawn again from what the engine said last (nothing is asked of the engine)
+    function onInput(e) {
+      if (!alive || !e || !e.target || typeof e.target.getAttribute !== "function") return;
+      var f = e.target.getAttribute("data-field");
+      if (f === "budget" || f === "pct") paint();
     }
 
     // ---- the page's life ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -243,7 +280,7 @@
       busy = null; root = null;
     }
     function cards() {
-      return Orders.cardHtml(Orders.ORDER) + Orders.cardHtml(Orders.ENABLE) + LATER.map(function (x) { return Sec.html({id: x.id, title: x.title, state: "empty", message: NOT_BUILT}); }).join("");
+      return Orders.cardHtml(Orders.ORDER) + Orders.cardHtml(Orders.ENABLE) + Orders.cardHtml(Orders.BUDGET) + LATER.map(function (x) { return Sec.html({id: x.id, title: x.title, state: "empty", message: NOT_BUILT}); }).join("");
     }
     function wanted() {
       var card = Addr.parse(deps.hash()).params.card;
@@ -259,20 +296,18 @@
     function render(el) {
       teardown();
       alive = true; root = el; loader = deps.Loader.create();
-      st = {state: null, approvals: null}; errors = {state: null, approvals: null}; msgs = {order: null, enable: null}; picked = null; busy = null; asking = false;
+      st = {state: null, approvals: null}; errors = {state: null, approvals: null}; msgs = {order: null, enable: null, budget: null}; picked = null; busy = null; asking = false;
       el.innerHTML = '<div class="st-page">' + cards() + "</div>";
       el.addEventListener("click", onClick, false);
       listeners.push(function () { el.removeEventListener("click", onClick, false); });
+      el.addEventListener("input", onInput, false);
+      listeners.push(function () { el.removeEventListener("input", onInput, false); });
       var wait = outCard();
       if (wait !== null) {   // a request sent by the page shown before this one is still unanswered: its controls stay off, with the reason, until its answer comes (it is never sent again)
         var mark = markOf(out(deps.Settings), wait);
-        setMsg(wait, {text: WAITING, tone: "warning"});
-        var other = wait === "order" ? "enable" : "order";
-        setMsg(other, {text: WAITING_OTHER, tone: "warning"});   // the other card is off meanwhile too, and says so
+        setMsg(wait, {text: WAITING, tone: "warning"});   // (the other cards are off meanwhile too, and say so: see said())
         var heard = function (res) {
           if (!alive) return;
-          var om = other === "order" ? msgs.order : msgs.enable;
-          if (om !== null && om.text === WAITING_OTHER) setMsg(other, null);
           setMsg(wait, {text: res === null ? UNSHOWN : res.text, tone: res === null ? "warning" : res.tone});   // (the toast was said once, by the page that sent it)
           paint();
           if (res !== null && res.reread === true) return readBoth().then(function () { paint(); });

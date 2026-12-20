@@ -96,7 +96,7 @@ class World:
     """One state folder, one `App` over a real saved `.env`, one fixed clock. `env=None` makes the `.env` an unreadable folder."""
 
     def __init__(self, root: Path, name: str, env: str | None = None, *, halted: bool = False, halt_by: str = "dashboard", offline: bool = False, approvals: bool = True, real: bool = False,
-                 scorecard: dict[str, Any] = GREEN, live_enabled: bool = False, budget: dict[str, Any] | None = None, **settings: Any):
+                 scorecard: dict[str, Any] = GREEN, live_enabled: bool = False, budget: dict[str, Any] | None = None, ledger: dict[str, Any] | None = None, **settings: Any):
         self.dir = root / name
         self.now = NOW
         self.real = real
@@ -112,7 +112,7 @@ class World:
             self.env_path.write_text(env if env else env_text(), encoding="utf-8")
         _write(self.sd / "live_approval.json", {"live_enabled": live_enabled})
         _write(self.sd / lo.BUDGET_FILE, budget if budget is not None else {"budget": 20000, "max_order_pct": 5})
-        _write(self.sd / lo.OFFERS_FILE, {"offers": {}})
+        _write(self.sd / lo.OFFERS_FILE, {"offers": {}, **({"ledger": {"dry": ledger}} if ledger else {})})   # (`ledger`: what the practice account holds, so the engine reports something at work)
         st = State(self.sd / "state.json")
         st.save(fresh_keys=())
         hol = NSEHolidays(cache_dir=self.sd / "cache")
@@ -238,6 +238,10 @@ def build(root: Path) -> dict[str, Any]:
     dm = w()
     (dm.sd / lo.BUDGET_FILE).write_bytes(b"{not json")
     out["appr_damaged_budget"] = dm.approvals()
+    out["appr_in_use"] = w(ledger={"SAMPLE-A": {"qty": 3, "cost": 4500}}).approvals()   # money at work: the engine's own "used" and "remaining"
+    do = w()
+    (do.sd / lo.OFFERS_FILE).write_bytes(b"{not json")
+    out["appr_damaged_offers"] = do.approvals()   # the offers book cannot be read: the engine's own approvals_error
 
     # -- the answers: one request each, through the real handler, on a folder of its own ---------------------------------------------------------------
     out["save_ok"] = w().post("/api/settings", {"telegram_alerts": False})

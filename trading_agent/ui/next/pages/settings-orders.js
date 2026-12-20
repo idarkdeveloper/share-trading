@@ -1,10 +1,13 @@
-// The Order mode card and the Enable real orders card of Settings (stage 9, part C): their fixed markup, what each card shows from the engine's own answers (through the settings model), and
+// The Order mode card, the Enable real orders card and the Budget and per-order limit card of Settings (stage 9, part C): their fixed markup, what each card shows from the engine's own answers (through the settings model), and
 // the confirmation each press opens. This file sends nothing and reads nothing: settings.js makes the reads and the one guarded send. Rules this file keeps:
 //  - the markup written here is fixed text and numbers only; every engine text (a note, a criterion, a reason, an answer) is set with textContent on an element found by its role, so markup in
 //    an engine text is only ever text;
 //  - the box of every confirmation starts empty: an option has no value, no default and no placeholder; the word to type is the model's own, and nothing here ever says the word was typed
 //    (settings.js sends a word only after the dialog confirmed);
 //  - no control for the setting that lets the agent place real orders: its row is read-only text from the engine's flags, with how it is changed on the server;
+//  - the Budget card's two boxes are the only boxes of the page: each starts empty, is read (never kept) when a Save is pressed, and each Save sends only its own limit; the word RAISE is asked only in a
+//    confirmation (the model's own word, an empty box there), never stored, and a raise is never sent without it; whether a change is a raise is the engine's own figure against what was typed, and a
+//    current figure that is not known sends nothing;
 //  - nothing says "Paper trading only": the automatic option says what the engine's flags say (and "not known" when they do not).
 // ctx = {state, approvals, stopView, picked, busy, msgs: {order, enable}, errors: {state, approvals}, now}: the engine's last answers, the shell's view of the stop (stopView), what the person picked, which
 // job is out, the last words of each card, and why a read failed (null when it did not).
@@ -18,7 +21,7 @@
   //#endregion registration
   var F = link("Format", "../components/format.js"), Sec = link("Section", "../components/section.js"), M = link("SettingsModel", "./settings-model.js");
 
-  var ORDER = "st-order", ENABLE = "st-enable";
+  var ORDER = "st-order", ENABLE = "st-enable", BUDGET = "st-budget";
   var NA = F.NA;
   var AFTER = "After this, Place sends real orders to Groww, still only after your Review and Place.";
   var REAL_BODY = "The agent will place REAL orders on Groww by itself, without asking you, until you switch this off. The watch service starts doing it at its next start.";
@@ -52,7 +55,29 @@
       '<button type="button" class="st-back" data-action="disable">Back to the practice run</button></div>' +
       '</div><p class="st-msg" data-role="enable-message"></p>';
   }
+  // one box of the Budget card: its label, the engine's figure beside it, the box (empty, text, no placeholder), what is wrong with what was typed, and its own Save
+  function boxHtml(field, label, mode, save, saveLabel) {
+    return '<div class="st-field"><label class="st-label" for="st-box-' + field + '">' + label + '</label><p class="st-now" data-role="' + field + '-now"></p>' +
+      '<input type="text" class="st-input" id="st-box-' + field + '" data-field="' + field + '" inputmode="' + mode + '" autocomplete="off" maxlength="20">' +
+      '<p class="st-check" data-role="' + field + '-check"></p>' +
+      '<div class="st-actions"><button type="button" class="st-save" data-action="' + save + '">' + saveLabel + '</button></div></div>';
+  }
+  function waitHtml(role, cancel) {
+    return '<div class="st-wait"><p class="st-note" data-role="' + role + '"></p><button type="button" class="st-back" data-action="' + cancel + '" hidden>Cancel the waiting raise</button></div>';
+  }
+  function budgetBody() {
+    return '<p class="st-fail" data-role="budget-error" hidden></p><button type="button" class="st-retry" data-retry="st-budget" hidden>Try again</button>' +
+      '<div data-role="budget-live">' +
+      '<p class="st-lead" data-role="budget-line"></p>' +
+      '<p class="st-why" data-role="budget-why"></p><p class="st-why" data-role="budget-buysoff"></p><p class="st-why" data-role="budget-approvalserror"></p><p class="st-why" data-role="budget-lock"></p>' +
+      '<ul class="st-notes" data-role="budget-notes"></ul>' +
+      waitHtml("budget-pending", "budget-cancel") + waitHtml("max-pending", "max-cancel") +
+      boxHtml("budget", "New budget, in whole rupees (for example 1,00,000)", "numeric", "budget-save", "Save budget") +
+      boxHtml("pct", "New per-order limit, as a percent of the budget (above 0, at most " + F.number(M.PCT_CAP) + ")", "decimal", "max-save", "Save per-order limit") +
+      '</div><p class="st-msg" data-role="budget-message"></p>';
+  }
   function cardHtml(id) {
+    if (id === BUDGET) return Sec.html({id: BUDGET, title: "Budget and per-order limit", state: "ready", body: budgetBody()});
     if (id === ORDER) return Sec.html({id: ORDER, title: "Order mode", state: "ready", body: orderBody()});
     if (id === ENABLE) return Sec.html({id: ENABLE, title: "Enable real orders", state: "ready", body: enableBody()});
     return "";
@@ -94,6 +119,27 @@
   function enableSig(ec, ctx) { return JSON.stringify([ec.state, ec.canEnable, ec.canDisable, ec.why, ec.criteria.map(function (c) { return c.ok; }), stoppedNow(ctx), budgetShown(ctx)]); }
   // the engine's own budget figure, as the Enable dialog shows it: part of what was shown, so part of what is compared (never calculated here)
   function budgetShown(ctx) { var a = ctx.approvals; return a !== null && typeof a === "object" && a.budget !== null && typeof a.budget === "object" ? a.budget.budget : null; }
+
+  // ---- the budget card: the same engine answers, read the same way each time ------------------------------------------------------------------------------
+  // the stop as this card counts it: the fresh state's own stop record and the shell's view both count (a stop in either one stops a raise); a state that was read but says nothing about a stop is "not known";
+  // a state that was not read changes nothing (the shell's view goes on alone). Lowering and cancelling are never locked by any of it.
+  function budgetView(ctx) {
+    if (!isObj(ctx.state)) return ctx.stopView;
+    var s = M.stopState(ctx.state, ctx.stopView);
+    return s === "stopped" ? {known: true, halted: true} : s === "running" ? {known: true, halted: false} : {known: false, halted: false};
+  }
+  function typedOf(root) {
+    var b = root.querySelector('[data-field="budget"]'), p = root.querySelector('[data-field="pct"]');
+    return {budget: b !== null && typeof b.value === "string" ? b.value : "", pct: p !== null && typeof p.value === "string" ? p.value : ""};
+  }
+  function clearBox(root, field) { var n = root.querySelector('[data-field="' + (field === "pct" ? "pct" : "budget") + '"]'); if (n !== null) n.value = ""; }
+  function budgetModel(ctx) { return M.budgetCard(ctx.approvals, budgetView(ctx), ctx.typed, ctx.now); }
+  // everything the card shows (the engine's figures, its notes and words, the raw budget block with its waiting raises and their times, both stops) plus what the press in question is about (its own check, or the cancel)
+  function budgetSig(bm, ctx, about) {
+    var a = isObj(ctx.approvals) ? ctx.approvals : {}, v = isObj(ctx.stopView) ? [ctx.stopView.known, ctx.stopView.halted] : null;
+    return JSON.stringify([bm.available, bm.why, bm.budget, bm.maxOrder, bm.pct, bm.used, bm.remaining, bm.pending, bm.pendingMaxOrder, bm.notes, bm.buysOff, bm.error, bm.raiseLocks, bm.cancelRaise, bm.cancelMaxOrderRaise,
+      [a.on, a.budget, a.used, a.remaining, a.buys_off, a.approvals_error], v, M.stopState(ctx.state, ctx.stopView), budgetView(ctx), about]);
+  }
 
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : "Not known"; }
   function autoNow(current) { return current === "auto" ? "On" : current === "recommend" ? "Off" : current === "mixed" ? "On for some machines, off for others" : "Not known"; }
@@ -150,6 +196,37 @@
     setOff(back, ctx.busy !== null);
   }
 
+  function paintBudget(root, ctx) {
+    var ready = isObj(ctx.approvals);
+    paintGate(root, "budget", ready, ctx.errors.approvals);
+    paintMessage(root, "budget-message", ctx.msgs.budget);
+    if (!ready) return;
+    var bm = budgetModel(ctx), off = ctx.busy !== null, ok = bm.available === true;
+    setText(root, "budget-line", ok ? "At work " + bm.used + " of a " + bm.budget + " budget · " + bm.remaining + " free · one order at most " + bm.maxOrder + " (" + bm.pct + ")" : "");
+    setText(root, "budget-why", bm.why);
+    setText(root, "budget-buysoff", bm.buysOff !== null && bm.buysOff !== bm.why ? bm.buysOff : "");
+    setText(root, "budget-approvalserror", bm.error !== null ? bm.error : "");
+    setText(root, "budget-lock", ok ? [bm.raiseLocks.budget, bm.raiseLocks.maxOrder].filter(function (w) { return w !== null; }).join(" ") : "");
+    var el = one(root, "budget-notes");
+    if (el) {
+      el.innerHTML = bm.notes.map(function () { return '<li class="st-note" data-role="note"></li>'; }).join("");   // (fixed markup only: one empty row for each note; the engine's words are put in below)
+      var q = bm.notes.slice();
+      el.querySelectorAll("li").forEach(function (li) { var t = q.shift(); if (t !== undefined) li.textContent = t; });
+    }
+    setText(root, "budget-pending", bm.pending !== null ? bm.pending : "");
+    setText(root, "max-pending", bm.pendingMaxOrder !== null ? bm.pendingMaxOrder : "");
+    var cb = root.querySelector('[data-action="budget-cancel"]'), cm = root.querySelector('[data-action="max-cancel"]');
+    setHidden(cb, !(bm.cancelRaise === true)); setOff(cb, off || bm.cancelAmount === null);
+    setHidden(cm, !(bm.cancelMaxOrderRaise === true)); setOff(cm, off || bm.cancelPct === null);
+    setText(root, "budget-now", ok ? "Now " + bm.budget : "");
+    setText(root, "pct-now", ok ? "Now " + bm.pct : "");
+    setText(root, "budget-check", bm.budgetCheck.message);
+    setText(root, "pct-check", bm.pctCheck.message);
+    root.querySelectorAll("[data-field]").forEach(function (b) { setOff(b, off || !ok); });
+    setOff(root.querySelector('[data-action="budget-save"]'), off || !ok || bm.budgetCheck.ok !== true);
+    setOff(root.querySelector('[data-action="max-save"]'), off || !ok || bm.pctCheck.ok !== true);
+  }
+
   // ---- the confirmations ------------------------------------------------------------------------------------------------------------------------------------
   // The options handed to the dialog. There is never a value, a default or a placeholder for the box: the dialog's box is always empty. Stop stays reachable inside it (no 'emergency' option is given).
   function orderAsk(om, stopView) {
@@ -174,6 +251,32 @@
     return {title: "Back to the practice run?", body: dlg.body, rows: [{label: "Mode now", value: ec.state === "live" ? "Real orders" : NA}], typed: null, confirmLabel: "Back to the practice run"};
   }
 
-  publish("SettingsOrders", Object.freeze({ORDER: ORDER, ENABLE: ENABLE, cardHtml: cardHtml, paintOrder: paintOrder, paintEnable: paintEnable, orderModel: orderModel, enableModel: enableModel,
+  // The Budget card's confirmations. A raise asks the model's own word in a box that starts empty; a lowering and a cancel are plain. Every one of them is built from the figures the card showed (never calculated).
+  function limitRows(now, next, what) { return [{label: "Now", value: now}, {label: what, value: next}]; }
+  function budgetAsk(bm, ctx) {
+    var c = bm.budgetCheck, next = c.amount === null ? NA : F.inr(c.amount);
+    if (c.raise === true) {
+      var dlg = M.dialogFor("raise-budget", budgetView(ctx));
+      return {title: "Raise the budget?", body: "The most real money the offers may have at work rises to " + next + ". It takes effect 10 minutes after you confirm.", rows: limitRows(bm.budget, next, "New budget"), typed: dlg.typed, confirmLabel: "Raise the budget"};
+    }
+    return {title: "Lower the budget?", body: "The most real money the offers may have at work becomes " + next + ". It takes effect at once.", rows: limitRows(bm.budget, next, "New budget"), typed: null, confirmLabel: "Lower the budget"};
+  }
+  function maxAsk(bm, ctx) {
+    var c = bm.pctCheck, next = c.pct === null ? NA : F.number(c.pct) + "%";
+    if (c.raise === true) {
+      var dlg = M.dialogFor("raise-max-order", budgetView(ctx));
+      return {title: "Raise the per-order limit?", body: "One order may then be up to " + next + " of the budget. It takes effect 10 minutes after you confirm.", rows: limitRows(bm.pct, next, "New limit"), typed: dlg.typed, confirmLabel: "Raise the limit"};
+    }
+    return {title: "Lower the per-order limit?", body: "One order may then be up to " + next + " of the budget. It takes effect at once.", rows: limitRows(bm.pct, next, "New limit"), typed: null, confirmLabel: "Lower the limit"};
+  }
+  function cancelBudgetAsk(bm) {
+    return {title: "Cancel the waiting raise?", body: "The raise of the budget will not happen. The budget stays " + bm.budget + ".", rows: [{label: "Waiting raise", value: bm.pending === null ? NA : bm.pending}], typed: null, confirmLabel: "Yes, cancel the raise"};
+  }
+  function cancelMaxAsk(bm) {
+    return {title: "Cancel the waiting raise?", body: "The raise of the per-order limit will not happen. The limit stays " + bm.pct + " of the budget.", rows: [{label: "Waiting raise", value: bm.pendingMaxOrder === null ? NA : bm.pendingMaxOrder}], typed: null, confirmLabel: "Yes, cancel the raise"};
+  }
+
+  publish("SettingsOrders", Object.freeze({BUDGET: BUDGET, paintBudget: paintBudget, budgetModel: budgetModel, budgetSig: budgetSig, typedOf: typedOf, clearBox: clearBox, budgetAsk: budgetAsk, maxAsk: maxAsk,
+    cancelBudgetAsk: cancelBudgetAsk, cancelMaxAsk: cancelMaxAsk, ORDER: ORDER, ENABLE: ENABLE, cardHtml: cardHtml, paintOrder: paintOrder, paintEnable: paintEnable, orderModel: orderModel, enableModel: enableModel,
     orderSig: orderSig, enableSig: enableSig, orderAsk: orderAsk, enableAsk: enableAsk, disableAsk: disableAsk}));
 })();

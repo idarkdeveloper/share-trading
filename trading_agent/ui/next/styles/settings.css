@@ -53,3 +53,18 @@
 .st-cname { font-weight: 600; overflow-wrap: anywhere; }
 .st-cword { font-size: 12px; font-weight: 600; margin-left: auto; }
 .st-ctext { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* the Budget and per-order limit card: two boxes side by side when there is room, each with its own label, the engine's figure, what is wrong with what was typed, and its own Save; a waiting raise with its cancel */
+.st-notes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.st-notes:empty { display: none; }
+.st-notes .st-note { margin: 0; overflow-wrap: anywhere; }
+.st-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.st-wait .st-note { margin: 0; flex: 1 1 260px; }
+.st-field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
+.st-label { font-weight: 600; overflow-wrap: anywhere; }
+.st-now { margin: 0; color: var(--muted); font-size: 12px; }
+.st-input { min-height: 44px; min-width: 44px; width: 100%; max-width: 280px; padding: 0 10px; font: inherit; font-size: 14px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.st-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-input:disabled { color: var(--muted); border-style: dashed; cursor: not-allowed; }
+.st-check { margin: 0; min-height: 1.45em; color: var(--warning); overflow-wrap: anywhere; }
+.st-field .st-actions { margin: 4px 0 0; }
