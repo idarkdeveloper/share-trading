@@ -145,8 +145,8 @@
   function clearBox(root, field) { var n = root.querySelector('[data-field="' + (field === "pct" ? "pct" : "budget") + '"]'); if (n !== null) n.value = ""; }
   function budgetModel(ctx) { return M.budgetCard(ctx.approvals, budgetView(ctx), ctx.typed, ctx.now, isObj(ctx.state) ? null : STATE_OFF); }
   // everything the card shows (the engine's figures, its notes and words, the raw budget block with its waiting raises and their times, both stops) plus what the press in question is about (its own check, or the cancel)
-  function budgetSig(bm, ctx, about) {
-    var a = isObj(ctx.approvals) ? ctx.approvals : {}, v = isObj(ctx.stopView) ? [ctx.stopView.known, ctx.stopView.halted] : null, raise = Array.isArray(about) && isObj(about[1]) && about[1].raise === true;
+  function budgetSig(bm, ctx, about, raising) {
+    var a = isObj(ctx.approvals) ? ctx.approvals : {}, v = isObj(ctx.stopView) ? [ctx.stopView.known, ctx.stopView.halted] : null, raise = raising === true;
     // the stop (and the locks it makes) is part of what a RAISE was shown with, in full. A lowering or a cancel is allowed whatever the stop, and whether the state was read: only a stop that APPEARS (a changed card) is compared,
     // so a state that cannot be read at that moment (which can only make the stop "not known") never holds back the safer change
     var stop = raise ? [bm.raiseLocks, v, M.stopState(ctx.state, ctx.stopView), budgetView(ctx)] : M.stopState(ctx.state, ctx.stopView) === "stopped";

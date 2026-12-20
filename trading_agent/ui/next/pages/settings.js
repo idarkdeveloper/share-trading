@@ -229,12 +229,12 @@
       }},
       budget: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-save"]', box: "budget", needs: {approvals: true}, build: function (c) {
         var bm = Orders.budgetModel(c), ck = bm.budgetCheck, ok = bm.available === true && ck.ok === true;
-        return {can: ok, needsState: ck.raise === true, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new budget first." : bm.why, sig: Orders.budgetSig(bm, c, ["budget", ck]), ask: ok ? Orders.budgetAsk(bm, c) : null,
+        return {can: ok, needsState: ck.raise === true, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new budget first." : bm.why, sig: Orders.budgetSig(bm, c, ["budget", ck], ck.raise === true), ask: ok ? Orders.budgetAsk(bm, c) : null,
           send: function (typed) { return ck.raise !== true ? Settings.budget(ck.amount) : typed ? Settings.budget(ck.amount, {raise: true}) : refused(); }};   // a raise goes only with the word typed in the confirmation
       }},
       maxorder: {card: "budget", section: Orders.BUDGET, starter: '[data-action="max-save"]', box: "pct", needs: {approvals: true}, build: function (c) {
         var bm = Orders.budgetModel(c), ck = bm.pctCheck, ok = bm.available === true && ck.ok === true;
-        return {can: ok, needsState: ck.raise === true, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new per-order limit first." : bm.why, sig: Orders.budgetSig(bm, c, ["pct", ck]), ask: ok ? Orders.maxAsk(bm, c) : null,
+        return {can: ok, needsState: ck.raise === true, why: ck.message !== "" ? ck.message : bm.available === true ? "enter the new per-order limit first." : bm.why, sig: Orders.budgetSig(bm, c, ["pct", ck], ck.raise === true), ask: ok ? Orders.maxAsk(bm, c) : null,
           send: function (typed) { return ck.raise !== true ? Settings.maxOrder(ck.pct) : typed ? Settings.maxOrder(ck.pct, {raise: true}) : refused(); }};
       }},
       budgetCancel: {card: "budget", section: Orders.BUDGET, starter: '[data-action="budget-cancel"]', needs: {approvals: true}, build: function (c) {

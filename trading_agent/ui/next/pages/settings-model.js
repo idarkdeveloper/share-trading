@@ -174,7 +174,7 @@
   function inrText(v) {
     if (!isNum(v) || Math.abs(v) > Number.MAX_SAFE_INTEGER) return NA;
     if (twoDecimals(Math.abs(v))) return F.inr(v);
-    return (v < 0 ? F.number(-1).charAt(0) : "") + "\u20b9" + exactNumber(Math.abs(v));
+    return (v < 0 ? F.number(-1).charAt(0) : "") + "₹" + exactNumber(Math.abs(v));
   }
   // the engine's own highest figure for one order, as a percent of the budget (live_offers.HARD_MAX_ORDER_PCT; the engine does not send it, a test compares this number with the engine's). The engine judges every request anyway.
   var PCT_CAP = 20;
