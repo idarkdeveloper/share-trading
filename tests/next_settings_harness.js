@@ -3302,6 +3302,16 @@ check("FINAL 5 tools: the help line and the Run dialog say only that a failed ch
   }
   const ok = pageRig({state: "state_plain", integ: "integ_passed"}); await ok.render(); assert.ok(/no pause of new buys/i.test(ok.text(RESULT)) || !/paused/.test(ok.text('[data-role="run-buys"]')), "the card's result line is not contradicted"); ok.leave();
 });
+
+// ---- FINAL 6: the Enable signature holds every text of the scorecard that the card shows ----
+check("FINAL 6 enable: a criterion's name, value or note that changes between the reads sends nothing (before and after the confirmation); an unchanged scorecard still sends once", async () => {
+  for (const field of ["name", "text"]) for (const when of ["before", "after"]) {
+    const r = pageRig({approvals: "appr_dry_green", answers: [() => { if (when === "after") r.eng.approvals.scorecard.criteria[0][field] = "Changed words (invented)"; return true; }], answer: () => ({live_enabled: true, mode: "live"})}); await r.render();
+    if (when === "before") { const real = r.deps.readApprovals; let on = false; r.deps.readApprovals = () => { if (on) r.eng.approvals.scorecard.criteria[0][field] = "Changed words (invented)"; return real(); }; r.page.leave(); r.page = SettingsPage.create(r.deps); await r.render(); on = true; }
+    await r.click(FEN); assert.strictEqual(r.sent.length, 0, field + " " + when); assert.ok(/^Nothing was sent: the engine's settings changed while you looked/.test(r.msg("enable")), field + " " + when + ": " + r.msg("enable")); r.leave();
+  }
+  const same = pageRig({approvals: "appr_dry_green", answers: [true], answer: () => ({live_enabled: true, mode: "live"})}); await same.render(); await same.click(FEN); assert.strictEqual(same.sent.length, 1); same.leave();
+});
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
   let inputCopies = {timeCases: [], investorCases: []};

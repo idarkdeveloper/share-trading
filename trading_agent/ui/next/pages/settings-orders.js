@@ -124,7 +124,7 @@
   // what a card showed, as a text: two readings with the same text would have shown the person the same thing and the same buttons
   // (Recommendations only is the safer change and opens no dialog: what it needs is only what it sends, so a state that cannot be read at that moment does not change what was shown)
   function orderSig(om) { return om.picked === "recommend" ? JSON.stringify(["recommend", om.changes]) : JSON.stringify([om.current, om.picked, om.real, om.needsReal, om.canSave, om.disabled.auto, om.changes]); }
-  function enableSig(ec, ctx) { return JSON.stringify([ec.state, ec.canEnable, ec.canDisable, ec.why, ec.criteria.map(function (c) { return c.ok; }), stoppedNow(ctx), budgetShown(ctx)]); }
+  function enableSig(ec, ctx) { return JSON.stringify([ec.state, ec.canEnable, ec.canDisable, ec.why, ec.criteria.map(function (c) { return [c.name, c.ok, c.word, c.text]; }), stoppedNow(ctx), budgetShown(ctx)]); }
   // Back to the practice run is the safer change: what it shows is the mode and its button
   function disableSig(ec) { return JSON.stringify([ec.state, ec.canDisable]); }
   // the engine's own budget figure, as the Enable dialog shows it: part of what was shown, so part of what is compared (never calculated here)
