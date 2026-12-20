@@ -3259,6 +3259,25 @@ check("FINAL 2 page: a lowering is sent even when the file becomes unreadable wh
   assert.strictEqual(r.sent.length, 1, "the safer change is not held back"); r.leave();
 });
 
+
+// ---- FINAL 3: "being sent" is said only while a request is out; an open confirmation says to finish it ----
+const FINISH_FIRST = "Finish the open confirmation first.", BEING_SENT = "Another change is still being sent. Wait for the answer.";
+check("FINAL 3 words: while only a confirmation is open the other cards say to finish it, never that a change is being sent; while a request is out they say it is being sent", async () => {
+  const cards = ["order", "enable", "budget", "safeguards", "alerts", "watch", "emails", "checks", "run", "forget"];
+  const r = pageRig({state: "state_plain", approvals: "appr_dry_green", answers: [true]}); r.held.ask = {}; await r.render(); await r.click(swb("telegram_commands", "on")); r.q(SAVES.alerts).click(); await settle();
+  assert.strictEqual(r.asks.length, 1, "the confirmation is open");
+  for (const c of cards.filter((k) => k !== "alerts")) assert.strictEqual(r.msg(c), FINISH_FIRST, c);
+  assert.ok(!r.all().includes("being sent"), "no request is out, so nothing says one is being sent"); assert.strictEqual(r.sent.length, 0);
+  assert.ok(r.q('[data-action="enable"]').disabled, "the other cards are still held off");
+  r.held.ask.release(true); await settle(); r.leave();
+  const s = pageRig({state: "state_plain", answers: [true]}); s.held.send = {}; await s.render(); await typeIn(s, fld(AL, "email"), "a@example.com"); await s.click(SAVES.alerts);
+  assert.strictEqual(s.sent.length, 1); for (const c of cards.filter((k) => k !== "alerts")) assert.strictEqual(s.msg(c), BEING_SENT, c);
+  s.held.send.release(); await settle(); s.leave();
+});
+check("FINAL 3 words: a cancelled confirmation leaves no 'finish' words behind", async () => {
+  const r = pageRig({state: "state_plain", answers: [false]}); await r.render(); await r.click(swb("telegram_commands", "on")); await r.click(SAVES.alerts);
+  for (const c of ["order", "enable", "budget", "run"]) assert.notStrictEqual(r.msg(c), FINISH_FIRST, c); assert.strictEqual(r.msg("alerts"), "Nothing was sent."); r.leave();
+});
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
   let inputCopies = {timeCases: [], investorCases: []};

@@ -81,6 +81,8 @@
   function setMark(o, card, m) { o.list = o.list.filter(function (x) { return x.card !== card; }); if (m !== null) o.list.push({card: card, mark: m}); }
   var WAITING = "A change is still being sent. Wait for the answer.";
   var WAITING_OTHER = "Another change is still being sent. Wait for the answer.";
+  var FINISH_FIRST = "Finish the open confirmation first.";   // a confirmation is open and no request is out
+  var CHECKING_OTHER = "Another change is being checked. Wait a moment.";   // a press is reading the engine, before its confirmation or its request
   var UNSHOWN = "The answer could not be shown. The change may have been sent: reload the page to see what the engine says.";
   var UNCHECKED = "Nothing was sent: the page could not check the change. Reload the page.";
   var SECRETS_CLEARED = "What you typed in the secret boxes was cleared. Type it again if you still want it saved.";
@@ -101,7 +103,8 @@
     function busyNow() { return busy !== null ? busy : outCard(); }
     // what each card says: its own last words, or (while a request of another card is out) that another change is being sent, whichever page sent it
     function said() {
-      var w = busyNow(), other = {text: WAITING_OTHER, tone: "warning"};
+      // "being sent" is said only while a request mark is up (this page's or another page's); an open confirmation says to finish it; a press that is still reading the engine says it is being checked
+      var w = busyNow(), other = {text: outCard() !== null ? WAITING_OTHER : asking ? FINISH_FIRST : CHECKING_OTHER, tone: "warning"};
       return {order: w !== null && w !== "order" ? other : msgs.order, enable: w !== null && w !== "enable" ? other : msgs.enable, budget: w !== null && w !== "budget" ? other : msgs.budget, safeguards: w !== null && w !== "safeguards" ? other : msgs.safeguards,
         alerts: w !== null && w !== "alerts" ? other : msgs.alerts, watch: w !== null && w !== "watch" ? other : msgs.watch, emails: w !== null && w !== "emails" ? other : msgs.emails,
         checks: w !== null && w !== "checks" ? other : msgs.checks, run: w !== null && w !== "run" ? other : msgs.run, forget: w !== null && w !== "forget" ? other : msgs.forget};
@@ -242,6 +245,7 @@
           asking = false; asked = job;
           if (!live()) return null;
           if (said === null) { stop(job, forget(job, "Nothing was sent."), "none"); return null; }
+          paint();   // (the confirmation is closed: the other cards no longer say to finish it)
           return fresh(job, a.needsState).then(function (ok2) {
             if (!live()) return null;
             if (ok2 !== "ok") { stop(job, forget(job, ok2 === "state" ? "Nothing was sent: " + Orders.STATE_OFF : "Nothing was sent: the engine could not be read after the confirmation. Use Try again on the card."), "warning"); return null; }
@@ -273,6 +277,7 @@
       var marks = out(deps.Settings), card = job.card, mark = {listeners: []}, over = false, p;
       if (marks.list.length > 0) { stop(job, "Nothing was sent: another change is still being sent. Wait for its answer.", "warning"); return null; }   // one request at a time, whoever asks
       setMark(marks, card, mark);
+      try { paint(); } catch (e) { /* the other cards say a change is being sent; if that cannot be drawn now it is drawn with the answer */ }
       function release(res) {
         if (over) return;
         over = true;
