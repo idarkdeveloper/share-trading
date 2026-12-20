@@ -254,7 +254,7 @@ def test_the_page_reads_a_typed_time_and_a_list_of_names_as_the_engine_does():
       1. digits that are not 0-9 in a time (the engine reads Arabic-Indic or full-width digits; the page refuses them), flagged `pageStricter: "digits"`;
       2. a comma inside a name (the page sends a comma list, so a comma would split the name), flagged `comma`;
       3. a character that cannot be seen, in a time, a name, an email or a secret: a control character (U+0000 to U+001F, U+007F to U+009F, a newline only where it ends an investors line), U+FEFF,
-         U+200B to U+200F, U+2028 to U+202F, U+2060. The engine strips some of these (the control characters and U+0085, U+2028 to U+202F, as white space), keeps others inside a name (U+200B, U+FEFF,
+         U+200B to U+200F, U+2028 to U+202F, U+2060, U+00AD, U+180E, U+2061 to U+2064, U+FE00 to U+FE0F, U+3164, U+115F, U+1160, U+E0000 to U+E007F (a tab is white space to the engine and to the page in a time and in a list of names; the email and the secrets still refuse it). The engine strips some of these (the control characters and U+0085, U+2028 to U+202F, as white space), keeps others inside a name (U+200B, U+FEFF,
          U+2060, U+007F) and refuses others in a time; a browser trims U+FEFF and does not trim U+0085 or U+001C to U+001F. The two readings differ, so the page refuses the text and sends nothing:
          flagged `pageStricter: "invisible"` (times) or `invisible` (names). The email and the secrets have no engine parser to compare with (the engine saves what it is given); the page refuses them the same way."""
     from trading_agent.config import MAX_INVESTORS, parse_hhmm, parse_investors
@@ -275,17 +275,17 @@ def test_the_page_reads_a_typed_time_and_a_list_of_names_as_the_engine_does():
             assert any(ord(ch) > 127 and ch.isdigit() for ch in case["text"]), "flagged only for digits that are not 0-9: " + repr(case["text"])
         elif kind == "invisible":
             assert page["page"] is None, case["text"]
-            assert any(_unseen(ch) for ch in case["text"]), "flagged only for a character that cannot be seen: " + repr(case["text"])
+            assert any(_unseen(ch, tab_ok=True) for ch in case["text"]), "flagged only for a character that cannot be seen: " + repr(case["text"])
         else:
             assert page["page"] == engine, (case["text"], page["page"], engine)
-            assert not any(_unseen(ch) for ch in case["text"]), "an unflagged case holds no character that cannot be seen: " + repr(case["text"])
+            assert not any(_unseen(ch, tab_ok=True) for ch in case["text"]), "an unflagged case holds no character that cannot be seen: " + repr(case["text"])
     assert sum(1 for c in cases["times"] if c.get("pageStricter") == "invisible" and _engine_reads_time(c["text"])) >= 4, "some of the unseen cases are ones the engine really does read: that is where the two differ"
     for case, page in zip(cases["investors"], out["investorCases"]):
         if case.get("invisible"):
             assert page["invisible"] is True and page["names"] == [] and page["tooMany"] is False and page["comma"] is False, case["text"]
-            assert any(_unseen(ch, newline_ok=True) for ch in case["text"]), "flagged only for a character that cannot be seen: " + repr(case["text"])
+            assert any(_unseen(ch, newline_ok=True, tab_ok=True) for ch in case["text"]), "flagged only for a character that cannot be seen: " + repr(case["text"])
             continue
-        assert page["invisible"] is False and not any(_unseen(ch, newline_ok=True) for ch in case["text"]), case["text"]
+        assert page["invisible"] is False and not any(_unseen(ch, newline_ok=True, tab_ok=True) for ch in case["text"]), case["text"]
         if case.get("comma"):
             assert page["comma"] is True, case["text"]
             continue
@@ -304,10 +304,11 @@ def test_the_page_reads_a_typed_time_and_a_list_of_names_as_the_engine_does():
     assert sum(1 for c in cases["investors"] if c.get("invisible")) >= 10
 
 
-def _unseen(ch, newline_ok=False):
-    """The characters the page refuses, written again here as numbers (the page's own list is in settings-model.js)."""
+def _unseen(ch, newline_ok=False, tab_ok=False):
+    """The characters the page refuses, written again here as numbers (the page's own list is in settings-model.js). A tab is white space to the engine, so a time and a list of names accept it (tab_ok)."""
     c = ord(ch)
-    return (c <= 31 and not (newline_ok and c == 10)) or 127 <= c <= 159 or c == 0xFEFF or 0x200B <= c <= 0x200F or 0x2028 <= c <= 0x202F or c == 0x2060
+    return ((c <= 31 and not (newline_ok and c == 10) and not (tab_ok and c == 9)) or 127 <= c <= 159 or c == 0xFEFF or 0x200B <= c <= 0x200F or 0x2028 <= c <= 0x202F or c == 0x2060
+            or c in (0x00AD, 0x180E, 0x3164, 0x115F, 0x1160) or 0x2061 <= c <= 0x2064 or 0xFE00 <= c <= 0xFE0F or 0xE0000 <= c <= 0xE007F)
 
 
 def _engine_reads_time(text):

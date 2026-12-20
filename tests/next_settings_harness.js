@@ -2710,10 +2710,14 @@ function installBrowserGlobals(r, spy) {
   global.window = win; global.self = win;
   return () => { for (const [k, d] of was) { if (d === undefined) delete global[k]; else Object.defineProperty(global, k, d); } };
 }
-// what cannot be seen: written here again, apart from the page's own code, as the person who made the rule wrote it (a control character but the newline, U+007F to U+009F, U+FEFF, U+200B to U+200F, U+2028 to U+202F, U+2060)
-const UNSEEN_CHARS = (c, newlineOk) => (c <= 31 && !(newlineOk && c === 10)) || (c >= 127 && c <= 159) || c === 0xFEFF || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || c === 0x2060;
+// what cannot be seen: written here again, apart from the page's own code, as the person who made the rule wrote it (a control character but the newline, U+007F to U+009F, U+FEFF, U+200B to U+200F, U+2028 to U+202F, U+2060,
+// U+00AD, U+180E, U+2061 to U+2064, U+FE00 to U+FE0F, U+3164, U+115F, U+1160 and the tag characters U+E0000 to U+E007F); a tab is white space to the engine, so a time and a list of names accept it (tabOk)
+const UNSEEN_CP = (c, newlineOk, tabOk) => (c <= 31 && !(newlineOk && c === 10) && !(tabOk && c === 9)) || (c >= 127 && c <= 159) || c === 0xFEFF || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || c === 0x2060
+  || c === 0xAD || c === 0x180E || c === 0x3164 || c === 0x115F || c === 0x1160 || (c >= 0x2061 && c <= 0x2064) || (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0000 && c <= 0xE007F);
+const UNSEEN_CHARS = UNSEEN_CP;
 const SAID_UNSEEN = "That text holds a character that cannot be seen. Type it again.";
-const SAMPLE_UNSEEN = ["\u0000", "\u0007", "\t", "\r", "\u001c", "\u001f", "\u007f", "\u0085", "\u009f", "\ufeff", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u2028", "\u2029", "\u202a", "\u202e", "\u202f", "\u2060"];
+const SAMPLE_UNSEEN = ["\u0000", "\u0007", "\r", "\u001c", "\u001f", "\u007f", "\u0085", "\u009f", "\ufeff", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u2028", "\u2029", "\u202a", "\u202e", "\u202f", "\u2060", "\u00ad", "\u180e", "\u2061", "\u2064", "\ufe00", "\ufe0f", "\u3164", "\u115f", "\u1160", "\udb40\udc00", "\udb40\udc41", "\udb40\udc7f"];
+const NOT_UNSEEN = ["\u00ac", "\u00ae", "\u180d", "\u180f", "\u2065", "\ufdff", "\ufe10", "\u3163", "\u3165", "\u115e", "\u1161", "\udb3f\udfff", "\udb40\udc80", "\ud83d\ude00", "\udb40", "\udc00"];   // (the last two are lone halves of a pair: not a tag character)
 check("T19 fixtures: the saved states, approvals and answers are there (a loop over an empty list would pass without looking at anything)", () => {
   assert.ok(STATES.length > 0 && APPROVALS.length > 0 && ANSWERS.length > 0, "the engine's fixture lists are empty");
 });
@@ -2721,13 +2725,18 @@ check("T19 unseen: for every one of the 65,536 UTF-16 units, the model says 'can
   let hits = 0;
   for (let c = 0; c < 65536; c++) {
     const ch = String.fromCharCode(c);
-    assert.strictEqual(M.unseen("a" + ch + "b"), UNSEEN_CHARS(c, false), "U+" + c.toString(16));
-    assert.strictEqual(M.unseen("a" + ch + "b", true), UNSEEN_CHARS(c, true), "newline-ok U+" + c.toString(16));
-    if (UNSEEN_CHARS(c, false)) hits++;
+    assert.strictEqual(M.unseen("a" + ch + "b"), UNSEEN_CHARS(c, false, false), "U+" + c.toString(16));
+    assert.strictEqual(M.unseen("a" + ch + "b", true), UNSEEN_CHARS(c, true, false), "newline-ok U+" + c.toString(16));
+    assert.strictEqual(M.unseen("a" + ch + "b", false, true), UNSEEN_CHARS(c, false, true), "tab-ok U+" + c.toString(16));
+    if (UNSEEN_CHARS(c, false, false)) hits++;
   }
-  assert.ok(hits > 60, "the sweep did look at the listed characters");
+  assert.ok(hits > 80, "the sweep did look at the listed characters");
+  // beyond the 16-bit units: every code point of the tag block (two units each) and the code points on either side of it, compared as code points
+  for (let cp = 0xDFFFF; cp <= 0xE0080; cp++) assert.strictEqual(M.unseen("a" + String.fromCodePoint(cp) + "b"), UNSEEN_CP(cp, false, false), "U+" + cp.toString(16));
+  for (const cp of [0x10000, 0x1F600, 0x10FFFF]) assert.strictEqual(M.unseen("a" + String.fromCodePoint(cp) + "b"), false, "U+" + cp.toString(16));
+  assert.strictEqual(M.unseen("\udb40"), false, "a lone high half is not a tag character"); assert.strictEqual(M.unseen("\udb40a\udc00"), false, "halves that are not a pair"); assert.strictEqual(M.unseen("a\udb40\udc00"), true); assert.strictEqual(M.unseen("\udc00\udb40"), false, "a pair the wrong way round");
   for (const v of [undefined, null, 5, {}, [], ""]) assert.strictEqual(M.unseen(v), false, String(v));
-  for (const ok of ["Plain text 09:00", "naïve café", "日本語", "a\u00a0b", "a\u2003b", "a\u00adb", "\ud83d\ude00"]) assert.strictEqual(M.unseen(ok), false, ok);
+  for (const ok of ["Plain text 09:00", "naïve café", "日本語", "a\u00a0b", "a\u2003b", "\ud83d\ude00"].concat(NOT_UNSEEN.map((x) => "a" + x + "b"))) assert.strictEqual(M.unseen(ok), false, ok);
 });
 check("T19 unseen: a time, a list of names, an email or a secret with one of them is a problem (the same plain words, once) and no change; the same box without it is as before", () => {
   const st = fx("state_plain");
@@ -2741,13 +2750,29 @@ check("T19 unseen: a time, a list of names, an email or a secret with one of the
   assert.strictEqual(M.timeOf("\ufeff09:00"), null, "a saved time is read the same way"); assert.strictEqual(M.investorList("A\u200bB").invisible, true); assert.deepStrictEqual(M.investorList("A\u200bB").names, []);
   const rem = M.alertsChanges(st, {webhook: "x\u200b", webhookRemove: true}); assert.deepStrictEqual([rem.changes, rem.problems], [{notify_webhook_url: ""}, []], "a secret that is being removed is not read, so what is in its box does not matter");
 });
+check("FIX tab: a tab is white space to the engine, so a typed time and a list of names accept it and the page sends what the engine would store; an email and a secret still refuse it", () => {
+  const st = fx("state_plain");
+  assert.deepStrictEqual(M.emailsChanges(st, {morning: "\t9:05\t", evening: " \t18:45"}).changes, {digest_morning: "09:05", digest_evening: "18:45"}); assert.deepStrictEqual(M.emailsChanges(st, {morning: "9:05\t"}).problems, []);
+  for (const t of ["09:\t30", "0\t9:30", "9\t:30"]) { const e = M.emailsChanges(st, {morning: t}); assert.deepStrictEqual([e.changes, e.problems, e.bad], [{}, ["Enter the morning time as hours and minutes, for example 09:00."], []], JSON.stringify(t)); }
+  assert.strictEqual(M.timeOf("\t09:30"), "09:30"); assert.strictEqual(M.timeOf("09:30\t\t"), "09:30"); assert.strictEqual(M.timeOf("09:\t30"), null);
+  const l = M.investorList("Sample\tOne\n\tSample  Two\t"); assert.deepStrictEqual([l.names, l.invisible, l.comma], [["Sample One", "Sample Two"], false, false]);
+  const w = M.watchChanges(st, {investors: "Sample\tNew\nSample One"}); assert.deepStrictEqual([w.changes, w.problems, w.bad], [{watch_investors: "Sample New,Sample One"}, [], []]);
+  const a = M.alertsChanges(st, {email: "a@example.com\t", token: "t\tt"}); assert.deepStrictEqual([a.changes, a.problems, a.bad], [{}, [SAID_UNSEEN], ["email", "token"]]);
+  for (const ch of NOT_UNSEEN) { const e = M.emailsChanges(st, {morning: "08:05" + ch}); assert.deepStrictEqual(e.bad, [], "not refused as unseen U+" + ch.codePointAt(0).toString(16)); assert.strictEqual(M.investorList("Sample" + ch + "One").invisible, false); }
+});
+check("FIX tab page: a tab in a typed time or a list of names raises no problem and the page sends what the engine would store; a tab in the email box is still refused", async () => {
+  const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render();
+  await typeIn(r, fld(WA, "investors"), "Sample One\nNew\tName\t"); assert.strictEqual(r.text('[data-role="watch-problems"]'), ""); assert.ok(!r.q(SAVES.watch).disabled); await r.click(SAVES.watch); assert.deepStrictEqual(saves(r), [{watch_investors: "Sample One,New Name"}]);
+  await typeIn(r, fld(EM, "morning"), "\t9:45\t"); assert.strictEqual(r.text('[data-role="emails-problems"]'), ""); await r.click(SAVES.emails); assert.deepStrictEqual(saves(r).slice(1), [{digest_morning: "09:45"}]);
+  await typeIn(r, fld(AL, "email"), "a@example.com\t"); assert.strictEqual(r.text('[data-role="alerts-problems"]'), SAID_UNSEEN); assert.ok(r.q(SAVES.alerts).disabled); r.leave();
+});
 check("T19 unseen: through the page, such a box shows the words once, marks its box, turns the card's Save off and sends nothing, whatever is pressed; fixing the text brings the Save back", async () => {
   const cases = [["alerts", AL, "email", SAVES.alerts, "a@example.com"], ["alerts", AL, "token", SAVES.alerts, "123456:sample"], ["alerts", AL, "webhook", SAVES.alerts, "https://hooks.example.invalid/x"], ["alerts", AL, "heartbeat", SAVES.alerts, "https://beat.example.invalid/x"],
     ["alerts", AL, "chat", SAVES.alerts, "12345"], ["watch", WA, "investors", SAVES.watch, "Sample One\nNew Name"], ["emails", EM, "morning", SAVES.emails, "08:30"], ["emails", EM, "evening", SAVES.emails, "16:30"]];
-  for (const [card, sec, name, save, good] of cases) for (const ch of ["\u200b", "\ufeff", "\u0085", "\t", "\u2028", "\u2060"]) {
+  for (const [card, sec, name, save, good] of cases) for (const ch of ["\u200b", "\ufeff", "\u0085", "\u00ad", "\u2028", "\u2060", "\ufe0f", "\udb40\udc41"]) {
     const r = pageRig({state: "state_plain", answer: () => body("save_ok")}); await r.render();
     const bad = name === "investors" ? "Sample One\nNew" + ch + "Name" : good.slice(0, 2) + ch + good.slice(2);
-    await typeIn(r, fld(sec, name), bad); const label = card + "." + name + " U+" + ch.charCodeAt(0).toString(16);
+    await typeIn(r, fld(sec, name), bad); const label = card + "." + name + " U+" + ch.codePointAt(0).toString(16);
     assert.strictEqual(r.text('[data-role="' + card + '-problems"]'), SAID_UNSEEN, label); assert.ok(r.q(save).disabled, label + ": Save is off"); assert.strictEqual(r.q(fld(sec, name)).getAttribute("aria-invalid"), "true", label);
     r.q(save).fire("click"); await settle(); assert.deepStrictEqual([r.sent.length, r.asks.length], [0, 0], label + ": nothing sent, nothing asked");
     await typeIn(r, fld(sec, name), good); assert.strictEqual(r.text('[data-role="' + card + '-problems"]'), "", label + " fixed"); assert.ok(!r.q(save).disabled, label + ": Save is back"); assert.notStrictEqual(r.q(fld(sec, name)).getAttribute("aria-invalid"), "true");

@@ -44,14 +44,20 @@
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : NA; }
   // a name the engine uses as a key of a save: lower-case letters, digits and underscores, and it must START with a lower-case letter (so no leading underscore: it can never be a prototype name)
   function keyName(v) { return typeof v === "string" && /^(?:[a-z])(?:[a-z0-9_])*$/.test(v) ? v : null; }
-  // A character a person cannot see, and the browser and the engine read differently: a control character (U+0000 to U+001F, and U+007F to U+009F), U+FEFF, U+200B to U+200F, U+2028 to U+202F and U+2060. The one
-  // newline that ends a line of the investors box is the only control character allowed (newlineOk). Written as numbers, never as the characters. A text that holds one is refused, not read and not changed.
+  // A character a person cannot see, and the browser and the engine read differently: a control character (U+0000 to U+001F, and U+007F to U+009F), U+00AD, U+180E, U+2061 to U+2064, U+FE00 to U+FE0F, U+3164,
+  // U+115F, U+1160, U+FEFF, U+200B to U+200F, U+2028 to U+202F, U+2060 and the tag characters U+E0000 to U+E007F (two UTF-16 units each: judged as code points). Written as numbers, never as the characters.
+  // Two control characters are allowed where they mean something: the newline that ends a line of the investors box (newlineOk) and the tab, which is white space to the engine (tabOk, for a time and a list of
+  // names; an email and a secret still refuse it). A text that holds one of the others is refused, not read and not changed.
   var UNSEEN = "That text holds a character that cannot be seen. Type it again.";
-  function unseen(v, newlineOk) {
+  function unseenCode(c) {
+    return c >= 127 && c <= 159 || c === 173 || c === 6158 || c === 4447 || c === 4448 || c === 12644 || c === 65279 || c >= 8203 && c <= 8207 || c >= 8232 && c <= 8239 || c === 8288 || c >= 8289 && c <= 8292 || c >= 65024 && c <= 65039 || c >= 917504 && c <= 917631;
+  }
+  function unseen(v, newlineOk, tabOk) {
     if (typeof v !== "string") return false;
     for (var i = 0; i < v.length; i++) {
-      var c = v.charCodeAt(i);
-      if ((c <= 31 && !(newlineOk === true && c === 10)) || (c >= 127 && c <= 159) || c === 65279 || (c >= 8203 && c <= 8207) || (c >= 8232 && c <= 8239) || c === 8288) return true;
+      var c = v.charCodeAt(i), d = i + 1 < v.length ? v.charCodeAt(i + 1) : 0;
+      if (c >= 55296 && c <= 56319 && d >= 56320 && d <= 57343) { c = (c - 55296) * 1024 + (d - 56320) + 65536; i++; }   // a pair of units is one code point
+      if ((c <= 31 && !(newlineOk === true && c === 10) && !(tabOk === true && c === 9)) || unseenCode(c)) return true;
     }
     return false;
   }
@@ -371,7 +377,7 @@
   // or its inner spaces from an earlier one is the same name, and the limit is judged on what is left. The page sends this list, joined by commas (so a comma inside a name is flagged, not sent).
   function investorList(v) {
     var names = [], seen = [], comma = false;
-    if (unseen(v, true)) return freeze({names: [], tooMany: false, comma: false, invisible: true});
+    if (unseen(v, true, true)) return freeze({names: [], tooMany: false, comma: false, invisible: true});
     (typeof v === "string" ? v : "").split(/[\r\n]+/).forEach(function (line) {
       var name = line.split(/\s+/).filter(function (x) { return x !== ""; }).join(" ");
       if (name.indexOf(",") >= 0) comma = true;
@@ -404,7 +410,7 @@
   // A time of day as the engine reads it (config.parse_hhmm): one or two digits, a colon, two digits, spaces around it allowed, hours up to 23 and minutes up to 59; written as HH:MM (what the
   // engine saves and reads back the same way). Anything else is null: the page asks for a better one and sends nothing.
   function timeOf(v) {
-    if (typeof v !== "string" || unseen(v)) return null;
+    if (typeof v !== "string" || unseen(v, false, true)) return null;
     var parts = v.trim().split(":");
     if (parts.length !== 2) return null;
     var h = parts.shift(), m = parts.shift();
@@ -423,7 +429,7 @@
   function emailTime(c, problems, bad, saved, entered, name, key) {
     var v = pull(entered, name);
     if (typeof v !== "string") return;
-    if (unseen(v)) { addOnce(problems, UNSEEN); bad.push(name); return; }
+    if (unseen(v, false, true)) { addOnce(problems, UNSEEN); bad.push(name); return; }
     var t = timeOf(v);
     if (t === null) problems.push("Enter the " + name + " time as hours and minutes, for example 09:00.");
     else if (t !== pull(saved, key)) put(c, key, t);
