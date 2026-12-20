@@ -3153,6 +3153,21 @@ check("FIX forget message: the success says everything the dialog says was delet
   assert.ok(!/history/i.test(O(raw.forget_ok.body).text));
 });
 
+const UNREAD_NOTE = "The result could not be read. Use Read the result again.";
+check("FIX R-run page: after a failed read of the result the card says plainly it could not be read, never says a check is running, and keeps Run off with the reason until a good read", async () => {
+  const bad = {status: 500, message: "The engine answered with an error (500)."};
+  const r = pageRig({state: "state_plain", integ: "integ_running", answers: [true], answer: tools19()}); await r.render(); assert.ok(r.q(RUN_BTN).disabled && /already running/i.test(r.text('[data-role="run-why"]')), "running is said while it is known");
+  r.eng.failInteg = bad; await r.tick(3000); assert.deepStrictEqual(r.timers(), [], "a failed read stops the poll");
+  const note = r.text('[data-role="integ-note"]'); assert.ok(note.startsWith(UNREAD_NOTE) && note.includes(bad.message), note);
+  assert.ok(r.q(RUN_BTN).disabled, "Run stays off on doubtful data"); assert.ok(/could not be read/.test(r.text('[data-role="run-why"]')) && /Read the result again/.test(r.text('[data-role="run-why"]')) && !/already running/i.test(r.text('[data-role="run-why"]')), r.text('[data-role="run-why"]'));
+  assert.strictEqual(r.text('[data-role="run-running"]'), "", "no claim that a check is running"); assert.ok(!/running/i.test(r.text(RESULT)), r.text(RESULT));
+  await r.click(RUN_BTN); assert.strictEqual(r.sent.length, 0, "an off Run sends nothing"); assert.strictEqual(r.asks.length, 0);
+  r.eng.failInteg = null; r.eng.integ = clone(raw.integ_passed); await r.click(READ_BTN); assert.ok(!r.q(RUN_BTN).disabled, "a good read brings Run back"); assert.strictEqual(r.text('[data-role="run-why"]'), ""); assert.strictEqual(r.text('[data-role="integ-note"]'), ""); r.leave();
+  const p = pageRig({state: "state_plain", integ: "integ_passed"}); await p.render(); assert.ok(!p.q(RUN_BTN).disabled); p.eng.failInteg = bad; await p.click(READ_BTN);
+  assert.ok(p.q(RUN_BTN).disabled && /could not be read/.test(p.text('[data-role="run-why"]')), "even an earlier answer that said not running does not make a press safe after a failed read"); assert.ok(p.text('[data-role="integ-note"]').startsWith(UNREAD_NOTE)); p.leave();
+  const f = pageRig({state: "state_plain", integ: "integ_never"}); f.eng.failInteg = bad; await f.render(); assert.ok(f.q(RUN_BTN).disabled && f.text('[data-role="integ-note"]').startsWith(UNREAD_NOTE), "no answer at all and the first read failed"); f.eng.failInteg = null; await f.click(READ_BTN); assert.ok(!f.q(RUN_BTN).disabled); f.leave();
+});
+
 (async () => {
   for (const t of pending) { if (process.env.CHECK_ONLY && !t.name.includes(process.env.CHECK_ONLY)) continue; const t0 = Date.now(); try { await withLimit(Promise.resolve().then(t.fn), t.ms); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } if (process.env.CHECK_TIMES) process.stderr.write((Date.now() - t0) + " ms  " + t.name.slice(0, 90) + "\n"); }
   let inputCopies = {timeCases: [], investorCases: []};

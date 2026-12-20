@@ -97,10 +97,13 @@
 
   // ---- the two presses: what each model says, and the one compared signature ---------------------------------------------------------------------------
   function integOf(ctx) { return isObj(ctx.integ) ? ctx.integ : {answer: null, error: null, reading: false}; }
+  var UNREAD = "The result could not be read. Use Read the result again.";
+  var RUN_UNREAD = "The result of the check could not be read, so it is not known whether one is running. Run stays off until the result has been read. Use Read the result again.";
   function runModel(ctx) {
-    var ck = M.checks(ctx.state, ctx.stopView), answer = integOf(ctx).answer, running = isObj(answer) && answer.running === true;
-    var can = ck.runCheck.available === true && !running;
-    return {can: can, running: running, why: ck.runCheck.available !== true ? ck.runCheck.why : running ? "A check is already running." : "", sig: JSON.stringify(["run", M.stopState(ctx.state, ctx.stopView), ck.runCheck, ck.claude, ck.needsReal])};
+    var ck = M.checks(ctx.state, ctx.stopView), integ = integOf(ctx), answer = integ.answer, unread = integ.error !== null;   // a failed read leaves the old answer in place, but it is doubtful now: never a reason to say a check runs, never a reason to allow a press
+    var running = isObj(answer) && answer.running === true;
+    var can = ck.runCheck.available === true && !running && !unread;
+    return {can: can, running: running, why: ck.runCheck.available !== true ? ck.runCheck.why : unread ? RUN_UNREAD : running ? "A check is already running." : "", sig: JSON.stringify(["run", M.stopState(ctx.state, ctx.stopView), ck.runCheck, ck.claude, ck.needsReal, unread])};
   }
   function forgetModel(ctx) {
     var ck = M.checks(ctx.state, ctx.stopView);
@@ -110,12 +113,12 @@
   // ---- painting -----------------------------------------------------------------------------------------------------------------------------------------
   function paintResult(ix, ctx) {
     var integ = integOf(ctx), v = M.integration(integ.answer, ctx.now), loading = integ.answer === null && integ.error === null;
-    setText(one(ix, "run-running"), v.runningLine);
+    setText(one(ix, "run-running"), integ.error === null ? v.runningLine : "");   // after a failed read nothing is said about a check running
     setText(one(ix, "run-state"), loading ? LOADING : v.verdict); setTone(one(ix, "run-state"), loading ? "none" : v.tone);
     setText(one(ix, "run-ran"), v.ranAt);
     setText(one(ix, "run-counts"), v.counts === NA ? "" : v.counts);
     setText(one(ix, "run-buys"), loading ? "" : v.buys); setTone(one(ix, "run-buys"), v.buysTone);
-    setText(one(ix, "integ-note"), integ.error === null ? "" : "The result could not be read: " + integ.error + (integ.answer === null ? "" : " What is shown is from an earlier read.") + " Press Read the result again.");
+    setText(one(ix, "integ-note"), integ.error === null ? "" : UNREAD + " What the engine said: " + integ.error + (integ.answer === null ? "" : " What is shown is from an earlier read."));
     var rows = listRows(one(ix, "run-steps"), v.steps.length, stepHtml()), q = v.steps.slice();
     rows.forEach(function (li) {
       var s = q.shift();
