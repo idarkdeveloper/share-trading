@@ -1,0 +1,2838 @@
+{
+ "state_plain": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
+ "state_real_off": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": true,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "live",
+   "auto_trade": false,
+   "real_orders_persisted": true,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": true,
+   "groww_credentials": false,
+   "groww_live_orders": true,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "groww"
+  }
+ },
+ "state_armed": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": true,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "live",
+   "auto_trade": true,
+   "real_orders_persisted": true,
+   "auto_trade_persisted": true,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": true,
+   "groww_credentials": false,
+   "groww_live_orders": true,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "groww"
+  }
+ },
+ "state_halted": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": {
+   "at": "2026-12-15T10:35:00+05:30",
+   "by": "dashboard",
+   "cancel_gtt": false,
+   "text": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard). Release with: python -m trading_agent kill-switch --release"
+  },
+  "day_brake": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
+ "state_mixed": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": null
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
+ "state_unreadable_env": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": null,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": null
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": null
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": null
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": null
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": null
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": null
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": null
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": null
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
+ "state_bad_email": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "not-an-email",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
+ "state_alerts_set": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": false
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": true,
+   "telegram_token_set": true,
+   "telegram_chat_set": true,
+   "telegram_alerts": true,
+   "telegram_commands": true,
+   "heartbeat_set": true,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": false,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": false,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": true,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": true,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
+ "state_auto_mixed": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": true,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "live",
+   "auto_trade": false,
+   "real_orders_persisted": true,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": true,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": true,
+   "groww_credentials": false,
+   "groww_live_orders": true,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "groww"
+  }
+ },
+ "state_auto_mixed_halted": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": {
+   "at": "2026-12-15T10:35:00+05:30",
+   "by": "dashboard",
+   "cancel_gtt": false,
+   "text": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard). Release with: python -m trading_agent kill-switch --release"
+  },
+  "day_brake": null,
+  "live_orders": true,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "live",
+   "auto_trade": false,
+   "real_orders_persisted": true,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": true,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": true,
+   "groww_credentials": false,
+   "groww_live_orders": true,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "groww"
+  }
+ },
+ "state_hostile": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": null,
+  "day_brake": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "<img src=x onerror=alert(1)>"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
+ "state_halted_hostile": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "halt": {
+   "at": "2026-12-15T10:35:00+05:30",
+   "by": "<img src=x onerror=alert(1)>",
+   "cancel_gtt": false,
+   "text": "HALT is set since 15 Dec 10:35 IST (kill switch, by <img src=x onerror=alert(1)>). Release with: python -m trading_agent kill-switch --release"
+  },
+  "day_brake": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "watch_investor": "Sample Investor One",
+   "investors": [
+    "Sample Investor One",
+    "Sample Investor Two"
+   ],
+   "watch_source": "deals",
+   "data_source": "nse",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false,
+   "auto_trade_mixed": false,
+   "safeguards_persisted": [
+    {
+     "env": "PRICE_BAND_FILTER",
+     "setting": "price_band_filter",
+     "label": "the price-band filter",
+     "guards": "no buy of stocks with a 2 % or 5 % price band",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "ASM_GSM_FILTER",
+     "setting": "asm_gsm_filter",
+     "label": "the ASM/GSM filter",
+     "guards": "no buy of stocks on NSE's surveillance lists",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "RESULTS_BLACKOUT_FILTER",
+     "setting": "results_blackout_filter",
+     "label": "the results blackout",
+     "guards": "no new buy with results due within 5 trading days",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "PLEDGE_FILTER",
+     "setting": "pledge_filter",
+     "label": "the pledge filter",
+     "guards": "no buy when promoter pledges are high or rising",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "INTEGRATION_CHECK",
+     "setting": "integration_check",
+     "label": "the pre-market check",
+     "guards": "the pre-market check and its buy block",
+     "on_value": true,
+     "on": true
+    },
+    {
+     "env": "GROWW_GTT_STOPS",
+     "setting": "groww_gtt_stops",
+     "label": "GTT stop-losses at Groww",
+     "guards": "a stop-loss kept at Groww for each live holding",
+     "on_value": true,
+     "on": false
+    },
+    {
+     "env": "GROWW_SELL_T1",
+     "setting": "groww_sell_t1",
+     "label": "the T1 guard",
+     "guards": "live sells use free demat shares only (no T1, no short-delivery risk)",
+     "on_value": false,
+     "on": true
+    },
+    {
+     "env": "GROWW_DDPI_CONFIRMED",
+     "setting": "groww_ddpi_confirmed",
+     "label": "the DDPI warning",
+     "guards": "the daily warning that live sells may be rejected without DDPI",
+     "on_value": false,
+     "on": true
+    }
+   ],
+   "claude_model": "m",
+   "notify_email_to": "",
+   "notify_webhook_set": false,
+   "telegram_token_set": false,
+   "telegram_chat_set": false,
+   "telegram_alerts": true,
+   "telegram_commands": false,
+   "heartbeat_set": false,
+   "paper_starting_cash": 80000,
+   "groww_gtt_stops": false,
+   "bse_deals": true,
+   "flows_breadth": true,
+   "price_band_filter": true,
+   "asm_gsm_filter": true,
+   "results_blackout_filter": true,
+   "pledge_filter": true,
+   "tradingview_screener": false,
+   "tradingview_allowed": true,
+   "groww_ddpi_confirmed": false,
+   "groww_sell_t1": false,
+   "digest_morning_on": true,
+   "digest_evening_on": true,
+   "digest_morning": "09:00",
+   "digest_evening": "15:45",
+   "digest_enabled": true,
+   "digest_writer": "claude",
+   "digest_bulletin": true,
+   "digest_charts": true,
+   "integration_check": true,
+   "integration_claude": false,
+   "digest_channel": false,
+   "max_slippage_pct": 0.5,
+   "demo": false
+  },
+  "connections": {
+   "claude": true,
+   "groww": false,
+   "groww_credentials": false,
+   "groww_live_orders": false,
+   "groww_gtt_active": false,
+   "data": "nse",
+   "prices": "yahoo"
+  }
+ },
+ "appr_hostile": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": false,
+   "criteria": [
+    {
+     "name": "Sample check <img src=x onerror=alert(1)>",
+     "ok": false,
+     "text": "not yet <img src=x onerror=alert(1)>"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 0,
+  "remaining": 20000.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {}
+ },
+ "appr_off": {
+  "on": false
+ },
+ "appr_dry_not_green": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": false,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": false,
+     "text": "only 3 of 20 practice days so far (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": true,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 0,
+  "remaining": 20000.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {}
+ },
+ "appr_dry_green_no_flag": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 0,
+  "remaining": 20000.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {}
+ },
+ "appr_dry_green": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": true,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 0,
+  "remaining": 20000.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {}
+ },
+ "appr_live": {
+  "on": true,
+  "mode": "live",
+  "live_enabled": true,
+  "scorecard": null,
+  "live_orders_flag": true,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 0,
+  "remaining": 20000.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {}
+ },
+ "appr_pending_raise": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "pending_max_order_raise": {
+    "pct": 8.0,
+    "effective_at": "2026-12-15T11:09:00+05:30",
+    "max_order": 1600.0
+   },
+   "pending_raise": {
+    "amount": 90000,
+    "effective_at": "2026-12-15T11:08:00+05:30"
+   },
+   "max_order": 1000.0,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 0,
+  "remaining": 20000.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {}
+ },
+ "appr_halted_cancelled": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "pending_raise": null,
+   "raise_cancelled_note": "A waiting raise to ₹90,000 was cancelled at 15 Dec 11:00 IST because trading was stopped. Ask again after release.",
+   "max_order": 1000.0,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 0,
+  "remaining": 20000.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {}
+ },
+ "appr_damaged_budget": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 0.0,
+   "max_order_pct": 0.0,
+   "max_order": 0.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null,
+   "unreadable": "The budget file could not be read; buys are off until it is repaired: state/live_budget.json"
+  },
+  "used": 0,
+  "remaining": 0.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {},
+  "buys_off": "The budget file could not be read; buys are off until it is repaired: state/live_budget.json"
+ },
+ "appr_in_use": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 4500.0,
+  "remaining": 15500.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {
+   "SAMPLE-A": {
+    "cost": 4500,
+    "qty": 3
+   }
+  }
+ },
+ "appr_damaged_offers": {
+  "on": true,
+  "mode": "dry",
+  "live_enabled": false,
+  "scorecard": {
+   "green": true,
+   "criteria": [
+    {
+     "name": "Sample check one",
+     "ok": true,
+     "text": "fine (invented)"
+    },
+    {
+     "name": "Sample check two",
+     "ok": true,
+     "text": "also fine (invented)"
+    }
+   ]
+  },
+  "live_orders_flag": false,
+  "auto_trade": false,
+  "budget": {
+   "budget": 20000.0,
+   "max_order_pct": 5.0,
+   "max_order": 1000.0,
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
+  },
+  "used": 20000.0,
+  "remaining": 0.0,
+  "approved_today": 0,
+  "open": [],
+  "recent": [],
+  "positions": {},
+  "approvals_error": "The approvals file could not be read; approvals are off until it is repaired: state/live_offers.json"
+ },
+ "save_ok": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "TELEGRAM_ALERTS": "false"
+   }
+  }
+ },
+ "save_needs_real": {
+  "status": 400,
+  "body": {
+   "error": "Real Groww orders are switched on, so this would let the agent place real orders by itself. Type REAL to confirm, or keep Recommendations only.",
+   "needs_word": "REAL"
+  }
+ },
+ "save_needs_off": {
+  "status": 400,
+  "body": {
+   "error": "This save switches off the price-band filter. Type OFF to confirm, or leave them on.",
+   "needs_word": "OFF"
+  }
+ },
+ "save_off_ok": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "PRICE_BAND_FILTER": "false"
+   }
+  }
+ },
+ "save_halted_auto": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to switch automatic trading on. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "save_halted_off": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to switch off the ASM/GSM filter. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "save_halted_lower": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "AUTO_TRADE": "false"
+   }
+  }
+ },
+ "save_mixed_auto_off": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "AUTO_TRADE": "false"
+   }
+  }
+ },
+ "save_mixed_halted_auto_off": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "AUTO_TRADE": "false"
+   }
+  }
+ },
+ "save_mixed_alert_needs_real": {
+  "status": 400,
+  "body": {
+   "error": "Real Groww orders are switched on, so this would let the agent place real orders by itself. Type REAL to confirm, or keep Recommendations only.",
+   "needs_word": "REAL"
+  }
+ },
+ "save_halted_safeguard_back_on": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "ASM_GSM_FILTER": "true"
+   }
+  }
+ },
+ "save_halted_mixed_safeguard_off": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to switch off the price-band filter. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "save_secrets_ok": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "NOTIFY_WEBHOOK_URL": "saved",
+    "TELEGRAM_BOT_TOKEN": "saved",
+    "TELEGRAM_CHAT_ID": "saved",
+    "HEARTBEAT_URL": "saved"
+   }
+  }
+ },
+ "save_secrets_removed": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "NOTIFY_WEBHOOK_URL": "removed",
+    "TELEGRAM_BOT_TOKEN": "removed",
+    "TELEGRAM_CHAT_ID": "removed",
+    "HEARTBEAT_URL": "removed"
+   }
+  }
+ },
+ "save_bad_email": {
+  "status": 400,
+  "body": {
+   "error": "NOTIFY_EMAIL_TO must be one email address, for example you@example.com"
+  }
+ },
+ "save_bad_webhook": {
+  "status": 400,
+  "body": {
+   "error": "NOTIFY_WEBHOOK_URL must be an https address (the path is kept secret, so it is not repeated here)"
+  }
+ },
+ "save_halted_hostile": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by <img src=x onerror=alert(1)>): refusing to switch automatic trading on. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "save_warning": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "applied": {
+    "BSE_DEALS": "false"
+   },
+   "warning": "Saved to .env, but the dashboard could not apply every change in memory (OSError). Restart the dashboard to match the saved settings."
+  }
+ },
+ "enable_ok": {
+  "status": 200,
+  "body": {
+   "live_enabled": true,
+   "mode": "live"
+  }
+ },
+ "enable_no_word": {
+  "status": 400,
+  "body": {
+   "error": "To enable real orders, type ENABLE to confirm."
+  }
+ },
+ "enable_not_green": {
+  "status": 400,
+  "body": {
+   "error": "The paper scorecard is not green yet: only 3 of 20 practice days so far (invented)"
+  }
+ },
+ "enable_auto_on": {
+  "status": 400,
+  "body": {
+   "error": "AUTO_TRADE is on: approvals need AUTO_TRADE=false."
+  }
+ },
+ "enable_flag_off": {
+  "status": 400,
+  "body": {
+   "error": "GROWW_LIVE_ORDERS is off in .env: real orders are disabled, so there is nothing to enable."
+  }
+ },
+ "enable_halted": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to enable real orders. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "disable_ok": {
+  "status": 200,
+  "body": {
+   "live_enabled": false,
+   "mode": "dry"
+  }
+ },
+ "disable_halted": {
+  "status": 200,
+  "body": {
+   "live_enabled": false,
+   "mode": "dry"
+  }
+ },
+ "budget_lower": {
+  "status": 200,
+  "body": {
+   "applied": true,
+   "effective_at": null,
+   "budget": {
+    "budget": 10000.0,
+    "max_order_pct": 5.0,
+    "pending_raise": null,
+    "max_order": 500.0,
+    "pending_max_order_raise": null,
+    "max_order_raise_note": null,
+    "raise_cancelled_note": null,
+    "max_order_raise_cancelled_note": null
+   }
+  }
+ },
+ "budget_raise_no_word": {
+  "status": 400,
+  "body": {
+   "error": "To raise the budget, type RAISE to confirm. It takes effect after 10 minutes."
+  }
+ },
+ "budget_raise_ok": {
+  "status": 200,
+  "body": {
+   "applied": false,
+   "effective_at": "2026-12-15T11:10:00+05:30",
+   "budget": {
+    "budget": 20000.0,
+    "max_order_pct": 5.0,
+    "pending_raise": {
+     "amount": 30000.0,
+     "effective_at": "2026-12-15T11:10:00+05:30"
+    },
+    "max_order": 1000.0,
+    "pending_max_order_raise": null,
+    "max_order_raise_note": null,
+    "raise_cancelled_note": null,
+    "max_order_raise_cancelled_note": null
+   }
+  }
+ },
+ "budget_halted": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to raise the approvals budget. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "budget_lower_halted": {
+  "status": 200,
+  "body": {
+   "applied": true,
+   "effective_at": null,
+   "budget": {
+    "budget": 10000.0,
+    "max_order_pct": 5.0,
+    "pending_raise": null,
+    "max_order": 500.0,
+    "pending_max_order_raise": null,
+    "max_order_raise_note": null,
+    "raise_cancelled_note": null,
+    "max_order_raise_cancelled_note": null
+   }
+  }
+ },
+ "max_ok": {
+  "status": 200,
+  "body": {
+   "applied": true,
+   "effective_at": null,
+   "budget": {
+    "budget": 20000.0,
+    "max_order_pct": 2.0,
+    "pending_max_order_raise": null,
+    "max_order": 400.0,
+    "pending_raise": null,
+    "max_order_raise_note": null,
+    "raise_cancelled_note": null,
+    "max_order_raise_cancelled_note": null
+   }
+  }
+ },
+ "max_raise_no_word": {
+  "status": 400,
+  "body": {
+   "error": "To raise the per-order limit, type RAISE to confirm. It takes effect after 10 minutes."
+  }
+ },
+ "max_raise_ok": {
+  "status": 200,
+  "body": {
+   "applied": false,
+   "effective_at": "2026-12-15T11:10:00+05:30",
+   "budget": {
+    "budget": 20000.0,
+    "max_order_pct": 5.0,
+    "pending_max_order_raise": {
+     "pct": 8.0,
+     "effective_at": "2026-12-15T11:10:00+05:30",
+     "max_order": 1600.0
+    },
+    "max_order": 1000.0,
+    "pending_raise": null,
+    "max_order_raise_note": null,
+    "raise_cancelled_note": null,
+    "max_order_raise_cancelled_note": null
+   }
+  }
+ },
+ "max_over_20": {
+  "status": 400,
+  "body": {
+   "error": "the per-order limit must be above 0 and at most 20% of the budget"
+  }
+ },
+ "max_halted": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to raise the per-order limit. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "run_started": {
+  "status": 202,
+  "body": {
+   "started": true,
+   "running": true
+  }
+ },
+ "run_running": {
+  "status": 202,
+  "body": {
+   "started": false,
+   "running": true
+  }
+ },
+ "run_halted": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/integration/run. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "preview_morning": {
+  "status": 200,
+  "body": {
+   "subject": "Today: market data unavailable · 0 buy ideas · 0 to watch",
+   "text": "Today: what to buy and what to watch, Tue 15 Dec 2026\n=====================================================\n\nMARKET MOOD\nUnavailable: global market context is not configured\n\nWORLD MARKETS\nUnavailable: no price source for world markets\n\nRISK GAUGES\nUnavailable: no price source for the risk gauges\n\nBUY IDEAS\nUnavailable: no price source for the screen\n\nHOLDINGS TO WATCH OR CONSIDER SELLING\nGroww holdings are not configured · corporate actions unknown (NSE's list could not be read): splits and bonuses were not checked · News: unavailable (not configured) · Results dates: unavailable (no NSE announcements source)\n\nNEW DEALS BY FOLLOWED INVESTORS\nUnavailable: no deals source\n\nGenerated by rules from public data; not financial advice. The agent places no orders from this email.\n(prices may be delayed)\n",
+   "html": "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f1f2f7;font-family:Arial,Helvetica,sans-serif;\"><tr><td align=\"center\" style=\"padding:16px 8px\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:640px;width:100%;background:#ffffff;border-radius:12px;border:1px solid #e4e6ee\"><tr><td style=\"padding:22px 24px 6px;font-family:Arial,Helvetica,sans-serif;\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td style=\"font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:#5546b8;font-weight:bold;font-family:Arial,Helvetica,sans-serif;\">Trading Agent · Morning brief</td><td align=\"right\" style=\"font-size:12px;color:#6a6e82;white-space:nowrap;font-family:Arial,Helvetica,sans-serif;\">Tue 15 Dec 2026 · 11:00 IST</td></tr></table><div style=\"font-size:24px;line-height:30px;font-weight:bold;color:#1a1c28;padding-top:10px\">Market data unavailable. 0 buy ideas, nothing to watch.</div></td></tr><tr><td style=\"padding:12px 24px 4px\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:separate;border-spacing:0;border:1px solid #e4e6ee;border-radius:10px\"><tr><td width=\"34%\" style=\"padding:12px 10px;border-right:1px solid #e4e6ee;vertical-align:top;font-family:Arial,Helvetica,sans-serif;\"><div style=\"font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#6a6e82\">Market</div><div style=\"font-size:17px;font-weight:bold;color:#6a6e82;padding-top:3px\">n/a</div><div style=\"font-size:12px;color:#474b5e;padding-top:2px\">market data unavailable</div></td><td width=\"33%\" style=\"padding:12px 10px;border-right:1px solid #e4e6ee;vertical-align:top;font-family:Arial,Helvetica,sans-serif;\"><div style=\"font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#6a6e82\">Your portfolio</div><div style=\"font-size:17px;font-weight:bold;color:#6a6e82;padding-top:3px\">n/a</div><div style=\"font-size:12px;color:#474b5e;padding-top:2px\">no portfolio figures</div></td><td width=\"33%\" style=\"padding:12px 10px;vertical-align:top;font-family:Arial,Helvetica,sans-serif;\"><div style=\"font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:#6a6e82\">Needs a look</div><div style=\"font-size:17px;font-weight:bold;color:#1a1c28;padding-top:3px\">0 holdings</div><div style=\"font-size:12px;color:#474b5e;padding-top:2px\">none below a stop</div></td></tr></table></td></tr><tr><td style=\"padding:22px 24px 4px;font-family:Arial,Helvetica,sans-serif;\"><div style=\"font-size:17px;font-weight:bold;color:#1a1c28\">Holdings to watch</div><div style=\"font-size:13px;line-height:18px;color:#474b5e;padding-top:6px\">Groww holdings are not configured · corporate actions unknown (NSE&#x27;s list could not be read): splits and bonuses were not checked · News: unavailable (not configured) · Results dates: unavailable (no NSE announcements source)</div></td></tr><tr><td style=\"padding:22px 24px 4px;font-family:Arial,Helvetica,sans-serif;\"><div style=\"font-size:17px;font-weight:bold;color:#1a1c28\">Buy ideas</div><div style=\"font-size:12px;line-height:18px;color:#c1272d;padding-top:6px\">Unavailable: no price source for the screen</div></td></tr><tr><td style=\"padding:22px 24px 4px;font-family:Arial,Helvetica,sans-serif;\"><div style=\"font-size:17px;font-weight:bold;color:#1a1c28\">New deals by followed investors</div><div style=\"font-size:12px;line-height:18px;color:#c1272d;padding-top:6px\">Unavailable: no deals source</div></td></tr><tr><td style=\"padding:24px 24px 4px;font-family:Arial,Helvetica,sans-serif;\"><div style=\"font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:#6a6e82;font-weight:bold;padding-bottom:8px;border-bottom:1px solid #e4e6ee\">Market context</div><div style=\"font-size:12.5px;line-height:19px;color:#c1272d;padding-top:8px\">Market mood unavailable: global market context is not configured</div><div style=\"font-size:12.5px;line-height:19px;color:#c1272d;padding-top:8px\">World markets unavailable: no price source for world markets</div><div style=\"font-size:12.5px;line-height:19px;color:#c1272d;padding-top:8px\">Risk gauges unavailable: no price source for the risk gauges</div></td></tr><tr><td style=\"padding:22px 24px 22px;font-family:Arial,Helvetica,sans-serif;\"><div style=\"border-top:1px solid #e4e6ee;padding-top:14px;font-size:12px;line-height:18px;color:#6a6e82\">Generated by rules from public data; not financial advice. The agent places no orders from this email.<br>(prices may be delayed)</div></td></tr></table></td></tr></table>",
+   "writer": "none"
+  }
+ },
+ "preview_busy": {
+  "status": 409,
+  "body": {
+   "error": "A preview is already being built; try again when it finishes."
+  }
+ },
+ "forget_ok": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "removed": [
+    "state.json"
+   ]
+  }
+ },
+ "forget_halted": {
+  "status": 403,
+  "body": {
+   "error": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/reset. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "integ_never": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "idle",
+   "text": "Integration: not run yet",
+   "title": "",
+   "at": null,
+   "ok": null
+  },
+  "last": null,
+  "counts": null,
+  "unreadable": false
+ },
+ "integ_passed": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 3 passed, 2 skipped",
+   "title": "All live checks passed",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": true,
+     "ms": 120,
+     "detail": "2 symbols"
+    },
+    {
+     "name": "Server clock",
+     "ok": true,
+     "ms": 120,
+     "detail": "in step"
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 2
+  },
+  "unreadable": false
+ },
+ "integ_failed": {
+  "enabled": true,
+  "running": false,
+  "canary": "pre-market check failed: Yahoo prices",
+  "line": {
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 1 failed, 1 passed, 1 skipped",
+   "title": "Failed: Yahoo prices",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": false,
+     "ms": 120,
+     "detail": "TimeoutError: no answer (invented)"
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": false
+  },
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 1
+  },
+  "unreadable": false
+ },
+ "integ_nothing_checked": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "bad",
+   "text": "Integration: nothing checked 08:35 · 0 passed, 3 skipped",
+   "title": "No step was really checked, so this is not a pass",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (BSE_DEALS is off)",
+     "skipped": true
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "skipped": 3
+  },
+  "unreadable": false
+ },
+ "integ_nothing_checked_live": {
+  "enabled": true,
+  "running": false,
+  "canary": "pre-market check has not passed today",
+  "line": {
+   "level": "bad",
+   "text": "Integration: nothing checked 08:35 · 0 passed, 3 skipped",
+   "title": "No step was really checked, so this is not a pass",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (BSE_DEALS is off)",
+     "skipped": true
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "skipped": 3
+  },
+  "unreadable": false
+ },
+ "integ_zero_passed_one_failed": {
+  "enabled": true,
+  "running": false,
+  "canary": "pre-market check failed: Yahoo prices",
+  "line": {
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 1 failed, 0 passed, 1 skipped",
+   "title": "Failed: Yahoo prices",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "Yahoo prices",
+     "ok": false,
+     "ms": 120,
+     "detail": "TimeoutError: no answer (invented)"
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": false
+  },
+  "counts": {
+   "passed": 0,
+   "failed": 1,
+   "skipped": 1
+  },
+  "unreadable": false
+ },
+ "integ_step_without_ok": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 1 failed, 1 passed",
+   "title": "Failed: Yahoo prices",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ms": 120,
+     "detail": "2 symbols"
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  },
+  "unreadable": false
+ },
+ "integ_skipped_not_ok": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 0 passed, 2 skipped",
+   "title": "Failed: NSE deals",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": false,
+     "ms": 120,
+     "detail": "skipped (BSE_DEALS is off)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 0,
+   "failed": 0,
+   "skipped": 2
+  },
+  "unreadable": false
+ },
+ "integ_running": {
+  "enabled": true,
+  "running": true,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 3 passed, 2 skipped",
+   "title": "All live checks passed",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": true,
+     "ms": 120,
+     "detail": "2 symbols"
+    },
+    {
+     "name": "Server clock",
+     "ok": true,
+     "ms": 120,
+     "detail": "in step"
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 2
+  },
+  "unreadable": false
+ },
+ "integ_unreadable": {
+  "enabled": true,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "bad",
+   "text": "Integration: result file unreadable",
+   "title": "integration_check.json exists but could not be read: the pre-market check's result is not known",
+   "at": null,
+   "ok": null
+  },
+  "last": null,
+  "counts": null,
+  "unreadable": true
+ },
+ "integ_off": {
+  "enabled": false,
+  "running": false,
+  "canary": null,
+  "line": {
+   "level": "ok",
+   "text": "Integration: ok 08:35 · 3 passed, 2 skipped",
+   "title": "All live checks passed",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": true
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "NSE deals",
+     "ok": true,
+     "ms": 120,
+     "detail": "12 rows"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": true,
+     "ms": 120,
+     "detail": "2 symbols"
+    },
+    {
+     "name": "Server clock",
+     "ok": true,
+     "ms": 120,
+     "detail": "in step"
+    },
+    {
+     "name": "Groww (read-only)",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (no cached token)",
+     "skipped": true
+    },
+    {
+     "name": "Claude",
+     "ok": true,
+     "ms": 120,
+     "detail": "skipped (INTEGRATION_CLAUDE is off)",
+     "skipped": true
+    }
+   ],
+   "ok": true
+  },
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 2
+  },
+  "unreadable": false
+ },
+ "integ_hostile": {
+  "enabled": true,
+  "running": false,
+  "canary": "pre-market check failed: Sample step <img src=x onerror=alert(1)>",
+  "line": {
+   "level": "bad",
+   "text": "Integration: failed 08:35 · 1 failed, 1 passed",
+   "title": "Failed: Yahoo prices",
+   "at": "2026-12-15T08:35:00+05:30",
+   "ok": false
+  },
+  "last": {
+   "at": "2026-12-15T08:35:00+05:30",
+   "last_trading_day": "2026-12-14",
+   "steps": [
+    {
+     "name": "Sample step <img src=x onerror=alert(1)>",
+     "ok": true,
+     "ms": 120,
+     "detail": "detail <img src=x onerror=alert(1)>"
+    },
+    {
+     "name": "Yahoo prices",
+     "ok": false,
+     "ms": 120,
+     "detail": "<img src=x onerror=alert(1)>"
+    }
+   ],
+   "ok": false
+  },
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  },
+  "unreadable": false
+ },
+ "failed_read": {
+  "__error": {
+   "status": 500,
+   "message": "The engine answered with an error (500)."
+  },
+  "__variant": "hand-made: a read that failed, in the shell's own failed-read shape (nothing here comes from the engine)"
+ },
+ "timed_out": {
+  "__error": {
+   "status": 0,
+   "message": "The engine did not answer in time.",
+   "timeout": true
+  },
+  "__variant": "hand-made: the shell's own timed-out failure (nothing here comes from the engine)"
+ }
+}

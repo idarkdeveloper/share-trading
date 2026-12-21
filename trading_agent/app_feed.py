@@ -11,7 +11,7 @@ import logging
 import math
 import os
 import re
-import threading
+import secrets
 import time as time_mod
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -25,6 +25,15 @@ log = logging.getLogger(__name__)
 FEED_FILE = "app_feed.json"
 HISTORY_FILE = "app_value_history.json"
 APP_DIR = "app"   # the web server's own folder: it is the only part of state/ that service can see
+# the view files the bridge writes into it and the read process serves (stage 2); names only, so the read process needs no engine code
+MODE_FILE = "mode.json"
+OFFERS_FILE = "offers.json"
+IDEAS_FILE = "ideas.json"
+PRACTICE_FILE = "practice.json"
+SYSTEM_FILE = "system.json"
+COMPANIES_FILE = "companies.json"
+STOCKS_DIR = "stocks"   # stocks/<SYMBOL>.json
+SYMBOL_PATTERN = r"[A-Z0-9][A-Z0-9&._-]{0,19}"   # the only share codes that become file names (fullmatch, upper-case ASCII)
 
 
 def app_dir(state_dir: Path) -> Path:
@@ -39,11 +48,108 @@ def load_feed(state_dir: Path) -> dict[str, Any] | None:
         return None
 
 
+MAX_TEXT = 200
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
+_PATH = re.compile(r"(?<![\w/.:-])/[\w.~@+-]+(?:/[\w.~@+-]*)*|[A-Za-z]:\\\S*")
+_HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
+_EXCHANGE_SYMBOL = re.compile(r"[A-Z0-9_-]+\.(?:NS|BO)")   # a share code such as SAMPLEA.BO is not a host name
+_BEARER = re.compile(r"(?i)\bbearer\s+\S+")
+_AUTH_BASIC = re.compile(r"(?i)\bauthorization\s*[:=]\s*basic\s+\S+")   # the header itself: whatever follows "Basic" is the credential
+_BASIC = re.compile(r"(?i)\bbasic\s+([A-Za-z0-9+/=]{16,})(?![A-Za-z0-9+/=])")   # "Basic " and a base64-looking string
+_EMAIL = re.compile(r"\S*@\S+")
+_IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f:]*::[0-9A-Fa-f:]*|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?![\w:])")
+_NAMED = re.compile(r"(?i)\b([\w-]*(?:key|token|secret|password|authorization)[\w-]*)\s*([:=])\s*(\S+)")   # name, separator, value
+_NAME_SPACE = re.compile(r"(?i)\b(?:[\w-]*(?:key|secret|password)|token)\s+(\S+)")                      # name, space, value
+_UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*\S*(?: \S+)?")   # GROWW_API_KEY zzz, FAKEKEY-abc
+_OPAQUE = re.compile(r"[A-Za-z0-9_+/=.-]{24,}")
+# "Type: message" of an unexpected exception: the prefix must look like an exception class (ends in Error, Exception, Warning,
+# Interrupt or Exit), is a CapWords name with a lower-case letter in it (ReadTimeout) or is a dotted class path (module.path.ClassName). An ordinary "SAMPLEA: upper circuit band hit" is NOT one.
+_TYPED = re.compile(r"((?:[A-Za-z_]\w*\.)*(?:[A-Za-z_]\w*(?:Error|Exception|Warning|Interrupt|Exit)|(?=\w*[a-z])[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+)"
+                    r"|(?:[A-Za-z_]\w*\.)+[A-Z][a-z]\w*): ")
+
+
+def _opaque(word: str) -> bool:
+    return any(c.isdigit() for c in word) or (word != word.lower() and word != word.upper() and "-" not in word)
+
+
+def _credential_like(value: str) -> bool:
+    """A value that looks like a secret: 12 or more characters with a digit or both letter cases (it has no spaces), or
+    a shorter one that has a digit and is six or more characters (``hunter2``). A word such as ``valid`` is not one."""
+    mixed = any(c.islower() for c in value) and any(c.isupper() for c in value)
+    digit = any(c.isdigit() for c in value)
+    return (len(value) >= 12 and (digit or mixed)) or (len(value) >= 6 and digit) or len(value) >= 20
+
+
+_ALWAYS_HIDDEN_NAMES = ("secret", "password", "passwd", "authorization")   # whatever follows them is never ordinary words
+
+
+def _named_value(m: "re.Match[str]") -> str:
+    """``name=value`` is always an assignment, so it is hidden, and so is anything after a ``secret``, ``password`` or
+    ``authorization`` name. After a ``token`` or ``key`` name with a colon the value is hidden only when it looks like a
+    secret (``Groww token: valid until 15:30`` is a sentence)."""
+    name, sep, value = m.group(1).lower(), m.group(2), m.group(3)
+    return "[hidden]" if sep == "=" or any(w in name for w in _ALWAYS_HIDDEN_NAMES) or _credential_like(value) else m.group(0)
+
+
+def _basic_credentials(m: "re.Match[str]") -> str:
+    """``Basic <base64>`` is hidden when the string has a digit, a ``+ / =``, or two capitals among lower-case letters (an
+    ordinary long word such as ``Internationalization`` is not hidden)."""
+    value = m.group(1)
+    looks = (any(c.isdigit() for c in value) or any(c in "+/=" for c in value)
+             or (sum(c.isupper() for c in value) >= 2 and any(c.islower() for c in value)))
+    return "[hidden]" if looks else m.group(0)
+
+
+def _value_follows(m: "re.Match[str]") -> str:
+    """After a bare ``token`` or ``... key`` word a value is hidden only when it looks like one (a digit in it, or long)."""
+    value = m.group(1)
+    return "[hidden]" if (len(value) >= 20 or (len(value) >= 6 and any(c.isdigit() for c in value))) else m.group(0)
+
+
+def _type_or_text(text: str, limit: int) -> str:
+    m = _TYPED.match(text)
+    return m.group(1) if m else text[:limit]
+
+
+def clean_text(text: str, limit: int = MAX_TEXT) -> str:
+    """Free text made safe for the phone: only the type of an unexpected error (``ValueError: message``; an ordinary
+    ``SAMPLEA: sentence`` keeps its sentence), nothing that looks like
+    an address, e-mail, path, host name, bearer token, key, secret or long opaque string, at most ``limit`` characters.
+    Plain sentences survive unchanged. (The dashboard's redaction list is imported when this runs: only the processes that
+    write these files ever call it, never the read-only API.)"""
+    from .health import _REDACTIONS
+    t = re.sub(r"\s+", " ", _type_or_text(str(text), max(limit, 200))).strip()
+    for pattern, replacement in _REDACTIONS:   # the dashboard's own redactions, except its "key or token followed by anything" rule
+        if "authorization" not in pattern.pattern:   # (it blanks "token cool-down"; _NAMED and _NAME_SPACE below are narrower)
+            t = pattern.sub(replacement, t)
+    t = _URL.sub("[url]", t)
+    t = _BEARER.sub("[hidden]", t)
+    t = _AUTH_BASIC.sub("[hidden]", t)
+    t = _BASIC.sub(_basic_credentials, t)
+    t = _NAMED.sub(_named_value, t)
+    t = _UPPER_NAME.sub("[hidden]", t)
+    t = _NAME_SPACE.sub(_value_follows, t)
+    t = _EMAIL.sub("[hidden]", t)
+    t = _IPV4.sub("[host]", _IPV6.sub("[host]", t))
+    t = _PATH.sub("[path]", t)
+    t = _HOST.sub(lambda m: m.group(0) if _EXCHANGE_SYMBOL.fullmatch(m.group(0)) else "[host]", t)
+    t = _OPAQUE.sub(lambda m: "[hidden]" if _opaque(m.group(0)) else m.group(0), t)
+    return t[:limit]
+
+
 def scrub_error(text: str) -> str:
-    """The runner's text for an unexpected exception is ``Type: message`` and the message can carry a URL or key, so
-    only the type is kept; the deliberate refusal texts (cool-down, not linked) never look so and stay."""
-    m = re.match(r"([A-Za-z_][\w.]*): ", text)
-    return m.group(1) if m else text[:200]
+    """The runner's text for an unexpected exception is ``Type: message`` and the message can carry a URL or key, so only
+    the type is kept. Any other text is cleaned the same way as every free text the phone sees (``clean_text``): a plain
+    sentence (the deliberate refusals: cool-down, not linked) stays exactly as it is; one in which something had to be
+    removed is shown with a fixed ``Error: `` label in front of what is left."""
+    text = str(text)
+    m = _TYPED.match(text)
+    if m:
+        return m.group(1)
+    one_line = re.sub(r"\s+", " ", text).strip()[:400]
+    cleaned = clean_text(text, limit=400)
+    return cleaned if cleaned == one_line else f"Error: {cleaned}"
 
 
 def _finite(v: Any) -> Any:
@@ -57,17 +163,46 @@ def _finite(v: Any) -> Any:
     return v
 
 
-def _write_private(path: Path, body: Any) -> None:
-    """Owner-only from the moment the file exists, then swapped in (as runner.save_groww_snapshot does)."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+def _tmp_path(path: Path) -> Path:
+    """A temporary name beside ``path`` that nobody can predict (so it cannot be planted in advance)."""
+    return path.with_name(f"{path.name}.{secrets.token_hex(8)}.tmp")
+
+
+def _fsync_folder(folder: Path) -> None:
+    """Best effort: makes the rename itself durable. Not possible on every platform, and the file is already in place."""
+    if os.name == "nt":
+        return
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(body, indent=2))
-        os.replace(tmp, path)
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
     finally:
-        tmp.unlink(missing_ok=True)
+        os.close(fd)
+
+
+def _write_private(path: Path, body: Any, *, indent: int | None = 2) -> None:
+    """Owner-only from the moment the file exists, then swapped in (as runner.save_groww_snapshot does). The temporary
+    file is created new (never through a link), flushed to disk, renamed over ``path``, and the folder is flushed too."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = _tmp_path(path)
+    made = False
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        made = True
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(body, indent=indent))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        made = False
+    finally:
+        if made:
+            tmp.unlink(missing_ok=True)
+    _fsync_folder(path.parent)
 
 
 RECORD_AFTER = time(15, 35)
@@ -105,7 +240,7 @@ def record_daily_value(state_dir: Path, feed: dict[str, Any], session: date) -> 
         _write_private(app_dir(state_dir) / HISTORY_FILE, sorted(rows, key=lambda r: r["date"]))
         return True
     except Exception as e:  # noqa: BLE001
-        log.warning("could not record the daily value: %s", e)
+        log.warning("could not record the daily value (%s)", type(e).__name__)
         return False
 
 
@@ -159,12 +294,12 @@ class AppFeed:
                 day, day_pct = round((price - prev) * qty, 2), price / prev - 1
         except Exception as e:  # noqa: BLE001 - one bad quote must not hide the rest
             self._remember_miss(sym, e)
-            log.warning("no previous close for %s: %s", sym, e)
+            log.warning("no previous close for %s (%s)", sym, type(e).__name__)
         try:
             trend = list(self.trend_fn(sym))[-30:]   # the contract: at most 30 closes, oldest first
         except Exception as e:  # noqa: BLE001
             self._remember_miss(sym, e)
-            log.warning("no trend for %s: %s", sym, e)
+            log.warning("no trend for %s (%s)", sym, type(e).__name__)
             trend = []
         return {"symbol": sym, "name": h.get("name"), "qty": qty, "avg_price": h.get("avg_price"), "price": price,
                 "value": h.get("value"), "pl": h.get("pl"), "pl_pct": h.get("pl_pct"),
@@ -178,7 +313,7 @@ class AppFeed:
         try:
             return self.cash_fn()
         except Exception as e:  # noqa: BLE001
-            log.warning("could not read the cash balance: %s", e)
+            log.warning("could not read the cash balance (%s)", type(e).__name__)
             return None
 
     def _timing(self, now: datetime) -> dict[str, Any]:
@@ -214,7 +349,7 @@ class AppFeed:
             "as_of": now.isoformat(timespec="seconds"), "age_s": 0, "stale": True, "market_closed": False,
             "source": "none", "cash": None, "value": None, "invested": None, "pl": None, "pl_pct": None,
             "day_change": None, "day_change_pct": None, "holdings": [], "unpriced": [], "error": None}
-        feed.update(self._timing(now), error=text)
+        feed.update(self._timing(now), error=scrub_error(text))
         return feed
 
     def tick(self, now: datetime | None = None) -> dict[str, Any] | None:
@@ -241,5 +376,5 @@ class AppFeed:
                 record_daily_value(self.settings.state_dir, feed, now.date())
             return feed
         except Exception as e:  # noqa: BLE001 - never stops the watch
-            log.warning("app feed tick failed: %s", e)
+            log.warning("app feed tick failed (%s)", type(e).__name__)
             return None

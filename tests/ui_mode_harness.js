@@ -40,7 +40,7 @@ function el(id) {
 const baseSettings = {market: "in", currency: "INR", watch_investor: "Ashish Kacholia",
   investors: multi ? ["ASHISH KACHOLIA", "VIJAY KEDIA", "DOLLY KHANNA"] : ["Ashish Kacholia"], watch_source: "deals", data_source: "nse",
   broker: "local-paper", mode: "paper", auto_trade: false, claude_model: "claude-opus-5-5", notify_email_to: "",
-  notify_webhook_url: "", paper_starting_cash: 100000, groww_gtt_stops: false, max_slippage_pct: 1, demo: sample};
+  notify_webhook_set: false, paper_starting_cash: 100000, groww_gtt_stops: false, max_slippage_pct: 1, demo: sample};
 const state = {
   now: "2026-10-10T10:00:00+00:00", page: mode, regime: null, watch: {on: false, every: 60, auto_exit: false}, orders: [],
   forward: null, backtest: null, screen: null, factor_backtest: null, signal_lab: null, equity_history: [], equity_stats: null,

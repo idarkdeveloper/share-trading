@@ -6,19 +6,16 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
+from typing import Any, Callable, Mapping
 
 from .paper_refs import parse_cash_rate_pct
 
 
-def _load_dotenv(path: Path) -> None:
-    """Minimal .env loader (no extra dependency). Existing env vars win."""
-    if not path.exists():
-        return
-    data = path.read_bytes()
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:  # saved by an older writer or a Windows editor in the local code page
-        text = data.decode("cp1252", errors="replace")
+def parse_dotenv(text: str) -> dict[str, str]:
+    """The lines of a .env file as a dict (pure). Blank lines, # lines and lines without = are skipped; a key repeated
+    keeps its FIRST value, as ``os.environ.setdefault`` does when the file is loaded."""
+    out: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -26,7 +23,184 @@ def _load_dotenv(path: Path) -> None:
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip().strip('"').strip("'")
+        out.setdefault(key, value)
+    return out
+
+
+def fold_keys(values: dict[str, str]) -> dict[str, str]:
+    """Names upper-cased, the first value across cases kept (file order). Windows upper-cases environment names, so a
+    watch there reads ``groww_live_orders=true`` as set; this is how the dashboard's check reads a file, on every platform."""
+    out: dict[str, str] = {}
+    for key, value in values.items():
+        out.setdefault(key.upper(), value)
+    return out
+
+
+def save_needs_word(after_text: str) -> bool:
+    """Does a Settings save that leaves this .env text need the word REAL? Yes when the text is armed (a watch started
+    from it would place real Groww orders by itself) under EITHER reading: the exact one (the loader on Linux and macOS)
+    and the folded one (on Windows names are upper-cased, so any case counts and the first line for a name wins). The
+    file before the save plays no part. The dashboard cannot know which machine's watch will read the file."""
+    return armed(parse_dotenv(after_text).get) or armed(fold_keys(parse_dotenv(after_text)).get)
+
+
+def persisted_flags(text: str) -> tuple[bool, bool]:
+    """For the settings page: (real Groww orders are on in this file under EITHER reading, AUTO_TRADE is on under BOTH).
+    So the page asks for the word whenever turning AUTO_TRADE on could newly arm the file under some reading."""
+    readings = [parse_dotenv(text), fold_keys(parse_dotenv(text))]
+    real = any(_bool(r.get("GROWW_LIVE_ORDERS"), False) and broker_choice(r.get) == "groww" for r in readings)
+    return real, all(_bool(r.get("AUTO_TRADE"), False) for r in readings)
+
+
+def auto_trade_mixed(text: str) -> bool:
+    """Reporting only: do the two readings of this .env text disagree about AUTO_TRADE (on for the watch on one kind of
+    machine, off on the other)? ``persisted_flags`` answers "on under both"; this tells "off" from "not the same"."""
+    readings = [parse_dotenv(text), fold_keys(parse_dotenv(text))]
+    on = [_bool(r.get("AUTO_TRADE"), False) for r in readings]
+    return any(on) and not all(on)
+
+
+@dataclass(frozen=True)
+class Safeguard:
+    """One setting that guards against a loss. ``safe`` is the boolean of its safe position and ``default`` what the
+    loader gives when the file says nothing (``load_settings``); ``setting`` is its name in the Settings save."""
+    setting: str
+    safe: bool
+    default: bool
+    label: str
+    guards: str
+
+
+# The eight safeguards, in the order the Settings page shows them. Moving one to its LESS safe position (``not safe``)
+# is what needs the typed word OFF, and is refused while trading is stopped. Two of them (the T1 guard and the DDPI
+# warning) are less safe switched ON.
+SAFEGUARDS: Mapping[str, Safeguard] = MappingProxyType({
+    "PRICE_BAND_FILTER": Safeguard("price_band_filter", True, True, "the price-band filter",
+                                   "no buy of stocks with a 2 % or 5 % price band"),
+    "ASM_GSM_FILTER": Safeguard("asm_gsm_filter", True, True, "the ASM/GSM filter",
+                                "no buy of stocks on NSE's surveillance lists"),
+    "RESULTS_BLACKOUT_FILTER": Safeguard("results_blackout_filter", True, True, "the results blackout",
+                                         "no new buy with results due within 5 trading days"),
+    "PLEDGE_FILTER": Safeguard("pledge_filter", True, True, "the pledge filter",
+                               "no buy when promoter pledges are high or rising"),
+    "INTEGRATION_CHECK": Safeguard("integration_check", True, True, "the pre-market check",
+                                   "the pre-market check and its buy block"),
+    "GROWW_GTT_STOPS": Safeguard("groww_gtt_stops", True, False, "GTT stop-losses at Groww",
+                                 "a stop-loss kept at Groww for each live holding"),
+    "GROWW_SELL_T1": Safeguard("groww_sell_t1", False, False, "the T1 guard",
+                               "live sells use free demat shares only (no T1, no short-delivery risk)"),
+    "GROWW_DDPI_CONFIRMED": Safeguard("groww_ddpi_confirmed", False, False, "the DDPI warning",
+                                      "the daily warning that live sells may be rejected without DDPI"),
+})
+# MARKET moving from in to us is judged as a weakening too: it switches off the four Indian filters and the pre-market
+# check at once. It is reported under the key "MARKET".
+MARKET_GUARD = "the Indian buy filters and the pre-market check (switching the market to US)"
+_DEFAULT_MARKET = "in"   # what load_settings uses when MARKET is missing or empty
+
+
+@dataclass(frozen=True)
+class Judged:
+    """What a settings save does: does it switch AUTO_TRADE on, and which safeguards (keys of ``SAFEGUARDS``, and
+    ``"MARKET"``) does it move to their less safe position, in table order."""
+    auto_on: bool
+    weakened: tuple[str, ...]
+
+
+def _readings(text: str) -> tuple[Callable[[str], str | None], Callable[[str], str | None]]:
+    """The two ways the watch may read a .env text: exactly (Linux and macOS) and with names upper-cased (Windows)."""
+    exact = parse_dotenv(text)
+    return exact.get, fold_keys(exact).get
+
+
+def _less_safe(get: Callable[[str], str | None], key: str) -> bool:
+    """Is this safeguard (or ``"MARKET"``) in its less safe position in these variables? Read as the loader reads
+    them: a missing or empty value is the default, and a value that is not a yes (including garbage) is off."""
+    if key == "MARKET":
+        return (get("MARKET") or _DEFAULT_MARKET).lower() == "us"
+    sg = SAFEGUARDS[key]
+    return _bool(get(key), sg.default) != sg.safe
+
+
+def safeguard_states(text: str) -> dict[str, bool | None]:
+    """For each safeguard: True when it is in its SAFE position under both readings of the text, False when it is in its
+    less safe position under both, None when the two readings disagree (the file means different things on Linux and
+    on Windows). Note True is "protects", whichever way the switch itself points."""
+    readings = _readings(text)
+    out: dict[str, bool | None] = {}
+    for key in SAFEGUARDS:
+        weak = [_less_safe(get, key) for get in readings]
+        out[key] = False if all(weak) else (True if not any(weak) else None)
+    return out
+
+
+def judge_save(before_text: str, after_text: str) -> Judged:
+    """Judge a save from the .env text before and after (pure). Each reading (exact, and names upper-cased as on
+    Windows) is compared with ITSELF before the save, and a change counts when EITHER reading shows it, so a save is
+    never judged lighter than the watch on either kind of machine would read it. ``auto_on``: under some reading
+    AUTO_TRADE is on after and was not on before. ``weakened``: each safeguard (and ``"MARKET"``) that under some
+    reading is less safe after and was not before. A file already weak under a reading is not weakened again under
+    that reading by an unrelated save, so a file whose two readings disagree can still be made safer (D1: switching
+    automatic trading off or a safeguard back on is never refused because another line is mixed)."""
+    if before_text == after_text:   # nothing is written, so nothing is judged (the caller never asks)
+        return Judged(False, ())
+    pairs = tuple(zip(_readings(before_text), _readings(after_text)))
+    auto_on = any(_bool(after("AUTO_TRADE"), False) and not _bool(before("AUTO_TRADE"), False)
+                  for before, after in pairs)
+    weakened = tuple(key for key in (*SAFEGUARDS, "MARKET")
+                     if any(_less_safe(after, key) and not _less_safe(before, key) for before, after in pairs))
+    return Judged(auto_on, weakened)
+
+
+def judge_memory(settings: Any, applied: dict[str, str]) -> Judged:
+    """The same judgement for the offline sample, which has no .env: ``settings`` before, the ``applied`` values (env
+    names to the text that would be saved) after. Only the keys in ``applied`` can change."""
+    auto_on = (applied.get("AUTO_TRADE") is not None and _bool(applied["AUTO_TRADE"], False)
+               and not bool(settings.auto_trade))
+    weakened = []
+    for key, sg in SAFEGUARDS.items():
+        if key in applied:
+            after_weak = _bool(applied[key], sg.default) != sg.safe
+            if after_weak and bool(getattr(settings, sg.setting)) == sg.safe:
+                weakened.append(key)
+    if "MARKET" in applied and (applied["MARKET"].strip().lower() or _DEFAULT_MARKET) == "us" \
+            and settings.market != "us":
+        weakened.append("MARKET")
+    return Judged(auto_on, tuple(weakened))
+
+
+def decode_dotenv(data: bytes) -> str:
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:  # saved by an older writer or a Windows editor in the local code page
+        return data.decode("cp1252", errors="replace")
+
+
+def _load_dotenv(path: Path) -> None:
+    """Minimal .env loader (no extra dependency). Existing env vars win."""
+    if not path.exists():
+        return
+    for key, value in parse_dotenv(decode_dotenv(path.read_bytes())).items():
         os.environ.setdefault(key, value)
+
+
+def broker_choice(get: Callable[[str], str | None]) -> str:
+    """The broker the settings pick from these variables (pure, never exits): BROKER if set, else Groww when its
+    credentials are there, else Alpaca when both its keys are, else local. ``load_settings`` checks the answer."""
+    broker = (get("BROKER") or "").lower()
+    if not broker:
+        if get("GROWW_ACCESS_TOKEN") or (get("GROWW_API_KEY") and (get("GROWW_API_SECRET") or get("GROWW_TOTP_SECRET"))):
+            broker = "groww"
+        elif get("ALPACA_API_KEY_ID") and get("ALPACA_API_SECRET_KEY"):
+            broker = "alpaca"
+        else:
+            broker = "local"
+    return broker
+
+
+def armed(get: Callable[[str], str | None]) -> bool:
+    """Would a watch started with these variables place real Groww orders by itself?"""
+    return (_bool(get("AUTO_TRADE"), False) and _bool(get("GROWW_LIVE_ORDERS"), False)
+            and broker_choice(get) == "groww")
 
 
 def _bool(value: str | None, default: bool = False) -> bool:
@@ -139,6 +313,102 @@ def parse_heartbeat_url(value: object) -> str | None:
     u = urlparse(text)
     if u.scheme != "https" or not u.hostname or any(c.isspace() for c in text):
         raise ValueError("HEARTBEAT_URL must be an https URL (for example your healthchecks.io ping URL)")
+    return text
+
+
+NOTIFY_EMAIL_TEXT = "NOTIFY_EMAIL_TO must be one email address, for example you@example.com"
+NOTIFY_WEBHOOK_TEXT = "NOTIFY_WEBHOOK_URL must be an https address (the path is kept secret, so it is not repeated here)"
+
+
+def _has_hidden_character(text: str) -> bool:
+    """A control character (tab and new line included), a zero-width or right-to-left/left-to-right mark or override, or a line or
+    paragraph separator anywhere in the text: they make an address look like another one or split it in two."""
+    import unicodedata
+    return any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in text)
+
+
+_NUMBER_PART = r"(?:0x[0-9a-f]*|[0-9]+)"
+_NUMBER_HOST = re.compile(rf"{_NUMBER_PART}(?:\.{_NUMBER_PART})*")
+_HOME_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+
+
+def _bad_ipv4(ip: Any) -> bool:
+    import ipaddress
+    return bool(ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+                or ip in ipaddress.ip_network("100.64.0.0/10"))           # the carrier / tailnet range is not "private" to Python
+
+
+def _internal_host(host: str) -> bool:
+    """True for a host the alert must never be sent to: ``localhost``, names ending .localhost, .local, .internal, .lan or .home.arpa,
+    a single-label name (no dot: a name on the local network), an IP address in a loopback, private, link-local, unspecified,
+    multicast or carrier (100.64.0.0/10) range (IPv6 too, and an IPv4 address written inside an IPv6 one: mapped, NAT64, 6to4,
+    SIIT or IPv4-compatible), the deprecated site-local IPv6 range (fec0::/10), and the old whole-number or hex spellings of an IPv4 address. Text only: nothing is looked up, so a public name
+    that points at a private address is NOT caught here."""
+    import ipaddress
+    h = host.strip().lower().rstrip(".")
+    if h == "localhost" or h.endswith(_HOME_SUFFIXES) or h in ("local", "internal", "lan", "home.arpa"):
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return bool(_NUMBER_HOST.fullmatch(h)) or "." not in h        # 2130706433, 0x7f.1: a spelling of an IPv4 address; no dot: a local name
+    if isinstance(ip, ipaddress.IPv4Address):
+        return _bad_ipv4(ip)
+    packed = ip.packed
+    embedded = []
+    if ip.ipv4_mapped is not None:
+        embedded.append(ip.ipv4_mapped)
+    if packed[:12] == bytes.fromhex("0064ff9b0000000000000000") or packed[:12] == bytes(12):        # NAT64 64:ff9b::/96, IPv4-compatible ::/96
+        embedded.append(ipaddress.IPv4Address(packed[12:]))
+    if packed[:2] == b"\x20\x02":                                                                      # 6to4 2002::/16
+        embedded.append(ipaddress.IPv4Address(packed[2:6]))
+    if packed[:12] == bytes(8) + bytes.fromhex("ffff0000"):                                            # SIIT ::ffff:0:0:0/96 (RFC 6145)
+        embedded.append(ipaddress.IPv4Address(packed[12:]))
+    return bool(ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+                or ip.is_site_local                                                                    # fec0::/10, deprecated site-local
+                or any(_bad_ipv4(v4) for v4 in embedded))
+
+
+def parse_notify_email(value: object) -> str | None:
+    """NOTIFY_EMAIL_TO: one plausible email address; empty (or only spaces) clears it. A check for slips, not a full mail parser."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    local, at, domain = text.partition("@")
+    labels = domain.split(".")
+    ok = (len(text) <= 254 and not _has_hidden_character(text) and at == "@" and "@" not in domain and bool(local)
+          and not any(c.isspace() or c in ',;<>"\'' for c in local)
+          and not any(c.isspace() or c in ',;<>"\'@' for c in domain)
+          and len(labels) >= 2 and all(labels) and len(labels[-1]) >= 2 and labels[-1].isalpha() and labels[-1].isascii())
+    if not ok:
+        raise ValueError(NOTIFY_EMAIL_TEXT)
+    return text
+
+
+def parse_notify_webhook(value: object) -> str | None:
+    """NOTIFY_WEBHOOK_URL: an https address with a host, no spaces, hidden characters or user or password in it, and a host that is
+    not this computer or a private network (localhost, .local, .internal, loopback, private, link-local, unspecified and multicast
+    addresses); empty clears it. Text checks only, nothing is resolved. The error never repeats the value (the path is a secret)."""
+    from urllib.parse import urlparse
+
+    import requests
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        u = urlparse(text)
+        _ = u.port    # a port that is not a number raises here
+        ok = (u.scheme == "https" and bool(u.hostname) and u.username is None and u.password is None and "@" not in u.netloc
+              and "%" not in u.netloc                      # a percent-encoded host can be read as another address by the sender
+              and not any(c.isspace() for c in text) and not _has_hidden_character(text) and not _internal_host(u.hostname or ""))
+        if ok:
+            # the strongest check: the host the sender will really use (no network is touched); if preparing fails, refuse
+            sent = urlparse(requests.Request("POST", text).prepare().url or "").hostname
+            ok = bool(sent) and not _internal_host(sent or "")
+    except (ValueError, requests.exceptions.RequestException):
+        ok = False
+    if not ok:
+        raise ValueError(NOTIFY_WEBHOOK_TEXT)
     return text
 
 
@@ -359,7 +629,7 @@ class Settings:
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
     telegram_alerts: bool = True
-    telegram_commands: bool = False   # obey /commands from TELEGRAM_CHAT_ID (practice orders only); off by default
+    telegram_commands: bool = False   # obey /commands from TELEGRAM_CHAT_ID (typed /buy and /sell are practice only); off by default
     heartbeat_fail: bool = False  # also send /fail to a heartbeat provider other than hc-ping.com
     forward_start: str | None = None  # YYYY-MM-DD the forward test started; the server rebuilds from it when the account is missing
     forward_universe: str = "NIFTYMIDCAP150"  # the paper forward test the server runs once a day after the close
@@ -451,14 +721,7 @@ def load_settings(dotenv: Path | None = Path(".env")) -> Settings:
     groww_totp = env("GROWW_TOTP_SECRET") or None
     alpaca_key = env("ALPACA_API_KEY_ID") or None
     alpaca_secret = env("ALPACA_API_SECRET_KEY") or None
-    broker = (env("BROKER") or "").lower()
-    if not broker:
-        if groww_token or (groww_key and (groww_secret or groww_totp)):
-            broker = "groww"
-        elif alpaca_key and alpaca_secret:
-            broker = "alpaca"
-        else:
-            broker = "local"
+    broker = broker_choice(env)
     if broker not in {"local", "groww", "alpaca"}:
         raise SystemExit(f"BROKER must be local, groww or alpaca, got {broker!r}")
     try:

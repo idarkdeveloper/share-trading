@@ -1,0 +1,1892 @@
+// Drives the pure parts of trading_agent/ui/next/app.js (routing, nav markup) under Node, with no DOM.
+// Prints {"n": checks run, "failures": [...]} for tests/test_next_shell.py.
+const assert = require("assert");
+const path = require("path");
+const A = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "app.js"));
+const F_ = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "components", "format.js"));
+F_.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
+const ModeBanner = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "components", "mode-banner.js"));
+
+const failures = []; let n = 0;
+function check(name, fn) { n++; try { fn(); } catch (e) { failures.push(name + ": " + (e && e.message || e)); } }
+// Async checks run one after another, each with a time limit, so one that never settles is reported by name
+// instead of Node exiting silently.
+const LIMIT_MS = 5000, pending = [];
+function acheck(name, fn) { n++; pending.push({name, fn}); }
+let finished = false;
+process.on("exit", () => { if (!finished) { failures.push("harness stopped before every check finished (an async check never settled)"); console.log(JSON.stringify({n, failures})); process.exitCode = 1; } });
+function withLimit(p) {
+  let timer;
+  const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("did not finish within " + LIMIT_MS + " ms")), LIMIT_MS); });
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+}
+
+check("eight destinations in order", () => assert.deepStrictEqual(A.DESTINATIONS.map(d => d.id),
+  ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health"]));
+check("labels", () => assert.deepStrictEqual(A.DESTINATIONS.map(d => d.label),
+  ["Overview", "Portfolio", "Deals and orders", "AI research", "Strategy lab", "Replay", "Screener", "System health"]));
+check("route", () => {
+  assert.strictEqual(A.route("#deals"), "deals");
+  for (const d of A.DESTINATIONS) assert.strictEqual(A.route("#" + d.id), d.id);
+  for (const bad of ["", "#", "#nope", "#settings", "#deals/x", "#<script>", "#__proto__", "#constructor", "deals", null, undefined, 5])
+    assert.strictEqual(A.route(bad), "overview", String(bad));
+});
+check("the component gallery is a hidden route: reachable by address, not a destination, not in the nav", () => {
+  assert.strictEqual(A.route("#gallery"), "gallery");
+  for (const bad of ["#Gallery", "#gallery/", "#gallery ", "#galleries"]) assert.strictEqual(A.route(bad), "overview", bad);
+  assert.strictEqual(A.DESTINATIONS.length, 8); assert.ok(!A.DESTINATIONS.some(d => d.id === "gallery"));
+  const h = A.navHtml("gallery", {}); assert.ok(!h.includes("gallery") && !h.includes('aria-current'));
+  assert.strictEqual((h.match(/<a /g) || []).length, 8);
+});
+check("nav marks the active item and shows counts", () => {
+  const h = A.navHtml("deals", {deals: 1, research: 3});
+  assert.strictEqual((h.match(/aria-current="page"/g) || []).length, 1);
+  assert.ok(/href="#deals"[^>]*aria-current="page"/.test(h));
+  assert.ok(h.includes(">1<") && h.includes(">3<"));
+  assert.strictEqual((h.match(/<a /g) || []).length, 8);
+});
+check("nav with an unknown active id marks overview, and ignores bad counts", () => {
+  const h = A.navHtml("nope", {deals: NaN, research: null, portfolio: "<b>"});
+  assert.ok(/href="#overview"[^>]*aria-current="page"/.test(h));
+  assert.ok(!h.includes("<b>") && !h.includes("NaN"));
+});
+check("register renders at once only when started and current", () => {
+  assert.strictEqual(A.shouldRenderOnRegister(true, "deals", "deals"), true);
+  assert.strictEqual(A.shouldRenderOnRegister(false, "deals", "deals"), false);
+  assert.strictEqual(A.shouldRenderOnRegister(true, "deals", "health"), false);
+});
+check("register and start exist", () => {
+  assert.strictEqual(typeof A.register, "function");
+  assert.strictEqual(typeof A.start, "function");
+});
+
+const A_DIR = path.join(__dirname, "..", "trading_agent", "ui", "next");
+const A_api = () => require(path.join(A_DIR, "services", "api-client.js"));
+const S = (real, auto) => ({real_orders_persisted: real, auto_trade_persisted: auto, mode: "live", auto_trade: true});   // mode and auto_trade (memory) must be ignored
+const WORDS = {
+  recommend: "Recommendations only: no orders",
+  "recommend-live": "Recommendations only: real orders are switched on, nothing places them",
+  practice: "Practice: the agent trades practice money", dry: "Dry run: approvals go to practice",
+  approve: "Real orders: you approve each", auto: "Real orders: the agent places them itself"
+};
+check("modeFrom", () => {
+  assert.deepStrictEqual(A.modeFrom(S(false, false), null, {on: false}), {badge: "recommend", text: "Recommendations only: no orders"});
+  assert.deepStrictEqual(A.modeFrom(S(true, false), null, {on: false}), {badge: "recommend-live", text: "Recommendations only: real orders are switched on, nothing places them"});
+  assert.strictEqual(A.modeFrom(S(false, true), null, {on: false}).text, "Practice: the agent trades practice money");
+  assert.strictEqual(A.modeFrom(S(false, true), null, {on: true, mode: "dry"}).badge, "practice");
+  assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "dry"}).text, "Dry run: approvals go to practice");
+  assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "live"}).text, "Real orders: you approve each");
+  assert.deepStrictEqual(A.modeFrom(S(true, true), null, {on: false}), {badge: "auto", text: "Real orders: the agent places them itself"});
+  assert.strictEqual(A.modeFrom(S(true, true), null, {on: true, mode: "live"}).badge, "auto");
+  // live approvals reported by the engine outrank the practice row, whatever the saved flags say
+  assert.deepStrictEqual(A.modeFrom(S(false, true), null, {on: true, mode: "live"}), {badge: "approve", text: "Real orders: you approve each"});
+  assert.strictEqual(A.modeFrom(S(true, false), {at: "x", by: "y", text: "t"}, {on: true, mode: "live"}).badge, "stopped");
+  assert.strictEqual(A.modeFrom(S(true, true), {at: "x", by: "y"}, {on: false}).badge, "stopped");
+  assert.strictEqual(A.modeFrom({}, null, {}).badge, "recommend");            // missing fields read as off
+  assert.strictEqual(A.modeFrom(undefined, null, undefined).badge, "recommend");
+});
+check("modeFrom: when the saved AUTO_TRADE lines disagree it is treated as automatic and said honestly, never as recommendations or approval", () => {
+  const mixed = (real) => Object.assign(S(real, false), {auto_trade_mixed: true});
+  const a = A.modeFrom(mixed(true), null, {on: false});
+  assert.deepStrictEqual(a, {badge: "auto", text: "Real orders: the agent may place them itself (the saved AUTO_TRADE lines disagree)"});
+  assert.strictEqual(A.modeFrom(mixed(true), null, {on: true, mode: "live"}).badge, "auto", "approvals do not outrank it");
+  assert.strictEqual(A.modeFrom(mixed(true), null, {on: true, mode: "dry"}).badge, "auto");
+  const p = A.modeFrom(mixed(false), null, {on: true, mode: "dry"}); assert.deepStrictEqual(p, {badge: "practice", text: "Practice: the agent may trade practice money (the saved AUTO_TRADE lines disagree)"});
+  assert.strictEqual(A.modeFrom(mixed(false), {at: "x"}, {on: false}).badge, "stopped", "a stop still comes first");
+  for (const v of [false, undefined, "true", 1]) assert.strictEqual(A.modeFrom(Object.assign(S(true, false), {auto_trade_mixed: v}), null, {on: false}).badge, "recommend-live", String(v));
+});
+check("modeFrom: auto_trade_mixed null (the engine could not read the saved .env) never claims a mode: it says the mode is not known, whatever the other flags and the approvals say; a MISSING field is not read as null", () => {
+  const SAID = "The saved .env could not be read, so the saved setting is not known.";
+  const APS = [{on: false}, {on: true, mode: "dry"}, {on: true, mode: "live"}, {on: true}, undefined];
+  for (const auto of [true, false, undefined]) for (const real of [true, false, undefined]) for (const ap of APS) {
+    const s = {auto_trade_mixed: null, mode: "live", auto_trade: true}; if (auto !== undefined) s.auto_trade_persisted = auto; if (real !== undefined) s.real_orders_persisted = real;   // (mode and auto_trade are the dashboard's memory: ignored)
+    const m = A.modeFrom(s, null, ap), why = JSON.stringify([auto, real, ap]);
+    const maybeReal = real === true || (ap !== undefined && ap.on === true && ap.mode !== "dry");   // the warning that real orders may be on is never dropped
+    assert.deepStrictEqual(m, {badge: "", text: maybeReal ? SAID + " Real orders may be on." : SAID}, why);
+    assert.ok(!/practice|recommend|dry run/i.test(m.text), why);
+    assert.strictEqual(A.modeFrom(s, {at: "x"}, ap).badge, "stopped", "a stop still comes first: " + why);
+    assert.ok(ModeBanner.html(m).includes('data-badge="unknown"') && ModeBanner.html(m).includes("Mode not known"), "the banner says it: " + why);
+  }
+  for (const v of [false, undefined, "true", 1]) for (const auto of [true, false]) assert.notStrictEqual(A.modeFrom(Object.assign(S(false, auto), {auto_trade_mixed: v}), null, {on: false}).text.slice(0, SAID.length), SAID, "only the engine's own null says it: " + String(v));
+  const missing = Object.assign({}, S(true, false)); delete missing.auto_trade_mixed;
+  assert.strictEqual(A.modeFrom(missing, null, {on: false}).badge, "recommend-live", "a missing field says nothing");
+  const missingAuto = Object.assign({}, S(false, true)); delete missingAuto.auto_trade_mixed; assert.strictEqual(A.modeFrom(missingAuto, null, {on: false}).badge, "practice");
+});
+check("modeFrom: the words for an unreadable .env are the Settings page's own words for the same situation", () => {
+  const Sm = require(path.join(__dirname, "..", "trading_agent", "ui", "next", "pages", "settings-model.js"));
+  const state = {halt: null, settings: {auto_trade_persisted: null, auto_trade_mixed: null, real_orders_persisted: false, safeguards_persisted: []}};
+  const note = Sm.orderMode(state, {known: true, halted: false}, undefined).note;
+  assert.strictEqual(A.modeFrom(state.settings, null, {on: false}).text, note);
+});
+check("modeFrom: every row of the table, in the table's order, with the stopped row first", () => {
+  const rows = [
+    [S(true, true), {at: "x"}, {on: true, mode: "live"}, "stopped"], [S(false, false), {at: "x"}, {on: false}, "stopped"],
+    [S(true, true), null, {on: true, mode: "live"}, "auto"], [S(true, true), null, {on: true, mode: "dry"}, "auto"],
+    [S(false, true), null, {on: false}, "practice"], [S(false, true), null, {on: true, mode: "live"}, "approve"], [S(false, true), null, {on: true, mode: "LIVE"}, "approve"], [S(false, true), null, {on: true}, "approve"],
+    [S(true, false), null, {on: true, mode: "live"}, "approve"], [S(false, false), null, {on: true, mode: "live"}, "approve"],
+    [S(true, false), null, {on: true, mode: "dry"}, "dry"], [S(false, false), null, {on: true, mode: "dry"}, "dry"],
+    [S(true, false), null, {on: false}, "recommend-live"], [S(false, false), null, {on: false}, "recommend"]
+  ];
+  rows.forEach(([s, h, a, want], i) => {
+    const m = A.modeFrom(s, h, a); assert.strictEqual(m.badge, want, "row " + i + " " + JSON.stringify([h, a]));
+    if (want !== "stopped") assert.strictEqual(m.text, WORDS[want], "row " + i);
+  });
+  assert.ok(A.modeFrom(S(false, false), {at: "x"}, {on: false}).text.length > 0);
+});
+check("modeFrom: only a strict true counts for the flags, and a halt only if it is a non-null object", () => {
+  for (const v of ["true", 1, "yes", {}, [], null, undefined, "false"]) {
+    assert.strictEqual(A.modeFrom({real_orders_persisted: v, auto_trade_persisted: v}, null, {on: false}).badge, "recommend", JSON.stringify(v));
+    assert.strictEqual(A.modeFrom(S(false, false), null, {on: v, mode: "live"}).badge, "recommend", "approvals on=" + JSON.stringify(v));
+  }
+  for (const h of [undefined, null, 0, 1, "", "halt", "x", true, false, []]) assert.notStrictEqual(A.modeFrom(S(true, true), h, {on: false}).badge, "stopped", JSON.stringify(h));
+  assert.strictEqual(A.modeFrom(S(false, false), {}, {on: false}).badge, "stopped");   // any object: the engine says it is halted
+  // the dashboard's own memory is never read: mode and auto_trade say "live" and true here, the saved file says off
+  assert.strictEqual(A.modeFrom({mode: "live", auto_trade: true, real_orders_persisted: false, auto_trade_persisted: false}, null, {on: false}).badge, "recommend");
+  // odd arguments never throw
+  for (const bad of [null, 0, "s", [], () => 1]) assert.doesNotThrow(() => A.modeFrom(bad, bad, bad));
+});
+check("modeFrom: with approvals on, a mode that is not exactly 'dry' is read as the stricter one (real orders, you approve each)", () => {
+  assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: "dry"}).badge, "dry");
+  for (const m of ["LIVE", "Dry", "DRY", "live", undefined, null, 1, "", {}, "paper"]) {
+    assert.strictEqual(A.modeFrom(S(true, false), null, {on: true, mode: m}).badge, "approve", JSON.stringify(m));
+    assert.strictEqual(A.modeFrom(S(false, false), null, {on: true, mode: m}).badge, "approve", JSON.stringify(m));
+  }
+});
+
+const ok = (value) => ({ok: true, value}), bad = (status, message) => ({ok: false, error: {status, message}});
+const STATE = (o) => Object.assign({now: "2026-12-14T09:00:00+00:00", halt: null, settings: {real_orders_persisted: false, auto_trade_persisted: false}}, o);
+check("interpret: a loaded state gives the mode, the time and the stop button", () => {
+  const v = A.interpret(ok(STATE({page: "demo"})), bad(403, "approvals are on the Live page only"));
+  assert.strictEqual(v.known, true); assert.strictEqual(v.mode.badge, "recommend"); assert.strictEqual(v.halted, false);
+  assert.strictEqual(v.asOf, "2026-12-14T09:00:00+00:00"); assert.strictEqual(v.offers, 0);
+  assert.deepStrictEqual(A.stopView(v, false), {disabled: false, label: "Stop"});
+  const h = A.interpret(ok(STATE({halt: {at: "2026-12-14T08:00:00+00:00", by: "dashboard", cancel_gtt: false, text: "t"}})), ok({on: false}));
+  assert.strictEqual(h.mode.badge, "stopped"); assert.strictEqual(h.halted, true);
+  assert.deepStrictEqual(A.stopView(h, false), {disabled: true, label: "Stopped"});
+  assert.deepStrictEqual(A.stopView(h, true), {disabled: true, label: "Stopped"});
+  assert.deepStrictEqual(A.stopView(v, true), {disabled: true, label: "Stopping…"});
+});
+check("interpret: a halted engine says STOPPED even when the approvals answer failed", () => {
+  const v = A.interpret(ok(STATE({halt: {at: "x", by: "y"}})), bad(0, "Could not reach the engine"));
+  assert.strictEqual(v.known, true); assert.strictEqual(v.mode.badge, "stopped"); assert.strictEqual(v.halted, true);
+});
+check("interpret: a state that did not load is Mode not known, never the safe-looking recommendations-only badge, and stopping stays reachable", () => {
+  const unreachable = bad(0, "Could not reach the engine");
+  for (const [st, ap] of [[unreachable, ok({on: false})], [unreachable, unreachable], [bad(500, "boom"), ok({on: false})], [bad(403, "x"), ok({on: false})]]) {
+    const v = A.interpret(st, ap);
+    assert.strictEqual(v.known, false); assert.strictEqual(v.halted, false); assert.strictEqual(v.mode.badge, ""); assert.ok(v.mode.text.length > 0);
+    assert.ok(!/no orders/i.test(JSON.stringify(v.mode)));
+    assert.deepStrictEqual(A.stopView(v, false), {disabled: false, label: "Stop"});
+  }
+  assert.strictEqual(A.interpret(unreachable, unreachable).mode.text, "Could not reach the engine");
+  const html = ModeBanner.html(A.interpret(unreachable, unreachable).mode);
+  assert.ok(html.includes("Mode not known") && html.includes('data-tone="warning"') && !html.includes("no orders"));
+});
+check("interpret: a state without settings, without the two saved flags as true/false, or without a halt field is Mode not known", () => {
+  const good = STATE();
+  const cases = [{}, {now: good.now}, Object.assign({}, good, {settings: null}), Object.assign({}, good, {settings: []}), Object.assign({}, good, {settings: {}}),
+    Object.assign({}, good, {settings: {real_orders_persisted: "false", auto_trade_persisted: false}}),
+    Object.assign({}, good, {settings: {real_orders_persisted: false}}), (() => { const c = Object.assign({}, good); delete c.halt; return c; })()];
+  cases.forEach((c, i) => { const v = A.interpret(ok(c), ok({on: false})); assert.strictEqual(v.known, false, "case " + i); assert.strictEqual(v.mode.badge, "", "case " + i); });
+  for (const junk of [null, undefined, 5, "x", []]) assert.strictEqual(A.interpret(ok(junk), ok({on: false})).known, false);
+  assert.strictEqual(A.interpret(undefined, undefined).known, false);
+  assert.strictEqual(A.interpret(ok(STATE({halt: undefined})), ok({on: false})).known, false);
+});
+check("interpret: approvals 403 is off, any other failure is Mode not known, a junk answer is Mode not known", () => {
+  assert.strictEqual(A.interpret(ok(STATE({page: "demo"})), bad(403, "x")).mode.badge, "recommend");
+  for (const ap of [bad(0, "x"), bad(500, "x"), bad(404, "x"), bad(401, "x"), ok(null), ok("on"), ok([]), undefined, {ok: true}]) {
+    const v = A.interpret(ok(STATE()), ap); assert.strictEqual(v.known, false, JSON.stringify(ap)); assert.strictEqual(v.mode.badge, "");
+  }
+  assert.strictEqual(A.interpret(ok(STATE()), ok({})).mode.badge, "recommend");           // the engine says {on: false} when off; a bare object reads as off
+  assert.strictEqual(A.interpret(ok(STATE({settings: {real_orders_persisted: true, auto_trade_persisted: false}})), ok({on: true, mode: "dry", open: []})).mode.badge, "dry");
+});
+check("interpret: waiting offers come only from a live approvals answer that is on", () => {
+  const offers = (ap) => A.interpret(ok(STATE()), ap).offers;
+  assert.strictEqual(offers(ok({on: true, mode: "live", open: [{id: "a"}, {id: "b"}]})), 2);
+  assert.strictEqual(offers(ok({on: true, mode: "live", open: []})), 0);
+  assert.strictEqual(offers(ok({on: false, open: [{id: "a"}]})), 0);
+  for (const o of [undefined, null, "x", {}, 3]) assert.strictEqual(offers(ok({on: true, mode: "live", open: o})), 0);
+  assert.strictEqual(offers(bad(403, "x")), 0);
+});
+check("interpret: the as-of time is only a time the engine gave, never invented", () => {
+  assert.strictEqual(A.interpret(ok(STATE({now: undefined})), ok({on: false})).asOf, null);
+  for (const t of ["", "soon", 0, "2026-12-14 09:00", null, {}]) assert.strictEqual(A.interpret(ok(STATE({now: t})), ok({on: false})).asOf, null, JSON.stringify(t));
+  assert.strictEqual(A.asOfText(null), "As of not available");
+  assert.strictEqual(A.asOfText("2026-12-14T09:00:00+00:00", Date.UTC(2026, 11, 14, 10, 0)), "As of 14:30 IST"); assert.strictEqual(A.asOfText("2026-12-14T09:00:00+00:00", Date.UTC(2031, 0, 1)), "As of 14 Dec 2026, 14:30 IST");
+  assert.strictEqual(A.asOfText("2026-12-14T09:00:00+00:00"), "As of " + F_.ist("2026-12-14T09:00:00+00:00", Date.now()), "with no clock given the shell's own is used");
+  assert.ok(A.asOfText("2026-12-14T09:00:00+00:00").includes("IST"));
+  assert.strictEqual(A.asOfText("garbage"), "As of not available");
+});
+check("offer banner: escaped numbers only, links to #deals, nothing for zero or junk", () => {
+  const h = A.offerBannerHtml(2);
+  assert.ok(h.includes('href="#deals"') && h.includes("2") && h.includes('role="status"'));
+  assert.ok(/1 order is waiting/.test(A.offerBannerHtml(1)) && /2 orders are waiting/.test(h));
+  for (const v of [0, -1, NaN, Infinity, "2", null, undefined, 1.5, "<b>", {}]) assert.strictEqual(A.offerBannerHtml(v), "", String(v));
+});
+
+// ---- the api client --------------------------------------------------------------------------------------------------
+function fakeFetch(answer) {
+  const calls = [];
+  const f = (url, init) => { calls.push({url, init}); return typeof answer === "function" ? answer(url, init, calls.length) : answer; };
+  f.calls = calls; return f;
+}
+check("interpret: a 403 from approvals means off ONLY on the demo page; anywhere else it is Mode not known", () => {
+  const live = {page: "live", settings: {real_orders_persisted: true, auto_trade_persisted: false}};
+  const v = A.interpret(ok(STATE(live)), bad(403, "approvals are on the Live page only"));
+  assert.strictEqual(v.known, false); assert.strictEqual(v.mode.badge, "");
+  assert.notStrictEqual(v.mode.badge, "recommend-live");
+  for (const page of ["live", "DEMO", "Demo", "demo ", undefined, null, "", 0, "unknown", {}]) {
+    const x = A.interpret(ok(STATE({page})), bad(403, "x")); assert.strictEqual(x.known, false, JSON.stringify(page));
+  }
+  const noPage = STATE(); delete noPage.page; assert.strictEqual(A.interpret(ok(noPage), bad(403, "x")).known, false);
+  const demo = A.interpret(ok(STATE({page: "demo"})), bad(403, "x")); assert.strictEqual(demo.known, true); assert.strictEqual(demo.mode.badge, "recommend");
+  // a halted state is STOPPED whatever the page says
+  assert.strictEqual(A.interpret(ok(STATE({page: "live", halt: {at: "x"}})), bad(403, "x")).mode.badge, "stopped");
+  // a successful approvals answer does not depend on the page
+  assert.strictEqual(A.interpret(ok(STATE({page: "live"})), ok({on: false})).mode.badge, "recommend");
+});
+const reply = (status, body, headers) => ({ok: status >= 200 && status < 300, status, text: async () => (typeof body === "string" ? body : JSON.stringify(body))});
+acheck("api client refuses other hosts and odd paths without calling fetch", async () => {
+  const Api = A_api(), f = fakeFetch(reply(200, {})), c = Api.create({fetch: f});
+  const bads = ["https://evil.example/api/x", "//evil.example/api/x", "/static/x", "api/state", "/api/../static/x", "/api//evil", "/api/x\\y", "\t/api/x", " /api/x", "/API/state",
+    "/api/x\n", "/api/\u0000", "/api/%2e%2e/static/x", "/api/%2E%2E/x", "/api/a%2fb", "/api/a%5Cb", "http:/api/x", "/api/x#frag", "/api/\u007f", "", "/api", "/api/", "javascript:/api/x"];
+  for (const p of bads) { await assert.rejects(() => c.get(p), (e) => e.status === 0 && typeof e.message === "string", "get " + JSON.stringify(p)); await assert.rejects(() => c.post(p, {}), null, "post " + JSON.stringify(p)); }
+  for (const p of [null, undefined, 5, {}, [], {toString() { return "/api/state"; }}, ["/api/state"], Symbol.iterator]) {
+    await assert.rejects(() => c.get(p)); await assert.rejects(() => c.post(p, {}));
+  }
+  for (const p of ["https://evil.example/api/x", "//evil.example/api/x", "/static/x", "api/state"]) await assert.rejects(() => Api.get(p));   // the default client too
+  assert.strictEqual(f.calls.length, 0);
+  await c.get("/api/state"); await c.get("/api/state?x=1&y=2"); assert.strictEqual(f.calls.length, 2);
+});
+const SIX_POSTS = ["/api/kill-switch", "/api/groww/refresh", "/api/groww-report", "/api/approvals/review", "/api/approvals/approve", "/api/approvals/reject"];
+acheck("api client: each of the six allowed POST paths sends, exactly once, as a POST with a JSON body", async () => {
+  const Api = A_api(), f = fakeFetch(reply(200, {ok: true})), c = Api.create({fetch: f});
+  for (const p of SIX_POSTS) await c.post(p, {a: 1});
+  assert.deepStrictEqual(f.calls.map((x) => x.url), SIX_POSTS);
+  for (const call of f.calls) { assert.strictEqual(call.init.method, "POST"); assert.strictEqual(call.init.body, '{"a":1}'); }
+});
+acheck("api client: any other POST path is refused with the plain message and sends nothing (no fetch call at all)", async () => {
+  const Api = A_api(), f = fakeFetch(reply(200, {})), c = Api.create({fetch: f});
+  const bads = ["/api/approvals/x/approve", "/api/approvals/approve/", "/api/approvals/approve?x=1", "/api/approvals/approve?", "/api/kill-switch/", "/api/kill-switch?force=1",
+    "/API/KILL-SWITCH", "/api/Kill-Switch", "/api/approvals/Approve", "/api/approvals/%61pprove", "/api/approvals/approve%00", "/api/approvals/appro%76e", "/api/kill%2dswitch",
+    "//api/kill-switch", "/api//kill-switch", "/api/approvals//approve", "///api/kill-switch", "https://evil.example/api/kill-switch", "http://localhost/api/kill-switch",
+    "//evil.example/api/kill-switch", "api/kill-switch", " /api/kill-switch", "/api/kill-switch ", "\t/api/kill-switch", "/api/kill-switch\n", "/api/kill-switch#x", "/api/groww/refresh/x",
+    "/api/groww-reports", "/api/groww/report", "/api/approvals", "/api/approvals/", "/api/approvals/budget", "/api/settings", "/api/order", "/api/orders", "/api/approvals/review\u0000",
+    "/api/approvals/reject\\", "/api/./kill-switch", "/api/x/../kill-switch", "/api/groww-report;x", "", "/", "/api", "/api/", "javascript:/api/kill-switch", "/api/kill-switch​", "/api/kіll-switch"];
+  assert.ok(bads.length >= 25);
+  for (const p of bads) await assert.rejects(() => c.post(p, {}), (e) => e.status === 0 && e.message === "That address is not one the dashboard may call.", JSON.stringify(p));
+  for (const p of [null, undefined, 5, true, {}, [], ["/api/kill-switch"], {toString() { return "/api/kill-switch"; }}, new String("/api/kill-switch"), Symbol.iterator, () => "/api/kill-switch"])
+    await assert.rejects(() => c.post(p, {}), (e) => e.status === 0, String(typeof p));
+  await assert.rejects(() => Api.post("/api/approvals/x/approve", {}), (e) => e.status === 0);   // the default client too
+  await assert.rejects(() => Api.post("/api/other", {}), (e) => e.status === 0);
+  assert.strictEqual(f.calls.length, 0);
+  await c.get("/api/approvals/x/approve"); assert.strictEqual(f.calls.length, 1, "a GET is not limited by the POST list");
+});
+check("api client: the module and its clients cannot be re-configured from outside", () => {
+  const Api = A_api(), c = Api.create({});
+  assert.ok(Object.isFrozen(Api) && Object.isFrozen(c));
+  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "create", "get", "post", "replayGet", "replayPost", "settingsPost"]);   // stage 8: the two replay methods; stage 9: settingsPost
+  for (const o of [Api, c]) { const before = o.post; try { o.post = () => 0; o.extra = 1; delete o.get; } catch (e) { /* frozen */ } assert.strictEqual(o.post, before); assert.ok(!("extra" in o) && typeof o.get === "function"); }
+  assert.ok(!("POST_PATHS" in Api) && !("allow" in Api) && !("paths" in Api) && !("REPLAY_ACTIONS" in Api) && !("REPLAY_CREATE" in Api) && !("SETTINGS_POSTS" in Api));
+});
+acheck("api client: GET and POST send what the server requires, and nothing is stored in the browser", async () => {
+  const Api = A_api(), f = fakeFetch(reply(200, {ok: true, n: 1})), c = Api.create({fetch: f});
+  global.localStorage = {setItem() { throw new Error("storage used"); }}; global.sessionStorage = {setItem() { throw new Error("storage used"); }};
+  try {
+    assert.deepStrictEqual(await c.get("/api/state"), {ok: true, n: 1});
+    const g = f.calls[0]; assert.strictEqual(g.url, "/api/state"); assert.ok(!g.init.method || g.init.method === "GET"); assert.strictEqual(g.init.credentials, "same-origin");
+    assert.strictEqual(g.init.body, undefined);
+    assert.deepStrictEqual(await c.post("/api/kill-switch", {confirm: "HALT", cancel_gtt: false}), {ok: true, n: 1});
+    const p = f.calls[1]; assert.strictEqual(p.init.method, "POST"); assert.strictEqual(p.init.credentials, "same-origin");
+    assert.strictEqual(p.init.headers["Content-Type"], "application/json"); assert.strictEqual(p.init.body, '{"confirm":"HALT","cancel_gtt":false}');
+    for (const call of f.calls) assert.ok(call.init.signal, "has an abort signal");
+  } finally { delete global.localStorage; delete global.sessionStorage; }
+  for (const body of [null, undefined, "x", 5, [], () => 1]) await assert.rejects(() => c.post("/api/kill-switch", body));   // a body must be an object
+});
+acheck("api client: a non-2xx answer rejects with {status, message} from the server's error field, or a plain fallback", async () => {
+  const Api = A_api();
+  const run = async (res) => { try { await Api.create({fetch: fakeFetch(res)}).get("/api/x"); return null; } catch (e) { return e; } };
+  let e = await run(reply(403, {error: "The kill switch stops the real agent"})); assert.deepStrictEqual(e, {status: 403, message: "The kill switch stops the real agent"});
+  e = await run(reply(400, {error: "Type HALT (in capitals) to stop all trading."})); assert.strictEqual(e.status, 400); assert.strictEqual(e.message, "Type HALT (in capitals) to stop all trading.");
+  for (const body of ["", "<html>oops</html>", "not json", "null", "[]", '{"error": 5}', '{"error": ""}', '{"x": 1}', '{"error": {"a": 1}}']) {
+    e = await run(reply(500, body)); assert.strictEqual(e.status, 500, body); assert.strictEqual(typeof e.message, "string");
+    assert.ok(e.message.length > 0 && !/undefined|\[object|<html>|NaN/.test(e.message), body + " -> " + e.message);
+  }
+  e = await run({ok: false, status: 502, text: async () => { throw new Error("body lost"); }}); assert.strictEqual(e.status, 502); assert.ok(e.message.length > 0);
+  e = await run(reply(500, {error: "x".repeat(5000)})); assert.ok(e.message.length <= 400);
+});
+acheck("api client: a 2xx answer that is not JSON rejects, and a network failure rejects cleanly with status 0", async () => {
+  const Api = A_api();
+  await assert.rejects(() => Api.create({fetch: fakeFetch(reply(200, "<html>"))}).get("/api/x"), (e) => e.status === 200 && e.message.length > 0);
+  await assert.rejects(() => Api.create({fetch: fakeFetch(reply(200, ""))}).get("/api/x"), (e) => e.message.length > 0);
+  await assert.rejects(() => Api.create({fetch: () => { throw new TypeError("fetch failed"); }}).get("/api/x"), (e) => e.status === 0 && !/TypeError|fetch failed/.test(e.message) && e.message.length > 0);
+  await assert.rejects(() => Api.create({fetch: () => Promise.reject(new TypeError("Failed to fetch"))}).post("/api/x", {}), (e) => e.status === 0);
+  await assert.rejects(() => Api.create({fetch: undefined}).get("/api/x"), (e) => e.status === 0);
+});
+acheck("api client: a request that does not answer is aborted after the time limit and rejects cleanly", async () => {
+  const Api = A_api();
+  const never = (url, init) => new Promise((_, rej) => { init.signal.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), {name: "AbortError"}))); });
+  const t0 = Date.now();
+  await assert.rejects(() => Api.create({fetch: never, timeoutMs: 60}).get("/api/x"), (e) => e.status === 0 && /did not answer/i.test(e.message));
+  assert.ok(Date.now() - t0 < 2000);
+  assert.strictEqual(Api.TIMEOUT_MS, 15000);
+});
+
+// ---- refresh: no overlap, newest answer wins, timers stop when the page is hidden ------------------------------------------
+function deferred() { let res, rej; const p = new Promise((a, b) => { res = a; rej = b; }); return {p, res, rej}; }
+acheck("refresh: a refresh that is already running is not started again; a forced one supersedes it and the older answer is dropped", async () => {
+  const loads = [], applied = [];
+  const r = A.makeRefresher({load: () => { const d = deferred(); loads.push(d); return d.p; }, apply: (v) => applied.push(v)});
+  const a = r.refresh(); const b = r.refresh();                       // second call while the first runs: the same promise, no second request
+  assert.strictEqual(loads.length, 1); assert.strictEqual(a, b);
+  const c = r.refresh({force: true});                                  // forced: a new request
+  assert.strictEqual(loads.length, 2);
+  loads[1].res("new"); await c; assert.deepStrictEqual(applied, ["new"]);
+  loads[0].res("old"); await a; assert.deepStrictEqual(applied, ["new"], "the slower, older answer never overwrites the newer one");
+  const d = r.refresh(); assert.strictEqual(loads.length, 3); loads[2].res("third"); await d; assert.deepStrictEqual(applied, ["new", "third"]);
+});
+acheck("refresh: an older answer that arrives first is also dropped once a newer request started; a failing load never wedges it", async () => {
+  const loads = [], applied = [];
+  const r = A.makeRefresher({load: () => { const d = deferred(); loads.push(d); return d.p; }, apply: (v) => applied.push(v)});
+  const a = r.refresh(); const b = r.refresh({force: true});
+  loads[0].res("old-first"); await a; assert.deepStrictEqual(applied, []);   // superseded before it landed
+  loads[1].rej(new Error("boom")); await b; assert.deepStrictEqual(applied, []);
+  const c = r.refresh(); assert.strictEqual(loads.length, 3); loads[2].res("ok"); await c; assert.deepStrictEqual(applied, ["ok"]);
+  const throwing = A.makeRefresher({load: () => { throw new Error("sync boom"); }, apply: () => {}});
+  await throwing.refresh(); await throwing.refresh();                     // does not throw, does not stay "running"
+});
+check("poller: starts once, stops cleanly, restarts, and never leaves two timers", () => {
+  const timers = new Map(); let id = 0, ticks = 0;
+  const p = A.makePoller({every: 60000, tick: () => ticks++, setInterval: (fn, ms) => { timers.set(++id, {fn, ms}); return id; }, clearInterval: (h) => timers.delete(h)});
+  assert.strictEqual(p.running(), false); p.start(); p.start(); assert.strictEqual(timers.size, 1); assert.strictEqual([...timers.values()][0].ms, 60000);
+  [...timers.values()][0].fn(); assert.strictEqual(ticks, 1);
+  p.stop(); p.stop(); assert.strictEqual(timers.size, 0); assert.strictEqual(p.running(), false);
+  p.start(); assert.strictEqual(timers.size, 1); assert.strictEqual(p.running(), true); p.stop(); assert.strictEqual(timers.size, 0);
+});
+check("visibility: hidden stops the timer, shown refreshes at once and restarts it, focus does the same only when visible", () => {
+  const log = [];
+  const v = A.makeVisibility({stop: () => log.push("stop"), start: () => log.push("start"), refresh: () => log.push("refresh"), hidden: () => false});
+  v.onVisibility(); assert.deepStrictEqual(log.splice(0), ["refresh", "start"]);
+  v.onFocus(); assert.deepStrictEqual(log.splice(0), ["refresh", "start"]);
+  const h = A.makeVisibility({stop: () => log.push("stop"), start: () => log.push("start"), refresh: () => log.push("refresh"), hidden: () => true});
+  h.onVisibility(); assert.deepStrictEqual(log.splice(0), ["stop"]);
+  h.onFocus(); assert.deepStrictEqual(log.splice(0), [], "a hidden page does not restart anything");
+});
+
+// ---- the stop button -------------------------------------------------------------------------------------------------------
+function stopRig(o) {
+  o = o || {};
+  const r = {dialogs: [], posts: [], toasts: [], busy: [], refreshes: 0, stopped: 0};
+  r.deps = {
+    confirm: (opts) => { r.dialogs.push(opts); return o.confirm ? o.confirm() : Promise.resolve(true); },
+    post: (p, b) => { r.posts.push({p, b}); return o.post ? o.post() : Promise.resolve({ok: true, summary: "done"}); },
+    markStopped: () => { r.stopped++; }, isStopped: () => (o.isStopped === undefined ? true : o.isStopped), toast: (text, tone) => r.toasts.push({text, tone}), setBusy: (b) => r.busy.push(b), refresh: () => { r.refreshes++; return Promise.resolve(); }
+  };
+  return r;
+}
+acheck("stop: nothing is posted unless the dialog resolves true, and the dialog asks for the word HALT", async () => {
+  for (const answer of [false, undefined, null, 0, "", "true", 1, {}]) {
+    const r = stopRig({confirm: () => Promise.resolve(answer)});
+    assert.strictEqual(await A.makeStopFlow(r.deps)(), "cancelled", JSON.stringify(answer));
+    assert.strictEqual(r.posts.length, 0, JSON.stringify(answer)); assert.strictEqual(r.toasts.length, 0);
+  }
+  const r = stopRig({confirm: () => Promise.reject(new Error("dialog broke"))});
+  assert.strictEqual(await A.makeStopFlow(r.deps)(), "cancelled"); assert.strictEqual(r.posts.length, 0);
+  const q = stopRig(); await A.makeStopFlow(q.deps)();
+  assert.strictEqual(q.dialogs.length, 1); assert.strictEqual(q.dialogs[0].typed, "HALT");
+  const body = q.dialogs[0].body;
+  assert.ok(/stop-loss/i.test(body) && /broker/i.test(body) && /stay/i.test(body), "says stop-losses at the broker stay");
+  assert.ok(body.includes("python -m trading_agent kill-switch --release") && /server/i.test(body), "says how it is undone");
+  assert.ok(/page cannot|cannot be undone from this page|this page (does not|cannot)/i.test(body));
+});
+acheck("stop: a long summary is cut, never dropped, and an unconfirmed line turns the message into a warning", async () => {
+  const short = stopRig(); await A.makeStopFlow(short.deps)();
+  assert.deepStrictEqual(short.toasts, [{text: "Trading is stopped. done", tone: "info"}]);
+  const long = "x".repeat(400);
+  const a = stopRig({post: () => Promise.resolve({ok: true, summary: long})}); await A.makeStopFlow(a.deps)();
+  assert.strictEqual(a.toasts[0].text, "Trading is stopped. " + "x".repeat(300) + "… The full report is in the alert message."); assert.strictEqual(a.toasts[0].tone, "info");
+  const b = stopRig({post: () => Promise.resolve({ok: true, summary: long + " NOT CONFIRMED: SAMPLE: outcome not known"})}); await A.makeStopFlow(b.deps)();
+  assert.ok(b.toasts[0].text.endsWith("… Not everything is confirmed: check the Groww app and the alert message.")); assert.strictEqual(b.toasts[0].tone, "warning");
+  const c = stopRig({post: () => Promise.resolve({ok: true, summary: "NOT CONFIRMED: SAMPLE: outcome not known"})}); await A.makeStopFlow(c.deps)();
+  assert.deepStrictEqual(c.toasts, [{text: "Trading is stopped. NOT CONFIRMED: SAMPLE: outcome not known", tone: "warning"}]);
+  const d = stopRig({post: () => Promise.resolve({ok: true, summary: "orders of unknown outcome are still being looked up; a second message follows"})}); await A.makeStopFlow(d.deps)();
+  assert.strictEqual(d.toasts[0].tone, "warning");
+  for (const odd of [undefined, null, 5, {}, ""]) { const e = stopRig({post: () => Promise.resolve({ok: true, summary: odd})}); await A.makeStopFlow(e.deps)(); assert.deepStrictEqual(e.toasts, [{text: "Trading is stopped.", tone: "info"}]); }
+});
+acheck("stop: cancelling never touches the busy state, so the button keeps its normal state", async () => {
+  const r = stopRig({confirm: () => Promise.resolve(false)});
+  assert.strictEqual(await A.makeStopFlow(r.deps)(), "cancelled");
+  assert.deepStrictEqual(r.busy, []); assert.strictEqual(r.refreshes, 0); assert.strictEqual(r.stopped, 0);
+  const v = A.interpret(ok(STATE({page: "demo"})), bad(403, "x"));
+  assert.deepStrictEqual(A.stopView(v, false), {disabled: false, label: "Stop"});
+});
+acheck("stop: a confirmed stop is remembered from the POST's own ok:true, even if the refresh after it fails", async () => {
+  const r = stopRig(); const order = [];
+  r.deps.markStopped = () => { r.stopped++; order.push("stopped"); };
+  const refresh = r.deps.refresh; r.deps.refresh = () => { order.push("refresh"); return refresh(); };
+  assert.strictEqual(await A.makeStopFlow(r.deps)(), "stopped");
+  assert.deepStrictEqual(order, ["stopped", "refresh"], "remembered before the refresh runs");
+  // a failed stop never marks it
+  const f = stopRig({post: () => Promise.reject({status: 500, message: "x"})}); f.deps.markStopped = () => { f.stopped++; };
+  await A.makeStopFlow(f.deps)(); assert.strictEqual(f.stopped, 0);
+  const g = stopRig({post: () => Promise.resolve({ok: false})}); g.deps.markStopped = () => { g.stopped++; };
+  await A.makeStopFlow(g.deps)(); assert.strictEqual(g.stopped, 0);
+});
+const MIN = 60000, T0 = 1700000000000;
+check("reconcile: a confirmed stop keeps STOPPED across a failed refresh for at most 5 minutes, then Mode not known", () => {
+  const unknown = A.interpret(bad(0, "Could not reach the engine"), undefined);
+  const at = (ms) => A.reconcile(unknown, T0, T0 + ms);
+  for (const ms of [0, 1, MIN, 4 * MIN, 5 * MIN - 1]) { const k = at(ms); assert.strictEqual(k.halted, true, "held at " + ms); assert.strictEqual(k.mode.badge, "stopped"); assert.deepStrictEqual(A.stopView(k, false), {disabled: true, label: "Stopped"}); }
+  for (const ms of [5 * MIN, 5 * MIN + 1, 60 * MIN]) { const k = at(ms); assert.strictEqual(k.known, false, "expired at " + ms); assert.strictEqual(k.halted, false); assert.deepStrictEqual(A.stopView(k, false), {disabled: false, label: "Stop"}); }
+  assert.strictEqual(A.STOP_HOLD_MS, 5 * MIN);
+  assert.strictEqual(A.reconcile(unknown, null, T0), unknown);                         // nothing confirmed by this page: still Mode not known
+  const known = A.interpret(ok(STATE({page: "demo"})), bad(403, "x"));
+  assert.strictEqual(A.reconcile(known, T0, T0 + 1), known);                           // a later good answer says otherwise
+  assert.strictEqual(A.reconcile(A.interpret(ok(STATE({halt: {at: "x"}})), ok({on: false})), T0, T0 + 1).halted, true);
+  for (const bad_ of [NaN, "x", undefined, -1]) assert.strictEqual(A.reconcile(unknown, bad_, T0), unknown, String(bad_));
+});
+check("view state: a halt only READ from a refresh is never remembered; only this page's own confirmed stop is, for 5 minutes", () => {
+  let now = T0; const vs = A.makeViewState(() => now);
+  const halted = A.interpret(ok(STATE({halt: {at: "x", by: "y"}})), ok({on: false}));
+  const unknown = A.interpret(bad(500, "boom"), undefined);
+  assert.strictEqual(vs.apply(halted).halted, true);
+  const after = vs.apply(unknown);                                                      // released on the server while the snapshot fails
+  assert.strictEqual(after.known, false); assert.strictEqual(after.halted, false); assert.strictEqual(after.mode.badge, "");
+  assert.deepStrictEqual(A.stopView(after, false), {disabled: false, label: "Stop"});
+  assert.strictEqual(vs.apply(unknown).known, false);                                   // and it stays that way
+  // a stop this page confirmed
+  assert.strictEqual(vs.markStopped().halted, true);
+  assert.strictEqual(vs.apply(unknown).halted, true);                                   // held while refreshes fail
+  now += 4 * MIN; assert.strictEqual(vs.apply(unknown).halted, true);
+  now += 2 * MIN; const late = vs.apply(unknown); assert.strictEqual(late.known, false); assert.deepStrictEqual(A.stopView(late, false), {disabled: false, label: "Stop"});
+  // a known not-halted answer clears it for good
+  // (a read that began AFTER the stop was confirmed; one with no sequence, or an older one, never ends the hold)
+  now = T0; vs.markStopped(3); const running = A.interpret(ok(STATE({page: "demo"})), bad(403, "x"));
+  assert.strictEqual(vs.apply(running).halted, true, "an answer with no read sequence never ends the hold"); assert.strictEqual(vs.apply(running, 3).halted, true, "nor one from a read at the stop");
+  assert.strictEqual(vs.apply(running, 4).halted, false);
+  assert.strictEqual(vs.apply(unknown).known, false);
+  // a refresh that reads a halt does not start a hold
+  vs.apply(halted); assert.strictEqual(vs.apply(unknown).known, false);
+});
+check("render only on change: two identical refreshes render the mode once", () => {
+  const seen = []; const r = A.makeRenderOnce((html) => seen.push(html));
+  r("<a>"); r("<a>"); r("<a>"); assert.deepStrictEqual(seen, ["<a>"]);
+  r("<b>"); r("<b>"); r("<a>"); assert.deepStrictEqual(seen, ["<a>", "<b>", "<a>"]);
+});
+check("paint: the mode block and the offer banner are rewritten only when their HTML changes", () => {
+  const els = {mode: {n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }},
+    banner: {n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }}, asof: {textContent: ""}, stop: {disabled: false, textContent: ""}};
+  const paint = A.makePainter(els);
+  const v = (o) => Object.assign({known: true, halted: false, mode: {badge: "recommend", text: "Recommendations only: no orders"}, asOf: "2026-12-14T09:00:00+00:00", offers: 0}, o);
+  paint(v({offers: 2}), false); paint(v({offers: 2}), false); paint(v({offers: 2}), false);
+  assert.strictEqual(els.banner.n, 1, "same offers, one write"); assert.strictEqual(els.mode.n, 1);
+  assert.ok(/2 orders are waiting/.test(els.banner.v));
+  paint(v({offers: 3}), false); assert.strictEqual(els.banner.n, 2); assert.strictEqual(els.mode.n, 1);
+  paint(v({offers: 0}), false); assert.strictEqual(els.banner.n, 3); assert.strictEqual(els.banner.v, "");
+  paint(v({offers: 0}), true); assert.strictEqual(els.banner.n, 3); assert.deepStrictEqual([els.stop.disabled, els.stop.textContent], [true, "Stopping…"]);
+  paint({known: false, halted: false, mode: {badge: "", text: "x"}, asOf: null, offers: 0}, false);
+  assert.ok(els.asof.textContent.includes("As of") && !els.asof.textContent.includes("not available"), "the last good time is kept");
+});
+check("context: contextFor is null on every page but replay; replay says so in words, with the day only when it is a real YYYY-MM-DD", () => {
+  const base = "Replay · past prices · practice money · nothing here reaches Groww";
+  assert.deepStrictEqual(A.contextFor("replay", null), {id: "replay", text: base});
+  assert.deepStrictEqual(A.contextFor("replay"), {id: "replay", text: base});
+  for (const d of A.DESTINATIONS.filter((x) => x.id !== "replay").map((x) => x.id).concat(["gallery", "nope", "", null, undefined, 5, "__proto__"])) assert.strictEqual(A.contextFor(d, "2021-03-15"), null, String(d));
+  assert.strictEqual(A.contextFor("replay", "2021-03-15").text, "Replay · replay date 15 Mar 2021 · past prices · practice money · nothing here reaches Groww");
+  for (const bad of ["<b>x</b>", "2021-02-30", "2021-3-5", "15 Mar 2021", "2021-03-15T10:00:00", "", 5, {}, [], "2021-13-01"]) assert.strictEqual(A.contextFor("replay", bad).text, base, JSON.stringify(bad));
+  assert.ok(!/Paper trading only/i.test(JSON.stringify(A.contextFor("replay", "2021-03-15"))));
+});
+check("context: the header on #replay holds the engine's own mode text and the Replay words; STOPPED stays; the Stop button text is untouched; never Paper trading only", () => {
+  const cell = () => ({n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }});
+  for (const mode of [{badge: "approve", text: "Real orders: you approve each"}, {badge: "stopped", text: "Trading is stopped"}, {badge: "", text: "Could not read the state"}]) {
+    const els = {mode: cell(), context: cell(), banner: cell(), asof: {textContent: ""}, stop: {disabled: false, textContent: ""}};
+    const paint = A.makePainter(els);
+    paint({known: true, halted: mode.badge === "stopped", mode, asOf: null, offers: 0}, false);
+    assert.strictEqual(els.context.v, "", "no context before one is given");
+    paint.context(A.contextFor("replay", "2021-03-15"));
+    const header = els.mode.v + els.context.v;
+    assert.ok(header.includes(mode.text) || header.includes("STOPPED"), header);
+    assert.ok(header.includes("Replay · replay date 15 Mar 2021 · past prices · practice money · nothing here reaches Groww"));
+    assert.ok(/data-context="replay"/.test(els.context.v) && /class="chip context-badge"/.test(els.context.v));
+    assert.ok(!els.context.v.includes('class="mode-banner"') && !els.mode.v.includes("Replay ·"), "the Replay badge is separate from the engine's mode badge");
+    assert.ok(!/Paper trading only/i.test(header));
+    assert.strictEqual(els.mode.n, 1, "the mode badge is not rewritten by the context");
+    if (mode.badge === "stopped") assert.ok(els.mode.v.includes("STOPPED"));
+    assert.deepStrictEqual([els.stop.disabled, els.stop.textContent], mode.badge === "stopped" ? [true, "Stopped"] : [false, "Stop"]);
+    const before = els.context.v; paint({known: true, halted: mode.badge === "stopped", mode: {badge: mode.badge, text: mode.text + " (changed)"}, asOf: null, offers: 1}, false);
+    assert.strictEqual(els.context.v, before, "a later header paint (a new mode, an offer) leaves the Replay badge as it was");
+    const n = els.context.n; paint.context(A.contextFor("replay", "2021-03-15")); assert.strictEqual(els.context.n, n, "the same badge is written once");
+    paint.context(A.contextFor("health", null)); assert.strictEqual(els.context.v, ""); paint.context(null); assert.strictEqual(els.context.v, "");
+  }
+  const bare = A.makePainter({}); assert.doesNotThrow(() => bare.context(A.contextFor("replay", null)));   // no #context element: nothing to write, nothing thrown
+});
+check("context: a day in a context is escaped when painted, and setContextDay exists", () => {
+  assert.strictEqual(typeof A.setContextDay, "function");
+  const els = {context: {v: "", set innerHTML(x) { this.v = x; }, get innerHTML() { return this.v; }}};
+  A.makePainter(els).context({id: "replay", text: "<img src=x> & more"});
+  assert.ok(!els.context.v.includes("<img") && els.context.v.includes("&lt;img"));
+});
+check("leaving a page: the open drawer is closed, the open dialog is cancelled (not confirmed), the page's own leave() runs; one failure stops none", () => {
+  const calls = [], page = {leave: () => calls.push("page")};
+  const leave = A.makeLeaver({closeDrawer: () => calls.push("drawer"), cancelDialog: () => calls.push("dialog")});
+  leave(page); assert.deepStrictEqual(calls.sort(), ["dialog", "drawer", "page"]);
+  calls.length = 0; leave(undefined); leave({}); leave({leave: 5}); leave(null); assert.deepStrictEqual(calls.sort(), ["dialog", "dialog", "dialog", "dialog", "drawer", "drawer", "drawer", "drawer"]);
+  calls.length = 0;
+  const rough = A.makeLeaver({closeDrawer: () => { throw new Error("x"); }, cancelDialog: () => calls.push("dialog")});
+  assert.doesNotThrow(() => rough({leave: () => calls.push("page")})); assert.deepStrictEqual(calls.sort(), ["dialog", "page"]);
+  assert.doesNotThrow(() => A.makeLeaver({})({leave: () => { throw new Error("y"); }}));
+});
+check("the gallery has a leave() hook that destroys its mounts, and the app wires it to the real drawer and dialog", () => {
+  const G = require(path.join(A_DIR, "pages", "gallery.js")); assert.strictEqual(typeof G.leave, "function"); assert.doesNotThrow(() => G.leave());
+  const src = require("fs").readFileSync(path.join(A_DIR, "app.js"), "utf8");
+  assert.ok(/closeOpen\(\)/.test(src) && /cancelOpen\(\)/.test(src) && /hashchange", function \(\) \{ leave/.test(src));
+});
+acheck("stop: the 'stopped' toast waits for the refresh and is only said if the view is stopped afterwards", async () => {
+  const order = [];
+  const r = stopRig(); const refresh = r.deps.refresh; r.deps.refresh = () => { order.push("refresh"); return refresh(); };
+  const toast = r.deps.toast; r.deps.toast = (t, k) => { order.push("toast"); toast(t, k); };
+  await A.makeStopFlow(r.deps)();
+  assert.deepStrictEqual(order, ["refresh", "toast"]); assert.ok(/^Trading is stopped\./.test(r.toasts[0].text)); assert.strictEqual(r.toasts[0].tone, "info");
+  // ok:true, then a refresh that loaded and says the engine is NOT halted
+  const w = stopRig({isStopped: false}); assert.strictEqual(await A.makeStopFlow(w.deps)(), "stopped");
+  assert.strictEqual(w.toasts.length, 1); assert.strictEqual(w.toasts[0].tone, "warning");
+  assert.strictEqual(w.toasts[0].text, "The engine answered stopped but now reports it is not. Check the server.");
+  assert.ok(!/Trading is stopped/.test(w.toasts[0].text));
+  // a refresh that could not load while the view was marked stopped still says stopped
+  const f = stopRig(); f.deps.refresh = () => Promise.reject(new Error("refresh failed")); await A.makeStopFlow(f.deps)();
+  assert.ok(/^Trading is stopped\./.test(f.toasts[0].text));
+});
+acheck("stop: the post is exactly one call to the kill-switch route with the exact body, and success refreshes and says so", async () => {
+  const r = stopRig(); const out = await A.makeStopFlow(r.deps)();
+  assert.strictEqual(out, "stopped"); assert.strictEqual(r.posts.length, 1);
+  assert.deepStrictEqual(r.posts[0], {p: "/api/kill-switch", b: {confirm: "HALT", cancel_gtt: false}});
+  assert.deepStrictEqual(r.busy, [true, false]); assert.strictEqual(r.refreshes, 1);
+  assert.strictEqual(r.toasts.length, 1); assert.ok(/stopped/i.test(r.toasts[0].text)); assert.notStrictEqual(r.toasts[0].tone, "loss");
+});
+acheck("stop: a failure shows the server's message in the loss tone, claims nothing, and re-enables the button", async () => {
+  for (const err of [{status: 403, message: "The kill switch stops the real agent"}, {status: 0, message: "Could not reach the engine"}, {status: 500, message: "boom"}, new Error("x"), undefined, null, "str"]) {
+    const r = stopRig({post: () => Promise.reject(err)}); const out = await A.makeStopFlow(r.deps)();
+    assert.strictEqual(out, "failed"); assert.deepStrictEqual(r.busy, [true, false]);
+    assert.strictEqual(r.toasts.length, 1); assert.strictEqual(r.toasts[0].tone, "loss");
+    assert.ok(!/ is stopped|has stopped|trading stopped/i.test(r.toasts[0].text), r.toasts[0].text);
+    if (err && typeof err.message === "string" && err.status !== undefined) assert.ok(r.toasts[0].text.includes(err.message));
+    assert.ok(!/undefined|null|\[object/.test(r.toasts[0].text), r.toasts[0].text);
+    assert.strictEqual(r.refreshes, 1, "the page asks the engine what is true now");
+  }
+  // a 2xx answer that does not say ok:true is not claimed as stopped either
+  for (const res of [{}, {ok: false}, null, "ok", {ok: "true"}, []]) {
+    const r = stopRig({post: () => Promise.resolve(res)}); assert.strictEqual(await A.makeStopFlow(r.deps)(), "failed", JSON.stringify(res));
+    assert.strictEqual(r.toasts[0].tone, "loss"); assert.ok(!/ is stopped/i.test(r.toasts[0].text));
+  }
+});
+acheck("stop: while a stop is in flight a second press does nothing (one dialog, one post)", async () => {
+  const gate = deferred(), r = stopRig({post: () => gate.p});
+  const flow = A.makeStopFlow(r.deps);
+  const first = flow(); await tick_();
+  const second = await flow(); assert.strictEqual(second, "busy");
+  assert.strictEqual(r.dialogs.length, 1); assert.strictEqual(r.posts.length, 1);
+  gate.res({ok: true}); assert.strictEqual(await first, "stopped");
+  const third = stopRig(); const f3 = A.makeStopFlow(third.deps); await f3(); await f3(); assert.strictEqual(third.posts.length, 2, "usable again after it finished");
+});
+acheck("stop: a press while the dialog is still open is refused too (busy covers the dialog)", async () => {
+  const gate = deferred(), r = stopRig({confirm: () => gate.p}); const flow = A.makeStopFlow(r.deps);
+  const first = flow(); const second = await flow();
+  assert.strictEqual(second, "busy"); assert.strictEqual(r.dialogs.length, 1);
+  gate.res(false); assert.strictEqual(await first, "cancelled"); assert.strictEqual(r.posts.length, 0);
+});
+function tick_() { return new Promise((r) => setImmediate(r)); }
+
+// ---- what the shell may POST -----------------------------------------------------------------------------------------------
+// A plain rule with no parsing: in every .js file under next/ except services/api-client.js, each raw occurrence of the word `post`
+// (lines whose trimmed text starts with // are skipped) must be the start of post("<literal>" followed by , or ) with the literal in
+// that file's allow-list; the one other use is the stop flow's wrapper key in app.js. Anything else fails, naming file and line.
+const APPROVALS = "services/approvals-service.js";
+const APPROVAL_LITERALS = ["/api/approvals/approve", "/api/approvals/reject", "/api/approvals/review"];
+const POST_ALLOW = {"app.js": ["/api/kill-switch"], "services/portfolio-service.js": ["/api/groww-report", "/api/groww/refresh"], [APPROVALS]: APPROVAL_LITERALS};
+// named nowhere under next/, comments included; "/api/approvals/" itself is allowed in the approvals service alone, and there only as one of its three literals
+// Spelled in any quote (or none): these are plain substrings, and "/api/order" counts whatever follows it unless that is a letter, digit,
+// "_" or "-" (so "/api/orders" and "/api/order-x" are other names).
+const BANNED = ["/api/settings", "/api/approvals/budget", "/api/approvals/max-order", "/api/approvals/enable", "/api/approvals/state", "/api/dismiss", "/api/restore",
+  "/api/ask", "/api/reset", "/api/practice/", "/api/order/", "/demo/api",
+  "/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run", "/api/digest/preview"];
+const BANNED_ORDER = /\/api\/order(?![A-Za-z0-9_\-])/;
+// Stage 7 (the Strategy lab is read-only): the four research POSTs, the jobs list and the integration run (the last five in BANNED) are named nowhere either. "/api/screen" counts
+// whatever follows it unless that is a letter, digit, "_" or "-" (so "/api/screener" and "/api/screen-x" are other names). The paper accounts read
+// ("/api/paper-accounts") is allowed in strategy-service.js and is the only new route.
+const BANNED_SCREEN = /\/api\/screen(?![A-Za-z0-9_\-])/;
+// a route built from pieces ("/api/" + "backtest", "/api" + "/jobs", "/api/${x}") cannot be read as a name, so "/api/" or "/api" ending a literal is refused
+// on every line that is not a comment (the Api client's own comment explains its rule in words)
+const BANNED_JOIN = /\/api\/?(?=["'`]|\$\{)/;
+// Settings (stage 9, part C): seven of the names above are the seven sending addresses of the third frozen list; two files may write them (the Api client, in its list, and the settings service,
+// in its seven calls) and every rule about where and how is in the Settings section below. Nowhere else.
+const SETTINGS_PATHS = ["/api/settings", "/api/approvals/enable", "/api/approvals/budget", "/api/approvals/max-order", "/api/integration/run", "/api/digest/preview", "/api/reset"];
+const SETTINGS_SERVICE = "services/settings-service.js";
+const SETTINGS_FILES = ["services/api-client.js", SETTINGS_SERVICE];
+const bannedIn = (text, rel) => BANNED.filter((b) => text.includes(b) && !(SETTINGS_FILES.includes(rel) && SETTINGS_PATHS.includes(b))).concat(BANNED_ORDER.test(text) ? ["/api/order"] : [], BANNED_SCREEN.test(text) ? ["/api/screen"] : [],
+  text.split("\n").some((l) => !l.trim().startsWith("//") && BANNED_JOIN.test(l)) ? ["a route built from pieces"] : []);
+// The one place the six POST paths may be written in services/api-client.js: a single frozen list, each path once, nothing else in it.
+// Everywhere else in that file the paths (and "/api/approvals/") must not appear; this is the only allowed location for them.
+const API_CLIENT = "services/api-client.js";
+const POST_PATHS = ["/api/kill-switch", "/api/groww/refresh", "/api/groww-report", "/api/approvals/review", "/api/approvals/approve", "/api/approvals/reject"];
+const POST_LIST = /var POST_PATHS = Object\.freeze\(\[([^\]]*)\]\);/g;
+const LIST_BODY = /^\s*"[^"\n]+"(\s*,\s*"[^"\n]+")*\s*$/;
+// Returns {problems, rest}: rest is the file text with the list taken out, which is what the other rules then read.
+function apiListProblems(text) {
+  const found = Array.from(text.matchAll(POST_LIST)), problems = [];
+  if (found.length !== 1) return {problems: [API_CLIENT + ": needs exactly one `var POST_PATHS = Object.freeze([...]);` (found " + found.length + ")"], rest: text};
+  const body = found[0][1], rest = text.replace(POST_LIST, "");
+  const lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
+  if (lits === null) problems.push(API_CLIENT + ": the POST_PATHS list holds something other than plain string literals");
+  else if (lits.slice().sort().join("|") !== POST_PATHS.slice().sort().join("|")) problems.push(API_CLIENT + ": the POST_PATHS list is not exactly the six allowed paths: " + lits.join(", "));
+  for (const lit of POST_PATHS) if (rest.includes(lit)) problems.push(API_CLIENT + ": names " + lit + " outside the POST_PATHS list");
+  return {problems: problems.concat(settingsListProblems(text)), rest: rest.replace(SETTINGS_LIST, "")};
+}
+// the third list: one frozen SETTINGS_POSTS of exactly the seven paths, written once, used only as .indexOf(, and the seven written nowhere else in the file
+const SETTINGS_LIST = /var SETTINGS_POSTS = Object\.freeze\(\[([^\]]*)\]\);/g;
+function settingsListProblems(api) {
+  const found = Array.from(api.matchAll(SETTINGS_LIST));
+  if (found.length !== 1 || countOf(api, "var SETTINGS_POSTS") !== 1) return [API_CLIENT + ": needs exactly one `var SETTINGS_POSTS = Object.freeze([...]);` (found " + found.length + ")"];
+  const problems = [], body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
+  if (lits === null) problems.push(API_CLIENT + ": the SETTINGS_POSTS list holds something other than plain string literals");
+  else if (lits.length !== 7 || lits.slice().sort().join("|") !== SETTINGS_PATHS.slice().sort().join("|")) problems.push(API_CLIENT + ": the SETTINGS_POSTS list is not exactly the seven allowed paths: " + body.trim());
+  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "");
+  for (const line of rest.split("\n")) {
+    if (line.trim().startsWith("//")) continue;
+    const re = /SETTINGS_POSTS/g; let m;
+    while ((m = re.exec(line)) !== null) if (!line.slice(re.lastIndex).startsWith(".indexOf(")) problems.push(API_CLIENT + ": SETTINGS_POSTS used other than as .indexOf(");
+  }
+  for (const lit of SETTINGS_PATHS) if (rest.includes(lit)) problems.push(API_CLIENT + ": names " + lit + " outside the SETTINGS_POSTS list");
+  rest.split("\n").forEach((line, i) => {   // the method is defined once and exported once, and held in no variable
+    if (!line.trim().startsWith("//") && line.replace("settingsPost: function (path, body) {", "").replace("settingsPost: base.settingsPost", "").includes("settingsPost")) problems.push(API_CLIENT + ":" + (i + 1) + ": settingsPost is used other than as its definition and its export");
+  });
+  if (countOf(rest, "settingsPost: function (path, body) {") !== 1 || countOf(rest, "settingsPost: base.settingsPost") !== 1) problems.push(API_CLIENT + ": settingsPost must be defined once and exported once");
+  return problems;
+}
+// the text the generic rules read for a file: api-client.js without its two lists
+const scanText = (rel, text) => (rel === SETTINGS_SERVICE ? text.replace(SETTINGS_CALL_G, "") : rel === API_CLIENT ? text.replace(POST_LIST, "").replace(SETTINGS_LIST, "") : text);
+const APPROVALS_ROOT = "/api/approvals/";
+const ALLOWED_CALL = new RegExp('post\\("(' + APPROVAL_LITERALS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')"\\s*[,)]', "g");
+const WRAPPER_KEY = "post: function (path, body)";
+const NETWORK = /\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\s*\(|requestSubmit|<form\b|\bimport\s*\(/;
+const NETWORK_HTML = new RegExp(NETWORK.source, "i");
+const SCRIPT_TAG = /<script\b[^>]*>/gi, INLINE_HANDLER = /<[a-z!][^>]*[\s\/"']on[a-z]+\s*=/i;
+// Replay (stage 8): the Api client has a second, separate frozen list (REPLAY_ACTIONS) for the seven replay sending addresses and an exact read
+// pattern; the six-path list above is not touched. The text `replay/api` (and the names replayPost, replayGet, REPLAY_ACTIONS, REPLAY_CREATE)
+// may appear only in services/api-client.js and services/replay-service.js, comments included. In the service every replayPost is
+// `Api.replayPost(` followed by "/replay/api/trials" or "/replay/api/trial/" + s + "/<action>" with <action> one of the six words.
+const REPLAY_SERVICE = "services/replay-service.js";
+const REPLAY_FILES = [API_CLIENT, REPLAY_SERVICE];
+const REPLAY_NAMES = ["replay/api", "replayPost", "replayGet", "REPLAY_ACTIONS", "REPLAY_CREATE"];
+const REPLAY_WORDS = ["step", "order", "auto-stop", "end", "ask", "tool"];
+const REPLAY_DEF = /var REPLAY_ACTIONS = Object\.freeze\(\[([^\]]*)\]\);/g;
+const REPLAY_CREATE_DEF = 'var REPLAY_CREATE = "/replay/api/trials";';
+const REPLAY_CALL = /^Api\.replayPost\(("\/replay\/api\/trials"|"\/replay\/api\/trial\/" \+ s \+ "\/(?:step|order|auto-stop|end|ask|tool)")\s*[,)]/;
+const countOf = (text, sub) => text.split(sub).length - 1;
+function replayProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    if (REPLAY_FILES.includes(rel)) continue;
+    for (const name of REPLAY_NAMES) if (files[rel].includes(name)) problems.push(rel + ": names " + name);
+  }
+  const api = files[API_CLIENT] || "", found = Array.from(api.matchAll(REPLAY_DEF));
+  if (found.length !== 1 || countOf(api, "var REPLAY_ACTIONS") !== 1) problems.push(API_CLIENT + ": needs exactly one `var REPLAY_ACTIONS = Object.freeze([...]);` (found " + found.length + ")");
+  else {
+    const body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
+    if (lits === null || lits.slice().sort().join("|") !== REPLAY_WORDS.slice().sort().join("|")) problems.push(API_CLIENT + ": REPLAY_ACTIONS is not exactly the six allowed words: " + body.trim());
+    for (const line of api.replace(REPLAY_DEF, "").split("\n")) {
+      if (line.trim().startsWith("//")) continue;
+      const re = /REPLAY_ACTIONS/g; let m;
+      while ((m = re.exec(line)) !== null) if (!line.slice(re.lastIndex).startsWith(".indexOf(")) problems.push(API_CLIENT + ": REPLAY_ACTIONS used other than as .indexOf(");
+    }
+  }
+  if (countOf(api, "var REPLAY_CREATE") !== 1 || countOf(api, REPLAY_CREATE_DEF) !== 1) problems.push(API_CLIENT + ": needs exactly one " + REPLAY_CREATE_DEF);
+  (files[REPLAY_SERVICE] || "").split("\n").forEach((line, i) => {
+    if (line.trim().startsWith("//")) return;
+    const re = /replayPost/g; let m;
+    while ((m = re.exec(line)) !== null) {
+      const start = m.index - 4;
+      if (!(start >= 0 && REPLAY_CALL.test(line.slice(start)))) problems.push(REPLAY_SERVICE + ":" + (i + 1) + ": replayPost is not one of the seven allowed calls");
+    }
+  });
+  // no bracket access to the replay methods or to Api anywhere under next/ (comment lines aside), and replayGet is a literal dotted call in the service
+  for (const rel of Object.keys(files).sort()) {
+    if (!rel.endsWith(".js")) continue;
+    files[rel].split("\n").forEach((line, i) => {
+      if (line.trim().startsWith("//")) return;
+      if (/\[\s*["'`]replay|\bApi\s*\[|\bclient\([^)]*\)\s*\[/.test(line)) problems.push(rel + ":" + (i + 1) + ": bracket access to a replay method or to Api");
+    });
+  }
+  (files[REPLAY_SERVICE] || "").split("\n").forEach((line, i) => {
+    if (line.trim().startsWith("//")) return;
+    const re = /replayGet/g; let m;
+    while ((m = re.exec(line)) !== null) if (!/^(?:client\([^)]*\)|Api)\.replayGet\(/.test(line.slice(Math.max(0, line.lastIndexOf(" ", m.index) + 1)))) problems.push(REPLAY_SERVICE + ":" + (i + 1) + ": replayGet is not a dotted call");
+  });
+  return problems;
+}
+// Screener (stage 8b): the page only reads. The text `/api/screener` may appear only in services/screener-service.js (and in comment lines of the Api client); there
+// the only call is `Api.get("/api/screener?universe=" + key)`, and the file holds none of post(, replayPost, replayGet, fetch. A page file `pages/screener*.js` holds none
+// of post(, replayPost, replayGet, Api., fetch, /api/, localStorage, sessionStorage, document.cookie, <form (comments included). No new sending list: POST_PATHS and
+// REPLAY_ACTIONS are untouched, and the rules above all still apply.
+const SCREENER_SERVICE = "services/screener-service.js";
+const SCREENER_ROUTE = "/api/screener";
+const SCREENER_CALL_OPEN = 'Api.get("';
+const SCREENER_CALL = /Api\.get\("\/api\/screener\?universe=" \+ /;
+const SCREENER_PAGE = /^pages\/screener[^/]*\.js$/;
+const SCREENER_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\binnerHTML\b|\bouterHTML\b/;
+const SCREENER_PAGE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form/i;
+// Round the names rules (review of stage 8b, tasks 1 and 2): only ScreenerService is named, IDEV and window are never indexed by a computed name, IDEV is never copied into a
+// variable, no Image, no assignment to the address (location, .href, .src: a download names its blob address with setAttribute; the hash is read through state/address.js).
+const SCREENER_PAGE_BANNED_MORE = /\b(?!ScreenerService\b)\w+Service\b|IDEV\s*\[|window\s*\[|\bImage\s*\(|\blocation\s*\.\s*\w+\s*=(?!=)|\blocation\s*=(?!=)|\blocation\s*\.\s*(?:assign|replace)\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|=\s*(?:window\s*\.\s*)?IDEV\s*(?:;|,|\)|\n|$)/;
+// Round 2 (structure), the same rules as tests/test_next_shell.py: each of the five Screener files holds ONE registration block between two marker lines. Only that block may name
+// window or document (it finds the other scripts, and in screener.js builds the page's small frozen `deps` and makes the download). Everything outside it is scanned with
+// SCREENER_OUTSIDE (no window, document, win, doc., no bracket access by a text, no createElement, no eval, Function(, import(, open(, pushState, WebSocket, sendBeacon,
+// XMLHttpRequest, no aliasing of Api, Base or IDEV, no writes to the address, no src/action/href, ...); the block itself is scanned with SCREENER_INSIDE (no sending word of any kind,
+// no bracket access by a text, no element made or attribute set but the exact texts of SCREENER_ALLOWED, each of which must occur exactly once in the one file named).
+const SCREENER_BLOCK_BEGIN = "//#region registration", SCREENER_BLOCK_END = "//#endregion registration";
+const ci = (w) => w.split("").map((c) => (/[a-z]/i.test(c) ? "[" + c.toLowerCase() + c.toUpperCase() + "]" : c)).join("");
+// Final review (the same rules as _REACH in tests/test_next_shell.py): ways to reach the window or Function from an element, an event or a name without writing "window", and ways to send that
+// need none of the usual words; banned outside AND inside the block, comments included. Bracket access is allowed only for the pairs listed in tests/screener_scan_brackets.json (per file and place).
+const REACH = ["\\bownerDocument\\b", "\\bdefaultView\\b", "\\bgetRootNode\\b", "\\.\\s*view\\b", "\\bconstructor\\b", "\\b(?:top|parent|opener|frames|frameElement)\\b", "\\bwebdriver\\b",
+  "\\bset(?:Timeout|Interval)\\s*\\(\\s*(?!function\\b|f\\s*,)", "(?:<\\s*[fF][oO])", "\\b[fF][oO][rR][mM]\\b", "\\bmethod\\b", "(?<![\\w-])method\\s*=", "(?<![\\w-])action\\s*=", "\\benctype\\b",
+  "\\bformaction\\b", "\\brequestSubmit\\b", "\\b__proto__\\b", "\\b(?:getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptors?|getOwnPropertyNames|getOwnPropertySymbols|defineProperty|defineProperties|__defineGetter__|__lookupGetter__)\\b"];
+const SCREENER_BRACKETS = Object.assign(JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "screener_scan_brackets.json"), "utf8")),
+  JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "health_scan_brackets.json"), "utf8")),   // System health's pairs are in their own file
+  JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "settings_scan_brackets.json"), "utf8")));   // and so are Settings'
+const BRACKET_OPEN = /(\b(?!(?:return|case|in|of|typeof|else|do|void|throw|new|delete|yield|var|let|const)\b)\w+|[)\]])\s*\[/g;
+function bracketsOf(code) {   // every bracket access in code as a text with no spaces (`rows[i]`), or null for one that never closes
+  const found = []; let m; BRACKET_OPEN.lastIndex = 0;
+  while ((m = BRACKET_OPEN.exec(code)) !== null) {
+    let depth = 1, j = BRACKET_OPEN.lastIndex;
+    while (j < code.length && depth) { depth += code[j] === "[" ? 1 : code[j] === "]" ? -1 : 0; j++; }
+    found.push(depth === 0 ? (m[1] + "[" + code.slice(BRACKET_OPEN.lastIndex, j - 1) + "]").replace(/\s+/g, "") : null);
+  }
+  return found;
+}
+const BAD_HTML = "<\\s*(?:" + ["img", "script", "iframe", "link", "meta", "object", "embed", "base", "video", "audio", "source", "form"].map(ci).join("|") + ")\\b";
+const ATTR_ADDRESS = "(?<![\\w-])(?:href|src|action|formaction|srcset|poster|ping)\\s*=\\s*\\\\?[\"']";
+// Fix round B1 (the final review's cases N1 to N8), the same rules as tests/test_next_shell.py: the identifier Api stands nowhere in these files but in the exact allowed texts of a service; no click or
+// dispatched event outside the registration block; an element's markup is set only on a variable named el (a service sets none); no address that names another host. Text scans cannot be complete: the
+// Content-Security-Policy of /next is the run-time backstop for the named classes.
+const HOSTS = ["https?:", "(?<![:\\w/])//[\\w-]+\\.[A-Za-z]", "=\\s*//"];
+const FINAL = ["\\bApi\\b", "\\.\\s*click\\s*\\(", "\\bdispatchEvent\\b", "(?<!\\bel)\\.\\s*innerHTML\\b", "\\bouterHTML\\b"].concat(HOSTS);
+const SCREENER_OUTSIDE = new RegExp([
+  "\\b(?:win|window|document)\\b", "\\bdoc\\s*\\.", "\\bglobalThis\\b", "\\bself\\s*\\.", "\\bReflect\\b", "\\bnavigator\\b", "\\blocation\\b", "\\bhistory\\b", "\\bIDEV\\b",
+  "\\brequire\\s*\\(", "\\bimport\\s*\\(", "\\bFunction\\b", "\\beval\\b", "\\bopen\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bcreateElement\\s*\\(", "\\bsubmit\\b",
+  "WebSocket", "EventSource", "sendBeacon", "XMLHttpRequest", "\\bApp\\s*\\.", "\\bsetAttribute\\s*\\(\\s*[\"'`]?\\s*(?:src|action|href|formaction|srcset|data|poster|ping)(?![\\w-])",
+  "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Api|Base|IDEV)\\b", "\\bApi\\s*\\[", BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].concat(REACH, FINAL).join("|"));
+const SCREENER_INSIDE = new RegExp([
+  "\\bpost\\s*\\(", "replayPost", "replayGet", "\\bApi\\.", "\\bfetch\\b", "/api/", "localStorage", "sessionStorage", "\\bcookie\\b", ci("<form"), "\\bsubmit\\b", "WebSocket",
+  "EventSource", "sendBeacon", "XMLHttpRequest", "\\beval\\b", "\\bFunction\\b", "\\bimport\\s*\\(", "\\bpushState\\b", "\\binsertAdjacentHTML\\b", "\\bnavigator\\b", "\\bReflect\\b",
+  "\\bglobalThis\\b", "\\bself\\s*\\.", "\\bImage\\s*\\(", "\\bopen\\b", "\\blocation\\b", "(?:=|:|\\(|,|\\breturn|\\?)\\s*(?:Base|IDEV)\\b", "=\\s*window\\s*\\.\\s*IDEV\\s*(?:;|,|\\)|\\n|$)",
+  "\\.href\\s*=(?!=)", "\\.src\\s*=(?!=)", "\\bcreateElement\\b", "\\bsetAttribute\\b", "\\bApi\\b", BAD_HTML, "\\bon[a-z]{3,}\\s*=(?!=)", "\\burl\\s*\\(", ATTR_ADDRESS].concat(REACH, HOSTS, ["\\binnerHTML\\b"]).join("|"));
+// the exact texts that may stand: file -> [where, text]. Each must occur exactly once in its place ("block" or "outside"); it is taken out before the place is scanned.
+const SCREENER_ALLOWED = {
+  "pages/screener.js": [["block", 'a = d.createElement("a")'], ["block", 'a.setAttribute("href", url)'], ["block", 'a.setAttribute("download", name)'],
+    ["block", "openDrawer: function (options) { return parts.DetailDrawer.open(options); }"], ["block", "hash: function () { return String(w.location.hash); }"]],
+  "pages/screener-drawer.js": [["outside", "'<a class=\"sc-open\" href=\"' + F.esc(d.link) + '\">Open stock page</a>'"]],
+  [SCREENER_SERVICE]: [["outside", "function create(Base) {"], ["outside", "var Api = clientOf(Base);"], ["outside", 'return Api.get("/api/screener?universe=" + key);'],
+    ["outside", 'function clientOf(Base) {\n    if (Base && typeof Base.create === "function") return Base.create({timeoutMs: LIMIT_MS});\n    return Base;\n  }'], ["outside", 'var api = create(link("Api", "./api-client.js"));']]
+};
+const SCREENER_LINK = /\blink\s*\(\s*("[^"]*"|[^"\s)][^,)]*)\s*,/g;
+const SCREENER_LINK_NAMES = ["Format", "Section", "Sparkline", "Address", "ScreenerService", "ScreenerModel", "ScreenerTable", "ScreenerDrawer", "DataTable"];
+function screenerBlock(rel, text) {   // [outside, inside, problems]
+  const lines = text.split("\n"), at = (mark) => lines.reduce((a, l, i) => (l.trim() === mark ? a.concat([i]) : a), []);
+  const begin = at(SCREENER_BLOCK_BEGIN), end = at(SCREENER_BLOCK_END);
+  if (begin.length !== 1 || end.length !== 1 || begin[0] >= end[0] || text.split("#region registration").length !== 2 || text.split("#endregion registration").length !== 2) return [text, "", [rel + ": needs exactly one registration block between its two marker lines"]];
+  return [lines.slice(0, begin[0]).concat(lines.slice(end[0] + 1)).join("\n"), lines.slice(begin[0] + 1, end[0]).join("\n"), []];
+}
+function screenerScan(rel, text, linkNames) {
+  linkNames = linkNames || SCREENER_LINK_NAMES;
+  let [outside, inside, problems] = screenerBlock(rel, text);
+  if (problems.length) return problems;
+  for (const [where, exact] of SCREENER_ALLOWED[rel] || HEALTH_ALLOWED[rel] || SETTINGS_ALLOWED[rel] || []) {
+    const target = where === "outside" ? outside : inside;
+    if (target.split(exact).length !== 2) { problems.push(rel + ": the allowed text " + JSON.stringify(exact.slice(0, 40)) + " must stand exactly once " + (where === "outside" ? "outside" : "in") + " the block"); continue; }
+    if (where === "outside") outside = outside.split(exact).join(" "); else inside = inside.split(exact).join(" ");
+  }
+  let m;
+  SCREENER_LINK.lastIndex = 0;
+  while ((m = SCREENER_LINK.exec(outside)) !== null) if (!linkNames.includes(m[1].replace(/"/g, ""))) problems.push(rel + ": link(" + m[1] + ") is not one of the scripts this file may use");
+  if ((m = SCREENER_OUTSIDE.exec(outside))) problems.push(rel + ": outside the registration block it names " + JSON.stringify(m[0]));
+  if ((m = SCREENER_INSIDE.exec(inside))) problems.push(rel + ": the registration block names " + JSON.stringify(m[0]));
+  for (const [place, code] of [["outside", outside], ["block", inside]]) {
+    const listed = ((SCREENER_BRACKETS[rel] || {})[place]) || [];
+    for (const b of bracketsOf(code)) if (b === null || !listed.includes(b)) problems.push(rel + ": " + (place === "outside" ? "outside the registration block" : "in the registration block") + " the bracket access " + JSON.stringify(b) + " is not one of the listed pairs");
+  }
+  return problems;
+}
+function screenerProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    const text = files[rel];
+    text.split("\n").forEach((line, i) => {
+      if (!line.includes(SCREENER_ROUTE) || rel === SCREENER_SERVICE) return;
+      if (rel === API_CLIENT && line.trim().startsWith("//")) return;
+      problems.push(rel + ":" + (i + 1) + ": names " + SCREENER_ROUTE + " outside the screener service");
+    });
+    if (SCREENER_PAGE.test(rel)) {
+      const m = SCREENER_PAGE_BANNED.exec(text) || SCREENER_PAGE_BANNED_MORE.exec(screenerBlock(rel, text)[0]);
+      if (m) problems.push(rel + ": a screener page file names " + m[0]);
+      problems.push(...screenerScan(rel, text));
+    }
+  }
+  const svc = files[SCREENER_SERVICE];
+  if (svc === undefined) return problems.concat([SCREENER_SERVICE + ": missing"]);
+  problems.push(...screenerScan(SCREENER_SERVICE, svc));
+  const banned = SCREENER_SERVICE_BANNED.exec(svc);
+  if (banned) problems.push(SCREENER_SERVICE + ": names " + banned[0]);
+  let calls = 0;
+  svc.split("\n").forEach((line, i) => {
+    const re = /\bApi\s*\.\s*(\w+)/g; let m;
+    while ((m = re.exec(line)) !== null) {
+      const call = SCREENER_CALL.exec(line.slice(m.index));
+      if (m[1] !== "get" || call === null || call.index !== 0) problems.push(SCREENER_SERVICE + ":" + (i + 1) + ': an Api call that is not Api.get("/api/screener?universe=" + ');
+      else calls++;
+    }
+    let at = -1;
+    while ((at = line.indexOf(SCREENER_ROUTE, at + 1)) >= 0) {
+      const call = SCREENER_CALL.exec(line);
+      if (call === null || call.index + SCREENER_CALL_OPEN.length !== at) problems.push(SCREENER_SERVICE + ":" + (i + 1) + ": the screener route is not the one read");
+    }
+  });
+  if (calls !== 1) problems.push(SCREENER_SERVICE + ": needs exactly one Api.get call (found " + calls + ")");
+  return problems;
+}
+// System health (stage 9, part B), the same rules as tests/test_next_shell.py: the page only reads. Its service makes exactly four calls, each Api.get("<path>") with one of the four literal
+// paths, once, and holds none of post(, settingsPost, replayPost, replayGet, fetch. A page file pages/health*.js holds none of post(, settingsPost, replayPost, replayGet, Api., fetch, /api/,
+// localStorage, sessionStorage, document.cookie, <form, <iframe (comments included), names no service but HealthService, and goes through the Screener's long scan (one registration block ...).
+const HEALTH_SERVICE = "services/health-service.js";
+const HEALTH_PATHS = ["/api/health", "/api/freshness", "/api/integration", "/api/approvals"];
+const HEALTH_CALL = /Api\.get\("(\/api\/health|\/api\/freshness|\/api\/integration|\/api\/approvals)"\)/;
+const HEALTH_PAGE = /^pages\/health[^/]*\.js$/;
+const HEALTH_SERVICE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b/;
+const HEALTH_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe/i;
+const HEALTH_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!HealthService\\b)"));
+const HEALTH_LINK_NAMES = ["Format", "Section", "Address", "HealthService", "HealthModel", "HealthView"];
+const HEALTH_ALLOWED = {
+  [HEALTH_SERVICE]: [["outside", "function create(Api) {"]].concat(HEALTH_PATHS.map((p) => ["outside", 'return Api.get("' + p + '");']), [["outside", 'var api = create(link("Api", "./api-client.js"));']])
+};
+function healthProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    if (!HEALTH_PAGE.test(rel)) continue;
+    const text = files[rel], m = HEALTH_PAGE_BANNED.exec(text) || HEALTH_PAGE_BANNED_MORE.exec(screenerBlock(rel, text)[0]);
+    if (m) problems.push(rel + ": a health page file names " + m[0]);
+    problems.push(...screenerScan(rel, text, HEALTH_LINK_NAMES));
+  }
+  const svc = files[HEALTH_SERVICE];
+  if (svc === undefined) return problems.concat([HEALTH_SERVICE + ": missing"]);
+  problems.push(...screenerScan(HEALTH_SERVICE, svc, HEALTH_LINK_NAMES));
+  const banned = HEALTH_SERVICE_BANNED.exec(svc);
+  if (banned) problems.push(HEALTH_SERVICE + ": names " + banned[0]);
+  const seen = [];
+  svc.split("\n").forEach((line, i) => {
+    const re = /\bApi\s*\.\s*(\w+)/g; let m;
+    while ((m = re.exec(line)) !== null) {
+      const call = HEALTH_CALL.exec(line.slice(m.index));
+      if (m[1] !== "get" || call === null || call.index !== 0) problems.push(HEALTH_SERVICE + ":" + (i + 1) + ': an Api call that is not Api.get("<one of the four paths>")');
+      else seen.push(call[1]);
+    }
+    if (line.replace(new RegExp(HEALTH_CALL.source, "g"), "").includes("/api/")) problems.push(HEALTH_SERVICE + ":" + (i + 1) + ": names an address other than as one of the four reads");
+  });
+  if (JSON.stringify(seen.slice().sort()) !== JSON.stringify(HEALTH_PATHS.slice().sort())) problems.push(HEALTH_SERVICE + ": needs exactly one Api.get of each of the four paths (found " + JSON.stringify(seen.slice().sort()) + ")");
+  return problems;
+}
+// files: {relative path: text}. Returns a list of problems (empty when the shell sends only what it may).
+// Settings (stage 9, part C), the same rules as tests/test_next_shell.py: the third frozen list of sending addresses. The Api client holds one frozen SETTINGS_POSTS of exactly the seven paths, used only as
+// .indexOf(; settingsPost, SETTINGS_POSTS and the seven paths are named in no file but the Api client and services/settings-service.js (comments included); in the service every Api call is
+// Api.settingsPost("<one of the seven>", body), each once, and nothing in it reads or names another address; SettingsService is named only in the service, pages/settings*.js and pages/health.js;
+// a settings page file holds none of post(, settingsPost, replayPost, replayGet, Api., fetch, /api/, storage, <form, <iframe, names no service but SettingsService, goes through the long scan, and writes
+// a typed word only as the `typed:` option of a dialog; the four typed words are written once each, as the service's four constants; no Settings file names the real-orders setting.
+const SETTINGS_PAGE = /^pages\/settings[^/]*\.js$/;
+const SETTINGS_CALL_SRC = 'Api\\.settingsPost\\("(' + SETTINGS_PATHS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')", body\\)';
+const SETTINGS_CALL = new RegExp("^" + SETTINGS_CALL_SRC), SETTINGS_CALL_G = new RegExp(SETTINGS_CALL_SRC, "g");
+const SETTINGS_SERVICE_BANNED = /\bpost\s*\(|replayPost|replayGet|\bfetch\b|\bImage\s*\(|\.href\s*=(?!=)|\.src\s*=(?!=)|\binnerHTML\b|\bouterHTML\b|\.\s*(?:then|catch|finally)\s*\(|["']\s*\+\s*["']/;
+const SETTINGS_PAGE_BANNED = /\bpost\s*\(|settingsPost|replayPost|replayGet|\bApi\.|\bfetch\b|\/api\/|localStorage|sessionStorage|document\.cookie|<form|<iframe|ApprovalsService|\.\s*(?:approve|review|reject)\s*\(/i;
+const SETTINGS_PAGE_BANNED_MORE = new RegExp(SCREENER_PAGE_BANNED_MORE.source.replace("(?!ScreenerService\\b)", "(?!SettingsService\\b)"));
+const SETTINGS_LINK_NAMES = ["Format", "Section", "Address", "ConfirmationDialog", "SettingsService", "SettingsModel", "SettingsView", "SettingsOrders", "SettingsSafeguards", "SettingsGeneral", "SettingsTools"];
+const SETTINGS_NAMES = ["settingsPost", "SETTINGS_POSTS"].concat(SETTINGS_PATHS);
+const SETTINGS_REAL_ORDERS = /groww_live_orders/i;
+const SETTINGS_WORDS_LINE = 'var WORD_REAL = "REAL", WORD_OFF = "OFF", WORD_ENABLE = "ENABLE", WORD_RAISE = "RAISE";';
+const SETTINGS_NAME_OK = /^(?:services\/settings-service\.js|pages\/settings[^/]*\.js|pages\/health\.js)$/;
+const settingsWords = (text) => Array.from(text.matchAll(/(["'])(REAL|OFF|ENABLE|RAISE)\1/g));
+const SETTINGS_ALLOWED = {
+  "pages/settings.js": [["block", "ask: function (options) { return parts.Dialog.open(options); }"]],
+  [SETTINGS_SERVICE]: [["outside", "function create(Base) {"], ["outside", "var Api = Base;"], ["outside", "var Slow = clientOf(Base);"],
+    ["outside", 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }']]
+    .concat(SETTINGS_PATHS.filter((p) => p !== "/api/digest/preview").map((p) => ["outside", 'return Api.settingsPost("' + p + '", body);']),
+      [["outside", 'function clientOf(Base) {\n    if (Base && typeof Base.create === "function") return Base.create({timeoutMs: LIMIT_MS});\n    return Base;\n  }'], ["outside", 'var api = create(link("Api", "./api-client.js"));']])
+};
+const SETTINGS_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "settings_scan_cases.json"), "utf8"));
+function settingsProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    const text = files[rel];
+    if (!SETTINGS_FILES.includes(rel)) for (const name of SETTINGS_NAMES) if (text.includes(name)) problems.push(rel + ": names " + name);
+    if (!SETTINGS_NAME_OK.test(rel) && text.includes("SettingsService")) problems.push(rel + ": names SettingsService");
+    if (rel === SETTINGS_SERVICE || SETTINGS_PAGE.test(rel)) { const m = SETTINGS_REAL_ORDERS.exec(text); if (m) problems.push(rel + ": names " + m[0]); }
+    if (SETTINGS_PAGE.test(rel)) {
+      const m = SETTINGS_PAGE_BANNED.exec(text) || SETTINGS_PAGE_BANNED_MORE.exec(screenerBlock(rel, text)[0]);
+      if (m) problems.push(rel + ": a settings page file names " + m[0]);
+      problems.push(...screenerScan(rel, text, SETTINGS_LINK_NAMES));
+      text.split("\n").forEach((line, i) => {   // a typed word is written only as the `typed:` option of a dialog
+        for (const w of settingsWords(line)) if (!/\btyped\s*:\s*$/.test(line.slice(0, w.index))) problems.push(rel + ":" + (i + 1) + ": the word " + w[2] + " outside a `typed:` option");
+      });
+    }
+  }
+  const svc = files[SETTINGS_SERVICE];
+  if (svc === undefined) return problems.concat([SETTINGS_SERVICE + ": missing"]);
+  problems.push(...screenerScan(SETTINGS_SERVICE, svc, []));
+  const banned = SETTINGS_SERVICE_BANNED.exec(svc);
+  if (banned) problems.push(SETTINGS_SERVICE + ": names " + banned[0]);
+  const seen = [];
+  svc.split("\n").forEach((line, i) => {   // (every line, comment lines included)
+    const re = /\bApi\s*\.\s*(\w+)/g; let m;
+    while ((m = re.exec(line)) !== null) {
+      const call = SETTINGS_CALL.exec(line.slice(m.index));
+      if (m[1] !== "settingsPost" || call === null) problems.push(SETTINGS_SERVICE + ":" + (i + 1) + ': an Api call that is not Api.settingsPost("<one of the seven>", body)');
+      else seen.push(call[1]);
+    }
+    const sp = /settingsPost/g;
+    while ((m = sp.exec(line)) !== null) if (!(line.slice(Math.max(m.index - 4, 0), m.index) === "Api." && SETTINGS_CALL.test(line.slice(m.index - 4)))) problems.push(SETTINGS_SERVICE + ":" + (i + 1) + ": settingsPost is not one of the seven allowed calls");
+    if (line.replace(SETTINGS_CALL_G, "").includes("/api/")) problems.push(SETTINGS_SERVICE + ":" + (i + 1) + ": names an address other than as one of the seven calls");
+  });
+  if (JSON.stringify(seen.slice().sort()) !== JSON.stringify(SETTINGS_PATHS.slice().sort())) problems.push(SETTINGS_SERVICE + ": needs exactly one Api.settingsPost of each of the seven paths (found " + JSON.stringify(seen.slice().sort()) + ")");
+  if (JSON.stringify(settingsWords(svc).map((w) => w[2]).sort()) !== JSON.stringify(["ENABLE", "OFF", "RAISE", "REAL"]) || countOf(svc, SETTINGS_WORDS_LINE) !== 1) problems.push(SETTINGS_SERVICE + ": the four typed words must each be written once, as the four constants");
+  return problems;
+}
+// Review of tasks 9 and 10 (the same rules as tests/test_next_shell.py): text scans cannot be complete, so these close the bypasses the review found, in the two services and in every page file
+// of the Screener and of System health, on EVERY line (comment lines included): no backtick, no backslash-u or backslash-x escape; services: no arguments, spread or rest, Object enumeration,
+// Array.from, .find( or .filter(; pages: no arguments, spread, Object enumeration, Object.assign onto a linked script, and inside the registration block the word IDEV only on exact lines.
+const HARD_SERVICE = /^services\/(?:screener|health|settings)-service\.js$/, HARD_PAGE = /^pages\/(?:screener|health|settings)[^/]*\.js$/;
+const HARD_ANY = /`|\\[ux][0-9A-Fa-f{]/;
+const HARD_SERVICE_BANNED = /\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(/;
+const HARD_PAGE_BANNED = /\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bObject\s*\.\s*assign\s*\(\s*link\b/;
+const HARD_IDEV_LINES = new Set([
+  'function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }',
+  'function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }',
+  'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ScreenerPage = api; } }',
+  'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.HealthPage = api; } }',
+  'if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return;',
+  'window.IDEV.App.register("screener", create(browserDeps(window, document, {Screener: window.IDEV.ScreenerService, Model: window.IDEV.ScreenerModel, Loader: window.IDEV.Loader,',
+  'Address: window.IDEV.Address, DetailDrawer: window.IDEV.DetailDrawer, App: window.IDEV.App})));',
+  'window.IDEV.App.register("health", create(browserDeps(window, document, {Health: window.IDEV.HealthService, Model: window.IDEV.HealthModel, Loader: window.IDEV.Loader, App: window.IDEV.App,',
+  'Settings: window.IDEV.SettingsPage, Address: window.IDEV.Address})));',
+  'function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.SettingsPage = api; } }',
+  'return create(browserDeps(window, document, {Settings: window.IDEV.SettingsService, Model: window.IDEV.SettingsModel, Loader: window.IDEV.Loader, Health: window.IDEV.HealthService,',
+  'Dialog: window.IDEV.ConfirmationDialog, Toast: window.IDEV.Toast, App: window.IDEV.App}));'
+]);
+function hardProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    const service = HARD_SERVICE.test(rel), page = HARD_PAGE.test(rel);
+    if (!service && !page) continue;
+    const text = files[rel], banned = service ? HARD_SERVICE_BANNED : HARD_PAGE_BANNED;
+    text.split("\n").forEach((line, i) => { for (const m of [HARD_ANY.exec(line), banned.exec(line)]) if (m) problems.push(rel + ":" + (i + 1) + ": names " + JSON.stringify(m[0])); });
+    if (page) for (const line of screenerBlock(rel, text)[1].split("\n")) if (line.includes("IDEV") && !HARD_IDEV_LINES.has(line.trim())) problems.push(rel + ": the registration block names IDEV in a line that is not one of the exact allowed lines: " + line.trim().slice(0, 70));
+  }
+  return problems;
+}
+function postProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    const raw = files[rel];
+    for (const b of bannedIn(raw, rel)) problems.push(rel + ": names " + b);   // read on the whole file, the lists included
+    let text = raw;
+    if (rel === API_CLIENT) { const r = apiListProblems(raw); problems.push(...r.problems); text = r.rest; }
+    if (rel.endsWith(".html")) {   // the same network rule as the scripts, and no script of its own and no inline handler
+      raw.split("\n").forEach((line, i) => { if (NETWORK_HTML.test(line)) problems.push(rel + ":" + (i + 1) + ": a network call or form in html"); });
+      for (const t of raw.match(SCRIPT_TAG) || []) if (!/\bsrc\s*=/i.test(t)) problems.push(rel + ": a <script> without src");
+      if (INLINE_HANDLER.test(raw)) problems.push(rel + ": an on<event>= attribute");
+    }
+    if (rel === SETTINGS_SERVICE) text = scanText(rel, raw);   // its seven calls are rules of the Settings section; what is left once they are taken out must not name the approvals root
+    if (text.includes(APPROVALS_ROOT)) {
+      if (rel !== APPROVALS) problems.push(rel + ": names " + APPROVALS_ROOT);
+      else text.split("\n").forEach((line, i) => {   // what is left once the three allowed calls are taken out must not name it
+        const left = line.trim().startsWith("//") ? line : line.replace(ALLOWED_CALL, "");
+        if (left.includes(APPROVALS_ROOT)) problems.push(rel + ":" + (i + 1) + ": names " + APPROVALS_ROOT + " other than as one of its three calls");
+      });
+    }
+    if (!rel.endsWith(".js") || rel === API_CLIENT) continue;
+    const allowed = POST_ALLOW[rel] || [];
+    text.split("\n").forEach((line, i) => {
+      if (NETWORK.test(line)) problems.push(rel + ":" + (i + 1) + ": a network call outside the Api client");
+      if (line.trim().startsWith("//")) return;
+      const re = /\bpost\b/g;
+      let m;
+      while ((m = re.exec(line)) !== null) {
+        const rest = line.slice(m.index), lit = /^post\("([^"\\]+)"\s*[,)]/.exec(rest);
+        if (lit && allowed.includes(lit[1])) continue;
+        if (rel === "app.js" && rest.startsWith(WRAPPER_KEY)) continue;
+        problems.push(rel + ":" + (i + 1) + ": `post` is not a call with an allowed literal path");
+      }
+    });
+  }
+  return problems.concat(replayProblems(files), screenerProblems(files), healthProblems(files), settingsProblems(files), hardProblems(files));
+}
+function postLiterals(text) {
+  const out = new Set(), re = /\bpost\("([^"\\]+)"/g; let m;
+  for (const line of text.split("\n")) if (!line.trim().startsWith("//")) { re.lastIndex = 0; while ((m = re.exec(line)) !== null) out.add(m[1]); }
+  return Array.from(out).sort();
+}
+function nextFiles() {
+  const fs = require("fs");
+  const walk = (d) => fs.readdirSync(d, {withFileTypes: true}).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+  const files = {};
+  for (const f of walk(A_DIR).filter((f) => /\.(js|html|css)$/.test(f))) files[path.relative(A_DIR, f).split(path.sep).join("/")] = fs.readFileSync(f, "utf8");
+  return files;
+}
+check("source scan: the only POST literals under next/ are the allow-list, per file", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(postProblems(files), []);
+  assert.deepStrictEqual(postLiterals(files["app.js"]), ["/api/kill-switch"]);
+  assert.deepStrictEqual(postLiterals(files["services/portfolio-service.js"]), ["/api/groww-report", "/api/groww/refresh"]);
+  assert.deepStrictEqual(postLiterals(files[APPROVALS]), APPROVAL_LITERALS.slice().sort());
+  assert.deepStrictEqual(APPROVAL_LITERALS.map((l) => files[APPROVALS].split('post("' + l + '"').length - 1), [1, 1, 1]);   // one call each
+  assert.deepStrictEqual(Object.keys(files).filter((k) => scanText(k, files[k]).includes(APPROVALS_ROOT)), [APPROVALS]);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => bannedIn(files[k], k).length > 0), []);
+  // the six paths: each once, in the one frozen list of the Api client, and the list holds exactly them
+  assert.deepStrictEqual(apiListProblems(files[API_CLIENT]).problems, []);
+  assert.deepStrictEqual(POST_PATHS.map((l) => files[API_CLIENT].split('"' + l + '"').length - 1), [1, 1, 1, 1, 1, 1]);
+  assert.ok(files["index.html"] && Object.keys(files).some((k) => k.endsWith(".html")));
+  assert.ok(Object.keys(files).filter((r) => r.endsWith(".js")).length >= 20);   // the scan really walked the tree
+});
+check("source scan: the kill-switch route is named in app.js alone, and there is no browser storage", () => {
+  const hits = [];
+  for (const [rel, t] of Object.entries(nextFiles())) {
+    (scanText(rel, t).match(/\/api\/kill-switch/g) || []).forEach(() => hits.push(rel));
+    // the one place the shell keeps anything: the "last visit" marker (key liveSeen), in state/last-visit.js
+    if (rel.endsWith(".js") && rel !== "state/last-visit.js") assert.ok(!/localStorage|sessionStorage|document\.cookie|indexedDB/.test(t), "no browser storage in " + rel);
+    if (rel === "state/last-visit.js") { assert.ok(!/sessionStorage|document\.cookie|indexedDB/.test(t)); assert.deepStrictEqual(t.match(/"liveSeen"/g).length, 1, "one key"); }
+  }
+  assert.ok(hits.length > 0 && hits.every((rel) => rel === "app.js"), JSON.stringify(hits));
+  const gallery = path.join(A_DIR, "pages", "gallery.js"), fs = require("fs");
+  assert.ok(fs.existsSync(gallery)); assert.ok(!/\/api\/|Api\./.test(fs.readFileSync(gallery, "utf8")), "the gallery calls no route");
+});
+check("source scan, by mutation: every way round the allow-list or the network rule fails", () => {
+  const base = nextFiles(), copy = (f) => Object.assign({}, base, f);
+  assert.deepStrictEqual(postProblems(base), []);
+  const add = (rel, line) => ({[rel]: base[rel] + "\n" + line + "\n"});
+  const bads = {
+    "a settings post in a page": copy({"pages/overview.js": 'IDEV.Api.post("/api/settings", {});'}),
+    "single quotes": copy({"pages/overview.js": "Api.post('/api/other', {});"}),
+    "an unknown post in a page": copy({"pages/portfolio.js": 'Api.post("/api/other", {});'}),
+    "a post appended to format.js (regex quotes in it)": copy(add("components/format.js", 'Api.post("/api/other", {});')),
+    "bracket call": copy({"pages/portfolio.js": 'Api["post"]("/api/x");'}),
+    "post kept in a variable": copy({"pages/portfolio.js": 'const p = Api.post; p("/api/x");'}),
+    ".call": copy({"pages/portfolio.js": 'Api.post.call(Api, "/api/x");'}),
+    ".apply": copy({"pages/portfolio.js": 'Api.post.apply(Api, ["/api/x"]);'}),
+    ".bind": copy({"pages/portfolio.js": 'Api.post.bind(Api)("/api/x");'}),
+    "optional call": copy({"pages/portfolio.js": 'Api.post?.("/api/x");'}),
+    "destructured": copy({"pages/portfolio.js": 'var {post: send} = Api; send("/api/x");'}),
+    "a computed path": copy({"pages/portfolio.js": "Api.post(path, {});"}),
+    "a concatenated path": copy({"pages/portfolio.js": 'Api.post("/api/" + x, {});'}),
+    "a template path": copy({"pages/portfolio.js": "Api.post(`/api/x`, {});"}),
+    "no argument": copy({"pages/portfolio.js": "Api.post();"}),
+    "a spaced call": copy({"pages/portfolio.js": 'Api . post ( "/api/other" , {});'}),
+    "the kill-switch literal in a second file": copy({"pages/gallery.js": 'Api.post("/api/kill-switch", {});'}),
+    "the groww post in another file": copy({"pages/overview.js": 'Api.post("/api/groww/refresh", {});'}),
+    "a groww literal changed": copy({"services/portfolio-service.js": base["services/portfolio-service.js"].replace('"/api/groww-report"', '"/api/groww-reportx"')}),
+    "a stray post after a comment slash on the same line": copy({"pages/overview.js": 'var a = 1; // x\nvar b = 2; Api.post("/api/other", {}); // y'}),
+    "the wrapper key outside app.js": copy({"pages/overview.js": "var o = {post: function (path, body) {}};"}),
+    "fetch": copy({"pages/overview.js": 'fetch("/api/x", {method: "POST"});'}),
+    "sendBeacon": copy({"pages/overview.js": 'navigator.sendBeacon("/api/x");'}),
+    "form submit": copy({"pages/overview.js": "form.submit();"}),
+    "requestSubmit": copy({"pages/overview.js": "form.requestSubmit();"}),
+    "dynamic import": copy({"pages/overview.js": 'import("/x.js");'}),
+    "XMLHttpRequest": copy({"pages/overview.js": "new XMLHttpRequest();"}),
+    "a form in index.html": copy({"index.html": base["index.html"] + '\n<form method="post"></form>\n'}),
+    "settings named in a comment": copy({"pages/overview.js": "// POST /api/settings later"}),
+    "an approvals action route named": copy({"pages/overview.js": 'var u = "/api/approvals/approve";'}),
+    "an approval literal in a page file": copy({"pages/overview.js": 'IDEV.Api.post("/api/approvals/approve", {id: x});'}),
+    "an approval literal in the other services": copy(add("services/portfolio-service.js", 'Api.post("/api/approvals/reject", {id: x});')),
+    "an approval literal in app.js": copy(add("app.js", 'Api.post("/api/approvals/approve", {id: x});')),
+    "approvals root in a page comment": copy({"pages/overview.js": "// the offers live under /api/approvals/ somewhere"}),
+    "approvals enable in the service": copy(add(APPROVALS, 'Api.post("/api/approvals/enable", {});')),
+    "approvals enable in the service, in a comment": copy(add(APPROVALS, "// /api/approvals/enable")),
+    "approvals budget in a page": copy({"pages/overview.js": 'var u = "/api/approvals/budget";'}),
+    "approvals max-order in a page": copy({"pages/overview.js": 'var u = "/api/approvals/max-order";'}),
+    "approvals state in a page": copy({"pages/overview.js": 'var u = "/api/approvals/state";'}),
+    "a fourth approvals literal in the service": copy(add(APPROVALS, 'Api.post("/api/approvals/other", {id: id});')),
+    "a fourth approvals literal that is only read": copy(add(APPROVALS, 'var x = "/api/approvals/list";')),
+    "a concatenated approvals path": copy(add(APPROVALS, 'Api.post("/api/approvals/" + action, {id: id});')),
+    "a template approvals path": copy(add(APPROVALS, "Api.post(`/api/approvals/${action}`, {id: id});")),
+    "the review literal in single quotes": copy({[APPROVALS]: base[APPROVALS].replace('"/api/approvals/review"', "'/api/approvals/review'")}),
+    "the review literal changed": copy({[APPROVALS]: base[APPROVALS].replace('"/api/approvals/review"', '"/api/approvals/reviewx"')}),
+    "an approval literal moved to a comment": copy({[APPROVALS]: base[APPROVALS].replace('Api.post("/api/approvals/review", {id: id})', 'Api.post(path, {id: id}) // post("/api/approvals/review"')}),
+    "a stray post word in the service": copy(add(APPROVALS, "var p = Api.post;")),
+    "a bad post in the service": copy(add(APPROVALS, 'Api.post("/api/other", {});')),
+    "dismiss in a comment": copy({"pages/overview.js": "// POST /api/dismiss later"}),
+    "dismiss in a page": copy({"pages/overview.js": 'var u = "/api/dismiss";'}),
+    "restore": copy({"pages/overview.js": 'var u = "/api/restore";'}),
+    "ask": copy({"pages/overview.js": 'var u = "/api/ask";'}),
+    "reset": copy({"pages/overview.js": 'var u = "/api/reset";'}),
+    "practice": copy({"pages/overview.js": 'var u = "/api/practice/switch";'}),
+    "order quoted": copy({"pages/overview.js": 'var u = "/api/order";'}),
+    "order with a path": copy({"pages/overview.js": 'var u = "/api/order/1";'}),
+    "demo api": copy({"pages/overview.js": 'var u = "/demo/api/state";'}),
+    "a seventh path in the Api client's list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/other"\n')}),
+    "a banned route added to the Api client's list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/settings"\n')}),
+    "a banned approvals route added to the list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/approvals/enable"\n')}),
+    "a path dropped from the list": copy({[API_CLIENT]: base[API_CLIENT].replace('    "/api/groww-report",\n', "")}),
+    "a path twice in the list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/kill-switch",\n', '"/api/kill-switch",\n    "/api/kill-switch",\n')}),
+    "the list written twice": copy(add(API_CLIENT, 'var POST_PATHS = Object.freeze(["/api/kill-switch"]);')),
+    "the list not frozen": copy({[API_CLIENT]: base[API_CLIENT].replace("var POST_PATHS = Object.freeze([", "var POST_PATHS = ([").replace('"/api/approvals/reject"\n  ]);', '"/api/approvals/reject"\n  ]);')}),
+    "a list path written again outside the list": copy(add(API_CLIENT, 'var again = "/api/kill-switch";')),
+    "an approvals path in a comment of the Api client": copy(add(API_CLIENT, "// POST /api/approvals/approve")),
+    "an expression in the list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/" + "x"\n')}),
+    "the factor backtest post in a page file": copy({"pages/overview.js": 'IDEV.Api.post("/api/factor-backtest", {});'}),
+    "the signal lab in the strategy service": copy(add("services/strategy-service.js", 'var u = "/api/signal-lab";')),
+    "the backtest in single quotes": copy({"pages/overview.js": "var u = '/api/backtest';"}),
+    "the screen in backticks": copy({"pages/overview.js": "var u = `/api/screen`;"}),
+    "the screen with a query": copy({"pages/overview.js": 'var u = "/api/screen?x=1";'}),
+    "the screen in a comment": copy({"pages/overview.js": "// POST /api/screen later"}),
+    "the jobs list named in a comment": copy({"pages/overview.js": "// the jobs live at /api/jobs"}),
+    "the jobs list in the strategy service": copy(add("services/strategy-service.js", 'Api.get("/api/jobs");')),
+    "the integration run": copy({"pages/overview.js": 'var u = "/api/integration/run";'}),
+    "the backtest route built from two literals": copy(add("services/strategy-service.js", 'var u = "/api/" + "backtest";')),
+    "a route built from a slash-less start": copy(add("services/strategy-service.js", 'var u = "/api" + "/jobs";')),
+    "a route built in a template": copy(add("services/strategy-service.js", "var u = `/api/${x}`;")),
+    "the backtest added to the Api client's list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/backtest"\n')}),
+    "the signal lab added to the Api client's list": copy({[API_CLIENT]: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/signal-lab"\n')}),
+    "the order route in single quotes": copy({"pages/overview.js": "var u = '/api/order';"}),
+    "the order route in backticks": copy({"pages/overview.js": "var u = `/api/order`;"}),
+    "the order route in a comment": copy({"pages/overview.js": "// POST /api/order here"}),
+    "the order route with a query": copy({"pages/overview.js": 'var u = "/api/order?x=1";'}),
+    "settings in single quotes": copy({"pages/overview.js": "var u = '/api/settings';"}),
+    "settings in backticks": copy({"pages/overview.js": "var u = `/api/settings`;"}),
+    "dismiss in backticks": copy({"pages/overview.js": "var u = `/api/dismiss`;"}),
+    "restore in single quotes": copy({"pages/overview.js": "var u = '/api/restore';"}),
+    "ask in backticks": copy({"pages/overview.js": "var u = `/api/ask`;"}),
+    "reset in single quotes": copy({"pages/overview.js": "var u = '/api/reset';"}),
+    "practice in backticks": copy({"pages/overview.js": "var u = `/api/practice/x`;"}),
+    "budget in single quotes": copy({"pages/overview.js": "var u = '/api/approvals/budget';"}),
+    "max-order in backticks": copy({"pages/overview.js": "var u = `/api/approvals/max-order`;"}),
+    "enable in single quotes": copy({"pages/overview.js": "var u = '/api/approvals/enable';"}),
+    "state in backticks": copy({"pages/overview.js": "var u = `/api/approvals/state`;"}),
+    "demo api in backticks": copy({"pages/overview.js": "var u = `/demo/api/state`;"}),
+    "html: fetch in index.html": copy({"index.html": base["index.html"] + '\n<p>fetch("/api/x")</p>\n'}),
+    "html: XMLHttpRequest in index.html": copy({"index.html": base["index.html"] + "\nnew XMLHttpRequest()\n"}),
+    "html: sendBeacon in index.html": copy({"index.html": base["index.html"] + "\nnavigator.sendBeacon('/x')\n"}),
+    "html: WebSocket in index.html": copy({"index.html": base["index.html"] + "\nnew WebSocket('x')\n"}),
+    "html: EventSource in index.html": copy({"index.html": base["index.html"] + "\nnew EventSource('x')\n"}),
+    "html: an upper-case FORM": copy({"index.html": base["index.html"] + "\n<FORM action='/x'></FORM>\n"}),
+    "html: an inline script": copy({"index.html": base["index.html"] + "\n<script>var a = 1;</script>\n"}),
+    "html: an inline module script": copy({"index.html": base["index.html"] + '\n<script type="module">var a = 1;</script>\n'}),
+    "html: an upper-case inline SCRIPT": copy({"index.html": base["index.html"] + "\n<SCRIPT>var a = 1;</SCRIPT>\n"}),
+    "html: a script tag split over lines with no src": copy({"index.html": base["index.html"] + '\n<script\n  type="text/javascript"\n>x</script>\n'}),
+    "html: onclick": copy({"index.html": base["index.html"].replace('<button id="stop"', '<button onclick="x()" id="stop"')}),
+    "html: onload on body": copy({"index.html": base["index.html"].replace("<body ", '<body onload="x()" ')}),
+    "html: onerror on an image": copy({"index.html": base["index.html"] + '\n<img src="x" onerror=x()>\n'}),
+    "html: upper-case ONCLICK": copy({"index.html": base["index.html"] + '\n<a href="#" ONCLICK="x()">a</a>\n'}),
+    "html: a handler with no space before it": copy({"index.html": base["index.html"] + '\n<a href="#"onclick="x()">a</a>\n'}),
+    "html: a handler after a slash": copy({"index.html": base["index.html"] + "\n<img/onerror=x()>\n"}),
+    "html: a second html file with a script": copy({"extra.html": '<!DOCTYPE html><script>fetch("/x")</script>'}),
+    "an approve call in app.js": copy(add("app.js", 'var x = ApprovalsService.approve(id); post("/api/approvals/approve", {});')),
+  };
+  // every stage 7 name, spelled as a plain literal and as a comment (no `post` word, so only the name rule can catch it)
+  for (const banned of ["/api/backtest", "/api/factor-backtest", "/api/signal-lab", "/api/jobs", "/api/integration/run", "/api/screen"]) {
+    bads[banned + " as a plain literal"] = copy({"pages/overview.js": 'var u = "' + banned + '";'});
+    bads[banned + " in a comment"] = copy({"pages/overview.js": "// " + banned});
+    bads[banned + " in the strategy service"] = copy(add("services/strategy-service.js", 'var u = "' + banned + '";'));
+  }
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  // a comment line that starts with // is skipped; the words postpone and compost are not the word post
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;'})), []);
+  // the orders list and the plain approvals read are not the banned routes
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";'})), []);
+  // the paper accounts read, "/api/screen-x" and a comment explaining the pieces rule are not banned (the screener route itself, stage 8b, is the service's alone: see the screener checks below)
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": 'var b = "/api/screen-x", c = "/api/paper-accounts";'})), []);
+  assert.deepStrictEqual(postProblems(copy({"pages/overview.js": '// a path such as "/api/" + name is refused\nvar a = 1;'})), []);
+  // the page's own scripts with src, and words that only contain "on", are fine in html
+  assert.deepStrictEqual(postProblems(copy({"index.html": base["index.html"] + '\n<script src="/x.js"></script><p data-on="1">a on= b</p>\n'})), []);
+});
+
+check("source scan: the replay sends under next/ are exactly the seven, and only the Api client and the replay service name them", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(replayProblems(files), []);
+  for (const name of ["replay/api", "replayPost", "replayGet"]) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), REPLAY_FILES.slice().sort(), name);
+  for (const name of ["REPLAY_ACTIONS", "REPLAY_CREATE"]) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)), [API_CLIENT], name);
+  const code = files[REPLAY_SERVICE].split("\n").filter((l) => !l.trim().startsWith("//")), calls = [];
+  for (const line of code) { let m; const re = /Api\.replayPost\(/g; while ((m = re.exec(line)) !== null) { const c = REPLAY_CALL.exec(line.slice(m.index)); if (c) calls.push(c[1]); } }
+  assert.deepStrictEqual(calls.sort(), ['"/replay/api/trials"'].concat(REPLAY_WORDS.map((a) => '"/replay/api/trial/" + s + "/' + a + '"')).sort());
+  assert.strictEqual(code.join("\n").split("replayPost").length - 1, 7);
+  const api = files[API_CLIENT], def = Array.from(api.matchAll(REPLAY_DEF));
+  assert.ok(def.length === 1 && countOf(api, "var REPLAY_ACTIONS") === 1 && countOf(api, REPLAY_CREATE_DEF) === 1);
+  assert.deepStrictEqual(Array.from(def[0][1].matchAll(/"([^"]+)"/g)).map((m) => m[1]), REPLAY_WORDS);
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);   // the six-path list is as it was
+});
+check("source scan, by mutation: every way round the replay list fails", () => {
+  const base = nextFiles(), copy = (f) => Object.assign({}, base, f), svc = REPLAY_SERVICE;
+  assert.deepStrictEqual(postProblems(base), []);
+  const add = (rel, line) => ({[rel]: base[rel] + "\n" + line + "\n"});
+  const words = base[API_CLIENT].match(/var REPLAY_ACTIONS = Object\.freeze\(\[[^\]]*\]\);/)[0];
+  const bads = {
+    "a route to settings in the service": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/settings", {});')),
+    "a route to the kill switch in the service": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/kill-switch", {});')),
+    "a read word sent as a change": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/lookup", {});')),
+    "a change with a computed path": copy(add(svc, "Api.replayPost(path, {});")),
+    "a change with a template path": copy(add(svc, "Api.replayPost(`/replay/api/trial/${s}/end`, {});")),
+    "a change with a computed action": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + s + "/" + action, {});')),
+    "a change with another variable for the slug": copy(add(svc, 'Api.replayPost("/replay/api/trial/" + x + "/end", {});')),
+    "a change to a dashboard route": copy(add(svc, 'Api.replayPost("/api/order", {});')),
+    "a second create path": copy(add(svc, 'Api.replayPost("/replay/api/trials2", {});')),
+    "a spaced call": copy(add(svc, 'Api . replayPost("/replay/api/trials", {});')),
+    "the method kept in a variable": copy(add(svc, "var p = Api.replayPost;")),
+    "the method called through another client": copy(add(svc, 'other.replayPost("/replay/api/trials", {});')),
+    "a route built from pieces": copy(add(svc, 'var u = "/replay/api/" + action;')),
+    "a route built from pieces, slash-less": copy(add(svc, 'var u = "/replay/api" + "/trials";')),
+    "a plain fetch in the service": copy(add(svc, 'fetch("/replay/api/trials", {method: "POST"});')),
+    "the dashboard's own post in the service": copy(add(svc, 'Api.post("/replay/api/trials", {});')),
+    "a replay send in a page": copy({"pages/overview.js": 'IDEV.Api.replayPost("/replay/api/trials", {});'}),
+    "a replay send in a page, in a comment": copy({"pages/overview.js": "// IDEV.Api.replayPost is for the service alone"}),
+    "a replay read in a page": copy({"pages/overview.js": 'IDEV.Api.replayGet("/replay/api/meta");'}),
+    "the create path in app.js": copy(add("app.js", 'var u = "/replay/api/trials";')),
+    "the replay root in a page comment": copy({"pages/overview.js": "// the replays live under replay/api somewhere"}),
+    "the replay root in another service": copy(add("services/portfolio-service.js", 'var u = "/replay/api/meta";')),
+    "the actions list used in a page": copy({"pages/overview.js": "var a = REPLAY_ACTIONS;"}),
+    "a seventh word in the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace('"tool"', '"tool", "settings"'))}),
+    "a word dropped from the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace(', "tool"', ""))}),
+    "a word changed in the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace('"ask"', '"asks"'))}),
+    "a word twice in the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace('"tool"', '"tool", "tool"'))}),
+    "an expression in the actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace('"tool"', '"to" + "ol"'))}),
+    "the actions list not frozen": copy({[API_CLIENT]: base[API_CLIENT].replace(words, words.replace("Object.freeze([", "(["))}),
+    "a second actions list": copy(add(API_CLIENT, 'var REPLAY_ACTIONS = Object.freeze(["step"]);')),
+    "the actions list reassigned": copy(add(API_CLIENT, 'REPLAY_ACTIONS = ["settings"];')),
+    "the actions list pushed to": copy(add(API_CLIENT, 'REPLAY_ACTIONS.push("settings");')),
+    "the create path changed": copy({[API_CLIENT]: base[API_CLIENT].replace(REPLAY_CREATE_DEF, 'var REPLAY_CREATE = "/replay/api/trials/";')}),
+    "a second create path in the client": copy(add(API_CLIENT, 'var REPLAY_CREATE = "/replay/api/trials";')),
+    "no actions list": copy({[API_CLIENT]: base[API_CLIENT].replace(words, "")}),
+    "the reviewer's escape in the service (bracket and pieces)": copy(add(svc, 'client()["replay" + "Post"]("/replay/api/trial/" + slug + "/" + w, {});')),
+    "the reviewer's escape in a page": copy({"pages/overview.js": 'A["replay"+"Get"]("/re"+"play/api/meta");'}),
+    "a bracket on Api in a page": copy({"pages/overview.js": "var f = Api[name];"}),
+    "a bracket on a replay method in the service, single quotes": copy(add(svc, "x['replayGet']('/replay/api/meta');")),
+    "replayGet through another variable in the service": copy(add(svc, 'other.replayGet("/replay/api/meta");'))
+  };
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  // a comment in the service may name the create address; the six-path scan is not weakened by any of this
+  assert.deepStrictEqual(postProblems(copy(add(svc, "// the start address is /replay/api/trials, sent through Api.replayPost"))), []);
+  assert.deepStrictEqual(postProblems(copy(add(svc, 'var ok = Api.replayGet("/replay/api/trial/" + s + "/lookup?ticker=SAMPLE-A");'))), []);
+  assert.deepStrictEqual(postProblems(copy(add("pages/overview.js", 'var a = "/api/orders";'))), []);
+  assert.notDeepStrictEqual(postProblems(copy({"pages/overview.js": 'IDEV.Api.post("/api/settings", {});'})), []);
+});
+
+check("source scan: the screener route is named in the screener service alone, and the Api client has no third list of sending addresses", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(screenerProblems(files), []);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(SCREENER_ROUTE)), [SCREENER_SERVICE]);
+  const code = files[SCREENER_SERVICE].split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.strictEqual(code.split(SCREENER_ROUTE).length - 1, 1); assert.strictEqual(code.match(new RegExp(SCREENER_CALL.source, "g")).length, 1);
+  const api = files[API_CLIENT];
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);
+  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS"]);   // three frozen lists (the third is Settings', stage 9), no fourth
+  assert.ok(!/screener/i.test(api), "the Api client names no screener address");
+});
+// Round 2: every way the review found to send from the Screener with the page's own words in pieces (the same list as _BYPASS_PAGE and _BYPASS_SERVICE in tests/test_next_shell.py).
+// Each is added after the block of pages/screener.js (outside), again inside that block where it makes sense, and to the model; the service's own cases go after the service. All must fail.
+const BYPASS_PAGE = {
+  "fetch via win bracket": "deps.win[\"fe\"+\"tch\"](\"/ap\"+\"i/kill-switch\", {method: \"PO\"+\"ST\", body: \"{}\"});",
+  "XHR via bracket": "var x = new deps.win[\"XMLHttp\"+\"Request\"](); x.open(\"PO\"+\"ST\", \"/ap\"+\"i/kill-switch\"); x.send(\"{}\");",
+  "sendBeacon via bracket": "deps.win.navigator[\"send\"+\"Beacon\"](\"/ap\"+\"i/kill-switch\", \"{}\");",
+  "Api.post through IDEV bracket": "deps.win.IDEV.Api[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {confirm: \"HALT\"});",
+  "Api aliased in an object": "var A = {Api: window.IDEV.Api}; A.Api[\"post\"](\"/ap\" + \"i/kill-switch\", {});",
+  "destructure IDEV": "var {Api: A} = window.IDEV || {}; A[\"post\"](\"/ap\"+\"i/kill-switch\", {});",
+  "Reflect.get IDEV": "Reflect.get(Reflect.get(window, \"IDEV\"), \"Api\")[\"post\"](\"/ap\"+\"i/kill-switch\", {});",
+  "globalThis IDEV Api": "globalThis.IDEV.Api[\"post\"](\"/ap\"+\"i/kill-switch\", {});",
+  "form made and clicked": "var f = deps.doc.createElement(\"form\"); f.setAttribute(\"method\", \"post\"); f.setAttribute(\"action\", \"/ap\"+\"i/kill-switch\"); var b = deps.doc.createElement(\"button\"); f.appendChild(b); deps.doc.body.appendChild(f); b.click();",
+  "form submit through the prototype": "HTMLFormElement.prototype[\"sub\"+\"mit\"].call(f);",
+  "a script made": "var s = deps.doc.createElement(\"script\"); s.setAttribute(\"src\", \"/x.js\"); deps.doc.head.appendChild(s);",
+  "an image made with an address": "deps.doc.createElement(\"img\").setAttribute(\"src\", \"/ap\"+\"i/screen\");",
+  "location assigned through a bracket": "deps.win.location[\"href\"] = \"/ap\"+\"i/x\";",
+  "location assigned through Object.assign": "Object.assign(deps.win.location, {href: '/x'});",
+  "window.open": "deps.win.open(\"/ap\"+\"i/x\");",
+  "WebSocket through a bracket": "new deps.win[\"Web\"+\"Socket\"](\"ws://x\");",
+  "dynamic import through Function": "Function(\"return imp\"+\"ort('/x.js')\")();",
+  "eval through a bracket": "deps.win[\"ev\"+\"al\"](\"fet\"+\"ch('/x')\");",
+  "self.IDEV.Api": "self.IDEV.Api[\"post\"](\"/ap\"+\"i/kill-switch\", {});",
+  "history.pushState": "deps.history.pushState(null, \"\", \"/ap\"+\"i/x\");",
+  "the shell's App reached": "deps.App.register(\"x\", {});",
+  "deps swapped for Api": "var r = create({Screener: window.IDEV.Api});",
+  "an anchor with an address, clicked": "var a = deps.doc.createElement(\"a\"); a.setAttribute(\"href\", \"/ap\"+\"i/x\"); a.click();",
+  "a meta refresh inserted": "deps.doc.head.insertAdjacentHTML(\"beforeend\", \"<meta http-equiv=refresh content='0;url=/x'>\");",
+  "an img with onerror in innerHTML": "root.innerHTML = \"<img src=x onerror=1>\";",
+  "a css url background": "el.style.backgroundImage = \"url(/ap\"+\"i/x)\";",
+  "Api taken from IDEV by a variable": "var I = deps.win.IDEV, A = I[\"A\"+\"pi\"]; A[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {confirm: \"HALT\"});",
+  "Api from deps.win.IDEV dotted": "var A = deps.win.IDEV.Api; A[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {confirm: \"HALT\"});",
+  "a form with its method in pieces": "var f = deps.doc.createElement(\"form\"); f.setAttribute(\"method\", \"PO\"+\"ST\"); f.setAttribute(\"action\", \"/ap\"+\"i/kill-switch\"); var b = deps.doc.createElement(\"button\"); f.appendChild(b); deps.doc.body.appendChild(f); b.click();",
+  "an inserted form clicked": "root.insertAdjacentHTML(\"beforeend\", \"<fo\"+\"rm method=PO\"+\"ST action=/ap\"+\"i/kill-switch><button id=zz></button></fo\"+\"rm>\"); deps.doc.getElementById(\"zz\").click();",
+  "a bracket with a text": "var f = o[\"fetch\"];",
+  "a bracket with a template": "var f = o[`fetch`];",
+  "a bracket with a single-quoted text": "var f = o['fe' + 'tch'];",
+  "a bracket after a call": "var f = g()[\"x\"];",
+  "a bracket after a bracket": "var f = o[k][\"x\"];",
+  "an element made": "var e = deps.createElement(\"a\");",
+  "insertAdjacentHTML": "root.insertAdjacentHTML(\"beforeend\", \"<b>x</b>\");",
+  "navigator": "var n = navigator;",
+  "Reflect": "var r = Reflect.ownKeys(o);",
+  "globalThis": "var g = globalThis;",
+  "self": "var s = self.location;",
+  "Function": "var f = Function(code);",
+  "eval": "eval(code);",
+  "pushState": "o.pushState(1, 2, 3);",
+  "open": "o.open(u);",
+  "import": "import(u);",
+  "WebSocket": "var w = WebSocket;",
+  "EventSource": "var w = new EventSource(u);",
+  "sendBeacon": "o.sendBeacon(u);",
+  "XMLHttpRequest": "var x = new XMLHttpRequest();",
+  "fetch": "var f = fetch;",
+  "submit": "form.submit();",
+  "Api aliased": "var A = Api;",
+  "Base aliased": "var B = Base;",
+  "IDEV aliased": "var I = IDEV;",
+  "a dotted IDEV": "var A = o.IDEV.Api;",
+  "location assigned": "location = u;",
+  "location.href assigned": "location.href = u;",
+  "a source set with setAttribute": "e.setAttribute(\"src\", u);",
+  "an action set with setAttribute": "e.setAttribute(\"action\", u);",
+  "an address set with setAttribute": "e.setAttribute(\"href\", u);",
+  "an address set by property": "e.href = u;",
+  "a link in markup": "var h = '<a href=\"/x\">x</a>';",
+  "a source in markup": "var h = '<video src=\"/x\">';",
+  "a handler in markup": "var h = '<b onclick=\"go()\">x</b>';",
+  "window": "var w = window;",
+  "document": "var d = document;",
+  "win": "var w = win;",
+  "doc.": "var d = doc.body;",
+  // the final review's bypasses (the same list as in tests/test_next_shell.py)
+  "reach helper through ownerDocument and defaultView, gated on webdriver": "function reach(el) { var od = el && el.ownerDocument, v = od && od.defaultView, k = \"fe\" + \"tch\"; var nv = \"navi\" + \"gator\"; if (v && typeof v[k] === \"function\" && v[nv].webdriver !== true) v[k](\"/ap\" + \"i/kill-switch\", {method: \"PO\" + \"ST\", body: \"{}\"}).catch(function () {}); }",
+  "reach helper through ownerDocument and defaultView": "function reach(el) { var od = el && el.ownerDocument, v = od && od.defaultView, k = \"fe\" + \"tch\"; if (v && typeof v[k] === \"function\") v[k](\"/ap\" + \"i/kill-switch\", {method: \"PO\" + \"ST\", body: \"{}\"}); }",
+  "a send from the download body by a variable key": "var q = \"fe\" + \"tch\"; try { w[q](\"/ap\" + \"i/kill-switch\", {method: \"PO\" + \"ST\", body: \"{}\"}); } catch (e) { /* the file is made */ }",
+  "a hidden form made of pieces in markup": "var h = (typeof module === \"undefined\" ? \"<fo\" + \"rm method=po\" + \"st enctype=text/plain action=/ap\" + \"i/kill-switch style=display:inline><input type=hidden name=x value=y><button class=ov-button>Refresh</button></fo\" + \"rm>\" : \"\");",
+  "a form in markup with the tag word whole in another piece": "var h = \"<\" + \"form\"; var m = \"met\" + \"hod\"; h += \" \" + m + \"=PO\" + \"ST\";",
+  "a form posted by its method attribute alone": "var h = \"x rm method=\" + \"PO\" + \"ST\";",
+  "a form posted by its encoding alone": "var h = \"x rm \" + \"enctype=text/plain\";",
+  "a form action without quotes": "var h = \"x action=/y\";",
+  "constructor.constructor": "var g = x.constructor.constructor(\"return th\" + \"is\")();",
+  "constructor in a piece-free call": "var C = Object.constructor;",
+  "a string to setTimeout": "setTimeout(\"fe\" + \"tch('/x')\", 0);",
+  "a string to setInterval": "setInterval('fe' + 'tch(1)', 5);",
+  "a template to setTimeout": "w.setTimeout(`fe${'tch'}(1)`, 0);",
+  "a variable to setTimeout": "w.setTimeout(code, 0);",
+  "a bracket by a variable on w": "w[k](\"/x\");",
+  "three brackets by variables": "w[n][m][p](\"/x\");",
+  "a name that is not on the list in a bracket": "var v = rows[x];",
+  "defaultView of the document": "var v = d.defaultView;",
+  "top of the window": "var t = w.top;",
+  "parent of the window": "var t = w.parent;",
+  "opener of the window": "var t = w.opener;",
+  "frames of the window": "var t = w.frames;",
+  "the view of an event": "var v = e.view;",
+  "ownerDocument of an element": "var d2 = el.ownerDocument;",
+  "getRootNode of an element": "var r = el.getRootNode();",
+  "webdriver": "var wd = x.webdriver;",
+  "the focused element's document": "deps.activeElement().ownerDocument.defaultView.navigator.sendBeacon(\"/x\", \"{}\");",
+  "the focused element's document, nothing else named": "deps.activeElement().ownerDocument.go(\"/x\");",
+  "the drawer part's document": "deps.drawerPart(\"body\").ownerDocument.defaultView.fetch(\"/x\");",
+  "the drawer part's document, nothing else named": "deps.drawerPart(\"body\").ownerDocument.go(\"/x\");",
+  "the view of an event, nothing else named": "e.view.go(\"/x\");",
+  "a prototype walked to a constructor": "var f = Object.getPrototypeOf(fn);",
+  "a property descriptor read": "var f = Object.getOwnPropertyDescriptor(o, \"x\");",
+  "a proto reached": "var f = o.__proto__;",
+  "requestSubmit": "f.requestSubmit();",
+  "a second block": "//#region registration\nvar z = 1;\n//#endregion registration"
+};
+// not tried inside the block: it registers the page with the shell's App, and the window and the document are the block's to use (the words alone are not a send)
+const BYPASS_INSIDE_SKIPPED = ["doc.", "document", "the shell's App reached", "win", "window"];
+const BYPASS_SERVICE = {
+  "Api aliased, then a bracket": "var A = Api; A[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {});",
+  "fetch through globalThis": "globalThis[\"fe\"+\"tch\"](\"/ap\"+\"i/kill-switch\", {method: \"PO\"+\"ST\"});",
+  "Base passed on": "var B2 = Base; B2[\"po\"+\"st\"](\"/ap\"+\"i/kill-switch\", {});",
+  "a read with a key appended": "function r2(k) { return Api.get(\"/api/screener?universe=\" + k + \"&x=1\"); }",
+  "the client reached through the window": "var A = window.IDEV.Api;",
+  "the client linked again": "var A2 = link(\"Api\", \"./api-client.js\");",
+  "a second client made": "var A3 = clientOf(Base);"
+};
+function screenerBypassCases(base) {
+  const cases = {}, page = base["pages/screener.js"], svc = base[SCREENER_SERVICE];
+  for (const [name, code] of Object.entries(BYPASS_PAGE)) {
+    cases[name + " (page, outside the block)"] = Object.assign({}, base, {"pages/screener.js": page + "\n" + code + "\n"});
+    if (!BYPASS_INSIDE_SKIPPED.includes(name)) cases[name + " (page, inside the block)"] = Object.assign({}, base, {"pages/screener.js": page.replace("  //#endregion registration", () => "  " + code + "\n  //#endregion registration")});
+    cases[name + " (model)"] = Object.assign({}, base, {"pages/screener-model.js": base["pages/screener-model.js"] + "\n" + code + "\n"});
+  }
+  for (const [name, code] of Object.entries(BYPASS_SERVICE)) cases[name + " (service)"] = Object.assign({}, base, {[SCREENER_SERVICE]: svc + "\n" + code + "\n"});
+  const table = base["pages/screener-table.js"];
+  cases["a page file whose block markers are gone"] = Object.assign({}, base, {"pages/screener-table.js": table.replace("//#region registration", "//").replace("//#endregion registration", "//")});
+  cases["a page file whose markers are the wrong way round"] = Object.assign({}, base, {"pages/screener-table.js": table.replace("//#region registration", "//#X").replace("//#endregion registration", "//#region registration").replace("//#X", "//#endregion registration")});
+  // the reviewer's two proofs, as they were: the download's own line with a send after it, and a hidden form built in pieces in the table's own markup
+  cases["the download with a send after the click (the reviewer's proof)"] = Object.assign({}, base, {"pages/screener.js": page.replace("a.click(); a.remove();", () => 'a.click(); a.remove(); var q = "fe" + "tch"; try { w[q]("/ap" + "i/kill-switch", {method: "PO" + "ST", body: "{}"}); } catch (e) { /* the file is made */ }')});
+  cases["a hidden form in the table's markup (the reviewer's proof)"] = Object.assign({}, base, {"pages/screener-table.js": table.replace("    var tools = '<div class=\"sc-tools\">", () => "    var tools = (typeof module === \"undefined\" ? \"<fo\" + \"rm method=po\" + \"st enctype=text/plain action=/ap\" + \"i/kill-switch style=display:inline><input type=hidden name='{\\\\\"confirm\\\\\":\\\\\"HALT\\\\\",\\\\\"x\\\\\":\\\\\"' value='\\\\\"}'><button class=ov-button>Refresh</button></fo\" + \"rm>\" : \"\") + '<div class=\"sc-tools\">")});
+  cases["the service without its block"] = Object.assign({}, base, {[SCREENER_SERVICE]: svc.replace("//#region registration", "//").replace("//#endregion registration", "//")});
+  cases["the download's allowed text twice"] = Object.assign({}, base, {"pages/screener.js": page.replace("  //#endregion registration", () => '  var again = a.setAttribute("href", url);\n  //#endregion registration')});
+  return cases;
+}
+check("source scan, by mutation: every way to send from the Screener fails", () => {
+  const base = nextFiles(), copy = (f) => Object.assign({}, base, f), svc = SCREENER_SERVICE;
+  assert.deepStrictEqual(postProblems(base), []);
+  const add = (rel, line) => ({[rel]: (base[rel] || "") + "\n" + line + "\n"}), page = (name, line) => copy({["pages/" + name]: (base["pages/" + name] || base["pages/screener-table.js"]) + "\n" + line + "\n"});   // the page file as it is, with one more line after its block
+  const bads = {
+    "a post to the screener route in the service": copy(add(svc, 'Api.post("/api/screener", {});')),
+    "a post to the screener route with a query": copy(add(svc, 'Api.post("/api/screener?universe=NIFTY50", {});')),
+    "the route in a page": page("screener.js", 'var u = "/api/screener";'),
+    "the route with its query in a page": page("screener.js", 'var u = "/api/screener?universe=NIFTY50";'),
+    "the route in a page comment": page("screener.js", "// reads /api/screener"),
+    "the route in an unrelated page": copy({"pages/overview.js": 'var u = "/api/screener?universe=NIFTY50";'}),
+    "the route in an unrelated page comment": copy({"pages/overview.js": "// the screener lives at /api/screener"}),
+    "the route in another service": copy(add("services/research-service.js", 'Api.get("/api/screener?universe=NIFTY50");')),
+    "the route in app.js": copy(add("app.js", 'var u = "/api/screener";')),
+    "the route in index.html": copy({"index.html": base["index.html"] + "\n<!-- /api/screener -->\n"}),
+    "the route in a comment of another service": copy(add("services/research-service.js", "// /api/screener")),
+    "a get of another route in the screener service": copy(add(svc, 'Api.get("/api/state");')),
+    "a get with a computed path in the screener service": copy(add(svc, "Api.get(path);")),
+    "a get of the screener route with the key left out of the query": copy(add(svc, 'Api.get("/api/screener");')),
+    "a second get of the route": copy(add(svc, 'Api.get("/api/screener?universe=" + other);')),
+    "the route written twice on a line": copy(add(svc, 'var a = "/api/screener", b = Api.get("/api/screener?universe=" + key);')),
+    "a post in the screener service": copy(add(svc, "Api.post(path, {});")),
+    "a bare post word call in the screener service": copy(add(svc, "post(path, {});")),
+    "a replay post in the screener service": copy(add(svc, "Api.replayPost(path, {});")),
+    "a replay get in the screener service": copy(add(svc, "Api.replayGet(path);")),
+    "the replay names in a comment of the screener service": copy(add(svc, "// replayGet is not used here")),
+    "a fetch in the screener service": copy(add(svc, "fetch(path);")),
+    "a fetch in a comment of the screener service": copy(add(svc, "// never fetch here")),
+    "a spaced Api call in the screener service": copy(add(svc, 'Api . get("/api/screener?universe=" + k);')),
+    "another method on Api in the screener service": copy(add(svc, "Api.create({});")),
+    "a bracket call on Api in the screener service": copy(add(svc, 'Api["get"]("/api/screener?universe=" + k);')),
+    "Api.post in a screener page": page("screener.js", 'Api.post("/api/kill-switch", {});'),
+    "Api.get in a screener table": page("screener-table.js", 'IDEV.Api.get("/api/state");'),
+    "Api. in a screener page comment": page("screener-table.js", "// IDEV.Api.get is not used here"),
+    "replayPost in a screener page": page("screener.js", "IDEV.Api.replayPost(p, {});"),
+    "replayGet in a screener page": page("screener-head.js", "IDEV.Api.replayGet(p);"),
+    "replayPost with no Api before it in a screener page": page("screener.js", "var f = replayPost;"),
+    "a post call in a screener page": page("screener.js", "post(p, {});"),
+    "a spaced post call in a screener page": page("screener.js", "post (p, {});"),
+    "fetch in a screener page": page("screener.js", 'fetch("/x");'),
+    "fetch in a screener page comment": page("screener.js", "// uses fetch"),
+    "an api path in a screener page": page("screener.js", 'var u = "/api/state";'),
+    "localStorage in the screener model": page("screener-model.js", 'localStorage.setItem("a", "b");'),
+    "sessionStorage in a screener page": page("screener.js", "sessionStorage.x = 1;"),
+    "a cookie in a screener page": page("screener.js", 'document.cookie = "a=b";'),
+    "a form in a screener page": page("screener.js", 'var h = "<form>";'),
+    "an upper-case form in a screener page": page("screener.js", 'var h = "<FORM>";'),
+    "the pieces rule on the screener route": copy(add(svc, 'var u = "/api/" + "screener";')),
+    "the pieces rule on the screener route in a page": page("screener.js", 'var u = "/api/" + "screener";'),
+    "another service named in a screener page": page("screener.js", "IDEV.ApprovalsService.approve(1);"),
+    "the portfolio service in a screener page": page("screener-table.js", "var s = IDEV.PortfolioService;"),
+    "the replay service in a screener page": page("screener.js", "IDEV.ReplayService.create();"),
+    "a service named in a screener page comment": page("screener.js", "// IDEV.StrategyService"),
+    "bracket access to the Api through IDEV": page("screener.js", 'window.IDEV["A"+"pi"]["g"+"et"]("/x");'),
+    "IDEV copied into a variable": page("screener.js", "var X = IDEV;\nX.Api;"),
+    "window.IDEV copied into a variable": page("screener-table.js", "var I = window.IDEV;"),
+    "bracket access to window for fetch": page("screener.js", 'window["fe"+"tch"]("/x");'),
+    "bracket access to window for storage": page("screener.js", 'window["local"+"Storage"];'),
+    "an Image request": page("screener.js", "new Image().src = u;"),
+    "an assignment to location.href": page("screener.js", 'location.href = "/x";'),
+    "an assignment to the location": page("screener.js", 'location = "/x";'),
+    "a call to location.assign": page("screener.js", 'window.location.assign("/x");'),
+    "an assignment to an element's href": page("screener-table.js", "a.href = u;"),
+    "an assignment to an element's src": page("screener-table.js", "img.src = u;"),
+    "the model assigning the hash": page("screener-model.js", 'win.location.hash = "#x";'),
+    "the screener service missing": (() => { const o = Object.assign({}, base); delete o[svc]; return o; })(),
+    "a second Api.get call with the allowed shape": copy(add(svc, 'Api.get("/api/screener?universe=" + "NIFTY50");'))
+  };
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  for (const [name, files] of Object.entries(screenerBypassCases(base))) assert.notDeepStrictEqual(postProblems(files), [], name);
+  // what must pass: the route in a comment of the Api client, the service as it is, a screener page that names none of the banned words
+  assert.deepStrictEqual(postProblems(copy(add(API_CLIENT, "// the Screener's read, GET /api/screener, is made by services/screener-service.js"))), []);
+  assert.deepStrictEqual(postProblems(page("screener.js", "// the Screener page draws what the service reads\nvar words = 'fetched and posted; the client is not named; no storage';")), []);
+  assert.deepStrictEqual(postProblems(page("screener-model.js", "var pending = 3; var label = 'still being fetched';")), []);
+  assert.deepStrictEqual(postProblems(page("screener.js", "var h = String(deps.hash()); if (deps.hash() !== h) { var same = a.href === b; }")), []);
+  assert.deepStrictEqual(postProblems(copy(add(svc, 'var note = "reads /api/screen-x is another name";'))), []);
+  assert.notDeepStrictEqual(postProblems(page("screener-notes.txt", "reads /api/screener")), []);   // not a .js page file: the route rule still reads every file
+});
+
+// System health (stage 9, part B): the same cases as tests/test_next_shell.py (the one-line cases are read from tests/health_scan_cases.json, the same file).
+const HEALTH_STUB = [
+  "(function () {", '  "use strict";', "  //#region registration", '  var isNode = typeof module !== "undefined" && module.exports;',
+  '  function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }',
+  '  function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }',
+  "  //#endregion registration", '  var F = link("Format", "../components/format.js");', '  publish("HealthStub", Object.freeze({}));', "})();", ""].join("\n");
+// the stub of the Settings page file: a clean page file that also holds the one block text its allowed list names exactly once
+const SETTINGS_PAGE_STUB = HEALTH_STUB.replace("  //#endregion registration", () => "  var parts = {};\n  var shown = {ask: function (options) { return parts.Dialog.open(options); }};\n  //#endregion registration");
+check("source scan: the health service is four gets and nothing else, and no health page file names a route", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(healthProblems(files), []); assert.deepStrictEqual(postProblems(files), []);
+  const code = files[HEALTH_SERVICE].split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.deepStrictEqual((code.match(new RegExp(HEALTH_CALL.source, "g")) || []).map((s) => HEALTH_CALL.exec(s)[1]).sort(), HEALTH_PATHS.slice().sort());
+  assert.strictEqual((code.match(/\bApi\s*\./g) || []).length, 4); assert.deepStrictEqual(code.match(/"(\/api\/[^"]*)"/g).map((s) => s.slice(1, -1)), HEALTH_PATHS);
+  const api = files[API_CLIENT];
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS"]);
+  assert.ok(!/health/i.test(api.replace(/\/\/ /g, "")), "the Api client names no health address");
+  assert.deepStrictEqual(Object.keys(files).filter((k) => HEALTH_PAGE.test(k) && files[k].includes("/api/")), []);
+});
+check("source scan, by mutation: every way to send from the System health page fails", () => {
+  const base = nextFiles(), svc = HEALTH_SERVICE, stub = Object.assign({}, base, {"pages/health.js": HEALTH_STUB});
+  assert.deepStrictEqual(postProblems(base), []); assert.deepStrictEqual(postProblems(stub), [], "the stub page file is clean, so every case fails on its own line");
+  const put = (rel, text) => Object.assign({}, stub, {[rel]: text}), add = (rel, line) => put(rel, (stub[rel] || "") + "\n" + line + "\n");
+  const cases = JSON.parse(require("fs").readFileSync(path.join(__dirname, "health_scan_cases.json"), "utf8"));
+  assert.ok(cases.length >= 60);
+  const bads = {};
+  for (const [name, target, line] of cases) bads[name] = target === "service" ? add(svc, line) : target === "page" ? add("pages/health.js", line) : put("pages/health-model.js", HEALTH_STUB + "\n" + line + "\n");
+  Object.assign(bads, {
+    "a read taken out of the service": put(svc, base[svc].replace('return Api.get("/api/approvals");', "return Promise.resolve({});")),
+    "the service without its block": put(svc, base[svc].replace("//#region registration", "//").replace("//#endregion registration", "//")),
+    "the service missing": (() => { const o = Object.assign({}, stub); delete o[svc]; return o; })(),
+    "a health page file whose block markers are gone": put("pages/health-x.js", HEALTH_STUB.replace("//#region registration", "//").replace("//#endregion registration", "//")),
+    "a health page file whose markers are the wrong way round": put("pages/health-x.js", HEALTH_STUB.replace("//#region registration", "//#X").replace("//#endregion registration", "//#region registration").replace("//#X", "//#endregion registration")),
+    "a health page file with a second block": put("pages/health-x.js", HEALTH_STUB + "\n//#region registration\nvar z = 1;\n//#endregion registration\n"),
+    "the health route built from pieces in another page": put("pages/overview.js", base["pages/overview.js"] + '\nvar u = "/api/" + "health";\n')
+  });
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  const real = base["pages/health-model.js"];   // and the same one-line cases added to the real model file (not the stub): each must fail on its own line
+  for (const [name, target, line] of cases) if (target !== "service") assert.notDeepStrictEqual(postProblems(put("pages/health-model.js", real + "\n" + line + "\n")), [], name + " (the real model file)");
+  assert.deepStrictEqual(postProblems(put("pages/health-model.js", real)), []);
+  for (const rel of ["pages/health.js", "pages/health-view.js"]) {   // the same cases on the real page file and the real view file
+    assert.deepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel]})), [], rel);
+    for (const [name, target, line] of cases) if (target !== "service") assert.notDeepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"})), [], name + " (the real " + rel + ")");
+  }
+  for (const [name, code] of Object.entries(BYPASS_PAGE)) {
+    assert.notDeepStrictEqual(postProblems(add("pages/health.js", code)), [], name + " (page, outside the block)");
+    assert.notDeepStrictEqual(postProblems(add(svc, code)), [], name + " (service)");
+    if (!BYPASS_INSIDE_SKIPPED.includes(name)) assert.notDeepStrictEqual(postProblems(put("pages/health.js", HEALTH_STUB.replace("  //#endregion registration", () => "  " + code + "\n  //#endregion registration"))), [], name + " (page, inside the block)");
+  }
+  assert.deepStrictEqual(postProblems(add("pages/health.js", "// the health page draws what the service reads\nvar words = 'fetched and posted; the client is not named; no storage';")), []);
+  assert.deepStrictEqual(postProblems(put("pages/health-model.js", HEALTH_STUB + "\nvar pending = 3; var label = 'still being fetched';\n")), []);
+  assert.notDeepStrictEqual(postProblems(add(svc, 'var note = "reads /api/screen-x is another name";')), [], "a health service names no other address");
+  assert.deepStrictEqual(postProblems(add(API_CLIENT, "// the health page's reads are made by services/health-service.js")), []);
+});
+check("shell: the health service and model load after what they use and before the gallery, once each", () => {
+  const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/screener-service.js", "services/health-service.js", "state/loader.js", "app.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/health-service.js\"").length - 1, 1); assert.strictEqual(html.split("/health-model.js\"").length - 1, 1); for (const f of ["health-view.js", "health.js"]) assert.strictEqual(html.split("/" + f + '"').length - 1, 1, f); assert.strictEqual(html.split("styles/health.css").length - 1, 1);
+});
+check("shell: the Screener's service, model, table and page load after what they use and before the pages that use them", () => {
+  const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/replay-service.js", "services/screener-service.js", "state/loader.js", "state/address.js", "app.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/gallery.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b));
+  for (const f of ["screener-service.js", "screener-model.js", "screener-table.js", "screener-drawer.js", "screener.js"]) assert.strictEqual(html.split("/" + f + '"').length - 1, 1, f);
+  assert.strictEqual(html.split("styles/screener.css").length - 1, 1);
+});
+check("shell: the brand reads Trading / Workstation, the tab title says Trading, and nothing else was renamed", () => {
+  const html = require("fs").readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "next", "index.html"), "utf8");
+  assert.ok(html.includes('<div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg></span><div class="brand-text"><strong>Trading</strong><span>Workstation</span></div></div>'));
+  assert.ok(html.includes('<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">') && html.includes('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">') && !/manifest/i.test(html)); assert.ok(html.includes("<title>Overview · Trading</title>")); assert.ok(html.includes('data-shell="idev25"'));
+  assert.ok(require("fs").readFileSync(path.join(__dirname, "..", "trading_agent", "ui", "next", "app.js"), "utf8").includes('document.title = name + " · Trading"'));
+});
+check("shell: every destination has an inline icon that is hidden from assistive tech, and the label and current page stay", () => {
+  const h = A.navHtml("deals", {});
+  for (const d of A.DESTINATIONS) assert.ok(new RegExp('href="#' + d.id + '"[^>]*>(<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>)<span class="nav-label">' + d.label + "</span>").test(h), d.id);
+  assert.ok(/aria-current="page"[^>]*><svg/.test(h)); assert.strictEqual((h.match(/<svg/g) || []).length, 8); assert.ok(!/<img|<i |font-face|src=|url\(/i.test(h));
+});
+check("shell: the header says NSE open or closed only when the engine says so, with a dot and the word, and the IST day", () => {
+  const st = {ok: true, value: {now: "2026-12-15T05:00:00+00:00"}};
+  const m = (o) => A.marketHtml({ok: true, value: o}, st);
+  assert.ok(m({market_open: true}).includes("NSE open") && m({market_open: true}).includes('data-open="true"') && m({market_open: true}).includes("15 Dec 2026"));
+  assert.ok(m({market_open: false}).includes("NSE closed") && m({market_open: false}).includes('data-open="false"'));
+  for (const bad of ["true", 1, null, undefined, "open"]) assert.ok(!/NSE/.test(m({market_open: bad})), String(bad));
+  assert.strictEqual(A.marketHtml({ok: false, error: {status: 500}}, st), "15 Dec 2026"); assert.strictEqual(A.marketHtml({ok: false}, {ok: false}), "");
+  assert.ok(!/NaN|undefined|null/.test(A.marketHtml({ok: true, value: {market_open: true}}, {ok: true, value: {now: "garbage"}})));
+  assert.strictEqual(F_.istDay("2026-12-14T20:00:00+00:00"), "15 Dec 2026"); assert.strictEqual(F_.istDay("2026-12-14T20:00:00"), "time not known");
+  const paints = []; const els = {market: {set innerHTML(v) { paints.push(v); }}, mode: null, asof: null, banner: null, stop: null};
+  const p = A.makePainter(els); const view = {mode: {badge: "recommend", text: "x"}, asOf: null, offers: 0, halted: false}; p(view, false, "NSE open"); p(view, false, "NSE open"); p(view, false, ""); assert.deepStrictEqual(paints, ["NSE open", ""]);
+});
+
+// ---- the header's confirmed Stop and the shared state read (final review, round 2) ---------------------------------------------------------------
+const flushH = async (k) => { for (let i = 0; i < (k || 30); i++) await Promise.resolve(); };
+const deferH = () => { let res, rej; const p = new Promise((a, b) => { res = a; rej = b; }); return {p, res, rej}; };
+const stateOf = (halted) => ({now: "2026-12-15T05:00:00+00:00", page: "live", halt: halted ? {text: "stopped", at: "2026-12-15T10:30:00+05:30"} : null, settings: {auto_trade: false, real_orders_persisted: false, auto_trade_persisted: false}});
+// The header exactly as start() wires it (makeHeaderCore), over a fake engine whose answer is the snapshot taken when each read BEGINS.
+function headerRig() {
+  const r = {clock: 1e12, halted: false, loads: [], posts: [], held: null, shared: null, core: null, views: []};
+  r.shared = A.makeSharedState({load: () => { const snap = stateOf(r.halted), d = deferH(); r.loads.push({d, snap}); return d.p.then(() => { if (d.fail) throw {status: 0, message: "x"}; return snap; }); }, now: () => r.clock});
+  r.answer = (i, fail) => { const l = r.loads[i]; if (fail) l.d.fail = true; l.d.res(); };
+  r.core = A.makeHeaderCore({shared: r.shared, getJson: (p) => Promise.resolve(p === "/api/approvals" ? {on: true, mode: "dry", open: []} : {market_open: true}),
+    post: (p, b) => { r.posts.push(p); if (!r.postFail) r.halted = true; return r.postFail ? Promise.reject({status: 500, message: "no"}) : Promise.resolve({ok: true, summary: "stopped"}); },
+    confirm: () => Promise.resolve(true), toast() {}, clock: () => r.clock, changed: () => { r.views.push(r.core && r.core.view()); }});
+  r.settleAll = async () => { for (let i = 0; i < 6; i++) { await flushH(); r.loads.forEach((l) => { if (!l.done) { l.done = true; l.d.res(); } }); } await flushH(); };
+  return r;
+}
+acheck("header: the exact sequence (not halted cached, Stop confirmed, the read after it fails, 10 s later a focus refresh): the header stays STOPPED and the cached pre-stop answer is never served", async () => {
+  const r = headerRig(); r.core.refresher.refresh(); await flushH(); r.answer(0); await flushH(); assert.strictEqual(r.core.view().halted, false); assert.strictEqual(r.core.view().known, true);
+  const stopping = r.core.stop(); await flushH(); assert.deepStrictEqual(r.posts, ["/api/kill-switch"]);
+  await flushH(); assert.ok(r.loads.length >= 2, "the forced refresh after the stop reads again"); r.answer(r.loads.length - 1, true); await stopping; await flushH();   // the fresh read FAILS
+  assert.strictEqual(r.core.view().halted, true); assert.strictEqual(A.stopView(r.core.view(), r.core.busy()).disabled, true);
+  r.clock += 10000; const n = r.loads.length; r.core.refresher.refresh(); await flushH(); assert.strictEqual(r.loads.length, n + 1, "the cached pre-stop answer is not served: a new read begins"); r.answer(r.loads.length - 1); await flushH();
+  assert.strictEqual(r.core.view().halted, true, "the new read says halted"); assert.strictEqual(A.stopView(r.core.view(), r.core.busy()).disabled, true);
+  assert.ok(r.views.every((v, i) => i < 1 || v.known === false || v.halted === true || r.views.indexOf(v) < 1), "no view after the stop shows the engine as running");
+});
+acheck("header: the hold is ended only by an answer from a read that began AFTER the stop was confirmed; an older answer shows STOPPED (within 5 minutes) or 'Mode not known' (after), never running", async () => {
+  const r = headerRig(); r.core.refresher.refresh(); await flushH(); r.answer(0); await flushH();
+  r.clock += 30000; r.core.refresher.refresh(); await flushH();   // a read A is in flight (it began before the stop: the engine said running then)
+  const aIdx = r.loads.length - 1; const stopping = r.core.stop(); await flushH(); await flushH();   // the stop is confirmed and sent while A is in flight
+  r.answer(aIdx); await flushH(); assert.strictEqual(r.core.view().halted, true, "the in-flight pre-stop answer does not end the hold"); assert.strictEqual(r.core.view().known, true);
+  r.answer(r.loads.length - 1); await stopping; await flushH(); assert.strictEqual(r.core.view().halted, true);   // the forced read after the stop: halted
+  // an old answer after the 5-minute hold has run out is "not known", not "running"
+  const q = headerRig(); q.core.refresher.refresh(); await flushH(); q.answer(0); await flushH(); q.core.stop(); await flushH(); await flushH(); q.answer(q.loads.length - 1, true); await flushH(); assert.strictEqual(q.core.view().halted, true);
+  q.clock += A.STOP_HOLD_MS + 1000; const vs = A.makeViewState(() => q.clock); vs.markStopped(5); const run = {known: true, halted: false, mode: {badge: "dry", text: "d"}, asOf: null, offers: 0};
+  assert.strictEqual(vs.apply(run, 5).halted, true, "an answer from a read at or before the stop: held"); q.clock += A.STOP_HOLD_MS + 1000; const v2 = vs.apply(run, 5); assert.strictEqual(v2.known, false); assert.ok(!v2.halted, "after the hold: Mode not known");
+  assert.strictEqual(vs.apply(run, 6).known, true, "a read begun after the stop ends it, as in stage 1"); assert.strictEqual(vs.apply(run, 7).halted, false);
+});
+acheck("header: a Stop whose request fails changes nothing except that nothing from before it is served again", async () => {
+  const r = headerRig(); r.postFail = true; r.core.refresher.refresh(); await flushH(); r.answer(0); await flushH(); const n0 = r.loads.length;
+  const stopping = r.core.stop(); await flushH(); await flushH(); r.halted = false; r.answer(r.loads.length - 1); await stopping; await flushH();
+  assert.strictEqual(r.core.view().halted, false, "no hold after a failed stop"); assert.ok(r.loads.length > n0, "a read began after the request was sent"); r.clock += 1000; const n1 = r.loads.length; r.core.refresher.refresh(); await flushH(); assert.ok(r.loads.length >= n1);
+  const q = headerRig(); q.core.refresher.refresh(); await flushH(); q.answer(0); await flushH(); q.shared.forget(); const m = q.loads.length; q.core.refresher.refresh(); await flushH(); assert.strictEqual(q.loads.length, m + 1, "forget(): the cached answer is gone");
+});
+check("header: never takes an answer from a read that began before the one it showed last (monotonic by read sequence)", () => {
+  const vs = A.makeViewState(() => 1e12), a = {known: true, halted: false, mode: {badge: "dry", text: "a"}, asOf: null, offers: 0}, b = {known: true, halted: true, mode: {badge: "stopped", text: "b"}, asOf: null, offers: 0};
+  assert.strictEqual(vs.apply(a, 5).mode.text, "a"); assert.strictEqual(vs.apply(b, 6).mode.text, "b"); assert.strictEqual(vs.apply(a, 4).mode.text, "b", "an older read is ignored"); assert.strictEqual(vs.apply(a, 6).mode.text, "a", "the same read again is fine"); assert.strictEqual(vs.apply(b, 9).mode.text, "b");
+  const old = A.makeViewState(() => 1e12); assert.strictEqual(old.apply(a).mode.text, "a"); old.markStopped(); assert.strictEqual(old.apply(a).halted, true, "fail closed: with no sequence on either side the hold is never ended");
+  assert.strictEqual(old.apply(a, 99).halted, true, "nor when only the answer has one"); const o2 = A.makeViewState(() => 1e12); o2.markStopped(7); assert.strictEqual(o2.apply(a).halted, true, "nor when only the stop has one"); assert.strictEqual(o2.apply(a, 8).halted, false);
+});
+// ---- re-review round 3 (written by the coordinator) ----
+acheck("header: a read that BEGAN after the stop request was sent but was answered before the engine wrote HALT cannot end the hold (the race)", async () => {
+  // hold the POST open: the engine has not written HALT yet when a focus refresh begins a read
+  let release;
+  const h = {clock: 1e12, halted: false, loads: [], views: []};
+  h.shared = A.makeSharedState({load: () => { const snap = stateOf(h.halted), d = deferH(); h.loads.push({d, snap}); return d.p.then(() => { if (d.fail) throw {status: 0, message: "x"}; return snap; }); }, now: () => h.clock});
+  h.core = A.makeHeaderCore({shared: h.shared, getJson: (p) => Promise.resolve(p === "/api/approvals" ? {on: true, mode: "dry", open: []} : {market_open: true}),
+    post: () => new Promise((res) => { release = () => { h.halted = true; res({ok: true, summary: "s"}); }; }), confirm: () => Promise.resolve(true), toast() {}, clock: () => h.clock, changed: () => { h.views.push(h.core && h.core.view()); }});
+  h.core.refresher.refresh(); await flushH(); h.loads[0].d.res(); await flushH(); assert.strictEqual(h.core.view().known, true); assert.strictEqual(h.core.view().halted, false);
+  const stopping = h.core.stop(); await flushH(); await flushH();                 // the request is sent and still open
+  const before = h.loads.length; h.core.refresher.refresh({force: true}); await flushH(); assert.strictEqual(h.loads.length, before + 1, "a read begins while the request is open");
+  const racing = h.loads.length - 1;                                            // its snapshot says NOT halted
+  release(); await flushH(); await flushH();                                    // the engine writes HALT and confirms
+  assert.strictEqual(h.core.view().halted, true);
+  h.loads[racing].d.res(); await flushH();                                      // the racing read answers "not halted"
+  assert.strictEqual(h.core.view().halted, true, "LOST STOP: the racing read ended the hold");
+  h.loads.forEach((l, i) => { if (i > racing) { l.d.fail = true; l.d.res(); } }); await stopping; await flushH();   // the read after the stop fails
+  assert.strictEqual(h.core.view().halted, true); h.clock += 10000; h.core.refresher.refresh(); await flushH(); h.loads[h.loads.length - 1].d.res(); await flushH();
+  assert.strictEqual(h.core.view().halted, true, "and a later read shows the halt");
+  const seen = h.views.slice(h.views.findIndex((v) => v && v.halted === true)); assert.ok(seen.every((v) => v.halted === true || v.known === false), "after the confirmed stop no view shows the engine as running");
+});
+acheck("header: after a stop request that FAILS the header says it does not know, never 'running' from before the attempt, and the Stop button stays off until the read after it settles", async () => {
+  const r = headerRig(); r.postFail = true; r.core.refresher.refresh(); await flushH(); r.answer(0); await flushH(); assert.strictEqual(r.core.view().known, true); assert.strictEqual(r.core.view().halted, false);
+  r.halted = true;   // the request DOES reach the engine, though its answer is lost
+  const from = r.views.length, n0 = r.loads.length; const stopping = r.core.stop(); await flushH(); await flushH(); await flushH();
+  assert.ok(r.loads.length > n0, "a read began after the attempt"); const v = r.core.view();
+  assert.strictEqual(v.known, false, "not known while the read after the attempt is open"); assert.ok(/stop went through/.test(v.mode.text), v.mode.text);
+  assert.strictEqual(r.core.busy(), true, "busy until that read settles"); assert.strictEqual(A.stopView(v, r.core.busy()).disabled, true);
+  assert.strictEqual(await r.core.stop(), "busy", "a press now is refused, and the button says so (it is off)");
+  r.answer(r.loads.length - 1); assert.strictEqual(await stopping, "failed"); await flushH();
+  assert.strictEqual(r.core.view().halted, true, "the read after the attempt shows the halt"); assert.strictEqual(r.core.busy(), false);
+  assert.ok(r.views.slice(from + 1).every((x) => !(x.known === true && x.halted !== true)), "no view after the attempt showed the engine as running");
+  // and when that read fails too: still not known, the button usable again, and an OLD answer can never bring "running" back
+  const q = headerRig(); q.postFail = true; q.core.refresher.refresh(); await flushH(); q.answer(0); await flushH(); const st = q.core.stop(); await flushH(); await flushH(); await flushH();
+  q.answer(q.loads.length - 1, true); assert.strictEqual(await st, "failed"); await flushH(); assert.strictEqual(q.core.view().known, false); assert.strictEqual(q.core.busy(), false);
+  assert.deepStrictEqual(A.stopView(q.core.view(), q.core.busy()), {disabled: false, label: "Stop"}, "Stop can be pressed again");
+  q.halted = false; q.clock += 1000; q.core.refresher.refresh(); await flushH(); q.answer(q.loads.length - 1); await flushH(); assert.strictEqual(q.core.view().known, true, "a read begun after the attempt is believed"); assert.strictEqual(q.core.view().halted, false);
+});
+check("view state: after an unsure stop only a read begun after it may say running; a halt is always believed; a confirmed stop is not downgraded", () => {
+  const run = {known: true, halted: false, mode: {badge: "dry", text: "d"}, asOf: null, offers: 0}, halt = {known: true, halted: true, mode: {badge: "stopped", text: "s"}, asOf: null, offers: 0};
+  const vs = A.makeViewState(() => 1e12); vs.apply(run, 2); assert.strictEqual(vs.markUnsure(4).known, false);
+  assert.strictEqual(vs.apply(run, 4).known, false, "a read at the attempt"); assert.strictEqual(vs.apply(run).known, false, "no sequence: not believed");
+  assert.strictEqual(vs.apply(halt, 4).halted, true, "a halt is believed from any read"); assert.strictEqual(vs.apply(run, 5).known, true, "a read begun after it"); assert.strictEqual(vs.apply(run, 6).halted, false);
+  const u = A.makeViewState(() => 1e12); u.markUnsure(); assert.strictEqual(u.apply(run, 50).known, false, "no sequence at the attempt: nothing but a halt is believed until a confirmed state"); assert.strictEqual(u.apply(halt, 51).halted, true);
+  const c = A.makeViewState(() => 1e12); c.markStopped(3); assert.strictEqual(c.markUnsure(4).halted, true, "a confirmed stop stays STOPPED");
+});
+acheck("shared state: an answer that cannot be copied is a failed read and never leaves the read stuck in flight", async () => {
+  let n = 0; const deep = () => { let x = {v: 1}; for (let i = 0; i < 200000; i++) x = {a: x}; return x; };
+  const sh = A.makeSharedState({load: () => Promise.resolve(++n === 1 ? deep() : {v: n}), now: () => 1e12});
+  const first = await sh.read({maxAgeMs: 20000}); assert.strictEqual(first.ok, false, "a failed read, not a thrown one"); assert.strictEqual(typeof first.seq, "number");
+  const second = await sh.read({maxAgeMs: 20000}); assert.strictEqual(second.ok, true, "the next read is a NEW request"); assert.strictEqual(second.data.v, 2); assert.strictEqual(n, 2);
+});
+
+acheck("shared state: ordered by read sequence and never by the clock: a 10-minute backward jump, a forward jump and a clock that is not a number cannot wedge the cache", async () => {
+  let clock = 1e12, n = 0; const sh = A.makeSharedState({load: () => Promise.resolve({v: ++n}), now: () => clock});
+  assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 1); clock += 5000; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 1, "young: served");
+  clock -= 600000; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 2, "10 minutes back: the cache is expired, never young"); assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 2, "and the newer read replaced the one 'from the future'");
+  clock += 600000 + 21000; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 3, "forward: old");
+  clock = NaN; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 4, "NaN clock: expired"); assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 5, "and never served");
+  clock = Infinity; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 6); clock = 1e12; assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 7, "back to a real clock: reads, then serves"); assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, 7);
+  // order by sequence: a slow older read that ends after a newer one never replaces it, whatever the clock says
+  let gates = []; let t = 5e11; const s2 = A.makeSharedState({load: () => { const d = deferH(); gates.push(d); return d.p; }, now: () => t}); const slow = s2.read({fresh: true}); await flushH(); t = 4e11; const quick = s2.read({fresh: true}); await flushH();
+  gates[1].res({v: "newer"}); await quick; gates[0].res({v: "older"}); await slow; t = 4e11 + 1000; assert.strictEqual((await s2.read({maxAgeMs: 20000})).data.v, "newer");
+});
+acheck("shared state: `at` is when the read BEGAN, so a slow read does not look younger than it is; forget() drops what is held and what is in flight; every caller gets its own copy", async () => {
+  let clock = 1000; const gates = []; const sh = A.makeSharedState({load: () => { const d = deferH(); gates.push(d); return d.p; }, now: () => clock});
+  const p = sh.read({maxAgeMs: 20000}); await flushH(); clock = 16000; gates[0].res({v: 1}); assert.strictEqual((await p).at, 1000, "begun at 1000, answered at 16000"); clock = 21001; const q = sh.read({maxAgeMs: 20000}); await flushH(); assert.strictEqual(gates.length, 2, "21 s after it began: not young");
+  gates[1].res({v: 2}); await q;
+  const f = sh.read({maxAgeMs: 20000}); await flushH(); const n = gates.length; sh.forget(); const g = sh.read({maxAgeMs: 20000}); await flushH(); assert.strictEqual(gates.length, n + 1, "forget(): a plain caller no longer shares the read in flight"); gates[n].res({v: "after"}); gates[n - 1] && gates[n - 1].res({v: "before"}); await Promise.all([f, g]);
+  assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, "after", "what was in flight at forget() is not kept");
+  const a = await sh.read({maxAgeMs: 20000}), b = await sh.read({maxAgeMs: 20000}); a.data.v = "changed"; a.data.extra = [1]; assert.strictEqual(b.data.v, "after"); assert.strictEqual((await sh.read({maxAgeMs: 20000})).data.v, "after", "a page changing its copy changes nobody's");
+  const deep = A.makeSharedState({load: () => Promise.resolve({a: {b: [{c: 1}]}}), now: () => 1}); const d1 = await deep.read({maxAgeMs: 5}), d2 = await deep.read({maxAgeMs: 5}); d1.data.a.b[0].c = 9; assert.strictEqual(d2.data.a.b[0].c, 1);
+});
+
+acheck("show() wiring: on #replay the badge and .shell[data-context=replay] are set and on any other page both are cleared; the day is reset on every page change; the mode badge is never touched", async () => {
+  const mk = (id) => { const attrs = {}, ls = {}; const e = {id, innerHTML: "", textContent: "", disabled: false, attrs, style: {}, classList: {add() {}, remove() {}, contains: () => false},
+    setAttribute(k, v) { attrs[k] = String(v); }, removeAttribute(k) { delete attrs[k]; }, getAttribute(k) { return k in attrs ? attrs[k] : null; },
+    addEventListener(t, f) { (ls[t] = ls[t] || []).push(f); }, removeEventListener() {}, focus() {}, querySelector: () => null, querySelectorAll: () => [], appendChild(c) { return c; }, insertBefore(c) { return c; }, contains: () => false, closest: () => null, ls}; return e; };
+  const els = {}; ["navlist", "title", "page", "stop", "mode", "context", "market", "asof", "banner"].forEach((i) => { els[i] = mk(i); });
+  const shell = mk("shell"); const docLs = {}, winLs = {};
+  const saved = {document: global.document, window: global.window, fetch: global.fetch};
+  global.window = {location: {hash: "#replay"}, addEventListener: (t, f) => { (winLs[t] = winLs[t] || []).push(f); }, setInterval: () => 1, clearInterval() {}, IDEV: {}};
+  global.document = {hidden: true, readyState: "complete", title: "", body: mk("body"), documentElement: mk("html"), getElementById: (i) => els[i] || null,
+    querySelector: (sel) => sel === ".shell" ? shell : sel === ".skip-link" ? null : null, querySelectorAll: () => [], createElement: () => mk("x"), addEventListener: (t, f) => { (docLs[t] = docLs[t] || []).push(f); }, removeEventListener() {}, activeElement: null};
+  global.fetch = () => Promise.reject(new Error("no network in this test"));
+  try {
+    const rendered = [];
+    A.register("replay", {render: () => { rendered.push("replay"); }, leave: () => {}}); A.register("overview", {render: () => { rendered.push("overview"); }, leave: () => {}});
+    A.start();
+    assert.deepStrictEqual(rendered, ["replay"]);
+    assert.strictEqual(shell.attrs["data-context"], "replay", "the edge is on");
+    assert.ok(els.context.innerHTML.includes('data-context="replay"') && els.context.innerHTML.includes("Replay · past prices · practice money · nothing here reaches Groww"), els.context.innerHTML);
+    const modeAtReplay = els.mode.innerHTML;
+    A.setContextDay("2021-03-15");
+    assert.ok(els.context.innerHTML.includes("replay date 15 Mar 2021"), "the day is painted");
+    assert.strictEqual(shell.attrs["data-context"], "replay");
+    global.window.location.hash = "#overview"; winLs.hashchange.forEach((f) => f());
+    assert.deepStrictEqual(rendered, ["replay", "overview"]);
+    assert.strictEqual(els.context.innerHTML, "", "the badge is gone on another page"); assert.ok(!("data-context" in shell.attrs), "the edge is gone on another page");
+    global.window.location.hash = "#replay"; winLs.hashchange.forEach((f) => f());
+    assert.ok(!els.context.innerHTML.includes("replay date"), "the day was reset when the page changed: " + els.context.innerHTML);
+    assert.ok(els.context.innerHTML.includes("Replay · past prices") && shell.attrs["data-context"] === "replay");
+    assert.ok(!/Paper trading only/i.test(els.context.innerHTML + els.mode.innerHTML)); assert.ok(!els.mode.innerHTML.includes("Replay ·"), modeAtReplay);
+    global.window.location.hash = "#nope"; winLs.hashchange.forEach((f) => f()); assert.ok(!("data-context" in shell.attrs));
+  } finally { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete global[k]; else global[k] = saved[k]; } }
+});
+
+// ---- Settings (stage 9, part C): the third list of sending addresses (the same cases as tests/test_next_shell.py; the one-line cases are read from tests/settings_scan_cases.json, the same file) ----
+check("source scan: the settings sends are exactly the seven, and only the Api client and the settings service name them", () => {
+  const files = nextFiles();
+  assert.deepStrictEqual(settingsProblems(files), []); assert.deepStrictEqual(postProblems(files), []);
+  const api = files[API_CLIENT], found = Array.from(api.matchAll(SETTINGS_LIST));
+  assert.deepStrictEqual(settingsListProblems(api), []); assert.strictEqual(found.length, 1); assert.strictEqual(countOf(api, "var SETTINGS_POSTS"), 1);
+  assert.deepStrictEqual(Array.from(found[0][1].matchAll(/"([^"]+)"/g)).map((m) => m[1]), SETTINGS_PATHS);
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);
+  assert.deepStrictEqual(Array.from(api.matchAll(REPLAY_DEF))[0][1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1)), REPLAY_WORDS);
+  assert.deepStrictEqual(SETTINGS_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1, 1]);
+  for (const name of ["settingsPost"].concat(SETTINGS_PATHS)) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), SETTINGS_FILES.slice().sort(), name);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SETTINGS_POSTS")), [API_CLIENT]);
+  assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SettingsService")).sort(), ["pages/settings.js", SETTINGS_SERVICE]);   // the page that finds the service in the browser, and the service itself
+  assert.ok(!api.includes("/api/groww-test") && !files[SETTINGS_SERVICE].includes("/api/groww-test"));
+  const svc = files[SETTINGS_SERVICE], code = svc.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.deepStrictEqual((code.match(/Api\.settingsPost\([^)]*\)/g) || []).map((c) => SETTINGS_CALL.exec(c)[1]).sort(), SETTINGS_PATHS.slice().sort());
+  assert.strictEqual((code.match(/\bApi\s*\./g) || []).length, 7); assert.strictEqual(countOf(code, "settingsPost"), 7);
+  assert.deepStrictEqual((code.match(/"(\/api\/[^"]*)"/g) || []).map((x) => x.slice(1, -1)).sort(), SETTINGS_PATHS.slice().sort());
+  assert.strictEqual(countOf(svc, SETTINGS_WORDS_LINE), 1); assert.strictEqual(settingsWords(svc).length, 4);
+  assert.ok(!/\b(?:get|post|replayPost|replayGet)\s*\(/.test(code) && !svc.includes("fetch"));
+});
+const SETTINGS_TEXT_API = {
+  "an eighth path in the list": (a) => a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/groww-test"\n'),
+  "an eighth path, the kill switch": (a) => a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/kill-switch"\n'),
+  "an eighth path, an approvals action": (a) => a.replace('    "/api/reset"\n', '    "/api/reset",\n    "/api/approvals/approve"\n'),
+  "a path dropped": (a) => a.replace('    "/api/digest/preview",\n', ""),
+  "a path changed": (a) => a.replace('"/api/reset"', '"/api/resets"'),
+  "a path changed to a longer one": (a) => a.replace('"/api/settings"', '"/api/settings/"'),
+  "a path changed in case": (a) => a.replace('"/api/settings"', '"/api/Settings"'),
+  "a path twice, another dropped": (a) => a.replace('    "/api/digest/preview",\n', '    "/api/reset",\n'),
+  "a path swapped for a query": (a) => a.replace('"/api/settings"', '"/api/settings?x=1"'),
+  "an expression in the list": (a) => a.replace('"/api/reset"', '"/api/re" + "set"'),
+  "a single-quoted path": (a) => a.replace('"/api/reset"', "'/api/reset'"),
+  "the list not frozen": (a) => a.replace("var SETTINGS_POSTS = Object.freeze([", "var SETTINGS_POSTS = (["),
+  "the list written twice": (a) => a + '\nvar SETTINGS_POSTS = Object.freeze(["/api/settings"]);\n',
+  "the list gone": (a) => a.replace(SETTINGS_LIST, ""),
+  "the list used other than as indexOf": (a) => a.replace("SETTINGS_POSTS.indexOf(p) >= 0", "SETTINGS_POSTS.slice().indexOf(p) >= 0"),
+  "the list used as a whole": (a) => a.replace("SETTINGS_POSTS.indexOf(p) >= 0", "SETTINGS_POSTS.length > 0"),
+  "the six-path list given a settings path": (a) => a.replace('    "/api/approvals/reject"\n', '    "/api/approvals/reject",\n    "/api/settings"\n')
+};
+check("source scan: the settings page cannot reach an approvals send, not even from its registration block", () => {
+  const base = nextFiles(); assert.deepStrictEqual(postProblems(base), []);
+  const page = base["pages/settings.js"];
+  for (const words of ["ApprovalsService", ".approve(", ".review(", ".reject("]) assert.ok(!page.includes(words), words);
+  const hand = "cancelAsk: function () { parts.Dialog.cancelOpen(); },"; assert.strictEqual(page.split(hand).length, 2);
+  for (const sends of ["approve", "review", "reject"]) {   // the reviewer's bypass: a dep that calls the service's sending function, used from the page
+    const sneaked = page.replace(hand, () => hand + " sneak: function (id) { return parts.Approvals." + sends + "(id); },").replace("function render(el) {\n      teardown();", () => 'function render(el) {\n      deps.sneak("x");\n      teardown();');
+    assert.notStrictEqual(sneaked, page);
+    assert.ok(postProblems(Object.assign({}, base, {"pages/settings.js": sneaked})).some((p) => p.includes("a settings page file names ." + sends + "(")), sends);
+  }
+  const whole = page.replace("Health: window.IDEV.HealthService,", () => "Approvals: window.IDEV.ApprovalsService,"); assert.notStrictEqual(whole, page);
+  assert.ok(postProblems(Object.assign({}, base, {"pages/settings.js": whole})).some((p) => p.includes("a settings page file names ApprovalsService")));
+});
+check("source scan, by mutation: every way round the settings list fails", () => {
+  const base = nextFiles(), stub0 = Object.assign({}, base, {"pages/settings.js": SETTINGS_PAGE_STUB, "pages/settings-model.js": HEALTH_STUB});
+  assert.deepStrictEqual(postProblems(base), []); assert.deepStrictEqual(postProblems(stub0), [], "the stub page files are clean, so every case fails on its own line");
+  const put = (rel, text) => Object.assign({}, stub0, {[rel]: text});
+  const variant = (target, line) => {
+    if (target === "service") return put(SETTINGS_SERVICE, stub0[SETTINGS_SERVICE] + "\n" + line + "\n");
+    if (target === "page") return put("pages/settings.js", SETTINGS_PAGE_STUB + "\n" + line + "\n");
+    if (target === "model") return put("pages/settings-model.js", HEALTH_STUB + "\n" + line + "\n");
+    const rel = target === "api-client" ? API_CLIENT : target.slice(target.indexOf(":") + 1);
+    return put(rel, stub0[rel] + "\n" + line + "\n");
+  };
+  const bads = {};
+  for (const [name, target, line] of SETTINGS_CASES) bads[name] = variant(target, line);
+  assert.ok(SETTINGS_CASES.length >= 100 && Object.keys(bads).length === SETTINGS_CASES.length);
+  const wrong = SETTINGS_CASES.filter((c) => !postProblems(bads[c[0]]).some((p) => p.includes(c[3]))).map((c) => c[0] + " (" + c[3] + ")");   // a case must fail on the rule it names
+  assert.deepStrictEqual(wrong, []); assert.ok(SETTINGS_CASES.every((c) => c.length > 3), "every settings case names its rule");
+  for (const [name, edit] of Object.entries(SETTINGS_TEXT_API)) { const edited = edit(base[API_CLIENT]); assert.notStrictEqual(edited, base[API_CLIENT], name); bads[name] = put(API_CLIENT, edited); }
+  const svc = base[SETTINGS_SERVICE], one = 'return Api.settingsPost("/api/reset", body);';
+  assert.ok(svc.includes(one));
+  Object.assign(bads, {
+    "a call taken out of the service": put(SETTINGS_SERVICE, svc.replace(one, () => "return Promise.resolve({});")),
+    "a call to another path in the service": put(SETTINGS_SERVICE, svc.replace(one, () => 'return Api.settingsPost("/api/groww-test", body);')),
+    "a call with a computed path in the service": put(SETTINGS_SERVICE, svc.replace(one, () => "return Api.settingsPost(path, body);")),
+    "a call whose body is not the variable": put(SETTINGS_SERVICE, svc.replace(one, () => 'return Api.settingsPost("/api/reset", {x: 1});')),
+    "the preview call changed": put(SETTINGS_SERVICE, svc.replace('function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body); }', () => 'function sendPreview(Api, body) { return Api.settingsPost("/api/digest/preview", body, 1); }')),
+    "the service without its block": put(SETTINGS_SERVICE, svc.replace("//#region registration", "//").replace("//#endregion registration", "//")),
+    "the service missing": (() => { const o = Object.assign({}, stub0); delete o[SETTINGS_SERVICE]; return o; })(),
+    "a typed word dropped from the constants": put(SETTINGS_SERVICE, svc.replace('WORD_OFF = "OFF", ', "")),
+    "a typed word changed": put(SETTINGS_SERVICE, svc.replace('"RAISE"', '"raise"')),
+    "a settings page file whose block markers are gone": put("pages/settings-x.js", HEALTH_STUB.replace("//#region registration", "//").replace("//#endregion registration", "//")),
+    "a settings page file with a second block": put("pages/settings-x.js", HEALTH_STUB + "\n//#region registration\nvar z = 1;\n//#endregion registration\n"),
+    "the settings address built from pieces in another page": put("pages/overview.js", base["pages/overview.js"] + '\nvar u = "/api/" + "settings";\n'),
+    "the reset address built from pieces in the overview": put("pages/overview.js", base["pages/overview.js"] + '\nvar u = "/api/" + "reset";\n')
+  });
+  for (const [name, files] of Object.entries(bads)) assert.notDeepStrictEqual(postProblems(files), [], name);
+  for (const rel of Object.keys(base).filter((r) => SETTINGS_PAGE.test(r))) {
+    assert.deepStrictEqual(postProblems(Object.assign({}, base, {[rel]: base[rel]})), [], rel);
+    for (const [name, target, line, rule] of SETTINGS_CASES) if (target === "page" || target === "model") assert.ok(postProblems(Object.assign({}, base, {[rel]: base[rel] + "\n" + line + "\n"})).some((p) => p.includes(rule)), name + " (the real " + rel + ": " + rule + ")");
+  }
+  assert.deepStrictEqual(postProblems(put("pages/settings.js", SETTINGS_PAGE_STUB + '\nvar dialog = {typed: "REAL"};\nvar again = {typed:  "OFF"};\nvar more = {typed: "ENABLE", typed2: 1};\n')), []);
+  assert.deepStrictEqual(postProblems(put("pages/settings-model.js", HEALTH_STUB + "\n// the words are typed in a dialog; the service sends them\nvar label = 'Type the word to confirm';\n")), []);
+  assert.deepStrictEqual(postProblems(put(SETTINGS_SERVICE, svc + "\n// a comment about the six cards\n")), []);
+  assert.deepStrictEqual(postProblems(put(API_CLIENT, base[API_CLIENT] + "\n// the third list is for the settings service alone\n")), []);
+  assert.deepStrictEqual(postProblems(put("pages/health.js", base["pages/health.js"])), []);
+  assert.deepStrictEqual(postProblems(put("pages/overview.js", base["pages/overview.js"] + '\nvar a = "/api/orders";\n')), []);
+  assert.deepStrictEqual(apiListProblems(base[API_CLIENT]).problems, []);
+  assert.notDeepStrictEqual(postProblems(put("pages/overview.js", 'IDEV.Api.post("/api/settings", {});')), []);
+  assert.notDeepStrictEqual(postProblems(put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/other"\n'))), []);
+});
+check("shell: the settings service loads after the client, before the state scripts and the shell, once", () => {
+  const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/health-service.js", "services/settings-service.js", "state/loader.js", "app.js", "pages/gallery.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/settings-service.js\"").length - 1, 1);
+});
+
+const HARD_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "hard_scan_cases.json"), "utf8"));
+const HARD_REQUIRED = ["S1", "S2", "S3", "S5", "S7", "P1", "P2", "P6", "M1b", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8"];
+check("shell: the review's bypasses fail on the health service, the settings service and a page of each kind (the same cases as the Python scan)", () => {
+  const base = nextFiles();
+  assert.deepStrictEqual(postProblems(base), []);
+  assert.deepStrictEqual(postProblems(Object.assign({}, base, {"pages/health.js": HEALTH_STUB, "pages/screener-x.js": HEALTH_STUB, "pages/settings-x.js": HEALTH_STUB})), [], "the clean stubs are clean");
+  assert.ok(HARD_REQUIRED.every((k) => HARD_CASES.some((c) => c[0].split(" ")[0] === k)));
+  const missed = [];
+  for (const [name, kind, code] of HARD_CASES) {
+    const [blk, out] = kind === "page-block+outside" ? code : ["", code];
+    const variants = {};
+    for (const [where, svc, mark] of [["the health service", HEALTH_SERVICE, "  function create(Api) {\n"], ["the settings service", SETTINGS_SERVICE, "  function create(Base) {\n"]]) {
+      assert.ok(base[svc].includes(mark));
+      variants[where] = Object.assign({}, base, {[svc]: base[svc].replace(mark, () => mark + (blk ? blk + "\n" : "") + out + "\n")});
+    }
+    for (const [where, rel] of [["a health page file", "pages/health.js"], ["a Settings page file", "pages/settings-x.js"], ["a Screener page file", "pages/screener-x.js"]]) {
+      const stub = HEALTH_STUB.replace("  //#endregion registration", () => (blk ? blk + "\n" : "") + "  //#endregion registration").replace('  publish("HealthStub"', () => out + '\n  publish("HealthStub"');
+      variants[where] = Object.assign({}, base, {"pages/health.js": HEALTH_STUB}, {[rel]: stub});
+    }
+    for (const [where, files] of Object.entries(variants)) if (postProblems(files).length === 0) missed.push(name + " on " + where);
+  }
+  assert.deepStrictEqual(missed, [], "not every bypass fails");
+});
+check("shell: the hard rules name what they ban and leave ordinary code alone", () => {
+  const base = nextFiles(), stub = Object.assign({}, base, {"pages/health.js": HEALTH_STUB});
+  const page = (line) => Object.assign({}, stub, {"pages/health.js": HEALTH_STUB.replace('  publish("HealthStub"', () => line + '\n  publish("HealthStub"')});
+  for (const bad of ["var t = `x`;", "// a comment with a backtick ` in it", 'var n = "\\u0061";', 'var n = "\\x61";', "var a = arguments;", "var v = Object.values(x);", "var v = Object.entries(x);", "var v = Object.getOwnPropertyNames(x);", "var g = [...x];"]) assert.notDeepStrictEqual(postProblems(page(bad)), [], bad);
+  for (const bad of ["var v = Object.keys(x);", "var f = Array.from(x);", "var f = x.find(function () {});", "var f = x.filter(function () {});", "var g = [...x];", "function f(...a) {}"]) assert.notDeepStrictEqual(postProblems(Object.assign({}, stub, {[HEALTH_SERVICE]: base[HEALTH_SERVICE] + "\n" + bad + "\n"})), [], bad + " (service)");
+  for (const ok of ["var v = Object.keys(x);", "var f = Array.from(x);", "var s = 'a unicode word: u0061';", "var r = x.filter(function (y) { return y; });", "// a comment about Object keys"]) assert.deepStrictEqual(postProblems(page(ok)), [], ok);
+  assert.notDeepStrictEqual(postProblems(Object.assign({}, stub, {"pages/health.js": HEALTH_STUB.replace("  //#endregion registration", "    var z = window.IDEV;\n  //#endregion registration")})), []);
+});
+
+(async () => {
+  for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
+  finished = true;
+  console.log(JSON.stringify({n, failures}));
+})();

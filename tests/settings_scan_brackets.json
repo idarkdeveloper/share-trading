@@ -1,0 +1,62 @@
+{
+ "services/settings-service.js": {
+  "outside": [
+   "CARD_KEYS[card]",
+   "body[keys[i]]",
+   "changes[keys[i]]",
+   "keys[i]",
+   "opts[k]",
+   "out[k]",
+   "value[j]",
+   "words[k]"
+  ],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings.js": {
+  "outside": [],
+  "block": [
+   "IDEV[n]",
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-model.js": {
+  "outside": [
+   "o[k]"
+  ],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-x.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-orders.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-safeguards.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-general.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/settings-tools.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ }
+}

@@ -145,6 +145,12 @@ class Notifier:
         self.telegram_chat_id = telegram_chat_id
         self.telegram_state_dir = telegram_state_dir   # state/telegram_sent: one marker per idempotency key
         add_log_secret(telegram_token)
+        if webhook_url:   # a delivery error names the host and the path: the path is the secret, so neither form reaches a log
+            from urllib.parse import urlsplit
+            try:
+                add_log_secret(webhook_url, urlsplit(webhook_url).path)
+            except ValueError:
+                add_log_secret(webhook_url)
         self.sent: list[dict[str, Any]] = []
 
     @property

@@ -14,7 +14,10 @@ import json
 import re
 import math
 import logging
+import os
+import stat
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -29,8 +32,9 @@ from urllib.parse import urlparse
 
 from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
-from .config import (DIGEST_WRITERS, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
-                     parse_forward_start, parse_telegram_chat, parse_telegram_token)
+from .config import (DIGEST_WRITERS, SAFEGUARDS, MARKET_GUARD, Judged, judge_memory, judge_save, safeguard_states,
+                     decode_dotenv, persisted_flags, auto_trade_mixed, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
+                     parse_forward_start, parse_notify_email, parse_notify_webhook, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
 from .momentum import MomentumScreen, momentum_summary
@@ -38,6 +42,7 @@ from .groww import GrowwTokenUnavailable
 from .runner import (free_prices, make_broker, equity_key, make_data_source, make_notifier,
                      make_practice_broker, read_groww_portfolio)
 from . import safety
+from .holidays import list_known
 from .state import STATE_LOCK, State
 from .trades import trade_view
 from .stops import FILLS_KEY, PracticeStopChecker
@@ -72,10 +77,54 @@ PWA_FILES = {"/manifest.webmanifest": ("manifest.webmanifest", "application/mani
              "/icons/icon-512.png": ("icons/icon-512.png", "image/png", "public, max-age=86400"),
              "/icons/icon-maskable-512.png": ("icons/icon-maskable-512.png", "image/png", "public, max-age=86400"),
              "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png", "public, max-age=86400")}
+# The new laptop shell (/next). Served only from an allow-list computed from the files that exist under ui/next/ with
+# a .css, .js or .html suffix: a request path is compared with the list and never joined onto a directory.
+NEXT_DIR = Path(__file__).resolve().parent / "ui" / "next"
+_NEXT_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+               ".html": "text/html; charset=utf-8"}
+_next_allowed: dict[str, Path] | None = None
+# The Content-Security-Policy of everything the server answers under /next (the new dashboard's page and files, and its not-found and refusal answers): scripts and styles only from
+# this server's own files, no inline script, no eval, nothing sent anywhere but back to this server (no form, no other host for a picture, a font or a request), no frame, no plug-in.
+# Two things the shell provably needs and nothing more: the hash is of the one <style> element the chart library makes for its attribution logo (tests/test_next_csp.py checks it against the
+# vendored file); style-src-attr allows the style="width:NN%" attributes of the shared bar list (a style attribute cannot run script, and every address in it is held by img-src and font-src).
+# Not sent on the old dashboard, /demo, /replay, /screener or the API.
+NEXT_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; style-src-attr 'unsafe-inline'; "
+            "img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
+
+
+def _next_allow_list(folder: Path) -> dict[str, Path]:
+    """Request path -> file for the real (not linked, not hidden) .css/.js/.html files under `folder`."""
+    root = folder.resolve()
+    return {f"/next/static/{f.relative_to(folder).as_posix()}": f for f in sorted(folder.rglob("*"))
+            if f.is_file() and not f.is_symlink() and f.suffix in _NEXT_TYPES and f.resolve().is_relative_to(root)
+            and not any(part.startswith(".") for part in f.relative_to(folder).parts)}
+
+
+def next_file(path: str) -> tuple[Path, str] | None:
+    """The file behind a /next request path and its content type, or None. `path` is the raw (not decoded) URL path."""
+    global _next_allowed
+    if _next_allowed is None:
+        _next_allowed = _next_allow_list(NEXT_DIR)
+    if path in ("/next", "/next/"):
+        path = "/next/static/index.html"
+    elif "\\" in path or "\0" in path or ".." in path:
+        return None
+    f = _next_allowed.get(path)
+    return (f, _NEXT_TYPES[f.suffix]) if f else None
+
+
 # Dashboard POST routes that trade, reach Groww or start jobs: refused (403) while the kill switch is set.
 HALT_REFUSED_POSTS = {"/api/integration/run", "/api/order", "/api/practice/copy-groww",
                       "/api/practice/sell", "/api/practice/reset-to-groww", "/api/close", "/api/groww-test",
                       "/api/groww/refresh", "/api/reset", "/api/approvals/approve"}
+
+# The word typed to let the agent place real orders by itself (checked like HALT in App.kill_switch).
+AUTO_TRADE_REAL_WORD = "REAL"
+# The word typed, as its own field (confirm_off), to move a safeguard to its less safe position. Exact: no trimming, no case.
+OFF_WORD = "OFF"
+# One settings save at a time, in this process: reading .env, the REAL check, the write and the memory changes are one
+# step, so two requests can never interleave between one's check and its write.
+_ENV_LOCK = threading.Lock()
 
 EDITABLE_ENV_KEYS = {
     "watch_investor": "WATCH_INVESTOR",  # one name (older form); watch_investors below is the list
@@ -87,7 +136,7 @@ EDITABLE_ENV_KEYS = {
     "asm_gsm_filter": "ASM_GSM_FILTER",  # never buy stocks on NSE's ASM / GSM surveillance lists
     "results_blackout_filter": "RESULTS_BLACKOUT_FILTER",  # no new buy with results due within 5 trading days
     "pledge_filter": "PLEDGE_FILTER",  # no buy when promoter pledges are high or rising
-    "telegram_commands": "TELEGRAM_COMMANDS",  # the watch service answers /lookup, /size, ... from your private chat (practice orders only)
+    "telegram_commands": "TELEGRAM_COMMANDS",  # the watch service answers /lookup, /size, ... from your private chat (typed /buy and /sell are practice only)
     "tradingview_screener": "TRADINGVIEW_SCREENER",  # screener page: extra TradingView columns (unofficial, display only)
     "auto_trade": "AUTO_TRADE",
     "notify_email_to": "NOTIFY_EMAIL_TO",
@@ -115,6 +164,17 @@ EDITABLE_ENV_KEYS = {
     "groww_ddpi_confirmed": "GROWW_DDPI_CONFIRMED",
     "groww_sell_t1": "GROWW_SELL_T1",
 }
+
+
+# The settings whose VALUE is a secret (an address with a secret path, a bot token, a chat id). The answer to a save says
+# "saved" or "removed" for these and never the value, and /api/state says only whether one is set. Broker and AI keys are not
+# writable from any dashboard at all (they are not in EDITABLE_ENV_KEYS); a test pins this list against that one.
+SECRET_ENV_KEYS = frozenset({"NOTIFY_WEBHOOK_URL", "HEARTBEAT_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"})
+
+
+def _hide_secrets(applied: dict[str, str]) -> dict[str, str]:
+    """``applied`` as the browser may see it: a secret's value becomes ``saved`` (something was written) or ``removed`` (cleared)."""
+    return {k: (("saved" if v else "removed") if k in SECRET_ENV_KEYS else v) for k, v in applied.items()}
 
 
 def _now() -> str:
@@ -153,6 +213,15 @@ class FilterWarning(Exception):
     ``filter_warning``; the page may send it again with ``override_filters`` (practice only, never a real order)."""
 
 
+class NeedsWord(ValueError):
+    """A settings save needs a typed word it did not carry: HTTP 400 with ``needs_word`` ("REAL" or "OFF"), so the page
+    knows which word to ask for. A ValueError, so every caller that treated the refusal as a bad request still does."""
+
+    def __init__(self, message: str, word: str):
+        super().__init__(message)
+        self.word = word
+
+
 class NeedsConfirmation(Exception):
     """The request would repeat something already done; the page must ask again with the confirmation flag (HTTP 409)."""
 
@@ -173,6 +242,19 @@ class Job:
 
     def to_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
+
+
+class _ReportCalendar:
+    """A calendar for reports: answers from the wrapped one and, when its saved list cannot be used (a damaged cache file), counts weekdays instead of failing the read."""
+
+    def __init__(self, calendar: Any):
+        self._c = calendar
+
+    def is_trading_day(self, day: Any) -> bool:
+        try:
+            return bool(self._c.is_trading_day(day))
+        except (TypeError, ValueError, AttributeError, KeyError, OSError):
+            return bool(day.weekday() < 5)
 
 
 class App:
@@ -934,6 +1016,7 @@ class App:
         for i, r in enumerate(st.data["recommendations"]):
             recs.append({**r, "index": i})
         recs.reverse()
+        real_persisted, auto_persisted, auto_mixed, safeguards = self._persisted_view()   # the saved .env: ONE read here
         if s.groww_live_orders and s.use_groww:
             mode = "live"
         elif s.auto_trade:
@@ -972,10 +1055,13 @@ class App:
                 "investors": s.investors,
                 "watch_source": s.watch_source, "data_source": s.data_source,
                 "broker": getattr(broker, "name", s.broker), "mode": mode,
-                "auto_trade": s.auto_trade, "claude_model": s.claude_model,
+                "auto_trade": s.auto_trade, "real_orders_persisted": real_persisted,
+                "auto_trade_persisted": auto_persisted, "auto_trade_mixed": auto_mixed,
+                "safeguards_persisted": safeguards,
+                "claude_model": s.claude_model,
                 "notify_email_to": s.notify_email_to or "",
-                "notify_webhook_url": s.notify_webhook_url or "",
-                # secrets are never sent back to the page: only whether they are set
+                # secrets are never sent back to the page: only whether they are set (the webhook address has a secret path)
+                "notify_webhook_set": bool(s.notify_webhook_url),
                 "telegram_token_set": bool(s.telegram_bot_token), "telegram_chat_set": bool(s.telegram_chat_id),
                 "telegram_alerts": s.telegram_alerts, "telegram_commands": s.telegram_commands, "heartbeat_set": bool(s.heartbeat_url),
                 "paper_starting_cash": s.paper_starting_cash,
@@ -1052,6 +1138,12 @@ class App:
         except Exception:  # noqa: BLE001
             return None
 
+    def _report_calendar(self) -> Any:
+        """The holiday list for the health reads (the integration line and the freshness): only what is already saved on disk, never a fetch from NSE. A saved list that is
+        damaged counts weekdays, as when nothing is known. The watch tick, the buy block and the overdue note keep their own calendar (this is for reporting only)."""
+        from .groww_hours import CachedCalendar
+        return _ReportCalendar(CachedCalendar(self._safe_holidays()))
+
     def note_bar(self, lookup: dict[str, Any] | None) -> None:
         """Remember the newest price-bar date a stock lookup returned."""
         try:
@@ -1067,10 +1159,11 @@ class App:
         from . import integration
         root = self._parent or self
         from .integration import buy_block
+        last, state = integration.load_result_state(root.settings.state_dir)
         return {"enabled": root.settings.integration_check, "running": root._integration_busy,
                 "canary": buy_block(root.settings),
-                "line": integration.status_line(root.settings.state_dir, self._now_dt(), holidays=self._safe_holidays()),
-                "last": integration.load_result(root.settings.state_dir)}
+                "line": integration.status_line(root.settings.state_dir, self._now_dt(), holidays=self._report_calendar()),
+                "last": last, "counts": integration.step_counts(last) if last else None, "unreadable": state == "unreadable"}
 
     def run_integration(self) -> dict[str, Any]:
         """Start the integration check on a background thread (it makes real network requests and can take a minute).
@@ -1096,15 +1189,23 @@ class App:
 
     def freshness(self) -> dict[str, Any]:
         root = self._parent or self
-        return safety.freshness(self.settings.state_dir, self._now_dt(), holidays=self._safe_holidays(),
-                                live_orders=self._live_orders_on(), bar_at=root._bar_seen,
-                                deals_at=root._deals_at or None)
+        out = safety.freshness(self.settings.state_dir, self._now_dt(), holidays=self._report_calendar(),
+                               live_orders=self._live_orders_on(), bar_at=root._bar_seen,
+                               deals_at=root._deals_at or None)
+        # the watch service in the engine's own words (unknown / unreadable / last seen after the close); ``watch`` is unchanged
+        from .health import watch_status
+        out["watch_status"] = watch_status(self.settings, self._now_dt(), self._report_calendar())   # disk only: no fetch
+        out["calendar"] = list_known(self._safe_holidays())   # reporting only: was the saved holiday list readable
+        return out
 
     def health(self) -> dict[str, Any]:
         """GET /api/health: every data source's last success, rows, delay, back-off and redacted last error (failing
-        first), and the Groww login counter. Read-only: from files on this machine, no network, never a Groww login."""
+        first; "unknown" and "unreadable" are statuses of their own and count under ``needs_you``), and the Groww login
+        counter. Read-only: from files on this machine, no network, never a Groww login."""
         from .health import report
-        return report(self.settings, self._now_dt())   # the cached holiday list: never a network call
+        out = report(self.settings, self._now_dt())   # the cached holiday list: never a network call
+        out["calendar"] = list_known(None, self.settings.state_dir / "cache")   # reporting only: was the saved holiday list readable (report reads the saved file itself)
+        return out
 
     # -- actions --------------------------------------------------------------
     @property
@@ -1519,7 +1620,7 @@ class App:
         if action == "budget":
             return la.api_budget(s, b.get("budget"), b.get("confirm"))
         if action == "max-order":
-            return la.api_max_order(s, b.get("pct"))
+            return la.api_max_order(s, b.get("pct"), b.get("confirm"))
         if action == "enable":
             return la.api_enable(s, b.get("enabled") is True, b.get("confirm"))
         raise ValueError("unknown approvals action")
@@ -1805,7 +1906,7 @@ class App:
             raise ValueError("Type HALT (in capitals) to stop all trading.")
         report = killswitch.engage(self.settings, by=by, cancel_gtt=bool(cancel_gtt),
                                    broker_fn=lambda: make_groww(self.settings, halt_ok=True),
-                                   notifier=make_notifier(self.settings))
+                                   notifier=make_notifier(self.settings), defer_lookups=True)   # answer now; look-ups follow
         return {"ok": True, "report": report, "summary": killswitch.summary(report),
                 "halt": killswitch.status(self.settings.state_dir)}
 
@@ -1835,14 +1936,20 @@ class App:
             raise PermissionError("practice orders are on the Demo page")
         return cast(dict[str, Any], self.limit_book.cancel(order_id))
 
-    def paper_order(self, symbol: str, side: str, notional: float | None = None,
-                    qty: float | None = None, stop_type: str | None = None,
-                    stop_value: float | None = None, override_filters: bool = False,
-                    limit_price: Any = None, validity: str = "day") -> dict[str, Any]:
+    def _practice_orders_only(self) -> None:
+        """The two refusals that keep dashboard orders practice-only. The Live page is refused first and alone:
+        ``paper_only`` reads ``self.broker``, which on the Live page can be the real Groww broker, so it must not run
+        there. Call this before anything else that reads the broker."""
         if self.demo_trades is None and self._parent is None:
             raise PermissionError("practice orders are placed on the Demo page")
         if not self.paper_only:
             raise PermissionError("orders from the dashboard are allowed only on the paper simulator")
+
+    def paper_order(self, symbol: str, side: str, notional: float | None = None,
+                    qty: float | None = None, stop_type: str | None = None,
+                    stop_value: float | None = None, override_filters: bool = False,
+                    limit_price: Any = None, validity: str = "day") -> dict[str, Any]:
+        self._practice_orders_only()
         symbol = str(symbol).strip().upper()
         if not symbol:
             raise ValueError("symbol required")
@@ -1969,6 +2076,7 @@ class App:
             st.save()
 
     def close_position(self, symbol: str) -> dict[str, Any]:
+        self._practice_orders_only()  # before any broker read: on the Live page that broker can be the real one
         symbol = symbol.upper()
         pos = next((p for p in self.broker.positions() if p.symbol == symbol), None)
         if pos is None:
@@ -2234,7 +2342,19 @@ class App:
         return {"ok": True, "order": order, "proceeds": round(proceeds, 2), "message": msg}
 
     def update_settings(self, changes: dict[str, Any]) -> dict[str, Any]:
+        return self.save_settings(changes)["applied"]
+
+    def save_settings(self, changes: dict[str, Any]) -> dict[str, Any]:
+        """``POST /api/settings``: {"ok", "applied"} and, when the file was saved but a memory change failed, "warning"."""
         self._on_live_page("Settings change the real agent")
+        with _ENV_LOCK:   # held from reading .env through the check, the write and the memory changes
+            applied, warning = self._update_settings_locked(changes)
+        out: dict[str, Any] = {"ok": True, "applied": _hide_secrets(applied)}
+        if warning:
+            out["warning"] = warning
+        return out
+
+    def _update_settings_locked(self, changes: dict[str, Any]) -> tuple[dict[str, str], str | None]:
         applied: dict[str, str] = {}
         ops: list[Callable[..., None]] = []   # memory changes, run only after every value checked and .env written
         is_demo = self.dotenv is None and self.demo_trades is not None
@@ -2271,6 +2391,11 @@ class App:
                 parse = {"telegram_bot_token": parse_telegram_token, "telegram_chat_id": parse_telegram_chat,
                          "heartbeat_url": parse_heartbeat_url}[key]
                 value = parse(value) or ""
+                ops.append(lambda k=key, v=value: setattr(st, k, v or None))
+            elif key in ("notify_email_to", "notify_webhook_url"):
+                value = "" if value is None else str(value).strip()
+                if value != (getattr(st, key) or ""):   # a value already saved is never judged again (an old bad one still saves)
+                    value = (parse_notify_email if key == "notify_email_to" else parse_notify_webhook)(value) or ""
                 ops.append(lambda k=key, v=value: setattr(st, k, v or None))
             elif key in ("auto_trade", "groww_gtt_stops", "groww_ddpi_confirmed", "groww_sell_t1", "bse_deals", "flows_breadth", "price_band_filter", "asm_gsm_filter", "results_blackout_filter", "pledge_filter", "tradingview_screener", "digest_morning_on", "digest_evening_on", "digest_bulletin", "digest_charts",
                          "telegram_alerts", "telegram_commands", "integration_check", "integration_claude"):
@@ -2315,19 +2440,117 @@ class App:
             applied[env_key] = value
         for k, v in applied.items():
             _check_env_value(k, v)   # nothing is written or changed if any value is unsafe
-        if applied and self.dotenv is not None:
-            _write_env(self.dotenv, applied)
-        for op in ops:
-            op()
-        if "bse_deals" in changes and self._data is not None and hasattr(self._data, "bse"):
-            from .bse import make_bse_client
-            self._data.bse = make_bse_client(self.settings)  # None when switched off: no more BSE calls
+        written = False
+        if applied:
+            # Amendment 3: if the bytes to be written are armed under either reading, the save needs the word, whatever
+            # the file was before and whatever the request changes; bytes identical to the file change nothing and need
+            # no word. The check judges the exact bytes written, decoded the way the loader decodes bytes, and those
+            # bytes are what is written (atomically). The offline sample has no file: memory stands in.
+            target = _env_target(self.dotenv) if self.dotenv is not None else None
+            if target is None:
+                needs_word = self._arms_in_memory(applied)
+                judged = judge_memory(st, applied)
+            else:
+                before = _read_env_bytes(target)
+                before_text, after_bytes, after_judged = _plan_env_save(before, applied)
+                written = after_bytes != before
+                needs_word = written and save_needs_word(after_judged)
+                judged = judge_save(before_text, after_judged) if written else Judged(False, ())
+                # The Approve path builds its buy checks from MEMORY, so a save that moves memory to a less safe position is
+                # judged too, even when the file already says so and no byte changes: the union of the two judgements.
+                mem = judge_memory(st, applied)
+                judged = Judged(judged.auto_on or mem.auto_on,
+                                tuple(k for k in (*SAFEGUARDS, "MARKET") if k in judged.weakened or k in mem.weakened))
+            # 1. Stopped means no new risk: while the kill switch is set (an unreadable stop file counts), a save that
+            #    would switch automatic trading on or move a safeguard to its less safe position is refused, with or
+            #    without any word. Checked before the words, so nothing about the words is learned from a refusal.
+            self._refuse_while_stopped(judged)
+            # 2. The word REAL, exactly as before.
+            if needs_word and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD:
+                raise NeedsWord("Real Groww orders are switched on, so this would let the agent place real orders by "
+                                f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.",
+                                AUTO_TRADE_REAL_WORD)
+            # 3. The word OFF, exactly (a string equal to OFF; nothing is trimmed or case-folded), for every safeguard
+            #    this save moves to its less safe position, judged from the saved file, not from what the request names.
+            if judged.weakened and changes.get("confirm_off") != OFF_WORD:
+                raise NeedsWord("This save switches off " + ", ".join(_weakened_labels(judged)) +
+                                f". Type {OFF_WORD} to confirm, or leave them on.", OFF_WORD)
+            _between_check_and_write()
+            self._refuse_while_stopped(judged)   # the stop is pressed in the gap: judged again just before the write
+            if written and target is not None:
+                _replace_file(target, after_bytes)
+        # The memory changes come after the file. They are setattr calls and _switch_market, which builds local objects
+        # (price source, archive, calendars) and can fail on disk errors; one failing must not report the save as
+        # failed while the file changed, so each runs on its own and a failure becomes a warning that says so.
+        failed: list[str] = []
+        steps: list[Callable[..., None]] = list(ops)
+        if "bse_deals" in changes:
+            def rebuild_bse() -> None:   # after the other changes, as before (a market switch may have dropped _data)
+                data = self._data
+                if data is not None and hasattr(data, "bse"):
+                    from .bse import make_bse_client
+                    data.bse = make_bse_client(self.settings)  # None when switched off: no more BSE calls
+            steps.append(rebuild_bse)
+        for step in steps:
+            try:
+                step()
+            except Exception as e:  # noqa: BLE001 - reported below; the file is already saved
+                if not written:
+                    raise
+                log.warning("settings saved, but a memory change failed: %s", type(e).__name__)
+                failed.append(type(e).__name__)
         if ("watch_investor" in changes or "watch_investors" in changes or "watch_source" in changes
                 or "bse_deals" in changes):
             self._deals, self._deals_at = None, 0.0
         if applied:
             self._settings_version += 1
-        return applied
+        warning = None
+        if failed:
+            warning = ("Saved to .env, but the dashboard could not apply every change in memory "
+                       f"({', '.join(sorted(set(failed)))}). Restart the dashboard to match the saved settings.")
+        return applied, warning
+
+    def _refuse_while_stopped(self, judged: Judged) -> None:
+        """D1: raise ``killswitch.Halted`` (a 403) when trading is stopped and the save would switch automatic trading
+        on or move a safeguard to its less safe position. Every other save is allowed while stopped."""
+        if not (judged.auto_on or judged.weakened):
+            return
+        from . import killswitch
+        what = []
+        if judged.auto_on:
+            what.append("switch automatic trading on")
+        if judged.weakened:
+            what.append("switch off " + ", ".join(_weakened_labels(judged)))
+        killswitch.refuse(self.settings.state_dir, " and ".join(what))
+
+    def _arms_in_memory(self, applied: dict[str, str]) -> bool:
+        """The offline sample (no .env): would memory be armed after ``applied``? It has no Groww login."""
+        s = self.settings
+        return (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
+            and bool(s.groww_live_orders and s.use_groww)
+
+    def _persisted_view(self) -> tuple[bool, bool, bool | None, list[dict[str, Any]]]:
+        """For the settings page, from ONE read of the saved .env: (would turning AUTO_TRADE on arm real orders, is
+        AUTO_TRADE on, do the two readings disagree about AUTO_TRADE, the eight safeguards as saved). The third is
+        reporting only (no trading decision reads it): ``None`` when the file cannot be read (not known, never "no"),
+        False for the offline sample. An unreadable file falls back to memory for the first two so the page still
+        loads, and every safeguard reads "on": null (not known). The offline sample answers from memory."""
+        s = self.settings
+        memory = (bool(s.groww_live_orders and s.use_groww), bool(s.auto_trade))
+        states: dict[str, bool | None]
+        if self.dotenv is None:
+            states = {k: bool(getattr(s, sg.setting)) == sg.safe for k, sg in SAFEGUARDS.items()}
+            return (*memory, False, _safeguard_rows(states))
+        try:
+            text = decode_dotenv(self.dotenv.read_bytes()) if self.dotenv.exists() else ""
+        except OSError:
+            return (*memory, None, _safeguard_rows({k: None for k in SAFEGUARDS}))
+        return (*persisted_flags(text), auto_trade_mixed(text), _safeguard_rows(safeguard_states(text)))
+
+    def _persisted_orders(self) -> tuple[bool, bool]:
+        """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page."""
+        real, auto, _, _ = self._persisted_view()
+        return real, auto
 
     def _switch_market(self, market: str) -> None:
         """Rebuild everything that depends on the market: data source, broker, prices."""
@@ -2788,6 +3011,19 @@ WATCH_SOURCES = {"in": {"deals", "bulk", "block", "insider", "all"}, "us": {"con
 _TRUE_WORDS, _FALSE_WORDS = {"true", "1", "yes", "on"}, {"false", "0", "no", "off"}
 
 
+def _safeguard_rows(states: dict[str, bool | None]) -> list[dict[str, Any]]:
+    """The settings page's safeguards, in table order. ``on`` is True when the safeguard protects (is in its safe
+    position, whichever value that is), False when it does not, None when not known; ``on_value`` is the switch value
+    that protects."""
+    return [{"env": key, "setting": sg.setting, "label": sg.label, "guards": sg.guards, "on_value": sg.safe,
+             "on": states[key]} for key, sg in SAFEGUARDS.items()]
+
+
+def _weakened_labels(judged: Judged) -> list[str]:
+    """The plain names of what a save moves to its less safe position, in table order (the market last)."""
+    return [MARKET_GUARD if key == "MARKET" else SAFEGUARDS[key].label for key in judged.weakened]
+
+
 def _bool_setting(key: str, value: Any) -> bool:
     """A switch from JSON: true/false, 1/0, or the words true, false, 1, 0, yes, no, on, off. Anything else is a 400
     (a typo must not silently switch something off)."""
@@ -2828,32 +3064,115 @@ def _check_type(key: str, value: Any) -> None:
         raise ValueError(f"{key} must be text")
 
 
+def _between_check_and_write() -> None:
+    """Test hook, a no-op: called after the REAL check and before the .env write, so a test can pause one request there."""
+
+
+MAX_ENV_VALUE_CHARS = 4000
+
+
 def _check_env_value(key: str, value: Any) -> None:
-    """A .env value must stay on one line: a line break (or NUL) would let a form field add another setting."""
+    """A .env value must stay on one line: a line break (or NUL) would let a form field add another setting. It must
+    also be text that can be saved as UTF-8 (a lone surrogate cannot) and at most 4,000 characters; each refusal names
+    the setting."""
     text = str(value)
     if chr(0) in text or text != "".join(text.splitlines()):
         raise ValueError(f"{key}: the value must be on one line (no line breaks or control characters)")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(f"{key}: the value has a character that cannot be saved (not valid text)") from None
+    if len(text) > MAX_ENV_VALUE_CHARS:   # a very long value can stop a Windows watch from starting
+        raise ValueError(f"{key}: the value is too long (at most {MAX_ENV_VALUE_CHARS} characters)")
 
 
-def _write_env(path: Path, values: dict[str, str]) -> None:
-    """Upsert KEY=value lines; keeps comments and other keys as they are. Refuses unsafe values before writing."""
-    for k, v in values.items():
-        _check_env_value(k, v)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+_NOT_UTF8 = "The settings file (.env) is not UTF-8, so nothing was saved. Save it as UTF-8 and try again."
+
+
+def _env_target(path: Path) -> Path:
+    """The file a save replaces: the .env itself, or the file it links to, so a symlinked .env stays a link and
+    every path to the file sees the save (as an in-place write did)."""
+    return Path(os.path.realpath(path))
+
+
+def _read_env_bytes(path: Path) -> bytes:
+    """The file's bytes as they are; empty when there is no file. Anything else that stops the read refuses the save."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return b""
+    except OSError as e:
+        raise ValueError(f"The settings file (.env) could not be read ({type(e).__name__}), so nothing was saved.") from None
+
+
+def _plan_env_save(before: bytes, values: dict[str, str]) -> tuple[str, bytes, str]:
+    """The one path from the file's bytes to the bytes a save writes (pure). Returns (the text the loader reads from
+    ``before``, the exact bytes to write, the text the loader will read from them). The edit starts from the file as
+    strict UTF-8 with every leading U+FEFF taken off, so a saved file never starts with a BOM; a file that is not UTF-8
+    is refused (it would have to be re-encoded), and so is a result that cannot be encoded."""
+    try:
+        base = before.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError(_NOT_UTF8) from None
+    after_text = _upsert_env(base.lstrip("\ufeff"), values)
+    try:
+        after = after_text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("A setting has a character that cannot be saved (not valid text), so nothing was saved.") from None
+    return decode_dotenv(before), after, decode_dotenv(after)
+
+
+def _replace_file(path: Path, data: bytes) -> None:
+    """Write exactly ``data`` as ``path``: a private temporary file in the same folder (the existing file's permission
+    bits, 0o600 for a new file), flushed, then ``os.replace``. The file in place is never opened for writing; on any
+    failure it is left as it was and the temporary file is removed. A file this process may not write is refused."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+        except FileNotFoundError:
+            mode = 0o600
+        else:
+            if not os.access(path, os.W_OK):   # read-only: an in-place write would have been refused too
+                raise PermissionError("read-only")
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    except OSError as e:
+        raise ValueError(f"The settings file (.env) could not be written ({type(e).__name__}), so nothing was saved.") from None
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        if isinstance(e, OSError):
+            raise ValueError(f"The settings file (.env) could not be written ({type(e).__name__}), "
+                             "so nothing was saved.") from None
+        raise
+
+
+def _upsert_env(text: str, values: dict[str, str]) -> str:
+    """The .env text after KEY=value lines are replaced or added (what a settings save writes); pure. A name matches in
+    any case (Windows reads names upper-case) and is written in the form given."""
+    by_upper = {k.upper(): k for k in values}
     done: set[str] = set()
     out = []
-    for line in lines:
-        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
-        if key in values:
-            out.append(f"{key}={values[key]}")
+    for line in text.splitlines():
+        key = line.split("=", 1)[0].strip().upper() if "=" in line and not line.lstrip().startswith("#") else None
+        if key in by_upper:
+            out.append(f"{by_upper[key]}={values[by_upper[key]]}")
             done.add(key)
         else:
             out.append(line)
     for key, value in values.items():
-        if key not in done:
+        if key.upper() not in done:
             out.append(f"{key}={value}")
-    path.write_text(chr(10).join(out) + chr(10), encoding="utf-8")
+    return chr(10).join(out) + chr(10)
 
 
 # --------------------------------------------------------------------------- #
@@ -2886,6 +3205,9 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "same-origin")
+            under_next = urlparse(getattr(self, "path", "") or "").path
+            if under_next == "/next" or under_next.startswith("/next/"):   # the new dashboard only (a request line that never parsed has no path)
+                self.send_header("Content-Security-Policy", NEXT_CSP)
             super().end_headers()
 
         # helpers
@@ -2955,6 +3277,18 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
                     return
                 self._bytes(data, ctype)
+                return
+            if path == "/next" or path.startswith("/next/"):   # the new shell: allow-listed files only
+                hit = next_file(path)
+                if hit is None:
+                    self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                    return
+                try:
+                    data = hit[0].read_bytes()
+                except OSError:   # listed, then removed
+                    self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                    return
+                self._bytes(data, hit[1])
                 return
             if path in ("/screener", "/screener/", "/demo/screener", "/demo/screener/"):   # one page, read-only market data
                 self._bytes(screener_html.encode(), "text/html; charset=utf-8")
@@ -3313,7 +3647,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 elif path == "/api/restore":
                     self._json({"ok": app.restore(int(body["index"]))})
                 elif path == "/api/settings":
-                    self._json({"ok": True, "applied": app.update_settings(body)})
+                    self._json(app.save_settings(body))
                 elif path == "/api/reset":
                     self._json({"ok": True, "removed": app.reset()})
                 elif path == "/api/backtest":
@@ -3333,6 +3667,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
             except PermissionError as e:
                 self._json({"error": str(e)}, HTTPStatus.FORBIDDEN)
+            except NeedsWord as e:
+                self._json({"error": str(e), "needs_word": e.word}, HTTPStatus.BAD_REQUEST)
             except BodyTooLarge as e:
                 self._json({"error": str(e)}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             except Busy as e:

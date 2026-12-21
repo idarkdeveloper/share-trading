@@ -471,3 +471,185 @@ def test_backup_copies_the_app_folder(tmp_path):
     r = backup_now(tmp_path, date(2026, 6, 8))
     assert {f"app/{FEED_FILE}", f"app/{HISTORY_FILE}"} <= set(r["files"])
     assert json.loads((tmp_path / "backups" / "20260608" / "app" / FEED_FILE).read_text(encoding="utf-8"))
+
+
+# -- task 7, commit 4: no raw error text reaches the feed or the log --------------------------------------------------------
+HOSTILE = ["Bad answer from https://api.example.test/v1/x?key=abc123def456 token=zzzzzzzzzz",
+           "failed for user@example.test with Bearer abcdefabcdefabcdefabcdef12345",
+           "GROWW_API_KEY=FAKESECRET-not-real was rejected at /home/agent/.env",
+           "cannot reach 10.1.2.3 or fd7a:115c:a1e0::1 (host box.tail1234.ts.net)"]
+
+
+@pytest.mark.parametrize("text", HOSTILE)
+def test_an_error_without_a_type_prefix_is_cleaned_not_cut(text):
+    from trading_agent.app_feed import scrub_error
+    out = scrub_error(text)
+    for bad in ("example.test", "abc123def456", "zzzzzzzzzz", "abcdefabcdef", "FAKESECRET", "/home/agent", "10.1.2.3",
+                "fd7a:115c", "tail1234", "user@"):
+        assert bad not in out, (bad, out)
+    assert out.startswith("Error: ")
+
+
+@pytest.mark.parametrize("status,reason", [(429, None), (None, None), (500, None), (None, "another login in progress"),
+                                           (None, "unreadable cool-down file")])
+def test_the_real_cool_down_sentences_survive_intact(status, reason):
+    from trading_agent import groww
+    from trading_agent.app_feed import scrub_error
+    now, until = datetime(2026, 12, 14, 10, 0, tzinfo=IST), datetime(2026, 12, 14, 10, 30, tzinfo=IST)
+    text = groww._block_message(status, until, now, groww.IN_PROGRESS if reason == "another login in progress" else reason)
+    assert scrub_error(text) == text
+
+
+def test_the_key_rejected_sentence_loses_only_the_variable_names():
+    from trading_agent import groww
+    from trading_agent.app_feed import scrub_error
+    now, until = datetime(2026, 12, 14, 10, 0, tzinfo=IST), datetime(2026, 12, 14, 10, 30, tzinfo=IST)
+    out = scrub_error(groww._block_message(403, until, now))
+    assert out.startswith("Error: Groww rejected the API key, secret or TOTP (403 Forbidden). Check ")
+    assert "GROWW_API" not in out and out.endswith("without Groww data until then.")
+
+
+@pytest.mark.parametrize("text", ["Groww is not linked", "cool-down until 11:00", "read failed (ValueError)", "market closed today"])
+def test_plain_short_refusal_sentences_survive_intact(text):
+    from trading_agent.app_feed import scrub_error
+    assert scrub_error(text) == text
+
+
+def test_a_typed_error_keeps_only_its_type():
+    from trading_agent.app_feed import scrub_error
+    assert scrub_error("ValueError: https://x.example/?k=secret123") == "ValueError"
+    assert scrub_error("trading_agent.errors.GrowwError: boom key=1") == "trading_agent.errors.GrowwError"
+
+
+@pytest.mark.parametrize("text", HOSTILE)
+def test_the_error_the_read_function_returns_is_cleaned_before_it_is_written(tmp_path, text):
+    r = Rig(tmp_path)
+    r.feed.tick(MON)
+    r.result = {"linked": True, "error": text}
+    out = r.feed.tick(MON + timedelta(minutes=5))
+    blob = (app_dir(tmp_path) / FEED_FILE).read_text(encoding="utf-8")
+    for bad in ("example.test", "abc123def456", "zzzzzzzzzz", "FAKESECRET", "/home/agent", "10.1.2.3", "tail1234", "user@"):
+        assert bad not in blob and bad not in str(out["error"]), bad
+    assert out["error"].startswith("Error: ")
+
+
+def test_the_log_lines_of_the_feed_name_only_the_exception_type(tmp_path, caplog, monkeypatch):
+    secret = "https://api.example.test/?key=TOPSECRET99"
+    r = Rig(tmp_path)
+    with caplog.at_level("DEBUG"):
+        r.feed.cash_fn = lambda: (_ for _ in ()).throw(RuntimeError(secret))
+        r.feed.prev_close_fn = lambda s: (_ for _ in ()).throw(RuntimeError(secret))
+        r.feed.trend_fn = lambda s: (_ for _ in ()).throw(RuntimeError(secret))
+        r.feed.tick(MON)
+        import trading_agent.app_feed as af
+        monkeypatch.setattr(af, "_write_private", lambda *a, **k: (_ for _ in ()).throw(OSError(secret)))
+        r.feed.tick(MON + timedelta(minutes=5))
+        assert record_daily_value(tmp_path, {"value": 1.0}, MON.date()) is False
+    assert "TOPSECRET99" not in caplog.text and "example.test" not in caplog.text
+    assert "RuntimeError" in caplog.text and "OSError" in caplog.text
+
+
+# -- fix round 1: every sentence the engine's review/approve path can produce survives unchanged --------------------------------
+MUST_SURVIVE = [
+    # live_offers: refusals of make_offer / approve / reject (sample values filled in)
+    "No such offer.", "This offer is already rejected.", "This offer is already done.",
+    "Review the offer first (the final price, cash and every check), then approve it.",
+    "No price for SAMPLEA right now: nothing placed.", "This offer is no longer available.",
+    "AUTO_TRADE is on: approvals only work with AUTO_TRADE=false (one way to place orders, not two).",
+    "GROWW_LIVE_ORDERS is off: real orders are disabled.", "Only a buy or sell of one stock becomes an offer.",
+    "SAMPLEA.BO is BSE-only; Groww has no such trading symbol here.",
+    "SAMPLEA.L is not an Indian (NSE) stock; this feature trades NSE stocks only.",
+    "An offer to buy SAMPLEA is already open (#A1B2).", "No price for SAMPLEA right now.",
+    "SAMPLEA: the budget is used up (one share is ₹10).", "SAMPLEA: the size is under one share (one share is ₹10).",
+    "SAMPLEA was not bought through an approved offer: sell it in the Groww app.",
+    "SAMPLEA: no shares are free to sell right now (pledged, locked or not settled).",
+    "This offer was made in practice mode and approvals are now real. Wait for a new offer.",
+    "This offer was made with real orders and approvals are now practice. Wait for a new offer.",
+    "This offer has no mode. Wait for a new offer.",
+    # live_offers: the Review checks' own texts
+    "made in this mode", "AUTO_TRADE is off; practice run", "AUTO_TRADE is off; live orders are on", "no halt is set",
+    "valid until 10:30 IST", "the offer has expired", "the market is open",
+    "The market is closed: offers are valid only while it is open.", "After 15:15 IST no order is placed (offers are not valid then).",
+    "No buys before 09:17 IST.", "10.50 now against 10.40 in the offer (0.96% moved)",
+    "the price moved 3.2% (limit 2%): ask for a new offer", "₹1,000 of at most ₹20,000 per order (20% of the budget)",
+    "no filter or brake blocks this buy", "₹0 at work + ₹1,000 against a budget of ₹100,000", "₹5,000 free for ₹1,000",
+    "2 held through offers, selling 2", "only 0 free to sell (pledged, locked or not settled)", "5 free to sell",
+    "DDPI is confirmed", "GROWW_DDPI_CONFIRMED is not set: confirm DDPI in the Groww app first",
+    # the kill switch's own sentence
+    "HALT is set since 14 Dec 09:00 IST (kill switch, by phone:pixel): refusing to place an approved order. Release with: "
+    "python -m trading_agent kill-switch --release",
+    # buy_block: bands, NSE surveillance and results blackout, promoter pledges, day brake, collar, pre-market check
+    "SAMPLEA: price band 2%: liquidity can vanish in a fall; not bought", "SAMPLEA: upper circuit band hit today",
+    "SAMPLEA: on NSE's Additional Surveillance Measure list (stage 2); not bought",
+    "SAMPLEA: on NSE's Graded Surveillance Measure list (stage 3); not bought",
+    "SAMPLEA: results due 18 Dec (within 2 trading days); no new buy before them",
+    "SAMPLEA: promoters have pledged 31.2% of their shares (more than 25%); not bought",
+    "SAMPLEA: promoter pledges rose 6.0 percentage points in the latest filing (more than 5); not bought",
+    "SAMPLEA: on NSE's Additional Surveillance Measure list (stage 2); not bought; results due 18 Dec (within 2 trading days); no new buy before them",
+    "M&M.NS: price band 5%: a fall can be hard to exit; caution",
+    "day brake: the live account is down 4.2% from the previous close today: no new buys until the next session (sells and the GTT "
+    "stops at Groww still act)",
+    "day brake: today's fall cannot be measured (previous closes missing for 30% of the holdings' value): no new buys until it can",
+    "opening collar: no buys before 09:17 IST (it is 09:05)", "opening collar: no practice buys from 09:00 to 09:17 IST (it is 09:05)",
+    "pre-market check failed: Server clock, Groww login", "pre-market check has not passed today",
+    # final fix wave: ordinary words that the credential rules used to catch
+    "Check the basic settings", "Groww token: valid until 15:30",
+]
+
+
+@pytest.mark.parametrize("sentence", MUST_SURVIVE)
+def test_every_engine_sentence_on_the_review_and_approve_path_survives_the_cleaner_unchanged(sentence):
+    from trading_agent.app_feed import clean_text, scrub_error
+    assert clean_text(sentence, limit=400) == sentence
+    assert scrub_error(sentence) == sentence
+
+
+def test_only_an_exception_looking_prefix_is_cut_to_its_type():
+    from trading_agent.app_feed import clean_text, scrub_error
+    assert scrub_error("SAMPLEA: upper circuit band hit today") == "SAMPLEA: upper circuit band hit today"
+    for text, kept in (("ValueError: https://x.example/?k=1", "ValueError"), ("OSError: boom", "OSError"),
+                       ("requests.exceptions.ReadTimeout: boom", "requests.exceptions.ReadTimeout"), ("trading_agent.groww.GrowwTokenUnavailable: x key=1", "trading_agent.groww.GrowwTokenUnavailable"),
+                       ("KeyboardInterrupt: x", "KeyboardInterrupt"), ("SystemExit: 3", "SystemExit")):
+        assert scrub_error(text) == kept
+        if "." not in kept:
+            assert clean_text(text) == kept
+
+
+@pytest.mark.parametrize("text", HOSTILE + ["SAMPLEA: failed at https://api.example.test/x?key=abc123def456", "SAMPLEA: see /opt/trading-agent/.env",
+                                            "WORD: Bearer abcdefabcdefabcdefabcdef12345 sent to 10.1.2.3"])
+def test_an_ordinary_word_prefix_still_has_its_paths_hosts_and_secrets_scrubbed(text):
+    from trading_agent.app_feed import clean_text
+    out = clean_text(text)
+    for bad in ("example.test", "abc123def456", "zzzzzzzzzz", "abcdefabcdef", "FAKESECRET", "/opt/trading-agent", "/home/agent", "10.1.2.3", "tail1234"):
+        assert bad not in out, (bad, out)
+
+
+# -- final fix wave: the "basic" and "name: value" rules fire only for something that looks like a credential ------------------
+@pytest.mark.parametrize("text,gone", [
+    ("sent Basic dXNlcjpwYXNzd29yZA== to the broker", "dXNlcjpwYXNz"),
+    ("header was basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "QWxhZGRpbjpv"),
+    ("Basic dXNlcjpwYXNzd29yZDEyMzQ1Njc4 failed", "dXNlcjpwYXNz"),
+    ("auth: BASIC YWRtaW46c2VjcmV0cGFzc3dvcmQ", "YWRtaW46"),
+    ("Groww token: abc123def456ghi789 rejected", "abc123def456"),
+    ("token: AbCdEfGhIjKlMnOp rejected", "AbCdEfGhIjKl"),
+    ("secret: 1a2b3c4d5e6f7g8h", "1a2b3c4d5e6f"),
+    ("api key: Zx9Qw8Er7Ty6", "Zx9Qw8Er7Ty6"),
+    ("password=hunter2hunter2", "hunter2hunter2"),
+    ("token=zzzzzzzzzz", "zzzzzzzzzz"),
+    ("password: letmein", "letmein"),
+    ("secret: swordfish", "swordfish"),
+    ("authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"),
+])
+def test_a_credential_looking_value_is_still_hidden(text, gone):
+    from trading_agent.app_feed import clean_text
+    assert gone not in clean_text(text, limit=400)
+
+
+@pytest.mark.parametrize("sentence", [
+    "Check the basic settings", "basic settings are fine", "Basic rules apply", "the basic internationalization setup",
+    "Basic information is missing", "a basic characteristics table", "Groww token: valid until 15:30", "Groww token: expired",
+    "token: refreshed at 09:15", "API key: missing", "key: not set",
+])
+def test_ordinary_words_after_basic_or_a_credential_name_survive(sentence):
+    from trading_agent.app_feed import clean_text
+    assert clean_text(sentence, limit=400) == sentence

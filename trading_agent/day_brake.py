@@ -59,8 +59,28 @@ def unknown(state_dir: Path | None, now: datetime | None = None) -> dict[str, An
     return rec if isinstance(rec, dict) and rec.get("date") == today else None
 
 
+def damaged(state_dir: Path | None) -> str | None:
+    """The refusal when the brake's file exists but cannot be read (it then counts as ON for buys), else None. A missing file means
+    no brake has been recorded."""
+    if state_dir is None:
+        return None
+    path = Path(state_dir) / FILE
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        d = None
+    if isinstance(d, dict):
+        return None
+    return f"day brake: its file could not be read, so the brake counts as ON: no new buys until it is repaired: {path}"
+
+
 def reason(state_dir: Path | None, now: datetime | None = None) -> str | None:
     """Why a live buy is refused by the brake right now, or None. Sells are never refused by it."""
+    broken = damaged(state_dir)
+    if broken:
+        return broken
     rec = active(state_dir, now)
     if rec is not None:
         return (f"day brake: the live account is down {float(rec.get('fall_pct') or 0):.1f}% from the previous close "
@@ -117,6 +137,10 @@ def evaluate(settings: Any, broker: Any, prev_close: Callable[[str], float | Non
     when the brake is on (set now or earlier today), else None. Never raises."""
     n = (now or _now()).astimezone(IST)
     sd = Path(settings.state_dir)
+    broken = damaged(sd)
+    if broken:   # a file that exists but cannot be read is never overwritten here: the brake stays ON for buys until it is repaired
+        log.warning("%s", broken)
+        return None
     rec = active(sd, n)
     if rec is not None:
         return rec

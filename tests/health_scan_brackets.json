@@ -1,0 +1,67 @@
+{
+ "pages/health-model.js": {
+  "outside": [
+   "LEVEL[level]",
+   "LINE_TONE[level]",
+   "RANK[word]",
+   "STATUS[k]",
+   "STATUS[word]",
+   "by[key]",
+   "c[k]",
+   "list[i]"
+  ],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/health-view.js": {
+  "outside": [
+   "GLYPH[s.word]",
+   "LEVEL_GLYPH[g.level]",
+   "STEP_GLYPH[s.word]",
+   "TAG[b.kind]"
+  ],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/health-x.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/health.js": {
+  "outside": [
+   ")[0]",
+   "MARK_KEYS[i]",
+   "NEEDS[id]",
+   "NEEDS[retry]",
+   "PRIMARY[id]",
+   "TITLES[id]",
+   "WHAT[n]",
+   "WHAT[name]",
+   "all[i]",
+   "eps[n]",
+   "eps[name]",
+   "lastHtml[name]",
+   "o[n]"
+  ],
+  "block": [
+   "IDEV[n]",
+   "IDEV[name]"
+  ]
+ },
+ "services/health-service.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/screener-x.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ }
+}

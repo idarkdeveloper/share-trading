@@ -84,7 +84,52 @@ P&L, Claude's recommendations with a one-click paper order, and the run log. Che
 `python -m trading_agent check` on the server); the dashboard has no Run check button. **Settings**
 edits the followed investors (one name per line, up to 10), disclosure source, order mode and notification targets and writes
 them to `.env`; API keys stay in `.env` by hand, and live Groww orders can never be
-switched on from the page.
+switched on from the page. Switching a safeguard to its less safe position asks you to type `OFF`, and Settings that add risk are
+refused while trading is stopped (see "Stopping, the word OFF and the Health words" below).
+
+### The new shell at `/next`
+
+The new shell is served at `/next`, beside the current dashboard, which is unchanged. It is read-only except its Stop button.
+Stop is the real kill switch: it asks you to type HALT, then stops all trading by the agent. Stop-losses already placed at the
+broker stay in place. The shell cannot undo a stop. The only way to release it is `python -m trading_agent kill-switch --release`,
+run on the server.
+
+### Stopping, the word OFF and the Health words
+
+Part of stage 9 is built in the server, so it holds on every page that talks to it. The runbook (section 16c) has the same text with the
+exact steps.
+
+- **The typed word `OFF`.** Moving a safeguard to its less safe position needs the word `OFF`, typed in capitals, checked by the
+  server. The safeguards: the four buy filters (price band, ASM/GSM, results blackout, pledges), the pre-market check and the GTT
+  stop-losses at Groww are less safe **off**; the T1 guard (`GROWW_SELL_T1`) and the DDPI warning (`GROWW_DDPI_CONFIRMED`) are less safe
+  **on**; and switching the market to the US counts too. Moving one to its safe position needs nothing, and a save that leaves them where
+  the saved file already has them needs nothing. The word is separate from `REAL` (automatic real trading) and never replaces it.
+- **While trading is stopped** (the kill switch is on) the server refuses every change that would let more money be traded:
+  enabling real orders, raising the approvals budget, raising the per-order limit, switching automatic trading on and moving a
+  safeguard to its less safe position. No word lifts it. Disabling real orders, lowering a limit, cancelling a waiting raise,
+  rejecting an offer and any Settings save that adds no risk still work. Only `python -m trading_agent kill-switch --release` on the
+  server lifts a stop. A raise that was already waiting when Stop was pressed is cancelled (a note on the Approvals card says so),
+  never applied while stopped; nothing is restored on release, so ask again if you still want it.
+- **The per-order limit** now works like the budget: lowering is at once; raising needs the word `RAISE` and takes effect after 10
+  minutes, with a waiting notice and a Cancel button on the Approvals card. It is never above 20 % of the budget.
+- **Health says what it does not know.** A source is `failing`, `unreadable` (its status file cannot be read), `unknown` (nothing is
+  known, such as a watch service that never wrote a heartbeat), `late`, `ok` or `not configured`. The engine counts the first four as
+  **needs you**; that count is on the Health tab, its badge and "What needs you today". The watch service stays on the page after the
+  market closes, as "last seen". Pre-market steps that had nothing to check are shown and counted as **skipped**, never as passed
+  ("2 passed, 5 skipped"); a run with only skipped steps still lifts the pre-market buy block (current behaviour). A pre-market failure
+  file that cannot be read **does** block buys, live and paper (never sells), until a check passes or you repair the file. While trading is
+  stopped, a raise of the budget or of the per-order limit that was waiting is cancelled (a note says so), not applied. A Groww login log
+  that cannot be read stops every token request, with a plain reason, until it is repaired.
+  A pre-market RESULT file that is damaged counts as no result, so with real orders on, after 09:10 on a trading day, buys stay off until a good check runs (on purpose).
+- **Alert addresses are checked** (see the configuration table): one plausible email address, an `https` webhook that is not this
+  computer or a private network (the full list of refused hosts, including `.lan`, `.home.arpa`, one-word names and Tailscale `100.x` addresses, is in the table).
+- **Windows scripts.** Run `setx TRADING_SERVER_IP "<server-ip>"` once in PowerShell (your real address in place of `<server-ip>`); the
+  two scripts in `deploy\windows` read it and stop with a sentence when it is missing.
+
+### The phone: Stop and Approve
+
+The phone's Stop and Approve are set up from the runbook, sections 17 (the phone can look) and 18 (the phone can stop and approve). The server's side of this is built; the Android app that uses it is a later stage.
+Nothing is on until you have done those steps: updating the server switches none of it on.
 
 ## Replay and Demo
 
@@ -295,7 +340,9 @@ alerts "only T1 shares; not sold until they settle". Paper and practice accounts
   writes `state/HALT`, stops the watch, cancels the agent's open orders at Groww, deletes the cached token and
   alerts you. GTT stop-losses stay unless you add `--cancel-gtt` (or tick the box). While `state/HALT` exists every
   order path refuses, no Groww token is used, the watch idles and the CLI exits 1 (`kill-switch`, `ui`, `watch` and
-  offline commands aside). Only `kill-switch --release` removes it; `kill-switch --status` says whether it is set.
+  offline commands aside). The dashboard also refuses to enable real orders, raise the approvals budget or the per-order limit,
+  switch automatic trading on or move a safeguard to its less safe position (see above). Only `kill-switch --release` removes it;
+  `kill-switch --status` says whether it is set.
 - **Opening collar.** No buy before `OPEN_COLLAR_START` (09:17 IST). Until `OPEN_COLLAR_END` (09:45) a live buy's
   limit is the lower of the `MAX_SLIPPAGE_PCT` cap and today's opening price + `OPEN_COLLAR_BPS` (30 bps), rounded
   down to the tick (with no opening price from Groww or Yahoo the buy is refused); after 09:45 the `MAX_SLIPPAGE_PCT`
@@ -994,12 +1041,12 @@ treated as missing (no filtering).
 | `GROWW_DDPI_CONFIRMED` | `false` (default). Your own confirmation that DDPI is active in the Groww app; while false, live sells alert once a day that they may be rejected. |
 | `GROWW_SELL_T1` | `false` (default) = live sells use free demat shares only. `true` = also T1 shares (BTST: short-delivery / auction risk). |
 | *(prices)* | Yahoo Finance is used automatically when Groww Live Data is unavailable or no broker is linked. |
-| `AUTO_TRADE` | `false` (default) = recommendations only. `true` = Claude may place orders. |
+| `AUTO_TRADE` | `false` (default) = recommendations only. `true` = Claude may place orders. When the saved `.env` has real Groww orders on (a Groww login and `GROWW_LIVE_ORDERS=true`), the dashboard only saves Settings after you type the word `REAL`, whatever market is chosen: when you turn it on, and for every later Settings change while it stays on (turning it off never needs the word). Under Docker, Settings changes do not reach the watch at all (the dashboard container has no `.env` mounted): edit `../.env` on the host instead. The check sees only the saved `.env` file: values set only in the service's own environment (systemd `Environment=`, Docker `env_file`, a shell `export`) and the `--auto-trade` flag of `watch` and `check` are not seen by it. The rule covers Groww only, and its lock covers one dashboard process. A saved change applies at the next watch start. |
 | `PAPER_STARTING_CASH` | Cash for the simulator when no brokerage is linked (default ₹5,00,000). |
-| `RESEND_API_KEY` + `NOTIFY_EMAIL_TO` | Email each recommendation via Resend. |
-| `NOTIFY_WEBHOOK_URL` | POST `{"text": ...}` to Slack/Discord/n8n/etc. |
+| `RESEND_API_KEY` + `NOTIFY_EMAIL_TO` | Email each recommendation via Resend. The dashboard saves one plausible address with no hidden characters (control characters, zero-width marks, left-to-right and right-to-left marks and overrides are refused anywhere in it). |
+| `NOTIFY_WEBHOOK_URL` | POST `{"text": ...}` to Slack/Discord/n8n/etc. The dashboard saves an `https` address only, with no user name or password and no hidden characters, and refuses a host that is this computer or a private network: `localhost`; names ending `.localhost`, `.local`, `.internal`, `.lan` or `.home.arpa` (and those words alone); any single-label name with no dot (a name on the local network, such as `router`); an IP address in a loopback, private, link-local, unspecified, multicast or carrier range (`100.64.0.0/10`, which includes every Tailscale `100.x` address) and the deprecated site-local IPv6 range; an IPv4 address written inside an IPv6 one (mapped, NAT64, 6to4, SIIT and IPv4-compatible forms) when that IPv4 address is one of those; the old whole-number and hex spellings of an IPv4 address; and any `%` in the host part. A tailnet `*.ts.net` name is accepted while a `100.x` tailnet address is refused: the check is on the text only, and a name that merely ends in `.ts.net` looks like any public name (nothing is looked up), whereas a `100.64.0.0/10` address is recognised as a private range on sight. So a `*.ts.net` name that points at a private address is **not** caught, exactly like any public name that does. These are text checks only: nothing is looked up on the network, so a public name that points at a private address is **not** caught. A value already saved is accepted unchanged when it is sent back. |
 | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Mirror every alert and daily email to Telegram (`TELEGRAM_ALERTS=false` = off). Runbook section 13. |
-| `TELEGRAM_COMMANDS` | `false` (default). `true` = the watch service answers commands from `TELEGRAM_CHAT_ID` only (your private chat with the bot): `/lookup`, `/size`, `/portfolio`, `/brief`, `/stops`, `/status`, `/help`, and **practice** `/buy NAME QTY` (or `₹AMOUNT`) / `/sell NAME QTY`. A company name works everywhere (`/size tata steel 1 10`); a name that fits several companies gets "Did you mean…" buttons. Orders show "Company (CODE)" and each with a Confirm / Cancel button that expires after 2 minutes. Orders go through the dashboard's practice path (Indian filters, price bands, collar time rule, day brake, HALT); there is no path to a live order. `/lookup` replies with **📏 Size (1%)**, **🛡️ Stops**, **📈 Chart** and **🟢 Practice Buy** buttons (the last only shows the `/buy` line to send). `/chart NAME` sends a picture of 3 months of daily candles with the 20/50-day EMAs and your cost and stop. A BSE-only stock is typed as its code with `.BO` (`/lookup XYZ.BO`, `/chart XYZ.BO`); it gets Stops and Chart buttons only, and `/buy` of it is refused at once (it is information only; a practice sell still works). The daily brief on Telegram gets **💼 Portfolio / 🛡️ Stops / 🩺 Status** buttons that run those read commands. `/halt` is the emergency kill switch: an **⛔ ENGAGE HALT** / Cancel prompt good for 60 seconds, then the dashboard's own kill switch (state/HALT, the watch stops, an alert); it is never rate-limited, and HALT is released from the dashboard or the CLI only. `/server` says what code the server runs, how its services and the self-update are, open files and free disk. `/update` asks GitHub whether a newer version has passed its checks; if so it shows what would be installed with an **⬆️ Update now** / Cancel prompt good for 2 minutes, and the server's own update unit does the rest (see the runbook, section 5). 20 commands a minute; Health tab row. |
+| `TELEGRAM_COMMANDS` | `false` (default). `true` = the watch service answers commands from `TELEGRAM_CHAT_ID` only (your private chat with the bot): `/lookup`, `/size`, `/portfolio`, `/brief`, `/stops`, `/status`, `/help`, and **practice** `/buy NAME QTY` (or `₹AMOUNT`) / `/sell NAME QTY`. A company name works everywhere (`/size tata steel 1 10`); a name that fits several companies gets "Did you mean…" buttons. Orders show "Company (CODE)" and each with a Confirm / Cancel button that expires after 2 minutes. Orders go through the dashboard's practice path (Indian filters, price bands, collar time rule, day brake, HALT); the typed `/buy` and `/sell` have no path to a live order. When real orders are enabled, a real order the agent offers you in the chat can be placed there with its **Review** and **Place** buttons, and `/update` (after a confirmation) and `/halt` also work from the chat. `/lookup` replies with **📏 Size (1%)**, **🛡️ Stops**, **📈 Chart** and **🟢 Practice Buy** buttons (the last only shows the `/buy` line to send). `/chart NAME` sends a picture of 3 months of daily candles with the 20/50-day EMAs and your cost and stop. A BSE-only stock is typed as its code with `.BO` (`/lookup XYZ.BO`, `/chart XYZ.BO`); it gets Stops and Chart buttons only, and `/buy` of it is refused at once (it is information only; a practice sell still works). The daily brief on Telegram gets **💼 Portfolio / 🛡️ Stops / 🩺 Status** buttons that run those read commands. `/halt` is the emergency kill switch: an **⛔ ENGAGE HALT** / Cancel prompt good for 60 seconds, then the dashboard's own kill switch (state/HALT, the watch stops, an alert); it is never rate-limited, and HALT is released from the dashboard or the CLI only. `/server` says what code the server runs, how its services and the self-update are, open files and free disk. `/update` asks GitHub whether a newer version has passed its checks; if so it shows what would be installed with an **⬆️ Update now** / Cancel prompt good for 2 minutes, and the server's own update unit does the rest (see the runbook, section 5). 20 commands a minute; Health tab row. |
 | `HEARTBEAT_URL` | https ping URL called every minute by the watch service (healthchecks.io style dead-man's switch). Runbook section 12. |
 | `TA_ALLOWED_HOSTS` | Extra Host names the dashboard answers to besides localhost, as a comma list of exact names (for phone access over Tailscale: `box.tail1234.ts.net`). Any other Host gets HTTP 421. Runbook section 15. |
 | `TRADINGVIEW_SCREENER`, `TA_ROLE` | Screener page (`/screener`): `TRADINGVIEW_SCREENER=true` (default `false`, also a Settings switch) adds a few display-only TradingView columns from its unofficial scanner endpoint, whose terms restrict automated access. One request per list at most every 15 minutes; any error or HTTP 403/429 pauses it for 24 hours. `TA_ROLE=server` (set it in the cloud server's `.env`) makes the code refuse to call TradingView from that box. |
@@ -1108,7 +1155,7 @@ heartbeat in market hours: see `docs/runbook.md` section 16.
 
 The server's watch service runs it at 08:30 IST on trading days (one run per day, claim-file guarded like the forward
 job) and stores `state/integration_check.json` (`{at, steps: [{name, ok, ms, detail}], ok}`). A failure sends one alert a
-day through the notifier; a clean run sends nothing. The dashboard shows `Integration: ok 08:30 · 8/8` beside the
+day through the notifier; a clean run sends nothing. The dashboard shows `Integration: ok 08:30 · 8 passed` (steps with nothing to check read `· 2 passed, 5 skipped`) beside the
 freshness chip (red when the last run failed or is more than two trading days old) and Settings has a *Run integration
 check* button. `INTEGRATION_CHECK=true` (default) and `INTEGRATION_CLAUDE=false` are in Settings and `.env`.
 

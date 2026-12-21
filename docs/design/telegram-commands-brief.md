@@ -1,5 +1,7 @@
 # Telegram commands, step 1 (practice only)
 
+> Note, 2026-12-20: this is the step 1 brief as written. Typed /buy and /sell are still practice only. Since the live approvals, a real order the agent offers in the chat can be placed from its Review and Place buttons when real orders are enabled, and /update and /halt work from the chat after a confirmation. The chat's own /help and /status say so.
+
 ## Telegram commands (planned, 10 Oct 2026)
 Step 1 (practice): the server long-polls the bot (getUpdates, outbound only) and obeys only TELEGRAM_CHAT_ID; every
 other chat ignored and logged. Commands: /lookup SYMBOL (price, momentum 1m/3m/6m, 200-day avg, stop, recent news,

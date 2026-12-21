@@ -76,7 +76,7 @@ flowchart LR
   switches and Groww's registered IP. Each order carries a reference ID, so a retry can't place it twice.
 - **Filters on every buy:** surveillance lists (ASM/GSM), results blackouts, price bands, an opening collar, a daily
   loss brake, and holdings you mark "never sell".
-- **Telegram obeys only your private chat.** Its buy and sell commands are practice-only, with Confirm and Cancel.
+- **Telegram obeys only your private chat.** Its typed buy and sell commands are practice-only, with Confirm and Cancel. When real orders are enabled, a real order the agent offers you there can be placed with its Review and Place buttons.
 - **Secrets stay local.** `.env` and `state/` are git-ignored, and tests can't reach any real service.
 
 ## Research that counts every try

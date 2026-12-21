@@ -1,0 +1,153 @@
+/* ---- the Settings page (stage 9, part C), the second tab of System health: one flat card for each group of settings, colours from the tokens only, every control at least 44 px.
+   Nothing scrolls sideways: long engine sentences wrap. Tone is a word and a mark as well as a colour. ---- */
+.hl-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.hl-tab { min-height: 44px; min-width: 44px; padding: 0 18px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.hl-tab[aria-selected="true"] { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
+.hl-tab:hover { background: var(--panel-2); }
+.hl-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hl-tab-body { min-width: 0; }
+
+.st-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.st-page > * { min-width: 0; }
+.st-page .section { padding: 12px; }
+.st-page [hidden] { display: none !important; }
+.st-lead, .st-why, .st-note, .st-fixed, .st-line, .st-fail, .st-msg { margin: 8px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.st-lead { margin-top: 0; }
+.st-fixed { color: var(--muted); font-size: 12px; }
+.st-why { color: var(--warning); }
+.st-note[data-tone="loss"] { color: var(--loss); }
+.st-note[data-tone="warning"] { color: var(--warning); }
+.st-msg { min-height: 1.45em; }
+.st-msg[data-tone="profit"] { color: var(--profit); }
+.st-msg[data-tone="loss"] { color: var(--loss); }
+.st-msg[data-tone="warning"] { color: var(--warning); }
+.st-fail { color: var(--text); }
+
+/* the two choices of the order mode: big buttons that say what each one does; the pressed one has an accent edge and a heavier mark */
+.st-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.st-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 44px; padding: 10px 12px; font: inherit; text-align: left; color: var(--text); background: transparent;
+  border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.st-opt[aria-pressed="true"] { border-color: var(--accent); border-width: 2px; padding: 9px 11px; background: var(--panel-2); }
+.st-opt[aria-pressed="true"] .st-opt-label::before { content: "\2713\00a0"; }
+.st-opt:disabled { color: var(--muted); cursor: not-allowed; border-style: dashed; }
+.st-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-opt-label { font-weight: 600; overflow-wrap: anywhere; }
+.st-opt-sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+.st-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.st-save, .st-back, .st-retry { min-height: 44px; min-width: 44px; padding: 0 16px; font: inherit; font-size: 13px; font-weight: 600; border-radius: var(--radius-sm); cursor: pointer; }
+.st-save { color: var(--on-action); background: var(--action); border: 1px solid var(--action); }
+.st-save:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
+.st-back, .st-retry { color: var(--text); background: transparent; border: 1px solid var(--edge-strong); }
+.st-back:hover:not(:disabled), .st-retry:hover { background: var(--panel-2); }
+.st-save:disabled, .st-back:disabled { color: var(--muted); background: transparent; border: 1px dashed var(--edge-strong); cursor: not-allowed; }
+.st-save:focus-visible, .st-back:focus-visible, .st-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* the scorecard's criteria of the Enable card: a mark, the name, the word, then the engine's own text */
+.st-crit-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.st-crit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 10px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
+.st-crit[data-tone="profit"] .st-glyph, .st-crit[data-tone="profit"] .st-cword { color: var(--profit); }
+.st-crit[data-tone="loss"] { border-color: var(--loss); }
+.st-crit[data-tone="loss"] .st-glyph, .st-crit[data-tone="loss"] .st-cword { color: var(--loss); }
+.st-glyph { display: inline-block; min-width: 1em; font-weight: 700; text-align: center; }
+.st-cname { font-weight: 600; overflow-wrap: anywhere; }
+.st-cword { font-size: 12px; font-weight: 600; margin-left: auto; }
+.st-ctext { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* the Budget and per-order limit card: two boxes side by side when there is room, each with its own label, the engine's figure, what is wrong with what was typed, and its own Save; a waiting raise with its cancel */
+.st-notes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.st-notes:empty { display: none; }
+.st-notes .st-note { margin: 0; overflow-wrap: anywhere; }
+.st-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.st-wait .st-note { margin: 0; flex: 1 1 260px; }
+.st-field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
+.st-label { font-weight: 600; overflow-wrap: anywhere; }
+.st-now { margin: 0; color: var(--muted); font-size: 12px; }
+.st-input { min-height: 44px; min-width: 44px; width: 100%; max-width: 280px; padding: 0 10px; font: inherit; font-size: 14px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.st-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-input:disabled { color: var(--muted); border-style: dashed; cursor: not-allowed; }
+.st-check { margin: 0; min-height: 1.45em; color: var(--warning); overflow-wrap: anywhere; }
+.st-field .st-actions { margin: 4px 0 0; }
+
+/* the Safeguards card: one flat row for each safeguard, its words first, then a switch of two buttons (On protects, Off removes the protection); the pressed one has a heavier edge and a check mark, so the position is a word and a mark as well as a colour */
+.st-sg-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.st-sg-list:empty { display: none; }
+.st-sg { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; min-width: 0; border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+.st-sg[data-tone="warning"] { border-color: var(--warning); }
+.st-sg[data-changed="yes"] { border-color: var(--accent); border-width: 2px; padding: 9px 11px; }
+.st-sg p { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.st-sg p:empty { display: none; }
+.st-sg-name { font-weight: 600; }
+.st-sg-guards, .st-sg-means, .st-sg-flip, .st-sg-note { color: var(--muted); font-size: 12px; }
+.st-sg-saved { font-weight: 600; }
+.st-sg-will { color: var(--warning); font-weight: 600; }
+.st-sg-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
+.st-sgb { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.st-sgb[aria-pressed="true"] { border-color: var(--accent); border-width: 2px; padding: 0 13px; background: var(--panel-2); }
+.st-sgb[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.st-sgb:hover:not(:disabled) { background: var(--panel-2); }
+.st-sgb:disabled { color: var(--muted); border-style: dashed; cursor: not-allowed; }
+.st-sgb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* the Alerts and Telegram, Watch list and sources, Daily emails and Appearance cards: flat fields in a grid that wraps (nothing scrolls sideways), long engine words wrap, every control is at least 44 px;
+   a pressed choice has a heavier edge and a check mark (the Safeguards card's switch is reused), so a position is a word and a mark as well as a colour */
+.st-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; margin: 8px 0 0; }
+.st-fields > * { min-width: 0; }
+.st-fields .st-field { margin: 0; }
+.st-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.st-area { min-height: 120px; padding: 8px 10px; line-height: 1.4; resize: vertical; font-family: inherit; }
+.st-select { padding-right: 6px; }
+.st-input, .st-select { max-width: 100%; }
+.st-remove { align-self: flex-start; }
+.st-remove[aria-pressed="true"] { border-color: var(--accent); border-width: 2px; padding: 0 15px; }
+.st-remove[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.st-full { margin: 4px 0 0; color: var(--text); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.st-field .st-full:empty { display: none; }
+.st-field .st-sg-will:empty, .st-field .st-help:empty, .st-field .st-now:empty { display: none; }
+.st-field .st-sg-will { margin: 0; }
+.st-preview { margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
+.st-sub { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.st-pre { margin: 8px 0 0; padding: 10px 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; line-height: 1.5; background: var(--panel-2); border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+.st-pre:empty { display: none; }
+.st-pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-line:empty, .st-note:empty, .st-label:empty { display: none; }
+.st-input[type="password"] { letter-spacing: 0.08em; }
+.st-select, .st-input { color-scheme: dark; }
+
+/* Appearance: set only by the Settings page, on .shell, while this tab stays open. Large text zooms the whole frame; compact rows shorten every table row (the 44 px controls stay 44 px). */
+.shell.look-large { zoom: 1.15; }
+.shell.look-compact .table-box th, .shell.look-compact .table-box td { height: 24px; min-height: 24px; }
+.st-fields .st-wide { grid-column: 1 / -1; }
+.st-field .st-note { margin: 0; color: var(--warning); }
+
+/* the Tools and Read-only cards: blocks that wrap, the pre-market result as a list of steps (a word and a mark, not a colour alone), and the read-only rows. Nothing scrolls sideways; long engine words wrap. */
+.st-block { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); min-width: 0; }
+.st-block:first-of-type { margin-top: 8px; }
+.st-block .st-fields { margin: 4px 0 0; }
+.st-result { margin: 10px 0 0; min-width: 0; }
+.st-result .st-line, .st-result .st-note, .st-result .st-why { margin: 6px 0 0; }
+.st-strong { font-weight: 600; }
+.st-line[data-tone="loss"], .st-note[data-tone="loss"] { color: var(--loss); }
+.st-line[data-tone="warning"] { color: var(--warning); }
+.st-line[data-tone="profit"] { color: var(--profit); }
+.st-steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 6px; }
+.st-steps:empty { display: none; }
+.st-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 10px; min-width: 0; border: 1px solid var(--edge); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.st-step[data-tone="loss"] { border-color: var(--loss); }
+.st-step-name { font-weight: 600; }
+.st-step-word { font-size: 12px; font-weight: 600; }
+.st-step-word::before { content: "\2022\00a0"; }
+.st-step[data-tone="profit"] .st-step-word { color: var(--profit); }
+.st-step[data-tone="profit"] .st-step-word::before { content: "\2713\00a0"; }
+.st-step[data-tone="loss"] .st-step-word { color: var(--loss); }
+.st-step[data-tone="loss"] .st-step-word::before { content: "\2717\00a0"; }
+.st-step-detail { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.st-step-detail:empty { display: none; }
+.st-ro { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; }
+.st-ro-row { padding: 10px 12px; min-width: 0; border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+.st-ro-row p { margin: 0 0 4px; line-height: 1.4; overflow-wrap: anywhere; }
+.st-ro-row p:last-child { margin-bottom: 0; }
+.st-conn { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.st-conn li { padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.st-conn:empty, .st-ro:empty { display: none; }
+[data-section="st-readonly"] .st-sub { margin: 16px 0 0; }

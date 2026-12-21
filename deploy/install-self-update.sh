@@ -4,10 +4,15 @@
 #   sudo bash deploy/install-self-update.sh
 #
 # It installs three things and changes nothing else:
-#   1. /etc/sudoers.d/trading-agent-update: the "agent" user may restart the agent's own three services and start the
-#      update unit (for /update on Telegram), and only that.
+#   1. /etc/sudoers.d/trading-agent-update: the "agent" user may restart the agent's own services (the watch, the dashboard
+#      and the three phone services) and start the update unit (for /update on Telegram), and only that.
 #   2. /etc/systemd/system/trading-agent-update.service and .timer (the update runs as "agent", every 15 minutes).
 #   3. It starts the timer, then shows what an update would do right now (a dry run: nothing is changed).
+#
+# The phone services (app-api, app-actions, app-bridge) are restarted by an update only if they are enabled or running; an update
+# never enables one. Restarting trading-agent-app-bridge can take up to 270 seconds (TimeoutStopSec in its unit: it finishes an
+# approval that is in flight before it stops). The update unit allows 1800 seconds and the updater waits BUY_TIMEOUT_S + 210
+# seconds (330 at the default; self_update.BRIDGE_EXTRA_S) for that one restart, so a slow restart is not taken for a failure.
 #
 # Safe to run again after an update changed these files. To stop updates: sudo systemctl disable --now trading-agent-update.timer
 set -euo pipefail
@@ -29,7 +34,7 @@ main() {
 # Installed by deploy/install-self-update.sh. The trading agent's self-update runs as "agent" and may restart the
 # agent's own services; the Telegram bot's /update may start the update unit. Nothing else: no other command, no other
 # service, no shell.
-agent ALL=(root) NOPASSWD: /usr/bin/systemctl restart trading-agent-watch, /usr/bin/systemctl restart trading-agent-dashboard, /usr/bin/systemctl restart trading-agent-app-api, /usr/bin/systemctl start --no-block trading-agent-update.service
+agent ALL=(root) NOPASSWD: /usr/bin/systemctl restart trading-agent-watch, /usr/bin/systemctl restart trading-agent-dashboard, /usr/bin/systemctl restart trading-agent-app-api, /usr/bin/systemctl restart trading-agent-app-actions, /usr/bin/systemctl restart trading-agent-app-bridge, /usr/bin/systemctl start --no-block trading-agent-update.service
 RULE
   visudo -cf "$tmp" >/dev/null      # a broken sudoers file can lock sudo for everyone: check it before it goes in
   install -o root -g root -m 0440 "$tmp" "$rule"

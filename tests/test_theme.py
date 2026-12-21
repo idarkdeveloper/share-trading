@@ -290,3 +290,11 @@ def test_touch_screens_get_44px_for_the_chips_summaries_and_checkbox_rows():
     for sel in (".needs-chip", ".since-chip", "a.sc-open", "#ks-word", ".apr-settings summary", ".inline-check", ".plrow .sym"):
         assert sel in block, sel
     assert block.count("min-height: 44px") >= 4
+
+
+@pytest.mark.parametrize("name", ["index.html", "replay.html", "screener.html"])
+def test_no_element_has_two_class_attributes(name):
+    """A second class attribute is ignored by the browser: the style it was meant to give never shows."""
+    text = (UI / name).read_text(encoding="utf-8")
+    found = [m.group(0)[:90] for m in re.finditer(r'<[a-zA-Z][^<>]*?\bclass="[^"]*"[^<>]*?\bclass="[^"]*"[^<>]*>', text)]
+    assert not found, found

@@ -22,8 +22,10 @@ on Update now within 2 minutes (a one-time nonce, same chat and person) asks for
 this process: it is handed to the server's own update unit (self_update.request_update), because restarting the watch would
 stop it half way.
 
-There is no path to a live order: every call goes to the Demo app, whose settings force GROWW_LIVE_ORDERS off and whose
-broker must be the practice account (checked again before each order), whatever GROWW_LIVE_ORDERS says. Read commands
+Typed commands have no path to a live order: every typed call goes to the Demo app, whose settings force GROWW_LIVE_ORDERS off
+and whose broker must be the practice account (checked again before each order), whatever GROWW_LIVE_ORDERS says. The one path
+to a real order from the chat is a live offer the agent sends here: its Review and Place buttons go to the live approvals, which
+place it only when real orders are enabled and automatic trading is off (live_approval, live_offers). Read commands
 follow the dashboard's Groww market-hours rules and never force a Groww login. Replies are HTML-escaped and kept under
 Telegram's 4096 characters; 20 commands a minute at most. The bot token is never logged.
 """
@@ -63,8 +65,11 @@ RATE_PER_MIN = 20
 POLL_TIMEOUT_S = 25
 LIMIT = 4000               # Telegram allows 4096 characters per message
 BACKOFF_S = (5, 15, 60)
+STATUS_REAL_OFFERS = "Telegram: typed commands are practice only. Real orders offered here can be placed with Review and Place."
+STATUS_NO_REAL_OFFERS = "Telegram: typed commands are practice only. No real order can be placed here now."
 
-HELP = ("<b>Commands</b> (practice account only; nothing here places a live order). "
+HELP = ("<b>Commands</b>. The typed /buy and /sell commands use the practice account only. When real orders are enabled, a real order the "
+        "agent offers you here can be placed with its Review and Place buttons. "
         "Use the company's name or its NSE code: <i>tata steel</i> or <i>TATASTEEL</i>.\n"
         "/lookup NAME: price, momentum, 200-day average, stop, news and what it means\n"
         "/chart NAME: 3 months of daily candles with the 20/50-day EMAs, your cost and stop\n"
@@ -454,12 +459,13 @@ class CommandBot:
 
     def cmd_status(self, args: list[str]) -> None:
         from . import day_brake, killswitch
+        from .live_approval import effective_mode   # the condition the chat's Review and Place buttons are built from (_offer_tap)
         s = self.settings
         live = bool(s.groww_live_orders and s.use_groww)
         lines = [f"<b>Status</b> · {datetime.now(IST):%d %b %H:%M} IST",
                  ("LIVE · real Groww account · live orders ON (the agent/watch can trade)" if live
                   else "LIVE · your real Groww account · live orders OFF"),
-                 "Telegram commands: practice account only (never live orders).",
+                 STATUS_REAL_OFFERS if effective_mode(s) == "live" and not getattr(s, "auto_trade", False) else STATUS_NO_REAL_OFFERS,
                  e(killswitch.reason(s.state_dir) or "Kill switch: not halted."),
                  e(day_brake.reason(s.state_dir) or "Day brake: off.")]
         self.reply("\n".join(lines))
@@ -945,13 +951,40 @@ class CommandBot:
                 try:
                     ap.approve(oid, "telegram")   # the result (placed, filled, refused by the broker) is sent by the approvals
                 except Refused as r:
-                    self.reply(f"Not placed: {e(r)}")
+                    from .live_offers import UNKNOWN_SENTENCE
+                    # a second press on an offer whose outcome is not known: say that, never "Not placed"
+                    if str(r) == UNKNOWN_SENTENCE:
+                        self.reply(e(r))
+                    elif str(r).startswith("This offer is already executing"):   # a second press while the first is being placed
+                        self.reply("This offer is being placed right now. Wait for its result; nothing more was sent.")
+                    elif str(r).startswith("This offer is already placed"):
+                        self.reply("This offer's order is placed and open at Groww; nothing more was sent.")
+                    else:
+                        self.reply(f"Not placed: {e(r)}")
                 except Exception as ex:  # noqa: BLE001
                     log.exception("approved order failed")
-                    self.reply(f"Not placed: {e(type(ex).__name__)}: {e(str(ex)[:200])}")
+                    self.reply(self._after_exception(ap, oid, ex))
             self.spawn(run)
             return
         self._answer(cid, "Unknown button.")
+
+    @staticmethod
+    def _after_exception(ap: Any, oid: str, ex: Exception) -> str:
+        """What to say when ``approve`` raised something that is not a refusal. Only an offer still ``pending`` was never claimed, so only
+        then is "Not placed" true. Once it was claimed the order may have reached Groww: say that, never "Not placed"."""
+        name = e(type(ex).__name__)
+        try:
+            offer = ap.book.get(oid)
+        except Exception:  # noqa: BLE001 - not even readable: not known either
+            offer = {"status": "unknown", "code": oid[:4].upper()}
+        if offer is None or offer.get("status") == "pending":
+            return f"Not placed: {name}: {e(str(ex)[:200])}"
+        code = e(offer.get("code") or oid[:4].upper())
+        if offer.get("status") == "executing":   # the order was sent and the engine then could not write the result
+            ref = e(offer.get("reference") or "AP-" + str(oid).upper())
+            return (f"Offer #{code} ({name}): the order was sent to Groww but the engine could not record it. It is still counted. "
+                    f"Check Groww now (reference {ref}).")
+        return f"Outcome not known for offer #{code} ({name}). The order may have reached Groww. Check Groww now."
 
     @staticmethod
     def _review_text(r: dict[str, Any]) -> str:
@@ -998,7 +1031,7 @@ class CommandBot:
         from .ui import Busy, FilterWarning
         app = self.practice
         if not isinstance(getattr(app, "broker", None), LocalPaperBroker) or getattr(app.settings, "groww_live_orders", False):
-            return "Refused: Telegram places practice orders only, and the practice account is not available."
+            return "Refused: typed /buy and /sell place practice orders only, and the practice account is not available."
         try:
             o = app.paper_order(p["symbol"], p["side"], notional=p.get("amount"), qty=p.get("qty"))
         except FilterWarning as ex:
@@ -1093,5 +1126,5 @@ def start(settings: Any, app_fn: Callable[[], Any] | None = None) -> threading.E
         except Exception:  # noqa: BLE001
             log.exception("telegram commands stopped")
     threading.Thread(target=run, daemon=True, name="telegram-commands").start()
-    log.info("Telegram commands on: answering chat %s (practice orders only)", settings.telegram_chat_id)
+    log.info("Telegram commands on: answering your private chat (typed /buy and /sell are practice only)")
     return stop

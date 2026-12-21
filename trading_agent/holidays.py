@@ -109,3 +109,25 @@ class NSEHolidays:
             return {"date": d.isoformat(), "open": False, "reason": "weekend", "holiday": name}
         return {"date": d.isoformat(), "open": name is None, "reason": "holiday" if name else None,
                 "holiday": name, "warning": self.error}
+
+
+KNOWN_TEXT = "the saved NSE holiday list was read."
+UNKNOWN_TEXT = "weekdays only: the saved NSE holiday list is missing or could not be read."
+
+
+def list_known(holidays: Any | None, cache_dir: Path | str | None = None) -> dict[str, Any]:
+    """Reporting only (the freshness and the health reads): was the saved NSE holiday list readable, so that "NSE is open" is a fact and not a weekday guess?
+    Looks at the list already loaded in ``holidays`` (when it is one) and otherwise at the saved file in ``cache_dir`` (or the object's own); never fetches, never
+    writes, never changes what ``peek_trading_day`` answers. A list counts as read only when it is a non-empty mapping of days; a missing file, damaged text,
+    ``null``, a number, a list or an empty list are all "not known" (weekdays only), the same cases that make the report calendar count weekdays."""
+    days = getattr(holidays, "_days", None) if holidays is not None else None
+    if days is None:
+        folder = getattr(holidays, "cache_dir", None) or cache_dir
+        try:
+            path = Path(folder) / "nse_holidays.json" if folder else None
+            days = json.loads(path.read_text(encoding="utf-8")) if path is not None and path.exists() else None
+        except (OSError, ValueError):
+            days = None
+    known = isinstance(days, dict) and len(days) > 0
+    return {"known": known, "text": KNOWN_TEXT if known else UNKNOWN_TEXT}
+

@@ -15,7 +15,7 @@ from datetime import date, datetime
 from typing import Any
 
 from .digest import WARN_TEXT, inr, num, num_intl, pct_text
-from .digest_render import DELAYED, FOOTER, STOP_RULE, _breached, _e, _flags, _meta_line, _plural
+from .digest_render import DELAYED, FOOTER, STOP_RULE, _breached, _e, _flags, _meta_line, _plural, _premarket_is_a_problem
 from .digest_rules import short_name
 
 FONT = "font-family:Arial,Helvetica,sans-serif;"
@@ -413,7 +413,7 @@ def to_html(d: dict[str, Any], summary: str | None = None, writer: str = "none")
     saved = next((n for n in watch.get("notes", []) if str(n).startswith("Using ")), None)
     extra = ""
     if pm:   # the pre-market canary result, first thing under the headline
-        bad = "FAILED" in str(pm)
+        bad = _premarket_is_a_problem(pm)
         extra += (f'<div style="margin-top:10px;padding:8px 12px;border-radius:8px;font-size:13px;line-height:19px;'
                   f'color:{BAD if bad else INK};background:{"#fbeaea" if bad else SHORT_BG}">{_e(pm)}</div>')
     if saved:

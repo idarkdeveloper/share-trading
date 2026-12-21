@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 from typing import Any
@@ -55,16 +56,63 @@ def result_of(exc: BaseException | None) -> str:
     return "network error"
 
 
-def record(path: Path, now: datetime, host: str, result: str) -> None:
-    """Append one request to the log. Never raises: a full disk must not cost the token itself."""
+class LoginLogUnreadable(OSError):
+    """The login log exists but cannot be opened or read (a folder, permission denied, ...). The token code treats it like a log
+    that is not UTF-8: no request goes out (a request that cannot be counted is not sent)."""
+
+
+class LoginLogUnwritable(OSError):
+    """A request could not be counted (the log cannot be written now, or could not be written for an earlier request in this process)."""
+
+
+_UNCOUNTED: set[str] = set()      # logs where a sent request could not be written down, in this process: no more requests go out
+_TRIM_FAILED: set[str] = set()    # logs that could not be trimmed the last time they were tried, in this process (the line itself was written)
+
+
+def process_state(path: Path) -> dict[str, Any]:
+    """What THIS process knows about the log at ``path`` (memory, not the file): ``uncounted`` is True once a request could not be
+    written down here, and then this process sends no more token requests until it is restarted; ``trim_failed`` is True when the last
+    trim of the log failed (every line is still there; the trim is tried again at the next request). Other processes (the watch, the
+    dashboard) each have their own state."""
+    key = str(path)
+    return {"uncounted": key in _UNCOUNTED, "trim_failed": key in _TRIM_FAILED}
+
+
+def record(path: Path, now: datetime, host: str, result: str) -> bool:
+    """Append one request to the log. Never raises (a full disk must not cost the token itself). False when it could not be
+    written: from then on this process sends no more token requests (``check_countable`` refuses), because an uncounted request
+    would let the day's count drift under the real one. A failed trim after the line was written is not that: it is reported in
+    ``process_state`` and tried again next time, and the request stays counted."""
     line = json.dumps({"at": now.astimezone(IST).isoformat(timespec="seconds"), "host": host or "laptop", "result": result})
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
-        _trim(path)
     except (OSError, ValueError):
+        _UNCOUNTED.add(str(path))
         log.warning("Could not write the Groww login log %s", path)
+        return False
+    try:   # its own step: the line is in the log by now, so a trim that fails must not make the request look uncounted
+        _trim(path)
+        _TRIM_FAILED.discard(str(path))
+    except (OSError, ValueError) as e:
+        _TRIM_FAILED.add(str(path))
+        log.warning("Could not trim the Groww login log %s (%s); every line is kept and the trim is tried again at the next request", path, type(e).__name__)
+    return True
+
+
+def check_countable(path: Path) -> None:
+    """Raise ``LoginLogUnwritable`` unless a request sent now could be counted: refused when an earlier request in this process could
+    not be written down, and when the log cannot be opened for appending (a folder, permission denied, no folder to put it in).
+    (A disk that fills up between this check and the write is caught by ``record``: that one request is uncounted, and no further one is sent.)"""
+    if str(path) in _UNCOUNTED:
+        raise LoginLogUnwritable("an earlier login request could not be written to the login log")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8"):
+            pass
+    except (OSError, ValueError) as e:
+        raise LoginLogUnwritable(f"the login log cannot be written ({type(e).__name__})") from None
 
 
 def _trim(path: Path) -> None:
@@ -78,21 +126,52 @@ def _trim(path: Path) -> None:
 
 
 def read(path: Path) -> list[dict[str, Any]]:
-    """Every readable entry, oldest first (unreadable lines are skipped)."""
+    """Every readable entry, oldest first (unreadable lines are skipped). A log that does not exist is no entries. A log that exists but
+    cannot be opened (a folder, permission denied) raises ``LoginLogUnreadable``, and one that is not UTF-8 raises UnicodeDecodeError:
+    the daily stop counts with this, and a log it cannot count must stop the token code, never read as zero."""
     try:
         raw = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    except FileNotFoundError:
         return []
+    except OSError as err:
+        raise LoginLogUnreadable(f"the login log cannot be read ({type(err).__name__})") from None
     out = []
     for ln in raw:
         try:
             e = json.loads(ln)
             at = datetime.fromisoformat(str(e["at"]))
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             continue
         out.append({"at": (at if at.tzinfo else at.replace(tzinfo=IST)).astimezone(IST), "host": str(e.get("host") or ""),
                     "result": str(e.get("result") or "")})
     return out
+
+
+def read_checked(path: Path) -> tuple[list[dict[str, Any]], bool, int]:
+    """(entries, unreadable, skipped_lines) for the health page. ``unreadable`` is True when the log exists but cannot be
+    opened or decoded (a folder, not UTF-8): the entries are then empty and mean nothing. A file that does not exist is
+    no requests yet, not unreadable. ``skipped_lines`` counts the non-blank lines that are not an entry. ``read`` (which
+    the daily stop counts with) raises on a log it cannot decode or open, so no request goes out."""
+    try:
+        raw = path.read_bytes().decode("utf-8")
+    except OSError:
+        return [], os.path.lexists(path), 0
+    except ValueError:
+        return [], True, 0
+    out = []
+    skipped = 0
+    for ln in raw.splitlines():
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+            at = datetime.fromisoformat(str(e["at"]))
+        except (ValueError, KeyError, TypeError, RecursionError):
+            skipped += 1
+            continue
+        out.append({"at": (at if at.tzinfo else at.replace(tzinfo=IST)).astimezone(IST), "host": str(e.get("host") or ""),
+                    "result": str(e.get("result") or "")})
+    return out, False, skipped
 
 
 def sent_today(path: Path, now: datetime) -> int:
@@ -110,15 +189,16 @@ def level(sent: int) -> str:
 
 
 def summary(path: Path, now: datetime) -> dict[str, Any]:
-    """Today's counts (since 06:00 IST), the level, and the last 10 requests (newest first)."""
+    """Today's counts (since 06:00 IST), the level, and the last 10 requests (newest first). ``unreadable`` is True when the
+    log exists but cannot be read (the counts are then zero and mean nothing); ``skipped_lines`` counts lines that are no entry."""
     start = day_start(now)
-    entries = read(path)
+    entries, unreadable, skipped = read_checked(path)
     today = [e for e in entries if e["at"] >= start]
     sent = len(today)
     ok = sum(1 for e in today if e["result"] == "ok")
     refused = sum(1 for e in today if e["result"] == "refused-429")
     return {"since": start.isoformat(timespec="minutes"), "sent": sent, "ok": ok, "refused": refused,
             "errors": sent - ok - refused, "limit": LIMIT, "warn_at": WARN_AT, "red_at": RED_AT, "stop_at": STOP_AT,
-            "level": level(sent), "resets_at": (start + timedelta(days=1)).isoformat(timespec="minutes"),
+            "level": level(sent), "unreadable": unreadable, "skipped_lines": skipped, "resets_at": (start + timedelta(days=1)).isoformat(timespec="minutes"),
             "last": [{"at": e["at"].isoformat(timespec="seconds"), "host": e["host"], "result": e["result"]}
                      for e in reversed(entries[-10:])]}

@@ -259,6 +259,142 @@ def cmd_orders(args: argparse.Namespace) -> int:
     return 0
 
 
+def _audit_offer_outcome(state_dir: Path, line: str) -> None:
+    """One line per owner action on an order of unknown outcome. No keys, no amounts."""
+    from datetime import datetime, timezone
+    try:
+        with open(Path(state_dir) / "offer_outcome.log", "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} {line}\n")
+    except OSError:
+        print("(the audit line could not be written)", file=sys.stderr)
+
+
+def cmd_offer_outcome(args: argparse.Namespace) -> int:
+    """The owner's command for a real approved order whose outcome is not known, or that was placed and is still open: look it up
+    now (read-only toward Groww; it writes the look-up count and any result it finds into the offers file), and, if Groww does not
+    have it and you have checked the Groww app, mark it not placed; or, if it was placed and no look-up can show it, record that it
+    was. ``--list`` shows what is outstanding. Server command line only: no dashboard, phone or Telegram route reaches it."""
+    from .live_approval import approvals_for
+    from .live_offers import OffersUnreadable, Refused
+    settings = _settings(args)
+    ap = approvals_for(settings, mode="live")
+    if ap is None:
+        print("Live approvals are not available.")
+        return 1
+    try:
+        every = list(ap.book.load()["offers"].values())
+    except OffersUnreadable as e:
+        print(f"{e} (nothing was done)")
+        return 1
+    if args.list:
+        out = [o for o in every if o["mode"] == "live" and o["status"] in ("unknown", "placed", "executing")]
+        print("The approvals file reads fine.")
+        from datetime import datetime as _dt
+        from .live_offers import STUCK_AFTER_S, _parse
+        now = _dt.now(ap.deps.now().tzinfo)
+        for o in sorted(out, key=lambda x: x["created_at"]):
+            age = ""
+            if o["status"] == "executing":
+                at = _parse(o.get("approved_at"))
+                if at is None or at.tzinfo is None:
+                    age = ", being placed (no usable claim time: --stuck will refuse)"
+                else:
+                    secs = (ap.deps.now() - at).total_seconds()
+                    age = (f", being placed for {int(secs // 60)} minutes: " + ("old enough for --stuck" if secs > STUCK_AFTER_S else "younger than 15 minutes"))
+            print(f"#{o['code']} ({o['id']}) {o['status']}: {str(o['side']).upper()} {o['qty']} {o['symbol']} (ref "
+                  f"{o.get('reference') or 'AP-' + str(o['id']).upper()}), filled {float(o.get('filled') or 0):g}{age}")
+        del now
+        print(f"{len(out)} live offer(s) unknown, placed or executing." + ("" if out else " Nothing needs resolving before a rollback."))
+        return 0
+    if not args.offer:
+        print("Give the offer's code or id (or --list). Nothing was done.")
+        return 1
+    key = str(args.offer).strip()
+    low = key.lower()
+    if args.stuck:
+        pick = [o for o in every if o["mode"] == "live" and (o["id"] == low or str(o["code"]).lower() == low)]
+        if len(pick) != 1:
+            print(f"{'No offer' if not pick else str(len(pick)) + ' offers'} with code or id {key} (nothing was done)." if len(pick) != 1 else "")
+            return 1
+        try:
+            done = ap.mark_stuck(pick[0]["id"], "cli")
+        except Refused as e:
+            print(f"Offer #{pick[0]['code']}: {e}")
+            _audit_offer_outcome(settings.state_dir, f"offer {pick[0]['code']} stuck: refused")
+            return 1
+        print(f"Offer #{done['code']} moved from 'being placed' to 'outcome not known'. It keeps counting against the budget and blocking its "
+              "stock and side. The engine now looks it up at Groww by its reference (the watch does it about once a minute); check the "
+              "Groww app too, then see `offer-outcome <code>`, `--not-placed` and `--placed`. Nothing was sent to Groww.")
+        _audit_offer_outcome(settings.state_dir, f"offer {done['code']} marked outcome not known (stuck)")
+        return 0
+    hits = [o for o in every
+            if o["mode"] == "live" and o["status"] in ("unknown", "placed") and (o["id"] == low or str(o["code"]).lower() == low)]
+    if not hits:
+        print(f"No offer with code or id {key} has an unknown outcome or is placed and open (nothing was done).")
+        return 1
+    if len(hits) > 1:
+        print(f"{len(hits)} offers have code {key}: use the 12-character id (nothing was done).")
+        return 1
+    o = hits[0]
+    oid, code, was = o["id"], o["code"], o["status"]
+    placed_args = args.placed
+    if was == "placed":
+        ap.reconcile_placed(force=True, only=oid)      # always read first: Groww's own answer beats ours
+    else:
+        ap.resolve_unknown(force=True, only=oid)
+    cur = ap.book.get(oid) or o
+    if cur["status"] != was:
+        print(f"Offer #{code}: {cur['status']} (found at Groww by this look-up). {cur.get('error') or ''}".rstrip())
+        _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: now {cur['status']}")
+        return 0
+    res = ap.results.get(oid) or {"kind": "none", "detail": ""}
+    kind = res["kind"]
+    if kind == "not_found":
+        print(f"Offer #{code}: Groww has no order with reference {cur.get('reference') or '?'} (look-ups so far: "
+              f"{cur.get('lookups', 0)}). Still outcome not known.")
+    elif kind == "open":
+        print(f"Offer #{code}: Groww shows the order as {res['detail']}: it is still open. It stays counted. Cancel it in the "
+              "Groww app if you do not want it.")
+        if args.not_placed:   # an answer Groww gave is never overridden, with or without --without-lookup
+            print("Nothing was changed: Groww has this order, so it cannot be marked not placed.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} refused: groww shows it open")
+            return 1
+    elif kind == "none" and was == "placed":
+        print(f"Offer #{code}: the order was read; Groww shows nothing new yet. It stays counted.")
+    else:
+        if kind == "error":
+            print(f"Offer #{code}: The look-up failed ({res['detail']}): Groww's answer is not known. "
+                  "Check the Groww app before marking.")
+        elif kind == "mismatch":
+            print(f"Offer #{code}: Groww returned an order that does not match this offer ({res['detail']}). "
+                  "Check the Groww app before marking.")
+        else:
+            print(f"Offer #{code}: The look-up gave no usable answer ({res['detail'] or 'none was made'}): Groww's answer is "
+                  "not known. Check the Groww app before marking.")
+        if (args.not_placed or placed_args) and not args.without_lookup:
+            print("Nothing was changed. If you have checked the Groww app yourself, run the command again with --without-lookup.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} refused: no usable look-up")
+            return 1
+    if (args.not_placed or placed_args) and args.without_lookup and kind in ("error", "mismatch", "incomplete", "none"):
+        print("Nothing was checked at Groww for this order: you said you checked the Groww app yourself (--without-lookup).")
+    try:
+        if args.not_placed:
+            done = ap.mark_not_placed(oid, "cli")
+            print(f"Offer #{code} marked NOT placed. Its budget is free again. (status {done['status']})")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} marked not placed")
+        elif placed_args:
+            done = ap.mark_placed(oid, placed_args[0], placed_args[1], "cli", price_checked=bool(args.price_checked))
+            print(f"Offer #{code} recorded as placed by you (status {done['status']}). Nothing was sent to Groww.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} recorded as placed")
+        else:
+            _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: still {was}")
+    except Refused as e:
+        print(f"Nothing was changed: {e}")
+        _audit_offer_outcome(settings.state_dir, f"offer {code} refused")
+        return 1
+    return 0
+
+
 def cmd_fundamentals_history(args: argparse.Namespace) -> int:
     """Download and cache NSE quarterly results (XBRL) for every stock in a universe."""
     from datetime import date, timedelta
@@ -619,7 +755,7 @@ def cmd_kill_switch(args: argparse.Namespace) -> int:
 # Under HALT the CLI refuses everything (exit 1) except the switch itself, the dashboard (its order routes refuse),
 # the watch (it idles, so systemd / Docker do not restart it in a loop) and offline commands that cannot trade or
 # reach Groww.
-HALT_ALLOWED = {"telegram-preview", "kill-switch", "app-device", "app-api", "ui", "watch", "history", "backtest", "momentum", "news", "screen", "scorecard",
+HALT_ALLOWED = {"telegram-preview", "kill-switch", "app-device", "app-api", "app-actions", "app-bridge", "ui", "watch", "history", "backtest", "momentum", "news", "screen", "scorecard",
                 "factor-backtest", "fundamentals-history", "index-history", "signal-lab", "costs", "replay",
                 "market-data", "insider-history", "research-gap", "research-stops", "research-portfolio",
                 "research-pead", "research-coffee-can", "research-barrier", "research-cpcv", "research-meta",
@@ -649,11 +785,101 @@ def _device_error(e: Exception) -> str:
     return str(e)
 
 
+_PAIR_WARNING = "Anyone who can see this code can pair as this device. Show it only to your own phone."
+_PAIR_MINUTES = "Pair within 10 minutes."
+
+
+def _server_url(text: str) -> str | None:
+    """The address the phone will call, or None when it is not a plain http(s) address with a host (no userinfo,
+    query, fragment, spaces or odd characters; 200 characters at most)."""
+    from urllib.parse import urlsplit
+    if not (0 < len(text) <= 200 and text.isascii() and text.isprintable() and " " not in text):
+        return None
+    try:
+        parts = urlsplit(text)
+        parts.port   # noqa: B018 - raises ValueError for a bad port
+    except ValueError:
+        return None
+    if (parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc
+            or "?" in text or "#" in text):
+        return None
+    return parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower()).geturl()
+
+
+TAILNET_WARNING = "The phone app only connects to a Tailscale address such as http://100.x.y.z:8789."
+
+
+def _tailnet_url(url: str) -> bool:
+    """True for ``http://`` to a literal address inside 100.64.0.0/10 or fd7a:115c:a1e0::/48: the only form the app accepts."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    try:
+        ip = ipaddress.ip_address(parts.hostname or "")
+    except ValueError:
+        return False
+    nets = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+    return parts.scheme == "http" and any(ip.version == n.version and ip in n for n in nets)
+
+
+API_PORT = 8788       # the read service
+ACTIONS_PORT = 8789   # the actions service (what ``--server`` names)
+_ADDRESS_HELP = ("must be an http or https address with a host and nothing else, 200 characters at most "
+                 "(for example http://100.101.102.103:%d)")
+
+
+def _derived_api_url(server: str) -> str:
+    """The read service's address taken from the actions address: the same scheme, host and path, with port 8788."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(server)
+    host = parts.hostname or ""
+    return parts._replace(netloc=f"[{host}]:{API_PORT}" if ":" in host else f"{host}:{API_PORT}").geturl()
+
+
+def _pairing_addresses(args: argparse.Namespace) -> tuple[tuple[str, str] | None, int]:
+    """(``(server, api)`` or None when no link is wanted, exit code). Prints its own one-line refusals. ``--server`` is the
+    actions service; ``--api`` is the read service and, left out, is taken from ``--server`` (port 8788). Both are checked
+    alike, and a pair of addresses that is not Tailscale-shaped gets one warning line."""
+    if args.server is None:
+        if args.api is not None:
+            print("--api needs --server (the pairing link carries both addresses)", file=sys.stderr)
+            return None, 1
+        return None, 0
+    server = _server_url(args.server)
+    if server is None:
+        print("--server " + _ADDRESS_HELP % ACTIONS_PORT, file=sys.stderr)
+        return None, 1
+    api = _derived_api_url(server) if args.api is None else _server_url(args.api)
+    if api is None:
+        print("--api " + _ADDRESS_HELP % API_PORT, file=sys.stderr)
+        return None, 1
+    if not (_tailnet_url(server) and _tailnet_url(api)):
+        print(TAILNET_WARNING, file=sys.stderr)
+    return (server, api), 0
+
+
+def _print_pairing_code(name: str, secret: str, server: str, api: str) -> None:
+    from urllib.parse import urlencode
+    link = "idev25://pair?" + urlencode({"name": name, "secret": secret, "server": server, "api": api})
+    print(_PAIR_WARNING)
+    try:
+        import segno
+    except ImportError:
+        print(f"{link}\n\n(The code for the camera needs `pip install segno`; until then, open this link on the phone.)")
+    else:
+        segno.make(link).terminal(compact=True)
+    print(_PAIR_MINUTES)
+
+
 def cmd_app_device(args: argparse.Namespace) -> int:
-    """Owner-only: manage the phone app's device secrets. Offline; reads no .env (hence --state-dir)."""
+    """Owner-only: manage the phone app's device secrets and keys. Offline; reads no .env (hence --state-dir)."""
+    from datetime import datetime, timezone
     from . import app_auth
     state_dir = Path(args.state_dir)
     if args.action == "add":
+        addresses, code = _pairing_addresses(args)
+        if code:
+            return code
         try:
             secret = app_auth.add_device(state_dir, args.name)
         except (ValueError, RuntimeError, OSError) as e:
@@ -661,10 +887,47 @@ def cmd_app_device(args: argparse.Namespace) -> int:
             return 1
         print(f"Device {args.name!r} added. Its secret (enter it in the app):\n\n  {secret}\n\n"
               "Copy it now; it is not shown again.")
+        if addresses is not None:
+            print()
+            _print_pairing_code(args.name, secret, *addresses)
+        else:
+            print(_PAIR_MINUTES)
         return 0
     if args.action == "list":
         for d in app_auth.list_devices(state_dir):
-            print(f"{d['name']}  (added {d['created']})")
+            print(f"{d['name']}  (added {d['created']})  {_key_text(d['pubkey'], d['confirmed'])}")
+        return 0
+    if args.action == "confirm":
+        from . import app_keys
+        try:
+            answer = app_auth.confirm_key(state_dir, args.name, "".join(args.fingerprint), app_keys.fingerprint)
+        except (RuntimeError, OSError) as e:
+            print(_device_error(e), file=sys.stderr)
+            return 1
+        if answer != "confirmed":
+            print(f"not confirmed: {answer}", file=sys.stderr)
+            return 1
+        print(f"Device {args.name!r}: key confirmed. This phone can now approve orders (when approvals are on).")
+        return 0
+    if args.action == "pair-again":
+        addresses, code = _pairing_addresses(args)
+        if code:
+            return code
+        try:
+            new_secret = app_auth.reopen_pairing(state_dir, args.name, datetime.now(timezone.utc))
+        except (RuntimeError, OSError) as e:
+            print(_device_error(e), file=sys.stderr)
+            return 1
+        if new_secret is None:
+            print(f"no device named {args.name!r}", file=sys.stderr)
+            return 1
+        print(f"Device {args.name!r}: its key is cleared and pairing is open again. It has a NEW secret (enter it in the "
+              f"app); the old one has stopped working at once:\n\n  {new_secret}\n\nCopy it now; it is not shown again.")
+        if addresses is not None:
+            print()
+            _print_pairing_code(args.name, new_secret, *addresses)
+        else:
+            print(_PAIR_MINUTES)
         return 0
     if not args.name and not args.all:
         print("revoke needs a NAME or --all", file=sys.stderr)
@@ -678,10 +941,38 @@ def cmd_app_device(args: argparse.Namespace) -> int:
     return 0 if n else 1
 
 
+def _key_text(pubkey: str | None, confirmed: bool = False) -> str:
+    if pubkey is None:
+        return "no key yet"
+    try:
+        from . import app_keys
+        fingerprint = app_keys.fingerprint(pubkey)
+    except Exception:  # noqa: BLE001 - a stored key that does not parse (or no crypto library) must not stop the list
+        return "key unreadable"
+    state = "confirmed" if confirmed else "NOT confirmed: cannot approve"
+    return f"key {fingerprint} ({state}) (compare with the phone; confirm only with the code from the phone's screen)"
+
+
 def cmd_app_api(args: argparse.Namespace) -> int:
     """The read-only phone app API (the service runs ``python -m trading_agent.app_api``; this is the same code)."""
     from . import app_api
     return app_api.run(args)
+
+
+def cmd_app_actions(args: argparse.Namespace) -> int:
+    """The phone's actions API (the service runs ``python -m trading_agent.app_actions``; this is the same code)."""
+    from . import app_actions
+    return app_actions.run(args)
+
+
+def cmd_app_bridge(args: argparse.Namespace) -> int:
+    """The phone's bridge: carries out its stop, review, approve, reject, pair and look-up requests through the engine. It
+    runs under the kill switch too (it then only reads and writes files; stop and reject still work, approve is refused
+    by the engine). No web server is started."""
+    from . import app_bridge
+    settings = _settings(args)
+    status = app_bridge.build(settings, dotenv=Path(".env")).run_forever()
+    return status if isinstance(status, int) else 0   # 75: the settings file changed, the service manager starts it again
 
 
 def cmd_history(args: argparse.Namespace) -> int:
@@ -2374,7 +2665,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--force", action="store_true", help="run Claude even with no new trades")
         sp.add_argument("--dry-run", action="store_true", help="fetch & diff only; don't call Claude")
         sp.add_argument("--demo", action="store_true", help="use bundled sample trades/prices")
-        sp.add_argument("--auto-trade", action="store_true", help="allow PAPER orders this run")
+        sp.add_argument("--auto-trade", action="store_true", help="let the agent place orders by itself: practice orders normally, REAL Groww orders when GROWW_LIVE_ORDERS is on (this run)")
         sp.add_argument("--json", action="store_true", help="also print the result as JSON")
         sp.add_argument("--skip-holidays", action="store_true",
                         help="do nothing on NSE trading holidays (used by the scheduled routine)")
@@ -2402,6 +2693,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--refresh", action="store_true")
     sp.add_argument("--limit", type=int, default=30)
     sp.set_defaults(func=cmd_orders)
+    sp = sub.add_parser("offer-outcome", help="a real approved order whose outcome is not known: look it up now (read-only); "
+                                               "--not-placed or --placed QTY PRICE once you have checked the Groww app")
+    sp.add_argument("offer", nargs="?", help="the offer's 4-character code or 12-character id")
+    sp.add_argument("--list", action="store_true", help="list the live offers that are unknown, placed or executing (read-only)")
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--stuck", action="store_true",
+                   help="an offer 'being placed' for more than 15 minutes: mark its outcome not known (never talks to Groww)")
+    g.add_argument("--not-placed", action="store_true", help="Groww has no such order: free its budget (only if the look-up finds nothing)")
+    g.add_argument("--placed", nargs=2, type=float, metavar=("QTY", "PRICE"),
+                   help="it was placed and filled QTY at PRICE: record it (sends nothing to Groww)")
+    sp.add_argument("--without-lookup", action="store_true",
+                    help="mark it although this look-up could not tell (only after checking the Groww app yourself)")
+    sp.add_argument("--price-checked", action="store_true",
+                    help="with --placed: the price is more than 20%% from the offer's and you have checked it in the Groww app")
+    sp.set_defaults(func=cmd_offer_outcome)
     sp = sub.add_parser("funds", help="mutual funds, foreign funds and insurers in every stock's bulk/block deals (read-only)")
     sp.add_argument("--refresh", action="store_true", help="read the deal files now (else show what is stored)")
     sp.add_argument("--symbol", help="list one stock's institutional deals instead")
@@ -2582,11 +2888,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("resmom-paper", help="residual momentum's (variant E's) paper account (practice money only)")
     sp.add_argument("--run", action="store_true", help="do today's after-close run now (start, monthly rebalance, mark)")
     sp.set_defaults(func=cmd_resmom_paper)
-    sp = sub.add_parser("app-device", help="phone app: add / list / revoke device secrets (read-only access)")
+    sp = sub.add_parser("app-device", help="phone app: add / list / confirm / pair-again / revoke devices (secrets and keys)")
     sp.add_argument("--state-dir", default="state", help="the state folder (default: state)")
     asub = sp.add_subparsers(dest="action", required=True)
-    asub.add_parser("add", help="make a new device secret (shown once)").add_argument("name")
-    asub.add_parser("list", help="device names and dates (never secrets)")
+    ap = asub.add_parser("add", help="make a new device secret (shown once); with --server also a pairing code to scan")
+    ap.add_argument("name")
+    ap.add_argument("--server", help="the actions address the phone will use, e.g. http://100.101.102.103:8789 (your server's Tailscale address, `tailscale ip -4`, port 8789)")
+    ap.add_argument("--api", help="the read address the phone will use (default: the --server address on port 8788)")
+    asub.add_parser("list", help="device names, dates and key fingerprints (never secrets)")
+    cp = asub.add_parser("confirm", help="confirm a phone's key by typing the 16-character code its screen shows (it cannot approve before)")
+    cp.add_argument("name")
+    cp.add_argument("fingerprint", nargs="+", help="the code the phone's own screen shows after pairing, e.g. 3f9a 77c1 0b2e 55d0 (spaces and case do not matter)")
+    pp = asub.add_parser("pair-again", help="forget a device's key, give it a NEW secret and open pairing for 10 minutes")
+    pp.add_argument("name")
+    pp.add_argument("--server", help="the actions address the phone will use, e.g. http://100.101.102.103:8789 (your server's Tailscale address, `tailscale ip -4`, port 8789) (also prints the code to scan)")
+    pp.add_argument("--api", help="the read address the phone will use (default: the --server address on port 8788)")
     rp = asub.add_parser("revoke", help="stop a device (or --all) from logging in")
     rp.add_argument("name", nargs="?")
     rp.add_argument("--all", action="store_true")
@@ -2595,6 +2911,12 @@ def build_parser() -> argparse.ArgumentParser:
     from . import app_api
     app_api.add_arguments(sp)
     sp.set_defaults(func=cmd_app_api)
+    sp = sub.add_parser("app-actions", help="phone app: serve the actions API (six POST routes that only write request files)")
+    from . import app_actions
+    app_actions.add_arguments(sp)
+    sp.set_defaults(func=cmd_app_actions)
+    sub.add_parser("app-bridge", help="phone app: the bridge service (carries out the phone's requests through the engine)") \
+        .set_defaults(func=cmd_app_bridge)
     sp = sub.add_parser("top10-paper", help="variant B's (top 10) paper account (practice money only)")
     sp.add_argument("--run", action="store_true", help="do today's after-close run now (start, monthly rebalance, mark)")
     sp.set_defaults(func=cmd_top10_paper)
@@ -2690,7 +3012,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--every", type=int, default=60, help="seconds between polls")
     sp.add_argument("--window-start", default="08:45", help="IST, HH:MM")
     sp.add_argument("--window-end", default="18:30", help="IST, HH:MM")
-    sp.add_argument("--auto-trade", action="store_true", help="allow paper orders")
+    sp.add_argument("--auto-trade", action="store_true", help="let the agent place orders by itself: practice orders normally, REAL Groww orders when GROWW_LIVE_ORDERS is on")
     sp.set_defaults(func=cmd_watch)
     sp = sub.add_parser("integration-check",
                         help="read-only check that NSE, BSE, Yahoo, Groww (cached token) and the rest still answer as expected")

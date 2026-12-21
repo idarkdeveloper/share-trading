@@ -1,0 +1,66 @@
+/* Design tokens for the laptop dashboard. Every token lives in this one :root block;
+   tests/test_next_tokens.py reads it and checks text contrast on the ground, the panel and the raised panel.
+   The look is flat since 2026-12-15 (it was glass on midnight blue): one dark teal ground, flat panels outlined by a hairline,
+   no blur, no glow, no background lights. This file is the only place that may set the background of .glass and .glass-dense. */
+@font-face { font-family: "Inter Fallback"; src: local("Arial"); ascent-override: 90.44%;
+  descent-override: 22.52%; line-gap-override: 0%; size-adjust: 106.5%; }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("/fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root {
+  --ground: #061016;
+  --panel: #0B1C24;
+  --panel-2: #112A34;
+  /* kept names, the look is flat since 2026-12-15: the panel classes .glass and .glass-dense now fill with these flat colours */
+  --glass: var(--panel);
+  --glass-dense: var(--panel-2);
+  --solid: var(--panel-2);
+  --edge: rgba(126,170,190,0.28);
+  --edge-strong: rgba(126,170,190,0.45);
+  --blur: 0;
+  --text: #E6F0F4;
+  --muted: #9DB4BF;
+  --accent: #7AD7EE;
+  --action: #2B6577;
+  --action-hover: #357A8F;
+  --on-action: #FFFFFF;
+  --profit: #5FE0AC;
+  --loss: #FF9A9A;
+  --warning: #F8C257;
+  --replay: #C3B1FF;   /* the Replay page: the edge line and the badge word (at least 4.5:1 on the ground, the panel and the raised panel; measured in tests/test_next_tokens.py) */
+  --radius: 6px;
+  --radius-sm: 4px;
+  --font: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+html { color-scheme: dark; }
+
+body {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--ground);
+}
+
+/* The panel classes: a flat fill and a hairline outline. The raised (dense) panel, used by the dialog and the drawer, has the stronger edge. */
+.glass, .glass-dense {
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+}
+.glass { background: var(--glass); }
+.glass-dense { background: var(--glass-dense); border-color: var(--edge-strong); }
+
+/* A panel placed inside another panel (a card in a section, a chart in the drawer or a dialog) has no fill of its own: it sits on its parent
+   and keeps only its hairline outline. */
+.detail-drawer .glass, .detail-drawer .glass-dense, dialog .glass, dialog .glass-dense,
+.section .glass, .section .glass-dense {
+  background: transparent;
+}
