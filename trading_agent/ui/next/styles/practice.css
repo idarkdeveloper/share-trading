@@ -5,7 +5,7 @@
 .pr-page [hidden] { display: none !important; }
 .pf-liveonly { margin: 6px 0 0; }
 
-.pr-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.pr-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }   /* six tiles: three to a row on a wide screen (the account, then its open positions), one to a row on a phone */
 .pr-fine, .pr-why, .pr-result, .pr-problem, .pr-tax p { margin: 8px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
 .pr-fine { color: var(--muted); font-size: 12px; }
 .pr-disclaimer { font-style: italic; }

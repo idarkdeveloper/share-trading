@@ -178,6 +178,11 @@
         if (total.cash !== F.NA) tiles += Metric.html({label: "Cash", value: total.cash, sub: "Practice money", tone: "none"});
         if (total.sinceStart !== F.NA) tiles += Metric.html({label: "Since start", value: total.sinceStart + (total.sinceStartPct !== F.NA ? " (" + total.sinceStartPct + ")" : ""), sub: "Charges included", tone: total.sinceStartTone});
       }
+      // the totals of the open positions: the engine's own figures, or Not available with its reason; left out when the engine sends none at all (an older engine)
+      v.stats.forEach(function (s) {
+        if (s.key === "total" || (s.supplied !== true && s.unavailable !== true)) return;
+        tiles += Metric.html({label: s.label, value: s.value + (s.supplied === true && typeof s.pct === "string" && s.pct !== F.NA ? " (" + s.pct + ")" : ""), sub: s.sub, tone: s.tone});
+      });
       var tax = v.tax === null ? "" : '<div class="pr-tax"><p><span class="pr-tax-title">' + esc(v.tax.title) + " (" + esc(v.tax.year) + "):</span> " + esc(v.tax.text) +
         (v.tax.leftOut ? " " + esc(v.tax.leftOut) : "") + '</p><p class="pr-fine">' + esc(v.tax.disclaimer) + "</p></div>";
       return (tiles ? '<div class="pr-tiles">' + tiles + "</div>" : '<p class="pr-fine">The engine sent no account figures.</p>') + tax +

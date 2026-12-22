@@ -73,7 +73,7 @@ def test_the_readme_names_every_picture_and_the_known_limits():
         assert row is not None, f"the README does not describe the picture {name}"
         assert all(str(w) in row for w in PICTURES[name]), f"the README row of {name} does not give its widths"
     assert "Known limits" in text
-    for phrase in ("no invested total", "value-now total", "open profit-or-loss total", "Order history is not shown in Practice", "NSE code only", "not a real Groww", "Chromium only",
+    for phrase in ("`open_totals`", "positions have no price", "each row's invested amount", "the total of the stop-loss sales", "Order history is not shown in Practice", "NSE code only", "not a real Groww", "Chromium only",
                    "Practice account only; Groww is never touched.", "Not known: check the practice portfolio", "PRACTICE_POSTS"):
         assert phrase in text, f"the README does not mention: {phrase}"
 

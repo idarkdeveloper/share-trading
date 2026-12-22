@@ -553,6 +553,35 @@ def test_demo_uses_the_practice_account_and_shares_recommendations(two_pages):
     assert app.demo.dotenv is None and app.demo.settings.state_dir == settings.state_dir
 
 
+def test_state_carries_open_totals_for_the_practice_account_only(two_pages):
+    base, app, fake, settings = two_pages
+    _, demo = _get(base + "/demo/api/state")
+    assert demo["open_totals"] == {"positions": 1, "priced": 1, "unpriced": 0, "invested": 1000.0, "value": 1000.0,
+                                   "open_pnl": 0.0, "open_pnl_pct": 0.0}
+    # the totals are of the very positions in the same answer
+    assert demo["open_totals"]["value"] == sum(p["market_value"] for p in demo["positions"])
+    _, live = _get(base + "/api/state")   # not a practice account: no totals are made for it
+    assert "open_totals" in live and live["open_totals"] is None
+
+
+def test_state_prices_nothing_more_for_open_totals(two_pages, monkeypatch):
+    """The totals come from the positions the state already read: a state read fetches the same prices with them as without."""
+    base, app, fake, settings = two_pages
+    calls = []
+    real = LocalPaperBroker.latest_price
+
+    def counted(self, symbol):
+        calls.append(symbol)
+        return real(self, symbol)
+    monkeypatch.setattr(LocalPaperBroker, "latest_price", counted)
+    _get(base + "/demo/api/state")
+    with_totals = len(calls)
+    del calls[:]
+    monkeypatch.setattr(LocalPaperBroker, "open_totals", lambda self, positions=None: None)
+    _get(base + "/demo/api/state")
+    assert with_totals == len(calls) > 0
+
+
 def test_demo_order_fills_on_practice_even_with_live_orders_on(two_pages):
     base, app, fake, settings = two_pages
     status, j = _post(base + "/demo/api/order", {"symbol": "SENCO", "side": "buy", "qty": 3})
