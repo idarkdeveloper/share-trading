@@ -174,7 +174,7 @@ check("portfolio: missing, null, text and non-finite figures read Not available,
     assert.deepStrictEqual([t.value, t.cash, t.sinceStart, t.supplied], [M.NA, M.NA, M.NA, false], String(bad)); assert.strictEqual(t.sub, "Cash Not available");
     assert.deepStrictEqual([r.shares, r.buy, r.price, r.value, r.pl, r.plTone, r.stop], [M.NA, M.NA, M.NA, M.NA, M.NA, "none", M.NA], String(bad));
   }
-  const odd = clone(STATES.full); odd.positions = [null, 5, "x", [], {symbol: "sample a!"}, {}]; odd.settings.broker = "groww";
+  const odd = clone(STATES.full); odd.positions = [null, 5, "x", [], {symbol: "sample a!"}, {}]; odd.settings.broker = "another-broker";
   const v = M.portfolio({ok: true, data: odd}, NOW);
   assert.strictEqual(v.rows.length, 2); assert.deepStrictEqual(v.rows.map((r) => [r.symbol, r.href, r.usable, r.canClose]), [["sample a!", null, false, false], [M.NA, null, false, false]]);
   assert.strictEqual(v.canClose, false, "Close is offered only when the engine names the practice simulator as the broker");
