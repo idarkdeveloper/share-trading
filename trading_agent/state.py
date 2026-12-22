@@ -233,6 +233,33 @@ class State:
         return len(self.data["seen"])
 
 
+# What a reset forgets (the dashboard's "Forget seen deals" and the `reset` command): the key in state.json and its
+# name in the answer. Everything else in the file is kept: the GTT stop-loss records, the real order history and the
+# other records are not a reset's to delete.
+RESET_FORGETS = {"seen": "seen deals", "recommendations": "recommendations", "runs": "past runs",
+                 "equity_history": "Live account curve"}
+
+
+def forget_in_place(path: Path, forgets: dict[str, str]) -> list[str]:
+    """Remove the keys of ``forgets`` from state.json in place and answer the names of those that held something
+    (nothing held, or no file: an empty list and no write). Every other key stays as it is on disk. The GTT lock
+    first, then STATE_LOCK (the order this module sets): no GTT sync is half way through its own write, and save()
+    takes the GTT records from the file. Raises TimeoutError, with nothing changed, when a GTT sync holds its lock
+    longer than SAVE_LOCK_WAIT_S."""
+    path = Path(path)
+    with gtt_lock(path.parent, wait=SAVE_LOCK_WAIT_S), STATE_LOCK:
+        if not path.exists():
+            return []
+        st = State(path)
+        said = [name for k, name in forgets.items() if st.data.get(k)]
+        if said:
+            for k in forgets:
+                st.data.pop(k, None)
+            st.data.update({k: v for k, v in (("seen", {}), ("runs", []), ("recommendations", [])) if k in forgets})
+            st.save()
+        return said
+
+
 def equity_stats(hist: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Peak, current fall from peak, and the worst fall from peak in the paper-account history."""
     if not hist:

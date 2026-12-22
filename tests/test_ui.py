@@ -675,7 +675,7 @@ def test_live_reset_waits_for_a_stop_loss_sync_and_forgets_nothing_if_it_is_stil
     base, app, fake, settings = two_pages
     path = settings.state_dir / "state.json"
     before = path.read_bytes()
-    monkeypatch.setattr("trading_agent.ui.SAVE_LOCK_WAIT_S", 0.05)
+    monkeypatch.setattr("trading_agent.state.SAVE_LOCK_WAIT_S", 0.05)
     held, done = threading.Event(), threading.Event()
 
     def sync():
@@ -692,6 +692,32 @@ def test_live_reset_waits_for_a_stop_loss_sync_and_forgets_nothing_if_it_is_stil
         t.join(5)
     assert status == 409 and "nothing was forgotten" in j["error"] and path.read_bytes() == before
     assert _post(base + "/api/reset", {}) == (200, {"ok": True, "removed": ["recommendations"]})
+
+
+def test_the_reset_command_keeps_the_stop_loss_records_and_the_real_order_history(tmp_path, monkeypatch, capsys):
+    from trading_agent import cli
+    sd = tmp_path / "state"
+    sd.mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("STATE_DIR", str(sd))
+    kept = {"gtt_stops": {"SENCO": {"gtt_id": "G1", "qty": 5}}, "gtt_history": [{"symbol": "SENCO", "event": "placed"}],
+            "gtt_suspended": {"X": {"since": "2026-12-02"}}, "gtt_corp_done": {"X": ["2026-12-02"]},
+            "live_orders": [{"symbol": "SENCO", "side": "buy", "qty": 5, "order_id": "O1"}],
+            "stop_alerts": {"SENCO": "2026-12-03"}, "seen_news": {"n1": "2026-12-03"}}
+    gone = {"seen": {"k1": {"at": "a", "summary": "s"}}, "recommendations": [{"ticker": "SENCO"}], "runs": [{"new": 1}],
+            "equity_history": [{"at": "a", "equity": 5.0}], "practice_equity": [{"at": "a", "equity": 9.0}],
+            "practice_stop_fills": [{"symbol": "X", "qty": 1}]}
+    (sd / "state.json").write_text(json.dumps({**kept, **gone}))
+    (sd / "paper_broker.json").write_text("{}")
+    assert cli.main(["reset"]) == 0
+    out = capsys.readouterr().out
+    assert "seen deals" in out and "paper_broker.json" in out and "Kept in state.json" in out
+    after = json.loads((sd / "state.json").read_text())
+    assert {k: after.get(k) for k in kept} == kept
+    assert after["seen"] == {} and after["recommendations"] == [] and after["runs"] == []
+    assert not any(after.get(k) for k in gone) and not (sd / "paper_broker.json").exists()
+    assert cli.main(["reset"]) == 0 and "nothing to remove" in capsys.readouterr().out
+    assert json.loads((sd / "state.json").read_text()) == after
 
 
 def test_live_reset_with_no_state_file_writes_nothing(two_pages):

@@ -43,7 +43,7 @@ from .runner import (free_prices, make_broker, equity_key, make_data_source, mak
                      make_practice_broker, read_groww_portfolio)
 from . import safety
 from .holidays import list_known
-from .state import SAVE_LOCK_WAIT_S, STATE_LOCK, State, gtt_lock
+from .state import RESET_FORGETS, STATE_LOCK, State, forget_in_place
 from .trades import trade_view
 from .stops import FILLS_KEY, PracticeStopChecker
 from .digest_schedule import build_digest
@@ -117,11 +117,6 @@ def next_file(path: str) -> tuple[Path, str] | None:
 HALT_REFUSED_POSTS = {"/api/integration/run", "/api/order", "/api/practice/copy-groww",
                       "/api/practice/sell", "/api/practice/reset-to-groww", "/api/close", "/api/groww-test",
                       "/api/groww/refresh", "/api/reset", "/api/approvals/approve"}
-
-# What "Forget seen deals" forgets on the Live page (App.reset). Everything else in state.json is kept: the GTT
-# stop-loss records, the real order history and the other records are not this button's to delete.
-RESET_FORGETS = {"seen": "seen deals", "recommendations": "recommendations", "runs": "past runs",
-                 "equity_history": "Live account curve"}   # the key in state.json: its name in the answer
 
 # The word typed to let the agent place real orders by itself (checked like HALT in App.kill_switch).
 AUTO_TRADE_REAL_WORD = "REAL"
@@ -2116,18 +2111,8 @@ class App:
         removed = []
         path = self.settings.state_dir / "state.json"
         if self.demo_trades is None:
-            # The GTT lock first, then STATE_LOCK (the order state.py sets): no GTT sync is half way through its own
-            # write while this one reads and writes, and save() takes the GTT records from the file, never from memory.
             try:
-                with gtt_lock(self.settings.state_dir, wait=SAVE_LOCK_WAIT_S), STATE_LOCK:
-                    if path.exists():
-                        st = State(path)
-                        removed = [said for k, said in RESET_FORGETS.items() if st.data.get(k)]
-                        if removed:
-                            for k in RESET_FORGETS:
-                                st.data.pop(k, None)
-                            st.data.update({"seen": {}, "runs": [], "recommendations": []})
-                            st.save()
+                removed = forget_in_place(path, RESET_FORGETS)
             except TimeoutError:
                 raise Busy("The stop-loss orders are being checked right now, so nothing was forgotten. "
                            "Try again in a minute.") from None
