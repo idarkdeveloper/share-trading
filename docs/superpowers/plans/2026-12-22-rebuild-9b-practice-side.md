@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: DRAFT for the owner. Nothing in this plan is built. Written 2026-12-22.
+Status: the owner answered the three open questions on 2026-12-22 (see "The owner's decisions"). Part 1 is being built task by task. Written 2026-12-22.
 
 **Goal:** Everything the roadmap assigned to stage 9b (`2026-12-14-rebuild-roadmap.md`, "Assigned to stage 9b"), so that stage 10 can remove the old dashboard without losing a feature. Four parts, built, reviewed and pushed on their own, in this order:
 
@@ -11,7 +11,7 @@ Status: DRAFT for the owner. Nothing in this plan is built. Written 2026-12-22.
 | 1 | **The practice side.** The Live and Practice switch, the PRACTICE badge and tinted edge, the Demo banner and its two resets, the practice portfolio (stats, tax line, positions, stop editor, Close, "What if I sell?"), the paper order, waiting orders, "Sold by stop-loss", "Copy into practice account" | Nine practice addresses, only ever under `/demo/api/` |
 | 2 | **Dismiss and Restore** of a recommendation; the Paper buy button on a card; the hand-offs that fill the paper order (look-up, stock page, position size); position size and trade cost | Two addresses (dismiss, restore); the hand-offs send nothing |
 | 3 | **Search (the command palette), the Ask bar and voice** | One address (`/api/ask`) |
-| 4 | **The rest of the stock page** (financials, shareholding, technicals, similar stocks, the NSE or BSE switch, US, UK and Japan look-ups) and the two Strategy lab leftovers (the owner decides, open question 3) | Nothing |
+| 4 | **The rest of the stock page** (financials, shareholding, technicals, similar stocks, the NSE or BSE switch, US, UK and Japan look-ups) and the two Strategy lab leftovers (the owner said build both, D3) | Nothing |
 
 This document plans Part 1 in full. Parts 2 to 4 get their task lists when the part before them is built, as stages 5 to 9 did.
 
@@ -61,11 +61,13 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 
 **C8. Position size for the paper order reads the practice account** (`practiceGet("/api/size…")`), never the Live address (finding 7). Position size and trade cost as tools of their own are Part 2.
 
-## Open questions for the owner
+## The owner's decisions (2026-12-22)
 
-1. **C1:** is a Practice context of the one dashboard right, or do you want a separate Practice page as today?
-2. **C3:** in the Practice context, should the Live-only sections be shown with their "Live only" note (my call), or hidden?
-3. **Strategy lab leftovers** (roadmap, 2026-12-16): the Monte Carlo fan chart, and Export JSON with Open in Screener. Build them in Part 4, or drop them? The audit lists the two exports as candidates to drop.
+**D1. One dashboard with a Live and Practice switch** (C1 stands). No separate Practice page.
+
+**D2. In the Practice context the Live-only sections stay visible with their "Live only" note** (C3 stands), "with practice sell": the Groww holdings rows keep "What if I sell?" in the Practice context, as on today's Demo page (the preview priced from the Groww holding, `source: "groww"`, and the practice Sell only for what the practice account holds).
+
+**D3. Build both Strategy lab leftovers in Part 4:** the Monte Carlo fan chart, and Export JSON with Open in Screener.
 
 ---
 
