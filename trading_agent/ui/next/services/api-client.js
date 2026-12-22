@@ -109,6 +109,19 @@
     return fallback;
   }
 
+  // The three flags the engine may send beside a practice refusal, copied onto the failure only when they have exactly the safe type: filter_warning and needs_confirm when they are
+  // the JSON value true (never a truthy text or number), copied_on when it is a short non-empty text (cut to MAX_DAY characters). Nothing else of the answer is carried.
+  var MAX_DAY = 40;
+  function practiceFlags(failure, text) {
+    try {
+      var j = JSON.parse(text);
+      if (j === null || typeof j !== "object" || Array.isArray(j)) return;
+      if (j.filter_warning === true) failure.filter_warning = true;
+      if (j.needs_confirm === true) failure.needs_confirm = true;
+      if (typeof j.copied_on === "string" && j.copied_on.trim() !== "") failure.copied_on = j.copied_on.slice(0, MAX_DAY);
+    } catch (e) { /* not JSON: no flags */ }
+  }
+
   function create(opts) {
     opts = opts && typeof opts === "object" ? opts : {};
     var timeoutMs = typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : TIMEOUT_MS;
@@ -118,7 +131,7 @@
       return sendChecked(path, init);
     }
     // the same request for every kind of address; the caller has already checked the path against its own rule
-    function sendChecked(path, init, withWord) {
+    function sendChecked(path, init, withWord, withFlags) {
       var f = "fetch" in opts ? opts.fetch : typeof fetch === "function" ? fetch : undefined;
       if (typeof f !== "function") return Promise.reject(withWord ? {status: 0, message: "This browser cannot reach the engine.", needsWord: null, notSent: true} : fail(0, "This browser cannot reach the engine."));
       var ctl = typeof AbortController === "function" ? new AbortController() : null, timedOut = false, timer = null;
@@ -138,6 +151,7 @@
         if (!r.ok) {
           var failure = fail(r.status, messageOf(r.text, r.status));
           if (withWord) failure.needsWord = needsWordOf(r.text);
+          if (withFlags) practiceFlags(failure, r.text);
           throw failure;
         }
         try { return JSON.parse(r.text); } catch (e) { throw fail(r.status, "The engine's answer could not be read."); }
@@ -173,13 +187,14 @@
         return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, true);
       },
       // a practice change: one of the nine exact paths, a plain-object body, sent under the practice prefix and nowhere else. A refusal made here, before anything is sent, says
-      // notSent: true (the page words "Nothing was sent" from that flag alone); no failure of a request that left carries it.
+      // notSent: true (the page words "Nothing was sent" from that flag alone); no failure of a request that left carries it. A refusal by the engine is {status, message} and, when
+      // the engine sent them, the three practice flags (filter_warning: true, needs_confirm: true, copied_on: a short text): see practiceFlags. No other method carries them.
       practicePost: function (path, body) {
         if (!okPracticePost(path) || !okPath(path)) return Promise.reject({status: 0, message: REFUSED, notSent: true});
         if (!plainBody(body)) return Promise.reject({status: 0, message: "The request body must be an object.", notSent: true});
         var text;
         try { text = JSON.stringify(body); } catch (e) { return Promise.reject({status: 0, message: "The request body could not be written.", notSent: true}); }
-        return sendChecked(PRACTICE_BASE + path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text});
+        return sendChecked(PRACTICE_BASE + path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, false, true);
       },
       // a practice read: any "/api/" path the plain read would take, read from the practice side
       practiceGet: function (path) {

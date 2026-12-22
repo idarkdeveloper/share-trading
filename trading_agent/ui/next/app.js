@@ -48,7 +48,7 @@
   var LIVE = "live", PRACTICE = "practice", ACCOUNT_KEY = "account";
   // What each destination shows while Practice is chosen, until its practice view is built: "live" (the whole page still shows the Live account, and the shell says so above it),
   // "mixed" (the page draws practice figures and marks its own Live-only sections, so the shell adds nothing) or "live-only" (the page is about the real agent whatever is chosen).
-  var PRACTICE_VIEWS = Object.freeze({overview: "live", portfolio: "live", deals: "live", research: "live", strategy: "live", replay: "live", screener: "live", health: "live-only"});
+  var PRACTICE_VIEWS = Object.freeze({overview: "live", portfolio: "mixed", deals: "live", research: "live", strategy: "live", replay: "live", screener: "live", health: "live-only"});
   var PRACTICE_NOTICES = Object.freeze({"live": "This page shows your Live account. Its practice view is not built yet.", "live-only": "Live only: this page controls or reports on the real agent."});
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function takesAccount(routeId) { return typeof routeId === "string" && routeId !== "replay" && own(PRACTICE_VIEWS, routeId); }

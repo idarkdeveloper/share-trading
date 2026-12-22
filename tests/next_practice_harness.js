@@ -69,7 +69,7 @@ check("the model is pure: no DOM, no network, no storage, no clock of its own, n
   assert.ok(!/Paper trading only/i.test(MODEL_SRC), "the forbidden words are nowhere in the file, comments included");
   assert.ok(!/\bEnable\b|one.click|\bExecute\b/i.test(CODE));
   assert.deepStrictEqual(Object.keys(M).filter((k) => typeof M[k] === "function").sort(), ["cancelBody", "closeBody", "confirmClose", "confirmCopy", "confirmCopyAgain", "confirmFilter", "confirmOrder",
-    "confirmReset", "confirmResetGroww", "confirmSell", "copyBody", "order", "orderNote", "outcome", "portfolio", "previewBody", "sellBody", "sellPreview", "stopBody", "stopSales", "waiting"]);
+    "confirmReset", "confirmResetGroww", "confirmSell", "copyBody", "order", "orderNote", "outcome", "portfolio", "previewBody", "previewOutcome", "sellBody", "sellPreview", "stopBody", "stopSales", "waiting"]);
 });
 check("the model never changes what it is given", () => {
   const raw = full(), before = JSON.stringify(raw);
@@ -553,6 +553,24 @@ check("times are shown in IST from the clock the model is given, whatever the ma
   assert.strictEqual(M.portfolio(raw, NOW).asOf, "As of 11:00 IST"); assert.strictEqual(M.portfolio(raw, null).asOf, "As of 15 Dec 2026, 11:00 IST");
   const st = clone(STATES.full); st.now = "2026-12-15T11:00:00"; st.limit_orders[0].placed_at = "yesterday"; st.stop_sells[0].filled_at = null;
   assert.strictEqual(M.portfolio({ok: true, data: st}, NOW).asOf, null, "a time with no zone is not shown as a time"); assert.strictEqual(M.waiting({ok: true, data: st}, NOW).rows[0].placed, M.NA); assert.strictEqual(M.stopSales({ok: true, data: st}, NOW).rows[0].time, M.NA);
+});
+check("stopped: the six sends the engine refuses are one frozen list that matches its refusals; the reason is in words and names the three that still work", () => {
+  assert.ok(Object.isFrozen(M.STOPPED_ACTIONS)); assert.deepStrictEqual(M.STOPPED_ACTIONS, ["order", "close", "sell", "copy", "resetGroww", "reset"]);
+  for (const a of M.STOPPED_ACTIONS) assert.ok(M.ACTIONS.includes(a), a);
+  assert.deepStrictEqual(M.ACTIONS.filter((a) => !M.STOPPED_ACTIONS.includes(a)), ["cancel", "stop"], "of the model's actions, cancel and a stop are the two the engine carries out while stopped (the preview is the third)");
+  const names = {halted_order: "order", halted_close: "close", halted_sell: "sell", halted_copy: "copy", halted_reset_groww: "resetGroww", halted_reset: "reset"};
+  const refused = Object.keys(ANSWERS).filter((k) => k.startsWith("halted_") && ANSWERS[k].__error);
+  assert.deepStrictEqual(refused.map((k) => names[k]).sort(), M.STOPPED_ACTIONS.slice().sort());
+  for (const k of refused) { const o = M.outcome(names[k], null, err(k)); assert.strictEqual(o.kind, "refused"); assert.strictEqual(o.text, ANSWERS[k].__error.message, "the engine's own words"); }
+  assert.strictEqual(M.STOPPED_REASON, "Trading is stopped, so the engine refuses this until the stop is released. Cancel, Edit stop and What if I sell? still work.");
+  assert.strictEqual(M.BUSY_REASON, "A practice request is out. Wait for its answer.");
+});
+check("a sale preview that failed: the engine's words for a refusal, a plain sentence when no answer came, Nothing was sent when nothing left; never a read again and never Not known", () => {
+  assert.deepStrictEqual(M.previewOutcome(err("preview_too_many")), {kind: "refused", tone: "loss", text: "You hold 10 SAMPLE-A; you can't sell 11.", refresh: false});
+  for (const e of [{status: 0, message: "Could not reach the engine."}, {status: 500, message: "boom"}, {status: 502, message: "The engine answered with an error (502)."}, {}, null, undefined, "x", {status: 400}])
+    assert.deepStrictEqual(M.previewOutcome(e), {kind: "unknown", tone: "warning", text: "The preview did not arrive. This preview trades nothing.", refresh: false}, JSON.stringify(e));
+  assert.deepStrictEqual(M.previewOutcome({status: 0, message: "That address is not one the dashboard may call.", notSent: true}), {kind: "notSent", tone: "warning", text: "Nothing was sent. That address is not one the dashboard may call.", refresh: false});
+  assert.strictEqual(M.previewOutcome({status: 400, message: HOSTILE}).text, HOSTILE, "text is kept as text: the page escapes it");
 });
 check("the halted state is read like any other: the refusals come from the engine when a send is tried", () => {
   const v = M.portfolio(ok(STATES.halted), NOW);

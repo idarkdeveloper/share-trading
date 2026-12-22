@@ -16,6 +16,8 @@
 //   confirmCopy(raw, counts) / confirmCopyAgain(failure, counts)     each the input of ConfirmationDialog.model: {title, body, rows, confirmLabel}, no typed word
 //   sellPreview(answer, typed)          {state, symbol, basis, stats, lines, disclaimer, note, sell: {allowed, reason, shares}}
 //   outcome(action, answer, failure, context)   {kind, tone, text, refresh} and, for a second question, the facts it needs
+//   previewOutcome(failure)             the same for a sale preview that failed (it trades nothing: nothing is read again)
+//   STOPPED_ACTIONS                     the actions the engine refuses while trading is stopped, with STOPPED_REASON, the words shown beside each
 // A failure is the shell client's {status, message, notSent?}; the engine's own flags beside its error (filter_warning, needs_confirm, copied_on) are read when present.
 (function () {
   "use strict";
@@ -445,7 +447,19 @@
     } catch (e) { return notKnown(); }
   }
 
-  publish("PracticeModel", Object.freeze({NA: NA, FILL_NOTE: FILL_NOTE, LIMIT_BUY_NOTE: LIMIT_BUY_NOTE, LIMIT_SELL_NOTE: LIMIT_SELL_NOTE, STOPS_NOTE: STOPS_NOTE, PRACTICE_ONLY: PRACTICE_ONLY,
+  // The sends the engine refuses while trading is stopped (its own list of six, compared with its refusals by a test); cancel, a stop and the sale preview are not among them.
+  var STOPPED_ACTIONS = ["order", "close", "sell", "copy", "resetGroww", "reset"];
+  var STOPPED_REASON = "Trading is stopped, so the engine refuses this until the stop is released. Cancel, Edit stop and What if I sell? still work.";
+  var BUSY_REASON = "A practice request is out. Wait for its answer.";
+  // A sale preview that failed, in words. It trades nothing, so an answer that did not arrive is said plainly and nothing is read again.
+  function previewOutcome(error) {
+    var f = failure("sell", error);
+    if (f.kind === "unknown") return {kind: "unknown", tone: "warning", text: "The preview did not arrive. " + PREVIEW_NOTE, refresh: false};
+    return {kind: f.kind, tone: f.tone, text: f.text, refresh: false};
+  }
+
+  publish("PracticeModel", Object.freeze({STOPPED_ACTIONS: Object.freeze(STOPPED_ACTIONS.slice()), STOPPED_REASON: STOPPED_REASON, BUSY_REASON: BUSY_REASON, previewOutcome: previewOutcome,
+    NA: NA, FILL_NOTE: FILL_NOTE, LIMIT_BUY_NOTE: LIMIT_BUY_NOTE, LIMIT_SELL_NOTE: LIMIT_SELL_NOTE, STOPS_NOTE: STOPS_NOTE, PRACTICE_ONLY: PRACTICE_ONLY,
     PREVIEW_NOTE: PREVIEW_NOTE, VIEW_ONLY: VIEW_ONLY, NO_STOP: NO_STOP, STOP_APPLIES: STOP_APPLIES, TRAILING_NOTE: TRAILING_NOTE, NONE_NOTE: NONE_NOTE, WAITING_NOTE: WAITING_NOTE,
     STOP_SALES_NOTE: STOP_SALES_NOTE, RESET_TAIL: RESET_TAIL, COPY_TAIL: COPY_TAIL, FILTER_QUESTION: FILTER_QUESTION, NOT_KNOWN: NOT_KNOWN, NOT_SUPPLIED: NOT_SUPPLIED,
     STOP_TYPES: Object.freeze(STOP_TYPES.slice()), STOP_LABELS: Object.freeze(STOP_LABELS), ACTIONS: Object.freeze(ACTIONS.slice()),

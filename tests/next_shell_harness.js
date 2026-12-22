@@ -387,11 +387,43 @@ acheck("practice client: a failure of a request that left never says notSent", a
   const sent = async (fetchLike, opts) => { const calls = []; const f = (u, i) => { calls.push(u); return fetchLike(u, i); }; const e = await refusalOf(Api.create(Object.assign({fetch: f}, opts)).practicePost("/api/order", {})); assert.deepStrictEqual(calls, ["/demo/api/order"]); return e; };
   assert.deepStrictEqual(await sent(() => reply(500, "boom")), {status: 500, message: "The engine answered with an error (500)."});
   assert.deepStrictEqual(await sent(() => reply(403, {error: "HALT is set."})), {status: 403, message: "HALT is set."});
-  assert.deepStrictEqual(await sent(() => reply(409, {error: "Held by a filter.", filter_warning: true, needs_word: "REAL"})), {status: 409, message: "Held by a filter."});
+  assert.deepStrictEqual(await sent(() => reply(409, {error: "Held by a filter.", filter_warning: true, needs_word: "REAL"})), {status: 409, message: "Held by a filter.", filter_warning: true});   // (task 6: the engine's flag is carried; the word it names is not)
   assert.deepStrictEqual(await sent(() => reply(200, "not json")), {status: 200, message: "The engine's answer could not be read."});
   assert.deepStrictEqual(await sent(() => Promise.reject(new Error("down"))), {status: 0, message: "Could not reach the engine."});
   assert.deepStrictEqual(await sent(() => new Promise(() => {}), {timeoutMs: 20}), {status: 0, message: "The engine did not answer in time."});
   const read = await refusalOf(Api.create({fetch: () => reply(500, "boom")}).practiceGet("/api/state")); assert.deepStrictEqual(read, {status: 500, message: "The engine answered with an error (500)."});
+});
+acheck("practice client: a refusal carries the engine's three flags, each only with its safe type, and nothing else of the answer", async () => {
+  const Api = A_api();
+  const failed = async (status, body) => { const f = fakeFetch(reply(status, body)); const e = await refusalOf(Api.create({fetch: f}).practicePost("/api/order", {})); assert.strictEqual(f.calls.length, 1); return e; };
+  // the two fixture refusals, as the engine writes them
+  assert.deepStrictEqual(await failed(409, {error: "SAMPLE-G is held back. The agent would not buy it; place the practice buy anyway?", filter_warning: true}),
+    {status: 409, message: "SAMPLE-G is held back. The agent would not buy it; place the practice buy anyway?", filter_warning: true});
+  assert.deepStrictEqual(await failed(409, {error: "Already copied on 15 Dec 2026; copy again adds the holdings again?", needs_confirm: true, copied_on: "15 Dec 2026"}),
+    {status: 409, message: "Already copied on 15 Dec 2026; copy again adds the holdings again?", needs_confirm: true, copied_on: "15 Dec 2026"});
+  // strict true only: a truthy text, a number, an object or false is not a flag
+  for (const v of ["true", 1, "yes", {}, [], [true], false, null, 0, ""]) {
+    assert.deepStrictEqual(await failed(409, {error: "x", filter_warning: v, needs_confirm: v}), {status: 409, message: "x"}, JSON.stringify(v));
+  }
+  // copied_on: a non-empty text, cut to 40 characters; anything else is dropped
+  assert.deepStrictEqual(await failed(409, {error: "x", copied_on: "d".repeat(500)}), {status: 409, message: "x", copied_on: "d".repeat(40)});
+  for (const v of ["", "   ", 15, true, null, {day: "15 Dec"}, ["15 Dec"]]) assert.deepStrictEqual(await failed(409, {error: "x", copied_on: v}), {status: 409, message: "x"}, JSON.stringify(v));
+  const hostile = '<img src=x onerror=alert(1)>'; assert.deepStrictEqual(await failed(409, {error: "x", copied_on: hostile}), {status: 409, message: "x", copied_on: hostile}, "text is carried as text: the page escapes it");
+  // nothing else of the answer is carried, whatever it is called
+  const all = await failed(403, {error: "no", filter_warning: true, needs_confirm: true, copied_on: "15 Dec 2026", needs_word: "REAL", order: {id: "x"}, ok: true, notSent: true, status: 200, message: "other", extra: [1]});
+  assert.deepStrictEqual(all, {status: 403, message: "no", filter_warning: true, needs_confirm: true, copied_on: "15 Dec 2026"});
+  for (const body of ["not json", "[1]", "null", '"text"', "{", ""]) assert.deepStrictEqual(await failed(409, body), {status: 409, message: "The engine answered with an error (409)."}, body);
+  // an answer that was carried out is handed back as it is, and a failure with no answer has no flags
+  const okFetch = fakeFetch(reply(200, {ok: true, filter_warning: true})); assert.deepStrictEqual(await Api.create({fetch: okFetch}).practicePost("/api/order", {}), {ok: true, filter_warning: true});
+  assert.deepStrictEqual(await refusalOf(Api.create({fetch: () => Promise.reject(new Error("down"))}).practicePost("/api/order", {})), {status: 0, message: "Could not reach the engine."});
+  // no other method carries them: the plain read and send, the settings send, the replay calls and the practice read are as they were
+  const flagged = {error: "no", filter_warning: true, needs_confirm: true, copied_on: "15 Dec 2026"}, c = Api.create({fetch: () => reply(409, flagged)});
+  assert.deepStrictEqual(await refusalOf(c.get("/api/state")), {status: 409, message: "no"});
+  assert.deepStrictEqual(await refusalOf(c.post("/api/kill-switch", {})), {status: 409, message: "no"});
+  assert.deepStrictEqual(await refusalOf(c.settingsPost("/api/settings", {})), {status: 409, message: "no", needsWord: null});
+  assert.deepStrictEqual(await refusalOf(c.practiceGet("/api/state")), {status: 409, message: "no"});
+  assert.deepStrictEqual(await refusalOf(c.replayGet("/replay/api/meta")), {status: 409, message: "no"});
+  assert.deepStrictEqual(await refusalOf(c.replayPost("/replay/api/trials", {})), {status: 409, message: "no"});
 });
 acheck("practice client: the list and the prefix cannot be reached or changed from outside", async () => {
   const Api = A_api(), f = fakeFetch(reply(200, {})), c = Api.create({fetch: f});
@@ -2096,9 +2128,17 @@ check("source scan: the practice sends are exactly the nine, and only the Api cl
   assert.strictEqual(countOf(api, PRACTICE_BASE_DEF), 1); assert.strictEqual(countOf(api, "/demo"), 1); assert.strictEqual(countOf(api, "PRACTICE_BASE + path"), 2); assert.deepStrictEqual(PRACTICE_SENDS.map((x) => countOf(api, x)), [1, 1]);
   assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("/demo")), [API_CLIENT]);
   const allowed = PRACTICE_FILES.filter((k) => files[k] !== undefined).sort();
-  // the practice service is written and, for now, only reads: it names the reading method and none of the nine (a later task adds its sends, and this line changes with it)
+  // the practice service reads and sends (task 6): the two practice methods and the names of the nine stand in the client and the service, and in no other file
   assert.deepStrictEqual(allowed, PRACTICE_FILES.slice().sort(), "both files are there");
-  for (const name of PRACTICE_NAMES.concat(["/api/order", "/api/close", "/api/stop", "/api/practice/"])) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), name === "practiceGet" ? allowed : [API_CLIENT], name);
+  for (const name of PRACTICE_NAMES.concat(["/api/order", "/api/close", "/api/stop", "/api/practice/"])) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), allowed, name);
+  const svc = files[PRACTICE_SERVICE];
+  assert.deepStrictEqual(Array.from(svc.matchAll(PRACTICE_CALL_G)).map((m) => m[1]), PRACTICE_PATHS, "the service makes each of the nine calls exactly once, in the list's order");
+  assert.deepStrictEqual(PRACTICE_PATHS.map((l) => countOf(svc, '"' + l + '"')), [1, 1, 1, 1, 1, 1, 1, 1, 1]); assert.strictEqual(countOf(svc, "practicePost"), 9);
+  // the engine's three flags beside a practice refusal: read by one function, asked for by the practice send alone
+  assert.strictEqual(countOf(api, "function practiceFlags(failure, text) {"), 1); assert.strictEqual(countOf(api, "practiceFlags("), 2); assert.strictEqual(countOf(api, "if (withFlags) practiceFlags(failure, r.text);"), 1);
+  assert.strictEqual(countOf(api, "withFlags"), 2); assert.strictEqual(countOf(api, "}, false, true);"), 1);
+  assert.ok(api.includes(PRACTICE_SENDS[0] + 'headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, false, true);'), "the practice send is the one call that asks for the flags");
+  assert.deepStrictEqual(Array.from(api.matchAll(/failure\.(\w+) = /g)).map((m) => m[1]).sort(), ["copied_on", "filter_warning", "needsWord", "needs_confirm"]);
   for (const name of PRACTICE_CLIENT_NAMES) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)), [API_CLIENT], name);
   for (const name of ["/api/dismiss", "/api/restore", "/api/ask"]) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)), [], name);   // later parts: named in no file at all
   assert.ok(BANNED.includes("/demo/api") && PRACTICE_BANNED.every((b) => BANNED.includes(b)));   // nothing left the banned names: two files gained an exact exception
@@ -2337,8 +2377,9 @@ check("context: Practice has its own badge, PRACTICE · practice money only, on 
 check("notice: while Practice is chosen a page that still shows the Live account says so in one status line; a Live-only page says that; a page that marks its own sections has none; Live and Replay have none", () => {
   assert.ok(Object.isFrozen(A.PRACTICE_VIEWS));
   assert.deepStrictEqual(Object.keys(A.PRACTICE_VIEWS), A.DESTINATIONS.map((x) => x.id), "one entry for each of the eight destinations, and no other");
-  assert.deepStrictEqual(A.PRACTICE_VIEWS, {overview: "live", portfolio: "live", deals: "live", research: "live", strategy: "live", replay: "live", screener: "live", health: "live-only"});
-  for (const d of ["overview", "portfolio", "deals", "research", "strategy", "screener"]) assert.strictEqual(A.practiceNotice(d, "practice"), NOTICE_LIVE, d);
+  assert.deepStrictEqual(A.PRACTICE_VIEWS, {overview: "live", portfolio: "mixed", deals: "live", research: "live", strategy: "live", replay: "live", screener: "live", health: "live-only"});
+  for (const d of ["overview", "deals", "research", "strategy", "screener"]) assert.strictEqual(A.practiceNotice(d, "practice"), NOTICE_LIVE, d);
+  assert.strictEqual(A.practiceNotice("portfolio", "practice"), "", "Portfolio draws the practice account itself and marks its own Live-only sections (task 6): the shell adds no line");
   assert.strictEqual(A.practiceNotice("health", "practice"), NOTICE_LIVE_ONLY);
   assert.strictEqual(A.practiceNotice("replay", "practice"), "", "Replay has no notice: the switch is hidden there");
   for (const d of A.DESTINATIONS.map((x) => x.id)) for (const acc of ["live", undefined, null, "Practice"]) assert.strictEqual(A.practiceNotice(d, acc), "", d);
@@ -2355,20 +2396,63 @@ check("notice: while Practice is chosen a page that still shows the Live account
   // the shell writes it once, and takes it away again
   const cell = {n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }};
   const paint = A.makePainter({notice: cell});
-  paint.notice(A.practiceNotice("deals", "practice")); paint.notice(A.practiceNotice("portfolio", "practice")); assert.strictEqual(cell.n, 1, "the same line is not announced again"); assert.ok(cell.v.includes(NOTICE_LIVE));
+  paint.notice(A.practiceNotice("deals", "practice")); paint.notice(A.practiceNotice("research", "practice")); assert.strictEqual(cell.n, 1, "the same line is not announced again"); assert.ok(cell.v.includes(NOTICE_LIVE));
   paint.notice(A.practiceNotice("health", "practice")); assert.strictEqual(cell.n, 2); assert.ok(cell.v.includes(NOTICE_LIVE_ONLY) && !cell.v.includes(NOTICE_LIVE));
   paint.notice(A.practiceNotice("health", "live")); assert.strictEqual(cell.v, "");
   assert.doesNotThrow(() => A.makePainter({}).notice(NOTICE_LIVE));
 });
-acheck("practice service: its one call is the practice account's state, read through the client's practice read, and it has nothing that sends", async () => {
+const PRACTICE_SVC_SENDS = [["order", "/api/order"], ["cancel", "/api/order/cancel"], ["close", "/api/close"], ["stop", "/api/stop"], ["sellPreview", "/api/practice/sell-preview"], ["sell", "/api/practice/sell"],
+  ["copyGroww", "/api/practice/copy-groww"], ["resetToGroww", "/api/practice/reset-to-groww"], ["reset", "/api/reset"]];
+acheck("practice service: the state is read through the client's practice read with no argument in the address; its calls are three reads and the nine sends and no other", async () => {
   const f = fakeFetch(reply(200, {page: "demo", account: {equity: 100000}})), svc = PracticeSvc.create(A_api().create({fetch: f}));
-  assert.deepStrictEqual(Object.keys(svc), ["state"]); assert.ok(Object.isFrozen(svc)); assert.deepStrictEqual(Object.keys(PracticeSvc).sort(), ["create", "state"]); assert.ok(Object.isFrozen(PracticeSvc));
+  const names = ["state", "size", "lookup"].concat(PRACTICE_SVC_SENDS.map((x) => x[0]));
+  assert.deepStrictEqual(Object.keys(svc), names); assert.ok(Object.isFrozen(svc)); assert.deepStrictEqual(Object.keys(PracticeSvc).sort(), names.concat(["create"]).sort()); assert.ok(Object.isFrozen(PracticeSvc));
+  assert.deepStrictEqual(PRACTICE_SVC_SENDS.map((x) => x[1]), NINE_PRACTICE, "one send for each address of the client's list, and no other");
   assert.deepStrictEqual(await svc.state(), {page: "demo", account: {equity: 100000}});
   assert.deepStrictEqual(f.calls.map((x) => [x.url, x.init.method, x.init.body]), [["/demo/api/state", "GET", undefined]]);
   const calls = [], fake = {practiceGet: (p) => { calls.push(["practiceGet", p]); return Promise.resolve({}); }, get: (p) => { calls.push(["get", p]); return Promise.resolve({}); }, practicePost: (p) => { calls.push(["practicePost", p]); return Promise.resolve({}); }};
   await PracticeSvc.create(fake).state("/api/other", {x: 1}); assert.deepStrictEqual(calls, [["practiceGet", "/api/state"]], "no argument reaches the address");
   const g = fakeFetch(reply(500, {error: "the practice account could not be read"}));
   await assert.rejects(PracticeSvc.create(A_api().create({fetch: g})).state(), (e) => e.status === 500 && e.message === "the practice account could not be read"); assert.strictEqual(g.calls.length, 1, "one call, no retry");
+});
+acheck("practice service: each of the nine sends is one POST under the practice prefix with the body it was given; the answer or the failure comes back untouched, and nothing is sent twice", async () => {
+  for (const [name, addr] of PRACTICE_SVC_SENDS) {
+    const f = fakeFetch(reply(200, {ok: true, n: name})), svc = PracticeSvc.create(A_api().create({fetch: f})), body = {symbol: "SAMPLE-A", qty: 3, flag: null};
+    assert.deepStrictEqual(await svc[name](body), {ok: true, n: name}, name);
+    assert.deepStrictEqual(f.calls.map((x) => [x.url, x.init.method, x.init.body]), [["/demo" + addr, "POST", JSON.stringify(body)]], name);
+    assert.deepStrictEqual(body, {symbol: "SAMPLE-A", qty: 3, flag: null}, "the body is not changed");
+    // a refusal, with the engine's flags, is handed on as the client gave it; an answer that did not arrive too; never a second request
+    const g = fakeFetch(reply(409, {error: "no", needs_confirm: true, copied_on: "15 Dec 2026"}));
+    assert.deepStrictEqual(await refusalOf(PracticeSvc.create(A_api().create({fetch: g}))[name]({})), {status: 409, message: "no", needs_confirm: true, copied_on: "15 Dec 2026"}, name); assert.strictEqual(g.calls.length, 1);
+    let n = 0; const down = PracticeSvc.create(A_api().create({fetch: () => { n++; return Promise.reject(new Error("down")); }}));
+    assert.deepStrictEqual(await refusalOf(down[name]({})), {status: 0, message: "Could not reach the engine."}, name); assert.strictEqual(n, 1, name + ": one request, never repeated");
+    // a body that is not a plain object is refused by the client before anything is sent
+    const h = fakeFetch(reply(200, {})), strict = PracticeSvc.create(A_api().create({fetch: h}));
+    for (const bad of [undefined, null, "x", 5, [], [{symbol: "SAMPLE-A"}]]) assert.strictEqual((await refusalOf(strict[name](bad))).notSent, true, name + " " + JSON.stringify(bad));
+    assert.strictEqual(h.calls.length, 0, name);
+  }
+  // through a recording double: each send reaches the practice send alone, with its one literal address
+  const calls = [], fake = {practiceGet: (p) => { calls.push(["practiceGet", p]); return Promise.resolve({}); }, practicePost: (p, b) => { calls.push(["practicePost", p, b]); return Promise.resolve({}); },
+    get: (p) => { calls.push(["get", p]); return Promise.resolve({}); }, post: (p) => { calls.push(["post", p]); return Promise.resolve({}); }, settingsPost: (p) => { calls.push(["settingsPost", p]); return Promise.resolve({}); }};
+  const svc = PracticeSvc.create(fake);
+  for (const [name] of PRACTICE_SVC_SENDS) await svc[name]({k: name}, "/api/settings", {other: 1});
+  assert.deepStrictEqual(calls, PRACTICE_SVC_SENDS.map(([name, addr]) => ["practicePost", addr, {k: name}]), "a second argument reaches nothing");
+});
+acheck("practice service: the size and the look-up are practice reads of one checked stock code; a bad code is refused and nothing is asked", async () => {
+  const f = fakeFetch(reply(200, {qty: 34})), svc = PracticeSvc.create(A_api().create({fetch: f}));
+  assert.deepStrictEqual(await svc.size("SAMPLE-A"), {qty: 34}); await svc.lookup(" sample-a "); await svc.size("M&M"); await svc.lookup("A.B_C-D");
+  assert.deepStrictEqual(f.calls.map((x) => [x.url, x.init.method, x.init.body]), [["/demo/api/size?ticker=SAMPLE-A", "GET", undefined], ["/demo/api/lookup?ticker=SAMPLE-A", "GET", undefined],
+    ["/demo/api/size?ticker=M%26M", "GET", undefined], ["/demo/api/lookup?ticker=A.B_C-D", "GET", undefined]]);
+  const g = fakeFetch(reply(200, {})), strict = PracticeSvc.create(A_api().create({fetch: g}));
+  const bad = [undefined, null, 5, {}, [], ["SAMPLE-A"], "", " ", "A B", "A/B", "../x", "A?x=1", "A&x=1/..", "A#b", "A%26B", "x\u0000", "<b>", "é", "A".repeat(21), "A\nB", "A,B", "-A", ".A", "&A", "A=B", "SAMPLE-A&equity=1", "SAMPLE-A?risk_pct=50",
+    {toString: () => "SAMPLE-A"}, new String("SAMPLE-A")];
+  for (const m of ["size", "lookup"]) for (const b of bad) assert.deepStrictEqual(await refusalOf(strict[m](b)), {status: 0, message: "Could not load this."}, m + " " + JSON.stringify(b));
+  assert.strictEqual(g.calls.length, 0, "nothing was asked");
+  await strict.size("A".repeat(20)); assert.deepStrictEqual(g.calls.map((x) => x.url), ["/demo/api/size?ticker=" + "A".repeat(20)]);
+  // never the Live address: through a recording double the reads reach the practice read alone
+  const calls = [], fake = {practiceGet: (p) => { calls.push(["practiceGet", p]); return Promise.resolve({}); }, get: (p) => { calls.push(["get", p]); return Promise.resolve({}); }};
+  await PracticeSvc.create(fake).size("SAMPLE-A", "&equity=5"); await PracticeSvc.create(fake).lookup("SAMPLE-A", "x");
+  assert.deepStrictEqual(calls, [["practiceGet", "/api/size?ticker=SAMPLE-A"], ["practiceGet", "/api/lookup?ticker=SAMPLE-A"]]);
 });
 acheck("practice state: it is asked only while Practice is the account shown, through the practice service; in Live and on Replay nothing is requested", async () => {
   const f = fakeFetch(reply(200, {page: "demo"})), svc = PracticeSvc.create(A_api().create({fetch: f}));
@@ -2458,14 +2542,18 @@ check("shell: the practice service loads after the client and the settings servi
   const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/settings-service.js", "services/practice-service.js", "state/loader.js", "state/address.js", "app.js", "pages/gallery.js"];
   const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/practice-service.js\"").length - 1, 1);
 });
-check("source scan: the practice service is written in the hard form, with one registration block, one read and nothing that sends", () => {
+check("source scan: the practice service is written in the hard form, with one registration block, three reads and the nine sends, each written once", () => {
   const files = nextFiles(), svc = files[PRACTICE_SERVICE];
   assert.ok(typeof svc === "string" && HARD_SERVICE.test(PRACTICE_SERVICE));
   const [outside, inside, bad] = screenerBlock(PRACTICE_SERVICE, svc);
   assert.deepStrictEqual(bad, []); assert.ok(inside.includes("function link(name, nodePath)") && inside.includes("function publish(name, api)"));
   assert.ok(!/\bwindow\b|\bdocument\b|\bIDEV\b|\bglobalThis\b|\bself\b|\brequire\b|\bmodule\b/.test(outside), "outside the block it never names the window");
-  assert.deepStrictEqual(svc.match(/\bApi\s*\.\s*\w+/g), ["Api.practiceGet"]); assert.strictEqual(svc.split('Api.practiceGet("/api/state")').length - 1, 1);
-  assert.ok(!svc.includes("practicePost") && !/\bpost\b/i.test(svc.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")), "no sending call yet");
+  assert.deepStrictEqual(svc.match(/\bApi\s*\.\s*\w+/g), ["Api.practiceGet", "Api.practiceGet", "Api.practiceGet"].concat(Array(9).fill("Api.practicePost"))); assert.strictEqual(svc.split('Api.practiceGet("/api/state")').length - 1, 1);
+  assert.deepStrictEqual(Array.from(svc.matchAll(/practiceGet\("([^"]*)"([^;]*);/g)).map((m) => [m[1], m[2]]), [["/api/state", ")"], ["/api/size?ticker=", " + U.enc(s))"], ["/api/lookup?ticker=", " + U.enc(s))"]]);
+  assert.strictEqual(svc.split("var s = symbolOf(ticker); return s === null ? U.refuse() : Api.practiceGet(").length - 1, 2);
+  const sends = Array.from(svc.matchAll(/^      (\w+): function \(body\) \{ return Api\.practicePost\("([^"]+)", body\); \},?$/gm)).map((m) => [m[1], m[2]]);
+  assert.deepStrictEqual(sends, ["order", "cancel", "close", "stop", "sellPreview", "sell", "copyGroww", "resetToGroww", "reset"].map((k, i) => [k, PRACTICE_PATHS[i]]), "each send hands the client the body it was given, to one literal address");
+  assert.ok(!/\bpost\b/i.test(svc.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")) && !svc.includes("settingsPost") && !/\bApi\s*\.\s*(?:get|post|replayGet|replayPost|create)\b/.test(svc), "it calls the two practice methods and no other");
   for (const bad of ["var a = arguments;", "var k = Object.keys(Api);", "var f = [Api].filter(function (x) { return x; });", "function f(...a) {}"]) assert.notDeepStrictEqual(postProblems(Object.assign({}, files, {[PRACTICE_SERVICE]: svc + "\n" + bad + "\n"})), [], bad);
   for (const bad of ['Api.practiceGet("/api/" + what);', "var read = Api.practiceGet;", 'Api.get("/api/state");var p = "/api/order";', 'Api.practicePost("/api/dismiss", {});']) assert.notDeepStrictEqual(postProblems(Object.assign({}, files, {[PRACTICE_SERVICE]: svc + "\n" + bad + "\n"})), [], bad);
 });

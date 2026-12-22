@@ -32,7 +32,34 @@ def test_practice_model_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 35
+    assert out["n"] >= 37
+
+
+@pytest.mark.parametrize("tz", ["America/New_York", "Asia/Kolkata"])
+def test_practice_page_in_node_harness(tz):
+    """The practice sections themselves (task 6): the real page, model, service and client over a document model and a fake fetch. Each of the nine sends end to end, one send at a
+    time, never sent again, the engine's second questions, stopped, leaving, hostile text, and the Portfolio page in Live (byte for byte as before) and in Practice."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    r = subprocess.run([node, str(HERE / "next_practice_page_harness.js")], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "TZ": tz})
+    assert r.returncode == 0, r.stderr + r.stdout
+    out = json.loads(r.stdout)
+    assert out["failures"] == [], out["failures"]
+    assert out["n"] >= 34
+
+
+def test_the_live_portfolio_baseline_is_a_fingerprint_for_each_portfolio_fixture_and_nothing_else():
+    """tests/next_portfolio_live_baseline.json holds the size and SHA-256 of the Live Portfolio page's markup for each fixture, made from the page as it was before the practice
+    sections were added (`node tests/next_practice_page_harness.js --baseline <that next/ folder>`). The page harness compares today's Live markup with it."""
+    base = json.loads((HERE / "next_portfolio_live_baseline.json").read_text(encoding="utf-8"))
+    assert list(base) == ["portfolio-live", "portfolio-saved", "portfolio-cooldown", "portfolio-error", "portfolio-doubted-stop"]
+    for name, mark in base.items():
+        assert (HERE / "fixtures" / "next" / (name + ".json")).exists(), name
+        assert set(mark) == {"bytes", "sha256"} and isinstance(mark["bytes"], int) and mark["bytes"] > 5000 and re.fullmatch(r"[0-9a-f]{64}", mark["sha256"]), name
+    assert len({m["sha256"] for m in base.values()}) == len(base), "five different pages"
+    harness = (HERE / "next_practice_page_harness.js").read_text(encoding="utf-8")
+    assert "assert.deepStrictEqual(await liveMarkup(dir), BASELINE" in harness and "writeFile" not in harness, "the harness compares with the file and never rewrites it"
 
 
 # ---- the fixtures (task 4): built by the engine's own code through the real handler, and checked against it -------------------------------

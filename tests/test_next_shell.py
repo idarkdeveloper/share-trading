@@ -182,7 +182,7 @@ def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
              "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js", "services/settings-service.js", "services/practice-service.js",
-             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
+             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -688,7 +688,7 @@ def _settings_problems(files):
 #  - the text `/demo` stands in no file but services/api-client.js (and there once);
 #  - `PRACTICE_POSTS` and `PRACTICE_BASE` are named in no file but the Api client; `practicePost` and `practiceGet` in no file but the client and services/practice-service.js;
 #  - the names of the nine are written in no file but those two (rule: _banned_in), and "/api/dismiss", "/api/restore", "/api/ask" in none at all;
-#  - in the service (a later task writes it; its rules are proved here with tests/practice_scan_cases.json on a stub) every `practicePost` is `Api.practicePost("<one of the nine>", `, every
+#  - in the service (its rules are proved here with tests/practice_scan_cases.json on a stub, and hold the real file too) every `practicePost` is `Api.practicePost("<one of the nine>", `, every
 #    `practiceGet` is `Api.practiceGet("/api/<a lower-case letter>...`, and once the exact sending calls are taken out no line names any banned address; no backtick and no escaped letter on any line.
 # POST_PATHS, REPLAY_ACTIONS and SETTINGS_POSTS are untouched; the one path the settings list and this list share is the reset, which each method sends to its own side only.
 PRACTICE_CALL = re.compile(r'Api\.practicePost\("(' + "|".join(re.escape(x) for x in PRACTICE_PATHS) + r')", ')
@@ -1758,10 +1758,20 @@ def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_cli
     assert api.count(PRACTICE_BASE_DEF) == 1 and api.count("/demo") == 1 and api.count("PRACTICE_BASE + path") == 2 and [api.count(s) for s in PRACTICE_SENDS] == [1, 1]
     assert [k for k, t in texts.items() if "/demo" in t] == [API_CLIENT]
     allowed = sorted(k for k in PRACTICE_FILES if k in texts)
-    # the practice service is written and, for now, only reads: it names the reading method and none of the nine (a later task adds its sends, and this line changes with it)
+    # the practice service reads and sends (task 6): the two practice methods and the names of the nine stand in the client and the service, and in no other file
     assert allowed == sorted(PRACTICE_FILES), "both files are there"
     for name in (*PRACTICE_NAMES, "/api/order", "/api/close", "/api/stop", "/api/practice/"):
-        assert sorted(k for k, t in texts.items() if name in t) == (allowed if name == "practiceGet" else [API_CLIENT]), name
+        assert sorted(k for k, t in texts.items() if name in t) == allowed, name
+    svc = texts[PRACTICE_SERVICE]
+    assert [m.group(1) for m in PRACTICE_CALL.finditer(svc)] == PRACTICE_PATHS, "the service makes each of the nine calls exactly once, in the list's order"
+    assert [svc.count(f'"{lit}"') for lit in PRACTICE_PATHS] == [1] * 9 and svc.count("practicePost") == 9, "and names none of them a second time, in code or in a comment"
+    # the engine's three flags beside a practice refusal: read by one function, asked for by the practice send alone, and only these three names are ever copied onto a failure
+    assert api.count("function practiceFlags(failure, text) {") == 1 and api.count("practiceFlags(") == 2 and api.count("if (withFlags) practiceFlags(failure, r.text);") == 1
+    assert api.count("withFlags") == 2 and api.count("}, false, true);") == 1 and api.count('"Accept": "application/json"}, body: text}, false, true);') == 1
+    assert PRACTICE_SENDS[0] + 'headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, false, true);' in api, "the practice send is the one call that asks for the flags"
+    assert sorted(re.findall(r"failure\.(\w+) = ([^;]+);", api)) == sorted([("needsWord", "needsWordOf(r.text)"), ("filter_warning", "true"), ("needs_confirm", "true"), ("copied_on", "j.copied_on.slice(0, MAX_DAY)")])
+    assert 'if (j.filter_warning === true) failure.filter_warning = true;' in api and 'if (j.needs_confirm === true) failure.needs_confirm = true;' in api
+    assert 'if (typeof j.copied_on === "string" && j.copied_on.trim() !== "") failure.copied_on = j.copied_on.slice(0, MAX_DAY);' in api and "var MAX_DAY = 40;" in api
     for name in PRACTICE_CLIENT_NAMES:
         assert [k for k, t in texts.items() if name in t] == [API_CLIENT], name
     for name in ("/api/dismiss", "/api/restore", "/api/ask"):   # later parts: named in no file at all
@@ -1907,17 +1917,24 @@ def test_the_account_choice_is_kept_in_the_address_and_never_in_the_browser():
     assert len(re.findall(r"(?<![\w.])account = ", app)) == 2 and "var account = LIVE, rawAccount = LIVE;" in app and "account = next; rawAccount = addressAccount(hash);" in app
 
 
-def test_the_practice_service_is_in_the_hard_form_with_one_read_and_nothing_that_sends():
+def test_the_practice_service_is_in_the_hard_form_with_three_reads_and_the_nine_sends_each_written_once():
     texts = _next_texts()
     svc = texts[PRACTICE_SERVICE]
     assert HARD_SERVICE.match(PRACTICE_SERVICE) and _hard_problems(texts) == [] and _practice_problems(texts) == []
     outside, inside, bad = _screener_block(PRACTICE_SERVICE, svc)
     assert bad == [] and "function link(name, nodePath)" in inside and "function publish(name, api)" in inside
     assert not re.search(r"\bwindow\b|\bdocument\b|\bIDEV\b|\bglobalThis\b|\bself\b|\brequire\b|\bmodule\b", outside), "outside the block it never names the window"
-    assert re.findall(r"\bApi\s*\.\s*\w+", svc) == ["Api.practiceGet"] and svc.count('Api.practiceGet("/api/state")') == 1
+    assert re.findall(r"\bApi\s*\.\s*\w+", svc) == ["Api.practiceGet"] * 3 + ["Api.practicePost"] * 9 and svc.count('Api.practiceGet("/api/state")') == 1
+    # the three reads: the state, and two that take one checked stock code, encoded, after a literal address
+    assert re.findall(r'practiceGet\("([^"]*)"([^;]*);', svc) == [("/api/state", ")"), ("/api/size?ticker=", " + U.enc(s))"), ("/api/lookup?ticker=", " + U.enc(s))")]
+    assert svc.count("var s = symbolOf(ticker); return s === null ? U.refuse() : Api.practiceGet(") == 2 and svc.count("var SYMBOL = /^[A-Z0-9][A-Z0-9&._-]{0,19}$/;") == 1
+    # the nine sends: each hands the client the body it was given, to one literal address, and does nothing else
+    sends = re.findall(r'^      (\w+): function \(body\) \{ return Api\.practicePost\("([^"]+)", body\); \},?$', svc, flags=re.M)
+    assert sends == list(zip(["order", "cancel", "close", "stop", "sellPreview", "sell", "copyGroww", "resetToGroww", "reset"], PRACTICE_PATHS))
     code = "\n".join(line for line in svc.split("\n") if not line.strip().startswith("//"))
-    assert "practicePost" not in svc and not re.search(r"\bpost\b", code, re.I), "no sending call yet"
-    assert 'publish("PracticeService", Object.freeze({state: api.state, create: create}));' in svc
+    assert not re.search(r"\bpost\b", code, re.I) and "settingsPost" not in svc and not re.search(r"\bApi\s*\.\s*(?:get|post|replayGet|replayPost|create)\b", svc), "it calls the two practice methods and no other"
+    assert ('publish("PracticeService", Object.freeze({state: api.state, size: api.size, lookup: api.lookup, order: api.order, cancel: api.cancel, close: api.close, stop: api.stop,\n'
+            '    sellPreview: api.sellPreview, sell: api.sell, copyGroww: api.copyGroww, resetToGroww: api.resetToGroww, reset: api.reset, create: create}));') in svc
     for line in ("var a = arguments;", "var k = Object.keys(Api);", "var f = [Api].filter(function (x) { return x; });", "function f(...a) {}",
                  'Api.practiceGet("/api/" + what);', "var read = Api.practiceGet;", 'var p = "/api/order";', 'Api.practicePost("/api/dismiss", {});', "var t = `x`;"):
         assert _post_problems({**texts, PRACTICE_SERVICE: svc + "\n" + line + "\n"}) != [], line
@@ -1925,7 +1942,8 @@ def test_the_practice_service_is_in_the_hard_form_with_one_read_and_nothing_that
     app = texts["app.js"]
     assert app.count('var Practice = lib("PracticeService", "./services/practice-service.js");') == 1 and app.count("Practice.") == 1
     assert app.count("makePracticeState({load: function () { return Practice.state(); }, now: shellClock, account: currentAccount})") == 1
-    assert sorted(k for k, t in texts.items() if "PracticeService" in t) == ["app.js", PRACTICE_SERVICE]
+    # ... and the practice sections (task 6), which are handed it when the Portfolio page makes them; no other page names it
+    assert sorted(k for k, t in texts.items() if "PracticeService" in t) == ["app.js", "pages/practice.js", PRACTICE_SERVICE]
 
 
 # ---- the review's bypasses (tests/hard_scan_cases.json: [name, kind, code], read by the Node harness too): each must fail on the health service, on a health page file and on a Screener page file ----

@@ -1,0 +1,118 @@
+/* ---- the practice account's sections (stage 9b, part 1), drawn inside the Portfolio page while Practice is the account shown. Colours from the tokens only; every control is at
+   least 44 px; nothing scrolls sideways outside a table's own box, and under 640 px a table becomes a list of cards. A tone is always a word as well as a colour. ---- */
+.pr-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pr-page > *, .pr-order > *, .pr-form > * { min-width: 0; }
+.pr-page [hidden] { display: none !important; }
+.pf-liveonly { margin: 6px 0 0; }
+
+.pr-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.pr-fine, .pr-why, .pr-result, .pr-problem, .pr-tax p { margin: 8px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.pr-fine { color: var(--muted); font-size: 12px; }
+.pr-disclaimer { font-style: italic; }
+.pr-tax p:first-child { margin-top: 12px; }
+.pr-tax-title { font-weight: 600; }
+.pr-why { color: var(--warning); }
+.pr-why::before { content: "\26A0\00a0"; }
+.pr-result:empty, .pr-problem:empty { margin: 0; }
+.pr-result-word { font-weight: 600; }
+.pr-result[data-tone="profit"] { color: var(--profit); }
+.pr-result[data-tone="loss"] { color: var(--loss); }
+.pr-result[data-tone="warning"] { color: var(--warning); }
+.pr-result[data-tone="info"] { color: var(--accent); }
+.pr-problem { color: var(--warning); font-weight: 600; }
+.pr-reason { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* the order form: labelled boxes in a grid that folds by itself; the one primary button sits beside it with the first problem above it */
+.pr-order { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: 16px; align-items: start; }
+.pr-side { padding-left: 16px; border-left: 1px solid var(--edge); }
+.pr-side .pr-actions { margin-top: 0; }
+.pr-side .pr-problem:not(:empty) { margin: 0 0 10px; }
+.pr-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px 14px; align-items: start; }
+.pr-field { display: flex; flex-direction: column; gap: 4px; }
+.pr-withbtn { display: flex; gap: 8px; align-items: center; }
+.pr-withbtn input { flex: 1 1 120px; }
+.pr-withbtn .ov-button { flex: none; white-space: nowrap; }
+@media (min-width: 700px) { .pr-field-wide { grid-column: span 2; } }
+.pr-field-end { justify-content: flex-end; align-self: end; }
+.pr-field label, .pr-label { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.pr-field input[type="text"], .pr-field select { width: 100%; min-height: 44px; min-width: 0; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.pr-field input:focus-visible, .pr-field select:focus-visible, .pr-segbtn:focus-visible, .pr-primary:focus-visible, .pr-sym:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pr-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; cursor: pointer; }
+.pr-field label.pr-check { color: var(--text); font-size: 13px; }
+.pr-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.pr-lookup { margin: 4px 0 0; min-height: 1.45em; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.pr-held-back { color: var(--warning); }
+
+/* a choice of two: real buttons, the pressed one bold with a tick and an underline, not only another colour */
+.pr-seg { display: inline-flex; align-self: flex-start; max-width: 100%; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.pr-segbtn { min-height: 44px; min-width: 84px; padding: 0 14px; font: inherit; font-size: 13px; color: var(--muted); background: transparent; border: 0; border-radius: 0; cursor: pointer; }
+.pr-segbtn + .pr-segbtn { border-left: 1px solid var(--edge-strong); }
+.pr-segbtn:hover { background: var(--panel-2); }
+.pr-segbtn[aria-pressed="true"] { color: var(--text); font-weight: 600; background: var(--panel-2); box-shadow: inset 0 -3px 0 var(--accent); }
+.pr-segbtn[aria-pressed="true"]::before { content: "\2713\00a0"; }
+
+.pr-actions { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-top: 10px; }
+.pr-primary { min-height: 44px; min-width: 44px; padding: 0 18px; font: inherit; font-size: 13px; font-weight: 600; color: var(--on-action); background: var(--action);
+  border: 1px solid var(--action); border-radius: var(--radius-sm); cursor: pointer; }
+.pr-primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
+.pr-primary:disabled { color: var(--muted); background: transparent; border: 1px dashed var(--edge); cursor: not-allowed; }
+/* a control that removes or sells: the loss ink on its edge and its words */
+.pr-danger:not(:disabled) { color: var(--loss); border-color: var(--loss); }
+
+/* the tables: each scrolls inside its own box; rows are tall enough for their buttons */
+.pr-table { margin-top: 10px; }
+.pr-table td { height: 48px; }
+.pr-table td[data-tone="profit"] { color: var(--profit); }
+.pr-table td[data-tone="loss"] { color: var(--loss); }
+.pr-table td[data-tone="warning"] { color: var(--warning); }
+.pr-stock { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.pr-sym { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 600; color: var(--accent); }
+.pr-mark { padding: 2px 6px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--muted);
+  border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.pr-under { display: block; font-size: 11px; color: var(--muted); white-space: normal; }
+.pr-stock .pr-under { flex-basis: 100%; margin-top: -8px; }
+.pr-atstop { color: var(--loss); font-weight: 600; }
+.pr-rowacts { display: flex; flex-wrap: nowrap; gap: 6px; padding: 2px 0; }
+.pr-rowacts .ov-button { white-space: nowrap; }
+.pr-table tr.pr-panel-row td, .pr-table tbody tr.pr-panel-row:hover td { height: auto; padding: 12px; white-space: normal; background: var(--panel-2); }
+.pr-panel h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+/* an open panel stays as wide as the part of the table that is in view, and stays in view when the table is scrolled sideways */
+.pr-table { container-type: inline-size; }
+.pr-panel { position: sticky; left: 12px; width: calc(100cqi - 26px); max-width: 920px; }
+.pr-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; margin: 12px 0 0; }
+.pr-pv dt { color: var(--muted); font-size: 12px; }
+.pr-pv dd { margin: 2px 0 0; }
+.pr-pv-value { display: block; font-family: var(--mono); font-size: 15px; }
+.pr-pv-value[data-tone="profit"] { color: var(--profit); }
+.pr-pv-value[data-tone="loss"] { color: var(--loss); }
+.pr-pv-sub { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+
+.pr-accts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 16px; margin-top: 10px; }
+.pr-acct .pr-fine { margin-top: 6px; }
+
+@media (max-width: 900px) {
+  .pr-order { grid-template-columns: minmax(0, 1fr); }
+  .pr-side { padding-left: 0; border-left: 0; }
+}
+/* narrow: each row becomes a card, each cell a line with its column's name in front of it */
+@media (max-width: 640px) {
+  .pr-table { max-height: none; overflow: visible; border: 0; background: none; }
+  .pr-table table, .pr-table tbody, .pr-table tr, .pr-table td { display: block; }
+  .pr-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pr-table tbody tr { margin: 0 0 8px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--panel); }
+  .pr-table tbody tr td, .pr-table tbody tr:hover td { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: auto; min-height: 32px; padding: 2px 0;
+    white-space: normal; text-align: right; border-top: 0; background: none; }
+  .pr-table td::before { content: attr(data-label); flex: none; font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; text-align: left; color: var(--muted); }
+  .pr-table td.pr-acts::before, .pr-table tr.pr-panel-row td::before { display: none; }
+  .pr-stock { justify-content: flex-end; }
+  .pr-stock .pr-under { margin-top: 0; text-align: right; }
+  .pr-rowacts { flex-wrap: wrap; width: 100%; padding: 6px 0 4px; }
+  .pr-rowacts .ov-button { flex: 1 1 auto; }
+  .pr-table tbody tr.pr-panel-row { padding: 12px; background: var(--panel-2); }
+  .pr-table tr.pr-panel-row td, .pr-table tbody tr.pr-panel-row:hover td { display: block; padding: 0; text-align: left; background: none; }
+  .pr-panel { position: static; width: auto; max-width: none; }
+  .pr-seg { display: flex; align-self: stretch; }
+  .pr-segbtn { flex: 1 1 0; min-width: 0; }
+  .pr-primary { width: 100%; }
+}
