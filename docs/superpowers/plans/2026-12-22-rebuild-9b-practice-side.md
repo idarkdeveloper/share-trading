@@ -49,6 +49,7 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 - A practice copy also writes files about the real portfolio (`groww_holdings.json`, `equity_history.json`, the price archive), and writing the practice curve writes `state.json.bak`. Nothing reaches Groww.
 - With Groww as the broker and no credentials at all, `/demo/api/practice/copy-groww` dropped the connection with no answer (seen once by the test's author, cause not confirmed, no test). The page treats an answer that does not arrive as "Not known" (C5).
 - `practicePost` on a client with no `fetch` rejects without `notSent`; the page reads that as "Not known", which is the safe side.
+- Task 6 is built: `pages/practice.js` draws the practice sections inside the Portfolio destination when the account is Practice (no ninth destination); the Live-only sections stay, each marked "Live only"; the Live markup is byte-identical (`tests/next_portfolio_live_baseline.json`). Cancel, Save stop and the sale preview have no confirmation, as today. "Stopped" comes from the Live state the shell already reads. The copy confirmations name no count of holdings, because counting would need a Live read. Not pressed in a real browser: the two copies, the two 409 questions, the stopped state.
 - Tasks 4 and 5 are built: `tests/next_practice_answers.py` (every fixture is one request through the real handler to `/demo/api/...`), `pages/practice-model.js`, 35 harness checks.
 - **The engine sends no totals for three of today's four stats.** `account` and `performance` carry equity, cash, `pnl` and `pnl_pct` only: no invested total, value-now total, open profit-or-loss total, per-row invested amount or stop-sales total. Today's page adds them up in the browser. The model marks them `supplied: false`; the page (Task 6) shows only the figures the engine supplies (account total, cash, since start, each row's value and profit or loss) and does not add anything up. Engine totals would be a `ui.py` change and are the owner's call.
 - **The client drops the engine's flags on a refusal** (`filter_warning`, `needs_confirm`, `copied_on`): a failure reaches the page as `{status, message}`. The model reads the flags when present and otherwise recognises the engine's sentence. Task 6 makes `practicePost` carry those three flags.
@@ -128,7 +129,7 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 - [ ] The order form's rules as data: amount or shares, never both; a limit needs a price; a stop only on a buy; the filter warning's second question carries the server's sentence unchanged.
 - [ ] Outcomes (C5): filled, waiting, refused with the server's reason, not known.
 
-### Task 6: The practice page parts
+### Task 6: The practice page parts (built 2026-12-22)
 
 **Files:** new `services/practice-service.js`, `pages/practice.js`, `styles/practice.css`; `pages/deals.js` (two new slots, shown only in the Practice context); `index.html` script order.
 
