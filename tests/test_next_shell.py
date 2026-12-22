@@ -181,8 +181,8 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js",
-             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
+             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js", "services/settings-service.js", "services/practice-service.js",
+             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -206,6 +206,16 @@ SETTINGS_PATHS = ["/api/settings", "/api/approvals/enable", "/api/approvals/budg
 SETTINGS_SERVICE = "services/settings-service.js"
 SETTINGS_FILES = ("services/api-client.js", SETTINGS_SERVICE)
 BANNED_ORDER = re.compile(r"/api/order(?![A-Za-z0-9_\-])")
+# Practice (stage 9b, part 1): nine sending addresses of the fourth frozen list. "/api/close" and "/api/stop" join the banned names, read like "/api/order" (whatever follows counts unless it is a
+# letter, digit, "_" or "-"). The names of the nine ("/api/order", "/api/order/", "/api/close", "/api/stop", "/api/practice/", "/api/reset") may be written in two files only: the Api client (once
+# each, in the list) and services/practice-service.js (only as `Api.practicePost("<one of the nine>", `); every rule about where and how is in the Practice section below. Nowhere else.
+# "/api/dismiss", "/api/restore" and "/api/ask" stay banned in every file, and so does "/demo/api" (the client holds the prefix alone, once).
+PRACTICE_PATHS = ["/api/order", "/api/order/cancel", "/api/close", "/api/stop", "/api/practice/sell-preview", "/api/practice/sell", "/api/practice/copy-groww", "/api/practice/reset-to-groww", "/api/reset"]
+PRACTICE_SERVICE = "services/practice-service.js"
+PRACTICE_FILES = ("services/api-client.js", PRACTICE_SERVICE)
+PRACTICE_BANNED = ("/api/reset", "/api/practice/", "/api/order/")   # the plain names of BANNED that the nine are spelled with
+BANNED_CLOSE = re.compile(r"/api/close(?![A-Za-z0-9_\-])")
+BANNED_STOP = re.compile(r"/api/stop(?![A-Za-z0-9_\-])")
 # Stage 7 (the Strategy lab is read-only): the four research POSTs, the jobs list and the integration run (last five in BANNED) are named nowhere either. "/api/screen" counts whatever
 # follows it unless that is a letter, digit, "_" or "-" (so "/api/screener" and "/api/screen-x" are other names). The paper accounts read
 # ("/api/paper-accounts") is allowed in strategy-service.js and is the only new route.
@@ -217,7 +227,10 @@ BANNED_JOIN = re.compile(r"/api/?(?=[\"'`]|\$\{)")
 
 def _banned_in(text, rel=""):
     """The banned names in a file's text. The seven settings addresses are banned too, except in the two files that may name them (rules for those are in the Settings section)."""
-    out = [b for b in BANNED if b in text and not (rel in SETTINGS_FILES and b in SETTINGS_PATHS)] + (["/api/order"] if BANNED_ORDER.search(text) else []) + (["/api/screen"] if BANNED_SCREEN.search(text) else [])
+    practice = rel in PRACTICE_FILES   # (what those two files may hold of the nine is checked by the Practice section, on the text left once the list or the exact calls are taken out)
+    out = [b for b in BANNED if b in text and not (rel in SETTINGS_FILES and b in SETTINGS_PATHS) and not (practice and b in PRACTICE_BANNED)]
+    out += [name for name, rule in (("/api/order", BANNED_ORDER), ("/api/close", BANNED_CLOSE), ("/api/stop", BANNED_STOP)) if not practice and rule.search(text)]
+    out += ["/api/screen"] if BANNED_SCREEN.search(text) else []
     if any(BANNED_JOIN.search(line) for line in text.split("\n") if not line.strip().startswith("//")):
         out.append("a route built from pieces")
     return out
@@ -232,6 +245,15 @@ LIST_BODY = re.compile(r'\s*"[^"\n]+"(\s*,\s*"[^"\n]+")*\s*')
 
 
 SETTINGS_LIST = re.compile(r"var SETTINGS_POSTS = Object\.freeze\(\[([^\]]*)\]\);")
+PRACTICE_LIST = re.compile(r"var PRACTICE_POSTS = Object\.freeze\(\[([^\]]*)\]\);")
+PRACTICE_BASE_DEF = 'var PRACTICE_BASE = "/demo";'
+PRACTICE_POST_DEF, PRACTICE_POST_EXPORT = "practicePost: function (path, body) {", "practicePost: base.practicePost"
+PRACTICE_GET_DEF, PRACTICE_GET_EXPORT = "practiceGet: function (path) {", "practiceGet: base.practiceGet"
+# each method checks its path on the line before it sends: the list (and the plain path rule) for a change, the plain path rule for a read
+PRACTICE_GUARDS = ['function okPracticePost(p) { return typeof p === "string" && PRACTICE_POSTS.indexOf(p) >= 0; }',
+                   'if (!okPracticePost(path) || !okPath(path)) return Promise.reject({status: 0, message: REFUSED, notSent: true});',
+                   'if (!okPath(path)) return Promise.reject(fail(0, REFUSED));\n        return sendChecked(PRACTICE_BASE + path, {method: "GET", ']
+PRACTICE_SENDS = ['return sendChecked(PRACTICE_BASE + path, {method: "POST", ', 'return sendChecked(PRACTICE_BASE + path, {method: "GET", ']   # the two lines that may use the prefix
 
 
 def _api_list_problems(text):
@@ -245,7 +267,7 @@ def _api_list_problems(text):
     elif sorted(re.findall(r'"([^"]+)"', body)) != sorted(POST_PATHS):
         problems.append(f"{API_CLIENT}: the POST_PATHS list is not exactly the six allowed paths: {body.strip()}")
     problems += [f"{API_CLIENT}: names {lit} outside the POST_PATHS list" for lit in POST_PATHS if lit in rest]
-    return problems + _settings_list_problems(text), SETTINGS_LIST.sub("", rest)
+    return problems + _settings_list_problems(text) + _practice_list_problems(text), PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", rest))
 
 
 def _settings_list_problems(api):
@@ -258,7 +280,7 @@ def _settings_list_problems(api):
         problems.append(f"{API_CLIENT}: the SETTINGS_POSTS list holds something other than plain string literals")
     elif sorted(re.findall(r'"([^"]+)"', found[0])) != sorted(SETTINGS_PATHS) or len(re.findall(r'"([^"]+)"', found[0])) != 7:
         problems.append(f"{API_CLIENT}: the SETTINGS_POSTS list is not exactly the seven allowed paths: {found[0].strip()}")
-    rest = SETTINGS_LIST.sub("", POST_LIST.sub("", api))
+    rest = PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))   # (the reset address is in the practice list too: the two lists share that one path)
     for line in rest.split("\n"):
         if line.strip().startswith("//"):
             continue
@@ -272,11 +294,51 @@ def _settings_list_problems(api):
     return problems
 
 
+def _practice_list_problems(api):
+    """The fourth list: one frozen `PRACTICE_POSTS` of exactly the nine paths, written once, used only as `.indexOf(`, and the nine written nowhere else in the file; the two methods defined
+    once and exported once; the prefix written once, as one constant, and used on exactly two lines (one in each method)."""
+    found = PRACTICE_LIST.findall(api)
+    if len(found) != 1 or api.count("var PRACTICE_POSTS") != 1:
+        return [f"{API_CLIENT}: needs exactly one `var PRACTICE_POSTS = Object.freeze([...]);` (found {len(found)})"]
+    problems = []
+    if not LIST_BODY.fullmatch(found[0]):
+        problems.append(f"{API_CLIENT}: the PRACTICE_POSTS list holds something other than plain string literals")
+    elif sorted(re.findall(r'"([^"]+)"', found[0])) != sorted(PRACTICE_PATHS) or len(re.findall(r'"([^"]+)"', found[0])) != 9:
+        problems.append(f"{API_CLIENT}: the PRACTICE_POSTS list is not exactly the nine allowed paths: {found[0].strip()}")
+    rest = PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))
+    code = [(n, line) for n, line in enumerate(rest.split("\n"), 1) if not line.strip().startswith("//")]
+    for n, line in code:
+        problems += [f"{API_CLIENT}: PRACTICE_POSTS used other than as .indexOf(" for m in re.finditer("PRACTICE_POSTS", line) if not line[m.end():].startswith(".indexOf(")]
+        for name, definition, export in (("practicePost", PRACTICE_POST_DEF, PRACTICE_POST_EXPORT), ("practiceGet", PRACTICE_GET_DEF, PRACTICE_GET_EXPORT)):
+            if name in line.replace(definition, "").replace(export, ""):   # the method is defined once and exported once, and held in no variable
+                problems.append(f"{API_CLIENT}:{n}: {name} is used other than as its definition and its export")
+        left = line.replace(PRACTICE_BASE_DEF, "")
+        for send in PRACTICE_SENDS:
+            left = left.replace(send, "")
+        if "PRACTICE_BASE" in left:
+            problems.append(f"{API_CLIENT}:{n}: PRACTICE_BASE is used other than as its definition and its two sends")
+    problems += [f"{API_CLIENT}: names {lit} outside the PRACTICE_POSTS list" for lit in PRACTICE_PATHS if lit in rest]
+    problems += [f"{API_CLIENT}: names {b} outside the lists" for b in _banned_in(rest) if b != "a route built from pieces"]   # (comments included; no exemption is left once the lists are out)
+    text = "\n".join(line for _, line in code)
+    for name, definition, export in (("practicePost", PRACTICE_POST_DEF, PRACTICE_POST_EXPORT), ("practiceGet", PRACTICE_GET_DEF, PRACTICE_GET_EXPORT)):
+        if text.count(definition) != 1 or text.count(export) != 1:
+            problems.append(f"{API_CLIENT}: {name} must be defined once and exported once")
+    if api.count("var PRACTICE_BASE") != 1 or text.count(PRACTICE_BASE_DEF) != 1 or [text.count(send) for send in PRACTICE_SENDS] != [1, 1] or text.count("PRACTICE_BASE") != 3:
+        problems.append(f"{API_CLIENT}: PRACTICE_BASE must be defined once and used exactly twice, once in each practice method")
+    if [text.count(guard) for guard in PRACTICE_GUARDS] != [1, 1, 1] or text.count("PRACTICE_POSTS") != 1 or text.count("okPracticePost") != 2:
+        problems.append(f"{API_CLIENT}: each practice method must check its path before it sends (the list once, in okPracticePost, and that check once, in practicePost)")
+    if api.count("/demo") != 1 or len(re.findall(r"(?i)demo", api)) != 1:   # comments included: the prefix is written in one place and spelled nowhere else
+        problems.append(f"{API_CLIENT}: the text /demo must stand exactly once, in the definition of PRACTICE_BASE")
+    return problems
+
+
 def _scan_text(rel, text):
-    """The text the generic rules read for a file: api-client.js without its two lists, the settings service without its seven calls."""
+    """The text the generic rules read for a file: api-client.js without its three path lists, the settings service without its seven calls, the practice service without its exact calls."""
     if rel == SETTINGS_SERVICE:
         return SETTINGS_CALL.sub("", text)
-    return SETTINGS_LIST.sub("", POST_LIST.sub("", text)) if rel == API_CLIENT else text
+    if rel == PRACTICE_SERVICE:
+        return PRACTICE_CALL.sub("", text)
+    return PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", text))) if rel == API_CLIENT else text
 APPROVALS_ROOT = "/api/approvals/"
 ALLOWED_CALL = re.compile(r'post\("(' + "|".join(re.escape(x) for x in sorted(APPROVAL_LITERALS)) + r')"\s*[,)]')
 WRAPPER_KEY = "post: function (path, body)"
@@ -583,8 +645,8 @@ def _settings_problems(files):
     problems = []
     for rel in sorted(files):
         text = files[rel]
-        if rel not in SETTINGS_FILES:
-            problems += [f"{rel}: names {name}" for name in SETTINGS_NAMES if name in text]
+        if rel not in SETTINGS_FILES:   # (the practice service may write the one path the two lists share, and only as its exact call: the Practice section)
+            problems += [f"{rel}: names {name}" for name in SETTINGS_NAMES if name in text and not (rel == PRACTICE_SERVICE and name in PRACTICE_PATHS)]
         if not SETTINGS_NAME_OK.match(rel) and "SettingsService" in text:
             problems.append(f"{rel}: names SettingsService")
         if rel == SETTINGS_SERVICE or SETTINGS_PAGE.match(rel):
@@ -621,6 +683,49 @@ def _settings_problems(files):
     return problems
 
 
+# Practice (stage 9b, part 1): the fourth frozen list of sending addresses. The Api client holds `var PRACTICE_POSTS = Object.freeze([...]);` with exactly the nine paths of PRACTICE_PATHS and
+# one constant for the practice prefix (rules: _practice_list_problems above). Under next/, comments included:
+#  - the text `/demo` stands in no file but services/api-client.js (and there once);
+#  - `PRACTICE_POSTS` and `PRACTICE_BASE` are named in no file but the Api client; `practicePost` and `practiceGet` in no file but the client and services/practice-service.js;
+#  - the names of the nine are written in no file but those two (rule: _banned_in), and "/api/dismiss", "/api/restore", "/api/ask" in none at all;
+#  - in the service (its rules are proved here with tests/practice_scan_cases.json on a stub, and hold the real file too) every `practicePost` is `Api.practicePost("<one of the nine>", `, every
+#    `practiceGet` is `Api.practiceGet("/api/<a lower-case letter>...`, and once the exact sending calls are taken out no line names any banned address; no backtick and no escaped letter on any line.
+# POST_PATHS, REPLAY_ACTIONS and SETTINGS_POSTS are untouched; the one path the settings list and this list share is the reset, which each method sends to its own side only.
+PRACTICE_CALL = re.compile(r'Api\.practicePost\("(' + "|".join(re.escape(x) for x in PRACTICE_PATHS) + r')", ')
+PRACTICE_READ = re.compile(r'Api\.practiceGet\("/api/[a-z]')
+PRACTICE_CLIENT_NAMES = ("PRACTICE_POSTS", "PRACTICE_BASE")
+PRACTICE_NAMES = ("practicePost", "practiceGet")
+PRACTICE_CASES = json.loads((Path(__file__).parent / "practice_scan_cases.json").read_text(encoding="utf-8"))   # [name, target, one line added, the rule it must fail on (null: it must pass)]; the Node harness reads the same file
+PRACTICE_STUB = "\n".join(['(function () {', '  "use strict";', '  function create(Api) {', '    return Object.freeze({']
+                          + [f'      send{i}: function (body) {{ return Api.practicePost("{p}", body); }},' for i, p in enumerate(PRACTICE_PATHS, 1)]
+                          + ['      state: function () { return Api.practiceGet("/api/state"); }', '    });', '  }',
+                             '  if (typeof module !== "undefined" && module.exports) module.exports = {create: create};', '})();', ''])
+
+
+def _practice_problems(files):
+    problems = []
+    for rel in sorted(files):
+        text = files[rel]
+        if rel != API_CLIENT:
+            problems += [f"{rel}: names /demo"] if "/demo" in text else []
+            problems += [f"{rel}: names {name}" for name in PRACTICE_CLIENT_NAMES if name in text]
+        if rel not in PRACTICE_FILES:
+            problems += [f"{rel}: names {name}" for name in PRACTICE_NAMES if name in text]
+    svc = files.get(PRACTICE_SERVICE)
+    if svc is None:   # not written yet: nothing under next/ can name a practice address at all
+        return problems
+    for n, line in enumerate(svc.split("\n"), 1):   # (every line, comment lines included)
+        problems += [f"{PRACTICE_SERVICE}:{n}: a backtick or an escaped letter"] if HARD_ANY.search(line) else []
+        for m in re.finditer("practicePost", line):
+            if not (line[max(m.start() - 4, 0):m.start()] == "Api." and PRACTICE_CALL.match(line, m.start() - 4)):
+                problems.append(f"{PRACTICE_SERVICE}:{n}: practicePost is not one of the nine allowed calls")
+        for m in re.finditer("practiceGet", line):
+            if not (line[max(m.start() - 4, 0):m.start()] == "Api." and PRACTICE_READ.match(line, m.start() - 4)):
+                problems.append(f"{PRACTICE_SERVICE}:{n}: practiceGet is not a read of a literal /api/ address")
+        problems += [f"{PRACTICE_SERVICE}:{n}: names {b} other than as one of the nine calls" for b in _banned_in(PRACTICE_CALL.sub("", line)) if b != "a route built from pieces"]
+    return problems
+
+
 # Review of tasks 9 and 10: text scans cannot be complete (the browser request log of the --stage checks is the real backstop), so these rules close the bypasses the review found, in
 # the two services and in every page file of the Screener and of System health, on EVERY line (comment lines included):
 #  - no backtick (a template text can hold a line that looks like a comment, or a call written across lines) and no backslash-u or backslash-x escape (a name spelled with escapes);
@@ -629,7 +734,7 @@ def _settings_problems(files):
 #  - page files: no `arguments`, no `...`, no Object.values/entries/getOwnPropertyNames/getOwnPropertyDescriptors, no Object.assign onto a linked script; inside the registration block the word IDEV only on the exact lines of
 #    HARD_IDEV_LINES (finding the shell's own scripts, registering the page, publishing it), so the block cannot enumerate what the shell published.
 # A legitimate line that trips a rule is restructured; an exception is one exact text with its reason.
-HARD_SERVICE = re.compile(r"^services/(?:screener|health|settings)-service\.js$")
+HARD_SERVICE = re.compile(r"^services/(?:screener|health|settings|practice)-service\.js$")
 HARD_PAGE = re.compile(r"^pages/(?:screener|health|settings)[^/]*\.js$")
 HARD_ANY = re.compile(r"`|\\[ux][0-9A-Fa-f{]")
 HARD_SERVICE_BANNED = re.compile(r"\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(")
@@ -713,7 +818,7 @@ def _post_problems(files):
                 if (lit and lit.group(1) in allowed) or (rel == "app.js" and rest.startswith(WRAPPER_KEY)):
                     continue
                 problems.append(f"{rel}:{n}: `post` is not a call with an allowed literal path")
-    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _settings_problems(files) + _hard_problems(files)
+    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _settings_problems(files) + _practice_problems(files) + _hard_problems(files)
 
 
 def _post_literals(text):
@@ -809,6 +914,16 @@ def test_the_post_scan_fails_on_every_way_round_the_allow_list():
         "order quoted": put("pages/overview.js", 'var u = "/api/order";'),
         "order with a path": put("pages/overview.js", 'var u = "/api/order/1";'),
         "demo api": put("pages/overview.js", 'var u = "/demo/api/state";'),
+        "the practice prefix alone": put("pages/overview.js", 'var u = "/demo";'),
+        "the practice prefix in a comment": put("pages/overview.js", "// the practice side is under /demo"),
+        "close quoted": put("pages/overview.js", 'var u = "/api/close";'),
+        "close in a comment": put("pages/overview.js", "// POST /api/close here"),
+        "close with a query": put("pages/overview.js", 'var u = "/api/close?x=1";'),
+        "stop in single quotes": put("pages/overview.js", "var u = '/api/stop';"),
+        "stop in backticks": put("pages/overview.js", "var u = `/api/stop`;"),
+        "stop with a path": put("pages/overview.js", 'var u = "/api/stop/1";'),
+        "a practice path in the settings service": add(SETTINGS_SERVICE, 'var u = "/api/order/cancel";'),
+        "a practice path in the portfolio service": add("services/portfolio-service.js", 'var u = "/api/practice/sell";'),
         "a seventh path in the Api client's list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/other"\n')),
         "a banned route added to the Api client's list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/settings"\n')),
         "a banned approvals route added to the list": put(API_CLIENT, base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/approvals/enable"\n')),
@@ -879,6 +994,8 @@ def test_the_post_scan_fails_on_every_way_round_the_allow_list():
     assert _post_problems(put("pages/overview.js", '// post("/api/other")\n// post it\nvar postpone = 1, compost = 2;')) == []
     # the orders list and the plain approvals read are not the banned routes
     assert _post_problems(put("pages/overview.js", 'var a = "/api/orders", b = "/api/approvals", c = "/api/order-x";')) == []
+    # nor are other names that start like the practice ones, or the word demo without its slash
+    assert _post_problems(put("pages/overview.js", 'var a = "/api/stops", b = "/api/stop-x", c = "/api/closed", d = "/api/close_x", e = page === "demo";')) == []
     # the paper accounts read, "/api/screen-x" and a comment explaining the pieces rule are not banned (the screener route itself, stage 8b, is the service's alone: see
     # test_the_screener_route_is_named_in_the_screener_service_alone and test_the_screener_scan_fails_on_every_way_to_send_from_the_screener)
     assert _post_problems(put("pages/overview.js", 'var b = "/api/screen-x", c = "/api/paper-accounts";')) == []
@@ -1146,7 +1263,7 @@ def test_the_screener_route_is_named_in_the_screener_service_alone():
     api = texts[API_CLIENT]
     assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6
     assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1
-    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS"]   # three frozen lists (the third is Settings', stage 9), no fourth
+    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS"]   # four frozen lists (the third is Settings', stage 9; the fourth is the practice account's, stage 9b), no fifth
     assert "screener" not in api.lower().replace("// ", ""), "the Api client names no screener address in code"
 
 
@@ -1416,7 +1533,7 @@ def test_the_health_service_is_four_gets_and_nothing_else():
     assert not [k for k, t in texts.items() if k.endswith(".js") and HEALTH_PAGE.match(k) and _health_problems({**texts, k: t}) != []]
     # no new sending list and no sending call in the service: the Api client is as it was
     api = texts[API_CLIENT]
-    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS"]
+    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS"]
     assert "health" not in api.lower().replace("// ", ""), "the Api client names no health address in code"
     # the four routes are read by the Overview's market service too; no health page file names any of them
     assert [k for k, t in texts.items() if HEALTH_PAGE.match(k) and "/api/" in t] == []
@@ -1489,9 +1606,11 @@ def test_the_settings_sends_under_next_are_exactly_the_seven_and_only_the_api_cl
     assert re.findall(r'"([^"]+)"', SETTINGS_LIST.findall(api)[0]) == SETTINGS_PATHS
     assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6   # the six-path list is as it was
     assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1   # and so is the replay list
-    assert [api.count(f'"{lit}"') for lit in SETTINGS_PATHS] == [1] * 7   # each path once, in the one frozen list
-    for name in ("settingsPost", *SETTINGS_PATHS):
-        assert sorted(k for k, t in texts.items() if name in t) == sorted(SETTINGS_FILES), name
+    assert [SETTINGS_LIST.findall(api)[0].count(f'"{lit}"') for lit in SETTINGS_PATHS] == [1] * 7   # each path once, in the one frozen list
+    # ... and nowhere else in the file, but for the one path the practice list (stage 9b) holds too: the reset, once in each list
+    assert [api.count(f'"{lit}"') for lit in SETTINGS_PATHS] == [1] * 6 + [2] and SETTINGS_PATHS[6] == "/api/reset" and [p for p in SETTINGS_PATHS if p in PRACTICE_PATHS] == ["/api/reset"]
+    for name in ("settingsPost", *SETTINGS_PATHS):   # (the practice service, once it is written, may name the reset too: only as its exact practice call)
+        assert sorted(k for k, t in texts.items() if name in t) == sorted(SETTINGS_FILES + ((PRACTICE_SERVICE,) if name == "/api/reset" and name in texts.get(PRACTICE_SERVICE, "") else ())), name   # (the practice service may write the one shared path, once it sends; today it only reads)
     assert [k for k, t in texts.items() if "SETTINGS_POSTS" in t] == [API_CLIENT]
     assert sorted(k for k, t in texts.items() if "SettingsService" in t) == ["pages/settings.js", SETTINGS_SERVICE]   # the page that finds the service in the browser, and the service itself
     assert "/api/groww-test" not in api and "/api/groww-test" not in texts[SETTINGS_SERVICE]
@@ -1617,6 +1736,239 @@ def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
     # none of the earlier lists moved: the six-path and replay scans still fail on their own mutations
     assert _post_problems({**stub, "pages/overview.js": 'IDEV.Api.post("/api/settings", {});'}) != []
     assert _post_problems({**stub, API_CLIENT: base[API_CLIENT].replace('"/api/approvals/reject"\n', '"/api/approvals/reject",\n    "/api/other"\n')}) != []
+
+
+# ---- Practice (stage 9b, part 1): the fourth list of sending addresses -------------------------------------------------------------
+def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_client_and_the_practice_service_name_them():
+    texts = _next_texts()
+    assert _practice_problems(texts) == [] and _post_problems(texts) == []
+    api = texts[API_CLIENT]
+    assert _practice_list_problems(api) == [] and len(PRACTICE_LIST.findall(api)) == 1 and api.count("var PRACTICE_POSTS") == 1
+    assert re.findall(r'"([^"]+)"', PRACTICE_LIST.findall(api)[0]) == PRACTICE_PATHS and len(PRACTICE_PATHS) == len(set(PRACTICE_PATHS)) == 9
+    assert [PRACTICE_LIST.findall(api)[0].count(f'"{lit}"') for lit in PRACTICE_PATHS] == [1] * 9   # each path once in the list
+    assert [api.count(f'"{lit}"') for lit in PRACTICE_PATHS] == [1] * 8 + [2]                    # and nowhere else, but for the reset, which the settings list holds too
+    assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6   # the six-path list is as it was
+    assert re.findall(r'"([^"]+)"', SETTINGS_LIST.findall(api)[0]) == SETTINGS_PATHS                         # and so is the settings list
+    assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1   # and the replay list
+    # the complete set of sending lists of the client, and of what each may hold
+    assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS"]
+    code = "\n".join(line for line in api.split("\n") if not line.strip().startswith("//"))   # (the comments explain the "/api/" rule in words)
+    assert sorted(set(re.findall(r'"(/api/[^"]*)"', code))) == sorted(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS)) and len(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS)) == 21
+    # the prefix: one constant, written once, used on two lines; the text /demo in no other file
+    assert api.count(PRACTICE_BASE_DEF) == 1 and api.count("/demo") == 1 and api.count("PRACTICE_BASE + path") == 2 and [api.count(s) for s in PRACTICE_SENDS] == [1, 1]
+    assert [k for k, t in texts.items() if "/demo" in t] == [API_CLIENT]
+    allowed = sorted(k for k in PRACTICE_FILES if k in texts)
+    # the practice service reads and sends (task 6): the two practice methods and the names of the nine stand in the client and the service, and in no other file
+    assert allowed == sorted(PRACTICE_FILES), "both files are there"
+    for name in (*PRACTICE_NAMES, "/api/order", "/api/close", "/api/stop", "/api/practice/"):
+        assert sorted(k for k, t in texts.items() if name in t) == allowed, name
+    svc = texts[PRACTICE_SERVICE]
+    assert [m.group(1) for m in PRACTICE_CALL.finditer(svc)] == PRACTICE_PATHS, "the service makes each of the nine calls exactly once, in the list's order"
+    assert [svc.count(f'"{lit}"') for lit in PRACTICE_PATHS] == [1] * 9 and svc.count("practicePost") == 9, "and names none of them a second time, in code or in a comment"
+    # the engine's three flags beside a practice refusal: read by one function, asked for by the practice send alone, and only these three names are ever copied onto a failure
+    assert api.count("function practiceFlags(failure, text) {") == 1 and api.count("practiceFlags(") == 2 and api.count("if (withFlags) practiceFlags(failure, r.text);") == 1
+    assert api.count("withFlags") == 2 and api.count("}, false, true);") == 1 and api.count('"Accept": "application/json"}, body: text}, false, true);') == 1
+    assert PRACTICE_SENDS[0] + 'headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, false, true);' in api, "the practice send is the one call that asks for the flags"
+    assert sorted(re.findall(r"failure\.(\w+) = ([^;]+);", api)) == sorted([("needsWord", "needsWordOf(r.text)"), ("filter_warning", "true"), ("needs_confirm", "true"), ("copied_on", "j.copied_on.slice(0, MAX_DAY)")])
+    assert 'if (j.filter_warning === true) failure.filter_warning = true;' in api and 'if (j.needs_confirm === true) failure.needs_confirm = true;' in api
+    assert 'if (typeof j.copied_on === "string" && j.copied_on.trim() !== "") failure.copied_on = j.copied_on.slice(0, MAX_DAY);' in api and "var MAX_DAY = 40;" in api
+    for name in PRACTICE_CLIENT_NAMES:
+        assert [k for k, t in texts.items() if name in t] == [API_CLIENT], name
+    for name in ("/api/dismiss", "/api/restore", "/api/ask"):   # later parts: named in no file at all
+        assert [k for k, t in texts.items() if name in t] == [], name
+    assert "/demo/api" in BANNED and all(b in BANNED for b in PRACTICE_BANNED)   # nothing left the banned names: two files gained an exact exception
+
+
+PRACTICE_TEXT_API = {
+    "a tenth path in the list": lambda a: a.replace('    "/api/practice/reset-to-groww",\n', '    "/api/practice/reset-to-groww",\n    "/api/practice/other",\n'),
+    "a tenth path, the dismiss": lambda a: a.replace('    "/api/practice/reset-to-groww",\n', '    "/api/practice/reset-to-groww",\n    "/api/dismiss",\n'),
+    "a tenth path, the kill switch": lambda a: a.replace('    "/api/practice/reset-to-groww",\n', '    "/api/practice/reset-to-groww",\n    "/api/kill-switch",\n'),
+    "a tenth path, an approvals action": lambda a: a.replace('    "/api/practice/reset-to-groww",\n', '    "/api/practice/reset-to-groww",\n    "/api/approvals/approve",\n'),
+    "a tenth path, a settings address": lambda a: a.replace('    "/api/practice/reset-to-groww",\n', '    "/api/practice/reset-to-groww",\n    "/api/settings",\n'),
+    "a path dropped": lambda a: a.replace('    "/api/stop",\n', ""),
+    "a path changed": lambda a: a.replace('"/api/close"', '"/api/closes"'),
+    "a path changed to a longer one": lambda a: a.replace('"/api/close"', '"/api/close/"'),
+    "a path changed in case": lambda a: a.replace('"/api/close"', '"/api/Close"'),
+    "a path twice, another dropped": lambda a: a.replace('    "/api/stop",\n', '    "/api/close",\n'),
+    "a path swapped for a query": lambda a: a.replace('"/api/order"', '"/api/order?x=1"'),
+    "a path that carries the prefix": lambda a: a.replace('"/api/order"', '"/demo/api/order"'),
+    "an expression in the list": lambda a: a.replace('"/api/close"', '"/api/cl" + "ose"'),
+    "a single-quoted path": lambda a: a.replace('"/api/close"', "'/api/close'"),
+    "the list not frozen": lambda a: a.replace("var PRACTICE_POSTS = Object.freeze([", "var PRACTICE_POSTS = (["),
+    "the list written twice": lambda a: a + '\nvar PRACTICE_POSTS = Object.freeze(["/api/order"]);\n',
+    "the list gone": lambda a: PRACTICE_LIST.sub("", a),
+    "the list used other than as indexOf": lambda a: a.replace("PRACTICE_POSTS.indexOf(p) >= 0", "PRACTICE_POSTS.slice().indexOf(p) >= 0"),
+    "the list used as a whole": lambda a: a.replace("PRACTICE_POSTS.indexOf(p) >= 0", "PRACTICE_POSTS.length > 0"),
+    "the six-path list given a practice path": lambda a: a.replace('    "/api/approvals/reject"\n', '    "/api/approvals/reject",\n    "/api/order"\n'),
+    "the settings list given a practice path": lambda a: a.replace('    "/api/reset"\n  ]);\n\n  function fail', '    "/api/reset",\n    "/api/close"\n  ]);\n\n  function fail'),
+    "the reset taken off the settings list": lambda a: a.replace('    "/api/digest/preview",\n    "/api/reset"\n', '    "/api/digest/preview"\n'),
+    "the reset taken off the practice list": lambda a: a.replace('    "/api/practice/reset-to-groww",\n    "/api/reset"\n', '    "/api/practice/reset-to-groww"\n'),
+    "the prefix as a literal in the sending method": lambda a: a.replace(PRACTICE_SENDS[0], 'return sendChecked("/demo" + path, {method: "POST", '),
+    "the prefix as a literal in the reading method": lambda a: a.replace(PRACTICE_SENDS[1], 'return sendChecked("/demo" + path, {method: "GET", '),
+    "the prefix dropped from the sending method": lambda a: a.replace(PRACTICE_SENDS[0], 'return sendChecked(path, {method: "POST", '),
+    "the prefix dropped from the reading method": lambda a: a.replace(PRACTICE_SENDS[1], 'return sendChecked(path, {method: "GET", '),
+    "the prefix changed": lambda a: a.replace(PRACTICE_BASE_DEF, 'var PRACTICE_BASE = "/replay";'),
+    "the prefix emptied": lambda a: a.replace(PRACTICE_BASE_DEF, 'var PRACTICE_BASE = "";'),
+    "the prefix built from pieces": lambda a: a.replace(PRACTICE_BASE_DEF, 'var PRACTICE_BASE = "/de" + "mo";'),
+    "the prefix defined twice": lambda a: a.replace(PRACTICE_BASE_DEF, PRACTICE_BASE_DEF + "\n  " + PRACTICE_BASE_DEF),
+    "the prefix on a third line": lambda a: a.replace("      replayGet: function (path) {", "      liveGet: function (path) { return sendChecked(PRACTICE_BASE + path, {}); },\n      replayGet: function (path) {"),
+    "the prefix joined the other way round": lambda a: a.replace(PRACTICE_SENDS[0], 'return sendChecked(path + PRACTICE_BASE, {method: "POST", '),
+    "the prefix given to the six-path post": lambda a: a.replace("return send(path, {method: \"POST\"", "return send(PRACTICE_BASE + path, {method: \"POST\""),
+    "the sending method defined twice": lambda a: a.replace("      " + PRACTICE_GET_DEF, "      " + PRACTICE_POST_DEF + " return 1; },\n      " + PRACTICE_GET_DEF),
+    "the sending method not exported": lambda a: a.replace(", " + PRACTICE_POST_EXPORT, ""),
+    "the reading method exported under a second name": lambda a: a.replace(PRACTICE_GET_EXPORT, PRACTICE_GET_EXPORT + ", demoGet: base.practiceGet"),
+    "the list check dropped from the sending method": lambda a: a.replace("if (!okPracticePost(path) || !okPath(path)) return", "if (!okPath(path)) return"),
+    "the list check turned round": lambda a: a.replace("if (!okPracticePost(path) || !okPath(path)) return", "if (okPracticePost(path) || !okPath(path)) return"),
+    "the list check made loose": lambda a: a.replace("PRACTICE_POSTS.indexOf(p) >= 0; }", "PRACTICE_POSTS.indexOf(p) >= -1; }"),
+    "the list check given a trim": lambda a: a.replace("PRACTICE_POSTS.indexOf(p) >= 0; }", "PRACTICE_POSTS.indexOf(p.trim()) >= 0; }"),
+    "the path check dropped from the reading method": lambda a: a.replace(PRACTICE_GUARDS[2], PRACTICE_SENDS[1]),
+    "the list check used by a second method": lambda a: a.replace("if (!okPost(path)) return", "if (!okPost(path) && !okPracticePost(path)) return"),
+    "the sending method renamed": lambda a: a.replace(PRACTICE_POST_DEF, "practicePost: function (p, b) {"),
+}
+
+
+def _practice_variant(base, target, line):
+    """The files with one line added to the file the case names: the practice service (a stub: the real one is a later task), the Api client, or `file:<path>`."""
+    if target == "service":
+        return {**base, PRACTICE_SERVICE: PRACTICE_STUB + line + "\n"}
+    rel = API_CLIENT if target == "api-client" else target.split(":", 1)[1]
+    return {**base, PRACTICE_SERVICE: PRACTICE_STUB, rel: base[rel] + "\n" + line + "\n"}
+
+
+def test_the_practice_scan_fails_on_every_way_round_the_practice_list():
+    base = _next_texts()
+    assert _post_problems(base) == []
+    stub = {**base, PRACTICE_SERVICE: PRACTICE_STUB}
+    assert _post_problems(stub) == [], "the stub service is clean, so every case below fails on its own line"
+    assert sorted(m.group(1) for m in PRACTICE_CALL.finditer(PRACTICE_STUB)) == sorted(PRACTICE_PATHS)   # the stub makes each of the nine calls
+    assert len({c[0] for c in PRACTICE_CASES}) == len(PRACTICE_CASES) >= 60 and all(len(c) == 4 for c in PRACTICE_CASES)
+    passing = [c for c in PRACTICE_CASES if c[3] is None]
+    assert len(passing) >= 8 and len(PRACTICE_CASES) - len(passing) >= 50
+    for name, target, line, rule in PRACTICE_CASES:
+        problems = _post_problems(_practice_variant(base, target, line))
+        if rule is None:
+            assert problems == [], (name, problems[:3])
+        else:   # a case must fail on the rule it names, not only on some other
+            assert any(rule in p for p in problems), (name, rule, problems[:3])
+    for kind in ("a path built from pieces", "a tenth path", "the call through Api.post(", "the path held in a variable", "the prefix written in the service", "a template string", "a path with a query"):
+        assert any(c[0].startswith(kind) and c[1] == "service" and c[3] is not None for c in PRACTICE_CASES), kind
+    for name, edit in PRACTICE_TEXT_API.items():
+        edited = edit(base[API_CLIENT])
+        assert edited != base[API_CLIENT], name
+        assert _post_problems({**base, API_CLIENT: edited}) != [], name
+    # each of the nine, written anywhere but the two files, fails on the name rule; and so does each written in the service outside its exact call
+    assert len(base) >= 40
+    for path in PRACTICE_PATHS:
+        for rel in base:   # every file under next/ but the client (and the settings service for the one path it may write: the settings scan holds that one to its exact call)
+            if rel not in (API_CLIENT, PRACTICE_SERVICE) and not (rel == SETTINGS_SERVICE and path == "/api/reset"):
+                assert any(b.startswith("/api/") and path.startswith(b) for b in _banned_in(base[rel] + f'\n"{path}"\n', rel)), (path, rel)
+        assert _banned_in(f'"{path}"', PRACTICE_SERVICE) == [] and _banned_in(f'"{path}"', API_CLIENT) == []   # the two files: held by the Practice section instead
+        assert any("other than as one of the nine calls" in p for p in _post_problems({**stub, PRACTICE_SERVICE: PRACTICE_STUB + f'var u = "{path}";\n'})), path
+        assert any("other than as one of the nine calls" in p for p in _post_problems({**base, PRACTICE_SERVICE: base[PRACTICE_SERVICE] + f'\nvar u = "{path}";\n'})), path + " in the practice service as it is written"
+        assert _post_problems({**stub, PRACTICE_SERVICE: PRACTICE_STUB + f'var again = function (body) {{ return Api.practicePost("{path}", body); }};\n'}) == [], path
+    # the settings service keeps its one reset call, and the settings scan still fails on its own mutations
+    assert _post_problems({**stub, SETTINGS_SERVICE: base[SETTINGS_SERVICE].replace('Api.settingsPost("/api/reset", body)', 'Api.practicePost("/api/reset", body)')}) != []
+    assert _post_problems({**stub, SETTINGS_SERVICE: base[SETTINGS_SERVICE] + '\nvar u = "/api/reset";\n'}) != []
+    assert _post_problems({**stub, "pages/overview.js": base["pages/overview.js"] + '\nvar u = "/api/reset";\n'}) != []
+
+
+# ---- Live and Practice (stage 9b, part 1, task 3): the switch, the PRACTICE badge, the edge, the notice line and the practice service ----
+def test_the_header_has_a_live_and_practice_switch_of_two_real_buttons_and_a_place_for_the_notice_line(shell_server):
+    body = _get(shell_server, "/next")[2]
+    group = re.search(r'<div id="account" class="account-switch" role="group" aria-label="Account shown">(.*?)</div>', body, flags=re.S)
+    assert group and body.count('id="account"') == 1 and body.count('aria-label="Account shown"') == 1
+    assert re.findall(r"<button[^>]*>[^<]*</button>", group.group(1)) == [
+        '<button id="account-live" type="button" data-account="live" aria-pressed="true">Live</button>',
+        '<button id="account-practice" type="button" data-account="practice" aria-pressed="false">Practice</button>']
+    assert not INLINE_HANDLER.search(group.group(0)) and not re.search(r"<(?:a|input|select)\b", group.group(0)), "no handler attribute, and one control for the choice"
+    assert body.index('id="title"') < body.index('id="account"') < body.index('id="mode"') < body.index('id="context"') < body.index('id="market"')
+    assert re.search(r'<div class="head-left">.*id="account".*</div>\s*<div class="head-right">', body, flags=re.S)
+    assert body.count('<div id="notice"></div>') == 1 and body.index('id="banner"') < body.index('id="notice"') < body.index('<main id="page"')
+    assert re.search(r'<button id="stop" type="button">Stop</button>', body), "the Stop button's tag is exactly as it was"
+    assert "Paper trading only" not in body and "Demo" not in body
+
+
+def test_the_practice_edge_the_badge_and_the_notice_are_styled_by_the_practice_token_only_and_the_switch_is_thumb_sized():
+    css = (NEXT / "styles" / "layout.css").read_text(encoding="utf-8")
+    assert re.search(r'\.shell\[data-context="practice"\]\s+\.content\s*\{[^}]*border-left:\s*4px solid var\(--practice\)', css)
+    assert re.search(r'\.context-badge\[data-context="practice"\]\s*\{[^}]*color:\s*var\(--practice\)[^}]*border-color:\s*var\(--practice\)', css)
+    assert re.search(r"\.practice-notice\s*\{[^}]*border:\s*1px solid var\(--practice\)", css)
+    assert re.search(r'\.shell\[data-context="replay"\]\s+\.content\s*\{[^}]*border-left:\s*4px solid var\(--replay\)', css), "the Replay edge is as it was"
+    practice = "\n".join(line for line in css.split("\n") if "practice" in line or "account-switch" in line or "#notice" in line)
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|gradient|blur", practice.replace("#notice", "")), "tokens only: no colour of its own, no gradient, no blur"
+    assert re.search(r"\.account-switch button\s*\{[^}]*min-height:\s*44px", css), "each button is at least 44 px high"
+    assert re.search(r"\.account-switch\[hidden\]\s*\{\s*display:\s*none", css), "hidden on Replay really hides it"
+    assert re.search(r'\.account-switch button\[aria-pressed="true"\]\s*\{[^}]*font-weight:\s*600[^}]*box-shadow', css), "the pressed button is bold and underlined, not only another colour"
+    assert re.search(r"#notice:empty\s*\{\s*display:\s*none", css)
+    app = (NEXT / "app.js").read_text(encoding="utf-8")
+    assert app.count('"PRACTICE · practice money only"') == 1, "the badge's words are the signal, written once"
+    assert app.count('"This page shows your Live account. Its practice view is not built yet."') == 1
+    assert app.count('"Live only: this page controls or reports on the real agent."') == 1
+    assert app.count('"Same in Live and Practice: this page shows market and research data, not account money."') == 1
+
+
+def test_every_destination_has_its_practice_kind_and_none_is_left_unbuilt():
+    """Stage 9b, part 1, task 7: Overview, Portfolio, Deals and orders and AI research draw the practice figures themselves and mark their own Live-only sections ("mixed");
+    Strategy lab and Screener show market and research data that is the same in both accounts ("shared", said in one line above the page); System health is about the real agent
+    ("live-only"). Only Replay keeps the old word, and it never takes the choice (the switch is hidden there)."""
+    app = (NEXT / "app.js").read_text(encoding="utf-8")
+    m = re.search(r"var PRACTICE_VIEWS = Object\.freeze\(\{([^}]*)\}\);", app)
+    assert m and app.count("var PRACTICE_VIEWS") == 1
+    kinds = dict(re.findall(r'(\w+): "([a-z-]+)"', m.group(1)))
+    assert kinds == {"overview": "mixed", "portfolio": "mixed", "deals": "mixed", "research": "mixed", "strategy": "shared", "replay": "live", "screener": "shared", "health": "live-only"}
+    assert [k for k, v in kinds.items() if v == "live"] == ["replay"]
+    assert re.search(r'function takesAccount\(routeId\) \{ return typeof routeId === "string" && routeId !== "replay" && own\(PRACTICE_VIEWS, routeId\); \}', app), "Replay never takes the choice"
+    notices = re.search(r"var PRACTICE_NOTICES = Object\.freeze\(\{(.*?)\}\);", app, flags=re.S)
+    assert notices and set(re.findall(r'"([a-z-]+)": "', notices.group(1))) == {"live", "live-only", "shared"}
+    # the pages that mark their own sections read the account from the shell, and nothing else does
+    pages = NEXT / "pages"
+    for name in ("overview.js", "portfolio.js", "deals.js", "research.js"):
+        assert "I.App.account()" in (pages / name).read_text(encoding="utf-8"), name
+    for name in ("strategy.js", "screener.js", "health.js", "replay.js"):
+        assert "App.account" not in (pages / name).read_text(encoding="utf-8"), name
+
+
+def test_the_account_choice_is_kept_in_the_address_and_never_in_the_browser():
+    for rel in ("app.js", "state/address.js", "services/practice-service.js"):
+        text = (NEXT / rel).read_text(encoding="utf-8")
+        assert not re.search(r"localStorage|sessionStorage|document\.cookie|indexedDB|\bcaches\b|window\.name", text), rel
+    app = (NEXT / "app.js").read_text(encoding="utf-8")
+    assert "new Date" not in app
+    assert app.count("Address.keep(") == 1 and app.count("function applyAddress(hash)") == 1
+    assert app.count("applyAddress(") == 2, "the account is set in one place, from the address, at a page change"
+    assert len(re.findall(r"(?<![\w.])account = ", app)) == 2 and "var account = LIVE, rawAccount = LIVE;" in app and "account = next; rawAccount = addressAccount(hash);" in app
+
+
+def test_the_practice_service_is_in_the_hard_form_with_three_reads_and_the_nine_sends_each_written_once():
+    texts = _next_texts()
+    svc = texts[PRACTICE_SERVICE]
+    assert HARD_SERVICE.match(PRACTICE_SERVICE) and _hard_problems(texts) == [] and _practice_problems(texts) == []
+    outside, inside, bad = _screener_block(PRACTICE_SERVICE, svc)
+    assert bad == [] and "function link(name, nodePath)" in inside and "function publish(name, api)" in inside
+    assert not re.search(r"\bwindow\b|\bdocument\b|\bIDEV\b|\bglobalThis\b|\bself\b|\brequire\b|\bmodule\b", outside), "outside the block it never names the window"
+    assert re.findall(r"\bApi\s*\.\s*\w+", svc) == ["Api.practiceGet"] * 3 + ["Api.practicePost"] * 9 and svc.count('Api.practiceGet("/api/state")') == 1
+    # the three reads: the state, and two that take one checked stock code, encoded, after a literal address
+    assert re.findall(r'practiceGet\("([^"]*)"([^;]*);', svc) == [("/api/state", ")"), ("/api/size?ticker=", " + U.enc(s))"), ("/api/lookup?ticker=", " + U.enc(s))")]
+    assert svc.count("var s = symbolOf(ticker); return s === null ? U.refuse() : Api.practiceGet(") == 2 and svc.count("var SYMBOL = /^[A-Z0-9][A-Z0-9&._-]{0,19}$/;") == 1
+    # the nine sends: each hands the client the body it was given, to one literal address, and does nothing else
+    sends = re.findall(r'^      (\w+): function \(body\) \{ return Api\.practicePost\("([^"]+)", body\); \},?$', svc, flags=re.M)
+    assert sends == list(zip(["order", "cancel", "close", "stop", "sellPreview", "sell", "copyGroww", "resetToGroww", "reset"], PRACTICE_PATHS))
+    code = "\n".join(line for line in svc.split("\n") if not line.strip().startswith("//"))
+    assert not re.search(r"\bpost\b", code, re.I) and "settingsPost" not in svc and not re.search(r"\bApi\s*\.\s*(?:get|post|replayGet|replayPost|create)\b", svc), "it calls the two practice methods and no other"
+    assert ('publish("PracticeService", Object.freeze({state: api.state, size: api.size, lookup: api.lookup, order: api.order, cancel: api.cancel, close: api.close, stop: api.stop,\n'
+            '    sellPreview: api.sellPreview, sell: api.sell, copyGroww: api.copyGroww, resetToGroww: api.resetToGroww, reset: api.reset, create: create}));') in svc
+    for line in ("var a = arguments;", "var k = Object.keys(Api);", "var f = [Api].filter(function (x) { return x; });", "function f(...a) {}",
+                 'Api.practiceGet("/api/" + what);', "var read = Api.practiceGet;", 'var p = "/api/order";', 'Api.practicePost("/api/dismiss", {});', "var t = `x`;"):
+        assert _post_problems({**texts, PRACTICE_SERVICE: svc + "\n" + line + "\n"}) != [], line
+    # the shell reaches the practice account through this service alone
+    app = texts["app.js"]
+    assert app.count('var Practice = lib("PracticeService", "./services/practice-service.js");') == 1 and app.count("Practice.") == 1
+    assert app.count("makePracticeState({load: function () { return Practice.state(); }, now: shellClock, account: currentAccount})") == 1
+    # ... and the practice sections (task 6), which are handed it when the Portfolio page makes them; no other page names it
+    # (task 7) the AI research page reads one thing through it in the Practice view, the look-up of one stock, written once in its registration
+    assert sorted(k for k, t in texts.items() if "PracticeService" in t) == ["app.js", "pages/practice.js", "pages/research.js", PRACTICE_SERVICE]
+    research = texts["pages/research.js"]
+    assert research.count("PracticeService") == 2 and research.count("I.PracticeService ? I.PracticeService.lookup(t) : Promise.reject(") == 1, "research.js names the look-up and nothing else of the service"
 
 
 # ---- the review's bypasses (tests/hard_scan_cases.json: [name, kind, code], read by the Node harness too): each must fail on the health service, on a health page file and on a Screener page file ----

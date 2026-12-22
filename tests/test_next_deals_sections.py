@@ -189,9 +189,11 @@ def test_the_sections_only_read_and_add_no_route_no_storage_and_no_order_control
 
 def test_the_hook_in_deals_js_is_a_few_lines_and_changes_no_approvals_function():
     """deals.js (the approvals) is frozen: this part adds one variable, one mount call after the slots are drawn, one leave call at the start of teardown and
-    one dependency in the browser registration."""
+    one dependency in the browser registration. Stage 9b (task 7) adds a second mount call, in the Practice view only, which mounts the sections without the order history."""
     page = (NEXT / "pages" / "deals.js").read_text(encoding="utf-8")
-    assert page.count("deps.Sections") == 3 and page.count("sections.leave()") == 1 and page.count("Sections: I.DealsSections") == 1
+    assert page.count("deps.Sections") == 6 and page.count("sections.leave()") == 1 and page.count("Sections: I.DealsSections") == 1
+    assert page.count("deps.Sections.mount(el, {") == 2 and page.count("clearInterval: deps.clearInterval, orders: false});") == 1, "one mount per view; only the Practice one leaves the order history out"
+    assert page.index("function renderPractice(el)") > page.index("function render(el)") and page.count("return renderPractice(el);") == 1
     assert page.index("deps.Sections.mount") > page.index("el.innerHTML = '<div class=\"dl-page\">'")
     assert "/api/" not in page and ".post(" not in page.replace("Approvals.post", "")
 

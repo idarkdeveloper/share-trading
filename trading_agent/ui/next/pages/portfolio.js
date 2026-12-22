@@ -3,6 +3,8 @@
 // (portfolio-model.js) decides every word and figure; this file draws them with the stage 1 components, escapes engine text and wires the
 // actions: a retry per section, sort, the chart tabs, Refresh (a read) and Refresh from Groww (one request per press, never repeated by
 // itself). The stop-losses setting is shown read-only. create(deps) is for tests; the browser registers one instance as "portfolio".
+// While Practice is the account shown (deps.account() says "practice") the page draws the practice account's sections (pages/practice.js, made by deps.practice()) in place of
+// the holdings group, the Refresh card and the report import, and every section that still shows the real Groww account says "Live only" in its heading. In Live nothing differs.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -28,7 +30,10 @@
   function esc(v) { return F.esc(F.shown(v)); }
 
   // the heading takes focus after an action redraws its section (tabindex -1: focusable by script, not a Tab stop)
-  function section(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)).replace("<h2 id=", '<h2 tabindex="-1" id='); }
+  function sectionHtml(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)).replace("<h2 id=", '<h2 tabindex="-1" id='); }
+  var PRACTICE = "practice", LIVE_ONLY = " · Live only";
+  var LIVE_ONLY_NOTE = "Live only: the sections below show your real Groww account, not practice money. The holdings table, Refresh and the report import are in the Live view.";
+  var NO_PRACTICE = "The practice account's sections could not be loaded.";
 
   // ---- drawing ------------------------------------------------------------------------------------------------------------------
   function lineHtml(m) {
@@ -90,7 +95,9 @@
     var loaders = {}, lastHtml = {}, lastRaw = null, model = null, chartRes = null, chart = null, chartSeq = 0, mainSeq = 0;
     var sort = {key: "valueNum", dir: "desc"}, range = "1M", tab = "value", busy = null, focusId = null;
     var sparks = {}, queue = [], active = 0, sparkGen = 0;
-    var onChange = null;
+    var onChange = null, practiceView = false, practicePart = null;
+    // in the Practice view every section this page still draws is about the real account, and its heading says so
+    function section(id, o) { return practiceView ? sectionHtml(id, Object.assign({title: TITLES[id] + LIVE_ONLY}, o)) : sectionHtml(id, o); }
 
     function slot(name) { return root ? root.querySelector('[data-slot="' + name + '"]') : null; }
     function put(name, html) { var el = slot(name); if (!el || lastHtml[name] === html) return; lastHtml[name] = html; el.innerHTML = html; }
@@ -170,7 +177,7 @@
       drawActions();
       reports.drawAllocation();
       if (chartRes && Model.chart(chartRes, now(), m.kind).state === "empty") paintChart(chartRes);   // its words depend on the holdings (not linked or no history yet)
-      if (sparksNeeded) { startSparks(); cue(); } else { sparkGen++; queue = []; }
+      if (sparksNeeded && slot("pf-holdings")) { startSparks(); cue(); } else { sparkGen++; queue = []; }
       if (focusId && MAIN.indexOf(focusId) >= 0) { focusHeading(focusId); focusId = null; }
     }
 
@@ -292,6 +299,7 @@
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       reports.cancel();
       dropChart();
+      if (practicePart) { var part = practicePart; practicePart = null; try { part.leave(); } catch (e) { /* already gone */ } }
       if (root && onClick) root.removeEventListener("click", onClick);
       if (root && onChange) root.removeEventListener("change", onChange);
       if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
@@ -304,6 +312,8 @@
       alive = true; root = el; lastHtml = {}; lastRaw = null; model = null; chartRes = null; sparks = {}; busy = null; tab = "value";
       loaders = {main: deps.Loader.create(), chart: deps.Loader.create()};
       reports.start();
+      practiceView = typeof deps.account === "function" && deps.account() === PRACTICE;
+      if (practiceView) return renderPractice(el);
       el.innerHTML = '<div class="pf-page"><div data-slot="pf-line"></div>' +
         '<div class="pf-tiles"><div data-slot="pf-tiles"></div><div data-slot="pf-realised"></div></div>' +
         '<div class="pf-mid"><div data-slot="pf-chart"></div><div class="pf-side"><div data-slot="pf-stops"></div><div data-slot="pf-actions"></div></div></div>' +
@@ -336,6 +346,32 @@
       return Promise.all([loadAfterMain(), loadChart(), reports.loadReports()]);
     }
 
+    // The Practice view: the practice account's own sections first, then the sections that stay about the real account, each marked Live only. The holdings group's slots
+    // (the line, the tiles, the table, profit or loss, stop-losses, Refresh) and the import card are not drawn, so nothing of them is shown and Refresh from Groww cannot be pressed.
+    function renderPractice(el) {
+      el.innerHTML = '<div class="pf-page" data-account="practice"><div data-slot="pf-practice"></div>' +
+        '<p class="practice-notice pf-liveonly">' + F.esc(LIVE_ONLY_NOTE) + "</p>" +
+        '<div data-slot="pf-chart"></div><div data-slot="pf-allocation"></div><div data-slot="pf-news"></div>' +
+        '<div class="pf-trio"><div data-slot="pf-returns"></div><div data-slot="pf-dividends"></div><div data-slot="pf-realised-card"></div></div></div>';
+      onClick = function (e) {
+        var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
+        if (!t) return;
+        var r = t.closest("button[data-retry]");
+        if (r) { retry(r.getAttribute("data-retry")); return; }
+        var b = t.closest("button[data-tab]");
+        if (b) { switchTab(b.getAttribute("data-tab")); return; }
+        var bs = t.closest("button[data-basis]");
+        if (bs) reports.switchBasis(bs.getAttribute("data-basis"));
+      };
+      el.addEventListener("click", onClick);
+      ["pf-chart", "pf-allocation", "pf-news", "pf-returns", "pf-dividends", "pf-realised"].forEach(showLoading);
+      var made = null, drawn = null, host = slot("pf-practice");
+      try { made = typeof deps.practice === "function" ? deps.practice() : null; } catch (e) { made = null; }
+      if (made && typeof made.render === "function" && host) { practicePart = made; try { drawn = made.render(host); } catch (e) { drawn = null; } }
+      else if (host) host.innerHTML = '<p class="practice-notice">' + F.esc(NO_PRACTICE) + "</p>";
+      return Promise.all([loadAfterMain(), loadChart(), reports.loadReports(), drawn]);
+    }
+
     return {render: render, leave: teardown};
   }
 
@@ -347,7 +383,7 @@
     var I = window.IDEV;
     if (I.App && I.MarketService && I.PortfolioService && I.Loader && I.PortfolioModel && I.ChartPanel && I.Toast) {
       I.App.register("portfolio", create({Market: I.MarketService, Portfolio: I.PortfolioService, Loader: I.Loader, Model: I.PortfolioModel, ChartPanel: I.ChartPanel, Toast: I.Toast,
-        win: window, now: function () { return Date.now(); }}));
+        win: window, now: function () { return Date.now(); }, account: function () { return I.App.account(); }, practice: function () { return I.PracticePage ? I.PracticePage.make() : null; }}));
     }
   }
 })();

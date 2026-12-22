@@ -12,6 +12,8 @@
   var ModeBanner = lib("ModeBanner", "./components/mode-banner.js");
   var Icons = lib("Icons", "./components/icons.js");
   var Api = lib("Api", "./services/api-client.js");
+  var Practice = lib("PracticeService", "./services/practice-service.js");
+  var Address = lib("Address", "./state/address.js");
   function dialog() { return lib("ConfirmationDialog", "./components/confirmation-dialog.js"); }
   function drawer() { return lib("DetailDrawer", "./components/detail-drawer.js"); }
   function toast() { return lib("Toast", "./components/toast.js"); }
@@ -40,29 +42,114 @@
     return "overview";
   }
 
-  function navHtml(active, counts) {
+  // ---- Live or Practice: which account the dashboard shows ------------------------------------------------------------------------
+  // The choice lives in the address and nowhere else: "#deals?account=practice" is Practice; no parameter, "account=live" or any other value is Live. Nothing is kept in the
+  // browser, so a link, a bookmark or a refresh always says which account it shows. The Replay page is its own practice desk and ignores the choice (so does the hidden gallery).
+  var LIVE = "live", PRACTICE = "practice", ACCOUNT_KEY = "account";
+  // What each destination shows while Practice is chosen. One of four words. "mixed" (the page draws practice figures and marks its own Live-only sections, so the shell adds nothing), "shared" (the
+  // page shows market and research data that is the same whichever account is chosen, and the shell says so above it), "live-only" (the page is about the real agent whatever is
+  // chosen) or "live" (the whole page still shows the Live account, and the shell says so above it: only Replay keeps this word, and Replay never takes the choice, so it is never shown).
+  var PRACTICE_VIEWS = Object.freeze({overview: "mixed", portfolio: "mixed", deals: "mixed", research: "mixed", strategy: "shared", replay: "live", screener: "shared", health: "live-only"});
+  var PRACTICE_NOTICES = Object.freeze({"live": "This page shows your Live account. Its practice view is not built yet.", "live-only": "Live only: this page controls or reports on the real agent.",
+    "shared": "Same in Live and Practice: this page shows market and research data, not account money."});
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function takesAccount(routeId) { return typeof routeId === "string" && routeId !== "replay" && own(PRACTICE_VIEWS, routeId); }
+  // what the address says, whatever page it names
+  function addressAccount(hash) { return Address.parse(typeof hash === "string" ? hash : "").params[ACCOUNT_KEY] === PRACTICE ? PRACTICE : LIVE; }
+  // the account the page at this address shows: Practice only on a destination that takes the choice
+  function accountFor(hash) { return takesAccount(route(hash)) && addressAccount(hash) === PRACTICE ? PRACTICE : LIVE; }
+  // the same address for the other account: the page and every other parameter are kept (Live is written as no parameter at all)
+  function accountHash(hash, account) {
+    var had = Address.parse(typeof hash === "string" ? hash : "").params, next = {};
+    Object.keys(had).forEach(function (k) { if (k !== ACCOUNT_KEY) next[k] = had[k]; });
+    if (account === PRACTICE) next[ACCOUNT_KEY] = PRACTICE;
+    return Address.build(route(hash), next);
+  }
+  // A link inside a page ("#research?stock=…") says nothing about the account. While Practice is in the address, a press on one keeps it: the address to go to instead, or null
+  // when the link is not one of this dashboard's pages, already names an account, or Live is shown.
+  function carriedHash(href, account) {
+    if (account !== PRACTICE || typeof href !== "string" || href.charAt(0) !== "#") return null;
+    var a = Address.parse(href);
+    var q = href.indexOf("?"), named = href.slice(1, q >= 0 ? q : href.length);
+    if (named !== a.page || route("#" + a.page) !== a.page || own(a.params, ACCOUNT_KEY)) return null;
+    return accountHash(href, PRACTICE);
+  }
+  // The one line the shell draws above a page while Practice is chosen: the words, or "" (Live, Replay, a page that marks its own sections, an unknown page).
+  function practiceNotice(routeId, account, views) {
+    var map = isObj(views) ? views : PRACTICE_VIEWS;
+    if (account !== PRACTICE || !takesAccount(routeId) || !own(map, routeId)) return "";
+    var kind = map[routeId];
+    return typeof kind === "string" && own(PRACTICE_NOTICES, kind) ? PRACTICE_NOTICES[kind] : "";
+  }
+  function practiceNoticeHtml(text) {
+    return typeof text === "string" && text !== "" ? '<div class="practice-notice" role="status">' + F.esc(text) + "</div>" : "";
+  }
+  // The switch in the header: hidden where the choice does not apply, and which of its two buttons is pressed.
+  function switchView(routeId, account) {
+    var on = takesAccount(routeId);
+    return {hidden: !on, live: !(on && account === PRACTICE), practice: on && account === PRACTICE};
+  }
+  // Left and Right move between the two buttons (and wrap); Enter and Space press, as any button does. The index to focus, or null for any other key.
+  function switchKey(key, index) {
+    if ((key !== "ArrowLeft" && key !== "ArrowRight") || (index !== 0 && index !== 1)) return null;
+    return index === 0 ? 1 : 0;
+  }
+  // Wires the two buttons. o: {group, buttons: [live, practice], hash() -> the address now, go(hash) -> change it}. A press on the button already pressed does nothing.
+  function makeSwitch(o) {
+    var names = [LIVE, PRACTICE];
+    function press(target) {
+      var h = o.hash();
+      if (names.indexOf(target) < 0 || !takesAccount(route(h)) || accountFor(h) === target) return false;
+      o.go(accountHash(h, target));
+      return true;
+    }
+    function paint(routeId, account) {
+      var v = switchView(routeId, account);
+      if (o.group) o.group.hidden = v.hidden;
+      names.forEach(function (name, i) { if (o.buttons[i]) o.buttons[i].setAttribute("aria-pressed", v[name] ? "true" : "false"); });
+    }
+    names.forEach(function (name, i) {
+      var b = o.buttons[i];
+      if (!b) return;
+      b.addEventListener("click", function () { press(name); });
+      b.addEventListener("keydown", function (e) {
+        var n = switchKey(e.key, i);
+        if (n === null || !o.buttons[n]) return;
+        e.preventDefault();
+        o.buttons[n].focus();
+      });
+    });
+    return {press: press, paint: paint};
+  }
+
+  // `account` is what the address says ("practice" adds the choice to every link, so moving between pages keeps it).
+  function navHtml(active, counts, account) {
     var cur = route("#" + active);
     var c = counts && typeof counts === "object" ? counts : {};
+    var tail = account === PRACTICE ? "?" + ACCOUNT_KEY + "=" + PRACTICE : "";
     var items = DESTINATIONS.map(function (d) {
       var n = Object.prototype.hasOwnProperty.call(c, d.id) ? c[d.id] : null;
       var badge = typeof n === "number" && isFinite(n) ? ' <span class="count">' + F.esc(n) + "</span>" : "";
       var here = d.id === cur ? ' aria-current="page"' : "";
-      return '<li><a href="#' + d.id + '"' + here + ">" + Icons.html(d.id) + '<span class="nav-label">' + F.esc(d.label) + "</span>" + badge + "</a></li>";
+      return '<li><a href="#' + d.id + tail + '"' + here + ">" + Icons.html(d.id) + '<span class="nav-label">' + F.esc(d.label) + "</span>" + badge + "</a></li>";
     });
     return "<ul>" + items.join("") + "</ul>";
   }
 
-  // ---- the page's own context (the Replay page) ---------------------------------------------------------------------------
-  // A second badge beside the engine's mode badge, in words. It never replaces or changes the mode badge (the agent may be trading for real elsewhere).
+  // ---- the page's own context (the Replay page, and the Practice account) ---------------------------------------------------
+  // A second badge beside the engine's mode badge, in words. It never replaces or changes the mode badge (the agent may be trading for real elsewhere): in Practice the header
+  // still shows the real mode, read from the Live state, with the PRACTICE badge beside it. Replay wins on its own page, whatever the address says about the account.
   var CONTEXT_REPLAY = "Replay · past prices · practice money · nothing here reaches Groww";
-  function contextFor(routeId, day) {
-    if (routeId !== "replay") return null;
+  var CONTEXT_PRACTICE = "PRACTICE · practice money only";
+  var CONTEXTS = Object.freeze({replay: true, practice: true});
+  function contextFor(routeId, day, account) {
+    if (routeId !== "replay") return account === PRACTICE && takesAccount(routeId) ? {id: "practice", text: CONTEXT_PRACTICE} : null;
     var shown = typeof day === "string" ? F.day(day) : null;   // F.day accepts only a real calendar day; a longer date-time is cut to its day, so the exact YYYY-MM-DD shape is checked here
     if (shown === null || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return {id: "replay", text: CONTEXT_REPLAY};
     return {id: "replay", text: "Replay · replay date " + shown + " · past prices · practice money · nothing here reaches Groww"};
   }
   function contextHtml(ctx) {
-    return isObj(ctx) && ctx.id === "replay" && typeof ctx.text === "string" ? '<span class="chip context-badge" data-context="replay">' + F.esc(ctx.text) + "</span>" : "";
+    return isObj(ctx) && typeof ctx.id === "string" && own(CONTEXTS, ctx.id) && typeof ctx.text === "string" ? '<span class="chip context-badge" data-context="' + ctx.id + '">' + F.esc(ctx.text) + "</span>" : "";
   }
   var contextDay = null, repaintContext = null;
   // The replay page tells the header which day is open (null: none). Only the Replay badge is repainted.
@@ -192,6 +279,41 @@
   // the same read as a promise of the data that rejects with {status, message}: a drop-in for MarketService.state()
   function stateData(opts) { return shared.read(opts).then(function (r) { return r.ok === true ? r.data : Promise.reject({status: r.status, message: r.message}); }); }
 
+  // ---- a second shared read: the practice account's own state ---------------------------------------------------------------------
+  // Separate from the read above in every way: its own cache, its own sequence, made through the practice service alone. It is asked only while Practice is the account shown
+  // (never in Live, never on Replay): otherwise it answers at once, without a request, {ok: false, status: 0, notAsked: true}. An answer that lands after the account changed is
+  // not handed on either. Nothing in the header reads it: the mode badge and the Stop button come from the Live state only.
+  // o: {load() -> the practice state, now(), account() -> "live" | "practice"}
+  var NOT_SHOWN = "The practice account is not the one shown.";
+  function makePracticeState(o) {
+    var sh = makeSharedState({load: o.load, now: o.now}), turn = 0;
+    function notAsked() { return {ok: false, status: 0, message: NOT_SHOWN, notAsked: true}; }
+    function read(opts) {
+      if (o.account() !== PRACTICE) return Promise.resolve(notAsked());
+      var mine = turn;
+      return sh.read(opts).then(function (r) { return mine === turn && o.account() === PRACTICE ? r : notAsked(); });
+    }
+    function forget() { turn += 1; sh.forget(); }
+    function data(opts) { return read(opts).then(function (r) { return r.ok === true ? r.data : Promise.reject({status: r.status, message: r.message}); }); }
+    return {read: read, data: data, forget: forget};
+  }
+  // The account now shown, and what the address says. Only applyAddress changes them, from the address alone.
+  var account = LIVE, rawAccount = LIVE;
+  function currentAccount() { return account; }
+  var practice = makePracticeState({load: function () { return Practice.state(); }, now: shellClock, account: currentAccount});
+  function practiceState(opts) { return practice.read(opts); }
+  function practiceStateData(opts) { return practice.data(opts); }
+  function forgetPracticeState() { practice.forget(); }
+  // Called with the address at every page change (and by nothing else): works out the account, drops the practice read when the account changed, and tells the address script
+  // to carry the choice through a page's own rewrites. A page is always left and drawn again after this, so it reads account() afresh.
+  function applyAddress(hash) {
+    var id = route(hash), next = accountFor(hash), changed = next !== account;
+    if (changed) practice.forget();
+    account = next; rawAccount = addressAccount(hash);
+    Address.keep(rawAccount === PRACTICE ? {account: PRACTICE} : null);
+    return {id: id, account: account, changed: changed};
+  }
+
   function unknownView(text) { return {known: false, halted: false, mode: {badge: "", text: text}, asOf: null, offers: 0}; }
   var LOADING = unknownView("Checking the engine");
 
@@ -276,6 +398,7 @@
     var lastAsOf = null;
     var marketOnce = makeRenderOnce(function (html) { if (els.market) els.market.innerHTML = html; });
     var contextOnce = makeRenderOnce(function (html) { if (els.context) els.context.innerHTML = html; });
+    var noticeOnce = makeRenderOnce(function (html) { if (els.notice) els.notice.innerHTML = html; });
     var paint = function (view, busy, market) {
       if (typeof market === "string") marketOnce(market);
       if (view.asOf !== null) lastAsOf = view.asOf;
@@ -285,7 +408,8 @@
       var sv = stopView(view, busy);
       if (els.stop) { els.stop.disabled = sv.disabled; els.stop.textContent = sv.label; }
     };
-    paint.context = function (ctx) { contextOnce(contextHtml(ctx)); };   // the Replay badge only; the mode block is not touched
+    paint.context = function (ctx) { contextOnce(contextHtml(ctx)); };   // the Replay or PRACTICE badge only; the mode block is not touched
+    paint.notice = function (text) { noticeOnce(practiceNoticeHtml(text)); };   // the line above the page while Practice is chosen (a status region: written only when it changes)
     return paint;
   }
 
@@ -410,7 +534,7 @@
   }
 
   // The header's own state: the view, the refresher that feeds it from the shared read, and the stop flow, wired exactly as start() uses them (and as the tests do).
-  // o: {shared, getJson(path), post(path, body), confirm(opts), toast(text, tone), clock(), changed()}
+  // o: {shared, getJson(path), post(path, body), confirm(opts), toast(text, tone), clock(), changed(), forgetAlso()?}
   function makeHeaderCore(o) {
     var vs = makeViewState(o.clock), view = vs.view(), busy = false, market = "";
     function settle(p) { return p.then(function (value) { return {ok: true, value: value}; }, function (error) { return {ok: false, error: error}; }); }
@@ -425,7 +549,7 @@
       confirm: o.confirm,
       post: function (path, body) { return path === "/api/kill-switch" ? o.post("/api/kill-switch", body) : Promise.reject({status: 0, message: "That address is not one the stop flow may call."}); },
       toast: o.toast,
-      forget: function () { o.shared.forget(); },
+      forget: function () { o.shared.forget(); if (typeof o.forgetAlso === "function") o.forgetAlso(); },   // (the practice read too: nothing read before a stop is served again)
       markStopped: function () { view = vs.markStopped(o.shared.lastSeq()); o.changed(); },
       markUnsure: function () { view = vs.markUnsure(o.shared.lastSeq()); o.changed(); },
       isStopped: function () { return vs.view().halted === true; },
@@ -440,7 +564,7 @@
     var title = document.getElementById("title");
     var main = document.getElementById("page");
     var stopBtn = document.getElementById("stop");
-    var painter = makePainter({mode: document.getElementById("mode"), market: document.getElementById("market"), context: document.getElementById("context"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
+    var painter = makePainter({mode: document.getElementById("mode"), market: document.getElementById("market"), context: document.getElementById("context"), notice: document.getElementById("notice"), asof: document.getElementById("asof"), banner: document.getElementById("banner"), stop: stopBtn});
     var core = null;
     var leave = makeLeaver({closeDrawer: function () { drawer().closeOpen(); }, cancelDialog: function () { dialog().cancelOpen(); }});
     var Toast = toast();
@@ -453,13 +577,13 @@
     setRepaint(function () { if (started) paint(); });
     function paintNav() {
       if (shown === null) return;
-      var html = navHtml(shown, navCounts({offers: effectiveOffers(core.view(), pageOffers, shown === "deals")}));
+      var html = navHtml(shown, navCounts({offers: effectiveOffers(core.view(), pageOffers, shown === "deals")}), rawAccount);
       if (html !== lastNav) { lastNav = html; nav.innerHTML = html; }
     }
     function paint() { var view = core.view(); latestView = view; painter(shown === "deals" ? Object.assign({}, view, {offers: effectiveOffers(view, pageOffers, true)}) : view, core.busy(), core.market()); paintNav(); shellListeners.slice().forEach(function (f) { try { f(view); } catch (e) { /* a page's own failure never stops the header */ } }); }
 
     core = makeHeaderCore({shared: shared, getJson: function (p) { return Api.get(p); }, post: function (path, body) { return Api.post("/api/kill-switch", body); }, confirm: function (opts) { return dialog().open(Object.assign({}, opts, {emergency: false})); },   // the stop flow's own dialog has no Stop button inside it
-      toast: function (text, tone) { Toast.show(text, tone); }, clock: shellClock, changed: function () { paint(); }});
+      toast: function (text, tone) { Toast.show(text, tone); }, clock: shellClock, changed: function () { paint(); }, forgetAlso: forgetPracticeState});
     var refresher = core.refresher, stop = core.stop;
     var poller = makePoller({every: 60000, tick: function () { refresher.refresh(); },
       setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }});
@@ -476,20 +600,34 @@
     function leaveCurrent() { leave(shown !== null ? pages[shown] : null); }
     function paintContext() {
       var shell = document.querySelector(".shell");
-      var ctx = shown === null ? null : contextFor(shown, contextDay);
+      var ctx = shown === null ? null : contextFor(shown, contextDay, account);
       if (shell) { if (ctx) shell.setAttribute("data-context", ctx.id); else shell.removeAttribute("data-context"); }
       painter.context(ctx);
     }
     repaintContext = paintContext;
+    // The Live and Practice switch: a press changes the account in the address and nothing else; the page change that follows draws everything again.
+    var switching = false;
+    var accountSwitch = makeSwitch({group: document.getElementById("account"), buttons: [document.getElementById("account-live"), document.getElementById("account-practice")],
+      hash: function () { return String(window.location.hash); }, go: function (hash) { switching = true; window.location.hash = hash; }});
+    // a link inside a page keeps the account the address names (a plain press only: a new tab or window opens what the link says)
+    document.addEventListener("click", function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      var a = e.target && typeof e.target.closest === "function" ? e.target.closest("a") : null;
+      var next = a ? carriedHash(a.getAttribute("href"), rawAccount) : null;
+      if (next !== null) { e.preventDefault(); window.location.hash = next; }
+    });
     function show(moveFocus) {
-      var id = route(window.location.hash);
+      var id = applyAddress(String(window.location.hash)).id;
       current = id; shown = id;
       var name = label(id);
+      accountSwitch.paint(id, account);
+      painter.notice(practiceNotice(id, account));
       lastNav = null; paintNav();
       contextDay = null;   // a new page starts with no day; the Replay page sets it again after its first snapshot
       paintContext();
       title.textContent = name;
       document.title = name + " · Trading";
+      if (account === PRACTICE) document.title = name + " · Practice · Trading";   // a tab or a bookmark says which account it shows
       var page = pages[id];
       if (page && typeof page.render === "function") {
         page.render(main);
@@ -499,7 +637,8 @@
       if (moveFocus === true) main.focus();   // tell keyboard and screen-reader users the page changed
     }
     redraw = show;
-    window.addEventListener("hashchange", function () { leaveCurrent(); show(true); });
+    // after a press on the switch the focus stays on the button that was pressed; any other page change moves it to the page
+    window.addEventListener("hashchange", function () { leaveCurrent(); var bySwitch = switching; switching = false; show(!bySwitch); });
     started = true;
     paint();
     show(false);
@@ -509,7 +648,10 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, forgetState: forgetState, makeHeaderCore: makeHeaderCore, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver, contextFor: contextFor, contextHtml: contextHtml, setContextDay: setContextDay};
+    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, forgetState: forgetState, makeHeaderCore: makeHeaderCore, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver, contextFor: contextFor, contextHtml: contextHtml, setContextDay: setContextDay,
+    PRACTICE_VIEWS: PRACTICE_VIEWS, account: currentAccount, addressAccount: addressAccount, accountFor: accountFor, accountHash: accountHash, carriedHash: carriedHash, applyAddress: applyAddress,
+    practiceNotice: practiceNotice, practiceNoticeHtml: practiceNoticeHtml, switchView: switchView, switchKey: switchKey, makeSwitch: makeSwitch,
+    makePracticeState: makePracticeState, practiceState: practiceState, practiceStateData: practiceStateData, forgetPracticeState: forgetPracticeState};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") {
     window.IDEV = window.IDEV || {};

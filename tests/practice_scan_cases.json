@@ -1,0 +1,722 @@
+[
+ [
+  "ok: a second exact call in the service",
+  "service",
+  "var again = function (body) { return Api.practicePost(\"/api/close\", body); };",
+  null
+ ],
+ [
+  "ok: the exact call with an object written in place",
+  "service",
+  "var stop = function (id, price) { return Api.practicePost(\"/api/stop\", {id: id, price: price}); };",
+  null
+ ],
+ [
+  "ok: the reset as the exact practice call",
+  "service",
+  "var over = function (body) { return Api.practicePost(\"/api/reset\", body); };",
+  null
+ ],
+ [
+  "ok: a practice read of a literal address",
+  "service",
+  "var size = function (q) { return Api.practiceGet(\"/api/size?symbol=\" + q); };",
+  null
+ ],
+ [
+  "ok: a comment in the service that names no address",
+  "service",
+  "// every call here goes to the practice account; Groww is never touched",
+  null
+ ],
+ [
+  "ok: the word demo without a slash in a page",
+  "file:pages/overview.js",
+  "var live = st.page !== \"demo\";",
+  null
+ ],
+ [
+  "ok: other names that start like the nine",
+  "file:pages/overview.js",
+  "var a = \"/api/orders\", b = \"/api/stops\", c = \"/api/stop-x\", d = \"/api/closed\", e = \"/api/order-x\";",
+  null
+ ],
+ [
+  "ok: a comment in the client about the fourth list",
+  "api-client",
+  "// the fourth list is for the practice service alone",
+  null
+ ],
+ [
+  "ok: the settings service as it is, beside the practice service",
+  "file:services/settings-service.js",
+  "// a comment about the cards",
+  null
+ ],
+ [
+  "a path built from pieces",
+  "service",
+  "Api.practicePost(\"/api/\" + \"order\", body);",
+  "a route built from pieces"
+ ],
+ [
+  "a path built from pieces, the end joined on",
+  "service",
+  "Api.practicePost(\"/api/practice/\" + what, body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a path built from pieces, a listed path made longer",
+  "service",
+  "Api.practicePost(\"/api/order\" + \"/cancel\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a tenth path",
+  "service",
+  "Api.practicePost(\"/api/practice/other\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a tenth path, the dismiss",
+  "service",
+  "Api.practicePost(\"/api/dismiss\", body);",
+  "names /api/dismiss"
+ ],
+ [
+  "a tenth path, the restore",
+  "service",
+  "Api.practicePost(\"/api/restore\", body);",
+  "names /api/restore"
+ ],
+ [
+  "a tenth path, the ask",
+  "service",
+  "Api.practicePost(\"/api/ask\", body);",
+  "names /api/ask"
+ ],
+ [
+  "a tenth path, the kill switch",
+  "service",
+  "Api.practicePost(\"/api/kill-switch\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a tenth path, a settings address",
+  "service",
+  "Api.practicePost(\"/api/settings\", body);",
+  "names /api/settings"
+ ],
+ [
+  "a tenth path, an approvals action",
+  "service",
+  "Api.practicePost(\"/api/approvals/approve\", body);",
+  "names /api/approvals/"
+ ],
+ [
+  "the call through Api.post(",
+  "service",
+  "Api.post(\"/api/order\", body);",
+  "names /api/order other than as one of the nine calls"
+ ],
+ [
+  "the call through Api.post(, the post word",
+  "service",
+  "Api.post(\"/api/close\", body);",
+  "`post` is not a call with an allowed literal path"
+ ],
+ [
+  "the call through Api.settingsPost(",
+  "service",
+  "Api.settingsPost(\"/api/reset\", body);",
+  "names settingsPost"
+ ],
+ [
+  "the call through Api.replayPost(",
+  "service",
+  "Api.replayPost(\"/api/order\", body);",
+  "names replayPost"
+ ],
+ [
+  "the call through Api.get(",
+  "service",
+  "Api.get(\"/api/order/cancel\");",
+  "names /api/order/ other than as one of the nine calls"
+ ],
+ [
+  "the path held in a variable",
+  "service",
+  "var p = \"/api/order\";",
+  "names /api/order other than as one of the nine calls"
+ ],
+ [
+  "the path held in a variable, then sent",
+  "service",
+  "Api.practicePost(p, body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "the path held in a variable beside an exact call",
+  "service",
+  "var q = \"/api/practice/sell\"; Api.practicePost(\"/api/practice/sell\", body);",
+  "names /api/practice/ other than as one of the nine calls"
+ ],
+ [
+  "the prefix written in the service",
+  "service",
+  "var b = \"/demo\";",
+  "names /demo"
+ ],
+ [
+  "the prefix written in the service, in a comment",
+  "service",
+  "// sent under /demo",
+  "names /demo"
+ ],
+ [
+  "the prefix written in the service, in a read",
+  "service",
+  "Api.practiceGet(\"/demo/api/state\");",
+  "names /demo"
+ ],
+ [
+  "the prefix written in the service, in a send",
+  "service",
+  "Api.practicePost(\"/demo/api/order\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a template string",
+  "service",
+  "Api.practicePost(`/api/order`, body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a template string, a backtick anywhere",
+  "service",
+  "var t = `x`;",
+  "a backtick or an escaped letter"
+ ],
+ [
+  "a template string with a hole",
+  "service",
+  "Api.practicePost(`/api/${what}`, body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a path with a query",
+  "service",
+  "Api.practicePost(\"/api/order?x=1\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a path with a query, the close",
+  "service",
+  "Api.practicePost(\"/api/close?all=1\", body);",
+  "names /api/close other than as one of the nine calls"
+ ],
+ [
+  "a path with a slash on the end",
+  "service",
+  "Api.practicePost(\"/api/stop/\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a path in another case",
+  "service",
+  "Api.practicePost(\"/API/ORDER\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a path with a space on the end",
+  "service",
+  "Api.practicePost(\"/api/order \", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a path in single quotes",
+  "service",
+  "Api.practicePost('/api/order', body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a path spelled with an escape",
+  "service",
+  "Api.practicePost(\"/api/\\u006frder\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a path spelled with an escape, the escape itself",
+  "service",
+  "var n = \"\\x2fapi\";",
+  "a backtick or an escaped letter"
+ ],
+ [
+  "a spaced call",
+  "service",
+  "Api.practicePost (\"/api/order\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a space before the path",
+  "service",
+  "Api.practicePost( \"/api/order\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "no argument after the path",
+  "service",
+  "Api.practicePost(\"/api/order\");",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "the method kept in a variable",
+  "service",
+  "var send = Api.practicePost;",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "the method called on another name",
+  "service",
+  "client.practicePost(\"/api/order\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "the method by a bracket",
+  "service",
+  "Api[\"practicePost\"](\"/api/order\", body);",
+  "bracket access to a replay method or to Api"
+ ],
+ [
+  "the method bound",
+  "service",
+  "Api.practicePost.bind(Api)(\"/api/order\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "the method called through call",
+  "service",
+  "Api.practicePost.call(Api, \"/api/order\", body);",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "an exact call named in a comment with another path",
+  "service",
+  "// Api.practicePost(\"/api/other\", body)",
+  "practicePost is not one of the nine allowed calls"
+ ],
+ [
+  "a read with a computed address",
+  "service",
+  "Api.practiceGet(path);",
+  "practiceGet is not a read of a literal /api/ address"
+ ],
+ [
+  "a read of another root",
+  "service",
+  "Api.practiceGet(\"/replay/api/meta\");",
+  "practiceGet is not a read of a literal /api/ address"
+ ],
+ [
+  "a read built from pieces",
+  "service",
+  "Api.practiceGet(\"/api/\" + what);",
+  "a route built from pieces"
+ ],
+ [
+  "a read kept in a variable",
+  "service",
+  "var read = Api.practiceGet;",
+  "practiceGet is not a read of a literal /api/ address"
+ ],
+ [
+  "a read of a listed sending address",
+  "service",
+  "Api.practiceGet(\"/api/order\");",
+  "names /api/order other than as one of the nine calls"
+ ],
+ [
+  "the list named in the service",
+  "service",
+  "var l = PRACTICE_POSTS;",
+  "names PRACTICE_POSTS"
+ ],
+ [
+  "the prefix constant named in the service",
+  "service",
+  "var b = PRACTICE_BASE;",
+  "names PRACTICE_BASE"
+ ],
+ [
+  "a network call in the service",
+  "service",
+  "fetch(\"/api/state\");",
+  "a network call outside the Api client"
+ ],
+ [
+  "a push onto the practice list",
+  "api-client",
+  "PRACTICE_POSTS.push(\"/api/dismiss\");",
+  "PRACTICE_POSTS used other than as .indexOf("
+ ],
+ [
+  "the practice list reassigned",
+  "api-client",
+  "PRACTICE_POSTS = [\"/api/dismiss\"];",
+  "PRACTICE_POSTS used other than as .indexOf("
+ ],
+ [
+  "a second practice list written",
+  "api-client",
+  "var PRACTICE_POSTS = Object.freeze([\"/api/order\"]);",
+  "needs exactly one `var PRACTICE_POSTS"
+ ],
+ [
+  "the practice list used as a value",
+  "api-client",
+  "var x = PRACTICE_POSTS;",
+  "PRACTICE_POSTS used other than as .indexOf("
+ ],
+ [
+  "the practice list read by a bracket",
+  "api-client",
+  "var x = PRACTICE_POSTS[0];",
+  "PRACTICE_POSTS used other than as .indexOf("
+ ],
+ [
+  "a practice path written outside the list",
+  "api-client",
+  "var u = \"/api/close\";",
+  "names /api/close outside the PRACTICE_POSTS list"
+ ],
+ [
+  "a practice path written in a comment of the client",
+  "api-client",
+  "// the order goes to /api/order",
+  "names /api/order outside the PRACTICE_POSTS list"
+ ],
+ [
+  "another practice address written in the client",
+  "api-client",
+  "var u = \"/api/practice/other\";",
+  "names /api/practice/ outside the lists"
+ ],
+ [
+  "the reset written a third time in the client",
+  "api-client",
+  "var u = \"/api/reset\";",
+  "names /api/reset outside the SETTINGS_POSTS list"
+ ],
+ [
+  "practicePost kept in a variable in the client",
+  "api-client",
+  "var s = practicePost;",
+  "practicePost is used other than as its definition and its export"
+ ],
+ [
+  "practiceGet kept in a variable in the client",
+  "api-client",
+  "var g = base.practiceGet;",
+  "practiceGet is used other than as its definition and its export"
+ ],
+ [
+  "the prefix constant kept in a second variable",
+  "api-client",
+  "var b = PRACTICE_BASE;",
+  "PRACTICE_BASE is used other than as its definition and its two sends"
+ ],
+ [
+  "the prefix constant joined to another address",
+  "api-client",
+  "var u = PRACTICE_BASE + \"/api/state\";",
+  "PRACTICE_BASE is used other than as its definition and its two sends"
+ ],
+ [
+  "the prefix constant reassigned",
+  "api-client",
+  "PRACTICE_BASE = \"\";",
+  "PRACTICE_BASE is used other than as its definition and its two sends"
+ ],
+ [
+  "the prefix written a second time in the client",
+  "api-client",
+  "var d = \"/demo\";",
+  "the text /demo must stand exactly once"
+ ],
+ [
+  "the prefix written in a comment of the client",
+  "api-client",
+  "// the practice prefix is /demo",
+  "the text /demo must stand exactly once"
+ ],
+ [
+  "the prefix spelled from pieces in the client",
+  "api-client",
+  "var d = \"/\" + \"demo\";",
+  "the text /demo must stand exactly once"
+ ],
+ [
+  "the prefix with the root in the client",
+  "api-client",
+  "var d = \"/demo/api/state\";",
+  "names /demo/api"
+ ],
+ [
+  "the prefix in the first page",
+  "file:pages/overview.js",
+  "var u = \"/demo\";",
+  "names /demo"
+ ],
+ [
+  "the prefix in a page comment",
+  "file:pages/overview.js",
+  "// the practice account is served under /demo",
+  "names /demo"
+ ],
+ [
+  "the prefix with the root in a page",
+  "file:pages/overview.js",
+  "var u = \"/demo/api/state\";",
+  "names /demo/api"
+ ],
+ [
+  "the prefix in single quotes",
+  "file:pages/overview.js",
+  "var u = '/demo' + path;",
+  "names /demo"
+ ],
+ [
+  "the prefix in app.js",
+  "file:app.js",
+  "var u = \"/demo\";",
+  "names /demo"
+ ],
+ [
+  "the prefix in index.html",
+  "file:index.html",
+  "<a href=\"/demo\">Practice</a>",
+  "names /demo"
+ ],
+ [
+  "the prefix in a stylesheet",
+  "file:styles/tokens.css",
+  "/* the /demo page */",
+  "names /demo"
+ ],
+ [
+  "the prefix in the settings service",
+  "file:services/settings-service.js",
+  "// not under /demo",
+  "names /demo"
+ ],
+ [
+  "the prefix in the replay service",
+  "file:services/replay-service.js",
+  "var u = \"/demo\";",
+  "names /demo"
+ ],
+ [
+  "the order route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/order\";",
+  "names /api/order"
+ ],
+ [
+  "the cancel route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/order/cancel\";",
+  "names /api/order/"
+ ],
+ [
+  "the close route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/close\";",
+  "names /api/close"
+ ],
+ [
+  "the close route in an overview comment",
+  "file:pages/overview.js",
+  "// POST /api/close later",
+  "names /api/close"
+ ],
+ [
+  "the close route in single quotes",
+  "file:pages/overview.js",
+  "var u = '/api/close';",
+  "names /api/close"
+ ],
+ [
+  "the stop route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/stop\";",
+  "names /api/stop"
+ ],
+ [
+  "the stop route with a query",
+  "file:pages/overview.js",
+  "var u = \"/api/stop?id=1\";",
+  "names /api/stop"
+ ],
+ [
+  "the stop route in backticks",
+  "file:pages/overview.js",
+  "var u = `/api/stop`;",
+  "names /api/stop"
+ ],
+ [
+  "the sell preview route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/practice/sell-preview\";",
+  "names /api/practice/"
+ ],
+ [
+  "the sell route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/practice/sell\";",
+  "names /api/practice/"
+ ],
+ [
+  "the copy route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/practice/copy-groww\";",
+  "names /api/practice/"
+ ],
+ [
+  "the reset-to-groww route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/practice/reset-to-groww\";",
+  "names /api/practice/"
+ ],
+ [
+  "the reset route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/reset\";",
+  "names /api/reset"
+ ],
+ [
+  "the dismiss route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/dismiss\";",
+  "names /api/dismiss"
+ ],
+ [
+  "the restore route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/restore\";",
+  "names /api/restore"
+ ],
+ [
+  "the ask route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "practicePost in the first page",
+  "file:pages/overview.js",
+  "IDEV.Api.practicePost(\"/api/order\", {});",
+  "names practicePost"
+ ],
+ [
+  "practiceGet in the first page",
+  "file:pages/overview.js",
+  "IDEV.Api.practiceGet(\"/api/state\");",
+  "names practiceGet"
+ ],
+ [
+  "practicePost in a page comment",
+  "file:pages/overview.js",
+  "// practicePost is not for this page",
+  "names practicePost"
+ ],
+ [
+  "the list named in the overview",
+  "file:pages/overview.js",
+  "var a = PRACTICE_POSTS;",
+  "names PRACTICE_POSTS"
+ ],
+ [
+  "the prefix constant named in the overview",
+  "file:pages/overview.js",
+  "var a = PRACTICE_BASE;",
+  "names PRACTICE_BASE"
+ ],
+ [
+  "practicePost in the deals page",
+  "file:pages/deals.js",
+  "x.practicePost(p, {});",
+  "names practicePost"
+ ],
+ [
+  "practicePost in a bracket call",
+  "file:pages/deals.js",
+  "Api[\"practicePost\"](p, {});",
+  "bracket access to a replay method or to Api"
+ ],
+ [
+  "a practice path in app.js",
+  "file:app.js",
+  "var u = \"/api/close\";",
+  "names /api/close"
+ ],
+ [
+  "practiceGet in app.js",
+  "file:app.js",
+  "var s = Api.practiceGet(\"/api/state\");",
+  "names practiceGet"
+ ],
+ [
+  "practicePost in the settings service",
+  "file:services/settings-service.js",
+  "Api.practicePost(\"/api/reset\", body);",
+  "names practicePost"
+ ],
+ [
+  "a practice path in the settings service",
+  "file:services/settings-service.js",
+  "var u = \"/api/practice/reset-to-groww\";",
+  "names /api/practice/"
+ ],
+ [
+  "practicePost in the approvals service",
+  "file:services/approvals-service.js",
+  "Api.practicePost(\"/api/order\", {});",
+  "names practicePost"
+ ],
+ [
+  "practicePost in the portfolio service",
+  "file:services/portfolio-service.js",
+  "Api.practicePost(\"/api/close\", {});",
+  "names /api/close"
+ ],
+ [
+  "practicePost in the health service",
+  "file:services/health-service.js",
+  "Api.practicePost(\"/api/stop\", {});",
+  "names /api/stop"
+ ],
+ [
+  "practicePost in the replay service",
+  "file:services/replay-service.js",
+  "Api.practicePost(\"/api/order\", {});",
+  "names practicePost"
+ ],
+ [
+  "practiceGet in the screener service",
+  "file:services/screener-service.js",
+  "Api.practiceGet(\"/api/state\");",
+  "names practiceGet"
+ ],
+ [
+  "a practice path in the Overview's market service",
+  "file:services/market-service.js",
+  "var u = \"/api/stop\";",
+  "names /api/stop"
+ ],
+ [
+  "a practice path in index.html",
+  "file:index.html",
+  "<!-- /api/order -->",
+  "names /api/order"
+ ]
+]

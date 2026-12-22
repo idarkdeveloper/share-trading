@@ -25,7 +25,7 @@ def test_page_services_and_loader_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 10
+    assert out["n"] >= 150
 
 
 # ---- the fixtures under tests/fixtures/next ----------------------------------------------------------------------------------
@@ -89,7 +89,7 @@ def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     from trading_agent.factor_backtest import INDEX_FUNDS
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
                                           "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json", "deals-feeds.json",
-                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json", "screener.json", "health.json", "settings.json"}
+                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json", "screener.json", "health.json", "settings.json", "practice-state.json", "practice-answers.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):

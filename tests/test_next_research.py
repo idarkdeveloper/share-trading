@@ -26,7 +26,7 @@ def test_research_services_and_page_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 40
+    assert out["n"] >= 95
 
 
 def _fx():

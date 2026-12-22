@@ -946,6 +946,91 @@ check("clock: the look-up's price time is made from the page's clock, in the mod
   assert.ok(textOf(r.root.html("rs-card")).includes("Price time 14 Dec, 15:30 IST"), "the page hands its own clock to the card"); r.page.leave();
 });
 
+// ==== AI research in the Practice context (stage 9b, part 1, task 7) ============================================================================================================
+// The real page over the document model (tests/next_context_rigs.js); the practice look-up goes through the real practice service and shell client over a fake `fetch`.
+const CTX = require("./next_context_rigs.js");
+const CTX_BASE = JSON.parse(fs.readFileSync(path.join(__dirname, "next_context_live_baseline.json"), "utf8"));
+const ctxOnly = (prefix) => Object.fromEntries(Object.entries(CTX_BASE).filter(([k]) => k.indexOf(prefix + "-") === 0));
+const P_LOOKUP = CTX.fx("practice-answers").lookup;
+async function rsRig(account, o) {
+  o = o || {};
+  const kit = CTX.practiceKit(dir, {gets: {"/demo/api/lookup?ticker=SAMPLE-A": P_LOOKUP}}); kit.env.account = account;
+  const extra = {account: kit.account, practiceLookup: kit.practiceLookup}; if (o.noLookup) delete extra.practiceLookup;
+  const r = CTX.researchRig(dir, o.kind || "full", extra);
+  r.kit = kit; r.slot = (name) => r.root.querySelector('[data-slot="' + name + '"]');
+  await r.page.render(r.root); await CTX.settle();
+  return r;
+}
+check("research, Live: the markup of the page, with and without a look-up, is byte for byte what it was before the Practice context was added, with and without the new parts handed in", async () => {
+  assert.deepStrictEqual(Object.keys(ctxOnly("research")), ["research-full", "research-empty", "research-lookup"]);
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, undefined, "research"), ctxOnly("research"));
+  const never = () => { throw new Error("the practice side was asked in Live"); };
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "live", practiceLookup: never}, "research"), ctxOnly("research"));
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "practice ", practiceLookup: never}, "research"), ctxOnly("research"), "only the exact word is Practice");
+});
+check("research, Practice: one line says what is the same in both accounts and that the look-up reads the practice account; the recommendations, the track record and the runs are drawn exactly as in Live", async () => {
+  const p = await rsRig("practice"), l = await rsRig("live");
+  assert.strictEqual(p.root.querySelector(".practice-notice").textContent, "Same in Live and Practice: recommendations, the track record and recent runs are Claude's research, not account money. " +
+    "Permission and Order on a card describe the real agent. The look-up reads the practice account.");
+  assert.strictEqual(l.root.querySelector(".practice-notice"), null); assert.strictEqual(p.root.querySelector(".rs-page").getAttribute("data-account"), "practice");
+  for (const name of ["rs-recs", "rs-track", "rs-runs"]) { assert.ok(p.slot(name).innerHTML.length > 500, name); assert.strictEqual(p.slot(name).innerHTML, l.slot(name).innerHTML, name + " is the same in both accounts"); }
+  assert.strictEqual(p.root.querySelector("[data-practice-lookup]").textContent, "Practice view: the look-up reads the practice account (what it holds, and the price it sees). Type an NSE code, or choose a suggestion.");
+  assert.strictEqual(l.root.querySelector("[data-practice-lookup]"), null);
+  assert.deepStrictEqual(p.kit.calls, [], "drawing the page asks the practice side nothing"); assert.deepStrictEqual(p.calls.slice().sort(), ["approvals", "scorecard", "state"]);
+  assert.ok(!/Paper buy|Buy now|Execute|Paper trading only/.test(p.root.textContent));
+  p.page.leave(); l.page.leave();
+});
+check("research, Practice: the look-up is read from the practice side and never from the Live address, so 'The practice account holds' is the practice account's own holding", async () => {
+  const p = await rsRig("practice"); await p.lookUp("sample-a");
+  assert.deepStrictEqual(p.kit.calls, [{method: "GET", url: "/demo/api/lookup?ticker=SAMPLE-A"}]);
+  assert.ok(!p.calls.some((c) => /^lookup/.test(c)), "the Live look-up was not asked: " + p.calls.join());
+  const card = p.slot("rs-card"), pos = P_LOOKUP.position;
+  assert.strictEqual(card.querySelector(".rs-held").textContent, "The practice account holds " + Format.number(pos.qty) + " shares, average price " + Format.inr(pos.avg_entry_price) + "; stop at " + Format.inr(pos.stop) + " (" + pos.stop_label + ").");
+  assert.ok(card.textContent.includes("Sample Company A") && card.textContent.includes(Format.inr(P_LOOKUP.price)));
+  // every rupee amount on the card is a field of the practice side's answer: nothing is worked out, and nothing of the Live account is beside it
+  const fields = [P_LOOKUP.price, pos.avg_entry_price, pos.stop].map((v) => Format.inr(v));
+  for (const amount of card.textContent.match(/₹[\d,]+(?:\.\d+)?/g) || []) assert.ok(fields.includes(amount), amount);
+  assert.strictEqual(card.querySelectorAll("button").length, 1); assert.strictEqual(card.querySelector("button").textContent, "Open stock page", "the card offers a read only: no buy, sell or order control");
+  p.page.leave();
+  // in Live the same press asks the Live look-up, as before, and the practice side nothing
+  const l = await rsRig("live"); await l.lookUp("sample-a");
+  assert.deepStrictEqual(l.kit.calls, []); assert.deepStrictEqual(l.calls.filter((c) => /^lookup/.test(c)), ["lookup sample-a"]); l.page.leave();
+});
+check("research, Practice: text that is not a stock code is sent nowhere and the page says why; with no practice look-up handed in nothing is looked up and the Live one is never used in its place", async () => {
+  const p = await rsRig("practice");
+  for (const text of ["Sample Company A", "tata motors", "a b", "x".repeat(21), "sample/a"]) {
+    await p.lookUp(text);
+    assert.strictEqual(p.slot("rs-card").textContent, "In the Practice view the look-up takes an NSE code. Choose a suggestion, or type the code.", text);
+  }
+  assert.deepStrictEqual(p.kit.calls, []); assert.ok(!p.calls.some((c) => /^lookup/.test(c)));
+  assert.strictEqual(p.root.querySelector('button[data-action="lookup"]').disabled, false, "the button is not left busy");
+  await p.lookUp("SAMPLE-A"); assert.strictEqual(p.kit.calls.length, 1, "a code still works afterwards"); p.page.leave();
+  const n = await rsRig("practice", {noLookup: true}); await n.lookUp("SAMPLE-A");
+  assert.strictEqual(n.slot("rs-card").textContent, "The practice look-up is not available here. Nothing was looked up.");
+  assert.deepStrictEqual(n.kit.calls, []); assert.ok(!n.calls.some((c) => /^lookup/.test(c)), "the Live look-up is not a fallback"); n.page.leave();
+  // a practice look-up that fails says so with its retry; it is not asked for again by itself and the Live one is not tried
+  const f = await rsRig("practice"); delete f.kit.gets["/demo/api/lookup?ticker=SAMPLE-A"]; await f.lookUp("SAMPLE-A");
+  assert.ok(f.slot("rs-card").textContent.includes("Could not load this. Try again.")); assert.strictEqual(f.kit.calls.length, 1); assert.ok(!f.calls.some((c) => /^lookup/.test(c))); f.page.leave();
+});
+check("research, Practice: hostile text in the practice side's answer is shown as text, never as markup", async () => {
+  const kit = CTX.practiceKit(dir, {gets: {"/demo/api/lookup?ticker=SAMPLE-A": Object.assign(CTX.clone(P_LOOKUP), {name: '<i id="evil">x</i>', momentum_summary: "<b>bold</b> & more",
+    position: {qty: 3, avg_entry_price: 10, stop: 9, stop_label: '<u id="evil2">u</u>'}})}});
+  const r = CTX.researchRig(dir, "full", {account: kit.account, practiceLookup: kit.practiceLookup}); await r.page.render(r.root); await CTX.settle(); await r.lookUp("SAMPLE-A");
+  const card = r.root.querySelector('[data-slot="rs-card"]');
+  assert.strictEqual(card.querySelectorAll("#evil, #evil2, i, u, b").length, 0); assert.ok(card.textContent.includes('<i id="evil">x</i>') && card.textContent.includes('(<u id="evil2">u</u>)') && card.textContent.includes("<b>bold</b> & more"));
+  r.page.leave();
+});
+check("research: the page is drawn again when the account changes, and going back to Live gives the Live markup byte for byte", async () => {
+  const r = await rsRig("live");
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["research-full"]);
+  r.kit.env.account = "practice"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.ok(r.root.querySelector(".practice-notice") && r.root.querySelector("[data-practice-lookup]"));
+  r.kit.env.account = "live"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["research-full"], "nothing of the Practice view is left behind");
+  await r.lookUp("SAMPLE-A"); assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["research-lookup"]); assert.deepStrictEqual(r.kit.calls, []);
+  r.page.leave();
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

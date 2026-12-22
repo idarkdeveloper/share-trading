@@ -82,6 +82,40 @@
     return [value, change, cash, count, deals, practice];
   }
 
+  // ---- the Practice view (stage 9b): the tiles and the line under them, from the practice account's own state -------------------------
+  // Shown in place of the Portfolio value, Profit or loss, Cash and Holdings tiles, which are the real Groww account's. Every figure is one field of the practice state
+  // (account.equity, account.cash, performance.pnl and pnl_pct, which is already a percentage) and the positions are counted, never added up. Nothing of the Live account is read
+  // here, and nothing is shown as practice money unless the engine itself marks the account as the practice one (account.paper strictly true). `st` is the Live state, used only
+  // for the "Deals to analyse" tile, which is the same in both accounts.
+  var PRACTICE_ONLY = "Practice account only; Groww is never touched.", PRACTICE_SUB = "Practice money, not real", PRACTICE_FAILED = "Could not load the practice account";
+  function practiceView(raw, now) {
+    raw = isObj(raw) ? raw : {};
+    var p = dataOf(raw.practice), st = dataOf(raw.state);
+    var a = p && isObj(p.account) && p.account.paper === true ? p.account : null, perf = a && isObj(p.performance) ? p.performance : null, why = p ? "Not supplied" : PRACTICE_FAILED;
+    var total = {label: "Practice account", icon: "practice", value: a ? F.inr(a.equity) : NA, sub: a ? PRACTICE_SUB : why, tone: "none"};
+    var cash = {label: "Practice cash", icon: "cash", value: a ? F.inr(a.cash) : NA, sub: a ? PRACTICE_SUB : why, tone: "none"};
+    var pl = F.signed(perf ? perf.pnl : null, "inr"), pct = F.signed(perf ? perf.pnl_pct : null, "percent");
+    var change = {label: "Practice profit or loss", icon: "change", value: pl.text, tone: pl.tone, sub: pl.text === NA ? why : (pct.text === NA ? "" : pct.text + " ") + "since start, charges included"};
+    var held = a && Array.isArray(p.positions) ? p.positions.length : null;
+    var count = {label: "Practice positions", icon: "holdings", value: held === null ? NA : F.number(held), sub: held === null ? why : PRACTICE_SUB, tone: "none"};
+    var deals = {label: "Deals to analyse", icon: "deals", value: NA, sub: "Could not load this", tone: "none"};
+    if (st && Array.isArray(st.deals)) {
+      deals.value = F.number(st.deals.filter(function (x) { return isObj(x) && x.status === "new"; }).length);
+      deals.sub = "Inputs to research";
+    }
+    var read = p && F.isTime(p.now) ? "Read at " + F.ist(p.now, now) + ". " : "";
+    return {state: p ? "ready" : "error", tiles: [total, cash, change, count, deals], line: p ? "Practice account. " + read + PRACTICE_ONLY : ""};
+  }
+  // "Practice stops hit" in Since your last visit counts the practice account's own stop sales: in the Practice view the list comes from the practice state (the Live state's
+  // own list is left out, so nothing of the two accounts is counted together). A practice state that did not load counts none.
+  function withPracticeStops(stateRes, practiceRes) {
+    var st = dataOf(stateRes), p = dataOf(practiceRes);
+    if (!st) return stateRes;
+    var data = {}; Object.keys(st).forEach(function (k) { data[k] = st[k]; });
+    data.stop_fills = p && Array.isArray(p.stop_fills) ? p.stop_fills : [];
+    return {ok: true, data: data};
+  }
+
   // ---- the regime panel --------------------------------------------------------------------------------------------------------
   var MARKETS = ["nifty50", "sp500", "nasdaq_fut", "nikkei", "india_vix", "usdinr", "brent"];
   var REGIMES = {risk_on: ["Risk on", "profit"], risk_off: ["Risk off", "loss"], neutral: ["Neutral", "none"]};
@@ -168,12 +202,12 @@
     if (!good(raw.holdings) || (!hd) || (hd.linked !== false && !Array.isArray(hd.holdings))) missed.push("holdings");
     else if (hd.linked !== false) {
       var down = hd.holdings.filter(function (h) { return isObj(h) && isNum(h.pl_pct) && h.pl_pct <= -0.10; }).length;
-      if (down) chips.push({text: (down === 1 ? "1 holding is down 10% or more" : down + " holdings are down 10% or more") + (hd.source === "saved" ? " (saved figures)" : ""), href: "#portfolio"});
+      if (down) chips.push({text: (down === 1 ? "1 holding is down 10% or more" : down + " holdings are down 10% or more") + (hd.source === "saved" ? " (saved figures)" : ""), href: "#portfolio", live: true});   // live: about the real Groww account (the page says so in the Practice view)
     }
     var page = st ? st.page : undefined;
     if (ap) {
       var open = ap.on === true && Array.isArray(ap.open) ? ap.open.length : 0;
-      if (open) chips.push({text: open === 1 ? "1 order is waiting for your approval" : open + " orders are waiting for your approval", href: "#deals"});
+      if (open) chips.push({text: open === 1 ? "1 order is waiting for your approval" : open + " orders are waiting for your approval", href: "#deals", live: true});
     } else if (!(isObj(raw.approvals) && raw.approvals.ok === false && raw.approvals.status === 403 && page === "demo")) missed.push("approvals");
     if (hl && isNum(hl.needs_you) && hl.needs_you >= 0 && Math.floor(hl.needs_you) === hl.needs_you) {   // the engine's own count of what needs you, as given
       if (hl.needs_you > 0) chips.push({text: hl.needs_you === 1 ? "1 data source needs you" : hl.needs_you + " data sources need you", href: "#health"});
@@ -286,7 +320,7 @@
       sinceLastVisit: sl, marker: marker(st, now), investors: investors, latest: cards, states: states};
   }
 
-  var api = {build: build, pick: RP.pick, RANGES: RP.RANGES};
+  var api = {build: build, pick: RP.pick, RANGES: RP.RANGES, practiceView: practiceView, withPracticeStops: withPracticeStops, PRACTICE_ONLY: PRACTICE_ONLY};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.OverviewModel = api; }
 })();

@@ -1594,6 +1594,96 @@ check("shell: the count of offers is the engine's rows, shown only from 1, and t
   const v = App.interpret({ok: true, value: fxd("state_live")}, {ok: true, value: fxd("dry")}); assert.strictEqual(v.offers, 2);
 });
 
+// ==== Deals and orders in the Practice context (stage 9b, part 1, task 7) =====================================================================================================
+// The real page and its real sections over the document model (tests/next_context_rigs.js). In Practice the approvals and the order history are not drawn at all.
+const CTX = require("./next_context_rigs.js");
+const CTX_BASE = JSON.parse(fs.readFileSync(path.join(__dirname, "next_context_live_baseline.json"), "utf8"));
+const ctxOnly = (prefix) => Object.fromEntries(Object.entries(CTX_BASE).filter(([k]) => k.indexOf(prefix + "-") === 0));
+// the real approvals service over the real shell client and a fake fetch that records every request: what the page could send if it tried
+function realApprovals(apName) {
+  const sent = [], A = CTX.fx("deals-approvals");
+  const fetch = (url, init) => { sent.push({method: init.method, url}); return Promise.resolve({ok: true, status: 200, text: async () => JSON.stringify(init.method === "GET" ? A[apName] : {})}); };
+  return {sent, Approvals: ApprovalsService.create(ApiClient.create({fetch}))};
+}
+async function dlRig(apName, account, extra) {
+  const env = {account}, r = CTX.dealsRig(dir, apName, Object.assign({account: () => env.account}, extra || {}));
+  r.env = env; r.slot = (name) => r.root.querySelector('[data-slot="' + name + '"]');
+  await r.page.render(r.root); await CTX.settle();
+  return r;
+}
+check("deals, Live: the markup for every approvals state is byte for byte what it was before the Practice context was added, with and without the account handed in", async () => {
+  assert.deepStrictEqual(Object.keys(ctxOnly("deals")), ["deals-dry", "deals-live", "deals-off"]);
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, undefined, "deals"), ctxOnly("deals"));
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "live"}, "deals"), ctxOnly("deals"));
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "PRACTICE"}, "deals"), ctxOnly("deals"), "only the exact word is Practice");
+});
+check("deals, Practice: the approvals and the order history are not drawn: no Review, Place or Reject, no offer, no order row; one line says Live only and leads to the Live view", async () => {
+  for (const ap of ["dry", "live", "off"]) {
+    const r = await dlRig(ap, "practice");
+    assert.deepStrictEqual(r.root.querySelectorAll("[data-slot]").map((s) => s.getAttribute("data-slot")), ["dl-deals", "dl-insider", "dl-funds"], ap);
+    assert.strictEqual(r.root.querySelectorAll('[data-action="review"], [data-action="place"], [data-action="reject"], [data-action="check"], [data-id], .dl-offer, [data-dx-view]').length, 0, ap);
+    const all = r.root.textContent;
+    for (const gone of ["Offers waiting for your approval", "Order history", "Place REAL order", "Place practice order", "Review", "Reject", "Practice scorecard", "All orders"]) assert.ok(!all.includes(gone), ap + ": " + gone);
+    const note = r.root.querySelector(".practice-notice");
+    assert.strictEqual(note.textContent, "Live only: offers waiting for your approval and the order history belong to your real Groww account, so they are not shown in the Practice view. Open them in the Live view. " +
+      "The practice account's own orders are on the Portfolio page. Disclosed deals and the two books below are the same in Live and Practice.");
+    assert.deepStrictEqual(note.querySelectorAll("a").map((a) => [a.textContent, a.getAttribute("href")]), [["Open them in the Live view", "#deals?account=live"], ["Portfolio", "#portfolio"]]);
+    assert.strictEqual(r.root.querySelector(".dl-page").getAttribute("data-account"), "practice");
+    assert.ok(!/₹[\d,]+/.test(note.textContent), "the line holds no figure");
+    r.page.leave();
+  }
+  assert.strictEqual(App.carriedHash("#deals?account=live", "practice"), null, "the shell leaves the Live link as written"); assert.strictEqual(App.carriedHash("#portfolio", "practice"), "#portfolio?account=practice");
+});
+check("deals, Practice: nothing is asked of the approvals and nothing can be sent: no approvals read, no state read for them, no worst dips, no timer of the approvals part, no dialog, and a forged press does nothing", async () => {
+  const real = realApprovals("live"), r = await dlRig("live", "practice", {Approvals: real.Approvals});
+  assert.deepStrictEqual(real.sent, [], "no request reached the approvals addresses");
+  assert.deepStrictEqual(r.calls.slice().sort(), ["feeds-state", "funds", "insider"], "the three shared reads, and nothing else (no approvals, no approvals state, no worst dips)");
+  assert.deepStrictEqual(r.timers.filter((t) => t.on).map((t) => t.ms), [60000], "only the shared sections' own minute timer; the approvals' 5-second tick is not started");
+  assert.ok(r.shell.offers.every((n) => n === null), "the page hands the header no offer count of its own (only the clearing null): the header keeps its own count");
+  // a press a script could forge, with a well-formed offer id, on every action the Live page knows
+  const id = CTX.fx("deals-approvals").live.open[0].id; assert.ok(/^[0-9a-f]{12}$/.test(id));
+  for (const act of ["review", "place", "reject", "check"]) {
+    const b = r.dom.doc.createElement("button"); b.setAttribute("data-action", act); b.setAttribute("data-id", id); r.root.appendChild(b); b.fire("click"); b.remove();
+  }
+  const retry = r.dom.doc.createElement("button"); retry.setAttribute("data-retry", "dl-approvals"); r.root.appendChild(retry); retry.fire("click"); retry.remove();
+  r.timers.filter((t) => t.on).forEach((t) => t.f()); r.dom.doc.fire("visibilitychange"); await CTX.settle();
+  assert.deepStrictEqual(real.sent, []); assert.ok(!r.calls.includes("dialog") && !r.calls.some((c) => /^(review|approve|reject|approvals|state|worst)/.test(c)), r.calls.join());
+  assert.strictEqual(r.root.querySelectorAll("[data-slot]").length, 3, "and nothing of the approvals appeared");
+  r.page.leave(); r.timers.filter((t) => t.on).forEach((t) => t.f()); await CTX.settle(); assert.deepStrictEqual(real.sent, []);
+  // the same page in Live does read the approvals (the check above is not passing for want of a service)
+  const live = realApprovals("live"), l = await dlRig("live", "live", {Approvals: live.Approvals});
+  assert.deepStrictEqual(live.sent, [{method: "GET", url: "/api/approvals"}]); assert.ok(l.root.querySelector('[data-action="review"]')); l.page.leave();
+});
+check("deals, Practice: the disclosed deals and the two books are drawn exactly as in Live (market and research data, the same in both accounts), and show no account money", async () => {
+  const p = await dlRig("dry", "practice"), l = await dlRig("dry", "live");
+  for (const name of ["dl-deals", "dl-insider", "dl-funds"]) { assert.ok(p.slot(name).innerHTML.length > 500, name); assert.strictEqual(p.slot(name).innerHTML, l.slot(name).innerHTML, name); }
+  assert.strictEqual(p.slot("dl-orders"), null); assert.strictEqual(p.slot("dl-approvals"), null);
+  // no figure of either account is on the Practice page: the Live page's order history tiles and the practice account's totals are both absent
+  const liveOrders = l.slot("dl-orders").querySelectorAll(".metric-value").map((v) => v.textContent).filter((t) => /₹/.test(t));
+  for (const fig of liveOrders.concat(["₹1,02,204.77", "₹94,505.77"])) assert.ok(!p.root.textContent.includes(fig), fig);
+  assert.ok(!/total of both|both accounts|combined/i.test(p.root.textContent));
+  p.page.leave(); l.page.leave();
+});
+check("deals: the page is drawn again when the account changes; an open confirmation is cancelled on the way to Practice, and Live comes back byte for byte", async () => {
+  const r = await dlRig("dry", "live");
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["deals-dry"]);
+  r.env.account = "practice"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.strictEqual(r.slot("dl-approvals"), null); assert.ok(r.root.querySelector(".practice-notice"));
+  const before = r.calls.length; r.env.account = "live"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.ok(r.calls.slice(before).includes("approvals"), "Live reads the approvals again");
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["deals-dry"], "nothing of the Practice view is left behind");
+  r.page.leave();
+  // with the harness's own rig: a confirmation open in Live is cancelled when the page is drawn for Practice, and nothing is sent
+  const d = rigD({ap: "dry"}), acc = {v: "live"}; d.deps.account = () => acc.v;
+  const page = d.page(), root = dealsRoot(d.doc); await page.render(root); await flush();
+  const offer = d.ap.open[0].id; root.click("review", offer); await flush(); root.click("place", offer); await flush();
+  assert.strictEqual(d.opens.length, 1, "the confirmation is open");
+  acc.v = "practice"; await page.render(root); await flush();
+  assert.strictEqual(d.cancels, 1, "leaving for Practice cancels it"); assert.deepStrictEqual(d.approves(), [], "and nothing was sent");
+  assert.ok(!root.slots["dl-approvals"] || root.slots["dl-approvals"].innerHTML === "", "the approvals are not drawn in Practice");
+  d.tickAll(); await flush(); assert.deepStrictEqual(d.approves(), []); page.leave();
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
