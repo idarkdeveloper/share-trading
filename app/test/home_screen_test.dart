@@ -219,9 +219,40 @@ void main() {
     await t.scrollUntilVisible(
       find.text('SAMPLE5'),
       200,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ).first,
     );
     expect(find.text('SAMPLE5'), findsOneWidget);
+  });
+
+  testWidgets('holdings search combines with daily filters', (t) async {
+    final h = [
+      sampleHolding('UP', name: 'Green Ltd'),
+      sampleHolding('DOWN')..['day_change_pct'] = -0.02,
+      sampleHolding('UNKNOWN')..['day_change_pct'] = null,
+      sampleHolding('FLAT')..['day_change_pct'] = 0,
+      sampleHolding('OTHER'),
+    ];
+    await _open(t, standardRoutes(portfolio: samplePortfolio(holdings: h)));
+    await t.tap(find.text('View all 5'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Losers'));
+    await t.pumpAndSettle();
+    expect(find.text('DOWN'), findsOneWidget);
+    expect(find.text('UNKNOWN'), findsNothing);
+    expect(find.text('FLAT'), findsNothing);
+    await t.enterText(find.byType(TextField), 'green');
+    await t.pumpAndSettle();
+    expect(find.text('No matching holdings'), findsOneWidget);
+    await t.tap(find.text('Gainers'));
+    await t.pumpAndSettle();
+    expect(find.text('UP'), findsOneWidget);
+    expect(find.text('OTHER'), findsNothing);
+    await t.tap(find.byTooltip('Clear search'));
+    await t.pumpAndSettle();
+    expect(find.text('OTHER'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('pull to refresh reloads every store on the screen', (t) async {

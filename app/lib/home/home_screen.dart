@@ -209,39 +209,12 @@ class _Holdings extends StatefulWidget {
   State<_Holdings> createState() => _HoldingsState();
 }
 
-enum _Order {
-  original('Default order', null),
-  value('Highest value', 'value'),
-  gain('Top gainers', 'day_change_pct'),
-  loss('Top losers', 'day_change_pct');
-
-  const _Order(this.label, this.field);
-  final String label;
-  final String? field;
-}
-
 class _HoldingsState extends State<_Holdings> {
-  _Order order = _Order.original;
-
-  List<Json> _ordered() {
-    final field = order.field;
-    if (field == null) return widget.holdings;
-    // Sort a copy and keep missing figures last in either direction.
-    final rows = widget.holdings.indexed.toList();
-    rows.sort((a, b) {
-      final x = numAt(a.$2, field);
-      final y = numAt(b.$2, field);
-      if (x == y) return a.$1.compareTo(b.$1);
-      if (x == null) return 1;
-      if (y == null) return -1;
-      return order == _Order.loss ? x.compareTo(y) : y.compareTo(x);
-    });
-    return [for (final row in rows) row.$2];
-  }
+  HoldingOrder order = HoldingOrder.original;
 
   @override
   Widget build(BuildContext context) {
-    final holdings = _ordered();
+    final holdings = order.apply(widget.holdings);
     final onOpenStock = widget.onOpenStock;
     final shown = holdings.take(_shown).toList();
     return Column(
@@ -263,13 +236,13 @@ class _HoldingsState extends State<_Holdings> {
                 ),
               ),
               if (holdings.length > 1)
-                PopupMenuButton<_Order>(
+                PopupMenuButton<HoldingOrder>(
                   tooltip: 'Sort holdings',
                   initialValue: order,
                   color: Tokens.solid,
                   onSelected: (value) => setState(() => order = value),
                   itemBuilder: (_) => [
-                    for (final option in _Order.values)
+                    for (final option in HoldingOrder.values)
                       PopupMenuItem(value: option, child: Text(option.label)),
                   ],
                   child: ConstrainedBox(
@@ -281,7 +254,7 @@ class _HoldingsState extends State<_Holdings> {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            order == _Order.original ? 'Sort' : order.label,
+                            order == HoldingOrder.original ? 'Sort' : order.label,
                             style: const TextStyle(color: Tokens.text),
                           ),
                         ),
@@ -294,7 +267,8 @@ class _HoldingsState extends State<_Holdings> {
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => HoldingsPage(
-                        holdings: holdings,
+                        holdings: widget.holdings,
+                        initialOrder: order,
                         onOpenStock: onOpenStock,
                       ),
                     ),
