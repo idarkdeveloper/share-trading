@@ -553,6 +553,22 @@
    "message": "SAMPLE-H: price band 5%: liquidity can vanish in a fall; not bought"
   }
  },
+ "lookup_band": {
+  "ticker": "SAMPLE-H",
+  "name": "Sample Company H",
+  "matched_from": null,
+  "momentum_summary": "strong momentum: 1m +2.5%, 3m +7.9%, 6m +2.5%, 12-1 +2.6%, above 200-day MA, +0.0% from 52w high",
+  "announcements": [],
+  "announcements_error": null,
+  "price": 40.0,
+  "band": "5%",
+  "band_note": "price band 5%: liquidity can vanish in a fall; not bought",
+  "band_skip": true,
+  "filter_flags": [],
+  "filter_block": false,
+  "filter_reasons": [],
+  "filters_note": null
+ },
  "order_filter_warning": {
   "__error": {
    "status": 409,

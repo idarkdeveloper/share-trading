@@ -174,7 +174,7 @@ def test_the_practice_answers_are_the_engines_shapes_and_words():
     a = _fx("practice-answers")
     errors = {k: v["__error"] for k, v in a.items() if "__error" in v}
     good = {k: v for k, v in a.items() if "__error" not in v}
-    assert len(errors) == 26 and len(good) == 25
+    assert len(errors) == 26 and len(good) == 26
     # -- what was carried out
     filled = {"id", "symbol", "side", "qty", "filled_avg_price", "notional", "fees", "status", "filled_at"}
     for k in ("order_filled", "order_filled_stop", "order_filled_amount", "order_filter_override"):
@@ -211,10 +211,11 @@ def test_the_practice_answers_are_the_engines_shapes_and_words():
     assert set(a["size"]) == {"qty", "notional", "price", "atr", "atr_pct", "max_notional", "stop", "basis", "ticker", "equity", "name", "round_trip_cost"}
     assert all(f'"{k}"' in inspect.getsource(risk.position_size) for k in ("qty", "notional", "price", "atr", "atr_pct", "max_notional", "stop", "basis"))
     lookup_src = inspect.getsource(App.lookup)
-    for k in ("lookup", "lookup_filter"):
+    for k in ("lookup", "lookup_filter", "lookup_band"):
         assert set(a[k]) - {"position"} == {"ticker", "name", "matched_from", "momentum_summary", "announcements", "announcements_error", "price", "band", "band_note", "band_skip", "filter_flags",
                                          "filter_block", "filter_reasons", "filters_note"} and all(f'"{x}"' in lookup_src for x in a[k]), k
     assert set(a["lookup"]["position"]) == {"qty", "avg_entry_price", "stop", "stop_type", "stop_label"} and "position" not in a["lookup_filter"] and a["lookup_filter"]["filter_block"] is True
+    assert "position" not in a["lookup_band"] and a["lookup_band"]["band_skip"] is True and a["lookup_band"]["ticker"] == "SAMPLE-H"   # the stock the price-band refusal is about
     assert markets.info("SAMPLEUS.US")["view_only"] is True and "view_only" not in a["lookup"], "the engine marks a US, UK or Japan look-up view_only; an Indian one carries no such key"
     # -- what was refused: the status, the engine's own words, and the flags it sends beside them
     assert {k: e["status"] for k, e in errors.items() if e["status"] != 400} == {

@@ -97,6 +97,7 @@ main { min-width: 0; max-width: 100%; }
 #notice:empty { display: none; }
 .practice-notice { padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--practice); border-left-width: 4px; background: var(--solid); color: var(--text);
   font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.practice-notice a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 600; }   /* a link inside the notice is a 44 px target, like every other link */
 
 /* the legend of a chart with named lines: a sample of each line and its name and style in words, so the colour never carries the meaning alone */
 .chart-legend { list-style: none; margin: 0; padding: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text); }

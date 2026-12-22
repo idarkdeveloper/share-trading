@@ -306,6 +306,8 @@ def _refusals(root: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any
         a["order_no_amount"] = w.refused("/api/order", {"symbol": "SAMPLE-A", "side": "buy", "notional": None, "qty": None}, 400)
         a["order_foreign"] = w.refused("/api/order", {"symbol": FOREIGN, "side": "buy", "notional": None, "qty": 1}, 400)
         a["order_band"] = w.refused("/api/order", {"symbol": "SAMPLE-H", "side": "buy", "notional": None, "qty": 5}, 400)
+        band_look = w.get("/api/lookup?ticker=SAMPLE-H")   # what the order form reads when that ticker's box is left (the browser check of stage 9b types it)
+        a["lookup_band"] = {k: v for k, v in band_look.items() if k not in LOOKUP_DROP}
         a["order_filter_warning"] = w.refused("/api/order", {"symbol": "SAMPLE-G", "side": "buy", "notional": None, "qty": 5}, 409)
         a["order_filter_override"] = w.ok("/api/order", {"symbol": "SAMPLE-G", "side": "buy", "notional": None, "qty": 5, "override_filters": True})
         a["order_sell_not_held"] = w.refused("/api/order", {"symbol": "SAMPLE-A", "side": "sell", "notional": None, "qty": 2, "limit_price": 300, "validity": "day"}, 400)

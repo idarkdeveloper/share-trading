@@ -41,6 +41,7 @@
   function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.PracticePage = api; } }
   //#endregion registration
   var Sec = link("Section", "../components/section.js"), Metric = link("MetricCard", "../components/metric-card.js"), F = link("Format", "../components/format.js");
+  var Table = link("DataTable", "../components/data-table.js");
 
   var SLOTS = ["pr-stats", "pr-positions", "pr-order", "pr-waiting", "pr-sales", "pr-account"];
   var TITLES = {"pr-stats": "Practice account", "pr-positions": "Practice positions", "pr-order": "Place a paper order", "pr-waiting": "Waiting orders", "pr-sales": "Sold by stop-loss",
@@ -109,7 +110,7 @@
   function create(deps) {
     var Practice = deps.Practice, Model = deps.Model, mark = markFor(Practice);
     var alive = false, gen = 0, root = null, state = null, lastHtml = {}, readSeq = 0, applied = 0, shownSeq = null, reading = 0, offShell = null, me = null;
-    var onClick = null, onInput = null, onChange = null, dialog = false;
+    var onClick = null, onInput = null, onChange = null, onScroll = null, dialog = false;
     var draft = null, problem = "", look = null, size = null, open = null, results = {}, views = null;
 
     function newDraft() { return {symbol: "", side: "buy", mode: "amount", size: "", priceType: "market", limitPrice: "", validity: "day", stopType: "", stopValue: ""}; }
@@ -339,6 +340,16 @@
       }
       put("pr-order", section("pr-order", {state: "ready", body: orderBody()}));
       put("pr-account", section("pr-account", {state: "ready", body: accountBody()}));
+      cue();
+    }
+    // a table wider than its box says so at its right edge (data-more="right"), as the other pages' tables do
+    function cue() {
+      var boxes = root && typeof root.querySelectorAll === "function" && Table && typeof Table.moreToRight === "function" ? root.querySelectorAll(".table-box") : [];
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i];
+        if (typeof b.setAttribute !== "function") continue;
+        if (Table.moreToRight(b)) b.setAttribute("data-more", "right"); else if (typeof b.removeAttribute === "function") b.removeAttribute("data-more");
+      }
     }
     // small writes that leave the boxes alone, so a caret is never moved by them
     function part(name, sel, html) { var el = slot(name), p = el ? el.querySelector(sel) : null; if (p) { p.innerHTML = html; lastHtml[name] = null; } }
@@ -587,7 +598,8 @@
       if (root && onClick) root.removeEventListener("click", onClick);
       if (root && onInput) root.removeEventListener("input", onInput);
       if (root && onChange) root.removeEventListener("change", onChange);
-      root = onClick = onInput = onChange = offShell = me = null; dialog = false; state = null; views = null; open = null; look = null; size = null;
+      if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
+      root = onClick = onInput = onChange = onScroll = offShell = me = null; dialog = false; state = null; views = null; open = null; look = null; size = null;
       if (wasAsking) { try { deps.cancelAsk(); } catch (e) { /* closed already */ } }
     }
 
@@ -599,8 +611,9 @@
         var b = e && e.target && typeof e.target.closest === "function" ? e.target.closest("button[data-pr-act]") : null;
         if (b && b.disabled !== true) press(b);
       };
-      onInput = typedIn; onChange = changed;
+      onInput = typedIn; onChange = changed; onScroll = cue;
       el.addEventListener("click", onClick); el.addEventListener("input", onInput); el.addEventListener("change", onChange);
+      el.addEventListener("scroll", onScroll, true);   // scroll does not bubble; the capture phase sees a table box's own scrolling
       // another copy of these sections sent something, or its answer came: the controls follow, and what the account holds is read again
       me = function (phase) { if (!alive) return; drawAll(); if (phase === "back") reload({fresh: true}); };
       mark.subs.push(me);

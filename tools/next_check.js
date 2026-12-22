@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9 | --stage9s] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9 | --stage9s | --stage9b] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
 //   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
@@ -27,6 +27,7 @@ const STAGE5 = process.argv.includes('--stage5');
 const STAGE7 = process.argv.includes('--stage7');   // the Strategy lab, fixture-fed (see "Stage 7" below)
 const STAGE9 = process.argv.includes('--stage9');   // System health, every fixture state, the flows and the request log (see "System health (stage 9)" below)
 const STAGE9S = process.argv.includes('--stage9s');   // the Settings page, every state and flow, fixture-fed, every request recorded (see "Settings (stage 9, part C)" below)
+const STAGE9B = process.argv.includes('--stage9b');   // the practice side (the Practice view of Portfolio and of the other destinations), every state and confirmation, fixture-fed, every request recorded (see "The practice side (stage 9b, part 1)" below)
 const STAGE8B = process.argv.includes('--stage8b');   // the Screener, every state at 1440, 1024 and 768 px, fixture-fed (see "The Screener (stage 8b)" below)
 const STAGE8 = process.argv.includes('--stage8');   // Replay, every state, fixture-fed (see "Replay (stage 8a)" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
@@ -39,6 +40,9 @@ const OUT8 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8');
 const OUT8B = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage8b');
 const OUT9 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9');
 const OUT9S = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9s');
+const OUT9B = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b');
+const QUALITY9B = 20;   // stage 9b pictures: the same as stage 9s (very long pages at normal density)
+const QUALITY9B_DIALOG = 60;   // the confirmations: the window only (stage 9s uses 70; 32 of them at 70 leave no room under the 6 MB limit)
 const QUALITY9S = 20;   // stage 9s pictures: very long pages at normal density, kept under 6 MB in all
 const QUALITY9 = 34;   // stage 9 pictures: twice the pixel density, the top of the long pages, kept under 6 MB in all
 const QUALITY8B = 32;   // stage 8b pictures: taken at twice the pixel density, kept under 6 MB in all
@@ -47,20 +51,21 @@ const QUALITY7 = 45;   // stage 7 pictures: very long full pages, kept under 6 M
 // Where --shots writes, and what it may remove. A run writes only into the folder of its own stage (stage 1 with no stage flag), clears only the .jpg files directly inside it and can never be
 // pointed at another stage's folder: STAGE7_SHOTS may name a scratch folder, not one of the four. tests/test_next_shots_guard.py runs this against a scratch copy of the tree.
 function shotsPlan(argv, env) {
-  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s'].filter((f) => argv.includes(f));
+  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s', '--stage9b'].filter((f) => argv.includes(f));
   if (flags.length > 1) throw new Error('give at most one --stageN flag');
-  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S }[flags[0]] || OUT;
-  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
+  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S, '--stage9b': OUT9B }[flags[0]] || OUT;
+  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : flags[0] === '--stage9b' ? env.STAGE9B_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
   const dir = scratch ? path.resolve(scratch) : own;
-  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS and STAGE9S_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
-  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : /\.jpg$/ };
+  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS, STAGE9S_SHOTS and STAGE9B_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : flags[0] === '--stage9b' ? STAGE9B_FILES : /\.jpg$/ };
 }
 const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
 const STAGE8_FILES = /^replay-[^/\\]*\.jpg$/;   // so does stage 8
 const STAGE8B_FILES = /^screener-[^/\\]*\.jpg$/;   // and stage 8b
 const STAGE9_FILES = /^health-[^/\\]*\.jpg$/;   // and stage 9 (System health)
 const STAGE9S_FILES = /^settings-[^/\\]*\.jpg$/;   // and stage 9s (Settings)
+const STAGE9B_FILES = /^practice-[^/\\]*\.jpg$/;   // and stage 9b (the practice side)
 function clearShots(dir, pattern) {
   pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
@@ -73,6 +78,7 @@ let SHOTS_DIR8 = OUT8;
 let SHOTS_DIR8B = OUT8B;
 let SHOTS_DIR9 = OUT9;
 let SHOTS_DIR9S = OUT9S;
+let SHOTS_DIR9B = OUT9B;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const SIZES_8B = SIZES.concat([[390, 844], [412, 915]]);   // --stage8b also looks at two phone widths
@@ -201,9 +207,10 @@ function markControls() {
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
     return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !e.disabled && e.getAttribute('tabindex') !== '-1' && !e.closest('[hidden]') && !e.closest('[inert]') && !(e.closest('details:not([open])') && !e.closest('summary'));
   });
+  const hit = (e) => (e.matches('input[type="checkbox"], input[type="radio"]') && e.closest('label')) || e;   // a tick box inside its label is pressed through the label: the label is the target
   window.__shadow = {};
   els.forEach((e, i) => { e.setAttribute('data-chk', String(i)); window.__shadow[i] = getComputedStyle(e).boxShadow; });
-  return els.map((e) => ({ i: e.getAttribute('data-chk'), what: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + ' "' + (e.textContent || e.getAttribute('aria-label') || e.getAttribute('value') || '').trim().slice(0, 30) + '"', h: Math.round(e.getBoundingClientRect().height), w: Math.round(e.getBoundingClientRect().width) }));
+  return els.map((e) => ({ i: e.getAttribute('data-chk'), what: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + ' "' + (e.textContent || e.getAttribute('aria-label') || e.getAttribute('value') || '').trim().slice(0, 30) + '"', h: Math.round(hit(e).getBoundingClientRect().height), w: Math.round(hit(e).getBoundingClientRect().width) }));
 }
 
 function focusState() {
@@ -226,11 +233,14 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   const allowed = st ? st.allow : [];
   const allowedHit = (url, status) => { try { return allowed.some((a) => a.path === new URL(url).pathname && (status === undefined || a.status === status)); } catch (e) { return false; } };
   const allowedSeen = new Set();
+  const droppedHit = (url) => { try { return !!(st && st.dropped) && st.dropped.includes(new URL(url).pathname); } catch (e) { return false; } };
+  const droppedSeen = new Set();
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const url = m.location().url || '';
     if (st && allowedHit(url) && /\b([45]\d\d)\b/.test(m.text())) return;
     if (isFavicon(url) || (ownSample && isApprovals403(url, 403) && /\b403\b/.test(m.text()))) return;
+    if (st && droppedHit(url) && /net::ERR_FAILED/.test(m.text())) return;   // (stage 9b: the one send this tool leaves unanswered on purpose)
     fail(`console error: ${m.text()} (${url})`);
   });
   page.on('pageerror', (e) => fail(`page error: ${e.message}`));
@@ -242,7 +252,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
     if (ownSample && isApprovals403(r.url(), r.status())) { expected.push(label); approvals403 += 1; return; }
     fail(`HTTP ${r.status()} ${r.url()}`);
   });
-  page.on('requestfailed', (r) => { if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
+  page.on('requestfailed', (r) => { if (st && r.method() === 'POST' && droppedHit(r.url())) { droppedSeen.add(new URL(r.url()).pathname); return; } if (!isFavicon(r.url())) fail(`request failed ${r.method()} ${r.url()} ${r.failure() && r.failure().errorText}`); });
   // read-only guard: nothing but a same-origin GET leaves the page
   if (st && st.handler) await page.route('**/*', st.handler(origin, fail));
   else if (st) await page.route('**/*', fixtureHandler(st.answers, origin, fail, st.post));
@@ -275,6 +285,10 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
       if (!/^\s*Replay · .*past prices · practice money · nothing here reaches Groww\s*$/.test(ctx.text)) fail(`the Replay badge is missing or wrong on the replay page: "${ctx.text}"`);
       if (ctx.edge !== 'replay') fail(`the replay page has no data-context="replay" on .shell (it is ${JSON.stringify(ctx.edge)})`);
       if (!ctx.mode.trim() || /Replay ·/.test(ctx.mode)) fail('the engine\'s own mode badge must stay, unchanged by the Replay badge');
+    } else if (st && st.practice) {   // stage 9b: the Practice view has its own badge and edge, and the engine's mode badge stays beside it, unchanged
+      if (ctx.text.trim() !== 'PRACTICE · practice money only') fail(`the PRACTICE badge is missing or wrong on "${ctx.route}": "${ctx.text}"`);
+      if (ctx.edge !== 'practice') fail(`the Practice view has no data-context="practice" on .shell (it is ${JSON.stringify(ctx.edge)})`);
+      if (!ctx.mode.trim() || /PRACTICE ·/.test(ctx.mode)) fail('the engine\'s own mode badge must stay, unchanged by the PRACTICE badge');
     } else {
       if (ctx.text.trim() !== '') fail(`the Replay badge shows on "${ctx.route}": "${ctx.text}"`);
       if (ctx.edge !== null) fail(`.shell has data-context on "${ctx.route}"`);
@@ -356,6 +370,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   if (st) {
     await stage5Checks(page, id, st, width, fail);
     for (const a of allowed) if (!allowedSeen.has(a.path)) fail(`the expected ${a.status} answer for ${a.path} never arrived (the state did not exercise it)`);
+    for (const p of st.dropped || []) if (!droppedSeen.has(p)) fail(`the send to ${p} that was to get no answer was never made`);
   }
   console.log(`${label}: "${title}" | ${mode} | ${controls.length} controls, ${reached.size} reached | ${low.length} low-contrast | ${shotNote}`);
 
@@ -652,6 +667,7 @@ function shortFigureLines() {
 
 async function stage5Checks(page, id, st, width, fail) {
   if (st.stage9s) return s9sChecks(page, st, width, fail);
+  if (st.stage9b) return s9bChecks(page, st, width, fail);
   if (id === 'health') { await health9Checks(page, st, width, fail); if (st.stage9) await health9Strict(page, st, width, fail); return; }
   if (id === 'replay') return replay8Checks(page, st, width, fail);
   if (id === 'screener') return screenerChecks(page, st, width, fail);
@@ -4121,6 +4137,257 @@ async function runStage9s(browser, base, problems, shots) {
   rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
 }
 
+// ===================== The practice side (stage 9b, part 1), the dedicated check: --stage9b ==============================================================================================================
+// The Practice view of the new dashboard (the address says ?account=practice) in Chromium, with every request answered by this tool from the fixtures and every request recorded:
+//  - the practice account's answers come from tests/fixtures/next/practice-state.json and practice-answers.json (built by the real engine over fakes: tests/next_practice_answers.py); the Live reads of the
+//    page it is drawn in come from the fixtures of that page's own stage;
+//  - a GET under the practice prefix is answered only for the three practice reads (the state, a look-up, a suggested size); any other GET there, a GET with no fixture and another origin fail the run;
+//  - a POST is accepted only under the practice prefix at one of the nine addresses of the shell client's frozen PRACTICE_POSTS list (read from the client's own source at run time); it is recorded with
+//    its body and answered from a fixture, or, in the one "no answer" state, dropped on purpose. A POST to a Live /api/ address, a POST outside the nine and any other method fail the run and are aborted;
+//  - the states of S9B_DEFS, each at 1440, 1024, 768 and 390 px, and the six other destinations in the Practice view at 1440 px, with the generic rules of every stage (no sideways scroll, contrast,
+//    Tab reaches every control, 44 px targets, no console error) and the rules of this stage: the PRACTICE badge and the tinted edge are there and the engine's own mode badge stays beside them, every
+//    confirmation's text ends with the practice sentence, the requests each state made are exactly the ones it was meant to make;
+//  - every browser context is watched for Content-Security-Policy violations (watchPolicy), and Chromium's own function coverage of the practice files is printed (information, not a failure).
+// Pictures (--stage9b --shots) go only to docs/design/rebuild/stage9b, from the fixtures only.
+const S9B_PREFIX = '/demo';
+const S9B_SENTENCE = 'Practice account only; Groww is never touched.';
+const S9B_CHIP = 'PRACTICE · practice money only';
+const S9B_NOT_KNOWN = 'Not known: check the practice portfolio';
+const S9B_STOPPED_WHY = 'Trading is stopped, so the engine refuses this until the stop is released. Cancel, Edit stop and What if I sell? still work.';
+const S9B_READS = ['/api/state', '/api/lookup', '/api/size'];   // the three practice reads
+const S9B_SECTIONS = ['pr-stats', 'pr-positions', 'pr-order', 'pr-waiting', 'pr-sales', 'pr-account'];
+const S9B_COVERED = ['/next/static/pages/practice.js', '/next/static/pages/practice-model.js', '/next/static/services/practice-service.js'];
+const S9B_WIDTHS = [1440, 1024, 768, 390];
+const S9B_SIZES = { 1440: [1440, 900], 1024: [1024, 768], 768: [768, 1024], 390: [390, 844] };
+const H9B_SHOTS = { empty: [1440, 1024, 768, 390], positions: [1440, 1024, 768, 390], waiting: [1440, 1024, 768, 390], refused: [1440, 1024, 768, 390], stopped: [1440, 1024, 768, 390], not_known: [1440, 1024, 768, 390], overview: [1440], deals: [1440], research: [1440], strategy: [1440], screener: [1440], health: [1440] };
+const H9B_DIALOG_SHOTS = { buy_confirm: [1440, 1024, 768, 390], filter_confirm: [1440, 1024, 768, 390], close_confirm: [1440, 1024, 768, 390], sell_confirm: [1440, 1024, 768, 390], reset_confirm: [1440, 1024, 768, 390], reset_groww_confirm: [1440, 1024, 768, 390], copy_confirm: [1440, 1024, 768, 390], copy_again_confirm: [1440, 1024, 768, 390] };   // the eight confirmations: the window with the box open, not the whole page
+const H9B_CLIP = 16000;   // CSS pixels: a picture shows at most the top of the page this tall
+const h9bFile = (name, w) => path.join(SHOTS_DIR9B, `practice-${name.replace(/_/g, '-')}-${w}.jpg`);
+const S9B_STATE = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'practice-state.json'), 'utf8'));
+const S9B_FX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'practice-answers.json'), 'utf8'));
+let s9bCov = null;
+// the nine addresses, as the shell's own client writes them (never a second list kept here)
+function s9bPostList() {
+  const src = fs.readFileSync(path.join(ROOT, 'trading_agent', 'ui', 'next', 'services', 'api-client.js'), 'utf8');
+  const m = /var PRACTICE_POSTS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(src);
+  const list = m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : [];
+  if (list.length !== 9 || list.some((p) => !/^\/api\/[a-z/-]+$/.test(p))) throw new Error(`the client's PRACTICE_POSTS list could not be read as nine /api/ paths: ${JSON.stringify(list)}`);
+  return list;
+}
+// The Live reads of the page a state is drawn in: the answers that page's own stage is checked with. While stopped, the Live state carries the same halt as the practice state (one state folder).
+function s9bLive(page, halt) {
+  const a = page === 'overview' ? overviewAnswers('live') : page === 'deals' ? dealsAnswers('dry') : page === 'research' ? researchAnswers('live') : page === 'strategy' ? strategyAnswers('live', 'state_forward_clear', 'paper')
+    : page === 'screener' ? Object.assign(overviewAnswers('live'), { '/api/screener': FX('screener').complete }) : page === 'health' ? healthAnswers('healthy') : portfolioAnswers('live');
+  if (halt) { const st = typeof a['/api/state'] === 'function' ? a['/api/state']() : a['/api/state']; a['/api/state'] = Object.assign({}, st, { halt, running_jobs: [] }); }
+  return a;
+}
+function s9bHandler(st) {
+  return (origin, fail) => async (route) => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname, m = r.method();
+    if (u.origin !== origin) { fail(`blocked request to another host ${m} ${r.url()}`); return route.abort(); }
+    const practice = p === S9B_PREFIX || p.startsWith(S9B_PREFIX + '/'), inner = practice ? p.slice(S9B_PREFIX.length) : p;
+    const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const answer = (v) => (v && v.__error ? json(v.__error.status, Object.assign({ error: v.__error.message }, Object.fromEntries(Object.entries(v.__error).filter(([k]) => k !== 'status' && k !== 'message')))) : json(200, v));   // a refusal keeps the flags the engine sends beside its words
+    if (m === 'GET') {
+      if (!practice && !p.startsWith('/api/')) {
+        if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+        return route.continue();
+      }
+      st.log.push({ method: 'GET', path: p, search: u.search });
+      if (practice && !S9B_READS.includes(inner)) { fail(`a practice read outside the three allowed: GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
+      const a = practice ? st.reads[inner] : st.answers[p];
+      if (a === undefined) { fail(`no fixture for GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
+      const v = typeof a === 'function' ? a(u) : a;
+      if (v === undefined) { fail(`no fixture for GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
+      return answer(v);
+    }
+    const raw = r.postData() || '';
+    let body = null; try { body = JSON.parse(raw); } catch (e) { /* not JSON: recorded as null */ }
+    const rec = { method: m, path: p, search: u.search, body };
+    st.log.push(rec);
+    if (m !== 'POST') { fail(`blocked ${m} ${p}`); return route.abort(); }
+    if (!practice) { fail(`blocked POST ${p}${u.search}: a POST to a Live address in the practice check`); return route.abort(); }
+    if (!st.postList.includes(inner) || u.search) { fail(`blocked POST ${p}${u.search}: not one of the nine practice addresses`); return route.abort(); }
+    st.posts.push(rec);
+    const a = st.post[inner];
+    if (a === undefined) { fail(`no fixture answer for POST ${p} ${raw}`); return json(404, { error: 'no fixture' }); }
+    const v = typeof a === 'function' ? a(body, st.posts.filter((x) => x.path === p).length) : a;
+    if (v === S9B_NO_ANSWER) return route.abort();   // the one state whose send gets no answer at all
+    return answer(v);
+  };
+}
+const S9B_NO_ANSWER = 'no answer';
+
+// ---- the flows of the states: each drives the page's own controls, and nothing else --------------------------------------------------------------------------------------------------------------------
+const s9bWait = (page, fail, fn, arg, what) => page.waitForFunction(fn, arg, { timeout: 8000 }).then(() => true, () => { fail(`${what} never came`); return false; });
+// the paper order's form. o: {symbol, shares | amount, limit, validity, stop: [type, value]}
+async function s9bOrder(page, fail, o) {
+  await page.fill('#pr-f-symbol', o.symbol);
+  await page.press('#pr-f-symbol', 'Tab');   // the box is left: the one look-up of this ticker is asked
+  await s9bWait(page, fail, (sym) => { const e = document.querySelector('[data-pr-lookup]'); return e && e.textContent.startsWith(sym + ' '); }, o.symbol, `the look-up of ${o.symbol}`);
+  if (o.shares !== undefined) await page.click('button[data-pr-act="mode"][data-v="shares"]');
+  await page.fill('#pr-f-size', String(o.shares !== undefined ? o.shares : o.amount));
+  if (o.limit !== undefined) {
+    await page.click('button[data-pr-act="ptype"][data-v="limit"]');
+    await page.fill('#pr-f-limit', String(o.limit));
+    await page.selectOption('#pr-f-validity', o.validity || 'day');
+  }
+  if (o.stop) { await page.selectOption('#pr-f-stop', o.stop[0]); await page.fill('#pr-f-stopv', String(o.stop[1])); }
+  await page.waitForTimeout(150);
+  await page.click('button[data-pr-act="order"]');
+}
+const s9bDialog = (page, fail, title) => s9bWait(page, fail, (t) => { const d = document.querySelector('dialog[open]'); return !!d && (d.querySelector('.dialog-title') || {}).textContent === t; }, title, `the confirmation "${title}"`);
+const s9bConfirm = async (page) => { await page.click('dialog[open] .dialog-confirm'); };
+const s9bResult = (page, fail, section, kind) => s9bWait(page, fail, ([s, k]) => { const e = document.querySelector(`[data-section="${s}"] .pr-result`); return !!e && e.getAttribute('data-kind') === k && !document.querySelector('dialog[open]'); }, [section, kind], `the "${kind}" line of ${section}`);
+// after a flow that ends on the page (not in a confirmation): the account was read again, and the keyboard starts from the top like on a fresh page
+async function s9bRest(page) {
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.body.setAttribute('tabindex', '-1'); document.body.focus(); document.body.removeAttribute('tabindex'); window.scrollTo(0, 0); });
+}
+// name -> {page (the destination, Portfolio unless said), state (key of practice-state.json), flow, dialog (the title of the confirmation left open), post (address -> key of practice-answers.json),
+//          allow (answers that are HTTP errors on purpose), posts (the addresses the state must have sent to, in order), expect (texts the page must hold), result ([section, kind, text])}
+const S9B_DEFS = {
+  empty: { state: 'empty', expect: ['No practice trades yet. Place a paper order below.', 'No waiting orders.', 'Nothing has been sold by a stop-loss.'], posts: [] },
+  positions: { state: 'full', expect: ['SAMPLE-A', 'SAMPLE-D', 'No stop: nothing will sell this automatically', 'Practice stops are checked every minute in market hours while the dashboard is running; prices may be delayed.'], posts: [] },
+  waiting: { state: 'full', post: { '/api/order': 'order_waiting' }, posts: ['/api/order'], result: ['pr-order', 'waiting', 'Order waiting: buy SAMPLE-A at ₹240 or lower (now ₹250)'],
+    flow: async (page, fail) => { await s9bOrder(page, fail, { symbol: 'SAMPLE-A', amount: 5000, limit: 240, validity: 'gtc', stop: ['percent', 8] }); if (await s9bDialog(page, fail, 'Place a paper buy?')) await s9bConfirm(page); await s9bResult(page, fail, 'pr-order', 'waiting'); await s9bRest(page); } },
+  refused: { state: 'empty', post: { '/api/order': 'order_band' }, allow: [{ path: '/demo/api/order', status: 400 }], posts: ['/api/order'], result: ['pr-order', 'refused', 'SAMPLE-H: price band 5%: liquidity can vanish in a fall; not bought'],
+    flow: async (page, fail) => { await s9bOrder(page, fail, { symbol: 'SAMPLE-H', shares: 5 }); if (await s9bDialog(page, fail, 'Place a paper buy?')) await s9bConfirm(page); await s9bResult(page, fail, 'pr-order', 'refused'); await s9bRest(page); } },
+  stopped: { state: 'halted', stopped: true, expect: [S9B_STOPPED_WHY], posts: [] },
+  not_known: { state: 'full', post: { '/api/order': S9B_NO_ANSWER }, dropped: ['/demo/api/order'], posts: ['/api/order'], result: ['pr-order', 'unknown', S9B_NOT_KNOWN],
+    flow: async (page, fail) => { await s9bOrder(page, fail, { symbol: 'SAMPLE-A', shares: 10 }); if (await s9bDialog(page, fail, 'Place a paper buy?')) await s9bConfirm(page); await s9bResult(page, fail, 'pr-order', 'unknown'); await s9bRest(page); } },
+  buy_confirm: { state: 'full', dialog: 'Place a paper buy?', posts: [],
+    flow: async (page, fail) => { await s9bOrder(page, fail, { symbol: 'SAMPLE-A', shares: 10 }); await s9bDialog(page, fail, 'Place a paper buy?'); } },
+  filter_confirm: { state: 'empty', dialog: 'The buy filters hold this back', post: { '/api/order': 'order_filter_warning' }, allow: [{ path: '/demo/api/order', status: 409 }], posts: ['/api/order'],
+    flow: async (page, fail) => { await s9bOrder(page, fail, { symbol: 'SAMPLE-G', shares: 5 }); if (await s9bDialog(page, fail, 'Place a paper buy?')) await s9bConfirm(page); await s9bDialog(page, fail, 'The buy filters hold this back'); } },
+  close_confirm: { state: 'full', dialog: 'Close the whole position?', posts: [],
+    flow: async (page, fail) => { await page.click('button[data-pr-act="close"][data-sym="SAMPLE-A"]'); await s9bDialog(page, fail, 'Close the whole position?'); } },
+  sell_confirm: { state: 'full', dialog: 'Sell in practice?', post: { '/api/practice/sell-preview': 'preview_loss' }, posts: ['/api/practice/sell-preview'],
+    flow: async (page, fail) => {
+      await page.click('button[data-pr-act="sell-open"][data-sym="SAMPLE-F"]');   // the panel opens and asks for the preview of the whole holding by itself
+      if (await s9bWait(page, fail, () => { const b = document.querySelector('button[data-pr-act="sell"]'); return !!b && !b.disabled; }, null, 'the Sell button of a preview that arrived')) await page.click('button[data-pr-act="sell"]');
+      await s9bDialog(page, fail, 'Sell in practice?');
+    } },
+  reset_confirm: { state: 'full', dialog: 'Reset the practice account?', posts: [],
+    flow: async (page, fail) => { await page.click('button[data-pr-act="reset"]'); await s9bDialog(page, fail, 'Reset the practice account?'); } },
+  reset_groww_confirm: { state: 'full', dialog: 'Reset to my Groww portfolio?', posts: [],
+    flow: async (page, fail) => { await page.click('button[data-pr-act="reset-groww"]'); await s9bDialog(page, fail, 'Reset to my Groww portfolio?'); } },
+  copy_confirm: { state: 'empty', dialog: 'Copy into practice account?', posts: [],
+    flow: async (page, fail) => { await page.click('button[data-pr-act="copy"]'); await s9bDialog(page, fail, 'Copy into practice account?'); } },
+  copy_again_confirm: { state: 'empty', dialog: 'Copy again?', post: { '/api/practice/copy-groww': 'copy_needs_confirm' }, allow: [{ path: '/demo/api/practice/copy-groww', status: 409 }], posts: ['/api/practice/copy-groww'],
+    flow: async (page, fail) => { await page.click('button[data-pr-act="copy"]'); if (await s9bDialog(page, fail, 'Copy into practice account?')) await s9bConfirm(page); await s9bDialog(page, fail, 'Copy again?'); } },
+  overview: { page: 'overview', state: 'full', expect: ['Practice money'], posts: [] },
+  deals: { page: 'deals', state: 'full', expect: ['Live only'], posts: [] },
+  research: { page: 'research', state: 'full', posts: [] },
+  strategy: { page: 'strategy', state: 'full', expect: ['Same in Live and Practice: this page shows market and research data, not account money.'], posts: [] },
+  screener: { page: 'screener', state: 'full', expect: ['Same in Live and Practice: this page shows market and research data, not account money.'], posts: [] },
+  health: { page: 'health', state: 'full', expect: ['Live only: this page controls or reports on the real agent.'], posts: [] },
+};
+
+// ---- what every state's page must hold (on top of the rules of every stage) -------------------------------------------------------------------------------------------------------------------------------
+async function s9bChecks(page, st, width, fail) {
+  const d = st.def;
+  const facts = await page.evaluate(() => ({
+    text: document.querySelector('#page').textContent, whole: document.body.textContent, chip: (document.getElementById('context') || {}).textContent || '', edge: document.querySelector('.shell').getAttribute('data-context'),
+    live: document.getElementById('account-live').getAttribute('aria-pressed'), practice: document.getElementById('account-practice').getAttribute('aria-pressed'), hash: location.hash, title: document.title,
+    doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth,
+    dialogs: [...document.querySelectorAll('dialog[open]')].map((e) => ({ title: (e.querySelector('.dialog-title') || {}).textContent || '', text: ((e.querySelector('.dialog-text') || {}).textContent || '').trim(), all: e.textContent })),
+    sections: [...document.querySelectorAll('#page [data-slot="pf-practice"] [data-section]')].map((s) => [s.getAttribute('data-section'), s.getAttribute('data-state')]),
+    store: { local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie } }));
+  if (facts.chip.trim() !== S9B_CHIP) fail(`the PRACTICE badge reads ${JSON.stringify(facts.chip)}`);
+  if (facts.edge !== 'practice') fail(`.shell has data-context=${JSON.stringify(facts.edge)}, not "practice"`);
+  if (facts.practice !== 'true' || facts.live !== 'false') fail(`the Live and Practice switch does not show Practice as pressed (${facts.live}, ${facts.practice})`);
+  if (!/[?&]account=practice(&|$)/.test(facts.hash)) fail(`the address lost the account: ${facts.hash}`);
+  if (!/ · Practice · /.test(facts.title)) fail(`the tab's title does not say Practice: ${JSON.stringify(facts.title)}`);
+  if (facts.doc > facts.win || facts.body > facts.win) fail(`the page scrolls sideways after its flow (scrollWidth ${facts.doc}/${facts.body} > width ${facts.win})`);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Paper trading only/]) if (bad.test(facts.text)) fail(`the page text holds ${bad}`);
+  if (/Loading…/.test(facts.text)) fail('the page text still says "Loading…"');
+  if (facts.store.local.some((k) => k !== 'liveSeen') || facts.store.session.length || facts.store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(facts.store)}`);
+  for (const want of d.expect || []) if (!facts.whole.includes(want)) fail(`the page does not say "${want}"`);
+  // the confirmation: the one this state leaves open, and its text ends with the practice sentence
+  if (d.dialog) {
+    if (facts.dialogs.length !== 1 || facts.dialogs[0].title !== d.dialog) fail(`the open confirmation is ${JSON.stringify(facts.dialogs.map((x) => x.title))}, expected "${d.dialog}"`);
+  } else if (facts.dialogs.length) fail(`a confirmation is open in a state that has none: ${JSON.stringify(facts.dialogs.map((x) => x.title))}`);
+  for (const x of facts.dialogs) {
+    if (!x.text.endsWith(S9B_SENTENCE)) fail(`the text of the confirmation "${x.title}" does not end with "${S9B_SENTENCE}": ${JSON.stringify(x.text.slice(-120))}`);
+    if (!/Practice account: practice money/.test(x.all)) fail(`the confirmation "${x.title}" does not name the practice account in its rows`);
+    if (/dialog-input/.test(await page.evaluate(() => document.querySelector('dialog[open]').innerHTML))) fail(`the confirmation "${x.title}" asks for a typed word`);
+  }
+  // the requests: exactly the sends this state was meant to make, each once, and the practice state was read
+  const sent = st.posts.map((x) => x.path);
+  if (JSON.stringify(sent) !== JSON.stringify((d.posts || []).map((x) => S9B_PREFIX + x))) fail(`the POSTs were ${JSON.stringify(sent)}, expected ${JSON.stringify((d.posts || []).map((x) => S9B_PREFIX + x))}`);
+  const reads = st.log.filter((l) => l.method === 'GET' && l.path === S9B_PREFIX + '/api/state').length;
+  const wantsState = !d.page || d.page === 'overview';   // Portfolio and Overview draw the practice account; the other destinations may read nothing of it
+  if (wantsState && reads < 1) fail('the practice state was never read');
+  if (d.result) {
+    const got = await page.evaluate((s) => { const e = document.querySelector(`[data-section="${s}"] .pr-result`); return e ? { kind: e.getAttribute('data-kind'), text: (e.querySelector('.pr-result-text') || {}).textContent || '' } : null; }, d.result[0]);
+    if (!got || got.kind !== d.result[1] || got.text !== d.result[2]) fail(`the result line of ${d.result[0]} is ${JSON.stringify(got)}, expected ${JSON.stringify(d.result.slice(1))}`);
+    if (reads < 2) fail(`after the answer the practice account was not read again (${reads} read(s))`);
+    if (/Sending…/.test(facts.text)) fail('a control still reads "Sending…" after the answer');
+    if (await page.locator('button[data-pr-act="order"]').isDisabled()) fail('the paper order button stayed off after the answer');
+  }
+  if (d.page) return;
+  // ---- the Portfolio page in the Practice view ----
+  if (JSON.stringify(facts.sections.map((x) => x[0])) !== JSON.stringify(S9B_SECTIONS)) fail(`the practice sections read ${JSON.stringify(facts.sections.map((x) => x[0]))}`);
+  facts.sections.filter((x) => x[1] !== 'ready').forEach((x) => fail(`section ${x[0]} is in the "${x[1]}" state although every read worked`));
+  if (!facts.text.includes(S9B_SENTENCE)) fail(`the page does not say "${S9B_SENTENCE}"`);
+  if (!/Live only: the sections below show your real Groww account, not practice money\./.test(facts.text)) fail('the Live-only sections are not marked as such');
+  await page.evaluate(() => document.querySelectorAll('#page .table-box').forEach((b) => { b.scrollLeft = 0; }));   // (Tab may have scrolled a box to a button at its right end: the cue is judged from the left end)
+  await page.waitForTimeout(150);
+  (await page.evaluate(tablesWithoutCue)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));
+  const off = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].map((b) => b.disabled), sel);
+  if (d.stopped) {
+    for (const sel of ['button[data-pr-act="order"]', 'button[data-pr-act="close"]', 'button[data-pr-act="copy"]', 'button[data-pr-act="reset"]', 'button[data-pr-act="reset-groww"]']) {
+      const v = await off(sel); if (!v.length || v.some((x) => x !== true)) fail(`while stopped ${sel} is not disabled (${JSON.stringify(v)})`);
+    }
+    for (const sel of ['button[data-pr-act="cancel"]', 'button[data-pr-act="stop-open"]', 'button[data-pr-act="sell-open"]']) {
+      const v = await off(sel); if (!v.length || v.some((x) => x !== false)) fail(`while stopped ${sel} should stay usable (${JSON.stringify(v)})`);
+    }
+    const why = await page.evaluate((w) => ['pr-positions', 'pr-order', 'pr-account'].filter((s) => !(document.querySelector(`[data-section="${s}"]`) || { textContent: '' }).textContent.includes(w)), S9B_STOPPED_WHY);
+    why.forEach((s) => fail(`while stopped the section ${s} does not give the reason in words`));
+    if (!(await page.evaluate(() => document.getElementById('stop').disabled))) fail('the header Stop control is not in its stopped state');
+  } else if (!d.dialog) {
+    const v = await off('button[data-pr-act="order"], button[data-pr-act="copy"], button[data-pr-act="reset"], button[data-pr-act="reset-groww"]');
+    if (v.length !== 4 || v.some((x) => x !== false)) fail(`a send is off on a page that is not stopped and has nothing out (${JSON.stringify(v)})`);
+  }
+}
+
+function s9bBuild(name, cov, postList) {
+  const d = S9B_DEFS[name], states = S9B_STATE(), fx = S9B_FX(), ps = states[d.state], dialogShot = Object.prototype.hasOwnProperty.call(H9B_DIALOG_SHOTS, name);
+  const widths = (dialogShot ? H9B_DIALOG_SHOTS : H9B_SHOTS)[name] || [];
+  const looks = { 'SAMPLE-A': fx.lookup, 'SAMPLE-G': fx.lookup_filter, 'SAMPLE-H': fx.lookup_band };
+  const st = { name, def: d, stage9b: true, practice: true, hash: `${d.page || 'portfolio'}?account=practice`, coverage: cov, timezone: H9_TZ, scale: 1, quality: QUALITY9B, clip: H9B_CLIP, stopped: d.stopped === true, clock: HEALTH_NOW,
+    answers: s9bLive(d.page || 'portfolio', d.stopped ? ps.halt : null), allow: d.allow || [], dropped: d.dropped || [], log: [], posts: [], postList, post: {},
+    reads: { '/api/state': ps, '/api/lookup': (u) => looks[(u.searchParams.get('ticker') || '').toUpperCase()], '/api/size': (u) => ((u.searchParams.get('ticker') || '').toUpperCase() === 'SAMPLE-A' ? fx.size : undefined) },
+    shoot: (w) => !dialogShot && widths.includes(w), shotFile: (w) => h9bFile(name, w), dialog: !!d.dialog };
+  for (const [p, key] of Object.entries(d.post || {})) { if (key !== S9B_NO_ANSWER && fx[key] === undefined) throw new Error(`practice-answers.json has no "${key}"`); st.post[p] = key === S9B_NO_ANSWER ? key : fx[key]; }
+  if (ps === undefined) throw new Error(`practice-state.json has no "${d.state}"`);
+  st.handler = s9bHandler(st);
+  if (d.flow) st.early = async (page, fail) => {
+    await d.flow(page, fail);
+    if (dialogShot && SHOTS && widths.includes(page.viewportSize().width)) {   // the window with the box open (a whole-page picture would put the box out of place)
+      const file = h9bFile(name, page.viewportSize().width); fs.mkdirSync(path.dirname(file), { recursive: true });
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: file, type: 'jpeg', quality: QUALITY9B_DIALOG }); st.shots.push(file);
+    }
+  };
+  return st;
+}
+async function runStage9b(browser, base, problems, shots) {
+  const only = process.env.STAGE9B_ONLY ? process.env.STAGE9B_ONLY.split(',') : null;
+  const postList = s9bPostList();
+  s9bCov = h9Coverage(S9B_COVERED);
+  for (const name of Object.keys(S9B_DEFS)) {
+    if (only && !only.includes(name)) continue;
+    const widths = S9B_DEFS[name].page ? [1440] : S9B_WIDTHS;
+    for (const w of widths) { const st = s9bBuild(name, s9bCov, postList); st.shots = shots; await checkOne(browser, base, S9B_DEFS[name].page || 'portfolio', S9B_SIZES[w], problems, shots, st); }
+  }
+  const rep = s9bCov.report();
+  console.log(`Practice JS coverage: ${rep.line}`);
+  if (rep.never.length) console.log(`functions of the practice files the run never called (information, not a failure): ${rep.never.length}: ${rep.never.slice(0, 40).join('; ')}`);
+  rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
+}
+
 // ---- the Content-Security-Policy of /next, for every stage: no page of any run may break it -------------------------------------------------------------------------------------------------------------
 // Every browser context any stage makes is given a listener for the browser's own `securitypolicyviolation` event (reported through the console, before any script of the page runs) and its pages are
 // watched for Chromium's own "Refused to ..." console lines; any one fails the run. The attack flow of --stage9 marks its own page as expected (it breaks the policy on purpose, to see it hold).
@@ -4151,6 +4418,7 @@ async function main() {
   if (STAGE8B) SHOTS_DIR8B = dir;
   if (STAGE9) SHOTS_DIR9 = dir;
   if (STAGE9S) SHOTS_DIR9S = dir;
+  if (STAGE9B) SHOTS_DIR9B = dir;
   if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -4166,6 +4434,7 @@ async function main() {
     else if (STAGE8B) await runStage8b(browser, base, problems, shots);
     else if (STAGE9) await runStage9(browser, base, problems, shots);
     else if (STAGE9S) await runStage9s(browser, base, problems, shots);
+    else if (STAGE9B) await runStage9b(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
@@ -4187,10 +4456,11 @@ async function main() {
   const written8 = SHOTS && STAGE8 ? fs.readdirSync(dir).filter((f) => STAGE8_FILES.test(f)) : [];
   const written8b = SHOTS && STAGE8B ? fs.readdirSync(dir).filter((f) => STAGE8B_FILES.test(f)) : [];
   const written9s = SHOTS && STAGE9S ? fs.readdirSync(dir).filter((f) => STAGE9S_FILES.test(f)) : [];
+  const written9b = SHOTS && STAGE9B ? fs.readdirSync(dir).filter((f) => STAGE9B_FILES.test(f)) : [];
   const written9 = SHOTS && STAGE9 ? fs.readdirSync(dir).filter((f) => STAGE9_FILES.test(f)) : [];
   const total8 = written8.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
   const total7 = written7.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
-  console.log(SHOTS ? (STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
+  console.log(SHOTS ? (STAGE9B ? `${written9b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
   if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8B) { const only8b = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null, want8b = sc8bDefs().filter((d) => !only8b || only8b.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8b.length !== want8b) problems.push(`expected ${want8b} stage 8b screenshots, wrote ${written8b.length}`); if (total > 6 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
@@ -4204,9 +4474,14 @@ async function main() {
     const want9s = Object.entries(H9S_SHOTS).filter(([n]) => !only9s || only9s.includes(n)).reduce((n, [, w]) => n + w.length, 0) + (!only9s || only9s.includes('flows') ? Object.values(H9S_DIALOG_SHOTS).reduce((n, w) => n + w.length, 0) : 0);
     if (written9s.length !== want9s) problems.push(`expected ${want9s} stage 9s screenshots, wrote ${written9s.length}`);
   }
+  if (SHOTS && STAGE9B) {
+    const only9b = process.env.STAGE9B_ONLY ? process.env.STAGE9B_ONLY.split(',') : null;
+    const want9b = Object.entries(Object.assign({}, H9B_SHOTS, H9B_DIALOG_SHOTS)).filter(([n]) => !only9b || only9b.includes(n)).reduce((n, [, w]) => n + w.length, 0);
+    if (written9b.length !== want9b) problems.push(`expected ${want9b} stage 9b screenshots, wrote ${written9b.length}`);
+  }
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && !STAGE9B && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S || STAGE9B ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   CSP_HITS.forEach((h) => problems.push(`Content-Security-Policy violation: ${h}`));
   console.log(`Content-Security-Policy: ${CSP_HITS.length} violation(s) in ${cspPages} page(s)`);
@@ -4222,7 +4497,7 @@ async function main() {
 // states alone while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
 // Every *_ONLY switch this file reads must be listed here (a test reads the file and fails on one that is not).
 const OK_LINE = 'OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET';
-const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states' };
+const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states', STAGE9B_ONLY: 'practice side (stage 9b) states' };
 function finish(env, problems) {
   if (problems && problems.length) return { code: 1, text: `FAILED: ${problems.length} problem(s)` };
   const narrowed = Object.keys(PARTIAL_SWITCHES).filter((k) => env[k]);
@@ -4231,4 +4506,4 @@ function finish(env, problems) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, STAGE9_FILES, STAGE9S_FILES };
+else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, STAGE9_FILES, STAGE9S_FILES, STAGE9B_FILES };
