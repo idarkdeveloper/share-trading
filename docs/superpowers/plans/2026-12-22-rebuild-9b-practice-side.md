@@ -43,6 +43,14 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 - A dismiss on the Demo address hides the recommendation on the Live page too (one file). Kept as today.
 - `practice/sell` caps a too-large quantity silently where the preview refuses it. Kept; the new page never sends more than the preview showed.
 
+## Found while building (Tasks 1 and 2, 2026-12-22)
+
+- **Finding 1, corrected.** The practice account's broker is the `LocalPaperBroker`, but it is not true that no Groww client is built for it: `runner.make_practice_broker` builds a read-only one (`live_orders=False`) for prices while the Groww window is open, and the two copies read holdings through a read-only client of their own. `tests/test_next_practice_safety.py` asserts that every Groww client a practice request builds is read-only and that only price and holdings reads happen on it.
+- A practice copy also writes files about the real portfolio (`groww_holdings.json`, `equity_history.json`, the price archive), and writing the practice curve writes `state.json.bak`. Nothing reaches Groww.
+- With Groww as the broker and no credentials at all, `/demo/api/practice/copy-groww` dropped the connection with no answer (seen once by the test's author, cause not confirmed, no test). The page treats an answer that does not arrive as "Not known" (C5).
+- `practicePost` on a client with no `fetch` rejects without `notSent`; the page reads that as "Not known", which is the safe side.
+- Task 1 is built: `PRACTICE_POSTS`, `practicePost`, `practiceGet`, both source scans, 120 scan cases. Task 2 is built: 31 tests on the real handler with real orders on.
+
 ## Calls made (the owner can change any of them)
 
 **C1. One shell, two contexts.** The header gets a two-button switch, Live and Practice. Practice is a *context* of the same shell at `/next`, like Replay: a labelled `PRACTICE` chip and a tinted edge (a new token, `--practice`, checked at 4.5 to 1 like every ink). There is no second page and no `/demo/next`. The choice lives in the address (`#deals?account=practice`), never in storage, so a link or a refresh says which account it shows.
@@ -73,7 +81,7 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 
 ## Part 1 tasks
 
-### Task 1: The practice client, and the fences around it
+### Task 1: The practice client, and the fences around it (built 2026-12-22)
 
 **Files:** `trading_agent/ui/next/services/api-client.js`, `tests/test_next_shell.py`, `tests/next_shell_harness.js`, new `tests/practice_scan_cases.json`.
 
@@ -82,7 +90,7 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 - [ ] Bypass cases, each must be refused without a request: a path that already starts `/demo`, `//`, `..`, encoded slashes, a trailing space, another case, an array body, a path from another list (`/api/settings`, `/api/kill-switch`, `/api/approvals/approve`), and each of the nine through `post` and `settingsPost` (only `/api/reset` may pass `settingsPost`, to the Live address).
 - [ ] Source scan (Python and Node twins): `/demo` may appear under `trading_agent/ui/next/` only in `api-client.js`; the nine paths may appear only in `api-client.js` and in the one new `practice-service.js`, each as `practicePost("<literal>"`; the pinned counts of sending addresses are updated.
 
-### Task 2: The engine boundary test
+### Task 2: The engine boundary test (built 2026-12-22)
 
 **Files:** new `tests/test_next_practice_safety.py`, in the style of `tests/test_next_settings_safety.py`.
 
