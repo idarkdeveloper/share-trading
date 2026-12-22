@@ -43,7 +43,7 @@ from .runner import (free_prices, make_broker, equity_key, make_data_source, mak
                      make_practice_broker, read_groww_portfolio)
 from . import safety
 from .holidays import list_known
-from .state import STATE_LOCK, State
+from .state import RESET_FORGETS, STATE_LOCK, State, forget_in_place
 from .trades import trade_view
 from .stops import FILLS_KEY, PracticeStopChecker
 from .digest_schedule import build_digest
@@ -2100,29 +2100,30 @@ class App:
         return ok
 
     def reset(self) -> list[str]:
-        """Live: forget the seen deals and recommendations (state.json); the practice account is not touched.
-        Demo: start the practice account over, nothing else. Offline sample: both, in its own folder."""
+        """Live: forget the seen deals, the recommendations, the runs and the Live account curve (RESET_FORGETS), in
+        place; every other record in state.json (the GTT stop-loss records, the real order history, the practice
+        curve and fills, the alerts already sent) stays, and the practice account is not touched. Answers the names
+        of what it forgot (nothing held: an empty list, and no write).
+        Demo: start the practice account over, nothing else. Offline sample: both, in its own folder (the answer
+        is the file names)."""
         if self._parent is not None:
             return self._parent.reset_practice()
         removed = []
-        paths = [self.settings.state_dir / "state.json"]
-        with STATE_LOCK:
-            keep = None
-            if self.demo_trades is None and paths[0].exists():  # Live: the practice account's curve and fills are not Live's to forget
-                old = State(paths[0]).data
-                keep = {k: old[k] for k in ("practice_equity", FILLS_KEY) if old.get(k)}
-            for p in paths:
-                if p.exists() and p.name not in removed:
-                    p.unlink()
-                    removed.append(p.name)
-            if keep:
-                fresh = State(paths[0])
-                fresh.data.update(keep)
-                fresh.save()
-        if self.demo_trades is not None:  # the broker is the only thing that deletes its file (under its own locks)
-            pb = self.practice_broker
-            if pb.reset(self.settings.paper_starting_cash) and pb.path.name not in removed:
-                removed.append(pb.path.name)
+        path = self.settings.state_dir / "state.json"
+        if self.demo_trades is None:
+            try:
+                removed = forget_in_place(path, RESET_FORGETS)
+            except TimeoutError:
+                raise Busy("The stop-loss orders are being checked right now, so nothing was forgotten. "
+                           "Try again in a minute.") from None
+            return removed
+        with STATE_LOCK:  # the offline sample: its own folder, no real account, so the whole file goes
+            if path.exists():
+                path.unlink()
+                removed.append(path.name)
+        pb = self.practice_broker  # the broker is the only thing that deletes its file (under its own locks)
+        if pb.reset(self.settings.paper_starting_cash) and pb.path.name not in removed:
+            removed.append(pb.path.name)
         return removed
 
     def reset_practice(self) -> list[str]:

@@ -322,7 +322,17 @@ def build(root: Path) -> dict[str, Any]:
         out["preview_busy"] = held.post("/api/digest/preview", {"kind": "evening", "summary": False})
     finally:
         held.app._preview_lock.release()
-    out["forget_ok"] = w().post("/api/reset", {})
+    forgetful = w()   # a state.json that holds something of each kind the button forgets, and records it must keep
+    _write(forgetful.sd / "state.json", {
+        "seen": {"sample-deal": {"at": _iso(NOW - timedelta(days=1)), "summary": "Sample Investor One bought SAMPLE (invented)"}},
+        "runs": [{"at": _iso(NOW - timedelta(hours=3)), "new": 1}],
+        "recommendations": [{"at": _iso(NOW - timedelta(hours=3)), "ticker": "SAMPLE", "action": "buy", "headline": "invented", "rationale": "invented", "confidence": "low"}],
+        "equity_history": [{"at": _iso(NOW - timedelta(hours=3)), "equity": 1000.0, "cash": 1000.0, "positions": 0}],
+        "gtt_stops": {"SAMPLE": {"gtt_id": "sample-gtt", "qty": 1, "trigger": 1.0}},
+        "live_orders": [{"at": _iso(NOW - timedelta(days=2)), "symbol": "SAMPLE", "side": "buy", "qty": 1}]})
+    out["forget_ok"] = forgetful.post("/api/reset", {})
+    left = json.loads((forgetful.sd / "state.json").read_text(encoding="utf-8"))
+    assert left["gtt_stops"] and left["live_orders"] and not (left["seen"] or left["runs"] or left["recommendations"] or left.get("equity_history")), left
     out["forget_halted"] = w(halted=True).post("/api/reset", {})
 
     # -- the pre-market check's own read (`GET /api/integration`) -----------------------------------------------------------------------------------
