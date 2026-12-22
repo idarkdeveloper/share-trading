@@ -49,6 +49,7 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 - A practice copy also writes files about the real portfolio (`groww_holdings.json`, `equity_history.json`, the price archive), and writing the practice curve writes `state.json.bak`. Nothing reaches Groww.
 - With Groww as the broker and no credentials at all, `/demo/api/practice/copy-groww` dropped the connection with no answer (seen once by the test's author, cause not confirmed, no test). The page treats an answer that does not arrive as "Not known" (C5).
 - `practicePost` on a client with no `fetch` rejects without `notSent`; the page reads that as "Not known", which is the safe side.
+- Task 3 is built: the switch, the `PRACTICE · practice money only` chip, the edge (`--practice: #EE82D8`), `App.practiceState()` through a read-only `services/practice-service.js`, and a notice on every page that has no practice view yet ("This page shows your Live account. Its practice view is not built yet."; System health: "Live only: this page controls or reports on the real agent."). `Address.replace` keeps the account when a page rewrites its own address, so the address never says Live under a PRACTICE chip.
 - Task 1 is built: `PRACTICE_POSTS`, `practicePost`, `practiceGet`, both source scans, 120 scan cases. Task 2 is built: 31 tests on the real handler with real orders on.
 
 ## Calls made (the owner can change any of them)
@@ -100,7 +101,7 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 - [ ] While stopped: order, close, practice sell, copy, reset to Groww and reset are refused; cancel, stop and sell preview are not (finding 2).
 - [ ] A practice reset leaves `state.json` byte-identical (C6). A dismiss is not on this list.
 
-### Task 3: The switch, the chip and the edge
+### Task 3: The switch, the chip and the edge (built 2026-12-22)
 
 **Files:** `app.js`, `index.html`, `styles/tokens.css`, `styles/layout.css`, `state/address.js`, their tests.
 

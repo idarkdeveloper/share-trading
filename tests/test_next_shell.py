@@ -181,7 +181,7 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js",
+             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js", "services/settings-service.js", "services/practice-service.js",
              "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
@@ -734,7 +734,7 @@ def _practice_problems(files):
 #  - page files: no `arguments`, no `...`, no Object.values/entries/getOwnPropertyNames/getOwnPropertyDescriptors, no Object.assign onto a linked script; inside the registration block the word IDEV only on the exact lines of
 #    HARD_IDEV_LINES (finding the shell's own scripts, registering the page, publishing it), so the block cannot enumerate what the shell published.
 # A legitimate line that trips a rule is restructured; an exception is one exact text with its reason.
-HARD_SERVICE = re.compile(r"^services/(?:screener|health|settings)-service\.js$")
+HARD_SERVICE = re.compile(r"^services/(?:screener|health|settings|practice)-service\.js$")
 HARD_PAGE = re.compile(r"^pages/(?:screener|health|settings)[^/]*\.js$")
 HARD_ANY = re.compile(r"`|\\[ux][0-9A-Fa-f{]")
 HARD_SERVICE_BANNED = re.compile(r"\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(")
@@ -1610,7 +1610,7 @@ def test_the_settings_sends_under_next_are_exactly_the_seven_and_only_the_api_cl
     # ... and nowhere else in the file, but for the one path the practice list (stage 9b) holds too: the reset, once in each list
     assert [api.count(f'"{lit}"') for lit in SETTINGS_PATHS] == [1] * 6 + [2] and SETTINGS_PATHS[6] == "/api/reset" and [p for p in SETTINGS_PATHS if p in PRACTICE_PATHS] == ["/api/reset"]
     for name in ("settingsPost", *SETTINGS_PATHS):   # (the practice service, once it is written, may name the reset too: only as its exact practice call)
-        assert sorted(k for k, t in texts.items() if name in t) == sorted(SETTINGS_FILES + ((PRACTICE_SERVICE,) if name == "/api/reset" and PRACTICE_SERVICE in texts else ())), name
+        assert sorted(k for k, t in texts.items() if name in t) == sorted(SETTINGS_FILES + ((PRACTICE_SERVICE,) if name == "/api/reset" and name in texts.get(PRACTICE_SERVICE, "") else ())), name   # (the practice service may write the one shared path, once it sends; today it only reads)
     assert [k for k, t in texts.items() if "SETTINGS_POSTS" in t] == [API_CLIENT]
     assert sorted(k for k, t in texts.items() if "SettingsService" in t) == ["pages/settings.js", SETTINGS_SERVICE]   # the page that finds the service in the browser, and the service itself
     assert "/api/groww-test" not in api and "/api/groww-test" not in texts[SETTINGS_SERVICE]
@@ -1739,7 +1739,7 @@ def test_the_settings_scan_fails_on_every_way_round_the_settings_list():
 
 
 # ---- Practice (stage 9b, part 1): the fourth list of sending addresses -------------------------------------------------------------
-def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_client_names_them_until_the_practice_service_is_written():
+def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_client_and_the_practice_service_name_them():
     texts = _next_texts()
     assert _practice_problems(texts) == [] and _post_problems(texts) == []
     api = texts[API_CLIENT]
@@ -1758,8 +1758,10 @@ def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_cli
     assert api.count(PRACTICE_BASE_DEF) == 1 and api.count("/demo") == 1 and api.count("PRACTICE_BASE + path") == 2 and [api.count(s) for s in PRACTICE_SENDS] == [1, 1]
     assert [k for k, t in texts.items() if "/demo" in t] == [API_CLIENT]
     allowed = sorted(k for k in PRACTICE_FILES if k in texts)
+    # the practice service is written and, for now, only reads: it names the reading method and none of the nine (a later task adds its sends, and this line changes with it)
+    assert allowed == sorted(PRACTICE_FILES), "both files are there"
     for name in (*PRACTICE_NAMES, "/api/order", "/api/close", "/api/stop", "/api/practice/"):
-        assert sorted(k for k, t in texts.items() if name in t) == allowed, name
+        assert sorted(k for k, t in texts.items() if name in t) == (allowed if name == "practiceGet" else [API_CLIENT]), name
     for name in PRACTICE_CLIENT_NAMES:
         assert [k for k, t in texts.items() if name in t] == [API_CLIENT], name
     for name in ("/api/dismiss", "/api/restore", "/api/ask"):   # later parts: named in no file at all
@@ -1848,15 +1850,82 @@ def test_the_practice_scan_fails_on_every_way_round_the_practice_list():
     assert len(base) >= 40
     for path in PRACTICE_PATHS:
         for rel in base:   # every file under next/ but the client (and the settings service for the one path it may write: the settings scan holds that one to its exact call)
-            if rel != API_CLIENT and not (rel == SETTINGS_SERVICE and path == "/api/reset"):
+            if rel not in (API_CLIENT, PRACTICE_SERVICE) and not (rel == SETTINGS_SERVICE and path == "/api/reset"):
                 assert any(b.startswith("/api/") and path.startswith(b) for b in _banned_in(base[rel] + f'\n"{path}"\n', rel)), (path, rel)
         assert _banned_in(f'"{path}"', PRACTICE_SERVICE) == [] and _banned_in(f'"{path}"', API_CLIENT) == []   # the two files: held by the Practice section instead
         assert any("other than as one of the nine calls" in p for p in _post_problems({**stub, PRACTICE_SERVICE: PRACTICE_STUB + f'var u = "{path}";\n'})), path
+        assert any("other than as one of the nine calls" in p for p in _post_problems({**base, PRACTICE_SERVICE: base[PRACTICE_SERVICE] + f'\nvar u = "{path}";\n'})), path + " in the practice service as it is written"
         assert _post_problems({**stub, PRACTICE_SERVICE: PRACTICE_STUB + f'var again = function (body) {{ return Api.practicePost("{path}", body); }};\n'}) == [], path
     # the settings service keeps its one reset call, and the settings scan still fails on its own mutations
     assert _post_problems({**stub, SETTINGS_SERVICE: base[SETTINGS_SERVICE].replace('Api.settingsPost("/api/reset", body)', 'Api.practicePost("/api/reset", body)')}) != []
     assert _post_problems({**stub, SETTINGS_SERVICE: base[SETTINGS_SERVICE] + '\nvar u = "/api/reset";\n'}) != []
     assert _post_problems({**stub, "pages/overview.js": base["pages/overview.js"] + '\nvar u = "/api/reset";\n'}) != []
+
+
+# ---- Live and Practice (stage 9b, part 1, task 3): the switch, the PRACTICE badge, the edge, the notice line and the practice service ----
+def test_the_header_has_a_live_and_practice_switch_of_two_real_buttons_and_a_place_for_the_notice_line(shell_server):
+    body = _get(shell_server, "/next")[2]
+    group = re.search(r'<div id="account" class="account-switch" role="group" aria-label="Account shown">(.*?)</div>', body, flags=re.S)
+    assert group and body.count('id="account"') == 1 and body.count('aria-label="Account shown"') == 1
+    assert re.findall(r"<button[^>]*>[^<]*</button>", group.group(1)) == [
+        '<button id="account-live" type="button" data-account="live" aria-pressed="true">Live</button>',
+        '<button id="account-practice" type="button" data-account="practice" aria-pressed="false">Practice</button>']
+    assert not INLINE_HANDLER.search(group.group(0)) and not re.search(r"<(?:a|input|select)\b", group.group(0)), "no handler attribute, and one control for the choice"
+    assert body.index('id="title"') < body.index('id="account"') < body.index('id="mode"') < body.index('id="context"') < body.index('id="market"')
+    assert re.search(r'<div class="head-left">.*id="account".*</div>\s*<div class="head-right">', body, flags=re.S)
+    assert body.count('<div id="notice"></div>') == 1 and body.index('id="banner"') < body.index('id="notice"') < body.index('<main id="page"')
+    assert re.search(r'<button id="stop" type="button">Stop</button>', body), "the Stop button's tag is exactly as it was"
+    assert "Paper trading only" not in body and "Demo" not in body
+
+
+def test_the_practice_edge_the_badge_and_the_notice_are_styled_by_the_practice_token_only_and_the_switch_is_thumb_sized():
+    css = (NEXT / "styles" / "layout.css").read_text(encoding="utf-8")
+    assert re.search(r'\.shell\[data-context="practice"\]\s+\.content\s*\{[^}]*border-left:\s*4px solid var\(--practice\)', css)
+    assert re.search(r'\.context-badge\[data-context="practice"\]\s*\{[^}]*color:\s*var\(--practice\)[^}]*border-color:\s*var\(--practice\)', css)
+    assert re.search(r"\.practice-notice\s*\{[^}]*border:\s*1px solid var\(--practice\)", css)
+    assert re.search(r'\.shell\[data-context="replay"\]\s+\.content\s*\{[^}]*border-left:\s*4px solid var\(--replay\)', css), "the Replay edge is as it was"
+    practice = "\n".join(line for line in css.split("\n") if "practice" in line or "account-switch" in line or "#notice" in line)
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|gradient|blur", practice.replace("#notice", "")), "tokens only: no colour of its own, no gradient, no blur"
+    assert re.search(r"\.account-switch button\s*\{[^}]*min-height:\s*44px", css), "each button is at least 44 px high"
+    assert re.search(r"\.account-switch\[hidden\]\s*\{\s*display:\s*none", css), "hidden on Replay really hides it"
+    assert re.search(r'\.account-switch button\[aria-pressed="true"\]\s*\{[^}]*font-weight:\s*600[^}]*box-shadow', css), "the pressed button is bold and underlined, not only another colour"
+    assert re.search(r"#notice:empty\s*\{\s*display:\s*none", css)
+    app = (NEXT / "app.js").read_text(encoding="utf-8")
+    assert app.count('"PRACTICE · practice money only"') == 1, "the badge's words are the signal, written once"
+    assert app.count('"This page shows your Live account. Its practice view is not built yet."') == 1
+    assert app.count('"Live only: this page controls or reports on the real agent."') == 1
+
+
+def test_the_account_choice_is_kept_in_the_address_and_never_in_the_browser():
+    for rel in ("app.js", "state/address.js", "services/practice-service.js"):
+        text = (NEXT / rel).read_text(encoding="utf-8")
+        assert not re.search(r"localStorage|sessionStorage|document\.cookie|indexedDB|\bcaches\b|window\.name", text), rel
+    app = (NEXT / "app.js").read_text(encoding="utf-8")
+    assert "new Date" not in app
+    assert app.count("Address.keep(") == 1 and app.count("function applyAddress(hash)") == 1
+    assert app.count("applyAddress(") == 2, "the account is set in one place, from the address, at a page change"
+    assert len(re.findall(r"(?<![\w.])account = ", app)) == 2 and "var account = LIVE, rawAccount = LIVE;" in app and "account = next; rawAccount = addressAccount(hash);" in app
+
+
+def test_the_practice_service_is_in_the_hard_form_with_one_read_and_nothing_that_sends():
+    texts = _next_texts()
+    svc = texts[PRACTICE_SERVICE]
+    assert HARD_SERVICE.match(PRACTICE_SERVICE) and _hard_problems(texts) == [] and _practice_problems(texts) == []
+    outside, inside, bad = _screener_block(PRACTICE_SERVICE, svc)
+    assert bad == [] and "function link(name, nodePath)" in inside and "function publish(name, api)" in inside
+    assert not re.search(r"\bwindow\b|\bdocument\b|\bIDEV\b|\bglobalThis\b|\bself\b|\brequire\b|\bmodule\b", outside), "outside the block it never names the window"
+    assert re.findall(r"\bApi\s*\.\s*\w+", svc) == ["Api.practiceGet"] and svc.count('Api.practiceGet("/api/state")') == 1
+    code = "\n".join(line for line in svc.split("\n") if not line.strip().startswith("//"))
+    assert "practicePost" not in svc and not re.search(r"\bpost\b", code, re.I), "no sending call yet"
+    assert 'publish("PracticeService", Object.freeze({state: api.state, create: create}));' in svc
+    for line in ("var a = arguments;", "var k = Object.keys(Api);", "var f = [Api].filter(function (x) { return x; });", "function f(...a) {}",
+                 'Api.practiceGet("/api/" + what);', "var read = Api.practiceGet;", 'var p = "/api/order";', 'Api.practicePost("/api/dismiss", {});', "var t = `x`;"):
+        assert _post_problems({**texts, PRACTICE_SERVICE: svc + "\n" + line + "\n"}) != [], line
+    # the shell reaches the practice account through this service alone
+    app = texts["app.js"]
+    assert app.count('var Practice = lib("PracticeService", "./services/practice-service.js");') == 1 and app.count("Practice.") == 1
+    assert app.count("makePracticeState({load: function () { return Practice.state(); }, now: shellClock, account: currentAccount})") == 1
+    assert sorted(k for k, t in texts.items() if "PracticeService" in t) == ["app.js", PRACTICE_SERVICE]
 
 
 # ---- the review's bypasses (tests/hard_scan_cases.json: [name, kind, code], read by the Node harness too): each must fail on the health service, on a health page file and on a Screener page file ----

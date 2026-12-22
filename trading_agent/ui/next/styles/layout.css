@@ -83,6 +83,21 @@ main { min-width: 0; max-width: 100%; }
 .context-badge { color: var(--replay); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; padding: 4px 12px; border: 1px solid var(--replay); border-radius: var(--radius-sm); }
 .shell[data-context="replay"] .content { border-left: 4px solid var(--replay); padding-left: 8px; }
 
+/* the Practice account: the same badge and edge in its own colour, and the words always say PRACTICE (the colour never carries it alone) */
+.context-badge[data-context="practice"] { color: var(--practice); border-color: var(--practice); }
+.shell[data-context="practice"] .content { border-left: 4px solid var(--practice); padding-left: 8px; }
+/* the Live and Practice switch: two real buttons side by side; the pressed one is filled, bold and underlined, and says so to assistive tech with aria-pressed */
+.account-switch { display: inline-flex; flex: none; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.account-switch[hidden] { display: none; }
+.account-switch button { min-height: 44px; min-width: 72px; border: 0; border-radius: 0; color: var(--muted); }
+.account-switch button + button { border-left: 1px solid var(--edge-strong); }
+.account-switch button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
+.account-switch button[data-account="practice"][aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--practice); }
+/* the line above the page while Practice is chosen and the page still shows the Live account, or is Live only */
+#notice:empty { display: none; }
+.practice-notice { padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--practice); border-left-width: 4px; background: var(--solid); color: var(--text);
+  font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+
 /* the legend of a chart with named lines: a sample of each line and its name and style in words, so the colour never carries the meaning alone */
 .chart-legend { list-style: none; margin: 0; padding: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text); }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }

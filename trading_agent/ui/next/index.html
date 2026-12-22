@@ -31,6 +31,10 @@
     <header class="glass">
       <div class="head-left">
         <h1 id="title">Overview</h1>
+        <div id="account" class="account-switch" role="group" aria-label="Account shown">
+          <button id="account-live" type="button" data-account="live" aria-pressed="true">Live</button>
+          <button id="account-practice" type="button" data-account="practice" aria-pressed="false">Practice</button>
+        </div>
         <div id="mode"><span class="chip">Mode not known</span></div>
         <span id="context"></span>
         <span id="market" class="chip"></span>
@@ -42,6 +46,7 @@
       </div>
     </header>
     <div id="banner"></div>
+    <div id="notice"></div>
     <main id="page" tabindex="-1"></main>
   </div>
 </div>
@@ -76,6 +81,7 @@
 <script src="/next/static/services/screener-service.js"></script>
 <script src="/next/static/services/health-service.js"></script>
 <script src="/next/static/services/settings-service.js"></script>
+<script src="/next/static/services/practice-service.js"></script>
 <script src="/next/static/state/loader.js"></script>
 <script src="/next/static/state/last-visit.js"></script>
 <script src="/next/static/state/address.js"></script>

@@ -58,11 +58,12 @@ EXPECTED = {
     "--loss": "#FF9A9A",
     "--warning": "#F8C257",
     "--replay": "#C3B1FF",             # the Replay page's violet: the edge and the badge word (2026-12-16)
+    "--practice": "#EE82D8",           # the Practice account's orchid: the edge, the badge word and the notice (2026-12-22)
     "--radius": "6px",
     "--radius-sm": "4px",
 }
 MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace'
-INKS = ("--text", "--muted", "--accent", "--profit", "--loss", "--warning", "--replay")
+INKS = ("--text", "--muted", "--accent", "--profit", "--loss", "--warning", "--replay", "--practice")
 SURFACES = ("--ground", "--panel", "--panel-2")
 
 
@@ -114,6 +115,24 @@ def test_the_replay_colour_is_measured_not_assumed_at_least_4_5_to_1_on_every_pa
     assert t["--replay"].upper() == "#C3B1FF"
     ratios = {surface: _contrast(_rgba(t["--replay"]), _rgba(_resolve(t, surface))) for surface in SURFACES}
     assert all(r >= 4.5 for r in ratios.values()), {k: round(v, 2) for k, v in ratios.items()}
+
+
+def _hue(c):
+    import colorsys
+    return colorsys.rgb_to_hsv(c[0] / 255, c[1] / 255, c[2] / 255)[0] * 360
+
+
+def test_the_practice_colour_is_measured_not_assumed_at_least_4_5_to_1_on_every_panel_colour_and_unlike_every_other_signal_colour():
+    t = _tokens()
+    assert t["--practice"].upper() == "#EE82D8"
+    ratios = {surface: _contrast(_rgba(t["--practice"]), _rgba(_resolve(t, surface))) for surface in SURFACES}
+    assert all(r >= 4.5 for r in ratios.values()), {k: round(v, 2) for k, v in ratios.items()}
+    assert {k: round(v, 2) for k, v in ratios.items()} == {"--ground": 8.07, "--panel": 7.31, "--panel-2": 6.28}
+    mine = _hue(_rgba(t["--practice"]))
+    for other in ("--accent", "--action", "--profit", "--loss", "--warning", "--replay"):   # at least 40 degrees round the colour wheel from each
+        gap = abs(mine - _hue(_rgba(t[other])))
+        assert min(gap, 360 - gap) >= 40, (other, round(min(gap, 360 - gap)))
+        assert t[other].upper() != t["--practice"].upper()
 
 
 def test_action_buttons_and_the_kept_panel_names_are_readable():

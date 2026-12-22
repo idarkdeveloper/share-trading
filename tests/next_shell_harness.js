@@ -1165,7 +1165,7 @@ function practiceProblems(files) {
 // Review of tasks 9 and 10 (the same rules as tests/test_next_shell.py): text scans cannot be complete, so these close the bypasses the review found, in the two services and in every page file
 // of the Screener and of System health, on EVERY line (comment lines included): no backtick, no backslash-u or backslash-x escape; services: no arguments, spread or rest, Object enumeration,
 // Array.from, .find( or .filter(; pages: no arguments, spread, Object enumeration, Object.assign onto a linked script, and inside the registration block the word IDEV only on exact lines.
-const HARD_SERVICE = /^services\/(?:screener|health|settings)-service\.js$/, HARD_PAGE = /^pages\/(?:screener|health|settings)[^/]*\.js$/;
+const HARD_SERVICE = /^services\/(?:screener|health|settings|practice)-service\.js$/, HARD_PAGE = /^pages\/(?:screener|health|settings)[^/]*\.js$/;
 const HARD_ANY = /`|\\[ux][0-9A-Fa-f{]/;
 const HARD_SERVICE_BANNED = /\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(/;
 const HARD_PAGE_BANNED = /\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bObject\s*\.\s*assign\s*\(\s*link\b/;
@@ -1977,7 +1977,7 @@ check("source scan: the settings sends are exactly the seven, and only the Api c
   // ... and nowhere else in the file, but for the one path the practice list (stage 9b) holds too: the reset, once in each list
   assert.deepStrictEqual(SETTINGS_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1, 2]); assert.strictEqual(SETTINGS_PATHS[6], "/api/reset"); assert.deepStrictEqual(SETTINGS_PATHS.filter((l) => PRACTICE_PATHS.includes(l)), ["/api/reset"]);
   for (const name of ["settingsPost"].concat(SETTINGS_PATHS))   // (the practice service, once it is written, may name the reset too: only as its exact practice call)
-    assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), SETTINGS_FILES.concat(name === "/api/reset" && files[PRACTICE_SERVICE] !== undefined ? [PRACTICE_SERVICE] : []).sort(), name);
+    assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), SETTINGS_FILES.concat(name === "/api/reset" && files[PRACTICE_SERVICE] !== undefined && files[PRACTICE_SERVICE].includes(name) ? [PRACTICE_SERVICE] : []).sort(), name);   // (the practice service may write the one shared path, once it sends; today it only reads)
   assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SETTINGS_POSTS")), [API_CLIENT]);
   assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("SettingsService")).sort(), ["pages/settings.js", SETTINGS_SERVICE]);   // the page that finds the service in the browser, and the service itself
   assert.ok(!api.includes("/api/groww-test") && !files[SETTINGS_SERVICE].includes("/api/groww-test"));
@@ -2076,7 +2076,7 @@ check("shell: the settings service loads after the client, before the state scri
 });
 
 // ---- Practice (stage 9b, part 1): the fourth list of sending addresses (the same cases as tests/test_next_shell.py; the one-line cases are read from tests/practice_scan_cases.json, the same file) ----
-check("source scan: the practice sends are exactly the nine, and only the Api client names them until the practice service is written", () => {
+check("source scan: the practice sends are exactly the nine, and only the Api client and the practice service name them", () => {
   const files = nextFiles();
   assert.deepStrictEqual(practiceProblems(files), []); assert.deepStrictEqual(postProblems(files), []);
   const api = files[API_CLIENT], found = Array.from(api.matchAll(PRACTICE_LIST)), quoted = (body) => Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]);
@@ -2096,7 +2096,9 @@ check("source scan: the practice sends are exactly the nine, and only the Api cl
   assert.strictEqual(countOf(api, PRACTICE_BASE_DEF), 1); assert.strictEqual(countOf(api, "/demo"), 1); assert.strictEqual(countOf(api, "PRACTICE_BASE + path"), 2); assert.deepStrictEqual(PRACTICE_SENDS.map((x) => countOf(api, x)), [1, 1]);
   assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes("/demo")), [API_CLIENT]);
   const allowed = PRACTICE_FILES.filter((k) => files[k] !== undefined).sort();
-  for (const name of PRACTICE_NAMES.concat(["/api/order", "/api/close", "/api/stop", "/api/practice/"])) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), allowed, name);
+  // the practice service is written and, for now, only reads: it names the reading method and none of the nine (a later task adds its sends, and this line changes with it)
+  assert.deepStrictEqual(allowed, PRACTICE_FILES.slice().sort(), "both files are there");
+  for (const name of PRACTICE_NAMES.concat(["/api/order", "/api/close", "/api/stop", "/api/practice/"])) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)).sort(), name === "practiceGet" ? allowed : [API_CLIENT], name);
   for (const name of PRACTICE_CLIENT_NAMES) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)), [API_CLIENT], name);
   for (const name of ["/api/dismiss", "/api/restore", "/api/ask"]) assert.deepStrictEqual(Object.keys(files).filter((k) => files[k].includes(name)), [], name);   // later parts: named in no file at all
   assert.ok(BANNED.includes("/demo/api") && PRACTICE_BANNED.every((b) => BANNED.includes(b)));   // nothing left the banned names: two files gained an exact exception
@@ -2173,16 +2175,299 @@ check("source scan, by mutation: every way round the practice list fails, and wh
   // each of the nine, written anywhere but the two files, fails on the name rule; and so does each written in the service outside its exact call
   assert.ok(Object.keys(base).length >= 40);
   for (const p of PRACTICE_PATHS) {
-    for (const rel of Object.keys(base))   // every file under next/ but the client (and the settings service for the one path it may write: the settings scan holds that one to its exact call)
-      if (rel !== API_CLIENT && !(rel === SETTINGS_SERVICE && p === "/api/reset")) assert.ok(bannedIn(base[rel] + '\n"' + p + '"\n', rel).some((b) => b.startsWith("/api/") && p.startsWith(b)), p + " in " + rel);
+    for (const rel of Object.keys(base))   // every file under next/ but the client and the practice service (and the settings service for the one path it may write: the settings scan holds that one to its exact call)
+      if (rel !== API_CLIENT && rel !== PRACTICE_SERVICE && !(rel === SETTINGS_SERVICE && p === "/api/reset")) assert.ok(bannedIn(base[rel] + '\n"' + p + '"\n', rel).some((b) => b.startsWith("/api/") && p.startsWith(b)), p + " in " + rel);
     assert.deepStrictEqual(bannedIn('"' + p + '"', PRACTICE_SERVICE), []); assert.deepStrictEqual(bannedIn('"' + p + '"', API_CLIENT), []);   // the two files: held by the Practice section instead
     assert.ok(postProblems(Object.assign({}, stub, {[PRACTICE_SERVICE]: PRACTICE_STUB + 'var u = "' + p + '";\n'})).some((x) => x.includes("other than as one of the nine calls")), p);
+    assert.ok(postProblems(Object.assign({}, base, {[PRACTICE_SERVICE]: base[PRACTICE_SERVICE] + '\nvar u = "' + p + '";\n'})).some((x) => x.includes("other than as one of the nine calls")), p + " in the practice service as it is written");
     assert.deepStrictEqual(postProblems(Object.assign({}, stub, {[PRACTICE_SERVICE]: PRACTICE_STUB + 'var again = function (body) { return Api.practicePost("' + p + '", body); };\n'})), [], p);
   }
   // the settings service keeps its one reset call, and the settings scan still fails on its own mutations
   assert.notDeepStrictEqual(postProblems(Object.assign({}, stub, {[SETTINGS_SERVICE]: base[SETTINGS_SERVICE].replace('Api.settingsPost("/api/reset", body)', () => 'Api.practicePost("/api/reset", body)')})), []);
   assert.notDeepStrictEqual(postProblems(Object.assign({}, stub, {[SETTINGS_SERVICE]: base[SETTINGS_SERVICE] + '\nvar u = "/api/reset";\n'})), []);
   assert.notDeepStrictEqual(postProblems(Object.assign({}, stub, {"pages/overview.js": base["pages/overview.js"] + '\nvar u = "/api/reset";\n'})), []);
+});
+
+// ---- Live and Practice (stage 9b, part 1, task 3): the switch, the PRACTICE badge, the notice line and the second shared read ----
+const Address_ = require(path.join(A_DIR, "state", "address.js"));
+const PracticeSvc = require(path.join(A_DIR, "services", "practice-service.js"));
+const NOTICE_LIVE = "This page shows your Live account. Its practice view is not built yet.", NOTICE_LIVE_ONLY = "Live only: this page controls or reports on the real agent.";
+check("account: only account=practice in the address means Practice; no parameter, account=live, any other value or an odd address is Live", () => {
+  assert.strictEqual(A.addressAccount("#deals?account=practice"), "practice");
+  assert.strictEqual(A.addressAccount("#deals?side=Sell&account=practice&view=all"), "practice");
+  for (const h of ["#deals", "#deals?account=live", "#deals?account=Practice", "#deals?account=PRACTICE", "#deals?account=practice%20", "#deals?account=demo", "#deals?account=", "#deals?account", "#deals?Account=practice",
+    "#deals?account=live&account=practice", "#deals?accounts=practice", "#deals?x=account=practice", "deals?account=practice", "", "#", null, undefined, 5, {}])
+    assert.strictEqual(A.addressAccount(h), "live", JSON.stringify(h));
+  for (const d of A.DESTINATIONS.map((x) => x.id)) assert.strictEqual(A.accountFor("#" + d + "?account=practice"), d === "replay" ? "live" : "practice", d);
+  for (const h of ["#gallery?account=practice", "#replay?r=x&account=practice", "#overview", "#nope", ""]) assert.strictEqual(A.accountFor(h), h === "#nope" ? "live" : "live", h);
+  assert.strictEqual(A.accountFor("#nope?account=practice"), "practice", "an unknown page is Overview, which takes the choice");
+});
+check("account: changing the account rewrites only that parameter; the page and every other parameter are kept, and Live is written as no parameter", () => {
+  assert.strictEqual(A.accountHash("#deals", "practice"), "#deals?account=practice");
+  assert.strictEqual(A.accountHash("#deals?side=Sell&view=all", "practice"), "#deals?account=practice&side=Sell&view=all");
+  assert.strictEqual(A.accountHash("#deals?account=practice&side=Sell&view=all", "live"), "#deals?side=Sell&view=all");
+  assert.strictEqual(A.accountHash("#deals?account=practice", "live"), "#deals");
+  assert.strictEqual(A.accountHash("#deals?account=practice", "practice"), "#deals?account=practice");
+  assert.strictEqual(A.accountHash("#research?stock=SAMPLE-A&account=junk", "practice"), "#research?account=practice&stock=SAMPLE-A");
+  assert.strictEqual(A.accountHash("#research?stock=%3Cb%3E", "practice"), "#research?account=practice&stock=%3Cb%3E", "a value stays encoded");
+  for (const odd of ["", "#", "#nope", null, undefined]) { assert.strictEqual(A.accountHash(odd, "practice"), "#overview?account=practice", String(odd)); assert.strictEqual(A.accountHash(odd, "live"), "#overview", String(odd)); }
+  for (const other of ["Practice", "demo", "", null, undefined, true]) assert.strictEqual(A.accountHash("#deals?account=practice&view=all", other), "#deals?view=all", "anything but practice is Live: " + String(other));
+  for (const d of A.DESTINATIONS.map((x) => x.id)) { const there = A.accountHash("#" + d, "practice"); assert.strictEqual(Address_.parse(there).page, d); assert.strictEqual(A.accountHash(there, "live"), "#" + d); }
+});
+check("account: the navigation links carry account=practice while the address says Practice, and nothing in Live; the page marked and the counts are as before", () => {
+  const live = A.navHtml("deals", {deals: 2}), same = A.navHtml("deals", {deals: 2}, "live"), practice = A.navHtml("deals", {deals: 2}, "practice");
+  assert.strictEqual(live, same); assert.ok(!live.includes("account"));
+  for (const d of A.DESTINATIONS.map((x) => x.id)) { assert.ok(live.includes('href="#' + d + '"'), d); assert.ok(practice.includes('href="#' + d + '?account=practice"'), d); assert.ok(!practice.includes('href="#' + d + '"'), d); }
+  assert.strictEqual((practice.match(/<a /g) || []).length, 8); assert.strictEqual((practice.match(/aria-current="page"/g) || []).length, 1);
+  assert.ok(/href="#deals\?account=practice"[^>]*aria-current="page"/.test(practice) && practice.includes(">2<"));
+  assert.strictEqual(practice.split("?account=practice").join(""), live, "nothing else in the navigation changes");
+  for (const junk of ["Practice", "<b>", '"><script>', 1, {}, null]) assert.strictEqual(A.navHtml("deals", {deals: 2}, junk), live, "only the exact word adds anything: " + String(junk));
+});
+check("account: a link inside a page keeps Practice when it is pressed; a link that names an account, another site's link, the skip link and Live are left alone", () => {
+  assert.strictEqual(A.carriedHash("#research?stock=SAMPLE-A", "practice"), "#research?account=practice&stock=SAMPLE-A");
+  assert.strictEqual(A.carriedHash("#deals", "practice"), "#deals?account=practice");
+  assert.strictEqual(A.carriedHash("#replay", "practice"), "#replay?account=practice");
+  for (const href of ["#deals?account=live", "#deals?account=practice", "#page", "#nope", "#", "", "/screener", "https://example.invalid/#deals", "deals", null, undefined, 5]) assert.strictEqual(A.carriedHash(href, "practice"), null, String(href));
+  for (const acc of ["live", "Practice", undefined, null]) assert.strictEqual(A.carriedHash("#deals", acc), null, String(acc));
+});
+check("account: a page that rewrites its own filters keeps the shell's choice in the address (Address.keep), a link it builds does not, and nothing is kept once cleared", () => {
+  const made = () => { const calls = []; return {calls, replaceState(a, b, url) { calls.push(url); }}; };
+  try {
+    assert.strictEqual(Address_.keep({account: "practice"}), 1);
+    let h = made(); Address_.replace("deals", {side: "Sell"}, h); Address_.replace("deals", {}, h); Address_.replace("deals", null, h); Address_.replace("deals", {account: "live", view: "all"}, h);
+    assert.deepStrictEqual(h.calls, ["#deals?account=practice&side=Sell", "#deals?account=practice", "#deals?account=practice", "#deals?account=live&view=all"]);
+    assert.strictEqual(Address_.build("research", {stock: "SAMPLE-A"}), "#research?stock=SAMPLE-A", "build says only what it was given");
+    for (const bad of [{Account: "x"}, {account: ""}, {account: 5}, {account: "x".repeat(81)}, [], "account=practice", 5]) assert.strictEqual(Address_.keep(bad), 0, JSON.stringify(bad));
+    assert.strictEqual(Address_.keep(null), 0);
+    h = made(); Address_.replace("deals", {side: "Sell"}, h); Address_.replace("deals", null, h); assert.deepStrictEqual(h.calls, ["#deals?side=Sell", "#deals"]);
+  } finally { Address_.keep(null); }
+});
+check("account: applyAddress takes the account from the address alone, App.account() says it, and the address script is told to carry it; Replay ignores it", () => {
+  const h = () => { const calls = []; Address_.replace("x", {}, {replaceState(a, b, url) { calls.push(url); }}); return calls[0]; };
+  try {
+    assert.strictEqual(A.account(), "live", "Live before any address is read");
+    assert.deepStrictEqual(A.applyAddress("#deals?account=practice&view=all"), {id: "deals", account: "practice", changed: true}); assert.strictEqual(A.account(), "practice"); assert.strictEqual(h(), "#x?account=practice");
+    assert.deepStrictEqual(A.applyAddress("#research?account=practice"), {id: "research", account: "practice", changed: false});
+    assert.deepStrictEqual(A.applyAddress("#replay?account=practice"), {id: "replay", account: "live", changed: true}); assert.strictEqual(A.account(), "live", "Replay is its own practice desk");
+    assert.strictEqual(h(), "#x?account=practice", "the address still says Practice, so leaving Replay by the navigation comes back to it");
+    assert.deepStrictEqual(A.applyAddress("#overview?account=practice"), {id: "overview", account: "practice", changed: true});
+    assert.deepStrictEqual(A.applyAddress("#overview"), {id: "overview", account: "live", changed: true}); assert.strictEqual(A.account(), "live"); assert.strictEqual(h(), "#x");
+    assert.deepStrictEqual(A.applyAddress("#overview?account=live"), {id: "overview", account: "live", changed: false});
+    assert.deepStrictEqual(A.applyAddress("#gallery?account=practice"), {id: "gallery", account: "live", changed: false});
+  } finally { A.applyAddress("#overview"); Address_.keep(null); }
+});
+check("switch: Live is pressed unless Practice is shown; exactly one is pressed; it is hidden on Replay (and the gallery), where the address's account is ignored", () => {
+  for (const d of A.DESTINATIONS.map((x) => x.id).filter((x) => x !== "replay")) {
+    assert.deepStrictEqual(A.switchView(d, "live"), {hidden: false, live: true, practice: false}, d);
+    assert.deepStrictEqual(A.switchView(d, "practice"), {hidden: false, live: false, practice: true}, d);
+    for (const junk of [undefined, null, "Practice", "demo", 1]) assert.deepStrictEqual(A.switchView(d, junk), {hidden: false, live: true, practice: false}, d);
+  }
+  for (const d of ["replay", "gallery", "nope", null, undefined, "__proto__", "constructor"]) for (const acc of ["live", "practice"]) assert.deepStrictEqual(A.switchView(d, acc), {hidden: true, live: true, practice: false}, String(d));
+});
+check("switch: Left and Right move between the two buttons and wrap; no other key is taken (Enter and Space press the button as any button does)", () => {
+  assert.strictEqual(A.switchKey("ArrowRight", 0), 1); assert.strictEqual(A.switchKey("ArrowLeft", 1), 0); assert.strictEqual(A.switchKey("ArrowRight", 1), 0); assert.strictEqual(A.switchKey("ArrowLeft", 0), 1);
+  for (const k of ["Enter", " ", "Spacebar", "Tab", "ArrowUp", "ArrowDown", "Home", "End", "a", "", null, undefined]) for (const i of [0, 1]) assert.strictEqual(A.switchKey(k, i), null, String(k));
+  for (const i of [-1, 2, "0", null, undefined]) assert.strictEqual(A.switchKey("ArrowRight", i), null, String(i));
+});
+// two stand-in buttons and their group, as the switch is given them
+function switchRig(hash) {
+  const r = {hash, went: [], focused: null};
+  const button = (name) => ({name, attrs: {}, on: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { assert.ok(!this.on[t], "one handler per event"); this.on[t] = f; }, focus() { r.focused = name; }});
+  r.group = {hidden: false}; r.buttons = [button("live"), button("practice")];
+  r.sw = A.makeSwitch({group: r.group, buttons: r.buttons, hash: () => r.hash, go: (h) => { r.went.push(h); r.hash = h; }});
+  r.pressed = () => r.buttons.map((b) => b.attrs["aria-pressed"]);
+  r.key = (i, key) => { const e = {key, prevented: false, preventDefault() { this.prevented = true; }}; r.buttons[i].on.keydown(e); return e.prevented; };
+  return r;
+}
+check("switch: a press changes the account in the address and nothing else; a press on the pressed button, or on a page that ignores the choice, does nothing", () => {
+  const r = switchRig("#deals?side=Sell&view=all");
+  assert.deepStrictEqual(Object.keys(r.buttons[0].on).sort(), ["click", "keydown"]); assert.deepStrictEqual(Object.keys(r.buttons[1].on).sort(), ["click", "keydown"]);
+  r.buttons[0].on.click(); assert.deepStrictEqual(r.went, [], "Live is already shown");
+  r.buttons[1].on.click(); assert.deepStrictEqual(r.went, ["#deals?account=practice&side=Sell&view=all"]);
+  r.buttons[1].on.click(); assert.strictEqual(r.went.length, 1, "Practice is already shown");
+  r.buttons[0].on.click(); assert.deepStrictEqual(r.went.slice(1), ["#deals?side=Sell&view=all"]);
+  const rp = switchRig("#replay?r=one&account=practice"); rp.buttons[0].on.click(); rp.buttons[1].on.click(); assert.deepStrictEqual(rp.went, [], "Replay ignores the switch");
+  const g = switchRig("#gallery"); g.buttons[1].on.click(); assert.deepStrictEqual(g.went, []);
+  for (const junk of ["Practice", "demo", "", null, undefined]) assert.strictEqual(switchRig("#deals").sw.press(junk), false, String(junk));
+  assert.strictEqual(switchRig("#deals").sw.press("practice"), true);
+});
+check("switch: aria-pressed follows the account shown, the group is hidden on Replay, and Left and Right move the focus without pressing anything", () => {
+  const r = switchRig("#deals");
+  r.sw.paint("deals", "live"); assert.deepStrictEqual(r.pressed(), ["true", "false"]); assert.strictEqual(r.group.hidden, false);
+  r.sw.paint("deals", "practice"); assert.deepStrictEqual(r.pressed(), ["false", "true"]); assert.strictEqual(r.group.hidden, false);
+  r.sw.paint("replay", "practice"); assert.deepStrictEqual(r.pressed(), ["true", "false"]); assert.strictEqual(r.group.hidden, true);
+  r.sw.paint("health", "practice"); assert.deepStrictEqual(r.pressed(), ["false", "true"]); assert.strictEqual(r.group.hidden, false);
+  assert.strictEqual(r.key(0, "ArrowRight"), true); assert.strictEqual(r.focused, "practice");
+  assert.strictEqual(r.key(1, "ArrowRight"), true); assert.strictEqual(r.focused, "live");
+  assert.strictEqual(r.key(0, "ArrowLeft"), true); assert.strictEqual(r.focused, "practice");
+  assert.strictEqual(r.key(1, "ArrowLeft"), true); assert.strictEqual(r.focused, "live");
+  r.focused = null;
+  for (const k of ["Enter", " ", "Tab", "ArrowDown", "Home"]) { assert.strictEqual(r.key(0, k), false, k); assert.strictEqual(r.focused, null, k); }
+  assert.deepStrictEqual(r.went, [], "a key never changes the account by itself");
+  assert.doesNotThrow(() => A.makeSwitch({group: null, buttons: [null, null], hash: () => "#deals", go: () => {}}).paint("deals", "practice"));   // a page without the switch: nothing to write, nothing thrown
+});
+check("switch: the header holds two real buttons, Live and Practice, in a group named Account shown, after the title and before the mode; Live is pressed until the address is read", () => {
+  const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8");
+  const group = html.match(/<div id="account" class="account-switch" role="group" aria-label="Account shown">([\s\S]*?)<\/div>/);
+  assert.ok(group, "the group"); assert.strictEqual(html.split('id="account"').length - 1, 1); assert.strictEqual(html.split('aria-label="Account shown"').length - 1, 1);
+  assert.deepStrictEqual(group[1].match(/<button[^>]*>[^<]*<\/button>/g), ['<button id="account-live" type="button" data-account="live" aria-pressed="true">Live</button>', '<button id="account-practice" type="button" data-account="practice" aria-pressed="false">Practice</button>']);
+  assert.ok(!/\son[a-z]+\s*=/i.test(group[0]) && !/<a\b|<input\b|<select\b/i.test(group[0]), "no handler attribute, and no second control for the same choice");
+  assert.ok(html.indexOf('id="title"') < html.indexOf('id="account"') && html.indexOf('id="account"') < html.indexOf('id="mode"') && html.indexOf('id="mode"') < html.indexOf('id="context"'));
+  assert.ok(html.indexOf('id="banner"') < html.indexOf('<div id="notice"></div>') && html.indexOf('<div id="notice"></div>') < html.indexOf('<main id="page"'), "the notice line sits under the header and above the page");
+  assert.strictEqual(html.split('id="notice"').length - 1, 1);
+});
+check("context: Practice has its own badge, PRACTICE · practice money only, on every destination that takes the choice; Replay keeps its own badge whatever the account; Live has none", () => {
+  const badge = {id: "practice", text: "PRACTICE · practice money only"};
+  for (const d of A.DESTINATIONS.map((x) => x.id).filter((x) => x !== "replay")) {
+    assert.deepStrictEqual(A.contextFor(d, null, "practice"), badge, d); assert.deepStrictEqual(A.contextFor(d, "2021-03-15", "practice"), badge, d);
+    for (const acc of ["live", undefined, null, "Practice", "demo", true]) assert.strictEqual(A.contextFor(d, null, acc), null, d + " " + String(acc));
+  }
+  for (const acc of ["practice", "live", undefined]) {
+    assert.deepStrictEqual(A.contextFor("replay", null, acc), {id: "replay", text: "Replay · past prices · practice money · nothing here reaches Groww"}, "Replay wins on its own page");
+    assert.strictEqual(A.contextFor("replay", "2021-03-15", acc).id, "replay");
+  }
+  for (const d of ["gallery", "nope", "", null, undefined, 5, "__proto__", "constructor", "toString"]) assert.strictEqual(A.contextFor(d, null, "practice"), null, String(d));
+  const html = A.contextHtml(badge);
+  assert.strictEqual(html, '<span class="chip context-badge" data-context="practice">PRACTICE · practice money only</span>');
+  assert.ok(!/Paper trading only/i.test(html));
+  assert.ok(A.contextHtml({id: "replay", text: "x"}).includes('data-context="replay"'));
+  for (const bad of [{id: "live", text: "x"}, {id: "practice"}, {id: '"><b>', text: "x"}, {id: "toString", text: "x"}, null, "practice", []]) assert.strictEqual(A.contextHtml(bad), "", JSON.stringify(bad));
+  assert.ok(!A.contextHtml({id: "practice", text: "<img src=x>"}).includes("<img"));
+});
+check("notice: while Practice is chosen a page that still shows the Live account says so in one status line; a Live-only page says that; a page that marks its own sections has none; Live and Replay have none", () => {
+  assert.ok(Object.isFrozen(A.PRACTICE_VIEWS));
+  assert.deepStrictEqual(Object.keys(A.PRACTICE_VIEWS), A.DESTINATIONS.map((x) => x.id), "one entry for each of the eight destinations, and no other");
+  assert.deepStrictEqual(A.PRACTICE_VIEWS, {overview: "live", portfolio: "live", deals: "live", research: "live", strategy: "live", replay: "live", screener: "live", health: "live-only"});
+  for (const d of ["overview", "portfolio", "deals", "research", "strategy", "screener"]) assert.strictEqual(A.practiceNotice(d, "practice"), NOTICE_LIVE, d);
+  assert.strictEqual(A.practiceNotice("health", "practice"), NOTICE_LIVE_ONLY);
+  assert.strictEqual(A.practiceNotice("replay", "practice"), "", "Replay has no notice: the switch is hidden there");
+  for (const d of A.DESTINATIONS.map((x) => x.id)) for (const acc of ["live", undefined, null, "Practice"]) assert.strictEqual(A.practiceNotice(d, acc), "", d);
+  // the three kinds, on a map a later task would hold
+  const later = {overview: "mixed", deals: "live", health: "live-only", portfolio: "other", research: 5, replay: "live-only"};
+  assert.strictEqual(A.practiceNotice("overview", "practice", later), "", "a mixed page marks its own Live-only sections");
+  assert.strictEqual(A.practiceNotice("deals", "practice", later), NOTICE_LIVE);
+  assert.strictEqual(A.practiceNotice("health", "practice", later), NOTICE_LIVE_ONLY);
+  for (const d of ["portfolio", "research", "strategy", "replay", "gallery", "nope", "__proto__", "constructor"]) assert.strictEqual(A.practiceNotice(d, "practice", later), "", d);
+  assert.strictEqual(A.practiceNoticeHtml(NOTICE_LIVE), '<div class="practice-notice" role="status">' + NOTICE_LIVE + "</div>");
+  assert.strictEqual(A.practiceNoticeHtml(NOTICE_LIVE_ONLY), '<div class="practice-notice" role="status">' + NOTICE_LIVE_ONLY + "</div>");
+  for (const none of ["", null, undefined, 5, {}]) assert.strictEqual(A.practiceNoticeHtml(none), "", String(none));
+  assert.ok(!A.practiceNoticeHtml("<img src=x> & more").includes("<img"));
+  // the shell writes it once, and takes it away again
+  const cell = {n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }};
+  const paint = A.makePainter({notice: cell});
+  paint.notice(A.practiceNotice("deals", "practice")); paint.notice(A.practiceNotice("portfolio", "practice")); assert.strictEqual(cell.n, 1, "the same line is not announced again"); assert.ok(cell.v.includes(NOTICE_LIVE));
+  paint.notice(A.practiceNotice("health", "practice")); assert.strictEqual(cell.n, 2); assert.ok(cell.v.includes(NOTICE_LIVE_ONLY) && !cell.v.includes(NOTICE_LIVE));
+  paint.notice(A.practiceNotice("health", "live")); assert.strictEqual(cell.v, "");
+  assert.doesNotThrow(() => A.makePainter({}).notice(NOTICE_LIVE));
+});
+acheck("practice service: its one call is the practice account's state, read through the client's practice read, and it has nothing that sends", async () => {
+  const f = fakeFetch(reply(200, {page: "demo", account: {equity: 100000}})), svc = PracticeSvc.create(A_api().create({fetch: f}));
+  assert.deepStrictEqual(Object.keys(svc), ["state"]); assert.ok(Object.isFrozen(svc)); assert.deepStrictEqual(Object.keys(PracticeSvc).sort(), ["create", "state"]); assert.ok(Object.isFrozen(PracticeSvc));
+  assert.deepStrictEqual(await svc.state(), {page: "demo", account: {equity: 100000}});
+  assert.deepStrictEqual(f.calls.map((x) => [x.url, x.init.method, x.init.body]), [["/demo/api/state", "GET", undefined]]);
+  const calls = [], fake = {practiceGet: (p) => { calls.push(["practiceGet", p]); return Promise.resolve({}); }, get: (p) => { calls.push(["get", p]); return Promise.resolve({}); }, practicePost: (p) => { calls.push(["practicePost", p]); return Promise.resolve({}); }};
+  await PracticeSvc.create(fake).state("/api/other", {x: 1}); assert.deepStrictEqual(calls, [["practiceGet", "/api/state"]], "no argument reaches the address");
+  const g = fakeFetch(reply(500, {error: "the practice account could not be read"}));
+  await assert.rejects(PracticeSvc.create(A_api().create({fetch: g})).state(), (e) => e.status === 500 && e.message === "the practice account could not be read"); assert.strictEqual(g.calls.length, 1, "one call, no retry");
+});
+acheck("practice state: it is asked only while Practice is the account shown, through the practice service; in Live and on Replay nothing is requested", async () => {
+  const f = fakeFetch(reply(200, {page: "demo"})), svc = PracticeSvc.create(A_api().create({fetch: f}));
+  let acc = "live", t = 1000;
+  const ps = A.makePracticeState({load: () => svc.state(), now: () => t, account: () => acc});
+  const off = await ps.read(); assert.deepStrictEqual(off, {ok: false, status: 0, message: "The practice account is not the one shown.", notAsked: true});
+  await ps.read({fresh: true}); await ps.read({maxAgeMs: 60000}); await assert.rejects(ps.data(), (e) => e.status === 0);
+  assert.strictEqual(f.calls.length, 0, "Live: no request at all");
+  acc = "practice";
+  const on = await ps.read(); assert.strictEqual(on.ok, true); assert.deepStrictEqual(on.data, {page: "demo"});
+  assert.deepStrictEqual(f.calls.map((x) => x.url), ["/demo/api/state"]);
+  assert.deepStrictEqual(await ps.data({maxAgeMs: 60000}), {page: "demo"}); assert.strictEqual(f.calls.length, 1, "a young answer is shared, as with the Live read");
+  const two = await Promise.all([ps.read(), ps.read()]); assert.strictEqual(f.calls.length, 2, "two callers share one read"); assert.strictEqual(two[0].seq, two[1].seq);
+  two[0].data.page = "changed"; assert.strictEqual(two[1].data.page, "demo", "each caller has its own copy");
+  acc = "live"; await ps.read({maxAgeMs: 60000}); assert.strictEqual(f.calls.length, 2, "back in Live: the kept answer is not served and nothing is asked");
+  // the real shell, before any address is read and on Replay: Live, so its own practice read asks nothing
+  try {
+    assert.strictEqual(A.account(), "live"); assert.strictEqual((await A.practiceState()).notAsked, true); await assert.rejects(A.practiceStateData(), (e) => e.status === 0);
+    A.applyAddress("#replay?account=practice"); assert.strictEqual((await A.practiceState({fresh: true})).notAsked, true);
+  } finally { A.applyAddress("#overview"); Address_.keep(null); }
+  const app = require("fs").readFileSync(path.join(A_DIR, "app.js"), "utf8");
+  assert.strictEqual(app.split('var Practice = lib("PracticeService", "./services/practice-service.js");').length - 1, 1);
+  assert.strictEqual(app.split("makePracticeState({load: function () { return Practice.state(); }, now: shellClock, account: currentAccount})").length - 1, 1, "the shell's own practice read is the service's state call");
+  assert.strictEqual(app.split("Practice.").length - 1, 1, "and the shell asks the practice service for nothing else");
+});
+acheck("practice state: it is forgotten when the account changes, and an answer that lands after the change is not handed on", async () => {
+  let acc = "practice", n = 0; const waiting = [];
+  const ps = A.makePracticeState({load: () => { n++; return new Promise((res) => waiting.push(res)); }, now: () => 1000, account: () => acc});
+  const first = ps.read(); await Promise.resolve(); assert.strictEqual(n, 1);
+  acc = "live"; ps.forget(); waiting[0]({cash: 1});
+  assert.strictEqual((await first).notAsked, true, "the answer began in Practice and landed in Live");
+  acc = "practice"; const second = ps.read({maxAgeMs: 60000}); await Promise.resolve(); assert.strictEqual(n, 2, "nothing from before the change is kept"); waiting[1]({cash: 2});
+  assert.deepStrictEqual((await second).data, {cash: 2});
+  const third = ps.read(); await Promise.resolve(); ps.forget(); waiting[2]({cash: 3}); assert.strictEqual((await third).notAsked, true, "forgotten while still Practice (a stop): not handed on either");
+  assert.deepStrictEqual((await (async () => { const p = ps.read({maxAgeMs: 60000}); await Promise.resolve(); waiting[3]({cash: 4}); return p; })()).data, {cash: 4});
+  // the shell forgets it when the address changes the account, and not when only the page changes
+  const app = require("fs").readFileSync(path.join(A_DIR, "app.js"), "utf8");
+  assert.ok(app.includes("if (changed) practice.forget();") && app.includes("forgetAlso: forgetPracticeState"), "forgotten on an account change, and on a stop");
+});
+acheck("mode in Practice: the badge and its sentence come from the Live state alone; a practice state that says real orders are off changes nothing, and the PRACTICE badge sits beside it", async () => {
+  const live = {now: "2026-12-14T09:00:00+00:00", page: "live", halt: null, settings: {real_orders_persisted: true, auto_trade_persisted: true, auto_trade_mixed: false}};
+  const demo = {now: "2026-12-14T09:00:00+00:00", page: "demo", halt: null, settings: {real_orders_persisted: false, auto_trade_persisted: false, auto_trade_mixed: false}, account: {paper: true}};
+  const asked = [];
+  const shared = A.makeSharedState({load: () => { asked.push("/api/state"); return Promise.resolve(live); }, now: () => 1000});
+  const practice = A.makePracticeState({load: () => { asked.push("practice state"); return Promise.resolve(demo); }, now: () => 1000, account: () => "practice"});
+  const core = A.makeHeaderCore({shared, getJson: (p) => { asked.push(p); return Promise.resolve(p === "/api/approvals" ? {on: false} : {market_open: true}); },
+    post: () => Promise.reject(new Error("no send")), confirm: () => Promise.resolve(false), toast: () => {}, clock: () => 1000, changed: () => {}});
+  assert.deepStrictEqual((await practice.read()).data.settings, demo.settings);   // the practice state is there, and says no real orders
+  await core.refresher.refresh();
+  assert.deepStrictEqual(core.view().mode, {badge: "auto", text: "Real orders: the agent places them itself"});
+  assert.deepStrictEqual(asked, ["practice state", "/api/state", "/api/approvals", "/api/freshness"], "the header read the Live state and never the practice one");
+  const cell = () => ({n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }});
+  const els = {mode: cell(), context: cell(), notice: cell(), banner: cell(), asof: {textContent: ""}, stop: {disabled: true, textContent: ""}};
+  const paint = A.makePainter(els);
+  paint(core.view(), core.busy(), core.market()); paint.context(A.contextFor("overview", null, "practice")); paint.notice(A.practiceNotice("overview", "practice"));
+  assert.ok(els.mode.v.includes("Real orders: the agent places them itself") && els.mode.v.includes('data-badge="auto"'), els.mode.v);
+  assert.strictEqual(els.mode.v, ModeBanner.html({badge: "auto", text: "Real orders: the agent places them itself"}), "exactly the badge Live shows");
+  assert.strictEqual(els.context.v, '<span class="chip context-badge" data-context="practice">PRACTICE · practice money only</span>');
+  assert.ok(!els.mode.v.includes("PRACTICE") && !els.context.v.includes("mode-banner"), "two separate badges");
+  assert.deepStrictEqual([els.stop.disabled, els.stop.textContent], [false, "Stop"], "Stop is as reachable as in Live");
+  assert.ok(!/Paper trading only|Recommendations only|no orders/i.test(els.mode.v + els.context.v + els.notice.v));
+  // the practice state alone would have read as "no orders": that is exactly what the header must never show for it
+  assert.strictEqual(A.interpret({ok: true, value: demo}, {ok: true, value: {on: false}}).mode.badge, "recommend");
+  // a stop forgets the practice read too
+  let also = 0; const c2 = A.makeHeaderCore({shared, getJson: () => Promise.resolve({on: false}), post: () => Promise.resolve({ok: true}), confirm: () => Promise.resolve(true), toast: () => {}, clock: () => 1000, changed: () => {}, forgetAlso: () => { also++; }});
+  assert.strictEqual(await c2.stop(), "stopped"); assert.strictEqual(also, 1);
+});
+check("account: nothing about the choice is written to the browser: no storage, no cookie, in the shell, the address script or the practice service", () => {
+  const fs = require("fs");
+  for (const rel of ["app.js", "state/address.js", "services/practice-service.js"]) assert.ok(!/localStorage|sessionStorage|document\.cookie|indexedDB|\bcaches\b|window\.name/.test(fs.readFileSync(path.join(A_DIR, rel), "utf8")), rel);
+  // run it: a press, an address read and a practice read with storage that fails the check if it is touched
+  const trap = new Proxy({}, {get() { throw new Error("storage was touched"); }, set() { throw new Error("storage was written"); }});
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage"), before2 = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "localStorage", {configurable: true, get() { return trap; }}); Object.defineProperty(globalThis, "sessionStorage", {configurable: true, get() { return trap; }});
+  try {
+    const r = switchRig("#deals?view=all"); r.buttons[1].on.click(); r.sw.paint("deals", "practice"); r.buttons[0].on.click();
+    assert.deepStrictEqual(r.went, ["#deals?account=practice&view=all", "#deals?view=all"]);
+    A.applyAddress("#deals?account=practice"); assert.strictEqual(A.account(), "practice"); A.applyAddress("#deals"); assert.strictEqual(A.account(), "live");
+  } finally {
+    A.applyAddress("#overview"); Address_.keep(null);
+    if (before) Object.defineProperty(globalThis, "localStorage", before); else delete globalThis.localStorage;
+    if (before2) Object.defineProperty(globalThis, "sessionStorage", before2); else delete globalThis.sessionStorage;
+  }
+});
+check("shell: the practice service loads after the client and the settings service, before the state scripts and the shell, once", () => {
+  const html = require("fs").readFileSync(path.join(A_DIR, "index.html"), "utf8"), at = (n) => { const i = html.indexOf('/next/static/' + n + '"'); assert.ok(i > 0, n); return i; };
+  const order = ["components/format.js", "services/service-util.js", "services/api-client.js", "services/settings-service.js", "services/practice-service.js", "state/loader.js", "state/address.js", "app.js", "pages/gallery.js"];
+  const pos = order.map(at); assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b)); assert.strictEqual(html.split("/practice-service.js\"").length - 1, 1);
+});
+check("source scan: the practice service is written in the hard form, with one registration block, one read and nothing that sends", () => {
+  const files = nextFiles(), svc = files[PRACTICE_SERVICE];
+  assert.ok(typeof svc === "string" && HARD_SERVICE.test(PRACTICE_SERVICE));
+  const [outside, inside, bad] = screenerBlock(PRACTICE_SERVICE, svc);
+  assert.deepStrictEqual(bad, []); assert.ok(inside.includes("function link(name, nodePath)") && inside.includes("function publish(name, api)"));
+  assert.ok(!/\bwindow\b|\bdocument\b|\bIDEV\b|\bglobalThis\b|\bself\b|\brequire\b|\bmodule\b/.test(outside), "outside the block it never names the window");
+  assert.deepStrictEqual(svc.match(/\bApi\s*\.\s*\w+/g), ["Api.practiceGet"]); assert.strictEqual(svc.split('Api.practiceGet("/api/state")').length - 1, 1);
+  assert.ok(!svc.includes("practicePost") && !/\bpost\b/i.test(svc.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")), "no sending call yet");
+  for (const bad of ["var a = arguments;", "var k = Object.keys(Api);", "var f = [Api].filter(function (x) { return x; });", "function f(...a) {}"]) assert.notDeepStrictEqual(postProblems(Object.assign({}, files, {[PRACTICE_SERVICE]: svc + "\n" + bad + "\n"})), [], bad);
+  for (const bad of ['Api.practiceGet("/api/" + what);', "var read = Api.practiceGet;", 'Api.get("/api/state");var p = "/api/order";', 'Api.practicePost("/api/dismiss", {});']) assert.notDeepStrictEqual(postProblems(Object.assign({}, files, {[PRACTICE_SERVICE]: svc + "\n" + bad + "\n"})), [], bad);
 });
 
 const HARD_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "hard_scan_cases.json"), "utf8"));
