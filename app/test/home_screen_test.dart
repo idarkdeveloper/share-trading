@@ -9,7 +9,8 @@ import 'helpers.dart';
 Future<AppServices> _open(
   WidgetTester t,
   Map<String, (int, Object)> routes, {
-  Size size = const Size(390, 900),
+  // tall, because the Home list builds lazily and the lower sections must exist to be found
+  Size size = const Size(390, 2400),
   FakeServer? server,
 }) async {
   final srv = server ?? FakeServer(routes);
@@ -33,13 +34,14 @@ void main() {
     t,
   ) async {
     await _open(t, standardRoutes());
-    expect(find.text('Total value · Groww'), findsOneWidget);
+    expect(find.text('Portfolio value'), findsOneWidget);
+    expect(find.text('Groww'), findsOneWidget); // the source stays on the card
     expect(find.text('₹12,48,300'), findsOneWidget);
     expect(
-      find.text('▲ +₹8,420'),
+      find.text('▲ +₹8,420 (+0.68%) today'),
       findsOneWidget,
-    ); // today's change beside the total
-    expect(find.textContaining('Returns'), findsOneWidget);
+    ); // today's change, under the total
+    expect(find.text('Total return'), findsOneWidget);
     expect(
       find.textContaining(RegExp(r'Fresh · as of .*13:58 IST')),
       findsOneWidget,
@@ -69,7 +71,7 @@ void main() {
       find.text('No figures yet. The server writes them in market hours.'),
       findsOneWidget,
     );
-    expect(find.text('Total value · Groww'), findsNothing);
+    expect(find.text('Portfolio value'), findsNothing);
   });
 
   testWidgets(
@@ -89,7 +91,7 @@ void main() {
       await sv.loadAll();
       await t.pumpAndSettle();
       expect(find.byType(LinearProgressIndicator), findsNothing);
-      expect(find.text('Total value · Groww'), findsNothing);
+      expect(find.text('Portfolio value'), findsNothing);
     },
   );
 
@@ -121,10 +123,16 @@ void main() {
   });
 
   testWidgets('the banner appears only while an offer is open', (t) async {
-    await _open(t, standardRoutes());
+    // phone height on purpose: the approve screen is only checked for what is on its first screen
+    const phone = Size(390, 900);
+    await _open(t, standardRoutes(), size: phone);
     expect(find.textContaining('waiting for you'), findsNothing);
     await t.pumpWidget(const SizedBox());
-    await _open(t, standardRoutes(offers: sampleOffers(open: [sampleOffer()])));
+    await _open(
+      t,
+      standardRoutes(offers: sampleOffers(open: [sampleOffer()])),
+      size: phone,
+    );
     expect(find.text('1 order is waiting for you'), findsOneWidget);
     await t.tap(find.text('1 order is waiting for you'));
     await t.pumpAndSettle();
@@ -179,7 +187,10 @@ void main() {
     final srv = FakeServer(standardRoutes());
     await _open(t, const {}, server: srv);
     final before = Map<String, int>.from(srv.hits);
-    await t.drag(find.byType(ListView).first, const Offset(0, 400));
+    await t.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(0, 400),
+    );
     await t.pumpAndSettle();
     for (final path in [
       '/v1/mode',

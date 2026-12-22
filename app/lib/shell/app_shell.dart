@@ -7,6 +7,8 @@ import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
 import '../stop/stop_sheet.dart';
 import 'floating_dock.dart';
+import 'home_header.dart';
+import 'shell_nav.dart';
 import 'top_bar.dart';
 
 /// Ground, mode badge, the four screens and the floating dock. One blurred layer at most over another:
@@ -73,16 +75,29 @@ class _AppShellState extends State<AppShell> {
                 SafeArea(
                   child: Column(
                     children: [
-                      TopBar(
-                        badge: strAt(m, 'badge') ?? 'unknown',
-                        modeText: strAt(m, 'text') ?? 'Mode not known',
-                        onSearch: widget.onSearch,
-                        onStop: () => showStopSheet(context),
-                      ),
+                      // Home opens with a greeting and the mode in words; the other tabs keep the plain top bar
+                      if (_i == 0)
+                        HomeHeader(
+                          badge: strAt(m, 'badge') ?? 'unknown',
+                          modeText: strAt(m, 'text') ?? 'Mode not known',
+                          portfolio: sv.portfolio.state,
+                          onSearch: widget.onSearch,
+                          onStop: () => showStopSheet(context),
+                        )
+                      else
+                        TopBar(
+                          badge: strAt(m, 'badge') ?? 'unknown',
+                          modeText: strAt(m, 'text') ?? 'Mode not known',
+                          onSearch: widget.onSearch,
+                          onStop: () => showStopSheet(context),
+                        ),
                       Expanded(
-                        child: KeyedSubtree(
-                          key: ValueKey(_i),
-                          child: widget.pages[_i],
+                        child: ShellNavScope(
+                          select: (i) => setState(() => _i = i),
+                          child: KeyedSubtree(
+                            key: ValueKey(_i),
+                            child: widget.pages[_i],
+                          ),
                         ),
                       ),
                     ],
@@ -94,7 +109,8 @@ class _AppShellState extends State<AppShell> {
                   bottom: 12,
                   child: SafeArea(
                     top: false,
-                    child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: FloatingDock(
                         index: _i,
                         onSelect: (i) => setState(() => _i = i),
@@ -113,7 +129,7 @@ class _AppShellState extends State<AppShell> {
 }
 
 /// Space the last row needs so the dock never hides it.
-const dockClearance = 96.0;
+const dockClearance = 116.0;
 
 Widget screenTitle(String s) => Padding(
   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),

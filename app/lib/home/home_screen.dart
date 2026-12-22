@@ -1,20 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../approve/approve_screen.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
 import '../shell/app_shell.dart';
-import '../theme/format.dart';
+import '../shell/shell_nav.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/on_card.dart';
-import '../widgets/figure_text.dart';
 import '../widgets/store_view.dart';
-import 'holding_card.dart';
+import 'agent_status.dart';
+import 'day_summary.dart';
+import 'holding_tile.dart';
+import 'holdings_math.dart';
 import 'holdings_page.dart';
 import 'idea_row.dart';
+import 'market_strip.dart';
+import 'portfolio_card.dart';
 import 'watch_row.dart';
-import '../approve/approve_screen.dart';
 
 const _shown = 4;
 
@@ -36,6 +40,11 @@ class HomeScreen extends StatelessWidget {
         ]),
         builder: (context, _) {
           final p = sv.portfolio.state;
+          final holdings = rowsAt(p.data, 'holdings');
+          final recs = rowsAt(
+            sv.ideas.state.data,
+            'recommendations',
+          ).where((r) => r['dismissed'] != true).take(5).toList();
           final children = <Widget>[
             if (sv.portfolio.state.loading)
               const LinearProgressIndicator(minHeight: 2),
@@ -45,28 +54,40 @@ class HomeScreen extends StatelessWidget {
                 child: EmptyState(emptyText(p), icon: Icons.insights_outlined),
               )
             else ...[
-              _Total(state: p),
+              PortfolioCard(state: p, holdings: holdings),
+              MarketStrip(rowsAt(p.data, 'indices')),
+              _IdeasRow(count: recs.length),
               _Banner(offers: rowsAt(sv.offers.state.data, 'open')),
+              DaySummaryCard(
+                holdings: holdings,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => HoldingsPage(
+                      holdings: holdings,
+                      onOpenStock: onOpenStock,
+                      initialSort: HoldingSort.today,
+                    ),
+                  ),
+                ),
+              ),
               _WatchlistSection(
                 symbols: sv.watchlist.symbols,
                 onOpenStock: onOpenStock,
               ),
-              _Holdings(
-                holdings: rowsAt(p.data, 'holdings'),
-                onOpenStock: onOpenStock,
-              ),
-              _Ideas(
-                recs: rowsAt(sv.ideas.state.data, 'recommendations'),
-                holdings: rowsAt(p.data, 'holdings'),
-                onOpenStock: onOpenStock,
-              ),
+              _Holdings(holdings: holdings, onOpenStock: onOpenStock),
+              _Ideas(recs: recs, holdings: holdings, onOpenStock: onOpenStock),
+              const AgentStatusCard(),
             ],
             const SizedBox(height: dockClearance),
           ];
-          return ListView(
+          // One short page of a dozen cards: build all of it at once rather than lazily as you scroll
+          return SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            children: children,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
           );
         },
       ),
@@ -74,86 +95,80 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _Total extends StatelessWidget {
-  const _Total({required this.state});
-  final dynamic state;
+/// "2 ideas to review": a one-line nudge that jumps to the Ideas tab. Drawn only when there is something to review.
+class _IdeasRow extends StatelessWidget {
+  const _IdeasRow({required this.count});
+  final int count;
 
   @override
   Widget build(BuildContext context) {
-    final d = state.data as Json;
-    final day = formatSigned(numAt(d, 'day_change'));
-    final dayPct = formatSigned(numAt(d, 'day_change_pct'), percent: true);
-    final pl = formatSigned(numAt(d, 'pl'));
-    final plPct = formatSigned(numAt(d, 'pl_pct'), percent: true);
-    final err = strAt(d, 'error');
-    return Glass(
-      dense: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Total value · Groww',
-            style: TextStyle(fontSize: 12, color: Tokens.muted),
-          ),
-          freshnessOf(state),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                flex: 3,
-                child: FigureText(
-                  numAt(d, 'value') == null
-                      ? null
-                      : formatInr(numAt(d, 'value')),
-                  size: 38,
-                  bold: true,
+    if (count == 0) return const SizedBox.shrink();
+    final nav = ShellNavScope.maybeOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Semantics(
+        container: true,
+        button: nav != null,
+        label: '$count ${count == 1 ? 'idea' : 'ideas'} to review',
+        child: ExcludeSemantics(
+          child: Glass(
+            padding: EdgeInsets.zero,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(Tokens.radius),
+                onTap: nav == null ? null : () => nav.select(1),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 56),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.fact_check_outlined,
+                          size: 26,
+                          color: Tokens.accentText,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            '$count ${count == 1 ? 'idea' : 'ideas'} to review',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: Tokens.text,
+                            ),
+                          ),
+                        ),
+                        if (nav != null)
+                          const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Review',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: Tokens.accentText,
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: Tokens.accentText,
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: FigureText(
-                  day.text,
-                  size: 16,
-                  bold: true,
-                  color: toneColor(day.tone),
-                  align: Alignment.centerRight,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _line('Returns', '${pl.text}  (${plPct.text})', toneColor(pl.tone)),
-          _line('Today', '${day.text}  (${dayPct.text})', toneColor(day.tone)),
-          if (err != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                err,
-                style: const TextStyle(fontSize: 12, color: Tokens.warning),
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
-
-  Widget _line(String label, String value, Color c) => Padding(
-    padding: const EdgeInsets.only(top: 2),
-    child: Row(
-      children: [
-        SizedBox(
-          width: 64,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Tokens.muted),
-          ),
-        ),
-        Expanded(child: FigureText(value, size: 14, color: c)),
-      ],
-    ),
-  );
 }
 
 class _Banner extends StatelessWidget {
@@ -221,15 +236,15 @@ class _Holdings extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 16, bottom: 8),
+          padding: const EdgeInsets.only(top: 20, bottom: 10),
           child: Row(
             children: [
               const Expanded(
                 child: Text(
                   'Holdings',
                   style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
                     color: Tokens.text,
                   ),
                 ),
@@ -244,9 +259,23 @@ class _Holdings extends StatelessWidget {
                       ),
                     ),
                   ),
-                  child: Text(
-                    'View all ${holdings.length}',
-                    style: const TextStyle(color: Tokens.text),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'View all ${holdings.length}',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Tokens.accentText,
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: Tokens.accentText,
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -260,27 +289,15 @@ class _Holdings extends StatelessWidget {
             ),
           )
         else
-          LayoutBuilder(
-            builder: (context, c) {
-              final w = (c.maxWidth - 12) / 2;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final h in shown)
-                    SizedBox(
-                      width: w,
-                      child: HoldingCard(
-                        h,
-                        onTap: strAt(h, 'symbol') == null
-                            ? null
-                            : () => onOpenStock(strAt(h, 'symbol')!),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
+          for (var i = 0; i < shown.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            HoldingTile(
+              shown[i],
+              onOpen: strAt(shown[i], 'symbol') == null
+                  ? null
+                  : () => onOpenStock(strAt(shown[i], 'symbol')!),
+            ),
+          ],
       ],
     );
   }
@@ -298,17 +315,17 @@ class _Ideas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final live = recs.where((r) => r['dismissed'] != true).take(5).toList();
+    final live = recs.take(3).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Padding(
-          padding: EdgeInsets.only(top: 20, bottom: 4),
+          padding: EdgeInsets.only(top: 20, bottom: 8),
           child: Text(
             'Claude recommends',
             style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
               color: Tokens.text,
             ),
           ),

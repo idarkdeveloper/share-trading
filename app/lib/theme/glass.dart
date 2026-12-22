@@ -71,13 +71,14 @@ class AppGround extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                // one static wash, brightest at the top and gone by about 60% of the screen height
+                // one static wash: brightest rose at the top, easing into deep plum that holds to the bottom edge
                 colors: [
                   Tokens.glowTop,
                   Tokens.glowMid,
-                  Tokens.glowMid.withAlpha(0),
+                  Tokens.wash,
+                  Tokens.wash.withValues(alpha: 0.22),
                 ],
-                stops: const [0, 0.3, 0.6],
+                stops: const [0, 0.28, 0.6, 1],
               ),
             ),
           ),

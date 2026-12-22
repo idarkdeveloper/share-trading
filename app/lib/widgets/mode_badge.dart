@@ -11,8 +11,11 @@ class ModeBadge extends StatelessWidget {
   final String text;
 
   bool get stopped => badge == 'stopped';
-  Color get color =>
-      (badge == 'auto' || stopped) ? Tokens.loss : Tokens.warning;
+  Color get color => colorFor(badge);
+
+  /// The colour that goes with a server badge (also used by the Home header's status dot, which always has words beside it).
+  static Color colorFor(String badge) =>
+      (badge == 'auto' || badge == 'stopped') ? Tokens.loss : Tokens.warning;
 
   @override
   Widget build(BuildContext context) => Semantics(

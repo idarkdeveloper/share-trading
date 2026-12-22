@@ -11,6 +11,10 @@ class Tokens {
   static const Color ground = Color(0xFF0B0A0D);
   static const Color glowTop = Color.fromRGBO(214, 128, 140, 0.60);
   static const Color glowMid = Color.fromRGBO(122, 62, 92, 0.40);
+
+  /// The deep plum the glow settles into over the lower half of the screen (the owner's mockup, 2026-12-22). It is fainter
+  /// than [glowMid], so it can only be darker than the lightest ground theme_test.dart already checks text against.
+  static const Color wash = Color.fromRGBO(98, 38, 70, 0.30);
   static const Color glass = Color.fromRGBO(38, 30, 38, 0.62);
   static const Color glassDense = Color.fromRGBO(20, 16, 20, 0.86);
   static const Color edge = Color.fromRGBO(255, 225, 232, 0.18);

@@ -16,7 +16,8 @@ const dockItems = [
   _Item('More', Icons.more_horiz_rounded),
 ];
 
-/// The floating bar: Home, Ideas, Practice, More. The active item shows its name; the others are labelled icons.
+/// The floating bar: Home, Ideas, Practice, More, each with its name under its icon (an icon alone is guesswork). The
+/// active one sits on a rose pill. It spans the width it is given, in four equal slots.
 class FloatingDock extends StatelessWidget {
   const FloatingDock({
     super.key,
@@ -28,13 +29,16 @@ class FloatingDock extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final int ideasCount;
 
+  static const double _slotRadius = 22;
+
   @override
   Widget build(BuildContext context) => Glass(
-    radius: 999,
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    radius: 28,
+    padding: const EdgeInsets.all(8),
     child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [for (var i = 0; i < dockItems.length; i++) _button(i)],
+      children: [
+        for (var i = 0; i < dockItems.length; i++) Expanded(child: _button(i)),
+      ],
     ),
   );
 
@@ -42,51 +46,49 @@ class FloatingDock extends StatelessWidget {
     final item = dockItems[i], active = i == index;
     final count = (i == 1 && ideasCount > 0) ? ideasCount : 0;
     final label = count > 0 ? '${item.label}, $count waiting' : item.label;
+    final ink = active ? Tokens.onAction : Tokens.muted;
     return Semantics(
       button: true,
       selected: active,
       label: label,
       child: ExcludeSemantics(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: () => onSelect(i),
-          child: Container(
-            constraints: const BoxConstraints(
-              minWidth: Tokens.minTouch,
-              minHeight: Tokens.minTouch,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: active
-                ? BoxDecoration(
-                    color: Tokens.action,
-                    borderRadius: BorderRadius.circular(999),
-                  )
-                : null,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Badge(
-                  isLabelVisible: count > 0,
-                  label: Text('$count'),
-                  child: Icon(
-                    item.icon,
-                    size: 22,
-                    color: active ? Tokens.onAction : Tokens.muted,
-                  ),
-                ),
-                if (active) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    item.label,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: Tokens.onAction,
+        // the Material is the pill itself, so the ripple is drawn on top of it
+        child: Material(
+          color: active ? Tokens.action : Colors.transparent,
+          borderRadius: BorderRadius.circular(_slotRadius),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(_slotRadius),
+            onTap: () => onSelect(i),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: 60,
+                minWidth: Tokens.minTouch,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Badge(
+                      isLabelVisible: count > 0,
+                      label: Text('$count'),
+                      child: Icon(item.icon, size: 24, color: ink),
                     ),
-                  ),
-                ],
-              ],
+                    const SizedBox(height: 4),
+                    Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

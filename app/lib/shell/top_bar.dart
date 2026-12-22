@@ -31,14 +31,18 @@ class TopBar extends StatelessWidget {
           ),
         ),
         if (onSearch != null)
-          IconButton(
-            tooltip: 'Search',
-            constraints: const BoxConstraints(
-              minWidth: Tokens.minTouch,
-              minHeight: Tokens.minTouch,
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: IconButton(
+              tooltip: 'Search',
+              style: IconButton.styleFrom(
+                backgroundColor: Tokens.glassDense,
+                fixedSize: const Size(Tokens.minTouch, Tokens.minTouch),
+                side: BorderSide(color: Tokens.accent.withValues(alpha: 0.55)),
+              ),
+              onPressed: onSearch,
+              icon: const Icon(Icons.search_rounded, color: Tokens.text),
             ),
-            onPressed: onSearch,
-            icon: const Icon(Icons.search_rounded, color: Tokens.text),
           ),
         if (onStop != null) StopChip(onTap: onStop!),
       ],

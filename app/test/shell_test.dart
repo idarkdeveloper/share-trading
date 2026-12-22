@@ -45,11 +45,10 @@ void main() {
       for (final l in labels) {
         expect(find.bySemanticsLabel(l), findsWidgets, reason: l);
       }
-      expect(
-        find.text('Home'),
-        findsOneWidget,
-      ); // only the active item shows its name
-      expect(find.text('Ideas'), findsNothing);
+      // every destination shows its name under its icon (an icon alone is guesswork)
+      for (final l in labels) {
+        expect(find.text(l), findsOneWidget, reason: l);
+      }
       expect(find.textContaining('Approve'), findsNothing);
       expect(find.bySemanticsLabel(RegExp('Approve')), findsNothing);
       await t.tap(find.bySemanticsLabel('Practice'));

@@ -77,6 +77,14 @@ class AppServices {
     staleAfter: staleAfter ?? const Duration(minutes: 15),
   );
 
+  final Map<String, ViewStore> _history = {};
+
+  /// The portfolio's end-of-day values for one range (the server's names: 1m, 3m, 1y, all).
+  ViewStore history(String range) => _history.putIfAbsent(
+    range,
+    () => _store('/v1/history', query: {'range': range}),
+  );
+
   ViewStore stock(String symbol) => _stocks.putIfAbsent(
     symbol,
     () => _store('/v1/stock', query: {'symbol': symbol}),
