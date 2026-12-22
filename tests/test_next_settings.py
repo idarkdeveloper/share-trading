@@ -193,7 +193,7 @@ def test_every_answer_is_the_real_handlers_own_status_and_body():
     assert s["enable_ok"]["body"] == {"live_enabled": True, "mode": "live"} and s["budget_raise_ok"]["body"]["applied"] is False and s["budget_raise_ok"]["body"]["effective_at"] == "2026-12-15T11:10:00+05:30"
     assert "OSError" in s["save_warning"]["body"]["warning"] and s["save_warning"]["body"]["ok"] is True
     assert s["preview_morning"]["body"]["text"].startswith("Today: what to buy and what to watch, Tue 15 Dec 2026") and "Unavailable" in s["preview_morning"]["body"]["text"]
-    assert s["run_running"]["body"] == {"started": False, "running": True} and s["forget_ok"]["body"] == {"ok": True, "removed": ["state.json"]}
+    assert s["run_running"]["body"] == {"started": False, "running": True} and s["forget_ok"]["body"] == {"ok": True, "removed": ["seen deals", "recommendations", "past runs", "Live account curve"]}
     assert "<img src=x onerror=alert(1)>" in s["save_halted_hostile"]["body"]["error"]
 
 
