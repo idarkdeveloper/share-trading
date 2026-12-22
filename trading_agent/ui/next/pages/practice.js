@@ -181,7 +181,8 @@
       // the totals of the open positions: the engine's own figures, or Not available with its reason; left out when the engine sends none at all (an older engine)
       v.stats.forEach(function (s) {
         if (s.key === "total" || (s.supplied !== true && s.unavailable !== true)) return;
-        tiles += Metric.html({label: s.label, value: s.value + (s.supplied === true && typeof s.pct === "string" && s.pct !== F.NA ? " (" + s.pct + ")" : ""), sub: s.sub, tone: s.tone});
+        var pct = s.supplied === true && typeof s.pct === "string" && s.pct !== F.NA ? s.pct : null;   // the engine's own percentage; MetricCard escapes the whole value
+        tiles += Metric.html({label: s.label, value: pct === null ? s.value : s.value + " (" + pct + ")", sub: s.sub, tone: s.tone});
       });
       var tax = v.tax === null ? "" : '<div class="pr-tax"><p><span class="pr-tax-title">' + esc(v.tax.title) + " (" + esc(v.tax.year) + "):</span> " + esc(v.tax.text) +
         (v.tax.leftOut ? " " + esc(v.tax.leftOut) : "") + '</p><p class="pr-fine">' + esc(v.tax.disclaimer) + "</p></div>";
