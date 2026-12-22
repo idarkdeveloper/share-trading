@@ -1530,6 +1530,136 @@ check("clock: the overview's market chip, the portfolio's news and reports and t
   assert.ok(news.includes(want) && !/Fresh · as of \d+ \w+ 20\d\d,/.test(news), "the news freshness is made from the page's clock: " + want); r.page.leave();
 });
 
+// ==== the Overview in the Practice context (stage 9b, part 1, task 7) ==========================================================================================================
+// The real page over the document model (tests/next_context_rigs.js); the practice account is read through the real practice service and shell client over a fake `fetch`.
+const CTX = require("./next_context_rigs.js");
+const CTX_BASE = JSON.parse(fs.readFileSync(path.join(__dirname, "next_context_live_baseline.json"), "utf8"));
+const ctxOnly = (prefix) => Object.fromEntries(Object.entries(CTX_BASE).filter(([k]) => k.indexOf(prefix + "-") === 0));
+const PSTATE = fx("practice-state");
+const rupees = (text) => text.match(/₹[\d,]+(?:\.\d+)?/g) || [];
+async function ovPractice(fixtureName, o) {
+  const kit = CTX.practiceKit(dir, o), r = CTX.overviewRig(dir, fixtureName || "overview-live", {account: kit.account, practiceState: kit.practiceState});
+  r.kit = kit; r.slot = (name) => r.root.querySelector('[data-slot="' + name + '"]');
+  r.tiles = () => r.slot("tiles").querySelectorAll(".metric").map((t) => [t.querySelector(".metric-label").textContent, t.querySelector(".metric-value").textContent, (t.querySelector(".metric-sub") || {textContent: ""}).textContent]);
+  await r.page.render(r.root); await CTX.settle();
+  return r;
+}
+check("overview, Live: the markup for every fixture is byte for byte what it was before the Practice context was added, with and without the new parts handed in", async () => {
+  assert.deepStrictEqual(Object.keys(ctxOnly("overview")), ["overview-live", "overview-saved", "overview-unlinked"]);
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, undefined, "overview"), ctxOnly("overview"));
+  const never = () => { throw new Error("the practice account was read in Live"); };
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "live", practiceState: never}, "overview"), ctxOnly("overview"));
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "Practice", practiceState: never}, "overview"), ctxOnly("overview"), "only the exact word is Practice");
+});
+check("overview, Practice: the money tiles are the practice account's own fields, each labelled practice; the real account's value, profit or loss, cash and holdings tiles are not drawn", async () => {
+  const r = await ovPractice(), a = PSTATE.full.account, perf = PSTATE.full.performance;
+  assert.deepStrictEqual(r.tiles(), [
+    ["Practice account", Format.inr(a.equity), "Practice money, not real"], ["Practice cash", Format.inr(a.cash), "Practice money, not real"],
+    ["Practice profit or loss", Format.signed(perf.pnl, "inr").text, Format.signed(perf.pnl_pct, "percent").text + " since start, charges included"],
+    ["Practice positions", String(PSTATE.full.positions.length), "Practice money, not real"], ["Deals to analyse", "2", "Inputs to research"]]);
+  assert.deepStrictEqual(r.tiles().slice(0, 3).map((t) => t[1]), ["₹1,02,204.77", "₹94,505.77", "▲ +₹884.77"]);
+  // every tile that shows money says Practice in its own label
+  for (const t of r.slot("tiles").querySelectorAll(".metric")) if (/₹/.test(t.textContent)) assert.ok(/^Practice /.test(t.querySelector(".metric-label").textContent), t.textContent);
+  assert.strictEqual(r.slot("headline").textContent, "Practice account. Read at 11:00 IST. Practice account only; Groww is never touched.");
+  // nothing of the real account's money is in the tiles or the line: the fixture's Live figures are ₹24,800 (value), ₹200 (loss), ₹50,000 (cash) and ₹10,00,000 (the Live state's own account)
+  const top = r.slot("tiles").textContent + r.slot("headline").textContent;
+  for (const live of ["24,800", "₹200", "50,000", "10,00,000", "Portfolio value", "Read from Groww", "on holdings with a price"]) assert.ok(!top.includes(live), live);
+  assert.strictEqual(r.root.querySelector(".ov-page").getAttribute("data-account"), "practice");
+  const note = r.root.querySelector(".practice-notice").textContent;
+  assert.ok(note.includes("the tiles show the practice account") && note.includes("Portfolio performance is Live only") && note.includes("the same in Live and Practice"), note);
+  assert.ok(!/Paper trading only/i.test(r.root.textContent));
+});
+check("overview, Practice: no figure is a sum or a comparison of the two accounts: every rupee amount on the page is one field of one account, and the tiles hold only practice fields", async () => {
+  const r = await ovPractice(), p = PSTATE.full, live = r.fixture;
+  const practiceFields = [p.account.equity, p.account.cash, p.performance.pnl].map((v) => Format.inr(Math.abs(v)));
+  for (const amount of rupees(r.slot("tiles").textContent + r.slot("headline").textContent)) assert.ok(practiceFields.includes(amount), amount + " is not a field of the practice state");
+  // the sums and differences a mixing page would show appear nowhere
+  const mixes = [];
+  for (const x of [p.account.equity, p.account.cash, p.performance.pnl]) for (const y of [live.holdings.value, live.holdings.pl, live.holdings.cash, live.state.account.equity, live.state.account.cash]) if (typeof y === "number") mixes.push(x + y, x - y, y - x);
+  const all = r.root.textContent.replace(/<wbr>/g, "");
+  for (const m of mixes) assert.ok(!all.includes(Format.inr(Math.abs(m))), "a figure mixing the two accounts is shown: " + m);
+  assert.ok(!/total of both|both accounts|Live and practice together|combined/i.test(all));
+  // no tile, row or sentence holds a practice figure beside a Live one: the practice figures live in the tiles alone
+  for (const name of ["needs", "chart", "regime", "investors", "latest", "status", "since"]) for (const f of practiceFields) assert.ok(!r.slot(name).textContent.includes(f), name + " repeats a practice figure");
+});
+check("overview, Practice: Portfolio performance says Live only in its heading; a chip about the real account says Live account and leads to the Live view; the shared sections are drawn exactly as in Live", async () => {
+  const r = await ovPractice(), liveRig = CTX.overviewRig(dir, "overview-live"); await liveRig.page.render(liveRig.root); await CTX.settle();
+  const slotOf = (rig, name) => rig.root.querySelector('[data-slot="' + name + '"]');
+  assert.strictEqual(r.slot("chart").querySelector("h2").textContent, "Portfolio performance · Live only");
+  assert.strictEqual(slotOf(liveRig, "chart").querySelector("h2").textContent, "Portfolio performance");
+  for (const shared of ["regime", "investors", "latest", "status"]) assert.strictEqual(r.slot(shared).innerHTML, slotOf(liveRig, shared).innerHTML, shared + " is the same in both accounts");
+  assert.deepStrictEqual(r.slot("needs").querySelectorAll("a.ov-chip").map((c) => [c.textContent, c.getAttribute("href")]), [
+    ["1 recommendation to look at →", "#research"], ["Live account: 1 holding is down 10% or more →", "#portfolio?account=live"],
+    ["Live account: 1 order is waiting for your approval →", "#deals?account=live"], ["1 data source needs you →", "#health"]]);
+  assert.deepStrictEqual(slotOf(liveRig, "needs").querySelectorAll("a.ov-chip").map((c) => c.getAttribute("href")), ["#research", "#portfolio", "#deals", "#health"]);
+  // the shell leaves a link that names an account as it is written, so the chip really opens the Live view
+  const App = require(path.join(dir, "app.js"));
+  assert.strictEqual(App.carriedHash("#deals?account=live", "practice"), null); assert.strictEqual(App.accountFor("#deals?account=live"), "live");
+  assert.strictEqual(App.carriedHash("#research", "practice"), "#research?account=practice");
+  liveRig.page.leave(); r.page.leave();
+});
+check("overview, Practice: 'practice stops hit' counts the practice account's own stop sales, not the Live state's list", async () => {
+  const r = await ovPractice();   // the Live fixture's state has no stop fills; the practice state has one, after the last visit
+  assert.ok(r.slot("since").textContent.includes("1 practice stop hit"), r.slot("since").textContent);
+  const liveRig = CTX.overviewRig(dir, "overview-live"); await liveRig.page.render(liveRig.root); await CTX.settle();
+  assert.ok(!liveRig.root.querySelector('[data-slot="since"]').textContent.includes("practice stop"));
+  // the model: the Live state's own list is left out, a practice state that did not load counts none, and the Live result is not changed
+  const liveState = {ok: true, data: {stop_fills: [{at: "2026-12-15T04:00:00+00:00"}, {at: "2026-12-15T04:10:00+00:00"}], now: "x"}};
+  assert.deepStrictEqual(OverviewModel.withPracticeStops(liveState, {ok: true, data: {stop_fills: [{at: "a"}]}}).data.stop_fills, [{at: "a"}]);
+  assert.deepStrictEqual(OverviewModel.withPracticeStops(liveState, {ok: false, status: 0}).data.stop_fills, []);
+  assert.strictEqual(liveState.data.stop_fills.length, 2);
+  const failed = {ok: false, status: 500, message: "x"}; assert.strictEqual(OverviewModel.withPracticeStops(failed, {ok: true, data: {}}), failed);
+  liveRig.page.leave(); r.page.leave();
+});
+check("overview, Practice: the page asks the practice side for its state once and the Live side for reads only; nothing is sent, and no request goes to a Live sending address", async () => {
+  const r = await ovPractice();
+  assert.deepStrictEqual(r.kit.calls, [{method: "GET", url: "/demo/api/state"}]);
+  assert.deepStrictEqual(r.calls.slice().sort(), ["approvals", "equity", "freshness", "health", "holdings", "integration", "regime", "state"], "the page's own services are all reads");
+  assert.strictEqual(r.root.querySelectorAll("button").filter((b) => !["regime-refresh", "mark-seen"].includes(b.getAttribute("data-action")) && !b.hasAttribute("data-retry")).length, 0, "no control but the two reads the page has in Live");
+  r.page.leave();
+});
+check("overview, Practice: a practice state that does not load shows no practice figure and no Live one in its place; the retry asks the practice side again", async () => {
+  const kit = CTX.practiceKit(dir); kit.st.status = 500;
+  const r = CTX.overviewRig(dir, "overview-live", {account: kit.account, practiceState: kit.practiceState}); await r.page.render(r.root); await CTX.settle();
+  const slot = (name) => r.root.querySelector('[data-slot="' + name + '"]');
+  const tiles = slot("tiles").querySelectorAll(".metric").map((t) => [t.querySelector(".metric-label").textContent, t.querySelector(".metric-value").textContent, t.querySelector(".metric-sub").textContent]);
+  assert.deepStrictEqual(tiles.slice(0, 4), ["Practice account", "Practice cash", "Practice profit or loss", "Practice positions"].map((l) => [l, "Not available", "Could not load the practice account"]));
+  assert.ok(!/₹/.test(slot("tiles").textContent), "no money at all: the real account's figures are never shown in their place");
+  assert.strictEqual(slot("headline").querySelector("h2").textContent, "Practice account"); assert.ok(slot("headline").querySelector('button[data-retry="ov-headline"]'));
+  kit.st.status = 200; slot("headline").querySelector("button[data-retry]").click(); await CTX.settle();
+  assert.strictEqual(kit.calls.filter((c) => c.url === "/demo/api/state").length, 2);
+  assert.ok(slot("tiles").textContent.includes("₹1,02,204.77") && slot("headline").textContent.includes("Practice account only; Groww is never touched."));
+  r.page.leave();
+});
+check("overview, Practice: an account the engine does not mark as the practice one is never shown as practice money; hostile text in the practice state is not markup", () => {
+  const res = (d) => ({ok: true, data: d}), live = res(fx("overview-live").state);
+  for (const paper of [false, undefined, null, "true", 1]) {
+    const st = CTX.clone(PSTATE.full); st.account.paper = paper;
+    const v = OverviewModel.practiceView({practice: res(st), state: live}, NOW);
+    assert.deepStrictEqual(v.tiles.slice(0, 4).map((t) => [t.value, t.sub]), [["Not available", "Not supplied"], ["Not available", "Not supplied"], ["Not available", "Not supplied"], ["Not available", "Not supplied"]], String(paper));
+  }
+  const odd = CTX.clone(PSTATE.full); odd.account.equity = "<img src=x onerror=alert(1)>"; odd.account.cash = null; odd.performance = {pnl: "9", pnl_pct: {}}; odd.positions = "five"; odd.now = "<b>now</b>";
+  const v = OverviewModel.practiceView({practice: res(odd), state: live}, NOW);
+  assert.deepStrictEqual(v.tiles.slice(0, 4).map((t) => t.value), ["Not available", "Not available", "Not available", "Not available"], "a figure that is not a number is never shown, and nothing is worked out from the others");
+  assert.strictEqual(v.line, "Practice account. Practice account only; Groww is never touched.", "a time that is not a time is left out");
+  assert.strictEqual(OverviewModel.practiceView({practice: {ok: false, status: 0}, state: live}, NOW).state, "error");
+  assert.strictEqual(OverviewModel.practiceView(null, NOW).state, "error");
+  // the model reads fields and counts rows: the source holds no arithmetic on a money figure
+  const src = fs.readFileSync(path.join(dir, "pages", "overview-model.js"), "utf8"), body = src.slice(src.indexOf("function practiceView("), src.indexOf("function withPracticeStops("));
+  assert.ok(body.length > 400 && !/[^=!<>+\-]\s[+\-*\/]\s(?:a|perf|p)\./.test(body) && !/reduce\(|Math\./.test(body), "no sum, difference, product or ratio of account figures");
+});
+check("overview: the page is drawn again when the account changes, and going back to Live gives the Live markup byte for byte", async () => {
+  const kit = CTX.practiceKit(dir), r = CTX.overviewRig(dir, "overview-live", {account: kit.account, practiceState: kit.practiceState});
+  kit.env.account = "live"; await r.page.render(r.root); await CTX.settle();
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["overview-live"]); assert.deepStrictEqual(kit.calls, [], "Live asks the practice side nothing");
+  kit.env.account = "practice"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.strictEqual(r.root.querySelector('[data-slot="tiles"] .metric-label').textContent, "Practice account"); assert.strictEqual(kit.calls.length, 1);
+  kit.env.account = "live"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["overview-live"], "nothing of the Practice view is left behind");
+  assert.ok(!r.root.textContent.includes("Practice cash") && !r.root.querySelector(".practice-notice"));
+  r.page.leave();
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

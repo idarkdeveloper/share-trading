@@ -9,6 +9,9 @@
 //  - a Refresh that fails keeps the last good figures on screen, marked with the time of the read they came from, with one retry;
 //  - the state is read again every 60 seconds while the page is shown and the tab is visible; the last-visit marker is only read, never written.
 // create(deps) is for tests; the browser registers one instance as "research".
+// While Practice is the account shown (deps.account() says "practice") one line above the sections says what is the same in both accounts (the recommendations, the track record
+// and the runs are Claude's research), that Permission and Order on a card describe the real agent, and that the look-up reads the practice account (research-stock.js). No
+// account money is shown on this page in either view. In Live nothing differs.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -21,6 +24,9 @@
   var TITLES = {"rs-recs": "Recommendations", "rs-track": "Track record", "rs-runs": "Recent runs"};
   var NAMES = ["rs-recs", "rs-track", "rs-runs"];
   var TONES = ["profit", "loss", "warning", "flat", "none"];
+  var PRACTICE = "practice";
+  var PRACTICE_NOTE = "Same in Live and Practice: recommendations, the track record and recent runs are Claude's research, not account money. Permission and Order on a card describe the real agent. " +
+    "The look-up reads the practice account.";
   var VERDICT_MARK = {Passed: "✓", Failed: "✕", Incomplete: "…", "Not evaluated": "–"};   // a mark as well as a colour
 
   function tone(t) { return TONES.indexOf(t) >= 0 ? t : "none"; }
@@ -245,7 +251,8 @@
       teardown();
       alive = true; root = el; lastHtml = {}; lastRaw = {}; stamp = {}; open = {}; busy = false; readAt = null; lastGood = null; showAll = false; focusId = null;
       NAMES.forEach(function (n) { loaders[n] = deps.Loader.create(); });
-      el.innerHTML = '<div class="rs-page"><div data-slot="rs-lookup"></div><div data-slot="rs-recs"></div><div data-slot="rs-track"></div><div data-slot="rs-runs"></div></div>';
+      var practiceView = typeof deps.account === "function" && deps.account() === PRACTICE;
+      el.innerHTML = (practiceView ? '<div class="rs-page" data-account="practice"><p class="practice-notice rs-shared">' + F.esc(PRACTICE_NOTE) + "</p>" : '<div class="rs-page">') + '<div data-slot="rs-lookup"></div><div data-slot="rs-recs"></div><div data-slot="rs-track"></div><div data-slot="rs-runs"></div></div>';
       onClick = function (e) {
         var t = e && e.target && typeof e.target.closest === "function" ? e.target : null;
         if (!t) return;
@@ -287,7 +294,8 @@
     if (I.App && I.MarketService && I.ResearchService && I.DealsService && I.Loader && I.ResearchModel && I.LastVisit && I.DetailDrawer && I.ChartPanel && I.Address && I.StockModel) {
       I.App.register("research", create({Market: Object.assign({}, I.MarketService, {state: function () { return I.App.stateData({maxAgeMs: 60000}); }}), Research: I.ResearchService, Deals: I.DealsService, Loader: I.Loader, Model: I.ResearchModel, LastVisit: I.LastVisit,
         Drawer: I.DetailDrawer, Chart: I.ChartPanel, Address: I.Address, history: window.history,
-        doc: document, win: window, now: function () { return Date.now(); },
+        doc: document, win: window, now: function () { return Date.now(); }, account: function () { return I.App.account(); },
+        practiceLookup: function (t) { return I.PracticeService ? I.PracticeService.lookup(t) : Promise.reject({status: 0, message: "Could not load this."}); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); },
         setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); }}));
     }

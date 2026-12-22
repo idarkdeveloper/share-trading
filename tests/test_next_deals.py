@@ -22,7 +22,7 @@ def test_deals_services_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 8
+    assert out["n"] >= 180
 
 
 # ---- the approvals fixtures (stage 6, task 2): built by the engine's own code, and checked against it -------------------------------

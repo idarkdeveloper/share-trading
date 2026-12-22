@@ -1904,6 +1904,28 @@ def test_the_practice_edge_the_badge_and_the_notice_are_styled_by_the_practice_t
     assert app.count('"PRACTICE · practice money only"') == 1, "the badge's words are the signal, written once"
     assert app.count('"This page shows your Live account. Its practice view is not built yet."') == 1
     assert app.count('"Live only: this page controls or reports on the real agent."') == 1
+    assert app.count('"Same in Live and Practice: this page shows market and research data, not account money."') == 1
+
+
+def test_every_destination_has_its_practice_kind_and_none_is_left_unbuilt():
+    """Stage 9b, part 1, task 7: Overview, Portfolio, Deals and orders and AI research draw the practice figures themselves and mark their own Live-only sections ("mixed");
+    Strategy lab and Screener show market and research data that is the same in both accounts ("shared", said in one line above the page); System health is about the real agent
+    ("live-only"). Only Replay keeps the old word, and it never takes the choice (the switch is hidden there)."""
+    app = (NEXT / "app.js").read_text(encoding="utf-8")
+    m = re.search(r"var PRACTICE_VIEWS = Object\.freeze\(\{([^}]*)\}\);", app)
+    assert m and app.count("var PRACTICE_VIEWS") == 1
+    kinds = dict(re.findall(r'(\w+): "([a-z-]+)"', m.group(1)))
+    assert kinds == {"overview": "mixed", "portfolio": "mixed", "deals": "mixed", "research": "mixed", "strategy": "shared", "replay": "live", "screener": "shared", "health": "live-only"}
+    assert [k for k, v in kinds.items() if v == "live"] == ["replay"]
+    assert re.search(r'function takesAccount\(routeId\) \{ return typeof routeId === "string" && routeId !== "replay" && own\(PRACTICE_VIEWS, routeId\); \}', app), "Replay never takes the choice"
+    notices = re.search(r"var PRACTICE_NOTICES = Object\.freeze\(\{(.*?)\}\);", app, flags=re.S)
+    assert notices and set(re.findall(r'"([a-z-]+)": "', notices.group(1))) == {"live", "live-only", "shared"}
+    # the pages that mark their own sections read the account from the shell, and nothing else does
+    pages = NEXT / "pages"
+    for name in ("overview.js", "portfolio.js", "deals.js", "research.js"):
+        assert "I.App.account()" in (pages / name).read_text(encoding="utf-8"), name
+    for name in ("strategy.js", "screener.js", "health.js", "replay.js"):
+        assert "App.account" not in (pages / name).read_text(encoding="utf-8"), name
 
 
 def test_the_account_choice_is_kept_in_the_address_and_never_in_the_browser():
@@ -1943,7 +1965,10 @@ def test_the_practice_service_is_in_the_hard_form_with_three_reads_and_the_nine_
     assert app.count('var Practice = lib("PracticeService", "./services/practice-service.js");') == 1 and app.count("Practice.") == 1
     assert app.count("makePracticeState({load: function () { return Practice.state(); }, now: shellClock, account: currentAccount})") == 1
     # ... and the practice sections (task 6), which are handed it when the Portfolio page makes them; no other page names it
-    assert sorted(k for k, t in texts.items() if "PracticeService" in t) == ["app.js", "pages/practice.js", PRACTICE_SERVICE]
+    # (task 7) the AI research page reads one thing through it in the Practice view, the look-up of one stock, written once in its registration
+    assert sorted(k for k, t in texts.items() if "PracticeService" in t) == ["app.js", "pages/practice.js", "pages/research.js", PRACTICE_SERVICE]
+    research = texts["pages/research.js"]
+    assert research.count("PracticeService") == 2 and research.count("I.PracticeService ? I.PracticeService.lookup(t) : Promise.reject(") == 1, "research.js names the look-up and nothing else of the service"
 
 
 # ---- the review's bypasses (tests/hard_scan_cases.json: [name, kind, code], read by the Node harness too): each must fail on the health service, on a health page file and on a Screener page file ----

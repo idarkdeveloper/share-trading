@@ -62,6 +62,22 @@ def test_the_live_portfolio_baseline_is_a_fingerprint_for_each_portfolio_fixture
     assert "assert.deepStrictEqual(await liveMarkup(dir), BASELINE" in harness and "writeFile" not in harness, "the harness compares with the file and never rewrites it"
 
 
+def test_the_live_baseline_of_the_other_pages_is_a_fingerprint_per_case_and_nothing_else():
+    """tests/next_context_live_baseline.json holds the size and SHA-256 of the Live markup of the Overview, Deals and orders and AI research pages, made from the pages as they
+    were before task 7 gave them a Practice view (`node tests/next_context_rigs.js --baseline <that next/ folder>`). Each page's own harness compares today's Live markup
+    with it, and none of them rewrites it."""
+    base = json.loads((HERE / "next_context_live_baseline.json").read_text(encoding="utf-8"))
+    assert list(base) == ["overview-live", "overview-saved", "overview-unlinked", "deals-dry", "deals-live", "deals-off", "research-full", "research-empty", "research-lookup"]
+    for name, mark in base.items():
+        assert set(mark) == {"bytes", "sha256"} and isinstance(mark["bytes"], int) and mark["bytes"] > 1500 and re.fullmatch(r"[0-9a-f]{64}", mark["sha256"]), name
+    assert len({m["sha256"] for m in base.values()}) == len(base), "nine different pages"
+    rigs = (HERE / "next_context_rigs.js").read_text(encoding="utf-8")
+    assert "writeFile" not in rigs and "fetch(" not in rigs.replace("const fetch = (url, init)", "").replace("create({fetch})", ""), "the rigs write no file and call no network"
+    for harness, page in (("next_pages_harness.js", "overview"), ("next_deals_harness.js", "deals"), ("next_research_harness.js", "research")):
+        text = (HERE / harness).read_text(encoding="utf-8")
+        assert 'assert.deepStrictEqual(await CTX.liveMarkup(dir, undefined, "%s"), ctxOnly("%s"));' % (page, page) in text and "writeFile" not in text, harness
+
+
 # ---- the fixtures (task 4): built by the engine's own code through the real handler, and checked against it -------------------------------
 def test_the_practice_fixtures_are_what_the_engine_builds(tmp_path):
     """Both saved files are rebuilt by sending the same requests to the real handler over a real practice account on invented input, to the last digit. The build itself

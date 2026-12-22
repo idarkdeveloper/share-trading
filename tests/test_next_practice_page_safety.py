@@ -145,6 +145,6 @@ def test_the_shell_loads_the_practice_page_and_its_styles_in_order_and_portfolio
     for banned in ("PracticeService", "PracticeModel", "practicePost", "practiceGet", "/demo"):
         assert banned not in pf, banned
     app = (NEXT / "app.js").read_text(encoding="utf-8")
-    assert app.count('portfolio: "mixed"') == 1 and len(re.findall(r': "mixed"', app)) == 1 and re.findall(r'\{id: "(\w+)", label: ', app) == ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health", "gallery"], \
-        "one mixed page, and still eight destinations (and the hidden gallery)"
+    assert app.count('portfolio: "mixed"') == 1 and len(re.findall(r': "mixed"', app)) == 4 and re.findall(r'\{id: "(\w+)", label: ', app) == ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health", "gallery"], \
+        "four mixed pages since task 7 (Overview, Portfolio, Deals and orders, AI research), and still eight destinations (and the hidden gallery)"
     assert "PracticePage" not in app

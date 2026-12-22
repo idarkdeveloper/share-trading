@@ -46,10 +46,12 @@
   // The choice lives in the address and nowhere else: "#deals?account=practice" is Practice; no parameter, "account=live" or any other value is Live. Nothing is kept in the
   // browser, so a link, a bookmark or a refresh always says which account it shows. The Replay page is its own practice desk and ignores the choice (so does the hidden gallery).
   var LIVE = "live", PRACTICE = "practice", ACCOUNT_KEY = "account";
-  // What each destination shows while Practice is chosen, until its practice view is built: "live" (the whole page still shows the Live account, and the shell says so above it),
-  // "mixed" (the page draws practice figures and marks its own Live-only sections, so the shell adds nothing) or "live-only" (the page is about the real agent whatever is chosen).
-  var PRACTICE_VIEWS = Object.freeze({overview: "live", portfolio: "mixed", deals: "live", research: "live", strategy: "live", replay: "live", screener: "live", health: "live-only"});
-  var PRACTICE_NOTICES = Object.freeze({"live": "This page shows your Live account. Its practice view is not built yet.", "live-only": "Live only: this page controls or reports on the real agent."});
+  // What each destination shows while Practice is chosen. One of four words. "mixed" (the page draws practice figures and marks its own Live-only sections, so the shell adds nothing), "shared" (the
+  // page shows market and research data that is the same whichever account is chosen, and the shell says so above it), "live-only" (the page is about the real agent whatever is
+  // chosen) or "live" (the whole page still shows the Live account, and the shell says so above it: only Replay keeps this word, and Replay never takes the choice, so it is never shown).
+  var PRACTICE_VIEWS = Object.freeze({overview: "mixed", portfolio: "mixed", deals: "mixed", research: "mixed", strategy: "shared", replay: "live", screener: "shared", health: "live-only"});
+  var PRACTICE_NOTICES = Object.freeze({"live": "This page shows your Live account. Its practice view is not built yet.", "live-only": "Live only: this page controls or reports on the real agent.",
+    "shared": "Same in Live and Practice: this page shows market and research data, not account money."});
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function takesAccount(routeId) { return typeof routeId === "string" && routeId !== "replay" && own(PRACTICE_VIEWS, routeId); }
   // what the address says, whatever page it names

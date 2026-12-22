@@ -2232,6 +2232,7 @@ check("source scan, by mutation: every way round the practice list fails, and wh
 const Address_ = require(path.join(A_DIR, "state", "address.js"));
 const PracticeSvc = require(path.join(A_DIR, "services", "practice-service.js"));
 const NOTICE_LIVE = "This page shows your Live account. Its practice view is not built yet.", NOTICE_LIVE_ONLY = "Live only: this page controls or reports on the real agent.";
+const NOTICE_SHARED = "Same in Live and Practice: this page shows market and research data, not account money.";
 check("account: only account=practice in the address means Practice; no parameter, account=live, any other value or an odd address is Live", () => {
   assert.strictEqual(A.addressAccount("#deals?account=practice"), "practice");
   assert.strictEqual(A.addressAccount("#deals?side=Sell&account=practice&view=all"), "practice");
@@ -2377,18 +2378,24 @@ check("context: Practice has its own badge, PRACTICE · practice money only, on 
 check("notice: while Practice is chosen a page that still shows the Live account says so in one status line; a Live-only page says that; a page that marks its own sections has none; Live and Replay have none", () => {
   assert.ok(Object.isFrozen(A.PRACTICE_VIEWS));
   assert.deepStrictEqual(Object.keys(A.PRACTICE_VIEWS), A.DESTINATIONS.map((x) => x.id), "one entry for each of the eight destinations, and no other");
-  assert.deepStrictEqual(A.PRACTICE_VIEWS, {overview: "live", portfolio: "mixed", deals: "live", research: "live", strategy: "live", replay: "live", screener: "live", health: "live-only"});
-  for (const d of ["overview", "deals", "research", "strategy", "screener"]) assert.strictEqual(A.practiceNotice(d, "practice"), NOTICE_LIVE, d);
-  assert.strictEqual(A.practiceNotice("portfolio", "practice"), "", "Portfolio draws the practice account itself and marks its own Live-only sections (task 6): the shell adds no line");
+  assert.deepStrictEqual(A.PRACTICE_VIEWS, {overview: "mixed", portfolio: "mixed", deals: "mixed", research: "mixed", strategy: "shared", replay: "live", screener: "shared", health: "live-only"});
+  // task 7: no destination that takes the choice is left saying "its practice view is not built yet" (Replay keeps the word and never takes the choice)
+  assert.deepStrictEqual(Object.keys(A.PRACTICE_VIEWS).filter((k) => A.PRACTICE_VIEWS[k] === "live"), ["replay"]);
+  for (const d of A.DESTINATIONS.map((x) => x.id)) assert.notStrictEqual(A.practiceNotice(d, "practice"), NOTICE_LIVE, d);
+  for (const d of ["strategy", "screener"]) assert.strictEqual(A.practiceNotice(d, "practice"), NOTICE_SHARED, d + ": market and research data, the same in both accounts");
+  for (const d of ["overview", "portfolio", "deals", "research"]) assert.strictEqual(A.practiceNotice(d, "practice"), "", d + " draws the practice figures itself and marks its own Live-only sections: the shell adds no line");
   assert.strictEqual(A.practiceNotice("health", "practice"), NOTICE_LIVE_ONLY);
   assert.strictEqual(A.practiceNotice("replay", "practice"), "", "Replay has no notice: the switch is hidden there");
   for (const d of A.DESTINATIONS.map((x) => x.id)) for (const acc of ["live", undefined, null, "Practice"]) assert.strictEqual(A.practiceNotice(d, acc), "", d);
   // the three kinds, on a map a later task would hold
-  const later = {overview: "mixed", deals: "live", health: "live-only", portfolio: "other", research: 5, replay: "live-only"};
+  const later = {overview: "mixed", deals: "live", health: "live-only", portfolio: "other", research: 5, replay: "live-only", screener: "shared"};
   assert.strictEqual(A.practiceNotice("overview", "practice", later), "", "a mixed page marks its own Live-only sections");
   assert.strictEqual(A.practiceNotice("deals", "practice", later), NOTICE_LIVE);
   assert.strictEqual(A.practiceNotice("health", "practice", later), NOTICE_LIVE_ONLY);
+  assert.strictEqual(A.practiceNotice("screener", "practice", later), NOTICE_SHARED);
   for (const d of ["portfolio", "research", "strategy", "replay", "gallery", "nope", "__proto__", "constructor"]) assert.strictEqual(A.practiceNotice(d, "practice", later), "", d);
+  assert.strictEqual(A.practiceNoticeHtml(NOTICE_SHARED), '<div class="practice-notice" role="status">' + NOTICE_SHARED + "</div>");
+  assert.strictEqual(NOTICE_SHARED, "Same in Live and Practice: this page shows market and research data, not account money.");
   assert.strictEqual(A.practiceNoticeHtml(NOTICE_LIVE), '<div class="practice-notice" role="status">' + NOTICE_LIVE + "</div>");
   assert.strictEqual(A.practiceNoticeHtml(NOTICE_LIVE_ONLY), '<div class="practice-notice" role="status">' + NOTICE_LIVE_ONLY + "</div>");
   for (const none of ["", null, undefined, 5, {}]) assert.strictEqual(A.practiceNoticeHtml(none), "", String(none));
@@ -2396,8 +2403,8 @@ check("notice: while Practice is chosen a page that still shows the Live account
   // the shell writes it once, and takes it away again
   const cell = {n: 0, v: "", set innerHTML(x) { this.n++; this.v = x; }, get innerHTML() { return this.v; }};
   const paint = A.makePainter({notice: cell});
-  paint.notice(A.practiceNotice("deals", "practice")); paint.notice(A.practiceNotice("research", "practice")); assert.strictEqual(cell.n, 1, "the same line is not announced again"); assert.ok(cell.v.includes(NOTICE_LIVE));
-  paint.notice(A.practiceNotice("health", "practice")); assert.strictEqual(cell.n, 2); assert.ok(cell.v.includes(NOTICE_LIVE_ONLY) && !cell.v.includes(NOTICE_LIVE));
+  paint.notice(A.practiceNotice("strategy", "practice")); paint.notice(A.practiceNotice("screener", "practice")); assert.strictEqual(cell.n, 1, "the same line is not announced again"); assert.ok(cell.v.includes(NOTICE_SHARED));
+  paint.notice(A.practiceNotice("health", "practice")); assert.strictEqual(cell.n, 2); assert.ok(cell.v.includes(NOTICE_LIVE_ONLY) && !cell.v.includes(NOTICE_SHARED));
   paint.notice(A.practiceNotice("health", "live")); assert.strictEqual(cell.v, "");
   assert.doesNotThrow(() => A.makePainter({}).notice(NOTICE_LIVE));
 });

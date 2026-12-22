@@ -25,7 +25,7 @@ def test_page_services_and_loader_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 10
+    assert out["n"] >= 150
 
 
 # ---- the fixtures under tests/fixtures/next ----------------------------------------------------------------------------------
