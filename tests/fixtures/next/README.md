@@ -422,3 +422,28 @@ A temp folder in an engine text is written as `state`.
 | `enable_*`, `disable_*` | Enable real orders: ok, no word, scorecard not green, automatic trading on, real orders off in `.env`, stopped; Disable (always allowed) |
 | `budget_*`, `max_*` | lowering, raising without the word, raising with it (waiting, `applied: false`), refused while stopped (raise), allowed while stopped (lower); the per-order limit over its cap |
 | `run_*`, `preview_*`, `forget_*` | the pre-market check: started, already running, refused while stopped; the offline sample's email preview and a preview already being built (409); forgetting seen deals, refused while stopped |
+
+## `practice-state.json` and `practice-answers.json` (stage 9b, part 1: the practice side)
+
+Both are read from the real engine over fakes (`tests/next_practice_answers.py`; rebuilt on purpose with `python -m tests.next_practice_answers`). Every entry is ONE request
+through the real server handler on 127.0.0.1, sent to the practice address (`/demo/api/...`) of a real `App` whose practice account is a `LocalPaperBroker` on a temp folder. What is
+invented: the prices (a table changed by hand), the price bars, the company names, the price-band and buy-filter lists (written with `BandBook.save` and `FilterBook.store`) and the
+Groww holdings read (`runner._assemble` over invented rows, in place of `read_groww_portfolio`). The stop-loss sale and the limit fill are one pass of the engine's own
+`PracticeStopChecker.check_once`, called by hand. Clocks: the account opens on 10 Jun 2025, most orders are placed on Mon 14 Dec 2026, the answers are read on Tue 15 Dec 2026, 11:00 IST;
+order ids are counted from a fixed start. The build fails on any Groww client, any broker or notifier the engine tries to make, and any connection that leaves the machine.
+`tests/test_next_practice.py` rebuilds both files and compares them to the last digit, and checks every key set against the engine again.
+
+- `practice-state.json`: `GET /demo/api/state` (`App.snapshot` on the practice child app) cut to `now`, `page`, `halt`, `live_orders`, `settings` (a subset), `connections`, `account`,
+  `positions`, `performance`, `bands`, `broker_error`, `practice_tax` (`taxes.fy_summary`), `copy_info`, `limit_orders` (`LimitBook.orders`), `stop_sells`, `stop_fills`, `orders`.
+  `full`: five positions (a trailing, a fixed and a percent stop, and two copied from Groww with no stop, one of them ticked "held more than a year"; SAMPLE-D was bought more than a
+  year earlier), five limit orders (two waiting, one of them with the engine's reason for not filling; one filled, one cancelled, one expired), one sale made by a stop, one practice sale.
+  `empty`: a fresh account. `halted`: a small account while `state/HALT` is set.
+- `practice-answers.json`: each POST's answer (`order_filled*`, `order_waiting*`, `order_filter_override`, `cancel_ok`, `stop_saved`, `close_ok`, `preview_*`, `sell_ok`, `sell_capped`,
+  `copy_ok`, `copy_again_ok`, `reset_groww_ok`, `reset_ok`, `halted_cancel_ok`, `halted_stop_ok`), each refusal in the `__error` form with the flags the engine sends beside its words
+  (`halted_*` 403; `order_live_address` 403, the same order on the Live address; `order_filter_warning` 409 with `filter_warning`; `copy_needs_confirm` 409 with `needs_confirm` and
+  `copied_on`; the rest 400: price band, foreign stock, no amount, not held, more than held, no cash, a stop that would sell at once, Groww not linked or not answering), and
+  `GET /demo/api/size` and `GET /demo/api/lookup` (without `history` and `momentum`) for the order form.
+
+What the engine does not supply (so the practice portfolio shows "Not available" and says so): an invested total, a "value now" total and a profit-or-loss total of the open positions,
+a position's invested amount, and a total of the stop-loss sales. Today's page works each of these out in the browser. The account total, the cash and the since-start figure are the
+engine's own (`account.equity`, `account.cash`, `performance.pnl`, `performance.pnl_pct`), and so are each position's value and profit or loss (`market_value`, `unrealized_pl`).

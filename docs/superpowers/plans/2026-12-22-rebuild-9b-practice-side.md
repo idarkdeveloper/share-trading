@@ -49,6 +49,10 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 - A practice copy also writes files about the real portfolio (`groww_holdings.json`, `equity_history.json`, the price archive), and writing the practice curve writes `state.json.bak`. Nothing reaches Groww.
 - With Groww as the broker and no credentials at all, `/demo/api/practice/copy-groww` dropped the connection with no answer (seen once by the test's author, cause not confirmed, no test). The page treats an answer that does not arrive as "Not known" (C5).
 - `practicePost` on a client with no `fetch` rejects without `notSent`; the page reads that as "Not known", which is the safe side.
+- Tasks 4 and 5 are built: `tests/next_practice_answers.py` (every fixture is one request through the real handler to `/demo/api/...`), `pages/practice-model.js`, 35 harness checks.
+- **The engine sends no totals for three of today's four stats.** `account` and `performance` carry equity, cash, `pnl` and `pnl_pct` only: no invested total, value-now total, open profit-or-loss total, per-row invested amount or stop-sales total. Today's page adds them up in the browser. The model marks them `supplied: false`; the page (Task 6) shows only the figures the engine supplies (account total, cash, since start, each row's value and profit or loss) and does not add anything up. Engine totals would be a `ui.py` change and are the owner's call.
+- **The client drops the engine's flags on a refusal** (`filter_warning`, `needs_confirm`, `copied_on`): a failure reaches the page as `{status, message}`. The model reads the flags when present and otherwise recognises the engine's sentence. Task 6 makes `practicePost` carry those three flags.
+- An Indian look-up has no `view_only` key; only a foreign one has it. Waiting orders can carry `note`, `fill_qty` and `fill_price`. The engine's filter sentence already ends with the question.
 - Task 3 is built: the switch, the `PRACTICE · practice money only` chip, the edge (`--practice: #EE82D8`), `App.practiceState()` through a read-only `services/practice-service.js`, and a notice on every page that has no practice view yet ("This page shows your Live account. Its practice view is not built yet."; System health: "Live only: this page controls or reports on the real agent."). `Address.replace` keeps the account when a page rewrites its own address, so the address never says Live under a PRACTICE chip.
 - Task 1 is built: `PRACTICE_POSTS`, `practicePost`, `practiceGet`, both source scans, 120 scan cases. Task 2 is built: 31 tests on the real handler with real orders on.
 
@@ -109,13 +113,13 @@ Three read-only surveys of the code at `origin/master` c624d65 (scratch, not com
 - [ ] The switch is two real buttons with `aria-pressed`, keyboard as today (arrows, Space, Enter). It changes `account=` in the address and nothing else. Replay ignores it.
 - [ ] `App.practiceState()`: one shared `/demo/api/state` read, separate from `App.state()`; the mode badge keeps reading the Live one (C2). A test feeds a Demo state that says "no real orders" beside a Live state that is armed and expects the armed badge.
 
-### Task 4: Fixtures
+### Task 4: Fixtures (built 2026-12-22)
 
 **Files:** new `tests/next_practice_answers.py`, `tests/fixtures/next/practice-*.json`.
 
 - [ ] Built by the engine's own code with fakes and invented names: a practice state with positions of each stop type, a waiting limit order, a stop-loss sale, a tax line, `copy_info`; each POST's answer; each refusal (403 while stopped, 409 `filter_warning`, 409 `needs_confirm`, 400 price band, 400 not held).
 
-### Task 5: The practice model
+### Task 5: The practice model (built 2026-12-22)
 
 **Files:** new `pages/practice-model.js`, harness `tests/next_practice_harness.js`.
 

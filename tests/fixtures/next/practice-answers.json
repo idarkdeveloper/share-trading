@@ -1,0 +1,758 @@
+{
+ "order_filled_stop": {
+  "ok": true,
+  "order": {
+   "id": "5a01f3a5c7e9",
+   "symbol": "SAMPLE-D",
+   "side": "buy",
+   "qty": 20.0,
+   "filled_avg_price": 150.0,
+   "notional": 3000.0,
+   "fees": 9.46,
+   "status": "filled",
+   "filled_at": "2025-06-10T04:30:00+00:00"
+  }
+ },
+ "order_filled": {
+  "ok": true,
+  "order": {
+   "id": "5a03e74b8fd2",
+   "symbol": "SAMPLE-A",
+   "side": "buy",
+   "qty": 10.0,
+   "filled_avg_price": 250.0,
+   "notional": 2500.0,
+   "fees": 8.87,
+   "status": "filled",
+   "filled_at": "2026-12-14T04:30:00+00:00"
+  }
+ },
+ "order_filled_amount": {
+  "ok": true,
+  "order": {
+   "id": "5a05daf157bb",
+   "symbol": "SAMPLE-B",
+   "side": "buy",
+   "qty": 5.0,
+   "filled_avg_price": 100.0,
+   "notional": 500.0,
+   "fees": 6.49,
+   "status": "filled",
+   "filled_at": "2026-12-14T04:30:00+00:00"
+  }
+ },
+ "stop_saved": {
+  "ok": true,
+  "stop": {
+   "type": "fixed",
+   "value": 90.0
+  }
+ },
+ "copy_ok": {
+  "ok": true,
+  "added": [
+   "SAMPLE-F",
+   "SAMPLE-E"
+  ],
+  "merged": [],
+  "cost": 1340.0,
+  "value": 1320.0,
+  "at": "2026-12-15T04:30:00+00:00",
+  "skipped": [
+   {
+    "symbol": "SAMPLE-H",
+    "reason": "no market price"
+   }
+  ],
+  "message": "Copied 2 holdings into the practice account at your real buy prices (cost ₹1,340). Skipped: SAMPLE-H — no market price. Copied holdings have no stop-loss; set one per stock with Edit stop. Practice cash is unchanged and Groww was not touched."
+ },
+ "copy_needs_confirm": {
+  "__error": {
+   "status": 409,
+   "message": "Already copied on 15 Dec 2026; copy again adds the holdings again?",
+   "needs_confirm": true,
+   "copied_on": "15 Dec 2026"
+  }
+ },
+ "order_waiting": {
+  "ok": true,
+  "order": {
+   "id": "5a0bb5e2af",
+   "symbol": "SAMPLE-A",
+   "side": "buy",
+   "limit": 240.0,
+   "qty": null,
+   "notional": 5000.0,
+   "validity": "gtc",
+   "stop": {
+    "type": "percent",
+    "value": 8.0
+   },
+   "status": "open",
+   "placed_at": "2026-12-15T10:00:00+05:30",
+   "day": "2026-12-15",
+   "pending": true,
+   "last_price": 250.0
+  }
+ },
+ "order_waiting_sell": {
+  "ok": true,
+  "order": {
+   "id": "5a0f9d2e3f",
+   "symbol": "SAMPLE-A",
+   "side": "sell",
+   "limit": 300.0,
+   "qty": 5.0,
+   "notional": null,
+   "validity": "day",
+   "stop": null,
+   "status": "open",
+   "placed_at": "2026-12-15T10:00:00+05:30",
+   "day": "2026-12-15",
+   "pending": true,
+   "last_price": 250.0
+  }
+ },
+ "cancel_ok": {
+  "ok": true,
+  "order": {
+   "id": "5a0f9d2e3f",
+   "symbol": "SAMPLE-A",
+   "side": "sell",
+   "limit": 300.0,
+   "qty": 5.0,
+   "notional": null,
+   "validity": "day",
+   "stop": null,
+   "status": "cancelled",
+   "placed_at": "2026-12-15T10:00:00+05:30",
+   "day": "2026-12-15",
+   "closed_at": "2026-12-15T10:00:00+05:30"
+  }
+ },
+ "cancel_twice": {
+  "__error": {
+   "status": 400,
+   "message": "this order is already cancelled"
+  }
+ },
+ "cancel_unknown": {
+  "__error": {
+   "status": 400,
+   "message": "no such practice order"
+  }
+ },
+ "preview_short": {
+  "symbol": "SAMPLE-A",
+  "basis": "practice",
+  "in_practice": true,
+  "held": 10.0,
+  "qty": 4.0,
+  "price": 300.0,
+  "avg_price": 250.0,
+  "long_term": false,
+  "held_over_year": false,
+  "sale_value": 1200.0,
+  "charges": 30.74,
+  "proceeds": 1169.26,
+  "cost": 1000.0,
+  "realised_pl": 169.26,
+  "practice_qty": 10.0,
+  "practice_note": null,
+  "charges_breakdown": {
+   "brokerage": 5.0,
+   "stt": 1.2,
+   "exchange": 0.04,
+   "sebi": 0.0,
+   "stamp_duty": 0.0,
+   "dp_charge": 20.0,
+   "gst": 4.51,
+   "charges": 30.74,
+   "slippage": 1.8,
+   "total": 32.54
+  },
+  "tax": {
+   "fy": "2026-27",
+   "term": "short",
+   "gain": 169.26,
+   "estimate": 7.95,
+   "tax_saved": 0.0,
+   "rate": 0.2,
+   "cess_pct": 4.0,
+   "exemption_limit": 125000.0,
+   "exemption_used_before": 0.0,
+   "exemption_left_before": 125000.0,
+   "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored"
+  },
+  "tax_text": "Short term: 20% of the gain, plus 4% cess.",
+  "holding_note": "Holding period counted from your first buy on 14 Dec 2026 (the position's first buy, not lot by lot).",
+  "cost_note": "Average price is what you paid per share; buy charges were paid from cash and are not in it, so they don't reduce this profit. The estimate may be slightly low: STT is not deductible from the gain, and a top-up is dated from your first buy.",
+  "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored",
+  "fy": "2026-27"
+ },
+ "preview_long": {
+  "symbol": "SAMPLE-D",
+  "basis": "practice",
+  "in_practice": true,
+  "held": 20.0,
+  "qty": 5.0,
+  "price": 180.0,
+  "avg_price": 150.0,
+  "long_term": true,
+  "held_over_year": false,
+  "sale_value": 900.0,
+  "charges": 30.43,
+  "proceeds": 869.57,
+  "cost": 750.0,
+  "realised_pl": 119.57,
+  "practice_qty": 20.0,
+  "practice_note": null,
+  "charges_breakdown": {
+   "brokerage": 5.0,
+   "stt": 0.9,
+   "exchange": 0.03,
+   "sebi": 0.0,
+   "stamp_duty": 0.0,
+   "dp_charge": 20.0,
+   "gst": 4.5,
+   "charges": 30.43,
+   "slippage": 1.35,
+   "total": 31.78
+  },
+  "tax": {
+   "fy": "2026-27",
+   "term": "long",
+   "gain": 119.57,
+   "estimate": 0.0,
+   "tax_saved": 0.0,
+   "rate": 0.125,
+   "cess_pct": 4.0,
+   "exemption_limit": 125000.0,
+   "exemption_used_before": 0.0,
+   "exemption_left_before": 125000.0,
+   "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored"
+  },
+  "tax_text": "Long term: 12.5% of the gain above the ₹1,25,000 yearly exemption (₹1,25,000 of it left before this sale in 2026-27), plus 4% cess.",
+  "holding_note": "Holding period counted from your first buy on 10 Jun 2025 (the position's first buy, not lot by lot).",
+  "cost_note": "Average price is what you paid per share; buy charges were paid from cash and are not in it, so they don't reduce this profit. The estimate may be slightly low: STT is not deductible from the gain, and a top-up is dated from your first buy.",
+  "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored",
+  "fy": "2026-27"
+ },
+ "preview_loss": {
+  "symbol": "SAMPLE-F",
+  "basis": "practice",
+  "in_practice": true,
+  "held": 12.0,
+  "qty": 12.0,
+  "price": 60.0,
+  "avg_price": 65.0,
+  "long_term": true,
+  "held_over_year": true,
+  "sale_value": 720.0,
+  "charges": 30.25,
+  "proceeds": 689.75,
+  "cost": 780.0,
+  "realised_pl": -90.25,
+  "practice_qty": 12.0,
+  "practice_note": null,
+  "charges_breakdown": {
+   "brokerage": 5.0,
+   "stt": 0.72,
+   "exchange": 0.02,
+   "sebi": 0.0,
+   "stamp_duty": 0.0,
+   "dp_charge": 20.0,
+   "gst": 4.5,
+   "charges": 30.25,
+   "slippage": 1.08,
+   "total": 31.33
+  },
+  "tax": {
+   "fy": "2026-27",
+   "term": "long",
+   "gain": -90.25,
+   "estimate": 0.0,
+   "tax_saved": 0.0,
+   "rate": 0.125,
+   "cess_pct": 4.0,
+   "exemption_limit": 125000.0,
+   "exemption_used_before": 0.0,
+   "exemption_left_before": 125000.0,
+   "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored",
+   "loss_note": "a short-term loss can offset short- or long-term gains; a long-term loss only long-term gains; losses carry forward 8 years if you file on time"
+  },
+  "tax_text": "A loss, so no tax on this sale. A short-term loss can offset short- or long-term gains; a long-term loss only long-term gains; losses carry forward 8 years if you file on time.",
+  "holding_note": "Groww gives no buy date, so this counts as short term unless you tick 'Held more than a year' (short term is the conservative choice).",
+  "cost_note": "Average price is your Groww buy average; the charges you paid when buying are not included. The estimate may be slightly low: STT is not deductible from the gain, and a top-up is dated from your first buy.",
+  "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored",
+  "fy": "2026-27"
+ },
+ "preview_groww": {
+  "symbol": "SAMPLE-E",
+  "basis": "groww",
+  "in_practice": true,
+  "held": 8.0,
+  "qty": 8.0,
+  "price": 75.0,
+  "avg_price": 70.0,
+  "long_term": false,
+  "held_over_year": false,
+  "sale_value": 600.0,
+  "charges": 30.12,
+  "proceeds": 569.88,
+  "cost": 560.0,
+  "realised_pl": 9.88,
+  "practice_qty": 8.0,
+  "practice_note": "Priced on your Groww holding. You hold 8 in practice; Sell in practice sells from that position at its own average price.",
+  "charges_breakdown": {
+   "brokerage": 5.0,
+   "stt": 0.6,
+   "exchange": 0.02,
+   "sebi": 0.0,
+   "stamp_duty": 0.0,
+   "dp_charge": 20.0,
+   "gst": 4.5,
+   "charges": 30.12,
+   "slippage": 0.9,
+   "total": 31.02
+  },
+  "tax": {
+   "fy": "2026-27",
+   "term": "short",
+   "gain": 9.88,
+   "estimate": 0.0,
+   "tax_saved": 0.0,
+   "rate": 0.2,
+   "cess_pct": 4.0,
+   "exemption_limit": 125000.0,
+   "exemption_used_before": 0.0,
+   "exemption_left_before": 125000.0,
+   "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored"
+  },
+  "tax_text": "Short term: 20% of the gain, plus 4% cess.",
+  "holding_note": "Groww gives no buy date, so this counts as short term unless you tick 'Held more than a year' (short term is the conservative choice).",
+  "cost_note": "Average price is your Groww buy average; the charges you paid when buying are not included. The estimate may be slightly low: STT is not deductible from the gain, and a top-up is dated from your first buy.",
+  "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored",
+  "fy": "2026-27"
+ },
+ "preview_too_many": {
+  "__error": {
+   "status": 400,
+   "message": "You hold 10 SAMPLE-A; you can't sell 11."
+  }
+ },
+ "sell_ok": {
+  "ok": true,
+  "order": {
+   "id": "5a176bc55eec",
+   "symbol": "SAMPLE-D",
+   "side": "sell",
+   "qty": 5.0,
+   "filled_avg_price": 180.0,
+   "notional": 900.0,
+   "fees": 30.43,
+   "status": "filled",
+   "filled_at": "2026-12-15T05:30:00+00:00",
+   "avg_entry_price": 150.0,
+   "realised_pl": 119.57,
+   "long_term": true,
+   "tax_estimate": 0.0,
+   "tax_saved": 0.0,
+   "tax_fy": "2026-27",
+   "sold_from": "practice"
+  },
+  "proceeds": 869.57,
+  "message": "Practice sale: ₹869.57 proceeds, P&L ₹119.57, estimated tax ₹0.00"
+ },
+ "size": {
+  "qty": 34,
+  "notional": 10200.0,
+  "price": 300.0,
+  "atr": 6.0,
+  "atr_pct": 0.02,
+  "max_notional": 10220.48,
+  "stop": 282.0,
+  "basis": "risk 1.0% of equity on a 2x ATR move",
+  "ticker": "SAMPLE-A",
+  "equity": 102204.77,
+  "name": "Sample Company A",
+  "round_trip_cost": {
+   "amount": 10200.0,
+   "model": "india_delivery",
+   "buy": {
+    "brokerage": 10.200000000000001,
+    "stt": 10.200000000000001,
+    "exchange": 0.30294,
+    "sebi": 0.010199999999999999,
+    "stamp_duty": 1.5299999999999998,
+    "dp_charge": 0.0,
+    "gst": 1.8923652,
+    "charges": 24.135505200000004,
+    "slippage": 15.3,
+    "total": 39.43550520000001
+   },
+   "sell": {
+    "brokerage": 10.200000000000001,
+    "stt": 10.200000000000001,
+    "exchange": 0.30294,
+    "sebi": 0.010199999999999999,
+    "stamp_duty": 0.0,
+    "dp_charge": 20.0,
+    "gst": 5.4923652,
+    "charges": 46.205505200000005,
+    "slippage": 15.3,
+    "total": 61.5055052
+   },
+   "charges": 70.34101040000002,
+   "charges_bps": 68.9617749019608,
+   "total": 100.94101040000001,
+   "total_bps": 98.9617749019608,
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "lookup": {
+  "ticker": "SAMPLE-A",
+  "name": "Sample Company A",
+  "matched_from": null,
+  "momentum_summary": "strong momentum: 1m +0.4%, 3m +1.2%, 6m +0.4%, 12-1 +0.4%, above 200-day MA, +0.0% from 52w high",
+  "announcements": [],
+  "announcements_error": null,
+  "price": 300.0,
+  "position": {
+   "qty": 10.0,
+   "avg_entry_price": 250.0,
+   "stop": 282.0,
+   "stop_type": "trailing",
+   "stop_label": "trailing"
+  },
+  "band": "20%",
+  "band_note": null,
+  "band_skip": false,
+  "filter_flags": [],
+  "filter_block": false,
+  "filter_reasons": [],
+  "filters_note": null
+ },
+ "lookup_filter": {
+  "ticker": "SAMPLE-G",
+  "name": "Sample Company G",
+  "matched_from": null,
+  "momentum_summary": "strong momentum: 1m +1.2%, 3m +3.8%, 6m +1.2%, 12-1 +1.3%, above 200-day MA, +0.0% from 52w high",
+  "announcements": [],
+  "announcements_error": null,
+  "price": 80.0,
+  "band": "20%",
+  "band_note": null,
+  "band_skip": false,
+  "filter_flags": [
+   "GSM Stage 2"
+  ],
+  "filter_block": true,
+  "filter_reasons": [
+   "on NSE's Graded Surveillance Measure list (GSM Stage 2); not bought"
+  ],
+  "filters_note": null
+ },
+ "copy_again_ok": {
+  "ok": true,
+  "added": [],
+  "merged": [
+   "SAMPLE-F",
+   "SAMPLE-E"
+  ],
+  "cost": 1340.0,
+  "value": 1320.0,
+  "at": "2026-12-15T05:30:00+00:00",
+  "skipped": [
+   {
+    "symbol": "SAMPLE-H",
+    "reason": "no market price"
+   }
+  ],
+  "message": "Copied 2 holdings into the practice account at your real buy prices (cost ₹1,340). Already in the practice account, so merged (quantity added, average price weighted): SAMPLE-F, SAMPLE-E. Skipped: SAMPLE-H — no market price. Copied holdings have no stop-loss; set one per stock with Edit stop. Practice cash is unchanged and Groww was not touched."
+ },
+ "sell_capped": {
+  "ok": true,
+  "order": {
+   "id": "5a195f6b26d5",
+   "symbol": "SAMPLE-B",
+   "side": "sell",
+   "qty": 7.0,
+   "filled_avg_price": 97.0,
+   "notional": 679.0,
+   "fees": 30.2,
+   "status": "filled",
+   "filled_at": "2026-12-15T05:30:00+00:00",
+   "avg_entry_price": 99.14285714285714,
+   "realised_pl": -45.2,
+   "long_term": false,
+   "tax_estimate": 0.0,
+   "tax_saved": 0.0,
+   "tax_fy": "2026-27",
+   "sold_from": "practice"
+  },
+  "proceeds": 648.8,
+  "message": "Practice sale: ₹648.80 proceeds, P&L −₹45.20, estimated tax ₹0.00 (capped at the 7 you hold in practice)"
+ },
+ "close_ok": {
+  "ok": true,
+  "order": {
+   "id": "5a1b5310eebe",
+   "symbol": "SAMPLE-A",
+   "side": "sell",
+   "qty": 10.0,
+   "filled_avg_price": 300.0,
+   "notional": 3000.0,
+   "fees": 32.61,
+   "status": "filled",
+   "filled_at": "2026-12-15T05:30:00+00:00",
+   "avg_entry_price": 250.0,
+   "realised_pl": 467.39,
+   "long_term": false
+  }
+ },
+ "reset_groww_ok": {
+  "ok": true,
+  "added": [
+   "SAMPLE-F",
+   "SAMPLE-E"
+  ],
+  "merged": [],
+  "cost": 1340.0,
+  "value": 1320.0,
+  "at": "2026-12-15T05:30:00+00:00",
+  "skipped": [
+   {
+    "symbol": "SAMPLE-H",
+    "reason": "no market price"
+   }
+  ],
+  "message": "Practice account reset to ₹1,00,000 cash plus a fresh copy of your Groww holdings. Copied 2 holdings into the practice account at your real buy prices (cost ₹1,340). Skipped: SAMPLE-H — no market price. Copied holdings have no stop-loss; set one per stock with Edit stop. Practice cash is unchanged and Groww was not touched."
+ },
+ "reset_ok": {
+  "ok": true,
+  "removed": [
+   "paper_broker.json"
+  ]
+ },
+ "order_no_amount": {
+  "__error": {
+   "status": 400,
+   "message": "enter an amount or a quantity"
+  }
+ },
+ "order_foreign": {
+  "__error": {
+   "status": 400,
+   "message": "US, UK and Japan stocks are for viewing only: no orders, practice or real."
+  }
+ },
+ "order_band": {
+  "__error": {
+   "status": 400,
+   "message": "SAMPLE-H: price band 5%: liquidity can vanish in a fall; not bought"
+  }
+ },
+ "order_filter_warning": {
+  "__error": {
+   "status": 409,
+   "message": "SAMPLE-G: on NSE's Graded Surveillance Measure list (GSM Stage 2); not bought. The agent would not buy it; place the practice buy anyway?",
+   "filter_warning": true
+  }
+ },
+ "order_filter_override": {
+  "ok": true,
+  "order": {
+   "id": "5a1d46b6b6a7",
+   "symbol": "SAMPLE-G",
+   "side": "buy",
+   "qty": 5.0,
+   "filled_avg_price": 80.0,
+   "notional": 400.0,
+   "fees": 6.37,
+   "status": "filled",
+   "filled_at": "2026-12-15T05:30:00+00:00"
+  }
+ },
+ "order_sell_not_held": {
+  "__error": {
+   "status": 400,
+   "message": "the practice account holds no SAMPLE-A to sell"
+  }
+ },
+ "order_no_cash": {
+  "__error": {
+   "status": 400,
+   "message": "Insufficient cash: need 400498.09, have 99593.63"
+  }
+ },
+ "close_not_held": {
+  "__error": {
+   "status": 400,
+   "message": "no open position in SAMPLE-A"
+  }
+ },
+ "stop_not_held": {
+  "__error": {
+   "status": 400,
+   "message": "no open position in SAMPLE-A"
+  }
+ },
+ "sell_not_held": {
+  "__error": {
+   "status": 400,
+   "message": "SAMPLE-E is not in the practice account; copy your portfolio first"
+  }
+ },
+ "copy_unlinked": {
+  "__error": {
+   "status": 400,
+   "message": "Groww isn't linked, so there is nothing to copy; add your Groww keys to .env"
+  }
+ },
+ "copy_no_answer": {
+  "__error": {
+   "status": 400,
+   "message": "Groww didn't answer: Groww did not answer in time (invented)"
+  }
+ },
+ "reset_groww_no_answer": {
+  "__error": {
+   "status": 400,
+   "message": "Groww didn't answer: Groww did not answer in time (invented)"
+  }
+ },
+ "preview_groww_only": {
+  "symbol": "SAMPLE-E",
+  "basis": "groww",
+  "in_practice": false,
+  "held": 8.0,
+  "qty": 3.0,
+  "price": 75.0,
+  "avg_price": 70.0,
+  "long_term": false,
+  "held_over_year": false,
+  "sale_value": 225.0,
+  "charges": 29.73,
+  "proceeds": 195.27,
+  "cost": 210.0,
+  "realised_pl": -14.73,
+  "practice_qty": null,
+  "practice_note": null,
+  "charges_breakdown": {
+   "brokerage": 5.0,
+   "stt": 0.23,
+   "exchange": 0.01,
+   "sebi": 0.0,
+   "stamp_duty": 0.0,
+   "dp_charge": 20.0,
+   "gst": 4.5,
+   "charges": 29.73,
+   "slippage": 0.34,
+   "total": 30.07
+  },
+  "tax": {
+   "fy": "2026-27",
+   "term": "short",
+   "gain": -14.73,
+   "estimate": 0.0,
+   "tax_saved": 0.0,
+   "rate": 0.2,
+   "cess_pct": 4.0,
+   "exemption_limit": 125000.0,
+   "exemption_used_before": 0.0,
+   "exemption_left_before": 125000.0,
+   "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored",
+   "loss_note": "a short-term loss can offset short- or long-term gains; a long-term loss only long-term gains; losses carry forward 8 years if you file on time"
+  },
+  "tax_text": "A loss, so no tax on this sale. A short-term loss can offset short- or long-term gains; a long-term loss only long-term gains; losses carry forward 8 years if you file on time.",
+  "holding_note": "Groww gives no buy date, so this counts as short term unless you tick 'Held more than a year' (short term is the conservative choice).",
+  "cost_note": "Average price is your Groww buy average; the charges you paid when buying are not included. The estimate may be slightly low: STT is not deductible from the gain, and a top-up is dated from your first buy.",
+  "disclaimer": "estimate — not tax advice; surcharge, other income and grandfathering are ignored",
+  "fy": "2026-27"
+ },
+ "stop_at_once": {
+  "__error": {
+   "status": 400,
+   "message": "that stop is at or above today's price, so it would sell at once"
+  }
+ },
+ "stop_fixed_at_once": {
+  "__error": {
+   "status": 400,
+   "message": "that stop is at or above today's price, so it would sell at once"
+  }
+ },
+ "order_topup_at_once": {
+  "__error": {
+   "status": 400,
+   "message": "after this buy your average price would be 247.27, which puts the 10% stop at or above today's price, so it would sell at once. Choose a smaller stop percentage or another stop type"
+  }
+ },
+ "order_live_address": {
+  "__error": {
+   "status": 403,
+   "message": "practice orders are placed on the Demo page"
+  }
+ },
+ "halted_order": {
+  "__error": {
+   "status": 403,
+   "message": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/order. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "halted_close": {
+  "__error": {
+   "status": 403,
+   "message": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/close. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "halted_sell": {
+  "__error": {
+   "status": 403,
+   "message": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/practice/sell. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "halted_copy": {
+  "__error": {
+   "status": 403,
+   "message": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/practice/copy-groww. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "halted_reset_groww": {
+  "__error": {
+   "status": 403,
+   "message": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/practice/reset-to-groww. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "halted_reset": {
+  "__error": {
+   "status": 403,
+   "message": "HALT is set since 15 Dec 10:35 IST (kill switch, by dashboard): refusing to use /api/reset. Release with: python -m trading_agent kill-switch --release"
+  }
+ },
+ "halted_cancel_ok": {
+  "ok": true,
+  "order": {
+   "id": "5a212e0246",
+   "symbol": "SAMPLE-B",
+   "side": "buy",
+   "limit": 50.0,
+   "qty": 2.0,
+   "notional": null,
+   "validity": "gtc",
+   "stop": null,
+   "status": "cancelled",
+   "placed_at": "2026-12-15T11:00:00+05:30",
+   "day": "2026-12-15",
+   "closed_at": "2026-12-15T11:00:00+05:30"
+  }
+ },
+ "halted_stop_ok": {
+  "ok": true,
+  "stop": {
+   "type": "none",
+   "value": null
+  }
+ }
+}
