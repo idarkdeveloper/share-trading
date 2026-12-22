@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app/data/services.dart';
 import 'package:app/home/home_screen.dart';
+import 'package:app/home/holding_card.dart';
 
 import 'fakes.dart';
 import 'helpers.dart';
@@ -40,7 +41,9 @@ void main() {
     expect(
       find.text('▲ +₹8,420'),
       findsOneWidget,
-    ); // today's change beside the total
+    );
+    expect(find.text('▲ +0.68%'), findsOneWidget);
+    expect(find.text('▲ +24.83%'), findsOneWidget);
     expect(find.textContaining('Returns'), findsOneWidget);
     expect(
       find.textContaining(RegExp(r'Fresh · as of .*13:58 IST')),
@@ -49,6 +52,43 @@ void main() {
     expect(find.text('Holdings'), findsOneWidget);
     expect(find.text('Claude recommends'), findsOneWidget);
     expect(find.text('SAMPLEA'), findsWidgets);
+  });
+
+  testWidgets('sort ranks the whole portfolio and restores feed order', (t) async {
+    final holdings = [
+      sampleHolding('UNKNOWN')..['day_change_pct'] = null,
+      sampleHolding('FIRST'),
+      sampleHolding('SECOND'),
+      sampleHolding('DOWN')..['day_change_pct'] = -0.02,
+      sampleHolding('UP')..['day_change_pct'] = 0.05,
+    ];
+    await _open(t, standardRoutes(portfolio: samplePortfolio(holdings: holdings)));
+    List<String> symbols() => t
+        .widgetList<HoldingCard>(find.byType(HoldingCard))
+        .map((card) => card.h['symbol'] as String)
+        .toList();
+
+    Future<void> sortBy(String label) async {
+      await t.tap(find.byTooltip('Sort holdings'));
+      await t.pumpAndSettle();
+      await t.tap(find.text(label).last);
+      await t.pumpAndSettle();
+    }
+
+    await sortBy('Top gainers');
+    expect(symbols(), ['UP', 'FIRST', 'SECOND', 'DOWN']);
+    await sortBy('Top losers');
+    expect(symbols(), ['DOWN', 'FIRST', 'SECOND', 'UP']);
+    await sortBy('Default order');
+    expect(symbols(), ['UNKNOWN', 'FIRST', 'SECOND', 'DOWN']);
+  });
+
+  testWidgets('small screens stack the two holdings', (t) async {
+    await _open(t, standardRoutes(), size: const Size(320, 900));
+    final cards = find.byType(HoldingCard);
+    expect(t.getTopLeft(cards.first).dx, t.getTopLeft(cards.last).dx);
+    expect(t.getBottomLeft(cards.first).dy, lessThan(t.getTopLeft(cards.last).dy));
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('a stale feed says Stale with the reason, in words', (t) async {

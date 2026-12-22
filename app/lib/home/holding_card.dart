@@ -18,10 +18,12 @@ class HoldingCard extends StatelessWidget {
     final symbol = strAt(h, 'symbol') ?? 'Unknown';
     final day = formatSigned(numAt(h, 'day_change_pct'), percent: true);
     final value = numAt(h, 'value');
-    final price = numAt(h, 'price');
+    final trend = numsAt(h, 'trend');
+    final color = toneColor(day.tone);
     final name = strAt(h, 'name');
     return Semantics(
       button: onTap != null,
+      onTap: onTap,
       label:
           '$symbol, ${name ?? ''}, value ${formatInr(value)}, today ${day.text}',
       child: ExcludeSemantics(
@@ -29,44 +31,70 @@ class HoldingCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(Tokens.radius),
           onTap: onTap,
           child: Glass(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(14),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: Tokens.minTouch),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    symbol,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: Tokens.text,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          symbol,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Tokens.text,
+                          ),
+                        ),
+                      ),
+                      if (onTap != null)
+                        const Icon(Icons.chevron_right_rounded,
+                            size: 18, color: Tokens.accentText),
+                    ],
                   ),
                   if (name != null)
                     Text(
                       name,
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12, color: Tokens.muted),
                     ),
-                  const SizedBox(height: 8),
-                  FigureText(
-                    price == null && value == null ? null : formatInr(value),
-                    size: 16,
-                    bold: true,
-                  ),
-                  FigureText(day.text, size: 12, color: toneColor(day.tone)),
+                  const SizedBox(height: 12),
+                  FigureText(formatInr(value), size: 19, bold: true),
                   const SizedBox(height: 6),
-                  Sparkline(
-                    numsAt(h, 'trend'),
-                    color: toneColor(
-                      day.tone == Tone.none ? Tone.flat : day.tone,
-                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        'Today',
+                        style: TextStyle(fontSize: 12, color: Tokens.muted),
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Tokens.glassDense,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          child: FigureText(day.text, size: 12, color: color),
+                        ),
+                      ),
+                    ],
                   ),
+                  if (trend.length >= 2) ...[
+                    const SizedBox(height: 12),
+                    Sparkline(trend, color: color),
+                  ],
                 ],
               ),
             ),

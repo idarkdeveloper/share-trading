@@ -81,41 +81,44 @@ class _Total extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Total value · Groww',
-            style: TextStyle(fontSize: 12, color: Tokens.muted),
-          ),
-          freshnessOf(state),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          const Row(
             children: [
+              Icon(Icons.account_balance_wallet_outlined,
+                  size: 18, color: Tokens.accentText),
+              SizedBox(width: 8),
               Expanded(
-                flex: 3,
-                child: FigureText(
-                  numAt(d, 'value') == null
-                      ? null
-                      : formatInr(numAt(d, 'value')),
-                  size: 38,
-                  bold: true,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: FigureText(
-                  day.text,
-                  size: 16,
-                  bold: true,
-                  color: toneColor(day.tone),
-                  align: Alignment.centerRight,
+                child: Text(
+                  'Total value · Groww',
+                  style: TextStyle(fontSize: 14, color: Tokens.text),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          _line('Returns', '${pl.text}  (${plPct.text})', toneColor(pl.tone)),
-          _line('Today', '${day.text}  (${dayPct.text})', toneColor(day.tone)),
+          const SizedBox(height: 6),
+          FigureText(formatInr(numAt(d, 'value')), size: 38, bold: true),
+          const SizedBox(height: 4),
+          freshnessOf(state),
+          const Divider(height: 28, color: Tokens.edge),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final today = _metric('Today', day, dayPct);
+              final returns = _metric('Returns', pl, plPct);
+              if (constraints.maxWidth < 16 * MediaQuery.textScalerOf(context).scale(18)) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [today, const SizedBox(height: 12), returns],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: today),
+                  const SizedBox(width: 16),
+                  Expanded(child: returns),
+                ],
+              );
+            },
+          ),
           if (err != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -129,20 +132,19 @@ class _Total extends StatelessWidget {
     );
   }
 
-  Widget _line(String label, String value, Color c) => Padding(
-    padding: const EdgeInsets.only(top: 2),
-    child: Row(
-      children: [
-        SizedBox(
-          width: 64,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Tokens.muted),
-          ),
-        ),
-        Expanded(child: FigureText(value, size: 14, color: c)),
-      ],
-    ),
+  Widget _metric(
+    String label,
+    ({String text, Tone tone}) amount,
+    ({String text, Tone tone}) percent,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: const TextStyle(fontSize: 13, color: Tokens.muted)),
+      const SizedBox(height: 4),
+      FigureText(amount.text, size: 18, bold: true, color: toneColor(amount.tone)),
+      if (percent.tone != Tone.none)
+        FigureText(percent.text, size: 13, color: toneColor(percent.tone)),
+    ],
   );
 }
 
@@ -198,31 +200,95 @@ class _Banner extends StatelessWidget {
   }
 }
 
-class _Holdings extends StatelessWidget {
+class _Holdings extends StatefulWidget {
   const _Holdings({required this.holdings, required this.onOpenStock});
   final List<Json> holdings;
   final void Function(String) onOpenStock;
 
   @override
+  State<_Holdings> createState() => _HoldingsState();
+}
+
+enum _Order {
+  original('Default order', null),
+  value('Highest value', 'value'),
+  gain('Top gainers', 'day_change_pct'),
+  loss('Top losers', 'day_change_pct');
+
+  const _Order(this.label, this.field);
+  final String label;
+  final String? field;
+}
+
+class _HoldingsState extends State<_Holdings> {
+  _Order order = _Order.original;
+
+  List<Json> _ordered() {
+    final field = order.field;
+    if (field == null) return widget.holdings;
+    // Sort a copy and keep missing figures last in either direction.
+    final rows = widget.holdings.indexed.toList();
+    rows.sort((a, b) {
+      final x = numAt(a.$2, field);
+      final y = numAt(b.$2, field);
+      if (x == y) return a.$1.compareTo(b.$1);
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return order == _Order.loss ? x.compareTo(y) : y.compareTo(x);
+    });
+    return [for (final row in rows) row.$2];
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final holdings = _ordered();
+    final onOpenStock = widget.onOpenStock;
     final shown = holdings.take(_shown).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 16, bottom: 8),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
             children: [
-              const Expanded(
-                child: Text(
-                  'Holdings',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Tokens.text,
-                  ),
+              const Text(
+                'Holdings',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: Tokens.text,
                 ),
               ),
+              if (holdings.length > 1)
+                PopupMenuButton<_Order>(
+                  tooltip: 'Sort holdings',
+                  initialValue: order,
+                  color: Tokens.solid,
+                  onSelected: (value) => setState(() => order = value),
+                  itemBuilder: (_) => [
+                    for (final option in _Order.values)
+                      PopupMenuItem(value: option, child: Text(option.label)),
+                  ],
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: Tokens.minTouch),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.sort_rounded, size: 18, color: Tokens.text),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            order == _Order.original ? 'Sort' : order.label,
+                            style: const TextStyle(color: Tokens.text),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               if (holdings.length > _shown)
                 TextButton(
                   onPressed: () => Navigator.of(context).push(
@@ -251,7 +317,11 @@ class _Holdings extends StatelessWidget {
         else
           LayoutBuilder(
             builder: (context, c) {
-              final w = (c.maxWidth - 12) / 2;
+              final minWidth = 9.5 * MediaQuery.textScalerOf(context).scale(16);
+              final columns = ((c.maxWidth + 12) / (minWidth + 12))
+                  .floor()
+                  .clamp(1, shown.length);
+              final w = (c.maxWidth + 12) / columns - 12;
               return Wrap(
                 spacing: 12,
                 runSpacing: 12,
@@ -296,8 +366,8 @@ class _Ideas extends StatelessWidget {
           child: Text(
             'Claude recommends',
             style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
               color: Tokens.text,
             ),
           ),
