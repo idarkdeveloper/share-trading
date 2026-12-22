@@ -2323,7 +2323,10 @@
   "body": {
    "ok": true,
    "removed": [
-    "state.json"
+    "seen deals",
+    "recommendations",
+    "past runs",
+    "Live account curve"
    ]
   }
  },

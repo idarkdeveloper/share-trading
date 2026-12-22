@@ -138,7 +138,7 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `f-integ` | input | Checkbox: run the morning check of the live services. Saved with the form | Live checks |
 | `f-integ-claude` | input | Checkbox: include one tiny Claude call in the check. Saved with the form | Live checks |
 | `btn-integ` | button | Run integration check: `/api/integration/run`, then polls `/api/integration` every 3 seconds while it runs | Live checks |
-| `btn-reset` | button | Forget seen deals: asks the browser to confirm, then `/api/reset` clears seen deals, the recommendation history and the Live curve; the practice account is kept | Forget seen deals |
+| `btn-reset` | button | Forget seen deals: asks the browser to confirm, then `/api/reset` clears seen deals, the recommendation history, the run history and the Live curve; the practice account, the real order history and the stop-loss records are kept | Forget seen deals |
 | `dg-dlg` | dialog | The Email preview dialog holding the preview in a sandboxed frame | Daily emails |
 | `dg-close` | button | Closes the email preview. No route | Daily emails |
 | `sp-drawer` | dialog | The full-screen stock page overlay; a click on the dimmed area or the back button closes it | Stock page overlay |

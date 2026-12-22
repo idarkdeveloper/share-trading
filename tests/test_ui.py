@@ -630,8 +630,75 @@ def test_demo_reset_touches_only_the_practice_account(two_pages):
 def test_live_reset_forgets_deals_but_never_the_practice_account(two_pages):
     base, app, fake, settings = two_pages
     status, j = _post(base + "/api/reset", {})
-    assert status == 200 and j["removed"] == ["state.json"]
+    assert status == 200 and j["removed"] == ["recommendations"]
     assert (settings.state_dir / "paper_broker.json").exists()
+
+
+def test_live_reset_keeps_the_stop_loss_records_and_the_real_order_history(two_pages):
+    """"Forget seen deals" forgets the seen deals, the recommendations, the runs and the Live curve, and nothing that
+    records real money: the GTT stop-loss records, the real order history and the rest of state.json stay as they were."""
+    base, app, fake, settings = two_pages
+    path = settings.state_dir / "state.json"
+    kept = {
+        "gtt_stops": {"SENCO": {"gtt_id": "G1", "qty": 5, "trigger": 310.0, "status": "active"}},
+        "gtt_history": [{"at": "2026-12-01T04:00:00+00:00", "symbol": "SENCO", "event": "placed", "gtt_id": "G1"}],
+        "gtt_suspended": {"LAURUSLABS": {"since": "2026-12-02", "reason": "corporate action"}},
+        "gtt_corp_done": {"LAURUSLABS": ["2026-12-02"]},
+        "live_orders": [{"at": "2026-12-01T03:50:00+00:00", "symbol": "SENCO", "side": "buy", "qty": 5, "order_id": "O1"}],
+        "stop_alerts": {"SENCO": "2026-12-03"}, "stop_told": {"SENCO": "2026-12-03"},
+        "seen_news": {"n1": "2026-12-03"}, "seen_announcements": {"a1": "2026-12-03"},
+        "groww_checks": [{"at": "2026-12-01T03:00:00+00:00", "ok": True}],
+        "practice_equity": [{"at": "2026-12-01T00:00:00+00:00", "equity": 100000.0, "cash": 99000.0, "positions": 1}],
+        "practice_stop_fills": [{"symbol": "LAURUSLABS", "qty": 1}],
+    }
+    forgotten = {
+        "seen": {"k1": {"at": "2026-12-01T00:00:00+00:00", "summary": "s"}},
+        "recommendations": [{"ticker": "SENCO", "action": "buy", "at": "2026-12-01T00:00:00+00:00"}],
+        "runs": [{"at": "2026-12-01T00:00:00+00:00", "new": 1}],
+        "equity_history": [{"at": "2026-12-01T00:00:00+00:00", "equity": 5.0, "cash": 5.0, "positions": 0}],
+    }
+    path.write_text(json.dumps({**kept, **forgotten}))
+    assert app.reset() == ["seen deals", "recommendations", "past runs", "Live account curve"]   # what was forgotten, by name
+    after = json.loads(path.read_text())
+    for k, v in kept.items():
+        assert after.get(k) == v, k
+    assert after["seen"] == {} and after["recommendations"] == [] and after["runs"] == []
+    assert not after.get("equity_history")
+    assert set(after) <= set(kept) | set(forgotten)
+    assert (settings.state_dir / "paper_broker.json").exists() and fake.writes == []
+    stamp = path.stat().st_mtime_ns
+    assert app.reset() == [] and path.stat().st_mtime_ns == stamp   # a second press finds nothing to forget and writes nothing
+
+
+def test_live_reset_waits_for_a_stop_loss_sync_and_forgets_nothing_if_it_is_still_running(two_pages, monkeypatch):
+    from trading_agent.state import gtt_lock
+    base, app, fake, settings = two_pages
+    path = settings.state_dir / "state.json"
+    before = path.read_bytes()
+    monkeypatch.setattr("trading_agent.ui.SAVE_LOCK_WAIT_S", 0.05)
+    held, done = threading.Event(), threading.Event()
+
+    def sync():
+        with gtt_lock(settings.state_dir):
+            held.set()
+            done.wait(10)
+    t = threading.Thread(target=sync, daemon=True)
+    t.start()
+    assert held.wait(5)
+    try:
+        status, j = _post(base + "/api/reset", {})
+    finally:
+        done.set()
+        t.join(5)
+    assert status == 409 and "nothing was forgotten" in j["error"] and path.read_bytes() == before
+    assert _post(base + "/api/reset", {}) == (200, {"ok": True, "removed": ["recommendations"]})
+
+
+def test_live_reset_with_no_state_file_writes_nothing(two_pages):
+    base, app, fake, settings = two_pages
+    path = settings.state_dir / "state.json"
+    path.unlink()
+    assert app.reset() == [] and not path.exists()
 
 
 def test_demo_refuses_what_controls_the_real_agent(two_pages):
