@@ -11,6 +11,11 @@
 // post() and get() still refuse every replay address, because they accept "/api/" paths and the six only.
 // Settings (stage 9) has a third frozen list, apart from both: a change to a setting goes only to one of seven exact addresses (settingsPost), the match is exact there
 // too, and only the settings service asks for it. post(), replayPost() and replayGet() refuse all seven, because none is in the six or the replay words.
+// The practice account (stage 9b) has a fourth frozen list, apart from the other three: nine exact addresses, for the practice order, its cancel, close and stop, the four practice-only
+// calls and the practice reset. They are only ever sent under the practice prefix, one constant below that practicePost() and practiceGet() put in front of the path themselves, so
+// neither can reach a Live address and no caller can name the prefix: a path that already carries it is refused, like any other near miss. practiceGet() reads an "/api/" path from
+// the practice side under the same prefix. post(), settingsPost() and replayPost() refuse the nine, with one exception: the reset is on the settings list too, and settingsPost()
+// sends that one to the Live address only, as before. get() still refuses the practice prefix. Only the practice service asks for the two practice methods.
 // Nothing is kept in the browser (no storage, no cookies are written here).
 (function () {
   "use strict";
@@ -48,6 +53,21 @@
     "/api/reset"
   ]);
 
+  // Practice (stage 9b): its own frozen list, apart from the other three. A practice change goes only to one of these nine exact paths (exact match: no trimming, no case
+  // change, no decoding, no query), and only under the practice prefix: the one constant below, joined on by the two practice methods and by nothing else in this file.
+  var PRACTICE_BASE = "/demo";
+  var PRACTICE_POSTS = Object.freeze([
+    "/api/order",
+    "/api/order/cancel",
+    "/api/close",
+    "/api/stop",
+    "/api/practice/sell-preview",
+    "/api/practice/sell",
+    "/api/practice/copy-groww",
+    "/api/practice/reset-to-groww",
+    "/api/reset"
+  ]);
+
   function fail(status, message) { return {status: status, message: message}; }
 
   function okPath(p) { return typeof p === "string" && SAFE.test(p) && !BAD.test(p); }
@@ -59,6 +79,7 @@
     return (proto === Object.prototype || proto === null) && !Object.prototype.hasOwnProperty.call(b, "toJSON");
   }
   function okSettingsPost(p) { return typeof p === "string" && SETTINGS_POSTS.indexOf(p) >= 0; }
+  function okPracticePost(p) { return typeof p === "string" && PRACTICE_POSTS.indexOf(p) >= 0; }
   function okReplayRead(p) { return typeof p === "string" && REPLAY_READ.test(p) && !BAD.test(p); }
   // the start address exactly, or the trial prefix, then a slug, one slash and a listed action, and nothing after it
   function okReplayPost(p) {
@@ -151,6 +172,20 @@
         try { text = JSON.stringify(body); } catch (e) { return Promise.reject({status: 0, message: "The request body could not be written.", needsWord: null, notSent: true}); }
         return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, true);
       },
+      // a practice change: one of the nine exact paths, a plain-object body, sent under the practice prefix and nowhere else. A refusal made here, before anything is sent, says
+      // notSent: true (the page words "Nothing was sent" from that flag alone); no failure of a request that left carries it.
+      practicePost: function (path, body) {
+        if (!okPracticePost(path) || !okPath(path)) return Promise.reject({status: 0, message: REFUSED, notSent: true});
+        if (!plainBody(body)) return Promise.reject({status: 0, message: "The request body must be an object.", notSent: true});
+        var text;
+        try { text = JSON.stringify(body); } catch (e) { return Promise.reject({status: 0, message: "The request body could not be written.", notSent: true}); }
+        return sendChecked(PRACTICE_BASE + path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text});
+      },
+      // a practice read: any "/api/" path the plain read would take, read from the practice side
+      practiceGet: function (path) {
+        if (!okPath(path)) return Promise.reject(fail(0, REFUSED));
+        return sendChecked(PRACTICE_BASE + path, {method: "GET", headers: {"Accept": "application/json"}});
+      },
       replayGet: function (path) {
         if (!okReplayRead(path)) return Promise.reject(fail(0, REFUSED));
         return sendChecked(path, {method: "GET", headers: {"Accept": "application/json"}});
@@ -166,7 +201,7 @@
   }
 
   var base = create();
-  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, create: create, TIMEOUT_MS: TIMEOUT_MS});
+  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, practicePost: base.practicePost, practiceGet: base.practiceGet, create: create, TIMEOUT_MS: TIMEOUT_MS});
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Api = api; }
 })();
