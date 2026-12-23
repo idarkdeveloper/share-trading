@@ -578,6 +578,33 @@ def test_the_sent_emails_summary_is_kept_for_the_phone(s):
     assert json.loads((s.state_dir / BRIEF_FILE).read_text(encoding="utf-8"))["kind"] == "evening"
 
 
+def test_the_emails_rule_made_parts_are_kept_by_kind_side_by_side(s):
+    from trading_agent.app_feed import BRIEF_FILE
+
+    def with_data(kind, cancel=None):
+        data = ({"mood": {"regime": "risk_on", "score": 2, "summary": "Calm.", "extra": "dropped"},
+                 "buy_ideas": {"universe": "NIFTY500", "wait": False, "sizing": "1% at risk",
+                               "ideas": [{"symbol": f"S{i}", "price": 10.0 + i, "qty": 1, "stop": 9.0, "rank": i, "notional": 5}
+                                         for i in range(12)]},
+                 "watch": {"unavailable": "no holdings source"}}
+                if kind == "morning" else
+                {"news": {"items": [{"symbol": "AAA", "title": "T", "sentiment": "negative", "source": "W", "link": "https://x"}]}})
+        return {**email(kind), "data": data}
+    sc, n = sched(s, build_fn=with_data)
+    assert run(sc, at(9, 5))["started"] == "morning"
+    kept = json.loads((s.state_dir / BRIEF_FILE).read_text(encoding="utf-8"))
+    m = kept["morning_data"]
+    assert m["day"] == "2026-10-12" and m["mood"] == {"regime": "risk_on", "score": 2, "trend": None, "summary": "Calm.",
+                                                      "guidance": None, "no_new_buys": None}
+    assert len(m["screen"]["ideas"]) == 8 and "notional" not in m["screen"]["ideas"][0]   # the first eight, chosen fields
+    assert "watch" not in m and "summary" not in kept                 # a part the email could not build; no written summary
+    assert run(sc, at(15, 50))["started"] == "evening"
+    kept = json.loads((s.state_dir / BRIEF_FILE).read_text(encoding="utf-8"))
+    assert kept["evening_data"]["news"] == [{"symbol": "AAA", "name": None, "title": "T", "source": "W",
+                                             "sentiment": "negative", "when": None}]
+    assert kept["morning_data"]["mood"]["regime"] == "risk_on"        # the morning's is still there
+
+
 def test_an_email_without_a_summary_keeps_no_brief_and_one_that_failed_keeps_none(s):
     from trading_agent.app_feed import BRIEF_FILE
     sc, n = sched(s)                                                  # the plain test email: writer none, no summary

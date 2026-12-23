@@ -144,6 +144,8 @@ def _text(v: Any, limit: int = 300) -> str | None:
     return v[:limit] if isinstance(v, str) else None
 
 
+SLOW_TTL_S = 1800        # the sector split and the index closes are read at most this often
+RECORD_TTL_S = 6 * 3600   # scoring every past call is slow and changes once a day
 ANNOUNCEMENTS_TTL_S = 1800   # NSE is asked for a share's announcements at most this often, however often a pass runs
 
 
@@ -208,6 +210,7 @@ class Views:
         self._tl = threading.local()    # per thread: whether it runs a pass, and that pass's offers (api_state)
         self._mode_lock = threading.Lock()   # one writer of mode.json at a time, each reading the kill switch inside the lock
         self._ann: dict[str, tuple[datetime, list[dict[str, Any]]]] = {}   # share -> (when read, its announcements)
+        self._memo: dict[str, tuple[datetime, Any]] = {}   # a slow read -> (when, its answer): see _cached
 
     # -- helpers --------------------------------------------------------------------------------------------------
     def _app_dir(self) -> Path:
@@ -361,18 +364,90 @@ class Views:
         return d
 
     def _brief(self) -> dict[str, Any] | None:
-        """The written summary of the last daily email (the digest scheduler keeps it after a send), cleaned like every
-        text the phone sees, with which email it topped and who wrote it. None when there is none. Read-only."""
+        """What the digest scheduler kept from the last daily emails, cleaned like every text the phone sees: the written
+        summary with which email it topped and who wrote it, and the rule-made parts of the emails' data (the morning's
+        market mood, screen ideas and holdings to watch; the evening's news on your holdings). None when there is
+        nothing. Read-only."""
         try:
             raw = json.loads((Path(self.settings.state_dir) / app_feed.BRIEF_FILE).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        summary = raw.get("summary") if isinstance(raw, dict) else None
-        if not isinstance(summary, str) or not summary.strip():
+        if not isinstance(raw, dict):
             return None
-        kind = raw.get("kind")
-        return {"kind": kind if kind in ("morning", "evening") else None, "day": _text(raw.get("day"), 10),
-                "writer": _text(raw.get("writer"), 20), "summary": _clean_text(summary, limit=1200)}
+        summary, kind = raw.get("summary"), raw.get("kind")
+        has_summary = isinstance(summary, str) and bool(summary.strip())
+        out: dict[str, Any] = {"kind": kind if kind in ("morning", "evening") else None, "day": _text(raw.get("day"), 10),
+                               "writer": _text(raw.get("writer"), 20),
+                               "summary": _clean_text(summary, limit=1200) if has_summary else None}
+        for name in ("morning", "evening"):
+            part = raw.get(f"{name}_data")
+            if isinstance(part, dict) and part:
+                out[name] = _scrub_tree(part)
+        return out if has_summary or "morning" in out or "evening" in out else None
+
+    def _cached(self, key: str, ttl_s: float, now: datetime | None, read: Callable[[], Any]) -> Any:
+        """``read()``, asked for at most every ``ttl_s`` however often a pass runs. A failed read keeps the last answer
+        (None before the first), so one slow or broken source never empties the phone's page."""
+        when = now or self.clock()
+        with self._lock:
+            hit = self._memo.get(key)
+        if hit is not None and 0 <= (when - hit[0]).total_seconds() < ttl_s:
+            return hit[1]
+        try:
+            value = read()
+        except _FAILURES as e:
+            log.warning("%s for the phone unavailable (%s)", key, type(e).__name__)
+            return hit[1] if hit is not None else None
+        with self._lock:
+            self._memo[key] = (when, value)
+        return value
+
+    def _analysis(self) -> dict[str, Any] | None:
+        """Your holdings by asset class, market-cap size and sector: the dashboard's own grouping, over the holdings the
+        engine last saved for the phone (never a Groww call). The lists of which share is which come from NSE."""
+        from .portfolio_analysis import analyse
+        feed = app_feed.load_feed(self.settings.state_dir) or {}
+        rows = []
+        for h in feed.get("holdings") or []:
+            if not isinstance(h, dict) or not h.get("symbol"):
+                continue
+            qty, avg = _num(h.get("qty")), _num(h.get("avg_price"))
+            rows.append({"symbol": str(h["symbol"]), "kind": h.get("kind"), "value": _num(h.get("value")),
+                         "invested": qty * avg if qty is not None and avg is not None else None})
+        if not rows:
+            return None
+        sectors = (self.app.portfolio_sectors() or {}).get("sectors") or {}
+        got = analyse(rows, caps=self.app._cap_classes(), sectors=sectors if isinstance(sectors, dict) else {})
+        keep = ("name", "count", "current", "invested", "share_current", "share_invested")
+        return _scrub_tree({**{k: [{f: r.get(f) for f in keep} for r in got.get(k) or []][:20] for k in ("asset", "cap", "sector")},
+                            "caps_known": bool(got.get("caps_known")), "sectors_known": bool(got.get("sectors_known"))})
+
+    def _nifty(self) -> list[dict[str, Any]] | None:
+        """NIFTY 50's daily closes for the last year, for the phone to draw beside the portfolio's value."""
+        bars = self.app.prices.history_ohlc("^NSEI", "1y")
+        out = [{"date": str(b.get("date"))[:10], "close": round(c, 2)} for b in bars if isinstance(b, dict)
+               for c in [_num(b.get("close"))] if c is not None and c > 0]
+        return out[-260:] or None
+
+    def _stops(self) -> list[dict[str, Any]]:
+        """The stop-losses the engine last recorded at Groww (state.json), as it saved them. Read-only: the phone can look
+        at a stop, never set, move or cancel one."""
+        gtt = self._state().data.get("gtt_stops")
+        return [{"symbol": str(sym)[:20], "qty": _num(r.get("qty")), "trigger": _num(r.get("trigger")),
+                 "status": _text(r.get("status"), 40)}
+                for sym, r in sorted((gtt if isinstance(gtt, dict) else {}).items()) if isinstance(r, dict)][:50]
+
+    def _track_record(self) -> dict[str, Any] | None:
+        """How Claude's past calls did against their index fund: the dashboard's own scorecard, as its summary only."""
+        got = self.app.scorecard()
+        s = got.get("summary") if isinstance(got, dict) else None
+        if not isinstance(s, dict):
+            return None
+        by = s.get("by_action") if isinstance(s.get("by_action"), dict) else {}
+        return _scrub_tree({"recommendations": s.get("recommendations"), "pending": s.get("pending"),
+                            "benchmark": _text(s.get("benchmark"), 40), "horizons": s.get("horizons"),
+                            "by_action": {str(a): {str(h): _plain(v) for h, v in hs.items()} for a, hs in by.items()
+                                          if isinstance(hs, dict)}})
 
     def write_ideas(self, now: datetime | None = None) -> dict[str, Any]:
         st = self._state()
@@ -386,7 +461,14 @@ class Views:
         regular = [d for d in deals if d["source"] != "insider"]
         doc = {"as_of": self._as_of(now), "recommendations": rows, "deals": regular,
                "insider": [d for d in deals if d["source"] == "insider"],
-               "funds": [d for d in regular if d["client_type"] == INSTITUTION], "brief": self._brief()}
+               "funds": [d for d in regular if d["client_type"] == INSTITUTION], "brief": self._brief(),
+               "analysis": self._cached("analysis", SLOW_TTL_S, now, self._analysis),
+               "nifty": self._cached("nifty", SLOW_TTL_S, now, self._nifty),
+               "track_record": self._cached("track record", RECORD_TTL_S, now, self._track_record)}
+        try:
+            doc["stops"] = self._stops()
+        except _FAILURES:
+            doc["stops"] = []
         self._put(app_feed.IDEAS_FILE, doc)
         return doc
 

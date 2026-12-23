@@ -166,6 +166,19 @@ class FakeApp:
     def momentum(self):
         return FakeMomentum()
 
+    def portfolio_sectors(self):
+        return {"sectors": {"SAMPLEA": "Metals", "SAMPLEB": "Banks"}}
+
+    def _cap_classes(self):
+        return {"SAMPLEA": "large", "SAMPLEB": "mid"}
+
+    def scorecard(self):
+        return {"summary": {"recommendations": 12, "pending": 2, "benchmark": "own index fund", "horizons": [5, 20],
+                            "per_universe": True, "membership_warnings": ["https://example.invalid/list failed"],
+                            "by_action": {"buy": {"20": {"n": 7, "mean_excess": 0.021, "median_excess": 0.012,
+                                                         "nested": {"x": 1}}}}},
+                "rows": [{"ticker": "SAMPLEA", "error": "ConnectionError: https://x.invalid"}]}
+
     def announcements(self, ticker, exchange="NSE"):
         object.__getattribute__(self, "ann_calls").append(ticker)
         if self.stock_error:
@@ -278,7 +291,7 @@ def test_views_never_touch_groww_methods(settings, views, fake):
     assert not forbidden & set(fake.called), forbidden & set(fake.called)
     # momentum and announcements are read-only too (the dashboard's stock page reads the same two): the stock file carries them
     assert set(fake.called) <= {"deals", "paper_accounts", "health", "orders", "names", "stock", "prices", "momentum",
-                                "announcements"}
+                                "announcements", "portfolio_sectors", "scorecard"}
 
 
 # -- mode ----------------------------------------------------------------------------------------------------------
@@ -549,6 +562,79 @@ def test_a_damaged_or_empty_brief_file_is_left_out(settings, views):
         assert views.write_ideas()["brief"] is None, bad
     path.write_text(json.dumps({"kind": "weekly", "summary": "Words."}), encoding="utf-8")
     assert views.write_ideas()["brief"]["kind"] is None               # an unknown kind is not passed on
+
+
+def _feed_holdings(settings, rows):
+    d = app_feed.app_dir(settings.state_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / app_feed.FEED_FILE).write_text(json.dumps({"as_of": AS_OF, "holdings": rows}), encoding="utf-8")
+
+
+def test_ideas_file_carries_the_sector_and_size_split_of_the_saved_holdings(settings, views):
+    _state(settings)
+    assert views.write_ideas()["analysis"] is None                    # no saved holdings yet
+    _feed_holdings(settings, [{"symbol": "SAMPLEA", "qty": 10, "avg_price": 90.0, "value": 1000.0},
+                              {"symbol": "SAMPLEB", "qty": 5, "avg_price": 100.0, "value": 500.0},
+                              {"symbol": "UNLISTED", "qty": 1, "avg_price": 10.0, "value": None}])
+    later = NOW + timedelta(seconds=app_views.SLOW_TTL_S + 1)
+    a = views.write_ideas(later)["analysis"]
+    assert a["sectors_known"] is True and a["caps_known"] is True
+    by = {r["name"]: r for r in a["sector"]}
+    assert by["Metals"]["current"] == 1000.0 and by["Banks"]["count"] == 1
+    assert round(by["Metals"]["share_current"], 3) == round(1000 / 1510, 3)     # the unpriced one counts at what was paid
+    assert {r["name"] for r in a["cap"]} >= {"Large cap", "Mid cap"}
+    assert set(a["sector"][0]) == {"name", "count", "current", "invested", "share_current", "share_invested"}
+
+
+def test_ideas_file_carries_the_index_closes_the_saved_stops_and_the_track_record(settings, views, fake):
+    _state(settings)
+    path = settings.state_dir / "state.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["gtt_stops"] = {"SAMPLEA": {"qty": 7, "trigger": 91.5, "status": "ACTIVE", "smart_order_id": "SECRET123456"},
+                          "BAD": "not a row"}
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    doc = views.write_ideas()
+    assert doc["nifty"][0].keys() == {"date", "close"} and len(doc["nifty"]) <= 260
+    assert "^NSEI" in fake.price_calls
+    assert doc["stops"] == [{"symbol": "SAMPLEA", "qty": 7.0, "trigger": 91.5, "status": "ACTIVE"}]
+    tr = doc["track_record"]
+    assert tr["recommendations"] == 12 and tr["pending"] == 2 and tr["benchmark"] == "own index fund"
+    assert tr["by_action"]["buy"]["20"] == {"n": 7, "mean_excess": 0.021, "median_excess": 0.012}
+    text = json.dumps(doc)
+    for bad in ("SECRET123456", "https://", "example.invalid", "ConnectionError", "membership_warnings"):
+        assert bad not in text, bad
+
+
+def test_slow_reads_are_made_at_most_every_half_hour_and_a_failure_keeps_the_last_answer(settings, fake, env, monkeypatch):
+    _state(settings)
+    clock = [NOW]
+    v = app_views.Views(settings, fake, clock=lambda: clock[0], dotenv=env)
+    v.write_ideas()
+    v.write_ideas()
+    assert fake.price_calls.count("^NSEI") == 1                       # the second pass reused it
+    first = v.write_ideas()["track_record"]
+    monkeypatch.setattr(FakeApp, "scorecard", lambda self: (_ for _ in ()).throw(ConnectionError("https://x.invalid")))
+    clock[0] = NOW + timedelta(seconds=app_views.RECORD_TTL_S + 1)
+    again = v.write_ideas()
+    assert again["track_record"] == first and "x.invalid" not in json.dumps(again)
+    assert fake.price_calls.count("^NSEI") == 2
+
+
+def test_ideas_file_carries_the_rule_made_parts_of_the_emails(settings, views):
+    _state(settings)
+    (settings.state_dir / app_feed.BRIEF_FILE).write_text(json.dumps({
+        "morning_data": {"day": "2026-12-12", "mood": {"regime": "risk_off", "summary": "Nifty is below its average."},
+                         "screen": {"universe": "NIFTY500", "wait": True,
+                                    "ideas": [{"symbol": "SAMPLEA", "price": 101.0, "qty": 9, "stop": 95.0, "rank": 1}]},
+                         "watch": [{"symbol": "SAMPLEB", "reasons": ["below its stop"], "loss_pct": -12.5}]},
+        "evening_data": {"day": "2026-12-11", "news": [{"symbol": "SAMPLEA", "title": "Order win https://example.invalid/a",
+                                                        "sentiment": "positive", "source": "Wire"}]}}), encoding="utf-8")
+    brief = views.write_ideas()["brief"]
+    assert brief["summary"] is None                                   # no written summary, only the rule-made parts
+    assert brief["morning"]["mood"]["regime"] == "risk_off" and brief["morning"]["screen"]["ideas"][0]["symbol"] == "SAMPLEA"
+    assert brief["morning"]["watch"][0]["reasons"] == ["below its stop"]
+    assert brief["evening"]["news"][0]["sentiment"] == "positive"
+    assert "https://" not in json.dumps(brief) and "example.invalid" not in json.dumps(brief)
 
 
 def test_stock_file_carries_the_research_the_dashboard_page_shows(settings, views, fake):
