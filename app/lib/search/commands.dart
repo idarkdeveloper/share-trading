@@ -40,6 +40,7 @@ final _change = RegExp(
 
 /// Words that may stand around a command without changing what it asks.
 const _filler = {
+  'and',
   'show',
   'open',
   'go',

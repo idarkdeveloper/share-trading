@@ -54,7 +54,7 @@ void main() {
       'Practice trade',
       'my practice trades',
       'show practice stocks',
-      'practice profit and loss'.replaceAll(' and ', ' '),
+      'practice profit and loss',
       'practice performance',
       'practice cash balance',
       'paper trading account',
