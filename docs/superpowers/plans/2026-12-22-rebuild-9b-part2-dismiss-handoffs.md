@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1 to 4 are built (the client, the engine boundary test, the fixtures, the models); Tasks 5 to 9 (everything a person sees) are not started. The calls below are mine; the owner can change any of them before or during the build.
+Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1 to 4 are built (the client, the engine boundary test, the fixtures, the models) and Tasks 5 to 8 are built (Dismiss and Restore, the paper order of a card, the hand-offs, position size and trade cost: see "Found while building (Tasks 5 to 8)"); Task 9 (the pictures, the folder, the roadmap) is not started, and the owner has not looked at the pages. The calls below are mine; the owner can change any of them before or during the build.
 
 **Goal:** the second of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`): the things on today's dashboard that sit between research and the practice order. After it, the old page has nothing in this area that the new shell lacks.
 
@@ -38,6 +38,21 @@ Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1
 - **The paper button asks two things of the practice state, not one:** the engine marks the account as paper (`account.paper`) and names its local paper broker (`settings.broker`, the test today's page and the practice portfolio's Close use). It also needs the state to be the practice side's own (`page: "demo"`), so a Live state never produces a button.
 - **"Sized on" in the Live view** reads `settings.mode` of the Live state: "live" is the real Groww account; "paper" or "recommend" is the practice account (with real orders off the Live address has no other account); anything else, or a state that is not the Live page's, reads "which account that is could not be read".
 - **Only services may name the two reads.** `/api/size` and `/api/costs` are refused by the scans in every file outside `services/`.
+
+## Found while building (Tasks 5 to 8, 2026-12-23)
+
+- **Tasks 5 to 8 are built; Task 9 is not.** `pages/research.js` (Dismiss, Restore, the paper button), `pages/practice.js` (the order path shared out, the hand-off), `pages/research-stock.js` (the links), the new `pages/research-tools.js` (the two tools), styles in `research.css` and `practice.css`. 29 page checks in the new `tests/next_research_sends_harness.js` (run under two time zones and the 2031 clock), six source tests in `tests/test_next_research.py`, two in `tests/test_next_practice_page_safety.py`.
+- **The Live baseline was not regenerated.** Each new part is drawn only when its own way out is handed to the page (the two sends and a fresh read; the order path; the tools model). The older rigs hand in none, so `tests/next_context_live_baseline.json` and `tests/next_portfolio_live_baseline.json` still hold byte for byte: that is the proof that nothing else on the Live page changed. In the browser every part is handed in. One consequence: the old line "Dismiss and restore stay on the current dashboard for now." is still in the model and is drawn only by a page with no sends (no browser page); it can go when the baseline is next remade.
+- **The fresh read is the shell's own** (`App.state({fresh: true})`), so the header and the other pages get the same answer and a dismiss costs two state reads (before and after). When the read before the send fails, nothing is sent: "Nothing was sent: the list could not be read just now."
+- **A button's number is read as digits only.** The first version read the attribute with `Number()`, so an empty attribute named recommendation 0; the harness caught it. A forged press for a card that is not drawn, a wrong kind or an odd number sends and reads nothing.
+- **One dismiss at a time holds across page changes.** The mark of the request that is out is kept outside the page, per research service (as the practice sections do): a page drawn while one is out has its buttons off and says "A request is out. Wait for its answer."
+- **The paper order of a card is the practice form's own path.** `practice.js` builds both in one function (`orderSpec`) and `create()` returns an `orders` part (start, stop, place, view) with no sections; the AI research page gets it from `PracticePage.orders()` in the Practice view only. So the confirmation, the filter question, the stopped state, "Not known" and the one-at-a-time mark are literally the same code, and a practice request out on Portfolio locks the card buttons too. While a paper request or its confirmation is open, Dismiss and Restore on the page are off as well.
+- **The lead line of the recommendations changes in the Practice view** when a paper button is drawn: "Nothing on this page places a real order. A paper order uses practice money only, and asks you to confirm first." (The old line said nothing on the page places an order, which would be false there.)
+- **`state/address.js` did not need a change.** `parse` and `replace` (which already keeps the account) were enough. The form takes `buy`, `sell` and `shares` out of the address whether or not they could be used, so a bad link does not stay in the address bar. A hand-off does not look the stock up (drawing still asks nothing but the account's own read); the cursor goes to the amount or shares box after the shell's own focus move.
+- **The stock drawer had no read-only footer to reword** (that line is on today's page and on the Screener). The drawer now has one: "This panel only reads. Practice buy and Practice sell open the practice order form with this stock filled in. Nothing is sent from here."
+- **"Position size" on the look-up card fills the box and moves the focus to "Work out size"; it does not ask.** On the Live address with real orders on, a size read can build the Groww connection, so the read stays one explicit press.
+- **In the offline sample (`--demo`) the Live state says `page: "demo"`,** so a Live-view size there reads "Sized on the Live account: which account that is could not be read." Correct by the model's rule (it claims nothing it cannot read), but worth the owner's eye; the real Live address says `page: "live"`.
+- Looked at in a real browser (the offline sample, 1280 and 390 px, dark theme): the cards with Dismiss, a dismiss and its restore, the Dismissed list opening, both tools with a result and with a refused input, the look-up card's links and Position size, the drawer's links and last line, "Use in paper order" filling the form with the PRACTICE chip showing, a refresh filling nothing, a bad link, the paper buttons, the dialog and a filled paper buy, the practice size. Nothing scrolled sideways and no control was under 44 px. Not looked at: "the list changed", "Not known", the stopped state, the filter question, 1024 and 768 px, the light theme (the harness covers the first four).
 
 ## Calls made
 
@@ -84,30 +99,30 @@ Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1
 - [x] Paper button: when it is offered and its label, from the engine's own fields; the order body.
 - [x] Size and cost: words for each answer; nothing is worked out in the page. The hand-off address for a stock and a share count.
 
-### Task 5: Dismiss and Restore on the page
+### Task 5: Dismiss and Restore on the page (built 2026-12-23)
 
 **Files:** `pages/research.js`, styles, harness.
 
-- [ ] Dismiss on each open card; the "Dismissed (N)" list with Restore on each row; P2's fresh read and match before each send; busy and not-known states; Live markup of everything else unchanged.
+- [x] Dismiss on each open card; the "Dismissed (N)" list with Restore on each row; P2's fresh read and match before each send; busy and not-known states; Live markup of everything else unchanged.
 
-### Task 6: Paper buy and Paper sell on a card
+### Task 6: Paper buy and Paper sell on a card (built 2026-12-23)
 
 **Files:** `pages/research.js`, `pages/practice.js` (the order sender is shared out, not copied), harness, `tests/test_next_practice_page_safety.py`.
 
-- [ ] Practice view only (P3). A forged press in the Live view does nothing. The send can only be `PracticeService.order`.
+- [x] Practice view only (P3). A forged press in the Live view does nothing. The send can only be `PracticeService.order`.
 
-### Task 7: The hand-offs
+### Task 7: The hand-offs (built 2026-12-23)
 
 **Files:** `state/address.js`, `pages/practice.js`, `pages/research-stock.js`, harness.
 
-- [ ] The form reads `buy`, `sell`, `shares` once and removes them (P4); bad values fill nothing.
-- [ ] "Practice buy" and "Practice sell" links in the stock drawer and on the look-up card. The drawer keeps its read-only footer, reworded to say the two links only open the practice form.
+- [x] The form reads `buy`, `sell`, `shares` once and removes them (P4); bad values fill nothing.
+- [x] "Practice buy" and "Practice sell" links in the stock drawer and on the look-up card. The drawer keeps its read-only footer, reworded to say the two links only open the practice form.
 
-### Task 8: Position size and trade cost
+### Task 8: Position size and trade cost (built 2026-12-23)
 
 **Files:** new `pages/research-tools.js`, `pages/research.js`, styles, harness.
 
-- [ ] The two tools (P5, P6); "Position size" on the look-up card fills the tool; "Use in paper order" on a result.
+- [x] The two tools (P5, P6); "Position size" on the look-up card fills the tool; "Use in paper order" on a result.
 
 ### Task 9: Pictures, the folder and the roadmap
 

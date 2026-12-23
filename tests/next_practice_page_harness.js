@@ -772,7 +772,7 @@ check("the shell: Portfolio is the one destination that draws the practice accou
   assert.strictEqual(App.PRACTICE_VIEWS.portfolio, "mixed"); assert.strictEqual(App.practiceNotice("portfolio", "practice"), "");
   assert.deepStrictEqual(Object.keys(App.PRACTICE_VIEWS).filter((k) => App.PRACTICE_VIEWS[k] === "mixed"), ["overview", "portfolio", "deals", "research"], "task 7: the pages that draw practice figures and mark their own Live-only sections");
   assert.strictEqual(App.DESTINATIONS.length, 8); assert.ok(!App.DESTINATIONS.some((d) => /practice/i.test(d.id)));
-  assert.deepStrictEqual(Object.keys(Page).sort(), ["SLOTS", "create", "make"]); assert.strictEqual(Page.make(), null, "outside a browser nothing is made");
+  assert.deepStrictEqual(Object.keys(Page).sort(), ["SLOTS", "create", "make", "orders"]); assert.strictEqual(Page.make(), null, "outside a browser nothing is made"); assert.strictEqual(Page.orders(), null, "nor its order path");
 });
 
 // ==== last: every request of every check above =======================================================================================================================================

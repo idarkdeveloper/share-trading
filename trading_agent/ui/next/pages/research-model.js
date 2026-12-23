@@ -12,6 +12,8 @@
 //                                      The number is only a place in a list the engine cuts and rewrites, so the page asks this right before it sends, and sends only on true.
 //   listChanged() / dismissOutcome(answer, failure) / restoreOutcome(answer, failure) -> {kind, tone, text, refresh}: the words after a send, or in place of one
 //   sharedNote(account)              -> the sentence that a dismiss hides it on both sides, while the Practice account is shown, else null (the list is one file for both)
+//   RESTORE_NOTE, LIST_UNREAD, SEND_BUSY, PAPER_STOPPED, PAPER_NOTE: the page's own sentences around the buttons (the Dismissed list once Restore is on it; a read that
+//                                      failed before a send, so nothing was sent; a request still out; a paper order while trading is stopped; what a paper order is)
 //   paperButton(card, practice)      -> null, or {label: "Paper buy ₹25,000", body: {symbol, side, notional}} for a buy or sell call with a suggested amount that is not dismissed, and
 //                                      only when `practice` (a Loader result of the practice state, never the Live one) says the account is a paper account. The amount is the engine's own field.
 // raw holds one Loader result per route ({ok, data} or {ok: false, status, message}). `now` is the page's clock in ms (the same one Format.ist is given).
@@ -37,6 +39,13 @@
   var NOT_CHANGED = "Not changed: the list had moved.";
   var LIST_NOT_KNOWN = "Not known: the list is being read again.";
   var DISMISSED_DONE = "Dismissed.", RESTORED = "Restored.";
+  // what the page says around its own buttons (tasks 5 and 6): the note of the Dismissed list once Restore is on it, a read that failed before a send, a request that is
+  // still out, and why a paper order is off while trading is stopped
+  var RESTORE_NOTE = "Hidden from the list in Live and Practice. Restore brings one back.";
+  var LIST_UNREAD = "Nothing was sent: the list could not be read just now.";
+  var SEND_BUSY = "A request is out. Wait for its answer.";
+  var PAPER_STOPPED = "Trading is stopped, so the engine refuses a paper order until the stop is released.";
+  var PAPER_NOTE = "A paper order uses practice money only, and asks you to confirm first.";
   var SYMBOL = /^[A-Z0-9][A-Z0-9&._\-]{0,19}$/;
   var STAND_IN = /^The engine answered with an error \(\d{3}\)\.$/;   // the client's own sentence for an answer with no words: it says nothing about what the engine did
 
@@ -341,6 +350,7 @@
   }
 
   var api = {TOO_RECENT_ERROR: TOO_RECENT_ERROR, recommendations: recommendations, track: track, runs: runs, DISMISSED_NOTE: DISMISSED_NOTE, DEALS_NOTE: DEALS_NOTE,
+    RESTORE_NOTE: RESTORE_NOTE, LIST_UNREAD: LIST_UNREAD, SEND_BUSY: SEND_BUSY, PAPER_STOPPED: PAPER_STOPPED, PAPER_NOTE: PAPER_NOTE,
     SHARED_NOTE: SHARED_NOTE, LIST_CHANGED: LIST_CHANGED, NOT_CHANGED: NOT_CHANGED, LIST_NOT_KNOWN: LIST_NOT_KNOWN, RESTORED: RESTORED, DISMISSED_DONE: DISMISSED_DONE,
     sameRecommendation: sameRecommendation, listChanged: listChanged, dismissOutcome: dismissOutcome, restoreOutcome: restoreOutcome, sharedNote: sharedNote, paperButton: paperButton};
   if (isNode) module.exports = api;

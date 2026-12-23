@@ -18,6 +18,7 @@
 //   readHandoff(params)             {side, symbol, shares | null} from the address's parameters ({buy | sell, shares}), or null under the same rules (and when both a buy and a
 //                                   sell are named): a bad value fills nothing
 //   filledNote(handoff)             the sentence the form shows once it is filled
+//   SIZE_NOTE, COST_NOTE, NO_PRACTICE_SIZE, HANDOFF_NOTE, DRAWER_NOTE, USE_NOTE: the sentences the pages show around the two tools and the hand-off links
 (function () {
   "use strict";
   //#region registration
@@ -39,6 +40,13 @@
   var BAD_AMOUNT = "Enter an amount above zero.";
   var USE_IN_ORDER = "Use in paper order", PRACTICE_BUY = "Practice buy", PRACTICE_SELL = "Practice sell";
   var NOTHING_SENT = "Nothing is sent until you press";
+  // the page's own sentences around the two tools and the hand-off links (tasks 7 and 8)
+  var SIZE_NOTE = "A read: the engine works out a size from the account's value and the stock's price. Nothing is placed.";
+  var COST_NOTE = "A read: the engine's own estimate of the charges to buy and later sell this amount. Nothing is placed.";
+  var NO_PRACTICE_SIZE = "The practice account's size is not available here. Nothing was asked.";
+  var HANDOFF_NOTE = "Practice buy and Practice sell open the practice order form with this stock filled in. Nothing is sent from here.";
+  var DRAWER_NOTE = "This panel only reads. " + HANDOFF_NOTE;
+  var USE_NOTE = "Opens the practice order form with these shares filled in. Nothing is sent from here.";
   var SYMBOL = /^[A-Z0-9][A-Z0-9&._\-]{0,19}$/;   // the engine's own pattern for a stock code
   var SHARES = /^[1-9][0-9]{0,8}$/, MAX_SHARES = 999999999, DIGITS = /^\d+(\.\d+)?$/;
   var STAND_IN = /^The engine answered with an error \(\d{3}\)\.$/;   // the client's own sentence for an answer with no words
@@ -150,5 +158,6 @@
 
   publish("ToolsModel", Object.freeze({NA: NA, ERROR_TEXT: ERROR_TEXT, ON_PRACTICE: ON_PRACTICE, ON_REAL: ON_REAL, ON_LIVE_PRACTICE: ON_LIVE_PRACTICE, ON_UNKNOWN: ON_UNKNOWN,
     NO_SHARES: NO_SHARES, BAD_SYMBOL: BAD_SYMBOL, BAD_AMOUNT: BAD_AMOUNT, USE_IN_ORDER: USE_IN_ORDER, PRACTICE_BUY: PRACTICE_BUY, PRACTICE_SELL: PRACTICE_SELL,
+    SIZE_NOTE: SIZE_NOTE, COST_NOTE: COST_NOTE, NO_PRACTICE_SIZE: NO_PRACTICE_SIZE, HANDOFF_NOTE: HANDOFF_NOTE, DRAWER_NOTE: DRAWER_NOTE, USE_NOTE: USE_NOTE,
     sizedOn: sizedOn, size: size, costs: costs, failure: failure, symbol: symbol, amount: amount, handoff: handoff, readHandoff: readHandoff, filledNote: filledNote}));
 })();

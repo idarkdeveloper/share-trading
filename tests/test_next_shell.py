@@ -182,7 +182,7 @@ def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
              "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js", "services/settings-service.js", "services/practice-service.js",
-             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/tools-model.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
+             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/tools-model.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research-tools.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -2147,7 +2147,11 @@ def test_the_practice_service_is_in_the_hard_form_with_three_reads_and_the_nine_
     # (task 7) the AI research page reads one thing through it in the Practice view, the look-up of one stock, written once in its registration
     assert sorted(k for k, t in texts.items() if "PracticeService" in t) == ["app.js", "pages/practice.js", "pages/research.js", PRACTICE_SERVICE]
     research = texts["pages/research.js"]
-    assert research.count("PracticeService") == 2 and research.count("I.PracticeService ? I.PracticeService.lookup(t) : Promise.reject(") == 1, "research.js names the look-up and nothing else of the service"
+    # (stage 9b, part 2, task 8) and a second read, the practice account's suggested size of one stock, for the position size tool in the Practice view: two reads, each written
+    # once in its registration, and no send (the paper order of a card goes through the practice sections' own order path, never through this file)
+    assert research.count("PracticeService") == 4 and research.count("I.PracticeService ? I.PracticeService.lookup(t) : Promise.reject(") == 1 \
+        and research.count("I.PracticeService ? I.PracticeService.size(t) : Promise.reject(") == 1, "research.js names the look-up and the size and nothing else of the service"
+    assert sorted(set(re.findall(r"PracticeService\.(\w+)", research))) == ["lookup", "size"]
 
 
 # ---- the review's bypasses (tests/hard_scan_cases.json: [name, kind, code], read by the Node harness too): each must fail on the health service, on a health page file and on a Screener page file ----

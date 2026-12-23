@@ -293,5 +293,115 @@ def test_the_tools_model_is_loaded_once_before_the_pages_that_will_use_it_and_na
     for words in ('"Sized on the practice account"', '"Sized on the real Groww account"', '"Use in paper order"', '"Practice buy"', '"Practice sell"'):
         assert model.count(words) == 1, words
     texts = {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8") for f in NEXT.rglob("*.js")}
-    assert sorted(k for k, t in texts.items() if re.search(r"(?<![A-Za-z])ToolsModel\b", t)) == ["pages/tools-model.js"], "no page uses it yet: the pages are the later tasks"
+    # (tasks 5 to 8) the pages that use it: the practice order form reads a hand-off with it, the AI research page hands it to its look-up and drawer, and the tools draw from it
+    assert sorted(k for k, t in texts.items() if re.search(r"(?<![A-Za-z])ToolsModel\b", t)) == ["pages/practice.js", "pages/research-tools.js", "pages/research.js", "pages/tools-model.js"]
+    assert texts["pages/research.js"].count("ToolsModel") == 1 and "Tools: I.ToolsModel," in texts["pages/research.js"]
+
+
+# ---- stage 9b, part 2, tasks 5 to 8: what a person sees (Dismiss and Restore, the paper order of a card, the hand-offs, the two tools) -------------
+@pytest.mark.parametrize("tz", ["America/New_York", "Asia/Kolkata"])
+def test_the_part_2_pages_in_node_harness(tz):
+    """The real pages, models, services and client over a document model and a fake fetch: a dismiss is sent once after a fresh read and a match, a moved list sends nothing,
+    an unanswered send is not known and never repeated; the paper order of a card exists in Practice only and goes through the practice order path; a hand-off fills the
+    form once and cleans the address; the size follows the view; refused inputs ask nothing. (tests/test_next_date_independence.py runs it with the date moved to 2031.)"""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    r = subprocess.run([node, str(HERE / "next_research_sends_harness.js")], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "TZ": tz})
+    assert r.returncode == 0, r.stderr + r.stdout
+    out = json.loads(r.stdout)
+    assert out["failures"] == [], out["failures"]
+    assert out["n"] >= 29
+
+
+def _js(text):
+    """The source without its comments."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return "\n".join(re.sub(r"(^|\s)//.*$", r"\1", line) for line in text.splitlines())
+
+
+def test_the_research_page_sends_a_dismiss_in_one_place_after_the_fresh_read_and_the_match():
+    page = (NEXT / "pages" / "research.js").read_text(encoding="utf-8")
+    code = _js(page)
+    assert code.count("Research.dismiss(") == 1 and code.count("Research.restore(") == 1 and len(re.findall(r"\bResearch\.(?:dismiss|restore)\b", code)) == 4, \
+        "each is called once (the other two mentions only ask whether the service has them)"
+    assert code.count("try { p = Promise.resolve(kind === \"restore\" ? Research.restore(index) : Research.dismiss(index)); } catch (e) { p = Promise.reject(e); }") == 1
+    send = code[code.index("function sendFor(kind, index) {"):code.index("function paperFor(index) {")]
+    assert "Research.dismiss(" in send and "Research.restore(" in send
+    # the order inside it: the lock, the card as drawn, the mark, the fresh read, the two reasons to send nothing, and only then the request
+    marks = ["if (!alive || !canSend || locked() ||", "var c = cardAt(index, kind === \"restore\");", "mark.out = {index: index, kind: kind, owner: mine};", "readFresh().then(function (fresh) {",
+             "if (!here()) { mark.out = null; tell(null); return; }", "if (fresh === null) {", "if (!Model.sameRecommendation(c, fresh)) { done(Model.listChanged(), fresh); return; }", "Research.dismiss(index)"]
+    at = [send.index(m) for m in marks]
+    assert at == sorted(at), "nothing is sent before the fresh read and the model's match"
+    assert len(re.findall(r"mark\.out = (?!null)", code)) == 1 and "function locked() { var v = paperView(); return mark.out !== null || (v !== null && v.locked === true); }" in code
+    assert "deps.freshState()" in code and code.count("deps.freshState(") == 1 and "Model.dismissOutcome(" in send and "Model.restoreOutcome(" in send and "Model.LIST_UNREAD" in send
+    # nothing can repeat the send by itself: the only timer is the page's regular READ of the state, and no loop or retry stands around the request
+    assert not re.search(r"\bsetTimeout\b|\brequestAnimationFrame\b|\bwhile\s*\(|\bresend\b", send) and "retry" not in send
+    assert code.count("deps.setInterval(") == 1 and "cycleState(false)" in code[code.index("deps.setInterval("):code.index("deps.setInterval(") + 120]
+    # no browser box, no confirmation of its own, no address
+    assert not re.search(r"(?<![\w.])(?:confirm|alert|prompt)\s*\(", code) and "/api/" not in page and "/demo" not in page
+    assert "numberOf(sd.getAttribute(\"data-index\"))" in code and 'function numberOf(text) { return typeof text === "string" && /^[0-9]{1,15}$/.test(text) ? Number(text) : null; }' in code, \
+        "a button's number is digits only: an empty or odd attribute is never 0"
+
+
+def test_the_paper_order_of_a_card_goes_through_the_practice_order_path_and_exists_in_practice_only():
+    page = (NEXT / "pages" / "research.js").read_text(encoding="utf-8")
+    code = _js(page)
+    assert code.count("paper.place(") == 1 and code.count("deps.paper(") == 1 and "PracticeService.order" not in page and ".order(" not in code, "the page has no order call of its own"
+    paper = code[code.index("function paperFor(index) {"):code.index("function onPaper() {")]
+    assert paper.index("if (!alive || !practiceView || !paper || locked() ||") < paper.index("var c = cardAt(index, false), b = c ? paperOf(c) : null;") < paper.index('paper.place("card:" + index, b.body);')
+    assert "if (!practiceView || !paper || typeof c.index !== \"number\") return null;" in code and "var b = Model.paperButton(c, practiceRes), v = paperView();" in code, \
+        "the button and its body are the model's, from the practice state alone"
+    assert code.count("if (practiceView && typeof deps.paper === \"function\") {") == 1, "the order path is made only while Practice is the account shown"
+    assert code.count("deps.practiceState(") == 1 and "if (!practiceView || !paper || typeof deps.practiceState !== \"function\") return Promise.resolve();" in code, "and the practice state is read only then"
+    # what the registration hands over, and nothing wider: two reads of the practice service, the shell's two shared reads, the order path
+    reg = page[page.index("I.App.register(\"research\""):]
+    assert sorted(set(re.findall(r"I\.PracticeService\.(\w+)\(", reg))) == ["lookup", "size"] and sorted(set(re.findall(r"I\.PracticePage\.(\w+)\(", reg))) == ["orders"]
+    assert sorted(set(re.findall(r"I\.App\.(\w+)\(", reg))) == ["account", "practiceState", "register", "state", "stateData"]
+    assert "freshState: function () { return I.App.state({fresh: true}); }" in reg
+
+
+def test_the_tools_file_only_reads_is_in_the_hard_form_and_is_loaded_once_before_the_page():
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    assert html.count('src="/next/static/pages/research-tools.js"') == 1
+    at = html.index
+    assert at("pages/tools-model.js") < at("pages/research-stock.js") < at("pages/research-tools.js") < at("pages/research.js")
+    src = (NEXT / "pages" / "research-tools.js").read_text(encoding="utf-8")
+    assert src.count("//#region registration") == 1 and src.count("//#endregion registration") == 1 and 'publish("ResearchTools", Object.freeze({' in src
+    m = re.search(r"//#region registration\n(.*?)//#endregion registration", src, flags=re.S)
+    outside = _js(src.replace(m.group(0), ""))
+    assert not re.search(r"\bwindow\b|\bdocument\b|\bIDEV\b|\bglobalThis\b|\brequire\b|\bmodule\b|\bnavigator\b|\blocation\b|\bhistory\b", outside)
+    for banned in ("/api/", "/demo", "fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", ".post(", "Post(", "Api.", "localStorage", "sessionStorage", "document.cookie", "eval(", "new Function", "new Date", "Date.now",
+                   "innerHTML", "<form", ".submit(", "setTimeout", "setInterval", "dismiss", "restore", ".order(", "Paper trading only", "`"):
+        assert banned not in src, banned
+    assert re.findall(r'\blink\("(\w+)"', outside) == ["Section", "Format", "ToolsModel"] and sorted(set(re.findall(r"\b(\w+Service)\b", src))) == []
+    # the two reads, each asked in one place and only from a press; the practice size is the handed-in read and the Live one is never its stand-in
+    assert outside.count("Research.size(") == 1 and outside.count("Research.costs(") == 1 and outside.count("deps.practiceSize(") == 1 and sorted(set(re.findall(r"\bResearch\.(\w+)", outside))) == ["costs", "size"]
+    assert "return read(size, function () { return practice ? deps.practiceSize(sym) : Research.size(sym); }, paintSize);" in outside
+    assert outside.index("if (sym === null) { size.note = Tools.BAD_SYMBOL;") < outside.index("if (practice && typeof deps.practiceSize !== \"function\") { size.note = Tools.NO_PRACTICE_SIZE;") < outside.index("return read(size,")
+    assert outside.index("if (amount === null) { cost.note = Tools.BAD_AMOUNT;") < outside.index("return read(cost,")
+    assert sorted(set(re.findall(r"\b(askSize|askCost)\(\)", outside))) == ["askCost", "askSize"] and len(re.findall(r"\baskSize\(\)", outside)) == 3 and len(re.findall(r"\baskCost\(\)", outside)) == 3, \
+        "each is defined once and called from a press and from Enter, nowhere else"
+    # nothing is worked out: no arithmetic on a figure (the only operators are the sequence number's)
+    bare = re.sub(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', '""', outside)
+    assert not re.search(r"[^=!<>+]\s[*/-]\s|\bMath\.|toFixed|parseFloat|parseInt", bare), "arithmetic in research-tools.js"
+    assert sorted(set(re.findall(r"(\+\+\w+|\w+\+\+)", bare))) == ["++seq", "seq++"]
+    # everything drawn from an answer is escaped; the links are the model's own addresses
+    assert 'function esc(v) { return F.esc(F.shown(v)); }' in outside and 'href="\' + F.esc(m.handoff) + \'"' in outside and "esc(Tools.USE_IN_ORDER)" in outside
+    assert not re.search(r"\+ (?:m|r|d|a|size|cost)\.[\w.]+ \+", outside.replace("m.total + \" (\" + m.totalRate + \")\"", "").replace("m.charges + (m.chargesRate !== null ? \" (\" + m.chargesRate + \")\" : \"\")", "").replace('"Working out a size for " + size.symbol + "…"', "")), \
+        "(those three are joined into text that esc() or said() then escapes)"
+
+
+def test_the_hand_off_links_and_the_new_controls_are_thumb_sized_and_use_tokens_only():
+    css = (NEXT / "styles" / "research.css").read_text(encoding="utf-8")
+    bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|gradient|url\(|@import|!important", bare)
+    assert re.search(r"\.rs-link \{[^}]*min-height: 44px; min-width: 44px;[^}]*text-decoration: underline", bare) and ".rs-link:focus-visible { outline: 2px solid var(--accent)" in bare
+    stock = (NEXT / "pages" / "research-stock.js").read_text(encoding="utf-8")
+    assert stock.count('class="rs-link"') == 2 and "target=" not in stock[stock.index("function handoffLinks("):stock.index("// ---- the look-up card")], "the two links open in place"
+    assert "Tools.handoff(\"buy\", code)" in stock and "Tools.handoff(\"sell\", code)" in stock and "/api/" not in stock.replace("GET /api/lookup", "").replace("GET /api/search", ""), "the addresses are the model's"
+    assert stock.count("Research.lookup(") == 1 and ".post(" not in stock and "dismiss(" not in stock and ".order(" not in stock, "the look-up and the drawer still only read"
+    # the buttons of a card are the shell's .ov-button (44 px, with a focus ring)
+    page = (NEXT / "pages" / "research.js").read_text(encoding="utf-8")
+    assert page.count('<button type="button" class="ov-button" data-rs-send="') == 1 and page.count('<button type="button" class="ov-button rs-paper" data-rs-paper="') == 1
 

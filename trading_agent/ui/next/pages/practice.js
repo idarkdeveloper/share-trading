@@ -12,9 +12,16 @@
 //    stop and the sale preview stay usable;
 //  - an answer that lands after the page was left, or after the account was switched, draws nothing;
 //  - every engine text is escaped; no money figure is worked out here.
-// create(deps) is for tests; the page is made for the browser by make(), which the Portfolio page calls when Practice is the account shown. deps:
+//  - a hand-off (stage 9b, part 2): when the address names a stock to buy or sell ("buy=SYM" or "sell=SYM", with or without "shares=N") the order form is filled from it
+//    ONCE, when the sections are drawn, and those parameters are taken out of the address at once, so a refresh fills nothing again. The tools model reads them: a value
+//    it refuses fills nothing. Filling sends nothing and asks nothing; the form says so, and the order still needs its button and its confirmation;
+//  - the same order path serves a recommendation card on the AI research page (the `orders` part of what create returns): no sections are drawn, the body is the one the
+//    research model built, and everything else is the path above (the same confirmation, second question, stopped state, one send at a time and the same mark).
+// create(deps) is for tests; the page is made for the browser by make(), which the Portfolio page calls when Practice is the account shown, and its order path alone by
+// orders(), which the AI research page calls. deps:
 //   Practice (the practice service), Model (practice-model.js), now(), readPractice(opts) the shell's shared read of the practice state, shellView() the shell's view of the stop,
-//   onShellView(fn) -> off, ask(options) a confirmation (resolves true only when confirmed), cancelAsk().
+//   onShellView(fn) -> off, ask(options) a confirmation (resolves true only when confirmed), cancelAsk(), and for the hand-off address() the address as text and
+//   setAddress(params) which writes this page's address with those parameters and no page change (both may be missing: then no hand-off is read).
 (function () {
   "use strict";
   //#region registration
@@ -30,18 +37,21 @@
       shellView: function () { return App.shellView(); },
       onShellView: function (fn) { return App.onShellView(fn); },
       ask: function (options) { return parts.Dialog.open(options); },
-      cancelAsk: function () { parts.Dialog.cancelOpen(); }
+      cancelAsk: function () { parts.Dialog.cancelOpen(); },
+      address: function () { return String(window.location.hash); },
+      setAddress: function (params) { return parts.Address.replace("portfolio", params, window.history); }
     });
   }
-  var NEEDED = ["App", "PracticeService", "PracticeModel", "ConfirmationDialog", "Section", "MetricCard", "Format"];
+  var NEEDED = ["App", "PracticeService", "PracticeModel", "ConfirmationDialog", "Section", "MetricCard", "Format", "Address", "ToolsModel"];
   function make() {
     if (typeof window === "undefined" || !window.IDEV || !NEEDED.every(function (n) { return !!window.IDEV[n]; })) return null;
-    return create(browserDeps({Practice: window.IDEV.PracticeService, Model: window.IDEV.PracticeModel, Dialog: window.IDEV.ConfirmationDialog, App: window.IDEV.App}));
+    return create(browserDeps({Practice: window.IDEV.PracticeService, Model: window.IDEV.PracticeModel, Dialog: window.IDEV.ConfirmationDialog, App: window.IDEV.App, Address: window.IDEV.Address}));
   }
+  function orders() { var made = make(); return made ? made.orders : null; }
   function publish(api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.PracticePage = api; } }
   //#endregion registration
   var Sec = link("Section", "../components/section.js"), Metric = link("MetricCard", "../components/metric-card.js"), F = link("Format", "../components/format.js");
-  var Table = link("DataTable", "../components/data-table.js");
+  var Table = link("DataTable", "../components/data-table.js"), Tools = link("ToolsModel", "./tools-model.js"), Addr = link("Address", "../state/address.js");
 
   var SLOTS = ["pr-stats", "pr-positions", "pr-order", "pr-waiting", "pr-sales", "pr-account"];
   var TITLES = {"pr-stats": "Practice account", "pr-positions": "Practice positions", "pr-order": "Place a paper order", "pr-waiting": "Waiting orders", "pr-sales": "Sold by stop-loss",
@@ -52,6 +62,7 @@
     confirmFilter: "Not placed", confirmCopy: "Not copied"};
   var READ_AGAIN = "Read the practice account again", LOOK_FAILED = "Could not look this up.", SIZE_FAILED = "Could not work out a size.", NO_SIZE = "The engine suggests no size for this stock.";
   var STOP_DEFAULT = "Default: a new stock gets a trailing stop, a held stock keeps its stop";
+  var HANDOFF_KEYS = ["buy", "sell", "shares"];   // the address parameters of a hand-off: read once, then taken out of the address
   var POLL_MAX_AGE_MS = 30000;   // a repaint of the header reads the practice account again only when what is held is older than this
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -111,7 +122,7 @@
     var Practice = deps.Practice, Model = deps.Model, mark = markFor(Practice);
     var alive = false, gen = 0, root = null, state = null, lastHtml = {}, readSeq = 0, applied = 0, shownSeq = null, reading = 0, offShell = null, me = null;
     var onClick = null, onInput = null, onChange = null, onScroll = null, dialog = false;
-    var draft = null, problem = "", look = null, size = null, open = null, results = {}, views = null;
+    var draft = null, problem = "", look = null, size = null, open = null, results = {}, views = null, filled = "", outside = null;
 
     function newDraft() { return {symbol: "", side: "buy", mode: "amount", size: "", priceType: "market", limitPrice: "", validity: "day", stopType: "", stopValue: ""}; }
     function now() { return deps.now(); }
@@ -287,6 +298,7 @@
       var view = look !== null && look.state === "ready" && look.data.view_only === true;
       return '<div class="pr-order"><div class="pr-form">' + form + '</div><div class="pr-side"><p class="pr-problem" role="alert" data-pr-problem>' + raw(problem) + "</p>" + stoppedWhy(["order"]) +
         '<div class="pr-actions">' + sendButton("order", {act: "order", fk: "order:submit", label: buy ? "Place paper buy" : "Place paper sell", cls: "pr-primary"}) + "</div>" + resultHtml(results["pr-order"]) + "</div></div>" +
+        (filled ? '<p class="pr-filled" role="status" data-pr-filled>' + esc(filled) + "</p>" : "") +
         '<p class="pr-fine">' + esc(Model.orderNote(d.priceType, d.side)) + "</p>" + (buy ? '<p class="pr-fine">' + esc(Model.STOP_APPLIES) + "</p>" : "") +
         (view ? '<p class="pr-fine">' + esc(Model.VIEW_ONLY) + "</p>" : "") + '<p class="pr-fine">' + esc(Model.PRACTICE_ONLY) + "</p>";
     }
@@ -327,6 +339,7 @@
 
     function drawAll() {
       if (!alive) return;
+      if (outside !== null) { try { outside(); } catch (e) { /* the page that uses the order path could not draw: the path itself goes on */ } return; }   // no sections here: the user of the order path draws
       if (state === null) {
         ["pr-stats", "pr-positions", "pr-waiting", "pr-sales"].forEach(function (id) { put(id, section(id, {state: "loading"})); });
         views = null;
@@ -460,24 +473,46 @@
     }
     function rowOf(sym) { return views && views.portfolio.rows.filter(function (r) { return r.symbol === sym && r.usable; })[0] || null; }
 
-    function placeOrder() {
-      var d = draft, snap = {symbol: d.symbol, side: d.side, amount: d.mode === "amount" ? d.size : "", shares: d.mode === "shares" ? d.size : "", priceType: d.priceType, limitPrice: d.limitPrice,
-        validity: d.validity, stopType: d.stopType, stopValue: d.stopValue};
-      var sym = typedSymbol(), found = look !== null && look.state === "ready" && look.symbol === sym ? look.data : null;
+    // The one order path, for the form and for a recommendation card: the model's request from a draft, its confirmation, ONE request, and the engine's second question for a
+    // buy its filters hold back. {ok: false, problem} when the model refuses the draft (then nothing is asked or sent), else {ok: true, spec} for send().
+    function orderSpec(snap, found, section, fk, after) {
       var built = Model.order(snap, {lookup: found});
-      if (!built.ok) { problem = built.problem; paintProblem(); return; }
-      problem = ""; paintProblem();
-      send({action: "order", section: "pr-order", fk: "order:submit", confirm: Model.confirmOrder(built.body, found),
+      if (!built.ok) return {ok: false, problem: built.problem};
+      return {ok: true, spec: {action: "order", section: section, fk: fk, confirm: Model.confirmOrder(built.body, found),
         call: function () { return Practice.order(built.body); },
         outcome: function (a, e) { return Model.outcome("order", a, e); },
         second: function (out, failure) {
           var again = Model.order(snap, {lookup: found, override: true});
           if (!again.ok || out.kind !== "confirmFilter") return null;
-          return {action: "order", section: "pr-order", fk: "order:submit", confirm: Model.confirmFilter(built.body, failure), call: function () { return Practice.order(again.body); },
-            outcome: function (a, e) { return Model.outcome("order", a, e); }, after: cleared};
+          return {action: "order", section: section, fk: fk, confirm: Model.confirmFilter(built.body, failure), call: function () { return Practice.order(again.body); },
+            outcome: function (a, e) { return Model.outcome("order", a, e); }, after: after};
         },
-        after: cleared});
-      function cleared(out) { if (out.kind === "filled" || out.kind === "waiting") { draft.size = ""; draft.limitPrice = ""; draft.stopType = ""; draft.stopValue = ""; size = null; } }
+        after: after}};
+    }
+    function placeOrder() {
+      var d = draft, snap = {symbol: d.symbol, side: d.side, amount: d.mode === "amount" ? d.size : "", shares: d.mode === "shares" ? d.size : "", priceType: d.priceType, limitPrice: d.limitPrice,
+        validity: d.validity, stopType: d.stopType, stopValue: d.stopValue};
+      var sym = typedSymbol(), found = look !== null && look.state === "ready" && look.symbol === sym ? look.data : null;
+      var o = orderSpec(snap, found, "pr-order", "order:submit", cleared);
+      if (!o.ok) { problem = o.problem; paintProblem(); return; }
+      problem = ""; paintProblem();
+      send(o.spec);
+      function cleared(out) { if (out.kind === "filled" || out.kind === "waiting") { draft.size = ""; draft.limitPrice = ""; draft.stopType = ""; draft.stopValue = ""; size = null; filled = ""; } }
+    }
+    // A paper order from a recommendation card. body: {symbol, side, notional} as the research model built it; it is made into the request by the same model as the form's.
+    // Returns the model's problem ("" when the order path took it: a confirmation is open, or nothing at all happened because a request is out or trading is stopped).
+    function placeFrom(key, body) {
+      var b = isObj(body) ? body : {}, fk = typeof key === "string" ? key : "";
+      var o = orderSpec({symbol: b.symbol, side: b.side, amount: b.notional, shares: "", priceType: "market", limitPrice: "", validity: "day", stopType: "", stopValue: ""}, null, "card", fk, null);
+      if (!o.ok) return o.problem;
+      send(o.spec);
+      return "";
+    }
+    // What the user of the order path draws from: whether a press would do nothing now, and what the last order said.
+    function ordersView() {
+      var out = mark.out, r = results.card || null;
+      return {locked: locked(), stopped: stopped(), off: off("order"), sending: out !== null && out.owner === me && me !== null ? out.fk : null,
+        busy: out !== null && out.owner !== me ? Model.BUSY_REASON : "", result: r};
     }
     function closePosition(sym) {
       var row = rowOf(sym), built = row ? Model.closeBody(row.symbol) : null;
@@ -552,7 +587,7 @@
     }
     function press(b) {
       var act = b.getAttribute("data-pr-act"), sym = b.getAttribute("data-sym"), v = b.getAttribute("data-v"), key = b.getAttribute("data-fk");
-      if (act === "side" && (v === "buy" || v === "sell")) { draft.side = v; problem = ""; drawAll(); focusOn("pr-order", key); }
+      if (act === "side" && (v === "buy" || v === "sell")) { if (draft.side !== v) filled = ""; draft.side = v; problem = ""; drawAll(); focusOn("pr-order", key); }
       else if (act === "mode" && (v === "amount" || v === "shares")) { if (draft.mode !== v) { draft.mode = v; draft.size = ""; } problem = ""; drawAll(); focusOn("pr-order", key); }
       else if (act === "ptype" && (v === "market" || v === "limit")) { draft.priceType = v; problem = ""; drawAll(); focusOn("pr-order", key); }
       else if (act === "size") suggestSize();
@@ -579,6 +614,7 @@
       if (f.name === "symbol" || f.name === "size" || f.name === "limitPrice" || f.name === "stopValue") {
         draft[f.name] = val;
         if (f.name === "symbol" && look !== null && look.symbol !== typedSymbol()) { look = null; part("pr-order", "[data-pr-lookup]", ""); }
+        if (f.name === "symbol" && filled !== "") { filled = ""; part("pr-order", "[data-pr-filled]", ""); }   // the note named the stock that was filled in: it goes when the box is typed in
         if (problem !== "") { problem = ""; paintProblem(); }
         lastHtml["pr-order"] = null;
       } else if (f.name === "se-value" && open !== null && open.kind === "stop") { open.value = val; lastHtml["pr-positions"] = null; }
@@ -605,13 +641,45 @@
       if (root && onInput) root.removeEventListener("input", onInput);
       if (root && onChange) root.removeEventListener("change", onChange);
       if (root && onScroll) root.removeEventListener("scroll", onScroll, true);
-      root = onClick = onInput = onChange = onScroll = offShell = me = null; dialog = false; state = null; views = null; open = null; look = null; size = null;
+      root = onClick = onInput = onChange = onScroll = offShell = me = outside = null; dialog = false; state = null; views = null; open = null; look = null; size = null; filled = "";
       if (wasAsking) { try { deps.cancelAsk(); } catch (e) { /* closed already */ } }
+    }
+
+    // The hand-off: what the address asks the form to hold, read once. The three parameters leave the address whether or not they could be used, so nothing is filled twice
+    // and a bad link does not stay in the address bar. Nothing is asked of the engine and nothing is sent.
+    function takeHandoff() {
+      if (typeof deps.address !== "function" || typeof deps.setAddress !== "function" || !Tools || !Addr) return null;
+      var params = null, rest = {}, any = false;
+      try { params = Addr.parse(deps.address()).params; } catch (e) { params = null; }
+      if (!isObj(params)) return null;
+      Object.keys(params).forEach(function (k) { if (HANDOFF_KEYS.indexOf(k) >= 0) any = true; else rest[k] = params[k]; });
+      if (!any) return null;
+      try { deps.setAddress(rest); } catch (e) { /* the address could not be written: the form is still filled once, for this drawing */ }
+      return Tools.readHandoff(params);
+    }
+    function fillFrom(h) {
+      if (!isObj(h)) return;
+      var note = Tools.filledNote(h);
+      if (typeof note !== "string") return;
+      draft.symbol = h.symbol; draft.side = h.side;
+      if (h.shares !== null) { draft.mode = "shares"; draft.size = String(h.shares); }
+      filled = note;
+    }
+
+    // The order path with no sections (a recommendation card on the AI research page). changed() is called whenever what view() says may have changed.
+    function start(changed) {
+      teardown();
+      alive = true; root = null; outside = typeof changed === "function" ? changed : function () {}; lastHtml = {}; state = null; draft = newDraft(); problem = ""; results = {}; readSeq = 0; applied = 0; shownSeq = null; reading = 0;
+      me = function (phase) { if (!alive) return; drawAll(); if (phase === "back") reload({fresh: true}); };
+      mark.subs.push(me);
+      if (typeof deps.onShellView === "function") offShell = deps.onShellView(function () { if (alive) drawAll(); });   // a stop, or its release: the user of the path follows
     }
 
     function render(el) {
       teardown();
       alive = true; root = el; lastHtml = {}; state = null; draft = newDraft(); problem = ""; results = {}; readSeq = 0; applied = 0; shownSeq = null; reading = 0;
+      var handed = takeHandoff();
+      fillFrom(handed);
       el.innerHTML = '<div class="pr-page">' + SLOTS.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + "</div>";
       onClick = function (e) {
         var b = e && e.target && typeof e.target.closest === "function" ? e.target.closest("button[data-pr-act]") : null;
@@ -626,11 +694,12 @@
       // the header was painted again (a stop, or its regular read): the controls follow, and the account is read again when what is held is old and nothing else is going on
       if (typeof deps.onShellView === "function") offShell = deps.onShellView(function () { if (alive && !locked() && reading === 0 && state !== null) reload({maxAgeMs: POLL_MAX_AGE_MS}); else if (alive) drawAll(); });
       drawAll();
+      if (filled !== "") Promise.resolve().then(function () { if (alive && root === el) focusOn("pr-order", "f:size"); });   // after the shell's own focus move: the cursor goes to the amount or shares box
       return reload();
     }
 
-    return {render: render, leave: teardown};
+    return {render: render, leave: teardown, orders: {start: start, stop: teardown, place: placeFrom, view: ordersView}};
   }
 
-  publish({create: create, make: make, SLOTS: SLOTS.slice()});
+  publish({create: create, make: make, orders: orders, SLOTS: SLOTS.slice()});
 })();

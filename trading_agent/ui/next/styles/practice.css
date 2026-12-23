@@ -43,6 +43,8 @@
 .pr-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 .pr-lookup { margin: 4px 0 0; min-height: 1.45em; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .pr-held-back { color: var(--warning); }
+.pr-filled { margin: 10px 0 0; padding: 8px 10px; line-height: 1.45; overflow-wrap: anywhere; border: 1px solid var(--edge-strong); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: var(--panel-2); }   /* a hand-off filled the form: said in words, beside the form */
+.pr-filled:empty { display: none; }
 
 /* a choice of two: real buttons, the pressed one bold with a tick and an underline, not only another colour */
 .pr-seg { display: inline-flex; align-self: flex-start; max-width: 100%; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
