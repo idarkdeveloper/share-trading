@@ -138,6 +138,15 @@
    "orders": 7,
    "fees_paid": 100.23
   },
+  "open_totals": {
+   "positions": 5,
+   "priced": 5,
+   "unpriced": 0,
+   "invested": 6784.0,
+   "value": 7699.0,
+   "open_pnl": 915.0,
+   "open_pnl_pct": 13.49
+  },
   "bands": {
    "SAMPLE-A": "20%"
   },
@@ -408,6 +417,15 @@
    "orders": 0,
    "fees_paid": 0.0
   },
+  "open_totals": {
+   "positions": 0,
+   "priced": 0,
+   "unpriced": 0,
+   "invested": 0,
+   "value": 0,
+   "open_pnl": 0,
+   "open_pnl_pct": null
+  },
   "bands": {},
   "broker_error": null,
   "practice_tax": {
@@ -520,6 +538,15 @@
    "pnl_pct": -0.32,
    "orders": 2,
    "fees_paid": 15.24
+  },
+  "open_totals": {
+   "positions": 2,
+   "priced": 2,
+   "unpriced": 0,
+   "invested": 2900.0,
+   "value": 2600.0,
+   "open_pnl": -300.0,
+   "open_pnl_pct": -10.34
   },
   "bands": {
    "SAMPLE-G": "20%",

@@ -83,7 +83,7 @@ check("the model never changes what it is given", () => {
 // ==== 1. the portfolio ==================================================================================================================
 check("portfolio: the account total, the cash and the since-start figure are the engine's own fields", () => {
   const v = M.portfolio(full(), NOW), a = STATES.full.account, p = STATES.full.performance;
-  assert.strictEqual(v.state, "ready"); assert.deepStrictEqual(v.stats.map((s) => s.label), ["Invested", "Value now", "Profit or loss", "Account total"]);
+  assert.strictEqual(v.state, "ready"); assert.deepStrictEqual(v.stats.map((s) => s.label), ["Invested", "Value now", "Open profit or loss", "Account total"]);
   const total = v.stats[3];
   assert.strictEqual(total.value, Format.inr(a.equity)); assert.strictEqual(total.cash, Format.inr(a.cash)); assert.strictEqual(total.sinceStart, Format.signed(p.pnl, "inr").text);
   assert.strictEqual(total.sinceStartPct, Format.signed(p.pnl_pct, "percent").text); assert.strictEqual(total.sinceStartTone, "profit");
@@ -94,20 +94,81 @@ check("portfolio: no figure is worked out: totals that disagree with the rows ar
   const st = clone(STATES.full);
   st.account = {cash: 111, equity: 999, currency: "INR", paper: true};          // far from cash + the rows' values
   st.performance.pnl = -4321.5; st.performance.pnl_pct = -4.25;
+  st.open_totals = {positions: 5, priced: 5, unpriced: 0, invested: 4444.44, value: 5555.55, open_pnl: -77.7, open_pnl_pct: 6.66};   // totals that agree with nothing: not the rows, not each other
   st.positions.forEach((p) => { p.qty = 3; p.avg_entry_price = 11.13; p.current_price = 13; p.market_value = 7.31; p.unrealized_pl = -3.17; });   // rows whose value is not shares x price
   const v = M.portfolio({ok: true, data: st}, NOW), total = v.stats[3];
   assert.strictEqual(total.value, "₹999"); assert.strictEqual(total.cash, "₹111"); assert.strictEqual(total.sinceStart, "▼ −₹4,321.50"); assert.strictEqual(total.sinceStartPct, "▼ −4.25%");
   v.rows.forEach((r) => { assert.strictEqual(r.value, "₹7.31"); assert.strictEqual(r.pl, "▼ −₹3.17"); assert.strictEqual(r.plTone, "loss"); assert.strictEqual(r.buy, "₹11.13"); assert.strictEqual(r.price, "₹13"); });
   // what the engine sends no field for is Not available, said so, and never the sum or the product today's page works out
-  v.stats.slice(0, 3).forEach((s) => { assert.strictEqual(s.value, M.NA); assert.strictEqual(s.supplied, false); assert.strictEqual(s.sub, M.NOT_SUPPLIED); });
+  // the three totals of the open positions are the engine's own open_totals, field for field, even when they disagree with the rows and with each other
+  assert.deepStrictEqual(v.stats.slice(0, 3).map((s) => [s.key, s.value, s.supplied, s.unavailable, s.sub]),
+    [["invested", "₹4,444.44", true, false, "Practice money"], ["value", "₹5,555.55", true, false, "Practice money"], ["pl", "▼ −₹77.70", true, false, "Practice money"]]);
+  assert.deepStrictEqual([v.stats[2].tone, v.stats[2].pct, v.stats[0].tone, v.stats[1].tone], ["loss", "▲ +6.66%", "none", "none"]);   // the percentage is the engine's, not one worked out from the two
   v.rows.forEach((r) => { assert.strictEqual(r.invested, M.NA); assert.strictEqual(r.investedSupplied, false); });
   // 33.39 = shares x buy price; 166.95 and 36.55 = today's invested and value totals; 130.4 and 15.85 = the two ways to a profit-or-loss total; 39 = shares x price; 888 and 147.55 = equity less cash, cash plus value
-  const worked = ["33.39", "166.95", "36.55", "130.4", "15.85", "₹39", "888", "147.55", "1,110"];
+  const worked = ["33.39", "166.95", "36.55", "130.4", "15.85", "₹39", "888", "147.55", "1,110", "1,111.11", "1,111", "25.00", "1.75", "9,999"];   // the last five: value less invested, its percentage two ways, and the two totals added
   strings(v).forEach((s) => worked.forEach((bad) => assert.ok(!s.includes(bad), "a worked-out figure " + bad + " in " + s)));
   // and the source holds no arithmetic at all: with its texts, patterns and comments taken out there is no times, divide, remainder, binary minus, running total or Math beyond the whole-number test
   const bare = CODE.replace(/"(?:\\.|[^"\\\n])*"/g, '""').replace(/= \/\^.*\$\/[a-z]*(?=[,;])/g, "= RE");
   assert.ok(!/\/\^/.test(bare), "every pattern was taken out");
   assert.ok(!/[*\/%]|\s-\s|[-+]=|\+\+|--|\breduce\b|\bMath\.(?!floor\()|\bparseFloat\b|\bparseInt\b|toFixed/.test(bare), (/.{0,40}(?:[*\/%]|\s-\s|[-+]=|\+\+|--|\breduce\b|\bMath\.(?!floor\()).{0,40}/.exec(bare) || [""])[0]);
+});
+check("portfolio totals: the engine's open_totals are shown as sent; a total it does not have reads Not available with its own count; an older engine's missing key is left as not supplied", () => {
+  // as the engine built it (tests/next_practice_answers.py): every figure one field through Format
+  const t = STATES.full.open_totals, v = M.portfolio(full(), NOW);
+  assert.deepStrictEqual(Object.keys(t).sort(), ["invested", "open_pnl", "open_pnl_pct", "positions", "priced", "unpriced", "value"]);
+  assert.deepStrictEqual(v.stats.slice(0, 3).map((s) => [s.label, s.value, s.supplied]), [["Invested", Format.inr(t.invested), true], ["Value now", Format.inr(t.value), true], ["Open profit or loss", Format.signed(t.open_pnl, "inr").text, true]]);
+  assert.deepStrictEqual([v.stats[2].tone, v.stats[2].pct], ["profit", Format.signed(t.open_pnl_pct, "percent").text]);
+  v.stats.slice(0, 3).forEach((s) => { assert.strictEqual(s.sub, M.PRACTICE_MONEY); assert.strictEqual(s.unavailable, false); assert.strictEqual(s.reason, null); });
+  const loss = M.portfolio({ok: true, data: STATES.halted}, NOW).stats[2], lt = STATES.halted.open_totals;
+  assert.ok(lt.open_pnl < 0); assert.deepStrictEqual([loss.value, loss.tone, loss.pct], [Format.signed(lt.open_pnl, "inr").text, "loss", Format.signed(lt.open_pnl_pct, "percent").text]);
+  // an empty account, as the engine built it: nothing invested, nothing held, no percentage
+  const e = M.portfolio(empty(), NOW).stats; assert.deepStrictEqual(STATES.empty.open_totals, {positions: 0, priced: 0, unpriced: 0, invested: 0, value: 0, open_pnl: 0, open_pnl_pct: null});
+  assert.deepStrictEqual(e.slice(0, 3).map((s) => [s.value, s.supplied, s.tone]), [["₹0", true, "none"], ["₹0", true, "none"], ["₹0", true, "flat"]]); assert.strictEqual(e[2].pct, M.NA);
+  // a position has no price: the engine sends the invested total and None for the rest. The page says so with the engine's own count, and makes no part-sum
+  const st = clone(STATES.full); st.positions[1].current_price = null; st.positions[1].market_value = null; st.positions[1].unrealized_pl = null;
+  st.open_totals = {positions: 5, priced: 4, unpriced: 1, invested: t.invested, value: null, open_pnl: null, open_pnl_pct: null};
+  const u = M.portfolio({ok: true, data: st}, NOW).stats;
+  assert.deepStrictEqual([u[0].value, u[0].supplied, u[0].unavailable], [Format.inr(t.invested), true, false]);
+  [u[1], u[2]].forEach((s) => assert.deepStrictEqual([s.value, s.supplied, s.unavailable, s.reason, s.sub, s.tone], [M.NA, false, true, "1 of 5 positions has no price", "1 of 5 positions has no price", "none"]));
+  assert.strictEqual(u[2].pct, undefined);
+  st.open_totals.unpriced = 3; st.open_totals.priced = 2; assert.strictEqual(M.portfolio({ok: true, data: st}, NOW).stats[1].reason, "3 of 5 positions have no price");
+  st.open_totals.positions = 1; st.open_totals.unpriced = 1; assert.strictEqual(M.portfolio({ok: true, data: st}, NOW).stats[1].reason, "1 of 1 position has no price");
+  // the count is the engine's `unpriced`, never positions less priced worked out here; with no count, the plain sentence
+  st.open_totals = {positions: 5, priced: 2, invested: 10, value: null, open_pnl: null, open_pnl_pct: null};
+  assert.strictEqual(M.portfolio({ok: true, data: st}, NOW).stats[1].reason, M.NO_FIGURE);
+  st.open_totals = {positions: 5, priced: 5, unpriced: 0, invested: 10, value: null, open_pnl: null, open_pnl_pct: null};
+  assert.strictEqual(M.portfolio({ok: true, data: st}, NOW).stats[2].reason, M.NO_FIGURE);
+  // a profit or loss with no percentage shows none; a percentage with no profit or loss is not shown at all
+  st.open_totals = {positions: 5, priced: 5, unpriced: 0, invested: 10, value: 12, open_pnl: 2, open_pnl_pct: null};
+  assert.deepStrictEqual([M.portfolio({ok: true, data: st}, NOW).stats[2].value, M.portfolio({ok: true, data: st}, NOW).stats[2].pct], ["▲ +₹2", M.NA]);
+  st.open_totals = {positions: 5, priced: 5, unpriced: 0, invested: 10, value: 12, open_pnl: null, open_pnl_pct: 20};
+  const np = M.portfolio({ok: true, data: st}, NOW).stats[2]; assert.deepStrictEqual([np.value, np.unavailable, np.pct], [M.NA, true, undefined]); assert.ok(!strings(np).some((x) => x.includes("20")));
+  // figures that are not numbers are never read as numbers
+  for (const bad of ["12", "", true, [], {}, NaN, Infinity]) {
+    st.open_totals = {positions: bad, priced: bad, unpriced: bad, invested: bad, value: bad, open_pnl: bad, open_pnl_pct: bad};
+    M.portfolio({ok: true, data: st}, NOW).stats.slice(0, 3).forEach((s) => assert.deepStrictEqual([s.value, s.supplied, s.unavailable, s.reason], [M.NA, false, true, M.NO_FIGURE], String(bad)));
+  }
+  // the key is absent (an older engine), or null (not a practice account), or not an object: not supplied and not "unavailable"; the page leaves these out
+  for (const set of [(d) => { delete d.open_totals; }, (d) => { d.open_totals = null; }, (d) => { d.open_totals = []; }, (d) => { d.open_totals = "7699"; }, (d) => { d.open_totals = 7699; }]) {
+    const old = clone(STATES.full); set(old); const o = M.portfolio({ok: true, data: old}, NOW);
+    o.stats.slice(0, 3).forEach((s) => assert.deepStrictEqual([s.value, s.supplied, s.unavailable, s.reason, s.sub], [M.NA, false, false, null, M.NOT_SUPPLIED]));
+    assert.strictEqual(o.stats[3].value, Format.inr(STATES.full.account.equity)); assert.strictEqual(o.rows.length, 5);
+    const today = ["6,784", "7,699", "915", "13.49"];   // what today's page would add up from the rows
+    strings(o).forEach((x) => today.forEach((bad) => assert.ok(!x.includes(bad), "a worked-out total " + bad + " in " + x)));
+  }
+  // an inherited key is not the engine's answer
+  const proto = Object.create({open_totals: t}); Object.assign(proto, clone(STATES.full)); delete proto.open_totals;
+  assert.strictEqual(M.portfolio({ok: true, data: proto}, NOW).stats[0].supplied, false);
+});
+check("portfolio totals: the model holds no arithmetic for them: the part that reads open_totals has no sum, no difference, no product, no ratio and reads no row", () => {
+  const from = CODE.indexOf("function noPriceReason("), to = CODE.indexOf("function taxOf(");
+  assert.ok(from > 0 && to > from); assert.ok(CODE.slice(from, to).includes('own(st, "open_totals")')); const part = CODE.slice(from, to).replace(/"(?:\\.|[^"\\\n])*"/g, '""');
+  assert.ok(part.includes("function openStat(") && part.includes("function statsOf("));
+  assert.ok(!/[*\/%]|\s-\s|[-+]=|\+\+|--|\breduce\b|\bforEach\b|\bMath\b|\bparseFloat\b|\bparseInt\b|\bNumber\(|toFixed/.test(part), part);
+  assert.ok(!/positions\b(?!")|\.qty\b|avg_entry_price|market_value|current_price|unrealized_pl|\.priced\b/.test(part.replace(/ot\.positions/g, "ot.count")), "it reads no row and never the priced count");
+  // every + in it joins words: one side of each is a text or a call that returns text
+  (part.match(/[^+]\+[^+=][^+;,]*/g) || []).forEach((m) => assert.ok(/""|plural\(|\.text|\bn \+ ""|F\./.test(m), m));
 });
 check("portfolio: the rows are the engine's positions, with the stop in words and the two marks", () => {
   const v = M.portfolio(full(), NOW);

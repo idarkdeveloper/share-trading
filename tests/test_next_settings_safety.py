@@ -184,7 +184,8 @@ def test_the_clients_settings_list_is_exactly_seven_engine_routes():
     for path in listed:   # each is a branch of the engine's `_post` (the approvals actions are the one startswith branch, answered by App.approvals)
         assert path in branches or (path.startswith("/api/approvals/") and "/api/approvals/" in branches), path
     lists = _client_lists_of(API_CLIENT.read_text(encoding="utf-8"))
-    assert list(lists) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS"]   # (the fourth is the practice account's, stage 9b: sent only under the practice prefix)
+    assert list(lists) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS"]   # (the fourth is the practice account's, stage 9b: sent only under the practice prefix; the fifth is the recommendations list's, part 2)
+    assert not set(listed) & set(lists["RESEARCH_POSTS"]), "the settings list and the research list share nothing"
     assert set(listed) & set(lists["PRACTICE_POSTS"]) == {"/api/reset"}, "the settings list and the practice list share the reset alone"
     assert not set(listed) & set(lists["POST_PATHS"]), "no settings address is in the six-path list"
     assert lists["POST_PATHS"] == ["/api/kill-switch", "/api/groww/refresh", "/api/groww-report", "/api/approvals/review", "/api/approvals/approve", "/api/approvals/reject"]

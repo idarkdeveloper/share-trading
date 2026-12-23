@@ -11,7 +11,7 @@ stage's folder or inside the repository, and fails if the total is 6 MB or more;
 `tests/test_next_stage9b_folder.py` that this folder holds exactly these pictures and this README). Whole pages are at normal density, JPEG quality 20 (small text is soft; the check, not the
 picture, is the proof); a confirmation is the window with the box open, JPEG quality 60.
 
-`practice-<state>-<width>.jpg`: 62 files, 5.7 MB. The four to look at first: `practice-positions-1440.jpg`, `practice-positions-390.jpg`, `practice-buy-confirm-1440.jpg`,
+`practice-<state>-<width>.jpg`: 62 files, 5.8 MB. The four to look at first: `practice-positions-1440.jpg`, `practice-positions-390.jpg`, `practice-buy-confirm-1440.jpg`,
 `practice-stopped-1440.jpg`. This part is built and awaits the owner's look. Nothing here is approved by the owner yet.
 
 ## What each picture shows
@@ -22,7 +22,7 @@ The first fourteen rows are the Portfolio page with Practice chosen (`#portfolio
 | name | what it shows | widths |
 |---|---|---|
 | `empty` | a new practice account: ₹1,00,000 cash, "No practice trades yet. Place a paper order below.", no waiting orders, nothing sold by a stop-loss | 1440, 1024, 768, 390 |
-| `positions` | an account with five positions, one of each stop type (percent, trailing, fixed, none) and two copied from Groww; the tax line; five waiting-order rows (waiting, waiting with the engine's reason, filled, cancelled, expired); one stop-loss sale | 1440, 1024, 768, 390 |
+| `positions` | the six account tiles (account total, cash, since start; then invested, value now and open profit or loss, each the engine's own `open_totals` figure); an account with five positions, one of each stop type (percent, trailing, fixed, none) and two copied from Groww; the tax line; five waiting-order rows (waiting, waiting with the engine's reason, filled, cancelled, expired); one stop-loss sale | 1440, 1024, 768, 390 |
 | `waiting` | a limit buy was placed (SAMPLE-A, ₹5,000 at ₹240 or lower, until cancelled, 8% stop) and the engine answered that it waits: "Order waiting: buy SAMPLE-A at ₹240 or lower (now ₹250)"; the order is the first row of Waiting orders | 1440, 1024, 768, 390 |
 | `refused` | a buy the engine refused (SAMPLE-H, the price band): its own words under the button, unchanged | 1440, 1024, 768, 390 |
 | `stopped` | the kill switch is on: the header reads Stopped; the paper order, Close, the copy and both resets are off, each section with the reason in words; Cancel, Edit stop and What if I sell? stay on | 1440, 1024, 768, 390 |
@@ -66,7 +66,8 @@ browser; the Sell button of an open preview while stopped; the look-up on AI res
 
 ## Known limits
 
-- The engine sends no invested total, no value-now total and no open profit-or-loss total for the practice account (only the account total, cash and since start, and each row's value and profit or loss). The page shows what the engine supplies and adds nothing up; totals from the engine would be a change to `ui.py` and are the owner's call.
+- The invested, value-now and open profit-or-loss tiles show the engine's own `open_totals` (made by `LocalPaperBroker.open_totals()` from the positions the state already read); the page adds nothing up. When a position has no price the engine sends no value and no profit or loss, and those two tiles read "Not available" with "n of m positions have no price"; no picture here shows that state (the Node harness checks it). An engine that sends no `open_totals` gets no tile for them.
+- Still not supplied by the engine, so not shown: each row's invested amount (the positions table has no Invested column) and the total of the stop-loss sales.
 - Order history is not shown in Practice: the practice account's orders are on the Portfolio page (waiting orders, stop-loss sales); Deals and orders keeps its history and approvals for the Live view.
 - The look-up on AI research in the Practice view takes an NSE code only (it reads the practice side's own look-up).
 - The copy buttons and both second questions are shown from fixtures, not a real Groww: no picture and no check here has pressed a copy against a linked account. The copy confirmations name no count of holdings, because counting would need a Live read.

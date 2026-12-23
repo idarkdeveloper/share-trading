@@ -16,6 +16,10 @@
 // neither can reach a Live address and no caller can name the prefix: a path that already carries it is refused, like any other near miss. practiceGet() reads an "/api/" path from
 // the practice side under the same prefix. post(), settingsPost() and replayPost() refuse the nine, with one exception: the reset is on the settings list too, and settingsPost()
 // sends that one to the Live address only, as before. get() still refuses the practice prefix. Only the practice service asks for the two practice methods.
+// The recommendations list (stage 9b, part 2) has a fifth frozen list, apart from the other four: two exact addresses, the hiding of one recommendation and its undo. researchPost()
+// sends them to the Live address only (the list is one file, shared by both sides, so there is one address for it) and takes one body and no other: an object whose only key is
+// "index", a whole number from 0 up. What is written is built here from that number, never the caller's own object. post(), settingsPost(), practicePost() and replayPost() refuse
+// the two, and researchPost() refuses every address of theirs. Only the research service asks for it.
 // Nothing is kept in the browser (no storage, no cookies are written here).
 (function () {
   "use strict";
@@ -70,6 +74,13 @@
 
   function fail(status, message) { return {status: status, message: message}; }
 
+  // Research (stage 9b, part 2): its own frozen list, apart from the other four. A change to the recommendations list goes only to one of these two exact paths (exact match: no
+  // trimming, no case change, no decoding, no query), always on the Live side: nothing is put in front of the path.
+  var RESEARCH_POSTS = Object.freeze([
+    "/api/dismiss",
+    "/api/restore"
+  ]);
+
   function okPath(p) { return typeof p === "string" && SAFE.test(p) && !BAD.test(p); }
   function okPost(p) { return typeof p === "string" && POST_PATHS.indexOf(p) >= 0; }
   // a plain object: its prototype is Object's own or none, and it has no toJSON of its own (so what is written is what the caller holds)
@@ -80,6 +91,15 @@
   }
   function okSettingsPost(p) { return typeof p === "string" && SETTINGS_POSTS.indexOf(p) >= 0; }
   function okPracticePost(p) { return typeof p === "string" && PRACTICE_POSTS.indexOf(p) >= 0; }
+  function okResearchPost(p) { return typeof p === "string" && RESEARCH_POSTS.indexOf(p) >= 0; }
+  // The one body a research change takes: a plain object whose only own key (of any kind) is "index", holding a whole number from 0 up. Returns that number, read once, or null.
+  function indexOfBody(b) {
+    if (!plainBody(b)) return null;
+    var keys = Reflect.ownKeys(b);
+    if (keys.length !== 1 || keys[0] !== "index") return null;
+    var i = b.index;
+    return typeof i === "number" && Number.isSafeInteger(i) && i >= 0 ? i : null;
+  }
   function okReplayRead(p) { return typeof p === "string" && REPLAY_READ.test(p) && !BAD.test(p); }
   // the start address exactly, or the trial prefix, then a slug, one slash and a listed action, and nothing after it
   function okReplayPost(p) {
@@ -196,6 +216,14 @@
         try { text = JSON.stringify(body); } catch (e) { return Promise.reject({status: 0, message: "The request body could not be written.", notSent: true}); }
         return sendChecked(PRACTICE_BASE + path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text}, false, true);
       },
+      // a research change: one of the two exact paths, sent to the Live address as it is, with the one body {"index": <a whole number from 0 up>} written here from the number
+      // the caller gave. A refusal made here, before anything is sent, says notSent: true; no failure of a request that left carries it.
+      researchPost: function (path, body) {
+        if (!okResearchPost(path) || !okPath(path)) return Promise.reject({status: 0, message: REFUSED, notSent: true});
+        var index = indexOfBody(body);
+        if (index === null) return Promise.reject({status: 0, message: "The request body must be one whole-number index.", notSent: true});
+        return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({index: index})});
+      },
       // a practice read: any "/api/" path the plain read would take, read from the practice side
       practiceGet: function (path) {
         if (!okPath(path)) return Promise.reject(fail(0, REFUSED));
@@ -216,7 +244,7 @@
   }
 
   var base = create();
-  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, practicePost: base.practicePost, practiceGet: base.practiceGet, create: create, TIMEOUT_MS: TIMEOUT_MS});
+  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, practicePost: base.practicePost, practiceGet: base.practiceGet, researchPost: base.researchPost, create: create, TIMEOUT_MS: TIMEOUT_MS});
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Api = api; }
 })();

@@ -1,7 +1,9 @@
 // The practice side's view model (stage 9b, part 1). Pure: it picks, orders and words what the engine already says about the practice account. It never adds, subtracts,
 // multiplies or divides a money figure: every figure shown is one field of the engine's answer passed through Format, so a missing, null or non-number value reads
-// Not available. Where today's page worked a figure out in the browser (the invested total, the value now, the profit or loss on open positions, a row's invested amount,
-// the total of the stop-loss sales) the engine sends none, and this file shows Not available and says the figure is not supplied (supplied: false) rather than work it out.
+// Not available. The practice account's totals (invested, value now, the profit or loss on open positions) are the engine's own `open_totals`; when the engine says it has
+// none (a position with no price) the stat reads Not available with the engine's own count of positions without a price, and when the key is absent (an older engine) the
+// stat is not supplied and the page leaves it out. Where today's page worked a figure out in the browser and the engine sends none (a row's invested amount, the total of
+// the stop-loss sales) this file shows Not available and says the figure is not supplied (supplied: false) rather than work it out.
 // Engine text (a refusal, a copy or sale message, the tax notes, an order's note) is kept exactly as given: the page escapes it, and this file builds no markup. No DOM, no
 // network, no storage, no clock of its own (a time is shown with the `now` it is given, in IST). It names no engine address: a request body is data, the service sends it.
 //   portfolio(raw, now)                 {state, stats, tax, columns, rows, countText, emptyMessage, stopsNote, canClose}   raw: a Loader result of the practice state
@@ -50,6 +52,8 @@
   var FILTER_QUESTION = "The agent would not buy it; place the practice buy anyway?";
   var NOT_KNOWN = "Not known: check the practice portfolio";
   var NOT_SUPPLIED = "The engine sends no total for this";
+  var NO_FIGURE = "The engine sent no figure for this";
+  var PRACTICE_MONEY = "Practice money";
   var EMPTY = "No practice trades yet.";
   var EMPTY_AGENT = "The agent buys here when a check finds a good deal.";
   var EMPTY_YOU = "Place a paper order below.";
@@ -121,14 +125,30 @@
     };
   }
 
+  // Why the engine has no total: its own count of the open positions it could not price. Nothing is counted or taken away here.
+  function noPriceReason(ot) {
+    var n = ot.unpriced, m = ot.positions;
+    return isNum(n) && isNum(m) && n > 0 ? n + " of " + plural(m, "position", "positions") + (n === 1 ? " has" : " have") + " no price" : NO_FIGURE;
+  }
+  // One total of the open positions, read from the engine's open_totals. Three cases: the key is not there (an older engine): not supplied, and the page leaves the stat out;
+  // the engine sent a number: supplied; the engine sent none: unavailable, with the reason in words.
+  function openStat(key, label, ot, field, signed) {
+    var stat = {key: key, label: label, value: NA, sub: NOT_SUPPLIED, tone: "none", supplied: false, unavailable: false, reason: null};
+    if (!isObj(ot)) return stat;
+    if (!isNum(ot[field])) { stat.unavailable = true; stat.reason = noPriceReason(ot); stat.sub = stat.reason; return stat; }
+    stat.supplied = true; stat.sub = PRACTICE_MONEY;
+    if (!signed) { stat.value = F.inr(ot[field]); return stat; }
+    var amount = F.signed(ot[field], "inr");
+    stat.value = amount.text; stat.tone = amount.tone; stat.pct = F.signed(ot.open_pnl_pct, "percent").text;   // open_pnl_pct is already a percentage, and only the engine's
+    return stat;
+  }
+
   function statsOf(st) {
-    var a = isObj(st.account) ? st.account : {}, perf = isObj(st.performance) ? st.performance : {};
+    var a = isObj(st.account) ? st.account : {}, perf = isObj(st.performance) ? st.performance : {}, ot = own(st, "open_totals");
     var since = F.signed(perf.pnl, "inr"), sincePct = F.signed(perf.pnl_pct, "percent");   // pnl_pct is already a percentage
     var sub = "Cash " + F.inr(a.cash) + (since.text === NA ? "" : " · " + since.text + (sincePct.text === NA ? "" : " (" + sincePct.text + ")") + " since start, charges included");
     return [
-      {key: "invested", label: "Invested", value: NA, sub: NOT_SUPPLIED, tone: "none", supplied: false},
-      {key: "value", label: "Value now", value: NA, sub: NOT_SUPPLIED, tone: "none", supplied: false},
-      {key: "pl", label: "Profit or loss", value: NA, sub: NOT_SUPPLIED, tone: "none", supplied: false},
+      openStat("invested", "Invested", ot, "invested", false), openStat("value", "Value now", ot, "value", false), openStat("pl", "Open profit or loss", ot, "open_pnl", true),
       {key: "total", label: "Account total", value: F.inr(a.equity), sub: sub, tone: "none", supplied: isNum(a.equity),
         cash: F.inr(a.cash), sinceStart: since.text, sinceStartTone: since.tone, sinceStartPct: sincePct.text}];
   }
@@ -461,7 +481,7 @@
   publish("PracticeModel", Object.freeze({STOPPED_ACTIONS: Object.freeze(STOPPED_ACTIONS.slice()), STOPPED_REASON: STOPPED_REASON, BUSY_REASON: BUSY_REASON, previewOutcome: previewOutcome,
     NA: NA, FILL_NOTE: FILL_NOTE, LIMIT_BUY_NOTE: LIMIT_BUY_NOTE, LIMIT_SELL_NOTE: LIMIT_SELL_NOTE, STOPS_NOTE: STOPS_NOTE, PRACTICE_ONLY: PRACTICE_ONLY,
     PREVIEW_NOTE: PREVIEW_NOTE, VIEW_ONLY: VIEW_ONLY, NO_STOP: NO_STOP, STOP_APPLIES: STOP_APPLIES, TRAILING_NOTE: TRAILING_NOTE, NONE_NOTE: NONE_NOTE, WAITING_NOTE: WAITING_NOTE,
-    STOP_SALES_NOTE: STOP_SALES_NOTE, RESET_TAIL: RESET_TAIL, COPY_TAIL: COPY_TAIL, FILTER_QUESTION: FILTER_QUESTION, NOT_KNOWN: NOT_KNOWN, NOT_SUPPLIED: NOT_SUPPLIED,
+    STOP_SALES_NOTE: STOP_SALES_NOTE, RESET_TAIL: RESET_TAIL, COPY_TAIL: COPY_TAIL, FILTER_QUESTION: FILTER_QUESTION, NOT_KNOWN: NOT_KNOWN, NO_FIGURE: NO_FIGURE, PRACTICE_MONEY: PRACTICE_MONEY, NOT_SUPPLIED: NOT_SUPPLIED,
     STOP_TYPES: Object.freeze(STOP_TYPES.slice()), STOP_LABELS: Object.freeze(STOP_LABELS), ACTIONS: Object.freeze(ACTIONS.slice()),
     portfolio: portfolio, waiting: waiting, stopSales: stopSales, order: order, orderNote: orderNote, stopBody: stopBody, cancelBody: cancelBody, closeBody: closeBody,
     previewBody: previewBody, sellBody: sellBody, copyBody: copyBody, sellPreview: sellPreview, confirmOrder: confirmOrder, confirmFilter: confirmFilter, confirmClose: confirmClose,
