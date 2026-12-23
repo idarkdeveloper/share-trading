@@ -157,13 +157,23 @@ def test_the_replay_edge_and_badge_are_styled_by_the_replay_token_only():
     assert not re.search(r"#[0-9a-fA-F]{6}", css.split("context-badge")[1].split("}")[0]), "no hard-coded colour in the badge rule"
 
 
-def test_the_search_has_no_handler_yet_so_it_is_disabled_and_says_so(shell_server):
+def test_the_search_button_is_enabled_and_opens_the_dialog_and_the_shell_script_wires_none_of_it(shell_server):
+    """Stage 9b, part 3, task 5. Until then this test held the button disabled ('Search arrives in a later step', no shortcut named). Now the button is a real one that says
+    what it opens and which keys do the same; the page holds one place for the answer; and the shell script itself still wires no search: the dialog's own file does."""
     import re
     body = _get(shell_server, "/next")[2]
     tag = re.search(r'<button[^>]*id="search"[^>]*>', body).group(0)
-    assert re.search(r"\bdisabled\b", tag) and 'title="Search arrives in a later step"' in tag and 'type="button"' in tag
-    assert "Ctrl K" not in body and "Ctrl+K" not in body
-    assert "search" not in (NEXT / "app.js").read_text(encoding="utf-8").lower().replace("research", "")   # no handler to wire yet
+    assert not re.search(r"\bdisabled\b", tag) and "title=" not in tag and 'type="button"' in tag
+    assert 'aria-haspopup="dialog"' in tag and 'aria-keyshortcuts="Control+K Meta+K"' in tag
+    assert re.search(r'<button[^>]*id="search"[^>]*>Search a share or page, or ask</button>', body) and "investor" not in body and "later step" not in body
+    assert body.count('id="search"') == 1 and body.count('<div id="answer" aria-live="polite"></div>') == 1 and body.count('id="answer"') == 1
+    assert body.index("</header>") < body.index('id="answer"') < body.index('id="banner"') < body.index('<main id="page"'), "the answer is drawn under the header, above the page"
+    assert "search" not in (NEXT / "app.js").read_text(encoding="utf-8").lower().replace("research", "")   # the shell script wires no search
+    palette = (NEXT / "pages" / "palette.js").read_text(encoding="utf-8")
+    assert palette.count('document.getElementById("search")') == 2 and "b.addEventListener(\"click\", onButton)" in palette and 'doc.addEventListener("keydown", onDocKey)' in palette
+    assert 'e.key.toLowerCase() === "k"' in palette and "e.ctrlKey === true || e.metaKey === true" in palette
+    css = (NEXT / "styles" / "layout.css").read_text(encoding="utf-8")
+    assert "#search:disabled" not in css, "the button has no disabled look any more"
 
 
 def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
@@ -182,7 +192,7 @@ def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
              "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js", "services/settings-service.js", "services/practice-service.js", "services/ask-service.js",
-             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/tools-model.js", "pages/ask-model.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research-tools.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
+             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/tools-model.js", "pages/ask-model.js", "pages/voice.js", "pages/ask-panel.js", "pages/palette.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research-tools.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -1248,7 +1258,7 @@ def test_the_shell_links_the_app_icons_the_server_already_serves(shell_server):
 
 # ---- the Stop registration (final review): set once, only by app.js; read only by the drawer ------------------------------------------------
 EMERGENCY_SET_OK = {"app.js", "components/confirmation-dialog.js"}
-EMERGENCY_GET_OK = {"components/detail-drawer.js", "components/confirmation-dialog.js"}
+EMERGENCY_GET_OK = {"components/detail-drawer.js", "components/confirmation-dialog.js", "pages/palette.js"}   # (stage 9b, part 3: the search dialog is a third modal, so it carries Stop too)
 
 
 def _emergency_problems(files):
@@ -1270,6 +1280,10 @@ def test_the_stop_registration_is_set_only_by_the_shell_and_read_only_by_the_dra
     texts = _next_texts()
     assert _emergency_problems(texts) == []
     assert texts["app.js"].count("setEmergency(") == 1 and "getEmergency(" in texts["components/detail-drawer.js"]
+    # the search dialog reads it once, to draw the Stop button and run the shell's own flow after closing itself; it never sets, keeps or changes it
+    palette = "\n".join(line for line in texts["pages/palette.js"].split("\n") if not line.strip().startswith("//"))
+    assert palette.count("getEmergency") == 2 and palette.count("deps.Dialog.getEmergency()") == 1 and "setEmergency" not in palette and not re.search(r"\bemergency\s*=[^=]", palette)
+    assert palette.count("stop.run()") == 1 and palette.count(".run") == 2 and 'else if (act === "stop") { close(); if (stop && typeof stop.run === "function") Promise.resolve().then(' in palette
     dialog = texts["components/confirmation-dialog.js"]
     assert "if (emergency !== null) return;" in dialog and "Object.freeze({available: e.available, run: e.run})" in dialog   # first valid one only, frozen
 
@@ -1287,6 +1301,9 @@ def test_the_stop_registration_scan_fails_on_every_other_way_to_touch_it():
         "kept in a variable": add("pages/research.js", "var f = D.setEmergency; f(null);"),
         "get in a page": add("pages/deals.js", "var e = D.getEmergency(); e.run = function () {};"),
         "get in app.js": add("app.js", "var e = dialog().getEmergency();"),
+        "get in the answer panel": add("pages/ask-panel.js", "var e = D.getEmergency();"),
+        "get in the voice file": add("pages/voice.js", "var e = D.getEmergency();"),
+        "set from the search dialog": add("pages/palette.js", "deps.Dialog.setEmergency(null);"),
         "reassigned": add("pages/overview.js", "emergency = null;"),
         "new file": {**base, "pages/new.js": "D.setEmergency(null);"},
         "html comment": add("index.html", "<!-- setEmergency(null) -->"),
@@ -2199,8 +2216,8 @@ def test_the_ask_send_under_next_is_exactly_the_one_and_only_the_api_client_name
     assert re.findall(r'"(/api/[^"]*)"', svc) == ["/api/news/today?scope=stock&ticker=", "/api/news/today?scope="] and svc.count("Slow.get(") == 2 and svc.count(".get(") == 2
     assert svc.count("//#region registration") == 1 and svc.count("//#endregion registration") == 1 and HARD_SERVICE.match(ASK_SERVICE)
     assert not ASK_OTHER_SENDS.search(svc)
-    # sound: nothing under next/ names a recording, audio or socket interface, and no file names a speech interface yet (pages/voice.js is a later task)
-    assert VOICE_FILE not in texts and not [k for k, t in texts.items() if SOUND_BANNED.search(t) or VOICE_NAMES.search(t)]
+    # sound: nothing under next/ names a recording, audio or socket interface, and the one file that names a speech interface is pages/voice.js (task 7)
+    assert VOICE_FILE in texts and [k for k, t in texts.items() if VOICE_NAMES.search(t)] == [VOICE_FILE] and not [k for k, t in texts.items() if SOUND_BANNED.search(t)]
 
 
 # [name, "api-client" or "service", a text of that file, what it is changed to]: each edit, made everywhere the text stands, must make the scan fail. The Node harness reads the same file.
@@ -2232,7 +2249,11 @@ def test_the_ask_scan_fails_on_every_way_round_the_ask_list_and_on_any_name_of_a
                  "a second address, the hiding", "a second address, the practice reset", "the call through Api.post(", "the call through the practice send", "the call through the research send",
                  "the call through the settings send", "the call through the replay send", "the practice send given the ask", "the research send given the ask", "the settings send given the ask",
                  "a path built from pieces", "a template string", "a path with a query", "the prefix written in the service", "the side fixed to practice", "the side turned round",
-                 "the news read in a page", "the news read in the model", "the microphone stream", "a recorder", "an audio context", "a socket", "speech to text in the model", "read aloud in the shell"):
+                 "the news read in a page", "the news read in the model", "the microphone stream", "a recorder", "an audio context", "a socket", "speech to text in the model", "read aloud in the shell",
+                 "tasks 5 to 7: the question's address in the dialog", "tasks 5 to 7: the client's question method in the dialog", "tasks 5 to 7: the client's question method in the panel",
+                 "tasks 5 to 7: the news address in the panel", "tasks 5 to 7: speech to text in the dialog", "tasks 5 to 7: read aloud in the panel", "tasks 5 to 7: a recorder in the voice file",
+                 "tasks 5 to 7: the microphone stream in the voice file", "tasks 5 to 7: an audio context in the voice file", "tasks 5 to 7: a practice send in the dialog",
+                 "tasks 5 to 7: the practice prefix in the dialog", "tasks 5 to 7: a network call in the voice file", "tasks 5 to 7: an order address in the dialog"):
         assert any(c[0].startswith(kind) and c[3] is not None for c in ASK_CASES), kind
     assert len({e[0] for e in ASK_TEXT_EDITS}) == len(ASK_TEXT_EDITS) >= 60 and all(len(e) == 4 and e[1] in ("api-client", "service") for e in ASK_TEXT_EDITS)
     assert sum(1 for e in ASK_TEXT_EDITS if e[1] == "service") >= 8
@@ -2257,11 +2278,14 @@ def test_the_ask_scan_fails_on_every_way_round_the_ask_list_and_on_any_name_of_a
     for rel in base:
         for word in SOUND_WORDS + VOICE_WORDS:
             for spelled in (word, word.lower(), word.upper()):
-                assert _sound_problems({rel: base[rel] + f"\n// {spelled}\n"}) != [], (rel, spelled)   # (the rule reads one file at a time, so the one file is enough)
+                found = _sound_problems({rel: base[rel] + f"\n// {spelled}\n"})   # (the rule reads one file at a time, so the one file is enough)
+                assert (found == []) is (rel == VOICE_FILE and word in VOICE_WORDS), (rel, spelled)   # (task 7: the voice file exists now, and it is the one place a speech name may stand)
     voice = "(function () { var R = window.SpeechRecognition || window.webkitSpeechRecognition, S = window.speechSynthesis; var u = new SpeechSynthesisUtterance(''); })();\n"
-    assert VOICE_FILE not in base and _sound_problems({**base, VOICE_FILE: voice}) == []
+    assert VOICE_FILE in base and _sound_problems({**base, VOICE_FILE: voice}) == [] and _sound_problems(base) == []
+    assert all(w in base[VOICE_FILE] for w in ("SpeechRecognition", "webkitSpeechRecognition", "speechSynthesis", "SpeechSynthesisUtterance")), "the real file uses both speech interfaces"
     for word in SOUND_WORDS:
         assert any("names the sound interface" in p for p in _sound_problems({**base, VOICE_FILE: voice + f"// {word}\n"})), word
+        assert any("names the sound interface" in p for p in _sound_problems({**base, VOICE_FILE: base[VOICE_FILE] + f"\n// {word}\n"})), word
     assert _sound_problems({**base, "pages/voice-model.js": voice}) != [] and _sound_problems({**base, "pages/voice.js.js": voice}) != [], "only the one file"
     # the service without its call is not the service, and no service file at all is a problem
     assert any("missing" in p for p in _ask_problems({k: v for k, v in base.items() if k != ASK_SERVICE}))

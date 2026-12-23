@@ -42,10 +42,11 @@
       </div>
       <div class="head-right">
         <span id="asof" class="chip">As of not available</span>
-        <button id="search" type="button" disabled title="Search arrives in a later step">Search a share, investor or page</button>
+        <button id="search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">Search a share or page, or ask</button>
         <button id="stop" type="button">Stop</button>
       </div>
     </header>
+    <div id="answer" aria-live="polite"></div>
     <div id="banner"></div>
     <div id="notice"></div>
     <main id="page" tabindex="-1"></main>
@@ -101,6 +102,9 @@
 <script src="/next/static/pages/practice-model.js"></script>
 <script src="/next/static/pages/tools-model.js"></script>
 <script src="/next/static/pages/ask-model.js"></script>
+<script src="/next/static/pages/voice.js"></script>
+<script src="/next/static/pages/ask-panel.js"></script>
+<script src="/next/static/pages/palette.js"></script>
 <script src="/next/static/pages/practice.js"></script>
 <script src="/next/static/pages/deals-model.js"></script>
 <script src="/next/static/pages/deals-sections.js"></script>

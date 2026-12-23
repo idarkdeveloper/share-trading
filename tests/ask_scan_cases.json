@@ -688,5 +688,161 @@
   "api-client",
   "var ASK_POSTS = Object.freeze([\"/api/ask\"]);",
   "needs exactly one `var ASK_POSTS"
+ ],
+ [
+  "tasks 5 to 7: the question's address in the dialog",
+  "file:pages/palette.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "tasks 5 to 7: the question's address in the panel",
+  "file:pages/ask-panel.js",
+  "// \"/demo/api/ask\"",
+  "names /api/ask"
+ ],
+ [
+  "tasks 5 to 7: the client's question method in the dialog",
+  "file:pages/palette.js",
+  "var p = window.IDEV.Api.askPost(\"x\", null, true);",
+  "names askPost"
+ ],
+ [
+  "tasks 5 to 7: the client's question method in the panel",
+  "file:pages/ask-panel.js",
+  "deps.Api.askPost(text, null, false);",
+  "names askPost"
+ ],
+ [
+  "tasks 5 to 7: the client's question method in the voice file",
+  "file:pages/voice.js",
+  "win.IDEV.Api.askPost(text, null, false);",
+  "names askPost"
+ ],
+ [
+  "tasks 5 to 7: the news address in the panel",
+  "file:pages/ask-panel.js",
+  "var u = \"/api/news/today?scope=portfolio\";",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "tasks 5 to 7: the news address in the dialog",
+  "file:pages/palette.js",
+  "// /api/news/today",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "tasks 5 to 7: speech to text in the dialog",
+  "file:pages/palette.js",
+  "var R = window.webkitSpeechRecognition;",
+  "names the speech interface"
+ ],
+ [
+  "tasks 5 to 7: read aloud in the dialog",
+  "file:pages/palette.js",
+  "window.speechSynthesis.cancel();",
+  "names the speech interface"
+ ],
+ [
+  "tasks 5 to 7: read aloud in the panel",
+  "file:pages/ask-panel.js",
+  "window.speechSynthesis.speak(new SpeechSynthesisUtterance(say));",
+  "names the speech interface"
+ ],
+ [
+  "tasks 5 to 7: speech to text in the panel, in a comment",
+  "file:pages/ask-panel.js",
+  "// speech recognition would go here",
+  "names the speech interface"
+ ],
+ [
+  "tasks 5 to 7: a recorder in the voice file",
+  "file:pages/voice.js",
+  "var rec2 = new MediaRecorder(stream);",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: the microphone stream in the voice file",
+  "file:pages/voice.js",
+  "navigator.mediaDevices.getUserMedia({audio: true});",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: an audio context in the voice file",
+  "file:pages/voice.js",
+  "var ctx = new (window.AudioContext || window.webkitAudioContext)();",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: a socket in the voice file",
+  "file:pages/voice.js",
+  "var ws = new WebSocket(\"wss://example.invalid/\");",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: a recorder in the dialog",
+  "file:pages/palette.js",
+  "// mediarecorder",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: a network call in the voice file",
+  "file:pages/voice.js",
+  "fetch(\"/x\", {method: \"POST\", body: text});",
+  "a network call outside the Api client"
+ ],
+ [
+  "tasks 5 to 7: a network call in the dialog",
+  "file:pages/palette.js",
+  "navigator.sendBeacon(\"/x\", text);",
+  "a network call outside the Api client"
+ ],
+ [
+  "tasks 5 to 7: a practice send in the dialog",
+  "file:pages/palette.js",
+  "window.IDEV.Api.practicePost(\"/api/order\", {symbol: s});",
+  "names practicePost"
+ ],
+ [
+  "tasks 5 to 7: the practice prefix in the dialog",
+  "file:pages/palette.js",
+  "var side = \"/demo\";",
+  "names /demo"
+ ],
+ [
+  "tasks 5 to 7: an order address in the dialog",
+  "file:pages/palette.js",
+  "var u = \"/api/order\";",
+  "names /api/order"
+ ],
+ [
+  "tasks 5 to 7: a settings address in the panel",
+  "file:pages/ask-panel.js",
+  "var u = \"/api/settings\";",
+  "names /api/settings"
+ ],
+ [
+  "tasks 5 to 7: a generic send in the dialog",
+  "file:pages/palette.js",
+  "Api.post(\"/api/kill-switch\", {confirm: \"HALT\"});",
+  "`post` is not a call with an allowed literal path"
+ ],
+ [
+  "ok: tasks 5 to 7: a speech name in the voice file",
+  "file:pages/voice.js",
+  "var again = window.speechSynthesis, R2 = window.webkitSpeechRecognition;",
+  null
+ ],
+ [
+  "ok: tasks 5 to 7: the words of the dialog",
+  "file:pages/palette.js",
+  "var words = \"Speak a question\", more = \"Read aloud\";",
+  null
+ ],
+ [
+  "ok: tasks 5 to 7: the question service used by the dialog",
+  "file:pages/palette.js",
+  "var again = function (t) { return deps.Ask.ask(t, undefined, false); };",
+  null
  ]
 ]

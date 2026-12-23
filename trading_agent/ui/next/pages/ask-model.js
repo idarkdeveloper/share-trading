@@ -23,6 +23,8 @@
 //   canListen(hasInput, secure)           true only when the browser has speech input and the page is on a secure address
 //   listen(state, event)                  the listening states: "idle" -> "listening" -> "heard" | "idle" | "blocked" | "failed"
 //   micError(code)                        the sentence for a microphone error, or null for one that needs no words (the person stopped it)
+//   emptyRows() / found(n) / newsAnswer(context)   the one fixed row shown before anything is typed (today's news on what is held), the words for how many rows were found,
+//                                         and the view of that fixed row (the same drawing as a news answer: the page then reads the headlines once)
 (function () {
   "use strict";
   //#region registration
@@ -75,6 +77,13 @@
     "language-not-supported": "This browser cannot listen in Indian English. Type your question."};
   var MIC_FAILED = "I could not hear you. Type your question.";
   var LISTEN_LANG = "en-IN";
+  // the dialog's and the panel's own words (tasks 5 to 7)
+  var TITLE = "Search or ask", RESULTS = "Results", BACK = "Back to results", KIND_PAGE = "Page", KIND_SHARE = "Share";
+  var SHORTCUT = "Ctrl K or Cmd K opens and closes this box.";
+  var NEWS_ROW = "Today's news on what you hold";
+  var YOU_ASKED = "You asked", CLOSE_ANSWER = "Close answer", STOP_ALL = "Stop all trading";
+  var BUSY = "One question at a time. Wait for the answer, then ask again.";
+  var SWITCHED = "The account shown changed before the answer came, so the answer is not shown. Asking only reads, so nothing was changed. You can ask again.";
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function str(v) { return typeof v === "string" && v.trim() !== "" ? v : null; }
@@ -142,6 +151,9 @@
     }
     return {rows: out, note: note};
   }
+  // nothing typed yet: the one fixed row (a read of today's headlines; it asks no question)
+  function emptyRows() { return [{kind: "news", label: NEWS_ROW}]; }
+  function found(n) { return typeof n !== "number" || n < 1 ? "" : n === 1 ? "1 result" : n + " results"; }
   // a share's second step: three links and nothing else
   function actions(symbol) {
     var s = exact(symbol);
@@ -233,6 +245,9 @@
     return v;
   }
 
+  // the fixed row's answer: the same drawing as a question about the news, with the shell's own sentence in place of the engine's
+  function newsAnswer(ctx) { return answer({intent: "news_today", args: {scope: "portfolio"}, say: NEWS_ROW + ".", via: "rules"}, ctx); }
+
   // ---- today's news -----------------------------------------------------------------------------------------------------------------------------
   function news(a) {
     if (!isObj(a) || !Array.isArray(a.items)) return {state: "error", message: NEWS_ERROR};
@@ -288,6 +303,8 @@
     FOREIGN_NOTE: FOREIGN_NOTE, MODEL_NOTE: MODEL_NOTE, NOT_IT: NOT_IT, NEWS_LOADING: NEWS_LOADING, NEWS_NONE: NEWS_NONE, NEWS_ERROR: NEWS_ERROR, NEWS_NEW_TAB: NEWS_NEW_TAB,
     CLOSE: CLOSE, ANSWER_LABEL: ANSWER_LABEL, READ_ALOUD: READ_ALOUD, STOP_READING: STOP_READING, NO_VOICE: NO_VOICE, MIC_LABEL: MIC_LABEL, MIC_STOP: MIC_STOP, LISTENING: LISTENING,
     MIC_NOTICE: MIC_NOTICE, NO_SPEECH_INPUT: NO_SPEECH_INPUT, MIC_BLOCKED: MIC_BLOCKED, MIC_FAILED: MIC_FAILED,
+    TITLE: TITLE, RESULTS: RESULTS, BACK: BACK, KIND_PAGE: KIND_PAGE, KIND_SHARE: KIND_SHARE, SHORTCUT: SHORTCUT, NEWS_ROW: NEWS_ROW, YOU_ASKED: YOU_ASKED, CLOSE_ANSWER: CLOSE_ANSWER,
+    STOP_ALL: STOP_ALL, BUSY: BUSY, SWITCHED: SWITCHED, emptyRows: emptyRows, found: found, newsAnswer: newsAnswer,
     shareQuery: shareQuery, rows: rows, actions: actions, isForeign: isForeign, question: question, ticker: ticker, aboutNote: aboutNote, context: context, failure: failure,
     answer: answer, news: news, newsFailure: newsFailure, readAloud: readAloud, pickVoice: pickVoice, canListen: canListen, listen: listen, micError: micError}));
 })();

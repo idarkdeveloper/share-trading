@@ -28,7 +28,6 @@ h1 { font-size: 20px; line-height: 1.2; margin: 0; font-weight: 600; letter-spac
 header button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: var(--radius-sm); font: inherit; font-size: 13px;
   color: var(--text); background: transparent; border: 1px solid var(--edge-strong); cursor: pointer; }
 header button:hover { background: var(--panel-2); }
-#search:disabled { color: var(--muted); cursor: not-allowed; border-style: dashed; border-color: var(--edge); opacity: 1; background: transparent; }
 /* Stop stays plainly a danger control: a loss-coloured hairline and text, filled while hovered or focused */
 #stop { border-color: var(--loss); color: var(--loss); font-weight: 600; }
 #stop:hover, #stop:focus-visible { background: var(--loss); color: var(--ground); }
@@ -108,3 +107,76 @@ main { min-width: 0; max-width: 100%; }
 .legend-sample[data-i="2"] { border-top-color: var(--text); }
 .legend-sample[data-style="dashed"] { border-top-style: dashed; }
 .legend-sample[data-style="dotted"] { border-top-style: dotted; }
+
+/* ---- the search dialog (pages/palette.js): one box in a real dialog, opened by the header's button or Ctrl K. Every row, link and button is 44 px high or more; the marked row
+   carries a bar and an outline, not a colour alone; at a narrow width the dialog fills the window and nothing scrolls sideways. ---- */
+.pal-dialog { width: min(640px, calc(100vw - 24px)); max-width: 100%; max-height: calc(100vh - 24px); margin-top: max(12px, 8vh); padding: 0; overflow-y: auto; color: var(--text); font-size: 13px; }
+.pal-dialog::backdrop { background: var(--ground); opacity: 0.75; }
+.pal-dialog [hidden] { display: none; }
+.pal-box { display: flex; flex-direction: column; gap: 10px; padding: 16px; min-width: 0; }
+.pal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.pal-title { flex: 1 1 140px; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; }
+.pal-btn, .pal-stop, .ask-btn { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: transparent;
+  border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.pal-btn:hover, .ask-btn:hover { background: var(--panel); }
+.pal-btn:disabled { color: var(--muted); cursor: not-allowed; border-style: dashed; border-color: var(--edge); }
+.pal-stop { color: var(--loss); border-color: var(--loss); }
+.pal-stop:hover, .pal-stop:focus-visible { background: var(--loss); color: var(--ground); }
+.pal-label { display: block; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.pal-combo { display: flex; flex-wrap: wrap; gap: 8px; }
+.pal-input { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 12px; font: inherit; font-size: 15px; color: var(--text); background: var(--panel); border: 1px solid var(--edge-strong);
+  border-radius: var(--radius-sm); }
+.pal-input:disabled { color: var(--muted); border-style: dashed; }
+.pal-mic[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
+.pal-about, .pal-note, .pal-fine { margin: 8px 0 0; overflow-wrap: anywhere; }
+.pal-about:empty, .pal-note:empty { display: none; }
+.pal-about { font-weight: 600; }
+.pal-fine { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.pal-box > .pal-fine { margin: 0; padding-top: 10px; border-top: 1px solid var(--edge); }
+.pal-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pal-list:empty { display: none; }
+.pal-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; }
+.pal-row:hover { background: var(--panel); }
+.pal-row[aria-selected="true"] { background: var(--panel); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.pal-kind { flex: none; min-width: 48px; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.pal-text { min-width: 0; }
+.pal-step-title { margin: 0 0 10px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.pal-step-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pal-actions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pal-action { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); color: var(--text); font-weight: 600;
+  text-decoration: none; }
+.pal-action:hover { background: var(--panel); }
+.pal-box [data-pal="two"] .pal-btn { margin-top: 12px; }
+
+/* ---- the answer panel (pages/ask-panel.js): under the header, on every page. Headed with the account in words; the practice colour only repeats what the words say. ---- */
+#answer:empty { display: none; }
+.ask-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 14px 12px; border-left: 4px solid var(--accent); overflow-wrap: anywhere; }
+.ask-panel[data-account="practice"] { border-left-color: var(--practice); }
+.ask-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ask-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ask-title { flex: 1 1 160px; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; }
+.ask-account { display: inline-block; margin-left: 6px; padding: 2px 8px; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); font-size: 12px; }
+.ask-panel[data-account="practice"] .ask-account { color: var(--practice); border-color: var(--practice); }
+.ask-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.ask-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ask-body p { margin: 0; }
+.ask-asked, .ask-note { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.ask-label, .ask-fact dt, .ask-tag { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ask-say { font-size: 14px; line-height: 1.5; }
+.ask-problem { padding-left: 10px; border-left: 3px solid var(--warning); line-height: 1.5; }
+.ask-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin: 0; }
+.ask-fact { min-width: 0; padding-top: 6px; border-top: 1px solid var(--edge); }
+.ask-fact[data-long="true"] { grid-column: 1 / -1; }
+.ask-fact dd { margin: 2px 0 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.ask-fact dd[data-tone="pos"] { color: var(--profit); }
+.ask-fact dd[data-tone="neg"] { color: var(--loss); }
+.ask-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.ask-links-label { color: var(--muted); }
+.ask-link, .ask-headline { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 600; }
+.ask-news { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ask-items { list-style: none; margin: 0; padding: 0; }
+.ask-item { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 0 10px; padding: 4px 0; border-top: 1px solid var(--edge); }
+.ask-tag[data-tag="positive"] { color: var(--profit); }
+.ask-tag[data-tag="negative"] { color: var(--loss); }
+span.ask-headline { font-weight: 400; }
+.ask-meta { grid-column: 2; padding-bottom: 6px; color: var(--muted); font-size: 12px; }

@@ -1542,7 +1542,7 @@ function askProblems(files) {
   return problems;
 }
 // Sound (stage 9b, part 3, calls P9 and P10), the same rules as tests/test_next_shell.py: in EVERY file under next/ (comments included, any letter case) no name of the browser's recording,
-// audio-processing or socket interfaces; and the two speech interfaces the voice part uses in no file but pages/voice.js, which a later task writes.
+// audio-processing or socket interfaces; and the two speech interfaces the voice part uses in no file but pages/voice.js (task 7).
 const SOUND_BANNED = /getUserMedia|MediaRecorder|AudioContext|mediaDevices|WebSocket|MediaStream|AudioWorklet|RTCPeerConnection|createMediaStreamSource|ScriptProcessor/i;
 const VOICE_NAMES = /speech\s*recognition|speech\s*synthesis|speech\s*grammar/i;
 const VOICE_FILE = "pages/voice.js";
@@ -2689,7 +2689,7 @@ check("source scan: the ask send under next/ is exactly the one, only the Api cl
   assert.strictEqual(countOf(svc, "var ASK_TIMEOUT_MS = 45000, NEWS_TIMEOUT_MS = 45000;"), 1); assert.strictEqual(countOf(svc, "var Slow = own ? client.create({timeoutMs: NEWS_TIMEOUT_MS}) : client;"), 1);
   assert.deepStrictEqual(Array.from(svc.matchAll(/"(\/api\/[^"]*)"/g)).map((m) => m[1]), ["/api/news/today?scope=stock&ticker=", "/api/news/today?scope="]); assert.strictEqual(countOf(svc, "Slow.get("), 2); assert.strictEqual(countOf(svc, ".get("), 2);
   assert.strictEqual(countOf(svc, "//#region registration"), 1); assert.strictEqual(countOf(svc, "//#endregion registration"), 1); assert.ok(HARD_SERVICE.test(ASK_SERVICE)); assert.ok(!ASK_OTHER_SENDS.test(svc));
-  assert.ok(!(VOICE_FILE in files)); assert.deepStrictEqual(Object.keys(files).filter((k) => SOUND_BANNED.test(files[k]) || VOICE_NAMES.test(files[k])), []);
+  assert.ok(VOICE_FILE in files); assert.deepStrictEqual(Object.keys(files).filter((k) => VOICE_NAMES.test(files[k])), [VOICE_FILE]); assert.deepStrictEqual(Object.keys(files).filter((k) => SOUND_BANNED.test(files[k])), []);
 });
 check("source scan: the ask rules fail on every way round the ask list, and on any name of a sound interface in any file", () => {
   const base = nextFiles(); assert.deepStrictEqual(postProblems(base), []);
@@ -2723,10 +2723,12 @@ check("source scan: the ask rules fail on every way round the ask list, and on a
   for (const rel of Object.keys(base))   // today's news, written in any file outside services/, fails; inside services/ it does not
     assert.strictEqual(askProblems(Object.assign({}, base, {[rel]: base[rel] + "\n// " + NEWS_TODAY + "\n"})).length === 0, rel.startsWith("services/"), rel);
   for (const rel of Object.keys(base)) for (const word of SOUND_WORDS.concat(VOICE_WORDS)) for (const spelled of [word, word.toLowerCase(), word.toUpperCase()])
-    assert.notDeepStrictEqual(soundProblems({[rel]: base[rel] + "\n// " + spelled + "\n"}), [], rel + " " + spelled);   // (the rule reads one file at a time, so the one file is enough)
+    assert.strictEqual(soundProblems({[rel]: base[rel] + "\n// " + spelled + "\n"}).length === 0, rel === VOICE_FILE && VOICE_WORDS.includes(word), rel + " " + spelled);   // (the rule reads one file at a time; task 7: the voice file exists now, and it is the one place a speech name may stand)
   const voice = "(function () { var R = window.SpeechRecognition || window.webkitSpeechRecognition, S = window.speechSynthesis; var u = new SpeechSynthesisUtterance(''); })();\n";
-  assert.ok(!(VOICE_FILE in base)); assert.deepStrictEqual(soundProblems(Object.assign({}, base, {[VOICE_FILE]: voice})), []);
+  assert.ok(VOICE_FILE in base); assert.deepStrictEqual(soundProblems(Object.assign({}, base, {[VOICE_FILE]: voice})), []); assert.deepStrictEqual(soundProblems(base), []);
+  for (const w of ["SpeechRecognition", "webkitSpeechRecognition", "speechSynthesis", "SpeechSynthesisUtterance"]) assert.ok(base[VOICE_FILE].includes(w), "the real file uses both speech interfaces: " + w);
   for (const word of SOUND_WORDS) assert.ok(soundProblems(Object.assign({}, base, {[VOICE_FILE]: voice + "// " + word + "\n"})).some((p) => p.includes("names the sound interface")), word);
+  for (const word of SOUND_WORDS) assert.ok(soundProblems(Object.assign({}, base, {[VOICE_FILE]: base[VOICE_FILE] + "\n// " + word + "\n"})).some((p) => p.includes("names the sound interface")), word);
   assert.notDeepStrictEqual(soundProblems(Object.assign({}, base, {"pages/voice-model.js": voice})), []); assert.notDeepStrictEqual(soundProblems(Object.assign({}, base, {"pages/voice.js.js": voice})), [], "only the one file");
   const without = Object.assign({}, base); delete without[ASK_SERVICE]; assert.ok(askProblems(without).some((p) => p.includes("missing")));
 });

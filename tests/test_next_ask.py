@@ -215,9 +215,14 @@ def test_the_ask_model_and_service_are_loaded_once_before_the_pages_that_will_us
                   '"Open stock page"', '"Position size"', '"Practice buy"', '"Read aloud"', '"Stop reading"', '"Asking…"'):
         assert model.count(words) == 1, words
     assert model.count("Chrome sends it to Google") == 1 and model.count("This dashboard never receives the sound: it sends only the words, to your own engine.") == 1
-    # plumbing only, so far: no page, no shell script and no other model names the model or the service (the dialog and the panel are the later tasks)
+    # who names what, now that the dialog, the answer panel and voice are built (tasks 5 to 7; until then no page named either): the model, by the three files that draw its
+    # words; the question service, by the dialog (its one send) and the panel (its one read of the news), and by no other page, model or shell script
     texts = {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8") for f in NEXT.rglob("*.js")}
-    assert sorted(k for k, t in texts.items() if re.search(r"(?<![A-Za-z])AskModel\b", t)) == ["pages/ask-model.js"]
-    assert sorted(k for k, t in texts.items() if re.search(r"(?<![A-Za-z])AskService\b", t)) == ["services/ask-service.js"]
-    assert not (NEXT / "pages" / "voice.js").exists() and not (NEXT / "pages" / "palette.js").exists() and not (NEXT / "pages" / "ask-panel.js").exists()
-    assert 'id="search" type="button" disabled' in html, "the header's Search button is still the disabled one: the dialog is the next task"
+    assert sorted(k for k, t in texts.items() if re.search(r"(?<![A-Za-z])AskModel\b", t)) == ["pages/ask-model.js", "pages/ask-panel.js", "pages/palette.js", "pages/voice.js"]
+    assert sorted(k for k, t in texts.items() if re.search(r"(?<![A-Za-z])AskService\b", t)) == ["pages/ask-panel.js", "pages/palette.js", "services/ask-service.js"]
+    for name in ("voice.js", "ask-panel.js", "palette.js"):
+        assert (NEXT / "pages" / name).exists() and html.count(f'src="/next/static/pages/{name}"') == 1, name
+    assert at("pages/ask-model.js") < at("pages/voice.js") < at("pages/ask-panel.js") < at("pages/palette.js") < at("pages/practice.js"), "each after what it uses"
+    assert at("services/research-service.js") < at("pages/palette.js") and at("components/confirmation-dialog.js") < at("pages/palette.js")
+    tag = re.search(r'<button[^>]*id="search"[^>]*>', html).group(0)
+    assert "disabled" not in tag and tag == '<button id="search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">', "the header's Search button is a working one now"

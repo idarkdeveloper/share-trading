@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-23, after Part 2 was built and merged (PR #110). Tasks 1 to 4 built on 2026-12-23 (the plumbing: no page draws or uses any of it yet; see "Found while building (Tasks 1 to 4)"). Tasks 5 to 8 not started. The calls below are mine; the owner can change any of them before or during the build. Three of them are put to the owner as closed choices ("Open decisions for the owner"); the build of Tasks 1 to 5 does not depend on the answers, Tasks 6 to 8 do.
+Status: planned 2026-12-23, after Part 2 was built and merged (PR #110). Tasks 1 to 4 built on 2026-12-23 (the plumbing; see "Found while building (Tasks 1 to 4)"). Tasks 5 to 7 built on 2026-12-23 (the search dialog, the answer panel, voice; see "Found while building (Tasks 5 to 7)"): built and checked in the sandbox, not yet looked at by the owner. Task 8 (the pictures, the folder, the roadmap) not started. The calls below are mine; the owner can change any of them before or during the build. Three of them are put to the owner as closed choices ("Open decisions for the owner"); the build of Tasks 1 to 5 does not depend on the answers, Tasks 6 to 8 do.
 
 **Goal:** the third of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`): the header's search, the question box ("Ask") and voice. After it, the old page has nothing in this area that the new shell lacks, except what "What Part 3 does not do" lists.
 
@@ -144,26 +144,26 @@ What it means: "how is my portfolio" asked in Practice reports practice money; i
 
 **Files:** new `pages/palette.js`, `app.js`, `index.html`, `styles/layout.css` (or a new `styles/palette.css`), `pages/research-tools.js` and `pages/research.js` (the `size=` address), harness, `tests/test_next_shell.py` (the "search is disabled" test is replaced).
 
-- [ ] The header button is enabled and opens the dialog; Ctrl K and Cmd K open and close it; focus goes to the box and returns to the button. Combobox and listbox roles, Up, Down, Home, End, Enter, Backspace out of the second step, Escape. The Stop button is in the dialog and works.
-- [ ] Search as P2 and the second step as P3. `#research?size=SYM` fills the tool once, removes the parameter, asks nothing; a bad code fills nothing.
-- [ ] The two Live baselines (`tests/next_context_live_baseline.json`, `tests/next_portfolio_live_baseline.json`) hold byte for byte without being remade. The header button is the one served line that changes.
-- [ ] At 390 px the dialog fills the width, every row is 44 px or more, nothing scrolls sideways.
+- [x] The header button is enabled and opens the dialog; Ctrl K and Cmd K open and close it; focus goes to the box and returns to the button. Combobox and listbox roles, Up, Down, Home, End, Enter, Backspace out of the second step, Escape. The Stop button is in the dialog and works.
+- [x] Search as P2 and the second step as P3. `#research?size=SYM` fills the tool once, removes the parameter, asks nothing; a bad code fills nothing.
+- [x] The two Live baselines (`tests/next_context_live_baseline.json`, `tests/next_portfolio_live_baseline.json`) hold byte for byte without being remade. The header button is the one served line that changes.
+- [x] At 390 px the dialog fills the width, every row is 44 px or more, nothing scrolls sideways.
 
 ### Task 6: Ask and the answer panel
 
 **Files:** `pages/palette.js`, new `pages/ask-panel.js`, `app.js`, styles, harness, new `tests/test_next_ask_page_safety.py`.
 
-- [ ] Sending as P5 (one at a time, the mark outside the dialog, never re-sent, every outcome sentence). The panel as P6 and P7, fed by each fixture; every engine text escaped (a fixture with markup in `say`, a label, a value, a headline and a link proves it).
-- [ ] P8: the address chosen from the shell's account and nothing else; the heading; the panel removed on an account switch; the Replay line; the stock page's `ticker`. A forged press cannot make the Live view send to the practice address or the other way round.
-- [ ] The page safety test: with every fixture answer in turn, the only request that is not a GET is `askPost`'s, at most one per press; no answer, however worded, leads to an order route, a settings route or a practice send.
+- [x] Sending as P5 (one at a time, the mark outside the dialog, never re-sent, every outcome sentence). The panel as P6 and P7, fed by each fixture; every engine text escaped (a fixture with markup in `say`, a label, a value, a headline and a link proves it).
+- [x] P8: the address chosen from the shell's account and nothing else; the heading; the panel removed on an account switch; the Replay line; the stock page's `ticker`. A forged press cannot make the Live view send to the practice address or the other way round.
+- [x] The page safety test: with every fixture answer in turn, the only request that is not a GET is `askPost`'s, at most one per press; no answer, however worded, leads to an order route, a settings route or a practice send.
 
 ### Task 7: Voice (only what D1 keeps)
 
 **Files:** new `pages/voice.js`, `pages/palette.js`, `pages/ask-panel.js`, styles, harness with stand-in `SpeechRecognition` and `speechSynthesis` objects.
 
-- [ ] P9: drawn only with support and a secure page; the notice always beside it; one listen at a time; heard words go through the same send; stop on close and on a hidden tab; each error's sentence; no Space key.
-- [ ] P10: "Read aloud" only with an on-device English voice; never by itself; stops on close, account change and page change; the news is read from the engine's `speech_parts`.
-- [ ] If D1 is "neither": this task is the scan rule alone (the two browser names appear in no file) and the lines "Voice is not part of the new dashboard." in the folder's README.
+- [x] P9: drawn only with support and a secure page; the notice always beside it; one listen at a time; heard words go through the same send; stop on close and on a hidden tab; each error's sentence; no Space key.
+- [x] P10: "Read aloud" only with an on-device English voice; never by itself; stops on close, account change and page change; the news is read from the engine's `speech_parts`.
+- [ ] (Does not apply: the owner chose both.) If D1 is "neither": this task is the scan rule alone (the two browser names appear in no file) and the lines "Voice is not part of the new dashboard." in the folder's README.
 
 ### Task 8: Pictures, the folder and the roadmap
 
@@ -206,6 +206,51 @@ Built on 2026-12-23. Where the engine does something the plan got wrong, the bui
 - The news service's feed reads are stood in at `NewsService.for_symbol`; its choice of tagger is the engine's own (with the default setting, no Claude client is built). `NEWS_TAGGER=claude` is not exercised.
 - Nothing was seen in a browser: there is no page yet. The voice parts of the model (which voice, the listening states, the microphone sentences) are tested on plain values only.
 - One read outside the tests: while writing the "invented names only" check, a scratch script called `screen.load_universe` once, which downloads the NSE's public list of index members. No key was used and nothing was kept; the check in the suite does not use it (the suite blocks the network).
+
+## Found while building (Tasks 5 to 7)
+
+Built on 2026-12-23. Nothing in `trading_agent/*.py` was changed. New files: `pages/palette.js`, `pages/ask-panel.js`, `pages/voice.js`, `tests/next_ask_page_harness.js`, `tests/test_next_ask_page_safety.py`.
+
+**Done differently from the plan**
+
+- **`app.js` is not changed at all.** The dialog's own file finds the header's button by its id and wires the button, Ctrl K and Cmd K itself; the panel listens for the address change itself. The shell script still holds no word of the search (the old test of that is kept).
+- **More than one served line of `index.html` changes:** the button's line, one new line for the place of the answer (`<div id="answer" aria-live="polite"></div>`, between the header and the offer banner), and three script lines. The two Live baselines are of the pages' own markup, not of the header, so neither holds the button; both pass untouched and neither was remade.
+- **No new stylesheet.** The dialog's and the panel's rules are at the end of `styles/layout.css` (the pinned list of stylesheets is as it was). The rule for the disabled button is removed.
+- **The Stop registration is read by a third file.** `pages/palette.js` joins the detail drawer and the confirmation dialog in the list of files that may name `getEmergency` (`tests/test_next_shell.py` `EMERGENCY_GET_OK`, and its twin in `tests/next_deals_harness.js`). It reads it once, to draw "Stop all trading" and to run the shell's own stop flow after closing itself.
+- **One fixed row before anything is typed:** "Today's news on what you hold" (the table at the top of this plan names it; the tasks did not). It reads the headlines once and asks no question. The model gained `emptyRows`, `found`, `newsAnswer` and ten sentences; `rows("")` is as it was.
+- **The second step is a group of three real links, not rows of the list.** The focus moves to the first; Up, Down, Home and End move between them; Backspace or "Back to results" returns to the box with the text kept. A plain press goes there and closes the dialog; a press for a new tab is the browser's.
+- **A key pressed while the dialog is open is stopped before a drawer or a page behind it sees it**, wherever the focus is. Found in the browser: with the stock drawer open under the dialog and the focus on the browser's own bar (one stop of a modal's Tab ring), Escape closed the drawer as well. A listener that is there only while the dialog is open now stops such a key on its way down; Ctrl K and Cmd K still close the dialog from there. Seen fixed in headless Chromium; the Node document cannot model the order of the two phases, so the test there holds only that the key is stopped.
+- **Home and End move the mark only after an arrow key was pressed.** Before that they are the text box's own keys (start and end of what is typed).
+- **While a question is out the whole box is off, the search included** (P5 says the box is disabled). It reads "Asking…" and the line under it says "One question at a time. Wait for the answer, then ask again."
+- **An answer that lands after the account shown has changed is not drawn and opens nothing.** The panel says so in one line with no account heading ("The account shown changed before the answer came, so the answer is not shown. …"). The plan only said the panel is removed on a switch.
+- **"Go to demo" asked in Live removes its own panel**, because the page it opens is the Practice one and every account change removes the panel. The page asked for is on screen; the engine's "Opening…" sentence is not.
+- **The panel shows the question** ("You asked …"), so words that were heard can be read back. It scrolls into view when it is drawn (at a narrow width the header is below the navigation).
+- **The microphone notice is always under the box where the button is drawn**, not shown on a press. Heard words are asked at once, as P9 says; they are in the box for an instant and then in the panel's "You asked" line.
+- **"A secure page" is the browser's own `isSecureContext`.** Where it is not true (or the browser has no speech input) the line reads "This browser has no speech input. Type your question.", which on an insecure address is not the exact reason.
+- **"With a stock page open"** means the address names it (`#research?stock=SYM`) and the code fits the question route's pattern. A stock looked up in the look-up box without its page open is not sent.
+- **`#research?size=SYM` fills only a code that is exactly a stock code** (upper case, no spaces). The parameter leaves the address either way.
+- **The old assertion "the page names no Ctrl K" is gone** (`tests/test_next_shell.py`): the button now carries `aria-keyshortcuts="Control+K Meta+K"`, and the words "Ctrl K or Cmd K opens and closes this box." are in the dialog.
+
+**Seen in a real browser (headless Chromium, the offline sample, 2026-12-23)**
+
+- The dialog at 1440, 1024, 768 and 390: no sideways scroll, every control 44 px high, 640 px wide (366 at 390). Focus goes to the box, stays inside over five Tabs, returns to the button; Escape, Ctrl K and Cmd K work; arrows move the mark; the second step and Backspace work.
+- A question on the sample's real engine (no fixture): "how is my portfolio" was answered by the rules ("Your practice account has no holdings."). **The offline sample's Live address is itself a practice page, so that answer stood under "Live account".** That is the sample, not a real setup; it is worth knowing before the pictures of Task 8.
+- With the fixture answers routed in: waiting, a Live answer, a Practice answer (the panel went on the switch), a stock opened with "Not it?", the news, refused, "too many questions". The sends were one POST each, to `/api/ask` in Live and `/demo/api/ask` in Practice, with `{"text": …}` and nothing else.
+- Headless Chromium has speech input (so the microphone button and the notice were drawn) and no voices (so "No on-device English voice was found…" was shown). Pressing the microphone there gave "Listening…" and no error; nothing can be heard. "Read aloud" was seen only with a stand-in voice put into the page.
+- `node tools/next_check.js`, `--stage6`, `--stage9b` and `--stage9b2` pass unchanged.
+
+**Not verified**
+
+- A real microphone, a real speech service, real voices, and what Chrome, Edge, Safari and Firefox on the owner's laptop do. Whether the owner's browser has any voice it marks as on the device.
+- A screen reader: the roles, labels and live regions are in the markup and tested as markup; how they are spoken was not heard.
+- A real Ollama model, real news feeds, a real Groww snapshot (as for Tasks 1 to 4).
+- Ctrl K in Firefox (its own shortcut for the search bar).
+
+**For Task 8**
+
+- An answer that opens a stock opens the stock drawer over the page: the panel (and its "Not it?" links) is behind the drawer's shade until the drawer is closed.
+- Voice pictures need stand-ins (`window.speechSynthesis` with one `localService: true` voice; `webkitSpeechRecognition` exists in headless Chromium but hears nothing).
+- The dialog is a top-layer `<dialog>`; its parts carry `data-pal` names (`input`, `list`, `note`, `mic`, `mic-say`, `mic-notice`, `no-mic`, `one`, `two`, `back`, `stop`, `close`); the panel's buttons carry `data-ask` (`read`, `close`) and its root `data-state` (`waiting`, `answer`, `error`, `note`) and `data-account`.
 
 ## Risks, and what cannot be checked in the sandbox
 
