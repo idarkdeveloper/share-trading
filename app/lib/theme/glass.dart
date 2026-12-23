@@ -22,8 +22,12 @@ class Glass extends StatelessWidget {
     this.dense = false,
     this.padding = const EdgeInsets.all(16),
     this.radius = Tokens.radius,
+    this.tint,
   });
   final Widget child;
+
+  /// A colour washed down from the top of the card over its usual fill (the portfolio card's rose). Null for none.
+  final Color? tint;
   final bool dense;
   final EdgeInsets padding;
   final double radius;
@@ -36,9 +40,22 @@ class Glass extends StatelessWidget {
     final shape = BorderRadius.circular(radius);
     final box = DecoratedBox(
       decoration: BoxDecoration(
-        color: solid
-            ? Tokens.solid
-            : (dense ? Tokens.glassDense : Tokens.glass),
+        color: tint != null
+            ? null
+            : (solid
+                  ? Tokens.solid
+                  : (dense ? Tokens.glassDense : Tokens.glass)),
+        gradient: tint == null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color.alphaBlend(tint!, solid ? Tokens.solid : Tokens.glass),
+                  solid ? Tokens.solid : Tokens.glass,
+                ],
+                stops: const [0, 0.75],
+              ),
         borderRadius: shape,
         border: Border.all(color: Tokens.edge),
       ),

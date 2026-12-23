@@ -19,6 +19,7 @@ Widget _shell(
     child: AppShell(
       pages: const [
         Text('page-home'),
+        Text('page-watchlist'),
         Text('page-ideas'),
         Text('page-practice'),
         Text('page-more'),
@@ -33,7 +34,7 @@ Widget _shell(
 
 void main() {
   testWidgets(
-    'dock has four destinations with spoken labels and no Approve item',
+    'dock has five destinations with spoken labels and no Approve item',
     (t) async {
       var picked = -1;
       await t.pumpWidget(
@@ -41,7 +42,7 @@ void main() {
           Center(child: FloatingDock(index: 0, onSelect: (i) => picked = i)),
         ),
       );
-      final labels = ['Home', 'Ideas', 'Practice', 'More'];
+      final labels = ['Home', 'Screener', 'Ideas', 'Practice', 'More'];
       for (final l in labels) {
         expect(find.bySemanticsLabel(l), findsWidgets, reason: l);
       }
@@ -52,7 +53,9 @@ void main() {
       expect(find.textContaining('Approve'), findsNothing);
       expect(find.bySemanticsLabel(RegExp('Approve')), findsNothing);
       await t.tap(find.bySemanticsLabel('Practice'));
-      expect(picked, 2);
+      expect(picked, 3);
+      await t.tap(find.bySemanticsLabel('Screener'));
+      expect(picked, 1);
     },
   );
 

@@ -13,13 +13,51 @@ void main() {
     expect(Tokens.warning, const Color(0xFFF8C257));
     expect(Tokens.text, const Color(0xFFF6EEF0));
     expect(Tokens.muted, const Color(0xFFC9B8BF));
-    expect(Tokens.solid, const Color(0xFF1B161B));
-    expect(Tokens.glass, const Color.fromRGBO(38, 30, 38, 0.62));
-    expect(Tokens.glassDense, const Color.fromRGBO(20, 16, 20, 0.86));
-    expect(Tokens.edge, const Color.fromRGBO(255, 225, 232, 0.18));
+    // the darker, more neutral cards of the owner's 2026-12-23 mockup
+    expect(Tokens.solid, const Color(0xFF16141A));
+    expect(Tokens.glass, const Color.fromRGBO(24, 21, 28, 0.90));
+    expect(Tokens.glassDense, const Color.fromRGBO(16, 14, 19, 0.95));
+    expect(Tokens.edge, const Color.fromRGBO(255, 255, 255, 0.10));
+    expect(Tokens.bar, const Color(0xFF100E14));
     expect(Tokens.blur, 18);
     expect(Tokens.radius, 22);
   });
+
+  test(
+    'the bottom bar\'s words and the rose-tinted portfolio card stay readable',
+    () {
+      // the active and the idle tab, on the bar's own ground
+      for (final ink in [Tokens.accentText, Tokens.muted]) {
+        expect(
+          contrast(ink, Tokens.bar),
+          greaterThanOrEqualTo(4.5),
+          reason: '$ink on the bar',
+        );
+      }
+      // the portfolio card's wash at its strongest (the top), over a card on the brightest ground
+      final card = Color.alphaBlend(
+        Tokens.glass,
+        Color.alphaBlend(Tokens.glowTop, Tokens.ground),
+      );
+      final washed = Color.alphaBlend(
+        const Color.fromRGBO(150, 46, 78, 0.30),
+        card,
+      );
+      for (final ink in [
+        Tokens.text,
+        Tokens.muted,
+        Tokens.profit,
+        Tokens.loss,
+        Tokens.warning,
+      ]) {
+        expect(
+          contrast(ink, washed),
+          greaterThanOrEqualTo(4.5),
+          reason: '$ink on the washed card',
+        );
+      }
+    },
+  );
 
   test('text is readable on the cards over the brightest part of the glow, and on the white-on-violet action', () {
     const inks = [

@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/data/services.dart';
-import 'package:app/home/home_screen.dart';
+import 'package:app/watchlist/watchlist_screen.dart';
 import 'package:app/more/watchlist.dart';
 import 'package:app/stock/price_chart.dart';
 import 'package:app/stock/stock_screen.dart';
@@ -68,33 +68,34 @@ void main() {
     expect(sv.watchlist.symbols, isEmpty);
   });
 
-  testWidgets('starred shares appear on Home with their price and move', (
-    t,
-  ) async {
-    setScreen(t, const Size(390, 1200));
-    final routes = standardRoutes()
-      ..['/v1/stock?symbol=SAMPLEC'] = (200, sampleStock(symbol: 'SAMPLEC'));
-    final sv = FakeServer(routes).services();
-    await sv.watchlist.toggle('SAMPLEC');
-    await t.pumpWidget(
-      wrap(
-        ServicesScope(
-          services: sv,
-          child: HomeScreen(onOpenStock: (_) {}),
+  testWidgets(
+    'starred shares appear on the Watchlist page with their price and move',
+    (t) async {
+      setScreen(t, const Size(390, 1200));
+      final routes = standardRoutes()
+        ..['/v1/stock?symbol=SAMPLEC'] = (200, sampleStock(symbol: 'SAMPLEC'));
+      final sv = FakeServer(routes).services();
+      await sv.watchlist.toggle('SAMPLEC');
+      await t.pumpWidget(
+        wrap(
+          ServicesScope(
+            services: sv,
+            child: WatchlistScreen(onOpenStock: (_) {}),
+          ),
+          overlay: true,
         ),
-        overlay: true,
-      ),
-    );
-    await sv.loadAll();
-    await t.pumpAndSettle();
-    expect(find.text('Watchlist'), findsOneWidget);
-    expect(find.text('SAMPLEC'), findsWidgets);
-    expect(find.text('₹105.50'), findsOneWidget);
-    expect(find.textContaining('+1.44%'), findsOneWidget);
-  });
+      );
+      await sv.loadAll();
+      await t.pumpAndSettle();
+      expect(find.text('Watchlist'), findsOneWidget);
+      expect(find.text('SAMPLEC'), findsWidgets);
+      expect(find.text('₹105.50'), findsOneWidget);
+      expect(find.textContaining('+1.44%'), findsOneWidget);
+    },
+  );
 
   testWidgets(
-    'an empty watchlist shows no section, and a share the server has not stored says so',
+    'an empty watchlist says how to add one, and a share the server has not stored says so',
     (t) async {
       setScreen(t, const Size(390, 1200));
       final sv = FakeServer(
@@ -108,14 +109,14 @@ void main() {
         wrap(
           ServicesScope(
             services: sv,
-            child: HomeScreen(onOpenStock: (_) {}),
+            child: WatchlistScreen(onOpenStock: (_) {}),
           ),
           overlay: true,
         ),
       );
       await sv.loadAll();
       await t.pumpAndSettle();
-      expect(find.text('Watchlist'), findsNothing);
+      expect(find.textContaining('No shares starred yet'), findsOneWidget);
       await sv.watchlist.toggle('ZZZ');
       await t.pumpAndSettle();
       expect(find.text('Not stored yet'), findsOneWidget);

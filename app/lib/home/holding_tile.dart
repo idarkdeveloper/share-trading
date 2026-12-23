@@ -11,8 +11,11 @@ import 'holding_row.dart' show spokenChange;
 /// One holding on Home as a compact row: symbol and name, a trend line, the value and today's change. Tapping opens it
 /// out to quantity, average price, invested, profit or loss and today's rupee change, with a way on to the stock page.
 class HoldingTile extends StatefulWidget {
-  const HoldingTile(this.h, {super.key, this.onOpen});
+  const HoldingTile(this.h, {super.key, this.onOpen, this.flat = false});
   final Json h;
+
+  /// Draw no card of its own: for rows that sit together inside one card.
+  final bool flat;
   final VoidCallback? onOpen;
 
   @override
@@ -125,128 +128,125 @@ class _HoldingTileState extends State<HoldingTile> {
         MediaQuery.maybeDisableAnimationsOf(context) == true ||
         EffectsScope.of(context);
     final shape = BorderRadius.circular(_radius);
-    return Glass(
-      radius: _radius,
-      padding: EdgeInsets.zero,
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          children: [
-            Semantics(
-              container: true,
-              button: true,
-              expanded: _open,
-              label:
-                  '$symbol, ${name ?? ''}, value ${formatInr(value)}, today ${spokenChange(day)}. '
-                  '${_open ? 'Collapse' : 'Show'} details',
-              child: ExcludeSemantics(
-                child: InkWell(
-                  borderRadius: shape,
-                  onTap: () => setState(() => _open = !_open),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: Tokens.minTouch + 20,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-                      child: LayoutBuilder(
-                        builder: (context, c) => Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      symbol,
-                                      maxLines: 1,
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color: Tokens.text,
-                                      ),
+    final content = Material(
+      type: MaterialType.transparency,
+      child: Column(
+        children: [
+          Semantics(
+            container: true,
+            button: true,
+            expanded: _open,
+            label:
+                '$symbol, ${name ?? ''}, value ${formatInr(value)}, today ${spokenChange(day)}. '
+                '${_open ? 'Collapse' : 'Show'} details',
+            child: ExcludeSemantics(
+              child: InkWell(
+                borderRadius: widget.flat ? null : shape,
+                onTap: () => setState(() => _open = !_open),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: Tokens.minTouch + 20,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    child: LayoutBuilder(
+                      builder: (context, c) => Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    symbol,
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: Tokens.text,
                                     ),
                                   ),
-                                  if (name != null)
-                                    Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Tokens.muted,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            if (c.maxWidth >= 300 && trend.length >= 2) ...[
-                              const SizedBox(width: 8),
-                              SizedBox(
-                                width: 76,
-                                child: Sparkline(
-                                  trend,
-                                  color: toneColor(tone),
-                                  height: 30,
-                                  fill: false,
                                 ),
-                              ),
-                            ],
-                            const SizedBox(width: 12),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                minWidth: 76,
-                                maxWidth: 120,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  FigureText(
-                                    formatInr(value),
-                                    size: 17,
-                                    bold: true,
-                                    align: Alignment.centerRight,
+                                if (name != null)
+                                  Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Tokens.muted,
+                                    ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  FigureText(
-                                    day.text,
-                                    size: 14,
-                                    bold: true,
-                                    color: toneColor(day.tone),
-                                    align: Alignment.centerRight,
-                                  ),
-                                ],
-                              ),
+                              ],
                             ),
-                            AnimatedRotation(
-                              turns: _open ? 0.5 : 0,
-                              duration: Duration(milliseconds: calm ? 0 : 180),
-                              child: const Icon(
-                                Icons.expand_more_rounded,
-                                color: Tokens.muted,
+                          ),
+                          if (c.maxWidth >= 300 && trend.length >= 2) ...[
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: 76,
+                              child: Sparkline(
+                                trend,
+                                color: toneColor(tone),
+                                height: 30,
+                                fill: false,
                               ),
                             ),
                           ],
-                        ),
+                          const SizedBox(width: 12),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 76,
+                              maxWidth: 120,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                FigureText(
+                                  formatInr(value),
+                                  size: 17,
+                                  bold: true,
+                                  align: Alignment.centerRight,
+                                ),
+                                const SizedBox(height: 2),
+                                FigureText(
+                                  day.text,
+                                  size: 14,
+                                  bold: true,
+                                  color: toneColor(day.tone),
+                                  align: Alignment.centerRight,
+                                ),
+                              ],
+                            ),
+                          ),
+                          AnimatedRotation(
+                            turns: _open ? 0.5 : 0,
+                            duration: Duration(milliseconds: calm ? 0 : 180),
+                            child: const Icon(
+                              Icons.expand_more_rounded,
+                              color: Tokens.muted,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            AnimatedSize(
-              duration: Duration(milliseconds: calm ? 0 : 200),
-              curve: Curves.easeOut,
-              alignment: Alignment.topCenter,
-              child: _open
-                  ? _details()
-                  : const SizedBox(width: double.infinity),
-            ),
-          ],
-        ),
+          ),
+          AnimatedSize(
+            duration: Duration(milliseconds: calm ? 0 : 200),
+            curve: Curves.easeOut,
+            alignment: Alignment.topCenter,
+            child: _open ? _details() : const SizedBox(width: double.infinity),
+          ),
+        ],
       ),
     );
+    return widget.flat
+        ? content
+        : Glass(radius: _radius, padding: EdgeInsets.zero, child: content);
   }
 }

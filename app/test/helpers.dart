@@ -1,3 +1,4 @@
+import 'package:app/stock/lw_chart.dart' show useNativeStockChart;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app/data/services.dart';
@@ -12,6 +13,7 @@ Widget wrap(
   AppServices? services,
   Size? size,
 }) {
+  useNativeStockChart(); // a web view cannot run in a widget test
   final body = overlay
       ? Navigator(
           onGenerateRoute: (_) =>

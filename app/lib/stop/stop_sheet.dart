@@ -172,13 +172,20 @@ class StopChip extends StatelessWidget {
             border: Border.all(color: Tokens.loss),
             borderRadius: BorderRadius.circular(999),
           ),
-          child: const Text(
-            'Stop',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: Tokens.loss,
-            ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.stop_circle_outlined, size: 18, color: Tokens.loss),
+              SizedBox(width: 6),
+              Text(
+                'Stop',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Tokens.loss,
+                ),
+              ),
+            ],
           ),
         ),
       ),

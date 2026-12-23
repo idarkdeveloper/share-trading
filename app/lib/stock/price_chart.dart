@@ -3,11 +3,59 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/format.dart';
 import '../theme/tokens.dart';
 
+/// Draws a dashed horizontal line across [width] at [y].
+void _dashedLine(Canvas canvas, double y, double width, Color color) {
+  final p = Paint()
+    ..color = color
+    ..strokeWidth = 1.5;
+  for (var x = 0.0; x < width; x += 10) {
+    canvas.drawLine(Offset(x, y), Offset(x + 5, y), p);
+  }
+}
+
+/// The label for the average-cost line: where it sits relative to the chart's own price range.
+class ReferenceLabel extends StatelessWidget {
+  const ReferenceLabel(this.reference, this.lo, this.hi, {super.key});
+  final double reference, lo, hi;
+
+  @override
+  Widget build(BuildContext context) {
+    final where = reference > hi
+        ? ' · above the chart'
+        : reference < lo
+        ? ' · below the chart'
+        : '';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 22,
+            child: Divider(height: 1, thickness: 2, color: Tokens.warning),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              'Your average ${formatInr(reference)}$where',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: Tokens.warning),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A closing-price line. With fewer than two points it says "No price history" and draws no chart.
 class PriceChart extends StatelessWidget {
-  const PriceChart(this.closes, {super.key, this.height = 160});
+  const PriceChart(this.closes, {super.key, this.height = 160, this.reference});
   final List<double> closes;
   final double height;
+
+  /// A price to mark with a dashed line (your average cost), or null.
+  final double? reference;
 
   @override
   Widget build(BuildContext context) {
@@ -30,10 +78,16 @@ class PriceChart extends StatelessWidget {
       child: ExcludeSemantics(
         child: Column(
           children: [
+            if (reference != null)
+              ReferenceLabel(
+                reference!,
+                closes.reduce((a, b) => a < b ? a : b),
+                closes.reduce((a, b) => a > b ? a : b),
+              ),
             SizedBox(
               height: height,
               width: double.infinity,
-              child: CustomPaint(painter: _Line(closes, color)),
+              child: CustomPaint(painter: _Line(closes, color, reference)),
             ),
             const SizedBox(height: 4),
             Wrap(
@@ -59,9 +113,10 @@ class PriceChart extends StatelessWidget {
 }
 
 class _Line extends CustomPainter {
-  _Line(this.p, this.c);
+  _Line(this.p, this.c, this.ref);
   final List<double> p;
   final Color c;
+  final double? ref;
 
   @override
   void paint(Canvas canvas, Size s) {
@@ -87,17 +142,28 @@ class _Line extends CustomPainter {
         ..strokeWidth = 2
         ..strokeJoin = StrokeJoin.round,
     );
+    if (ref != null) {
+      // on the chart's own scale; off the scale it sits on the edge it is beyond
+      final y = (s.height - (ref! - lo) / span * (s.height - 8) - 4).clamp(
+        1.0,
+        s.height - 1,
+      );
+      _dashedLine(canvas, y, s.width, Tokens.warning);
+    }
   }
 
   @override
-  bool shouldRepaint(_Line o) => o.p != p || o.c != c;
+  bool shouldRepaint(_Line o) => o.p != p || o.c != c || o.ref != ref;
 }
 
 /// Candlesticks (open, high, low, close). Fewer than two candles says "No price history" and draws nothing.
 class CandleChart extends StatelessWidget {
-  const CandleChart(this.rows, {super.key, this.height = 160});
+  const CandleChart(this.rows, {super.key, this.height = 160, this.reference});
   final List<Map<String, dynamic>> rows;
   final double height;
+
+  /// A price to mark with a dashed line (your average cost), or null.
+  final double? reference;
 
   static List<Map<String, dynamic>> usable(List<Map<String, dynamic>> r) => [
     for (final x in r)
@@ -129,10 +195,24 @@ class CandleChart extends StatelessWidget {
       label:
           'Candlestick chart of ${c.length} days. ${up ? 'Up' : 'Down'} overall.',
       child: ExcludeSemantics(
-        child: SizedBox(
-          height: height,
-          width: double.infinity,
-          child: CustomPaint(painter: _Candles(c)),
+        child: Column(
+          children: [
+            if (reference != null)
+              ReferenceLabel(
+                reference!,
+                c
+                    .map((x) => (x['l'] as num).toDouble())
+                    .reduce((a, b) => a < b ? a : b),
+                c
+                    .map((x) => (x['h'] as num).toDouble())
+                    .reduce((a, b) => a > b ? a : b),
+              ),
+            SizedBox(
+              height: height,
+              width: double.infinity,
+              child: CustomPaint(painter: _Candles(c, reference)),
+            ),
+          ],
         ),
       ),
     );
@@ -140,8 +220,9 @@ class CandleChart extends StatelessWidget {
 }
 
 class _Candles extends CustomPainter {
-  _Candles(this.c);
+  _Candles(this.c, this.ref);
   final List<Map<String, dynamic>> c;
+  final double? ref;
 
   @override
   void paint(Canvas canvas, Size s) {
@@ -177,10 +258,18 @@ class _Candles extends CustomPainter {
         p..style = PaintingStyle.fill,
       );
     }
+    if (ref != null) {
+      _dashedLine(
+        canvas,
+        y(ref!).clamp(1.0, s.height - 1),
+        s.width,
+        Tokens.warning,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_Candles o) => o.c != c;
+  bool shouldRepaint(_Candles o) => o.c != c || o.ref != ref;
 }
 
 /// High, low, average volume and the change over the range, read from the candles. Missing values say "Not available".

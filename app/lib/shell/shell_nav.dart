@@ -1,6 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Lets a screen inside the shell switch the dock to another destination (0 Home, 1 Ideas, 2 Practice, 3 More) without
+/// The dock's destinations, in order.
+const int tabHome = 0,
+    tabScreener = 1,
+    tabIdeas = 2,
+    tabPractice = 3,
+    tabMore = 4;
+
+/// Lets a screen inside the shell switch the dock to another destination (the tab constants above) without
 /// knowing about the shell. Outside the shell (in a test, say) [maybeOf] is null and the control is simply not shown.
 class ShellNavScope extends InheritedWidget {
   const ShellNavScope({super.key, required this.select, required super.child});

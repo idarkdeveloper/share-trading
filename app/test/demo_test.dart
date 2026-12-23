@@ -24,7 +24,10 @@ void main() {
       expect(find.text('Try with sample data (nothing real)'), findsOneWidget);
       await t.tap(find.text('Try with sample data (nothing real)'));
       await t.pumpAndSettle();
-      expect(find.text(demoModeText), findsOneWidget);
+      expect(
+        find.text(demoModeText),
+        findsWidgets,
+      ); // the header, and the trading agent card
       expect(find.text('₹12,48,300'), findsOneWidget);
       expect(find.text('SAMPLEA'), findsWidgets);
       expect(
@@ -65,6 +68,47 @@ void main() {
       ); // untouched
     },
   );
+
+  testWidgets(
+    'sample mode: review, place a practice order, all without a server or a fingerprint',
+    (t) async {
+      setScreen(t, const Size(390, 1800));
+      await t.pumpWidget(_platformApp(MemorySecretStore()));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Try with sample data (nothing real)'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('1 order is waiting for you'));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Dry run: this goes to the practice account.'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Place practice order'));
+      await t.pumpAndSettle();
+      expect(find.text('Order placed'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('sample mode: reject an offer', (t) async {
+    setScreen(t, const Size(390, 1800));
+    await t.pumpWidget(_platformApp(MemorySecretStore()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Try with sample data (nothing real)'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('1 order is waiting for you'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Reject'));
+    await t.pumpAndSettle();
+    await t.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Reject'),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Offer rejected'), findsOneWidget);
+  });
 
   test(
     'every sample route answers and the sample client needs no network',

@@ -1,3 +1,5 @@
+import '../shell/shell_nav.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -88,10 +90,10 @@ class _SearchScreenState extends State<SearchScreen> {
     switch (cmd) {
       case ShowPortfolio():
         Navigator.of(context).pop();
-        widget.onGoTo(0);
+        widget.onGoTo(tabHome);
       case ShowPractice():
         Navigator.of(context).pop();
-        widget.onGoTo(2);
+        widget.onGoTo(tabPractice);
       case ShowShare(:final query):
         _timer?.cancel();
         _search(query);

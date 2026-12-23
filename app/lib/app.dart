@@ -6,8 +6,10 @@ import 'data/cache.dart';
 import 'data/connection_store.dart';
 import 'data/secret_store.dart';
 import 'data/services.dart';
+import 'approve/pending_store.dart' show MemoryPendingStore;
 import 'demo/demo_data.dart';
 import 'home/home_screen.dart';
+import 'screener/screener_screen.dart';
 import 'ideas/ideas_screen.dart';
 import 'more/app_lock.dart';
 import 'more/more_screen.dart';
@@ -142,7 +144,8 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
       ),
       cache: MemoryCache(),
       secrets: MemorySecretStore('demo'),
-      key: p.key,
+      key: DemoDeviceKey(),
+      pending: MemoryPendingStore(),
       settings: p.settings,
       watchlist: p.watchlist,
     );
@@ -183,12 +186,14 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
         onSearch: _openSearch,
         pages: [
           HomeScreen(onOpenStock: _openStock),
+          ScreenerScreen(onOpenStock: _openStock),
           IdeasScreen(onOpenStock: _openStock),
           PracticeScreen(onOpenStock: _openStock),
           MoreScreen(
             deviceName: _conn!.name,
             serverHost: _conn!.api.host,
             onUnpair: _unpair,
+            onOpenStock: _openStock,
           ),
         ],
       ),
@@ -202,14 +207,20 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
       reduce: p.settings.reduceEffects,
       child: MaterialApp(
         navigatorKey: _nav,
-        title: 'Share Trade',
+        title: 'NafaNiti',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
-        builder: (context, child) => AppLockGate(
-          lockMinutes: p.settings.lockMinutes,
-          authenticator: p.authenticator,
-          child: child!,
-        ),
+        // The services go here, above the Navigator, so every screen pushed on top (stock, search, approve, holdings) can
+        // find them. Inside `home` they were invisible to pushed routes, which crashed to a grey screen.
+        builder: (context, child) {
+          final gate = AppLockGate(
+            lockMinutes: p.settings.lockMinutes,
+            authenticator: p.authenticator,
+            child: child!,
+          );
+          final sv = _sv;
+          return sv == null ? gate : ServicesScope(services: sv, child: gate);
+        },
         home: !_ready
             ? const AppGround(child: Center(child: CircularProgressIndicator()))
             : _sv == null

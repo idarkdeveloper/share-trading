@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
 import '../data/services.dart';
+import '../replay/replay_screen.dart';
 import '../shell/app_shell.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
@@ -9,6 +10,7 @@ import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/status_pill.dart';
 import '../widgets/store_view.dart';
+import '../watchlist/watchlist_screen.dart';
 import 'settings.dart';
 
 /// Data health (failing first), the Groww login count, orders, the kill-switch state in words, and the app's settings.
@@ -19,7 +21,11 @@ class MoreScreen extends StatelessWidget {
     required this.deviceName,
     required this.serverHost,
     required this.onUnpair,
+    this.onOpenStock,
   });
+
+  /// Opens a share's page from the watchlist; null leaves its rows inert.
+  final void Function(String symbol)? onOpenStock;
   final String deviceName;
   final String serverHost;
   final Future<void> Function() onUnpair;
@@ -77,11 +83,84 @@ class MoreScreen extends StatelessWidget {
                 _orders(rowsAt(d, 'orders')),
               ],
               const SizedBox(height: 12),
+              _tools(context),
+              const SizedBox(height: 12),
               _settings(context, sv),
               const SizedBox(height: dockClearance),
             ],
           );
         },
+      ),
+    );
+  }
+
+  /// The watchlist and the replays, each a page of its own.
+  Widget _tools(BuildContext context) {
+    Widget row(IconData icon, String title, String sub, Widget page) => InkWell(
+      onTap: () =>
+          Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => page)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Row(
+          children: [
+            Icon(icon, color: Tokens.accentText),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Tokens.text,
+                    ),
+                  ),
+                  Text(
+                    sub,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: Tokens.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: Tokens.muted),
+          ],
+        ),
+      ),
+    );
+    return Glass(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Tools',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Tokens.text,
+            ),
+          ),
+          const SizedBox(height: 4),
+          row(
+            Icons.bookmark_border_rounded,
+            'Watchlist',
+            'The shares you starred, with today\'s move',
+            WatchlistScreen(onOpenStock: onOpenStock ?? (_) {}),
+          ),
+          row(
+            Icons.history_rounded,
+            'Replays',
+            'Look at the replays saved on the server',
+            const ReplayScreen(),
+          ),
+        ],
       ),
     );
   }

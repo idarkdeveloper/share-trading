@@ -5,20 +5,22 @@ import 'package:material_ui/material_ui.dart';
 /// The look, as named values. Same numbers as trading_agent/ui/next/styles/tokens.css.
 class Tokens {
   Tokens._();
-  // The phone's look (owner's choice, 2026-12-15): near-black ground, a static rose glow from the top, frosted cards,
-  // a rose accent. The glow is strong (0.60, as in the owner's reference pictures) because only the main text
-  // colour sits on it; muted, coloured and status text sit on cards. theme_test.dart keeps all of it at 4.5:1 or better.
+  // The phone's look (owner's mockup, 2026-12-23): a near-black ground with only a faint rose tint at the very top, dark
+  // neutral cards with a thin cool edge, and a rose accent. Text sits on a darker ground than before, so every contrast
+  // theme_test.dart checks only improves.
   static const Color ground = Color(0xFF0B0A0D);
-  static const Color glowTop = Color.fromRGBO(214, 128, 140, 0.60);
-  static const Color glowMid = Color.fromRGBO(122, 62, 92, 0.40);
+  static const Color glowTop = Color.fromRGBO(150, 50, 84, 0.20);
+  static const Color glowMid = Color.fromRGBO(84, 32, 58, 0.08);
 
-  /// The deep plum the glow settles into over the lower half of the screen (the owner's mockup, 2026-12-22). It is fainter
-  /// than [glowMid], so it can only be darker than the lightest ground theme_test.dart already checks text against.
-  static const Color wash = Color.fromRGBO(98, 38, 70, 0.30);
-  static const Color glass = Color.fromRGBO(38, 30, 38, 0.62);
-  static const Color glassDense = Color.fromRGBO(20, 16, 20, 0.86);
-  static const Color edge = Color.fromRGBO(255, 225, 232, 0.18);
-  static const Color solid = Color(0xFF1B161B);
+  /// What the faint tint settles into: almost nothing, so the lower screen is the plain ground.
+  static const Color wash = Color.fromRGBO(60, 26, 44, 0.04);
+  static const Color glass = Color.fromRGBO(24, 21, 28, 0.90);
+  static const Color glassDense = Color.fromRGBO(16, 14, 19, 0.95);
+  static const Color edge = Color.fromRGBO(255, 255, 255, 0.10);
+  static const Color solid = Color(0xFF16141A);
+
+  /// The bottom bar's own ground: a shade above the page so the bar reads as a separate strip.
+  static const Color bar = Color(0xFF100E14);
   static const Color text = Color(0xFFF6EEF0);
   static const Color muted = Color(0xFFC9B8BF);
   static const Color accent = Color(0xFFC0436A);

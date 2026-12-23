@@ -19,8 +19,12 @@ class PerformanceChart extends StatefulWidget {
     required this.format,
     this.height = 132,
     this.hideValues = false,
+    this.compare,
   });
   final List<ChartPoint> points;
+
+  /// A second series on the same scale, one value per point (null where it has none), drawn as a dashed grey line.
+  final List<double?>? compare;
   final Color color;
 
   /// Turns a value into words (the rupee format); kept out of here so the chart stays a drawing.
@@ -68,7 +72,12 @@ class _PerformanceChartState extends State<PerformanceChart> {
               Positioned.fill(
                 child: ExcludeSemantics(
                   child: CustomPaint(
-                    painter: _ChartPainter(pts, widget.color, _at),
+                    painter: _ChartPainter(
+                      pts,
+                      widget.color,
+                      _at,
+                      widget.compare,
+                    ),
                   ),
                 ),
               ),
@@ -108,10 +117,11 @@ class _PerformanceChartState extends State<PerformanceChart> {
 }
 
 class _ChartPainter extends CustomPainter {
-  _ChartPainter(this.p, this.c, this.at);
+  _ChartPainter(this.p, this.c, this.at, this.cmp);
   final List<ChartPoint> p;
   final Color c;
   final int? at;
+  final List<double?>? cmp;
 
   static const double _top = 16, _bottom = 6, _side = 5;
 
@@ -121,6 +131,12 @@ class _ChartPainter extends CustomPainter {
     for (final e in p) {
       if (e.value < lo) lo = e.value;
       if (e.value > hi) hi = e.value;
+    }
+    final other = cmp != null && cmp!.length == p.length ? cmp! : null;
+    for (final v in other ?? const <double?>[]) {
+      if (v == null) continue;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
     }
     final span = hi - lo;
     final plotH = s.height - _top - _bottom;
@@ -165,6 +181,27 @@ class _ChartPainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round,
     );
 
+    if (other != null) {
+      // the comparison line: dashed and grey, so it is told apart by its shape as well as its colour
+      final path = Path();
+      var started = false;
+      for (var k = 0; k < other.length; k++) {
+        final v = other[k];
+        if (v == null) continue;
+        started ? path.lineTo(xAt(k), yAt(v)) : path.moveTo(xAt(k), yAt(v));
+        started = true;
+      }
+      final pen = Paint()
+        ..color = Tokens.muted
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5;
+      for (final m in path.computeMetrics()) {
+        for (var d = 0.0; d < m.length; d += 9) {
+          canvas.drawPath(m.extractPath(d, d + 5), pen);
+        }
+      }
+    }
+
     final i = at ?? p.length - 1;
     final mark = Offset(xAt(i), yAt(p[i].value));
     if (at != null) {
@@ -181,5 +218,6 @@ class _ChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ChartPainter o) => o.p != p || o.c != c || o.at != at;
+  bool shouldRepaint(_ChartPainter o) =>
+      o.p != p || o.c != c || o.at != at || o.cmp != cmp;
 }

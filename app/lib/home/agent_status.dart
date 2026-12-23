@@ -39,45 +39,37 @@ class AgentStatusCard extends StatelessWidget {
         );
         final ok = sources.where((s) => s['status'] == 'ok').length;
         final waiting = sv.openOffers;
-        Widget row(String label, Color dot, String text) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // the label keeps its own width; the value takes the rest and may wrap
-              Text(
-                label,
-                style: const TextStyle(fontSize: 14, color: Tokens.muted),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                // the dot is part of the text, so it stays beside the words even when they wrap
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: dot,
-                          ),
-                          child: const SizedBox(width: 8, height: 8),
-                        ),
-                      ),
-                      TextSpan(text: '  $text'),
-                    ],
-                  ),
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Tokens.text,
+        // one status: a dot and its name, then what it says underneath
+        Widget row(String label, Color dot, String text) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: dot),
+                  child: const SizedBox(width: 8, height: 8),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: const TextStyle(fontSize: 13, color: Tokens.muted),
                   ),
                 ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, top: 2),
+              child: Text(
+                text,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Tokens.text,
+                ),
               ),
-            ],
-          ),
+            ),
+          ],
         );
         return Padding(
           padding: const EdgeInsets.only(top: 20),
@@ -94,25 +86,39 @@ class AgentStatusCard extends StatelessWidget {
                     color: Tokens.text,
                   ),
                 ),
-                const SizedBox(height: 4),
-                row(
-                  'Trading mode',
-                  ModeBadge.colorFor(badge),
-                  badge == 'stopped' ? 'STOPPED' : modeText,
-                ),
-                row('Groww connection', growwColor, groww),
-                if (sources.isNotEmpty)
-                  row(
-                    'Data sources',
-                    ok == sources.length ? Tokens.profit : Tokens.warning,
-                    '$ok of ${sources.length} healthy',
-                  ),
-                row(
-                  'Waiting for you',
-                  waiting > 0 ? Tokens.warning : Tokens.muted,
-                  waiting == 0
-                      ? 'Nothing'
-                      : (waiting == 1 ? '1 order' : '$waiting orders'),
+                const SizedBox(height: 10),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final cells = <Widget>[
+                      row(
+                        'Trading mode',
+                        ModeBadge.colorFor(badge),
+                        badge == 'stopped' ? 'STOPPED' : modeText,
+                      ),
+                      row('Groww connection', growwColor, groww),
+                      if (sources.isNotEmpty)
+                        row(
+                          'Data sources',
+                          ok == sources.length ? Tokens.profit : Tokens.warning,
+                          '$ok of ${sources.length} healthy',
+                        ),
+                      row(
+                        'Waiting for you',
+                        waiting > 0 ? Tokens.warning : Tokens.muted,
+                        waiting == 0
+                            ? 'Nothing'
+                            : (waiting == 1 ? '1 order' : '$waiting orders'),
+                      ),
+                    ];
+                    final w = (c.maxWidth - 16) / 2;
+                    return Wrap(
+                      spacing: 16,
+                      runSpacing: 12,
+                      children: [
+                        for (final x in cells) SizedBox(width: w, child: x),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),

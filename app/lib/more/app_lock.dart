@@ -17,7 +17,7 @@ class PhoneAuthenticator implements Authenticator {
   @override
   Future<bool> authenticate() async {
     final r = await _p.simplePrompt(
-      promptMessage: 'Unlock Share Trade',
+      promptMessage: 'Unlock NafaNiti',
       config: SimplePromptConfig(allowDeviceCredentials: true),
     );
     return r.success == true;

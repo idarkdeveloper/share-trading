@@ -1,17 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../approve/approve_screen.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
-import '../approve/approve_screen.dart';
+import '../data/view_store.dart';
 import '../ideas/recommendation_card.dart';
+import '../stop/stop_sheet.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/freshness_line.dart';
-import '../stop/stop_sheet.dart';
+import '../widgets/status_pill.dart';
 import '../widgets/watch_star.dart';
+import 'chart_html.dart';
+import 'lw_chart.dart';
 import 'price_chart.dart';
+import 'stock_math.dart';
+import 'stock_position.dart';
+import 'stock_research.dart';
+import 'stock_technicals.dart';
 
 const _ranges = ['1D', '1W', '1M', '1Y', 'Max'];
 const _candleKey = {
@@ -19,8 +27,12 @@ const _candleKey = {
   '1M': '1m',
   '1Y': '1y',
 }; // 1D and Max are not in the file: shown, disabled
+const _rangeName = {'1W': '1 week', '1M': '1 month', '1Y': '1 year'};
 
-/// One share. Look only: there is no buy or sell control here.
+/// One share, in five tabs. The name, price, change, watch star and Stop stay in view above them. Overview: the chart
+/// with your average cost marked, your position and a what-if calculator. Technicals: indicators worked out from the
+/// candles. AI: Claude's call. Events: disclosed deals. Financials: not sent by the server yet. Look only: there is no
+/// order control here.
 class StockScreen extends StatefulWidget {
   const StockScreen({super.key, required this.symbol, this.onOpenStock});
   final String symbol;
@@ -30,10 +42,18 @@ class StockScreen extends StatefulWidget {
   State<StockScreen> createState() => _StockScreenState();
 }
 
-class _StockScreenState extends State<StockScreen> {
+class _StockScreenState extends State<StockScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 5, vsync: this);
   String? _range;
   bool _candles = false;
   bool _started = false;
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -62,90 +82,211 @@ class _StockScreenState extends State<StockScreen> {
   Widget build(BuildContext context) {
     final sv = ServicesScope.of(context);
     final store = sv.stock(widget.symbol);
-    return Scaffold(
-      backgroundColor: Tokens.ground,
-      appBar: AppBar(
-        backgroundColor: Tokens.solid,
-        title: Text(
-          widget.symbol,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [WatchStar(widget.symbol), const StopButton()],
-      ),
-      body: RefreshIndicator(
-        onRefresh: store.refresh,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([store, sv.offers]),
-          builder: (context, _) {
-            final s = store.state, d = s.data;
-            final children = <Widget>[
-              if (s.loading) const LinearProgressIndicator(minHeight: 2),
-              if (s.notStored)
-                const Glass(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Fetching this share…',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: Tokens.text,
+    return AppGround(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([store, sv.offers]),
+        builder: (context, _) {
+          final s = store.state, d = s.data;
+          final price = numAt(d, 'price'), prev = numAt(d, 'prev_close');
+          final change = (price != null && prev != null && prev != 0)
+              ? formatSigned(price / prev - 1, percent: true)
+              : (text: notAvailable, tone: Tone.none);
+          final name = strAt(d, 'name');
+          return Scaffold(
+            backgroundColor: Colors.transparent,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              scrolledUnderElevation: 0,
+              toolbarHeight: name == null ? 56 : 64,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.symbol,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: Tokens.text,
+                    ),
+                  ),
+                  if (name != null)
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                        color: Tokens.muted,
+                      ),
+                    ),
+                ],
+              ),
+              actions: [
+                WatchStar(widget.symbol),
+                const StopButton(),
+                const SizedBox(width: 8),
+              ],
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(60 + 48),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 60,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: FigureText(
+                                price == null ? null : formatInr(price),
+                                size: 34,
+                                bold: true,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: FigureText(
+                                change.tone == Tone.none
+                                    ? change.text
+                                    : '${change.text} today',
+                                size: 16,
+                                bold: true,
+                                color: toneColor(change.tone),
+                                align: Alignment.centerRight,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      SizedBox(height: 6),
-                      Text(
-                        'Open it on the dashboard for now.',
-                        style: TextStyle(fontSize: 14, color: Tokens.muted),
+                    ),
+                    TabBar(
+                      controller: _tabs,
+                      // five tabs share the width, so every one is in reach; the words shrink before they are cut off
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                      labelColor: Tokens.text,
+                      unselectedLabelColor: Tokens.muted,
+                      indicatorColor: Tokens.accentText,
+                      dividerColor: Tokens.edge,
+                      labelStyle: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
                       ),
-                    ],
-                  ),
-                )
-              else if (d == null)
-                Glass(
-                  child: Text(
-                    s.why == null
-                        ? 'Loading…'
-                        : (s.unpaired
-                              ? 'This phone is no longer paired.'
-                              : s.why!),
-                    style: const TextStyle(fontSize: 14, color: Tokens.muted),
-                  ),
-                )
-              else
-                ..._content(sv, d, s.freshness, s.asOf, s.why),
-              const SizedBox(height: 32),
-            ];
-            return ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
-              children: children,
-            );
-          },
-        ),
+                      unselectedLabelStyle: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      tabs: [
+                        for (final t in const [
+                          'Overview',
+                          'Financials',
+                          'Technicals',
+                          'AI',
+                          'Events',
+                        ])
+                          Tab(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(t, maxLines: 1),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            body: TabBarView(
+              controller: _tabs,
+              children: [
+                _scroll(store, _gate(s) ?? _overview(sv, d!, s, price)),
+                _scroll(store, _gate(s) ?? _financials(d!)),
+                d == null
+                    ? _scroll(store, _gate(s) ?? const [])
+                    : TechnicalsTab(
+                        rows: rowsAt(mapAt(d, 'candles'), '1y'),
+                        price: price?.toDouble(),
+                        feed: d,
+                      ),
+                _scroll(store, _gate(s) ?? _ai(d!, price)),
+                _scroll(store, _gate(s) ?? _events(d!)),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 
-  List<Widget> _content(
-    AppServices sv,
-    Json d,
-    Freshness f,
-    DateTime? asOf,
-    String? why,
-  ) {
-    final price = numAt(d, 'price'), prev = numAt(d, 'prev_close');
-    final change = (price != null && prev != null && prev != 0)
-        ? formatSigned(price / prev - 1, percent: true)
-        : (text: notAvailable, tone: Tone.none);
-    final range =
-        _range ??
-        _ranges.firstWhere(
-          (r) => _closes(d, r).length >= 2,
-          orElse: () => '1M',
-        );
-    final holding = mapAt(d, 'holding'), claude = mapAt(d, 'claude');
+  Widget _scroll(ViewStore store, List<Widget> children) => RefreshIndicator(
+    onRefresh: store.refresh,
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        32 + MediaQuery.paddingOf(context).bottom,
+      ),
+      children: children,
+    ),
+  );
+
+  /// What to show instead of a tab's content while there is no stock data: loading, not stored, or the reason it failed.
+  /// Null when there is data.
+  List<Widget>? _gate(ViewState s) {
+    if (s.notStored) {
+      return const [
+        Glass(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Fetching this share…',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Tokens.text,
+                ),
+              ),
+              SizedBox(height: 6),
+              Text(
+                'Open it on the dashboard for now.',
+                style: TextStyle(fontSize: 14, color: Tokens.muted),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+    if (s.data == null) {
+      return [
+        if (s.loading) const LinearProgressIndicator(minHeight: 2),
+        Glass(
+          child: Text(
+            s.why == null
+                ? 'Loading…'
+                : (s.unpaired ? 'This phone is no longer paired.' : s.why!),
+            style: const TextStyle(fontSize: 14, color: Tokens.muted),
+          ),
+        ),
+      ];
+    }
+    return null;
+  }
+
+  // ───────────────────────────── Overview ─────────────────────────────
+
+  List<Widget> _overview(AppServices sv, Json d, ViewState s, num? price) {
+    final holding = mapAt(d, 'holding');
+    final position = positionOf(holding, price);
     final offerId = strAt(d, 'offer');
     final offers = rowsAt(sv.offers.state.data, 'open')
         .where(
@@ -153,184 +294,25 @@ class _StockScreenState extends State<StockScreen> {
               strAt(o, 'symbol')?.toUpperCase() == widget.symbol.toUpperCase(),
         )
         .toList();
+    final range =
+        _range ??
+        _ranges.firstWhere(
+          (r) => _closes(d, r).length >= 2,
+          orElse: () => '1M',
+        );
     return [
-      Glass(
-        dense: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (strAt(d, 'name') != null)
-              Text(
-                strAt(d, 'name')!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, color: Tokens.muted),
-              ),
-            FreshnessLine(state: f, asOf: asOf, why: why),
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: FigureText(
-                    price == null ? null : formatInr(price),
-                    size: 38,
-                    bold: true,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: FigureText(
-                    change.text,
-                    size: 16,
-                    bold: true,
-                    color: toneColor(change.tone),
-                    align: Alignment.centerRight,
-                  ),
-                ),
-              ],
-            ),
-            if (strAt(d, 'error') != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  strAt(d, 'error')!,
-                  style: const TextStyle(fontSize: 12, color: Tokens.warning),
-                ),
-              ),
-          ],
+      if (s.loading) const LinearProgressIndicator(minHeight: 2),
+      FreshnessLine(state: s.freshness, asOf: s.asOf, why: s.why),
+      if (strAt(d, 'error') != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            strAt(d, 'error')!,
+            style: const TextStyle(fontSize: 12, color: Tokens.warning),
+          ),
         ),
-      ),
-      const SizedBox(height: 12),
-      Glass(
-        child: Column(
-          children: [
-            Row(
-              children: [
-                for (final r in _ranges)
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      enabled:
-                          _candleKey[r] != null && _closes(d, r).isNotEmpty,
-                      selected: r == range,
-                      label: _candleKey[r] == null || _closes(d, r).isEmpty
-                          ? '$r, no data'
-                          : r,
-                      child: ExcludeSemantics(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap:
-                              (_candleKey[r] != null &&
-                                  _closes(d, r).isNotEmpty)
-                              ? () => setState(() => _range = r)
-                              : null,
-                          child: Container(
-                            constraints: const BoxConstraints(
-                              minHeight: Tokens.minTouch,
-                            ),
-                            alignment: Alignment.center,
-                            decoration: r == range
-                                ? BoxDecoration(
-                                    color: Tokens.action,
-                                    borderRadius: BorderRadius.circular(999),
-                                  )
-                                : null,
-                            child: Text(
-                              r,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: r == range
-                                    ? Tokens.onAction
-                                    : ((_candleKey[r] != null &&
-                                              _closes(d, r).isNotEmpty)
-                                          ? Tokens.text
-                                          : Tokens.muted.withAlpha(110)),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                for (final m in ['Line', 'Candles'])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Semantics(
-                      button: true,
-                      selected: (m == 'Candles') == _candles,
-                      label: '$m chart',
-                      child: ExcludeSemantics(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () =>
-                              setState(() => _candles = m == 'Candles'),
-                          child: Container(
-                            constraints: const BoxConstraints(
-                              minHeight: Tokens.minTouch,
-                              minWidth: Tokens.minTouch,
-                            ),
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: (m == 'Candles') == _candles
-                                    ? Tokens.accent
-                                    : Tokens.edge,
-                              ),
-                              color: (m == 'Candles') == _candles
-                                  ? Tokens.accent
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              m,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: Tokens.text,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _candles
-                ? CandleChart(_rows(d, range))
-                : PriceChart(_closes(d, range)),
-            const SizedBox(height: 12),
-            RangeStats(_rows(d, range)),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-      _section(
-        'You hold',
-        holding == null
-            ? 'You do not hold this share.'
-            : '${numAt(holding, 'qty') ?? '?'} shares at an average of ${formatInr(numAt(holding, 'avg_price'))}${strAt(holding, 'source') == 'practice' ? ' (practice money)' : ''}',
-      ),
-      const SizedBox(height: 12),
-      _section(
-        'Claude says',
-        claude == null
-            ? 'Nothing recorded for this share.'
-            : '${(strAt(claude, 'action') ?? 'No call').toUpperCase()}${strAt(claude, 'summary') == null ? '' : ' — ${strAt(claude, 'summary')}'}\nConfidence: ${strAt(claude, 'confidence') ?? notSupplied}',
-      ),
+      const SizedBox(height: 8),
       if (offerId != null || offers.isNotEmpty) ...[
-        const SizedBox(height: 12),
         Material(
           color: Tokens.action,
           borderRadius: BorderRadius.circular(Tokens.radius),
@@ -365,45 +347,343 @@ class _StockScreenState extends State<StockScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 12),
       ],
+      _chartCard(d, range, position?.avg),
       const SizedBox(height: 12),
-      const Text(
-        'Deals for this share',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Tokens.text,
+      PerformanceCard(d),
+      if (position != null)
+        PositionCard(position, practice: strAt(holding, 'source') == 'practice')
+      else
+        const Glass(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Your position',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: Tokens.text,
+                ),
+              ),
+              SizedBox(height: 6),
+              Text(
+                'You do not hold this share.',
+                style: TextStyle(fontSize: 14, color: Tokens.muted),
+              ),
+            ],
+          ),
         ),
-      ),
-      const SizedBox(height: 8),
-      if (rowsAt(d, 'deals').isEmpty)
-        const Text(
-          'No disclosed deals for this share.',
-          style: TextStyle(fontSize: 14, color: Tokens.muted),
-        ),
-      for (final x in rowsAt(d, 'deals'))
-        Padding(padding: const EdgeInsets.only(bottom: 12), child: DealCard(x)),
+      if (price != null && price > 0) ...[
+        const SizedBox(height: 12),
+        SimulatorCard(price: price.toDouble(), position: position),
+      ],
+      SourceLine(d),
     ];
   }
 
-  Widget _section(String title, String body) => Glass(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
+  Widget _rangeChip(Json d, String r, String range) {
+    final usable = _candleKey[r] != null && _closes(d, r).isNotEmpty;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        enabled: usable,
+        selected: r == range,
+        label: usable ? r : '$r, no data',
+        child: ExcludeSemantics(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: usable ? () => setState(() => _range = r) : null,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: Tokens.minTouch),
+              alignment: Alignment.center,
+              decoration: r == range
+                  ? BoxDecoration(
+                      color: Tokens.action,
+                      borderRadius: BorderRadius.circular(999),
+                    )
+                  : null,
+              child: Text(
+                r,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: r == range
+                      ? Tokens.onAction
+                      : (usable ? Tokens.text : Tokens.muted.withAlpha(110)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _modeButton(String m) {
+    final on = (m == 'Candles') == _candles;
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: Semantics(
+        button: true,
+        selected: on,
+        label: '$m chart',
+        child: ExcludeSemantics(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => setState(() => _candles = m == 'Candles'),
+            child: Container(
+              constraints: const BoxConstraints(
+                minHeight: Tokens.minTouch,
+                minWidth: Tokens.minTouch,
+              ),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                border: Border.all(color: on ? Tokens.accent : Tokens.edge),
+                color: on ? Tokens.accent : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                m,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Tokens.text,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _chartCard(Json d, String range, double? avg) {
+    final closes = _closes(d, range);
+    final change = closes.length >= 2 && closes.first != 0
+        ? (
+            amount: formatSigned(closes.last - closes.first),
+            pct: formatSigned(closes.last / closes.first - 1, percent: true),
+          )
+        : null;
+    return Glass(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            children: [
+              Text(
+                _rangeName[range] ?? range,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: Tokens.text,
+                ),
+              ),
+              if (change != null)
+                Text(
+                  '${change.amount.text} (${change.pct.text.replaceFirst(RegExp(r'^[▲▼] '), '')})',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: toneColor(change.pct.tone),
+                    fontFeatures: tabular,
+                  ),
+                ),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [_modeButton('Line'), _modeButton('Candles')],
+          ),
+          const SizedBox(height: 4),
+          stockChartBuilder(
+            context,
+            ChartSpec(rows: _rows(d, range), candles: _candles, average: avg),
+          ),
+          const SizedBox(height: 8),
+          Row(children: [for (final r in _ranges) _rangeChip(d, r, range)]),
+          const SizedBox(height: 8),
+          RangeStats(_rows(d, range)),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────────── The other tabs ─────────────────────────────
+
+  List<Widget> _financials(Json d) {
+    if (hasResearch(d)) {
+      return [
+        FundamentalsCard(d),
+        FinancialsCard(d),
+        AboutCard(d),
+        ShareholdingCard(d),
+        SourceLine(d),
+      ];
+    }
+    // an older server sends none of it
+    return const [
+      Glass(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Financials',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Tokens.text,
+              ),
+            ),
+            SizedBox(height: 8),
+            Text(
+              'Valuation (market value, P/E, P/B), growth, margins and debt are not sent by the server yet, so there is nothing real to show here.',
+              style: TextStyle(fontSize: 14, height: 1.35, color: Tokens.muted),
+            ),
+            SizedBox(height: 8),
+            Text(
+              'The Technicals tab has everything that can be worked out from the price history.',
+              style: TextStyle(fontSize: 14, height: 1.35, color: Tokens.muted),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _ai(Json d, num? price) {
+    final claude = mapAt(d, 'claude');
+    final position = positionOf(mapAt(d, 'holding'), price);
+    final action = strAt(claude, 'action');
+    return [
+      Glass(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Claude\'s call',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: Tokens.text,
+                    ),
+                  ),
+                ),
+                if (claude != null)
+                  StatusPill((action ?? 'No call').toUpperCase()),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (claude == null)
+              const Text(
+                'Claude has no call on this share. Nothing is recorded for it.',
+                style: TextStyle(fontSize: 14, color: Tokens.muted),
+              )
+            else ...[
+              Text(
+                strAt(claude, 'summary') ?? 'Claude gave no summary.',
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 1.35,
+                  color: Tokens.text,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Confidence: ${strAt(claude, 'confidence') ?? notSupplied}'
+                '${strAt(claude, 'at') == null ? '' : ' · ${strAt(claude, 'at')}'}',
+                style: const TextStyle(fontSize: 13, color: Tokens.muted),
+              ),
+            ],
+          ],
+        ),
+      ),
+      if (position != null) ...[
+        const SizedBox(height: 12),
+        Glass(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Where you stand',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: Tokens.text,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                position.price >= position.avg
+                    ? 'The price is ${((position.price / position.avg - 1) * 100).toStringAsFixed(1)}% above your average cost of ${formatInr(position.avg)}.'
+                    : 'The price is ${((1 - position.price / position.avg) * 100).toStringAsFixed(1)}% below your average cost of ${formatInr(position.avg)}. It would need to rise ${((position.breakEvenRise ?? 0) * 100).toStringAsFixed(1)}% to get back to it.',
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 1.35,
+                  color: Tokens.text,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Worked out on your phone, not Claude\'s writing.',
+                style: TextStyle(fontSize: 12, color: Tokens.muted),
+              ),
+            ],
+          ),
+        ),
+      ],
+      const Padding(
+        padding: EdgeInsets.fromLTRB(4, 16, 4, 0),
+        child: Text(
+          'Recommendations only: nothing is ordered from here. A business summary, bull and bear scenarios, news summaries and asking Claude questions need the trading agent to supply them; they are not here yet.',
+          style: TextStyle(fontSize: 12, color: Tokens.muted),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _events(Json d) {
+    final deals = rowsAt(d, 'deals');
+    return [
+      ...announcementWidgets(d),
+      const Padding(
+        padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
+        child: Text(
+          'Deals for this share',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
             color: Tokens.text,
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          body,
-          style: const TextStyle(fontSize: 14, color: Tokens.text, height: 1.4),
+      ),
+      if (deals.isEmpty)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 0, 4, 12),
+          child: Text(
+            'No disclosed deals for this share.',
+            style: TextStyle(fontSize: 14, color: Tokens.muted),
+          ),
         ),
-      ],
-    ),
-  );
+      for (final x in deals)
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: DealCard(x)),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+        child: Text(
+          d.containsKey('announcements')
+              ? 'Earnings dates, dividends and splits are not sent by the server yet.'
+              : 'Earnings dates, dividends, splits and company announcements are not sent by the server yet.',
+          style: const TextStyle(fontSize: 12, color: Tokens.muted),
+        ),
+      ),
+    ];
+  }
 }

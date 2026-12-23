@@ -1,3 +1,4 @@
+import 'package:app/watchlist/watchlist_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:app/home/holding_tile.dart';
@@ -186,7 +187,7 @@ void main() {
       await _open(t, onSelect: (i) => picked = i);
       expect(find.text('1 idea to review'), findsOneWidget);
       await t.tap(find.text('Review'));
-      expect(picked, 1);
+      expect(picked, 2); // Ideas is the third tab, after Screener
     });
 
     testWidgets(
@@ -279,5 +280,100 @@ void main() {
     await t.tap(find.bySemanticsLabel('Hide amounts'));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
+  });
+
+  group('the layout from the newer mockup', () {
+    testWidgets('quick actions open the pages and switch the tabs', (t) async {
+      final picked = <int>[];
+      await _open(t, onSelect: picked.add);
+      expect(find.text('Quick actions'), findsOneWidget);
+      await t.tap(find.text('Practice orders'));
+      expect(picked, [tabPractice]);
+      await t.tap(find.text('Watchlist'));
+      await t.pumpAndSettle();
+      expect(
+        find.byType(WatchlistScreen),
+        findsOneWidget,
+      ); // a page of its own, no longer a tab
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.tap(find.text('View holdings'));
+      await t.pumpAndSettle();
+      expect(
+        find.textContaining('Holdings ('),
+        findsOneWidget,
+      ); // the Holdings page
+    });
+
+    testWidgets(
+      'outside the shell the tab shortcuts are left out, the page ones stay',
+      (t) async {
+        await _open(t);
+        expect(find.text('View holdings'), findsOneWidget);
+        expect(find.text('Analytics'), findsOneWidget);
+        expect(find.text('Practice orders'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'the analysis row on the portfolio card opens Holdings on Analytics',
+      (t) async {
+        await _open(t);
+        await t.tap(find.text('Analyse portfolio and allocation'));
+        await t.pumpAndSettle();
+        expect(
+          find.text('Performance'),
+          findsOneWidget,
+        ); // the Analytics view chips
+        expect(find.text('Allocation'), findsOneWidget);
+      },
+    );
+
+    testWidgets('total return shows its percentage as well', (t) async {
+      final p = samplePortfolio()..['pl_pct'] = 0.2483;
+      await _open(t, routes: standardRoutes(portfolio: p));
+      expect(find.text('(+24.83%)'), findsOneWidget);
+    });
+
+    testWidgets(
+      'Claude recommends: Review idea goes to Ideas, and the first share can be starred',
+      (t) async {
+        final picked = <int>[];
+        final r = await _open(t, onSelect: picked.add);
+        expect(find.text('Claude recommends'), findsOneWidget);
+        await t.tap(find.text('Review idea'));
+        expect(picked, [tabIdeas]);
+        final sv = r.srv;
+        expect(sv, isNotNull);
+        await t.tap(find.text('Add SAMPLEA to watchlist'));
+        await t.pumpAndSettle();
+        expect(find.text('SAMPLEA is in your watchlist'), findsOneWidget);
+      },
+    );
+
+    testWidgets('the holdings sit in one card, and a row still opens out', (
+      t,
+    ) async {
+      final r = await _open(t);
+      expect(find.byType(HoldingTile), findsWidgets);
+      await t.tap(
+        find.descendant(
+          of: find.byType(HoldingTile).first,
+          matching: find.text('SAMPLEA'),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Quantity'), findsOneWidget);
+      await t.tap(find.text('Open SAMPLEA'));
+      expect(r.opened, ['SAMPLEA']);
+    });
+
+    testWidgets('the watchlist is no longer a section of Home', (t) async {
+      await _open(t);
+      expect(
+        find.text('Watchlist'),
+        findsNothing,
+      ); // outside the shell there is not even the shortcut
+    });
   });
 }

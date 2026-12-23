@@ -5,8 +5,9 @@ import '../theme/tokens.dart';
 /// A thin bar showing a holding's share of the whole. The number beside it says the same in words, so the bar is only a
 /// glance. [fraction] is 0 to 1; a tiny share still gets a visible sliver.
 class AllocationBar extends StatelessWidget {
-  const AllocationBar(this.fraction, {super.key});
+  const AllocationBar(this.fraction, {super.key, this.height = 4});
   final double fraction;
+  final double height;
 
   static const Color _track = Color.fromRGBO(255, 225, 232, 0.10);
 
@@ -15,7 +16,7 @@ class AllocationBar extends StatelessWidget {
     child: ClipRRect(
       borderRadius: BorderRadius.circular(999),
       child: SizedBox(
-        height: 4,
+        height: height,
         width: double.infinity,
         child: Stack(
           children: [

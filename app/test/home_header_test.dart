@@ -23,6 +23,28 @@ void main() {
   });
 
   testWidgets(
+    'when the market is closed the status line says so, with when the data is from',
+    (t) async {
+      await t.pumpWidget(
+        wrap(
+          HomeHeader(
+            badge: 'approve',
+            modeText: 'Dry run: approvals go to practice',
+            portfolio: ViewState(
+              freshness: Freshness.fresh,
+              asOf: _asOf,
+              data: const {'market_closed': true},
+            ),
+            now: DateTime(2026, 12, 22, 10, 15),
+          ),
+        ),
+      );
+      expect(find.text('Market closed · Data as of 10:15 IST'), findsOneWidget);
+      expect(find.textContaining('Updated'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'shows the greeting, the mode text exactly as the server wrote it, and when the figures are from',
     (t) async {
       await t.pumpWidget(

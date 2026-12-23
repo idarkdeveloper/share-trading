@@ -122,4 +122,115 @@ void main() {
       );
     });
   });
+
+  group('period change, returns and search', () {
+    Map<String, dynamic> t(List<num> trend, {num? day, num? overall}) => {
+      'symbol': 'T',
+      'trend': trend,
+      'day_change_pct': day,
+      'pl_pct': overall,
+    };
+
+    test('Today and Overall are the server\'s own figures', () {
+      final x = t([1, 2], day: 0.01, overall: 0.2);
+      expect(periodChange(x, HoldingPeriod.today), 0.01);
+      expect(periodChange(x, HoldingPeriod.overall), 0.2);
+    });
+
+    test('a week is 5 sessions back and a month 21, from the latest close', () {
+      final trend = [for (var i = 0; i < 22; i++) 100 + i];
+      expect(
+        periodChange(t(trend), HoldingPeriod.week),
+        closeTo(121 / 116 - 1, 1e-9),
+      );
+      expect(
+        periodChange(t(trend), HoldingPeriod.month),
+        closeTo(121 / 100 - 1, 1e-9),
+      );
+    });
+
+    test('too short a trend, or a zero start, gives null and not 0%', () {
+      expect(periodChange(t([1, 2, 3]), HoldingPeriod.week), isNull);
+      expect(
+        periodChange(t([for (var i = 0; i < 10; i++) 5]), HoldingPeriod.month),
+        isNull,
+      );
+      expect(periodChange(t([0, 1, 1, 1, 1, 1]), HoldingPeriod.week), isNull);
+      expect(periodChange(t([1, 2]), HoldingPeriod.today), isNull);
+    });
+
+    test('the trend is cut to the period, or left whole when it is short', () {
+      final trend = [for (var i = 0; i < 30; i++) i];
+      expect(periodTrend(t(trend), HoldingPeriod.week), [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+      ]);
+      expect(periodTrend(t(trend), HoldingPeriod.today).length, 30);
+      expect(periodTrend(t([1, 2, 3]), HoldingPeriod.week), [1, 2, 3]);
+    });
+
+    test('invested and return add only the holdings that have the figures', () {
+      final r = returnsOf([
+        {'qty': 10, 'avg_price': 90, 'pl': 100},
+        {'qty': 2, 'avg_price': 50, 'pl': -30},
+        {'qty': null, 'avg_price': 10, 'pl': null},
+      ]);
+      expect(r.invested, 1000);
+      expect(r.pl, 70);
+      expect(
+        returnsOf([
+          {'symbol': 'X'},
+        ]),
+        (invested: null, pl: null),
+      );
+    });
+
+    test(
+      'search matches symbol or name, ignoring case and spaces at the ends',
+      () {
+        final x = {'symbol': 'HINDUNILVR', 'name': 'Hindustan Unilever'};
+        expect(matchesQuery(x, ' unil '), isTrue);
+        expect(matchesQuery(x, 'hindustan'), isTrue);
+        expect(matchesQuery(x, 'tata'), isFalse);
+        expect(matchesQuery(x, ''), isTrue);
+        expect(matchesQuery({'name': null}, 'a'), isFalse);
+      },
+    );
+
+    test('the new sorts: biggest fall, highest return, most invested, missing last', () {
+      final rows = [
+        {
+          'symbol': 'A',
+          'day_change': -5,
+          'pl_pct': 0.1,
+          'qty': 1,
+          'avg_price': 100,
+        },
+        {
+          'symbol': 'B',
+          'day_change': -50,
+          'pl_pct': 0.3,
+          'qty': 1,
+          'avg_price': 10,
+        },
+        {
+          'symbol': 'C',
+          'day_change': 20,
+          'pl_pct': null,
+          'qty': null,
+          'avg_price': 5,
+        },
+      ];
+      List<Object?> order(HoldingSort s) => [
+        for (final r in sortHoldings(rows, s)) r['symbol'],
+      ];
+      expect(order(HoldingSort.loss), ['B', 'A', 'C']);
+      expect(order(HoldingSort.returns), ['B', 'A', 'C']);
+      expect(order(HoldingSort.invested), ['A', 'B', 'C']);
+    });
+  });
 }

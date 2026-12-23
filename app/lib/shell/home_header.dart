@@ -51,7 +51,7 @@ class HomeHeader extends StatelessWidget {
                     greetingFor(clock),
                     maxLines: 1,
                     style: const TextStyle(
-                      fontSize: 28,
+                      fontSize: 19,
                       fontWeight: FontWeight.w700,
                       color: Tokens.text,
                     ),
@@ -68,36 +68,69 @@ class HomeHeader extends StatelessWidget {
                       spacing: 10,
                       runSpacing: 4,
                       children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: ModeBadge.colorFor(badge),
-                              ),
-                              child: const SizedBox(width: 9, height: 9),
+                        // the mode, in a pill tinted with its own colour: the dot and the words say it, the tint only helps
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: ModeBadge.colorFor(badge)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: ModeBadge.colorFor(badge)
+                                  .withValues(alpha: 0.45),
                             ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                stopped ? 'STOPPED' : modeText,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                  color: Tokens.text,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: ModeBadge.colorFor(badge),
+                                  ),
+                                  child: const SizedBox(width: 8, height: 8),
                                 ),
-                              ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    stopped ? 'STOPPED' : modeText,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: Tokens.text,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                         if (fresh)
-                          Text(
-                            'Updated ${formatIst(portfolio.asOf, clock)}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Tokens.muted,
-                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.schedule_rounded,
+                                size: 15,
+                                color: Tokens.muted,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  portfolio.data?['market_closed'] == true
+                                      ? 'Market closed · Data as of ${formatIst(portfolio.asOf, clock)}'
+                                      : 'Updated ${formatIst(portfolio.asOf, clock)}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: Tokens.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
                           )
                         else
                           FreshnessLine(
@@ -127,14 +160,10 @@ class HomeHeader extends StatelessWidget {
               child: IconButton(
                 tooltip: 'Search',
                 style: IconButton.styleFrom(
-                  backgroundColor: Tokens.glassDense,
                   fixedSize: const Size(Tokens.minTouch, Tokens.minTouch),
-                  side: BorderSide(
-                    color: Tokens.accent.withValues(alpha: 0.55),
-                  ),
                 ),
                 onPressed: onSearch,
-                icon: const Icon(Icons.search_rounded, color: Tokens.text),
+                icon: const Icon(Icons.search_rounded, color: Tokens.muted),
               ),
             ),
           if (onStop != null)

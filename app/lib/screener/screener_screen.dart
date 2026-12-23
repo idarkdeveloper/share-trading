@@ -1,0 +1,552 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../data/action_client.dart';
+import '../data/json_read.dart';
+import '../data/services.dart';
+import '../data/view_store.dart';
+import '../shell/app_shell.dart';
+import '../theme/format.dart';
+import '../theme/glass.dart';
+import '../theme/tokens.dart';
+import '../widgets/figure_text.dart';
+import '../widgets/freshness_line.dart';
+
+/// The server's fixed universe names and what to call them.
+const screenUniverses = {
+  'NIFTY50': 'NIFTY 50',
+  'NIFTY100': 'NIFTY 100',
+  'NIFTY200': 'NIFTY 200',
+  'NIFTY500': 'NIFTY 500',
+  'NIFTYMIDCAP150': 'Midcap 150',
+  'NIFTYSMALLCAP250': 'Smallcap 250',
+  'HOLDINGS': 'My holdings',
+  'DEALS': 'Deal buys',
+};
+
+/// One way to order the list: the row field, its label, and whether it is a percentage and highest-first.
+class ScreenSort {
+  const ScreenSort(
+    this.field,
+    this.label, {
+    this.percent = true,
+    this.highFirst = true,
+  });
+  final String field, label;
+  final bool percent, highFirst;
+}
+
+const screenSorts = [
+  ScreenSort('mom_score', 'Momentum score', percent: false),
+  ScreenSort('chg_1d', 'Today'),
+  ScreenSort('ret_1m', '1 month'),
+  ScreenSort('ret_6m', '6 months'),
+  ScreenSort('ret_1y', '1 year'),
+  ScreenSort('pct_from_high', 'From 52-week high'),
+  ScreenSort('rsi', 'RSI', percent: false),
+  ScreenSort('pe', 'P/E, lowest first', percent: false, highFirst: false),
+  ScreenSort('market_cap_cr', 'Market cap', percent: false),
+];
+
+/// The filters, each a name and a test on one row.
+final Map<String, bool Function(Json)> screenFilters = {
+  'Above 200-day average': (r) => r['above_200'] == true,
+  'Passes momentum rules': (r) => r['mom_eligible'] == true,
+  'RSI under 30': (r) => (numAt(r, 'rsi') ?? 100) < 30,
+  'RSI over 70': (r) => (numAt(r, 'rsi') ?? 0) > 70,
+  'I hold it': (r) => r['held'] == true,
+  'Investor bought': (r) => r['deal'] == true,
+};
+
+/// The rows that pass every chosen filter and match the search, in the chosen order. A row with no value for the sort
+/// field goes last either way.
+List<Json> screenRows(
+  List<Json> rows, {
+  required ScreenSort sort,
+  Set<String> filters = const {},
+  String query = '',
+}) {
+  final q = query.trim().toLowerCase();
+  final out = [
+    for (final r in rows)
+      if (filters.every((f) => screenFilters[f]!(r)) &&
+          (q.isEmpty ||
+              (strAt(r, 'symbol') ?? '').toLowerCase().contains(q) ||
+              (strAt(r, 'name') ?? '').toLowerCase().contains(q)))
+        r,
+  ];
+  out.sort((a, b) {
+    final x = numAt(a, sort.field), y = numAt(b, sort.field);
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+    return sort.highFirst ? y.compareTo(x) : x.compareTo(y);
+  });
+  return out;
+}
+
+/// The value of [sort]'s field for one row, in words.
+String screenValue(Json r, ScreenSort sort) {
+  final v = numAt(r, sort.field);
+  if (v == null) return notAvailable;
+  if (sort.percent) return formatSigned(v / 100, percent: true).text;
+  if (sort.field == 'market_cap_cr') return '${formatInr(v)} cr';
+  return v.toStringAsFixed(v.abs() >= 100 ? 0 : 1);
+}
+
+/// The screener: pick a list of shares, filter and order it. The server builds a list only when a phone asks (through
+/// the same rate-limited look-up request a share uses) and fills it in the background, so this page asks, shows what
+/// has arrived, and asks again every [askEvery] until nothing is pending. Read only: a row opens the share's page.
+class ScreenerScreen extends StatefulWidget {
+  const ScreenerScreen({
+    super.key,
+    required this.onOpenStock,
+    this.askEvery = const Duration(seconds: 40),
+    this.maxAsks = 12,
+  });
+  final void Function(String symbol) onOpenStock;
+
+  /// The look-up limit is 20 in 10 minutes for this phone, shares included, so asking is slow on purpose.
+  final Duration askEvery;
+  final int maxAsks;
+
+  @override
+  State<ScreenerScreen> createState() => _ScreenerScreenState();
+}
+
+class _ScreenerScreenState extends State<ScreenerScreen> {
+  String _universe = 'NIFTY50';
+  ScreenSort _sort = screenSorts.first;
+  final Set<String> _filters = {};
+  String _query = '';
+  String? _problem;
+  bool _asking = false;
+  int _asks = 0;
+  Timer? _again;
+  AppServices? _sv;
+
+  ViewStore get _store => _sv!.screen(_universe);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_sv == null) {
+      _sv = ServicesScope.of(context);
+      _open(_universe);
+    }
+  }
+
+  @override
+  void dispose() {
+    _again?.cancel();
+    super.dispose();
+  }
+
+  /// The server has no screener route at all (a plain 404, not "not stored"): it runs a version from before this page.
+  bool _tooOld(ViewState s) =>
+      s.data == null && s.why == 'The server answered 404';
+
+  bool _pending(ViewState s) =>
+      s.data != null &&
+      ((numAt(s.data, 'pending') ?? 0) > 0 || s.data!['loading'] == true);
+
+  Future<void> _open(String universe, {bool ask = false}) async {
+    _again?.cancel();
+    setState(() {
+      _universe = universe;
+      _problem = null;
+      _asks = 0;
+    });
+    final store = _store;
+    await store.load();
+    if (!mounted || _universe != universe) return;
+    final s = store.state;
+    if (_tooOld(s)) return; // asking would only be refused
+    if (ask || s.notStored || _pending(s) || s.freshness != Freshness.fresh) {
+      _ask();
+    }
+  }
+
+  /// Asks the server to build (or refresh) this list, then reads what it wrote.
+  Future<void> _ask() async {
+    if (_asking || !mounted) return;
+    final universe = _universe;
+    setState(() => _asking = true);
+    _asks++;
+    final r = await _sv!.actions.send('lookup', {'screen': universe});
+    if (!mounted) return;
+    final problem = switch (r) {
+      Done() => null,
+      RefusedByServer(:final sentence) => sentence,
+      ServerBusy() => 'The server is busy; try again in a moment.',
+      CannotReach(:final why) => why,
+      NoAnswer() => 'The server has not answered yet.',
+      Unpaired() => 'This phone is no longer paired.',
+    };
+    await _sv!.screen(universe).refresh();
+    if (!mounted) return;
+    setState(() {
+      _asking = false;
+      if (universe == _universe) _problem = problem;
+    });
+    if (universe == _universe &&
+        problem == null &&
+        _pending(_store.state) &&
+        _asks < widget.maxAsks) {
+      _again = Timer(widget.askEvery, _ask);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _store,
+    builder: (context, _) {
+      final s = _store.state;
+      final all = rowsAt(s.data, 'rows');
+      final rows = screenRows(
+        all,
+        sort: _sort,
+        filters: _filters,
+        query: _query,
+      );
+      final pending = (numAt(s.data, 'pending') ?? 0).toInt();
+      final head = <Widget>[
+        if (s.loading || _asking) const LinearProgressIndicator(minHeight: 2),
+        Row(
+          children: [
+            Expanded(child: screenTitle('Screener')),
+            IconButton(
+              tooltip: 'Ask the server for this list again',
+              onPressed: _asking ? null : () => _open(_universe, ask: true),
+              icon: const Icon(Icons.refresh_rounded, color: Tokens.text),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final e in screenUniverses.entries)
+              _Pill(e.value, on: e.key == _universe, onTap: () => _open(e.key)),
+          ],
+        ),
+        // search, order and filters only once there is a list to use them on
+        if (all.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  onChanged: (v) => setState(() => _query = v),
+                  style: const TextStyle(fontSize: 15, color: Tokens.text),
+                  cursorColor: Tokens.accentText,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Search',
+                    hintStyle: const TextStyle(
+                      fontSize: 15,
+                      color: Tokens.muted,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      color: Tokens.text,
+                    ),
+                    filled: true,
+                    fillColor: Tokens.glassDense,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    enabledBorder: _border(Tokens.edge),
+                    focusedBorder: _border(Tokens.accentText),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              PopupMenuButton<ScreenSort>(
+                tooltip: 'Order by',
+                onSelected: (v) => setState(() => _sort = v),
+                itemBuilder: (_) => [
+                  for (final o in screenSorts)
+                    PopupMenuItem(
+                      value: o,
+                      child: Text(
+                        o.label,
+                        style: TextStyle(
+                          fontWeight: o == _sort
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                ],
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: Tokens.minTouch,
+                    maxWidth: 170,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.swap_vert_rounded, color: Tokens.text),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          _sort.label,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: Tokens.text,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final f in screenFilters.keys)
+                _Pill(
+                  f,
+                  on: _filters.contains(f),
+                  onTap: () => setState(
+                    () => _filters.contains(f)
+                        ? _filters.remove(f)
+                        : _filters.add(f),
+                  ),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 10),
+        Text(
+          _status(s, all.length, rows.length, pending),
+          style: const TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: Tokens.muted,
+          ),
+        ),
+        if (_problem != null || strAt(s.data, 'error') != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  size: 18,
+                  color: Tokens.warning,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _problem ?? strAt(s.data, 'error')!,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      height: 1.4,
+                      color: Tokens.text,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 8),
+      ];
+      return ListView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, dockClearance),
+        itemCount: head.length + rows.length + 1,
+        itemBuilder: (context, i) {
+          if (i < head.length) return head[i];
+          if (i == head.length + rows.length) {
+            return const Padding(
+              padding: EdgeInsets.only(top: 14),
+              child: Text(
+                'Public market data, ordered by fixed rules. A list to read, not a recommendation. Nothing here places an order.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: Tokens.muted,
+                ),
+              ),
+            );
+          }
+          return _ScreenRow(
+            rows[i - head.length],
+            sort: _sort,
+            onOpenStock: widget.onOpenStock,
+          );
+        },
+      );
+    },
+  );
+
+  OutlineInputBorder _border(Color c) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(16),
+    borderSide: BorderSide(color: c),
+  );
+
+  String _status(ViewState s, int all, int shown, int pending) {
+    if (s.data == null) {
+      if (_tooOld(s)) {
+        return 'The server does not have the screener yet. It needs the update that adds it; then this page works by itself.';
+      }
+      if (_asking || s.loading || s.notStored) {
+        return 'Asking the server to build this list…';
+      }
+      return s.why ?? 'No list yet.';
+    }
+    final total = (numAt(s.data, 'total') ?? all).toInt();
+    final parts = <String>[
+      shown == all ? '$all of $total shares' : '$shown of $all shares shown',
+      if (pending > 0)
+        'the server is still fetching $pending; this page asks again by itself',
+    ];
+    return '${parts.join(' · ')}.';
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill(this.label, {required this.on, required this.onTap});
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: on,
+    label: label,
+    child: ExcludeSemantics(
+      child: Material(
+        color: on ? Tokens.action : Colors.transparent,
+        shape: StadiumBorder(
+          side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: Tokens.minTouch),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: on ? Tokens.onAction : Tokens.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ScreenRow extends StatelessWidget {
+  const _ScreenRow(this.row, {required this.sort, required this.onOpenStock});
+  final Json row;
+  final ScreenSort sort;
+  final void Function(String symbol) onOpenStock;
+
+  @override
+  Widget build(BuildContext context) {
+    final symbol = strAt(row, 'symbol') ?? '';
+    final v = numAt(row, sort.field);
+    final tone = sort.percent ? formatSigned(v).tone : Tone.none;
+    final sub = [
+      if (strAt(row, 'name') != null) strAt(row, 'name')!,
+      if (row['held'] == true) 'held',
+      if (row['deal'] == true) 'investor bought',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Glass(
+        padding: EdgeInsets.zero,
+        child: InkWell(
+          onTap: symbol.isEmpty ? null : () => onOpenStock(symbol),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        symbol,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Tokens.text,
+                        ),
+                      ),
+                      if (sub.isNotEmpty)
+                        Text(
+                          sub,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: Tokens.muted,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                ConstrainedBox(
+                  // the figures never take more than half the row; in a big font they shrink instead of pushing the name out
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          numAt(row, 'price') == null
+                              ? notAvailable
+                              : formatInr(numAt(row, 'price')!),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Tokens.text,
+                          ),
+                        ),
+                      ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${sort.label.split(',').first}  ${screenValue(row, sort)}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: toneColor(tone),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

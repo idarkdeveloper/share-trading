@@ -43,6 +43,7 @@ class AppServices {
     ideas = _store('/v1/ideas');
     practice = _store('/v1/practice');
     system = _store('/v1/system');
+    replays = _store('/v1/replays');
     stop = StopController(
       client: this.actions,
       mode: mode,
@@ -61,7 +62,13 @@ class AppServices {
   final ActionClient actions;
   final DateTime Function() _now;
   late final StopController stop;
-  late final ViewStore mode, portfolio, offers, ideas, practice, system;
+  late final ViewStore mode,
+      portfolio,
+      offers,
+      ideas,
+      practice,
+      system,
+      replays;
   final Map<String, ViewStore> _stocks = {};
 
   ViewStore _store(
@@ -83,6 +90,14 @@ class AppServices {
   ViewStore history(String range) => _history.putIfAbsent(
     range,
     () => _store('/v1/history', query: {'range': range}),
+  );
+
+  final Map<String, ViewStore> _screens = {};
+
+  /// One screener universe, as the server last wrote it. The server writes it only when asked (see ScreenerScreen).
+  ViewStore screen(String universe) => _screens.putIfAbsent(
+    universe,
+    () => _store('/v1/screener', query: {'universe': universe}),
   );
 
   ViewStore stock(String symbol) => _stocks.putIfAbsent(
@@ -111,6 +126,10 @@ class ServicesScope extends InheritedWidget {
   final AppServices services;
   static AppServices of(BuildContext c) =>
       c.dependOnInheritedWidgetOfExactType<ServicesScope>()!.services;
+
+  /// The services, or null when there is no scope above (a page pushed without one).
+  static AppServices? maybeOf(BuildContext c) =>
+      c.dependOnInheritedWidgetOfExactType<ServicesScope>()?.services;
   @override
   bool updateShouldNotify(ServicesScope old) => old.services != services;
 }

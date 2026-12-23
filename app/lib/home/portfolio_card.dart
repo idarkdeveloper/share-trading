@@ -41,9 +41,17 @@ String _day(DateTime d) => '${d.day} ${_months[d.month - 1]}';
 /// Invested, Total return and Cash. The eye hides every amount (for a screen someone else can see); it forgets when you
 /// leave.
 class PortfolioCard extends StatefulWidget {
-  const PortfolioCard({super.key, required this.state, required this.holdings});
+  const PortfolioCard({
+    super.key,
+    required this.state,
+    required this.holdings,
+    this.onAnalyse,
+  });
   final ViewState state;
   final List<Json> holdings;
+
+  /// Opens the portfolio analysis; the row is left out when null.
+  final VoidCallback? onAnalyse;
 
   @override
   State<PortfolioCard> createState() => _PortfolioCardState();
@@ -98,16 +106,39 @@ class _PortfolioCardState extends State<PortfolioCard> {
     return (points: const [], estimated: false);
   }
 
-  Widget _stat(String label, String text, Color color) => Expanded(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 13, color: Tokens.muted)),
-        const SizedBox(height: 4),
-        FigureText(_hidden ? _mask : text, size: 18, bold: true, color: color),
-      ],
-    ),
-  );
+  /// One figure in its own outlined tile. [sub] is a smaller second line (the return as a percentage).
+  Widget _stat(String label, String text, Color color, {String? sub}) =>
+      Expanded(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Tokens.edge),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Tokens.muted),
+                ),
+                const SizedBox(height: 4),
+                FigureText(
+                  _hidden ? _mask : text,
+                  size: 15,
+                  bold: true,
+                  color: color,
+                ),
+                if (sub != null && !_hidden)
+                  FigureText(sub, size: 12, color: color),
+              ],
+            ),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +146,7 @@ class _PortfolioCardState extends State<PortfolioCard> {
     final day = formatSigned(numAt(d, 'day_change'));
     final dayPct = formatSigned(numAt(d, 'day_change_pct'), percent: true);
     final pl = formatSigned(numAt(d, 'pl'));
+    final plPct = formatSigned(numAt(d, 'pl_pct'), percent: true);
     final err = strAt(d, 'error');
     final value = numAt(d, 'value');
     final invested = numAt(d, 'invested');
@@ -124,46 +156,63 @@ class _PortfolioCardState extends State<PortfolioCard> {
         : '${day.text} (${dayPct.text.replaceFirst(RegExp(r'^[▲▼] '), '')}) today';
     final store = _store();
     return Glass(
+      tint: const Color.fromRGBO(150, 46, 78, 0.30),
       padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Flexible(
-                child: Text(
-                  'Portfolio value',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 16, color: Tokens.muted),
-                ),
-              ),
-              Semantics(
-                container: true, // its own node, so a screen reader does not read it as part of the title
-                button: true,
-                label: _hidden ? 'Show amounts' : 'Hide amounts',
-                child: ExcludeSemantics(
-                  child: InkResponse(
-                    onTap: () => setState(() => _hidden = !_hidden),
-                    radius: 24,
-                    child: SizedBox(
-                      width: Tokens.minTouch,
-                      height: Tokens.minTouch,
-                      child: Icon(
-                        _hidden
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 22,
-                        color: Tokens.muted,
+              // the title and the eye share whatever the source pill leaves; the title only shrinks when that is too little
+              Expanded(
+                child: Row(
+                  children: [
+                    const Flexible(
+                      child: Text(
+                        'Portfolio value',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 16, color: Tokens.muted),
                       ),
                     ),
-                  ),
+                    Semantics(
+                      container: true, // its own node, so a screen reader does not read it as part of the title
+                      button: true,
+                      label: _hidden ? 'Show amounts' : 'Hide amounts',
+                      child: ExcludeSemantics(
+                        child: InkResponse(
+                          onTap: () => setState(() => _hidden = !_hidden),
+                          radius: 24,
+                          child: SizedBox(
+                            width: Tokens.minTouch,
+                            height: Tokens.minTouch,
+                            child: Icon(
+                              _hidden
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              size: 22,
+                              color: Tokens.muted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const Spacer(),
-              const Text(
-                'Groww',
-                style: TextStyle(fontSize: 15, color: Tokens.muted),
+              const SizedBox(width: 8),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Tokens.edge),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  child: Text(
+                    'Groww',
+                    style: TextStyle(fontSize: 13, color: Tokens.muted),
+                  ),
+                ),
               ),
             ],
           ),
@@ -173,11 +222,23 @@ class _PortfolioCardState extends State<PortfolioCard> {
             bold: true,
           ),
           const SizedBox(height: 2),
-          FigureText(
-            _hidden ? _mask : changeLine,
-            size: 15,
-            bold: true,
-            color: toneColor(day.tone),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: toneColor(day.tone).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: FigureText(
+                  _hidden ? _mask : changeLine,
+                  size: 14,
+                  bold: true,
+                  color: toneColor(day.tone),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           ListenableBuilder(
@@ -226,39 +287,45 @@ class _PortfolioCardState extends State<PortfolioCard> {
             },
           ),
           const SizedBox(height: 4),
-          Row(
-            children: [
-              for (final r in _ranges)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: r == _range,
-                    label: 'Show $r',
-                    child: ExcludeSemantics(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: Material(
-                          color: r == _range
-                              ? Tokens.action
-                              : Colors.transparent,
-                          shape: const StadiumBorder(),
-                          child: InkWell(
-                            customBorder: const StadiumBorder(),
-                            onTap: () {
-                              setState(() => _range = r);
-                              _ensureLoaded();
-                            },
-                            child: SizedBox(
-                              height: Tokens.minTouch,
-                              child: Center(
-                                child: Text(
-                                  r,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: r == _range
-                                        ? Tokens.onAction
-                                        : Tokens.muted,
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Tokens.edge),
+            ),
+            child: Row(
+              children: [
+                for (final r in _ranges)
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      selected: r == _range,
+                      label: 'Show $r',
+                      child: ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Material(
+                            color: r == _range
+                                ? Tokens.action
+                                : Colors.transparent,
+                            shape: const StadiumBorder(),
+                            child: InkWell(
+                              customBorder: const StadiumBorder(),
+                              onTap: () {
+                                setState(() => _range = r);
+                                _ensureLoaded();
+                              },
+                              child: SizedBox(
+                                height: Tokens.minTouch,
+                                child: Center(
+                                  child: Text(
+                                    r,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: r == _range
+                                          ? Tokens.onAction
+                                          : Tokens.muted,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -268,13 +335,10 @@ class _PortfolioCardState extends State<PortfolioCard> {
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Divider(height: 1, thickness: 1, color: Tokens.edge),
-          ),
+          const SizedBox(height: 12),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -284,17 +348,16 @@ class _PortfolioCardState extends State<PortfolioCard> {
                   invested == null ? notAvailable : formatInr(invested),
                   Tokens.text,
                 ),
-                const VerticalDivider(
-                  width: 20,
-                  thickness: 1,
-                  color: Tokens.edge,
+                const SizedBox(width: 8),
+                _stat(
+                  'Total return',
+                  pl.text,
+                  toneColor(pl.tone),
+                  sub: plPct.tone == Tone.none
+                      ? null
+                      : '(${plPct.text.replaceFirst(RegExp(r'^[▲▼] '), '')})',
                 ),
-                _stat('Total return', pl.text, toneColor(pl.tone)),
-                const VerticalDivider(
-                  width: 20,
-                  thickness: 1,
-                  color: Tokens.edge,
-                ),
+                const SizedBox(width: 8),
                 _stat(
                   'Cash',
                   cash == null ? notAvailable : formatInr(cash),
@@ -303,6 +366,56 @@ class _PortfolioCardState extends State<PortfolioCard> {
               ],
             ),
           ),
+          if (widget.onAnalyse != null) ...[
+            const SizedBox(height: 8),
+            Semantics(
+              button: true,
+              label: 'Portfolio analysis: analyse portfolio and allocation',
+              child: ExcludeSemantics(
+                child: Material(
+                  color: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: Tokens.edge),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: widget.onAnalyse,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: Tokens.minTouch,
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Analyse portfolio and allocation',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Tokens.text,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 4),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 18,
+                              color: Tokens.text,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           freshnessOf(widget.state),
           if (err != null)

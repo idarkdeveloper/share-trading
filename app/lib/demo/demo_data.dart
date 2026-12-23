@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../pairing/device_key.dart';
+
 /// Invented figures for the "Try with sample data" mode. Nothing here is real, nothing leaves the phone:
 /// the client below answers from this file and never opens a network connection.
 const demoModeText = 'Sample data: nothing here is real';
@@ -10,20 +12,76 @@ const demoModeText = 'Sample data: nothing here is real';
 /// Starts not stopped; a stop in sample mode only flips this flag, it stops nothing real.
 MockClient demoClient({DateTime Function()? now}) {
   var stopped = false;
+  var offerStatus = 'pending';
   return MockClient((r) async {
+    final kindOf = {
+      'ab' * 16: 'stop',
+      'cd' * 16: 'review',
+      'ef' * 16: 'approve',
+      '12' * 16: 'reject',
+    };
     if (r.method == 'POST') {
-      if (r.url.path == '/v1/stop') stopped = true;
-      return http.Response(jsonEncode({'request': 'ab' * 16}), 202);
-    }
-    if (r.url.path == '/v1/requests/${'ab' * 16}') {
+      final kind = r.url.path.split('/').last;
+      if (kind == 'stop') stopped = true;
+      if (kind == 'approve') offerStatus = 'done';
+      if (kind == 'reject') offerStatus = 'rejected';
+      final id = kindOf.entries
+          .firstWhere(
+            (e) => e.value == kind,
+            orElse: () => const MapEntry('', 'stop'),
+          )
+          .key;
       return http.Response(
-        jsonEncode({
+        jsonEncode({'request': id.isEmpty ? 'ab' * 16 : id}),
+        202,
+      );
+    }
+    if (r.url.path.startsWith('/v1/requests/')) {
+      final kind = kindOf[r.url.path.split('/').last] ?? 'stop';
+      final n0 = (now ?? DateTime.now)();
+      final Map<String, dynamic> res = switch (kind) {
+        'review' => {
+          'ok': true,
+          'kind': 'review',
+          'offer': _offerNow(n0, 'pending'),
+          'price': 100.5,
+          'cash': 25000,
+          'budget': {'budget': 100000},
+          'checks': [
+            {
+              'name': 'price',
+              'ok': true,
+              'text': 'Price within 1% of the offer (sample)',
+            },
+            {
+              'name': 'budget',
+              'ok': true,
+              'text': 'Inside today\'s budget (sample)',
+            },
+            {'name': 'market', 'ok': true, 'text': 'Market is open (sample)'},
+          ],
+          'can_approve': true,
+          'sign': {'mode': 'dry', 'side': 'buy', 'symbol': 'SAMPLEA', 'qty': 2},
+          'code': 'demo1',
+          'code_expires_in': 120,
+        },
+        'approve' => {
+          'ok': true,
+          'kind': 'approve',
+          'offer': _offerNow(n0, 'done'),
+        },
+        'reject' => {
+          'ok': true,
+          'kind': 'reject',
+          'offer': _offerNow(n0, 'rejected'),
+        },
+        _ => {
           'ok': true,
           'kind': 'stop',
           'summary': 'Sample mode: nothing real was stopped.',
-        }),
-        200,
-      );
+        },
+      };
+      return http.Response(jsonEncode(res), 200);
     }
     final n = (now ?? DateTime.now)();
     final stamp =
@@ -35,7 +93,7 @@ MockClient demoClient({DateTime Function()? now}) {
         body = {
           'as_of': stamp,
           'age_s': 0,
-          'badge': stopped ? 'stopped' : 'recommend',
+          'badge': stopped ? 'stopped' : 'dry',
           'text': stopped
               ? 'All trading is stopped. (Sample mode: nothing real was stopped.)'
               : demoModeText,
@@ -67,8 +125,9 @@ MockClient demoClient({DateTime Function()? now}) {
           'age_s': 0,
           'on': true,
           'mode': 'dry',
-          'open': [_offer],
-          'recent': [],
+          'open': offerStatus == 'pending' ? [_offerNow(n, 'pending')] : [],
+          'recent': offerStatus == 'pending' ? [] : [_offerNow(n, offerStatus)],
+          'remaining': 99800,
         };
       case '/v1/ideas':
         body = {
@@ -243,15 +302,20 @@ Map<String, dynamic> _holding(String s) => {
   'trend': [1, 2, 3, 2, 4, 3, 5],
 };
 
-const _offer = {
+Map<String, dynamic> _offerNow(DateTime n, String status) => {
   'id': 'a1b2c3d4e5f6',
   'code': 'A1B2',
   'side': 'buy',
   'symbol': 'SAMPLEA',
   'qty': 2,
+  'ref_price': 100,
   'est_value': 200,
-  'status': 'open',
+  'status': status,
   'mode': 'dry',
+  'created_at': n.toUtc().toIso8601String(),
+  'expires_at': n.toUtc().add(const Duration(minutes: 25)).toIso8601String(),
+  'headline': 'Steady results and a fair price (sample reason)',
+  'filled': status == 'done',
 };
 
 Map<String, dynamic> _rec(
@@ -297,3 +361,17 @@ List<Map<String, dynamic>> _candles(int n) => [
       'v': 1000,
     },
 ];
+
+/// Sample mode has no real key: "signing" returns a placeholder and no fingerprint is asked.
+class DemoDeviceKey implements DeviceKey {
+  @override
+  Future<bool> canUseFingerprint() async => true;
+  @override
+  Future<String> createAndExportPublicKey() async => 'ZGVtbw==';
+  @override
+  Future<bool> exists() async => true;
+  @override
+  Future<String> sign(List<int> message) async => 'ZGVtbw==';
+  @override
+  Future<void> delete() async {}
+}

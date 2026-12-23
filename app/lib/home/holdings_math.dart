@@ -106,13 +106,79 @@ List<double>? portfolioTrend(List<Json> holdings) {
   return covered / total >= 0.6 ? out : null;
 }
 
-enum HoldingSort { value, today, name }
+enum HoldingSort { value, today, name, loss, returns, invested }
+
+/// The window a change is shown over. The server's trend is at most 30 daily closes, so there is no 1Y.
+enum HoldingPeriod { today, week, month, overall }
+
+// sessions back from the latest close: a week is 5 trading days, a month about 21
+const _sessions = {HoldingPeriod.week: 5, HoldingPeriod.month: 21};
+
+/// A holding's change over [p] as a fraction (0.01 = 1%), or null when the data does not reach back that far.
+/// Today and Overall are the server's own figures; 1W and 1M come from the trend line's daily closes.
+double? periodChange(Json h, HoldingPeriod p) {
+  switch (p) {
+    case HoldingPeriod.today:
+      return numAt(h, 'day_change_pct')?.toDouble();
+    case HoldingPeriod.overall:
+      return numAt(h, 'pl_pct')?.toDouble();
+    case HoldingPeriod.week:
+    case HoldingPeriod.month:
+      final t = numsAt(h, 'trend');
+      final back = _sessions[p]!;
+      if (t.length <= back) return null;
+      final then = t[t.length - 1 - back].toDouble();
+      return then <= 0 ? null : t.last / then - 1;
+  }
+}
+
+/// The part of the trend line that belongs to [p] (the whole line for Today and Overall).
+List<double> periodTrend(Json h, HoldingPeriod p) {
+  final t = numsAt(h, 'trend');
+  final back = _sessions[p];
+  return back == null || t.length <= back + 1
+      ? t
+      : t.sublist(t.length - 1 - back);
+}
+
+/// What was put in and what it has made, summed over the holdings that have the figures. Null when none do.
+({double? invested, double? pl}) returnsOf(List<Json> holdings) {
+  double? invested, pl;
+  for (final h in holdings) {
+    final i = investedOf(h);
+    if (i != null) invested = (invested ?? 0) + i;
+    final g = numAt(h, 'pl')?.toDouble();
+    if (g != null) pl = (pl ?? 0) + g;
+  }
+  return (invested: invested, pl: pl);
+}
+
+/// Quantity times average price, or null when either is missing.
+double? investedOf(Json h) {
+  final q = numAt(h, 'qty'), a = numAt(h, 'avg_price');
+  return q == null || a == null ? null : (q * a).toDouble();
+}
+
+/// Does the holding's symbol or name contain [query] (ignoring case)? An empty query matches everything.
+bool matchesQuery(Json h, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return true;
+  return (strAt(h, 'symbol') ?? '').toLowerCase().contains(q) ||
+      (strAt(h, 'name') ?? '').toLowerCase().contains(q);
+}
 
 int _numDesc(num? a, num? b) {
   if (a == null && b == null) return 0;
   if (a == null) return 1; // a missing figure always sorts last
   if (b == null) return -1;
   return b.compareTo(a);
+}
+
+int _numAsc(num? a, num? b) {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return a.compareTo(b);
 }
 
 int _text(String? a, String? b) {
@@ -134,6 +200,13 @@ List<Json> sortHoldings(List<Json> holdings, HoldingSort sort) {
         numAt(y, 'day_change_pct'),
       ),
       HoldingSort.name => _text(strAt(x, 'symbol'), strAt(y, 'symbol')),
+      // the biggest rupee fall today first
+      HoldingSort.loss => _numAsc(
+        numAt(x, 'day_change'),
+        numAt(y, 'day_change'),
+      ),
+      HoldingSort.returns => _numDesc(numAt(x, 'pl_pct'), numAt(y, 'pl_pct')),
+      HoldingSort.invested => _numDesc(investedOf(x), investedOf(y)),
     };
     return c != 0 ? c : a.compareTo(b);
   });

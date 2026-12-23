@@ -106,17 +106,11 @@ class _AppShellState extends State<AppShell> {
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: 12,
-                  child: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: FloatingDock(
-                        index: _i,
-                        onSelect: (i) => setState(() => _i = i),
-                        ideasCount: sv.openOffers,
-                      ),
-                    ),
+                  bottom: 0,
+                  child: FloatingDock(
+                    index: _i,
+                    onSelect: (i) => setState(() => _i = i),
+                    ideasCount: sv.openOffers,
                   ),
                 ),
               ],
@@ -129,7 +123,7 @@ class _AppShellState extends State<AppShell> {
 }
 
 /// Space the last row needs so the dock never hides it.
-const dockClearance = 116.0;
+const dockClearance = 96.0;
 
 Widget screenTitle(String s) => Padding(
   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),

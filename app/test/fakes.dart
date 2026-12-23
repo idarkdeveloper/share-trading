@@ -376,6 +376,126 @@ List<Map<String, dynamic>> sampleCandles(int n, {double start = 100}) => [
     },
 ];
 
+/// The research fields a newer server adds to a stock file (see `_stock_research` in app_views.py).
+Map<String, dynamic> sampleResearch() => {
+  'day': {'open': 161.13, 'low': 159.27, 'high': 161.49, 'volume': 14050079},
+  'week52': {'low': 90.0, 'high': 150.0},
+  'circuit': {'state': 'none', 'band': 'no band', 'lower': null, 'upper': null},
+  'fundamentals': {
+    'fund': false,
+    'market_cap_cr': 199051.0,
+    'market_cap_text': '1,99,051 Cr',
+    'roe': 0.1118,
+    'pe': 17.16,
+    'eps': 9.3,
+    'pb': 1.92,
+    'dividend_yield': 0.0247,
+    'industry_pe': 16.9,
+    'book_value': 83.18,
+    'debt_to_equity': 0.97,
+    'face_value': 1.0,
+    'operating_cash_cr': 29751.0,
+    'free_cash_cr': null,
+    'price_to_cash': 6.7,
+    'price_to_free_cash': null,
+    'cash_note': null,
+  },
+  'industry_pe_n': 18,
+  'financials': {
+    'quarterly': [
+      {
+        'label': "Jun '26",
+        'revenue_cr': 500.0,
+        'profit_cr': -20.0,
+        'revenue_change': null,
+        'profit_change': null,
+      },
+      {
+        'label': "Sep '26",
+        'revenue_cr': 550.0,
+        'profit_cr': 30.0,
+        'revenue_change': 0.1,
+        'profit_change': null,
+      },
+    ],
+    'yearly': [
+      {
+        'label': "Mar '25",
+        'revenue_cr': 132500.0,
+        'profit_cr': 13970.0,
+        'revenue_change': null,
+        'profit_change': null,
+      },
+      {
+        'label': "Mar '26",
+        'revenue_cr': 232140.0,
+        'profit_cr': 16065.0,
+        'revenue_change': 0.752,
+        'profit_change': 0.15,
+      },
+    ],
+    'growth': {
+      'revenue': {'y1': 0.752, 'cagr3': 0.216},
+      'profit': {'y1': 0.15, 'cagr3': null},
+    },
+  },
+  'about': {
+    'summary': 'Makes sample steel in several plants.',
+    'sector': 'Materials',
+    'industry': 'Steel',
+    'nse_industry': 'Metals',
+  },
+  'shareholding': {
+    'state': 'ok',
+    'quarters': [
+      {
+        'date': '30-SEP-2026',
+        'label': "Sep '26",
+        'promoters': 32.94,
+        'dii': null,
+        'public': 67.06,
+        'fii': null,
+      },
+      {
+        'date': '30-JUN-2026',
+        'label': "Jun '26",
+        'promoters': 33.5,
+        'dii': 10.0,
+        'public': 50.0,
+        'fii': 6.5,
+      },
+    ],
+  },
+  'technicals': {
+    'available': true,
+    'adx': 26.7,
+    'plus_di': 16.1,
+    'minus_di': 28.5,
+    'adx_reading': 'downtrend, strong (-DI above +DI)',
+  },
+  'source': 'Yahoo Finance',
+  'momentum': {
+    'ret_1m': -0.103,
+    'ret_3m': -0.13,
+    'ret_6m': -0.198,
+    'ret_12m': 0.02,
+    'ret_12_1': 0.051,
+    'ma200': 189.18,
+    'pct_from_52w_high': -0.263,
+    'above_200dma': false,
+    'verdict': 'weak',
+    'as_of': '2026-12-22',
+  },
+  'announcements': [
+    {
+      'at': '2026-12-18 17:52:01',
+      'category': 'Copy of Newspaper Publication',
+      'text':
+          'The company informed the Exchange about a newspaper advertisement.',
+    },
+  ],
+};
+
 Map<String, dynamic> sampleStock({
   String symbol = 'SAMPLEA',
   bool candles = true,

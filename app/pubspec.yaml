@@ -1,5 +1,5 @@
 name: app
-description: "Share Trade phone app (look only: screens, reading, pairing)."
+description: "NafaNiti phone app: strategy behind every trade (look only: screens, reading, pairing)."
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -17,6 +17,7 @@ dependencies:
   mobile_scanner: ^7.5.1
   shared_preferences: ^2.5.6
   speech_to_text: ^7.5.0
+  webview_flutter: ^4.14.1
 
 dev_dependencies:
   flutter_test:
@@ -25,6 +26,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/chart/
   fonts:
     - family: Inter
       fonts:
