@@ -90,6 +90,13 @@ def _deal(ticker="SAMPLEA", investor="Alpha Person", source="bulk", n=1):
                           transaction_date="2026-12-10", report_date="2026-12-11", size=f"{n}00", raw={"secret": "x"})
 
 
+class FakeMomentum:
+    def stats(self, symbol):
+        return {"last_close": 123.5, "as_of": "2026-12-11", "bars": 300, "ret_1m": -0.103, "ret_3m": -0.13, "ret_6m": -0.198,
+                "ret_12m": 0.02, "ret_12_1": 0.051, "ma200": 189.18, "above_200dma": False, "avg_turnover_60d": 1.0e9,
+                "pct_from_52w_high": -0.263, "verdict": "weak"}
+
+
 class FakeApp:
     """Records every public attribute the views read, so a test can prove which ones were never touched."""
 
@@ -99,9 +106,10 @@ class FakeApp:
         object.__setattr__(self, "_deals", [_deal(), _deal("SAMPLEB", "Beta Promoter", "insider", 2),
                                             _deal("SAMPLEA", "Gamma Mutual Fund", "bulk", 3)])
         object.__setattr__(self, "stock_error", None)
+        object.__setattr__(self, "ann_calls", [])
 
     def __getattribute__(self, name):
-        if not name.startswith("_") and name not in ("called", "price_calls", "stock_error"):
+        if not name.startswith("_") and name not in ("called", "price_calls", "stock_error", "ann_calls"):
             object.__getattribute__(self, "called").append(name)
         return object.__getattribute__(self, name)
 
@@ -130,8 +138,41 @@ class FakeApp:
     def stock(self, ticker, exchange="NSE"):
         if self.stock_error:
             raise self.stock_error
-        return {"ticker": ticker, "name": f"{ticker} Limited", "price": {"last": 123.5, "prev_close": 120.0},
-                "error": None}
+        return {"ticker": ticker, "name": f"{ticker} Limited", "source": "Yahoo Finance", "error": None,
+                "price": {"last": 123.5, "prev_close": 120.0, "open": 121.0, "day_low": 119.5, "day_high": 124.0,
+                          "volume": 1405079},
+                "week52": {"low": 90.0, "high": 150.0},
+                "circuit": {"state": "band", "band": "10%", "lower": 108.0, "upper": 132.0},
+                "fundamentals": {"fund": False, "market_cap_cr": 199051.0, "market_cap_text": "1,99,051 Cr", "pe": 17.16,
+                                 "pb": 1.92, "roe": 0.1118, "eps": 9.3, "dividend_yield": 0.0247, "book_value": 83.18,
+                                 "debt_to_equity": 0.97, "face_value": 1.0, "industry_pe": 16.9, "nested": {"x": 1}},
+                "industry_pe_n": 18,
+                "financials": {"quarterly": [{"end": "2026-09-30", "label": "Sep '26", "revenue_cr": 100.0,
+                                              "profit_cr": 10.0, "revenue_change": 0.05, "profit_change": None}],
+                               "yearly": [{"end": "2026-03-31", "label": "Mar '26", "revenue_cr": 400.0, "profit_cr": 40.0,
+                                           "revenue_change": 0.75, "profit_change": 0.15}],
+                               "growth": {"revenue": {"y1": 0.752, "cagr3": 0.216}, "profit": {"y1": 0.15, "cagr3": 0.012}}},
+                "about": {"summary": "Makes sample steel. See https://example.invalid/about for more.", "sector": "Materials",
+                          "industry": "Steel", "website": "https://example.invalid", "nse_industry": "Metals"},
+                "shareholding": {"state": "ok", "message": None,
+                                 "quarters": [{"date": "30-SEP-2026", "label": "Sep '26", "promoters": 32.94, "dii": None,
+                                               "public": 67.06, "fii": None}]},
+                "technicals": {"available": True, "as_of": "2026-12-11", "rsi14": 37.4, "macd": -3.3, "macd_signal": -3.61,
+                               "macd_hist": 0.31, "adx": 26.7, "plus_di": 16.1, "minus_di": 28.5,
+                               "adx_reading": "downtrend, strong", "ma50": 170.82, "ma200": 189.18},
+                "similar": [{"symbol": "PEER"}], "errors": {"band": "ConnectionError: https://x.invalid"}}
+
+    @property
+    def momentum(self):
+        return FakeMomentum()
+
+    def announcements(self, ticker, exchange="NSE"):
+        object.__getattribute__(self, "ann_calls").append(ticker)
+        if self.stock_error:
+            raise self.stock_error
+        return {"ticker": ticker, "exchange": "NSE", "error": None, "announcements": [
+            {"id": "1", "symbol": ticker, "company": "Sample", "at": "2026-12-11 17:52:01", "category": "Scheme of Arrangement",
+             "text": "Order approving the scheme. Details at https://example.invalid/file.pdf", "file": "https://example.invalid/a.pdf"}]}
 
 
 @pytest.fixture
@@ -235,7 +276,9 @@ def test_views_never_touch_groww_methods(settings, views, fake):
                  "save_settings", "snapshot", "lookup", "broker", "paper_only", "holding", "practice_broker",
                  "candles", "approvals", "set_stop", "close_position", "copy_groww", "reset", "reset_practice"}
     assert not forbidden & set(fake.called), forbidden & set(fake.called)
-    assert set(fake.called) <= {"deals", "paper_accounts", "health", "orders", "names", "stock", "prices"}
+    # momentum and announcements are read-only too (the dashboard's stock page reads the same two): the stock file carries them
+    assert set(fake.called) <= {"deals", "paper_accounts", "health", "orders", "names", "stock", "prices", "momentum",
+                                "announcements"}
 
 
 # -- mode ----------------------------------------------------------------------------------------------------------
@@ -483,6 +526,59 @@ def test_stock_without_a_price_source_keeps_what_is_known(settings, views, fake)
     doc = views.write_stock("SAMPLEA")
     assert doc["price"] is None and doc["prev_close"] is None and doc["name"] is None and doc["holding"] is None
     assert doc["error"] == "ConnectionError" and "yahoo" not in json.dumps(doc)
+
+
+def test_stock_file_carries_the_research_the_dashboard_page_shows(settings, views, fake):
+    _state(settings)
+    doc = views.write_stock("SAMPLEA")
+    assert doc["day"] == {"open": 121.0, "low": 119.5, "high": 124.0, "volume": 1405079.0}
+    assert doc["week52"] == {"low": 90.0, "high": 150.0}
+    assert doc["circuit"] == {"state": "band", "band": "10%", "lower": 108.0, "upper": 132.0}
+    f = doc["fundamentals"]
+    assert f["pe"] == 17.16 and f["market_cap_text"] == "1,99,051 Cr" and f["debt_to_equity"] == 0.97
+    assert "nested" not in f and doc["industry_pe_n"] == 18           # plain values only
+    assert doc["financials"]["yearly"][0]["revenue_cr"] == 400.0 and doc["financials"]["quarterly"][0]["label"] == "Sep '26"
+    assert doc["financials"]["growth"] == {"revenue": {"y1": 0.752, "cagr3": 0.216}, "profit": {"y1": 0.15, "cagr3": 0.012}}
+    assert doc["about"]["sector"] == "Materials" and doc["about"]["nse_industry"] == "Metals"
+    assert doc["about"]["summary"].startswith("Makes sample steel.")
+    assert doc["shareholding"]["state"] == "ok" and doc["shareholding"]["quarters"][0]["promoters"] == 32.94
+    assert doc["shareholding"]["quarters"][0]["dii"] is None       # a category the filing does not carry stays empty
+    assert doc["technicals"]["adx"] == 26.7 and doc["technicals"]["macd_hist"] == 0.31
+    assert doc["source"] == "Yahoo Finance"
+    assert doc["momentum"] == {"ret_1m": -0.103, "ret_3m": -0.13, "ret_6m": -0.198, "ret_12m": 0.02, "ret_12_1": 0.051,
+                               "ma200": 189.18, "pct_from_52w_high": -0.263, "above_200dma": False, "verdict": "weak",
+                               "as_of": "2026-12-11"}
+    assert doc["announcements"] == [{"at": "2026-12-11 17:52:01", "category": "Scheme of Arrangement",
+                                     "text": doc["announcements"][0]["text"]}]
+    assert doc["announcements"][0]["text"].startswith("Order approving the scheme.")
+
+
+def test_stock_research_never_carries_a_link_or_an_inner_error(settings, views, fake):
+    _state(settings)
+    text = json.dumps(views.write_stock("SAMPLEA"))
+    for bad in ("https://", "example.invalid", "website", ".pdf", "ConnectionError", "similar", "PEER"):
+        assert bad not in text, bad
+
+
+def test_announcements_are_asked_for_at_most_every_half_hour(settings, fake, env):
+    _state(settings)
+    clock = [NOW]
+    v = app_views.Views(settings, fake, clock=lambda: clock[0], dotenv=env)
+    v.write_stock("SAMPLEA")
+    v.write_stock("SAMPLEA")
+    assert fake.ann_calls == ["SAMPLEA"]                       # the second pass reused what was read
+    clock[0] = NOW + timedelta(seconds=app_views.ANNOUNCEMENTS_TTL_S + 1)
+    v.write_stock("SAMPLEA")
+    assert fake.ann_calls == ["SAMPLEA", "SAMPLEA"]
+
+
+def test_stock_research_is_empty_when_the_page_cannot_be_read(settings, views, fake):
+    _state(settings)
+    object.__setattr__(fake, "stock_error", ConnectionError("https://yahoo.invalid/x"))
+    doc = views.write_stock("SAMPLEA")
+    assert "fundamentals" not in doc and doc["announcements"] == []
+    assert doc["momentum"] is not None                          # the engine's own momentum does not need Yahoo's page
+    assert "yahoo" not in json.dumps(doc)
 
 
 def test_stock_files_are_written_for_held_offered_and_recommended(settings, views, fake, monkeypatch):

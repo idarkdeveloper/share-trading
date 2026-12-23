@@ -144,6 +144,47 @@ def _text(v: Any, limit: int = 300) -> str | None:
     return v[:limit] if isinstance(v, str) else None
 
 
+ANNOUNCEMENTS_TTL_S = 1800   # NSE is asked for a share's announcements at most this often, however often a pass runs
+
+
+def _rows(v: Any, limit: int) -> list[dict[str, Any]]:
+    return [_plain(r) for r in v if isinstance(r, dict)][:limit] if isinstance(v, list) else []
+
+
+def _stock_research(st: Any) -> dict[str, Any]:
+    """The research the dashboard's stock page has already fetched for this share (the day's range, valuation, results,
+    the business, who owns it, the indicators), as plain cleaned values for the phone. Read-only: it adds no request and
+    carries no link. A part the page could not read is simply empty."""
+    if not isinstance(st, dict):
+        return {}
+
+    def part(key: str) -> dict[str, Any]:
+        v = st.get(key)
+        return v if isinstance(v, dict) else {}
+    price, fin, about, sh, week = part("price"), part("financials"), part("about"), part("shareholding"), part("week52")
+    growth = fin.get("growth") if isinstance(fin.get("growth"), dict) else {}
+    n = st.get("industry_pe_n")
+    summary = about.get("summary")
+    out = _scrub_tree({
+        "day": {"open": _num(price.get("open")), "low": _num(price.get("day_low")), "high": _num(price.get("day_high")),
+                "volume": _num(price.get("volume"))},
+        "week52": {"low": _num(week.get("low")), "high": _num(week.get("high"))},
+        "circuit": _plain(part("circuit")),
+        "fundamentals": _plain(part("fundamentals")),
+        "industry_pe_n": n if isinstance(n, int) and not isinstance(n, bool) else None,
+        "financials": {"quarterly": _rows(fin.get("quarterly"), 8), "yearly": _rows(fin.get("yearly"), 8),
+                       "growth": {k: _plain(growth.get(k)) for k in ("revenue", "profit")}},
+        "about": {"summary": None, "sector": _text(about.get("sector"), 80),
+                  "industry": _text(about.get("industry"), 80), "nse_industry": _text(about.get("nse_industry"), 80)},
+        "shareholding": {"state": _text(sh.get("state"), 20), "quarters": _rows(sh.get("quarters"), 5)},
+        "technicals": _plain(part("technicals")),
+        "source": _text(st.get("source"), 60),
+    })
+    # the business description is long: cleaned like every text, but allowed its length
+    out["about"]["summary"] = _clean_text(summary, limit=2000) if isinstance(summary, str) and summary.strip() else None
+    return out
+
+
 class Views:
     """``app`` is the dashboard's ``ui.App`` (built with ``dotenv=None``) or a stand-in with the same read methods.
     ``dotenv`` is the path of the real ``.env``: it is only read, and only for the two saved flags of the badge.
@@ -166,6 +207,7 @@ class Views:
         self._lock = threading.Lock()   # guards _looked_up (and so what a pass prunes); never held while a source is read
         self._tl = threading.local()    # per thread: whether it runs a pass, and that pass's offers (api_state)
         self._mode_lock = threading.Lock()   # one writer of mode.json at a time, each reading the kill switch inside the lock
+        self._ann: dict[str, tuple[datetime, list[dict[str, Any]]]] = {}   # share -> (when read, its announcements)
 
     # -- helpers --------------------------------------------------------------------------------------------------
     def _app_dir(self) -> Path:
@@ -452,8 +494,46 @@ class Views:
         except _FAILURES:
             return []
 
+    def _momentum(self, code: str) -> dict[str, Any] | None:
+        """The engine's own momentum figures and verdict (strong / neutral / weak) for the share, or None."""
+        try:
+            m = self.app.momentum.stats(code)
+        except _FAILURES:
+            return None
+        if not isinstance(m, dict) or m.get("error"):
+            return None
+        above = m.get("above_200dma")
+        return {**{k: _num(m.get(k)) for k in ("ret_1m", "ret_3m", "ret_6m", "ret_12m", "ret_12_1", "ma200",
+                                                "pct_from_52w_high")},
+                "above_200dma": above if isinstance(above, bool) else None, "verdict": _text(m.get("verdict"), 20),
+                "as_of": _text(str(m.get("as_of") or "")[:10], 10) or None}
+
+    def _announcements(self, code: str, now: datetime | None) -> list[dict[str, Any]]:
+        """The share's latest exchange announcements (when, kind, text; no file link), read at most every
+        ANNOUNCEMENTS_TTL_S. A failed read keeps what was read before."""
+        when = now or self.clock()
+        with self._lock:
+            hit = self._ann.get(code)
+        if hit is not None and 0 <= (when - hit[0]).total_seconds() < ANNOUNCEMENTS_TTL_S:
+            return hit[1]
+        try:
+            got = self.app.announcements(code)
+            raw = got.get("announcements") if isinstance(got, dict) else None
+            rows = [{"at": _text(r.get("at"), 40), "category": _clean_text(_text(r.get("category"), 120) or ""),
+                     "text": _clean_text(_text(r.get("text"), 600) or "", limit=600)}
+                    for r in (raw if isinstance(raw, list) else []) if isinstance(r, dict)][:8]
+        except _FAILURES:
+            return hit[1] if hit is not None else []
+        with self._lock:
+            self._ann[code] = (when, rows)
+            if len(self._ann) > 400:   # look-ups of many shares must not grow this for ever
+                for old in sorted(self._ann, key=lambda k: self._ann[k][0])[:100]:
+                    del self._ann[old]
+        return rows
+
     def _stock_doc(self, code: str, now: datetime | None) -> dict[str, Any]:
         name = price = prev = error = None
+        st: Any = None
         try:
             st = self.app.stock(code)
             block = st.get("price") if isinstance(st.get("price"), dict) else {}
@@ -467,6 +547,9 @@ class Views:
         doc: dict[str, Any] = {"as_of": self._as_of(now), "symbol": code, "name": name, "price": price, "prev_close": prev,
                                "candles": self._candles(code), "holding": self._holding(code), "claude": self._claude(code),
                                "deals": self._deals_for(code), "offer": offer if isinstance(offer, str) else None}
+        doc.update(_stock_research(st))
+        doc["momentum"] = self._momentum(code)
+        doc["announcements"] = self._announcements(code, now)
         if error:
             doc["error"] = error
         return doc
