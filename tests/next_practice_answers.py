@@ -55,7 +55,7 @@ FOREIGN = "SAMPLEUS.US"   # an invented code with the engine's own US suffix: on
 GROWW_ROWS = [{"symbol": "SAMPLE-E", "name": "Sample Company E", "exchange": "NSE", "kind": "equity", "qty": 8, "sellable_qty": 8, "avg_price": 70.0, "price": 75.0},
               {"symbol": "SAMPLE-F", "name": "Sample Company F", "exchange": "NSE", "kind": "equity", "qty": 12, "sellable_qty": 12, "avg_price": 65.0, "price": 60.0},
               {"symbol": "SAMPLE-H", "name": "Sample Company H", "exchange": "NSE", "kind": "equity", "qty": 3, "sellable_qty": 3, "avg_price": 45.0, "price": None}]
-STATE_KEEP = ("now", "page", "halt", "live_orders", "settings", "connections", "account", "positions", "performance", "bands", "broker_error", "practice_tax", "copy_info",
+STATE_KEEP = ("now", "page", "halt", "live_orders", "settings", "connections", "account", "positions", "performance", "open_totals", "bands", "broker_error", "practice_tax", "copy_info",
               "limit_orders", "stop_sells", "stop_fills", "orders")
 SETTINGS_KEEP = ("market", "currency", "broker", "mode", "auto_trade", "real_orders_persisted", "auto_trade_persisted", "paper_starting_cash", "demo")
 LOOKUP_DROP = ("history", "momentum")   # a year of closes and the momentum figures: the look-up card's, not the order form's

@@ -46,13 +46,19 @@ def test_the_practice_page_names_no_sending_call_no_live_service_no_address_and_
 def test_outside_its_registration_block_the_practice_page_never_names_the_window_and_inside_it_finds_only_its_own_parts():
     block, outside = _block(_src())
     assert not re.search(r"\bwindow\b|\bdocument\b|\bIDEV\b|\bglobalThis\b|\bself\b|\brequire\b|\bmodule\b|\bnavigator\b|\blocation\b|\bhistory\b", _code(outside))
-    assert sorted(set(re.findall(r"window\.IDEV\.(\w+)", block))) == ["App", "ConfirmationDialog", "PracticeModel", "PracticePage", "PracticeService"]
-    assert 'var NEEDED = ["App", "PracticeService", "PracticeModel", "ConfirmationDialog", "Section", "MetricCard", "Format"];' in block
+    # (stage 9b, part 2, task 7) the block also finds the address script, for the hand-off that fills the order form
+    assert sorted(set(re.findall(r"window\.IDEV\.(\w+)", block))) == ["Address", "App", "ConfirmationDialog", "PracticeModel", "PracticePage", "PracticeService"]
+    assert 'var NEEDED = ["App", "PracticeService", "PracticeModel", "ConfirmationDialog", "Section", "MetricCard", "Format", "Address", "ToolsModel"];' in block
     assert block.count("now: function () { return Date.now(); },") == 1 and _src().count("Date.now") == 1 and "new Date" not in _src(), "the clock is handed over in one place"
     # what the page is handed from the shell: the shared practice read, the shell's view of the stop, the dialog; no function that sends and no Live read
     assert sorted(set(re.findall(r"\bApp\.(\w+)\(", block))) == ["onShellView", "practiceState", "shellView"]
     assert sorted(set(re.findall(r"parts\.Dialog\.(\w+)\(", block))) == ["cancelOpen", "open"]
-    assert sorted(set(re.findall(r"\bdeps\.(\w+)", outside))) == ["Model", "Practice", "ask", "cancelAsk", "now", "onShellView", "readPractice", "shellView"]
+    # (task 7) two more things are handed over, both about this page's own address: its text, and one way to write it with no page change. Each is one line of the block.
+    assert sorted(set(re.findall(r"\bdeps\.(\w+)", outside))) == ["Model", "Practice", "address", "ask", "cancelAsk", "now", "onShellView", "readPractice", "setAddress", "shellView"]
+    assert block.count("address: function () { return String(window.location.hash); },") == 1 and block.count("window.location") == 1
+    assert block.count('setAddress: function (params) { return parts.Address.replace("portfolio", params, window.history); }') == 1 and block.count("window.history") == 1
+    assert sorted(set(re.findall(r"parts\.Address\.(\w+)\(", block))) == ["replace"], "the address is rewritten in place (no page change), and only for the Portfolio page"
+    assert "function orders() { var made = make(); return made ? made.orders : null; }" in block, "the order path for a recommendation card is the same object make() makes"
 
 
 def test_a_request_leaves_the_practice_page_in_one_place_and_only_through_the_practice_service():
@@ -61,6 +67,14 @@ def test_a_request_leaves_the_practice_page_in_one_place_and_only_through_the_pr
     assert sorted(set(called)) == sorted(SENDS + READS), "the nine sends and the two reads, and no other call on the service (the state is the shell's shared read)"
     assert {k: called.count(k) for k in SENDS} == {"order": 2, "cancel": 1, "close": 1, "stop": 1, "sellPreview": 1, "sell": 1, "copyGroww": 2, "resetToGroww": 1, "reset": 1}, \
         "one call for each send, and a second for the two the engine may ask a second question about"
+    # (task 6) the form's order and a recommendation card's order are one path: both build their spec in orderSpec, which holds the two order calls, and hand it to send()
+    assert code.count("function orderSpec(snap, found, section, fk, after) {") == 1 and len(re.findall(r"\borderSpec\(", code)) == 3 and code.count("send(o.spec);") == 2
+    spec = code[code.index("function orderSpec("):code.index("function placeOrder()")]
+    assert spec.count("Practice.order(") == 2 and spec.count("Model.confirmOrder(built.body, found)") == 1 and spec.count("Model.confirmFilter(built.body, failure)") == 1
+    assert "var built = Model.order(snap, {lookup: found});" in spec and "var again = Model.order(snap, {lookup: found, override: true});" in spec, "the request is the model's, from a draft, both times"
+    card = code[code.index("function placeFrom(key, body) {"):code.index("function ordersView()")]
+    assert "Practice." not in card and "deps." not in card and card.count("orderSpec(") == 1 and card.count("send(") == 1, "a card's order calls nothing of its own"
+    assert 'amount: b.notional, shares: "", priceType: "market"' in card, "a card's order is a market order for the engine's own amount, and nothing else"
     for name in SENDS:   # a send is never called where it stands: it is handed to send() as the one request of a spec
         assert len(re.findall(r"call: function \(\) \{ return Practice\." + name + r"\(", code)) == called.count(name), name
     assert not re.search(r"\bPractice\s*\[", code) and code.count("deps.Practice") == 1, "the service is not looked into or passed on"
@@ -138,7 +152,10 @@ def test_the_shell_loads_the_practice_page_and_its_styles_in_order_and_portfolio
     assert at("pages/practice-model.js") < at("pages/practice.js") < at("pages/deals-model.js")
     # the Portfolio page finds the sections when it is drawn (so the order of the two files does not matter), and is the only file that does
     users = sorted(f.relative_to(NEXT).as_posix() for f in NEXT.rglob("*.js") if "PracticePage" in f.read_text(encoding="utf-8"))
-    assert users == ["pages/portfolio.js", "pages/practice.js"]
+    # (stage 9b, part 2, task 6) the AI research page asks for the order path alone (never the sections), once, in its registration, for the paper button of a card
+    assert users == ["pages/portfolio.js", "pages/practice.js", "pages/research.js"]
+    research = (NEXT / "pages" / "research.js").read_text(encoding="utf-8")
+    assert research.count("paper: function () { return I.PracticePage ? I.PracticePage.orders() : null; }") == 1 and research.count("PracticePage") == 2 and "PracticePage.make" not in research
     pf = PORTFOLIO.read_text(encoding="utf-8")
     assert pf.count("account: function () { return I.App.account(); }, practice: function () { return I.PracticePage ? I.PracticePage.make() : null; }") == 1 and pf.count("PracticePage") == 2
     assert pf.count('practiceView = typeof deps.account === "function" && deps.account() === PRACTICE;') == 1 and pf.count("if (practiceView) return renderPractice(el);") == 1
@@ -148,3 +165,33 @@ def test_the_shell_loads_the_practice_page_and_its_styles_in_order_and_portfolio
     assert app.count('portfolio: "mixed"') == 1 and len(re.findall(r': "mixed"', app)) == 4 and re.findall(r'\{id: "(\w+)", label: ', app) == ["overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health", "gallery"], \
         "four mixed pages since task 7 (Overview, Portfolio, Deals and orders, AI research), and still eight destinations (and the hidden gallery)"
     assert "PracticePage" not in app
+
+
+# ---- stage 9b, part 2: the hand-off that fills the order form (task 7) and the order path a recommendation card uses (task 6) ----------------
+def test_a_hand_off_is_read_once_through_the_tools_model_and_can_only_fill_the_form():
+    code = _code(_src())
+    assert code.count("function takeHandoff() {") == 1 and len(re.findall(r"\btakeHandoff\(", code)) == 2, "read in one place, when the sections are drawn"
+    assert code.count("var handed = takeHandoff();\n      fillFrom(handed);") == 1 and len(re.findall(r"\bfillFrom\(", code)) == 2
+    take = code[code.index("function takeHandoff() {"):code.index("function fillFrom(h) {")]
+    fill = code[code.index("function fillFrom(h) {"):code.index("function start(changed) {")]
+    assert code.count("deps.address(") == 1 and code.count("deps.setAddress(") == 1 and "deps.address()" in take and "deps.setAddress(rest)" in take
+    assert 'var HANDOFF_KEYS = ["buy", "sell", "shares"];' in code and take.count("HANDOFF_KEYS") == 1, "exactly the three parameters leave the address; every other one is written back"
+    assert "return Tools.readHandoff(params);" in take and code.count("Tools.readHandoff(") == 1, "what may be filled is the tools model's rule, not this file's"
+    # filling touches the draft and the note and nothing else: no request, no look-up, no size, no send, no press
+    for banned in ("Practice.", "send(", "lookUp(", "suggestSize(", "placeOrder(", "reload(", "press(", "deps.ask"):
+        assert banned not in take and banned not in fill, banned
+    assert sorted(set(re.findall(r"\bdraft\.(\w+) =", fill))) == ["mode", "side", "size", "symbol"] and "filled = note;" in fill and "Tools.filledNote(h)" in fill
+    assert "esc(filled)" in code and 'role="status" data-pr-filled' in code, "the note is escaped and announced"
+    css = CSS.read_text(encoding="utf-8")
+    assert ".pr-filled {" in css and ".pr-filled:empty { display: none; }" in css
+
+
+def test_the_order_path_without_sections_is_the_same_object_and_draws_nothing_of_its_own():
+    code = _code(_src())
+    assert code.count("return {render: render, leave: teardown, orders: {start: start, stop: teardown, place: placeFrom, view: ordersView}};") == 1
+    start = code[code.index("function start(changed) {"):code.index("function render(el) {")]
+    assert "teardown();" in start and "root = null;" in start and "innerHTML" not in start and "addEventListener" not in start, "no markup and no listener: the page that uses it draws"
+    assert "mark.subs.push(me);" in start, "it follows the same mark as the sections, so one practice request is out at a time across both"
+    assert code.count("if (outside !== null) {") == 1 and "outside = null" in code[code.index("function teardown() {"):code.index("function takeHandoff() {")], "leaving ends it"
+    view = code[code.index("function ordersView() {"):code.index("function closePosition(sym) {")]
+    assert 'off: off("order")' in view and "stopped: stopped()" in view and "locked: locked()" in view, "what the card's button may do is this file's own rule (stopped, one at a time)"

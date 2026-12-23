@@ -981,12 +981,15 @@ class App:
         try:
             resolved = self.broker  # resolved once: in live mode this can fail (e.g. Groww refusing a token)
             acct = resolved.account().to_dict()
-            positions = [p.to_dict() for p in resolved.positions()]
+            held = resolved.positions()
+            positions = [p.to_dict() for p in held]
+            # the practice account's totals, from the positions just read (no price is read a second time for them)
+            open_totals = resolved.open_totals(held) if isinstance(resolved, LocalPaperBroker) else None
             broker = resolved
             broker_error = None
         except Exception as e:  # noqa: BLE001
             broker = self._broker  # whatever exists already, else None
-            acct, positions, broker_error = None, [], str(e)
+            acct, positions, broker_error, open_totals = None, [], str(e), None
         perf = broker.performance() if isinstance(broker, LocalPaperBroker) else None
         since = broker.created_at if isinstance(broker, LocalPaperBroker) else None
         # the practice account and a real account keep separate curves; no broker at all: the real one's
@@ -1089,7 +1092,7 @@ class App:
                 "data": s.data_source,
                 "prices": "groww" if s.use_groww else "yahoo",
             },
-            "account": acct, "positions": positions, "performance": perf,
+            "account": acct, "positions": positions, "performance": perf, "open_totals": open_totals,
             "bands": self._bands_for([p["symbol"] for p in positions]),
             "broker_error": broker_error, "deals": deals, "deals_error": self._deals_error,
             "recommendations": recs, "runs": list(reversed(st.data["runs"][-60:])),   # the page folds the quiet checks into one line per stretch

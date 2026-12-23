@@ -714,6 +714,22 @@ class LocalPaperBroker:
     def credits(self) -> list[dict[str, Any]]:
         return list(self._state.get("credits", []))
 
+    def open_totals(self, positions: list[Position] | None = None) -> dict[str, Any]:
+        """What the open positions cost, what they are worth and the profit or loss on them, for the page (which adds
+        nothing up itself). Pass the positions already read to price nothing a second time. A position with no current
+        price makes the value, the profit or loss and its percentage None: never a part-sum shown as the total;
+        ``unpriced`` says how many. Shares copied in from Groww count at their average entry price like any other."""
+        held = self.positions() if positions is None else positions
+        priced = [p for p in held if p.current_price is not None]
+        invested = round(sum(p.qty * p.avg_entry_price for p in held), 2)
+        value = open_pnl = open_pnl_pct = None
+        if len(priced) == len(held):
+            value = round(sum(p.qty * (p.current_price or 0.0) for p in priced), 2)
+            open_pnl = round(value - invested, 2)
+            open_pnl_pct = round(open_pnl / invested * 100, 2) if invested and held else None
+        return {"positions": len(held), "priced": len(priced), "unpriced": len(held) - len(priced),
+                "invested": invested, "value": value, "open_pnl": open_pnl, "open_pnl_pct": open_pnl_pct}
+
     def performance(self) -> dict[str, Any]:
         acct = self.account()
         start = self._state["starting_cash"]

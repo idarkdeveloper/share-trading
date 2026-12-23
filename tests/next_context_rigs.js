@@ -56,7 +56,8 @@ function dealsRig(nextDir, apName, extra) {
   return Object.assign(b, {deps, shell, page: require(path.join(nextDir, "pages", "deals.js")).create(deps)});
 }
 
-// The AI research page. kind: "full" (recommendations, a track record, runs) or "empty".
+// The AI research page. kind: "full" (recommendations, a track record, runs) or "empty". With nothing in `extra` the page is handed no way to send, no tools and no
+// hand-off links, so its markup is what the baseline holds; extra.researchMore adds methods to the fake research service (the part 2 harness hands in the real ones).
 function researchRig(nextDir, kind, extra) {
   const b = base(nextDir), R = fx("research"), STOCK = fx("research-stock");
   const lookups = {"SAMPLE-A": "lookup", "SAMPLE-B": "lookup_unpriced", "SAMPLE-C": "lookup_band"};
@@ -66,6 +67,7 @@ function researchRig(nextDir, kind, extra) {
     lookup: (t) => { b.calls.push("lookup " + t); return answerOf(STOCK[lookups[String(t).toUpperCase()] || "lookup"]); },
     stock: b.give("stock", () => STOCK.stock), candles: b.give("candles", () => STOCK.candles["6M"]), news: b.give("news", () => STOCK.news), announcements: b.give("announcements", () => STOCK.announcements)};
   const Deals = {insiderFor: b.give("insider", () => STOCK.insider_for), fundsFor: b.give("funds", () => STOCK.funds_for)};
+  if (extra && extra.researchMore) Object.assign(Research, extra.researchMore);   // (stage 9b, part 2) the two sends and the two tool reads, when a check hands them in
   b.dom.win.location.hash = "#research";
   const deps = Object.assign({}, b.common, {Market, Research, Deals, Model: require(path.join(nextDir, "pages", "research-model.js")), Address: require(path.join(nextDir, "state", "address.js")),
     Drawer: {open: () => { b.calls.push("drawer"); return {close() {}}; }}, Chart: {mount: () => ({update() {}, destroy() {}})},

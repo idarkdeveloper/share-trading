@@ -17,6 +17,10 @@
 //  - while Practice is the account shown (deps.account() says "practice") the look-up is read from the practice side (deps.practiceLookup), never from the Live address, so
 //    "The practice account holds …" on the card is the practice account's own holding. That read takes a stock code only: other text is not sent anywhere, and the page says so.
 //    With no practice look-up handed in, nothing is looked up at all (the Live one is never used in its place). The drawer's parts are market data, the same in both accounts.
+//  - stage 9b, part 2 (only when the tools model is handed in as deps.Tools): the look-up card and the drawer carry two plain links, Practice buy and Practice sell. Each is an
+//    address of this shell that the tools model builds (the practice order form with the stock filled in): pressing one changes the page and sends nothing, and from the Live
+//    view it switches to Practice in the open. A stock code the model refuses gets no link. The card also carries Position size, which only fills the size tool's box (the
+//    research page wires it), and the drawer says in its last line that it only reads and what the two links do.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -49,8 +53,20 @@
       rows.map(function (r) { return "<tr>" + r.map(function (c, i) { return "<td" + (head[i][1] ? ' data-align="' + head[i][1] + '"' : "") + ">" + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
   }
 
+  // ---- the hand-off links (stage 9b, part 2) ------------------------------------------------------------------------------------------
+  // Two links to the practice order form with this stock filled in, or "" when the tools model is not handed in or refuses the stock code. Nothing is sent by a link.
+  function handoffLinks(Tools, sym) {
+    if (!Tools || typeof Tools.handoff !== "function") return "";
+    var code = typeof Tools.symbol === "function" ? Tools.symbol(sym) : null, buy = Tools.handoff("buy", code), sell = Tools.handoff("sell", code);
+    if (typeof buy !== "string" || typeof sell !== "string") return "";
+    return '<a class="rs-link" data-handoff="buy" href="' + F.esc(buy) + '">' + esc(Tools.PRACTICE_BUY) + '</a><a class="rs-link" data-handoff="sell" href="' + F.esc(sell) + '">' + esc(Tools.PRACTICE_SELL) + "</a>";
+  }
+
   // ---- the look-up card ---------------------------------------------------------------------------------------------------------
-  function cardHtml(m) {
+  function cardHtml(m, Tools) {
+    var links = handoffLinks(Tools, m.symbol);
+    var code = Tools && typeof Tools.symbol === "function" ? Tools.symbol(m.symbol) : null;   // the size tool takes a stock code in the engine's pattern: no button for anything else
+    var more = (typeof code === "string" ? '<button type="button" class="ov-button" data-size-for="' + F.esc(code) + '">Position size</button>' : "") + links;
     var f = m.filters, flags = f.known ? (f.flags.length ? f.flags.map(esc).join(", ") : "None") : F.NA;
     return '<article class="rs-stock-card" data-symbol-card="' + F.esc(m.symbol) + '"><h3>' + esc(m.name) + ' <span class="rs-sym">' + esc(m.symbol) + "</span></h3>" +
       (m.matched ? '<p class="rs-note">Matched from "' + esc(m.matched) + '".</p>' : "") +
@@ -60,7 +76,8 @@
       (f.known && f.reasons.length ? '<ul class="rs-reasons">' + f.reasons.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + "</ul>" : "") +
       (f.note ? '<p class="rs-note">' + esc(f.note) + "</p>" : "") +
       (m.held ? '<p class="rs-held">' + esc(m.held) + "</p>" : "") + (m.grow ? '<p class="rs-note">' + esc(m.grow) + "</p>" : "") +
-      '<div class="rs-actions"><button type="button" class="ov-button" data-action="open-stock" data-symbol="' + F.esc(m.symbol) + '">Open stock page</button></div></article>';
+      '<div class="rs-actions"><button type="button" class="ov-button" data-action="open-stock" data-symbol="' + F.esc(m.symbol) + '">Open stock page</button>' + more + "</div>" +
+      (links ? '<p class="rs-note" data-handoff-note>' + esc(Tools.HANDOFF_NOTE) + "</p>" : "") + "</article>";
   }
 
   function create(env) {
@@ -110,7 +127,7 @@
       else if (c.note) html = '<p class="rs-note" role="status">' + F.esc(c.note) + "</p>";
       else {
         var m = Stock.card(c.res, stateRes, now());
-        html = m.state === "ready" ? cardHtml(m) : '<p class="section-error">Could not load this. Try again.</p><button type="button" class="section-retry" data-retry="rs-lookup">Try again</button>';
+        html = m.state === "ready" ? cardHtml(m, deps.Tools) : '<p class="section-error">Could not load this. Try again.</p><button type="button" class="section-retry" data-retry="rs-lookup">Try again</button>';
       }
       env.put("rs-card", html);
       var b = el('button[data-action="lookup"]'); if (b) b.disabled = lk.busy;
@@ -176,7 +193,11 @@
     // ---- the drawer ------------------------------------------------------------------------------------------------------------
     function dslot(name) { return dr && dr.root ? dr.root.querySelector('[data-slot="' + name + '"]') : null; }
     function dput(name, html) { var s = dslot(name); if (!s || dr.html[name] === html) return; dr.html[name] = html; s.innerHTML = html; }
-    function drawerHtml() { return '<div data-drawer-root><p class="rs-note" data-slot="st-read"></p>' + ORDER.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + "</div>"; }
+    function drawerHtml(sym) {
+      var links = handoffLinks(deps.Tools, sym);
+      return '<div data-drawer-root><p class="rs-note" data-slot="st-read"></p>' + (links ? '<div class="rs-actions" data-drawer-links>' + links + "</div>" : "") +
+        ORDER.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + (deps.Tools ? '<p class="rs-note" data-drawer-foot>' + esc(links ? deps.Tools.DRAWER_NOTE : "This panel only reads.") + "</p>" : "") + "</div>";
+    }
     function newsAsk() { return section("st-news", {state: "ready", body: '<p class="rs-note">' + F.esc(NEWS_LINE) + '</p><div class="rs-actions"><button type="button" class="ov-button" data-action="show-news">Show news</button></div>'}); }
 
     function bodyFor(id, m) {
@@ -284,7 +305,7 @@
       d.bad = typeof Research.validSymbol === "function" && Research.validSymbol(text) !== true;   // one the services would refuse: plain text, one message, nothing sent
       Object.keys(PARTS).forEach(function (p) { d.seq[p] = 0; d.loaders[p] = deps.Loader.create(); });
       dr = d;
-      d.handle = deps.Drawer.open({title: text, html: d.bad ? '<div data-drawer-root><p class="section-error">' + F.esc(BAD_SYMBOL) + "</p></div>" : drawerHtml(), className: "rs-drawer", onClose: function () { finishClose(d); }});
+      d.handle = deps.Drawer.open({title: text, html: d.bad ? '<div data-drawer-root><p class="section-error">' + F.esc(BAD_SYMBOL) + "</p></div>" : drawerHtml(text), className: "rs-drawer", onClose: function () { finishClose(d); }});
       d.root = deps.doc.querySelector("[data-drawer-root]");
       if (!d.root) { closeDrawer(true); return; }
       if (!fromAddress) { try { deps.Address.replace("research", {stock: text}, deps.history); } catch (e) { /* no history */ } }

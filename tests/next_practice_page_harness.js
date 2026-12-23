@@ -165,17 +165,51 @@ check("drawing the sections asks for the practice account's state once, and for 
     ["Practice account", "Practice positions", "Place a paper order", "Waiting orders", "Sold by stop-loss", "Practice account actions"]);
   await settle(); await new Promise((res) => setTimeout(res, 30)); assert.strictEqual(r.calls.length, 1, "and nothing follows by itself");
 });
-check("stats: only the figures the engine supplies are shown (account total, cash, since start, the tax line); no tile says Not available", async () => {
+check("stats: the figures the engine supplies are shown (account total, cash, since start, the three totals of the open positions, the tax line)", async () => {
   const r = await mk().open(), s = r.sec("pr-stats");
   const tiles = s.querySelectorAll(".metric").map((t) => [t.querySelector(".metric-label").textContent, t.querySelector(".metric-value").textContent]);
-  assert.deepStrictEqual(tiles, [["Account total", "₹1,02,204.77"], ["Cash", "₹94,505.77"], ["Since start", "▲ +₹884.77 (▲ +0.87%)"]]);
-  assert.ok(!/Invested|Value now|Not available|sends no total/.test(s.textContent), s.textContent);
+  assert.deepStrictEqual(tiles, [["Account total", "₹1,02,204.77"], ["Cash", "₹94,505.77"], ["Since start", "▲ +₹884.77 (▲ +0.87%)"],
+    ["Invested", "₹6,784"], ["Value now", "₹7,699"], ["Open profit or loss", "▲ +₹915 (▲ +13.49%)"]]);
+  const ot = STATES.full.open_totals;   // each one field of the engine's open_totals, through Format
+  assert.deepStrictEqual(tiles.slice(3).map((t) => t[1]), [Format.inr(ot.invested), Format.inr(ot.value), Format.signed(ot.open_pnl, "inr").text + " (" + Format.signed(ot.open_pnl_pct, "percent").text + ")"]);
+  const all = s.querySelectorAll(".metric");
+  assert.deepStrictEqual(all.map((t) => t.getAttribute("data-tone")), ["none", "none", "profit", "none", "none", "profit"], "the open profit or loss has the tone of Since start");
+  assert.deepStrictEqual(all.slice(3).map((t) => t.querySelector(".metric-sub").textContent), ["Practice money", "Practice money", "Practice money"]);
+  assert.ok(!/Not available|sends no total|no price/.test(s.textContent), s.textContent);
   const v = M.portfolio({ok: true, data: clone(STATES.full)}, NOW);
   assert.ok(s.textContent.includes(v.tax.title + " (" + v.tax.year + "): " + v.tax.text)); assert.ok(s.textContent.includes(STATES.full.practice_tax.disclaimer));
   assert.ok(s.textContent.includes("As of 11:00 IST · " + SENTENCE));
   // an account whose figures are missing shows no made-up tile
-  const st = clone(STATES.full); st.account = {cash: null, equity: null}; st.performance = {};
+  const st = clone(STATES.full); st.account = {cash: null, equity: null}; st.performance = {}; delete st.open_totals;
   const q = await mk({state: st}).open(); assert.strictEqual(q.sec("pr-stats").querySelectorAll(".metric").length, 0); assert.ok(q.sec("pr-stats").textContent.includes("The engine sent no account figures."));
+});
+check("stats: a total the engine does not have reads Not available with its reason; an older engine that sends no totals gets no tile for them; a loss is marked as one", async () => {
+  const tilesOf = (r) => r.sec("pr-stats").querySelectorAll(".metric").map((t) => [t.querySelector(".metric-label").textContent, t.querySelector(".metric-value").textContent, t.querySelector(".metric-sub").textContent, t.getAttribute("data-tone")]);
+  // one position has no price: the engine sends the invested total and None for the other two, with its count
+  const st = clone(STATES.full); st.positions[1].current_price = null; st.positions[1].market_value = null; st.positions[1].unrealized_pl = null;
+  st.open_totals = {positions: 5, priced: 4, unpriced: 1, invested: 6784, value: null, open_pnl: null, open_pnl_pct: null};
+  const r = await mk({state: st}).open();
+  assert.deepStrictEqual(tilesOf(r).slice(3), [["Invested", "₹6,784", "Practice money", "none"], ["Value now", "Not available", "1 of 5 positions has no price", "none"],
+    ["Open profit or loss", "Not available", "1 of 5 positions has no price", "none"]]);
+  assert.ok(!/7,699|915|13\.49|NaN|undefined|null/.test(r.sec("pr-stats").textContent), "no part-sum and no stale figure");
+  // the key is absent (an older engine) or null (the engine made none): the three tiles are left out, nothing says Not available, and the rest stays
+  for (const set of [(d) => { delete d.open_totals; }, (d) => { d.open_totals = null; }]) {
+    const old = clone(STATES.full); set(old); const o = await mk({state: old}).open();
+    assert.deepStrictEqual(tilesOf(o).map((t) => t[0]), ["Account total", "Cash", "Since start"]);
+    assert.ok(!/Invested|Value now|Open profit|Not available|sends no total|6,784|7,699/.test(o.sec("pr-stats").textContent), o.sec("pr-stats").textContent);
+  }
+  // the totals without the account's own figures are still shown, and the page does not say it has none
+  const only = clone(STATES.full); only.account = {cash: null, equity: null}; only.performance = {};
+  const p = await mk({state: only}).open(); assert.deepStrictEqual(tilesOf(p).map((t) => t[0]), ["Invested", "Value now", "Open profit or loss"]); assert.ok(!p.sec("pr-stats").textContent.includes("The engine sent no account figures."));
+  // a loss, as the engine built it (the stopped account), and an empty account
+  const h = await mk({state: clone(STATES.halted)}).open(), ht = STATES.halted.open_totals;
+  assert.deepStrictEqual(tilesOf(h)[5], ["Open profit or loss", Format.signed(ht.open_pnl, "inr").text + " (" + Format.signed(ht.open_pnl_pct, "percent").text + ")", "Practice money", "loss"]);
+  const e = await mk({state: clone(STATES.empty)}).open();
+  assert.deepStrictEqual(tilesOf(e).slice(3).map((t) => [t[0], t[1]]), [["Invested", "₹0"], ["Value now", "₹0"], ["Open profit or loss", "₹0"]]);
+  // hostile text where a figure belongs is never drawn as markup or as a figure
+  const bad = clone(STATES.full); bad.open_totals = {positions: 5, priced: 5, unpriced: "<img src=x onerror=alert(1)>", invested: "<b>1</b>", value: "<script>", open_pnl: {}, open_pnl_pct: "9"};
+  const b = await mk({state: bad}).open(); assert.deepStrictEqual(tilesOf(b).slice(3).map((t) => [t[1], t[2]]), [["Not available", M.NO_FIGURE], ["Not available", M.NO_FIGURE], ["Not available", M.NO_FIGURE]]);
+  assert.strictEqual(b.sec("pr-stats").querySelectorAll("img, script, b").length, 0);
 });
 check("positions: the engine's figures, the stop in words, the marks for a copied holding and one held over a year, and three actions on a row; no invested column", async () => {
   const r = await mk().open(), s = r.sec("pr-positions");
@@ -505,7 +539,7 @@ check("an answer that does not arrive reads Not known: check the practice portfo
   assert.strictEqual(d.result("pr-account"), "Not known: check the practice portfolio"); assert.ok(d.sec("pr-stats").textContent.includes("Could not load this. Try again."));
   assert.deepStrictEqual(d.sec("pr-stats").querySelectorAll("button").map((b) => b.textContent), ["Read the practice account again"]);
   d.st.status = 200; d.click("reload"); await settle();
-  assert.strictEqual(d.sent().length, 1, "reading again sends nothing"); assert.strictEqual(d.reads(), 3); assert.strictEqual(d.sec("pr-stats").querySelectorAll(".metric").length, 3);
+  assert.strictEqual(d.sent().length, 1, "reading again sends nothing"); assert.strictEqual(d.reads(), 3); assert.strictEqual(d.sec("pr-stats").querySelectorAll(".metric").length, 6);
 });
 check("a refusal is shown in the engine's own words, unchanged, and the account is read again", async () => {
   for (const [key, d] of [["order_band", {symbol: "SAMPLE-H", size: "500"}], ["order_sell_not_held", {symbol: "SAMPLE-A", side: "sell", mode: "shares", size: "1"}], ["order_no_cash", {symbol: "SAMPLE-A", size: "500"}],
@@ -738,7 +772,7 @@ check("the shell: Portfolio is the one destination that draws the practice accou
   assert.strictEqual(App.PRACTICE_VIEWS.portfolio, "mixed"); assert.strictEqual(App.practiceNotice("portfolio", "practice"), "");
   assert.deepStrictEqual(Object.keys(App.PRACTICE_VIEWS).filter((k) => App.PRACTICE_VIEWS[k] === "mixed"), ["overview", "portfolio", "deals", "research"], "task 7: the pages that draw practice figures and mark their own Live-only sections");
   assert.strictEqual(App.DESTINATIONS.length, 8); assert.ok(!App.DESTINATIONS.some((d) => /practice/i.test(d.id)));
-  assert.deepStrictEqual(Object.keys(Page).sort(), ["SLOTS", "create", "make"]); assert.strictEqual(Page.make(), null, "outside a browser nothing is made");
+  assert.deepStrictEqual(Object.keys(Page).sort(), ["SLOTS", "create", "make", "orders"]); assert.strictEqual(Page.make(), null, "outside a browser nothing is made"); assert.strictEqual(Page.orders(), null, "nor its order path");
 });
 
 // ==== last: every request of every check above =======================================================================================================================================

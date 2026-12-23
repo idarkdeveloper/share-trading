@@ -92,3 +92,96 @@ def test_state_and_paper_broker_saves_are_atomic(tmp_path, monkeypatch):
     # a reader never sees a half-written file: the old content is intact and valid
     assert {p.name: p.read_text() for p in tmp_path.iterdir() if not p.name.endswith(".tmp")} == before
     assert json.loads((tmp_path / "state.json").read_text())["runs"] == []
+
+
+# ---- open_totals: what the open positions cost and are worth, for the page (which adds nothing up itself) ----
+def _priced_broker(tmp_path, prices, calls=None):
+    def price(sym):
+        if calls is not None:
+            calls.append(sym)
+        if prices.get(sym) is None:
+            raise LookupError(sym)
+        return prices[sym]
+    return LocalPaperBroker(tmp_path / "pb.json", starting_cash=100_000, price_fn=price, currency="INR", whole_shares=True)
+
+
+def test_open_totals_with_no_positions(tmp_path):
+    b = _priced_broker(tmp_path, {})
+    assert b.open_totals() == {"positions": 0, "priced": 0, "unpriced": 0, "invested": 0, "value": 0, "open_pnl": 0,
+                               "open_pnl_pct": None}
+
+
+def test_open_totals_all_priced_matches_the_positions(tmp_path):
+    prices = {"SAMPLEA": 100.0, "SAMPLEB": 250.0}
+    b = _priced_broker(tmp_path, prices)
+    b.submit_order("SAMPLEA", "buy", qty=10)
+    b.submit_order("SAMPLEB", "buy", qty=4)
+    prices.update(SAMPLEA=110.0, SAMPLEB=240.0)
+    t = b.open_totals()
+    assert t == {"positions": 2, "priced": 2, "unpriced": 0, "invested": 2000.0, "value": 2060.0, "open_pnl": 60.0,
+                 "open_pnl_pct": 3.0}
+    # the same sums the positions themselves give
+    ps = b.positions()
+    assert t["invested"] == round(sum(p.qty * p.avg_entry_price for p in ps), 2)
+    assert t["value"] == round(sum(p.market_value for p in ps), 2)
+    assert t["open_pnl"] == round(sum(p.unrealized_pl for p in ps), 2)
+
+
+def test_open_totals_a_loss_is_negative(tmp_path):
+    prices = {"SAMPLEA": 100.0}
+    b = _priced_broker(tmp_path, prices)
+    b.submit_order("SAMPLEA", "buy", qty=10)
+    prices["SAMPLEA"] = 87.5
+    t = b.open_totals()
+    assert (t["value"], t["open_pnl"], t["open_pnl_pct"]) == (875.0, -125.0, -12.5)
+
+
+def test_open_totals_one_unpriced_position_gives_no_part_sum(tmp_path):
+    prices = {"SAMPLEA": 100.0, "SAMPLEB": 250.0}
+    b = _priced_broker(tmp_path, prices)
+    b.submit_order("SAMPLEA", "buy", qty=10)
+    b.submit_order("SAMPLEB", "buy", qty=4)
+    prices["SAMPLEB"] = None   # no price can be read for it now,
+    del b._state["prices"]["SAMPLEB"]   # and none was kept from before (the broker falls back to the last one it saw)
+    assert [p.current_price for p in b.positions()] == [100.0, None]
+    t = b.open_totals()
+    assert t == {"positions": 2, "priced": 1, "unpriced": 1, "invested": 2000.0, "value": None, "open_pnl": None,
+                 "open_pnl_pct": None}
+
+
+def test_open_totals_rounds_to_paise(tmp_path):
+    prices = {"SAMPLEA": 33.333, "SAMPLEB": 10.005}
+    b = _priced_broker(tmp_path, prices)
+    b.submit_order("SAMPLEA", "buy", qty=3)
+    b.submit_order("SAMPLEB", "buy", qty=7)
+    prices.update(SAMPLEA=34.4449, SAMPLEB=10.1111)
+    t = b.open_totals()
+    assert t["invested"] == round(3 * 33.333 + 7 * 10.005, 2) == 170.03
+    assert t["value"] == round(3 * 34.4449 + 7 * 10.1111, 2) == 174.11
+    assert t["open_pnl"] == 4.08 and t["open_pnl_pct"] == 2.4
+    for k in ("invested", "value", "open_pnl", "open_pnl_pct"):
+        assert round(t[k], 2) == t[k]
+
+
+def test_open_totals_counts_copied_holdings_at_their_average_entry(tmp_path):
+    prices = {"SAMPLEA": 100.0, "SAMPLEC": 300.0}
+    b = _priced_broker(tmp_path, prices)
+    b.submit_order("SAMPLEA", "buy", qty=10)
+    b.copy_in([{"symbol": "SAMPLEC", "qty": 5, "avg_price": 200.0, "price": 290.0}])
+    t = b.open_totals()
+    # the copied shares cost 5 x 200 (their average entry), not their value when copied
+    assert t == {"positions": 2, "priced": 2, "unpriced": 0, "invested": 2000.0, "value": 2500.0, "open_pnl": 500.0,
+                 "open_pnl_pct": 25.0}
+
+
+def test_open_totals_reads_no_price_when_given_the_positions(tmp_path):
+    calls = []
+    b = _priced_broker(tmp_path, {"SAMPLEA": 100.0, "SAMPLEB": 250.0}, calls)
+    b.submit_order("SAMPLEA", "buy", qty=10)
+    b.submit_order("SAMPLEB", "buy", qty=4)
+    held = b.positions()
+    del calls[:]
+    before = (tmp_path / "pb.json").read_bytes()
+    assert b.open_totals(held)["value"] == 2000.0
+    assert calls == [] and (tmp_path / "pb.json").read_bytes() == before   # no price read, nothing written
+    assert b.open_totals() == b.open_totals(held) and sorted(calls) == ["SAMPLEA", "SAMPLEB"]   # by itself: one read each
