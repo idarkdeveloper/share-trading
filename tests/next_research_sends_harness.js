@@ -596,6 +596,44 @@ check("cost: one read per press; every charge the engine sends is a row, in its 
 });
 
 // ==== the whole of it =======================================================================================================================================
+// ==== stage 9b, part 3: the address "#research?size=SYM" (the search dialog's second step, and an answer to "size of ...") ================================================================
+check("size from the address: '#research?size=SYM' fills the size box once, leaves the address at once, puts the focus on 'Work out size' and asks nothing; a bad code fills nothing", async () => {
+  for (const account of ["live", "practice"]) {
+    const r = rig({account});
+    r.dom.win.location.hash = account === "practice" ? "#research?account=practice&size=SAMPLE-A" : "#research?size=SAMPLE-A";
+    Address.keep(account === "practice" ? {account: "practice"} : null);   // as the shell does at every page change
+    await r.open();
+    assert.strictEqual(r.box("size-input").value, "SAMPLE-A", account);
+    assert.deepStrictEqual(r.dom.history.replaced.slice(-1), [account === "practice" ? "#research?account=practice" : "#research"], "the parameter left the address, with no new history entry; the account stayed");
+    assert.strictEqual(r.http.filter((c) => /\/api\/size/.test(c.url)).length, 0, "nothing is asked until the button is pressed"); assert.deepStrictEqual(r.sent(), []);
+    assert.strictEqual(r.out("rt-size-out"), "", "no result, no problem line");
+    // the shell moves the focus to the page after drawing it; the button gets it back on the next turn
+    r.dom.doc.body.focus(); r.timers.filter((t) => t.on && t.once && t.ms === 0).forEach((t) => { t.on = false; t.f(); });
+    assert.strictEqual(r.dom.doc.activeElement, r.act("size"), account);
+    // drawn again (a refresh of the page, Back and forward): the address no longer names it, so nothing is filled a second time
+    r.box("size-input").value = ""; const again = r.dom.history.replaced.length;
+    await r.page.render(r.root); await settle();
+    assert.strictEqual(r.box("size-input").value, ""); assert.strictEqual(r.dom.history.replaced.length, again);
+    // the press is still the person's: one read, on the side the view shows
+    r.box("size-input").type("SAMPLE-A"); r.act("size").click(); await settle();
+    assert.deepStrictEqual(r.http.filter((c) => /\/api\/size/.test(c.url)).map((c) => c.url), [(account === "practice" ? "/demo" : "") + "/api/size?ticker=SAMPLE-A"], account);
+    r.page.leave(); Address.keep(null);
+  }
+  // a code that is not exactly a stock code fills nothing; the parameter still leaves the address; another parameter of the page is kept
+  for (const bad of ["sample-a", " SAMPLE-A", "SAMPLE A", "<img src=x>", "A".repeat(21), "-X", "../x"]) {
+    const r = rig(); r.dom.win.location.hash = Address.build("research", {size: bad});
+    await r.open();
+    assert.strictEqual(r.box("size-input").value, "", bad); assert.strictEqual(r.dom.win.location.hash, "#research", bad); assert.strictEqual(r.http.filter((c) => /\/api\/size/.test(c.url)).length, 0);
+    assert.strictEqual(r.root.querySelectorAll("img").length, 0);
+    r.page.leave();
+  }
+  // the address of another page, or no parameter, touches nothing
+  const plain = await rig().open(); assert.strictEqual(plain.dom.history.replaced.length, 0); assert.strictEqual(plain.box("size-input").value, ""); plain.page.leave();
+  // without the tools handed in, the parameter is left alone and nothing breaks
+  const none = rig({without: ["Tools"]}); none.dom.win.location.hash = "#research?size=SAMPLE-A"; await none.open();
+  assert.strictEqual(none.box("size-input"), null); assert.strictEqual(none.dom.history.replaced.length, 0); none.page.leave();
+});
+
 check("requests: every send any check made was a dismiss or a restore to the Live address with one whole number, or a paper order under the practice prefix; nothing else", () => {
   const sends = ALL_CALLS.filter((c) => c.method === "POST");
   assert.ok(sends.length >= 15, "the checks above really sent: " + sends.length);

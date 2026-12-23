@@ -20,6 +20,12 @@
 // sends them to the Live address only (the list is one file, shared by both sides, so there is one address for it) and takes one body and no other: an object whose only key is
 // "index", a whole number from 0 up. What is written is built here from that number, never the caller's own object. post(), settingsPost(), practicePost() and replayPost() refuse
 // the two, and researchPost() refuses every address of theirs. Only the research service asks for it.
+// The question box (stage 9b, part 3) has a sixth frozen list, apart from the other five: one exact address, the engine's read-only question route. askPost() takes no address at
+// all, so it can form no other: it sends to that one entry, on the Live side or, when it is told practice === true, under the practice prefix (the prefix's third and last use). It
+// takes three values and no object: the sentence (a text of 1 to 300 characters once trimmed, counted as the engine counts them), the stock the question is about (left out, or a
+// code in the question route's own pattern, exactly as given) and which side (exactly true or exactly false). What is written is built here from those values. Every other sending
+// method refuses that address on either side, because it is in no list of theirs (a plain read of it is a GET, which the engine does not have: it answers "not found"). Only the
+// question service asks for it.
 // Nothing is kept in the browser (no storage, no cookies are written here).
 (function () {
   "use strict";
@@ -81,6 +87,15 @@
     "/api/restore"
   ]);
 
+  // Ask (stage 9b, part 3): its own frozen list, apart from the other five. One exact path, the engine's question route: it reads, opens pages and places nothing. It is sent to
+  // the Live side as it is, or under the practice prefix when the caller says practice === true, and by askPost() alone, which takes no path from its caller.
+  var ASK_POSTS = Object.freeze([
+    "/api/ask"
+  ]);
+  var MAX_ASK = 300;
+  var ASK_TICKER = /^[A-Z0-9&\-][A-Z0-9&.\-]{0,19}$/;   // the question route's own check of a stock code (nse.py check_ticker): no trimming and no upper-casing is done here
+  var ASK_REFUSED = "The question must be 1 to 300 characters of text, about no stock or one valid stock code, for the Live or the practice side.";
+
   function okPath(p) { return typeof p === "string" && SAFE.test(p) && !BAD.test(p); }
   function okPost(p) { return typeof p === "string" && POST_PATHS.indexOf(p) >= 0; }
   // a plain object: its prototype is Object's own or none, and it has no toJSON of its own (so what is written is what the caller holds)
@@ -99,6 +114,17 @@
     if (keys.length !== 1 || keys[0] !== "index") return null;
     var i = b.index;
     return typeof i === "number" && Number.isSafeInteger(i) && i >= 0 ? i : null;
+  }
+  // The one body a question takes, written here from the caller's values: {"text"} or {"text", "ticker"}. The text is trimmed and must then hold 1 to 300 characters, counted
+  // as the engine counts them (one for each code point); the ticker is absent (undefined or null) or a text in the question route's pattern, exactly as given. Returns the JSON
+  // text to send, or null.
+  function askBody(text, ticker) {
+    if (typeof text !== "string") return null;
+    var t = text.trim(), n = Array.from(t).length;
+    if (n < 1 || n > MAX_ASK) return null;
+    if (ticker === undefined || ticker === null) return JSON.stringify({text: t});
+    if (typeof ticker !== "string" || !ASK_TICKER.test(ticker)) return null;
+    return JSON.stringify({text: t, ticker: ticker});
   }
   function okReplayRead(p) { return typeof p === "string" && REPLAY_READ.test(p) && !BAD.test(p); }
   // the start address exactly, or the trial prefix, then a slug, one slash and a listed action, and nothing after it
@@ -224,6 +250,14 @@
         if (index === null) return Promise.reject({status: 0, message: "The request body must be one whole-number index.", notSent: true});
         return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({index: index})});
       },
+      // a question: the one address of the Ask list, on the Live side (practice === false) or under the practice prefix (practice === true), with the body written by the function above. No
+      // address and no object is taken from the caller. A refusal made here, before anything is sent, says notSent: true; no failure of a request that left carries it.
+      askPost: function (text, ticker, practice) {
+        var body = askBody(text, ticker);
+        if (body === null || (practice !== true && practice !== false)) return Promise.reject({status: 0, message: ASK_REFUSED, notSent: true});
+        if (practice === true) return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: body});
+        return sendChecked(ASK_POSTS[0], {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: body});
+      },
       // a practice read: any "/api/" path the plain read would take, read from the practice side
       practiceGet: function (path) {
         if (!okPath(path)) return Promise.reject(fail(0, REFUSED));
@@ -244,7 +278,7 @@
   }
 
   var base = create();
-  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, practicePost: base.practicePost, practiceGet: base.practiceGet, researchPost: base.researchPost, create: create, TIMEOUT_MS: TIMEOUT_MS});
+  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, practicePost: base.practicePost, practiceGet: base.practiceGet, researchPost: base.researchPost, askPost: base.askPost, create: create, TIMEOUT_MS: TIMEOUT_MS});
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Api = api; }
 })();
