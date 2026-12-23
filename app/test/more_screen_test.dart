@@ -481,6 +481,55 @@ void main() {
       },
     );
 
+    testWidgets(
+      'leaving while the first check runs, with nothing stored yet, is still an absence',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final store = SlowStore()..gate = Completer<void>();
+        await t.pumpWidget(
+          gate(FakeAuthenticator(result: false), () => now, store),
+        );
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        final left = now;
+        now = now.add(
+          const Duration(seconds: 30),
+        ); // the read answers a little later
+        store.gate!.complete();
+        store.gate = null;
+        await t.pump();
+        expect(
+          store.value,
+          left,
+        ); // when it was left, not when the read answered
+        now = now.add(const Duration(minutes: 6));
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+        expect(find.text('Locked'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'while locked the stored time is never cleared, whatever the check decides',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final store = MemoryLeftAtStore();
+        addTearDown(() => approvalsUnderWay.value = 0);
+        await t.pumpWidget(
+          gate(FakeAuthenticator(result: false), () => now, store, minutes: 1),
+        );
+        await away(t, (d) => now = now.add(d), const Duration(seconds: 90));
+        expect(find.text('Locked'), findsOneWidget);
+        final left = store.value;
+        approvalsUnderWay.value = 1; // the one case where a check while locked would say "not long enough"
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await t.pump();
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+        expect(find.text('Locked'), findsOneWidget);
+        expect(store.value, left);
+      },
+    );
+
     testWidgets('a clock that went backwards locks', (t) async {
       final now = DateTime.utc(2026, 12, 14, 8);
       final store = MemoryLeftAtStore()..value = DateTime.utc(2026, 12, 14, 9);
